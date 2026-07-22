@@ -11,18 +11,22 @@ export default async function ProjectDetail({ params }: { params: Promise<{ id: 
   const store = await getStore();
   const project = await store.getProject(id);
   if (!project) notFound();
-  const [items, memory, roadmap, boards] = await Promise.all([
+  const [items, memory, roadmap, boards, sop, log] = await Promise.all([
     store.listProjectItems(id), store.listMemory(id), store.listRoadmap(id), store.listBoards(id),
+    store.listSop(id), store.listLog(id),
   ]);
 
   return (
     <div>
       <header style={{ display: "flex", alignItems: "center", gap: ".75rem", marginBottom: "1.25rem" }}>
         <Link href="/projects" className="btn btn-ghost"><ArrowLeft size={16} /></Link>
-        <h1 style={{ fontSize: "1.5rem", fontWeight: 700 }}>{project.name}</h1>
+        <h1 style={{ fontSize: "1.5rem", fontWeight: 700, display: "flex", alignItems: "baseline", gap: ".5rem" }}>
+          {project.ref && <span className="muted" style={{ fontFamily: "ui-monospace, monospace", fontSize: "1rem" }}>#{project.ref}</span>}
+          {project.name}
+        </h1>
         {boards[0] && <Link href={`/boards/${boards[0].id}`} className="btn" style={{ marginLeft: "auto" }}><KanbanSquare size={15} /> Board</Link>}
       </header>
-      <ProjectView project={project} items={items} memory={memory} roadmap={roadmap} />
+      <ProjectView project={project} items={items} memory={memory} roadmap={roadmap} sop={sop} log={log} />
     </div>
   );
 }

@@ -1,26 +1,26 @@
 import { getStore } from "@/lib/store";
-import { indexProject } from "@/lib/indexer";
+import { startIndex, getJob } from "@/lib/indexJob";
 import { json, fail, guard } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * Run the indexer (the automation): walk the project's rootPath → size, tech
- * stack, dir tree (bubble), feature↔dir map — then persist. Triggered by the UI
- * button, the MCP tool, or later a scheduler. Never a manual AI edit of the map.
+ * Start indexing (the automation): walk rootPath → size, tech, dir tree, feature↔
+ * dir map, AND parse imports into a compact feature-level dependency graph +
+ * mind-map. NON-BLOCKING — returns a job immediately; poll GET for progress.
  */
-export async function POST(_req: Request, ctx: Ctx) {
-  const denied = await guard(_req); if (denied) return denied;
+export async function POST(req: Request, ctx: Ctx) {
+  const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const store = await getStore();
-  const project = await store.getProject(id);
+  const project = await (await getStore()).getProject(id);
   if (!project) return fail("project not found", 404);
   if (!project.rootPath) return fail("set the project's root path first — there's nothing to index", 400);
-  try {
-    const index = await indexProject(project.rootPath);
-    const updated = await store.saveProjectIndex(id, index);
-    return json({ ok: true, sizeBytes: index.sizeBytes, fileCount: index.fileCount, tech: index.techStack.length, features: index.features.length, project: updated });
-  } catch (e) {
-    return fail(`indexing failed: ${(e as Error).message}`, 500);
-  }
+  return json(startIndex(id), 202);
+}
+
+/** Poll the current/last index job for this project. */
+export async function GET(_req: Request, ctx: Ctx) {
+  const { id } = await ctx.params;
+  const job = getJob(id);
+  return json(job ?? { status: "idle" });
 }

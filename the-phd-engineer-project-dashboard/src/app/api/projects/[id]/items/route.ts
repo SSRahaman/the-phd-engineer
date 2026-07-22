@@ -1,4 +1,6 @@
 import { getStore } from "@/lib/store";
+import { sanitizeHtml } from "@/lib/sanitize";
+import { recordActivity } from "@/lib/activity";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -15,9 +17,16 @@ export async function GET(req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ kind?: string; title?: string; body?: string }>(req);
+  const b = await readJson<{ kind?: string; title?: string; body?: string; dirRef?: string }>(req);
   if (!b.title) return fail("title is required");
   const kind = b.kind === "issue" ? "issue" : "task";
-  const item = await (await getStore()).createProjectItem({ projectId: id, kind, title: b.title.slice(0, 300), body: b.body ?? null });
+  // >>> RESTRICTION: rich-text body is HTML from an untrusted source — sanitize.
+  const body = b.body ? sanitizeHtml(b.body).slice(0, 40000) : null;
+  const store = await getStore();
+  const item = await store.createProjectItem({ projectId: id, kind, title: b.title.slice(0, 300), body, dirRef: b.dirRef ? b.dirRef.slice(0, 400) : null });
+  // durable log + live notification (the AI raising an item is the headline event)
+  const actor = req.headers.get("authorization") ? "ai" : "you";
+  await store.addLog({ projectId: id, actor, action: `raised #${item.ref}: ${item.title}` });
+  recordActivity({ actor, action: `${actor === "ai" ? "Claude" : "You"} raised #${item.ref}: ${item.title}`, kind, projectId: id });
   return json(item, 201);
 }

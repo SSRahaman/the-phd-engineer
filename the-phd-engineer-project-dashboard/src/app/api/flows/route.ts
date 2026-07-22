@@ -1,5 +1,6 @@
 import { getStore } from "@/lib/store";
 import { validateScene } from "@/lib/flow/scene";
+import { recordActivity } from "@/lib/activity";
 import type { FlowKind } from "@/lib/store/types";
 import { json, fail, guard, readJson } from "@/lib/api";
 
@@ -24,6 +25,8 @@ export async function POST(req: Request) {
   try { scene = validateScene(body.scene); } catch (e) { return fail(`invalid scene: ${(e as Error).message}`); }
   const kind = (KINDS.includes(body.kind as FlowKind) ? body.kind : "mindmap") as FlowKind;
   const flow = await store.createFlow({ projectId: body.projectId ?? null, title: body.title.slice(0, 200), kind, scene: JSON.stringify(scene) });
+  const actor = req.headers.get("authorization") ? "ai" : "you";
+  recordActivity({ actor, action: `${actor === "ai" ? "Claude" : "You"} created mind-map "${flow.title}"`, kind: "flow", projectId: flow.projectId ?? undefined });
   return json({ ...flow, elements: scene.els.length }, 201);
 }
 

@@ -10,7 +10,16 @@ data; these are the parts that need the browser.
 | `KeysManager.tsx` | Create / list / revoke API keys; shows a new raw key once. | The key is what the CLI/skill pastes. |
 | `ProjectView.tsx` | The project "brain" page — tabs: Overview (repo/tech/size/setup), Dir bubble, Features, Tasks, Issues, Memory, Roadmap. | Reads the indexer's output; **`>>> RULE`: never hand-edits the feature↔dir map** — "Re-index" re-runs the automation. Rich-text task/issue bodies + a searchable project dropdown are a later pass. |
 | `DirBubble.tsx` | Dependency-free circle-pack (spiral placement) of the directory tree; click a folder to drill in. Exports `humanBytes`. | Fed by `Project.dirTree`. |
-| `NewFlow.tsx` · `NewBoard.tsx` · `NewProject.tsx` | Small create controls that POST to the REST API. `NewProject` surfaces the unique-name 409. | — |
+| `RichEditor.tsx` | Tiptap rich-text editor (StarterKit + Link + Placeholder) with a toolbar and the **`$`-abbreviation menu** (ported from kflow). Emits HTML via `onChange`; the server sanitizes on store. Dynamic `$now`/`$today` computed at insert; the rest from the DB (shared module cache; `invalidateAbbrCache()` after edits). | First menu item is "None" so a stray `$` never expands. |
+| `ProjectPicker.tsx` | Searchable, auto-populated project dropdown (autocomplete). `value` + `onChange` in. | Fetches `/api/projects` once. |
+| `RaiseItem.tsx` | Raise a task/issue in rich text against a project. `presetProjectId` fixes the project (in-project); unset shows `ProjectPicker` (global `/raise`). | Combines `ProjectPicker` + `RichEditor`. |
+| `AbbrManager.tsx` | The abbreviation-setup UI (list / add / delete). Invalidates the editor's abbr cache on change. | `/abbreviations`. |
+| `Toaster.tsx` | Custom animated **toasts** — `toast(msg,type)` from anywhere; replaces native `alert`. Mounted once in the layout. | House rule: no native alert/prompt. |
+| `Tooltip.tsx` | Animated **tooltip** + `HelpTip` (`?`). | Reduced-motion aware. |
+| `ActivityBell.tsx` | Polls `/api/activity`; toasts new events + **twinkles** a ring (live change notification). | Baseline `since=0` avoids replaying history. |
+| `AppContextMenu.tsx` | Custom **right-click** menu whose options adapt to the current module (path). Shift+right-click → native. | Navigation-first; some actions dispatch window events (`phd-reindex`, `phd-new-flow`). |
+| `ProjectPicker.tsx` | Searchable, auto-populated project dropdown. | Used by `RaiseItem`. |
+| `NewFlow.tsx` · `NewProject.tsx` | Small create controls that POST to the REST API. `NewProject` surfaces the unique-name 409. | `NewBoard` exists but is unused — **boards are AI/auto-created**, no manual add. |
 | `ThemeToggle.tsx` | Light-default theme toggle; stamps `[data-theme]`, persists to localStorage. | — |
 
 ## House rules

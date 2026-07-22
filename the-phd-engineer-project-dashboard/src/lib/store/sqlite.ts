@@ -3,8 +3,9 @@ import { DatabaseSync } from "node:sqlite";
 import { nanoid } from "nanoid";
 import { SQLITE_SCHEMA, SQLITE_MIGRATIONS } from "./schema";
 import type {
-  DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, ApiKey,
-  ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef,
+  DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, ApiKey, Abbr,
+  ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
+  LogEntry, SopStep,
 } from "./types";
 
 /**
@@ -26,7 +27,7 @@ const jparse = <T,>(raw: unknown, fallback: T): T => {
   try { return JSON.parse(raw) as T; } catch { return fallback; }
 };
 const toProject = (r: Row): Project => ({
-  id: r.id as string, name: r.name as string, slug: r.slug as string,
+  id: r.id as string, ref: (r.ref as string) ?? "", name: r.name as string, slug: r.slug as string,
   rootPath: (r.root_path as string) ?? null,
   description: (r.description as string) ?? null,
   githubUrl: (r.github_url as string) ?? null,
@@ -39,12 +40,24 @@ const toProject = (r: Row): Project => ({
   techStack: jparse<TechEntry[]>(r.tech_json, []),
   dirTree: jparse<DirNode | null>(r.tree_json, null),
   features: jparse<FeatureRef[]>(r.features_json, []),
+  depGraph: jparse<DepGraph | null>(r.dep_json, null),
+  depFlowId: (r.dep_flow_id as string) ?? null,
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
 const toItem = (r: Row): ProjectItem => ({
-  id: r.id as string, projectId: r.project_id as string, kind: r.kind as ProjectItem["kind"],
+  id: r.id as string, ref: (r.ref as string) ?? "", projectId: r.project_id as string, kind: r.kind as ProjectItem["kind"],
   status: r.status as ProjectItem["status"], title: r.title as string, body: (r.body as string) ?? null,
+  dirRef: (r.dir_ref as string) ?? null,
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
+});
+const toLog = (r: Row): LogEntry => ({
+  id: r.id as string, projectId: r.project_id as string, actor: r.actor as string,
+  action: r.action as string, createdAt: r.created_at as string,
+});
+const toSop = (r: Row): SopStep => ({
+  id: r.id as string, projectId: r.project_id as string, position: r.position as number,
+  text: r.text as string, dirRef: (r.dir_ref as string) ?? null, skillRef: (r.skill_ref as string) ?? null,
+  createdAt: r.created_at as string,
 });
 const toMemory = (r: Row): MemoryEntry => ({
   id: r.id as string, projectId: r.project_id as string, content: r.content as string,
@@ -108,10 +121,17 @@ export class SqliteStore implements DataStore {
     const r = this.db.prepare("SELECT * FROM projects WHERE id = ?").get(pid) as Row | undefined;
     return r ? toProject(r) : null;
   }
+  /** Next sequential human-friendly ref for a prefix, e.g. nextRef("bug") → "bug34". */
+  private nextRef(prefix: string): string {
+    this.db.prepare("INSERT INTO counters (name,n) VALUES (?,1) ON CONFLICT(name) DO UPDATE SET n = n + 1").run(prefix);
+    const n = (this.db.prepare("SELECT n FROM counters WHERE name=?").get(prefix) as Row).n as number;
+    return `${prefix}${n}`;
+  }
+
   async createProject(input: { name: string; slug: string; rootPath?: string | null }) {
     const ts = now();
-    this.db.prepare("INSERT INTO projects (id,name,slug,root_path,created_at,updated_at) VALUES (?,?,?,?,?,?)")
-      .run(id(), input.name, input.slug, input.rootPath ?? null, ts, ts);
+    this.db.prepare("INSERT INTO projects (id,ref,name,slug,root_path,created_at,updated_at) VALUES (?,?,?,?,?,?,?)")
+      .run(id(), this.nextRef("proj"), input.name, input.slug, input.rootPath ?? null, ts, ts);
     const created = (this.db.prepare("SELECT * FROM projects WHERE slug=?").get(input.slug) as Row);
     const project = toProject(created);
     // >>> RULE (user directive): every project auto-gets a linked board so the
@@ -147,10 +167,13 @@ export class SqliteStore implements DataStore {
     const cur = await this.getProject(pid);
     if (!cur) return null;
     this.db.prepare(
-      "UPDATE projects SET size_bytes=?, file_count=?, tech_json=?, tree_json=?, features_json=?, indexed_at=?, updated_at=? WHERE id=?",
+      "UPDATE projects SET size_bytes=?, file_count=?, tech_json=?, tree_json=?, features_json=?, dep_json=?, indexed_at=?, updated_at=? WHERE id=?",
     ).run(index.sizeBytes, index.fileCount, JSON.stringify(index.techStack), JSON.stringify(index.dirTree),
-          JSON.stringify(index.features), now(), now(), pid);
+          JSON.stringify(index.features), JSON.stringify(index.depGraph), now(), now(), pid);
     return this.getProject(pid);
+  }
+  async setProjectDepFlow(pid: string, flowId: string) {
+    this.db.prepare("UPDATE projects SET dep_flow_id=? WHERE id=?").run(flowId, pid);
   }
   async deleteProject(pid: string) { this.db.prepare("DELETE FROM projects WHERE id=?").run(pid); }
 
@@ -161,10 +184,11 @@ export class SqliteStore implements DataStore {
       : this.db.prepare("SELECT * FROM project_items WHERE project_id=? ORDER BY created_at DESC").all(projectId);
     return (rows as Row[]).map(toItem);
   }
-  async createProjectItem(input: { projectId: string; kind: "task" | "issue"; title: string; body?: string | null }) {
-    const it: ProjectItem = { id: id(), projectId: input.projectId, kind: input.kind, status: "open", title: input.title, body: input.body ?? null, createdAt: now(), updatedAt: now() };
-    this.db.prepare("INSERT INTO project_items (id,project_id,kind,status,title,body,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)")
-      .run(it.id, it.projectId, it.kind, it.status, it.title, it.body, it.createdAt, it.updatedAt);
+  async createProjectItem(input: { projectId: string; kind: "task" | "issue"; title: string; body?: string | null; dirRef?: string | null }) {
+    const ref = this.nextRef(input.kind === "issue" ? "bug" : "task");
+    const it: ProjectItem = { id: id(), ref, projectId: input.projectId, kind: input.kind, status: "open", title: input.title, body: input.body ?? null, dirRef: input.dirRef ?? null, createdAt: now(), updatedAt: now() };
+    this.db.prepare("INSERT INTO project_items (id,ref,project_id,kind,status,title,body,dir_ref,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .run(it.id, it.ref, it.projectId, it.kind, it.status, it.title, it.body, it.dirRef, it.createdAt, it.updatedAt);
     return it;
   }
   async setProjectItemStatus(iid: string, status: ProjectItem["status"]) {
@@ -200,6 +224,41 @@ export class SqliteStore implements DataStore {
   }
   async setRoadmapStatus(rid: string, status: RoadmapItem["status"]) { this.db.prepare("UPDATE project_roadmap SET status=? WHERE id=?").run(status, rid); }
   async deleteRoadmapItem(rid: string) { this.db.prepare("DELETE FROM project_roadmap WHERE id=?").run(rid); }
+
+  // ── refs (#proj7 / #task34 / #bug34) ──
+  async resolveRef(ref: string) {
+    const clean = ref.replace(/^#/, "").trim();
+    if (clean.startsWith("proj")) {
+      const r = this.db.prepare("SELECT * FROM projects WHERE ref=?").get(clean) as Row | undefined;
+      return r ? { type: "project" as const, entity: toProject(r) } : null;
+    }
+    const r = this.db.prepare("SELECT * FROM project_items WHERE ref=?").get(clean) as Row | undefined;
+    if (!r) return null;
+    const item = toItem(r);
+    return { type: (item.kind === "issue" ? "issue" : "task") as "issue" | "task", entity: item };
+  }
+
+  // ── AI/human working log ──
+  async listLog(projectId: string, limit = 100) {
+    return (this.db.prepare("SELECT * FROM project_log WHERE project_id=? ORDER BY created_at DESC LIMIT ?").all(projectId, limit) as Row[]).map(toLog);
+  }
+  async addLog(input: { projectId: string; actor: string; action: string }) {
+    const e: LogEntry = { id: id(), projectId: input.projectId, actor: input.actor.slice(0, 80), action: input.action.slice(0, 4000), createdAt: now() };
+    this.db.prepare("INSERT INTO project_log (id,project_id,actor,action,created_at) VALUES (?,?,?,?,?)").run(e.id, e.projectId, e.actor, e.action, e.createdAt);
+    return e;
+  }
+
+  // ── project SOP ──
+  async listSop(projectId: string) {
+    return (this.db.prepare("SELECT * FROM project_sop WHERE project_id=? ORDER BY position").all(projectId) as Row[]).map(toSop);
+  }
+  async addSopStep(input: { projectId: string; text: string; dirRef?: string | null; skillRef?: string | null }) {
+    const pos = (this.db.prepare("SELECT COALESCE(MAX(position)+1,0) n FROM project_sop WHERE project_id=?").get(input.projectId) as Row).n as number;
+    const s: SopStep = { id: id(), projectId: input.projectId, position: pos, text: input.text.slice(0, 1000), dirRef: input.dirRef ?? null, skillRef: input.skillRef ?? null, createdAt: now() };
+    this.db.prepare("INSERT INTO project_sop (id,project_id,position,text,dir_ref,skill_ref,created_at) VALUES (?,?,?,?,?,?,?)").run(s.id, s.projectId, s.position, s.text, s.dirRef, s.skillRef, s.createdAt);
+    return s;
+  }
+  async deleteSopStep(sid: string) { this.db.prepare("DELETE FROM project_sop WHERE id=?").run(sid); }
 
   // ── flows ──
   async listFlows(projectId?: string) {
@@ -314,4 +373,19 @@ export class SqliteStore implements DataStore {
   }
   async touchApiKey(kid: string) { this.db.prepare("UPDATE api_keys SET last_used_at=? WHERE id=?").run(now(), kid); }
   async revokeApiKey(kid: string) { this.db.prepare("DELETE FROM api_keys WHERE id=?").run(kid); }
+
+  // ── abbreviations ──
+  async listAbbreviations() {
+    return (this.db.prepare("SELECT * FROM abbreviations ORDER BY key").all() as Row[]).map((r) => ({
+      id: r.id as string, key: r.key as string, value: r.value as string, createdAt: r.created_at as string,
+    }));
+  }
+  async createAbbreviation(input: { key: string; value: string }) {
+    const a: Abbr = { id: id(), key: input.key, value: input.value, createdAt: now() };
+    // upsert on key so re-defining an existing shortcut just updates it
+    this.db.prepare("INSERT INTO abbreviations (id,key,value,created_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+      .run(a.id, a.key, a.value, a.createdAt);
+    return (this.db.prepare("SELECT * FROM abbreviations WHERE key=?").get(a.key) as Row) && a;
+  }
+  async deleteAbbreviation(aid: string) { this.db.prepare("DELETE FROM abbreviations WHERE id=?").run(aid); }
 }

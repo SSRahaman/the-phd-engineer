@@ -1,18 +1,19 @@
 import "server-only";
 import { readdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
-import type { ProjectIndex, TechEntry, DirNode, FeatureRef } from "./store/types";
+import type { TechEntry, DirNode, FeatureRef } from "./store/types";
 
 /**
- * The codebase indexer — the AUTOMATION behind a project's dir bubble, tech stack,
- * size, and feature↔dir map.
+ * Filesystem walk + tech/feature derivation — the first half of the indexer
+ * automation (the dependency graph is `depgraph.ts`; the job that runs both with
+ * progress + an incremental cache is `indexJob.ts`).
  *
  * >>> RULE (user directive): feature↔dir references are produced HERE by walking
- * the tree, never hand-edited by the AI. Re-running the index is how they stay
- * current. A repo may declare its own map in `.phd-features.json` — that wins.
- * >>> WHY the caps: a walk of a huge (300 GB) tree must stay bounded, so we skip
- * build/vendor dirs, cap file count + depth, and prune the stored tree. Deeper /
- * streaming indexing is a later pass; this gives an honest first map fast.
+ * the tree, never hand-edited by the AI. Re-running the index refreshes them; a
+ * repo's own `.phd-features.json` wins.
+ * >>> WHY the caps: a walk of a huge (300 GB) tree must stay bounded — skip
+ * build/vendor dirs, cap file count + depth, prune the stored tree, and only
+ * collect parseable SOURCE files (capped in count + size) for the dep graph.
  */
 
 const IGNORE = new Set([
@@ -24,35 +25,51 @@ const MAX_FILES = 200_000;
 const MAX_DEPTH = 12;
 const STORE_DEPTH = 3;     // how deep the bubble tree is kept
 const MAX_CHILDREN = 60;   // per node in the stored tree
+const MAX_PARSE_FILES = 30_000;    // cap on source files fed to the dep parser
+const MAX_PARSE_SIZE = 1_500_000;  // skip huge generated source files
 
-export async function indexProject(rootPath: string): Promise<ProjectIndex> {
-  const abs = path.resolve(rootPath.replace(/^~(?=$|\/)/, process.env.HOME || "~"));
-  const counter = { files: 0 };
-  const root = await walk(abs, path.basename(abs) || abs, "", 0, counter);
-  const techStack = await detectTech(abs);
-  const features = await deriveFeatures(abs, root);
-  return { sizeBytes: root.size, fileCount: root.files, techStack, dirTree: prune(root, 0), features };
+export type Lang = "js" | "py" | "go";
+export interface SourceFile { rel: string; abs: string; mtimeMs: number; size: number; lang: Lang }
+const LANG_EXT: Record<string, Lang> = {
+  ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js",
+  ".py": "py", ".go": "go",
+};
+
+export function resolveRoot(rootPath: string): string {
+  return path.resolve(rootPath.replace(/^~(?=$|\/)/, process.env.HOME || "~"));
 }
 
-/** Recursively aggregate a directory's size + file count into a DirNode. */
-async function walk(abs: string, name: string, rel: string, depth: number, counter: { files: number }): Promise<DirNode> {
+/** Walk the tree once: build the dir tree AND collect source files for the dep graph. */
+export async function walkProject(rootAbs: string): Promise<{ dirTree: DirNode; sourceFiles: SourceFile[]; sizeBytes: number; fileCount: number }> {
+  const counter = { files: 0 };
+  const sourceFiles: SourceFile[] = [];
+  const root = await walk(rootAbs, path.basename(rootAbs) || rootAbs, "", 0, counter, sourceFiles);
+  return { dirTree: prune(root, 0), sourceFiles, sizeBytes: root.size, fileCount: root.files };
+}
+
+async function walk(abs: string, name: string, rel: string, depth: number, counter: { files: number }, src: SourceFile[]): Promise<DirNode> {
   const node: DirNode = { name, path: rel, size: 0, files: 0, children: [] };
   if (depth > MAX_DEPTH || counter.files > MAX_FILES) return node;
   let entries;
   try { entries = await readdir(abs, { withFileTypes: true }); }
-  catch { return node; } // unreadable dir → contributes nothing, never throws the whole index
+  catch { return node; }
   for (const e of entries) {
-    if (e.name.startsWith(".") && e.name !== ".github") { /* skip dotfiles from size, keep them cheap */ }
     if (e.isDirectory()) {
       if (IGNORE.has(e.name)) continue;
       const childRel = rel ? `${rel}/${e.name}` : e.name;
-      const child = await walk(path.join(abs, e.name), e.name, childRel, depth + 1, counter);
+      const child = await walk(path.join(abs, e.name), e.name, childRel, depth + 1, counter, src);
       node.size += child.size; node.files += child.files;
       node.children.push(child);
     } else if (e.isFile()) {
-      counter.files++;
-      node.files++;
-      try { node.size += (await stat(path.join(abs, e.name))).size; } catch { /* vanished — ignore */ }
+      counter.files++; node.files++;
+      const fileAbs = path.join(abs, e.name);
+      let sz = 0, mtimeMs = 0;
+      try { const s = await stat(fileAbs); sz = s.size; mtimeMs = s.mtimeMs; } catch { continue; }
+      node.size += sz;
+      const lang = LANG_EXT[path.extname(e.name).toLowerCase()];
+      if (lang && sz <= MAX_PARSE_SIZE && src.length < MAX_PARSE_FILES) {
+        src.push({ rel: rel ? `${rel}/${e.name}` : e.name, abs: fileAbs, mtimeMs, size: sz, lang });
+      }
     }
   }
   return node;
@@ -66,7 +83,6 @@ function prune(node: DirNode, depth: number): DirNode {
 }
 
 // ── tech-stack detection ───────────────────────────────────────────────────
-/** Known technologies → their repo/site + kind. Used to link each detected tech. */
 const TECH: Record<string, Omit<TechEntry, "name">> = {
   "React": { url: "https://github.com/facebook/react", kind: "framework" },
   "Next.js": { url: "https://github.com/vercel/next.js", kind: "framework" },
@@ -96,17 +112,16 @@ const DEP_MAP: Record<string, string> = {
 };
 const has = async (p: string) => { try { await stat(p); return true; } catch { return false; } };
 
-async function detectTech(root: string): Promise<TechEntry[]> {
+export async function detectTech(root: string): Promise<TechEntry[]> {
   const found = new Set<string>();
   const add = (n: string) => { if (TECH[n]) found.add(n); };
-
   if (await has(path.join(root, "package.json"))) {
     add("Node.js");
     try {
       const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
       const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
       for (const d of Object.keys(deps)) if (DEP_MAP[d]) add(DEP_MAP[d]);
-    } catch { /* unreadable package.json — Node.js already added */ }
+    } catch { /* Node.js already added */ }
   }
   const markers: [string, string][] = [
     ["tsconfig.json", "TypeScript"], ["Cargo.toml", "Rust"], ["go.mod", "Go"],
@@ -115,20 +130,16 @@ async function detectTech(root: string): Promise<TechEntry[]> {
     ["Dockerfile", "Docker"], ["build.zig", "Zig"],
   ];
   for (const [file, tech] of markers) if (await has(path.join(root, file))) add(tech);
-
   return [...found].map((name) => ({ name, ...TECH[name] }));
 }
 
 // ── feature ↔ dir derivation ────────────────────────────────────────────────
-async function deriveFeatures(root: string, tree: DirNode): Promise<FeatureRef[]> {
-  // 1) An in-repo declaration wins (the repo owns its own feature map).
+export async function deriveFeatures(root: string, tree: DirNode): Promise<FeatureRef[]> {
   try {
     const decl = JSON.parse(await readFile(path.join(root, ".phd-features.json"), "utf8"));
     if (Array.isArray(decl)) return decl.filter((f) => f?.name && Array.isArray(f?.dirs))
       .map((f) => ({ name: String(f.name), tag: String(f.tag || f.name).toLowerCase(), dirs: f.dirs.map(String) }));
-  } catch { /* none — derive heuristically below */ }
-
-  // 2) Otherwise: the directories under the source root become features.
+  } catch { /* derive heuristically */ }
   const srcName = ["src", "app", "lib", "packages"].find((s) => tree.children.some((c) => c.name === s));
   const base = srcName ? tree.children.find((c) => c.name === srcName)! : tree;
   return base.children

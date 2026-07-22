@@ -1,0 +1,10 @@
+# dependencies (installed when the skill is used as an npm package)
+/node_modules
+.pnp
+.pnp.*
+npm-debug.log*
+
+# the skill reads its dashboard URL + token from ~/.the-phd-engineer/config.json
+# (outside this dir) — nothing secret lives here, but keep local cruft out.
+.DS_Store
+*.log

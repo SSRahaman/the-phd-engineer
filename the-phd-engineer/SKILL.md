@@ -59,6 +59,8 @@ The books give principles; **run the matching *process loop* in `references/engi
 - **Building or changing behavior** → §B the Build Loop — *red → green in vertical slices, tests at agreed seams.*
 - **Deciding a module's shape** → §C the Design Lens — *depth, seam, the deletion test.*
 
+**Inject each section's purpose as you write it.** Don't leave `>>>` guidance for the end — the moment you write a non-obvious block (a module header, a permission check, a whitelist, a patch, a race-safe path, a tricky algorithm), write a short comment saying *why it exists and what must not change*, in the file's own comment idiom. A reader (often future-you, or the next agent) should learn a section's intent without reverse-engineering it. Match the surrounding comment density; explain the *why*, never restate the *what*. This is Clean Code Ch.4 applied continuously, not a cleanup pass.
+
 ## 3 — When work is done (documentation is part of the deliverable)
 
 The change isn't done when the code runs — it's done when the system still explains itself. Produce, in proportion to what actually changed:

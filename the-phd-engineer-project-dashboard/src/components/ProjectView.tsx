@@ -1,11 +1,15 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   GitBranch, GitFork, Globe, RefreshCw, HardDrive, FileCode2, Waypoints, Boxes,
-  ListTodo, Bug, Brain, Map, Plus, Trash2, Check, ExternalLink,
+  ListTodo, Bug, Brain, Map, Plus, Trash2, Check, ExternalLink, ClipboardList, ScrollText, FolderTree,
 } from "lucide-react";
 import { DirBubble, humanBytes } from "./DirBubble";
+import { RaiseItem } from "./RaiseItem";
+import { toast } from "./Toaster";
+import { renderMarkdown } from "@/lib/markdown";
+import { fmtTs } from "@/lib/fmt";
 
 /*
   The project "brain" page — tabs over one project. The board is AI-managed
@@ -18,46 +22,75 @@ import { DirBubble, humanBytes } from "./DirBubble";
 type Tech = { name: string; url: string | null; kind: string };
 type Feature = { name: string; tag: string; dirs: string[] };
 type DirNode = { name: string; path: string; size: number; files: number; children: DirNode[] };
+type DepGraph = { nodes: { feature: string; tag: string; files: number; size: number }[]; edges: { from: string; to: string; weight: number }[]; sourceFiles: number } | null;
 interface Project {
   id: string; name: string; slug: string; rootPath: string | null; description: string | null;
   githubUrl: string | null; gitlabUrl: string | null; homepage: string | null; setupGuide: string | null;
   sizeBytes: number | null; fileCount: number | null; indexedAt: string | null;
-  techStack: Tech[]; dirTree: DirNode | null; features: Feature[];
+  techStack: Tech[]; dirTree: DirNode | null; features: Feature[]; depGraph: DepGraph; depFlowId: string | null;
 }
-interface Item { id: string; kind: "task" | "issue"; status: string; title: string; body: string | null; createdAt: string }
+type JobState = { phase: string; scanned: number; total: number } | null;
+interface Item { id: string; ref: string; kind: "task" | "issue"; status: string; title: string; body: string | null; dirRef: string | null; createdAt: string }
 interface Memory { id: string; content: string; author: string; createdAt: string }
 interface Roadmap { id: string; title: string; detail: string | null; status: string; createdAt: string }
+interface Log { id: string; actor: string; action: string; createdAt: string }
+interface Sop { id: string; position: number; text: string; dirRef: string | null; skillRef: string | null }
 
 const TABS = [
   { id: "overview", label: "Overview", icon: Boxes },
+  { id: "sop", label: "SOP", icon: ClipboardList },
   { id: "bubble", label: "Dir bubble", icon: HardDrive },
   { id: "features", label: "Features", icon: Waypoints },
   { id: "tasks", label: "Tasks", icon: ListTodo },
   { id: "issues", label: "Issues", icon: Bug },
   { id: "memory", label: "Memory", icon: Brain },
   { id: "roadmap", label: "Roadmap", icon: Map },
+  { id: "log", label: "AI log", icon: ScrollText },
 ] as const;
 
-export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0 }: { project: Project; items: Item[]; memory: Memory[]; roadmap: Roadmap[] }) {
+export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, sop: s0, log: l0 }: { project: Project; items: Item[]; memory: Memory[]; roadmap: Roadmap[]; sop: Sop[]; log: Log[] }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("overview");
   const [p, setP] = useState(p0);
   const [items, setItems] = useState(i0);
   const [memory, setMemory] = useState(m0);
   const [roadmap, setRoadmap] = useState(r0);
+  const [sop, setSop] = useState(s0);
+  const [log] = useState(l0);
   const [indexing, setIndexing] = useState(false);
+  const [job, setJob] = useState<JobState>(null);
   const router = useRouter();
 
   async function reindex() {
-    if (!p.rootPath) { alert("Set a root path in Overview first."); return; }
-    setIndexing(true);
-    const res = await fetch(`/api/projects/${p.id}/index`, { method: "POST" });
-    setIndexing(false);
-    if (res.ok) { const d = await res.json(); setP(d.project); }
-    else alert((await res.json()).error || "indexing failed");
+    if (!p.rootPath) { toast("Set a root path in Overview first.", "warning"); return; }
+    setIndexing(true); setJob({ phase: "starting", scanned: 0, total: 0 });
+    const start = await fetch(`/api/projects/${p.id}/index`, { method: "POST" });
+    if (!start.ok) { setIndexing(false); setJob(null); toast((await start.json().catch(() => ({}))).error || "indexing failed to start", "error"); return; }
+    // poll the background job for progress, then refresh the project when done
+    const poll = async () => {
+      const j = await fetch(`/api/projects/${p.id}/index`).then((r) => r.json()).catch(() => ({ status: "failed" }));
+      if (j.status === "running") { setJob({ phase: j.phase, scanned: j.scanned, total: j.total }); setTimeout(poll, 800); }
+      else if (j.status === "done") { const pr = await fetch(`/api/projects/${p.id}`); if (pr.ok) setP(await pr.json()); setIndexing(false); setJob(null); toast("Indexed — dependency map updated.", "success"); }
+      else { setIndexing(false); setJob(null); toast(j.error || "indexing failed", "error"); }
+    };
+    setTimeout(poll, 700);
   }
+
+  // Let the right-click "Re-index this project" action drive reindex from anywhere.
+  const reindexRef = useRef(reindex); reindexRef.current = reindex;
+  useEffect(() => {
+    const h = () => reindexRef.current();
+    window.addEventListener("phd-reindex", h);
+    return () => window.removeEventListener("phd-reindex", h);
+  }, []);
 
   return (
     <div>
+      {indexing && job && (
+        <div className="card" style={{ padding: ".55rem .8rem", marginBottom: ".9rem", display: "flex", alignItems: "center", gap: ".6rem", borderColor: "var(--accent)" }}>
+          <RefreshCw size={15} className="spin" color="var(--accent)" />
+          <span style={{ fontSize: ".85rem" }}>Indexing — {job.phase}{job.total ? ` (${job.scanned.toLocaleString()}/${job.total.toLocaleString()} files)` : ""}…</span>
+        </div>
+      )}
       <nav style={{ display: "flex", gap: ".25rem", flexWrap: "wrap", borderBottom: "1px solid var(--line)", marginBottom: "1.25rem" }}>
         {TABS.map(({ id, label, icon: Icon }) => (
           <button key={id} onClick={() => setTab(id)} className="btn btn-ghost"
@@ -70,12 +103,14 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0 }:
       </nav>
 
       {tab === "overview" && <Overview p={p} setP={setP} reindex={reindex} indexing={indexing} />}
+      {tab === "sop" && <SopTab projectId={p.id} sop={sop} setSop={setSop} />}
       {tab === "bubble" && (p.dirTree ? <DirBubble tree={p.dirTree} /> : <EmptyIndex reindex={reindex} indexing={indexing} rootPath={p.rootPath} />)}
-      {tab === "features" && <Features p={p} reindex={reindex} indexing={indexing} onMap={() => router.refresh()} />}
+      {tab === "features" && <Features p={p} reindex={reindex} indexing={indexing} />}
       {tab === "tasks" && <Items kind="task" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "issues" && <Items kind="issue" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "memory" && <MemoryTab projectId={p.id} memory={memory} setMemory={setMemory} />}
       {tab === "roadmap" && <RoadmapTab projectId={p.id} roadmap={roadmap} setRoadmap={setRoadmap} />}
+      {tab === "log" && <LogTab log={log} />}
     </div>
   );
 }
@@ -156,28 +191,23 @@ function EmptyIndex({ reindex, indexing, rootPath }: { reindex: () => void; inde
   );
 }
 
-function Features({ p, reindex, indexing, onMap }: { p: Project; reindex: () => void; indexing: boolean; onMap: () => void }) {
+function Features({ p, reindex, indexing }: { p: Project; reindex: () => void; indexing: boolean }) {
   const router = useRouter();
-  async function makeMap() {
-    // Build a structure mind-map from the auto feature↔dir map (dependency overview).
-    const els: Record<string, unknown>[] = [{ id: "root", kind: "rect", x: 0, y: 0, w: 220, h: 90, text: p.name, tag: "project" }];
-    p.features.forEach((f, i) => {
-      const col = i % 4, row = Math.floor(i / 4);
-      els.push({ id: `f${i}`, kind: "rect", x: col * 300 - 300, y: 220 + row * 200, w: 220, h: 90, text: f.name, path: f.dirs[0], tag: f.tag });
-      els.push({ id: `e${i}`, kind: "arrow", from: "root", to: `f${i}`, anim: true });
-    });
-    const res = await fetch("/api/flows", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: `${p.name} — structure`, kind: "architecture", scene: { els }, projectId: p.id }) });
-    if (res.ok) { const f = await res.json(); router.push(`/flow/${f.id}`); } else onMap();
-  }
+  const g = p.depGraph;
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: ".75rem" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: ".5rem" }}>
         <p className="muted" style={{ fontSize: ".82rem" }}>Auto-mapped by the indexer — each feature links to its directories.</p>
         <div style={{ display: "flex", gap: ".4rem" }}>
-          <button className="btn" onClick={reindex} disabled={indexing}><RefreshCw size={14} /> Re-index</button>
-          {p.features.length > 0 && <button className="btn btn-accent" onClick={makeMap}><Waypoints size={14} /> Dependency mind-map</button>}
+          <button className="btn" onClick={reindex} disabled={indexing}><RefreshCw size={14} className={indexing ? "spin" : ""} /> Re-index</button>
+          {p.depFlowId && <button className="btn btn-accent" onClick={() => router.push(`/flow/${p.depFlowId}`)}><Waypoints size={14} /> Dependency map</button>}
         </div>
       </div>
+      {g && (
+        <div className="muted" style={{ fontSize: ".78rem", marginBottom: ".75rem" }}>
+          Dependency graph: <strong>{g.nodes.length}</strong> features · <strong>{g.edges.length}</strong> links · from <strong>{g.sourceFiles.toLocaleString()}</strong> parsed source files.
+        </div>
+      )}
       {p.features.length === 0 ? <p className="muted">No features mapped yet — re-index (needs a root path).</p> : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(240px,1fr))", gap: ".75rem" }}>
           {p.features.map((f) => (
@@ -195,14 +225,9 @@ function Features({ p, reindex, indexing, onMap }: { p: Project; reindex: () => 
 }
 
 function Items({ kind, projectId, items, setItems }: { kind: "task" | "issue"; projectId: string; items: Item[]; setItems: (u: (p: Item[]) => Item[]) => void }) {
-  const [title, setTitle] = useState(""); const [body, setBody] = useState(""); const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const mine = items.filter((i) => i.kind === kind);
   const closedStatus = kind === "issue" ? "resolved" : "closed";
-  async function raise() {
-    if (!title.trim()) return;
-    const res = await fetch(`/api/projects/${projectId}/items`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, title: title.trim(), body: body.trim() || undefined }) });
-    if (res.ok) { const it: Item = await res.json(); setItems((p) => [it, ...p]); setTitle(""); setBody(""); setOpen(false); }
-  }
   async function setStatus(id: string, status: string) {
     const res = await fetch(`/api/items/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) });
     if (res.ok) { const it: Item = await res.json(); setItems((p) => p.map((x) => x.id === id ? it : x)); }
@@ -218,10 +243,8 @@ function Items({ kind, projectId, items, setItems }: { kind: "task" | "issue"; p
         <button className="btn btn-accent" onClick={() => setOpen(!open)}><Plus size={14} /> Raise {kind}</button>
       </div>
       {open && (
-        <div className="card" style={{ padding: ".75rem", marginBottom: ".75rem", display: "grid", gap: ".5rem" }}>
-          <input className="input" placeholder={`${kind === "task" ? "Task" : "Issue"} title`} value={title} onChange={(e) => setTitle(e.target.value)} />
-          <textarea className="input" placeholder="Details… (rich text with abbreviations arrives in a later pass)" rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
-          <button className="btn btn-accent" onClick={raise} style={{ justifySelf: "start" }}>Raise</button>
+        <div className="card" style={{ padding: ".85rem", marginBottom: ".75rem" }}>
+          <RaiseItem presetProjectId={projectId} onCreated={(it) => { setItems((p) => [it as Item, ...p]); setOpen(false); }} />
         </div>
       )}
       <div style={{ display: "grid", gap: ".5rem" }}>
@@ -230,8 +253,11 @@ function Items({ kind, projectId, items, setItems }: { kind: "task" | "issue"; p
             <div style={{ display: "flex", alignItems: "flex-start", gap: ".5rem" }}>
               <span className="chip" style={{ background: it.status === "open" ? "color-mix(in srgb, var(--warn) 16%, transparent)" : "color-mix(in srgb, var(--ok) 16%, transparent)", color: it.status === "open" ? "var(--warn)" : "var(--ok)" }}>{it.status}</span>
               <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 550, fontSize: ".9rem" }}>{it.title}</div>
-                {it.body && <div className="muted" style={{ fontSize: ".8rem", whiteSpace: "pre-wrap", marginTop: ".2rem" }}>{it.body}</div>}
+                <div style={{ fontWeight: 550, fontSize: ".9rem" }}>
+                  <span className="muted" style={{ fontFamily: "ui-monospace, monospace", fontSize: ".76rem", marginRight: ".4rem" }}>#{it.ref}</span>{it.title}
+                </div>
+                {it.dirRef && <span className="chip" style={{ marginTop: ".3rem" }}><FolderTree size={11} /> {it.dirRef}</span>}
+                {it.body && <div className="phd-rich muted" style={{ fontSize: ".82rem", marginTop: ".3rem" }} dangerouslySetInnerHTML={{ __html: it.body }} />}
               </div>
               {it.status === "open"
                 ? <button className="btn btn-ghost" title={`Mark ${closedStatus}`} onClick={() => setStatus(it.id, closedStatus)}><Check size={15} color="var(--ok)" /></button>
@@ -255,18 +281,18 @@ function MemoryTab({ projectId, memory, setMemory }: { projectId: string; memory
   async function remove(id: string) { await fetch(`/api/memory/${id}`, { method: "DELETE" }); setMemory((p) => p.filter((x) => x.id !== id)); }
   return (
     <div>
-      <p className="muted" style={{ fontSize: ".82rem", marginBottom: ".6rem" }}>Durable project memory — non-obvious facts you or Claude should not forget.</p>
+      <p className="muted" style={{ fontSize: ".82rem", marginBottom: ".6rem" }}>Durable project memory — non-obvious facts you or Claude should not forget. <strong>Markdown is supported</strong> and rendered.</p>
       <div className="card" style={{ padding: ".75rem", marginBottom: ".75rem", display: "grid", gap: ".5rem" }}>
-        <textarea className="input" placeholder="Remember that…" rows={3} value={content} onChange={(e) => setContent(e.target.value)} />
+        <textarea className="input" placeholder="Remember that…  (markdown: **bold**, - lists, ## headings, ```code```)" rows={4} value={content} onChange={(e) => setContent(e.target.value)} style={{ fontFamily: "ui-monospace, monospace", fontSize: ".82rem" }} />
         <button className="btn btn-accent" onClick={add} style={{ justifySelf: "start" }}><Plus size={14} /> Remember</button>
       </div>
       <div style={{ display: "grid", gap: ".5rem" }}>
         {memory.length === 0 ? <p className="muted">No memory yet.</p> : memory.map((m) => (
-          <div key={m.id} className="card" style={{ padding: ".65rem .75rem", display: "flex", gap: ".5rem", alignItems: "flex-start" }}>
-            <Brain size={15} color="var(--accent)" style={{ marginTop: 2 }} />
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: ".88rem", whiteSpace: "pre-wrap" }}>{m.content}</div>
-              <div className="muted" style={{ fontSize: ".7rem", marginTop: ".25rem" }}>{m.author} · {new Date(m.createdAt).toLocaleString()}</div>
+          <div key={m.id} className="card" style={{ padding: ".7rem .85rem", display: "flex", gap: ".55rem", alignItems: "flex-start" }}>
+            <Brain size={15} color="var(--accent)" style={{ marginTop: 2, flexShrink: 0 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="phd-rich" style={{ fontSize: ".86rem" }} dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
+              <div className="muted" style={{ fontSize: ".7rem", marginTop: ".4rem" }}>{m.author} · {fmtTs(m.createdAt)}</div>
             </div>
             <button className="btn btn-ghost" onClick={() => remove(m.id)}><Trash2 size={14} color="var(--danger)" /></button>
           </div>
@@ -313,6 +339,68 @@ function RoadmapTab({ projectId, roadmap, setRoadmap }: { projectId: string; roa
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function SopTab({ projectId, sop, setSop }: { projectId: string; sop: Sop[]; setSop: (u: (p: Sop[]) => Sop[]) => void }) {
+  const [text, setText] = useState(""); const [dirRef, setDirRef] = useState(""); const [skillRef, setSkillRef] = useState("");
+  async function add() {
+    if (!text.trim()) return;
+    const res = await fetch(`/api/projects/${projectId}/sop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: text.trim(), dirRef: dirRef.trim() || undefined, skillRef: skillRef.trim() || undefined }) });
+    if (res.ok) { const s: Sop = await res.json(); setSop((p) => [...p, s]); setText(""); setDirRef(""); setSkillRef(""); }
+  }
+  async function remove(id: string) { await fetch(`/api/sop/${id}`, { method: "DELETE" }); setSop((p) => p.filter((x) => x.id !== id)); }
+  return (
+    <div>
+      <div className="card" style={{ padding: ".85rem", marginBottom: "1rem", borderColor: "var(--accent)" }}>
+        <div style={{ display: "flex", gap: ".5rem", alignItems: "center", fontWeight: 650 }}><ClipboardList size={16} color="var(--accent)" /> Read this before touching the code</div>
+        <p className="muted" style={{ fontSize: ".8rem", marginTop: ".3rem" }}>The PhD-engineer Phase-1 discipline for THIS project — numbered steps, the directories they touch, and the skills needed.</p>
+      </div>
+      <div style={{ display: "grid", gap: ".5rem" }}>
+        {sop.length === 0 ? <p className="muted">No SOP yet — add the first step below.</p> : sop.map((s, i) => (
+          <div key={s.id} className="card" style={{ padding: ".7rem .85rem", display: "flex", gap: ".7rem", alignItems: "flex-start" }}>
+            <span style={{ fontWeight: 700, color: "var(--accent)", minWidth: 30 }}>#{i + 1}</span>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: ".9rem" }}>{s.text}</div>
+              <div style={{ display: "flex", gap: ".4rem", marginTop: ".4rem", flexWrap: "wrap" }}>
+                {s.dirRef && <span className="chip"><FolderTree size={11} /> {s.dirRef}</span>}
+                {s.skillRef && <span className="chip">skill: {s.skillRef}</span>}
+              </div>
+            </div>
+            <button className="btn btn-ghost" onClick={() => remove(s.id)}><Trash2 size={14} color="var(--danger)" /></button>
+          </div>
+        ))}
+      </div>
+      <div className="card" style={{ padding: ".75rem", marginTop: "1rem", display: "grid", gap: ".5rem" }}>
+        <input className="input" placeholder="Step — e.g. 'Read the storage seam before adding a backend'" value={text} onChange={(e) => setText(e.target.value)} />
+        <div style={{ display: "flex", gap: ".5rem" }}>
+          <input className="input" placeholder="dir ref (optional) — e.g. src/lib/store" value={dirRef} onChange={(e) => setDirRef(e.target.value)} />
+          <input className="input" placeholder="skill (optional) — e.g. the-phd-engineer" value={skillRef} onChange={(e) => setSkillRef(e.target.value)} />
+        </div>
+        <button className="btn btn-accent" onClick={add} style={{ justifySelf: "start" }}><Plus size={14} /> Add step</button>
+      </div>
+    </div>
+  );
+}
+
+function LogTab({ log }: { log: Log[] }) {
+  return (
+    <div>
+      <p className="muted" style={{ fontSize: ".82rem", marginBottom: ".75rem" }}>What Claude (and you) did on this project — newest first. Entries render <strong>rich text / markdown</strong> (any language).</p>
+      {log.length === 0 ? <p className="muted">No activity logged yet.</p> : (
+        <div style={{ display: "grid", gap: ".4rem" }}>
+          {log.map((e) => (
+            <div key={e.id} className="card" style={{ padding: ".6rem .8rem" }}>
+              <div style={{ display: "flex", gap: ".5rem", alignItems: "center", marginBottom: ".3rem" }}>
+                <span className="chip" style={{ background: e.actor === "ai" ? "color-mix(in srgb, var(--accent) 14%, transparent)" : "var(--sunken)", color: e.actor === "ai" ? "var(--accent)" : "var(--muted)" }}>{e.actor === "ai" ? "Claude" : e.actor}</span>
+                <span className="muted" style={{ fontSize: ".72rem", marginLeft: "auto", whiteSpace: "nowrap" }}>{fmtTs(e.createdAt)}</span>
+              </div>
+              <div className="phd-rich" style={{ fontSize: ".85rem" }} dangerouslySetInnerHTML={{ __html: renderMarkdown(e.action) }} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

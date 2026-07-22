@@ -16,6 +16,8 @@
 /** A codebase / effort the engineer is managing. `rootPath` is the folder we index. */
 export interface Project {
   id: string;
+  /** Human-friendly reference, e.g. "proj7" — shown as #proj7, callable by the AI. */
+  ref: string;
   name: string;
   slug: string;
   rootPath: string | null;
@@ -35,8 +37,23 @@ export interface Project {
   dirTree: DirNode | null;
   /** Feature → directories map, produced by the indexer (not by the AI). */
   features: FeatureRef[];
+  /** Compact feature-level dependency graph (from real imports). Null until indexed. */
+  depGraph: DepGraph | null;
+  /** The auto-generated dependency mind-map flow id (regenerated each index). */
+  depFlowId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+/**
+ * The COMPACT, feature-level dependency graph — the whole point of Pass 4. Real
+ * file imports are parsed then aggregated up to features, so a 300 GB repo becomes
+ * a handful of nodes + edges Claude can grasp for a few tokens.
+ */
+export interface DepGraph {
+  nodes: { feature: string; tag: string; files: number; size: number }[];
+  edges: { from: string; to: string; weight: number }[]; // feature → feature, weight = import count
+  sourceFiles: number;  // source files actually parsed
+  parsedAt: string;
 }
 export interface TechEntry { name: string; url: string | null; kind: "language" | "framework" | "tool" | "database" }
 /** A node in the directory tree; `size`/`files` aggregate the subtree. */
@@ -49,17 +66,22 @@ export interface ProjectIndex {
   techStack: TechEntry[];
   dirTree: DirNode;
   features: FeatureRef[];
+  depGraph: DepGraph;
 }
 
 /** A task or issue on a project. Humans raise them; the AI also creates + resolves them. */
 export interface ProjectItem {
   id: string;
+  /** Human-friendly reference: "task34" or "bug34" — shown as #task34 / #bug34, callable by the AI. */
+  ref: string;
   projectId: string;
   kind: "task" | "issue";
   status: "open" | "closed" | "resolved";
   title: string;
-  /** Rich-text/markdown body (plain for now; Tiptap in a later pass). */
+  /** Rich-text (sanitized HTML) body. */
   body: string | null;
+  /** The module / directory / section the item concerns (from the feature map, or free text). */
+  dirRef: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -79,6 +101,30 @@ export interface RoadmapItem {
   detail: string | null;
   status: "planned" | "in_progress" | "done";
   position: number;
+  createdAt: string;
+}
+
+/** A timestamped AI/human working-log entry (project-wise). */
+export interface LogEntry {
+  id: string;
+  projectId: string;
+  actor: string;   // "ai" | "you" | a name
+  action: string;  // what was done
+  createdAt: string;
+}
+
+/**
+ * One numbered SOP step for a project — the "read this BEFORE touching the code"
+ * checklist (#1, #2, …), each pointing at a directory and/or a required skill.
+ * This is the-phd-engineer's Phase-1 discipline, per project.
+ */
+export interface SopStep {
+  id: string;
+  projectId: string;
+  position: number;         // #(position+1)
+  text: string;
+  dirRef: string | null;    // e.g. "src/lib/store"
+  skillRef: string | null;  // e.g. "the-phd-engineer"
   createdAt: string;
 }
 
@@ -137,6 +183,16 @@ export interface ApiKey {
   lastUsedAt: string | null;
 }
 
+/** A text-expansion abbreviation for the rich editor's `$`-menu (e.g. $me → your name). */
+export interface Abbr {
+  id: string;
+  /** The trigger typed after `$` (e.g. "me", "sig"). */
+  key: string;
+  /** What it expands to. */
+  value: string;
+  createdAt: string;
+}
+
 // ─────────────────────────── the data store ───────────────────────────
 
 /**
@@ -157,13 +213,15 @@ export interface DataStore {
   /** Creating a project ALSO auto-creates its linked board (user directive). */
   createProject(input: { name: string; slug: string; rootPath?: string | null }): Promise<Project>;
   updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide">>): Promise<Project | null>;
-  /** Persist what the indexer computed (size, tech, dir tree, features) — automation, not hand-edits. */
+  /** Persist what the indexer computed (size, tech, dir tree, features, dep graph) — automation, not hand-edits. */
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
+  /** Record the id of the auto-generated dependency mind-map for this project. */
+  setProjectDepFlow(id: string, flowId: string): Promise<void>;
   deleteProject(id: string): Promise<void>;
 
   // project tasks + issues
   listProjectItems(projectId: string, opts?: { kind?: "task" | "issue" }): Promise<ProjectItem[]>;
-  createProjectItem(input: { projectId: string; kind: "task" | "issue"; title: string; body?: string | null }): Promise<ProjectItem>;
+  createProjectItem(input: { projectId: string; kind: "task" | "issue"; title: string; body?: string | null; dirRef?: string | null }): Promise<ProjectItem>;
   setProjectItemStatus(id: string, status: ProjectItem["status"]): Promise<ProjectItem | null>;
   deleteProjectItem(id: string): Promise<void>;
 
@@ -177,6 +235,18 @@ export interface DataStore {
   addRoadmapItem(input: { projectId: string; title: string; detail?: string | null; status?: RoadmapItem["status"] }): Promise<RoadmapItem>;
   setRoadmapStatus(id: string, status: RoadmapItem["status"]): Promise<void>;
   deleteRoadmapItem(id: string): Promise<void>;
+
+  // human-friendly refs (#proj7 / #task34 / #bug34) — resolve one to its entity
+  resolveRef(ref: string): Promise<{ type: "project" | "task" | "issue"; entity: Project | ProjectItem } | null>;
+
+  // AI/human working log (project-wise, timestamped)
+  listLog(projectId: string, limit?: number): Promise<LogEntry[]>;
+  addLog(input: { projectId: string; actor: string; action: string }): Promise<LogEntry>;
+
+  // project SOP (numbered steps to read before touching the code)
+  listSop(projectId: string): Promise<SopStep[]>;
+  addSopStep(input: { projectId: string; text: string; dirRef?: string | null; skillRef?: string | null }): Promise<SopStep>;
+  deleteSopStep(id: string): Promise<void>;
 
   // flows (mind-maps / diagrams)
   listFlows(projectId?: string): Promise<Flow[]>;
@@ -200,6 +270,11 @@ export interface DataStore {
   /** Move a card to a column at a position — the drag-and-drop primitive. */
   moveCard(id: string, toColumnId: string, toPosition: number): Promise<void>;
   deleteCard(id: string): Promise<void>;
+
+  // abbreviations (the rich editor's `$`-menu expansions)
+  listAbbreviations(): Promise<Abbr[]>;
+  createAbbreviation(input: { key: string; value: string }): Promise<Abbr>;
+  deleteAbbreviation(id: string): Promise<void>;
 
   // api keys (the token the CLI / skill presents). Hash-only, show-once, revocable.
   listApiKeys(): Promise<ApiKey[]>;

@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Plus } from "lucide-react";
 
 export function NewBoard() {
@@ -15,5 +15,6 @@ export function NewBoard() {
     if (res.ok) { const b = await res.json(); router.push(`/boards/${b.id}`); }
     else setBusy(false);
   }
+  useEffect(() => { const h = () => create(); window.addEventListener("phd-new-board", h); return () => window.removeEventListener("phd-new-board", h); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <button className="btn btn-accent" onClick={create} disabled={busy}><Plus size={16} /> {busy ? "Creating…" : "New board"}</button>;
 }

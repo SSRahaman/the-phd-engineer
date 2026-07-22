@@ -1,0 +1,36 @@
+/**
+ * Minimal allowlist HTML sanitizer for rich-text bodies.
+ *
+ * >>> RESTRICTION: task/issue bodies are stored then rendered with
+ * dangerouslySetInnerHTML, and the API is reachable by external callers (MCP,
+ * CLI, other origins), so a body can contain ANY HTML. This scrubs it to a safe
+ * subset before storage: disallowed tags are dropped (text kept), all attributes
+ * are stripped except a validated href on <a>, and script/style blocks are
+ * removed with their content. A DOM-based library (DOMPurify) can replace this
+ * later; the allowlist stays the contract.
+ */
+
+const ALLOWED = new Set([
+  "p", "br", "strong", "b", "em", "i", "u", "s", "strike", "h1", "h2", "h3",
+  "ul", "ol", "li", "code", "pre", "blockquote", "a", "hr", "span",
+]);
+
+export function sanitizeHtml(html: unknown): string {
+  if (typeof html !== "string" || !html) return "";
+  // 1) remove dangerous elements together with their content
+  let s = html.replace(/<(script|style|iframe|object|embed|noscript|template)[\s\S]*?<\/\1>/gi, "");
+  // 2) rewrite every remaining tag through the allowlist, dropping attributes
+  s = s.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (m, tag: string, attrs: string) => {
+    const t = tag.toLowerCase();
+    if (!ALLOWED.has(t)) return "";              // disallowed tag → strip, keep inner text
+    if (m.startsWith("</")) return `</${t}>`;
+    if (t === "a") {
+      const href = /href\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs);
+      const url = (href?.[2] ?? href?.[3] ?? "").trim();
+      const safe = /^(https?:|mailto:|\/)/i.test(url) ? url.replace(/"/g, "&quot;") : "";
+      return safe ? `<a href="${safe}" target="_blank" rel="noreferrer">` : "<a>";
+    }
+    return `<${t}>`;                             // any other allowed tag: no attributes
+  });
+  return s;
+}

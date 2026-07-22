@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Plus } from "lucide-react";
 
 /** Seed a starter mind-map so a new canvas isn't blank, then open it. */
@@ -27,6 +27,8 @@ export function NewFlow() {
     if (res.ok) { const f = await res.json(); router.push(`/flow/${f.id}`); }
     else setBusy(false);
   }
+  // right-click "New mind-map" action
+  useEffect(() => { const h = () => create(); window.addEventListener("phd-new-flow", h); return () => window.removeEventListener("phd-new-flow", h); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <button className="btn btn-accent" onClick={create} disabled={busy}>
       <Plus size={16} /> {busy ? "Creating…" : "New mind-map"}

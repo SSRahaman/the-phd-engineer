@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Brain, LayoutDashboard, Waypoints, KanbanSquare, FolderGit2, KeyRound } from "lucide-react";
+import { Brain, LayoutDashboard, Waypoints, KanbanSquare, FolderGit2, KeyRound, SquarePen, Zap } from "lucide-react";
 import "./globals.css";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { Toaster } from "@/components/Toaster";
+import { ActivityBell } from "@/components/ActivityBell";
+import { AppContextMenu } from "@/components/AppContextMenu";
 
 export const metadata: Metadata = {
   title: "The PhD Engineer",
@@ -14,6 +17,8 @@ const NAV = [
   { href: "/flow", label: "Mind-map", icon: Waypoints },
   { href: "/boards", label: "Boards", icon: KanbanSquare },
   { href: "/projects", label: "Projects", icon: FolderGit2 },
+  { href: "/raise", label: "Raise task/issue", icon: SquarePen },
+  { href: "/abbreviations", label: "Abbreviations", icon: Zap },
   { href: "/keys", label: "API keys", icon: KeyRound },
 ];
 
@@ -33,7 +38,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </Link>
               ))}
             </nav>
-            <div style={{ position: "absolute", bottom: "1rem", left: ".75rem", right: ".75rem" }}>
+            <div style={{ position: "absolute", bottom: "1rem", left: ".75rem", right: ".75rem", display: "grid", gap: 2 }}>
+              <ActivityBell />
               <ThemeToggle />
             </div>
           </aside>
@@ -41,6 +47,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             {children}
           </main>
         </div>
+        <Toaster />
+        <AppContextMenu />
       </body>
     </html>
   );

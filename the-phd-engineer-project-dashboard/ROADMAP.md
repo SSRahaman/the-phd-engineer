@@ -40,35 +40,73 @@ Verified (`npm run build` green + indexer smoke-tested on this codebase).
   dependency graph + 300 GB-scale indexing → Pass 4. (User's "example bubble image"
   reference asset: capture when provided.)
 
+## ✅ Built — Pass 3: Rich-text tasks & issues
+Verified (build green + sanitizer XSS-tested).
+- **`RichEditor`** (Tiptap StarterKit + Link + Placeholder) with a toolbar and the
+  **`$`-abbreviation menu** (ported from kflow: `$word` → menu, "None" first,
+  keyboard nav, dynamic `$now`/`$today`). Emits HTML.
+- **Abbreviation setup** — `/abbreviations` (`AbbrManager`) + DB table + REST
+  (upsert on key); shared client cache invalidated on edit.
+- **`RaiseItem`** — raise a task/issue in rich text; global `/raise` shows the
+  **searchable, auto-populated `ProjectPicker`**, in-project it's preset.
+- Rich-text bodies are **server-sanitized** (`lib/sanitize.ts`, allowlist) — script/
+  event-handler/img-onerror all stripped (verified). Rendered via `.phd-rich`.
+- Kanban stays AI-only; raised items are what the human hands Claude.
+
 ## ⏳ Pending — sequenced
 
-### Pass 3 — Rich-text tasks & issues
-- User **raises** a task or issue in **rich text** — port kflow's `RichEditor`
-  (Tiptap) + the **abbreviation / `$`-menu** setup from `kflow-next copy`.
-- Create form: **searchable, auto-populated project dropdown** (autocomplete over
-  the projects list).
-- (The kanban stays AI-only; raised items feed the AI, which organises the board.)
+## ✅ Built — Pass 4: Codebase indexer at scale + dependency graph
+Verified (build green + indexed this repo + smoke-tested).
+- **Real dependency graph** — `lib/depgraph.ts` parses imports (JS/TS/Py/Go),
+  resolves internal targets, and **aggregates to a compact feature-level graph**
+  (e.g. `app→lib ×60`) — the compression that makes a 300 GB repo graspable cheaply.
+- **Non-blocking background job** (`lib/indexJob.ts`) with phase + progress polling;
+  **incremental mtime cache** in the ObjectStore (fast re-index).
+- **Auto-generated dependency mind-map** flow, regenerated each index.
 
-### Pass 4 — Codebase indexer (the automation)
-- Walk a project's `rootPath` → directory tree + sizes + detected tech stack →
-  feeds the dir bubble, the feature↔dir map, and the dependency mind-map.
-- Designed to scale toward large (300 GB) codebases (bounded, incremental).
-- This is the automation that keeps feature↔dir refs current — never manual.
+## ✅ Built — mid-batch additions (2026-07-23)
+- **Custom toasts** (no native `alert`) + **animated tooltips** (`Toaster`/`Tooltip`).
+- **Live change notifications** — `lib/activity.ts` feed + `ActivityBell` (twinkle
+  ring + toast when the AI changes something while the UI is open).
+- **Per-module right-click** context menu (`AppContextMenu`).
+- **Human-friendly refs** — `#proj7` / `#task34` / `#bug34`, resolvable via
+  `/api/ref/{ref}` + `phd_resolve_ref`.
+- **AI working log** (project-wise, timestamped `11-Jan-2026 12:00 PM`, rich-text/
+  markdown, any language) — `log` tab + `phd_log`.
+- **Per-project SOP** — numbered steps with dir + skill refs, "read before touching
+  the code" — `sop` tab + `phd_add_sop`.
+- **Rich-text memory** rendered from **markdown** (`lib/markdown.ts`).
+- **Task/issue module picker** — raise against a project's module/dir (`dirRef`).
+- **Boards are add-only-by-AI** — manual "add board" removed (auto-created per project).
+- Skill rule added: *inject each section's purpose as you write it*.
 
-### Pass 5 — Files: MD viewer/store + Drive
-- **Markdown viewer + store** — render & keep `.md` docs.
-- **Drive** — port kflow's MinIO-backed file manager (folders, sharing, uploads,
-  path-guarded keys) onto the `ObjectStore` seam.
+### Pass 5 — Project assets & object-storage folders  *(next — new request)*
+- Per-project **AI philosophy**, **app logo**, **icons**, **assets**.
+- Default folders (**assets · icons · live codebase**) + **user-created folders**,
+  backed by the `ObjectStore` seam (local FS today; MinIO/GCS via the wizard).
+- Uploads path-guarded through `safeKey`; user-choice storage configuration.
 
-### Pass 6 — Git integration
-- Authenticated **GitHub + GitLab** connection: clone, push, pull, PR, merge,
-  version travel (back/forward). Per the product owner: "easy to push and pull".
+### Pass 6 — Framework / library cheatsheets  *(new request)*
+- For each detected framework / library / plugin, surface its **methods + a
+  cheatsheet, with the version used** (built on the indexer's tech detection + deps).
 
-### Pass 7 — Setup wizard + more backends
-- First-run UI wizard: choose DB (Postgres / MySQL / MariaDB / MongoDB) + object
-  store (MinIO / Google Cloud Storage), local **or** remote (Cloud SQL + Cloud
-  Storage); SSD relocation; **easy backup + restore**. Native Claude + GCP.
+### Pass 7 — Creative folder-structure visualization  *(new request)*
+- Beyond the dir bubble: an **AI-generated, creative** structure visualization tuned
+  to the project's understanding.
 
-### Pass 8 — Teacher mode + hosted multi-user auth
-- Teacher mode (teach an engineer or a non-programmer).
-- Real sessions replacing same-origin trust for hosted deployments.
+### Pass 8 — Documentation surface  *(new request; partly ongoing)*
+- Enforce **dir-wise `.md`** everywhere + an in-app **Documentation** section
+  (developer docs + **user documentation**).
+
+### Pass 9 — MD viewer/store + Drive
+- **Markdown viewer + store**; **Drive** file manager (port kflow) on `ObjectStore`.
+
+### Pass 10 — Git integration
+- Authenticated **GitHub + GitLab**: clone, push, pull, PR, merge, version travel.
+
+### Pass 11 — Setup wizard + more backends
+- First-run UI wizard: DB (Postgres/MySQL/MariaDB/MongoDB) + object store (MinIO/GCS),
+  local or remote (Cloud SQL + Cloud Storage); SSD relocation; backup/restore.
+
+### Pass 12 — Teacher mode + hosted multi-user auth
+- Teacher mode; real sessions replacing same-origin trust for hosted deployments.

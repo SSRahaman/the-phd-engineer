@@ -15,6 +15,11 @@ lock-step with these routes whenever one changes.
 | `projects/[id]/items/` · `items/[id]/` | tasks+issues: list · raise · set status · delete |
 | `projects/[id]/memory/` · `memory/[id]/` | project cloud memory: list · add · delete |
 | `projects/[id]/roadmap/` · `roadmap/[id]/` | roadmap: list · add · set status · delete |
+| `projects/[id]/log/` | AI/human working log: list · append (markdown, any language) |
+| `projects/[id]/sop/` · `sop/[id]/` | project SOP (read-before-code): list · add · delete |
+| `ref/[ref]/` | resolve `#proj7`/`#task34`/`#bug34` → entity |
+| `activity/` | live-change feed the UI polls (toasts + twinkle) |
+| `abbreviations/` · `abbreviations/[id]/` | `$`-menu expansions: list · upsert · delete |
 | `flows/` · `flows/[id]/` | list · create · get · replace · delete (scene validated on write) |
 | `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards) · delete |
 | `columns/` · `columns/[id]/` | create · rename · delete |

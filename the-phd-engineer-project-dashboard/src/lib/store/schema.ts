@@ -10,6 +10,7 @@
 export const SQLITE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS projects (
   id           TEXT PRIMARY KEY,
+  ref          TEXT,
   name         TEXT NOT NULL UNIQUE,
   slug         TEXT NOT NULL UNIQUE,
   root_path    TEXT,
@@ -24,6 +25,8 @@ CREATE TABLE IF NOT EXISTS projects (
   tech_json    TEXT NOT NULL DEFAULT '[]',
   tree_json    TEXT,
   features_json TEXT NOT NULL DEFAULT '[]',
+  dep_json     TEXT,
+  dep_flow_id  TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL
 );
@@ -72,15 +75,46 @@ CREATE INDEX IF NOT EXISTS idx_cards_column ON cards(column_id);
 -- Tasks + issues raised on a project.
 CREATE TABLE IF NOT EXISTS project_items (
   id         TEXT PRIMARY KEY,
+  ref        TEXT,                   -- 'task34' | 'bug34'
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   kind       TEXT NOT NULL,          -- 'task' | 'issue'
   status     TEXT NOT NULL,          -- 'open' | 'closed' | 'resolved'
   title      TEXT NOT NULL,
   body       TEXT,
+  dir_ref    TEXT,                   -- the module/dir/section the item concerns
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_items_project ON project_items(project_id);
+CREATE INDEX IF NOT EXISTS idx_items_ref ON project_items(ref);
+
+-- Sequential counters for human-friendly refs (#proj / #task / #bug).
+CREATE TABLE IF NOT EXISTS counters (
+  name TEXT PRIMARY KEY,
+  n    INTEGER NOT NULL
+);
+
+-- AI/human working log (project-wise, timestamped).
+CREATE TABLE IF NOT EXISTS project_log (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  actor      TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_log_project ON project_log(project_id);
+
+-- Project SOP — numbered steps to read before touching the code.
+CREATE TABLE IF NOT EXISTS project_sop (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  position   INTEGER NOT NULL,
+  text       TEXT NOT NULL,
+  dir_ref    TEXT,
+  skill_ref  TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sop_project ON project_sop(project_id);
 
 -- Durable per-project memory ("project cloud memory").
 CREATE TABLE IF NOT EXISTS project_memory (
@@ -103,6 +137,14 @@ CREATE TABLE IF NOT EXISTS project_roadmap (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_roadmap_project ON project_roadmap(project_id);
+
+-- Rich-editor $-menu abbreviations.
+CREATE TABLE IF NOT EXISTS abbreviations (
+  id         TEXT PRIMARY KEY,
+  key        TEXT NOT NULL UNIQUE,
+  value      TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 
 -- API keys: hash-only (never the raw key), unique so a hash lookup is O(1).
 CREATE TABLE IF NOT EXISTS api_keys (
@@ -133,4 +175,9 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE projects ADD COLUMN tech_json TEXT NOT NULL DEFAULT '[]'",
   "ALTER TABLE projects ADD COLUMN tree_json TEXT",
   "ALTER TABLE projects ADD COLUMN features_json TEXT NOT NULL DEFAULT '[]'",
+  "ALTER TABLE projects ADD COLUMN dep_json TEXT",
+  "ALTER TABLE projects ADD COLUMN dep_flow_id TEXT",
+  "ALTER TABLE projects ADD COLUMN ref TEXT",
+  "ALTER TABLE project_items ADD COLUMN ref TEXT",
+  "ALTER TABLE project_items ADD COLUMN dir_ref TEXT",
 ];

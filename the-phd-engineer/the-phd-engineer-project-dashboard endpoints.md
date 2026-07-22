@@ -43,9 +43,30 @@ All request/response bodies are JSON. IDs are opaque strings (nanoid).
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | GET | `/api/projects/{id}/items?kind=` | — | `ProjectItem[]` (kind = task\|issue) |
-| POST | `/api/projects/{id}/items` | `{ kind, title, body? }` | `ProjectItem` (201) — status starts `open` |
+| POST | `/api/projects/{id}/items` | `{ kind, title, body?, dirRef? }` | `ProjectItem` (201) — `body` is **rich-text HTML, server-sanitized**; `dirRef` = module/dir it concerns; status `open`; gets a **#ref** (`task34`/`bug34`) |
 | PATCH | `/api/items/{id}` | `{ status }` | `ProjectItem` (open\|closed\|resolved) |
 | DELETE | `/api/items/{id}` | — | `{ ok:true }` |
+
+`ProjectItem = { id, ref, projectId, kind, status, title, body, dirRef, createdAt, updatedAt }` — `ref` is `#task34`/`#bug34`.
+
+### Project AI/human working log
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/log` | — | `LogEntry[]` (newest first) |
+| POST | `/api/projects/{id}/log` | `{ action, actor? }` | `LogEntry` (201) — `action` is markdown/rich text (any language) |
+
+### Project SOP (read before touching the code)
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/sop` | — | `SopStep[]` (ordered → #1, #2, …) |
+| POST | `/api/projects/{id}/sop` | `{ text, dirRef?, skillRef? }` | `SopStep` (201) |
+| DELETE | `/api/sop/{id}` | — | `{ ok:true }` |
+
+### Refs & live activity
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/ref/{ref}` | — | `{ type, entity }` — resolve `#proj7`/`#task34`/`#bug34` (with or without `#`) |
+| GET | `/api/activity?since={id}` | — | `{ events, lastId }` — live-change feed the UI polls (toasts + twinkle). `since=0` returns just `lastId` |
 
 ### Project cloud memory
 | Method | Path | Body | Returns |
@@ -102,6 +123,16 @@ and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See 
 `Card = { id, columnId, title, body, tags[], position, createdAt, updatedAt }`.
 `tags` are feature tags — the same vocabulary the mind-map nodes use, so work links to files.
 
+### Abbreviations — the rich editor's `$`-menu expansions
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/abbreviations` | — | `Abbr[]` (open read) |
+| POST | `/api/abbreviations` | `{ key, value }` | `Abbr` (201) — **upsert on key** (unique) |
+| DELETE | `/api/abbreviations/{id}` | — | `{ ok:true }` |
+
+`Abbr = { id, key, value, createdAt }`. Built-in dynamic shortcuts `$now`/`$today`
+are computed client-side, not stored.
+
 ### API keys — the token the CLI / skill presents
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
@@ -142,9 +173,12 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_list_memory` | read | GET /api/projects/{id}/memory |
 | `phd_create_project` | write | POST /api/projects |
 | `phd_index_project` | write | POST /api/projects/{id}/index |
-| `phd_raise_item` | write | POST /api/projects/{id}/items |
+| `phd_raise_item` | write | POST /api/projects/{id}/items (body=rich text, dirRef, → #ref) |
 | `phd_set_item_status` | write | PATCH /api/items/{id} |
-| `phd_add_memory` | write | POST /api/projects/{id}/memory |
+| `phd_add_memory` | write | POST /api/projects/{id}/memory (markdown) |
 | `phd_add_roadmap` | write | POST /api/projects/{id}/roadmap |
+| `phd_resolve_ref` | read | GET /api/ref/{ref} (#proj/#task/#bug) |
+| `phd_list_log` · `phd_log` | read · write | GET/POST /api/projects/{id}/log |
+| `phd_list_sop` · `phd_add_sop` | read · write | GET/POST /api/projects/{id}/sop |
 
 _Status: REST built ✓. MCP server + npm install config: in progress this pass._

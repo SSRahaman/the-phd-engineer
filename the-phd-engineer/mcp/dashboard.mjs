@@ -41,7 +41,7 @@ const WRITE_ENABLED = process.env.PHD_MCP_WRITE === "1";
 const WRITE_TOOLS = new Set([
   "phd_create_flow", "phd_update_flow", "phd_create_board", "phd_add_card", "phd_move_card",
   "phd_create_project", "phd_index_project", "phd_raise_item", "phd_set_item_status",
-  "phd_add_memory", "phd_add_roadmap",
+  "phd_add_memory", "phd_add_roadmap", "phd_log", "phd_add_sop",
 ]);
 
 // The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
@@ -61,7 +61,10 @@ const READ_TOOLS = [
   { name: "phd_get_board", description: "Get a board with its columns and cards by id.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
   { name: "phd_get_project", description: "Get one project's full detail — metadata, tech stack, size, dir tree, and the auto feature↔dir map.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
   { name: "phd_list_items", description: "List a project's tasks + issues (optionally kind=task|issue).", inputSchema: { type: "object", properties: { projectId: { type: "string" }, kind: { type: "string", enum: ["task", "issue"] } }, required: ["projectId"] } },
-  { name: "phd_list_memory", description: "List a project's cloud-memory notes.", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_list_memory", description: "List a project's cloud-memory notes (markdown).", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_resolve_ref", description: "Resolve a human-friendly ref (#proj7 / #task34 / #bug34) to its entity.", inputSchema: { type: "object", properties: { ref: { type: "string" } }, required: ["ref"] } },
+  { name: "phd_list_log", description: "List a project's AI/human working-log entries (newest first).", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_list_sop", description: "List a project's SOP steps (read-before-touching-code checklist).", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
 ];
 const WRITE_TOOL_DEFS = [
   { name: "phd_create_flow", description: `Create a NEW mind-map / architecture diagram — e.g. map a codebase's connected file paths with feature tags so it's understandable at a glance. (write — needs PHD_MCP_WRITE=1)\n${SCENE_SPEC}`, inputSchema: { type: "object", properties: { title: { type: "string" }, kind: { type: "string", enum: ["mindmap", "architecture", "flow"] }, scene: { description: "the scene as a JSON object or string" }, projectId: { type: "string" } }, required: ["title", "scene"] } },
@@ -71,7 +74,9 @@ const WRITE_TOOL_DEFS = [
   { name: "phd_move_card", description: "Move a card to a column at a position (0 = top). (write)", inputSchema: { type: "object", properties: { id: { type: "string" }, toColumnId: { type: "string" }, toPosition: { type: "number" } }, required: ["id", "toColumnId"] } },
   { name: "phd_create_project", description: "Create a project (a codebase to manage). Auto-creates its board. Name must be unique; set rootPath to enable indexing. (write)", inputSchema: { type: "object", properties: { name: { type: "string" }, rootPath: { type: "string" } }, required: ["name"] } },
   { name: "phd_index_project", description: "Run the indexer on a project: walk its rootPath → size, tech stack, dir tree (bubble), feature↔dir map. This is the automation that keeps the map current — prefer it over hand-describing the structure. (write)", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
-  { name: "phd_raise_item", description: "Raise a task or issue on a project. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, kind: { type: "string", enum: ["task", "issue"] }, title: { type: "string" }, body: { type: "string" } }, required: ["projectId", "kind", "title"] } },
+  { name: "phd_raise_item", description: "Raise a task or issue on a project. body is rich text (markdown/HTML, sanitized). dirRef = the module/dir/section it concerns. Returns a #ref (task34 / bug34). (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, kind: { type: "string", enum: ["task", "issue"] }, title: { type: "string" }, body: { type: "string" }, dirRef: { type: "string" } }, required: ["projectId", "kind", "title"] } },
+  { name: "phd_log", description: "Append a working-log entry to a project (what you did). Rich text / markdown, any language. Do this as you work so the human sees your progress. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, action: { type: "string" }, actor: { type: "string" } }, required: ["projectId", "action"] } },
+  { name: "phd_add_sop", description: "Add a numbered SOP step to a project (read-before-touching-code). dirRef + skillRef point at the directory and skill it needs. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, text: { type: "string" }, dirRef: { type: "string" }, skillRef: { type: "string" } }, required: ["projectId", "text"] } },
   { name: "phd_set_item_status", description: "Set a task/issue status: open, closed, or resolved. (write)", inputSchema: { type: "object", properties: { id: { type: "string" }, status: { type: "string", enum: ["open", "closed", "resolved"] } }, required: ["id", "status"] } },
   { name: "phd_add_memory", description: "Add a durable note to a project's cloud memory (non-obvious facts to remember). (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, content: { type: "string" }, author: { type: "string" } }, required: ["projectId", "content"] } },
   { name: "phd_add_roadmap", description: "Add a roadmap / upcoming-feature item to a project. status = planned|in_progress|done. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, title: { type: "string" }, detail: { type: "string" }, status: { type: "string", enum: ["planned", "in_progress", "done"] } }, required: ["projectId", "title"] } },
@@ -107,9 +112,26 @@ async function call(name, args = {}) {
     case "phd_get_project": return api("GET", `/api/projects/${encodeURIComponent(args.id)}`);
     case "phd_list_items": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/items` + (args.kind ? `?kind=${args.kind}` : ""));
     case "phd_list_memory": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/memory`);
+    case "phd_resolve_ref": return api("GET", `/api/ref/${encodeURIComponent(String(args.ref).replace(/^#/, ""))}`);
+    case "phd_list_log": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/log`);
+    case "phd_list_sop": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/sop`);
+    case "phd_log": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/log`, { action: args.action, actor: args.actor || "ai" });
+    case "phd_add_sop": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/sop`, { text: args.text, dirRef: args.dirRef, skillRef: args.skillRef });
     case "phd_create_project": return api("POST", "/api/projects", { name: args.name, rootPath: args.rootPath });
-    case "phd_index_project": return api("POST", `/api/projects/${encodeURIComponent(args.id)}/index`);
-    case "phd_raise_item": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/items`, { kind: args.kind, title: args.title, body: args.body });
+    case "phd_index_project": {
+      // Indexing is a non-blocking job on the server; poll it to completion so the
+      // tool returns the final result synchronously to the model.
+      const pid = encodeURIComponent(args.id);
+      await api("POST", `/api/projects/${pid}/index`);
+      for (let i = 0; i < 240; i++) {
+        const job = JSON.parse(await api("GET", `/api/projects/${pid}/index`));
+        if (job.status === "done") return JSON.stringify(job.result || job);
+        if (job.status === "failed") throw new Error(job.error || "indexing failed");
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      return "indexing is still running — check GET /api/projects/{id}/index later.";
+    }
+    case "phd_raise_item": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/items`, { kind: args.kind, title: args.title, body: args.body, dirRef: args.dirRef });
     case "phd_set_item_status": return api("PATCH", `/api/items/${encodeURIComponent(args.id)}`, { status: args.status });
     case "phd_add_memory": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/memory`, { content: args.content, author: args.author });
     case "phd_add_roadmap": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/roadmap`, { title: args.title, detail: args.detail, status: args.status });

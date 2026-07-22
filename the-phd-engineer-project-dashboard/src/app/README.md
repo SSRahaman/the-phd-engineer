@@ -12,6 +12,8 @@ client components in `src/components`.
 | `/boards/[id]` | Read-only kanban (`BoardView`) | `getBoard` |
 | `/projects` | Project list + create (name unique) | `listProjects` |
 | `/projects/[id]` | Rich project "brain" (`ProjectView`) — overview, dir bubble, features, tasks, issues, memory, roadmap | `getProject` + items/memory/roadmap |
+| `/raise` | Raise a task/issue in rich text against any project (`RaiseItem` + searchable `ProjectPicker`) | — (client) |
+| `/abbreviations` | `$`-menu abbreviation setup (`AbbrManager`) | — (client) |
 | `/keys` | API-keys manager (`KeysManager`) | — (client fetches) |
 | `/api/*` | REST API | see [api/README.md](api/README.md) |
 
