@@ -19,6 +19,7 @@ data; these are the parts that need the browser.
 | `ActivityBell.tsx` | Polls `/api/activity`; toasts new events + **twinkles** a ring (live change notification). | Baseline `since=0` avoids replaying history. |
 | `AppContextMenu.tsx` | Custom **right-click** menu whose options adapt to the current module (path). Shift+right-click → native. | Navigation-first; some actions dispatch window events (`phd-reindex`, `phd-new-flow`). |
 | `ProjectPicker.tsx` | Searchable, auto-populated project dropdown. | Used by `RaiseItem`. |
+| `AssetsTab.tsx` | Project assets — folders (default assets/icons/live-codebase + custom), upload (SVG sanitized + PNG/images), set-logo, and module/section/option **icon configs**. | Bytes via the ObjectStore; SVG served sandboxed. Icon-assign uses a native `<select>` (polish: swap for the house dropdown). |
 | `NewFlow.tsx` · `NewProject.tsx` | Small create controls that POST to the REST API. `NewProject` surfaces the unique-name 409. | `NewBoard` exists but is unused — **boards are AI/auto-created**, no manual add. |
 | `ThemeToggle.tsx` | Light-default theme toggle; stamps `[data-theme]`, persists to localStorage. | — |
 

@@ -5,7 +5,7 @@ import { SQLITE_SCHEMA, SQLITE_MIGRATIONS } from "./schema";
 import type {
   DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, ApiKey, Abbr,
   ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
-  LogEntry, SopStep,
+  LogEntry, SopStep, AssetFolder, Asset, IconConfig,
 } from "./types";
 
 /**
@@ -34,6 +34,10 @@ const toProject = (r: Row): Project => ({
   gitlabUrl: (r.gitlab_url as string) ?? null,
   homepage: (r.homepage as string) ?? null,
   setupGuide: (r.setup_guide as string) ?? null,
+  aiPhilosophy: (r.ai_philosophy as string) ?? null,
+  uiPhilosophy: (r.ui_philosophy as string) ?? null,
+  brandColor: (r.brand_color as string) ?? null,
+  logoAssetId: (r.logo_asset_id as string) ?? null,
   sizeBytes: (r.size_bytes as number) ?? null,
   fileCount: (r.file_count as number) ?? null,
   indexedAt: (r.indexed_at as string) ?? null,
@@ -59,6 +63,12 @@ const toSop = (r: Row): SopStep => ({
   text: r.text as string, dirRef: (r.dir_ref as string) ?? null, skillRef: (r.skill_ref as string) ?? null,
   createdAt: r.created_at as string,
 });
+const toFolder = (r: Row): AssetFolder => ({ id: r.id as string, projectId: r.project_id as string, path: r.path as string, createdAt: r.created_at as string });
+const toAsset = (r: Row): Asset => ({
+  id: r.id as string, projectId: r.project_id as string, folder: r.folder as string, name: r.name as string,
+  key: r.object_key as string, contentType: r.content_type as string, size: r.size as number, createdAt: r.created_at as string,
+});
+const toIcon = (r: Row): IconConfig => ({ id: r.id as string, projectId: r.project_id as string, scope: r.scope as IconConfig["scope"], key: r.key as string, assetId: r.asset_id as string });
 const toMemory = (r: Row): MemoryEntry => ({
   id: r.id as string, projectId: r.project_id as string, content: r.content as string,
   author: r.author as string, createdAt: r.created_at as string,
@@ -153,6 +163,10 @@ export class SqliteStore implements DataStore {
     // >>> RULE (user directive): every project auto-gets a linked board so the
     // AI can start populating it immediately. Kept in this transaction path.
     this.createBoardFor(project.id, `${input.name} board`);
+    // Seed the default asset folders (user can add more later).
+    for (const p of ["assets", "icons", "live-codebase"]) {
+      this.db.prepare("INSERT OR IGNORE INTO project_folders (id,project_id,path,created_at) VALUES (?,?,?,?)").run(id(), project.id, p, now());
+    }
     return project;
   }
   /** Internal: seed a board + its three lanes for a project. */
@@ -165,17 +179,18 @@ export class SqliteStore implements DataStore {
         .run(id(), bid, t, i, null));
     return bid;
   }
-  async updateProject(pid: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide">>) {
+  async updateProject(pid: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor">>) {
     const cur = await this.getProject(pid);
     if (!cur) return null;
     const pick = <K extends keyof typeof patch>(k: K, fallback: Project[K & keyof Project]) =>
       patch[k] !== undefined ? patch[k] : fallback;
     this.db.prepare(
-      "UPDATE projects SET name=?, root_path=?, description=?, github_url=?, gitlab_url=?, homepage=?, setup_guide=?, updated_at=? WHERE id=?",
+      "UPDATE projects SET name=?, root_path=?, description=?, github_url=?, gitlab_url=?, homepage=?, setup_guide=?, ai_philosophy=?, ui_philosophy=?, brand_color=?, updated_at=? WHERE id=?",
     ).run(
       pick("name", cur.name), pick("rootPath", cur.rootPath), pick("description", cur.description),
       pick("githubUrl", cur.githubUrl), pick("gitlabUrl", cur.gitlabUrl), pick("homepage", cur.homepage),
-      pick("setupGuide", cur.setupGuide), now(), pid,
+      pick("setupGuide", cur.setupGuide), pick("aiPhilosophy", cur.aiPhilosophy),
+      pick("uiPhilosophy", cur.uiPhilosophy), pick("brandColor", cur.brandColor), now(), pid,
     );
     return this.getProject(pid);
   }
@@ -275,6 +290,45 @@ export class SqliteStore implements DataStore {
     return s;
   }
   async deleteSopStep(sid: string) { this.db.prepare("DELETE FROM project_sop WHERE id=?").run(sid); }
+
+  // ── asset folders ──
+  async listFolders(projectId: string) {
+    return (this.db.prepare("SELECT * FROM project_folders WHERE project_id=? ORDER BY path").all(projectId) as Row[]).map(toFolder);
+  }
+  async createFolder(input: { projectId: string; path: string }) {
+    const f: AssetFolder = { id: id(), projectId: input.projectId, path: input.path, createdAt: now() };
+    this.db.prepare("INSERT OR IGNORE INTO project_folders (id,project_id,path,created_at) VALUES (?,?,?,?)").run(f.id, f.projectId, f.path, f.createdAt);
+    return toFolder(this.db.prepare("SELECT * FROM project_folders WHERE project_id=? AND path=?").get(input.projectId, input.path) as Row);
+  }
+  async deleteFolder(fid: string) { this.db.prepare("DELETE FROM project_folders WHERE id=?").run(fid); }
+
+  // ── assets ──
+  async listAssets(projectId: string, folder?: string) {
+    const rows = folder
+      ? this.db.prepare("SELECT * FROM project_assets WHERE project_id=? AND folder=? ORDER BY created_at DESC").all(projectId, folder)
+      : this.db.prepare("SELECT * FROM project_assets WHERE project_id=? ORDER BY created_at DESC").all(projectId);
+    return (rows as Row[]).map(toAsset);
+  }
+  async getAsset(aid: string) { const r = this.db.prepare("SELECT * FROM project_assets WHERE id=?").get(aid) as Row | undefined; return r ? toAsset(r) : null; }
+  async createAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number }) {
+    const a: Asset = { id: id(), projectId: input.projectId, folder: input.folder, name: input.name, key: input.key, contentType: input.contentType, size: input.size, createdAt: now() };
+    this.db.prepare("INSERT INTO project_assets (id,project_id,folder,name,object_key,content_type,size,created_at) VALUES (?,?,?,?,?,?,?,?)")
+      .run(a.id, a.projectId, a.folder, a.name, a.key, a.contentType, a.size, a.createdAt);
+    return a;
+  }
+  async deleteAsset(aid: string) { this.db.prepare("DELETE FROM project_assets WHERE id=?").run(aid); }
+  async setProjectLogo(projectId: string, assetId: string | null) { this.db.prepare("UPDATE projects SET logo_asset_id=? WHERE id=?").run(assetId, projectId); }
+
+  // ── icon configs ──
+  async listIconConfig(projectId: string) {
+    return (this.db.prepare("SELECT * FROM project_icons WHERE project_id=? ORDER BY scope, key").all(projectId) as Row[]).map(toIcon);
+  }
+  async setIconConfig(input: { projectId: string; scope: IconConfig["scope"]; key: string; assetId: string }) {
+    this.db.prepare("INSERT INTO project_icons (id,project_id,scope,key,asset_id) VALUES (?,?,?,?,?) ON CONFLICT(project_id,scope,key) DO UPDATE SET asset_id=excluded.asset_id")
+      .run(id(), input.projectId, input.scope, input.key, input.assetId);
+    return toIcon(this.db.prepare("SELECT * FROM project_icons WHERE project_id=? AND scope=? AND key=?").get(input.projectId, input.scope, input.key) as Row);
+  }
+  async deleteIconConfig(iid: string) { this.db.prepare("DELETE FROM project_icons WHERE id=?").run(iid); }
 
   // ── flows ──
   async listFlows(projectId?: string) {

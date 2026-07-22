@@ -20,7 +20,8 @@ export default async function ProjectDetail({ params }: { params: Promise<{ id: 
     <div>
       <header style={{ display: "flex", alignItems: "center", gap: ".75rem", marginBottom: "1.25rem" }}>
         <Link href="/projects" className="btn btn-ghost"><ArrowLeft size={16} /></Link>
-        <h1 style={{ fontSize: "1.5rem", fontWeight: 700, display: "flex", alignItems: "baseline", gap: ".5rem" }}>
+        {project.logoAssetId && <img src={`/api/assets/${project.logoAssetId}`} alt="" style={{ width: 30, height: 30, borderRadius: 7, objectFit: "contain" }} />}
+        <h1 style={{ fontSize: "1.5rem", fontWeight: 700, display: "flex", alignItems: "baseline", gap: ".5rem", ...(project.brandColor ? { color: project.brandColor } : {}) }}>
           {project.ref && <span className="muted" style={{ fontFamily: "ui-monospace, monospace", fontSize: "1rem" }}>#{project.ref}</span>}
           {project.name}
         </h1>

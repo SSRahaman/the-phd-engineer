@@ -33,7 +33,7 @@ All request/response bodies are JSON. IDs are opaque strings (nanoid).
 | GET | `/api/projects` | — | `Project[]` |
 | POST | `/api/projects` | `{ name, rootPath? }` | `Project` (201) — **name is UNIQUE** (409 on collision); **auto-creates the project's board** |
 | GET | `/api/projects/{id}` | — | `Project` (full: metadata + indexed tech/tree/features) |
-| PATCH | `/api/projects/{id}` | subset of `{ name, rootPath, description, githubUrl, gitlabUrl, homepage, setupGuide }` | `Project` |
+| PATCH | `/api/projects/{id}` | subset of `{ name, rootPath, description, githubUrl, gitlabUrl, homepage, setupGuide, aiPhilosophy, uiPhilosophy, brandColor }` | `Project` — `aiPhilosophy`/`uiPhilosophy` are markdown; `brandColor` hex |
 | DELETE | `/api/projects/{id}` | — | `{ ok:true }` |
 | POST | `/api/projects/{id}/index` | — | `{ ok, sizeBytes, fileCount, tech, features, project }` — **runs the indexer** (walks rootPath → size, tech stack, dir tree, feature↔dir map). Automation; never hand-edit the map. |
 
@@ -123,6 +123,23 @@ and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See 
 `Card = { id, columnId, title, body, tags[], position, createdAt, updatedAt }`.
 `tags` are feature tags — the same vocabulary the mind-map nodes use, so work links to files.
 
+### Project assets, folders, logo & icons (object-storage backed)
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/folders` | — | `AssetFolder[]` (default: assets · icons · live-codebase) |
+| POST | `/api/projects/{id}/folders` | `{ path }` | `AssetFolder` (201) |
+| DELETE | `/api/folders/{id}` | — | `{ ok:true }` |
+| GET | `/api/projects/{id}/assets?folder=` | — | `Asset[]` |
+| POST | `/api/projects/{id}/assets?folder=&name=` | **raw file bytes** | `Asset` (201) — **SVG sanitized**; ≤10 MB; key path-guarded |
+| GET | `/api/assets/{id}` | — | the file bytes (SVG served **sandboxed** CSP + nosniff) |
+| DELETE | `/api/assets/{id}` | — | `{ ok:true }` (row + object) |
+| POST | `/api/projects/{id}/logo` | `{ assetId }` | `{ ok:true }` (null clears) |
+| GET | `/api/projects/{id}/icons` | — | `IconConfig[]` |
+| POST | `/api/projects/{id}/icons` | `{ scope, key, assetId }` | `IconConfig` (201) — scope = module\|section\|option; upsert on (scope,key) |
+| DELETE | `/api/icons/{id}` | — | `{ ok:true }` |
+
+`Asset = { id, projectId, folder, name, key, contentType, size, createdAt }`.
+
 ### Abbreviations — the rich editor's `$`-menu expansions
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
@@ -180,5 +197,8 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_resolve_ref` | read | GET /api/ref/{ref} (#proj/#task/#bug) |
 | `phd_list_log` · `phd_log` | read · write | GET/POST /api/projects/{id}/log |
 | `phd_list_sop` · `phd_add_sop` | read · write | GET/POST /api/projects/{id}/sop |
+| `phd_update_project` | write | PATCH /api/projects/{id} (meta + philosophies + brand) |
+| `phd_list_assets` · `phd_list_folders` | read | GET assets / folders |
+| `phd_add_folder` · `phd_set_icon` | write | POST folders / icons |
 
 _Status: REST built ✓. MCP server + npm install config: in progress this pass._

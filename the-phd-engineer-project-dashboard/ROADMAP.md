@@ -80,15 +80,18 @@ Verified (build green + indexed this repo + smoke-tested).
 - **Boards are add-only-by-AI** — manual "add board" removed (auto-created per project).
 - Skill rule added: *inject each section's purpose as you write it*.
 
-### Pass 5 — Project assets, icons & object-storage folders  *(next — new request)*
-- Per-project **AI philosophy**, **app logo**, **icons**, **assets**.
-- Default folders (**assets · icons · live codebase**) + **user-created folders**,
-  backed by the `ObjectStore` seam (local FS today; MinIO/GCS via the wizard).
-- Uploads path-guarded through `safeKey`; user-choice storage configuration.
-- **Icon configs — module-wise, section-wise, option-wise** (e.g. back / post / like),
-  with **SVG + PNG** support (sanitized SVG, served as images — cf. kflow's assets).
-- Default abbreviations `$prj`/`$mod`/`$sec`/`$dir` are seeded (done) — extend to
-  dynamic entity suggestion (typing `$prj` → live project picker) here.
+## ✅ Built — Pass 5: Project assets, icons, philosophies & object-storage folders
+Verified (build green + SVG-sanitize/serve + folders/logo/icons/philosophy smoke-tested).
+- Per-project **AI/project philosophy** + **UI philosophy** + **brand colour** (hex,
+  tints the page) + **logo**; philosophies render as markdown.
+- **Asset folders** (default assets · icons · live-codebase, auto-seeded) +
+  **user-created folders**, on the `ObjectStore` seam. **Upload** (raw bytes, ≤10 MB)
+  path-guarded via `safeKey`; **SVG sanitized** on store + served **sandboxed**.
+- **Icon configs** — module/section/option (back/post/like…) → an uploaded icon.
+- MCP: `phd_update_project` (incl. philosophies/brand), `phd_list_assets/folders`,
+  `phd_add_folder`, `phd_set_icon` (30 tools total).
+- _Polish deferred:_ icon-assign uses a native `<select>` (swap for the house
+  dropdown); dynamic `$prj/$mod` entity suggestion.
 
 ### Pass 6 — Framework / library cheatsheets  *(new request)*
 - For each detected framework / library / plugin, surface its **methods + a
@@ -107,6 +110,8 @@ Verified (build green + indexed this repo + smoke-tested).
 
 ### Pass 10 — Git integration
 - Authenticated **GitHub + GitLab**: clone, push, pull, PR, merge, version travel.
+- **On opening a project, scan its folder's git state vs the remote** (GitHub/GitLab)
+  and **alert if there are changes to pull/update** (new request).
 
 ### Pass 11 — Setup wizard + more backends
 - First-run UI wizard: DB (Postgres/MySQL/MariaDB/MongoDB) + object store (MinIO/GCS),

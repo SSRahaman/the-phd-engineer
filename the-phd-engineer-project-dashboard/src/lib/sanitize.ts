@@ -47,3 +47,19 @@ export function sanitizeHtml(html: unknown): string {
   });
   return s;
 }
+
+/**
+ * Sanitize an uploaded **SVG** before it is stored + served.
+ * >>> RESTRICTION: an SVG is active content — it can carry `<script>`, event
+ * handlers, and `<foreignObject>` (arbitrary HTML). Strip all of those here, AND
+ * serve the file with a sandbox CSP (see the asset route), never inline it into
+ * the page DOM. Defense in depth: scrub + sandbox.
+ */
+export function sanitizeSvg(svg: string): string {
+  if (typeof svg !== "string") return "";
+  let s = svg.replace(/<(script|foreignObject|iframe|object|embed|style)[\s\S]*?<\/\1>/gi, "");
+  s = s.replace(/<(script|foreignObject|iframe|object|embed|style|use)\b[^>]*\/?>/gi, "");
+  s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");                 // on* handlers
+  s = s.replace(/(href|xlink:href)\s*=\s*("\s*javascript:[^"]*"|'\s*javascript:[^']*'|javascript:[^\s>]*)/gi, ""); // js: urls
+  return s;
+}

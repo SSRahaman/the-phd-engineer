@@ -5,8 +5,10 @@ import {
   GitBranch, GitFork, Globe, RefreshCw, HardDrive, FileCode2, Waypoints, Boxes,
   ListTodo, Bug, Brain, Map, Plus, Trash2, Check, ExternalLink, ClipboardList, ScrollText, FolderTree,
 } from "lucide-react";
+import { Palette } from "lucide-react";
 import { DirBubble, humanBytes } from "./DirBubble";
 import { RaiseItem } from "./RaiseItem";
+import { AssetsTab } from "./AssetsTab";
 import { toast } from "./Toaster";
 import { renderMarkdown } from "@/lib/markdown";
 import { fmtTs } from "@/lib/fmt";
@@ -26,6 +28,7 @@ type DepGraph = { nodes: { feature: string; tag: string; files: number; size: nu
 interface Project {
   id: string; name: string; slug: string; rootPath: string | null; description: string | null;
   githubUrl: string | null; gitlabUrl: string | null; homepage: string | null; setupGuide: string | null;
+  aiPhilosophy: string | null; uiPhilosophy: string | null; brandColor: string | null; logoAssetId: string | null;
   sizeBytes: number | null; fileCount: number | null; indexedAt: string | null;
   techStack: Tech[]; dirTree: DirNode | null; features: Feature[]; depGraph: DepGraph; depFlowId: string | null;
 }
@@ -44,6 +47,7 @@ const TABS = [
   { id: "tasks", label: "Tasks", icon: ListTodo },
   { id: "issues", label: "Issues", icon: Bug },
   { id: "memory", label: "Memory", icon: Brain },
+  { id: "assets", label: "Assets", icon: Palette },
   { id: "roadmap", label: "Roadmap", icon: Map },
   { id: "log", label: "AI log", icon: ScrollText },
 ] as const;
@@ -109,6 +113,7 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
       {tab === "tasks" && <Items kind="task" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "issues" && <Items kind="issue" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "memory" && <MemoryTab projectId={p.id} memory={memory} setMemory={setMemory} />}
+      {tab === "assets" && <AssetsTab projectId={p.id} logoAssetId={p.logoAssetId} features={p.features} onLogo={(id) => setP({ ...p, logoAssetId: id })} />}
       {tab === "roadmap" && <RoadmapTab projectId={p.id} roadmap={roadmap} setRoadmap={setRoadmap} />}
       {tab === "log" && <LogTab log={log} />}
     </div>
@@ -117,7 +122,7 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
 
 function Overview({ p, setP, reindex, indexing }: { p: Project; setP: (p: Project) => void; reindex: () => void; indexing: boolean }) {
   const [edit, setEdit] = useState(false);
-  const [form, setForm] = useState({ rootPath: p.rootPath || "", githubUrl: p.githubUrl || "", gitlabUrl: p.gitlabUrl || "", homepage: p.homepage || "", description: p.description || "", setupGuide: p.setupGuide || "" });
+  const [form, setForm] = useState({ rootPath: p.rootPath || "", githubUrl: p.githubUrl || "", gitlabUrl: p.gitlabUrl || "", homepage: p.homepage || "", description: p.description || "", setupGuide: p.setupGuide || "", aiPhilosophy: p.aiPhilosophy || "", uiPhilosophy: p.uiPhilosophy || "", brandColor: p.brandColor || "" });
   async function save() {
     const res = await fetch(`/api/projects/${p.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(form) });
     if (res.ok) { setP(await res.json()); setEdit(false); }
@@ -137,7 +142,16 @@ function Overview({ p, setP, reindex, indexing }: { p: Project; setP: (p: Projec
             {([["rootPath", "Codebase root path (what the indexer walks)"], ["githubUrl", "GitHub URL"], ["gitlabUrl", "GitLab URL"], ["homepage", "Homepage"], ["description", "Description"]] as const).map(([k, ph]) => (
               <input key={k} className="input" placeholder={ph} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
             ))}
-            <textarea className="input" placeholder="How to set up (markdown)…" rows={4} value={form.setupGuide} onChange={(e) => setForm({ ...form, setupGuide: e.target.value })} />
+            <textarea className="input" placeholder="How to set up (markdown)…" rows={3} value={form.setupGuide} onChange={(e) => setForm({ ...form, setupGuide: e.target.value })} />
+            <label className="muted" style={{ fontSize: ".78rem", marginTop: ".2rem" }}>Project / AI philosophy (how the AI should work here — markdown)</label>
+            <textarea className="input" placeholder="e.g. Prefer deep modules. Never weaken the storage seam…" rows={3} value={form.aiPhilosophy} onChange={(e) => setForm({ ...form, aiPhilosophy: e.target.value })} />
+            <label className="muted" style={{ fontSize: ".78rem" }}>UI philosophy (look & feel — markdown)</label>
+            <textarea className="input" placeholder="e.g. Calm, minimalist, animated. Rounded cards…" rows={2} value={form.uiPhilosophy} onChange={(e) => setForm({ ...form, uiPhilosophy: e.target.value })} />
+            <label className="muted" style={{ fontSize: ".78rem", display: "flex", alignItems: "center", gap: ".5rem" }}>
+              Brand colour
+              <input type="color" value={form.brandColor || "#4f46e5"} onChange={(e) => setForm({ ...form, brandColor: e.target.value })} style={{ width: 40, height: 26, border: 0, background: "none", cursor: "pointer" }} />
+              <input className="input" style={{ width: 110, padding: ".3rem .5rem" }} placeholder="#4f46e5" value={form.brandColor} onChange={(e) => setForm({ ...form, brandColor: e.target.value })} />
+            </label>
             <button className="btn btn-accent" onClick={save} style={{ justifySelf: "start" }}><Check size={14} /> Save</button>
           </div>
         ) : (
@@ -172,6 +186,15 @@ function Overview({ p, setP, reindex, indexing }: { p: Project; setP: (p: Projec
         <div className="card" style={{ padding: "1rem", gridColumn: "1 / -1" }}>
           <strong>How to set up</strong>
           <pre style={{ whiteSpace: "pre-wrap", fontSize: ".82rem", marginTop: ".5rem", fontFamily: "ui-monospace, monospace", color: "var(--muted)" }}>{p.setupGuide}</pre>
+        </div>
+      )}
+
+      {(p.aiPhilosophy || p.uiPhilosophy || p.brandColor) && (
+        <div className="card" style={{ padding: "1rem", gridColumn: "1 / -1", borderLeft: p.brandColor ? `3px solid ${p.brandColor}` : undefined }}>
+          <strong>Philosophy</strong>
+          {p.brandColor && <div style={{ display: "flex", alignItems: "center", gap: ".5rem", marginTop: ".4rem", fontSize: ".82rem" }}><span style={{ width: 16, height: 16, borderRadius: 4, background: p.brandColor, border: "1px solid var(--line)" }} /> <code>{p.brandColor}</code> <span className="muted">brand colour</span></div>}
+          {p.aiPhilosophy && <div style={{ marginTop: ".6rem" }}><div className="muted" style={{ fontSize: ".74rem" }}>Project / AI</div><div className="phd-rich" style={{ fontSize: ".85rem" }} dangerouslySetInnerHTML={{ __html: renderMarkdown(p.aiPhilosophy) }} /></div>}
+          {p.uiPhilosophy && <div style={{ marginTop: ".6rem" }}><div className="muted" style={{ fontSize: ".74rem" }}>UI</div><div className="phd-rich" style={{ fontSize: ".85rem" }} dangerouslySetInnerHTML={{ __html: renderMarkdown(p.uiPhilosophy) }} /></div>}
         </div>
       )}
     </div>

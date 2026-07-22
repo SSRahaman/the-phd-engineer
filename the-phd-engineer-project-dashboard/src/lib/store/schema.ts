@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS projects (
   features_json TEXT NOT NULL DEFAULT '[]',
   dep_json     TEXT,
   dep_flow_id  TEXT,
+  ai_philosophy TEXT,
+  ui_philosophy TEXT,
+  brand_color  TEXT,
+  logo_asset_id TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL
 );
@@ -138,6 +142,40 @@ CREATE TABLE IF NOT EXISTS project_roadmap (
 );
 CREATE INDEX IF NOT EXISTS idx_roadmap_project ON project_roadmap(project_id);
 
+-- Asset folders (default: assets · icons · live-codebase; plus user-created).
+CREATE TABLE IF NOT EXISTS project_folders (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  path       TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(project_id, path)
+);
+CREATE INDEX IF NOT EXISTS idx_folders_project ON project_folders(project_id);
+
+-- Uploaded assets (logo, icons, images, files) — bytes live in the ObjectStore.
+CREATE TABLE IF NOT EXISTS project_assets (
+  id           TEXT PRIMARY KEY,
+  project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  folder       TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  object_key   TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  size         INTEGER NOT NULL,
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_assets_project ON project_assets(project_id);
+
+-- Icon configs: module/section/option → an uploaded icon.
+CREATE TABLE IF NOT EXISTS project_icons (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  scope      TEXT NOT NULL,   -- 'module' | 'section' | 'option'
+  key        TEXT NOT NULL,
+  asset_id   TEXT NOT NULL,
+  UNIQUE(project_id, scope, key)
+);
+CREATE INDEX IF NOT EXISTS idx_icons_project ON project_icons(project_id);
+
 -- Rich-editor $-menu abbreviations.
 CREATE TABLE IF NOT EXISTS abbreviations (
   id         TEXT PRIMARY KEY,
@@ -180,4 +218,8 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE projects ADD COLUMN ref TEXT",
   "ALTER TABLE project_items ADD COLUMN ref TEXT",
   "ALTER TABLE project_items ADD COLUMN dir_ref TEXT",
+  "ALTER TABLE projects ADD COLUMN ai_philosophy TEXT",
+  "ALTER TABLE projects ADD COLUMN logo_asset_id TEXT",
+  "ALTER TABLE projects ADD COLUMN ui_philosophy TEXT",
+  "ALTER TABLE projects ADD COLUMN brand_color TEXT",
 ];

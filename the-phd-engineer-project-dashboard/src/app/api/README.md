@@ -19,6 +19,10 @@ lock-step with these routes whenever one changes.
 | `projects/[id]/sop/` · `sop/[id]/` | project SOP (read-before-code): list · add · delete |
 | `ref/[ref]/` | resolve `#proj7`/`#task34`/`#bug34` → entity |
 | `activity/` | live-change feed the UI polls (toasts + twinkle) |
+| `projects/[id]/folders/` · `folders/[id]/` | asset folders: list · create · delete |
+| `projects/[id]/assets/` · `assets/[id]/` | assets: list · **upload** (SVG sanitized) · serve (sandboxed) · delete |
+| `projects/[id]/logo/` | set/clear the project logo |
+| `projects/[id]/icons/` · `icons/[id]/` | icon configs (module/section/option → asset) |
 | `abbreviations/` · `abbreviations/[id]/` | `$`-menu expansions: list · upsert · delete |
 | `flows/` · `flows/[id]/` | list · create · get · replace · delete (scene validated on write) |
 | `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards) · delete |

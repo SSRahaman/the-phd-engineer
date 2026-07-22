@@ -27,6 +27,14 @@ export interface Project {
   homepage: string | null;
   /** Markdown "how to set up" the project. */
   setupGuide: string | null;
+  /** The guiding AI/project philosophy (markdown) — how the AI should work here. */
+  aiPhilosophy: string | null;
+  /** The UI philosophy (markdown) — how this project's UI/brand should look & feel. */
+  uiPhilosophy: string | null;
+  /** The project's brand colour (hex, e.g. "#4f46e5") — tints its page. */
+  brandColor: string | null;
+  /** The asset id used as the project's logo (resolved to an image), or null. */
+  logoAssetId: string | null;
   // ── indexer-populated (auto, never hand-edited) ──
   sizeBytes: number | null;
   fileCount: number | null;
@@ -128,6 +136,31 @@ export interface SopStep {
   createdAt: string;
 }
 
+/** A folder in a project's asset store (default: assets · icons · live-codebase). */
+export interface AssetFolder { id: string; projectId: string; path: string; createdAt: string }
+/** An uploaded asset (logo, icon, image, file) held in the ObjectStore. */
+export interface Asset {
+  id: string;
+  projectId: string;
+  folder: string;       // the folder path it lives in
+  name: string;
+  key: string;          // object-store key (path-guarded)
+  contentType: string;
+  size: number;
+  createdAt: string;
+}
+/**
+ * An icon assignment: which uploaded icon stands for a given scope+key —
+ * module-wise, section-wise, or option-wise (e.g. option/back, option/like).
+ */
+export interface IconConfig {
+  id: string;
+  projectId: string;
+  scope: "module" | "section" | "option";
+  key: string;          // e.g. a module/section name, or "back" / "post" / "like"
+  assetId: string;
+}
+
 /** A visual scene: the file-path mind-map, an architecture diagram, or a flowchart. */
 export interface Flow {
   id: string;
@@ -212,7 +245,7 @@ export interface DataStore {
   getProject(id: string): Promise<Project | null>;
   /** Creating a project ALSO auto-creates its linked board (user directive). */
   createProject(input: { name: string; slug: string; rootPath?: string | null }): Promise<Project>;
-  updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide">>): Promise<Project | null>;
+  updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor">>): Promise<Project | null>;
   /** Persist what the indexer computed (size, tech, dir tree, features, dep graph) — automation, not hand-edits. */
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
   /** Record the id of the auto-generated dependency mind-map for this project. */
@@ -247,6 +280,21 @@ export interface DataStore {
   listSop(projectId: string): Promise<SopStep[]>;
   addSopStep(input: { projectId: string; text: string; dirRef?: string | null; skillRef?: string | null }): Promise<SopStep>;
   deleteSopStep(id: string): Promise<void>;
+
+  // asset folders + assets (object-storage backed)
+  listFolders(projectId: string): Promise<AssetFolder[]>;
+  createFolder(input: { projectId: string; path: string }): Promise<AssetFolder>;
+  deleteFolder(id: string): Promise<void>;
+  listAssets(projectId: string, folder?: string): Promise<Asset[]>;
+  getAsset(id: string): Promise<Asset | null>;
+  createAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number }): Promise<Asset>;
+  deleteAsset(id: string): Promise<void>;
+  setProjectLogo(projectId: string, assetId: string | null): Promise<void>;
+
+  // icon configs (module / section / option → an uploaded icon)
+  listIconConfig(projectId: string): Promise<IconConfig[]>;
+  setIconConfig(input: { projectId: string; scope: IconConfig["scope"]; key: string; assetId: string }): Promise<IconConfig>;
+  deleteIconConfig(id: string): Promise<void>;
 
   // flows (mind-maps / diagrams)
   listFlows(projectId?: string): Promise<Flow[]>;

@@ -42,6 +42,7 @@ const WRITE_TOOLS = new Set([
   "phd_create_flow", "phd_update_flow", "phd_create_board", "phd_add_card", "phd_move_card",
   "phd_create_project", "phd_index_project", "phd_raise_item", "phd_set_item_status",
   "phd_add_memory", "phd_add_roadmap", "phd_log", "phd_add_sop",
+  "phd_update_project", "phd_add_folder", "phd_set_icon",
 ]);
 
 // The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
@@ -65,6 +66,8 @@ const READ_TOOLS = [
   { name: "phd_resolve_ref", description: "Resolve a human-friendly ref (#proj7 / #task34 / #bug34) to its entity.", inputSchema: { type: "object", properties: { ref: { type: "string" } }, required: ["ref"] } },
   { name: "phd_list_log", description: "List a project's AI/human working-log entries (newest first).", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_list_sop", description: "List a project's SOP steps (read-before-touching-code checklist).", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_list_assets", description: "List a project's uploaded assets (logo/icons/images/files).", inputSchema: { type: "object", properties: { projectId: { type: "string" }, folder: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_list_folders", description: "List a project's asset folders (default assets/icons/live-codebase + custom).", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
 ];
 const WRITE_TOOL_DEFS = [
   { name: "phd_create_flow", description: `Create a NEW mind-map / architecture diagram — e.g. map a codebase's connected file paths with feature tags so it's understandable at a glance. (write — needs PHD_MCP_WRITE=1)\n${SCENE_SPEC}`, inputSchema: { type: "object", properties: { title: { type: "string" }, kind: { type: "string", enum: ["mindmap", "architecture", "flow"] }, scene: { description: "the scene as a JSON object or string" }, projectId: { type: "string" } }, required: ["title", "scene"] } },
@@ -80,6 +83,9 @@ const WRITE_TOOL_DEFS = [
   { name: "phd_set_item_status", description: "Set a task/issue status: open, closed, or resolved. (write)", inputSchema: { type: "object", properties: { id: { type: "string" }, status: { type: "string", enum: ["open", "closed", "resolved"] } }, required: ["id", "status"] } },
   { name: "phd_add_memory", description: "Add a durable note to a project's cloud memory (non-obvious facts to remember). (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, content: { type: "string" }, author: { type: "string" } }, required: ["projectId", "content"] } },
   { name: "phd_add_roadmap", description: "Add a roadmap / upcoming-feature item to a project. status = planned|in_progress|done. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, title: { type: "string" }, detail: { type: "string" }, status: { type: "string", enum: ["planned", "in_progress", "done"] } }, required: ["projectId", "title"] } },
+  { name: "phd_update_project", description: "Update a project's metadata: description, githubUrl, gitlabUrl, homepage, setupGuide, and its **aiPhilosophy** (how the AI should work here), **uiPhilosophy** (look & feel), **brandColor** (hex). (write)", inputSchema: { type: "object", properties: { id: { type: "string" }, description: { type: "string" }, githubUrl: { type: "string" }, gitlabUrl: { type: "string" }, homepage: { type: "string" }, setupGuide: { type: "string" }, aiPhilosophy: { type: "string" }, uiPhilosophy: { type: "string" }, brandColor: { type: "string" } }, required: ["id"] } },
+  { name: "phd_add_folder", description: "Create an asset folder in a project. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, path: { type: "string" } }, required: ["projectId", "path"] } },
+  { name: "phd_set_icon", description: "Assign an uploaded icon (assetId from phd_list_assets) to a scope+key — scope = module|section|option, key = a module/section name or an option like back/post/like. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, scope: { type: "string", enum: ["module", "section", "option"] }, key: { type: "string" }, assetId: { type: "string" } }, required: ["projectId", "scope", "key", "assetId"] } },
 ];
 const TOOLS = WRITE_ENABLED ? [...READ_TOOLS, ...WRITE_TOOL_DEFS] : READ_TOOLS;
 
@@ -117,6 +123,11 @@ async function call(name, args = {}) {
     case "phd_list_sop": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/sop`);
     case "phd_log": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/log`, { action: args.action, actor: args.actor || "ai" });
     case "phd_add_sop": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/sop`, { text: args.text, dirRef: args.dirRef, skillRef: args.skillRef });
+    case "phd_list_assets": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/assets` + (args.folder ? `?folder=${encodeURIComponent(args.folder)}` : ""));
+    case "phd_list_folders": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/folders`);
+    case "phd_update_project": return api("PATCH", `/api/projects/${encodeURIComponent(args.id)}`, { description: args.description, githubUrl: args.githubUrl, gitlabUrl: args.gitlabUrl, homepage: args.homepage, setupGuide: args.setupGuide, aiPhilosophy: args.aiPhilosophy, uiPhilosophy: args.uiPhilosophy, brandColor: args.brandColor });
+    case "phd_add_folder": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/folders`, { path: args.path });
+    case "phd_set_icon": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/icons`, { scope: args.scope, key: args.key, assetId: args.assetId });
     case "phd_create_project": return api("POST", "/api/projects", { name: args.name, rootPath: args.rootPath });
     case "phd_index_project": {
       // Indexing is a non-blocking job on the server; poll it to completion so the

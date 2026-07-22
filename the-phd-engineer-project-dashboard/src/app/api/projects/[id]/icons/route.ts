@@ -1,0 +1,22 @@
+import { getStore } from "@/lib/store";
+import { json, fail, guard, readJson } from "@/lib/api";
+
+type Ctx = { params: Promise<{ id: string }> };
+const SCOPES = ["module", "section", "option"] as const;
+
+/** List a project's icon configs (module/section/option → asset). */
+export async function GET(_req: Request, ctx: Ctx) {
+  const { id } = await ctx.params;
+  return json(await (await getStore()).listIconConfig(id));
+}
+
+/** Assign an icon. Body: { scope, key, assetId }. Upserts on (scope,key). */
+export async function POST(req: Request, ctx: Ctx) {
+  const denied = await guard(req); if (denied) return denied;
+  const { id } = await ctx.params;
+  const b = await readJson<{ scope?: string; key?: string; assetId?: string }>(req);
+  if (!SCOPES.includes(b.scope as typeof SCOPES[number])) return fail("scope must be module, section, or option");
+  if (!b.key || !b.assetId) return fail("key and assetId are required");
+  const ic = await (await getStore()).setIconConfig({ projectId: id, scope: b.scope as typeof SCOPES[number], key: b.key.slice(0, 80), assetId: b.assetId });
+  return json(ic, 201);
+}

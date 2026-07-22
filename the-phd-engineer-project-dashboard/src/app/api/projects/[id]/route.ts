@@ -16,7 +16,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const b = await readJson<Record<string, string>>(req);
   const patch: Record<string, string | null> = {};
-  for (const k of ["name", "rootPath", "description", "githubUrl", "gitlabUrl", "homepage", "setupGuide"]) {
+  for (const k of ["name", "rootPath", "description", "githubUrl", "gitlabUrl", "homepage", "setupGuide", "aiPhilosophy", "uiPhilosophy", "brandColor"]) {
     if (b[k] !== undefined) patch[k] = b[k] === "" ? null : String(b[k]).slice(0, 20000);
   }
   try {
