@@ -80,11 +80,15 @@ Verified (build green + indexed this repo + smoke-tested).
 - **Boards are add-only-by-AI** — manual "add board" removed (auto-created per project).
 - Skill rule added: *inject each section's purpose as you write it*.
 
-### Pass 5 — Project assets & object-storage folders  *(next — new request)*
+### Pass 5 — Project assets, icons & object-storage folders  *(next — new request)*
 - Per-project **AI philosophy**, **app logo**, **icons**, **assets**.
 - Default folders (**assets · icons · live codebase**) + **user-created folders**,
   backed by the `ObjectStore` seam (local FS today; MinIO/GCS via the wizard).
 - Uploads path-guarded through `safeKey`; user-choice storage configuration.
+- **Icon configs — module-wise, section-wise, option-wise** (e.g. back / post / like),
+  with **SVG + PNG** support (sanitized SVG, served as images — cf. kflow's assets).
+- Default abbreviations `$prj`/`$mod`/`$sec`/`$dir` are seeded (done) — extend to
+  dynamic entity suggestion (typing `$prj` → live project picker) here.
 
 ### Pass 6 — Framework / library cheatsheets  *(new request)*
 - For each detected framework / library / plugin, surface its **methods + a

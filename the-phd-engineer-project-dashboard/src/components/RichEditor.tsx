@@ -3,8 +3,10 @@ import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Link from "@tiptap/extension-link";
+import TaskList from "@tiptap/extension-task-list";
+import TaskItem from "@tiptap/extension-task-item";
 import { useEffect, useRef, useState } from "react";
-import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, Quote, Link2 } from "lucide-react";
+import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, ListChecks, Quote, Link2 } from "lucide-react";
 
 /*
   Rich-text editor (Tiptap) with the `$`-abbreviation menu — ported from kflow's
@@ -57,6 +59,8 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
       StarterKit.configure({ heading: { levels: [2, 3] } }),
       Placeholder.configure({ placeholder: placeholder || "Write…" }),
       Link.configure({ openOnClick: false, autolink: true, HTMLAttributes: { rel: "noreferrer", target: "_blank" } }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
     ],
     content: value || "",
     onUpdate: ({ editor }) => { onChange(editor.getHTML()); detect(editor); },
@@ -133,6 +137,7 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
         {btn(editor.isActive("heading", { level: 2 }), () => editor.chain().focus().toggleHeading({ level: 2 }).run(), Heading2, "Heading")}
         {btn(editor.isActive("bulletList"), () => editor.chain().focus().toggleBulletList().run(), List, "Bullet list")}
         {btn(editor.isActive("orderedList"), () => editor.chain().focus().toggleOrderedList().run(), ListOrdered, "Numbered list")}
+        {btn(editor.isActive("taskList"), () => editor.chain().focus().toggleTaskList().run(), ListChecks, "Checklist")}
         {btn(editor.isActive("blockquote"), () => editor.chain().focus().toggleBlockquote().run(), Quote, "Quote")}
         {btn(editor.isActive("link"), () => setLinkUrl(editor.getAttributes("link").href || ""), Link2, "Link")}
         <span className="muted" style={{ marginLeft: "auto", alignSelf: "center", fontSize: ".7rem", paddingRight: ".4rem" }}>type <code>$</code> for shortcuts</span>

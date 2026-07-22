@@ -13,6 +13,8 @@
 const ALLOWED = new Set([
   "p", "br", "strong", "b", "em", "i", "u", "s", "strike", "h1", "h2", "h3",
   "ul", "ol", "li", "code", "pre", "blockquote", "a", "hr", "span",
+  // task-list (checklist) subset — see the input special-case below
+  "label", "div", "input",
 ]);
 
 export function sanitizeHtml(html: unknown): string {
@@ -23,14 +25,25 @@ export function sanitizeHtml(html: unknown): string {
   s = s.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (m, tag: string, attrs: string) => {
     const t = tag.toLowerCase();
     if (!ALLOWED.has(t)) return "";              // disallowed tag → strip, keep inner text
-    if (m.startsWith("</")) return `</${t}>`;
+    if (m.startsWith("</")) return t === "input" ? "" : `</${t}>`;
     if (t === "a") {
       const href = /href\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs);
       const url = (href?.[2] ?? href?.[3] ?? "").trim();
       const safe = /^(https?:|mailto:|\/)/i.test(url) ? url.replace(/"/g, "&quot;") : "";
       return safe ? `<a href="${safe}" target="_blank" rel="noreferrer">` : "<a>";
     }
-    return `<${t}>`;                             // any other allowed tag: no attributes
+    // >>> RESTRICTION: the ONLY <input> that survives is a DISABLED checkbox (the
+    // read-only checklist tick) — no other input type, no other attributes.
+    if (t === "input") {
+      if (!/type\s*=\s*['"]?checkbox/i.test(attrs)) return "";
+      const checked = /(^|\s)checked(\s|=|>|$)/i.test(attrs) ? " checked" : "";
+      return `<input type="checkbox" disabled${checked}>`;
+    }
+    // Keep only inert data-type / data-checked so a task list still renders as one.
+    const keep: string[] = [];
+    const dt = /data-type\s*=\s*"([a-zA-Z]+)"/i.exec(attrs); if (dt) keep.push(`data-type="${dt[1]}"`);
+    const dc = /data-checked\s*=\s*"(true|false)"/i.exec(attrs); if (dc) keep.push(`data-checked="${dc[1]}"`);
+    return `<${t}${keep.length ? " " + keep.join(" ") : ""}>`;
   });
   return s;
 }

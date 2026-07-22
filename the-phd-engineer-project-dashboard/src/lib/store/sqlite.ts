@@ -110,6 +110,22 @@ export class SqliteStore implements DataStore {
     for (const sql of SQLITE_MIGRATIONS) {
       try { this.db.exec(sql); } catch { /* column already exists — fine */ }
     }
+    this.seedDefaultAbbreviations();
+  }
+
+  /**
+   * Seed the default `$`-menu abbreviations (prj/mod/sec/dir) ONCE, so the editor
+   * suggests them out of the box. Guarded by a `counters` flag so a user who
+   * deletes a default doesn't get it re-added on the next boot.
+   */
+  private seedDefaultAbbreviations() {
+    const seeded = this.db.prepare("SELECT n FROM counters WHERE name='abbr_seeded'").get();
+    if (seeded) return;
+    const defaults: [string, string][] = [["prj", "project"], ["mod", "module"], ["sec", "section"], ["dir", "dir"]];
+    for (const [k, v] of defaults) {
+      this.db.prepare("INSERT OR IGNORE INTO abbreviations (id,key,value,created_at) VALUES (?,?,?,?)").run(id(), k, v, now());
+    }
+    this.db.prepare("INSERT INTO counters (name,n) VALUES ('abbr_seeded',1)").run();
   }
   async ping() { this.db.prepare("SELECT 1").get(); }
 
