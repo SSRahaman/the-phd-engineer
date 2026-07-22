@@ -1,0 +1,21 @@
+import { getStore } from "@/lib/store";
+import { json, fail, guard, readJson } from "@/lib/api";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/** Rename a column. Body: { title }. */
+export async function PATCH(req: Request, ctx: Ctx) {
+  const denied = await guard(req); if (denied) return denied;
+  const { id } = await ctx.params;
+  const body = await readJson<{ title?: string }>(req);
+  if (!body.title) return fail("title is required");
+  await (await getStore()).renameColumn(id, body.title.slice(0, 120));
+  return json({ ok: true });
+}
+
+export async function DELETE(req: Request, ctx: Ctx) {
+  const denied = await guard(req); if (denied) return denied;
+  const { id } = await ctx.params;
+  await (await getStore()).deleteColumn(id);
+  return json({ ok: true });
+}

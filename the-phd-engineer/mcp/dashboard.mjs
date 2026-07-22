@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+/**
+ * the-phd-engineer — MCP server. A dependency-free stdio JSON-RPC 2.0 server that
+ * exposes the-phd-engineer-project-dashboard's REST API as Claude tools, so an
+ * agent can read and build mind-maps and boards. Works against a LOCAL or a
+ * HOSTED dashboard — it only needs the base URL + an API key.
+ *
+ * Config resolution (first match wins):
+ *   env PHD_DASHBOARD_URL + PHD_API_TOKEN
+ *   ~/.the-phd-engineer/config.json  { "dashboardUrl": "...", "apiToken": "..." }
+ *
+ * RESTRICTIONS: stdout is the JSON-RPC channel — logs go to stderr only. Writes
+ * are OFF unless PHD_MCP_WRITE=1. The API token is read from env/config and sent
+ * only to the configured dashboard over its own transport — never logged.
+ */
+import { createInterface } from "node:readline";
+import { readFileSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+
+const log = (...a) => process.stderr.write(a.join(" ") + "\n");
+
+function loadConfig() {
+  let url = process.env.PHD_DASHBOARD_URL || "";
+  let token = process.env.PHD_API_TOKEN || "";
+  const file = path.join(homedir(), ".the-phd-engineer", "config.json");
+  if ((!url || !token) && existsSync(file)) {
+    try {
+      const c = JSON.parse(readFileSync(file, "utf8"));
+      url = url || c.dashboardUrl || "";
+      token = token || c.apiToken || "";
+    } catch { /* ignore — fall through to the clear error below */ }
+  }
+  if (!url) throw new Error("no dashboard URL — set PHD_DASHBOARD_URL or run the skill's install prompt (writes ~/.the-phd-engineer/config.json).");
+  return { url: url.replace(/\/+$/, ""), token };
+}
+let CFG;
+const cfg = () => (CFG ??= loadConfig());
+
+const WRITE_ENABLED = process.env.PHD_MCP_WRITE === "1";
+const WRITE_TOOLS = new Set([
+  "phd_create_flow", "phd_update_flow", "phd_create_board", "phd_add_card", "phd_move_card",
+  "phd_create_project", "phd_index_project", "phd_raise_item", "phd_set_item_status",
+  "phd_add_memory", "phd_add_roadmap",
+]);
+
+// The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
+// >>> RULE: keep this in lock-step with that file when kinds/fields change.
+const SCENE_SPEC = `Scene format: {"els":[...]}. Each element: {id, kind, x, y, w, h, text?, stroke?, fill?, path?, tag?}.
+MIND-MAP use: each node is a file/module — text = short label, path = repo-relative file path (e.g. "src/lib/store/sqlite.ts"), tag = feature tag (e.g. "storage"). A dependency is an arrow whose from & to are two node ids (auto-routed).
+Shape kinds: rect, ellipse, diamond, hexagon, cylinder(database), sticky, text, and arrow/line (from+to). anim:true = animated dashes.
+Layout: y grows downward; boxes ~200 wide, ~90 tall; leave 120px gaps.
+Example: {"els":[{"id":"a","kind":"rect","x":0,"y":0,"w":200,"h":90,"text":"SqliteStore","path":"src/lib/store/sqlite.ts","tag":"storage"},{"id":"b","kind":"cylinder","x":0,"y":220,"w":200,"h":100,"text":"phd.db","tag":"storage"},{"id":"e1","kind":"arrow","from":"a","to":"b","anim":true}]}`;
+
+const READ_TOOLS = [
+  { name: "phd_health", description: "Check the dashboard is reachable and see which storage backends are live.", inputSchema: { type: "object", properties: {} } },
+  { name: "phd_list_projects", description: "List the codebases (projects) the user manages.", inputSchema: { type: "object", properties: {} } },
+  { name: "phd_list_flows", description: "List the user's mind-maps / architecture diagrams (id, title, kind, element count).", inputSchema: { type: "object", properties: { projectId: { type: "string" } } } },
+  { name: "phd_get_flow", description: "Get one mind-map's full scene JSON by id (read before extending it).", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+  { name: "phd_list_boards", description: "List the user's kanban boards.", inputSchema: { type: "object", properties: { projectId: { type: "string" } } } },
+  { name: "phd_get_board", description: "Get a board with its columns and cards by id.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+  { name: "phd_get_project", description: "Get one project's full detail — metadata, tech stack, size, dir tree, and the auto feature↔dir map.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+  { name: "phd_list_items", description: "List a project's tasks + issues (optionally kind=task|issue).", inputSchema: { type: "object", properties: { projectId: { type: "string" }, kind: { type: "string", enum: ["task", "issue"] } }, required: ["projectId"] } },
+  { name: "phd_list_memory", description: "List a project's cloud-memory notes.", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+];
+const WRITE_TOOL_DEFS = [
+  { name: "phd_create_flow", description: `Create a NEW mind-map / architecture diagram — e.g. map a codebase's connected file paths with feature tags so it's understandable at a glance. (write — needs PHD_MCP_WRITE=1)\n${SCENE_SPEC}`, inputSchema: { type: "object", properties: { title: { type: "string" }, kind: { type: "string", enum: ["mindmap", "architecture", "flow"] }, scene: { description: "the scene as a JSON object or string" }, projectId: { type: "string" } }, required: ["title", "scene"] } },
+  { name: "phd_update_flow", description: "Replace an existing mind-map's scene (same format as phd_create_flow). Read it first with phd_get_flow to extend it. (write)", inputSchema: { type: "object", properties: { id: { type: "string" }, scene: { description: "the full new scene" } }, required: ["id", "scene"] } },
+  { name: "phd_create_board", description: "Create a kanban board (seeded with To do / In progress / Done). (write)", inputSchema: { type: "object", properties: { title: { type: "string" }, projectId: { type: "string" } }, required: ["title"] } },
+  { name: "phd_add_card", description: "Add a card to a board column. Use phd_get_board to find a columnId. tags are feature tags. (write)", inputSchema: { type: "object", properties: { columnId: { type: "string" }, title: { type: "string" }, body: { type: "string" }, tags: { type: "array", items: { type: "string" } } }, required: ["columnId", "title"] } },
+  { name: "phd_move_card", description: "Move a card to a column at a position (0 = top). (write)", inputSchema: { type: "object", properties: { id: { type: "string" }, toColumnId: { type: "string" }, toPosition: { type: "number" } }, required: ["id", "toColumnId"] } },
+  { name: "phd_create_project", description: "Create a project (a codebase to manage). Auto-creates its board. Name must be unique; set rootPath to enable indexing. (write)", inputSchema: { type: "object", properties: { name: { type: "string" }, rootPath: { type: "string" } }, required: ["name"] } },
+  { name: "phd_index_project", description: "Run the indexer on a project: walk its rootPath → size, tech stack, dir tree (bubble), feature↔dir map. This is the automation that keeps the map current — prefer it over hand-describing the structure. (write)", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+  { name: "phd_raise_item", description: "Raise a task or issue on a project. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, kind: { type: "string", enum: ["task", "issue"] }, title: { type: "string" }, body: { type: "string" } }, required: ["projectId", "kind", "title"] } },
+  { name: "phd_set_item_status", description: "Set a task/issue status: open, closed, or resolved. (write)", inputSchema: { type: "object", properties: { id: { type: "string" }, status: { type: "string", enum: ["open", "closed", "resolved"] } }, required: ["id", "status"] } },
+  { name: "phd_add_memory", description: "Add a durable note to a project's cloud memory (non-obvious facts to remember). (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, content: { type: "string" }, author: { type: "string" } }, required: ["projectId", "content"] } },
+  { name: "phd_add_roadmap", description: "Add a roadmap / upcoming-feature item to a project. status = planned|in_progress|done. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, title: { type: "string" }, detail: { type: "string" }, status: { type: "string", enum: ["planned", "in_progress", "done"] } }, required: ["projectId", "title"] } },
+];
+const TOOLS = WRITE_ENABLED ? [...READ_TOOLS, ...WRITE_TOOL_DEFS] : READ_TOOLS;
+
+async function api(method, endpoint, body) {
+  const { url, token } = cfg();
+  const res = await fetch(url + endpoint, {
+    method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`dashboard ${method} ${endpoint} → ${res.status}: ${text.slice(0, 300)}`);
+  return text;
+}
+
+async function call(name, args = {}) {
+  if (WRITE_TOOLS.has(name) && !WRITE_ENABLED) throw new Error("Writes are disabled. Restart this MCP server with PHD_MCP_WRITE=1 to allow creating mind-maps/boards.");
+  switch (name) {
+    case "phd_health": return api("GET", "/api/health");
+    case "phd_list_projects": return api("GET", "/api/projects");
+    case "phd_list_flows": return api("GET", "/api/flows" + (args.projectId ? `?projectId=${encodeURIComponent(args.projectId)}` : ""));
+    case "phd_get_flow": return api("GET", `/api/flows/${encodeURIComponent(args.id)}`);
+    case "phd_list_boards": return api("GET", "/api/boards" + (args.projectId ? `?projectId=${encodeURIComponent(args.projectId)}` : ""));
+    case "phd_get_board": return api("GET", `/api/boards/${encodeURIComponent(args.id)}`);
+    case "phd_create_flow": return api("POST", "/api/flows", { title: args.title, kind: args.kind || "mindmap", scene: args.scene, projectId: args.projectId });
+    case "phd_update_flow": return api("PUT", `/api/flows/${encodeURIComponent(args.id)}`, { scene: args.scene });
+    case "phd_create_board": return api("POST", "/api/boards", { title: args.title, projectId: args.projectId });
+    case "phd_add_card": return api("POST", "/api/cards", { columnId: args.columnId, title: args.title, body: args.body, tags: args.tags });
+    case "phd_move_card": return api("PATCH", `/api/cards/${encodeURIComponent(args.id)}`, { toColumnId: args.toColumnId, toPosition: args.toPosition ?? 0 });
+    case "phd_get_project": return api("GET", `/api/projects/${encodeURIComponent(args.id)}`);
+    case "phd_list_items": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/items` + (args.kind ? `?kind=${args.kind}` : ""));
+    case "phd_list_memory": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/memory`);
+    case "phd_create_project": return api("POST", "/api/projects", { name: args.name, rootPath: args.rootPath });
+    case "phd_index_project": return api("POST", `/api/projects/${encodeURIComponent(args.id)}/index`);
+    case "phd_raise_item": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/items`, { kind: args.kind, title: args.title, body: args.body });
+    case "phd_set_item_status": return api("PATCH", `/api/items/${encodeURIComponent(args.id)}`, { status: args.status });
+    case "phd_add_memory": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/memory`, { content: args.content, author: args.author });
+    case "phd_add_roadmap": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/roadmap`, { title: args.title, detail: args.detail, status: args.status });
+    default: throw new Error(`Unknown tool: ${name}`);
+  }
+}
+
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+
+async function handle(msg) {
+  const { id, method, params } = msg;
+  try {
+    if (method === "initialize") return send({ jsonrpc: "2.0", id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "the-phd-engineer", version: "0.1.0" } } });
+    if (method === "notifications/initialized") return;
+    if (method === "tools/list") return send({ jsonrpc: "2.0", id, result: { tools: TOOLS } });
+    if (method === "tools/call") {
+      const text = await call(params.name, params.arguments || {});
+      return send({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } });
+    }
+    if (id !== undefined) send({ jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } });
+  } catch (e) {
+    log("error:", e.message);
+    if (id !== undefined) send({ jsonrpc: "2.0", id, error: { code: -32000, message: e.message } });
+  }
+}
+
+const rl = createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const s = line.trim();
+  if (!s) return;
+  let msg; try { msg = JSON.parse(s); } catch { return; }
+  handle(msg);
+});
+log("the-phd-engineer MCP server ready");

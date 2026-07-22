@@ -1,0 +1,22 @@
+# `src/app/` — App Router (pages + API)
+
+Server Components fetch from `lib/store` and render; interactive pieces are the
+client components in `src/components`.
+
+| Route | Page | Reads |
+|-------|------|-------|
+| `/` | Dashboard home — tiles + storage status | projects, flows, boards |
+| `/flow` | Mind-map list + New | `listFlows` |
+| `/flow/[id]` | Full-screen `FlowCanvas` | `getFlow` |
+| `/boards` | Board list + New | `listBoards` |
+| `/boards/[id]` | Read-only kanban (`BoardView`) | `getBoard` |
+| `/projects` | Project list + create (name unique) | `listProjects` |
+| `/projects/[id]` | Rich project "brain" (`ProjectView`) — overview, dir bubble, features, tasks, issues, memory, roadmap | `getProject` + items/memory/roadmap |
+| `/keys` | API-keys manager (`KeysManager`) | — (client fetches) |
+| `/api/*` | REST API | see [api/README.md](api/README.md) |
+
+- `layout.tsx` — sidebar nav + `ThemeToggle`; `globals.css` — the design system
+  (light-default tokens; no-emoji + borderless-input house rules).
+- Pages are `force-dynamic` (data is per-request).
+
+Planned routes (see `ROADMAP.md`): `/docs` (MD viewer), `/drive`.

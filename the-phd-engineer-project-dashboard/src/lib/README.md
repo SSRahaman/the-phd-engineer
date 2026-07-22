@@ -1,0 +1,23 @@
+# `src/lib/` — server-only core
+
+Server-only modules (config, storage, auth, API helpers). None may be imported into
+a Client Component — that would leak secrets into the browser bundle. Data flows one
+way: Server Component → `lib/store` → backend; mutations: Client → Route Handler →
+`lib/store`.
+
+| File / dir | Role | Doc |
+|------|------|-----|
+| `config.ts` | Loads `phd.config.json`; `publicConfig()` is the only shape allowed to reach the browser (backend names + has-secret flags, never a secret). `dataPath()` resolves the SSD-relocatable data dir. | this file |
+| `store/` | The persistence seam — `DataStore`/`ObjectStore` + adapters. | [store/README.md](store/README.md) |
+| `flow/` | The mind-map scene model + validator. | [flow/README.md](flow/README.md) |
+| `apiKeys.ts` | Mint (raw shown once) + verify API keys. Stores SHA-256 hash only; constant-time compare for the bootstrap token. | this file |
+| `api.ts` | Route-handler helpers: `json`/`fail`/`readJson` + the async `guard()` (same-origin UI trusted; external callers need a key). | this file |
+| `indexer.ts` | **The codebase automation** — `indexProject(rootPath)` walks a project's tree → size, tech stack, dir tree (bubble data), and the **feature↔dir map**. Bounded (skips build/vendor dirs, caps files/depth). Its output is what `saveProjectIndex` persists. **`>>> RULE`: the feature↔dir map is produced here, never hand-edited by the AI** — re-index to refresh it; a repo's own `.phd-features.json` wins. | this file |
+
+## Secrets rules (`>>> RESTRICTION`)
+
+- Secrets (DB password, object-store keys, API token) live only in `phd.config.json`
+  (written chmod 600) — never logged, never returned by an API, never in
+  `publicConfig()`.
+- API keys: only the hash is persisted; the raw key is shown once at creation and is
+  unrecoverable after.

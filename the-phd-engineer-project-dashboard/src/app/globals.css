@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+/*
+  Design system — calm, minimalist, paper-like (echoing kflow's house feel).
+  >>> RULE: light is the default, dark is opt-in via [data-theme="dark"]. Never
+  Unicode emoji in UI chrome — use lucide icons. Tokens are the single source of
+  truth; components read var(--ink) etc.
+*/
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --sunken: #f0f0ee;
+  --ink: #1a1a17;
+  --muted: #6b6b66;
+  --line: #e6e6e2;
+  --accent: #4f46e5;
+  --accent-ink: #ffffff;
+  --ok: #16a34a;
+  --warn: #d97706;
+  --danger: #dc2626;
+  --radius: 12px;
+  --shadow: 0 1px 2px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.04);
+}
+[data-theme="dark"] {
+  --bg: #0f0f11;
+  --surface: #17171a;
+  --sunken: #202024;
+  --ink: #ececec;
+  --muted: #9a9aa0;
+  --line: #2a2a30;
+  --accent: #7c74ff;
+  --accent-ink: #0f0f11;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3);
+}
+
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.btn {
+  display: inline-flex; align-items: center; gap: .45rem;
+  padding: .5rem .85rem; border-radius: 10px;
+  background: var(--sunken); color: var(--ink);
+  border: 1px solid var(--line); font-weight: 550; font-size: .875rem;
+  cursor: pointer; transition: transform .12s ease, background .12s ease, box-shadow .12s ease;
+}
+.btn:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.btn-accent { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn-ghost { background: transparent; border-color: transparent; }
+/* >>> RULE: inputs are borderless and LIFT on focus — never a border/ring/outline. */
+.input {
+  width: 100%; padding: .55rem .7rem; border-radius: 10px; border: 0;
+  background: var(--sunken); color: var(--ink); font-size: .9rem;
+  outline: none; transition: box-shadow .12s ease, background .12s ease;
+}
+.input:focus { background: var(--surface); box-shadow: var(--shadow); }
+.chip {
+  display: inline-flex; align-items: center; gap: .3rem;
+  padding: .12rem .5rem; border-radius: 999px; font-size: .72rem; font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent);
+}
+.muted { color: var(--muted); }
+a { color: inherit; text-decoration: none; }
+
+.spin { animation: phd-spin 0.9s linear infinite; }
+@keyframes phd-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .input { transition: none; }
+  .spin { animation: none; }
+}

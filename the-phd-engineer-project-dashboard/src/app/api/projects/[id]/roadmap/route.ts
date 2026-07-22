@@ -1,0 +1,22 @@
+import { getStore } from "@/lib/store";
+import { json, fail, guard, readJson } from "@/lib/api";
+
+type Ctx = { params: Promise<{ id: string }> };
+const STATUS = ["planned", "in_progress", "done"] as const;
+
+/** List a project's roadmap / planning / upcoming items. */
+export async function GET(_req: Request, ctx: Ctx) {
+  const { id } = await ctx.params;
+  return json(await (await getStore()).listRoadmap(id));
+}
+
+/** Add a roadmap item. Body: { title, detail?, status? }. */
+export async function POST(req: Request, ctx: Ctx) {
+  const denied = await guard(req); if (denied) return denied;
+  const { id } = await ctx.params;
+  const b = await readJson<{ title?: string; detail?: string; status?: string }>(req);
+  if (!b.title) return fail("title is required");
+  const status = STATUS.includes(b.status as typeof STATUS[number]) ? b.status as typeof STATUS[number] : "planned";
+  const r = await (await getStore()).addRoadmapItem({ projectId: id, title: b.title.slice(0, 300), detail: b.detail ?? null, status });
+  return json(r, 201);
+}

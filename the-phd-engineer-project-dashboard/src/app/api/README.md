@@ -1,0 +1,30 @@
+# `src/app/api/` — REST API (Route Handlers)
+
+The ONE surface the `the-phd-engineer` skill + its MCP server talk to (local or
+hosted). Every mutating route calls `await guard(req)` (auth) and validates its body.
+
+**The full endpoint contract is the living doc in the skill:**
+`the-phd-engineer/the-phd-engineer-project-dashboard endpoints.md` — keep it in
+lock-step with these routes whenever one changes.
+
+| Route dir | Endpoints |
+|-----------|-----------|
+| `health/` | GET — reachability + live backends |
+| `projects/` · `projects/[id]/` | list · create (unique name, auto-board) · get · update · delete |
+| `projects/[id]/index/` | POST — run the indexer (size, tech, dir tree, feature↔dir map) |
+| `projects/[id]/items/` · `items/[id]/` | tasks+issues: list · raise · set status · delete |
+| `projects/[id]/memory/` · `memory/[id]/` | project cloud memory: list · add · delete |
+| `projects/[id]/roadmap/` · `roadmap/[id]/` | roadmap: list · add · set status · delete |
+| `flows/` · `flows/[id]/` | list · create · get · replace · delete (scene validated on write) |
+| `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards) · delete |
+| `columns/` · `columns/[id]/` | create · rename · delete |
+| `cards/` · `cards/[id]/` | create · edit **or** move · delete |
+| `keys/` · `keys/[id]/` | list · mint (raw shown once) · revoke |
+
+## Auth model (`>>> RESTRICTION`)
+
+`guard()` allows a same-origin browser request (the dashboard's own UI, trusted
+because the owner is at the machine) OR a valid API key on external callers
+(CLI/MCP). This is the LOCAL-first posture — a hosted/multi-user deployment must
+enable real sessions (the later auth pass) so a spoofed `Sec-Fetch-Site` header
+can't substitute for a signed-in owner.

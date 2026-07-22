@@ -1,0 +1,317 @@
+import "server-only";
+import { DatabaseSync } from "node:sqlite";
+import { nanoid } from "nanoid";
+import { SQLITE_SCHEMA, SQLITE_MIGRATIONS } from "./schema";
+import type {
+  DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, ApiKey,
+  ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef,
+} from "./types";
+
+/**
+ * SQLite adapter — the portable, zero-setup default backend.
+ *
+ * >>> WHY node:sqlite: it ships inside Node (22+), so there is NO native build
+ * (better-sqlite3's node-gyp step) to break a layman install. The db is a single
+ * file under the data dir, which may be relocated to an SSD, and "backup" is just
+ * copying that file. DatabaseSync is synchronous; the DataStore interface is
+ * async so the future pg / mongo adapters fit the same seam — we just resolve.
+ */
+
+const now = () => new Date().toISOString();
+const id = () => nanoid(12);
+
+type Row = Record<string, unknown>;
+const jparse = <T,>(raw: unknown, fallback: T): T => {
+  if (typeof raw !== "string") return fallback;
+  try { return JSON.parse(raw) as T; } catch { return fallback; }
+};
+const toProject = (r: Row): Project => ({
+  id: r.id as string, name: r.name as string, slug: r.slug as string,
+  rootPath: (r.root_path as string) ?? null,
+  description: (r.description as string) ?? null,
+  githubUrl: (r.github_url as string) ?? null,
+  gitlabUrl: (r.gitlab_url as string) ?? null,
+  homepage: (r.homepage as string) ?? null,
+  setupGuide: (r.setup_guide as string) ?? null,
+  sizeBytes: (r.size_bytes as number) ?? null,
+  fileCount: (r.file_count as number) ?? null,
+  indexedAt: (r.indexed_at as string) ?? null,
+  techStack: jparse<TechEntry[]>(r.tech_json, []),
+  dirTree: jparse<DirNode | null>(r.tree_json, null),
+  features: jparse<FeatureRef[]>(r.features_json, []),
+  createdAt: r.created_at as string, updatedAt: r.updated_at as string,
+});
+const toItem = (r: Row): ProjectItem => ({
+  id: r.id as string, projectId: r.project_id as string, kind: r.kind as ProjectItem["kind"],
+  status: r.status as ProjectItem["status"], title: r.title as string, body: (r.body as string) ?? null,
+  createdAt: r.created_at as string, updatedAt: r.updated_at as string,
+});
+const toMemory = (r: Row): MemoryEntry => ({
+  id: r.id as string, projectId: r.project_id as string, content: r.content as string,
+  author: r.author as string, createdAt: r.created_at as string,
+});
+const toRoadmap = (r: Row): RoadmapItem => ({
+  id: r.id as string, projectId: r.project_id as string, title: r.title as string,
+  detail: (r.detail as string) ?? null, status: r.status as RoadmapItem["status"],
+  position: r.position as number, createdAt: r.created_at as string,
+});
+const toFlow = (r: Row): Flow => ({
+  id: r.id as string, projectId: (r.project_id as string) ?? null,
+  title: r.title as string, kind: r.kind as FlowKind, scene: r.scene as string,
+  createdAt: r.created_at as string, updatedAt: r.updated_at as string,
+});
+const toBoard = (r: Row): Board => ({
+  id: r.id as string, projectId: (r.project_id as string) ?? null,
+  title: r.title as string, createdAt: r.created_at as string, updatedAt: r.updated_at as string,
+});
+const toColumn = (r: Row): BoardColumn => ({
+  id: r.id as string, boardId: r.board_id as string, title: r.title as string,
+  position: r.position as number, color: (r.color as string) ?? null,
+});
+const toCard = (r: Row): Card => ({
+  id: r.id as string, columnId: r.column_id as string, title: r.title as string,
+  body: (r.body as string) ?? null, tags: safeTags(r.tags as string),
+  position: r.position as number, createdAt: r.created_at as string, updatedAt: r.updated_at as string,
+});
+function safeTags(raw: string): string[] {
+  try { const t = JSON.parse(raw); return Array.isArray(t) ? t.map(String) : []; } catch { return []; }
+}
+const toApiKey = (r: Row): ApiKey => ({
+  id: r.id as string, name: r.name as string, prefix: r.prefix as string,
+  createdAt: r.created_at as string, lastUsedAt: (r.last_used_at as string) ?? null,
+});
+
+export class SqliteStore implements DataStore {
+  readonly backend = "sqlite";
+  private db: DatabaseSync;
+
+  constructor(file: string) {
+    this.db = new DatabaseSync(file);
+    this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
+  }
+
+  async init() {
+    this.db.exec(SQLITE_SCHEMA);
+    // Bring older dev DBs up to date; each ALTER throws "duplicate column" if
+    // already applied — that's the idempotency signal, so swallow it.
+    for (const sql of SQLITE_MIGRATIONS) {
+      try { this.db.exec(sql); } catch { /* column already exists — fine */ }
+    }
+  }
+  async ping() { this.db.prepare("SELECT 1").get(); }
+
+  // ── projects ──
+  async listProjects() {
+    return (this.db.prepare("SELECT * FROM projects ORDER BY updated_at DESC").all() as Row[]).map(toProject);
+  }
+  async getProject(pid: string) {
+    const r = this.db.prepare("SELECT * FROM projects WHERE id = ?").get(pid) as Row | undefined;
+    return r ? toProject(r) : null;
+  }
+  async createProject(input: { name: string; slug: string; rootPath?: string | null }) {
+    const ts = now();
+    this.db.prepare("INSERT INTO projects (id,name,slug,root_path,created_at,updated_at) VALUES (?,?,?,?,?,?)")
+      .run(id(), input.name, input.slug, input.rootPath ?? null, ts, ts);
+    const created = (this.db.prepare("SELECT * FROM projects WHERE slug=?").get(input.slug) as Row);
+    const project = toProject(created);
+    // >>> RULE (user directive): every project auto-gets a linked board so the
+    // AI can start populating it immediately. Kept in this transaction path.
+    this.createBoardFor(project.id, `${input.name} board`);
+    return project;
+  }
+  /** Internal: seed a board + its three lanes for a project. */
+  private createBoardFor(projectId: string | null, title: string) {
+    const bid = id();
+    this.db.prepare("INSERT INTO boards (id,project_id,title,created_at,updated_at) VALUES (?,?,?,?,?)")
+      .run(bid, projectId, title, now(), now());
+    (["To do", "In progress", "Done"]).forEach((t, i) =>
+      this.db.prepare("INSERT INTO board_columns (id,board_id,title,position,color) VALUES (?,?,?,?,?)")
+        .run(id(), bid, t, i, null));
+    return bid;
+  }
+  async updateProject(pid: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide">>) {
+    const cur = await this.getProject(pid);
+    if (!cur) return null;
+    const pick = <K extends keyof typeof patch>(k: K, fallback: Project[K & keyof Project]) =>
+      patch[k] !== undefined ? patch[k] : fallback;
+    this.db.prepare(
+      "UPDATE projects SET name=?, root_path=?, description=?, github_url=?, gitlab_url=?, homepage=?, setup_guide=?, updated_at=? WHERE id=?",
+    ).run(
+      pick("name", cur.name), pick("rootPath", cur.rootPath), pick("description", cur.description),
+      pick("githubUrl", cur.githubUrl), pick("gitlabUrl", cur.gitlabUrl), pick("homepage", cur.homepage),
+      pick("setupGuide", cur.setupGuide), now(), pid,
+    );
+    return this.getProject(pid);
+  }
+  async saveProjectIndex(pid: string, index: ProjectIndex) {
+    const cur = await this.getProject(pid);
+    if (!cur) return null;
+    this.db.prepare(
+      "UPDATE projects SET size_bytes=?, file_count=?, tech_json=?, tree_json=?, features_json=?, indexed_at=?, updated_at=? WHERE id=?",
+    ).run(index.sizeBytes, index.fileCount, JSON.stringify(index.techStack), JSON.stringify(index.dirTree),
+          JSON.stringify(index.features), now(), now(), pid);
+    return this.getProject(pid);
+  }
+  async deleteProject(pid: string) { this.db.prepare("DELETE FROM projects WHERE id=?").run(pid); }
+
+  // ── project items (tasks + issues) ──
+  async listProjectItems(projectId: string, opts?: { kind?: "task" | "issue" }) {
+    const rows = opts?.kind
+      ? this.db.prepare("SELECT * FROM project_items WHERE project_id=? AND kind=? ORDER BY created_at DESC").all(projectId, opts.kind)
+      : this.db.prepare("SELECT * FROM project_items WHERE project_id=? ORDER BY created_at DESC").all(projectId);
+    return (rows as Row[]).map(toItem);
+  }
+  async createProjectItem(input: { projectId: string; kind: "task" | "issue"; title: string; body?: string | null }) {
+    const it: ProjectItem = { id: id(), projectId: input.projectId, kind: input.kind, status: "open", title: input.title, body: input.body ?? null, createdAt: now(), updatedAt: now() };
+    this.db.prepare("INSERT INTO project_items (id,project_id,kind,status,title,body,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)")
+      .run(it.id, it.projectId, it.kind, it.status, it.title, it.body, it.createdAt, it.updatedAt);
+    return it;
+  }
+  async setProjectItemStatus(iid: string, status: ProjectItem["status"]) {
+    const r = this.db.prepare("SELECT * FROM project_items WHERE id=?").get(iid) as Row | undefined;
+    if (!r) return null;
+    this.db.prepare("UPDATE project_items SET status=?, updated_at=? WHERE id=?").run(status, now(), iid);
+    return toItem(this.db.prepare("SELECT * FROM project_items WHERE id=?").get(iid) as Row);
+  }
+  async deleteProjectItem(iid: string) { this.db.prepare("DELETE FROM project_items WHERE id=?").run(iid); }
+
+  // ── project cloud memory ──
+  async listMemory(projectId: string) {
+    return (this.db.prepare("SELECT * FROM project_memory WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Row[]).map(toMemory);
+  }
+  async addMemory(input: { projectId: string; content: string; author: string }) {
+    const m: MemoryEntry = { id: id(), projectId: input.projectId, content: input.content, author: input.author, createdAt: now() };
+    this.db.prepare("INSERT INTO project_memory (id,project_id,content,author,created_at) VALUES (?,?,?,?,?)")
+      .run(m.id, m.projectId, m.content, m.author, m.createdAt);
+    return m;
+  }
+  async deleteMemory(mid: string) { this.db.prepare("DELETE FROM project_memory WHERE id=?").run(mid); }
+
+  // ── roadmap ──
+  async listRoadmap(projectId: string) {
+    return (this.db.prepare("SELECT * FROM project_roadmap WHERE project_id=? ORDER BY position, created_at").all(projectId) as Row[]).map(toRoadmap);
+  }
+  async addRoadmapItem(input: { projectId: string; title: string; detail?: string | null; status?: RoadmapItem["status"] }) {
+    const pos = (this.db.prepare("SELECT COALESCE(MAX(position)+1,0) n FROM project_roadmap WHERE project_id=?").get(input.projectId) as Row).n as number;
+    const r: RoadmapItem = { id: id(), projectId: input.projectId, title: input.title, detail: input.detail ?? null, status: input.status ?? "planned", position: pos, createdAt: now() };
+    this.db.prepare("INSERT INTO project_roadmap (id,project_id,title,detail,status,position,created_at) VALUES (?,?,?,?,?,?,?)")
+      .run(r.id, r.projectId, r.title, r.detail, r.status, r.position, r.createdAt);
+    return r;
+  }
+  async setRoadmapStatus(rid: string, status: RoadmapItem["status"]) { this.db.prepare("UPDATE project_roadmap SET status=? WHERE id=?").run(status, rid); }
+  async deleteRoadmapItem(rid: string) { this.db.prepare("DELETE FROM project_roadmap WHERE id=?").run(rid); }
+
+  // ── flows ──
+  async listFlows(projectId?: string) {
+    const rows = projectId
+      ? this.db.prepare("SELECT * FROM flows WHERE project_id=? ORDER BY updated_at DESC").all(projectId)
+      : this.db.prepare("SELECT * FROM flows ORDER BY updated_at DESC").all();
+    return (rows as Row[]).map(toFlow);
+  }
+  async getFlow(fid: string) {
+    const r = this.db.prepare("SELECT * FROM flows WHERE id=?").get(fid) as Row | undefined;
+    return r ? toFlow(r) : null;
+  }
+  async createFlow(input: { projectId?: string | null; title: string; kind: FlowKind; scene: string }) {
+    const f: Flow = { id: id(), projectId: input.projectId ?? null, title: input.title, kind: input.kind, scene: input.scene, createdAt: now(), updatedAt: now() };
+    this.db.prepare("INSERT INTO flows (id,project_id,title,kind,scene,created_at,updated_at) VALUES (?,?,?,?,?,?,?)")
+      .run(f.id, f.projectId, f.title, f.kind, f.scene, f.createdAt, f.updatedAt);
+    return f;
+  }
+  async updateFlow(fid: string, patch: Partial<Pick<Flow, "title" | "kind" | "scene">>) {
+    const cur = await this.getFlow(fid);
+    if (!cur) return null;
+    this.db.prepare("UPDATE flows SET title=?, kind=?, scene=?, updated_at=? WHERE id=?")
+      .run(patch.title ?? cur.title, patch.kind ?? cur.kind, patch.scene ?? cur.scene, now(), fid);
+    return this.getFlow(fid);
+  }
+  async deleteFlow(fid: string) { this.db.prepare("DELETE FROM flows WHERE id=?").run(fid); }
+
+  // ── boards ──
+  async listBoards(projectId?: string) {
+    const rows = projectId
+      ? this.db.prepare("SELECT * FROM boards WHERE project_id=? ORDER BY updated_at DESC").all(projectId)
+      : this.db.prepare("SELECT * FROM boards ORDER BY updated_at DESC").all();
+    return (rows as Row[]).map(toBoard);
+  }
+  async getBoard(bid: string) {
+    const b = this.db.prepare("SELECT * FROM boards WHERE id=?").get(bid) as Row | undefined;
+    if (!b) return null;
+    const columns = (this.db.prepare("SELECT * FROM board_columns WHERE board_id=? ORDER BY position").all(bid) as Row[]).map(toColumn);
+    const cards = (this.db.prepare(
+      "SELECT c.* FROM cards c JOIN board_columns col ON c.column_id=col.id WHERE col.board_id=? ORDER BY c.position",
+    ).all(bid) as Row[]).map(toCard);
+    return { ...toBoard(b), columns, cards };
+  }
+  async createBoard(input: { projectId?: string | null; title: string }) {
+    const bid = this.createBoardFor(input.projectId ?? null, input.title);
+    return toBoard(this.db.prepare("SELECT * FROM boards WHERE id=?").get(bid) as Row);
+  }
+  async deleteBoard(bid: string) { this.db.prepare("DELETE FROM boards WHERE id=?").run(bid); }
+
+  // ── columns ──
+  async createColumn(input: { boardId: string; title: string; color?: string | null }) {
+    const pos = (this.db.prepare("SELECT COALESCE(MAX(position)+1,0) n FROM board_columns WHERE board_id=?").get(input.boardId) as Row).n as number;
+    const c: BoardColumn = { id: id(), boardId: input.boardId, title: input.title, position: pos, color: input.color ?? null };
+    this.db.prepare("INSERT INTO board_columns (id,board_id,title,position,color) VALUES (?,?,?,?,?)")
+      .run(c.id, c.boardId, c.title, c.position, c.color);
+    return c;
+  }
+  async renameColumn(cid: string, title: string) { this.db.prepare("UPDATE board_columns SET title=? WHERE id=?").run(title, cid); }
+  async deleteColumn(cid: string) { this.db.prepare("DELETE FROM board_columns WHERE id=?").run(cid); }
+
+  // ── cards ──
+  async createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[] }) {
+    const pos = (this.db.prepare("SELECT COALESCE(MAX(position)+1,0) n FROM cards WHERE column_id=?").get(input.columnId) as Row).n as number;
+    const c: Card = { id: id(), columnId: input.columnId, title: input.title, body: input.body ?? null, tags: input.tags ?? [], position: pos, createdAt: now(), updatedAt: now() };
+    this.db.prepare("INSERT INTO cards (id,column_id,title,body,tags,position,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)")
+      .run(c.id, c.columnId, c.title, c.body, JSON.stringify(c.tags), c.position, c.createdAt, c.updatedAt);
+    return c;
+  }
+  async updateCard(cid: string, patch: Partial<Pick<Card, "title" | "body" | "tags">>) {
+    const r = this.db.prepare("SELECT * FROM cards WHERE id=?").get(cid) as Row | undefined;
+    if (!r) return null;
+    const cur = toCard(r);
+    this.db.prepare("UPDATE cards SET title=?, body=?, tags=?, updated_at=? WHERE id=?")
+      .run(patch.title ?? cur.title, patch.body !== undefined ? patch.body : cur.body,
+           JSON.stringify(patch.tags ?? cur.tags), now(), cid);
+    const out = this.db.prepare("SELECT * FROM cards WHERE id=?").get(cid) as Row;
+    return toCard(out);
+  }
+  /** Reindex both affected columns so positions stay dense 0..n after a drag. */
+  async moveCard(cid: string, toColumnId: string, toPosition: number) {
+    const card = this.db.prepare("SELECT * FROM cards WHERE id=?").get(cid) as Row | undefined;
+    if (!card) return;
+    const fromColumnId = card.column_id as string;
+    this.db.prepare("UPDATE cards SET column_id=?, updated_at=? WHERE id=?").run(toColumnId, now(), cid);
+    const target = (this.db.prepare("SELECT id FROM cards WHERE column_id=? AND id<>? ORDER BY position").all(toColumnId, cid) as Row[]).map((r) => r.id as string);
+    const clamped = Math.max(0, Math.min(toPosition, target.length));
+    target.splice(clamped, 0, cid);
+    target.forEach((rid, i) => this.db.prepare("UPDATE cards SET position=? WHERE id=?").run(i, rid));
+    if (fromColumnId !== toColumnId) {
+      const src = (this.db.prepare("SELECT id FROM cards WHERE column_id=? ORDER BY position").all(fromColumnId) as Row[]).map((r) => r.id as string);
+      src.forEach((rid, i) => this.db.prepare("UPDATE cards SET position=? WHERE id=?").run(i, rid));
+    }
+  }
+  async deleteCard(cid: string) { this.db.prepare("DELETE FROM cards WHERE id=?").run(cid); }
+
+  // ── api keys ── (store the hash only; the raw key is shown once, at creation)
+  async listApiKeys() {
+    return (this.db.prepare("SELECT id,name,prefix,created_at,last_used_at FROM api_keys ORDER BY created_at DESC").all() as Row[]).map(toApiKey);
+  }
+  async countApiKeys() {
+    return (this.db.prepare("SELECT COUNT(*) n FROM api_keys").get() as Row).n as number;
+  }
+  async createApiKey(input: { name: string; keyHash: string; prefix: string }) {
+    const k: ApiKey = { id: id(), name: input.name, prefix: input.prefix, createdAt: now(), lastUsedAt: null };
+    this.db.prepare("INSERT INTO api_keys (id,name,prefix,key_hash,created_at,last_used_at) VALUES (?,?,?,?,?,NULL)")
+      .run(k.id, k.name, k.prefix, input.keyHash, k.createdAt);
+    return k;
+  }
+  async findApiKeyByHash(keyHash: string) {
+    const r = this.db.prepare("SELECT id,name,prefix,created_at,last_used_at FROM api_keys WHERE key_hash=?").get(keyHash) as Row | undefined;
+    return r ? toApiKey(r) : null;
+  }
+  async touchApiKey(kid: string) { this.db.prepare("UPDATE api_keys SET last_used_at=? WHERE id=?").run(now(), kid); }
+  async revokeApiKey(kid: string) { this.db.prepare("DELETE FROM api_keys WHERE id=?").run(kid); }
+}

@@ -1,0 +1,150 @@
+# the-phd-engineer-project-dashboard — API endpoints
+
+> **Living document — keep in lock-step with the dashboard.** Whenever a route or
+> MCP tool is added, changed, or removed in `the-phd-engineer-project-dashboard`,
+> update this file in the same change. This is the contract the `the-phd-engineer`
+> skill (and its MCP server) use to drive the dashboard, local **or** hosted.
+
+## Connection
+
+The skill reads the dashboard location + token from its install config (set when
+you `npm install` the package and answer the "dashboard URL" prompt):
+
+- **Base URL** — e.g. `http://127.0.0.1:4319` (local) or your hosted origin.
+- **Auth** — send `Authorization: Bearer <apiKey>` on every **mutating** request
+  (POST/PUT/PATCH/DELETE). The key is minted on the dashboard's **API keys** page
+  (stored hashed, shown once). Reads (GET) are open. The dashboard's own browser UI
+  is trusted via same-origin, so external callers (CLI/MCP) are what the key is for.
+
+All request/response bodies are JSON. IDs are opaque strings (nanoid).
+
+---
+
+## REST API
+
+### Health
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/health` | — | `{ ok, app, setupComplete, db:{backend}, objects:{backend}, hasApiToken }` — probe reachability + which backends are live |
+
+### Projects — the codebases you manage
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects` | — | `Project[]` |
+| POST | `/api/projects` | `{ name, rootPath? }` | `Project` (201) — **name is UNIQUE** (409 on collision); **auto-creates the project's board** |
+| GET | `/api/projects/{id}` | — | `Project` (full: metadata + indexed tech/tree/features) |
+| PATCH | `/api/projects/{id}` | subset of `{ name, rootPath, description, githubUrl, gitlabUrl, homepage, setupGuide }` | `Project` |
+| DELETE | `/api/projects/{id}` | — | `{ ok:true }` |
+| POST | `/api/projects/{id}/index` | — | `{ ok, sizeBytes, fileCount, tech, features, project }` — **runs the indexer** (walks rootPath → size, tech stack, dir tree, feature↔dir map). Automation; never hand-edit the map. |
+
+`Project = { id, name, slug, rootPath, description, githubUrl, gitlabUrl, homepage, setupGuide, sizeBytes, fileCount, indexedAt, techStack:[{name,url,kind}], dirTree, features:[{name,tag,dirs}], createdAt, updatedAt }`
+
+### Project tasks & issues
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/items?kind=` | — | `ProjectItem[]` (kind = task\|issue) |
+| POST | `/api/projects/{id}/items` | `{ kind, title, body? }` | `ProjectItem` (201) — status starts `open` |
+| PATCH | `/api/items/{id}` | `{ status }` | `ProjectItem` (open\|closed\|resolved) |
+| DELETE | `/api/items/{id}` | — | `{ ok:true }` |
+
+### Project cloud memory
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/memory` | — | `MemoryEntry[]` |
+| POST | `/api/projects/{id}/memory` | `{ content, author? }` | `MemoryEntry` (201) |
+| DELETE | `/api/memory/{id}` | — | `{ ok:true }` |
+
+### Project roadmap / planning
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/roadmap` | — | `RoadmapItem[]` |
+| POST | `/api/projects/{id}/roadmap` | `{ title, detail?, status? }` | `RoadmapItem` (201) |
+| PATCH | `/api/roadmap/{id}` | `{ status }` | `{ ok:true }` (planned\|in_progress\|done) |
+| DELETE | `/api/roadmap/{id}` | — | `{ ok:true }` |
+
+### Flows — mind-maps / architecture diagrams / flowcharts
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/flows?projectId=` | — | `FlowSummary[]` (scene omitted, `elements` count added) |
+| POST | `/api/flows` | `{ title, kind?, scene, projectId? }` | `Flow` (201) — **scene is validated + whitelist-copied** |
+| GET | `/api/flows/{id}` | — | `Flow` (full `scene` JSON) |
+| PUT | `/api/flows/{id}` | `{ title?, kind?, scene? }` | `Flow` — replaces scene (re-validated) |
+| DELETE | `/api/flows/{id}` | — | `{ ok:true }` |
+
+`kind ∈ {mindmap, architecture, flow}` (default `mindmap`).
+`Flow = { id, projectId, title, kind, scene, createdAt, updatedAt }`.
+**Scene format** = the mind-map document — nodes carry `path` (repo-relative file)
+and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See the
+`SCENE_SPEC` string exported from the dashboard's `src/lib/flow/scene.ts`.
+
+### Boards — kanban
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/boards?projectId=` | — | `Board[]` |
+| POST | `/api/boards` | `{ title, projectId? }` | `Board` (201) — seeded with To do / In progress / Done |
+| GET | `/api/boards/{id}` | — | `Board & { columns: Column[], cards: Card[] }` |
+| DELETE | `/api/boards/{id}` | — | `{ ok:true }` |
+
+### Columns
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| POST | `/api/columns` | `{ boardId, title, color? }` | `Column` (201) |
+| PATCH | `/api/columns/{id}` | `{ title }` | `{ ok:true }` (rename) |
+| DELETE | `/api/columns/{id}` | — | `{ ok:true }` |
+
+### Cards
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| POST | `/api/cards` | `{ columnId, title, body?, tags? }` | `Card` (201) |
+| PATCH | `/api/cards/{id}` | edit: `{ title?, body?, tags? }` **or** move: `{ toColumnId, toPosition }` | `Card` or `{ ok:true }` |
+| DELETE | `/api/cards/{id}` | — | `{ ok:true }` |
+
+`Card = { id, columnId, title, body, tags[], position, createdAt, updatedAt }`.
+`tags` are feature tags — the same vocabulary the mind-map nodes use, so work links to files.
+
+### API keys — the token the CLI / skill presents
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/keys` | — | `ApiKey[]` (metadata only — never the key or hash) |
+| POST | `/api/keys` | `{ name }` | `{ key, id, name, prefix, createdAt, lastUsedAt }` (201) — **`key` (raw) is shown ONCE** |
+| DELETE | `/api/keys/{id}` | — | `{ ok:true }` (revoke) |
+
+`ApiKey = { id, name, prefix, createdAt, lastUsedAt }`. Stored SHA-256-hashed; the raw
+key is unrecoverable after creation. Create one on the dashboard's **API keys** page,
+then paste it into `npx the-phd-engineer setup`.
+
+---
+
+## MCP tools
+
+The skill ships an MCP server (`the-phd-engineer/mcp/dashboard.mjs`) that wraps these
+endpoints as Claude tools, so an agent can read/build mind-maps and boards directly.
+It reads the dashboard URL + key from `~/.the-phd-engineer/config.json` (or
+`PHD_DASHBOARD_URL`/`PHD_API_TOKEN`). Writes are gated by `PHD_MCP_WRITE=1`.
+
+Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
+
+| Tool | Kind | Wraps |
+|------|------|-------|
+| `phd_health` | read | GET /api/health |
+| `phd_list_projects` | read | GET /api/projects |
+| `phd_list_flows` | read | GET /api/flows |
+| `phd_get_flow` | read | GET /api/flows/{id} |
+| `phd_create_flow` | write | POST /api/flows |
+| `phd_update_flow` | write | PUT /api/flows/{id} |
+| `phd_list_boards` | read | GET /api/boards |
+| `phd_get_board` | read | GET /api/boards/{id} |
+| `phd_create_board` | write | POST /api/boards |
+| `phd_add_card` | write | POST /api/cards |
+| `phd_move_card` | write | PATCH /api/cards/{id} |
+| `phd_get_project` | read | GET /api/projects/{id} |
+| `phd_list_items` | read | GET /api/projects/{id}/items |
+| `phd_list_memory` | read | GET /api/projects/{id}/memory |
+| `phd_create_project` | write | POST /api/projects |
+| `phd_index_project` | write | POST /api/projects/{id}/index |
+| `phd_raise_item` | write | POST /api/projects/{id}/items |
+| `phd_set_item_status` | write | PATCH /api/items/{id} |
+| `phd_add_memory` | write | POST /api/projects/{id}/memory |
+| `phd_add_roadmap` | write | POST /api/projects/{id}/roadmap |
+
+_Status: REST built ✓. MCP server + npm install config: in progress this pass._
