@@ -148,6 +148,7 @@ A folder/file tree over the ObjectStore (under `drive/`, path-guarded). Markdown
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | GET | `/api/drive?parent=` | — | `{ nodes, path }` — a folder's children (omit `parent` for root) + breadcrumb |
+| GET | `/api/drive/search?q=` | — | `{ nodes }` — whole-drive name search (case-insensitive substring; `%`/`_` matched literally). `q` empty → `[]`. Type filtering + sort are applied client-side. |
 | POST | `/api/drive/folder` | `{ parentId?, name, color? }` | `DriveNode` (201) |
 | POST | `/api/drive/upload?parent=&name=` | **raw bytes** | `DriveNode` (201) — id-stable, SVG sanitized, ≤50 MB |
 | POST | `/api/drive/doc` | `{ parentId?, name, content }` | `DriveNode` (201) — create/overwrite a **markdown** doc |
@@ -157,6 +158,8 @@ A folder/file tree over the ObjectStore (under `drive/`, path-guarded). Markdown
 | DELETE | `/api/drive/{id}` | — | `{ ok, removed }` — **recursive** (subtree rows + objects) |
 
 `DriveNode = { id, parentId, kind, name, objectKey, contentType, size, color, addedBy, createdAt, updatedAt }` — `addedBy` = "ai"|"you"; `createdAt` = added time, `updatedAt` = modified time.
+
+> **Identity: address folders/files by `id`, never by `name`.** Every node has a stable unique `id`; `name` is a user-facing label that can change or repeat. The AI descends by passing a folder's `id` as `parent`, and writes into it by passing that `id` as `parentId`. MCP surfaces this in `phd_list_drive` / `phd_search_drive`.
 
 ### Documentation (Pass 8)
 `phd_get_project → docs = { files:[all .md paths], undocumentedDirs:[dirs with code but no README] }`.

@@ -388,6 +388,8 @@ export interface DataStore {
 
   // Drive — a workspace file manager (folders + files) over the ObjectStore
   listDrive(parentId: string | null): Promise<DriveNode[]>;
+  /** Search the WHOLE drive by name (type filtering + sort are applied client-side). */
+  searchDrive(query: string, limit?: number): Promise<DriveNode[]>;
   getDriveNode(id: string): Promise<DriveNode | null>;
   drivePath(id: string): Promise<DriveNode[]>;               // breadcrumb: root → node
   driveSubtree(id: string): Promise<DriveNode[]>;            // node + all descendants (recursive delete)

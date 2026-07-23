@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Folder, FileText, FileImage, File as FileIcon, FolderPlus, Upload, ChevronRight,
-  Home, Trash2, Download, Pencil, Check, X, LayoutGrid, List, Bot, User,
+  Home, Trash2, Download, Pencil, Check, X, LayoutGrid, List, Bot, User, Search, ArrowUpDown,
 } from "lucide-react";
 import { toast } from "./Toaster";
 import { renderMarkdown } from "@/lib/markdown";
@@ -17,8 +17,35 @@ import { fmtTs } from "@/lib/fmt";
 
 interface Node { id: string; parentId: string | null; kind: "folder" | "file"; name: string; contentType: string | null; size: number; color: string | null; addedBy: string; createdAt: string; updatedAt: string }
 const human = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+const ext = (n: Node) => (n.name.includes(".") ? n.name.split(".").pop()!.toLowerCase() : "");
+const isSvg = (n: Node) => n.contentType === "image/svg+xml" || ext(n) === "svg";
 const isImg = (n: Node) => (n.contentType || "").startsWith("image/");
 const isMd = (n: Node) => (n.contentType || "") === "text/markdown" || /\.md$/i.test(n.name);
+
+/** Multi-select type filters (folder / image / svg / pdf / md / code / …). */
+const TYPE_FILTERS: { id: string; label: string; match: (n: Node) => boolean }[] = [
+  { id: "folder", label: "Folders", match: (n) => n.kind === "folder" },
+  { id: "image", label: "Images", match: (n) => isImg(n) && !isSvg(n) },
+  { id: "svg", label: "SVG", match: isSvg },
+  { id: "pdf", label: "PDF", match: (n) => ext(n) === "pdf" },
+  { id: "md", label: "Markdown", match: (n) => ext(n) === "md" || n.contentType === "text/markdown" },
+  { id: "js", label: "JS/TS", match: (n) => ["js", "jsx", "ts", "tsx", "mjs", "cjs"].includes(ext(n)) },
+  { id: "css", label: "CSS", match: (n) => ["css", "scss", "sass", "less"].includes(ext(n)) },
+  { id: "json", label: "JSON", match: (n) => ext(n) === "json" },
+  { id: "sheet", label: "Sheets", match: (n) => ["xlsx", "xls", "csv"].includes(ext(n)) },
+];
+const SORTS = [
+  { id: "name", label: "Name" }, { id: "added", label: "Added" }, { id: "modified", label: "Modified" }, { id: "size", label: "Size" },
+] as const;
+type SortId = typeof SORTS[number]["id"];
+function sortNodes(list: Node[], by: SortId, dir: 1 | -1): Node[] {
+  const cmp = (a: Node, b: Node) =>
+    by === "name" ? a.name.localeCompare(b.name)
+      : by === "size" ? a.size - b.size
+      : (by === "added" ? a.createdAt : a.updatedAt).localeCompare(by === "added" ? b.createdAt : b.updatedAt);
+  // folders always first, then by the chosen key
+  return [...list].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "folder" ? -1 : 1) || cmp(a, b) * dir);
+}
 const NodeIcon = ({ n, size = 24 }: { n: Node; size?: number }) =>
   n.kind === "folder" ? <Folder size={size} color={n.color || "var(--accent)"} />
     : isImg(n) ? <FileImage size={size} className="muted" /> : isMd(n) ? <FileText size={size} color="var(--accent)" /> : <FileIcon size={size} className="muted" />;
@@ -34,6 +61,11 @@ export function DriveManager() {
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<Node[]>([]);
+  const [filters, setFilters] = useState<Set<string>>(new Set());
+  const [sortBy, setSortBy] = useState<SortId>("name");
+  const [sortDir, setSortDir] = useState<1 | -1>(1);
   const fileRef = useRef<HTMLInputElement>(null);
 
   function load(pid: string | null) {
@@ -42,6 +74,24 @@ export function DriveManager() {
   useEffect(() => { load(parentId); setPreview(null); setConfirmDel(null); setRenaming(null); }, [parentId]);
   useEffect(() => { const v = localStorage.getItem("phd-drive-view"); if (v === "list" || v === "grid") setView(v); }, []);
   const switchView = (v: "grid" | "list") => { setView(v); localStorage.setItem("phd-drive-view", v); };
+
+  // Search is global (whole drive); folder browsing is scoped. Debounce keystrokes.
+  const searching = query.trim().length > 0;
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) { setHits([]); return; }
+    const t = setTimeout(() => { fetch(`/api/drive/search?q=${encodeURIComponent(q)}`).then((r) => r.json()).then((d) => setHits(d.nodes || [])).catch(() => {}); }, 200);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  // What the grid/list actually renders: search hits or the current folder, then
+  // type-filtered (ANY selected type matches) and sorted (folders stay on top).
+  const active = TYPE_FILTERS.filter((f) => filters.has(f.id));
+  const displayed = sortNodes(
+    (searching ? hits : nodes).filter((n) => active.length === 0 || active.some((f) => f.match(n))),
+    sortBy, sortDir,
+  );
+  const toggleFilter = (id: string) => setFilters((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   async function uploadFiles(files: File[]) {
     for (const f of files) {
@@ -61,7 +111,7 @@ export function DriveManager() {
   }
   async function openNode(n: Node) {
     if (renaming) return;
-    if (n.kind === "folder") { setParentId(n.id); return; }
+    if (n.kind === "folder") { setQuery(""); setParentId(n.id); return; }
     setEditing(null);
     if (isMd(n) || (n.contentType || "").startsWith("text/")) { const r = await fetch(`/api/drive/${n.id}`); const d = await r.json(); setPreview({ node: n, content: d.content ?? "" }); }
     else setPreview({ node: n });
@@ -126,16 +176,41 @@ export function DriveManager() {
         </div>
       </div>
 
+      {/* search + type filters + sort */}
+      <div style={{ display: "flex", gap: ".6rem", flexWrap: "wrap", alignItems: "center", marginBottom: ".8rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: ".4rem", background: "var(--sunken)", borderRadius: 9, padding: ".3rem .6rem", flex: "1 1 220px", maxWidth: 340 }}>
+          <Search size={14} className="muted" />
+          <input className="input" style={{ background: "transparent", padding: 0, flex: 1, fontSize: ".82rem" }} placeholder="search the whole drive…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {query && <button className="btn btn-ghost" style={{ padding: 2 }} onClick={() => setQuery("")}><X size={13} className="muted" /></button>}
+        </div>
+        <div style={{ display: "flex", gap: ".3rem", alignItems: "center", flexWrap: "wrap" }}>
+          {TYPE_FILTERS.map((f) => {
+            const on = filters.has(f.id);
+            return <button key={f.id} className="btn btn-ghost phd-tip-host" onClick={() => toggleFilter(f.id)}
+              style={{ padding: ".2rem .55rem", fontSize: ".72rem", borderRadius: 20, border: `1px solid ${on ? "var(--accent)" : "var(--line)"}`, color: on ? "var(--accent)" : "var(--muted)", background: on ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "transparent" }}>{f.label}</button>;
+          })}
+          {filters.size > 0 && <button className="btn btn-ghost" style={{ padding: ".2rem .4rem", fontSize: ".7rem" }} onClick={() => setFilters(new Set())}>clear</button>}
+        </div>
+        <div style={{ display: "flex", gap: ".25rem", alignItems: "center", marginLeft: "auto" }}>
+          <ArrowUpDown size={13} className="muted" />
+          <select className="input" style={{ padding: ".3rem .4rem", fontSize: ".76rem" }} value={sortBy} onChange={(e) => setSortBy(e.target.value as SortId)}>
+            {SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+          <button className="btn btn-ghost" style={{ padding: ".25rem .45rem", fontSize: ".72rem" }} onClick={() => setSortDir((d) => (d === 1 ? -1 : 1))} title={sortDir === 1 ? "Ascending" : "Descending"}>{sortDir === 1 ? "↑" : "↓"}</button>
+        </div>
+      </div>
+      {searching && <p className="muted" style={{ fontSize: ".76rem", marginTop: "-.4rem", marginBottom: ".7rem" }}>{displayed.length} result{displayed.length === 1 ? "" : "s"} across the whole drive for “{query.trim()}”.</p>}
+
       <div style={{ display: "grid", gridTemplateColumns: preview ? "1fr minmax(300px, 460px)" : "1fr", gap: "1rem", alignItems: "start" }}>
         {/* files (drop zone) */}
         <div
           onDragOver={(e) => { e.preventDefault(); setDropping(true); }} onDragLeave={() => setDropping(false)}
           onDrop={(e) => { e.preventDefault(); setDropping(false); const fs = Array.from(e.dataTransfer.files); if (fs.length) uploadFiles(fs); }}
           style={{ border: `1.5px dashed ${dropping ? "var(--accent)" : "transparent"}`, borderRadius: 12, padding: dropping ? ".5rem" : 0, minHeight: 120, transition: "border-color .12s" }}>
-          {nodes.length === 0 ? <p className="muted" style={{ fontSize: ".85rem", padding: "1rem" }}>Empty — drag files here, upload, or create a folder / markdown doc.</p>
+          {displayed.length === 0 ? <p className="muted" style={{ fontSize: ".85rem", padding: "1rem" }}>{searching ? "No files match your search." : filters.size > 0 ? "No items match the selected filters." : "Empty — drag files here, upload, or create a folder / markdown doc."}</p>
             : view === "grid" ? (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(140px,1fr))", gap: ".6rem" }}>
-                {nodes.map((n) => (
+                {displayed.map((n) => (
                   <div key={n.id} className="card phd-drive-card phd-fade-in" style={{ padding: ".55rem", position: "relative", background: preview?.node.id === n.id ? "var(--sunken)" : undefined }} onClick={() => openNode(n)}>
                     <div style={{ height: 62, display: "flex", alignItems: "center", justifyContent: "center", background: "var(--sunken)", borderRadius: 8, overflow: "hidden" }}>
                       {isImg(n) ? <img src={`/api/drive/${n.id}/raw`} alt={n.name} style={{ maxWidth: "100%", maxHeight: "100%" }} /> : <NodeIcon n={n} size={26} />}
@@ -153,7 +228,7 @@ export function DriveManager() {
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 90px 150px 150px 80px 90px", gap: ".5rem", padding: ".45rem .7rem", borderBottom: "1px solid var(--line)", fontSize: ".7rem", fontWeight: 600 }} className="muted">
                   <span>Name</span><span>Added by</span><span>Added</span><span>Modified</span><span>Size</span><span></span>
                 </div>
-                {nodes.map((n) => (
+                {displayed.map((n) => (
                   <div key={n.id} className="phd-drive-row" style={{ display: "grid", gridTemplateColumns: "1fr 90px 150px 150px 80px 90px", gap: ".5rem", padding: ".45rem .7rem", alignItems: "center", borderBottom: "1px solid var(--line)", fontSize: ".8rem" }} onClick={() => openNode(n)}>
                     <span style={{ display: "flex", alignItems: "center", gap: ".45rem", minWidth: 0 }}>
                       <NodeIcon n={n} size={16} />

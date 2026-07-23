@@ -416,6 +416,12 @@ export class SqliteStore implements DataStore {
       : this.db.prepare("SELECT * FROM drive_nodes WHERE parent_id = ? ORDER BY kind='file', name COLLATE NOCASE").all(parentId);
     return (rows as Row[]).map(toDrive);
   }
+  async searchDrive(query: string, limit = 200) {
+    // Escape LIKE wildcards so a query like "50%" or "a_b" matches literally
+    // (not as pattern metacharacters) — the term is still a parameter, never interpolated.
+    const like = `%${query.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+    return (this.db.prepare("SELECT * FROM drive_nodes WHERE name LIKE ? ESCAPE '\\' ORDER BY kind='file', name COLLATE NOCASE LIMIT ?").all(like, limit) as Row[]).map(toDrive);
+  }
   async getDriveNode(nid: string) { const r = this.db.prepare("SELECT * FROM drive_nodes WHERE id=?").get(nid) as Row | undefined; return r ? toDrive(r) : null; }
   async drivePath(nid: string) {
     const out: DriveNode[] = [];
