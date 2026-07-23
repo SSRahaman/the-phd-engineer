@@ -180,6 +180,18 @@ async function main() {
   for (const [key, value] of [["chk", "checkout service"], ["idem", "idempotency key"], ["gw", "payment gateway"]])
     await req("POST", "/api/abbreviations", { key, value }, "human");
 
+  // ── 16. Rich text with an embedded (pasted-style) image ───────────────────
+  step("• Rich text with an embedded image");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const up = await req("POST", `/api/uploads?name=${encodeURIComponent("screenshot.png")}`, png, "human", "image/png");
+  if (up?.url) {
+    await req("POST", `/api/projects/${pid}/items`, {
+      kind: "issue", title: "Layout breaks on the receipt (see screenshot)",
+      body: `<p>The totals row overlaps the footer. Screenshot:</p><img src="${up.url}" alt="receipt bug"><p>Repro on Safari 17.</p>`,
+      dirRef: "src/app", sessionId: SESSION,
+    }, "human");
+  }
+
   // ── Verify: the one-call context bundle sees it all ───────────────────────
   step("\n• Verifying phd_project_context bundle…");
   const ctx = await get(`/api/projects/${pid}/context`);

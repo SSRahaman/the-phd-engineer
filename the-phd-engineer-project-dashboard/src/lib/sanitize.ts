@@ -15,6 +15,8 @@ const ALLOWED = new Set([
   "ul", "ol", "li", "code", "pre", "blockquote", "a", "hr", "span",
   // task-list (checklist) subset — see the input special-case below
   "label", "div", "input",
+  // pasted/dropped images — validated src only (see the special-case below)
+  "img",
 ]);
 
 export function sanitizeHtml(html: unknown): string {
@@ -31,6 +33,18 @@ export function sanitizeHtml(html: unknown): string {
       const url = (href?.[2] ?? href?.[3] ?? "").trim();
       const safe = /^(https?:|mailto:|\/)/i.test(url) ? url.replace(/"/g, "&quot;") : "";
       return safe ? `<a href="${safe}" target="_blank" rel="noreferrer">` : "<a>";
+    }
+    // >>> RESTRICTION: <img> keeps ONLY a validated src (+ optional plain alt).
+    // Same URL policy as <a> — http(s)/relative only, so `javascript:` and
+    // `data:` (a huge-payload / sniffing vector) can't ride in on a paste. A void
+    // element: no closing tag, all event handlers dropped with every other attr.
+    if (t === "img") {
+      const srcM = /src\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs);
+      const src = (srcM?.[2] ?? srcM?.[3] ?? "").trim();
+      if (!/^(https?:|\/)/i.test(src)) return "";
+      const altM = /alt\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs);
+      const alt = (altM?.[2] ?? altM?.[3] ?? "").replace(/[<>"]/g, "").slice(0, 200);
+      return `<img src="${src.replace(/"/g, "&quot;")}"${alt ? ` alt="${alt}"` : ""}>`;
     }
     // >>> RESTRICTION: the ONLY <input> that survives is a DISABLED checkbox (the
     // read-only checklist tick) — no other input type, no other attributes.

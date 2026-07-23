@@ -172,6 +172,15 @@ A folder/file tree over the ObjectStore (under `drive/`, path-guarded). Markdown
 
 > **Identity: address folders/files by `id`, never by `name`.** Every node has a stable unique `id`; `name` is a user-facing label that can change or repeat. The AI descends by passing a folder's `id` as `parent`, and writes into it by passing that `id` as `parentId`. MCP surfaces this in `phd_list_drive` / `phd_search_drive`.
 
+### Rich-text inline images
+Any rich-text field (task/issue body, card UAT feedback, memory, log, docs) accepts **pasted / dropped / picked images**. The editor uploads them here and embeds an `<img src>`; the sanitizer keeps `<img>` with an http(s)/relative `src` only.
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| POST | `/api/uploads?name=` | **raw image bytes** | `{ url }` (201) — images only (png/jpg/gif/webp/svg), ≤10 MB, SVG scrubbed; stored at `rich/{id}.{ext}` |
+| GET | `/api/uploads/{key}` | — | the image bytes (SVG sandboxed); `key` = `{id}.{ext}`, path-guarded |
+
+> **Image refs survive fetch.** When the AI reads a rich-text body (`phd_list_items`, `phd_card_history`, `phd_project_context`, memory/log/docs), any embedded image appears inline as `<img src="/api/uploads/{key}" alt="…">`. Those are **live references** — resolve the `src` against the dashboard base URL to fetch the actual image. Keep them intact when you edit a body.
+
 ### Documentation (Pass 8)
 `phd_get_project → docs = { files:[all .md paths], undocumentedDirs:[dirs with code but no README] }`.
 | Method | Path | Body | Returns |

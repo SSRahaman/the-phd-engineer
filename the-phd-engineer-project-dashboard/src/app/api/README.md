@@ -35,6 +35,7 @@ lock-step with these routes whenever one changes.
 | `columns/` · `columns/[id]/` | create · rename · delete |
 | `cards/` · `cards/[id]/` | create · edit **or** move (move records history + `note`) · delete |
 | `cards/[id]/history` · `cards/[id]/feedback` | GET the lifecycle trail · POST UAT feedback / rework (**the one human board write**) |
+| `uploads/` · `uploads/[key]` | rich-text inline images: POST image bytes → `{ url }` · GET the bytes (SVG sandboxed). Embedded as `<img src>` in any rich-text body; refs survive AI fetch. |
 | `keys/` · `keys/[id]/` | list · mint (raw shown once) · revoke |
 
 ## Auth model (`>>> RESTRICTION`)

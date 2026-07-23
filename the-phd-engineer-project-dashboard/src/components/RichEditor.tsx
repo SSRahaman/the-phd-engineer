@@ -5,8 +5,10 @@ import Placeholder from "@tiptap/extension-placeholder";
 import Link from "@tiptap/extension-link";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
+import Image from "@tiptap/extension-image";
 import { useEffect, useRef, useState } from "react";
-import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, ListChecks, Quote, Link2 } from "lucide-react";
+import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, ListChecks, Quote, Link2, ImagePlus } from "lucide-react";
+import { toast } from "./Toaster";
 
 /*
   Rich-text editor (Tiptap) with the `$`-abbreviation menu — ported from kflow's
@@ -39,6 +41,17 @@ async function loadAbbrs(): Promise<AbbrItem[]> {
   return abbrCache;
 }
 
+/** Upload a pasted/dropped/picked image to the inline-image store; returns its URL. */
+async function uploadImage(file: File): Promise<string | null> {
+  try {
+    const res = await fetch(`/api/uploads?name=${encodeURIComponent(file.name || "image")}`, {
+      method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file,
+    });
+    if (!res.ok) { toast((await res.json().catch(() => ({}))).error || "image upload failed", "error"); return null; }
+    return (await res.json()).url as string;
+  } catch { toast("image upload failed", "error"); return null; }
+}
+
 interface MenuState { from: number; items: AbbrItem[]; top: number; left: number }
 
 export function RichEditor({ value, onChange, placeholder }: { value: string; onChange: (html: string) => void; placeholder?: string }) {
@@ -52,6 +65,16 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
   const menuRef = useRef<MenuState | null>(null); menuRef.current = menu;
   const idxRef = useRef(0); idxRef.current = idx;
   const acceptRef = useRef<(i: number) => void>(() => {});
+  const editorRef = useRef<Editor | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Upload each image file, then insert it at the cursor as <img src=url>.
+  const insertImages = (files: File[]) => {
+    files.filter((f) => f.type.startsWith("image/")).forEach(async (f) => {
+      const url = await uploadImage(f);
+      if (url) editorRef.current?.chain().focus().setImage({ src: url, alt: f.name }).run();
+    });
+  };
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -61,11 +84,23 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
       Link.configure({ openOnClick: false, autolink: true, HTMLAttributes: { rel: "noreferrer", target: "_blank" } }),
       TaskList,
       TaskItem.configure({ nested: true }),
+      Image.configure({ inline: false, allowBase64: false, HTMLAttributes: { class: "phd-rich-img" } }),
     ],
     content: value || "",
     onUpdate: ({ editor }) => { onChange(editor.getHTML()); detect(editor); },
     editorProps: {
       attributes: { class: "phd-rich" },
+      // Paste or drop an image anywhere in any rich-text field → uploaded + embedded.
+      handlePaste: (_v, e) => {
+        const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith("image/"));
+        if (!files.length) return false;
+        e.preventDefault(); insertImages(files); return true;
+      },
+      handleDrop: (_v, e) => {
+        const files = Array.from((e as DragEvent).dataTransfer?.files || []).filter((f) => f.type.startsWith("image/"));
+        if (!files.length) return false;
+        e.preventDefault(); insertImages(files); return true;
+      },
       handleKeyDown: (_v, e) => {
         const st = menuRef.current; if (!st) return false;
         const total = st.items.length + 1; // +1 for the "None" row at index 0
@@ -78,6 +113,8 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
       },
     },
   });
+
+  editorRef.current = editor;
 
   // Keep external value → editor in sync when it changes from outside (e.g. reset).
   useEffect(() => {
@@ -140,7 +177,10 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
         {btn(editor.isActive("taskList"), () => editor.chain().focus().toggleTaskList().run(), ListChecks, "Checklist")}
         {btn(editor.isActive("blockquote"), () => editor.chain().focus().toggleBlockquote().run(), Quote, "Quote")}
         {btn(editor.isActive("link"), () => setLinkUrl(editor.getAttributes("link").href || ""), Link2, "Link")}
-        <span className="muted" style={{ marginLeft: "auto", alignSelf: "center", fontSize: ".7rem", paddingRight: ".4rem" }}>type <code>$</code> for shortcuts</span>
+        {btn(false, () => fileRef.current?.click(), ImagePlus, "Insert image (or paste / drop)")}
+        <input ref={fileRef} type="file" hidden accept="image/*" multiple
+          onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) insertImages(fs); e.target.value = ""; }} />
+        <span className="muted" style={{ marginLeft: "auto", alignSelf: "center", fontSize: ".7rem", paddingRight: ".4rem" }}>paste an image, or type <code>$</code></span>
       </div>
       {linkUrl !== null && (
         <div style={{ display: "flex", gap: ".4rem", padding: ".35rem .5rem", borderBottom: "1px solid var(--line)" }}>
