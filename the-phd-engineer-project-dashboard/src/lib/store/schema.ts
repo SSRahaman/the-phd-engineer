@@ -128,6 +128,9 @@ CREATE TABLE IF NOT EXISTS project_log (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   actor      TEXT NOT NULL,
   action     TEXT NOT NULL,
+  -- The Claude session that wrote this entry — the AI always records it, so a
+  -- future session can trace what a past one did and resume its context.
+  session_id TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_log_project ON project_log(project_id);
@@ -296,4 +299,5 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE projects ADD COLUMN docs_json TEXT",
   "ALTER TABLE drive_nodes ADD COLUMN added_by TEXT NOT NULL DEFAULT 'you'",
   "ALTER TABLE board_columns ADD COLUMN kind TEXT",
+  "ALTER TABLE project_log ADD COLUMN session_id TEXT",
 ];

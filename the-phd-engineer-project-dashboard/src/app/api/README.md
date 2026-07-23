@@ -11,11 +11,12 @@ lock-step with these routes whenever one changes.
 |-----------|-----------|
 | `health/` | GET — reachability + live backends |
 | `projects/` · `projects/[id]/` | list · create (unique name, auto-board) · get · update · delete |
+| `projects/[id]/context/` | GET — **one-call situational awareness** (resume cold): project+philosophies, SOP, session-stamped log, memory, open items, boards, roadmap, UAT `humanFeedback`, activity |
 | `projects/[id]/index/` | POST — run the indexer (size, tech, dir tree, feature↔dir map) |
 | `projects/[id]/items/` · `items/[id]/` | tasks+issues: list · raise · set status · delete |
 | `projects/[id]/memory/` · `memory/[id]/` | project cloud memory: list · add · delete |
 | `projects/[id]/roadmap/` · `roadmap/[id]/` | roadmap: list · add · set status · delete |
-| `projects/[id]/log/` | AI/human working log: list · append (markdown, any language) |
+| `projects/[id]/log/` | AI/human working log: list · append (markdown, any language; `sessionId`-stamped — AI logs every small change) |
 | `projects/[id]/sop/` · `sop/[id]/` | project SOP (read-before-code): list · add · delete |
 | `ref/[ref]/` | resolve `#proj7`/`#task34`/`#bug34` → entity |
 | `activity/` | live-change feed the UI polls (toasts + twinkle) |

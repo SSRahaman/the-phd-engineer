@@ -15,6 +15,14 @@ connects to it over REST + MCP.
 Then open **API keys**, create a key, and connect the skill:
 `npm install -g the-phd-engineer` (it asks for the URL + key).
 
+### Try it with dummy data
+
+With the server running, `npm run seed` populates **every feature** with a demo
+project (philosophies, palette, indexed code, SOP, session-stamped log, memory,
+tasks/issues, roadmap, cheatsheet, structure map, docs, a mind-map, a full board
+lifecycle incl. UAT feedback + rework, Drive files, assets, abbreviations) so you
+can click around. Re-runnable (`node scripts/seed.mjs [url]`).
+
 ## What's inside
 
 | Doc | |

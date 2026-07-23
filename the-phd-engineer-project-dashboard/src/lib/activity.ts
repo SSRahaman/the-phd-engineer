@@ -28,3 +28,13 @@ export function activitySince(since: number): { events: Activity[]; lastId: numb
   const events = since <= 0 ? [] : buf.filter((a) => a.id > since);
   return { events, lastId: seq };
 }
+
+/**
+ * The most recent buffered events, newest-first (optionally for one project).
+ * For a snapshot (e.g. the project-context bundle) — NOT the polling baseline,
+ * so unlike `activitySince(0)` this deliberately DOES return history.
+ */
+export function recentActivity(limit = 20, projectId?: string): Activity[] {
+  const rows = projectId ? buf.filter((a) => a.projectId === projectId) : buf;
+  return rows.slice(-limit).reverse();
+}

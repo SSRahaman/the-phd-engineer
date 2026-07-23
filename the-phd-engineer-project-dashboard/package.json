@@ -9,6 +9,7 @@
     "start": "next start -H 127.0.0.1 -p ${PORT:-4319}",
     "start:host": "next start -H 0.0.0.0 -p ${PORT:-4319}",
     "mcp": "node mcp/server.mjs",
+    "seed": "node scripts/seed.mjs",
     "lint": "eslint"
   },
   "dependencies": {

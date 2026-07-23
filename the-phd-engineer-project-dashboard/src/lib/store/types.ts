@@ -146,6 +146,17 @@ export interface LogEntry {
   projectId: string;
   actor: string;   // "ai" | "you" | a name
   action: string;  // what was done
+  /** The Claude session id that wrote this — the AI always records it (resume-context). */
+  sessionId: string | null;
+  createdAt: string;
+}
+/** A card awaiting the AI's attention — a human's UAT feedback/rework, with the card's title. */
+export interface HumanFeedback {
+  cardId: string;
+  cardTitle: string;
+  boardId: string;
+  kind: "move" | "feedback";
+  note: string | null;
   createdAt: string;
 }
 
@@ -360,9 +371,11 @@ export interface DataStore {
   // human-friendly refs (#proj7 / #task34 / #bug34) — resolve one to its entity
   resolveRef(ref: string): Promise<{ type: "project" | "task" | "issue"; entity: Project | ProjectItem } | null>;
 
-  // AI/human working log (project-wise, timestamped)
+  // AI/human working log (project-wise, timestamped, session-stamped)
   listLog(projectId: string, limit?: number): Promise<LogEntry[]>;
-  addLog(input: { projectId: string; actor: string; action: string }): Promise<LogEntry>;
+  addLog(input: { projectId: string; actor: string; action: string; sessionId?: string | null }): Promise<LogEntry>;
+  /** Recent human UAT feedback/rework across the project's boards — the human→AI channel. */
+  listHumanFeedback(projectId: string, limit?: number): Promise<HumanFeedback[]>;
 
   // project SOP (numbered steps to read before touching the code)
   listSop(projectId: string): Promise<SopStep[]>;

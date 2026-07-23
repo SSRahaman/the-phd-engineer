@@ -5,7 +5,7 @@ import { SQLITE_SCHEMA, SQLITE_MIGRATIONS } from "./schema";
 import type {
   DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, CardMove, ApiKey, Abbr,
   ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
-  LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet, StructureDoc,
+  LogEntry, HumanFeedback, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet, StructureDoc,
   ProjectDocsIndex, Doc, DriveNode,
 } from "./types";
 
@@ -61,7 +61,7 @@ const toItem = (r: Row): ProjectItem => ({
 });
 const toLog = (r: Row): LogEntry => ({
   id: r.id as string, projectId: r.project_id as string, actor: r.actor as string,
-  action: r.action as string, createdAt: r.created_at as string,
+  action: r.action as string, sessionId: (r.session_id as string) ?? null, createdAt: r.created_at as string,
 });
 const toSop = (r: Row): SopStep => ({
   id: r.id as string, projectId: r.project_id as string, position: r.position as number,
@@ -297,10 +297,25 @@ export class SqliteStore implements DataStore {
   async listLog(projectId: string, limit = 100) {
     return (this.db.prepare("SELECT * FROM project_log WHERE project_id=? ORDER BY created_at DESC LIMIT ?").all(projectId, limit) as Row[]).map(toLog);
   }
-  async addLog(input: { projectId: string; actor: string; action: string }) {
-    const e: LogEntry = { id: id(), projectId: input.projectId, actor: input.actor.slice(0, 80), action: input.action.slice(0, 4000), createdAt: now() };
-    this.db.prepare("INSERT INTO project_log (id,project_id,actor,action,created_at) VALUES (?,?,?,?,?)").run(e.id, e.projectId, e.actor, e.action, e.createdAt);
+  async addLog(input: { projectId: string; actor: string; action: string; sessionId?: string | null }) {
+    const e: LogEntry = { id: id(), projectId: input.projectId, actor: input.actor.slice(0, 80), action: input.action.slice(0, 4000), sessionId: input.sessionId ? String(input.sessionId).slice(0, 120) : null, createdAt: now() };
+    this.db.prepare("INSERT INTO project_log (id,project_id,actor,action,session_id,created_at) VALUES (?,?,?,?,?,?)").run(e.id, e.projectId, e.actor, e.action, e.sessionId, e.createdAt);
     return e;
+  }
+  /** Recent human UAT feedback/rework across this project's boards (the human→AI channel). */
+  async listHumanFeedback(projectId: string, limit = 20) {
+    return (this.db.prepare(
+      `SELECT m.card_id, m.kind, m.note, m.created_at, c.title AS card_title, col.board_id
+       FROM card_moves m
+       JOIN cards c ON m.card_id = c.id
+       JOIN board_columns col ON c.column_id = col.id
+       JOIN boards b ON col.board_id = b.id
+       WHERE b.project_id = ? AND m.by = 'you'
+       ORDER BY m.created_at DESC LIMIT ?`,
+    ).all(projectId, limit) as Row[]).map((r): HumanFeedback => ({
+      cardId: r.card_id as string, cardTitle: r.card_title as string, boardId: r.board_id as string,
+      kind: r.kind as "move" | "feedback", note: (r.note as string) ?? null, createdAt: r.created_at as string,
+    }));
   }
 
   // ── project SOP ──

@@ -33,6 +33,7 @@ All request/response bodies are JSON. IDs are opaque strings (nanoid).
 | GET | `/api/projects` | — | `Project[]` |
 | POST | `/api/projects` | `{ name, rootPath? }` | `Project` (201) — **name is UNIQUE** (409 on collision); **auto-creates the project's board** |
 | GET | `/api/projects/{id}` | — | `Project` (full: metadata + indexed tech/tree/features) |
+| GET | `/api/projects/{id}/context` | — | **One-call situational awareness** (call it FIRST to resume cold): `{ project(+philosophies), summary, sop, recentLog(session-stamped), memory, tasks, issues, roadmap, boards(columns+cards+moveCount), humanFeedback(UAT feedback/rework awaiting you), activity }` |
 | PATCH | `/api/projects/{id}` | subset of `{ name, rootPath, description, githubUrl, gitlabUrl, homepage, setupGuide, aiPhilosophy, uiPhilosophy, brandColor }` | `Project` — `aiPhilosophy`/`uiPhilosophy` are markdown; `brandColor` hex |
 | DELETE | `/api/projects/{id}` | — | `{ ok:true }` |
 | POST | `/api/projects/{id}/index` | — | `{ ok, sizeBytes, fileCount, tech, features, project }` — **runs the indexer** (walks rootPath → size, tech stack, dir tree, feature↔dir map). Automation; never hand-edit the map. |
@@ -53,7 +54,9 @@ All request/response bodies are JSON. IDs are opaque strings (nanoid).
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | GET | `/api/projects/{id}/log` | — | `LogEntry[]` (newest first) |
-| POST | `/api/projects/{id}/log` | `{ action, actor? }` | `LogEntry` (201) — `action` is markdown/rich text (any language) |
+| POST | `/api/projects/{id}/log` | `{ action, actor?, sessionId? }` | `LogEntry` (201) — `action` is markdown/rich text (any language); the AI logs **every small change** and stamps its Claude **`sessionId`** |
+
+`LogEntry = { id, projectId, actor, action, sessionId, createdAt }`.
 
 ### Project SOP (read before touching the code)
 | Method | Path | Body | Returns |
@@ -245,6 +248,7 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_add_card` | write | POST /api/cards |
 | `phd_move_card` | write | PATCH /api/cards/{id} (pass `note` = why it moved) |
 | `phd_get_project` | read | GET /api/projects/{id} |
+| `phd_project_context` | read | GET /api/projects/{id}/context (**call first** — resume everything in one shot) |
 | `phd_list_items` | read | GET /api/projects/{id}/items |
 | `phd_list_memory` | read | GET /api/projects/{id}/memory |
 | `phd_create_project` | write | POST /api/projects |
@@ -254,7 +258,7 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_add_memory` | write | POST /api/projects/{id}/memory (markdown) |
 | `phd_add_roadmap` | write | POST /api/projects/{id}/roadmap |
 | `phd_resolve_ref` | read | GET /api/ref/{ref} (#proj/#task/#bug) |
-| `phd_list_log` · `phd_log` | read · write | GET/POST /api/projects/{id}/log |
+| `phd_list_log` · `phd_log` | read · write | GET/POST /api/projects/{id}/log (`phd_log` stamps your Claude `sessionId` — always pass it; env `CLAUDE_SESSION_ID` is a fallback) |
 | `phd_list_sop` · `phd_add_sop` | read · write | GET/POST /api/projects/{id}/sop |
 | `phd_update_project` | write | PATCH /api/projects/{id} (meta + philosophies + brand) |
 | `phd_list_assets` · `phd_list_folders` | read | GET assets / folders |

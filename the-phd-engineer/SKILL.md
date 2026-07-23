@@ -75,6 +75,17 @@ The change isn't done when the code runs — it's done when the system still exp
 
 **SOP guardrails.** Don't document what the code already makes obvious. Keep memory to non-derivable facts (and write absolute dates, not "today"). One skill/memory file per concept — update it, don't duplicate it.
 
+## Working through the dashboard — the resume-context discipline
+
+When a project is managed by **the-phd-engineer-project-dashboard** (its MCP tools are available), treat the dashboard as your durable memory. A session can close at any moment; the next one — maybe a different you — must be able to re-read what happened and pick up mid-thought. That only works if you write as you go.
+
+- **Open cold with one call.** Before touching anything, call **`phd_project_context`** (`GET /api/projects/{id}/context`). One response gives you what's going on: the project's identity + AI/UI philosophy, the **SOP to read before editing**, the recent **session-stamped log**, cloud **memory**, open **tasks/issues**, the **boards** (columns + each card's shift count), the **roadmap**, and — crucially — **`humanFeedback`**: the UAT feedback / rework a person left for you. Read that first; it's what they want fixed.
+- **Log every small change, as you make it.** After each meaningful step call **`phd_log`** with *what you did and why* — not a summary at the end. This is the trail a future session follows. **Always pass your Claude `sessionId`** (find it from your session/transcript, e.g. the `…/<uuid>.jsonl` path) so every entry is attributable and a later session can trace one thread of work. Entries are rich text / any language.
+- **Commit every small change too.** Mirror each logical step into a git commit (the code trail) the same way you mirror it into the log (the intent trail). Small, frequent, message-explains-why.
+- **Keep memory current for the non-derivable.** When you learn or decide something the code won't reveal on its own (a constraint, a carve-out, a why), write it to the project **memory** immediately — don't hold it in your head until the end, because the end may not come. Derivable facts stay in the code; memory holds what would otherwise be lost when the window closes.
+
+The test: **if this session ended right now, could the next one reconstruct your intent from the log, memory, and commits alone?** If not, you haven't written enough yet.
+
 ---
 
 # How to pull pages

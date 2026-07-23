@@ -17,7 +17,7 @@ export async function GET(req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ kind?: string; title?: string; body?: string; dirRef?: string }>(req);
+  const b = await readJson<{ kind?: string; title?: string; body?: string; dirRef?: string; sessionId?: string }>(req);
   if (!b.title) return fail("title is required");
   const kind = b.kind === "issue" ? "issue" : "task";
   // >>> RESTRICTION: rich-text body is HTML from an untrusted source — sanitize.
@@ -26,7 +26,8 @@ export async function POST(req: Request, ctx: Ctx) {
   const item = await store.createProjectItem({ projectId: id, kind, title: b.title.slice(0, 300), body, dirRef: b.dirRef ? b.dirRef.slice(0, 400) : null });
   // durable log + live notification (the AI raising an item is the headline event)
   const actor = req.headers.get("authorization") ? "ai" : "you";
-  await store.addLog({ projectId: id, actor, action: `raised #${item.ref}: ${item.title}` });
+  const sessionId = b.sessionId ? String(b.sessionId).slice(0, 120) : null;
+  await store.addLog({ projectId: id, actor, action: `raised #${item.ref}: ${item.title}`, sessionId });
   recordActivity({ actor, action: `${actor === "ai" ? "Claude" : "You"} raised #${item.ref}: ${item.title}`, kind, projectId: id });
   return json(item, 201);
 }
