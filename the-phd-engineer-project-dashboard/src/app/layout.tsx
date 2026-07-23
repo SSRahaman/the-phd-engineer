@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Brain, LayoutDashboard, Waypoints, KanbanSquare, FolderGit2, KeyRound, SquarePen, Zap } from "lucide-react";
+import { Brain, LayoutDashboard, Waypoints, KanbanSquare, FolderGit2, KeyRound, SquarePen, Zap, HardDrive } from "lucide-react";
 import "./globals.css";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/Toaster";
@@ -17,6 +17,7 @@ const NAV = [
   { href: "/flow", label: "Mind-map", icon: Waypoints },
   { href: "/boards", label: "Boards", icon: KanbanSquare },
   { href: "/projects", label: "Projects", icon: FolderGit2 },
+  { href: "/drive", label: "Drive", icon: HardDrive },
   { href: "/raise", label: "Raise task/issue", icon: SquarePen },
   { href: "/abbreviations", label: "Abbreviations", icon: Zap },
   { href: "/keys", label: "API keys", icon: KeyRound },

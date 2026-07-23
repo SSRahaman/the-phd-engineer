@@ -143,6 +143,21 @@ and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See 
 `Asset = { id, projectId, folder, name, key, contentType, size, tags[], createdAt, updatedAt }`.
 Project also carries `palette:[{name,color}]` (UI colours).
 
+### Drive — workspace file manager (Pass 9)
+A folder/file tree over the ObjectStore (under `drive/`, path-guarded). Markdown files render in a viewer/editor (the MD store).
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/drive?parent=` | — | `{ nodes, path }` — a folder's children (omit `parent` for root) + breadcrumb |
+| POST | `/api/drive/folder` | `{ parentId?, name, color? }` | `DriveNode` (201) |
+| POST | `/api/drive/upload?parent=&name=` | **raw bytes** | `DriveNode` (201) — id-stable, SVG sanitized, ≤50 MB |
+| POST | `/api/drive/doc` | `{ parentId?, name, content }` | `DriveNode` (201) — create/overwrite a **markdown** doc |
+| GET | `/api/drive/{id}` | — | `{ node, content? }` (content for markdown/text) |
+| GET | `/api/drive/{id}/raw?download=1` | — | the file bytes (SVG sandboxed) |
+| PATCH | `/api/drive/{id}` | `{ name?, color?, parentId? }` | `DriveNode` (rename / recolour / move) |
+| DELETE | `/api/drive/{id}` | — | `{ ok, removed }` — **recursive** (subtree rows + objects) |
+
+`DriveNode = { id, parentId, kind, name, objectKey, contentType, size, color, createdAt, updatedAt }`.
+
 ### Documentation (Pass 8)
 `phd_get_project → docs = { files:[all .md paths], undocumentedDirs:[dirs with code but no README] }`.
 | Method | Path | Body | Returns |
@@ -236,5 +251,6 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_list_cheatsheets` · `phd_set_cheatsheet` | read · write | library cheatsheets (version-specific) |
 | `phd_set_structure` | write | POST /api/projects/{id}/structure (creative folder-zone map) |
 | `phd_read_file` · `phd_list_docs` · `phd_add_doc` | read · read · write | dir-wise .md + authored dev/user docs |
+| `phd_list_drive` · `phd_drive_folder` · `phd_add_drive_doc` | read · write · write | Drive: list · new folder · markdown doc |
 
 _Status: REST built ✓. MCP server + npm install config: in progress this pass._

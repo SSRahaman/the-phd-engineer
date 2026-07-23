@@ -204,6 +204,20 @@ export interface Doc {
   content: string;   // markdown
   updatedAt: string;
 }
+
+/** A node in the workspace Drive (a file manager over the ObjectStore). */
+export interface DriveNode {
+  id: string;
+  parentId: string | null;   // null = root
+  kind: "folder" | "file";
+  name: string;
+  objectKey: string | null;  // files only (under the "drive/" prefix, path-guarded)
+  contentType: string | null;
+  size: number;
+  color: string | null;      // folders only
+  createdAt: string;
+  updatedAt: string;
+}
 /**
  * An icon assignment: which uploaded icon stands for a given scope+key —
  * module-wise, section-wise, or option-wise (e.g. option/back, option/like).
@@ -370,6 +384,17 @@ export interface DataStore {
   createDoc(input: { projectId: string; kind: "dev" | "user"; title: string; content: string }): Promise<Doc>;
   updateDoc(id: string, patch: { title?: string; content?: string }): Promise<Doc | null>;
   deleteDoc(id: string): Promise<void>;
+
+  // Drive — a workspace file manager (folders + files) over the ObjectStore
+  listDrive(parentId: string | null): Promise<DriveNode[]>;
+  getDriveNode(id: string): Promise<DriveNode | null>;
+  drivePath(id: string): Promise<DriveNode[]>;               // breadcrumb: root → node
+  driveSubtree(id: string): Promise<DriveNode[]>;            // node + all descendants (recursive delete)
+  createDriveFolder(input: { parentId: string | null; name: string; color?: string | null }): Promise<DriveNode>;
+  /** Upsert a file on (parentId, name) so re-uploading keeps the id + object key. Key = drive/{id}. */
+  upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number }): Promise<DriveNode>;
+  updateDriveNode(id: string, patch: { name?: string; color?: string | null; parentId?: string | null }): Promise<DriveNode | null>;
+  deleteDriveNode(id: string): Promise<void>;
 
   // flows (mind-maps / diagrams)
   listFlows(projectId?: string): Promise<Flow[]>;

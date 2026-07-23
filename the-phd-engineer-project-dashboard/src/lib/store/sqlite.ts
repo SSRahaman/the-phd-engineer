@@ -6,7 +6,7 @@ import type {
   DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, ApiKey, Abbr,
   ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
   LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet, StructureDoc,
-  ProjectDocsIndex, Doc,
+  ProjectDocsIndex, Doc, DriveNode,
 } from "./types";
 
 /**
@@ -78,6 +78,11 @@ const toAsset = (r: Row): Asset => ({
 const toIcon = (r: Row): IconConfig => ({ id: r.id as string, projectId: r.project_id as string, scope: r.scope as IconConfig["scope"], key: r.key as string, assetId: r.asset_id as string });
 const toCheatsheet = (r: Row): Cheatsheet => ({ id: r.id as string, projectId: r.project_id as string, library: r.library as string, content: r.content as string, version: (r.version as string) ?? null, updatedAt: r.updated_at as string });
 const toDoc = (r: Row): Doc => ({ id: r.id as string, projectId: r.project_id as string, kind: r.kind as Doc["kind"], title: r.title as string, content: r.content as string, updatedAt: r.updated_at as string });
+const toDrive = (r: Row): DriveNode => ({
+  id: r.id as string, parentId: (r.parent_id as string) ?? null, kind: r.kind as DriveNode["kind"], name: r.name as string,
+  objectKey: (r.object_key as string) ?? null, contentType: (r.content_type as string) ?? null, size: (r.size as number) ?? 0,
+  color: (r.color as string) ?? null, createdAt: r.created_at as string, updatedAt: r.updated_at as string,
+});
 const toMemory = (r: Row): MemoryEntry => ({
   id: r.id as string, projectId: r.project_id as string, content: r.content as string,
   author: r.author as string, createdAt: r.created_at as string,
@@ -403,6 +408,60 @@ export class SqliteStore implements DataStore {
     return this.getDoc(did);
   }
   async deleteDoc(did: string) { this.db.prepare("DELETE FROM project_docs WHERE id=?").run(did); }
+
+  // ── Drive (workspace file manager) ──
+  async listDrive(parentId: string | null) {
+    const rows = parentId == null
+      ? this.db.prepare("SELECT * FROM drive_nodes WHERE parent_id IS NULL ORDER BY kind='file', name COLLATE NOCASE").all()
+      : this.db.prepare("SELECT * FROM drive_nodes WHERE parent_id = ? ORDER BY kind='file', name COLLATE NOCASE").all(parentId);
+    return (rows as Row[]).map(toDrive);
+  }
+  async getDriveNode(nid: string) { const r = this.db.prepare("SELECT * FROM drive_nodes WHERE id=?").get(nid) as Row | undefined; return r ? toDrive(r) : null; }
+  async drivePath(nid: string) {
+    const out: DriveNode[] = [];
+    let cur = await this.getDriveNode(nid);
+    while (cur) { out.unshift(cur); cur = cur.parentId ? await this.getDriveNode(cur.parentId) : null; if (out.length > 50) break; }
+    return out;
+  }
+  async driveSubtree(nid: string) {
+    const out: DriveNode[] = []; const stack = [nid];
+    while (stack.length) {
+      const node = await this.getDriveNode(stack.pop()!);
+      if (!node) continue;
+      out.push(node);
+      for (const r of this.db.prepare("SELECT id FROM drive_nodes WHERE parent_id=?").all(node.id) as Row[]) stack.push(r.id as string);
+      if (out.length > 5000) break;
+    }
+    return out;
+  }
+  async createDriveFolder(input: { parentId: string | null; name: string; color?: string | null }) {
+    const n: DriveNode = { id: id(), parentId: input.parentId, kind: "folder", name: input.name, objectKey: null, contentType: null, size: 0, color: input.color ?? null, createdAt: now(), updatedAt: now() };
+    this.db.prepare("INSERT INTO drive_nodes (id,parent_id,kind,name,object_key,content_type,size,color,created_at,updated_at) VALUES (?,?,'folder',?,NULL,NULL,0,?,?,?)")
+      .run(n.id, n.parentId, n.name, n.color, n.createdAt, n.updatedAt);
+    return n;
+  }
+  async upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number }) {
+    const existing = (input.parentId == null
+      ? this.db.prepare("SELECT * FROM drive_nodes WHERE parent_id IS NULL AND name=? AND kind='file'").get(input.name)
+      : this.db.prepare("SELECT * FROM drive_nodes WHERE parent_id=? AND name=? AND kind='file'").get(input.parentId, input.name)) as Row | undefined;
+    if (existing) {
+      // >>> WHY key stays: the object key is drive/{id} (keyed by NODE id, not name),
+      // so a re-upload / rename can never collide with another file's bytes.
+      this.db.prepare("UPDATE drive_nodes SET content_type=?, size=?, updated_at=? WHERE id=?").run(input.contentType, input.size, now(), existing.id);
+      return toDrive(this.db.prepare("SELECT * FROM drive_nodes WHERE id=?").get(existing.id) as Row);
+    }
+    const nid = id();
+    this.db.prepare("INSERT INTO drive_nodes (id,parent_id,kind,name,object_key,content_type,size,color,created_at,updated_at) VALUES (?,?,'file',?,?,?,?,NULL,?,?)")
+      .run(nid, input.parentId, input.name, `drive/${nid}`, input.contentType, input.size, now(), now());
+    return toDrive(this.db.prepare("SELECT * FROM drive_nodes WHERE id=?").get(nid) as Row);
+  }
+  async updateDriveNode(nid: string, patch: { name?: string; color?: string | null; parentId?: string | null }) {
+    const cur = await this.getDriveNode(nid); if (!cur) return null;
+    this.db.prepare("UPDATE drive_nodes SET name=?, color=?, parent_id=?, updated_at=? WHERE id=?")
+      .run(patch.name ?? cur.name, patch.color !== undefined ? patch.color : cur.color, patch.parentId !== undefined ? patch.parentId : cur.parentId, now(), nid);
+    return this.getDriveNode(nid);
+  }
+  async deleteDriveNode(nid: string) { this.db.prepare("DELETE FROM drive_nodes WHERE id=?").run(nid); }
 
   // ── flows ──
   async listFlows(projectId?: string) {

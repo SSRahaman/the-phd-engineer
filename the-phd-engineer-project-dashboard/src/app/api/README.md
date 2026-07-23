@@ -25,6 +25,9 @@ lock-step with these routes whenever one changes.
 | `projects/[id]/icons/` · `icons/[id]/` | icon configs (module/section/option → asset) |
 | `projects/[id]/palette/` | set the project colour palette |
 | `projects/[id]/cheatsheets/` · `cheatsheets/[id]/` | per-library version-specific cheatsheets |
+| `projects/[id]/file/` | read a project's own dir-wise `.md` (path-guarded) |
+| `projects/[id]/docs/` · `docs/[id]/` | authored dev/user documentation |
+| `drive/` · `drive/folder/` · `drive/upload/` · `drive/doc/` · `drive/[id]/` · `drive/[id]/raw/` | Drive: list · folder · upload · markdown · get/patch/delete · serve |
 | `abbreviations/` · `abbreviations/[id]/` | `$`-menu expansions: list · upsert · delete |
 | `flows/` · `flows/[id]/` | list · create · get · replace · delete (scene validated on write) |
 | `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards) · delete |

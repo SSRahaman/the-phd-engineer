@@ -206,6 +206,21 @@ CREATE TABLE IF NOT EXISTS project_icons (
 );
 CREATE INDEX IF NOT EXISTS idx_icons_project ON project_icons(project_id);
 
+-- Drive — a workspace file manager (folders + files). Bytes live in the ObjectStore.
+CREATE TABLE IF NOT EXISTS drive_nodes (
+  id           TEXT PRIMARY KEY,
+  parent_id    TEXT REFERENCES drive_nodes(id) ON DELETE CASCADE,
+  kind         TEXT NOT NULL,        -- 'folder' | 'file'
+  name         TEXT NOT NULL,
+  object_key   TEXT,
+  content_type TEXT,
+  size         INTEGER NOT NULL DEFAULT 0,
+  color        TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_drive_parent ON drive_nodes(parent_id);
+
 -- Rich-editor $-menu abbreviations.
 CREATE TABLE IF NOT EXISTS abbreviations (
   id         TEXT PRIMARY KEY,

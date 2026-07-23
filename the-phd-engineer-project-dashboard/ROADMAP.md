@@ -125,8 +125,15 @@ Verified (indexed this repo → 12 .md + 50 undocumented dirs; file-read path-gu
 - REST: file reader, `project_docs` CRUD; MCP `phd_read_file`/`phd_list_docs`/
   `phd_add_doc` (38 tools). Dashboard's own `src/` + `src/types/` READMEs added.
 
-### Pass 9 — MD viewer/store + Drive
-- **Markdown viewer + store**; **Drive** file manager (port kflow) on `ObjectStore`.
+## ✅ Built — Pass 9: MD viewer/store + Drive
+Verified (folder/upload/markdown/serve/recursive-delete all smoke-tested).
+- **Drive** (`/drive`) — a workspace file manager over the ObjectStore: folder/file
+  tree, breadcrumb nav, drag-and-drop upload (≤50 MB, id-stable, SVG sanitized),
+  new folder, rename/move, **recursive delete** (rows + objects). Object keys are
+  `drive/{nodeId}` (path-guarded).
+- **MD viewer/store** — markdown files open in a rendered viewer with an inline
+  editor; "New markdown" + the `/drive/doc` upsert are the MD store.
+- MCP: `phd_list_drive`, `phd_drive_folder`, `phd_add_drive_doc` (41 tools).
 
 ### Pass 10 — Git integration
 - Authenticated **GitHub + GitLab**: clone, push, pull, PR, merge, version travel.
