@@ -88,8 +88,11 @@ Verified (build green + SVG-sanitize/serve + folders/logo/icons/philosophy smoke
   **user-created folders**, on the `ObjectStore` seam. **Upload** (raw bytes, ≤10 MB)
   path-guarded via `safeKey`; **SVG sanitized** on store + served **sandboxed**.
 - **Icon configs** — module/section/option (back/post/like…) → an uploaded icon.
+- **Assets are id-stable** (re-uploading a logo keeps its id, bumps `updatedAt`),
+  **taggable + searchable**, **drag-and-drop upload**, and **drag-to-folder move**
+  (bytes move too). Per-project **colour palette** (named hex colours).
 - MCP: `phd_update_project` (incl. philosophies/brand), `phd_list_assets/folders`,
-  `phd_add_folder`, `phd_set_icon` (30 tools total).
+  `phd_add_folder`, `phd_set_icon`, `phd_tag_asset`, `phd_set_palette` (32 tools).
 - _Polish deferred:_ icon-assign uses a native `<select>` (swap for the house
   dropdown); dynamic `$prj/$mod` entity suggestion.
 

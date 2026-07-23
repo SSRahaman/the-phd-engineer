@@ -1,5 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
-import { json, fail, guard } from "@/lib/api";
+import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -19,6 +19,31 @@ export async function GET(_req: Request, ctx: Ctx) {
     headers["x-content-type-options"] = "nosniff";
   }
   return new Response(new Uint8Array(buf), { headers });
+}
+
+/**
+ * Update an asset: set `tags` (searchable), OR `folder` to move it (which also
+ * moves the object bytes to the new path-guarded key). Body: { tags?, folder? }.
+ */
+export async function PATCH(req: Request, ctx: Ctx) {
+  const denied = await guard(req); if (denied) return denied;
+  const { id } = await ctx.params;
+  const store = await getStore();
+  const asset = await store.getAsset(id);
+  if (!asset) return fail("asset not found", 404);
+  const b = await readJson<{ tags?: string[]; folder?: string }>(req);
+
+  if (b.folder !== undefined) {
+    const folder = b.folder.replace(/\.\./g, "").replace(/[^a-zA-Z0-9._/-]/g, "").replace(/^\/+|\/+$/g, "") || "assets";
+    const newKey = `assets/${asset.projectId}/${folder}/${asset.name}`;
+    if (newKey !== asset.key) {
+      const bytes = await getObjectStore().get(asset.key);
+      if (bytes) { await getObjectStore().put(newKey, bytes, asset.contentType); await getObjectStore().delete(asset.key); }
+      return json(await store.moveAsset(id, folder, newKey));
+    }
+  }
+  if (Array.isArray(b.tags)) return json(await store.updateAsset(id, { tags: b.tags.slice(0, 30).map((t) => String(t).slice(0, 40)) }));
+  return json(asset);
 }
 
 /** Delete an asset (row + object). */

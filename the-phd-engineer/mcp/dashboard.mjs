@@ -42,7 +42,7 @@ const WRITE_TOOLS = new Set([
   "phd_create_flow", "phd_update_flow", "phd_create_board", "phd_add_card", "phd_move_card",
   "phd_create_project", "phd_index_project", "phd_raise_item", "phd_set_item_status",
   "phd_add_memory", "phd_add_roadmap", "phd_log", "phd_add_sop",
-  "phd_update_project", "phd_add_folder", "phd_set_icon",
+  "phd_update_project", "phd_add_folder", "phd_set_icon", "phd_tag_asset", "phd_set_palette",
 ]);
 
 // The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
@@ -86,6 +86,8 @@ const WRITE_TOOL_DEFS = [
   { name: "phd_update_project", description: "Update a project's metadata: description, githubUrl, gitlabUrl, homepage, setupGuide, and its **aiPhilosophy** (how the AI should work here), **uiPhilosophy** (look & feel), **brandColor** (hex). (write)", inputSchema: { type: "object", properties: { id: { type: "string" }, description: { type: "string" }, githubUrl: { type: "string" }, gitlabUrl: { type: "string" }, homepage: { type: "string" }, setupGuide: { type: "string" }, aiPhilosophy: { type: "string" }, uiPhilosophy: { type: "string" }, brandColor: { type: "string" } }, required: ["id"] } },
   { name: "phd_add_folder", description: "Create an asset folder in a project. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, path: { type: "string" } }, required: ["projectId", "path"] } },
   { name: "phd_set_icon", description: "Assign an uploaded icon (assetId from phd_list_assets) to a scope+key — scope = module|section|option, key = a module/section name or an option like back/post/like. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, scope: { type: "string", enum: ["module", "section", "option"] }, key: { type: "string" }, assetId: { type: "string" } }, required: ["projectId", "scope", "key", "assetId"] } },
+  { name: "phd_tag_asset", description: "Set an asset's searchable tags (replaces the list). (write)", inputSchema: { type: "object", properties: { assetId: { type: "string" }, tags: { type: "array", items: { type: "string" } } }, required: ["assetId", "tags"] } },
+  { name: "phd_set_palette", description: "Replace a project's colour palette. palette = [{name, color(hex)}]. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, palette: { type: "array", items: { type: "object", properties: { name: { type: "string" }, color: { type: "string" } } } } }, required: ["projectId", "palette"] } },
 ];
 const TOOLS = WRITE_ENABLED ? [...READ_TOOLS, ...WRITE_TOOL_DEFS] : READ_TOOLS;
 
@@ -128,6 +130,8 @@ async function call(name, args = {}) {
     case "phd_update_project": return api("PATCH", `/api/projects/${encodeURIComponent(args.id)}`, { description: args.description, githubUrl: args.githubUrl, gitlabUrl: args.gitlabUrl, homepage: args.homepage, setupGuide: args.setupGuide, aiPhilosophy: args.aiPhilosophy, uiPhilosophy: args.uiPhilosophy, brandColor: args.brandColor });
     case "phd_add_folder": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/folders`, { path: args.path });
     case "phd_set_icon": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/icons`, { scope: args.scope, key: args.key, assetId: args.assetId });
+    case "phd_tag_asset": return api("PATCH", `/api/assets/${encodeURIComponent(args.assetId)}`, { tags: args.tags });
+    case "phd_set_palette": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/palette`, { palette: args.palette });
     case "phd_create_project": return api("POST", "/api/projects", { name: args.name, rootPath: args.rootPath });
     case "phd_index_project": {
       // Indexing is a non-blocking job on the server; poll it to completion so the

@@ -5,7 +5,7 @@ import { SQLITE_SCHEMA, SQLITE_MIGRATIONS } from "./schema";
 import type {
   DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, ApiKey, Abbr,
   ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
-  LogEntry, SopStep, AssetFolder, Asset, IconConfig,
+  LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor,
 } from "./types";
 
 /**
@@ -37,6 +37,7 @@ const toProject = (r: Row): Project => ({
   aiPhilosophy: (r.ai_philosophy as string) ?? null,
   uiPhilosophy: (r.ui_philosophy as string) ?? null,
   brandColor: (r.brand_color as string) ?? null,
+  palette: jparse<PaletteColor[]>(r.palette_json, []),
   logoAssetId: (r.logo_asset_id as string) ?? null,
   sizeBytes: (r.size_bytes as number) ?? null,
   fileCount: (r.file_count as number) ?? null,
@@ -66,7 +67,9 @@ const toSop = (r: Row): SopStep => ({
 const toFolder = (r: Row): AssetFolder => ({ id: r.id as string, projectId: r.project_id as string, path: r.path as string, createdAt: r.created_at as string });
 const toAsset = (r: Row): Asset => ({
   id: r.id as string, projectId: r.project_id as string, folder: r.folder as string, name: r.name as string,
-  key: r.object_key as string, contentType: r.content_type as string, size: r.size as number, createdAt: r.created_at as string,
+  key: r.object_key as string, contentType: r.content_type as string, size: r.size as number,
+  tags: jparse<string[]>(r.tags, []), createdAt: r.created_at as string,
+  updatedAt: (r.updated_at as string) ?? (r.created_at as string),
 });
 const toIcon = (r: Row): IconConfig => ({ id: r.id as string, projectId: r.project_id as string, scope: r.scope as IconConfig["scope"], key: r.key as string, assetId: r.asset_id as string });
 const toMemory = (r: Row): MemoryEntry => ({
@@ -310,14 +313,40 @@ export class SqliteStore implements DataStore {
     return (rows as Row[]).map(toAsset);
   }
   async getAsset(aid: string) { const r = this.db.prepare("SELECT * FROM project_assets WHERE id=?").get(aid) as Row | undefined; return r ? toAsset(r) : null; }
-  async createAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number }) {
-    const a: Asset = { id: id(), projectId: input.projectId, folder: input.folder, name: input.name, key: input.key, contentType: input.contentType, size: input.size, createdAt: now() };
-    this.db.prepare("INSERT INTO project_assets (id,project_id,folder,name,object_key,content_type,size,created_at) VALUES (?,?,?,?,?,?,?,?)")
-      .run(a.id, a.projectId, a.folder, a.name, a.key, a.contentType, a.size, a.createdAt);
-    return a;
+  /**
+   * >>> WHY id-stable: re-uploading a file (a new logo) must KEEP the same asset
+   * id so every reference to it (project.logoAssetId, icon configs) stays valid.
+   * So we upsert on (project_id, folder, name): update the existing row's bytes +
+   * updated_at, or insert a fresh one.
+   */
+  async upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number }) {
+    const ts = now();
+    const existing = this.db.prepare("SELECT * FROM project_assets WHERE project_id=? AND folder=? AND name=?").get(input.projectId, input.folder, input.name) as Row | undefined;
+    if (existing) {
+      this.db.prepare("UPDATE project_assets SET object_key=?, content_type=?, size=?, updated_at=? WHERE id=?")
+        .run(input.key, input.contentType, input.size, ts, existing.id);
+      return toAsset(this.db.prepare("SELECT * FROM project_assets WHERE id=?").get(existing.id) as Row);
+    }
+    const aid = id();
+    this.db.prepare("INSERT INTO project_assets (id,project_id,folder,name,object_key,content_type,size,tags,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'[]',?,?)")
+      .run(aid, input.projectId, input.folder, input.name, input.key, input.contentType, input.size, ts, ts);
+    return toAsset(this.db.prepare("SELECT * FROM project_assets WHERE id=?").get(aid) as Row);
+  }
+  async updateAsset(aid: string, patch: { tags?: string[] }) {
+    const cur = await this.getAsset(aid);
+    if (!cur) return null;
+    this.db.prepare("UPDATE project_assets SET tags=?, updated_at=? WHERE id=?").run(JSON.stringify(patch.tags ?? cur.tags), now(), aid);
+    return this.getAsset(aid);
+  }
+  async moveAsset(aid: string, toFolder: string, newKey: string) {
+    const cur = await this.getAsset(aid);
+    if (!cur) return null;
+    this.db.prepare("UPDATE project_assets SET folder=?, object_key=?, updated_at=? WHERE id=?").run(toFolder, newKey, now(), aid);
+    return this.getAsset(aid);
   }
   async deleteAsset(aid: string) { this.db.prepare("DELETE FROM project_assets WHERE id=?").run(aid); }
   async setProjectLogo(projectId: string, assetId: string | null) { this.db.prepare("UPDATE projects SET logo_asset_id=? WHERE id=?").run(assetId, projectId); }
+  async setProjectPalette(projectId: string, palette: PaletteColor[]) { this.db.prepare("UPDATE projects SET palette_json=? WHERE id=?").run(JSON.stringify(palette), projectId); }
 
   // ── icon configs ──
   async listIconConfig(projectId: string) {

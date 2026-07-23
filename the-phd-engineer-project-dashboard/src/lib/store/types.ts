@@ -33,6 +33,8 @@ export interface Project {
   uiPhilosophy: string | null;
   /** The project's brand colour (hex, e.g. "#4f46e5") — tints its page. */
   brandColor: string | null;
+  /** The project's colour palette (named colours) — for a project that has a UI. */
+  palette: PaletteColor[];
   /** The asset id used as the project's logo (resolved to an image), or null. */
   logoAssetId: string | null;
   // ── indexer-populated (auto, never hand-edited) ──
@@ -147,8 +149,14 @@ export interface Asset {
   key: string;          // object-store key (path-guarded)
   contentType: string;
   size: number;
+  /** Searchable tags the user assigns. */
+  tags: string[];
   createdAt: string;
+  /** Bumped when the file is re-uploaded (id stays the same) or re-tagged. */
+  updatedAt: string;
 }
+/** A named colour in a project's palette (when the project has a UI). */
+export interface PaletteColor { name: string; color: string }
 /**
  * An icon assignment: which uploaded icon stands for a given scope+key —
  * module-wise, section-wise, or option-wise (e.g. option/back, option/like).
@@ -287,9 +295,14 @@ export interface DataStore {
   deleteFolder(id: string): Promise<void>;
   listAssets(projectId: string, folder?: string): Promise<Asset[]>;
   getAsset(id: string): Promise<Asset | null>;
-  createAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number }): Promise<Asset>;
+  /** Upsert on (projectId, folder, name): re-uploading a file KEEPS its id, bumps updatedAt. */
+  upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number }): Promise<Asset>;
+  updateAsset(id: string, patch: { tags?: string[] }): Promise<Asset | null>;
+  /** Move an asset to another folder (the caller has already moved the object bytes to newKey). */
+  moveAsset(id: string, toFolder: string, newKey: string): Promise<Asset | null>;
   deleteAsset(id: string): Promise<void>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<void>;
+  setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<void>;
 
   // icon configs (module / section / option → an uploaded icon)
   listIconConfig(projectId: string): Promise<IconConfig[]>;

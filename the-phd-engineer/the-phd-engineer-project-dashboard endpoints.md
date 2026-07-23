@@ -130,15 +130,18 @@ and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See 
 | POST | `/api/projects/{id}/folders` | `{ path }` | `AssetFolder` (201) |
 | DELETE | `/api/folders/{id}` | — | `{ ok:true }` |
 | GET | `/api/projects/{id}/assets?folder=` | — | `Asset[]` |
-| POST | `/api/projects/{id}/assets?folder=&name=` | **raw file bytes** | `Asset` (201) — **SVG sanitized**; ≤10 MB; key path-guarded |
+| POST | `/api/projects/{id}/assets?folder=&name=` | **raw file bytes** | `Asset` (201) — **id-stable** (re-upload of same folder/name keeps the id, bumps `updatedAt`); **SVG sanitized**; ≤10 MB; key path-guarded |
 | GET | `/api/assets/{id}` | — | the file bytes (SVG served **sandboxed** CSP + nosniff) |
+| PATCH | `/api/assets/{id}` | `{ tags? }` (searchable) **or** `{ folder }` (move — bytes move too) | `Asset` |
 | DELETE | `/api/assets/{id}` | — | `{ ok:true }` (row + object) |
 | POST | `/api/projects/{id}/logo` | `{ assetId }` | `{ ok:true }` (null clears) |
 | GET | `/api/projects/{id}/icons` | — | `IconConfig[]` |
 | POST | `/api/projects/{id}/icons` | `{ scope, key, assetId }` | `IconConfig` (201) — scope = module\|section\|option; upsert on (scope,key) |
 | DELETE | `/api/icons/{id}` | — | `{ ok:true }` |
+| POST | `/api/projects/{id}/palette` | `{ palette:[{name,color}] }` | `{ ok, palette }` — invalid hex dropped |
 
-`Asset = { id, projectId, folder, name, key, contentType, size, createdAt }`.
+`Asset = { id, projectId, folder, name, key, contentType, size, tags[], createdAt, updatedAt }`.
+Project also carries `palette:[{name,color}]` (UI colours).
 
 ### Abbreviations — the rich editor's `$`-menu expansions
 | Method | Path | Body | Returns |
@@ -200,5 +203,6 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_update_project` | write | PATCH /api/projects/{id} (meta + philosophies + brand) |
 | `phd_list_assets` · `phd_list_folders` | read | GET assets / folders |
 | `phd_add_folder` · `phd_set_icon` | write | POST folders / icons |
+| `phd_tag_asset` · `phd_set_palette` | write | PATCH asset tags / POST palette |
 
 _Status: REST built ✓. MCP server + npm install config: in progress this pass._

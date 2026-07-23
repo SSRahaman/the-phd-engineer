@@ -42,7 +42,8 @@ export async function POST(req: Request, ctx: Ctx) {
 
   const key = `assets/${id}/${folder}/${name}`;
   await getObjectStore().put(key, data, contentType);
-  const asset = await (await getStore()).createAsset({ projectId: id, folder, name, key, contentType, size: buf.length });
+  // id-stable: re-uploading the same folder/name updates the existing asset in place.
+  const asset = await (await getStore()).upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length });
   recordActivity({ actor: req.headers.get("authorization") ? "ai" : "you", action: `uploaded asset ${folder}/${name}`, kind: "asset", projectId: id });
   return json(asset, 201);
 }

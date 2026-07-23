@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS projects (
   ai_philosophy TEXT,
   ui_philosophy TEXT,
   brand_color  TEXT,
+  palette_json TEXT,
   logo_asset_id TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL
@@ -161,7 +162,10 @@ CREATE TABLE IF NOT EXISTS project_assets (
   object_key   TEXT NOT NULL,
   content_type TEXT NOT NULL,
   size         INTEGER NOT NULL,
-  created_at   TEXT NOT NULL
+  tags         TEXT NOT NULL DEFAULT '[]',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT,
+  UNIQUE(project_id, folder, name)
 );
 CREATE INDEX IF NOT EXISTS idx_assets_project ON project_assets(project_id);
 
@@ -222,4 +226,7 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE projects ADD COLUMN logo_asset_id TEXT",
   "ALTER TABLE projects ADD COLUMN ui_philosophy TEXT",
   "ALTER TABLE projects ADD COLUMN brand_color TEXT",
+  "ALTER TABLE projects ADD COLUMN palette_json TEXT",
+  "ALTER TABLE project_assets ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'",
+  "ALTER TABLE project_assets ADD COLUMN updated_at TEXT",
 ];

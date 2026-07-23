@@ -29,6 +29,7 @@ interface Project {
   id: string; name: string; slug: string; rootPath: string | null; description: string | null;
   githubUrl: string | null; gitlabUrl: string | null; homepage: string | null; setupGuide: string | null;
   aiPhilosophy: string | null; uiPhilosophy: string | null; brandColor: string | null; logoAssetId: string | null;
+  palette: { name: string; color: string }[];
   sizeBytes: number | null; fileCount: number | null; indexedAt: string | null;
   techStack: Tech[]; dirTree: DirNode | null; features: Feature[]; depGraph: DepGraph; depFlowId: string | null;
 }
@@ -113,7 +114,7 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
       {tab === "tasks" && <Items kind="task" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "issues" && <Items kind="issue" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "memory" && <MemoryTab projectId={p.id} memory={memory} setMemory={setMemory} />}
-      {tab === "assets" && <AssetsTab projectId={p.id} logoAssetId={p.logoAssetId} features={p.features} onLogo={(id) => setP({ ...p, logoAssetId: id })} />}
+      {tab === "assets" && <AssetsTab projectId={p.id} logoAssetId={p.logoAssetId} features={p.features} palette={p.palette} onLogo={(id) => setP({ ...p, logoAssetId: id })} onPalette={(pal) => setP({ ...p, palette: pal })} />}
       {tab === "roadmap" && <RoadmapTab projectId={p.id} roadmap={roadmap} setRoadmap={setRoadmap} />}
       {tab === "log" && <LogTab log={log} />}
     </div>
@@ -189,10 +190,11 @@ function Overview({ p, setP, reindex, indexing }: { p: Project; setP: (p: Projec
         </div>
       )}
 
-      {(p.aiPhilosophy || p.uiPhilosophy || p.brandColor) && (
+      {(p.aiPhilosophy || p.uiPhilosophy || p.brandColor || p.palette.length > 0) && (
         <div className="card" style={{ padding: "1rem", gridColumn: "1 / -1", borderLeft: p.brandColor ? `3px solid ${p.brandColor}` : undefined }}>
           <strong>Philosophy</strong>
           {p.brandColor && <div style={{ display: "flex", alignItems: "center", gap: ".5rem", marginTop: ".4rem", fontSize: ".82rem" }}><span style={{ width: 16, height: 16, borderRadius: 4, background: p.brandColor, border: "1px solid var(--line)" }} /> <code>{p.brandColor}</code> <span className="muted">brand colour</span></div>}
+          {p.palette.length > 0 && <div style={{ display: "flex", gap: ".3rem", flexWrap: "wrap", marginTop: ".4rem" }}>{p.palette.map((c, i) => <span key={i} title={`${c.name} ${c.color}`} style={{ width: 20, height: 20, borderRadius: 4, background: c.color, border: "1px solid var(--line)" }} />)}</div>}
           {p.aiPhilosophy && <div style={{ marginTop: ".6rem" }}><div className="muted" style={{ fontSize: ".74rem" }}>Project / AI</div><div className="phd-rich" style={{ fontSize: ".85rem" }} dangerouslySetInnerHTML={{ __html: renderMarkdown(p.aiPhilosophy) }} /></div>}
           {p.uiPhilosophy && <div style={{ marginTop: ".6rem" }}><div className="muted" style={{ fontSize: ".74rem" }}>UI</div><div className="phd-rich" style={{ fontSize: ".85rem" }} dangerouslySetInnerHTML={{ __html: renderMarkdown(p.uiPhilosophy) }} /></div>}
         </div>
