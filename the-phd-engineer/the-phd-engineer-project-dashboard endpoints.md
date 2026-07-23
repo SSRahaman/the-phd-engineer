@@ -102,14 +102,16 @@ and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See 
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | GET | `/api/boards?projectId=` | — | `Board[]` |
-| POST | `/api/boards` | `{ title, projectId? }` | `Board` (201) — seeded with To do / In progress / Done |
-| GET | `/api/boards/{id}` | — | `Board & { columns: Column[], cards: Card[] }` |
+| POST | `/api/boards` | `{ title, projectId? }` | `Board` (201) — seeded with **To do / Working on it / Testing / UAT / Done** (the UAT lane has `kind:"uat"`) |
+| GET | `/api/boards/{id}` | — | `Board & { columns: Column[], cards: Card[] }` — each card carries `moveCount` (shift tally) |
 | DELETE | `/api/boards/{id}` | — | `{ ok:true }` |
+
+`Column = { id, boardId, title, position, color, kind }` — `kind:"uat"` marks the lane a human may act on; `null` = ordinary lane.
 
 ### Columns
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
-| POST | `/api/columns` | `{ boardId, title, color? }` | `Column` (201) |
+| POST | `/api/columns` | `{ boardId, title, color?, kind? }` | `Column` (201) |
 | PATCH | `/api/columns/{id}` | `{ title }` | `{ ok:true }` (rename) |
 | DELETE | `/api/columns/{id}` | — | `{ ok:true }` |
 
@@ -117,11 +119,17 @@ and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See 
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | POST | `/api/cards` | `{ columnId, title, body?, tags? }` | `Card` (201) |
-| PATCH | `/api/cards/{id}` | edit: `{ title?, body?, tags? }` **or** move: `{ toColumnId, toPosition }` | `Card` or `{ ok:true }` |
+| PATCH | `/api/cards/{id}` | edit: `{ title?, body?, tags? }` **or** move: `{ toColumnId, toPosition, note? }` | `Card` or `{ ok:true }` |
 | DELETE | `/api/cards/{id}` | — | `{ ok:true }` |
+| GET | `/api/cards/{id}/history` | — | `{ moves: CardMove[] }` — the card's lifecycle trail (shifts + UAT feedback), newest first |
+| POST | `/api/cards/{id}/feedback` | `{ note(rich HTML), rework?, toColumnId? }` | `{ ok, feedback }` (201) — **human carve-out** (see below) |
 
-`Card = { id, columnId, title, body, tags[], position, createdAt, updatedAt }`.
+`Card = { id, columnId, title, body, tags[], position, createdAt, updatedAt, moveCount? }`.
 `tags` are feature tags — the same vocabulary the mind-map nodes use, so work links to files.
+
+`CardMove = { id, cardId, kind:"move"|"feedback", fromCol, toCol, note, by:"ai"|"you", createdAt }` — a cross-column **move** carries its purpose/remarks in `note`; a **feedback** entry is a UAT note. `moveCount` = number of `move` rows.
+
+> **Board write policy.** The board is **AI-only**: Claude adds cards and moves them (recording `note` = why) via the API/MCP. The **one** human write is on the **UAT lane** — a person leaves rich-text `note` feedback and may `rework` (which moves the card to `toColumnId` and logs the reason). `POST …/feedback` is guarded like every write; `by` is `"you"` for the same-origin browser, `"ai"` for a keyed caller. A rework fires an activity event (the live-notification ring twinkles).
 
 ### Project assets, folders, logo & icons (object-storage backed)
 | Method | Path | Body | Returns |
@@ -231,10 +239,11 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_create_flow` | write | POST /api/flows |
 | `phd_update_flow` | write | PUT /api/flows/{id} |
 | `phd_list_boards` | read | GET /api/boards |
-| `phd_get_board` | read | GET /api/boards/{id} |
+| `phd_get_board` | read | GET /api/boards/{id} (columns carry `kind`; cards carry `moveCount`) |
+| `phd_card_history` | read | GET /api/cards/{id}/history (shifts + UAT feedback — read before reworking) |
 | `phd_create_board` | write | POST /api/boards |
 | `phd_add_card` | write | POST /api/cards |
-| `phd_move_card` | write | PATCH /api/cards/{id} |
+| `phd_move_card` | write | PATCH /api/cards/{id} (pass `note` = why it moved) |
 | `phd_get_project` | read | GET /api/projects/{id} |
 | `phd_list_items` | read | GET /api/projects/{id}/items |
 | `phd_list_memory` | read | GET /api/projects/{id}/memory |

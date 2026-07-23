@@ -257,6 +257,8 @@ export interface BoardColumn {
   title: string;
   position: number;
   color: string | null;
+  /** Semantic role, robust to renames. "uat" = the human feedback/rework lane. */
+  kind: string | null;
 }
 export interface Card {
   id: string;
@@ -268,6 +270,22 @@ export interface Card {
   position: number;
   createdAt: string;
   updatedAt: string;
+  /** How many times this card has shifted columns (count of 'move' history rows). Populated by getBoard. */
+  moveCount?: number;
+}
+/**
+ * One entry in a card's lifecycle trail: a column shift (kind "move", carrying
+ * the purpose/remarks) or a UAT note (kind "feedback"). `by` = "ai" | "you".
+ */
+export interface CardMove {
+  id: string;
+  cardId: string;
+  kind: "move" | "feedback";
+  fromCol: string | null;
+  toCol: string | null;
+  note: string | null;
+  by: string;
+  createdAt: string;
 }
 
 /**
@@ -412,15 +430,22 @@ export interface DataStore {
   createBoard(input: { projectId?: string | null; title: string }): Promise<Board>;
   deleteBoard(id: string): Promise<void>;
 
-  createColumn(input: { boardId: string; title: string; color?: string | null }): Promise<BoardColumn>;
+  createColumn(input: { boardId: string; title: string; color?: string | null; kind?: string | null }): Promise<BoardColumn>;
   renameColumn(id: string, title: string): Promise<void>;
   deleteColumn(id: string): Promise<void>;
 
   createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[] }): Promise<Card>;
   updateCard(id: string, patch: Partial<Pick<Card, "title" | "body" | "tags">>): Promise<Card | null>;
-  /** Move a card to a column at a position — the drag-and-drop primitive. */
-  moveCard(id: string, toColumnId: string, toPosition: number): Promise<void>;
+  /**
+   * Move a card to a column at a position — the drag-and-drop primitive.
+   * A cross-column move records a 'move' history row (its purpose/remarks + who).
+   */
+  moveCard(id: string, toColumnId: string, toPosition: number, opts?: { note?: string | null; by?: string }): Promise<void>;
   deleteCard(id: string): Promise<void>;
+  /** Append a UAT note to a card's trail (kind 'feedback'). The human carve-out. */
+  addCardFeedback(input: { cardId: string; note: string; by?: string }): Promise<CardMove>;
+  /** A card's full lifecycle trail (moves + feedback), newest first. */
+  listCardMoves(cardId: string): Promise<CardMove[]>;
 
   // abbreviations (the rich editor's `$`-menu expansions)
   listAbbreviations(): Promise<Abbr[]>;

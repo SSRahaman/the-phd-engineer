@@ -32,7 +32,8 @@ lock-step with these routes whenever one changes.
 | `flows/` · `flows/[id]/` | list · create · get · replace · delete (scene validated on write) |
 | `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards) · delete |
 | `columns/` · `columns/[id]/` | create · rename · delete |
-| `cards/` · `cards/[id]/` | create · edit **or** move · delete |
+| `cards/` · `cards/[id]/` | create · edit **or** move (move records history + `note`) · delete |
+| `cards/[id]/history` · `cards/[id]/feedback` | GET the lifecycle trail · POST UAT feedback / rework (**the one human board write**) |
 | `keys/` · `keys/[id]/` | list · mint (raw shown once) · revoke |
 
 ## Auth model (`>>> RESTRICTION`)

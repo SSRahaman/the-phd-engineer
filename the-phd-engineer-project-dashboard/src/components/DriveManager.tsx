@@ -186,7 +186,7 @@ export function DriveManager() {
         <div style={{ display: "flex", gap: ".3rem", alignItems: "center", flexWrap: "wrap" }}>
           {TYPE_FILTERS.map((f) => {
             const on = filters.has(f.id);
-            return <button key={f.id} className="btn btn-ghost phd-tip-host" onClick={() => toggleFilter(f.id)}
+            return <button key={f.id} className="btn btn-ghost" onClick={() => toggleFilter(f.id)}
               style={{ padding: ".2rem .55rem", fontSize: ".72rem", borderRadius: 20, border: `1px solid ${on ? "var(--accent)" : "var(--line)"}`, color: on ? "var(--accent)" : "var(--muted)", background: on ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "transparent" }}>{f.label}</button>;
           })}
           {filters.size > 0 && <button className="btn btn-ghost" style={{ padding: ".2rem .4rem", fontSize: ".7rem" }} onClick={() => setFilters(new Set())}>clear</button>}

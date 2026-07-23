@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { nanoid } from "nanoid";
 import { SQLITE_SCHEMA, SQLITE_MIGRATIONS } from "./schema";
 import type {
-  DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, ApiKey, Abbr,
+  DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, CardMove, ApiKey, Abbr,
   ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
   LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet, StructureDoc,
   ProjectDocsIndex, Doc, DriveNode,
@@ -103,7 +103,12 @@ const toBoard = (r: Row): Board => ({
 });
 const toColumn = (r: Row): BoardColumn => ({
   id: r.id as string, boardId: r.board_id as string, title: r.title as string,
-  position: r.position as number, color: (r.color as string) ?? null,
+  position: r.position as number, color: (r.color as string) ?? null, kind: (r.kind as string) ?? null,
+});
+const toCardMove = (r: Row): CardMove => ({
+  id: r.id as string, cardId: r.card_id as string, kind: (r.kind as "move" | "feedback"),
+  fromCol: (r.from_col as string) ?? null, toCol: (r.to_col as string) ?? null,
+  note: (r.note as string) ?? null, by: r.by as string, createdAt: r.created_at as string,
 });
 const toCard = (r: Row): Card => ({
   id: r.id as string, columnId: r.column_id as string, title: r.title as string,
@@ -183,14 +188,19 @@ export class SqliteStore implements DataStore {
     }
     return project;
   }
-  /** Internal: seed a board + its three lanes for a project. */
+  /** Internal: seed a board + its lifecycle lanes for a project. */
   private createBoardFor(projectId: string | null, title: string) {
     const bid = id();
     this.db.prepare("INSERT INTO boards (id,project_id,title,created_at,updated_at) VALUES (?,?,?,?,?)")
       .run(bid, projectId, title, now(), now());
-    (["To do", "In progress", "Done"]).forEach((t, i) =>
-      this.db.prepare("INSERT INTO board_columns (id,board_id,title,position,color) VALUES (?,?,?,?,?)")
-        .run(id(), bid, t, i, null));
+    // To do → Working on it → Testing → UAT → Done. UAT is the lane a human may
+    // act on (feedback / rework); the rest stay AI-only. kind survives renames.
+    const lanes: [string, string | null][] = [
+      ["To do", null], ["Working on it", null], ["Testing", null], ["UAT", "uat"], ["Done", null],
+    ];
+    lanes.forEach(([t, kind], i) =>
+      this.db.prepare("INSERT INTO board_columns (id,board_id,title,position,color,kind) VALUES (?,?,?,?,?,?)")
+        .run(id(), bid, t, i, null, kind));
     return bid;
   }
   async updateProject(pid: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor">>) {
@@ -507,8 +517,10 @@ export class SqliteStore implements DataStore {
     if (!b) return null;
     const columns = (this.db.prepare("SELECT * FROM board_columns WHERE board_id=? ORDER BY position").all(bid) as Row[]).map(toColumn);
     const cards = (this.db.prepare(
-      "SELECT c.* FROM cards c JOIN board_columns col ON c.column_id=col.id WHERE col.board_id=? ORDER BY c.position",
-    ).all(bid) as Row[]).map(toCard);
+      // LEFT JOIN the 'move' count so each card carries its shift tally in one query.
+      `SELECT c.*, (SELECT COUNT(*) FROM card_moves m WHERE m.card_id=c.id AND m.kind='move') AS move_count
+       FROM cards c JOIN board_columns col ON c.column_id=col.id WHERE col.board_id=? ORDER BY c.position`,
+    ).all(bid) as Row[]).map((r) => ({ ...toCard(r), moveCount: (r.move_count as number) ?? 0 }));
     return { ...toBoard(b), columns, cards };
   }
   async createBoard(input: { projectId?: string | null; title: string }) {
@@ -518,11 +530,11 @@ export class SqliteStore implements DataStore {
   async deleteBoard(bid: string) { this.db.prepare("DELETE FROM boards WHERE id=?").run(bid); }
 
   // ── columns ──
-  async createColumn(input: { boardId: string; title: string; color?: string | null }) {
+  async createColumn(input: { boardId: string; title: string; color?: string | null; kind?: string | null }) {
     const pos = (this.db.prepare("SELECT COALESCE(MAX(position)+1,0) n FROM board_columns WHERE board_id=?").get(input.boardId) as Row).n as number;
-    const c: BoardColumn = { id: id(), boardId: input.boardId, title: input.title, position: pos, color: input.color ?? null };
-    this.db.prepare("INSERT INTO board_columns (id,board_id,title,position,color) VALUES (?,?,?,?,?)")
-      .run(c.id, c.boardId, c.title, c.position, c.color);
+    const c: BoardColumn = { id: id(), boardId: input.boardId, title: input.title, position: pos, color: input.color ?? null, kind: input.kind ?? null };
+    this.db.prepare("INSERT INTO board_columns (id,board_id,title,position,color,kind) VALUES (?,?,?,?,?,?)")
+      .run(c.id, c.boardId, c.title, c.position, c.color, c.kind);
     return c;
   }
   async renameColumn(cid: string, title: string) { this.db.prepare("UPDATE board_columns SET title=? WHERE id=?").run(title, cid); }
@@ -547,7 +559,7 @@ export class SqliteStore implements DataStore {
     return toCard(out);
   }
   /** Reindex both affected columns so positions stay dense 0..n after a drag. */
-  async moveCard(cid: string, toColumnId: string, toPosition: number) {
+  async moveCard(cid: string, toColumnId: string, toPosition: number, opts?: { note?: string | null; by?: string }) {
     const card = this.db.prepare("SELECT * FROM cards WHERE id=?").get(cid) as Row | undefined;
     if (!card) return;
     const fromColumnId = card.column_id as string;
@@ -559,9 +571,24 @@ export class SqliteStore implements DataStore {
     if (fromColumnId !== toColumnId) {
       const src = (this.db.prepare("SELECT id FROM cards WHERE column_id=? ORDER BY position").all(fromColumnId) as Row[]).map((r) => r.id as string);
       src.forEach((rid, i) => this.db.prepare("UPDATE cards SET position=? WHERE id=?").run(i, rid));
+      // Log the shift (title snapshots, so history survives a later rename/delete).
+      const nameOf = (colId: string) => (this.db.prepare("SELECT title FROM board_columns WHERE id=?").get(colId) as Row | undefined)?.title as string ?? null;
+      this.db.prepare("INSERT INTO card_moves (id,card_id,kind,from_col,to_col,note,by,created_at) VALUES (?,?,'move',?,?,?,?,?)")
+        .run(id(), cid, nameOf(fromColumnId), nameOf(toColumnId), opts?.note ?? null, opts?.by ?? "ai", now());
     }
   }
   async deleteCard(cid: string) { this.db.prepare("DELETE FROM cards WHERE id=?").run(cid); }
+  /** UAT note — the human carve-out (also usable by the AI to annotate). */
+  async addCardFeedback(input: { cardId: string; note: string; by?: string }) {
+    const m: CardMove = { id: id(), cardId: input.cardId, kind: "feedback", fromCol: null, toCol: null, note: input.note, by: input.by ?? "you", createdAt: now() };
+    this.db.prepare("INSERT INTO card_moves (id,card_id,kind,from_col,to_col,note,by,created_at) VALUES (?,?,'feedback',NULL,NULL,?,?,?)")
+      .run(m.id, m.cardId, m.note, m.by, m.createdAt);
+    this.db.prepare("UPDATE cards SET updated_at=? WHERE id=?").run(now(), input.cardId);
+    return m;
+  }
+  async listCardMoves(cardId: string) {
+    return (this.db.prepare("SELECT * FROM card_moves WHERE card_id=? ORDER BY created_at DESC, rowid DESC").all(cardId) as Row[]).map(toCardMove);
+  }
 
   // ── api keys ── (store the hash only; the raw key is shown once, at creation)
   async listApiKeys() {

@@ -17,7 +17,11 @@ export default async function BoardPage({ params }: { params: Promise<{ id: stri
         <Link href="/boards" className="btn btn-ghost"><ArrowLeft size={16} /></Link>
         <h1 style={{ fontSize: "1.4rem", fontWeight: 700 }}>{board.title}</h1>
       </header>
-      <BoardView board={{ id: board.id, title: board.title, columns: board.columns, cards: board.cards.map((c) => ({ id: c.id, columnId: c.columnId, title: c.title, tags: c.tags })) }} />
+      <BoardView initial={{
+        id: board.id, title: board.title,
+        columns: board.columns.map((c) => ({ id: c.id, title: c.title, color: c.color, kind: c.kind })),
+        cards: board.cards.map((c) => ({ id: c.id, columnId: c.columnId, title: c.title, body: c.body, tags: c.tags, moveCount: c.moveCount })),
+      }} />
     </div>
   );
 }

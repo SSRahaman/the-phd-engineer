@@ -1,0 +1,32 @@
+import { getStore } from "@/lib/store";
+import { recordActivity } from "@/lib/activity";
+import { json, fail, guard, readJson } from "@/lib/api";
+import { sanitizeHtml } from "@/lib/sanitize";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/**
+ * Leave UAT feedback on a card — and optionally request rework.
+ *
+ * >>> RULE (human carve-out): the board is otherwise AI-only, but a person may
+ * act on the UAT lane. Body: { note (rich-text HTML), rework?, toColumnId? }.
+ * `rework` + `toColumnId` also moves the card back, recording the same note as
+ * the move's purpose. Fires an activity so the owner's/AI's ring twinkles.
+ */
+export async function POST(req: Request, ctx: Ctx) {
+  const denied = await guard(req); if (denied) return denied;
+  const { id } = await ctx.params;
+  const store = await getStore();
+  const b = await readJson<{ note?: string; rework?: boolean; toColumnId?: string }>(req);
+  const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : "";
+  if (!note.trim()) return fail("note is required");
+  const by = req.headers.get("authorization") ? "ai" : "you";
+
+  const feedback = await store.addCardFeedback({ cardId: id, note, by });
+  if (b.rework) {
+    if (!b.toColumnId) return fail("toColumnId is required to request rework");
+    await store.moveCard(id, b.toColumnId, 0, { note, by });
+  }
+  recordActivity({ actor: by, action: b.rework ? "requested rework on a UAT card" : "left UAT feedback on a card", kind: "card" });
+  return json({ ok: true, feedback }, 201);
+}

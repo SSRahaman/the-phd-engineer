@@ -64,7 +64,11 @@ CREATE TABLE IF NOT EXISTS board_columns (
   board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
   title    TEXT NOT NULL,
   position INTEGER NOT NULL,
-  color    TEXT
+  color    TEXT,
+  -- Optional semantic role, robust to renames. 'uat' marks the lane where a
+  -- human may leave rich-text feedback / request rework (the one board write a
+  -- person is allowed). NULL = an ordinary lane.
+  kind     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_columns_board ON board_columns(board_id);
 
@@ -79,6 +83,22 @@ CREATE TABLE IF NOT EXISTS cards (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_cards_column ON cards(column_id);
+
+-- A card's lifecycle trail: every column shift (kind='move', with the purpose/
+-- remarks) and every UAT note (kind='feedback'). The shift count is just the
+-- number of 'move' rows. from_col/to_col store column TITLES so the history
+-- still reads correctly after a column is renamed or deleted.
+CREATE TABLE IF NOT EXISTS card_moves (
+  id         TEXT PRIMARY KEY,
+  card_id    TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL DEFAULT 'move',
+  from_col   TEXT,
+  to_col     TEXT,
+  note       TEXT,
+  by         TEXT NOT NULL DEFAULT 'ai',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_card_moves_card ON card_moves(card_id);
 
 -- Tasks + issues raised on a project.
 CREATE TABLE IF NOT EXISTS project_items (
@@ -275,4 +295,5 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE projects ADD COLUMN structure_json TEXT",
   "ALTER TABLE projects ADD COLUMN docs_json TEXT",
   "ALTER TABLE drive_nodes ADD COLUMN added_by TEXT NOT NULL DEFAULT 'you'",
+  "ALTER TABLE board_columns ADD COLUMN kind TEXT",
 ];

@@ -1,20 +1,24 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson } from "@/lib/api";
+import { sanitizeHtml } from "@/lib/sanitize";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * Update a card OR move it (the drag-and-drop primitive).
  * Body for edit: { title?, body?, tags? }.
- * Body for move: { toColumnId, toPosition }.
+ * Body for move: { toColumnId, toPosition, note? } — a cross-column move records
+ * a history entry carrying `note` (the purpose/remarks) and who moved it.
  */
 export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ title?: string; body?: string; tags?: string[]; toColumnId?: string; toPosition?: number }>(req);
+  const b = await readJson<{ title?: string; body?: string; tags?: string[]; toColumnId?: string; toPosition?: number; note?: string }>(req);
   if (b.toColumnId !== undefined) {
-    await store.moveCard(id, b.toColumnId, Number(b.toPosition) || 0);
+    const by = req.headers.get("authorization") ? "ai" : "you";
+    const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : null;
+    await store.moveCard(id, b.toColumnId, Number(b.toPosition) || 0, { note, by });
     return json({ ok: true });
   }
   const patch: { title?: string; body?: string | null; tags?: string[] } = {};
