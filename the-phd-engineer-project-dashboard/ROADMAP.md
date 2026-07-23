@@ -96,9 +96,15 @@ Verified (build green + SVG-sanitize/serve + folders/logo/icons/philosophy smoke
 - _Polish deferred:_ icon-assign uses a native `<select>` (swap for the house
   dropdown); dynamic `$prj/$mod` entity suggestion.
 
-### Pass 6 — Framework / library cheatsheets  *(new request)*
-- For each detected framework / library / plugin, surface its **methods + a
-  cheatsheet, with the version used** (built on the indexer's tech detection + deps).
+## ✅ Built — Pass 6: Framework / library cheatsheets with versions
+Verified (indexed this repo → 24 libs with versions; custom cheatsheet saved).
+- Indexer `detectLibraries` reads package.json / Cargo.toml / requirements.txt /
+  go.mod → every dependency **with its version, kind, and dev flag**.
+- **Stack** tab: libraries grouped (frameworks / libraries / tools), searchable,
+  linked to their registry, each with a **cheatsheet** — a bundled default
+  (`lib/cheatsheets.ts`) or a **version-specific custom** one.
+- MCP: `phd_set_cheatsheet` (AI writes version-specific cheatsheets),
+  `phd_list_cheatsheets`; `phd_get_project` now returns `libraries` (34 MCP tools).
 
 ### Pass 7 — Creative folder-structure visualization  *(new request)*
 - Beyond the dir bubble: an **AI-generated, creative** structure visualization tuned

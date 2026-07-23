@@ -1,7 +1,7 @@
 import "server-only";
 import { readdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
-import type { TechEntry, DirNode, FeatureRef } from "./store/types";
+import type { TechEntry, DirNode, FeatureRef, Library } from "./store/types";
 
 /**
  * Filesystem walk + tech/feature derivation — the first half of the indexer
@@ -147,4 +147,38 @@ export async function deriveFeatures(root: string, tree: DirNode): Promise<Featu
     .sort((a, b) => b.size - a.size)
     .slice(0, 24)
     .map((c) => ({ name: c.name, tag: c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), dirs: [c.path] }));
+}
+
+// ── library detection (WITH versions) — the substrate for cheatsheets ────────
+const KNOWN_FRAMEWORK = new Set(["react", "next", "vue", "svelte", "@angular/core", "express", "fastify", "koa", "@nestjs/core", "tailwindcss", "astro", "solid-js", "preact", "@remix-run/react"]);
+const KNOWN_TOOL = new Set(["typescript", "eslint", "prettier", "vite", "webpack", "rollup", "esbuild", "jest", "vitest", "playwright", "tsx", "@types/node"]);
+const cleanVer = (v: unknown) => String(v).replace(/^[\^~>=<\s]+/, "").split(" ")[0].trim();
+const libKind = (name: string): Library["kind"] => KNOWN_FRAMEWORK.has(name) ? "framework" : KNOWN_TOOL.has(name) ? "tool" : "library";
+
+export async function detectLibraries(root: string): Promise<Library[]> {
+  const libs: Library[] = [];
+  const seen = new Set<string>();
+  const push = (name: string, version: string, kind: Library["kind"], url: string | null, source: string, dev: boolean) => {
+    const k = name + "|" + source; if (name && !seen.has(k)) { seen.add(k); libs.push({ name, version, kind, url, source, dev }); }
+  };
+  const read = async (f: string) => { try { return await readFile(path.join(root, f), "utf8"); } catch { return null; } };
+
+  const pkgRaw = await read("package.json");
+  if (pkgRaw) try {
+    const pkg = JSON.parse(pkgRaw);
+    for (const [scope, dev] of [["dependencies", false], ["devDependencies", true]] as const)
+      for (const [name, ver] of Object.entries(pkg[scope] || {}))
+        push(name, cleanVer(ver), libKind(name), `https://www.npmjs.com/package/${name}`, "package.json", dev);
+  } catch { /* malformed package.json */ }
+
+  const cargo = await read("Cargo.toml");
+  if (cargo) { const dep = /\[dependencies\]([\s\S]*?)(\n\[|$)/.exec(cargo); if (dep) for (const line of dep[1].split("\n")) { const m = /^\s*([A-Za-z0-9_-]+)\s*=\s*"?([\d][\d.^~*]*)/.exec(line); if (m) push(m[1], m[2], "library", `https://crates.io/crates/${m[1]}`, "Cargo.toml", false); } }
+
+  const req = await read("requirements.txt");
+  if (req) for (const line of req.split("\n")) { const m = /^\s*([A-Za-z0-9_.-]+)\s*[=><~!]+\s*([\d][\d.]*)/.exec(line); if (m) push(m[1], m[2], "library", `https://pypi.org/project/${m[1]}`, "requirements.txt", false); }
+
+  const gomod = await read("go.mod");
+  if (gomod) for (const m of gomod.matchAll(/^\s*([\w./-]+)\s+v([\d][\d.]*\S*)/gm)) { const short = m[1].split("/").pop() || m[1]; push(short, m[2], "library", `https://pkg.go.dev/${m[1]}`, "go.mod", false); }
+
+  return libs.sort((a, b) => (a.dev === b.dev ? 0 : a.dev ? 1 : -1) || a.name.localeCompare(b.name));
 }

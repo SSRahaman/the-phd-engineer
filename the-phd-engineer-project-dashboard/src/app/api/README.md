@@ -23,6 +23,8 @@ lock-step with these routes whenever one changes.
 | `projects/[id]/assets/` · `assets/[id]/` | assets: list · **upload** (SVG sanitized) · serve (sandboxed) · delete |
 | `projects/[id]/logo/` | set/clear the project logo |
 | `projects/[id]/icons/` · `icons/[id]/` | icon configs (module/section/option → asset) |
+| `projects/[id]/palette/` | set the project colour palette |
+| `projects/[id]/cheatsheets/` · `cheatsheets/[id]/` | per-library version-specific cheatsheets |
 | `abbreviations/` · `abbreviations/[id]/` | `$`-menu expansions: list · upsert · delete |
 | `flows/` · `flows/[id]/` | list · create · get · replace · delete (scene validated on write) |
 | `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards) · delete |

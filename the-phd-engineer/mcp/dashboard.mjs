@@ -43,6 +43,7 @@ const WRITE_TOOLS = new Set([
   "phd_create_project", "phd_index_project", "phd_raise_item", "phd_set_item_status",
   "phd_add_memory", "phd_add_roadmap", "phd_log", "phd_add_sop",
   "phd_update_project", "phd_add_folder", "phd_set_icon", "phd_tag_asset", "phd_set_palette",
+  "phd_set_cheatsheet",
 ]);
 
 // The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
@@ -68,6 +69,7 @@ const READ_TOOLS = [
   { name: "phd_list_sop", description: "List a project's SOP steps (read-before-touching-code checklist).", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_list_assets", description: "List a project's uploaded assets (logo/icons/images/files).", inputSchema: { type: "object", properties: { projectId: { type: "string" }, folder: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_list_folders", description: "List a project's asset folders (default assets/icons/live-codebase + custom).", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_list_cheatsheets", description: "List a project's custom library cheatsheets. (The detected libraries with versions are in phd_get_project → libraries.)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
 ];
 const WRITE_TOOL_DEFS = [
   { name: "phd_create_flow", description: `Create a NEW mind-map / architecture diagram — e.g. map a codebase's connected file paths with feature tags so it's understandable at a glance. (write — needs PHD_MCP_WRITE=1)\n${SCENE_SPEC}`, inputSchema: { type: "object", properties: { title: { type: "string" }, kind: { type: "string", enum: ["mindmap", "architecture", "flow"] }, scene: { description: "the scene as a JSON object or string" }, projectId: { type: "string" } }, required: ["title", "scene"] } },
@@ -88,6 +90,7 @@ const WRITE_TOOL_DEFS = [
   { name: "phd_set_icon", description: "Assign an uploaded icon (assetId from phd_list_assets) to a scope+key — scope = module|section|option, key = a module/section name or an option like back/post/like. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, scope: { type: "string", enum: ["module", "section", "option"] }, key: { type: "string" }, assetId: { type: "string" } }, required: ["projectId", "scope", "key", "assetId"] } },
   { name: "phd_tag_asset", description: "Set an asset's searchable tags (replaces the list). (write)", inputSchema: { type: "object", properties: { assetId: { type: "string" }, tags: { type: "array", items: { type: "string" } } }, required: ["assetId", "tags"] } },
   { name: "phd_set_palette", description: "Replace a project's colour palette. palette = [{name, color(hex)}]. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, palette: { type: "array", items: { type: "object", properties: { name: { type: "string" }, color: { type: "string" } } } } }, required: ["projectId", "palette"] } },
+  { name: "phd_set_cheatsheet", description: "Write a version-specific cheatsheet (markdown) for a library the project uses — key methods for the EXACT version detected (see phd_get_project → libraries). Overrides the bundled default. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, library: { type: "string" }, content: { type: "string" }, version: { type: "string" } }, required: ["projectId", "library", "content"] } },
 ];
 const TOOLS = WRITE_ENABLED ? [...READ_TOOLS, ...WRITE_TOOL_DEFS] : READ_TOOLS;
 
@@ -132,6 +135,8 @@ async function call(name, args = {}) {
     case "phd_set_icon": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/icons`, { scope: args.scope, key: args.key, assetId: args.assetId });
     case "phd_tag_asset": return api("PATCH", `/api/assets/${encodeURIComponent(args.assetId)}`, { tags: args.tags });
     case "phd_set_palette": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/palette`, { palette: args.palette });
+    case "phd_list_cheatsheets": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/cheatsheets`);
+    case "phd_set_cheatsheet": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/cheatsheets`, { library: args.library, content: args.content, version: args.version });
     case "phd_create_project": return api("POST", "/api/projects", { name: args.name, rootPath: args.rootPath });
     case "phd_index_project": {
       // Indexing is a non-blocking job on the server; poll it to completion so the

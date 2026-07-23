@@ -5,10 +5,11 @@ import {
   GitBranch, GitFork, Globe, RefreshCw, HardDrive, FileCode2, Waypoints, Boxes,
   ListTodo, Bug, Brain, Map, Plus, Trash2, Check, ExternalLink, ClipboardList, ScrollText, FolderTree,
 } from "lucide-react";
-import { Palette } from "lucide-react";
+import { Palette, Package } from "lucide-react";
 import { DirBubble, humanBytes } from "./DirBubble";
 import { RaiseItem } from "./RaiseItem";
 import { AssetsTab } from "./AssetsTab";
+import { StackTab } from "./StackTab";
 import { toast } from "./Toaster";
 import { renderMarkdown } from "@/lib/markdown";
 import { fmtTs } from "@/lib/fmt";
@@ -25,13 +26,14 @@ type Tech = { name: string; url: string | null; kind: string };
 type Feature = { name: string; tag: string; dirs: string[] };
 type DirNode = { name: string; path: string; size: number; files: number; children: DirNode[] };
 type DepGraph = { nodes: { feature: string; tag: string; files: number; size: number }[]; edges: { from: string; to: string; weight: number }[]; sourceFiles: number } | null;
+type Lib = { name: string; version: string; kind: string; url: string | null; source: string; dev: boolean };
 interface Project {
   id: string; name: string; slug: string; rootPath: string | null; description: string | null;
   githubUrl: string | null; gitlabUrl: string | null; homepage: string | null; setupGuide: string | null;
   aiPhilosophy: string | null; uiPhilosophy: string | null; brandColor: string | null; logoAssetId: string | null;
   palette: { name: string; color: string }[];
   sizeBytes: number | null; fileCount: number | null; indexedAt: string | null;
-  techStack: Tech[]; dirTree: DirNode | null; features: Feature[]; depGraph: DepGraph; depFlowId: string | null;
+  techStack: Tech[]; dirTree: DirNode | null; features: Feature[]; libraries: Lib[]; depGraph: DepGraph; depFlowId: string | null;
 }
 type JobState = { phase: string; scanned: number; total: number } | null;
 interface Item { id: string; ref: string; kind: "task" | "issue"; status: string; title: string; body: string | null; dirRef: string | null; createdAt: string }
@@ -45,6 +47,7 @@ const TABS = [
   { id: "sop", label: "SOP", icon: ClipboardList },
   { id: "bubble", label: "Dir bubble", icon: HardDrive },
   { id: "features", label: "Features", icon: Waypoints },
+  { id: "stack", label: "Stack", icon: Package },
   { id: "tasks", label: "Tasks", icon: ListTodo },
   { id: "issues", label: "Issues", icon: Bug },
   { id: "memory", label: "Memory", icon: Brain },
@@ -111,6 +114,7 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
       {tab === "sop" && <SopTab projectId={p.id} sop={sop} setSop={setSop} />}
       {tab === "bubble" && (p.dirTree ? <DirBubble tree={p.dirTree} /> : <EmptyIndex reindex={reindex} indexing={indexing} rootPath={p.rootPath} />)}
       {tab === "features" && <Features p={p} reindex={reindex} indexing={indexing} />}
+      {tab === "stack" && <StackTab projectId={p.id} libraries={p.libraries} />}
       {tab === "tasks" && <Items kind="task" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "issues" && <Items kind="issue" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "memory" && <MemoryTab projectId={p.id} memory={memory} setMemory={setMemory} />}

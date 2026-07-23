@@ -1,6 +1,6 @@
 import "server-only";
 import { getStore, getObjectStore } from "./store";
-import { resolveRoot, walkProject, detectTech, deriveFeatures } from "./indexer";
+import { resolveRoot, walkProject, detectTech, deriveFeatures, detectLibraries } from "./indexer";
 import { buildDepGraph, type DepCache } from "./depgraph";
 import { validateScene } from "./flow/scene";
 import { recordActivity } from "./activity";
@@ -56,6 +56,7 @@ async function run(job: IndexJob) {
 
     job.phase = "detecting tech";
     const techStack = await detectTech(root);
+    const libraries = await detectLibraries(root);
     const features = await deriveFeatures(root, dirTree);
 
     job.phase = "parsing dependencies";
@@ -65,7 +66,7 @@ async function run(job: IndexJob) {
     await saveCache(job.projectId, nextCache);
 
     job.phase = "saving";
-    await store.saveProjectIndex(job.projectId, { sizeBytes, fileCount, techStack, dirTree, features, depGraph: graph });
+    await store.saveProjectIndex(job.projectId, { sizeBytes, fileCount, techStack, dirTree, features, libraries, depGraph: graph });
 
     job.phase = "building dependency map";
     const depFlowId = await upsertDepFlow(project.id, project.name, graph, project.depFlowId);

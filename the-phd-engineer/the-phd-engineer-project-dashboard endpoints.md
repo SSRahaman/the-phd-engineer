@@ -143,6 +143,17 @@ and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See 
 `Asset = { id, projectId, folder, name, key, contentType, size, tags[], createdAt, updatedAt }`.
 Project also carries `palette:[{name,color}]` (UI colours).
 
+### Library cheatsheets (Pass 6)
+The detected libraries **with versions** are on the project: `phd_get_project` →
+`libraries: [{ name, version, kind, url, source, dev }]` (from package.json /
+Cargo.toml / requirements.txt / go.mod). Each has a **bundled** cheatsheet; a
+project can store a **version-specific custom** one:
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/cheatsheets` | — | `Cheatsheet[]` (custom only) |
+| POST | `/api/projects/{id}/cheatsheets` | `{ library, content(md), version? }` | `Cheatsheet` (201) — upsert on (project, library) |
+| DELETE | `/api/cheatsheets/{id}` | — | `{ ok:true }` |
+
 ### Abbreviations — the rich editor's `$`-menu expansions
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
@@ -204,5 +215,6 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_list_assets` · `phd_list_folders` | read | GET assets / folders |
 | `phd_add_folder` · `phd_set_icon` | write | POST folders / icons |
 | `phd_tag_asset` · `phd_set_palette` | write | PATCH asset tags / POST palette |
+| `phd_list_cheatsheets` · `phd_set_cheatsheet` | read · write | library cheatsheets (version-specific) |
 
 _Status: REST built ✓. MCP server + npm install config: in progress this pass._

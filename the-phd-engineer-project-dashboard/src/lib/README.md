@@ -19,6 +19,8 @@ way: Server Component → `lib/store` → backend; mutations: Client → Route H
 | `activity.ts` | In-memory **live-change feed** (`recordActivity` / `activitySince`) — the browser polls `/api/activity` to toast + twinkle. Ephemeral; the durable record is `project_log`. | this file |
 | `markdown.ts` | Tiny dependency-free **Markdown → HTML** (memory + log rendering), piped through `sanitizeHtml`. | this file |
 | `fmt.ts` | `fmtTs()` — the house timestamp format `11-Jan-2026 12:00 PM` (client-safe). | this file |
+| `cheatsheets.ts` | Bundled, version-agnostic **library cheatsheets** (`getBundledCheatsheet`) — pure data, imported client-side by `StackTab`. A project overrides any with a version-specific custom one (`project_cheatsheets`). | this file |
+| `indexer.ts` → `detectLibraries` | Reads package.json / Cargo.toml / requirements.txt / go.mod → every dependency **with its version** (Pass 6). | (in indexer) |
 
 ## Secrets rules (`>>> RESTRICTION`)
 

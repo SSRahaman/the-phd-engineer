@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS projects (
   tech_json    TEXT NOT NULL DEFAULT '[]',
   tree_json    TEXT,
   features_json TEXT NOT NULL DEFAULT '[]',
+  libraries_json TEXT NOT NULL DEFAULT '[]',
   dep_json     TEXT,
   dep_flow_id  TEXT,
   ai_philosophy TEXT,
@@ -143,6 +144,18 @@ CREATE TABLE IF NOT EXISTS project_roadmap (
 );
 CREATE INDEX IF NOT EXISTS idx_roadmap_project ON project_roadmap(project_id);
 
+-- Per-library cheatsheets (markdown; version-specific). Upsert on (project, library).
+CREATE TABLE IF NOT EXISTS project_cheatsheets (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  library    TEXT NOT NULL,
+  content    TEXT NOT NULL,
+  version    TEXT,
+  updated_at TEXT NOT NULL,
+  UNIQUE(project_id, library)
+);
+CREATE INDEX IF NOT EXISTS idx_cheatsheets_project ON project_cheatsheets(project_id);
+
 -- Asset folders (default: assets · icons · live-codebase; plus user-created).
 CREATE TABLE IF NOT EXISTS project_folders (
   id         TEXT PRIMARY KEY,
@@ -229,4 +242,5 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE projects ADD COLUMN palette_json TEXT",
   "ALTER TABLE project_assets ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'",
   "ALTER TABLE project_assets ADD COLUMN updated_at TEXT",
+  "ALTER TABLE projects ADD COLUMN libraries_json TEXT NOT NULL DEFAULT '[]'",
 ];

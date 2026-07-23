@@ -47,6 +47,8 @@ export interface Project {
   dirTree: DirNode | null;
   /** Feature → directories map, produced by the indexer (not by the AI). */
   features: FeatureRef[];
+  /** Detected dependencies with versions — for the per-library cheatsheets. */
+  libraries: Library[];
   /** Compact feature-level dependency graph (from real imports). Null until indexed. */
   depGraph: DepGraph | null;
   /** The auto-generated dependency mind-map flow id (regenerated each index). */
@@ -66,6 +68,24 @@ export interface DepGraph {
   parsedAt: string;
 }
 export interface TechEntry { name: string; url: string | null; kind: "language" | "framework" | "tool" | "database" }
+/** A detected dependency WITH its version — the substrate for per-library cheatsheets. */
+export interface Library {
+  name: string;
+  version: string;
+  kind: "framework" | "library" | "tool" | "language" | "plugin";
+  url: string | null;
+  source: string;   // "package.json" | "Cargo.toml" | "requirements.txt" | "go.mod"
+  dev: boolean;
+}
+/** A per-library cheatsheet (markdown) — bundled default or AI/user version-specific. */
+export interface Cheatsheet {
+  id: string;
+  projectId: string;
+  library: string;
+  content: string;        // markdown
+  version: string | null; // the version it was written for
+  updatedAt: string;
+}
 /** A node in the directory tree; `size`/`files` aggregate the subtree. */
 export interface DirNode { name: string; path: string; size: number; files: number; children: DirNode[] }
 export interface FeatureRef { name: string; tag: string; dirs: string[] }
@@ -76,6 +96,7 @@ export interface ProjectIndex {
   techStack: TechEntry[];
   dirTree: DirNode;
   features: FeatureRef[];
+  libraries: Library[];
   depGraph: DepGraph;
 }
 
@@ -308,6 +329,12 @@ export interface DataStore {
   listIconConfig(projectId: string): Promise<IconConfig[]>;
   setIconConfig(input: { projectId: string; scope: IconConfig["scope"]; key: string; assetId: string }): Promise<IconConfig>;
   deleteIconConfig(id: string): Promise<void>;
+
+  // per-library cheatsheets (version-specific notes; upsert on (projectId, library))
+  listCheatsheets(projectId: string): Promise<Cheatsheet[]>;
+  getCheatsheet(projectId: string, library: string): Promise<Cheatsheet | null>;
+  setCheatsheet(input: { projectId: string; library: string; content: string; version?: string | null }): Promise<Cheatsheet>;
+  deleteCheatsheet(id: string): Promise<void>;
 
   // flows (mind-maps / diagrams)
   listFlows(projectId?: string): Promise<Flow[]>;
