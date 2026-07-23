@@ -10,6 +10,7 @@ import { DirBubble, humanBytes } from "./DirBubble";
 import { RaiseItem } from "./RaiseItem";
 import { AssetsTab } from "./AssetsTab";
 import { StackTab } from "./StackTab";
+import { StructureTab } from "./StructureTab";
 import { toast } from "./Toaster";
 import { renderMarkdown } from "@/lib/markdown";
 import { fmtTs } from "@/lib/fmt";
@@ -27,11 +28,12 @@ type Feature = { name: string; tag: string; dirs: string[] };
 type DirNode = { name: string; path: string; size: number; files: number; children: DirNode[] };
 type DepGraph = { nodes: { feature: string; tag: string; files: number; size: number }[]; edges: { from: string; to: string; weight: number }[]; sourceFiles: number } | null;
 type Lib = { name: string; version: string; kind: string; url: string | null; source: string; dev: boolean };
+type StructDoc = { summary: string; groups: { name: string; color: string; summary: string; nodes: { path: string; label: string; purpose: string }[] }[]; generatedAt: string; by: string } | null;
 interface Project {
   id: string; name: string; slug: string; rootPath: string | null; description: string | null;
   githubUrl: string | null; gitlabUrl: string | null; homepage: string | null; setupGuide: string | null;
   aiPhilosophy: string | null; uiPhilosophy: string | null; brandColor: string | null; logoAssetId: string | null;
-  palette: { name: string; color: string }[];
+  palette: { name: string; color: string }[]; structure: StructDoc;
   sizeBytes: number | null; fileCount: number | null; indexedAt: string | null;
   techStack: Tech[]; dirTree: DirNode | null; features: Feature[]; libraries: Lib[]; depGraph: DepGraph; depFlowId: string | null;
 }
@@ -46,6 +48,7 @@ const TABS = [
   { id: "overview", label: "Overview", icon: Boxes },
   { id: "sop", label: "SOP", icon: ClipboardList },
   { id: "bubble", label: "Dir bubble", icon: HardDrive },
+  { id: "structure", label: "Structure", icon: Boxes },
   { id: "features", label: "Features", icon: Waypoints },
   { id: "stack", label: "Stack", icon: Package },
   { id: "tasks", label: "Tasks", icon: ListTodo },
@@ -113,6 +116,7 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
       {tab === "overview" && <Overview p={p} setP={setP} reindex={reindex} indexing={indexing} />}
       {tab === "sop" && <SopTab projectId={p.id} sop={sop} setSop={setSop} />}
       {tab === "bubble" && (p.dirTree ? <DirBubble tree={p.dirTree} /> : <EmptyIndex reindex={reindex} indexing={indexing} rootPath={p.rootPath} />)}
+      {tab === "structure" && <StructureTab projectId={p.id} structure={p.structure} features={p.features} onStructure={(s) => setP({ ...p, structure: s })} />}
       {tab === "features" && <Features p={p} reindex={reindex} indexing={indexing} />}
       {tab === "stack" && <StackTab projectId={p.id} libraries={p.libraries} />}
       {tab === "tasks" && <Items kind="task" projectId={p.id} items={items} setItems={setItems} />}

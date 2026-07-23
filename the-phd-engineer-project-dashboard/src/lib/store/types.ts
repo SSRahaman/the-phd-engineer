@@ -35,6 +35,8 @@ export interface Project {
   brandColor: string | null;
   /** The project's colour palette (named colours) — for a project that has a UI. */
   palette: PaletteColor[];
+  /** The AI's creative, grouped view of the codebase structure (null until generated). */
+  structure: StructureDoc | null;
   /** The asset id used as the project's logo (resolved to an image), or null. */
   logoAssetId: string | null;
   // ── indexer-populated (auto, never hand-edited) ──
@@ -178,6 +180,15 @@ export interface Asset {
 }
 /** A named colour in a project's palette (when the project has a UI). */
 export interface PaletteColor { name: string; color: string }
+
+/**
+ * A CREATIVE, AI-authored view of the codebase structure (Pass 7): folders
+ * grouped into logical zones (UI layer, data layer, …) with per-folder purpose
+ * annotations. Reflects understanding, not mechanics (that's the dir bubble).
+ */
+export interface StructureNode { path: string; label: string; purpose: string }
+export interface StructureGroup { name: string; color: string; summary: string; nodes: StructureNode[] }
+export interface StructureDoc { summary: string; groups: StructureGroup[]; generatedAt: string; by: string }
 /**
  * An icon assignment: which uploaded icon stands for a given scope+key —
  * module-wise, section-wise, or option-wise (e.g. option/back, option/like).
@@ -324,6 +335,8 @@ export interface DataStore {
   deleteAsset(id: string): Promise<void>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<void>;
   setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<void>;
+  /** Store the AI's creative structure view (null clears it). */
+  setProjectStructure(projectId: string, structure: StructureDoc | null): Promise<Project | null>;
 
   // icon configs (module / section / option → an uploaded icon)
   listIconConfig(projectId: string): Promise<IconConfig[]>;

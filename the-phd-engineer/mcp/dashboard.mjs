@@ -43,7 +43,7 @@ const WRITE_TOOLS = new Set([
   "phd_create_project", "phd_index_project", "phd_raise_item", "phd_set_item_status",
   "phd_add_memory", "phd_add_roadmap", "phd_log", "phd_add_sop",
   "phd_update_project", "phd_add_folder", "phd_set_icon", "phd_tag_asset", "phd_set_palette",
-  "phd_set_cheatsheet",
+  "phd_set_cheatsheet", "phd_set_structure",
 ]);
 
 // The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
@@ -91,6 +91,7 @@ const WRITE_TOOL_DEFS = [
   { name: "phd_tag_asset", description: "Set an asset's searchable tags (replaces the list). (write)", inputSchema: { type: "object", properties: { assetId: { type: "string" }, tags: { type: "array", items: { type: "string" } } }, required: ["assetId", "tags"] } },
   { name: "phd_set_palette", description: "Replace a project's colour palette. palette = [{name, color(hex)}]. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, palette: { type: "array", items: { type: "object", properties: { name: { type: "string" }, color: { type: "string" } } } } }, required: ["projectId", "palette"] } },
   { name: "phd_set_cheatsheet", description: "Write a version-specific cheatsheet (markdown) for a library the project uses — key methods for the EXACT version detected (see phd_get_project → libraries). Overrides the bundled default. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, library: { type: "string" }, content: { type: "string" }, version: { type: "string" } }, required: ["projectId", "library", "content"] } },
+  { name: "phd_set_structure", description: "Generate the project's CREATIVE structure map — group its folders into logical zones (e.g. 'UI layer', 'Data layer', 'API') per your understanding, each zone a colour, each folder a short purpose. Read phd_get_project (dirTree/features/depGraph) first. This is a creative view, not the mechanical dir bubble. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, summary: { type: "string", description: "one-paragraph overview of the architecture" }, groups: { type: "array", items: { type: "object", properties: { name: { type: "string" }, color: { type: "string", description: "hex e.g. #4f46e5" }, summary: { type: "string" }, nodes: { type: "array", items: { type: "object", properties: { path: { type: "string" }, label: { type: "string" }, purpose: { type: "string" } } } } } } } }, required: ["projectId", "groups"] } },
 ];
 const TOOLS = WRITE_ENABLED ? [...READ_TOOLS, ...WRITE_TOOL_DEFS] : READ_TOOLS;
 
@@ -137,6 +138,7 @@ async function call(name, args = {}) {
     case "phd_set_palette": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/palette`, { palette: args.palette });
     case "phd_list_cheatsheets": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/cheatsheets`);
     case "phd_set_cheatsheet": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/cheatsheets`, { library: args.library, content: args.content, version: args.version });
+    case "phd_set_structure": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/structure`, { summary: args.summary, groups: args.groups, by: "ai" });
     case "phd_create_project": return api("POST", "/api/projects", { name: args.name, rootPath: args.rootPath });
     case "phd_index_project": {
       // Indexing is a non-blocking job on the server; poll it to completion so the

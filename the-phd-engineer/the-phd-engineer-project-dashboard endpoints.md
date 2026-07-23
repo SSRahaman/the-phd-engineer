@@ -143,6 +143,14 @@ and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See 
 `Asset = { id, projectId, folder, name, key, contentType, size, tags[], createdAt, updatedAt }`.
 Project also carries `palette:[{name,color}]` (UI colours).
 
+### Creative structure map (Pass 7)
+The AI's grouped, annotated view of the codebase (also on `phd_get_project` → `structure`).
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/structure` | — | `StructureDoc \| null` |
+| POST | `/api/projects/{id}/structure` | `{ summary, groups:[{name,color,summary,nodes:[{path,label,purpose}]}], by? }` | `StructureDoc` (201) — validated + capped |
+| DELETE | `/api/projects/{id}/structure` | — | `{ ok:true }` (clear) |
+
 ### Library cheatsheets (Pass 6)
 The detected libraries **with versions** are on the project: `phd_get_project` →
 `libraries: [{ name, version, kind, url, source, dev }]` (from package.json /
@@ -216,5 +224,6 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_add_folder` · `phd_set_icon` | write | POST folders / icons |
 | `phd_tag_asset` · `phd_set_palette` | write | PATCH asset tags / POST palette |
 | `phd_list_cheatsheets` · `phd_set_cheatsheet` | read · write | library cheatsheets (version-specific) |
+| `phd_set_structure` | write | POST /api/projects/{id}/structure (creative folder-zone map) |
 
 _Status: REST built ✓. MCP server + npm install config: in progress this pass._

@@ -106,9 +106,14 @@ Verified (indexed this repo → 24 libs with versions; custom cheatsheet saved).
 - MCP: `phd_set_cheatsheet` (AI writes version-specific cheatsheets),
   `phd_list_cheatsheets`; `phd_get_project` now returns `libraries` (34 MCP tools).
 
-### Pass 7 — Creative folder-structure visualization  *(new request)*
-- Beyond the dir bubble: an **AI-generated, creative** structure visualization tuned
-  to the project's understanding.
+## ✅ Built — Pass 7: Creative folder-structure visualization
+Verified (structure set + read back; build green).
+- The AI groups a project's folders into **logical zones** (UI layer, data layer,
+  API…) — each a colour, each folder a **purpose** — via `phd_set_structure`,
+  reflecting understanding (distinct from the mechanical dir bubble).
+- **Structure** tab renders it: coloured zones + folder cards with purposes + a
+  summary; a **seed-a-starter** fallback (from the feature map) before the AI runs.
+- `StructureDoc` on the project (`phd_get_project → structure`); 35 MCP tools.
 
 ### Pass 8 — Documentation surface  *(new request; partly ongoing)*
 - Enforce **dir-wise `.md`** everywhere + an in-app **Documentation** section

@@ -5,7 +5,7 @@ import { SQLITE_SCHEMA, SQLITE_MIGRATIONS } from "./schema";
 import type {
   DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, ApiKey, Abbr,
   ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
-  LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet,
+  LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet, StructureDoc,
 } from "./types";
 
 /**
@@ -38,6 +38,7 @@ const toProject = (r: Row): Project => ({
   uiPhilosophy: (r.ui_philosophy as string) ?? null,
   brandColor: (r.brand_color as string) ?? null,
   palette: jparse<PaletteColor[]>(r.palette_json, []),
+  structure: jparse<StructureDoc | null>(r.structure_json, null),
   logoAssetId: (r.logo_asset_id as string) ?? null,
   sizeBytes: (r.size_bytes as number) ?? null,
   fileCount: (r.file_count as number) ?? null,
@@ -349,6 +350,10 @@ export class SqliteStore implements DataStore {
   async deleteAsset(aid: string) { this.db.prepare("DELETE FROM project_assets WHERE id=?").run(aid); }
   async setProjectLogo(projectId: string, assetId: string | null) { this.db.prepare("UPDATE projects SET logo_asset_id=? WHERE id=?").run(assetId, projectId); }
   async setProjectPalette(projectId: string, palette: PaletteColor[]) { this.db.prepare("UPDATE projects SET palette_json=? WHERE id=?").run(JSON.stringify(palette), projectId); }
+  async setProjectStructure(projectId: string, structure: StructureDoc | null) {
+    this.db.prepare("UPDATE projects SET structure_json=?, updated_at=? WHERE id=?").run(structure ? JSON.stringify(structure) : null, now(), projectId);
+    return this.getProject(projectId);
+  }
 
   // ── icon configs ──
   async listIconConfig(projectId: string) {

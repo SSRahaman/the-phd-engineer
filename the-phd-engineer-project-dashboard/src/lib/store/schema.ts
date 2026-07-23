@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS projects (
   ui_philosophy TEXT,
   brand_color  TEXT,
   palette_json TEXT,
+  structure_json TEXT,
   logo_asset_id TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL
@@ -243,4 +244,5 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE project_assets ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'",
   "ALTER TABLE project_assets ADD COLUMN updated_at TEXT",
   "ALTER TABLE projects ADD COLUMN libraries_json TEXT NOT NULL DEFAULT '[]'",
+  "ALTER TABLE projects ADD COLUMN structure_json TEXT",
 ];
