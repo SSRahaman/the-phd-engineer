@@ -163,8 +163,17 @@ Verified end-to-end on the dashboard's own repo (live `git fetch` to GitHub).
   link/ahead-behind/dirty files/last commit; gated Pull/Push (confirm).
 - MCP: `phd_git_status` (read) + `phd_git_fetch`/`phd_git_pull`/`phd_git_push`.
 
-### Pass 11b — Authenticated Git (deferred, needs a token)
-- GitHub + GitLab **PR / merge / clone / version-travel** via API tokens.
+## ✅ Built — Pass 11b: version travel + authenticated PRs
+- **Version travel** (local, no auth): `gitLog` history + `gitCheckout` (travel to a
+  commit/tag/branch → detached HEAD, with a "Return to <branch>" path). `isSafeRef`
+  rejects option-injection refs. Verified (history, unsafe-ref reject, safe checkout).
+- **Authenticated forge** (`lib/forge.ts`): list / create / merge PRs & MRs via the
+  GitHub/GitLab REST API. **Token from the env only** (`GITHUB_TOKEN`/`GITLAB_TOKEN`) —
+  never stored; degrades to a hint when absent (that path verified). GitTab gained a
+  History (travel) section + a Pull-requests section.
+- MCP: `phd_git_log`/`phd_git_prs` (read) + `phd_git_checkout`/`phd_git_create_pr`/
+  `phd_git_merge_pr` (write). 53 tools.
+- **Still deferred:** `clone` (a "new project from a repo URL" flow).
 
 ### (renumbered) Setup wizard + more backends
 

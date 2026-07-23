@@ -70,11 +70,18 @@ Read-and-act over a project's **local** repo (its `rootPath`). Shells out to `gi
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | GET | `/api/projects/{id}/git` | — | `GitStatus` — fast, local (no network) |
+| GET | `/api/projects/{id}/git/log?limit=` | — | `{ commits:[{hash,short,subject,author,date}] }` — history for **version travel** |
+| GET | `/api/projects/{id}/git/prs` | — | `{ forge:{host,owner,repo,configured,hint,currentBranch,webUrl}, prs:[Pr] }` — open PRs/MRs |
 | POST | `/api/projects/{id}/git` | `{ action: "fetch" }` | `{ status }` — fetches the remote so `behind` is real (the **"changes to pull"** signal) |
 | POST | `/api/projects/{id}/git` | `{ action: "pull" }` | `{ ok, output, status }` — **fast-forward only** |
 | POST | `/api/projects/{id}/git` | `{ action: "push" }` | `{ ok, output, status }` — pushes the current branch |
+| POST | `/api/projects/{id}/git` | `{ action: "checkout", ref }` | `{ ok, output, status }` — **time-travel** to a commit/tag/branch (unsafe refs rejected; dirty-tree fails) |
+| POST | `/api/projects/{id}/git` | `{ action: "pr-create", title, base, prBody? }` | `{ ok, pr }` (201) — PR from the current branch → `base` |
+| POST | `/api/projects/{id}/git` | `{ action: "pr-merge", number, method? }` | `{ ok }` — merge (squash\|merge\|rebase) |
 
-`GitStatus = { isRepo, root, branch, detached, remoteUrl, host(github|gitlab|…), webUrl, upstream, ahead, behind, dirty, changed:[{code,path}], lastCommit:{hash,short,subject,author,date}, fetched, fetchError, error }`. `behind` > 0 = commits to pull; `ahead` > 0 = commits to push. **Deferred to a later sub-pass** (needs a token): authenticated PR / merge / clone / version-travel.
+`GitStatus = { isRepo, root, branch, detached, remoteUrl, host(github|gitlab|…), webUrl, upstream, ahead, behind, dirty, changed:[{code,path}], lastCommit:{hash,short,subject,author,date}, fetched, fetchError, error }`. `behind` > 0 = commits to pull; `ahead` > 0 = commits to push.
+
+> **Authenticated forge (Pass 11b).** PR create/merge/list call the GitHub/GitLab REST API with a token read **only from the dashboard's environment** (`GITHUB_TOKEN`/`GH_TOKEN`, `GITLAB_TOKEN`) — never stored, never in a request. Without it, `forge.configured` is `false` with a `hint`. `Pr = { number, title, state, author, url, head, base, draft }`. **Still deferred:** `clone` (a "new project from repo" flow).
 
 ### Refs & live activity
 | Method | Path | Body | Returns |
@@ -280,8 +287,10 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_resolve_ref` | read | GET /api/ref/{ref} (#proj/#task/#bug) |
 | `phd_list_log` · `phd_log` | read · write | GET/POST /api/projects/{id}/log (`phd_log` stamps your Claude `sessionId` — always pass it; env `CLAUDE_SESSION_ID` is a fallback) |
 | `phd_list_sop` · `phd_add_sop` | read · write | GET/POST /api/projects/{id}/sop |
-| `phd_git_status` | read | GET /api/projects/{id}/git (local; `behind` may be stale until fetch) |
-| `phd_git_fetch` · `phd_git_pull` · `phd_git_push` | write | POST /api/projects/{id}/git `{action}` — check-remote / ff-only pull / push (ambient auth) |
+| `phd_git_status` · `phd_git_log` · `phd_git_prs` | read | GET /git · /git/log · /git/prs |
+| `phd_git_fetch` · `phd_git_pull` · `phd_git_push` | write | POST /git `{action}` — check-remote / ff-only pull / push (ambient auth) |
+| `phd_git_checkout` | write | POST /git `{action:checkout, ref}` — version travel |
+| `phd_git_create_pr` · `phd_git_merge_pr` | write | POST /git `{action:pr-create\|pr-merge}` — forge token from env |
 | `phd_update_project` | write | PATCH /api/projects/{id} (meta + philosophies + brand) |
 | `phd_list_assets` · `phd_list_folders` | read | GET assets / folders |
 | `phd_add_folder` · `phd_set_icon` | write | POST folders / icons |

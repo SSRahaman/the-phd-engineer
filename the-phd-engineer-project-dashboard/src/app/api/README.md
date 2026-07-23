@@ -13,7 +13,8 @@ lock-step with these routes whenever one changes.
 | `projects/` · `projects/[id]/` | list · create (unique name, auto-board) · get · update · delete |
 | `projects/[id]/context/` | GET — **one-call situational awareness** (resume cold): project+philosophies, SOP, session-stamped log, memory, open items, boards, roadmap, UAT `humanFeedback`, activity |
 | `projects/[id]/index/` | POST — run the indexer (size, tech, dir tree, feature↔dir map) |
-| `projects/[id]/git/` | GET local git status · POST `{action:fetch\|pull\|push}` — scan vs remote + alert to pull; ff-only pull / push via ambient git auth (no token stored) |
+| `projects/[id]/git/` | GET local status · POST `{action}`: fetch/pull/push (ambient auth) · **checkout** (version travel) · **pr-create/pr-merge** (forge token from env) |
+| `projects/[id]/git/log` · `git/prs` | GET commit history (version travel) · GET open PRs/MRs (+ forge config/hint) |
 | `projects/[id]/items/` · `items/[id]/` | tasks+issues: list · raise · set status · delete |
 | `projects/[id]/memory/` · `memory/[id]/` | project cloud memory: list · add · delete |
 | `projects/[id]/roadmap/` · `roadmap/[id]/` | roadmap: list · add · set status · delete |

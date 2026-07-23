@@ -46,6 +46,7 @@ const WRITE_TOOLS = new Set([
   "phd_set_cheatsheet", "phd_set_structure", "phd_add_doc",
   "phd_drive_folder", "phd_add_drive_doc",
   "phd_git_fetch", "phd_git_pull", "phd_git_push",
+  "phd_git_checkout", "phd_git_create_pr", "phd_git_merge_pr",
 ]);
 
 // The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
@@ -79,6 +80,8 @@ const READ_TOOLS = [
   { name: "phd_list_drive", description: "List the workspace Drive — a folder's children (omit parent for the root). Returns { nodes, path }. Every node has a stable `id`: ALWAYS address folders/files by that id — `name` is a display label for the user and may change or repeat. Pass a folder's `id` as `parent` to descend, and as `parentId` when creating inside it.", inputSchema: { type: "object", properties: { parent: { type: "string", description: "folder node id; omit for root" } } } },
   { name: "phd_search_drive", description: "Search the whole Drive by name (case-insensitive substring). Returns { nodes } from across every folder — use each node's `id` (not its name) to open, reference, or write into it.", inputSchema: { type: "object", properties: { q: { type: "string", description: "name substring" } }, required: ["q"] } },
   { name: "phd_git_status", description: "Local git status of a project's repo (fast, read-only): branch, remote (host + web URL), upstream, ahead/behind counts, dirty tree + changed files, and the latest commit. `behind` may be stale until phd_git_fetch runs.", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_git_log", description: "A project's commit history (newest first) — for version travel. Returns { commits:[{hash,short,subject,author,date}] }.", inputSchema: { type: "object", properties: { projectId: { type: "string" }, limit: { type: "number" } }, required: ["projectId"] } },
+  { name: "phd_git_prs", description: "Open pull/merge requests for a project's GitHub/GitLab remote. Returns { forge (host, configured, hint), prs:[{number,title,author,head,base,url}] }. Needs GITHUB_TOKEN/GITLAB_TOKEN in the dashboard env; otherwise `forge.configured` is false with a hint.", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
 ];
 const WRITE_TOOL_DEFS = [
   { name: "phd_create_flow", description: `Create a NEW mind-map / architecture diagram — e.g. map a codebase's connected file paths with feature tags so it's understandable at a glance. (write — needs PHD_MCP_WRITE=1)\n${SCENE_SPEC}`, inputSchema: { type: "object", properties: { title: { type: "string" }, kind: { type: "string", enum: ["mindmap", "architecture", "flow"] }, scene: { description: "the scene as a JSON object or string" }, projectId: { type: "string" } }, required: ["title", "scene"] } },
@@ -107,6 +110,9 @@ const WRITE_TOOL_DEFS = [
   { name: "phd_git_fetch", description: "Fetch a project's remote and return fresh git status — run this to see if there are commits to PULL (`behind` > 0). Read-only to the working tree; needs the user's ambient git auth for private remotes. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_git_pull", description: "Pull a project's repo, FAST-FORWARD ONLY (refuses to auto-merge). Uses the user's ambient git auth. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_git_push", description: "Push a project's current branch to its remote (ambient git auth; fails fast if none). (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_git_checkout", description: "Time-travel a project's repo: checkout a commit / tag / branch (detached HEAD for a commit). Refuses unsafe refs; fails if the tree is dirty. Checkout the branch name to return. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, ref: { type: "string", description: "commit hash / tag / branch" } }, required: ["projectId", "ref"] } },
+  { name: "phd_git_create_pr", description: "Open a pull/merge request from the project's CURRENT branch into `base` (default main). Needs GITHUB_TOKEN/GITLAB_TOKEN in the env. Push the branch first. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, title: { type: "string" }, base: { type: "string" }, body: { type: "string" } }, required: ["projectId", "title", "base"] } },
+  { name: "phd_git_merge_pr", description: "Merge a pull/merge request by number. method = squash (default) | merge | rebase. Needs a token in the env. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, number: { type: "number" }, method: { type: "string", enum: ["squash", "merge", "rebase"] } }, required: ["projectId", "number"] } },
 ];
 const TOOLS = WRITE_ENABLED ? [...READ_TOOLS, ...WRITE_TOOL_DEFS] : READ_TOOLS;
 
@@ -167,6 +173,11 @@ async function call(name, args = {}) {
     case "phd_git_fetch": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/git`, { action: "fetch" });
     case "phd_git_pull": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/git`, { action: "pull" });
     case "phd_git_push": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/git`, { action: "push" });
+    case "phd_git_log": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/git/log${args.limit ? `?limit=${args.limit}` : ""}`);
+    case "phd_git_prs": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/git/prs`);
+    case "phd_git_checkout": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/git`, { action: "checkout", ref: args.ref });
+    case "phd_git_create_pr": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/git`, { action: "pr-create", title: args.title, base: args.base, prBody: args.body });
+    case "phd_git_merge_pr": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/git`, { action: "pr-merge", number: args.number, method: args.method });
     case "phd_create_project": return api("POST", "/api/projects", { name: args.name, rootPath: args.rootPath });
     case "phd_index_project": {
       // Indexing is a non-blocking job on the server; poll it to completion so the

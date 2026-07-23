@@ -127,3 +127,34 @@ export async function gitPush(rootPath: string): Promise<{ ok: boolean; output: 
   try { return { ok: true, output: await git(root, ["push"], 30000) }; }
   catch (e) { return { ok: false, output: (e as { stderr?: string; message: string }).stderr || (e as Error).message }; }
 }
+
+// ── Version travel (local, no auth) ─────────────────────────────────────────
+
+/** Commit history for the history / version-travel view. */
+export async function gitLog(rootPath: string | null, limit = 40): Promise<GitCommit[]> {
+  const root = rootPath ? await tryGit(rootPath, ["rev-parse", "--show-toplevel"]) : null;
+  if (!root) return [];
+  const raw = await tryGit(root, ["log", `-${Math.min(Math.max(limit, 1), 200)}`, "--pretty=format:%H\x1f%h\x1f%s\x1f%an\x1f%cI"], 20000, true);
+  return (raw || "").split("\n").map(toCommit).filter((c): c is GitCommit => c !== null);
+}
+
+/**
+ * A git ref is safe to hand to `git checkout` iff it can't be read as an option.
+ * >>> RESTRICTION: execFile already blocks shell injection, but a ref beginning
+ * with "-" would be parsed as a FLAG (option injection). Reject that and any
+ * character outside the ref grammar. (Pragmatic §21 — enforce the precondition.)
+ */
+export const isSafeRef = (ref: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._/\-^~@{}]*$/.test(ref) && !ref.includes("..") && ref.length <= 200;
+
+/** Travel to a commit / tag / branch (mutates the working tree — gate + confirm). */
+export async function gitCheckout(rootPath: string, ref: string): Promise<{ ok: boolean; output: string; status: GitStatus }> {
+  const root = await tryGit(rootPath, ["rev-parse", "--show-toplevel"]);
+  if (!root) return { ok: false, output: "Not a git repository.", status: { isRepo: false } };
+  if (!isSafeRef(ref)) return { ok: false, output: "Refusing an unsafe ref.", status: await gitStatus(rootPath) };
+  try {
+    const out = await git(root, ["checkout", ref], 20000);
+    return { ok: true, output: out || `Now at ${ref}.`, status: await gitStatus(rootPath) };
+  } catch (e) {
+    return { ok: false, output: (e as { stderr?: string; message: string }).stderr || (e as Error).message, status: await gitStatus(rootPath) };
+  }
+}
