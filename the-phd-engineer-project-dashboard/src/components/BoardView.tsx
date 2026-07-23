@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Bot, User, X, ArrowRight, MessageSquare, RotateCcw, History, Repeat } from "lucide-react";
 import { RichEditor } from "./RichEditor";
+import { Dropdown } from "./Dropdown";
 import { toast } from "./Toaster";
 import { fmtTs } from "@/lib/fmt";
 import { renderMarkdown } from "@/lib/markdown";
@@ -143,11 +144,10 @@ function CardDrawer({ card, col, columns, onClose, onChanged }: { card: Card; co
               <RichEditor value={note} onChange={setNote} placeholder="What did you find in review? Be specific — this reaches Claude." />
               <div style={{ display: "flex", gap: ".4rem", alignItems: "center", marginTop: ".6rem", flexWrap: "wrap" }}>
                 <button className="btn" disabled={busy || empty} onClick={() => submit(false)}><MessageSquare size={14} /> Save feedback</button>
-                <span style={{ display: "flex", alignItems: "center", gap: ".3rem", marginLeft: "auto" }}>
+                <span style={{ display: "flex", alignItems: "center", gap: ".35rem", marginLeft: "auto" }}>
                   <label className="muted" style={{ fontSize: ".72rem" }}>rework →</label>
-                  <select className="input" style={{ padding: ".3rem .4rem", fontSize: ".76rem" }} value={target} onChange={(e) => setTarget(e.target.value)}>
-                    {columns.filter((c) => c.id !== col.id).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-                  </select>
+                  <Dropdown size="sm" align="right" width={140} ariaLabel="Rework target lane" value={target} onChange={setTarget}
+                    options={columns.filter((c) => c.id !== col.id).map((c) => ({ value: c.id, label: c.title }))} />
                   <button className="btn btn-accent" disabled={busy || empty} onClick={() => submit(true)}><RotateCcw size={14} /> Request rework</button>
                 </span>
               </div>

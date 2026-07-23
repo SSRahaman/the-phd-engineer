@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Upload, FolderPlus, Folder, Trash2, ImageIcon, Star, Plus, Search, X, Palette as PaletteIcon } from "lucide-react";
 import { toast } from "./Toaster";
+import { Dropdown } from "./Dropdown";
 import { fmtTs } from "@/lib/fmt";
 
 /*
@@ -191,10 +192,10 @@ function IconRowGroup({ title, scope, keys, iconAssets, iconFor, assign }: { tit
                 {current ? <img src={`/api/assets/${current}`} alt={k} style={{ maxWidth: "100%", maxHeight: "100%" }} /> : <Plus size={12} className="muted" />}
               </div>
               <span style={{ fontSize: ".8rem", width: 64, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{k}</span>
-              <select className="input" style={{ padding: ".25rem .3rem", fontSize: ".76rem", flex: 1 }} value={current} onChange={(e) => assign(scope, k, e.target.value)}>
-                <option value="">—</option>
-                {iconAssets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
+              <div style={{ flex: 1 }}>
+                <Dropdown size="sm" width="100%" ariaLabel={`Icon for ${k}`} value={current || ""} onChange={(v) => assign(scope, k, v)}
+                  options={[{ value: "", label: "—" }, ...iconAssets.map((a) => ({ value: a.id, label: a.name }))]} />
+              </div>
             </div>
           );
         })}

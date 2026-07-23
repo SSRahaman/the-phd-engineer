@@ -108,6 +108,27 @@ a { color: inherit; text-decoration: none; }
   .phd-drive-card, .phd-fade-in { transition: none; animation: none; }
 }
 
+/* Custom dropdown/select — the app's own, never the native chrome.
+   Matches the borderless input idiom: sunken rest, lifts (surface + shadow) when open. */
+.phd-select { position: relative; display: inline-block; }
+.phd-select-trigger { cursor: pointer; }
+.phd-select-trigger[aria-expanded="true"] { background: var(--surface); box-shadow: var(--shadow); }
+.phd-menu {
+  position: absolute; z-index: 50; top: calc(100% + 5px); left: 0; min-width: 100%;
+  list-style: none; margin: 0; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 12px 34px rgba(0,0,0,.16); max-height: 280px; overflow-y: auto;
+}
+.phd-menu.align-right { left: auto; right: 0; }
+.phd-menu-item {
+  display: flex; align-items: center; gap: .5rem;
+  padding: .4rem .55rem; border-radius: 7px; cursor: pointer;
+  transition: background .1s ease; white-space: nowrap; color: var(--ink);
+}
+.phd-menu-item.is-active { background: var(--sunken); }
+.phd-menu-item[aria-selected="true"] { color: var(--accent); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .phd-menu-item { transition: none; } }
+
 /* Live-activity twinkle ring on the bell */
 .phd-twinkle { animation: phd-twinkle .8s ease 2; }
 @keyframes phd-twinkle {

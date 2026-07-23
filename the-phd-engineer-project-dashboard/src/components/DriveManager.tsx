@@ -5,6 +5,7 @@ import {
   Home, Trash2, Download, Pencil, Check, X, LayoutGrid, List, Bot, User, Search, ArrowUpDown,
 } from "lucide-react";
 import { toast } from "./Toaster";
+import { Dropdown } from "./Dropdown";
 import { renderMarkdown } from "@/lib/markdown";
 import { fmtTs } from "@/lib/fmt";
 
@@ -191,11 +192,10 @@ export function DriveManager() {
           })}
           {filters.size > 0 && <button className="btn btn-ghost" style={{ padding: ".2rem .4rem", fontSize: ".7rem" }} onClick={() => setFilters(new Set())}>clear</button>}
         </div>
-        <div style={{ display: "flex", gap: ".25rem", alignItems: "center", marginLeft: "auto" }}>
+        <div style={{ display: "flex", gap: ".3rem", alignItems: "center", marginLeft: "auto" }}>
           <ArrowUpDown size={13} className="muted" />
-          <select className="input" style={{ padding: ".3rem .4rem", fontSize: ".76rem" }} value={sortBy} onChange={(e) => setSortBy(e.target.value as SortId)}>
-            {SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
+          <Dropdown size="sm" align="right" width={112} ariaLabel="Sort by" value={sortBy} onChange={(v) => setSortBy(v as SortId)}
+            options={SORTS.map((s) => ({ value: s.id, label: s.label }))} />
           <button className="btn btn-ghost" style={{ padding: ".25rem .45rem", fontSize: ".72rem" }} onClick={() => setSortDir((d) => (d === 1 ? -1 : 1))} title={sortDir === 1 ? "Ascending" : "Descending"}>{sortDir === 1 ? "↑" : "↓"}</button>
         </div>
       </div>
