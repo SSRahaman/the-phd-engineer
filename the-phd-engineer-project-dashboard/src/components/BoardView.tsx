@@ -1,11 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Bot, User, X, ArrowRight, MessageSquare, RotateCcw, History, Repeat } from "lucide-react";
+import { Bot, User, X, ArrowRight, MessageSquare, RotateCcw, History, Repeat, FileText, AlignLeft } from "lucide-react";
 import { RichEditor } from "./RichEditor";
 import { Dropdown } from "./Dropdown";
 import { toast } from "./Toaster";
 import { fmtTs } from "@/lib/fmt";
-import { renderMarkdown } from "@/lib/markdown";
 
 /*
   Kanban board — lanes To do → Working on it → Testing → UAT → Done.
@@ -63,8 +62,9 @@ export function BoardView({ initial }: { initial: Data }) {
                   <button key={c.id} className="card phd-drive-card" onClick={() => setOpenId(c.id)}
                     style={{ padding: ".55rem .6rem", background: openId === c.id ? "var(--sunken)" : "var(--surface)", textAlign: "left", cursor: "pointer", width: "100%" }}>
                     <div style={{ fontSize: ".85rem", fontWeight: 550 }}>{c.title}</div>
-                    <div style={{ display: "flex", gap: ".25rem", flexWrap: "wrap", marginTop: c.tags?.length || c.moveCount ? ".35rem" : 0, alignItems: "center" }}>
+                    <div style={{ display: "flex", gap: ".3rem", flexWrap: "wrap", marginTop: c.tags?.length || c.moveCount || c.body ? ".35rem" : 0, alignItems: "center" }}>
                       {c.tags?.map((t) => <span key={t} className="chip">{t}</span>)}
+                      {c.body && <FileText size={11} className="muted" style={{ opacity: .8 }} />}
                       {!!c.moveCount && c.moveCount > 0 && (
                         <span className="muted" title={`shifted ${c.moveCount}×`} style={{ display: "inline-flex", alignItems: "center", gap: ".2rem", fontSize: ".64rem", marginLeft: "auto" }}>
                           <Repeat size={10} /> {c.moveCount}
@@ -134,7 +134,12 @@ function CardDrawer({ card, col, columns, onClose, onChanged }: { card: Card; co
               {card.tags.map((t) => <span key={t} className="chip">{t}</span>)}
             </div>
           )}
-          {card.body && <div className="phd-rich" style={{ marginBottom: "1rem", fontSize: ".88rem" }} dangerouslySetInnerHTML={{ __html: renderMarkdown(card.body) }} />}
+          <div style={{ display: "flex", alignItems: "center", gap: ".4rem", fontWeight: 650, fontSize: ".82rem", margin: ".2rem 0 .5rem" }}>
+            <AlignLeft size={14} className="muted" /> Description
+          </div>
+          {card.body
+            ? <div className="phd-rich" style={{ marginBottom: "1.1rem", fontSize: ".88rem" }} dangerouslySetInnerHTML={{ __html: card.body }} />
+            : <p className="muted" style={{ fontSize: ".8rem", marginBottom: "1.1rem" }}>No description yet.</p>}
 
           {isUat && (
             <div className="card" style={{ padding: ".8rem", marginBottom: "1.1rem", background: "var(--surface)", border: "1px solid color-mix(in srgb, var(--accent) 35%, var(--line))" }}>

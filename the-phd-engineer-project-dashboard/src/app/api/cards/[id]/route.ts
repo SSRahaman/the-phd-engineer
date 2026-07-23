@@ -23,7 +23,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   const patch: { title?: string; body?: string | null; tags?: string[] } = {};
   if (b.title !== undefined) patch.title = b.title.slice(0, 300);
-  if (b.body !== undefined) patch.body = b.body;
+  if (b.body !== undefined) patch.body = b.body ? sanitizeHtml(b.body).slice(0, 40000) : null;
   if (Array.isArray(b.tags)) patch.tags = b.tags.slice(0, 20).map((t) => String(t).slice(0, 60));
   const card = await store.updateCard(id, patch);
   return card ? json(card) : fail("card not found", 404);

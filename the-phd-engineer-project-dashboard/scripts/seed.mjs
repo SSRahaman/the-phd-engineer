@@ -19,6 +19,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".."); // the dash
 const SESSION = "seed-" + Math.random().toString(36).slice(2, 8);
 const H_HUMAN = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
 const H_AI = { ...H_HUMAN, authorization: "Bearer seed-session" };
+// a 1x1 PNG, reused to demo inline images in rich text (card descriptions + an issue)
+const PX_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 let ok = 0, fail = 0;
 async function req(method, path, body, who = "ai", raw = false) {
@@ -140,11 +142,13 @@ async function main() {
   if (board) {
     const col = (t) => board.columns.find((c) => c.title === t)?.id;
     const todo = col("To do"), work = col("Working on it"), test = col("Testing"), uat = col("UAT");
-    const mk = (columnId, title, tags) => req("POST", "/api/cards", { columnId, title, tags });
-    await mk(todo, "Add Apple Pay", ["payments"]);
-    await mk(todo, "Rate-limit coupons", ["security"]);
-    const guest = await mk(todo, "Guest checkout", ["checkout"]);
-    await mk(work, "Event-sourced orders", ["orders"]);
+    const mk = (columnId, title, tags, body) => req("POST", "/api/cards", { columnId, title, tags, body });
+    const shot = await req("POST", `/api/uploads?name=${encodeURIComponent("guest-flow.png")}`, PX_PNG, "ai", "image/png");
+    await mk(todo, "Add Apple Pay", ["payments"], "<p>Wire the <strong>Apple Pay</strong> button into the payment sheet and handle the <code>onvalidatemerchant</code> callback + merchant session.</p>");
+    await mk(todo, "Rate-limit coupons", ["security"], "<p>Add a token-bucket limiter to <code>POST /coupon</code> — 10/min per IP — to stop brute-forcing.</p>");
+    const guest = await mk(todo, "Guest checkout", ["checkout"],
+      `<p>Allow checkout <strong>without an account</strong>. Proposed flow:</p>${shot?.url ? `<img src="${shot.url}" alt="guest flow">` : ""}<ul><li>email capture</li><li>shipping address</li><li>pay &amp; create a lightweight order</li></ul>`);
+    await mk(work, "Event-sourced orders", ["orders"], "<p>Append-only order events; project read models for the receipt &amp; admin views. See the <em>Event-sourced orders</em> roadmap item.</p>");
     if (guest) {
       // advance the guest card through the lanes, recording WHY at each shift
       await req("PATCH", `/api/cards/${guest.id}`, { toColumnId: work, note: "Picked up — building the guest flow" });
