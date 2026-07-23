@@ -134,15 +134,31 @@ Verified (folder/upload/markdown/serve/recursive-delete all smoke-tested).
 - **MD viewer/store** — markdown files open in a rendered viewer with an inline
   editor; "New markdown" + the `/drive/doc` upsert are the MD store.
 - MCP: `phd_list_drive`, `phd_drive_folder`, `phd_add_drive_doc` (41 tools).
+- **Drive search/filter/sort** (later add) — `GET /api/drive/search?q=` whole-drive
+  name search (LIKE `%`/`_` escaped); UI: search box, multi-select type chips
+  (folder/image/svg/pdf/md/js-ts/css/json/sheets), sort (name/added/modified/size).
+  Nodes are addressed by **`id`**, name is display-only. MCP `phd_search_drive`.
 
-### Pass 10 — Git integration
+## ✅ Built — Pass 10: board lifecycle
+Verified end-to-end (lanes, moves+notes, feedback, rework, XSS, guards).
+- **Lanes**: To do → Working on it → Testing → UAT → Done; UAT is `kind:"uat"`.
+- **Move history**: `card_moves` table logs each shift (from/to titles, `note` = why,
+  `by`) + UAT feedback; cards carry `moveCount`. `GET /api/cards/{id}/history`.
+- **UAT human carve-out** (deliberate exception to the AI-only board): `POST
+  /api/cards/{id}/feedback` — rich-text feedback + optional **rework** (moves the
+  card back, logs the reason, twinkles the ring). The board stays read-only
+  everywhere else.
+- **UI**: card drawer with the history timeline + a UAT feedback/rework panel.
+- MCP: `phd_card_history` (read), `phd_move_card` gains `note` (43 tools).
+
+### Pass 11 — Git integration
 - Authenticated **GitHub + GitLab**: clone, push, pull, PR, merge, version travel.
 - **On opening a project, scan its folder's git state vs the remote** (GitHub/GitLab)
   and **alert if there are changes to pull/update** (new request).
 
-### Pass 11 — Setup wizard + more backends
+### Pass 12 — Setup wizard + more backends
 - First-run UI wizard: DB (Postgres/MySQL/MariaDB/MongoDB) + object store (MinIO/GCS),
   local or remote (Cloud SQL + Cloud Storage); SSD relocation; backup/restore.
 
-### Pass 12 — Teacher mode + hosted multi-user auth
+### Pass 13 — Teacher mode + hosted multi-user auth
 - Teacher mode; real sessions replacing same-origin trust for hosted deployments.
