@@ -400,8 +400,8 @@ function SopTab({ projectId, sop, setSop }: { projectId: string; sop: Sop[]; set
         {sop.length === 0 ? <p className="muted">No SOP yet — add the first step below.</p> : sop.map((s, i) => (
           <div key={s.id} className="card" style={{ padding: ".7rem .85rem", display: "flex", gap: ".7rem", alignItems: "flex-start" }}>
             <span style={{ fontWeight: 700, color: "var(--accent)", minWidth: 30 }}>#{i + 1}</span>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: ".9rem" }}>{s.text}</div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="phd-rich" style={{ fontSize: ".9rem" }} dangerouslySetInnerHTML={{ __html: renderMarkdown(s.text) }} />
               <div style={{ display: "flex", gap: ".4rem", marginTop: ".4rem", flexWrap: "wrap" }}>
                 {s.dirRef && <span className="chip"><FolderTree size={11} /> {s.dirRef}</span>}
                 {s.skillRef && <span className="chip">skill: {s.skillRef}</span>}
@@ -412,7 +412,7 @@ function SopTab({ projectId, sop, setSop }: { projectId: string; sop: Sop[]; set
         ))}
       </div>
       <div className="card" style={{ padding: ".75rem", marginTop: "1rem", display: "grid", gap: ".5rem" }}>
-        <input className="input" placeholder="Step — e.g. 'Read the storage seam before adding a backend'" value={text} onChange={(e) => setText(e.target.value)} />
+        <MarkdownEditor value={text} onChange={setText} minHeight={180} placeholder="Step — e.g. 'Read the storage seam before adding a backend'  ·  press / for blocks" />
         <div style={{ display: "flex", gap: ".5rem" }}>
           <input className="input" placeholder="dir ref (optional) — e.g. src/lib/store" value={dirRef} onChange={(e) => setDirRef(e.target.value)} />
           <input className="input" placeholder="skill (optional) — e.g. the-phd-engineer" value={skillRef} onChange={(e) => setSkillRef(e.target.value)} />

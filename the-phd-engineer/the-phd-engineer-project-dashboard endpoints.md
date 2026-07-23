@@ -62,7 +62,7 @@ All request/response bodies are JSON. IDs are opaque strings (nanoid).
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | GET | `/api/projects/{id}/sop` | — | `SopStep[]` (ordered → #1, #2, …) |
-| POST | `/api/projects/{id}/sop` | `{ text, dirRef?, skillRef? }` | `SopStep` (201) |
+| POST | `/api/projects/{id}/sop` | `{ text, dirRef?, skillRef? }` | `SopStep` (201) — `text` is **markdown** (rendered) |
 | DELETE | `/api/sop/{id}` | — | `{ ok:true }` |
 
 ### Refs & live activity

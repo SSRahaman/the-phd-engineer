@@ -72,9 +72,9 @@ async function main() {
 
   // ── 3. SOP (read-before-touching-code) ────────────────────────────────────
   step("• SOP steps");
-  await req("POST", `/api/projects/${pid}/sop`, { text: "Read this project's memory + last session's log before editing.", dirRef: "src/lib", skillRef: "the-phd-engineer" }, "human");
-  await req("POST", `/api/projects/${pid}/sop`, { text: "Money paths (orders, payments) require a regression test before merge.", dirRef: "src/lib/payments" }, "human");
-  await req("POST", `/api/projects/${pid}/sop`, { text: "Never edit the feature↔dir map by hand — re-run the indexer.", dirRef: "src/lib/indexer.ts" }, "human");
+  await req("POST", `/api/projects/${pid}/sop`, { text: "**Load context first.** Read this project's memory + the last session's log before editing.\n\n- run `phd_project_context`\n- honour any `>>> RULE` markers", dirRef: "src/lib", skillRef: "the-phd-engineer" }, "human");
+  await req("POST", `/api/projects/${pid}/sop`, { text: "Money paths (orders, payments) require a **regression test before merge**. Never skip:\n\n```\nnpm run test -- payments\n```", dirRef: "src/lib/payments" }, "human");
+  await req("POST", `/api/projects/${pid}/sop`, { text: "Never edit the feature↔dir map by hand — [re-run the indexer](https://acme.example/docs/indexer) instead.", dirRef: "src/lib/indexer.ts" }, "human");
 
   // ── 4. Memory (markdown, non-derivable) ───────────────────────────────────
   step("• Memory notes");
