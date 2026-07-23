@@ -215,8 +215,9 @@ export interface DriveNode {
   contentType: string | null;
   size: number;
   color: string | null;      // folders only
-  createdAt: string;
-  updatedAt: string;
+  addedBy: string;           // "ai" | "you" — who created it
+  createdAt: string;         // added time
+  updatedAt: string;         // modified time
 }
 /**
  * An icon assignment: which uploaded icon stands for a given scope+key —
@@ -390,9 +391,9 @@ export interface DataStore {
   getDriveNode(id: string): Promise<DriveNode | null>;
   drivePath(id: string): Promise<DriveNode[]>;               // breadcrumb: root → node
   driveSubtree(id: string): Promise<DriveNode[]>;            // node + all descendants (recursive delete)
-  createDriveFolder(input: { parentId: string | null; name: string; color?: string | null }): Promise<DriveNode>;
+  createDriveFolder(input: { parentId: string | null; name: string; color?: string | null; addedBy?: string }): Promise<DriveNode>;
   /** Upsert a file on (parentId, name) so re-uploading keeps the id + object key. Key = drive/{id}. */
-  upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number }): Promise<DriveNode>;
+  upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode>;
   updateDriveNode(id: string, patch: { name?: string; color?: string | null; parentId?: string | null }): Promise<DriveNode | null>;
   deleteDriveNode(id: string): Promise<void>;
 

@@ -216,6 +216,7 @@ CREATE TABLE IF NOT EXISTS drive_nodes (
   content_type TEXT,
   size         INTEGER NOT NULL DEFAULT 0,
   color        TEXT,
+  added_by     TEXT NOT NULL DEFAULT 'you',
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL
 );
@@ -273,4 +274,5 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE projects ADD COLUMN libraries_json TEXT NOT NULL DEFAULT '[]'",
   "ALTER TABLE projects ADD COLUMN structure_json TEXT",
   "ALTER TABLE projects ADD COLUMN docs_json TEXT",
+  "ALTER TABLE drive_nodes ADD COLUMN added_by TEXT NOT NULL DEFAULT 'you'",
 ];

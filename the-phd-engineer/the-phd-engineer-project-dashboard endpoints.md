@@ -156,7 +156,7 @@ A folder/file tree over the ObjectStore (under `drive/`, path-guarded). Markdown
 | PATCH | `/api/drive/{id}` | `{ name?, color?, parentId? }` | `DriveNode` (rename / recolour / move) |
 | DELETE | `/api/drive/{id}` | — | `{ ok, removed }` — **recursive** (subtree rows + objects) |
 
-`DriveNode = { id, parentId, kind, name, objectKey, contentType, size, color, createdAt, updatedAt }`.
+`DriveNode = { id, parentId, kind, name, objectKey, contentType, size, color, addedBy, createdAt, updatedAt }` — `addedBy` = "ai"|"you"; `createdAt` = added time, `updatedAt` = modified time.
 
 ### Documentation (Pass 8)
 `phd_get_project → docs = { files:[all .md paths], undocumentedDirs:[dirs with code but no README] }`.

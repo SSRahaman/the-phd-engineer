@@ -89,6 +89,25 @@ a { color: inherit; text-decoration: none; }
 .phd-help { transition: color .12s ease, transform .12s ease; }
 .phd-help:hover { color: var(--accent); transform: scale(1.18); }
 
+/* Drive — animated list rows (kflow pattern) + grid cards */
+.phd-drive-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+.phd-drive-row { position: relative; transition: background .14s ease; cursor: pointer; }
+.phd-drive-row::before {
+  content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--accent); transform: scaleY(0); transform-origin: center;
+  transition: transform .16s cubic-bezier(.2,.9,.3,1.2);
+}
+.phd-drive-row:hover { background: var(--sunken); }
+.phd-drive-row:hover::before { transform: scaleY(1); }
+.phd-drive-card { transition: transform .14s ease, box-shadow .14s ease; cursor: pointer; }
+.phd-drive-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+.phd-fade-in { animation: phd-fade-in .2s ease both; }
+@keyframes phd-fade-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .phd-drive-row::before { display: none; }
+  .phd-drive-card, .phd-fade-in { transition: none; animation: none; }
+}
+
 /* Live-activity twinkle ring on the bell */
 .phd-twinkle { animation: phd-twinkle .8s ease 2; }
 @keyframes phd-twinkle {

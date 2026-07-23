@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   let name = (b.name || "").trim().replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 160) || "note";
   if (!/\.md$/i.test(name)) name += ".md";
   const content = String(b.content ?? "").slice(0, 500_000);
-  const node = await (await getStore()).upsertDriveFile({ parentId: b.parentId ?? null, name, contentType: "text/markdown", size: Buffer.byteLength(content) });
+  const node = await (await getStore()).upsertDriveFile({ parentId: b.parentId ?? null, name, contentType: "text/markdown", size: Buffer.byteLength(content), addedBy: req.headers.get("authorization") ? "ai" : "you" });
   await getObjectStore().put(node.objectKey!, content, "text/markdown");
   return json(node, 201);
 }

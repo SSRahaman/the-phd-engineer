@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   let data: Buffer | string = buf;
   if (contentType === "image/svg+xml" || ext === "svg") { contentType = "image/svg+xml"; data = sanitizeSvg(buf.toString("utf8")); }
 
-  const node = await (await getStore()).upsertDriveFile({ parentId, name, contentType, size: buf.length });
+  const node = await (await getStore()).upsertDriveFile({ parentId, name, contentType, size: buf.length, addedBy: req.headers.get("authorization") ? "ai" : "you" });
   await getObjectStore().put(node.objectKey!, data, contentType);
   recordActivity({ actor: req.headers.get("authorization") ? "ai" : "you", action: `uploaded ${name} to Drive`, kind: "drive" });
   return json(node, 201);

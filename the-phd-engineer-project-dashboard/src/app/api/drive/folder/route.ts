@@ -10,5 +10,6 @@ export async function POST(req: Request) {
   const name = (b.name || "").trim().slice(0, 120);
   if (!name) return fail("a folder name is required");
   const color = b.color && HEX.test(b.color) ? b.color : null;
-  return json(await (await getStore()).createDriveFolder({ parentId: b.parentId ?? null, name, color }), 201);
+  const addedBy = req.headers.get("authorization") ? "ai" : "you";
+  return json(await (await getStore()).createDriveFolder({ parentId: b.parentId ?? null, name, color, addedBy }), 201);
 }
