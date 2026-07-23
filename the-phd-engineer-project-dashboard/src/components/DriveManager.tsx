@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { toast } from "./Toaster";
 import { Dropdown } from "./Dropdown";
+import { MarkdownEditor } from "./MarkdownEditor";
 import { renderMarkdown } from "@/lib/markdown";
 import { fmtTs } from "@/lib/fmt";
 
@@ -257,7 +258,7 @@ export function DriveManager() {
             {isImg(preview.node) ? <img src={`/api/drive/${preview.node.id}/raw`} alt={preview.node.name} style={{ maxWidth: "100%", borderRadius: 8 }} />
               : editing !== null ? (
                 <div style={{ display: "grid", gap: ".5rem" }}>
-                  <textarea className="input" rows={16} style={{ fontFamily: "ui-monospace, monospace", fontSize: ".82rem" }} value={editing} onChange={(e) => setEditing(e.target.value)} />
+                  <MarkdownEditor value={editing} onChange={setEditing} minHeight={300} />
                   <div style={{ display: "flex", gap: ".4rem" }}><button className="btn btn-accent" onClick={() => saveDoc(preview.node, editing)}><Check size={14} /> Save</button><button className="btn" onClick={() => setEditing(null)}>Cancel</button></div>
                 </div>
               ) : isMd(preview.node) || preview.content !== undefined ? <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(preview.content || "") }} />

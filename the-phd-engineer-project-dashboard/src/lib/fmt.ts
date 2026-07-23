@@ -9,3 +9,15 @@ export function fmtTs(iso: string): string {
   h = h % 12 || 12;
   return `${String(d.getDate()).padStart(2, "0")}-${MONTHS[d.getMonth()]}-${d.getFullYear()} ${h}:${String(d.getMinutes()).padStart(2, "0")} ${ap}`;
 }
+
+/**
+ * Human byte size ("1.6 MB"). Lives here (not in a `"use client"` component) so
+ * BOTH server components (the /projects list) and client components can call it —
+ * a plain function exported from a client module can't be invoked during SSR.
+ */
+export function humanBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const u = ["KB", "MB", "GB", "TB"]; let n = bytes / 1024, i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${u[i]}`;
+}

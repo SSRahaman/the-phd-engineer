@@ -6,7 +6,9 @@ import {
   ListTodo, Bug, Brain, Map, Plus, Trash2, Check, ExternalLink, ClipboardList, ScrollText, FolderTree, FileText,
 } from "lucide-react";
 import { Palette, Package } from "lucide-react";
-import { DirBubble, humanBytes } from "./DirBubble";
+import { DirBubble } from "./DirBubble";
+import { MarkdownEditor } from "./MarkdownEditor";
+import { humanBytes } from "@/lib/fmt";
 import { RaiseItem } from "./RaiseItem";
 import { AssetsTab } from "./AssetsTab";
 import { StackTab } from "./StackTab";
@@ -320,7 +322,7 @@ function MemoryTab({ projectId, memory, setMemory }: { projectId: string; memory
     <div>
       <p className="muted" style={{ fontSize: ".82rem", marginBottom: ".6rem" }}>Durable project memory — non-obvious facts you or Claude should not forget. <strong>Markdown is supported</strong> and rendered.</p>
       <div className="card" style={{ padding: ".75rem", marginBottom: ".75rem", display: "grid", gap: ".5rem" }}>
-        <textarea className="input" placeholder="Remember that…  (markdown: **bold**, - lists, ## headings, ```code```)" rows={4} value={content} onChange={(e) => setContent(e.target.value)} style={{ fontFamily: "ui-monospace, monospace", fontSize: ".82rem" }} />
+        <MarkdownEditor value={content} onChange={setContent} minHeight={200} placeholder="Remember that…  press / for blocks (markdown supported)" />
         <button className="btn btn-accent" onClick={add} style={{ justifySelf: "start" }}><Plus size={14} /> Remember</button>
       </div>
       <div style={{ display: "grid", gap: ".5rem" }}>

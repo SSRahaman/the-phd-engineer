@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ChevronRight, Folder } from "lucide-react";
+import { humanBytes as human } from "@/lib/fmt";
 
 /*
   Project dir bubble — a dependency-free circle-pack of the directory tree.
@@ -15,12 +16,6 @@ type Packed = DirNode & { x: number; y: number; r: number };
 
 const PALETTE = ["#4f46e5", "#0891b2", "#059669", "#d97706", "#db2777", "#7c3aed", "#dc2626", "#0d9488"];
 const hue = (s: string) => PALETTE[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % PALETTE.length];
-function human(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const u = ["KB", "MB", "GB", "TB"]; let n = bytes / 1024, i = 0;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${u[i]}`;
-}
 
 /** Spiral-place circles (radius ∝ √size) into a compact cluster. */
 function pack(nodes: DirNode[]): Packed[] {
@@ -102,4 +97,3 @@ export function DirBubble({ tree }: { tree: DirNode }) {
   );
 }
 
-export { human as humanBytes };

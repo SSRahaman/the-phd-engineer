@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { FileText, FolderTree, TriangleAlert, Plus, Pencil, Trash2, Check, BookOpen, Code2, Users } from "lucide-react";
 import { toast } from "./Toaster";
+import { MarkdownEditor } from "./MarkdownEditor";
 import { renderMarkdown } from "@/lib/markdown";
 import { fmtTs } from "@/lib/fmt";
 
@@ -98,7 +99,7 @@ export function DocsTab({ projectId, docsIndex }: { projectId: string; docsIndex
           {editing ? (
             <div style={{ display: "grid", gap: ".5rem" }}>
               <input className="input" placeholder="Doc title" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
-              <textarea className="input" rows={16} style={{ fontFamily: "ui-monospace, monospace", fontSize: ".82rem" }} placeholder="# Heading&#10;Markdown content…" value={editing.content} onChange={(e) => setEditing({ ...editing, content: e.target.value })} />
+              <MarkdownEditor value={editing.content} onChange={(content) => setEditing({ ...editing, content })} minHeight={360} placeholder="# Heading&#10;Markdown content…  press / for blocks" />
               <div style={{ display: "flex", gap: ".4rem" }}>
                 <button className="btn btn-accent" onClick={saveDoc}><Check size={14} /> Save</button>
                 <button className="btn" onClick={() => setEditing(null)}>Cancel</button>

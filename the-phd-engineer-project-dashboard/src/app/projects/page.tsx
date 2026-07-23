@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { FolderGit2, ArrowRight } from "lucide-react";
 import { getStore } from "@/lib/store";
-import { humanBytes } from "@/components/DirBubble";
+import { humanBytes } from "@/lib/fmt";
 import { NewProject } from "@/components/NewProject";
 
 export const dynamic = "force-dynamic";
