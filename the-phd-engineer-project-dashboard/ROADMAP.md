@@ -115,9 +115,15 @@ Verified (structure set + read back; build green).
   summary; a **seed-a-starter** fallback (from the feature map) before the AI runs.
 - `StructureDoc` on the project (`phd_get_project → structure`); 35 MCP tools.
 
-### Pass 8 — Documentation surface  *(new request; partly ongoing)*
-- Enforce **dir-wise `.md`** everywhere + an in-app **Documentation** section
-  (developer docs + **user documentation**).
+## ✅ Built — Pass 8: Documentation surface
+Verified (indexed this repo → 12 .md + 50 undocumented dirs; file-read path-guarded; doc authored).
+- Indexer collects the project's **own `.md` files** + flags **dirs with code but
+  no README** (`docs = {files, undocumentedDirs}` on the project).
+- **Docs** tab: **Developer** (codebase `.md` rendered from disk via a path-guarded
+  reader + a "missing README" nudge + authored dev docs) and **User documentation**
+  (authored guides). All markdown.
+- REST: file reader, `project_docs` CRUD; MCP `phd_read_file`/`phd_list_docs`/
+  `phd_add_doc` (38 tools). Dashboard's own `src/` + `src/types/` READMEs added.
 
 ### Pass 9 — MD viewer/store + Drive
 - **Markdown viewer + store**; **Drive** file manager (port kflow) on `ObjectStore`.

@@ -6,6 +6,7 @@ import type {
   DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, ApiKey, Abbr,
   ProjectIndex, ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
   LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet, StructureDoc,
+  ProjectDocsIndex, Doc,
 } from "./types";
 
 /**
@@ -47,6 +48,7 @@ const toProject = (r: Row): Project => ({
   dirTree: jparse<DirNode | null>(r.tree_json, null),
   features: jparse<FeatureRef[]>(r.features_json, []),
   libraries: jparse<Library[]>(r.libraries_json, []),
+  docs: jparse<ProjectDocsIndex>(r.docs_json, { files: [], undocumentedDirs: [] }),
   depGraph: jparse<DepGraph | null>(r.dep_json, null),
   depFlowId: (r.dep_flow_id as string) ?? null,
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
@@ -75,6 +77,7 @@ const toAsset = (r: Row): Asset => ({
 });
 const toIcon = (r: Row): IconConfig => ({ id: r.id as string, projectId: r.project_id as string, scope: r.scope as IconConfig["scope"], key: r.key as string, assetId: r.asset_id as string });
 const toCheatsheet = (r: Row): Cheatsheet => ({ id: r.id as string, projectId: r.project_id as string, library: r.library as string, content: r.content as string, version: (r.version as string) ?? null, updatedAt: r.updated_at as string });
+const toDoc = (r: Row): Doc => ({ id: r.id as string, projectId: r.project_id as string, kind: r.kind as Doc["kind"], title: r.title as string, content: r.content as string, updatedAt: r.updated_at as string });
 const toMemory = (r: Row): MemoryEntry => ({
   id: r.id as string, projectId: r.project_id as string, content: r.content as string,
   author: r.author as string, createdAt: r.created_at as string,
@@ -204,9 +207,9 @@ export class SqliteStore implements DataStore {
     const cur = await this.getProject(pid);
     if (!cur) return null;
     this.db.prepare(
-      "UPDATE projects SET size_bytes=?, file_count=?, tech_json=?, tree_json=?, features_json=?, libraries_json=?, dep_json=?, indexed_at=?, updated_at=? WHERE id=?",
+      "UPDATE projects SET size_bytes=?, file_count=?, tech_json=?, tree_json=?, features_json=?, libraries_json=?, docs_json=?, dep_json=?, indexed_at=?, updated_at=? WHERE id=?",
     ).run(index.sizeBytes, index.fileCount, JSON.stringify(index.techStack), JSON.stringify(index.dirTree),
-          JSON.stringify(index.features), JSON.stringify(index.libraries), JSON.stringify(index.depGraph), now(), now(), pid);
+          JSON.stringify(index.features), JSON.stringify(index.libraries), JSON.stringify(index.docs), JSON.stringify(index.depGraph), now(), now(), pid);
     return this.getProject(pid);
   }
   async setProjectDepFlow(pid: string, flowId: string) {
@@ -380,6 +383,26 @@ export class SqliteStore implements DataStore {
     return toCheatsheet(this.db.prepare("SELECT * FROM project_cheatsheets WHERE project_id=? AND library=?").get(input.projectId, input.library) as Row);
   }
   async deleteCheatsheet(cid: string) { this.db.prepare("DELETE FROM project_cheatsheets WHERE id=?").run(cid); }
+
+  // ── authored documentation ──
+  async listDocs(projectId: string, kind?: "dev" | "user") {
+    const rows = kind
+      ? this.db.prepare("SELECT * FROM project_docs WHERE project_id=? AND kind=? ORDER BY title").all(projectId, kind)
+      : this.db.prepare("SELECT * FROM project_docs WHERE project_id=? ORDER BY kind, title").all(projectId);
+    return (rows as Row[]).map(toDoc);
+  }
+  async getDoc(did: string) { const r = this.db.prepare("SELECT * FROM project_docs WHERE id=?").get(did) as Row | undefined; return r ? toDoc(r) : null; }
+  async createDoc(input: { projectId: string; kind: "dev" | "user"; title: string; content: string }) {
+    const d: Doc = { id: id(), projectId: input.projectId, kind: input.kind, title: input.title, content: input.content, updatedAt: now() };
+    this.db.prepare("INSERT INTO project_docs (id,project_id,kind,title,content,updated_at) VALUES (?,?,?,?,?,?)").run(d.id, d.projectId, d.kind, d.title, d.content, d.updatedAt);
+    return d;
+  }
+  async updateDoc(did: string, patch: { title?: string; content?: string }) {
+    const cur = await this.getDoc(did); if (!cur) return null;
+    this.db.prepare("UPDATE project_docs SET title=?, content=?, updated_at=? WHERE id=?").run(patch.title ?? cur.title, patch.content ?? cur.content, now(), did);
+    return this.getDoc(did);
+  }
+  async deleteDoc(did: string) { this.db.prepare("DELETE FROM project_docs WHERE id=?").run(did); }
 
   // ── flows ──
   async listFlows(projectId?: string) {

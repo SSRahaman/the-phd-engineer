@@ -51,6 +51,8 @@ export interface Project {
   features: FeatureRef[];
   /** Detected dependencies with versions — for the per-library cheatsheets. */
   libraries: Library[];
+  /** The project's own docs: every .md file + dirs missing a README (from indexing). */
+  docs: ProjectDocsIndex;
   /** Compact feature-level dependency graph (from real imports). Null until indexed. */
   depGraph: DepGraph | null;
   /** The auto-generated dependency mind-map flow id (regenerated each index). */
@@ -99,6 +101,7 @@ export interface ProjectIndex {
   dirTree: DirNode;
   features: FeatureRef[];
   libraries: Library[];
+  docs: ProjectDocsIndex;
   depGraph: DepGraph;
 }
 
@@ -189,6 +192,18 @@ export interface PaletteColor { name: string; color: string }
 export interface StructureNode { path: string; label: string; purpose: string }
 export interface StructureGroup { name: string; color: string; summary: string; nodes: StructureNode[] }
 export interface StructureDoc { summary: string; groups: StructureGroup[]; generatedAt: string; by: string }
+
+/** What the indexer finds about a project's OWN docs: every .md file + dirs missing a README. */
+export interface ProjectDocsIndex { files: string[]; undocumentedDirs: string[] }
+/** An authored documentation page (developer or user-facing), markdown. */
+export interface Doc {
+  id: string;
+  projectId: string;
+  kind: "dev" | "user";
+  title: string;
+  content: string;   // markdown
+  updatedAt: string;
+}
 /**
  * An icon assignment: which uploaded icon stands for a given scope+key —
  * module-wise, section-wise, or option-wise (e.g. option/back, option/like).
@@ -348,6 +363,13 @@ export interface DataStore {
   getCheatsheet(projectId: string, library: string): Promise<Cheatsheet | null>;
   setCheatsheet(input: { projectId: string; library: string; content: string; version?: string | null }): Promise<Cheatsheet>;
   deleteCheatsheet(id: string): Promise<void>;
+
+  // authored documentation (dev + user)
+  listDocs(projectId: string, kind?: "dev" | "user"): Promise<Doc[]>;
+  getDoc(id: string): Promise<Doc | null>;
+  createDoc(input: { projectId: string; kind: "dev" | "user"; title: string; content: string }): Promise<Doc>;
+  updateDoc(id: string, patch: { title?: string; content?: string }): Promise<Doc | null>;
+  deleteDoc(id: string): Promise<void>;
 
   // flows (mind-maps / diagrams)
   listFlows(projectId?: string): Promise<Flow[]>;

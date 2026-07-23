@@ -43,7 +43,7 @@ const WRITE_TOOLS = new Set([
   "phd_create_project", "phd_index_project", "phd_raise_item", "phd_set_item_status",
   "phd_add_memory", "phd_add_roadmap", "phd_log", "phd_add_sop",
   "phd_update_project", "phd_add_folder", "phd_set_icon", "phd_tag_asset", "phd_set_palette",
-  "phd_set_cheatsheet", "phd_set_structure",
+  "phd_set_cheatsheet", "phd_set_structure", "phd_add_doc",
 ]);
 
 // The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
@@ -70,6 +70,8 @@ const READ_TOOLS = [
   { name: "phd_list_assets", description: "List a project's uploaded assets (logo/icons/images/files).", inputSchema: { type: "object", properties: { projectId: { type: "string" }, folder: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_list_folders", description: "List a project's asset folders (default assets/icons/live-codebase + custom).", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_list_cheatsheets", description: "List a project's custom library cheatsheets. (The detected libraries with versions are in phd_get_project → libraries.)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_list_docs", description: "List a project's authored docs (optionally kind=dev|user). The project's OWN .md files + dirs missing a README are in phd_get_project → docs.", inputSchema: { type: "object", properties: { projectId: { type: "string" }, kind: { type: "string", enum: ["dev", "user"] } }, required: ["projectId"] } },
+  { name: "phd_read_file", description: "Read one of a project's own doc files (its dir-wise README/.md) from disk — path is repo-relative (from phd_get_project → docs.files). Only .md/.txt.", inputSchema: { type: "object", properties: { projectId: { type: "string" }, path: { type: "string" } }, required: ["projectId", "path"] } },
 ];
 const WRITE_TOOL_DEFS = [
   { name: "phd_create_flow", description: `Create a NEW mind-map / architecture diagram — e.g. map a codebase's connected file paths with feature tags so it's understandable at a glance. (write — needs PHD_MCP_WRITE=1)\n${SCENE_SPEC}`, inputSchema: { type: "object", properties: { title: { type: "string" }, kind: { type: "string", enum: ["mindmap", "architecture", "flow"] }, scene: { description: "the scene as a JSON object or string" }, projectId: { type: "string" } }, required: ["title", "scene"] } },
@@ -91,6 +93,7 @@ const WRITE_TOOL_DEFS = [
   { name: "phd_tag_asset", description: "Set an asset's searchable tags (replaces the list). (write)", inputSchema: { type: "object", properties: { assetId: { type: "string" }, tags: { type: "array", items: { type: "string" } } }, required: ["assetId", "tags"] } },
   { name: "phd_set_palette", description: "Replace a project's colour palette. palette = [{name, color(hex)}]. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, palette: { type: "array", items: { type: "object", properties: { name: { type: "string" }, color: { type: "string" } } } } }, required: ["projectId", "palette"] } },
   { name: "phd_set_cheatsheet", description: "Write a version-specific cheatsheet (markdown) for a library the project uses — key methods for the EXACT version detected (see phd_get_project → libraries). Overrides the bundled default. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, library: { type: "string" }, content: { type: "string" }, version: { type: "string" } }, required: ["projectId", "library", "content"] } },
+  { name: "phd_add_doc", description: "Add an authored documentation page (markdown) to a project — kind = dev (developer docs) or user (user-facing guide). Write user documentation as you build features. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, kind: { type: "string", enum: ["dev", "user"] }, title: { type: "string" }, content: { type: "string" } }, required: ["projectId", "kind", "title", "content"] } },
   { name: "phd_set_structure", description: "Generate the project's CREATIVE structure map — group its folders into logical zones (e.g. 'UI layer', 'Data layer', 'API') per your understanding, each zone a colour, each folder a short purpose. Read phd_get_project (dirTree/features/depGraph) first. This is a creative view, not the mechanical dir bubble. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, summary: { type: "string", description: "one-paragraph overview of the architecture" }, groups: { type: "array", items: { type: "object", properties: { name: { type: "string" }, color: { type: "string", description: "hex e.g. #4f46e5" }, summary: { type: "string" }, nodes: { type: "array", items: { type: "object", properties: { path: { type: "string" }, label: { type: "string" }, purpose: { type: "string" } } } } } } } }, required: ["projectId", "groups"] } },
 ];
 const TOOLS = WRITE_ENABLED ? [...READ_TOOLS, ...WRITE_TOOL_DEFS] : READ_TOOLS;
@@ -139,6 +142,9 @@ async function call(name, args = {}) {
     case "phd_list_cheatsheets": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/cheatsheets`);
     case "phd_set_cheatsheet": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/cheatsheets`, { library: args.library, content: args.content, version: args.version });
     case "phd_set_structure": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/structure`, { summary: args.summary, groups: args.groups, by: "ai" });
+    case "phd_list_docs": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/docs` + (args.kind ? `?kind=${args.kind}` : ""));
+    case "phd_read_file": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/file?path=${encodeURIComponent(args.path)}`);
+    case "phd_add_doc": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/docs`, { kind: args.kind, title: args.title, content: args.content });
     case "phd_create_project": return api("POST", "/api/projects", { name: args.name, rootPath: args.rootPath });
     case "phd_index_project": {
       // Indexing is a non-blocking job on the server; poll it to completion so the

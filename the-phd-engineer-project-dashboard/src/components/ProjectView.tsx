@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   GitBranch, GitFork, Globe, RefreshCw, HardDrive, FileCode2, Waypoints, Boxes,
-  ListTodo, Bug, Brain, Map, Plus, Trash2, Check, ExternalLink, ClipboardList, ScrollText, FolderTree,
+  ListTodo, Bug, Brain, Map, Plus, Trash2, Check, ExternalLink, ClipboardList, ScrollText, FolderTree, FileText,
 } from "lucide-react";
 import { Palette, Package } from "lucide-react";
 import { DirBubble, humanBytes } from "./DirBubble";
@@ -11,6 +11,7 @@ import { RaiseItem } from "./RaiseItem";
 import { AssetsTab } from "./AssetsTab";
 import { StackTab } from "./StackTab";
 import { StructureTab } from "./StructureTab";
+import { DocsTab } from "./DocsTab";
 import { toast } from "./Toaster";
 import { renderMarkdown } from "@/lib/markdown";
 import { fmtTs } from "@/lib/fmt";
@@ -36,6 +37,7 @@ interface Project {
   palette: { name: string; color: string }[]; structure: StructDoc;
   sizeBytes: number | null; fileCount: number | null; indexedAt: string | null;
   techStack: Tech[]; dirTree: DirNode | null; features: Feature[]; libraries: Lib[]; depGraph: DepGraph; depFlowId: string | null;
+  docs: { files: string[]; undocumentedDirs: string[] };
 }
 type JobState = { phase: string; scanned: number; total: number } | null;
 interface Item { id: string; ref: string; kind: "task" | "issue"; status: string; title: string; body: string | null; dirRef: string | null; createdAt: string }
@@ -54,6 +56,7 @@ const TABS = [
   { id: "tasks", label: "Tasks", icon: ListTodo },
   { id: "issues", label: "Issues", icon: Bug },
   { id: "memory", label: "Memory", icon: Brain },
+  { id: "docs", label: "Docs", icon: FileText },
   { id: "assets", label: "Assets", icon: Palette },
   { id: "roadmap", label: "Roadmap", icon: Map },
   { id: "log", label: "AI log", icon: ScrollText },
@@ -122,6 +125,7 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
       {tab === "tasks" && <Items kind="task" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "issues" && <Items kind="issue" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "memory" && <MemoryTab projectId={p.id} memory={memory} setMemory={setMemory} />}
+      {tab === "docs" && <DocsTab projectId={p.id} docsIndex={p.docs} />}
       {tab === "assets" && <AssetsTab projectId={p.id} logoAssetId={p.logoAssetId} features={p.features} palette={p.palette} onLogo={(id) => setP({ ...p, logoAssetId: id })} onPalette={(pal) => setP({ ...p, palette: pal })} />}
       {tab === "roadmap" && <RoadmapTab projectId={p.id} roadmap={roadmap} setRoadmap={setRoadmap} />}
       {tab === "log" && <LogTab log={log} />}

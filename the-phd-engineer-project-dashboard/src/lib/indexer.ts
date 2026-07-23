@@ -1,7 +1,7 @@
 import "server-only";
 import { readdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
-import type { TechEntry, DirNode, FeatureRef, Library } from "./store/types";
+import type { TechEntry, DirNode, FeatureRef, Library, ProjectDocsIndex } from "./store/types";
 
 /**
  * Filesystem walk + tech/feature derivation — the first half of the indexer
@@ -39,39 +39,49 @@ export function resolveRoot(rootPath: string): string {
   return path.resolve(rootPath.replace(/^~(?=$|\/)/, process.env.HOME || "~"));
 }
 
-/** Walk the tree once: build the dir tree AND collect source files for the dep graph. */
-export async function walkProject(rootAbs: string): Promise<{ dirTree: DirNode; sourceFiles: SourceFile[]; sizeBytes: number; fileCount: number }> {
+/** Walk the tree once: dir tree + source files (dep graph) + docs index (Pass 8). */
+export async function walkProject(rootAbs: string): Promise<{ dirTree: DirNode; sourceFiles: SourceFile[]; docs: ProjectDocsIndex; sizeBytes: number; fileCount: number }> {
   const counter = { files: 0 };
   const sourceFiles: SourceFile[] = [];
-  const root = await walk(rootAbs, path.basename(rootAbs) || rootAbs, "", 0, counter, sourceFiles);
-  return { dirTree: prune(root, 0), sourceFiles, sizeBytes: root.size, fileCount: root.files };
+  const docs: ProjectDocsIndex = { files: [], undocumentedDirs: [] };
+  const root = await walk(rootAbs, path.basename(rootAbs) || rootAbs, "", 0, counter, sourceFiles, docs);
+  docs.files = docs.files.slice(0, 500).sort();
+  docs.undocumentedDirs = docs.undocumentedDirs.slice(0, 200);
+  return { dirTree: prune(root, 0), sourceFiles, docs, sizeBytes: root.size, fileCount: root.files };
 }
 
-async function walk(abs: string, name: string, rel: string, depth: number, counter: { files: number }, src: SourceFile[]): Promise<DirNode> {
+async function walk(abs: string, name: string, rel: string, depth: number, counter: { files: number }, src: SourceFile[], docs: ProjectDocsIndex): Promise<DirNode> {
   const node: DirNode = { name, path: rel, size: 0, files: 0, children: [] };
   if (depth > MAX_DEPTH || counter.files > MAX_FILES) return node;
   let entries;
   try { entries = await readdir(abs, { withFileTypes: true }); }
   catch { return node; }
+  let hasReadme = false, hasCode = false;  // >>> Pass 8: flag dirs with code but no README
   for (const e of entries) {
     if (e.isDirectory()) {
       if (IGNORE.has(e.name)) continue;
       const childRel = rel ? `${rel}/${e.name}` : e.name;
-      const child = await walk(path.join(abs, e.name), e.name, childRel, depth + 1, counter, src);
+      const child = await walk(path.join(abs, e.name), e.name, childRel, depth + 1, counter, src, docs);
       node.size += child.size; node.files += child.files;
       node.children.push(child);
     } else if (e.isFile()) {
       counter.files++; node.files++;
+      const lower = e.name.toLowerCase();
+      const fileRel = rel ? `${rel}/${e.name}` : e.name;
+      if (lower === "readme.md") hasReadme = true;
+      if (lower.endsWith(".md") && docs.files.length < 500) docs.files.push(fileRel);
       const fileAbs = path.join(abs, e.name);
       let sz = 0, mtimeMs = 0;
       try { const s = await stat(fileAbs); sz = s.size; mtimeMs = s.mtimeMs; } catch { continue; }
       node.size += sz;
       const lang = LANG_EXT[path.extname(e.name).toLowerCase()];
-      if (lang && sz <= MAX_PARSE_SIZE && src.length < MAX_PARSE_FILES) {
-        src.push({ rel: rel ? `${rel}/${e.name}` : e.name, abs: fileAbs, mtimeMs, size: sz, lang });
+      if (lang) {
+        hasCode = true;
+        if (sz <= MAX_PARSE_SIZE && src.length < MAX_PARSE_FILES) src.push({ rel: fileRel, abs: fileAbs, mtimeMs, size: sz, lang });
       }
     }
   }
+  if (rel && hasCode && !hasReadme) docs.undocumentedDirs.push(rel);
   return node;
 }
 

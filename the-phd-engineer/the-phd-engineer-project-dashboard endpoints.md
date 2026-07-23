@@ -143,6 +143,16 @@ and `tag` (feature tag); arrows `from`/`to` are dependencies (auto-routed). See 
 `Asset = { id, projectId, folder, name, key, contentType, size, tags[], createdAt, updatedAt }`.
 Project also carries `palette:[{name,color}]` (UI colours).
 
+### Documentation (Pass 8)
+`phd_get_project → docs = { files:[all .md paths], undocumentedDirs:[dirs with code but no README] }`.
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/file?path=` | — | `{ path, content }` — reads a project's **own** `.md`/`.txt` from disk (path-guarded to rootPath) |
+| GET | `/api/projects/{id}/docs?kind=` | — | `Doc[]` (kind = dev\|user) |
+| POST | `/api/projects/{id}/docs` | `{ kind, title, content(md) }` | `Doc` (201) |
+| PATCH | `/api/docs/{id}` | `{ title?, content? }` | `Doc` |
+| DELETE | `/api/docs/{id}` | — | `{ ok:true }` |
+
 ### Creative structure map (Pass 7)
 The AI's grouped, annotated view of the codebase (also on `phd_get_project` → `structure`).
 | Method | Path | Body | Returns |
@@ -225,5 +235,6 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_tag_asset` · `phd_set_palette` | write | PATCH asset tags / POST palette |
 | `phd_list_cheatsheets` · `phd_set_cheatsheet` | read · write | library cheatsheets (version-specific) |
 | `phd_set_structure` | write | POST /api/projects/{id}/structure (creative folder-zone map) |
+| `phd_read_file` · `phd_list_docs` · `phd_add_doc` | read · read · write | dir-wise .md + authored dev/user docs |
 
 _Status: REST built ✓. MCP server + npm install config: in progress this pass._

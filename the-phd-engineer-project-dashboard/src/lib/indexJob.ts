@@ -52,7 +52,7 @@ async function run(job: IndexJob) {
     const root = resolveRoot(project.rootPath);
 
     job.phase = "walking files";
-    const { dirTree, sourceFiles, sizeBytes, fileCount } = await walkProject(root);
+    const { dirTree, sourceFiles, docs, sizeBytes, fileCount } = await walkProject(root);
 
     job.phase = "detecting tech";
     const techStack = await detectTech(root);
@@ -66,7 +66,7 @@ async function run(job: IndexJob) {
     await saveCache(job.projectId, nextCache);
 
     job.phase = "saving";
-    await store.saveProjectIndex(job.projectId, { sizeBytes, fileCount, techStack, dirTree, features, libraries, depGraph: graph });
+    await store.saveProjectIndex(job.projectId, { sizeBytes, fileCount, techStack, dirTree, features, libraries, docs, depGraph: graph });
 
     job.phase = "building dependency map";
     const depFlowId = await upsertDepFlow(project.id, project.name, graph, project.depFlowId);
