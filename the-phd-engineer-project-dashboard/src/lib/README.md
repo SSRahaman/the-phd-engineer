@@ -18,7 +18,8 @@ way: Server Component → `lib/store` → backend; mutations: Client → Route H
 | `indexJob.ts` | Non-blocking index **job** runner (phase + progress), the ObjectStore-backed incremental cache, and auto-generation of the dependency mind-map. In-memory registry (one long-running server). | this file |
 | `activity.ts` | In-memory **live-change feed** (`recordActivity` / `activitySince`) — the browser polls `/api/activity` to toast + twinkle. Ephemeral; the durable record is `project_log`. | this file |
 | `markdown.ts` | Tiny dependency-free **Markdown → HTML** (memory + log rendering), piped through `sanitizeHtml`. | this file |
-| `fmt.ts` | `fmtTs()` — the house timestamp format `11-Jan-2026 12:00 PM` (client-safe). | this file |
+| `fmt.ts` | `fmtTs()` — the house timestamp format `11-Jan-2026 12:00 PM`; `humanBytes()` — byte sizes. Both **client-safe** (so server components can call them too). | this file |
+| `git.ts` | **server-only** git over a project's `rootPath`: `gitStatus` (branch/remote/ahead-behind/dirty/last-commit), `gitStatus({fetch})` (compare vs remote), `gitPull` (ff-only), `gitPush`. execFile + arg array (no shell); `GIT_TERMINAL_PROMPT=0` + timeouts so private calls fail fast, never hang. No token stored — push/pull use the user's ambient git auth. | this file |
 | `cheatsheets.ts` | Bundled, version-agnostic **library cheatsheets** (`getBundledCheatsheet`) — pure data, imported client-side by `StackTab`. A project overrides any with a version-specific custom one (`project_cheatsheets`). | this file |
 | `indexer.ts` → `detectLibraries` | Reads package.json / Cargo.toml / requirements.txt / go.mod → every dependency **with its version** (Pass 6). | (in indexer) |
 

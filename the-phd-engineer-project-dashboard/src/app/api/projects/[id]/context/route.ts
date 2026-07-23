@@ -1,6 +1,7 @@
 import { getStore } from "@/lib/store";
 import { json, fail } from "@/lib/api";
 import { recentActivity } from "@/lib/activity";
+import { gitStatus } from "@/lib/git";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,6 +31,7 @@ export async function GET(_req: Request, ctx: Ctx) {
     store.listHumanFeedback(id, 20),
   ]);
   const boards = (await Promise.all(boardList.map((b) => store.getBoard(b.id)))).filter(Boolean);
+  const git = await gitStatus(project.rootPath); // local-only (fast) — call phd_git_fetch for the real `behind`
 
   const openTasks = tasks.filter((t) => t.status === "open");
   const openIssues = issues.filter((t) => t.status === "open");
@@ -51,6 +53,7 @@ export async function GET(_req: Request, ctx: Ctx) {
     issues: openIssues,
     roadmap,
     boards,
+    git,
     humanFeedback,
     activity,
   });

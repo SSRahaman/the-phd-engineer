@@ -33,7 +33,7 @@ All request/response bodies are JSON. IDs are opaque strings (nanoid).
 | GET | `/api/projects` | — | `Project[]` |
 | POST | `/api/projects` | `{ name, rootPath? }` | `Project` (201) — **name is UNIQUE** (409 on collision); **auto-creates the project's board** |
 | GET | `/api/projects/{id}` | — | `Project` (full: metadata + indexed tech/tree/features) |
-| GET | `/api/projects/{id}/context` | — | **One-call situational awareness** (call it FIRST to resume cold): `{ project(+philosophies), summary, sop, recentLog(session-stamped), memory, tasks, issues, roadmap, boards(columns+cards+moveCount), humanFeedback(UAT feedback/rework awaiting you), activity }` |
+| GET | `/api/projects/{id}/context` | — | **One-call situational awareness** (call it FIRST to resume cold): `{ project(+philosophies), summary, sop, recentLog(session-stamped), memory, tasks, issues, roadmap, boards(columns+cards+moveCount), git(local status), humanFeedback(UAT feedback/rework awaiting you), activity }` |
 | PATCH | `/api/projects/{id}` | subset of `{ name, rootPath, description, githubUrl, gitlabUrl, homepage, setupGuide, aiPhilosophy, uiPhilosophy, brandColor }` | `Project` — `aiPhilosophy`/`uiPhilosophy` are markdown; `brandColor` hex |
 | DELETE | `/api/projects/{id}` | — | `{ ok:true }` |
 | POST | `/api/projects/{id}/index` | — | `{ ok, sizeBytes, fileCount, tech, features, project }` — **runs the indexer** (walks rootPath → size, tech stack, dir tree, feature↔dir map). Automation; never hand-edit the map. |
@@ -64,6 +64,17 @@ All request/response bodies are JSON. IDs are opaque strings (nanoid).
 | GET | `/api/projects/{id}/sop` | — | `SopStep[]` (ordered → #1, #2, …) |
 | POST | `/api/projects/{id}/sop` | `{ text, dirRef?, skillRef? }` | `SopStep` (201) — `text` is **markdown** (rendered) |
 | DELETE | `/api/sop/{id}` | — | `{ ok:true }` |
+
+### Git (Pass 11)
+Read-and-act over a project's **local** repo (its `rootPath`). Shells out to `git` (execFile, no shell). `git status` is included in `/context`. Push/pull use the **user's ambient git auth** — the dashboard stores no credential; a call needing auth fails fast (`GIT_TERMINAL_PROMPT=0`).
+| Method | Path | Body | Returns |
+|--------|------|------|---------|
+| GET | `/api/projects/{id}/git` | — | `GitStatus` — fast, local (no network) |
+| POST | `/api/projects/{id}/git` | `{ action: "fetch" }` | `{ status }` — fetches the remote so `behind` is real (the **"changes to pull"** signal) |
+| POST | `/api/projects/{id}/git` | `{ action: "pull" }` | `{ ok, output, status }` — **fast-forward only** |
+| POST | `/api/projects/{id}/git` | `{ action: "push" }` | `{ ok, output, status }` — pushes the current branch |
+
+`GitStatus = { isRepo, root, branch, detached, remoteUrl, host(github|gitlab|…), webUrl, upstream, ahead, behind, dirty, changed:[{code,path}], lastCommit:{hash,short,subject,author,date}, fetched, fetchError, error }`. `behind` > 0 = commits to pull; `ahead` > 0 = commits to push. **Deferred to a later sub-pass** (needs a token): authenticated PR / merge / clone / version-travel.
 
 ### Refs & live activity
 | Method | Path | Body | Returns |
@@ -269,6 +280,8 @@ Register:  `claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs`
 | `phd_resolve_ref` | read | GET /api/ref/{ref} (#proj/#task/#bug) |
 | `phd_list_log` · `phd_log` | read · write | GET/POST /api/projects/{id}/log (`phd_log` stamps your Claude `sessionId` — always pass it; env `CLAUDE_SESSION_ID` is a fallback) |
 | `phd_list_sop` · `phd_add_sop` | read · write | GET/POST /api/projects/{id}/sop |
+| `phd_git_status` | read | GET /api/projects/{id}/git (local; `behind` may be stale until fetch) |
+| `phd_git_fetch` · `phd_git_pull` · `phd_git_push` | write | POST /api/projects/{id}/git `{action}` — check-remote / ff-only pull / push (ambient auth) |
 | `phd_update_project` | write | PATCH /api/projects/{id} (meta + philosophies + brand) |
 | `phd_list_assets` · `phd_list_folders` | read | GET assets / folders |
 | `phd_add_folder` · `phd_set_icon` | write | POST folders / icons |

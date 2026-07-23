@@ -14,6 +14,7 @@ import { AssetsTab } from "./AssetsTab";
 import { StackTab } from "./StackTab";
 import { StructureTab } from "./StructureTab";
 import { DocsTab } from "./DocsTab";
+import { GitTab } from "./GitTab";
 import { toast } from "./Toaster";
 import { renderMarkdown } from "@/lib/markdown";
 import { fmtTs } from "@/lib/fmt";
@@ -55,6 +56,7 @@ const TABS = [
   { id: "structure", label: "Structure", icon: Boxes },
   { id: "features", label: "Features", icon: Waypoints },
   { id: "stack", label: "Stack", icon: Package },
+  { id: "git", label: "Git", icon: GitBranch },
   { id: "tasks", label: "Tasks", icon: ListTodo },
   { id: "issues", label: "Issues", icon: Bug },
   { id: "memory", label: "Memory", icon: Brain },
@@ -124,6 +126,7 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
       {tab === "structure" && <StructureTab projectId={p.id} structure={p.structure} features={p.features} onStructure={(s) => setP({ ...p, structure: s })} />}
       {tab === "features" && <Features p={p} reindex={reindex} indexing={indexing} />}
       {tab === "stack" && <StackTab projectId={p.id} libraries={p.libraries} />}
+      {tab === "git" && <GitTab projectId={p.id} />}
       {tab === "tasks" && <Items kind="task" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "issues" && <Items kind="issue" projectId={p.id} items={items} setItems={setItems} />}
       {tab === "memory" && <MemoryTab projectId={p.id} memory={memory} setMemory={setMemory} />}

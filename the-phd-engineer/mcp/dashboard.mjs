@@ -45,6 +45,7 @@ const WRITE_TOOLS = new Set([
   "phd_update_project", "phd_add_folder", "phd_set_icon", "phd_tag_asset", "phd_set_palette",
   "phd_set_cheatsheet", "phd_set_structure", "phd_add_doc",
   "phd_drive_folder", "phd_add_drive_doc",
+  "phd_git_fetch", "phd_git_pull", "phd_git_push",
 ]);
 
 // The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
@@ -77,6 +78,7 @@ const READ_TOOLS = [
   { name: "phd_read_file", description: "Read one of a project's own doc files (its dir-wise README/.md) from disk — path is repo-relative (from phd_get_project → docs.files). Only .md/.txt.", inputSchema: { type: "object", properties: { projectId: { type: "string" }, path: { type: "string" } }, required: ["projectId", "path"] } },
   { name: "phd_list_drive", description: "List the workspace Drive — a folder's children (omit parent for the root). Returns { nodes, path }. Every node has a stable `id`: ALWAYS address folders/files by that id — `name` is a display label for the user and may change or repeat. Pass a folder's `id` as `parent` to descend, and as `parentId` when creating inside it.", inputSchema: { type: "object", properties: { parent: { type: "string", description: "folder node id; omit for root" } } } },
   { name: "phd_search_drive", description: "Search the whole Drive by name (case-insensitive substring). Returns { nodes } from across every folder — use each node's `id` (not its name) to open, reference, or write into it.", inputSchema: { type: "object", properties: { q: { type: "string", description: "name substring" } }, required: ["q"] } },
+  { name: "phd_git_status", description: "Local git status of a project's repo (fast, read-only): branch, remote (host + web URL), upstream, ahead/behind counts, dirty tree + changed files, and the latest commit. `behind` may be stale until phd_git_fetch runs.", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
 ];
 const WRITE_TOOL_DEFS = [
   { name: "phd_create_flow", description: `Create a NEW mind-map / architecture diagram — e.g. map a codebase's connected file paths with feature tags so it's understandable at a glance. (write — needs PHD_MCP_WRITE=1)\n${SCENE_SPEC}`, inputSchema: { type: "object", properties: { title: { type: "string" }, kind: { type: "string", enum: ["mindmap", "architecture", "flow"] }, scene: { description: "the scene as a JSON object or string" }, projectId: { type: "string" } }, required: ["title", "scene"] } },
@@ -102,6 +104,9 @@ const WRITE_TOOL_DEFS = [
   { name: "phd_add_drive_doc", description: "Create or overwrite a markdown doc in the Drive (the MD store). Upserts on (parent,name). (write)", inputSchema: { type: "object", properties: { parentId: { type: "string" }, name: { type: "string" }, content: { type: "string" } }, required: ["name", "content"] } },
   { name: "phd_add_doc", description: "Add an authored documentation page (markdown) to a project — kind = dev (developer docs) or user (user-facing guide). Write user documentation as you build features. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, kind: { type: "string", enum: ["dev", "user"] }, title: { type: "string" }, content: { type: "string" } }, required: ["projectId", "kind", "title", "content"] } },
   { name: "phd_set_structure", description: "Generate the project's CREATIVE structure map — group its folders into logical zones (e.g. 'UI layer', 'Data layer', 'API') per your understanding, each zone a colour, each folder a short purpose. Read phd_get_project (dirTree/features/depGraph) first. This is a creative view, not the mechanical dir bubble. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, summary: { type: "string", description: "one-paragraph overview of the architecture" }, groups: { type: "array", items: { type: "object", properties: { name: { type: "string" }, color: { type: "string", description: "hex e.g. #4f46e5" }, summary: { type: "string" }, nodes: { type: "array", items: { type: "object", properties: { path: { type: "string" }, label: { type: "string" }, purpose: { type: "string" } } } } } } } }, required: ["projectId", "groups"] } },
+  { name: "phd_git_fetch", description: "Fetch a project's remote and return fresh git status — run this to see if there are commits to PULL (`behind` > 0). Read-only to the working tree; needs the user's ambient git auth for private remotes. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_git_pull", description: "Pull a project's repo, FAST-FORWARD ONLY (refuses to auto-merge). Uses the user's ambient git auth. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
+  { name: "phd_git_push", description: "Push a project's current branch to its remote (ambient git auth; fails fast if none). (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
 ];
 const TOOLS = WRITE_ENABLED ? [...READ_TOOLS, ...WRITE_TOOL_DEFS] : READ_TOOLS;
 
@@ -158,6 +163,10 @@ async function call(name, args = {}) {
     case "phd_search_drive": return api("GET", `/api/drive/search?q=${encodeURIComponent(args.q || "")}`);
     case "phd_drive_folder": return api("POST", "/api/drive/folder", { parentId: args.parentId, name: args.name });
     case "phd_add_drive_doc": return api("POST", "/api/drive/doc", { parentId: args.parentId, name: args.name, content: args.content });
+    case "phd_git_status": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/git`);
+    case "phd_git_fetch": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/git`, { action: "fetch" });
+    case "phd_git_pull": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/git`, { action: "pull" });
+    case "phd_git_push": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/git`, { action: "push" });
     case "phd_create_project": return api("POST", "/api/projects", { name: args.name, rootPath: args.rootPath });
     case "phd_index_project": {
       // Indexing is a non-blocking job on the server; poll it to completion so the

@@ -151,10 +151,22 @@ Verified end-to-end (lanes, moves+notes, feedback, rework, XSS, guards).
 - **UI**: card drawer with the history timeline + a UAT feedback/rework panel.
 - MCP: `phd_card_history` (read), `phd_move_card` gains `note` (43 tools).
 
-### Pass 11 — Git integration
-- Authenticated **GitHub + GitLab**: clone, push, pull, PR, merge, version travel.
-- **On opening a project, scan its folder's git state vs the remote** (GitHub/GitLab)
-  and **alert if there are changes to pull/update** (new request).
+## ✅ Built — Pass 11: Git integration (local slice)
+Verified end-to-end on the dashboard's own repo (live `git fetch` to GitHub).
+- `lib/git.ts` — server-only git via execFile (no shell); `GIT_TERMINAL_PROMPT=0`
+  + timeouts so private calls fail fast. `gitStatus`, `gitStatus({fetch})`,
+  `gitPull` (ff-only), `gitPush`. **No token stored** — push/pull use the user's
+  ambient git auth.
+- `GET/POST /api/projects/{id}/git` (fetch/pull/push); local `git` also in `/context`.
+- **GitTab**: on open, scans local then fetches the remote and **alerts (amber
+  banner) when there are commits to pull** — the headline request. Branch/remote
+  link/ahead-behind/dirty files/last commit; gated Pull/Push (confirm).
+- MCP: `phd_git_status` (read) + `phd_git_fetch`/`phd_git_pull`/`phd_git_push`.
+
+### Pass 11b — Authenticated Git (deferred, needs a token)
+- GitHub + GitLab **PR / merge / clone / version-travel** via API tokens.
+
+### (renumbered) Setup wizard + more backends
 
 ### Pass 12 — Setup wizard + more backends
 - First-run UI wizard: DB (Postgres/MySQL/MariaDB/MongoDB) + object store (MinIO/GCS),
