@@ -1,6 +1,7 @@
 import "server-only";
 import { getStore, getObjectStore } from "./store";
 import { resolveRoot, walkProject, detectTech, deriveFeatures, detectLibraries } from "./indexer";
+import { codeRoot } from "./projectPaths";
 import { buildDepGraph, type DepCache } from "./depgraph";
 import { validateScene } from "./flow/scene";
 import { recordActivity } from "./activity";
@@ -49,7 +50,10 @@ async function run(job: IndexJob) {
     const project = await store.getProject(job.projectId);
     if (!project) throw new Error("project not found");
     if (!project.rootPath) throw new Error("no root path set");
-    const root = resolveRoot(project.rootPath);
+    // >>> For a Frappe project, index the actual app (<bench>/apps/<frappeApp>), not the whole
+    // bench — the bench is mostly framework code (frappe/erpnext), env/ and node_modules that
+    // aren't this project. codeRoot() collapses to rootPath for every non-Frappe project.
+    const root = resolveRoot(codeRoot(project) ?? project.rootPath);
 
     job.phase = "walking files";
     const { dirTree, sourceFiles, docs, sizeBytes, fileCount } = await walkProject(root);

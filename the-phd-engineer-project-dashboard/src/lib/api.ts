@@ -40,6 +40,24 @@ export async function guard(req: Request): Promise<Response | null> {
   return fail("unauthorized — create an API key in the dashboard (API keys page) and send it as 'Authorization: Bearer <key>'", 401);
 }
 
+/**
+ * A request body that could not be read. THROWN, never returned as `{}` —
+ *
+ * >>> WHY: an unreadable body used to come back as an empty object, so a route would apply no
+ * fields, answer 200, and the client would report success while the user's edit was discarded.
+ * Silence is the worst possible answer to "did that save?". Routes let this escape; `withApi`
+ * turns it into a 413/400 the client can actually branch on.
+ */
+export class BodyError extends Error {
+  constructor(readonly status: number, message: string) { super(message); this.name = "BodyError"; }
+}
+
 export async function readJson<T = Record<string, unknown>>(req: Request): Promise<T> {
-  try { return (await req.json()) as T; } catch { return {} as T; }
+  // >>> Reject an oversized body BEFORE buffering it — a declared multi-hundred-MB payload would
+  // otherwise be read fully into memory before any per-field slice() cap applies. 8 MB clears every
+  // legitimate JSON body this API accepts (largest is feature-docs); anything larger is refused.
+  if (Number(req.headers.get("content-length") || 0) > 8_000_000) {
+    throw new BodyError(413, "body too large — the request was not saved (limit 8 MB)");
+  }
+  try { return (await req.json()) as T; } catch { throw new BodyError(400, "malformed JSON body — nothing was saved"); }
 }

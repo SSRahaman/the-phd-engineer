@@ -32,6 +32,7 @@ lock-step with these routes whenever one changes.
 | `projects/[id]/docs/` · `docs/[id]/` | authored dev/user documentation |
 | `drive/` · `drive/folder/` · `drive/upload/` · `drive/doc/` · `drive/[id]/` · `drive/[id]/raw/` | Drive: list · folder · upload · markdown · get/patch/delete · serve |
 | `abbreviations/` · `abbreviations/[id]/` | `$`-menu expansions: list · upsert · delete |
+| `flow/icons/` | GET — the diagram icon catalog (architecture primitives + GCP products) for scene `{kind:icon,builtin}` nodes |
 | `flows/` · `flows/[id]/` | list · create · get · replace · delete (scene validated on write) |
 | `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards) · delete |
 | `columns/` · `columns/[id]/` | create · rename · delete |
@@ -39,6 +40,8 @@ lock-step with these routes whenever one changes.
 | `cards/[id]/history` · `cards/[id]/feedback` | GET the lifecycle trail · POST UAT feedback / rework (**the one human board write**) |
 | `uploads/` · `uploads/[key]` | rich-text inline images: POST image bytes → `{ url }` · GET the bytes (SVG sandboxed). Embedded as `<img src>` in any rich-text body; refs survive AI fetch. |
 | `keys/` · `keys/[id]/` | list · mint (raw shown once) · revoke |
+| `settings/storage/` · `settings/backup/` | the setup wizard: status + one-click local setup + relocate (SSD) + DB probe · list/create/restore(+**external**)/delete snapshots · **reset app** (typed-confirm, backup-first) |
+| `settings/forge/` · `settings/forge/[id]` | Git-account vault: list (masked) + env status · add (validated then AES-256-GCM encrypted) · delete. Token never returned. |
 
 ## Auth model (`>>> RESTRICTION`)
 

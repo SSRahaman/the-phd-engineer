@@ -20,9 +20,10 @@ export default async function FlowView({ params }: { params: Promise<{ id: strin
         <Link href="/flow" className="btn btn-ghost"><ArrowLeft size={16} /></Link>
         <div style={{ fontWeight: 650 }}>{flow.title}</div>
         <span className="chip">{flow.kind}</span>
+        <span className="muted" style={{ fontSize: ".74rem", marginLeft: "auto" }}>drag nodes &amp; edit labels — changes save to this map</span>
       </header>
       <div style={{ flex: 1, minHeight: 0 }}>
-        <FlowCanvas scene={scene} />
+        <FlowCanvas scene={scene} editable flowId={flow.id} projectId={flow.projectId ?? undefined} title={flow.title} />
       </div>
     </div>
   );

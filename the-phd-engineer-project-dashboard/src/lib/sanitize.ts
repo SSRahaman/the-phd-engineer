@@ -11,13 +11,23 @@
  */
 
 const ALLOWED = new Set([
-  "p", "br", "strong", "b", "em", "i", "u", "s", "strike", "h1", "h2", "h3",
-  "ul", "ol", "li", "code", "pre", "blockquote", "a", "hr", "span",
+  "p", "br", "strong", "b", "em", "i", "u", "s", "strike", "h1", "h2", "h3", "h4", "h5", "h6",
+  "ul", "ol", "li", "code", "pre", "blockquote", "a", "hr", "span", "mark",
+  // GitHub-style tables (rendered from markdown pipe tables) + the column sizing a resized
+  // document table carries — without colgroup/col every resize snapped back on save.
+  "table", "thead", "tbody", "tr", "th", "td", "colgroup", "col",
   // task-list (checklist) subset — see the input special-case below
   "label", "div", "input",
   // pasted/dropped images — validated src only (see the special-case below)
   "img",
 ]);
+
+/** Elements that may carry the strict style subset below (text-level formatting only). */
+const STYLED = new Set(["span", "mark", "p", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "li"]);
+/** Elements whose numeric table geometry (column width, merged cells) is kept. */
+const SIZED = new Set(["td", "th", "col", "colgroup"]);
+/** A colour literal we are willing to echo back: hex, rgb()/rgba(), or a plain colour word. */
+const COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)|[a-z]{3,20})$/;
 
 export function sanitizeHtml(html: unknown): string {
   if (typeof html !== "string" || !html) return "";
@@ -57,6 +67,40 @@ export function sanitizeHtml(html: unknown): string {
     const keep: string[] = [];
     const dt = /data-type\s*=\s*"([a-zA-Z]+)"/i.exec(attrs); if (dt) keep.push(`data-type="${dt[1]}"`);
     const dc = /data-checked\s*=\s*"(true|false)"/i.exec(attrs); if (dc) keep.push(`data-checked="${dc[1]}"`);
+    /*
+      >>> A STRICT style subset — document formatting (text colour, highlight, alignment) would
+      otherwise be destroyed on save. The value is never passed through: each declaration is
+      re-BUILT from a validated property + a validated literal, so `url(...)`, `expression(...)`,
+      escapes and positioning can't survive. Only these three properties, only on text elements.
+    */
+    if (STYLED.has(t)) {
+      const styleM = /style\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs);
+      const raw = styleM?.[2] ?? styleM?.[3] ?? "";
+      const decls: string[] = [];
+      for (const part of raw.split(";")) {
+        const [propRaw, ...rest] = part.split(":");
+        const prop = (propRaw ?? "").trim().toLowerCase();
+        const val = rest.join(":").trim().toLowerCase();
+        if (!prop || !val) continue;
+        if ((prop === "color" || prop === "background-color") && COLOR_RE.test(val)) decls.push(`${prop}: ${val}`);
+        else if (prop === "text-align" && /^(left|center|right|justify)$/.test(val)) decls.push(`text-align: ${val}`);
+      }
+      if (decls.length) keep.push(`style="${decls.join("; ")}"`);
+      const dcol = /data-color\s*=\s*"([#0-9a-zA-Z(),.\s%-]{1,40})"/i.exec(attrs);
+      if (dcol && COLOR_RE.test(dcol[1].trim().toLowerCase())) keep.push(`data-color="${dcol[1].trim()}"`);
+    }
+    /*
+      >>> TABLE GEOMETRY is content, not decoration: a resized column, a merged cell. These are
+      pure numbers, rebuilt from validated digits exactly like everything else above — so keeping
+      them opens nothing, while dropping them silently undid the author's every table edit on save.
+    */
+    if (SIZED.has(t)) {
+      const cw = /colwidth\s*=\s*"(\d{1,4}(?:,\d{1,4})*)"/i.exec(attrs); if (cw) keep.push(`colwidth="${cw[1]}"`);
+      const cs = /colspan\s*=\s*"(\d{1,3})"/i.exec(attrs); if (cs && cs[1] !== "1") keep.push(`colspan="${cs[1]}"`);
+      const rs = /rowspan\s*=\s*"(\d{1,3})"/i.exec(attrs); if (rs && rs[1] !== "1") keep.push(`rowspan="${rs[1]}"`);
+      const w = /\bwidth\s*=\s*"(\d{1,4})"/i.exec(attrs); if (w) keep.push(`width="${w[1]}"`);
+      const sp = /\bspan\s*=\s*"(\d{1,3})"/i.exec(attrs); if (sp) keep.push(`span="${sp[1]}"`);
+    }
     return `<${t}${keep.length ? " " + keep.join(" ") : ""}>`;
   });
   return s;

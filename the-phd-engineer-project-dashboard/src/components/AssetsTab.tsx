@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Upload, FolderPlus, Folder, Trash2, ImageIcon, Star, Plus, Search, X, Palette as PaletteIcon } from "lucide-react";
+import { Upload, FolderPlus, Folder, Trash2, ImageIcon, Star, Plus, Search, X, Palette as PaletteIcon, Lock, Waypoints } from "lucide-react";
+import { isDefaultFolder } from "@/lib/store/defaults";
 import { toast } from "./Toaster";
 import { Dropdown } from "./Dropdown";
+import { useBenchApps, AppScopePicker } from "./AppScope";
 import { fmtTs } from "@/lib/fmt";
 
 /*
@@ -21,9 +23,9 @@ interface PaletteColor { name: string; color: string }
 const OPTION_KEYS = ["back", "post", "like", "save", "edit", "delete", "add", "close", "menu", "search"];
 const human = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
-export function AssetsTab({ projectId, logoAssetId, features, palette: palette0, onLogo, onPalette }: {
+export function AssetsTab({ projectId, logoAssetId, features, palette: palette0, onLogo, onPalette, defaultApp }: {
   projectId: string; logoAssetId: string | null; features: { name: string }[]; palette: PaletteColor[];
-  onLogo: (id: string | null) => void; onPalette: (p: PaletteColor[]) => void;
+  onLogo: (id: string | null) => void; onPalette: (p: PaletteColor[]) => void; defaultApp?: string | null;
 }) {
   const [folders, setFolders] = useState<FolderRow[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -33,15 +35,19 @@ export function AssetsTab({ projectId, logoAssetId, features, palette: palette0,
   const [query, setQuery] = useState("");
   const [dropping, setDropping] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  // A Frappe bench holds many apps, each with its OWN assets — scope like the other tabs. "" = bench.
+  const apps = useBenchApps(projectId);
+  const [app, setApp] = useState(defaultApp ?? "");
 
   const loadFolders = () => fetch(`/api/projects/${projectId}/folders`).then((r) => r.json()).then(setFolders).catch(() => {});
-  const loadAssets = () => fetch(`/api/projects/${projectId}/assets`).then((r) => r.json()).then(setAssets).catch(() => {});
+  const loadAssets = () => fetch(`/api/projects/${projectId}/assets${app ? `?app=${encodeURIComponent(app)}` : ""}`).then((r) => r.json()).then(setAssets).catch(() => {});
   const loadIcons = () => fetch(`/api/projects/${projectId}/icons`).then((r) => r.json()).then(setIcons).catch(() => {});
-  useEffect(() => { loadFolders(); loadAssets(); loadIcons(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadFolders(); loadIcons(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadAssets(); }, [app]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function uploadFiles(files: File[]) {
     for (const file of files) {
-      const res = await fetch(`/api/projects/${projectId}/assets?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(file.name)}`, {
+      const res = await fetch(`/api/projects/${projectId}/assets?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(file.name)}${app ? `&app=${encodeURIComponent(app)}` : ""}`, {
         method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file,
       });
       if (res.ok) { const a: Asset = await res.json(); setAssets((p) => [a, ...p.filter((x) => x.id !== a.id)]); toast(`Uploaded ${a.name}`, "success"); }
@@ -75,16 +81,21 @@ export function AssetsTab({ projectId, logoAssetId, features, palette: palette0,
 
   return (
     <div>
+      <AppScopePicker apps={apps} value={app} onChange={setApp} noun="assets" />
       {/* folders (drop targets for move) */}
       <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", alignItems: "center", marginBottom: ".7rem" }}>
-        {folders.map((f) => (
-          <button key={f.id} className={`btn ${folder === f.path ? "btn-accent" : ""}`} style={{ padding: ".35rem .6rem" }}
-            onClick={() => setFolder(f.path)}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => { e.preventDefault(); const aid = e.dataTransfer.getData("assetId"); if (aid) moveToFolder(aid, f.path); }}>
-            <Folder size={14} /> {f.path}
-          </button>
-        ))}
+        {folders.map((f) => {
+          const sys = isDefaultFolder(f.path);
+          return (
+            <button key={f.id} className={`btn ${folder === f.path ? "btn-accent" : ""}`} style={{ padding: ".35rem .6rem" }}
+              title={sys ? "System folder — always here, can't be renamed or deleted" : undefined}
+              onClick={() => setFolder(f.path)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => { e.preventDefault(); const aid = e.dataTransfer.getData("assetId"); if (aid) moveToFolder(aid, f.path); }}>
+              {f.path === "mind-map" ? <Waypoints size={14} /> : sys ? <Lock size={13} /> : <Folder size={14} />} {f.path}
+            </button>
+          );
+        })}
         <input className="input" style={{ width: 140, padding: ".35rem .5rem" }} placeholder="new folder…" value={newFolder} onChange={(e) => setNewFolder(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addFolder()} />
         <button className="btn" onClick={addFolder}><FolderPlus size={14} /></button>
         <div style={{ display: "flex", alignItems: "center", gap: ".3rem", marginLeft: "auto" }}>

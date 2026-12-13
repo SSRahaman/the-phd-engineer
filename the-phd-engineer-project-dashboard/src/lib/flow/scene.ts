@@ -15,9 +15,13 @@
  * MCP path can't import TS, so the two validators must stay identical.
  */
 
-const FLOW_KINDS = new Set(["rect", "ellipse", "diamond", "hexagon", "cylinder", "sticky", "text", "arrow", "line", "icon", "table", "comment", "badge", "triangle", "oval", "parallelogram", "trapezoid", "document", "star"]);
+import { FLOW_ICON_CODES } from "./iconKeys";
+import { GCP_ICON_CODES } from "./gcpIcons";
+
+const FLOW_KINDS = new Set(["rect", "ellipse", "diamond", "hexagon", "cylinder", "sticky", "text", "arrow", "line", "icon", "table", "comment", "badge", "triangle", "oval", "parallelogram", "trapezoid", "document", "star", "cloud", "actor", "note"]);
 const FLOW_BADGES = new Set(["warning", "danger", "pass", "done", "question", "press", "brain", "calc", "server", "chip", "computer"]);
-const FLOW_ICONS = new Set(["user", "users", "database", "server", "cloud", "globe", "lock", "shield", "mail", "folder", "settings", "bell", "home", "laptop", "smartphone", "wifi", "file", "code", "git"]);
+// The icon `builtin` catalog now lives in iconKeys.ts (architecture primitives + GCP products).
+const FLOW_ICONS = FLOW_ICON_CODES;
 const COLOR_RE = /^(none|#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$/;
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -26,14 +30,15 @@ export interface Scene { version: number; els: El[] }
 
 /** The format spec — passed to the model in tool descriptions so it can draw. */
 export const SCENE_SPEC = `Scene format: {"els":[...]}. Each element: {id, kind, x, y, w, h, text?, stroke?, fill?, path?, tag?}.
-Shape kinds: rect, ellipse, diamond, hexagon, cylinder(database), triangle, oval, parallelogram, trapezoid, document, star, sticky(note, fill #fef3c7), text, comment(speech bubble).
-MIND-MAP / ARCHITECTURE use: make each node a file or module — set text to a short label, path to its repo-relative file path (e.g. "src/lib/store/sqlite.ts"), and tag to a feature tag (e.g. "storage"). Draw a dependency with an arrow whose from & to are the two node ids.
-table: add cols:["Name","Type"] + rows:[["id","INT"]]; fill = heading colour.
-badge (animated status marker, w=h=84): variant = warning|danger|pass|done|question|press|brain|calc|server|chip|computer.
-icon (built-in glyph, w=h=64): builtin = user|users|database|server|cloud|globe|lock|shield|mail|folder|settings|bell|home|laptop|smartphone|wifi|file|code|git.
-arrow/line: set from & to to element ids — the app AUTO-ROUTES them; anim:true = animated flowing dashes.
-Layout: y grows downward; boxes ~160-220 wide, ~90 tall; leave 100-160px gaps so arrows route cleanly. Colours: hex (#2563eb) or "none".
-Example: {"els":[{"id":"a","kind":"rect","x":0,"y":0,"w":200,"h":90,"text":"SqliteStore","path":"src/lib/store/sqlite.ts","tag":"storage"},{"id":"b","kind":"rect","x":0,"y":220,"w":200,"h":90,"text":"types","path":"src/lib/store/types.ts","tag":"storage"},{"id":"e1","kind":"arrow","from":"a","to":"b","anim":true}]}`;
+Shape kinds (code-name → shape): rect, ellipse/oval, diamond(decision), hexagon, cylinder(database), triangle, parallelogram(i/o), trapezoid, document(folded), star, cloud, actor(person), sticky/note(fill #fef3c7), text(no border), comment(speech bubble).
+ARCHITECTURE ICON nodes — two catalogs:
+ · vendor-neutral primitives: {kind:"icon", builtin:"server", text:"Label", w:64, h:64} — server, container, kubernetes, function, database, nosql, cache, bucket, queue, loadbalancer, cdn, gateway, dns, firewall, secret, monitoring, ai, user, browser, …
+ · GOOGLE CLOUD products (Google's REAL product artwork): {kind:"icon", gcp:"gcp:cloud_run", text:"Checkout API", w:72, h:88} — e.g. gcp:cloud_run, gcp:gke, gcp:cloud_sql, gcp:firestore, gcp:cloud_storage, gcp:bigquery, gcp:pubsub, gcp:cloud_load_balancing, gcp:vertex_ai, gcp:cloud_functions, gcp:compute_engine, gcp:cloud_spanner, gcp:apigee, gcp:looker.
+Use a gcp: icon whenever the diagram is a GCP architecture (it is far clearer than a generic glyph). Call phd_flow_icons for the FULL catalog of both (225 GCP products) — the codes are identical on every install.
+MIND-MAP use: make each node a file/module — text = short label, path = repo-relative file path, tag = feature tag. Draw a dependency with an arrow whose from & to are two node ids (auto-routed; anim:true = flowing dashes).
+table: cols:["Name","Type"] + rows:[["id","INT"]]; fill = heading colour.  badge (status marker w=h=84): variant = warning|danger|pass|done|question|press|brain|calc|server|chip|computer.
+Layout: y grows downward; boxes ~160-220 wide, ~90 tall; 100-160px gaps. Colours: hex (#2563eb) or "none".
+Example (a GCP architecture, real product icons): {"els":[{"id":"lb","kind":"icon","gcp":"gcp:cloud_load_balancing","x":0,"y":0,"w":72,"h":88,"text":"HTTPS LB"},{"id":"run","kind":"icon","gcp":"gcp:cloud_run","x":220,"y":0,"w":72,"h":88,"text":"Checkout API","path":"src/app/api","tag":"api"},{"id":"db","kind":"icon","gcp":"gcp:cloud_sql","x":220,"y":220,"w":72,"h":88,"text":"Orders DB","tag":"data"},{"id":"e1","kind":"arrow","from":"lb","to":"run","anim":true},{"id":"e2","kind":"arrow","from":"run","to":"db","anim":true}]}`;
 
 /** Validate + whitelist-copy a scene (JSON object or string). Throws on bad input. */
 export function validateScene(raw: unknown): Scene {
@@ -64,8 +69,18 @@ export function validateScene(raw: unknown): Scene {
     if (typeof e.from === "string") v.from = e.from.slice(0, 60);
     if (typeof e.to === "string") v.to = e.to.slice(0, 60);
     if (e.anim === true) v.anim = true;
+    // arrow/line: a user-dragged middle channel that reshapes the auto-route.
+    const mid = e.mid as { axis?: unknown; v?: unknown } | undefined;
+    if (mid && typeof mid === "object" && (mid.axis === "x" || mid.axis === "y") && isNum(mid.v)) v.mid = { axis: mid.axis, v: mid.v };
     if (FLOW_BADGES.has(e.variant as string)) v.variant = e.variant;
     if (FLOW_ICONS.has(e.builtin as string)) v.builtin = e.builtin;
+    // Google Cloud PRODUCT icon by its stable catalog code ("gcp:cloud_run").
+    // Whitelisted against the generated catalog, so a scene can only name a real icon.
+    if (GCP_ICON_CODES.has(e.gcp as string)) v.gcp = e.gcp;
+    // icon nodes may reference an UPLOADED asset (a user's own SVG/PNG icon) by its
+    // auto-generated asset id — served sandboxed at /api/assets/{id}. Id-safe chars
+    // only so nothing can smuggle a path/URL into the image href.
+    if (typeof e.asset === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(e.asset)) v.asset = e.asset;
     if (Array.isArray(e.cols) && e.cols.length >= 1 && e.cols.length <= 20 && e.cols.every((s) => typeof s === "string")) v.cols = (e.cols as string[]).map((s) => s.slice(0, 80));
     if (Array.isArray(e.rows) && e.rows.length <= 100 && e.rows.every((r) => Array.isArray(r) && r.every((s) => typeof s === "string"))) v.rows = (e.rows as string[][]).map((r) => r.slice(0, 20).map((s) => s.slice(0, 200)));
     if ((v.kind === "arrow" || v.kind === "line") && !v.points) v.points = [v.x, v.y, (v.x as number) + 10, (v.y as number) + 10];

@@ -1,4 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
+import { assetKey } from "@/lib/assetKey";
 import { sanitizeSvg } from "@/lib/sanitize";
 import { recordActivity } from "@/lib/activity";
 import { json, fail, guard } from "@/lib/api";
@@ -13,8 +14,9 @@ const EXT_TYPE: Record<string, string> = {
 /** List a project's assets (optionally ?folder=). */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const folder = new URL(req.url).searchParams.get("folder") || undefined;
-  return json(await (await getStore()).listAssets(id, folder));
+  const url = new URL(req.url);
+  const folder = url.searchParams.get("folder") || undefined;
+  return json(await (await getStore()).listAssets(id, folder, url.searchParams.get("app")));
 }
 
 /**
@@ -40,10 +42,13 @@ export async function POST(req: Request, ctx: Ctx) {
   let data: Buffer | string = buf;
   if (contentType === "image/svg+xml" || ext === "svg") { contentType = "image/svg+xml"; data = sanitizeSvg(buf.toString("utf8")); }
 
-  const key = `assets/${id}/${folder}/${name}`;
+  // App-scope: a Frappe bench app's assets are namespaced by app, so the same folder/name in a
+  // different app can't collide in the object store. `app` is sanitised like the folder segment.
+  const app = (url.searchParams.get("app") || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 100) || null;
+  const key = assetKey(id, app, folder, name);
   await getObjectStore().put(key, data, contentType);
-  // id-stable: re-uploading the same folder/name updates the existing asset in place.
-  const asset = await (await getStore()).upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length });
+  // id-stable: re-uploading the same app/folder/name updates the existing asset in place.
+  const asset = await (await getStore()).upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length, appRef: app });
   recordActivity({ actor: req.headers.get("authorization") ? "ai" : "you", action: `uploaded asset ${folder}/${name}`, kind: "asset", projectId: id });
   return json(asset, 201);
 }

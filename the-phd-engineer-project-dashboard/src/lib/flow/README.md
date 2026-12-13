@@ -19,3 +19,5 @@ specs must stay identical when kinds/fields change.
 
 Rendered by `components/FlowCanvas.tsx` (see its `.md`). Ported from kflow's
 dependency-free canvas and extended with `path` + `tag`.
+- **`iconKeys.ts`** — the diagram ICON catalog (architecture primitives + GCP products), strings-only so the server validator can whitelist `builtin` codes.
+- **`icons.tsx`** — code-name → lucide glyph (GCP codes tinted blue); the client render map. Both derive codes from `iconKeys.ts` (one catalog).

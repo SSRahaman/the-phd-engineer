@@ -2,9 +2,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   Pencil, Eye, Columns2, Bold, Italic, Heading, List, ListOrdered, ListChecks,
-  Code, Quote, Link2, Table, Minus, Maximize2, Minimize2, X, Slash,
+  Code, Quote, Link2, Table, Minus, Maximize2, Minimize2, X, Slash, Sparkles,
 } from "lucide-react";
 import { renderMarkdown } from "@/lib/markdown";
+import { toast } from "./Toaster";
+import { IconPicker, iconMarkdown } from "./IconPicker";
 
 /*
   The app's markdown field — big by default, with Edit / Preview / Split modes, a
@@ -64,6 +66,9 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 320 }
   const [size, setSize] = useState<Size>("normal");
   const [slash, setSlash] = useState<{ from: number; top: number; left: number; query: string } | null>(null);
   const [pick, setPick] = useState(0);
+  const [iconOpen, setIconOpen] = useState(false); // shared IconPicker (toolbar ✨)
+  const [uploading, setUploading] = useState(false);
+  const valueRef = useRef(value); valueRef.current = value; // latest value for the post-upload swap
   const taRef = useRef<HTMLTextAreaElement>(null);
   const selRef = useRef<[number, number] | null>(null); // selection to restore after a controlled update
 
@@ -71,6 +76,59 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 320 }
   useLayoutEffect(() => {
     if (selRef.current && taRef.current) { const [a, b] = selRef.current; taRef.current.focus(); taRef.current.setSelectionRange(a, b); selRef.current = null; }
   });
+
+  // >>> In NORMAL size, GROW the textarea to fit its content, so a long value is never
+  // hidden below a fixed height. macOS hides the scrollbar, so an overflowing fixed-height
+  // textarea reads as "the content got cut and I can't scroll to check it" (reported 3×).
+  // Half/full keep a fixed, flex-filled scroll pane.
+  useLayoutEffect(() => {
+    const ta = taRef.current; if (!ta) return;
+    if (size === "normal") { ta.style.height = "auto"; ta.style.height = `${Math.max(minHeight, ta.scrollHeight)}px`; }
+    else ta.style.height = "100%"; // half/full: fill the fixed-height card and scroll inside it
+  });
+
+  /** Insert plain text at the caret — the seam the icon picker (and anything like it) uses. */
+  function insertText(text: string) {
+    const ta = taRef.current; if (!ta) return;
+    const s = ta.selectionStart, e = ta.selectionEnd;
+    selRef.current = [s + text.length, s + text.length];
+    onChange(value.slice(0, s) + text + value.slice(e));
+  }
+
+  /*
+    Paste or drop an IMAGE straight into the field.
+
+    >>> WHY it was missing: this is a plain <textarea>, which silently ignores image
+    data on paste — a screenshot simply vanished. Only RichEditor ever handled it, so
+    every markdown field in the app (docs, memory, resource notes, Drive, the prompt
+    template) had the same dead end. Uploading here fixes all of them at once.
+
+    The bytes go to /api/uploads (images only, ≤10 MB, SVG scrubbed) and what lands in
+    the document is ordinary markdown — `![name](url)` — so the text stays portable and
+    survives export, exactly like a typed image link.
+  */
+  async function insertImages(files: File[]) {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (!images.length) return;
+    setUploading(true);
+    // a visible placeholder, so a slow upload doesn't look like nothing happened
+    const marker = `![uploading ${images.length > 1 ? `${images.length} images` : images[0].name}…]()`;
+    insertText(marker);
+    try {
+      const urls: string[] = [];
+      for (const f of images) {
+        const res = await fetch(`/api/uploads?name=${encodeURIComponent(f.name || "image.png")}`, {
+          method: "POST", headers: { "content-type": f.type || "application/octet-stream" }, body: await f.arrayBuffer(),
+        });
+        if (res.ok) urls.push((await res.json()).url);
+      }
+      const md = urls.map((u, i) => `![${images[i]?.name?.replace(/\.[^.]+$/, "") || "image"}](${u})`).join("\n") + (urls.length ? "\n" : "");
+      // swap the placeholder for the real links (or drop it if every upload failed)
+      onChange(valueRef.current.replace(marker, md));
+      if (!urls.length) toast("Could not upload that image", "error");
+    } catch { onChange(valueRef.current.replace(marker, "")); toast("Could not upload that image", "error"); }
+    finally { setUploading(false); }
+  }
 
   function apply(a: Action) {
     const ta = taRef.current; if (!ta) return;
@@ -149,12 +207,22 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 320 }
         {modeBtn("split", Columns2, "Split")}
         <span style={{ width: 1, height: 18, background: "var(--line)", margin: "0 .25rem" }} />
         {TOOLBAR.map((id) => tbBtn(ACTIONS.find((a) => a.id === id)!))}
-        <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: ".2rem", fontSize: ".68rem", marginLeft: ".2rem" }}><Slash size={11} /> for blocks</span>
+        <button type="button" className="btn btn-ghost" title="Insert a cloud icon"
+          onClick={() => setIconOpen((v) => !v)}
+          style={{ padding: ".3rem .4rem", color: iconOpen ? "var(--accent)" : "var(--muted)", background: iconOpen ? "color-mix(in srgb, var(--accent) 12%, transparent)" : undefined }}>
+          <Sparkles size={15} />
+        </button>
+        <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: ".2rem", fontSize: ".68rem", marginLeft: ".2rem" }}><Slash size={11} /> for blocks{uploading ? " · uploading image…" : " · paste an image"}</span>
         <span style={{ marginLeft: "auto", display: "flex", gap: 2 }}>
           <button type="button" className="btn btn-ghost" title="Half page" onClick={() => setSize((z) => (z === "half" ? "normal" : "half"))} style={{ padding: ".3rem .4rem", color: size === "half" ? "var(--accent)" : "var(--muted)" }}><Minimize2 size={15} /></button>
           <button type="button" className="btn btn-ghost" title="Full page" onClick={() => setSize((z) => (z === "full" ? "normal" : "full"))} style={{ padding: ".3rem .4rem", color: size === "full" ? "var(--accent)" : "var(--muted)" }}><Maximize2 size={15} /></button>
           {size === "full" && <button type="button" className="btn btn-ghost" title="Close full page" onClick={() => setSize("normal")} style={{ padding: ".3rem .4rem" }}><X size={15} /></button>}
         </span>
+        {iconOpen && (
+          <IconPicker style={{ top: 40, left: 8 }}
+            onClose={() => setIconOpen(false)}
+            onPick={(icon) => { insertText(iconMarkdown(icon) + " "); setIconOpen(false); }} />
+        )}
       </div>
 
       {/* body — a flex row; each pane flexes to a 50/50 split, or fills when solo */}
@@ -164,6 +232,9 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 320 }
             <textarea
               ref={taRef} className="input" value={value} placeholder={placeholder || "Write markdown…  press / for blocks"}
               onChange={(e) => onInput(e.target.value)} onKeyDown={onKeyDown} onBlur={() => setTimeout(() => setSlash(null), 120)}
+              onPaste={(e) => { const f = Array.from(e.clipboardData?.files || []); if (f.some((x) => x.type.startsWith("image/"))) { e.preventDefault(); insertImages(f); } }}
+              onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
+              onDrop={(e) => { const f = Array.from(e.dataTransfer.files || []); if (f.some((x) => x.type.startsWith("image/"))) { e.preventDefault(); insertImages(f); } }}
               style={{ fontFamily: "ui-monospace, monospace", fontSize: ".84rem", lineHeight: 1.6, height: paneH, minHeight: filled ? 0 : minHeight, width: "100%", display: "block", border: 0, borderRadius: 0, resize: "none", background: "var(--surface)" }}
             />
             {slash && matches.length > 0 && (

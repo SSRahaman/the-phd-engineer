@@ -37,7 +37,8 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const subtree = await store.driveSubtree(id);
-  for (const n of subtree) if (n.kind === "file" && n.objectKey) await getObjectStore().delete(n.objectKey);
+  // >>> Bytes stay until the bin entry is purged, so a restored file still resolves. The store
+  // snapshots the whole subtree (root first) before removing the rows.
   await store.deleteDriveNode(id); // FK ON DELETE CASCADE removes descendant rows
-  return json({ ok: true, removed: subtree.length });
+  return json({ ok: true, removed: subtree.length, binned: true });
 }

@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Package, Search, ExternalLink, BookOpen, Pencil, Check } from "lucide-react";
+import { Package, Search, ExternalLink, BookOpen, Pencil, Check, Sparkles } from "lucide-react";
 import { toast } from "./Toaster";
 import { renderMarkdown } from "@/lib/markdown";
 import { getBundledCheatsheet } from "@/lib/cheatsheets";
+import { recommendSkills } from "@/lib/stackSkills";
 import { fmtTs } from "@/lib/fmt";
 
 /*
@@ -16,7 +17,10 @@ import { fmtTs } from "@/lib/fmt";
 interface Library { name: string; version: string; kind: string; url: string | null; source: string; dev: boolean }
 interface Cheatsheet { id: string; library: string; content: string; version: string | null; updatedAt: string }
 
-export function StackTab({ projectId, libraries }: { projectId: string; libraries: Library[] }) {
+interface Tech { name: string; kind: string }
+export function StackTab({ projectId, libraries, tech = [] }: { projectId: string; libraries: Library[]; tech?: Tech[] }) {
+  // Match the project's detected tech + libraries to the installed companion skills.
+  const recommended = useMemo(() => recommendSkills([...tech.map((t) => t.name), ...libraries.map((l) => l.name)]), [tech, libraries]);
   const [custom, setCustom] = useState<Cheatsheet[]>([]);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -40,10 +44,34 @@ export function StackTab({ projectId, libraries }: { projectId: string; librarie
     else toast("could not save", "error");
   }
 
-  if (libraries.length === 0) return <p className="muted">No libraries detected — set a root path and re-index (needs package.json / Cargo.toml / requirements.txt / go.mod).</p>;
+  const SkillsPanel = recommended.length === 0 ? null : (
+    <div className="card" style={{ padding: "1rem", marginBottom: "1.1rem", border: "1px solid color-mix(in srgb, var(--accent) 35%, var(--line))" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: ".4rem", fontWeight: 650, fontSize: ".9rem" }}>
+        <Sparkles size={16} color="var(--accent)" /> Recommended expertise for this stack
+      </div>
+      <p className="muted" style={{ fontSize: ".78rem", margin: ".25rem 0 .7rem" }}>Claude has dedicated skills for the tech detected here — it consults these while working on this project.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(240px,1fr))", gap: ".5rem" }}>
+        {recommended.map((s) => (
+          <div key={s.skill} className="card" style={{ padding: ".6rem .7rem", background: "var(--surface)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: ".35rem", fontWeight: 600, fontSize: ".84rem" }}>{s.label}</div>
+            <code style={{ fontSize: ".66rem", color: "var(--accent)" }}>/{s.skill}</code>
+            <div className="muted" style={{ fontSize: ".74rem", marginTop: ".25rem" }}>{s.purpose}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  if (libraries.length === 0) return (
+    <div>
+      {SkillsPanel}
+      <p className="muted">No libraries detected — set a root path and re-index (needs package.json / Cargo.toml / requirements.txt / go.mod).</p>
+    </div>
+  );
 
   return (
     <div>
+      {SkillsPanel}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: ".9rem" }}>
         <p className="muted" style={{ fontSize: ".82rem" }}><strong>{libraries.length}</strong> dependencies detected with versions · each has a cheatsheet.</p>
         <div style={{ display: "flex", alignItems: "center", gap: ".3rem" }}>

@@ -66,6 +66,11 @@ function parseRemote(url: string | null): { host: GitStatus["host"]; webUrl: str
   return { host: kind, webUrl: `https://${host}/${path}` };
 }
 
+/** Normalise a user-entered repo URL (git@… or https://…) → { host, webUrl }. */
+export function normalizeRepoUrl(url: string | null | undefined): { host: GitStatus["host"]; webUrl: string | null } {
+  return parseRemote(url ?? null);
+}
+
 const toCommit = (raw: string | null): GitCommit | null => {
   if (!raw) return null;
   const [hash, short, subject, author, date] = raw.split("\x1f");
@@ -116,6 +121,18 @@ export async function gitStatus(rootPath: string | null, opts?: { fetch?: boolea
 export async function gitPull(rootPath: string): Promise<{ ok: boolean; output: string }> {
   const root = await tryGit(rootPath, ["rev-parse", "--show-toplevel"]);
   if (!root) return { ok: false, output: "Not a git repository." };
+  // >>> WHY these pre-checks: a fresh Frappe app repo (git now runs in <bench>/apps/<app>) is
+  // often on a branch with NO upstream, and a raw `git pull` then emits a cryptic
+  // "fatal: no upstream configured for branch". Translate the common "nothing to pull yet"
+  // states into plain, actionable guidance before attempting the pull.
+  const branch = await tryGit(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (branch === "HEAD") return { ok: false, output: "This repo is on a detached HEAD (not on a branch), so there's nothing to pull. Check out a branch first." };
+  const upstream = await tryGit(root, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+  if (!upstream) {
+    const remotes = await tryGit(root, ["remote"]);
+    if (!remotes) return { ok: false, output: "No remote is set for this repo, so there's nothing to pull. Add one first (e.g. git remote add origin <url>)." };
+    return { ok: false, output: `The branch "${branch}" isn't tracking a remote branch yet, so there's nothing to pull. Set its upstream first — e.g. git branch --set-upstream-to=origin/${branch}, or git push -u origin ${branch}.` };
+  }
   try { return { ok: true, output: await git(root, ["pull", "--ff-only"], 30000) }; }
   catch (e) { return { ok: false, output: (e as { stderr?: string; message: string }).stderr || (e as Error).message }; }
 }
@@ -128,9 +145,57 @@ export async function gitPush(rootPath: string): Promise<{ ok: boolean; output: 
   catch (e) { return { ok: false, output: (e as { stderr?: string; message: string }).stderr || (e as Error).message }; }
 }
 
+/**
+ * Push the current branch to an explicit repo URL using a forge TOKEN (the
+ * project's assigned credential). The token is injected into a one-shot push URL
+ * — NOT saved as a remote — so an unconfigured local git still pushes.
+ *
+ * >>> RESTRICTION: the token rides in the push URL (argv for the push's lifetime,
+ * a minor local-only exposure) and is SCRUBBED from any error output here so it
+ * never surfaces in a toast/log. host picks the auth user (GitHub x-access-token,
+ * GitLab oauth2).
+ */
+export async function gitPushToUrl(rootPath: string, repoUrl: string, token: string): Promise<{ ok: boolean; output: string }> {
+  const root = await tryGit(rootPath, ["rev-parse", "--show-toplevel"]);
+  if (!root) return { ok: false, output: "Not a git repository." };
+  const { host, webUrl } = parseRemote(repoUrl);
+  if (!webUrl) return { ok: false, output: "Couldn't parse the repository URL." };
+  const branch = await tryGit(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (!branch || branch === "HEAD") return { ok: false, output: "Detached HEAD — checkout a branch before pushing." };
+  const user = host === "gitlab" ? "oauth2" : "x-access-token";
+  const authUrl = webUrl.replace(/^https:\/\//, `https://${user}:${encodeURIComponent(token)}@`) + ".git";
+  const scrub = (s: string) => s.split(encodeURIComponent(token)).join("***").split(token).join("***");
+  try {
+    const out = await git(root, ["push", authUrl, `${branch}:${branch}`], 45000);
+    return { ok: true, output: scrub(out) || `Pushed ${branch} → ${webUrl}.` };
+  } catch (e) {
+    return { ok: false, output: scrub((e as { stderr?: string; message: string }).stderr || (e as Error).message) };
+  }
+}
+
 // ── Version travel (local, no auth) ─────────────────────────────────────────
 
 /** Commit history for the history / version-travel view. */
+/**
+ * Stage everything and commit — the "add · commit" half of the local loop.
+ * >>> RESTRICTION: the message is passed as an ARGV element (never a shell string), and an
+ * empty tree is reported rather than committed, so this can't create empty commits by accident.
+ * It deliberately does NOT push: sending work to a remote stays a separate, explicit action.
+ */
+export async function gitCommitAll(rootPath: string, message: string): Promise<{ ok: boolean; output: string }> {
+  const root = await tryGit(rootPath, ["rev-parse", "--show-toplevel"]);
+  if (!root) return { ok: false, output: "Not a git repository." };
+  const dirty = await tryGit(root, ["status", "--porcelain"], 15000, true);
+  if (!dirty || !dirty.trim()) return { ok: false, output: "Nothing to commit — the working tree is clean." };
+  try {
+    await git(root, ["add", "-A"], 30000);
+    const out = await git(root, ["commit", "-m", message], 30000);
+    return { ok: true, output: out };
+  } catch (e) {
+    return { ok: false, output: (e as { stderr?: string; message: string }).stderr || (e as Error).message };
+  }
+}
+
 export async function gitLog(rootPath: string | null, limit = 40): Promise<GitCommit[]> {
   const root = rootPath ? await tryGit(rootPath, ["rev-parse", "--show-toplevel"]) : null;
   if (!root) return [];

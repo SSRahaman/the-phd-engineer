@@ -27,8 +27,7 @@ function optionsFor(path: string): Opt[] {
   // lead with the module-specific action
   if (path.startsWith("/projects/") && path.length > "/projects/".length)
     return [{ label: "Re-index this project", icon: RefreshCw, event: "phd-reindex" }, { label: "Raise task/issue", icon: SquarePen, href: "/raise" }, ...common.slice(0, 5)];
-  if (path.startsWith("/flow")) return [{ label: "New mind-map", icon: Waypoints, event: "phd-new-flow" }, ...common];
-  // Boards are auto-created per project — no manual "add board".
+  // Mind-maps are drawn by Claude (like boards) — no manual "new mind-map".
   return common;
 }
 
@@ -40,6 +39,10 @@ export function AppContextMenu() {
   useEffect(() => {
     function onCtx(e: MouseEvent) {
       if (e.shiftKey) return;               // Shift+right-click → native menu
+      // >>> Defer to a component that owns its own right-click menu (the mind-map
+      // editor). Without this the two menus stack (user report). Any surface that
+      // wants to own right-click marks itself with [data-flow-editor].
+      if ((e.target as HTMLElement)?.closest?.("[data-flow-editor]")) return;
       e.preventDefault();
       setMenu({ x: e.clientX, y: e.clientY });
     }

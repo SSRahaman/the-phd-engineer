@@ -5,7 +5,9 @@ export function fmtTs(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return iso;
   let h = d.getHours();
-  const ap = h < 12 ? "AM" : "PM";
+  // >>> House date format (user directive): "12-Jan-2026 12:00 am" — am/pm LOWERCASE, matching
+  // the kflow convention this app echoes. Used everywhere dates render (log, board, drive, …).
+  const ap = h < 12 ? "am" : "pm";
   h = h % 12 || 12;
   return `${String(d.getDate()).padStart(2, "0")}-${MONTHS[d.getMonth()]}-${d.getFullYear()} ${h}:${String(d.getMinutes()).padStart(2, "0")} ${ap}`;
 }

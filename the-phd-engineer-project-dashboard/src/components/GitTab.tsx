@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   GitBranch, GitCommitHorizontal, RefreshCw, ArrowDownToLine, ArrowUpFromLine,
   ExternalLink, TriangleAlert, Check, FileText, CircleAlert,
-  History, GitPullRequest, GitMerge, CornerUpLeft, Plus, Send,
+  History, GitPullRequest, GitMerge, CornerUpLeft, Plus, Send, KeyRound, ShieldCheck,
 } from "lucide-react";
 import { toast } from "./Toaster";
+import { Dropdown } from "./Dropdown";
+import { BenchApps } from "./BenchApps";
 import { fmtTs } from "./../lib/fmt";
 
 /*
@@ -24,17 +26,25 @@ interface Status {
   lastCommit?: Commit | null; fetched?: boolean; fetchError?: string | null; error?: string;
 }
 interface Pr { number: number; title: string; state: string; author: string; url: string; head: string; base: string; draft?: boolean }
-interface Forge { host: string | null; owner: string | null; repo: string | null; configured: boolean; hint?: string; currentBranch?: string | null; webUrl?: string | null }
+interface Cred { id: string; label: string; host: string; username: string | null; tokenTail: string }
+interface Forge {
+  host: string | null; owner: string | null; repo: string | null; webUrl?: string | null; repoUrl?: string | null;
+  currentBranch?: string | null; configured: boolean; hint?: string;
+  tokenSource?: string | null; tokenLabel?: string | null;
+  assigned?: Cred | null; availableCredentials?: Cred[];
+}
 
 export function GitTab({ projectId }: { projectId: string }) {
   const [st, setSt] = useState<Status | null>(null);
-  const [busy, setBusy] = useState<null | "fetch" | "pull" | "push" | "travel" | "pr">(null);
+  const [busy, setBusy] = useState<null | "fetch" | "pull" | "push" | "travel" | "pr" | "commit">(null);
+  const [commitMsg, setCommitMsg] = useState("");
   const [confirm, setConfirm] = useState<null | "pull" | "push">(null);
   const [commits, setCommits] = useState<Commit[]>([]);
   const [travel, setTravel] = useState<string | null>(null);       // ref pending checkout-confirm
   const [forge, setForge] = useState<Forge | null>(null);
   const [prs, setPrs] = useState<Pr[]>([]);
   const [newPr, setNewPr] = useState<{ title: string; base: string; body: string } | null>(null);
+  const [credForm, setCredForm] = useState<{ label: string; host: string; tokenType: string; token: string } | null>(null);
   const lastBranch = useRef<string | null>(null);
   const didFetch = useRef(false);
 
@@ -44,6 +54,19 @@ export function GitTab({ projectId }: { projectId: string }) {
   }
   const loadLog = () => fetch(`/api/projects/${projectId}/git/log`).then((r) => r.json()).then((d) => setCommits(d.commits || [])).catch(() => {});
   const loadPrs = () => fetch(`/api/projects/${projectId}/git/prs`).then((r) => r.json()).then((d) => { setForge(d.forge); setPrs(d.prs || []); }).catch(() => {});
+
+  /* Stage everything and commit — local only; sending it to the remote stays a separate press. */
+  async function commit() {
+    const message = commitMsg.trim();
+    if (!message) { toast("Write a commit message first.", "warning"); return; }
+    setBusy("commit");
+    const r = await fetch(`/api/projects/${projectId}/git`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "commit", message }) });
+    const d = await r.json().catch(() => ({}));
+    setBusy(null);
+    if (d.status) setSt(d.status);
+    if (d.ok) { setCommitMsg(""); loadLog(); toast("Committed.", "success"); }
+    else toast((d.output || d.error || "Could not commit").slice(0, 160), "error");
+  }
 
   async function act(action: "fetch" | "pull" | "push") {
     setBusy(action); setConfirm(null);
@@ -84,6 +107,33 @@ export function GitTab({ projectId }: { projectId: string }) {
     if (d.ok) { toast(`Merged #${number}.`, "success"); loadPrs(); load(); }
     else toast(d.error || "Merge failed.", "error");
   }
+  async function assignCredential(credentialId: string) {
+    if (credentialId === "__add__") { setCredForm({ label: "", host: "github", tokenType: "fine-grained", token: "" }); return; }
+    await fetch(`/api/projects/${projectId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ forgeCredentialId: credentialId }) });
+    toast(credentialId ? "Default Git account set for this project." : "Cleared the project's Git account.", "success");
+    loadPrs();
+  }
+  // Quick-add a Git account from inside the project, then auto-assign it here.
+  async function quickAddCred() {
+    if (!credForm?.token.trim()) { toast("Paste a token first.", "error"); return; }
+    setBusy("pr");
+    const res = await fetch("/api/settings/forge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(credForm) });
+    const d = await res.json().catch(() => ({}));
+    setBusy(null);
+    if (!res.ok) { toast(d.error || "Could not add the account.", "error"); return; }
+    toast(`Connected ${d.host} as ${d.username || d.label}.`, "success");
+    setCredForm(null);
+    await fetch(`/api/projects/${projectId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ forgeCredentialId: d.id }) });
+    loadPrs();
+  }
+  async function pushToRepo() {
+    setBusy("push");
+    const r = await fetch(`/api/projects/${projectId}/git`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "push-token" }) });
+    const d = await r.json().catch(() => ({}));
+    setBusy(null);
+    if (d.status) setSt(d.status);
+    toast(d.ok ? "Pushed to the repository." : (d.output || d.error || "Push failed").slice(0, 200), d.ok ? "success" : "error");
+  }
 
   // On open: scan local, then fetch the remote once so the "to pull" alert is real.
   useEffect(() => {
@@ -98,11 +148,15 @@ export function GitTab({ projectId }: { projectId: string }) {
 
   if (!st.isRepo) {
     return (
-      <div className="card" style={{ padding: "1.4rem", display: "flex", gap: ".7rem", alignItems: "flex-start" }}>
-        <CircleAlert size={18} className="muted" style={{ marginTop: 2 }} />
-        <div>
-          <strong style={{ fontSize: ".95rem" }}>Not a git repository</strong>
-          <p className="muted" style={{ fontSize: ".82rem", marginTop: ".25rem" }}>{st.error || "Set the project's root path to a git repo to track it here."} Git is mandatory for a managed project — <code>git init</code> the codebase and add a remote.</p>
+      <div style={{ display: "grid", gap: "1rem" }}>
+        {/* Bench-wide app updates still apply even if THIS app dir isn't a repo. */}
+        <BenchApps projectId={projectId} />
+        <div className="card" style={{ padding: "1.4rem", display: "flex", gap: ".7rem", alignItems: "flex-start" }}>
+          <CircleAlert size={18} className="muted" style={{ marginTop: 2 }} />
+          <div>
+            <strong style={{ fontSize: ".95rem" }}>Not a git repository</strong>
+            <p className="muted" style={{ fontSize: ".82rem", marginTop: ".25rem" }}>{st.error || "Set the project's root path to a git repo to track it here."} Git is mandatory for a managed project — <code>git init</code> the codebase and add a remote.</p>
+          </div>
         </div>
       </div>
     );
@@ -111,6 +165,9 @@ export function GitTab({ projectId }: { projectId: string }) {
   const behind = st.behind ?? 0, ahead = st.ahead ?? 0;
   return (
     <div style={{ display: "grid", gap: "1rem" }}>
+      {/* Bench-wide app updates (self-hides for non-Frappe projects) — the "update apps" view. */}
+      <BenchApps projectId={projectId} />
+
       {/* head: branch + remote + actions */}
       <div className="card" style={{ padding: "1rem", display: "flex", flexWrap: "wrap", gap: ".8rem", alignItems: "center" }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: ".4rem", fontWeight: 650 }}>
@@ -188,14 +245,78 @@ export function GitTab({ projectId }: { projectId: string }) {
               </div>
             ))}
           </div>
+          {/* Stage-all + commit. Local only — pushing stays the separate button above. */}
+          <div style={{ display: "flex", gap: ".4rem", marginTop: ".6rem", flexWrap: "wrap" }}>
+            <input className="input" placeholder="Commit message — say WHY, not what" value={commitMsg}
+              onChange={(e) => setCommitMsg(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && commitMsg.trim()) commit(); }}
+              style={{ flex: "1 1 260px", minWidth: 0, fontSize: ".82rem" }} />
+            <button className="btn" disabled={busy !== null || !commitMsg.trim()} onClick={commit} style={{ fontSize: ".8rem" }}>
+              <Check size={14} /> {busy === "commit" ? "Committing…" : `Commit all ${st.changed.length}`}
+            </button>
+          </div>
+          <span className="muted" style={{ fontSize: ".7rem" }}>Stages everything and commits locally — nothing leaves your machine until you press Push.</span>
         </div>
       )}
 
-      {/* pull requests (authenticated forge — token from env, never stored) */}
+      {/* Git account (which token) + token-authenticated push */}
+      {forge && (
+        <div className="card" style={{ padding: ".8rem 1rem", display: "grid", gap: ".6rem" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: ".7rem", alignItems: "center" }}>
+            <KeyRound size={15} color="var(--accent)" />
+            <div style={{ display: "flex", alignItems: "center", gap: ".4rem", fontSize: ".82rem" }}>
+              <span className="muted">Git account:</span>
+              <Dropdown size="sm" width={220} ariaLabel="Git account for this project" value={forge.assigned?.id || ""} onChange={assignCredential}
+                options={[
+                  { value: "", label: forge.tokenSource === "env" ? "Environment token" : "None" },
+                  ...(forge.availableCredentials || []).map((c) => ({ value: c.id, label: `${c.label}${c.username ? ` (${c.username})` : ""}` })),
+                  { value: "__add__", label: "＋ Add a new account…" },
+                ]} />
+            </div>
+            <span className="muted" style={{ fontSize: ".74rem" }}>Pick which GitHub/GitLab account this project pushes with.</span>
+            <button className="btn btn-accent" style={{ marginLeft: "auto" }} disabled={busy !== null || !forge.tokenSource} title={forge.tokenSource ? "" : "choose or add an account first"} onClick={pushToRepo}><ArrowUpFromLine size={14} /> Push to repo</button>
+          </div>
+
+          {/* inline quick-add (same as Settings, without leaving the project) */}
+          {credForm && (
+            <div className="card" style={{ padding: ".8rem", background: "var(--sunken)", display: "grid", gap: ".5rem" }}>
+              <div className="muted" style={{ fontSize: ".76rem" }}>Add a Git account — it&apos;s validated, encrypted, and assigned to this project.</div>
+              <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap", alignItems: "flex-end" }}>
+                <label style={{ display: "grid", gap: ".2rem", flex: "1 1 180px" }}>
+                  <span style={{ fontSize: ".76rem", fontWeight: 550 }}>Account name</span>
+                  <input className="input" placeholder="e.g. Work GitHub" value={credForm.label} onChange={(e) => setCredForm({ ...credForm, label: e.target.value })} />
+                </label>
+                <label style={{ display: "grid", gap: ".2rem" }}>
+                  <span style={{ fontSize: ".76rem", fontWeight: 550 }}>Provider</span>
+                  <Dropdown size="sm" width={120} ariaLabel="Provider" value={credForm.host} onChange={(v) => setCredForm({ ...credForm, host: v, tokenType: v === "gitlab" ? "pat" : "fine-grained" })}
+                    options={[{ value: "github", label: "GitHub" }, { value: "gitlab", label: "GitLab" }]} />
+                </label>
+                <label style={{ display: "grid", gap: ".2rem" }}>
+                  <span style={{ fontSize: ".76rem", fontWeight: 550 }}>Token type</span>
+                  <Dropdown size="sm" width={170} ariaLabel="Token type" value={credForm.tokenType} onChange={(v) => setCredForm({ ...credForm, tokenType: v })}
+                    options={credForm.host === "gitlab" ? [{ value: "pat", label: "Personal access token" }] : [{ value: "fine-grained", label: "Fine-grained token" }, { value: "classic", label: "Token (classic)" }]} />
+                </label>
+              </div>
+              <label style={{ display: "grid", gap: ".2rem" }}>
+                <span style={{ fontSize: ".76rem", fontWeight: 550 }}>Access token</span>
+                <input className="input" type="password" autoComplete="off" placeholder="Paste your token (stored encrypted, shown once)" value={credForm.token} onChange={(e) => setCredForm({ ...credForm, token: e.target.value })} />
+              </label>
+              <div style={{ display: "flex", gap: ".4rem", alignItems: "center" }}>
+                <button className="btn btn-accent" disabled={busy !== null} onClick={quickAddCred}><ShieldCheck size={14} /> Validate &amp; use</button>
+                <button className="btn btn-ghost" onClick={() => setCredForm(null)}>Cancel</button>
+                <a href="/settings" style={{ marginLeft: "auto", fontSize: ".74rem", color: "var(--accent)" }}>Manage all accounts in Settings →</a>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* pull requests (authenticated forge — token from the assigned credential / env) */}
       <div className="card" style={{ padding: ".8rem 1rem" }}>
         <div style={{ display: "flex", alignItems: "center", gap: ".4rem", marginBottom: ".6rem" }}>
           <GitPullRequest size={15} color="var(--accent)" />
           <strong style={{ fontSize: ".88rem" }}>Pull requests</strong>
+          {forge?.tokenLabel && <span className="muted" style={{ fontSize: ".72rem" }}>via {forge.tokenLabel}</span>}
           {forge?.configured && <button className="btn btn-ghost" style={{ marginLeft: "auto", padding: ".25rem .5rem", fontSize: ".76rem" }} disabled={busy !== null} onClick={() => setNewPr({ title: "", base: "main", body: "" })}><Plus size={13} /> New PR</button>}
         </div>
         {!forge ? <p className="muted" style={{ fontSize: ".8rem" }}>Checking…</p>

@@ -7,8 +7,9 @@ import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Image from "@tiptap/extension-image";
 import { useEffect, useRef, useState } from "react";
-import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, ListChecks, Quote, Link2, ImagePlus } from "lucide-react";
+import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, ListChecks, Quote, Link2, ImagePlus, Sparkles } from "lucide-react";
 import { toast } from "./Toaster";
+import { IconPicker, iconHtml, type PickedIcon } from "./IconPicker";
 
 /*
   Rich-text editor (Tiptap) with the `$`-abbreviation menu — ported from kflow's
@@ -60,6 +61,8 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
   const abbrsRef = useRef<AbbrItem[]>([]); abbrsRef.current = abbrs;
 
   const [menu, setMenu] = useState<MenuState | null>(null);
+  // icon picker (`$icn`, or the toolbar button): where to place it + where to insert
+  const [iconAt, setIconAt] = useState<{ from: number; top: number; left: number } | null>(null);
   const [idx, setIdx] = useState(0);
   const [linkUrl, setLinkUrl] = useState<string | null>(null); // null = link input closed
   const menuRef = useRef<MenuState | null>(null); menuRef.current = menu;
@@ -84,7 +87,10 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
       Link.configure({ openOnClick: false, autolink: true, HTMLAttributes: { rel: "noreferrer", target: "_blank" } }),
       TaskList,
       TaskItem.configure({ nested: true }),
-      Image.configure({ inline: false, allowBase64: false, HTMLAttributes: { class: "phd-rich-img" } }),
+      // inline:true so an inserted ICON flows WITH the sentence ("Deploy on ▶ Cloud Run")
+      // instead of breaking onto its own line. A pasted screenshot is still an image
+      // node — CSS sizes the two apart (icons by their /api/… src, photos by max-width).
+      Image.configure({ inline: true, allowBase64: false, HTMLAttributes: { class: "phd-rich-img" } }),
     ],
     content: value || "",
     onUpdate: ({ editor }) => { onChange(editor.getHTML()); detect(editor); },
@@ -130,6 +136,16 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
     const m = /\$([A-Za-z0-9_]*)$/.exec(before);
     if (!m) { setMenu(null); return; }
     const query = m[1].toLowerCase();
+    // `$icn` opens the shared ICON PICKER instead of the abbreviation list — the same
+    // component the markdown editor uses, so both insert identical markup.
+    if (query === "icn" || query === "icon") {
+      const from = selection.from - m[0].length;
+      let c; try { c = ed.view.coordsAtPos(from); } catch { setMenu(null); return; }
+      const host = ed.view.dom.closest(".card")?.getBoundingClientRect();
+      setMenu(null);
+      setIconAt({ from, top: c.bottom - (host?.top ?? 0) + 4, left: Math.max(4, c.left - (host?.left ?? 0)) });
+      return;
+    }
     const pool = [...BUILTINS, ...abbrsRef.current];
     const items = pool.filter((a) => a.key.toLowerCase().startsWith(query)).slice(0, 8);
     const from = selection.from - m[0].length; // the '$' position
@@ -146,6 +162,27 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
     editor.chain().focus().deleteRange({ from: st.from, to: editor.state.selection.from }).insertContent(text).run();
     setMenu(null);
   };
+
+  /** Open the picker at the caret (toolbar button path — `$icn` opens it in detect). */
+  function openIconPicker() {
+    if (!editor) return;
+    if (iconAt) { setIconAt(null); return; }
+    const from = editor.state.selection.from;
+    let c; try { c = editor.view.coordsAtPos(from); } catch { return; }
+    const host = editor.view.dom.closest(".card")?.getBoundingClientRect();
+    setIconAt({ from, top: c.bottom - (host?.top ?? 0) + 4, left: Math.max(4, c.left - (host?.left ?? 0)) });
+  }
+  /** Drop the icon in, replacing the `$icn` token when that's how it was opened. */
+  function insertIcon(icon: PickedIcon) {
+    if (!editor || !iconAt) return;
+    const to = editor.state.selection.from;
+    const chain = editor.chain().focus();
+    if (to > iconAt.from) chain.deleteRange({ from: iconAt.from, to });
+    // trailing space is inserted OUTSIDE the <strong>, then bold is cleared so the
+    // sentence continues in normal weight
+    chain.insertContent(iconHtml(icon)).insertContent(" ").unsetMark("bold").run();
+    setIconAt(null);
+  }
 
   function applyLink() {
     if (!editor) return;
@@ -178,9 +215,10 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
         {btn(editor.isActive("blockquote"), () => editor.chain().focus().toggleBlockquote().run(), Quote, "Quote")}
         {btn(editor.isActive("link"), () => setLinkUrl(editor.getAttributes("link").href || ""), Link2, "Link")}
         {btn(false, () => fileRef.current?.click(), ImagePlus, "Insert image (or paste / drop)")}
+        {btn(!!iconAt, () => openIconPicker(), Sparkles, "Insert a cloud icon (or type $icn)")}
         <input ref={fileRef} type="file" hidden accept="image/*" multiple
           onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) insertImages(fs); e.target.value = ""; }} />
-        <span className="muted" style={{ marginLeft: "auto", alignSelf: "center", fontSize: ".7rem", paddingRight: ".4rem" }}>paste an image, or type <code>$</code></span>
+        <span className="muted" style={{ marginLeft: "auto", alignSelf: "center", fontSize: ".7rem", paddingRight: ".4rem" }}>paste an image · type <code>$</code> · <code>$icn</code> for icons</span>
       </div>
       {linkUrl !== null && (
         <div style={{ display: "flex", gap: ".4rem", padding: ".35rem .5rem", borderBottom: "1px solid var(--line)" }}>
@@ -202,6 +240,8 @@ export function RichEditor({ value, onChange, placeholder }: { value: string; on
           ))}
         </div>
       )}
+
+      {iconAt && <IconPicker style={{ top: iconAt.top, left: iconAt.left }} onClose={() => { setIconAt(null); editor.commands.focus(); }} onPick={insertIcon} />}
     </div>
   );
 }

@@ -1,0 +1,68 @@
+import "server-only";
+import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { getStore } from "./store";
+
+/*
+  The standard SOP every project starts with.
+
+  >>> RULE (user directive): a project must follow the **the-phd-engineer** discipline from the
+  moment it exists. A blank SOP means the standard is only applied when someone remembers to
+  paste it, which is exactly how it gets skipped. So a new project is seeded with the protocol
+  below, each step carrying `skillRef: "the-phd-engineer"` so the full text is one hop away.
+
+  >>> RESTRICTION: seeding NEVER overwrites. It runs only when a project's SOP is completely
+  empty, so an SOP the user has written (or edited) is left alone forever after.
+
+  The steps are a faithful, deliberately SHORT rendering of the skill's three phases — they are
+  the reminder, not a copy of the skill. The authority stays the skill itself (its path is in
+  step 1), so this list cannot drift into a stale second source of truth.
+*/
+
+export const PHD_SKILL = "the-phd-engineer";
+
+/** Where the skill lives — the machine copy wins (the skill says it is the fresher one). */
+export async function findSkillPath(): Promise<string | null> {
+  const candidates = [
+    join(homedir(), ".claude", "skills", PHD_SKILL),
+    "/Users/sksafiurrahaman/Desktop/book reveled/the phd engineer project/the-phd-engineer",
+  ];
+  for (const c of candidates) {
+    try { if ((await stat(join(c, "SKILL.md"))).isFile()) return c; } catch { /* try the next */ }
+  }
+  return null;
+}
+
+const STEPS = (skillPath: string | null): string[] => [
+  `**Load the \`${PHD_SKILL}\` skill first — it is the standard this project is held to.**${skillPath ? ` It lives at \`${skillPath}\`.` : ""} Its Working Protocol governs the steps below, and its page-cited books (Clean Code · The Pragmatic Programmer) settle any craft call. Never guess a "best practice" — pull the real page.`,
+
+  `**Read before you touch code.** Follow the \`>>> WHY / RESTRICTION / RULE\` markers in the files you'll edit — they flag load-bearing intent; if a change would violate one, stop and rethink rather than delete it. Read this project's own docs and **every connected component**, not just the file you're editing.`,
+
+  `**Consistency is not negotiable — UI and architecture alike.** Find the precedent and follow it: the house components and design tokens, the existing seams, layering and naming, and the project's own vocabulary. A second way of doing something already solved is worse than the existing way being imperfect. If a pattern is genuinely wrong, say so and propose changing it *everywhere* — never leave both.`,
+
+  `**Put the work on the board first.** One card in *Working on it* at a time, with a real description (what · why · how you'll know it's right) — and, on a Frappe bench, the **app** it belongs to, because one board serves every app. Then → *Testing* with evidence of what you actually ran → *UAT* with a short "how to check this". Never mark it Done yourself — that is the human's call.`,
+
+  `**Log as you go — the request and the work.** Record the user's ask in their own words (\`actor: "you"\`) *before* acting on it, then what you did and why, stamped with your session id. A prompt typed into the CLI never reaches the dashboard, so if you don't record it the log shows work with no reason for it.`,
+
+  `**Keep memory current for the non-derivable.** A constraint, a carve-out, a *why* the code won't reveal goes into the project's Memory immediately — not at the end, because the end may not come. Derivable facts stay in the code.`,
+
+  `**Documentation is part of the deliverable.** When the work is done: folder/component \`.md\` updated, \`>>> WHY / RESTRICTION / RULE\` comments left where you created load-bearing intent, an ADR for any hard-to-reverse decision, and the project skill/memory updated when a contract changed.`,
+];
+
+/**
+ * Seed a project's SOP with the standard — ONLY when it has none.
+ * Returns how many steps were added (0 means it already had an SOP, and was left untouched).
+ */
+export async function seedStandardSop(projectId: string): Promise<number> {
+  const store = await getStore();
+  const existing = await store.listSop(projectId);
+  if (existing.length > 0) return 0; // >>> never overwrite what the user already has
+  const skillPath = await findSkillPath();
+  let added = 0;
+  for (const text of STEPS(skillPath)) {
+    await store.addSopStep({ projectId, text, skillRef: PHD_SKILL });
+    added++;
+  }
+  return added;
+}

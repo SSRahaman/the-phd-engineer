@@ -1,0 +1,24 @@
+/**
+ * Why a restore could not happen — phrased for the person looking at the Bin, not for a log.
+ *
+ * >>> A restore is the one operation whose failure is ALWAYS actionable: either the thing it lived
+ * in is gone (restore that first) or something newer sits in its place (rename or remove that).
+ * A bare 500 tells the person neither, and the entry stays in the bin looking broken.
+ */
+export class RestoreBlocked extends Error {
+  readonly status = 409;
+  constructor(message: string) { super(message); this.name = "RestoreBlocked"; }
+}
+
+export function explainRestoreFailure(e: unknown, trashRow: { kind?: unknown; label?: unknown; origin?: unknown }): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  const what = `“${String(trashRow.label ?? "This item")}”`;
+  if (/FOREIGN KEY/i.test(raw)) {
+    const where = trashRow.origin ? ` It used to live in ${String(trashRow.origin)}.` : "";
+    return `${what} can't come back yet — what it belonged to is gone.${where} Restore that first, then try again.`;
+  }
+  if (/UNIQUE|constraint failed|duplicate/i.test(raw)) {
+    return `${what} can't come back — something newer already occupies its place. Rename or remove that first, then try again.`;
+  }
+  return `${what} could not be restored: ${raw}`;
+}

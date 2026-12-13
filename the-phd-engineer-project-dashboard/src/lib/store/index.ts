@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadConfig, dataPath } from "../config";
 import type { DataStore, ObjectStore } from "./types";
 import { SqliteStore } from "./sqlite";
+import { SqlStore } from "./sqlStore";
 import { FsObjectStore } from "./fsObjects";
 
 /**
@@ -27,13 +28,15 @@ function build(): DataStore {
       const file = path.isAbsolute(rel) ? rel : dataPath(rel);
       return new SqliteStore(file);
     }
-    // >>> RULE: these are declared in config + the setup wizard, but the adapters
-    // ship in a later pass. Fail loud rather than pretend a backend works.
-    case "postgres":
-    case "mysql":
+    // Real SQL servers — one async adapter, dialect-parameterized (see sqlStore.ts).
     case "mariadb":
+    case "mysql":
+    case "postgres":
+      return new SqlStore(cfg.db);
+    // >>> RULE: Mongo (a document store, not SQL) needs its own adapter — still
+    // pending. Fail loud rather than pretend it works.
     case "mongodb":
-      throw new Error(`db backend "${cfg.db.backend}" is not implemented yet — use "sqlite" (the portable default) until the setup wizard ships its adapter.`);
+      throw new Error(`db backend "mongodb" is not implemented yet — use sqlite / mariadb / postgres.`);
     default:
       throw new Error(`unknown db backend: ${cfg.db.backend}`);
   }
@@ -45,6 +48,18 @@ export async function getStore(): Promise<DataStore> {
   if (!initP) initP = dataStore.init();
   await initP;
   return dataStore;
+}
+
+/**
+ * Drop the memoized stores (closing the DB handle first) so the NEXT call
+ * rebuilds from the current config. Used after the setup wizard changes the data
+ * location or restores a backup — the alternative would be restarting the app.
+ */
+export function resetStores(): void {
+  try { dataStore?.close?.(); } catch { /* best effort */ }
+  dataStore = null;
+  initP = null;
+  objectStore = null;
 }
 
 export function getObjectStore(): ObjectStore {

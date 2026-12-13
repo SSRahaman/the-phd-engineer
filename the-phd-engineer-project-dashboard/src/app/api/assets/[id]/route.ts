@@ -1,4 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
+import { assetKey } from "@/lib/assetKey";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -35,7 +36,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
 
   if (b.folder !== undefined) {
     const folder = b.folder.replace(/\.\./g, "").replace(/[^a-zA-Z0-9._/-]/g, "").replace(/^\/+|\/+$/g, "") || "assets";
-    const newKey = `assets/${asset.projectId}/${folder}/${asset.name}`;
+    // Same composition the uploader used — the app scope must survive the move.
+    const newKey = assetKey(asset.projectId, asset.appRef, folder, asset.name);
     if (newKey !== asset.key) {
       const bytes = await getObjectStore().get(asset.key);
       if (bytes) { await getObjectStore().put(newKey, bytes, asset.contentType); await getObjectStore().delete(asset.key); }
@@ -46,12 +48,14 @@ export async function PATCH(req: Request, ctx: Ctx) {
   return json(asset);
 }
 
-/** Delete an asset (row + object). */
+/**
+ * Delete an asset — it goes to the BIN, restorable.
+ * >>> The OBJECT BYTES are intentionally left in place: they are removed only when the bin entry
+ * is purged (see /api/trash/[id]), so restoring an asset still resolves to its file.
+ */
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const store = await getStore();
-  const asset = await store.getAsset(id);
-  if (asset) { await getObjectStore().delete(asset.key); await store.deleteAsset(id); }
-  return json({ ok: true });
+  await (await getStore()).deleteAsset(id);
+  return json({ ok: true, binned: true });
 }

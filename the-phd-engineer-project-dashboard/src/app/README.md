@@ -16,6 +16,8 @@ client components in `src/components`.
 | `/raise` | Raise a task/issue in rich text against any project (`RaiseItem` + searchable `ProjectPicker`) | — (client) |
 | `/abbreviations` | `$`-menu abbreviation setup (`AbbrManager`) | — (client) |
 | `/keys` | API-keys manager (`KeysManager`) | — (client fetches) |
+| `/guide` | The **Guide book** (`GuideView`) — onboarding: setup, connect Claude, the SOP loop, every command + tool. Also at `/api/guide` for Claude. |
+| `/settings` | Settings — the **Git-account vault** (`ForgeVault`): connect GitHub/GitLab tokens once, assign per project | — (client fetches) |
 | `/api/*` | REST API | see [api/README.md](api/README.md) |
 
 - `layout.tsx` — sidebar nav + `ThemeToggle`; `globals.css` — the design system

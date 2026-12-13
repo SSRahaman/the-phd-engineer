@@ -10,6 +10,18 @@ export async function GET(_req: Request, ctx: Ctx) {
   return json(await (await getStore()).listLog(id));
 }
 
+/*
+ * >>> RULE: keep the actor CANONICAL. The log view decides which side of the conversation
+ * a bubble sits on from this one field, and it recognises exactly two kinds: Claude and
+ * a person. Any assistant synonym ("claude", "assistant", "bot") collapses to "ai" here so
+ * the stored value never drifts — a second word for "Claude" would render Claude's own
+ * entries as if a human wrote them. A real person's name (or "you") is passed through.
+ */
+const canonicalActor = (a?: string) => {
+  const v = (a || "ai").trim();
+  return /^(ai|claude|assistant|bot)$/i.test(v) ? "ai" : v.slice(0, 80);
+};
+
 /**
  * Append a working-log entry. Body: { action, actor?, sessionId? }.
  * The AI logs every small change it makes AND stamps its Claude `sessionId`, so
@@ -20,7 +32,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const b = await readJson<{ action?: string; actor?: string; sessionId?: string }>(req);
   if (!b.action) return fail("action is required");
-  const actor = (b.actor || "ai").slice(0, 80);
+  const actor = canonicalActor(b.actor);
   const sessionId = b.sessionId ? String(b.sessionId).slice(0, 120) : null;
   const entry = await (await getStore()).addLog({ projectId: id, actor, action: b.action, sessionId });
   recordActivity({ actor, action: b.action.slice(0, 200), kind: "log", projectId: id });

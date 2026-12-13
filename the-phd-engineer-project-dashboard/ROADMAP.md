@@ -175,7 +175,49 @@ Verified end-to-end on the dashboard's own repo (live `git fetch` to GitHub).
   `phd_git_merge_pr` (write). 53 tools.
 - **Still deferred:** `clone` (a "new project from a repo URL" flow).
 
-### (renumbered) Setup wizard + more backends
+## ✅ Built — Pass 11c: Git-account vault + per-project tokens
+- **Settings → Git accounts** (`ForgeVault`): a vault of MANY named GitHub/GitLab
+  credentials — host + **fine-grained / classic** (GitHub) or PAT (GitLab).
+  Validated on add (provider `/user`), **AES-256-GCM encrypted at rest**
+  (`lib/secret.ts`), token never returned (masked tail only).
+- **Per-project**: a manual `repoUrl` (push/PR target) + an assigned default
+  credential (`forgeCredentialId`). The Git tab has a **Git-account picker** +
+  **Push to repo** (token-authenticated, one-shot push URL, token scrubbed from
+  errors). PR ops use the assigned credential, else an env token.
+- MCP: `phd_git_push_token`; `phd_update_project` gains `repoUrl`. 54 tools.
+- Verified: token validation rejects bad tokens (not stored), AES round-trip +
+  tamper-detection, Settings + add-form + token-type picker in the browser.
+  (Live push/PR needs the user's real token — structurally verified.)
+
+## ✅ Built — Pass 12: setup wizard, SSD relocation, backup & restore
+Verified end-to-end (real relocation round-trip, real restore, live MariaDB handshake).
+- **One-click local setup** — "On this computer": a file-based database + a folder
+  for uploads, no install or signup. (`{action:"use-local"}`)
+- **Move the workspace** — detects mounted drives (external SSDs flagged with free
+  space) and relocates with **copy → verify → switch → delete**; refuses a
+  non-empty target; the live stores are rebuilt in place so **no restart**.
+- **Backups** — snapshot the whole workspace (+`manifest.json`, WAL checkpointed
+  for a consistent copy), list, **restore (safety snapshot taken first)**, delete.
+  Kept beside the data dir so they travel onto the SSD. Gitignored.
+- **Database connection test** — MySQL/MariaDB get a real protocol **handshake**
+  (reports the server version); others report reachability, labelled honestly.
+- Cloud panel names MongoDB / Google Cloud SQL + GCS and states plainly that the
+  adapters land next; the app keeps running file-based until then.
+
+## ✅ Built — Stack-aware companion skills
+Verified (this repo's stack → the right skills; token match rejects false hits).
+- `lib/stackSkills.ts`: maps detected tech/libraries → installed Claude skills —
+  Frappe (family), TypeScript, Node.js, React, Next.js, MariaDB, PostgreSQL,
+  Chroma (vector; no Pinecone skill installed), and the gcp-*-devops family.
+- **Native support** = the dashboard recognises the stack and routes to the
+  expert skill: a "Recommended expertise" panel on the Stack tab + a
+  `recommendedSkills` array in `phd_project_context` (the AI sees it in one call).
+- `the-phd-engineer` SKILL.md gained a "Companion skills" section: this skill is
+  the craft/process; the companion skill is the framework idiom; project skill wins.
+
+### Still pending — the non-SQLite adapters
+- MongoDB / PostgreSQL / MySQL / MariaDB `DataStore` adapters + MinIO/GCS
+  `ObjectStore` (the seam and the wizard are ready; each is one adapter file).
 
 ### Pass 12 — Setup wizard + more backends
 - First-run UI wizard: DB (Postgres/MySQL/MariaDB/MongoDB) + object store (MinIO/GCS),

@@ -54,32 +54,45 @@ export function StructureTab({ projectId, structure, features, onStructure }: {
     );
   }
 
+  const totalFolders = structure.groups.reduce((n, g) => n + g.nodes.length, 0);
   return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", marginBottom: "1rem" }}>
-        <div>
-          <p style={{ fontSize: ".9rem" }}>{structure.summary}</p>
-          <p className="muted" style={{ fontSize: ".72rem", marginTop: ".3rem" }}>{structure.groups.length} zones · by {structure.by === "ai" ? "Claude" : structure.by} · {fmtTs(structure.generatedAt)}</p>
-        </div>
-        <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
-          <button className="btn" onClick={seed} disabled={busy} title="Re-seed from features"><RefreshCw size={14} /></button>
-          <button className="btn" onClick={clear} title="Clear"><Trash2 size={14} color="var(--danger)" /></button>
+    <div className="phd-fade-in">
+      {/* hero: the project's architecture at a glance, with a live shimmer bar */}
+      <div className="card" style={{ padding: 0, overflow: "hidden", marginBottom: "1.1rem" }}>
+        <div className="phd-shimmer" style={{ height: 4, background: "linear-gradient(90deg, var(--accent), #0891b2, #059669, #d97706, var(--accent))" }} />
+        <div style={{ padding: "1rem 1.1rem", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap" }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: ".45rem", fontWeight: 700, fontSize: "1rem" }}>
+              <Boxes size={18} color="var(--accent)" /> Architecture map
+            </div>
+            <p style={{ fontSize: ".88rem", marginTop: ".35rem" }}>{structure.summary}</p>
+            <p className="muted" style={{ fontSize: ".72rem", marginTop: ".35rem" }}>
+              {structure.groups.length} zones · {totalFolders} folders · by {structure.by === "ai" ? "Claude" : structure.by} · {fmtTs(structure.generatedAt)}
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
+            <button className="btn" onClick={seed} disabled={busy} title="Re-seed from features"><RefreshCw size={14} className={busy ? "spin" : ""} /></button>
+            <button className="btn" onClick={clear} title="Clear"><Trash2 size={14} color="var(--danger)" /></button>
+          </div>
         </div>
       </div>
 
+      {/* the zones — animated islands, each a coloured tree of its folders */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: "1rem", alignItems: "start" }}>
         {structure.groups.map((g, i) => (
-          <div key={i} className="card" style={{ padding: 0, overflow: "hidden", borderTop: `3px solid ${g.color}` }}>
-            <div style={{ padding: ".7rem .85rem", background: `color-mix(in srgb, ${g.color} 10%, transparent)` }}>
+          <div key={i} className="card phd-struct-island"
+            style={{ padding: 0, overflow: "hidden", borderTop: `3px solid ${g.color}`, animationDelay: `${i * 70}ms`, ["--spine" as string]: g.color }}>
+            <div style={{ padding: ".75rem .9rem", background: `color-mix(in srgb, ${g.color} 12%, transparent)` }}>
               <div style={{ display: "flex", alignItems: "center", gap: ".5rem", fontWeight: 650 }}>
-                <Boxes size={16} color={g.color} /> {g.name}
-                <span className="muted" style={{ fontSize: ".72rem", marginLeft: "auto" }}>{g.nodes.length}</span>
+                <span style={{ width: 10, height: 10, borderRadius: 3, background: g.color, boxShadow: `0 0 8px ${g.color}` }} />
+                {g.name}
+                <span className="chip" style={{ marginLeft: "auto", fontSize: ".64rem", background: `color-mix(in srgb, ${g.color} 18%, transparent)`, color: g.color }}>{g.nodes.length}</span>
               </div>
-              {g.summary && <p className="muted" style={{ fontSize: ".78rem", marginTop: ".3rem" }}>{g.summary}</p>}
+              {g.summary && <p className="muted" style={{ fontSize: ".78rem", marginTop: ".35rem" }}>{g.summary}</p>}
             </div>
-            <div style={{ padding: ".6rem .7rem", display: "grid", gap: ".45rem" }}>
+            <div className="phd-struct-spine" style={{ padding: ".6rem .8rem .7rem", display: "grid", gap: ".2rem" }}>
               {g.nodes.map((n, j) => (
-                <div key={j} style={{ display: "flex", gap: ".5rem", alignItems: "flex-start" }}>
+                <div key={j} className="phd-struct-node" style={{ display: "flex", gap: ".5rem", alignItems: "flex-start", padding: ".35rem .4rem" }}>
                   <FolderTree size={14} color={g.color} style={{ marginTop: 2, flexShrink: 0 }} />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: ".84rem", fontWeight: 550 }}>{n.label || n.path}</div>

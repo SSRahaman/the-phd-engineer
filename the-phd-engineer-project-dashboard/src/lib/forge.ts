@@ -1,33 +1,17 @@
 import "server-only";
 
 /**
- * Authenticated GitHub / GitLab operations (list / create / merge pull requests).
- *
- * >>> RESTRICTION (security): the API token is read ONLY from the dashboard's
- * ENVIRONMENT (`GITHUB_TOKEN`/`GH_TOKEN`, `GITLAB_TOKEN`) — it is never stored in
- * the DB, never accepted from a request body, and never echoed back. This keeps
- * Pass-11's "no credential stored" posture: the operator controls the token via
- * their shell, exactly like CI. If no token is set we degrade to a hint, never a
- * plaintext-token input field.
+ * GitHub / GitLab REST — pure calls: parse a remote into owner/repo, and list /
+ * create / merge pull requests. The TOKEN is passed in (resolved by the caller
+ * from a project's assigned credential, else env — see forgeAuth.ts); this file
+ * never reads a secret itself, so it stays a thin, testable REST boundary.
  */
 
 export interface Pr { number: number; title: string; state: string; author: string; url: string; head: string; base: string; draft?: boolean; createdAt?: string }
-export interface ForgeInfo {
-  host: "github" | "gitlab" | null;
-  owner: string | null;
-  repo: string | null;
-  configured: boolean;   // host recognised + owner/repo parsed + token present
-  hint?: string;         // why it's not configured (shown to the user)
-}
-
-function tokenFor(host: string | null): string | null {
-  if (host === "gitlab") return process.env.GITLAB_TOKEN || null;
-  if (host === "github") return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null;
-  return null;
-}
+export interface ForgeInfo { host: "github" | "gitlab" | null; owner: string | null; repo: string | null }
 
 /** owner/repo from a browsable URL like https://host/owner/repo(.git). */
-function ownerRepo(webUrl: string | null): { owner: string | null; repo: string | null } {
+function ownerRepo(webUrl: string | null | undefined): { owner: string | null; repo: string | null } {
   if (!webUrl) return { owner: null, repo: null };
   const m = /^https?:\/\/[^/]+\/([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(webUrl);
   return m ? { owner: m[1], repo: m[2].replace(/\/$/, "") } : { owner: null, repo: null };
@@ -35,18 +19,12 @@ function ownerRepo(webUrl: string | null): { owner: string | null; repo: string 
 
 export function forgeInfo(host: string | null | undefined, webUrl: string | null | undefined): ForgeInfo {
   const h = host === "github" || host === "gitlab" ? host : null;
-  const { owner, repo } = ownerRepo(webUrl ?? null);
-  const token = tokenFor(h);
-  const configured = !!(h && owner && repo && token);
-  const hint = !h ? "Pull requests are available for GitHub / GitLab remotes."
-    : !owner || !repo ? "Couldn't parse owner/repo from the remote URL."
-    : !token ? `Set ${h === "gitlab" ? "GITLAB_TOKEN" : "GITHUB_TOKEN"} in the dashboard's environment to enable pull requests (it's read from the env, never stored).`
-    : undefined;
-  return { host: h, owner, repo, configured, hint };
+  const { owner, repo } = ownerRepo(webUrl);
+  return { host: h, owner, repo };
 }
 
-// GitHub uses api.github.com; GitLab uses <origin>/api/v4 (works for self-hosted too).
-function apiBase(host: "github" | "gitlab", webUrl: string | null | undefined): string {
+/** GitHub → api.github.com; GitLab → <origin>/api/v4 (self-hosted friendly). */
+export function apiBaseFor(host: "github" | "gitlab", webUrl: string | null | undefined): string {
   if (host === "github") return "https://api.github.com";
   try { return `${new URL(webUrl!).origin}/api/v4`; } catch { return "https://gitlab.com/api/v4"; }
 }
@@ -61,53 +39,44 @@ const glHeaders = (t: string) => ({ "PRIVATE-TOKEN": t, "content-type": "applica
 const errText = (data: unknown, status: number) =>
   (data && typeof data === "object" && "message" in data ? String((data as { message: unknown }).message) : `HTTP ${status}`);
 
-/** List open pull/merge requests. */
-export async function listPRs(webUrl: string | null | undefined, info: ForgeInfo): Promise<{ ok: boolean; prs?: Pr[]; error?: string }> {
-  if (!info.configured) return { ok: false, error: info.hint };
-  const token = tokenFor(info.host)!;
+export async function listPRs(info: ForgeInfo, webUrl: string | null | undefined, token: string): Promise<{ ok: boolean; prs?: Pr[]; error?: string }> {
+  if (!info.host || !info.owner || !info.repo) return { ok: false, error: "Not a GitHub/GitLab repo." };
   if (info.host === "github") {
-    const r = await call(`${apiBase("github", webUrl)}/repos/${info.owner}/${info.repo}/pulls?state=open&per_page=30`, { headers: ghHeaders(token) });
+    const r = await call(`${apiBaseFor("github", webUrl)}/repos/${info.owner}/${info.repo}/pulls?state=open&per_page=30`, { headers: ghHeaders(token) });
     if (!r.ok) return { ok: false, error: errText(r.data, r.status) };
-    const prs = (r.data as GhPr[]).map((p) => ({ number: p.number, title: p.title, state: p.state, author: p.user?.login ?? "?", url: p.html_url, head: p.head?.ref ?? "", base: p.base?.ref ?? "", draft: p.draft, createdAt: p.created_at }));
-    return { ok: true, prs };
+    return { ok: true, prs: (r.data as GhPr[]).map((p) => ({ number: p.number, title: p.title, state: p.state, author: p.user?.login ?? "?", url: p.html_url, head: p.head?.ref ?? "", base: p.base?.ref ?? "", draft: p.draft, createdAt: p.created_at })) };
   }
   const pid = encodeURIComponent(`${info.owner}/${info.repo}`);
-  const r = await call(`${apiBase("gitlab", webUrl)}/projects/${pid}/merge_requests?state=opened&per_page=30`, { headers: glHeaders(token) });
+  const r = await call(`${apiBaseFor("gitlab", webUrl)}/projects/${pid}/merge_requests?state=opened&per_page=30`, { headers: glHeaders(token) });
   if (!r.ok) return { ok: false, error: errText(r.data, r.status) };
-  const prs = (r.data as GlMr[]).map((m) => ({ number: m.iid, title: m.title, state: m.state, author: m.author?.username ?? "?", url: m.web_url, head: m.source_branch, base: m.target_branch, draft: m.draft, createdAt: m.created_at }));
-  return { ok: true, prs };
+  return { ok: true, prs: (r.data as GlMr[]).map((m) => ({ number: m.iid, title: m.title, state: m.state, author: m.author?.username ?? "?", url: m.web_url, head: m.source_branch, base: m.target_branch, draft: m.draft, createdAt: m.created_at })) };
 }
 
-/** Open a pull/merge request from `head` into `base`. */
-export async function createPR(webUrl: string | null | undefined, info: ForgeInfo, p: { title: string; body?: string; base: string; head: string }): Promise<{ ok: boolean; pr?: Pr; error?: string }> {
-  if (!info.configured) return { ok: false, error: info.hint };
-  const token = tokenFor(info.host)!;
+export async function createPR(info: ForgeInfo, webUrl: string | null | undefined, token: string, p: { title: string; body?: string; base: string; head: string }): Promise<{ ok: boolean; pr?: Pr; error?: string }> {
+  if (!info.host || !info.owner || !info.repo) return { ok: false, error: "Not a GitHub/GitLab repo." };
   if (info.host === "github") {
-    const r = await call(`${apiBase("github", webUrl)}/repos/${info.owner}/${info.repo}/pulls`, { method: "POST", headers: ghHeaders(token), body: JSON.stringify({ title: p.title, head: p.head, base: p.base, body: p.body || "" }) });
+    const r = await call(`${apiBaseFor("github", webUrl)}/repos/${info.owner}/${info.repo}/pulls`, { method: "POST", headers: ghHeaders(token), body: JSON.stringify({ title: p.title, head: p.head, base: p.base, body: p.body || "" }) });
     if (!r.ok) return { ok: false, error: errText(r.data, r.status) };
     const d = r.data as GhPr;
     return { ok: true, pr: { number: d.number, title: d.title, state: d.state, author: d.user?.login ?? "?", url: d.html_url, head: d.head?.ref ?? p.head, base: d.base?.ref ?? p.base } };
   }
   const pid = encodeURIComponent(`${info.owner}/${info.repo}`);
-  const r = await call(`${apiBase("gitlab", webUrl)}/projects/${pid}/merge_requests`, { method: "POST", headers: glHeaders(token), body: JSON.stringify({ title: p.title, description: p.body || "", source_branch: p.head, target_branch: p.base }) });
+  const r = await call(`${apiBaseFor("gitlab", webUrl)}/projects/${pid}/merge_requests`, { method: "POST", headers: glHeaders(token), body: JSON.stringify({ title: p.title, description: p.body || "", source_branch: p.head, target_branch: p.base }) });
   if (!r.ok) return { ok: false, error: errText(r.data, r.status) };
   const d = r.data as GlMr;
   return { ok: true, pr: { number: d.iid, title: d.title, state: d.state, author: d.author?.username ?? "?", url: d.web_url, head: d.source_branch, base: d.target_branch } };
 }
 
-/** Merge a pull/merge request. `method` = merge | squash | rebase (GitHub). */
-export async function mergePR(webUrl: string | null | undefined, info: ForgeInfo, number: number, method: "merge" | "squash" | "rebase" = "squash"): Promise<{ ok: boolean; error?: string }> {
-  if (!info.configured) return { ok: false, error: info.hint };
-  const token = tokenFor(info.host)!;
+export async function mergePR(info: ForgeInfo, webUrl: string | null | undefined, token: string, number: number, method: "merge" | "squash" | "rebase" = "squash"): Promise<{ ok: boolean; error?: string }> {
+  if (!info.host || !info.owner || !info.repo) return { ok: false, error: "Not a GitHub/GitLab repo." };
   if (info.host === "github") {
-    const r = await call(`${apiBase("github", webUrl)}/repos/${info.owner}/${info.repo}/pulls/${number}/merge`, { method: "PUT", headers: ghHeaders(token), body: JSON.stringify({ merge_method: method }) });
+    const r = await call(`${apiBaseFor("github", webUrl)}/repos/${info.owner}/${info.repo}/pulls/${number}/merge`, { method: "PUT", headers: ghHeaders(token), body: JSON.stringify({ merge_method: method }) });
     return r.ok ? { ok: true } : { ok: false, error: errText(r.data, r.status) };
   }
   const pid = encodeURIComponent(`${info.owner}/${info.repo}`);
-  const r = await call(`${apiBase("gitlab", webUrl)}/projects/${pid}/merge_requests/${number}/merge`, { method: "PUT", headers: glHeaders(token), body: JSON.stringify(method === "squash" ? { squash: true } : {}) });
+  const r = await call(`${apiBaseFor("gitlab", webUrl)}/projects/${pid}/merge_requests/${number}/merge`, { method: "PUT", headers: glHeaders(token), body: JSON.stringify(method === "squash" ? { squash: true } : {}) });
   return r.ok ? { ok: true } : { ok: false, error: errText(r.data, r.status) };
 }
 
-// Minimal shapes of the API responses we read.
 interface GhPr { number: number; title: string; state: string; html_url: string; draft?: boolean; created_at?: string; user?: { login: string }; head?: { ref: string }; base?: { ref: string } }
 interface GlMr { iid: number; title: string; state: string; web_url: string; draft?: boolean; created_at?: string; author?: { username: string }; source_branch: string; target_branch: string }

@@ -9,7 +9,8 @@
   "scripts": {
     "postinstall": "node bin/postinstall.mjs",
     "setup": "node bin/cli.mjs setup",
-    "mcp": "node mcp/dashboard.mjs"
+    "mcp": "node mcp/dashboard.mjs",
+    "sync-skills": "node scripts/sync-skills.mjs"
   },
   "files": [
     "SKILL.md",
@@ -18,6 +19,9 @@
     "scripts/",
     "mcp/",
     "bin/",
+    "devops/",
+    "programming/",
+    "databases/",
     "the-phd-engineer-project-dashboard endpoints.md"
   ],
   "keywords": ["claude", "skill", "mcp", "mind-map", "architecture", "code-review", "clean-code", "pragmatic-programmer"],

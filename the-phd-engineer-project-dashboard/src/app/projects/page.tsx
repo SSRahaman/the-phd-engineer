@@ -1,8 +1,6 @@
-import Link from "next/link";
-import { FolderGit2, ArrowRight } from "lucide-react";
 import { getStore } from "@/lib/store";
-import { humanBytes } from "@/lib/fmt";
 import { NewProject } from "@/components/NewProject";
+import { ProjectCard } from "@/components/ProjectCard";
 
 export const dynamic = "force-dynamic";
 
@@ -18,14 +16,7 @@ export default async function ProjectsPage() {
         <NewProject />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(240px,1fr))", gap: "1rem" }}>
           {projects.map((p) => (
-            <Link key={p.id} href={`/projects/${p.id}`} className="card" style={{ padding: "1rem", display: "block" }}>
-              <div style={{ display: "flex", gap: ".5rem", alignItems: "center" }}>
-                <FolderGit2 size={18} color="var(--accent)" /> <span style={{ fontWeight: 600 }}>{p.name}</span>
-                <ArrowRight size={14} className="muted" style={{ marginLeft: "auto" }} />
-              </div>
-              {p.rootPath && <div className="muted" style={{ fontSize: ".72rem", marginTop: ".4rem", fontFamily: "ui-monospace, monospace", wordBreak: "break-all" }}>{p.rootPath}</div>}
-              {p.sizeBytes != null && <div className="muted" style={{ fontSize: ".72rem", marginTop: ".3rem" }}>{humanBytes(p.sizeBytes)} · {p.fileCount?.toLocaleString()} files · {p.techStack.length} tech</div>}
-            </Link>
+            <ProjectCard key={p.id} p={{ id: p.id, name: p.name, rootPath: p.rootPath, sizeBytes: p.sizeBytes, fileCount: p.fileCount, techCount: p.techStack.length }} />
           ))}
         </div>
       </div>
