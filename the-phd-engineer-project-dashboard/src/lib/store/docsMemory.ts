@@ -24,6 +24,9 @@ export class MemoryDocStore implements DocStore {
     return d ? MemoryDocStore.row<T>(id, d) : null;
   }
   async set(coll: string, id: string, data: DocData) { assertDocId(id); this.coll(coll).set(id, cleanDoc(data)); }
+  async setMany(coll: string, rows: Array<{ id: string; data: DocData }>) {
+    for (const r of rows) await this.set(coll, r.id, r.data);
+  }
   async create(coll: string, id: string, data: DocData) {
     assertDocId(id);
     const c = this.coll(coll);

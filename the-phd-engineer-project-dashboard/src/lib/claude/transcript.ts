@@ -1,0 +1,178 @@
+/**
+ * Read a piece of a Claude Code transcript (JSONL) into the turns a person wants to see.
+ *
+ * PURE — no I/O, no Next imports — so it is unit-tested directly (test/transcript.test.ts).
+ *
+ * >>> WHAT a transcript line is: Claude Code appends one JSON object per event — the person's
+ * prompt, each assistant message (text and/or tool calls), each tool result, plus bookkeeping
+ * lines (summaries, file snapshots, system notes). A single request easily produces a hundred
+ * lines, most of them tool traffic.
+ * >>> WHAT a turn is here: something a person said, or what the assistant answered. Tool calls
+ * are folded into the assistant turn as a list of tool NAMES; tool results, sub-agent chatter
+ * ("sidechains") and injected notes are left out. The raw file is still stored whole — this is
+ * the readable view, not the archive.
+ *
+ * >>> RESTRICTION: never trust the content. A transcript is data from a device and from whatever
+ * the model read; every string is clamped, and nothing here is ever executed or rendered as HTML.
+ */
+
+export interface ParsedImage {
+  /** "image/png" | "image/jpeg" | "image/gif" | "image/webp" */
+  mediaType: string;
+  /** base64, exactly as it was in the transcript */
+  data: string;
+}
+
+export interface ParsedTurn {
+  role: "user" | "assistant";
+  text: string;
+  /** names of the tools the assistant called in this turn, in first-use order */
+  tools: string[];
+  ts: string | null;
+  uuid: string | null;
+  /** images the person pasted into this prompt */
+  images: ParsedImage[];
+}
+
+export interface ParsedChunk {
+  turns: ParsedTurn[];
+  /** non-empty lines seen (parsed or not) */
+  lines: number;
+  /** lines that were not valid JSON — reported, never fatal */
+  badLines: number;
+  cwd: string | null;
+  gitBranch: string | null;
+  model: string | null;
+  /** Claude's own summary line when present, else the first thing the person asked */
+  title: string | null;
+  firstTs: string | null;
+  lastTs: string | null;
+}
+
+export const MAX_TURN_TEXT = 16_000;
+const MAX_TOOLS = 40;
+const MAX_IMAGES_PER_TURN = 8;
+/** ~10 MB of image once decoded */
+const MAX_IMAGE_B64 = 14_000_000;
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const iso = (v: unknown): string | null => {
+  const s = str(v);
+  return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null;
+};
+
+/*
+  Things Claude Code wraps into a "user" message that the person never typed: reminders injected
+  by the harness, the echo of a slash command, a hook's output. They are removed so the turn shows
+  the prompt as it was written.
+*/
+const INJECTED = /<(system-reminder|local-command-stdout|local-command-stderr|command-message|command-args|user-prompt-submit-hook|task-notification)>[\s\S]*?<\/\1>/g;
+
+export function cleanPrompt(text: string): string {
+  let s = text.replace(INJECTED, "");
+  // A slash command arrives as <command-name>/foo</command-name>: keep the command, drop the tag.
+  s = s.replace(/<command-name>([\s\S]*?)<\/command-name>/g, "$1");
+  return s.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function clamp(text: string): string {
+  return text.length > MAX_TURN_TEXT ? `${text.slice(0, MAX_TURN_TEXT)}\n… (${text.length - MAX_TURN_TEXT} more characters in the raw transcript)` : text;
+}
+
+interface Block { type?: unknown; text?: unknown; name?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
+
+function readUser(content: unknown): { text: string; images: ParsedImage[]; toolResultOnly: boolean } {
+  if (typeof content === "string") return { text: cleanPrompt(content), images: [], toolResultOnly: false };
+  if (!Array.isArray(content)) return { text: "", images: [], toolResultOnly: false };
+  const texts: string[] = [];
+  const images: ParsedImage[] = [];
+  let results = 0;
+  for (const b of content as Block[]) {
+    if (!b || typeof b !== "object") continue;
+    if (b.type === "text") texts.push(str(b.text));
+    else if (b.type === "tool_result") results++;
+    else if (b.type === "image" && b.source?.type === "base64") {
+      const mediaType = str(b.source.media_type).toLowerCase();
+      const data = str(b.source.data);
+      if (IMAGE_TYPES.has(mediaType) && data && data.length <= MAX_IMAGE_B64 && images.length < MAX_IMAGES_PER_TURN) images.push({ mediaType, data });
+    }
+  }
+  const text = cleanPrompt(texts.join("\n"));
+  return { text, images, toolResultOnly: results > 0 && !text && !images.length };
+}
+
+function readAssistant(content: unknown): { text: string; tools: string[] } {
+  if (typeof content === "string") return { text: content.trim(), tools: [] };
+  if (!Array.isArray(content)) return { text: "", tools: [] };
+  const texts: string[] = [];
+  const tools: string[] = [];
+  for (const b of content as Block[]) {
+    if (!b || typeof b !== "object") continue;
+    if (b.type === "text") texts.push(str(b.text));
+    else if (b.type === "tool_use") {
+      const name = str(b.name).slice(0, 80);
+      if (name && !tools.includes(name) && tools.length < MAX_TOOLS) tools.push(name);
+    }
+    // "thinking" blocks are the model's scratch work — not part of the conversation a person reads.
+  }
+  return { text: texts.join("\n").trim(), tools };
+}
+
+/**
+ * Parse `chunk` — WHOLE lines of a transcript.
+ * >>> Consecutive assistant events are one turn: the model's answer to a single prompt arrives as
+ * many lines (say something, call a tool, say more), and showing each as its own bubble would bury
+ * the conversation under its own plumbing.
+ */
+export function parseChunk(chunk: string): ParsedChunk {
+  const out: ParsedChunk = { turns: [], lines: 0, badLines: 0, cwd: null, gitBranch: null, model: null, title: null, firstTs: null, lastTs: null };
+  let summary: string | null = null;
+  let firstPrompt: string | null = null;
+
+  for (const line of chunk.split("\n")) {
+    if (!line.trim()) continue;
+    out.lines++;
+    let e: Record<string, unknown>;
+    try { e = JSON.parse(line) as Record<string, unknown>; } catch { out.badLines++; continue; }
+    if (!e || typeof e !== "object") { out.badLines++; continue; }
+
+    const ts = iso(e.timestamp);
+    if (ts) { out.firstTs ??= ts; out.lastTs = ts; }
+    if (str(e.cwd)) out.cwd = str(e.cwd).slice(0, 1000);
+    if (str(e.gitBranch)) out.gitBranch = str(e.gitBranch).slice(0, 200);
+    if (e.type === "summary" && str(e.summary)) { summary = str(e.summary).slice(0, 200); continue; }
+    if (e.isSidechain === true || e.isMeta === true) continue;
+
+    const message = e.message as { role?: unknown; content?: unknown; model?: unknown } | undefined;
+    if (!message || typeof message !== "object") continue;
+    const uuid = str(e.uuid).slice(0, 80) || null;
+
+    if (e.type === "user") {
+      const u = readUser(message.content);
+      if (u.toolResultOnly || (!u.text && !u.images.length)) continue;
+      firstPrompt ??= u.text ? u.text.replace(/\s+/g, " ").slice(0, 200) : null;
+      out.turns.push({ role: "user", text: clamp(u.text), tools: [], ts, uuid, images: u.images });
+    } else if (e.type === "assistant") {
+      const model = str(message.model);
+      if (model && model !== "<synthetic>") out.model = model.slice(0, 80);
+      const a = readAssistant(message.content);
+      if (!a.text && !a.tools.length) continue;
+      const prev = out.turns[out.turns.length - 1];
+      if (prev && prev.role === "assistant") {
+        prev.text = clamp([prev.text, a.text].filter(Boolean).join("\n\n"));
+        for (const t of a.tools) if (!prev.tools.includes(t) && prev.tools.length < MAX_TOOLS) prev.tools.push(t);
+        prev.ts = ts ?? prev.ts;
+      } else {
+        out.turns.push({ role: "assistant", text: clamp(a.text), tools: a.tools, ts, uuid, images: [] });
+      }
+    }
+  }
+  out.title = summary ?? firstPrompt;
+  return out;
+}
+
+/** Does `chunk` consist of whole lines? (It must end with a newline, or be empty.) */
+export function endsOnLineBoundary(chunk: string): boolean {
+  return chunk === "" || chunk.endsWith("\n");
+}

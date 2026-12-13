@@ -260,6 +260,20 @@ export class FirestoreDocStore implements DocStore {
     await this.guard(`write ${where}`, () => ref.set(stored));
   }
 
+  async setMany(coll: string, rows: Array<{ id: string; data: DocData }>): Promise<void> {
+    // A Firestore batch takes up to 500 writes and 10 MiB; 200 keeps well inside both for our row sizes.
+    for (let i = 0; i < rows.length; i += 200) {
+      const batch = firestore().batch();
+      let label = coll;
+      for (const r of rows.slice(i, i + 200)) {
+        const { ref, where } = this.doc(coll, r.id);
+        label = where;
+        batch.set(ref, encode(cleanDoc(r.data), where));
+      }
+      await this.guard(`write ${label} (batch)`, () => batch.commit());
+    }
+  }
+
   async create(coll: string, id: string, data: DocData): Promise<boolean> {
     const { ref, where } = this.doc(coll, id);
     const stored = encode(cleanDoc(data), where);

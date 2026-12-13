@@ -1,0 +1,209 @@
+import "server-only";
+import { getDocStore, getStore } from "./store";
+import type { DocRow } from "./store/docs";
+import { DEVICES, TOKENS } from "./store/collections";
+import { evictCredential } from "./auth/credentialCache";
+import type { Principal } from "./auth/principal";
+import { findTokenByTid, revokeTokensWhere } from "./auth/tokens";
+import { repoSlug } from "./repoUrl";
+import type { Project } from "./store/types";
+
+/**
+ * Devices — the machines that run the `phd` agent (a laptop, a second workstation, a server
+ * where Claude Code runs).
+ *
+ * >>> WHY they are first-class: the dashboard is hosted and the code is not. Everything it knows
+ * about a working tree — the index, git state, Claude Code sessions — arrives FROM a device, and
+ * is shown with that device's name and the time it was sent. Two machines working on the same
+ * project is the normal case, not a conflict.
+ *
+ * >>> A device's id is minted once BY the agent and kept in its config file; the name is for
+ * people. `paths[projectId]` is where that project is checked out ON THAT MACHINE — each device
+ * has its own, which is why the project itself no longer owns "the" path.
+ *
+ * >>> RULE: a device token is bound to its device on registration. Revoking the device revokes
+ * its tokens, so "remove this laptop" cuts its access in the same click.
+ */
+
+export interface DeviceDoc {
+  name: string;
+  hostname: string | null;
+  platform: string | null;
+  userId: string | null;
+  /** public id of the token it registered with */
+  tokenId: string | null;
+  agentVersion: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+  /** projectId → absolute path of the checkout on this machine */
+  paths: Record<string, string>;
+}
+export type Device = DocRow<DeviceDoc>;
+
+export const DEVICE_ID = /^[A-Za-z0-9._-]{6,80}$/;
+
+const clean = (v: unknown, max: number): string | null => {
+  const s = (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+  return s || null;
+};
+
+/** A filesystem path as a device reported it: trimmed, bounded, no control characters. Never opened by the server. */
+export function cleanPath(v: unknown): string | null {
+  const s = clean(v, 1000);
+  return s && (s.startsWith("/") || /^[A-Za-z]:[\\/]/.test(s) || s.startsWith("\\\\")) ? s.replace(/[\\/]+$/, "") || "/" : null;
+}
+
+export async function getDevice(id: string): Promise<Device | null> {
+  if (!DEVICE_ID.test(id)) return null;
+  const d = await (await getDocStore()).get<DeviceDoc>(DEVICES, id);
+  return d ? { ...d, paths: d.paths && typeof d.paths === "object" ? d.paths : {} } : null;
+}
+
+export async function listDevices(): Promise<Device[]> {
+  const rows = await (await getDocStore()).query<DeviceDoc>(DEVICES, { limit: 500 });
+  return rows.map((d) => ({ ...d, paths: d.paths && typeof d.paths === "object" ? d.paths : {} })).sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+}
+
+/**
+ * Register (or refresh) the calling machine.
+ * >>> A device belongs to whoever registered it: another person's token cannot re-register the
+ * same id and take the device (and the paths and sessions shown under its name) over.
+ */
+export async function registerDevice(input: { id?: unknown; name?: unknown; hostname?: unknown; platform?: unknown; agentVersion?: unknown }, who: Principal): Promise<Device | { error: string; status: number }> {
+  const id = typeof input.id === "string" && DEVICE_ID.test(input.id) ? input.id : null;
+  if (!id) return { error: "a device id is required (6–80 characters: letters, digits, . _ -)", status: 400 };
+  const docs = await getDocStore();
+  const now = new Date().toISOString();
+  const existing = await getDevice(id);
+  if (existing && existing.userId && who.userId && existing.userId !== who.userId) return { error: "that device is registered to someone else", status: 403 };
+
+  const doc: DeviceDoc = {
+    name: clean(input.name, 80) || existing?.name || clean(input.hostname, 80) || "Device",
+    hostname: clean(input.hostname, 120) ?? existing?.hostname ?? null,
+    platform: clean(input.platform, 40) ?? existing?.platform ?? null,
+    userId: who.userId ?? existing?.userId ?? null,
+    tokenId: who.tokenId ?? existing?.tokenId ?? null,
+    agentVersion: clean(input.agentVersion, 40) ?? existing?.agentVersion ?? null,
+    createdAt: existing?.createdAt ?? now,
+    lastSeenAt: now,
+    paths: existing?.paths ?? {},
+  };
+  await docs.set(DEVICES, id, { ...doc });
+
+  // Bind the token to the device, so the token list can say "Work laptop" and removing the device
+  // can revoke it. (Only a token that is not already bound elsewhere.)
+  if (who.kind === "token" && who.tokenId && !who.tokenId.startsWith("legacy_") && who.deviceId !== id) {
+    const t = await findTokenByTid(who.tokenId);
+    if (t && !t.deviceId) {
+      await docs.patch(TOKENS, t.id, { deviceId: id });
+      evictCredential(`t:${t.id}`);
+    }
+  }
+  return { ...doc, id };
+}
+
+/*
+  "Last seen" is refreshed by every sync and snapshot; one write per request would be wasteful,
+  so each instance stamps a device at most every five minutes.
+*/
+const g = globalThis as unknown as { __phdDeviceSeen?: Map<string, number> };
+export function touchDevice(id: string | null | undefined): void {
+  if (!id || !DEVICE_ID.test(id)) return;
+  const seen = (g.__phdDeviceSeen ??= new Map());
+  const now = Date.now();
+  if (now - (seen.get(id) ?? 0) < 5 * 60_000) return;
+  seen.set(id, now);
+  void (async () => {
+    try { await (await getDocStore()).patch(DEVICES, id, { lastSeenAt: new Date(now).toISOString() }); } catch { /* cosmetic */ }
+  })();
+}
+
+export async function patchDevice(id: string, patch: { name?: unknown; paths?: unknown }): Promise<Device | null> {
+  const d = await getDevice(id);
+  if (!d) return null;
+  const next: Partial<DeviceDoc> = {};
+  const name = clean(patch.name, 80);
+  if (name) next.name = name;
+  if (patch.paths && typeof patch.paths === "object" && !Array.isArray(patch.paths)) {
+    const paths: Record<string, string> = {};
+    for (const [pid, p] of Object.entries(patch.paths as Record<string, unknown>).slice(0, 500)) {
+      const path = cleanPath(p);
+      if (path && /^[A-Za-z0-9._-]{1,200}$/.test(pid)) paths[pid] = path;
+    }
+    next.paths = paths;
+  }
+  if (!Object.keys(next).length) return d;
+  await (await getDocStore()).patch(DEVICES, id, next);
+  return { ...d, ...next };
+}
+
+/** Record where `projectId` is checked out on this device. (`path` null = unlink.) */
+export async function linkDevicePath(deviceId: string, projectId: string, path: string | null): Promise<Device | null> {
+  const d = await getDevice(deviceId);
+  if (!d) return null;
+  const paths = { ...d.paths };
+  if (path) paths[projectId] = path; else delete paths[projectId];
+  await (await getDocStore()).patch(DEVICES, deviceId, { paths, lastSeenAt: new Date().toISOString() });
+  return { ...d, paths };
+}
+
+/** Remove a device and cut its access. The sessions it synced stay (they are history). */
+export async function removeDevice(id: string): Promise<boolean> {
+  const d = await getDevice(id);
+  if (!d) return false;
+  await revokeTokensWhere("deviceId", id);
+  await (await getDocStore()).delete(DEVICES, id);
+  return true;
+}
+
+/* ── which project is this folder? ────────────────────────────────────────────────────── */
+
+const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+/** Is `inner` the same folder as `outer`, or somewhere inside it? */
+function within(inner: string, outer: string): boolean {
+  const a = norm(inner), b = norm(outer);
+  return a === b || a.startsWith(b + "/");
+}
+
+export interface ResolvedProject { project: Project; via: "link" | "remote" | "path" }
+
+/**
+ * Work out which project a working directory belongs to.
+ *
+ * Order: (1) the folders THIS device linked — the deepest match wins, so an app inside a linked
+ * bench resolves to the app's own project when it has one; (2) the git remote — the same
+ * repository on a machine that never ran `phd link`; (3) the path a project was created with.
+ * >>> (2) is what makes a second machine "just work": clone, open Claude Code, and the session
+ * lands on the right project because the remote says which one it is.
+ */
+export async function resolveProject(input: { cwd?: unknown; deviceId?: unknown; remoteUrl?: unknown }): Promise<ResolvedProject | null> {
+  const store = await getStore();
+  const cwd = cleanPath(input.cwd);
+  const projects = await store.listProjects();
+  const byId = new Map(projects.map((p) => [p.id, p]));
+
+  if (cwd && typeof input.deviceId === "string") {
+    const device = await getDevice(input.deviceId);
+    let best: { project: Project; len: number } | null = null;
+    for (const [pid, path] of Object.entries(device?.paths ?? {})) {
+      const project = byId.get(pid);
+      if (project && within(cwd, path) && (!best || path.length > best.len)) best = { project, len: path.length };
+    }
+    if (best) return { project: best.project, via: "link" };
+  }
+
+  const slug = repoSlug(typeof input.remoteUrl === "string" ? input.remoteUrl : null)?.toLowerCase();
+  if (slug) {
+    const hit = projects.find((p) => [p.repoUrl, p.githubUrl, p.gitlabUrl].some((u) => repoSlug(u)?.toLowerCase() === slug));
+    if (hit) return { project: hit, via: "remote" };
+  }
+
+  if (cwd) {
+    let best: { project: Project; len: number } | null = null;
+    for (const p of projects) {
+      if (p.rootPath && within(cwd, p.rootPath) && (!best || p.rootPath.length > best.len)) best = { project: p, len: p.rootPath.length };
+    }
+    if (best) return { project: best.project, via: "path" };
+  }
+  return null;
+}

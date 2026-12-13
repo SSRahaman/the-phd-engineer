@@ -113,12 +113,20 @@ export class BodyError extends Error {
   constructor(readonly status: number, message: string) { super(message); this.name = "BodyError"; }
 }
 
-export async function readJson<T = Record<string, unknown>>(req: Request): Promise<T> {
+export async function readJson<T = Record<string, unknown>>(req: Request, max = 8_000_000): Promise<T> {
   // >>> Reject an oversized body BEFORE buffering it — a declared multi-hundred-MB payload would
   // otherwise be read fully into memory before any per-field slice() cap applies. 8 MB clears every
-  // legitimate JSON body this API accepts (largest is feature-docs); anything larger is refused.
-  if (Number(req.headers.get("content-length") || 0) > 8_000_000) {
-    throw new BodyError(413, "body too large — the request was not saved (limit 8 MB)");
+  // ordinary JSON body this API accepts; the transcript sync passes its own, larger limit.
+  if (Number(req.headers.get("content-length") || 0) > max) {
+    throw new BodyError(413, `body too large — the request was not saved (limit ${Math.round(max / 1e6)} MB)`);
   }
   try { return (await req.json()) as T; } catch { throw new BodyError(400, "malformed JSON body — nothing was saved"); }
+}
+
+/** Run a handler body; a refused request body becomes its proper 4xx instead of a 500. */
+export async function withBody(fn: () => Promise<Response>): Promise<Response> {
+  try { return await fn(); } catch (e) {
+    if (e instanceof BodyError) return fail(e.message, e.status);
+    throw e;
+  }
 }

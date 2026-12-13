@@ -75,7 +75,9 @@ export function isSafeMethod(method: string): boolean {
  */
 export const MAX_JSON_BODY = 8_000_000;
 export const MAX_UPLOAD_BODY = 32_000_000;
-const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/(assets|logo)$/, /^\/api\/settings\/backup$/];
+// The transcript sync is JSON, but its `chunk` is up to 4 MB of JSONL — which, escaped inside a
+// JSON string (every quote doubles), can pass 8 MB. It gets the upload limit.
+const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/(assets|logo)$/, /^\/api\/claude\/sync$/];
 
 export function maxBodyFor(pathname: string): number {
   return UPLOAD_PATHS.some((re) => re.test(pathname)) ? MAX_UPLOAD_BODY : MAX_JSON_BODY;

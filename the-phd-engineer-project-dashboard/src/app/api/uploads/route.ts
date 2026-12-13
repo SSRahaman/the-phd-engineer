@@ -1,38 +1,39 @@
-import { getObjectStore } from "@/lib/store";
-import { sanitizeSvg } from "@/lib/sanitize";
-import { json, fail, guard } from "@/lib/api";
-import { nanoid } from "nanoid";
+import { caller, fail, json } from "@/lib/api";
+import { getStore } from "@/lib/store";
+import { publish } from "@/lib/live";
+import { MAX_IMAGE_BYTES, attachmentUrl, imageExt, saveAttachment } from "@/lib/attachments";
 
 /**
- * Inline-image store for rich-text fields: paste/drop an image, get back a URL to
- * embed as <img src>. Kept OUT of Drive (these aren't files the user manages) —
- * stored under the object key `rich/{id}.{ext}` with no DB row; the serve route
- * reconstructs the key and infers the type from the extension.
+ * Attach an image through a prompt or an editor: paste / drop / pick it, get back a URL to embed
+ * as `<img src>`. The bytes go to the object store under `rich/`; a record says which project it
+ * belongs to, where it came from and who added it — so it shows up under Files and can be
+ * deleted there (see lib/attachments.ts).
  *
- * >>> RESTRICTION: images only (the sanitizer would strip anything else from the
- * body anyway), ≤10 MB, SVG scrubbed before storage. Raw body = bytes; `?name=`.
+ * `POST /api/uploads?name=<file name>&project=<id>&source=paste|drop|pick|api`  body = the bytes
+ *
+ * >>> RESTRICTION: images only (the sanitizer strips anything else from rich text anyway),
+ * ≤ 10 MB, SVG scrubbed before it is stored.
  */
-const MAX = 10 * 1024 * 1024;
-const IMG_TYPE: Record<string, string> = {
-  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
-};
-
 export async function POST(req: Request) {
-  const denied = await guard(req); if (denied) return denied;
-  const name = new URL(req.url).searchParams.get("name") || "";
-  const ctHeader = (req.headers.get("content-type") || "").split(";")[0].trim();
-  const extFromName = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
-  const extFromType = Object.keys(IMG_TYPE).find((e) => IMG_TYPE[e] === ctHeader);
-  const ext = (IMG_TYPE[extFromName] ? extFromName : extFromType) || "";
+  const p = await caller(req);
+  if (p instanceof Response) return p;
+  const q = new URL(req.url).searchParams;
+  const name = q.get("name") || "";
+  const ext = imageExt(name, req.headers.get("content-type") || "");
   if (!ext) return fail("only image uploads are allowed here (png, jpg, gif, webp, svg)");
 
-  const buf = Buffer.from(await req.arrayBuffer());
-  if (buf.length === 0) return fail("empty upload");
-  if (buf.length > MAX) return fail("image too large (max 10 MB)", 413);
+  const bytes = Buffer.from(await req.arrayBuffer());
+  if (bytes.length === 0) return fail("empty upload");
+  if (bytes.length > MAX_IMAGE_BYTES) return fail("image too large (max 10 MB)", 413);
 
-  const contentType = IMG_TYPE[ext];
-  const data: Buffer | string = ext === "svg" ? sanitizeSvg(buf.toString("utf8")) : buf;
-  const key = `${nanoid()}.${ext}`;
-  await getObjectStore().put(`rich/${key}`, data, contentType);
-  return json({ url: `/api/uploads/${key}` }, 201);
+  // An unknown project id is dropped, not refused: the paste must not fail because a tab was stale.
+  const wanted = q.get("project");
+  const projectId = wanted && (await (await getStore()).getProject(wanted)) ? wanted : null;
+  const a = await saveAttachment({
+    bytes, ext, name, projectId,
+    source: q.get("source") ?? (p.kind === "token" ? "api" : "paste"),
+    uploadedBy: p.name,
+  });
+  publish({ area: "attachments", action: "create", projectId, entityId: a.id, by: p.name });
+  return json({ url: attachmentUrl(a.id), id: a.id, projectId }, 201);
 }

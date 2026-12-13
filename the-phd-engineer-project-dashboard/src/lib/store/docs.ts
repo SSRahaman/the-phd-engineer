@@ -58,6 +58,12 @@ export interface DocStore {
   delete(coll: string, id: string): Promise<void>;
   query<T = DocData>(coll: string, q?: DocQuery): Promise<DocRow<T>[]>;
   /** Atomically add `by` (default 1) to a numeric field, creating the document / field at 0. Resolves the new value. */
+  /**
+   * OPTIONAL: create-or-replace many documents of ONE collection in as few round trips as the
+   * backend allows (Firestore: batches). Not atomic across batches. Use `setMany()` below, which
+   * falls back to parallel `set` calls on an adapter without it.
+   */
+  setMany?(coll: string, rows: Array<{ id: string; data: DocData }>): Promise<void>;
   increment(coll: string, id: string, field: string, by?: number): Promise<number>;
   /** Delete every document that matches (all of them when `q` is omitted). Resolves how many were deleted. */
   deleteWhere(coll: string, q?: DocQuery): Promise<number>;
@@ -227,4 +233,16 @@ export function cleanDoc(data: DocData): DocData {
   const out = JSON.parse(JSON.stringify(data)) as DocData;
   delete out.id; // the id is the key, never a stored field — `get` adds it back
   return out;
+}
+
+/**
+ * Write many documents of one collection. A transcript chunk becomes hundreds of turn rows; one
+ * round trip each would make a sync take tens of seconds.
+ */
+export async function setMany(docs: DocStore, coll: string, rows: Array<{ id: string; data: DocData }>): Promise<void> {
+  if (!rows.length) return;
+  if (docs.setMany) return docs.setMany(coll, rows);
+  for (let i = 0; i < rows.length; i += 20) {
+    await Promise.all(rows.slice(i, i + 20).map((r) => docs.set(coll, r.id, r.data)));
+  }
 }
