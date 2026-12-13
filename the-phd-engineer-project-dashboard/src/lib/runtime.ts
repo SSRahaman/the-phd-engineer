@@ -3,17 +3,15 @@ import { loadConfig } from "./config";
 import { runtimeMode, type RuntimeMode } from "./mode";
 
 /**
- * Where is this server running — on the owner's own machine, or hosted (Cloud Run)?
+ * Where is this server running — hosted (Cloud Run), or a developer's own `npm run dev`?
  *
- * >>> WHY this is ONE module: the dashboard started life as a local tool that reads the user's
- * disk (index a folder, run git, list ports, start a bench, read ~/.claude). None of that exists
- * on a hosted container — there the SERVER has no project folder at all, and the user's machines
- * push what they see through the device agent (the `phd` CLI). Every place that has to behave
- * differently asks THIS file, so "are we hosted?" has exactly one answer and one definition.
+ * >>> It is the SAME product in both. The server never reads a project folder, runs git or
+ * starts anything on a machine: the user's devices push what they see through the device agent
+ * (the `phd` CLI). The only things that differ by mode are the posture defaults below, and every
+ * place that needs them asks THIS file, so "are we hosted?" has one answer and one definition.
  *
- * >>> RULE: local mode keeps the original behaviour byte-for-byte (SQLite + files on disk, no
- * sign-in, the browser on the same machine is trusted). Hosted mode is the stricter posture:
- * sign-in required, machine-bound routes answer `local_only`, state lives in Firestore + GCS.
+ * >>> RULE: hosted always requires sign-in. Local does not by default (a developer running the
+ * app against the emulator on their own machine) and can be made to with `PHD_AUTH=required`.
  *
  * >>> RESTRICTION: `publicRuntime()` is the ONLY runtime shape allowed to reach the browser.
  * Never add a secret, a path on the server, or a project id of the cloud account to it.
@@ -37,8 +35,6 @@ export function authRequired(): boolean {
 
 export interface PublicRuntime {
   mode: RuntimeMode;
-  /** true when the server runs ON the user's machine (folder pickers, ports, bench, git, indexer work server-side). */
-  localMachine: boolean;
   authRequired: boolean;
   /** backend NAMES only — never a connection detail */
   db: string;
@@ -50,7 +46,6 @@ export function publicRuntime(): PublicRuntime {
   const mode = runtimeMode();
   return {
     mode,
-    localMachine: mode === "local",
     authRequired: authRequired(),
     db: cfg.db.backend,
     objects: cfg.objects.backend,

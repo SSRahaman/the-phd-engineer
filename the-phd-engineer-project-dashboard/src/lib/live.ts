@@ -20,7 +20,7 @@ import { LIVE } from "./store/collections";
  * instance A must reach a browser whose EventSource is held by instance B. When the DocStore
  * supports `watch` (Firestore), `publish` also appends the event to the `live` collection and
  * every instance tails that collection, re-emitting events that originated elsewhere. A
- * single-process install (SQLite) needs none of that — the in-memory fan-out IS the feed.
+ * single process (tests, `PHD_DB_BACKEND=memory`) needs none of that — the in-memory fan-out IS the feed.
  *
  * >>> RULE: `publish()` never throws and never blocks the mutation that called it. A lost live
  * event costs a stale tile until the next refresh; a failed write because the FEED was down
@@ -125,6 +125,7 @@ export function attachLiveRelay(docs: DocStore): void {
         id: String(r.id), ts: String(r.ts), area: r.area as LiveArea,
         projectId: (r.projectId as string | null) ?? null, entityId: (r.entityId as string | null) ?? null,
         action: String(r.action ?? "update"), by: (r.by as string | null) ?? null,
+        text: (r.text as string | null) ?? null,
       });
     }
   });

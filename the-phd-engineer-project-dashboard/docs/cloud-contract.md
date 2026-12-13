@@ -33,43 +33,31 @@ export function runtimeMode(): RuntimeMode;   // "hosted" when PHD_MODE=hosted o
 export function isHosted(): boolean;
 export function authRequired(): boolean;      // hosted → true; local → only when PHD_AUTH=required
 export function publicRuntime(): PublicRuntime; // the ONLY runtime shape allowed to reach the browser
-export interface PublicRuntime {
-  mode: RuntimeMode;
-  /** true when the server runs ON the user's machine (folder pickers, ports, bench, git, indexer work server-side). */
-  localMachine: boolean;
-  authRequired: boolean;
-  db: string;        // backend name
-  objects: string;   // backend name
-}
 ```
 Client side: `src/components/RuntimeProvider.tsx` exports `<RuntimeProvider value>` and
 `useRuntime(): PublicRuntime`. The root layout feeds it from `publicRuntime()`.
 
-**Local mode keeps today's behaviour byte-for-byte** (SQLite + fs objects, no sign-in, same-origin
-UI trust). Hosted mode is the new posture. Nothing may break local mode.
+"local" only means *not on Cloud Run* (a developer's `npm run dev`, the test suite). **It is the
+same product**: same Firestore (usually the emulator), same code paths. There is no local-only
+feature and no route that reads the user's disk — see §10.
 
-Server helper for machine-bound routes (`src/lib/api.ts`):
-```ts
-/** 409 for a route that only works when the server runs on the user's machine. */
-export function localOnly(what: string): Response | null   // returns null in local mode
-```
-Message shape: `{ error: "<what> runs on your own machine, not on the hosted dashboard — use the device agent (the-phd-engineer CLI) or open the dashboard locally.", code: "local_only" }`.
+## 1. Config — environment only (`src/lib/config.ts`)
 
-## 1. Config — env first (`src/lib/config.ts`)
-
-`loadConfig()` = defaults ← `phd.config.json` (if present) ← environment. Env always wins.
+There is no config file and no setup wizard: a container's filesystem is read-only and several
+instances must agree. Deploy-time facts come from the environment; settings a person changes
+while the app runs live in the DocStore collection `settings`.
 
 | env | meaning |
 |---|---|
 | `PHD_MODE` | `local` \| `hosted` (default: hosted iff `K_SERVICE` is set) |
-| `PHD_DB_BACKEND` | `sqlite` \| `firestore` (the Postgres/MySQL adapters are REMOVED — see §8) |
-| `PHD_OBJECTS_BACKEND` | `fs` \| `gcs` |
+| `PHD_DB_BACKEND` | `firestore` (default) \| `memory` (tests / a throw-away trial: data dies with the process) |
+| `PHD_OBJECTS_BACKEND` | `gcs` \| `fs` (default: `gcs` when hosted or a bucket is set, else `fs`) |
 | `PHD_GCP_PROJECT` (fallback `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT`) | GCP project id |
 | `PHD_FIRESTORE_DATABASE` | Firestore database id, default `(default)` |
-| `PHD_GCS_BUCKET` | bucket name (required for gcs) |
 | `PHD_FIRESTORE_PREFIX` | collection-name prefix, default `phd` (tests use a random one for isolation) |
+| `PHD_GCS_BUCKET` | bucket name (required for gcs) |
 | `PHD_GCS_PREFIX` | optional key prefix inside the bucket |
-| `PHD_DATA_DIR` | scratch/data dir (hosted default `/tmp/phd-data`) |
+| `PHD_OBJECTS_DIR`, `PHD_DATA_DIR` | where the `fs` object store / scratch files go (hosted default `/tmp/phd-data`) |
 | `PHD_SECRET` | master secret: vault encryption key + HMAC key derivation. REQUIRED when hosted |
 | `PHD_PUBLIC_URL` | canonical origin, e.g. `https://phd-xyz.a.run.app` (falls back to the request's forwarded origin) |
 | `PHD_SETUP_CODE` | one-time owner-claim code (printed by the deploy script) |
@@ -78,27 +66,38 @@ Message shape: `{ error: "<what> runs on your own machine, not on the hosted das
 | `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` | optional "Continue with GitHub" |
 | `PHD_CRON_SECRET` | bearer the scheduler presents to `/api/cron/*` |
 | `PHD_AUTH` | `required` forces sign-in even in local mode |
-| `FIRESTORE_EMULATOR_HOST`, `STORAGE_EMULATOR_HOST` | honoured by the Google SDKs (tests) |
+| `FIRESTORE_EMULATOR_HOST`, `STORAGE_EMULATOR_HOST` | honoured by the Google SDKs (dev + tests) |
 
-`DbBackend` gains `"firestore"`. In hosted mode `saveConfig()` must not write a file (the image
-is read-only): mutable settings live in the store (DocStore collection `settings`).
+Credentials are Application Default Credentials only (the Cloud Run service account; `gcloud auth
+application-default login` on a laptop). There is no key-file setting.
 
 ## 2. Storage seams (`src/lib/store/`)
 
-### 2.1 `DataStore` (existing, domain-shaped) — unchanged contract, minus flows/structure
-The Firestore adapter is **row-shaped**: one collection per SQL table (`phd_<table>`), one
-document per row, document id = the row's primary key, **fields = the same snake_case columns
-the SQL schema uses**, JSON columns stay JSON **strings** (never native maps — a big dir tree as a
-map would blow Firestore's 40 000 index-entries-per-document limit). Consequences, all intended:
-- `rowMap.ts` converters are reused unchanged;
-- trash snapshots (`Record<table, Row[]>`) restore by re-creating documents with their ids;
-- the raw migration API (`rawTables/rawRead/rawWrite/rawCount`, see `lib/migrate.ts`) works,
-  so a local SQLite workspace can be moved to Firestore.
+### 2.1 `DataStore` (domain-shaped) — one implementation over a row-driver seam
+`RowStore` (`rowStore.ts`) implements all of `DataStore` once, on top of `RowDriver` (`rows.ts`):
+`get / find / write / bump / counter` plus whole-table copy. Drivers: `FirestoreRows`
+(`firestore/rows.ts`, production) and `MemoryRows` (`memoryRows.ts`, tests). **There is no SQL.**
+
+A "table" is a Firestore collection `<prefix>_<table>`; a "row" is a flat document whose fields
+are snake_case columns; the document id is the row's primary key; JSON columns stay JSON
+**strings** (a big dir tree as a native map would blow Firestore's 40 000
+index-entries-per-document limit). Consequences, all intended:
+- `rowMap.ts` converts rows to domain objects for every driver;
+- the driver has no cascades, joins, unique constraints or ordering — `RowStore` does all of it
+  explicitly, in code, ordered so an interrupted operation leaves nothing dangling;
+- a row larger than a document is split by the Firestore driver into byte parts and reassembled
+  on read (`_blobs`), so a multi-megabyte file tree or bin snapshot just works;
+- a missing composite index never errors: the driver answers from memory and records the index
+  it wanted (`missingRowIndexes()`), which the cloud self-check shows;
+- bin snapshots (`Record<table, Row[]>`) restore by re-creating documents with their ids;
+- `rawTables / rawRead / rawWrite / rawCount` copy whole tables — that is how an old local
+  SQLite workspace is imported (`scripts/import-sqlite.mjs`).
 
 ### 2.2 `DocStore` (NEW seam) — `store.docs`
-Every NEW cross-device entity (users, sessions, tokens, devices, Claude sessions, attachments,
-OAuth, settings, live events, git/index snapshots) lives on this small document seam, so it is
-written ONCE instead of once per SQL dialect + once for Firestore.
+Every cross-device entity added for the cloud edition (users, sessions, tokens, devices, Claude
+sessions, attachments, OAuth, settings, live events, git/index snapshots) lives on this small
+document seam: keyed JSON documents, listed by one or two fields. Adapters: Firestore
+(`firestore/docs.ts`) and `MemoryDocStore` (`docsMemory.ts`, tests).
 
 ```ts
 // src/lib/store/docs.ts
@@ -139,8 +138,6 @@ Rules (bind every adapter AND every caller):
 - At most ONE field may carry a non-equality operator, and when `orderBy` is present it must be on
   that same field (or there is no inequality). Timestamps are ISO-8601 strings (sort lexically).
 - A document stays under ~500 KB; big payloads go to the ObjectStore.
-- SQL adapters: one table `docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL,
-  PRIMARY KEY (coll, id))`; `query` loads the partition and filters/sorts/limits in JS (dialect-free).
 - Firestore adapter: `name` → collection `phd_x_<name>`; `name/partition` →
   `phd_x_<name>/<partition>/rows`. Equality filters run server-side. If a query mixes equality
   filters with an inequality/orderBy it tries the native (composite-index) query and, on
@@ -154,8 +151,10 @@ as exported string constants; no string literal collection names anywhere else.
 ```ts
 list(prefix: string, limit?: number): Promise<{ key: string; size: number; updatedAt: string }[]>;
 ```
-Adapters: `FsObjectStore` (existing), `GcsObjectStore` (new, `@google-cloud/storage`, same
-path-guard, ADC credentials, optional `PHD_GCS_PREFIX`).
+Adapters: `GcsObjectStore` (`@google-cloud/storage`, ADC credentials, optional `PHD_GCS_PREFIX`) and
+`FsObjectStore` (dev + tests). Both clean keys through `objectKey.ts`. The bucket's folders are
+declared once in `bucketLayout.ts` (`BUCKET_LAYOUT`, `ensureBucketLayout()`), which the deploy
+step and the cloud self-check both use.
 
 Bucket layout (the "folders" the deploy creates and the app maps):
 
@@ -203,7 +202,7 @@ separate module graph in the same process.
 
 DocStore collections: `users`, `sessions` (web sessions), `tokens` (API keys + device tokens +
 OAuth access/refresh tokens), `invites`, `oauthClients`, `oauthCodes`, `deviceCodes`, `settings`.
-Legacy `api_keys` rows (DataStore.findApiKeyByHash) keep working as scope `write`.
+`api_keys` rows imported from an old local workspace (DataStore.findApiKeyByHash) keep working as scope `write`.
 
 Token formats (raw value shown once, only the SHA-256 is stored):
 `phd_<48 hex>` legacy/API key · `phd_dev_…` device token · `phd_at_…` OAuth access ·
@@ -306,29 +305,48 @@ Routes (all need a principal; POST/PUT/DELETE need `write`):
 - `PATCH /api/claude/sessions/{id}` `{ name?, starred? }` (existing marks) · `DELETE` (drop the synced copy)
 - `PUT /api/claude/files` `{ deviceId, files: [{ kind: "memory"|"skill", project, name, rel, description?, content? }] }`
 
-## 6. Attachments
+## 6. Files — everything that was ever uploaded, in one place
 
-DocStore `attachments` (id = the object's file name under `rich/`):
+The owner must be able to SEE every uploaded file and DELETE what is not needed, per project —
+whether it was pasted into a prompt or a card, dropped into the Drive, or attached to a project.
+
+DocStore `attachments` (id = the object's file name under `rich/`) records pasted/attached files:
 ```ts
 interface Attachment { id: string; key: string; projectId: string | null; name: string; contentType: string; size: number; source: "paste" | "drop" | "pick" | "api" | "claude"; sessionId: string | null; uploadedBy: string; createdAt: string }
 ```
-- `POST /api/uploads?name=&project=&source=` (records the row) · `GET /api/uploads/{key}` (unchanged URL shape)
-- `GET /api/projects/{id}/attachments` → `{ attachments: (Attachment & { refs: { kind: string; id: string; label: string }[] })[], retentionDays, totals }`
-  (`id` may be `_unassigned` for uploads with no project)
-- `DELETE /api/attachments/{id}?force=1` · `PATCH /api/attachments/{id}` `{ projectId }`
-- `POST /api/projects/{id}/attachments/clean` `{ olderThanDays? }` → deletes UNREFERENCED ones
-- Workspace setting `attachmentRetentionDays` (default 14, 0 = never auto-delete)
-- `POST /api/cron/housekeeping` (bearer `PHD_CRON_SECRET`) + an opportunistic once-a-day run.
+- `POST /api/uploads?name=&project=&source=&session=` (stores the bytes, records the row) · `GET /api/uploads/{key}` (unchanged URL shape, so content saved earlier still renders)
+- `GET /api/files?project=<id|_none>&kind=&q=&limit=` — ONE list over all three sources:
+  ```ts
+  interface FileRow { id: string; kind: "attachment" | "asset" | "drive"; name: string; contentType: string; size: number; projectId: string | null; projectName: string | null; url: string; source: string; uploadedBy: string | null; createdAt: string; usedIn: { type: "card" | "note" | "doc" | "memory" | "sop" | "log"; id: string; label: string }[] }
+  ```
+  → `{ files: FileRow[], totals: { count, bytes, unused, unusedBytes }, retentionDays }`
+  (`usedIn` is computed for attachments by scanning rich text for the file's URL; assets and drive files are "used" by existing.)
+- `DELETE /api/files` `{ ids: [{ kind, id }], force? }` → `{ deleted, skipped: [{ id, reason }] }`. An attachment still referenced by content is skipped unless `force`. Assets and drive files go to the bin (restorable); attachments are deleted for good.
+- `PATCH /api/attachments/{id}` `{ projectId }` (file an unassigned upload under a project)
+- `POST /api/files/clean` `{ project?, olderThanDays? }` → deletes attachments that nothing references and that are older than the cut-off.
+- Workspace setting `attachmentRetentionDays` (default 30, 0 = never auto-delete): unreferenced attachments older than this are removed by housekeeping.
+- `POST /api/cron/housekeeping` (bearer `PHD_CRON_SECRET`; Cloud Scheduler calls it daily) + an opportunistic once-a-day run on a request. Also expires bin entries older than the bin retention and purges their objects.
 
-## 7. Agent endpoints (what the device agent / hooks call)
+## 7. Agent endpoints (what the device agent / hooks / MCP call)
 
-- `POST /api/agent/resolve` `{ cwd, deviceId?, remoteUrl? }` → `{ project: { id, ref, name, framework } | null, via }`
+- `POST /api/agent/resolve` `{ cwd, deviceId?, remoteUrl? }` → `{ project: { id, ref, name, framework, frappeApp } | null, via: "link" | "remote" | "path" | null }`
+  (match order: the device's linked paths → the git remote → a stored root path)
+- `POST /api/agent/link` `{ deviceId, projectId, path }` → records `Device.paths[projectId] = path`
 - `GET  /api/agent/briefing?project=<id>&app=&session=&event=` → `{ project, sopHash, text, digest, feedback }`
-  `text` ≤ 9 500 chars (Claude Code caps hook context at 10 000), `digest` ≤ 900 chars.
+  `text` ≤ 9 500 chars (Claude Code caps hook context at 10 000): the SOP in full, then memory,
+  open cards, pending human feedback, connected projects. `digest` ≤ 900 chars: the SOP steps as
+  one-liners, for re-injection on every prompt. `event` ∈ start | compact | prompt | resume.
 - `POST /api/agent/prompt` `{ projectId, sessionId, prompt, deviceId? }` → logs the user's request (actor "you")
-- `PUT  /api/projects/{id}/index` `{ deviceId, index: ProjectIndex }` → saves a device-computed index
-- `PUT  /api/projects/{id}/git/snapshot` `{ deviceId, status, log }` → DocStore `gitSnapshots/<projectId>`
-- `POST /api/mcp` — Streamable-HTTP MCP (JSON-RPC 2.0, stateless). `tools/list`, `tools/call`.
+- `PUT  /api/projects/{id}/index` `{ index: ProjectIndex, deviceId?, deviceName?, root? }` → `{ ok, indexedAt, fileCount, features }` · `GET` → `{ indexed, at, deviceName, fileCount }`
+- `PUT  /api/projects/{id}/git/snapshot` `{ deviceId, deviceName?, at?, repos: GitRepoState[] }` · `GET /api/projects/{id}/git?app=` → `{ repo, devices: [{ deviceId, deviceName, at, repo }] }`
+- `PUT  /api/projects/{id}/facets/{frappe|rust}` `{ deviceId?, deviceName?, data }` · `GET` → `{ facet }`
+  (`GitRepoState`, `FrappeFacet`, `RustFacet`: exact shapes in `src/lib/deviceData.ts`)
+- Cards: `POST /api/cards` `{ projectId | boardId | columnId, lane?, title, body?, kind?, tags?, priority?, app? }` ·
+  `PATCH /api/cards/{id}` edit `{ title?, body?, tags?, kind?, priority?, app? }` or move `{ toColumnId, toPosition, note? }` ·
+  `GET /api/cards/{id}` (with its briefing) · `POST /api/cards/{id}/feedback` `{ note }` · `GET /api/ref/{ref}`
+- `GET /api/projects/{id}/context?app=` — everything at once (project, sop, memory, recentLog, roadmap, boards, `openWork`, connected, git, frappeApps, rust)
+- `POST /api/mcp` — Streamable-HTTP MCP (JSON-RPC 2.0, stateless). `initialize`, `tools/list`, `tools/call`, `ping`.
+  Unauthenticated → `401` + `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
 
 ## 8. Removed for good (product decisions — do not re-introduce, do not leave stubs)
 
@@ -345,10 +363,11 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
    `system/dbReset`), `frappe-preflight`, `FrappeBootstrap`, MCP `phd_serve / phd_serve_status /
    phd_run_status / phd_list_ports / phd_kill_port`.
    KEPT: Frappe *awareness* — per-app scoping (`appRef`), the apps list, app connections.
-5. The Postgres / MySQL / MariaDB adapter (`sqlStore.ts`, `sqlDialect.ts`, `sqlDriver.ts`), the
-   `pg` / `mysql2` dependencies, the SQL-server migration + probe UI, and the never-implemented
-   `mongodb` / `minio` options. Backends are exactly: SQLite + files (local), Firestore + Cloud
-   Storage (hosted). `lib/migrate.ts` becomes the SQLite → Firestore mover.
+5. Every SQL backend: SQLite (`sqlite.ts`, `schema.ts`), Postgres / MySQL / MariaDB (`sqlStore.ts`,
+   `sqlDialect.ts`, `sqlDriver.ts`), the `pg` / `mysql2` dependencies, `phd.config.json`, the setup
+   wizard, the storage / backup settings and the never-implemented `mongodb` / `minio` options.
+   **The database is Firestore; files are in Cloud Storage.** `scripts/import-sqlite.mjs` copies an
+   old local workspace in, once.
 6. Server-written key files: `lib/projectKeyFile.ts`, `/api/projects/{id}/keyfile`, the Overview "Write key
    file to folder" row. A device is connected once with `phd login`; a folder is tied to a project with
    `phd link`. (The agent still READS an existing `tpe-api-key.json` so old setups keep working.)
@@ -361,7 +380,6 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 export type CardKind = "task" | "bug";
 interface Card { …existing…; kind: CardKind | null }
 ```
-- `cards.kind TEXT` (nullable) in the DDL AND in the migrations list.
 - `POST /api/cards` and `PATCH /api/cards/{id}` accept `kind` (`"task" | "bug" | null`); a kind
   change is written to the card's history (`cardEditNote` → "Edited kind").
 - Board UI: a small kind badge on the card (bug = danger tone, task = neutral), a filter
@@ -377,16 +395,20 @@ interface Card { …existing…; kind: CardKind | null }
   (`resolveRef`). `created_at` is preserved. The `project_items` table is left in place, unread.
 - "Open work" everywhere (briefing, project context, home) = cards not in the board's last lane.
 
-## 10. One way to see the user's machine
+## 10. The server never reads the user's machine
 
-The server never needs a project folder to be useful. Facts about a machine (the code index, git
-state, Claude Code sessions, the Frappe apps of a bench, the Rust workspace) are DEVICE DATA:
-- hosted: pushed by the device agent (`phd` CLI / Claude Code hooks) through §5 and §7;
-- local: the server IS a device — it may read the disk directly (existing code) but stores what
-  it finds in the SAME place, so the UI has one code path to render.
-Routes that can only work on the user's machine call `localOnly()`; the UI hides their controls
-when `useRuntime().localMachine` is false and shows where the data comes from instead
-("pushed by <device> 4 min ago").
+The app is hosted; the code is on the user's laptops. Facts about a machine — the code index, git
+state, Claude Code sessions, the Frappe apps of a bench, the Rust workspace — are DEVICE DATA:
+computed there by the device agent (`phd` CLI and the Claude Code hooks it installs) and pushed
+through §5 and §7. The server validates, stores and shows them, always with the device and the
+time ("from laptop · 4 min ago").
+
+- No route opens a project folder, runs `git`, or executes a command. Those routes were deleted.
+- `project.rootPath` is informational. Each device keeps its own path (`Device.paths[projectId]`).
+- Anything that needs the working tree (fetch / pull / push / commit, `bench`, `cargo`) is done by
+  Claude in the terminal it already has; the hooks push a fresh snapshot afterwards.
+- What the server DOES do on the network: pull requests through the forge API with a stored,
+  encrypted credential (`lib/forge.ts`).
 
 ## 11. UI direction (the redesign — details in `ui-spec.md`, same folder)
 

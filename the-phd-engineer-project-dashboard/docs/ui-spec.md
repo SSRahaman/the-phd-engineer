@@ -135,7 +135,7 @@ Sidebar (`--sidebar-w`, surface, right hairline), top to bottom:
 2. Nav groups (labels are quiet, sentence case):
    - (no label) Home `/` · Projects `/projects` · Boards `/boards`
    - Claude: Sessions `/sessions` · Devices `/devices` · Connect `/connect`
-   - Library: Drive `/drive` · Guide `/guide`
+   - Library: Drive `/drive` · Files `/files` · Guide `/guide`
 3. Bottom: Access `/access` (shown when sign-in is on) · Settings `/settings` · Bin `/bin`, then a footer row:
    live indicator (`.dot` + "Live" / "Reconnecting"), theme toggle (icon button), user menu (name → Sign out).
 Active item via `usePathname()`. Abbreviations move INTO Settings. `/claude` becomes `/sessions`.
@@ -178,7 +178,7 @@ Also:
 ## 5. Page patterns
 
 Every page: `<div class="page">` → `PageHeader` → content. Titles are plain nouns: "Home", "Projects",
-"Boards", "Sessions", "Devices", "Connect", "Drive", "Guide", "Access", "Settings", "Bin".
+"Boards", "Sessions", "Devices", "Connect", "Drive", "Files", "Guide", "Access", "Settings", "Bin".
 
 Home (`/`) — what needs attention, not counts:
 1. "Waiting for you" — cards sitting in a UAT lane (title, project, since when) → opens the card.
@@ -207,6 +207,15 @@ Board: lanes are plain columns (sunken track, hairline), cards are `.card` rows:
 meta line: `#ref` · kind badge (Bug = `.badge-danger`, Task = `.badge-neutral`) · priority (text, only when set)
 · app (bench) · tags as `.tag`. No coloured card backgrounds, no left colour bars, no halos, no "CRITICAL".
 The card opens in a `Drawer`.
+
+Files (`/files`, and the project's Files tab pre-filtered to that project) — every uploaded file in one
+list, whatever put it there: pasted into a prompt or a card, dropped into the Drive, attached to a project.
+`GET /api/files?project=&kind=&q=`. Toolbar: project filter, kind filter (All · Pasted · Assets · Drive),
+"Unused only", search. Rows: thumbnail (images) or type icon, name, project, where it is used ("Card #card12",
+or "Not used" in muted), who added it and how (`source`), size, `RelativeTime`. Row checkbox + a bulk bar:
+"Delete N files". Deleting a file that is still used asks once, naming where. A summary line above the
+list: "214 files · 96 MB · 31 unused (12 MB)" and, when a retention is set, "Unused pasted files are removed
+after 30 days" with a link to the setting. An image row opens a `Dialog` preview.
 
 Lists (projects, boards, sessions, devices, keys, attachments): `.list`/`.table` rows by default; a card
 grid only where a thumbnail carries information (Drive grid, assets).
