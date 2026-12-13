@@ -1,0 +1,238 @@
+# The PhD Engineer — UI spec (the redesign)
+
+The owner's words: "fix the UI … improve the UI … remove the AI slop". This file is the single
+definition of how the dashboard looks and reads. Every screen — existing and new — is built to it.
+If a screen needs something this file does not provide, ADD IT TO THE SYSTEM (globals.css +
+`src/components/ui/`), never as a one-off inline style.
+
+## 0. What "AI slop" means here (the things being removed)
+
+Seen in the current UI and banned from now on:
+- Slogans and self-description: "Big-brain dashboard", "The visual memory for your codebase…",
+  "Everything you can configure, grouped by topic. Pick a tab."
+- Promises and placeholders: "arrives in a later pass", "lands in a later pass", "coming soon".
+- Helper sentences that restate the control ("Yours to manage — Claude works this board too…").
+- Indigo/purple-everything, coloured pill chips for plain metadata, a tinted H1.
+- Shadowed rounded cards for every block; cards inside cards.
+- Decoration that moves: hover "lifts", breathing dots, pulsing red halos, twinkles, shimmer.
+- An icon in front of every label; 18 tabs in two wrapped rows; 14 different font sizes.
+- Uppercase letter-spaced micro-labels; "CRITICAL" shouting.
+
+The replacement is a quiet, dense, tool-grade interface: flat surfaces, hairline borders, one
+accent used only for interaction, a 5-step type scale, real hierarchy, short concrete copy.
+
+## 1. Tokens (`src/app/globals.css`, `:root` and `[data-theme="dark"]`)
+
+```css
+:root {
+  --bg: #fafaf9;  --surface: #ffffff;  --sunken: #f2f2f0;  --hover: #ededea;
+  --line: #e6e5e1;  --line-strong: #d3d2cd;
+  --ink: #1b1b19;  --ink-2: #46453f;  --muted: #6f6e68;
+  --accent: #2f5bd3;  --accent-ink: #ffffff;  --accent-soft: #e9eefb;
+  --ok: #1a7f37;  --ok-soft: #e6f4ea;
+  --warn: #8a5a00;  --warn-soft: #fbf1d7;
+  --danger: #c62828;  --danger-soft: #fbe9e7;
+  --radius-sm: 4px;  --radius: 6px;  --radius-lg: 10px;
+  --shadow-pop: 0 10px 30px rgba(0,0,0,.12), 0 1px 3px rgba(0,0,0,.08);
+  --text-xs: .75rem;  --text-sm: .8125rem;  --text-md: .875rem;  --text-lg: 1rem;  --text-xl: 1.25rem;  --text-2xl: 1.5rem;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2rem;
+  --sidebar-w: 232px;  --content-max: 1180px;  --reading-max: 760px;
+}
+[data-theme="dark"] {
+  --bg: #111112;  --surface: #18181a;  --sunken: #202023;  --hover: #26262a;
+  --line: #2a2a2e;  --line-strong: #3b3b41;
+  --ink: #ededeb;  --ink-2: #c5c5c1;  --muted: #909095;
+  --accent: #8aa9ff;  --accent-ink: #0d1226;  --accent-soft: #1c2440;
+  --ok: #3fb950;  --ok-soft: #12261a;  --warn: #d29922;  --warn-soft: #2a2210;  --danger: #f85149;  --danger-soft: #2d1616;
+  --shadow-pop: 0 12px 34px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.4);
+}
+```
+Compatibility aliases kept so untouched code still renders: `--shadow` → `none` (static cards no
+longer cast shadows), `--fg` → `var(--ink)`, `--warning` → `var(--warn)`.
+
+Rules:
+- Colour comes ONLY from tokens. No hex in TSX except user-chosen swatches (brand colour, note
+  colours, the dir-bubble palette). `#d97706`, `#22c55e`, `#16a34a`, `#fff` literals are bugs.
+- The accent is for interaction and selection only: links, the focus indicator, the active nav /
+  tab marker, selected rows. Never for decoration, never as a text colour for headings.
+- A project's `brandColor` appears as a 10px square swatch next to its name — never as text colour.
+- Type: body `--text-md`/400. Weights are 400, 500, 600 only (replace 550 → 500, 650/700 → 600).
+  Sizes are the six tokens only. Page title `--text-xl`/600. Section title `--text-lg`/600.
+  Meta `--text-xs` in `--muted`. Code and refs in `--font-mono` at `--text-sm`.
+- Radius: controls `--radius`, small tags `--radius-sm`, overlays `--radius-lg`. No 12px cards, no pills
+  (the only fully-round things are avatars, status dots and the count bubble on a tab).
+- Shadow: ONLY on things that float (menus, dialogs, drawers, toasts, tooltips).
+- Motion: 120ms opacity/transform on overlays appearing; a spinner; nothing else. No hover
+  translate, no pulse, no shimmer. `prefers-reduced-motion` turns the rest off.
+- Icons: lucide, 16px in nav/buttons, 14px inline. An icon must add recognition — nav items, icon-only
+  buttons (with `aria-label` + Tooltip), status. Not in front of every heading or row.
+- No emoji, no Unicode glyphs as icons (⚠ ↑ ↓ ⌘) — use lucide or the `.kbd` class.
+
+## 2. Classes (globals.css). Existing names keep working; new names are the vocabulary going forward.
+
+Layout: `.page` (max-width `--content-max`, centred, padding `--s-5 --s-6`; ≤ 880px: `--s-4`),
+`.page-narrow` (`--reading-max`), `.stack` (column, gap `--s-4`; `.stack-sm` `--s-2`; `.stack-lg` `--s-5`),
+`.cluster` (row, wrap, centre-aligned, gap `--s-2`), `.spread` (row, space-between, centre-aligned, gap `--s-3`),
+`.grid-cards` (auto-fill minmax(260px,1fr), gap `--s-3`), `.split` (two columns, collapses ≤ 880px).
+
+Surfaces: `.card` (surface, 1px `--line`, `--radius`, NO shadow, no padding), `.panel` (= card + padding `--s-4`),
+`.panel-header` (spread, bottom hairline, padding `--s-3 --s-4`), `.divider`.
+
+Text: `.page-title`, `.section-title`, `.muted`, `.meta` (xs + muted), `.mono`, `.truncate`, `.sr-only`,
+`.link` (accent, underline on hover).
+
+Controls: `.btn` (secondary: surface, 1px `--line-strong`, `--radius`, `--text-sm`/500, height 32px, padding 0 `--s-3`),
+`.btn-primary` (ink background, bg-coloured text) — `.btn-accent` is kept as an alias of `.btn-primary`,
+`.btn-ghost` (no border, hover `--hover`), `.btn-danger` (danger text; solid danger only as the confirm state),
+`.btn-sm` (height 26px, `--text-xs`), `.icon-btn` (32×32, ghost, for icon-only), `.btn[disabled]` 50% opacity.
+Hover = background step only. `:focus-visible` on every interactive element: `outline: 2px solid var(--accent); outline-offset: 2px`.
+
+Fields: `.field` (label above control, gap `--s-1`), `.label` (`--text-sm`/500), `.hint` (`--text-xs` muted),
+`.input` — the house rule stays: inputs are BORDERLESS on `--sunken` and "lift" to `--surface` on focus; the
+lift now also draws `box-shadow: 0 0 0 1px var(--line-strong)` so focus is visible on every background.
+`.input-sm`, `textarea.input`, `.input[aria-invalid="true"]` (danger hairline), `.error-text`.
+No native `<select>` — the house `Dropdown` / `MultiSelect`.
+
+Data: `.list` + `.row` (rows separated by hairlines, padding `--s-3 --s-4`, hover `--hover` when clickable),
+`.table` (plain: header row `--text-xs`/500 muted, hairline rows, no zebra),
+`.badge` (inline, `--radius-sm`, `--text-xs`/500, padding 1px 6px; tones `.badge-neutral` (default, sunken bg),
+`.badge-accent`, `.badge-ok`, `.badge-warn`, `.badge-danger` — soft bg + strong text),
+`.tag` (like badge-neutral but with a 1px line; for user tags), `.chip` kept as an alias of `.tag`,
+`.count` (the small number bubble on a tab), `.dot` (8px status dot; `.dot-ok/.dot-warn/.dot-danger/.dot-muted`),
+`.kbd`, `.code` (inline code), `.empty` (centred column, padding `--s-6`, muted; one sentence + one action).
+
+Navigation: `.tabs` (single row, horizontal scroll on overflow, NEVER wraps) + `.tab` (`--text-sm`/500, muted;
+active = ink + 2px ink underline), `.subtabs` + `.subtab` (segmented: sunken track, active = surface),
+`.nav-item` (sidebar link; active = `--hover` bg + ink + 500), `.nav-group-label` (`--text-xs` muted, not uppercase).
+
+Overlays: `.menu` / `.menu-item` (the existing `.phd-menu*` restyled), `.dialog` (+ `.dialog-backdrop`),
+`.drawer` (right side, 480px, full-width ≤ 880px), `.toast`, `.tip`.
+
+Rich text (`.phd-rich`, `.phd-doc`) keeps its typography; align its sizes to the tokens.
+
+## 3. Components (`src/components/ui/`) — use these, do not re-implement
+
+- `PageHeader({ title, meta?, back?, actions?, children? })` — the ONE page header: optional back link,
+  `.page-title`, a one-line `meta` (muted), actions on the right; children = a tab bar under it.
+- `Tabs({ tabs, value, onChange, param? })` — `.tabs`; with `param` it syncs to the URL (`?tab=x`) so a
+  reload or a shared link lands on the same tab. `SubTabs` — same API, `.subtabs`.
+- `EmptyState({ icon?, title, body?, action? })`.
+- `Badge({ tone, children })`, `StatusDot({ tone, label })`.
+- `Field({ label, hint?, error?, children })`.
+- `Dialog({ open, onClose, title, children, footer })`, `Drawer({ open, onClose, title, children })` — focus
+  trap, Esc closes, backdrop click closes, `aria-modal`.
+- `RelativeTime({ iso })` — "4 min ago", absolute time in `title`; one formatter (`lib/fmt.ts`).
+- `CopyButton({ text, label? })`, `Spinner`, `Kbd`.
+- Existing house components stay and are restyled: `Dropdown`, `MultiSelect`, `ConfirmButton`
+  (two-step destructive), `Tooltip`, `Toaster` (`toast()`), `ProjectPicker`, `AppScope`.
+
+## 4. Shell (`src/app/layout.tsx` + `src/components/AppShell.tsx`)
+
+Sidebar (`--sidebar-w`, surface, right hairline), top to bottom:
+1. Brand: mark + "PhD Engineer" (`--text-md`/600).
+2. Nav groups (labels are quiet, sentence case):
+   - (no label) Home `/` · Projects `/projects` · Boards `/boards`
+   - Claude: Sessions `/sessions` · Devices `/devices` · Connect `/connect`
+   - Library: Drive `/drive` · Guide `/guide`
+3. Bottom: Access `/access` (shown when sign-in is on) · Settings `/settings` · Bin `/bin`, then a footer row:
+   live indicator (`.dot` + "Live" / "Reconnecting"), theme toggle (icon button), user menu (name → Sign out).
+Active item via `usePathname()`. Abbreviations move INTO Settings. `/claude` becomes `/sessions`.
+
+≤ 880px: the sidebar is off-canvas; a 48px top bar shows a menu button, the page title and the live dot.
+The menu button opens the sidebar as a `.drawer` from the left. See §4b for the full phone/tablet rules.
+
+Theme: `data-theme` is set by a tiny inline script in `<head>` BEFORE paint (localStorage `phd-theme`,
+else `prefers-color-scheme`) — no flash of the wrong theme.
+
+## 4b. Phone and tablet (the owner checks the dashboard remotely — this is a first-class target)
+
+Three layouts, driven by width only (no user-agent sniffing). Breakpoints live in globals.css as
+`@media (max-width: 640px)` (phone), `@media (max-width: 1024px)` (tablet and below).
+
+| | phone ≤ 640px | tablet 641–1024px | desktop > 1024px |
+|---|---|---|---|
+| navigation | 48px top bar (menu button, page title, live dot); sidebar is a left drawer | same as phone in portrait (≤ 880px); from 881px a 64px icon rail with tooltips | full sidebar |
+| page padding | `--s-4` | `--s-5` | `--s-5 --s-6` |
+| page header | title on its own line, actions wrap below (primary action full-width) | one line | one line |
+| tab bars | one row, horizontal scroll with edge fade, active tab scrolled into view | same | same |
+| `.split`, `.grid-cards` | one column | two columns | as designed |
+| `.table` | each row becomes a stacked block: first cell is the title, the rest are `label: value` lines | table | table |
+| board | lanes scroll horizontally with scroll-snap, one lane ≈ 86vw; lane picker in the header to jump | lanes ≈ 44vw | lanes share the width |
+| drawer / dialog | full-screen sheet | 480px drawer / centred dialog | same |
+| editors (notes, docs, SOP, prompt) | toolbar scrolls horizontally; editor is full-width; side lists collapse above it | two-pane | two-pane |
+| touch | targets ≥ 40px, row actions always visible (never hover-only), no hover-only tooltips for meaning | same | hover allowed |
+
+Also:
+- `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`, safe-area
+  insets respected by the top bar and bottom sheets (`env(safe-area-inset-*)`).
+- Inputs use `font-size: 16px` on phone so iOS does not zoom the page on focus.
+- Installable: `src/app/manifest.ts` (name, short_name "PhD", `display: "standalone"`, theme/background colour
+  from the tokens, an SVG + PNG icon) so the dashboard can live on a phone's home screen.
+- Nothing may scroll horizontally at 360px except a tab bar, a board, a code block or a wide table inside
+  its own scroller.
+- Every screen is checked at 390×844 (phone), 820×1180 (tablet portrait), 1180×820 (tablet landscape)
+  and 1440×900 (desktop), in light and dark.
+
+## 5. Page patterns
+
+Every page: `<div class="page">` → `PageHeader` → content. Titles are plain nouns: "Home", "Projects",
+"Boards", "Sessions", "Devices", "Connect", "Drive", "Guide", "Access", "Settings", "Bin".
+
+Home (`/`) — what needs attention, not counts:
+1. "Waiting for you" — cards sitting in a UAT lane (title, project, since when) → opens the card.
+2. "Sessions" — Claude Code sessions active in the last 24 h across devices (project, device, last activity).
+3. "Recent activity" — the latest log lines across projects (who, what, project, when).
+4. "Projects" — compact rows: swatch, name, open cards, last activity.
+Each section is a `.panel` with a `.panel-header`; an empty section collapses to one muted line.
+
+Project page (`/projects/[id]`) — ONE row of primary tabs, URL-synced (`?tab=`):
+
+| tab | holds | sub-tabs (`?sub=`) |
+|---|---|---|
+| Overview | repo + setup facts, description, AI philosophy, connected projects, tech stack, key numbers | — |
+| Board | the project's board (cards; filter All / Tasks / Bugs) | — |
+| SOP | the SOP steps, "Copy for Claude" | — |
+| Prompt | the prompt template | — |
+| Sessions | Claude Code sessions of this project across devices | Sessions · Memory & skills |
+| Code | what the index knows | Features · Stack · Directory · Git · Frappe (bench only) · Rust (Rust only) |
+| Knowledge | written context | Memory · Docs · Notes · Roadmap |
+| Files | binary things | Attachments · Assets |
+| Activity | the AI log, live | — |
+
+Header: back link, brand swatch, project name (`.page-title`, ink — NOT brand-coloured), `#ref` in mono muted.
+
+Board: lanes are plain columns (sunken track, hairline), cards are `.card` rows: title (500), then one
+meta line: `#ref` · kind badge (Bug = `.badge-danger`, Task = `.badge-neutral`) · priority (text, only when set)
+· app (bench) · tags as `.tag`. No coloured card backgrounds, no left colour bars, no halos, no "CRITICAL".
+The card opens in a `Drawer`.
+
+Lists (projects, boards, sessions, devices, keys, attachments): `.list`/`.table` rows by default; a card
+grid only where a thumbnail carries information (Drive grid, assets).
+
+Forms: one column, `Field`s, primary action bottom-left, destructive actions separated and two-step.
+
+## 6. Copy
+
+- Sentence case everywhere. Buttons are verbs ("Add card", "Create key", "Copy command").
+- Say what a thing IS or DOES in the fewest words; no adjectives ("powerful", "seamless", "smart",
+  "big-brain"), no exclamation marks, no "simply/just", no talking about the product's roadmap.
+- Helper text only when a consequence is not obvious (destructive, irreversible, security-relevant,
+  or "shown once"); one line, under the control.
+- Empty state = one sentence + one action ("No cards yet." [Add card]).
+- Errors: what happened + what to do next. Never a raw exception string.
+- Times are relative with the absolute time on hover; dates `13 Dec 2026`.
+- Numbers get units and context ("267 files · indexed 4 min ago by macbook").
+- Refs (`#card34`, `#proj1`) are mono, muted, copyable.
+
+## 7. Accessibility + behaviour
+
+- Every interactive element is reachable by Tab, shows `:focus-visible`, and has an accessible name.
+- Colour is never the only signal (a Bug badge says "Bug"; a status dot has a text label).
+- Contrast ≥ 4.5:1 for text (the tokens above satisfy this in both themes).
+- Targets ≥ 32px (≥ 40px on touch widths).
+- Overlays trap focus and restore it on close; Esc closes.
+- Loading: keep the previous content and show a small `Spinner` in the header; skeletons only for
+  first paint of a long list. Never a full-page spinner.
+- A live update must not steal focus, move the scroll position, or clobber a field being edited.

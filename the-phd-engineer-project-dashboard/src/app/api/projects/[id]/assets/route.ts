@@ -1,8 +1,8 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { assetKey } from "@/lib/assetKey";
 import { sanitizeSvg } from "@/lib/sanitize";
-import { recordActivity } from "@/lib/activity";
-import { json, fail, guard } from "@/lib/api";
+import { tell } from "@/lib/live";
+import { json, fail, guard, actorOf } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const MAX = 10 * 1024 * 1024; // 10 MB
@@ -49,6 +49,6 @@ export async function POST(req: Request, ctx: Ctx) {
   await getObjectStore().put(key, data, contentType);
   // id-stable: re-uploading the same app/folder/name updates the existing asset in place.
   const asset = await (await getStore()).upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length, appRef: app });
-  recordActivity({ actor: req.headers.get("authorization") ? "ai" : "you", action: `uploaded asset ${folder}/${name}`, kind: "asset", projectId: id });
+  tell({ by: actorOf(req), text: `uploaded asset ${folder}/${name}`, area: "assets", projectId: id });
   return json(asset, 201);
 }

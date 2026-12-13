@@ -177,34 +177,14 @@ export interface ProjectIndex {
   depGraph: DepGraph;
 }
 
-/** A task or issue on a project. Humans raise them; the AI also creates + resolves them. */
-/** A raised work item's kind: a task, an issue (bug), or an improvement (enhancement). */
-export type ItemKind = "task" | "issue" | "improvement";
-
-export interface ProjectItem {
-  /** For a Frappe bench, the app this belongs to. Null = the project/bench as a whole. */
-  appRef?: string | null;
-  /**
-   * The board lane this work sits in — so a task or bug moves through To do → Working on it →
-   * Testing like a card, and a fetch of ANY lane returns it. Null = the backlog lane.
-   * >>> Resolve it through `lib/boardLanes.laneForItem`, never by hand: it carries no foreign
-   * key (an item must survive a deleted lane), so it can name a lane that is gone.
-   */
-  columnId?: string | null;
-  id: string;
-  /** Human-friendly reference: "task34" / "bug34" / "imp34" — shown as #ref, callable by the AI. */
-  ref: string;
-  projectId: string;
-  kind: ItemKind;
-  status: "open" | "closed" | "resolved";
-  title: string;
-  /** Rich-text (sanitized HTML) body. */
-  body: string | null;
-  /** The module / directory / section the item concerns (from the feature map, or free text). */
-  dirRef: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
+/**
+ * What a card IS. Cards are the only unit of work — there is no separate task or bug list — so
+ * a card says which it is with this tag. Null = untyped (a plain card).
+ * >>> The AI sets it when it files work (`phd_add_card` / `phd_update_card`); a person can change
+ * it on the board. It is a TAG, not a workflow: a bug moves through the same lanes as a task.
+ */
+export type CardKind = "task" | "bug";
+export const CARD_KINDS: readonly CardKind[] = ["task", "bug"];
 /** A durable per-project memory note (the "project cloud memory"). */
 export interface MemoryEntry {
   /** For a Frappe bench, the app this belongs to. Null = the project/bench as a whole. */
@@ -244,7 +224,7 @@ export interface HumanFeedback {
   cardId: string;
   cardTitle: string;
   boardId: string;
-  kind: "move" | "feedback" | "create" | "edit";
+  kind: "move" | "feedback";
   note: string | null;
   createdAt: string;
 }
@@ -369,6 +349,8 @@ export interface Card {
   tags: string[];
   /** Optional priority: "high" | "medium" | "low" | null (none). */
   priority: string | null;
+  /** "task" | "bug" | null — see CardKind. */
+  kind: CardKind | null;
   position: number;
   createdAt: string;
   updatedAt: string;
@@ -380,9 +362,17 @@ export interface Card {
  * no-op PATCH writes no history row. Shared by both store adapters (DRY: one definition of
  * what an "edit" means). Compares only the fields a card edit can touch.
  */
+/** The fields of a card that an edit may change. */
+export type CardPatch = Partial<Pick<Card, "title" | "body" | "tags" | "priority" | "appRef" | "kind">>;
+
+/** A `#ref` resolved to what it names. A card carries where it lives, so a caller can link to it. */
+export type ResolvedRef =
+  | { type: "project"; entity: Project }
+  | { type: "card"; entity: Card; boardId: string | null; projectId: string | null; lane: string | null };
+
 export function cardEditNote(
-  cur: Pick<Card, "title" | "body" | "tags" | "priority" | "appRef">,
-  patch: Partial<Pick<Card, "title" | "body" | "tags" | "priority" | "appRef">>,
+  cur: Pick<Card, "title" | "body" | "tags" | "priority" | "appRef" | "kind">,
+  patch: CardPatch,
 ): string | null {
   const changed: string[] = [];
   if (patch.title !== undefined && patch.title !== cur.title) changed.push("title");
@@ -390,6 +380,7 @@ export function cardEditNote(
   if (patch.tags !== undefined && JSON.stringify(patch.tags) !== JSON.stringify(cur.tags)) changed.push("tags");
   if (patch.priority !== undefined && patch.priority !== cur.priority) changed.push("priority");
   if (patch.appRef !== undefined && (patch.appRef ?? null) !== (cur.appRef ?? null)) changed.push("app");
+  if (patch.kind !== undefined && (patch.kind ?? null) !== (cur.kind ?? null)) changed.push("kind");
   return changed.length ? `Edited ${changed.join(", ")}` : null;
 }
 
@@ -588,33 +579,6 @@ export interface DataStore {
   updateGroup(id: string, patch: Partial<Pick<ProjectGroup, "name" | "description">>): Promise<ProjectGroup | null>;
   deleteGroup(id: string): Promise<void>;
 
-  // project tasks + issues
-  /**
-   * `app` scopes to one app of a Frappe bench; omit for the project's own items.
-   * `allApps` returns EVERY app's items plus the bench's own — the union the board needs,
-   * where the whole backlog is meant to live in one place (each item names its app).
-   */
-  listProjectItems(projectId: string, opts?: { kind?: ItemKind; app?: string | null; allApps?: boolean }): Promise<ProjectItem[]>;
-  /**
-   * One item by its id — the plain lookup `getCard` has always had.
-   * >>> WHY it was added: without it, routes reached for `resolveRef`, which matches on the
-   * human REF ("bug80") and not the id — so `/api/items/{id}` answered 404 for a real id.
-   */
-  getProjectItem(id: string): Promise<ProjectItem | null>;
-  createProjectItem(input: { projectId: string; kind: ItemKind; title: string; body?: string | null; dirRef?: string | null; appRef?: string | null }): Promise<ProjectItem>;
-  setProjectItemStatus(id: string, status: ProjectItem["status"]): Promise<ProjectItem | null>;
-  /**
-   * Re-file an item under a different app of a Frappe bench (null = the bench itself).
-   * >>> WHY an item's app can change, when a note's or a doc's cannot: an item is WORK, and where
-   * work belongs is discovered — a bug reported against "the bench" turns out to live in one app.
-   * It is also raised under whatever scope the tab happened to be showing, so a wrong app is easy
-   * to create and, until this existed, impossible to correct outside SQL. Same rule as a card's.
-   */
-  setProjectItemApp(id: string, appRef: string | null): Promise<ProjectItem | null>;
-  /** Move an item to a board lane (null = back to the backlog). Its status is untouched. */
-  setProjectItemColumn(id: string, columnId: string | null): Promise<ProjectItem | null>;
-  deleteProjectItem(id: string): Promise<void>;
-
   // project cloud memory
   listMemory(projectId: string, app?: string | null): Promise<MemoryEntry[]>;  // live notes only; `app` scopes to one bench app
   listDeletedMemory(projectId: string): Promise<MemoryEntry[]>;    // removed, revivable
@@ -629,8 +593,11 @@ export interface DataStore {
   setRoadmapStatus(id: string, status: RoadmapItem["status"]): Promise<void>;
   deleteRoadmapItem(id: string): Promise<void>;
 
-  // human-friendly refs (#proj7 / #task34 / #bug34) — resolve one to its entity
-  resolveRef(ref: string): Promise<{ type: "project" | ItemKind; entity: Project | ProjectItem } | null>;
+  /*
+    Human-friendly refs — `#proj7` names a project, anything else a card (`#card12`, and the
+    `#task34` / `#bug7` / `#imp3` refs that work carried before it was folded into the board).
+  */
+  resolveRef(ref: string): Promise<ResolvedRef | null>;
 
   // AI/human working log (project-wise, timestamped, session-stamped)
   listLog(projectId: string, limit?: number): Promise<LogEntry[]>;
@@ -735,7 +702,7 @@ export interface DataStore {
   renameColumn(id: string, title: string): Promise<void>;
   deleteColumn(id: string): Promise<void>;
 
-  createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[]; appRef?: string | null; by?: string }): Promise<Card>;
+  createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[]; appRef?: string | null; kind?: CardKind | null; priority?: string | null; by?: string }): Promise<Card>;
   getCard(id: string): Promise<Card | null>;
   /**
    * >>> A card's `appRef` IS patchable, unlike every other app-scoped entity (an item's, a note's
@@ -744,7 +711,7 @@ export interface DataStore {
    * only be set at creation, an existing board could never be categorised at all. The change lands
    * in the card's history like any other edit.
    */
-  updateCard(id: string, patch: Partial<Pick<Card, "title" | "body" | "tags" | "priority" | "appRef">>, by?: string): Promise<Card | null>;
+  updateCard(id: string, patch: CardPatch, by?: string): Promise<Card | null>;
   /**
    * Move a card to a column at a position — the drag-and-drop primitive.
    * A cross-column move records a 'move' history row (its purpose/remarks + who).

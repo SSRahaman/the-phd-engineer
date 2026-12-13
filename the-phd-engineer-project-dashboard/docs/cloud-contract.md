@@ -1,0 +1,397 @@
+# The PhD Engineer — cloud edition: implementation contract
+
+This is the shared contract every implementer works from. It is deliberately precise about
+**seams** (interfaces, routes, collection names, env vars) and deliberately silent about
+internals. If something here conflicts with the code you find, STOP and report it — do not
+invent a second convention.
+
+Repo: `/home/user/the-phd-engineer`
+- dashboard (Next.js 16, React 19, TS strict): `the-phd-engineer-project-dashboard/`  (called DASH)
+- skill / CLI / MCP package (plain Node ESM, zero deps): `the-phd-engineer/`            (called SKILL)
+
+House rules that are NOT optional (they are this project's own SOP):
+- Match the surrounding code: same naming, same comment idiom (`>>> WHY / RULE / RESTRICTION`
+  comments at load-bearing spots — write them as you go), same file layout, same UI language
+  (tokens + `.card/.btn/.input/.chip/.muted`, lucide icons, the house `Dropdown`, `toast()`,
+  `ConfirmButton`, borderless inputs, no native `<select>`, no emoji in UI chrome).
+- `lib/*` is server-only (`import "server-only"`); route handlers validate every body and
+  return `json()` / `fail()` from `@/lib/api`.
+- Never log or return a secret. Hash what only needs verifying; encrypt (lib/secret.ts) what
+  must be recovered.
+- Every folder you add gets a `README.md`; update the README of every folder you change.
+- TypeScript must pass `npx tsc --noEmit`; tests `npm test`; do not weaken either.
+- A verification build must not use `.next` if a dev server may be running: use
+  `PHD_BUILD_DIR=.next-verify-<yourname> npx next build` and delete the folder afterwards.
+
+---------------------------------------------------------------------------------------------
+
+## 0. Runtime modes — `src/lib/runtime.ts`
+
+```ts
+export type RuntimeMode = "local" | "hosted";
+export function runtimeMode(): RuntimeMode;   // "hosted" when PHD_MODE=hosted or K_SERVICE is set; PHD_MODE=local forces local
+export function isHosted(): boolean;
+export function authRequired(): boolean;      // hosted → true; local → only when PHD_AUTH=required
+export function publicRuntime(): PublicRuntime; // the ONLY runtime shape allowed to reach the browser
+export interface PublicRuntime {
+  mode: RuntimeMode;
+  /** true when the server runs ON the user's machine (folder pickers, ports, bench, git, indexer work server-side). */
+  localMachine: boolean;
+  authRequired: boolean;
+  db: string;        // backend name
+  objects: string;   // backend name
+}
+```
+Client side: `src/components/RuntimeProvider.tsx` exports `<RuntimeProvider value>` and
+`useRuntime(): PublicRuntime`. The root layout feeds it from `publicRuntime()`.
+
+**Local mode keeps today's behaviour byte-for-byte** (SQLite + fs objects, no sign-in, same-origin
+UI trust). Hosted mode is the new posture. Nothing may break local mode.
+
+Server helper for machine-bound routes (`src/lib/api.ts`):
+```ts
+/** 409 for a route that only works when the server runs on the user's machine. */
+export function localOnly(what: string): Response | null   // returns null in local mode
+```
+Message shape: `{ error: "<what> runs on your own machine, not on the hosted dashboard — use the device agent (the-phd-engineer CLI) or open the dashboard locally.", code: "local_only" }`.
+
+## 1. Config — env first (`src/lib/config.ts`)
+
+`loadConfig()` = defaults ← `phd.config.json` (if present) ← environment. Env always wins.
+
+| env | meaning |
+|---|---|
+| `PHD_MODE` | `local` \| `hosted` (default: hosted iff `K_SERVICE` is set) |
+| `PHD_DB_BACKEND` | `sqlite` \| `firestore` (the Postgres/MySQL adapters are REMOVED — see §8) |
+| `PHD_OBJECTS_BACKEND` | `fs` \| `gcs` |
+| `PHD_GCP_PROJECT` (fallback `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT`) | GCP project id |
+| `PHD_FIRESTORE_DATABASE` | Firestore database id, default `(default)` |
+| `PHD_GCS_BUCKET` | bucket name (required for gcs) |
+| `PHD_FIRESTORE_PREFIX` | collection-name prefix, default `phd` (tests use a random one for isolation) |
+| `PHD_GCS_PREFIX` | optional key prefix inside the bucket |
+| `PHD_DATA_DIR` | scratch/data dir (hosted default `/tmp/phd-data`) |
+| `PHD_SECRET` | master secret: vault encryption key + HMAC key derivation. REQUIRED when hosted |
+| `PHD_PUBLIC_URL` | canonical origin, e.g. `https://phd-xyz.a.run.app` (falls back to the request's forwarded origin) |
+| `PHD_SETUP_CODE` | one-time owner-claim code (printed by the deploy script) |
+| `PHD_ALLOWED_EMAILS` | optional comma list of emails allowed to sign in with OAuth |
+| `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | optional "Continue with Google" |
+| `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` | optional "Continue with GitHub" |
+| `PHD_CRON_SECRET` | bearer the scheduler presents to `/api/cron/*` |
+| `PHD_AUTH` | `required` forces sign-in even in local mode |
+| `FIRESTORE_EMULATOR_HOST`, `STORAGE_EMULATOR_HOST` | honoured by the Google SDKs (tests) |
+
+`DbBackend` gains `"firestore"`. In hosted mode `saveConfig()` must not write a file (the image
+is read-only): mutable settings live in the store (DocStore collection `settings`).
+
+## 2. Storage seams (`src/lib/store/`)
+
+### 2.1 `DataStore` (existing, domain-shaped) — unchanged contract, minus flows/structure
+The Firestore adapter is **row-shaped**: one collection per SQL table (`phd_<table>`), one
+document per row, document id = the row's primary key, **fields = the same snake_case columns
+the SQL schema uses**, JSON columns stay JSON **strings** (never native maps — a big dir tree as a
+map would blow Firestore's 40 000 index-entries-per-document limit). Consequences, all intended:
+- `rowMap.ts` converters are reused unchanged;
+- trash snapshots (`Record<table, Row[]>`) restore by re-creating documents with their ids;
+- the raw migration API (`rawTables/rawRead/rawWrite/rawCount`, see `lib/migrate.ts`) works,
+  so a local SQLite workspace can be moved to Firestore.
+
+### 2.2 `DocStore` (NEW seam) — `store.docs`
+Every NEW cross-device entity (users, sessions, tokens, devices, Claude sessions, attachments,
+OAuth, settings, live events, git/index snapshots) lives on this small document seam, so it is
+written ONCE instead of once per SQL dialect + once for Firestore.
+
+```ts
+// src/lib/store/docs.ts
+export type DocValue = string | number | boolean | null;
+export type DocOp = "==" | "<" | "<=" | ">" | ">=";
+export interface DocQuery {
+  where?: Array<[field: string, op: DocOp, value: DocValue]>;
+  orderBy?: [field: string, dir: "asc" | "desc"];
+  limit?: number;
+}
+export type DocRow<T> = T & { id: string };
+export interface DocStore {
+  get<T = Record<string, unknown>>(coll: string, id: string): Promise<DocRow<T> | null>;
+  /** Create or fully replace. */
+  set(coll: string, id: string, data: Record<string, unknown>): Promise<void>;
+  /** Create ONLY if absent — atomic. false (nothing written) when it already exists. */
+  create(coll: string, id: string, data: Record<string, unknown>): Promise<boolean>;
+  /** Shallow-merge top-level fields into an EXISTING doc. false when it does not exist. */
+  patch(coll: string, id: string, data: Record<string, unknown>): Promise<boolean>;
+  delete(coll: string, id: string): Promise<void>;
+  query<T = Record<string, unknown>>(coll: string, q?: DocQuery): Promise<DocRow<T>[]>;
+  /** Atomically add `by` (default 1) to a numeric field, creating doc/field at 0. Returns the new value. */
+  increment(coll: string, id: string, field: string, by?: number): Promise<number>;
+  /** Delete every doc that matches. Returns how many. */
+  deleteWhere(coll: string, q?: DocQuery): Promise<number>;
+  /** OPTIONAL (Firestore only): push-style listener for docs whose `field` > `after`. Returns unsubscribe. */
+  watch?(coll: string, field: string, after: DocValue, onDocs: (docs: DocRow<Record<string, unknown>>[]) => void): () => void;
+}
+```
+Rules (bind every adapter AND every caller):
+- `coll` grammar: `name` or `name/partition` — `name` matches `/^[a-z][A-Za-z0-9]*$/`, `partition`
+  matches `/^[A-Za-z0-9._-]{1,200}$/`. A partitioned collection is how a caller keeps a list small
+  and ordered without a composite index (e.g. `claudeTurns/<sessionId>`).
+- `id` matches `/^[A-Za-z0-9._-]{1,200}$/`.
+- Documents are plain JSON. Only TOP-LEVEL scalar fields may be used in `where`/`orderBy`.
+  Callers always write explicit `null` (never omit a filterable field): `["x","==",null]` matches
+  explicit nulls only.
+- At most ONE field may carry a non-equality operator, and when `orderBy` is present it must be on
+  that same field (or there is no inequality). Timestamps are ISO-8601 strings (sort lexically).
+- A document stays under ~500 KB; big payloads go to the ObjectStore.
+- SQL adapters: one table `docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL,
+  PRIMARY KEY (coll, id))`; `query` loads the partition and filters/sorts/limits in JS (dialect-free).
+- Firestore adapter: `name` → collection `phd_x_<name>`; `name/partition` →
+  `phd_x_<name>/<partition>/rows`. Equality filters run server-side. If a query mixes equality
+  filters with an inequality/orderBy it tries the native (composite-index) query and, on
+  `FAILED_PRECONDITION` (index missing or still building), falls back to equality-only +
+  in-memory sort/limit, logging the index it wanted ONCE. The app must never 500 for want of an index.
+
+Collection registry (name → partition → purpose) lives in `src/lib/store/collections.ts`
+as exported string constants; no string literal collection names anywhere else.
+
+### 2.3 `ObjectStore` — gains `list`
+```ts
+list(prefix: string, limit?: number): Promise<{ key: string; size: number; updatedAt: string }[]>;
+```
+Adapters: `FsObjectStore` (existing), `GcsObjectStore` (new, `@google-cloud/storage`, same
+path-guard, ADC credentials, optional `PHD_GCS_PREFIX`).
+
+Bucket layout (the "folders" the deploy creates and the app maps):
+
+| prefix | holds |
+|---|---|
+| `rich/` | files pasted / attached into prompts and rich text |
+| `assets/<projectId>/…` | project assets (logo, icons, images) |
+| `drive/` | the workspace Drive's file bytes |
+| `claude/sessions/<sessionId>/` | raw Claude Code transcript parts (JSONL) |
+| `claude/files/<deviceId>/` | synced `.claude` memory files |
+| `exports/` | generated exports (docx, backups) |
+| `backups/` | workspace backups |
+
+## 3. Auth (hosted, or local with `PHD_AUTH=required`)
+
+Layers:
+1. `src/proxy.ts` — runs on EVERY request (Node runtime). When `authRequired()`:
+   authenticates the request (session cookie OR `Authorization: Bearer`), rejects/redirects the
+   unauthenticated, enforces CSRF for cookie-authenticated non-GET requests, strips any
+   client-supplied `x-phd-principal` header and sets a freshly SIGNED one for the handlers.
+   Public (no auth): `/login`, `/setup`, `/_next/*`, static files, `/api/health`,
+   `/api/auth/*`, `/api/oauth/*`, `/.well-known/*`, `/api/cron/*` (own secret), `/api/mcp`
+   answers 401 + `WWW-Authenticate` itself.
+2. `guard(req, need = "write")` in `lib/api.ts` — in auth mode reads + verifies the signed
+   principal header and checks the scope; in open local mode behaves exactly as today.
+   Admin-only routes call `guard(req, "admin")`.
+3. Page/server components may call `currentPrincipal()` (`lib/auth/principal.ts`).
+
+```ts
+export type Scope = "read" | "write" | "admin";       // admin ⊃ write ⊃ read
+export interface Principal {
+  kind: "user" | "token" | "local";
+  userId: string | null;
+  name: string;
+  email: string | null;
+  role: "owner" | "member" | null;
+  scopes: Scope[];
+  tokenId: string | null;
+  deviceId: string | null;
+}
+```
+Singletons that must be shared between the proxy bundle and the route bundles (stores, caches,
+the live bus) hang off `globalThis` (`globalThis.__phd…`) — the proxy can be compiled as a
+separate module graph in the same process.
+
+DocStore collections: `users`, `sessions` (web sessions), `tokens` (API keys + device tokens +
+OAuth access/refresh tokens), `invites`, `oauthClients`, `oauthCodes`, `deviceCodes`, `settings`.
+Legacy `api_keys` rows (DataStore.findApiKeyByHash) keep working as scope `write`.
+
+Token formats (raw value shown once, only the SHA-256 is stored):
+`phd_<48 hex>` legacy/API key · `phd_dev_…` device token · `phd_at_…` OAuth access ·
+`phd_rt_…` OAuth refresh. Session cookie: `phd_session` (HttpOnly, SameSite=Lax, Secure when https).
+
+### 3.1 Auth data (DocStore) — exact shapes
+
+```ts
+// USERS — id = "u_" + nanoid(12)
+interface UserDoc { email: string /* lower-case */; name: string; role: "owner" | "member"; passwordHash: string | null /* "scrypt$N$r$p$<salt b64url>$<hash b64url>" */; googleSub: string | null; githubId: string | null; disabled: boolean; createdAt: string; lastLoginAt: string | null }
+// SESSIONS — id = sha256hex(cookie value). Cookie `phd_session` = 32 random bytes, base64url.
+interface SessionDoc { sid: string /* public id, nanoid */; userId: string; createdAt: string; lastSeenAt: string; expiresAt: string; expireAt: string; userAgent: string | null; ip: string | null }
+// TOKENS — id = sha256hex(raw token)
+interface TokenDoc { tid: string /* public id */; kind: "api" | "device" | "oauth_access" | "oauth_refresh"; name: string; prefix: string /* first 12 chars of the raw token */; userId: string | null; scopes: string /* "read" | "read,write" | "read,write,admin" */; projectId: string | null; deviceId: string | null; clientId: string | null; createdAt: string; lastUsedAt: string | null; expiresAt: string | null; expireAt?: string; revokedAt: string | null }
+// INVITES — id = sha256hex(lower email).slice(0, 40)
+interface InviteDoc { email: string; role: "owner" | "member"; invitedBy: string; createdAt: string; expiresAt: string; expireAt: string }
+// OAUTH_CLIENTS — id = client_id ("phdc_" + nanoid)
+interface OAuthClientDoc { name: string; redirectUris: string[]; createdAt: string; lastUsedAt: string | null; createdIp: string | null }
+// OAUTH_CODES — id = sha256hex(code); DEVICE_CODES — id = sha256hex(device_code), also findable by `userCode`
+```
+Raw token formats: `phd_<48 hex>` API key · `phd_dev_<48 hex>` device token (1 year, revocable) ·
+`phd_at_<48 hex>` OAuth access (1 h) · `phd_rt_<48 hex>` OAuth refresh (60 days, rotated on use).
+A user principal: role owner → scopes read,write,admin; member → read,write. A token can never
+hold more than its user holds. Tokens cannot mint tokens: every `/api/access/*` mutation and the
+OAuth consent need `principal.kind === "user"` (a browser session).
+
+`authenticateRequest` caches a credential lookup for 30 s (globalThis Map, ≤ 5000 entries) — so a
+revocation takes effect within 30 s on every instance; revoking in THIS instance evicts immediately.
+`lastUsedAt` / `lastSeenAt` are written at most once per 10 min per credential.
+
+### 3.2 Auth routes
+
+Public (`/api/auth/*`, each does its own checks; cookie-setting POSTs verify `csrfOk`):
+- `GET  /api/auth/state` → `{ authRequired, claimed, setupCodeRequired, providers: { password: true, google, github }, user: { id, name, email, role } | null }`
+- `POST /api/auth/setup` `{ setupCode?, name, email, password }` — only while NO user exists; hosted requires `PHD_SETUP_CODE` to match (constant-time). Creates the owner and signs in.
+- `POST /api/auth/login` `{ email, password }` → sets the cookie. Throttled (8 failures / 15 min per email+ip → 429 with `Retry-After`). Same error text for "no such user" and "wrong password".
+- `POST /api/auth/logout`
+- `GET  /api/auth/{google|github}/start?next=` → 302 to the provider (state + PKCE verifier in a short-lived signed, HttpOnly cookie)
+- `GET  /api/auth/{google|github}/callback` → accepts the sign-in when (a) a user with that VERIFIED email exists (links the provider id), or (b) an invite for it exists, or (c) `PHD_ALLOWED_EMAILS` lists it (creates a member), or (d) no user exists yet and the flow was started from `/setup` with a valid setup code (creates the owner). Otherwise `/login?error=not_invited`.
+- `GET  /api/auth/me` → `{ user, scopes }` or 401
+
+Private (`/api/access/*` — the Access portal's API):
+- `GET /api/access/tokens[?all=1]` → `{ tokens: PublicToken[] }` (own; `all=1` needs admin). Legacy `api_keys` rows are listed too (`legacy: true`).
+- `POST /api/access/tokens` `{ name, scope: "read" | "write" | "admin", projectId?, expiresInDays? }` → `{ token: PublicToken, secret }` (secret shown once)
+- `DELETE /api/access/tokens/{tid}` (revoke; own or admin)
+- `GET /api/access/sessions` · `DELETE /api/access/sessions/{sid}` · `DELETE /api/access/sessions` (sign out everywhere else)
+- `GET /api/access/clients` (apps connected by OAuth, with their live token counts) · `DELETE /api/access/clients/{clientId}` (revokes its tokens)
+- `GET /api/access/users` · `PATCH /api/access/users/{id}` `{ role?, disabled?, name? }` · `DELETE /api/access/users/{id}` (admin; the last owner cannot be demoted, disabled or deleted)
+- `GET /api/access/invites` · `POST /api/access/invites` `{ email, role }` · `DELETE /api/access/invites/{id}` (admin)
+- `PUT /api/access/password` `{ current?, next }` (min 10 chars)
+- `GET /api/access/audit?limit=` (admin)
+`PublicToken = { tid, kind, name, prefix, scopes: Scope[], projectId, deviceId, clientId, userId, userName, createdAt, lastUsedAt, expiresAt, legacy? }`
+
+OAuth 2.1 authorization server (for MCP clients and the CLI):
+- `GET /.well-known/oauth-protected-resource` (and `…/oauth-protected-resource/api/mcp`) → `{ resource: "<origin>/api/mcp", authorization_servers: ["<origin>"], bearer_methods_supported: ["header"], scopes_supported: ["read","write"] }`
+- `GET /.well-known/oauth-authorization-server` → issuer `<origin>`, `authorization_endpoint: <origin>/oauth/authorize`, `token_endpoint: <origin>/api/oauth/token`, `registration_endpoint: <origin>/api/oauth/register`, `device_authorization_endpoint: <origin>/api/oauth/device/code`, `revocation_endpoint: <origin>/api/oauth/revoke`, `response_types_supported: ["code"]`, `grant_types_supported: ["authorization_code","refresh_token","urn:ietf:params:oauth:grant-type:device_code"]`, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`
+- `POST /api/oauth/register` (RFC 7591; public, throttled) — public clients only; every redirect URI must be `https://…` or loopback `http://localhost|127.0.0.1|[::1][:port]/…`
+- `/oauth/authorize` — a PAGE behind sign-in (consent: client name, redirect host, scopes). It calls
+  `POST /api/access/oauth/decision` `{ client_id, redirect_uri, state?, scope, code_challenge, code_challenge_method: "S256", resource?, approve }` → `{ redirect }`
+- `POST /api/oauth/token` — `authorization_code` (+ `code_verifier`, exact `redirect_uri`, one-time code, 60 s), `refresh_token` (rotation; reuse of a rotated token revokes the family), `urn:ietf:params:oauth:grant-type:device_code`. Form-encoded or JSON.
+- `POST /api/oauth/revoke`
+- `POST /api/oauth/device/code` `{ client_name?, scope? }` → `{ device_code, user_code /* "ABCD-EFGH" */, verification_uri: "<origin>/activate", verification_uri_complete, expires_in: 900, interval: 5 }`
+- `/activate` — a PAGE behind sign-in: enter/confirm the user code, see what is asking, approve → `POST /api/access/device/decision` `{ user_code, approve, name? }`. The CLI's next poll of `/api/oauth/token` returns `{ access_token: "phd_dev_…", token_type: "Bearer", scope }`.
+
+## 4. Live change feed
+
+```ts
+// src/lib/live.ts
+export interface LiveEvent { id: string; ts: string; area: LiveArea; projectId: string | null; entityId: string | null; action: string; by: string | null }
+export type LiveArea = "projects" | "boards" | "cards" | "items" | "memory" | "roadmap" | "log" | "sop" | "notes" | "docs" | "assets" | "drive" | "trash" | "claude" | "attachments" | "devices" | "access" | "git" | "settings";
+export function publish(ev: Omit<LiveEvent, "id" | "ts">): void;   // fire-and-forget, never throws
+export function subscribe(fn: (ev: LiveEvent) => void): () => void;
+```
+- `getStore()` returns the DataStore wrapped so every successful mutating call publishes one event.
+- Firestore backend: events are also written to DocStore `live` (with `expireAt` for a TTL policy)
+  and each instance holds one `watch` listener, so a change on instance A reaches SSE clients on B.
+- `GET /api/live` — SSE (`event: change`, JSON data; heartbeat comment every 25 s; server closes
+  after ~10 min; the client reconnects, and disconnects while the tab is hidden).
+- Client: `src/lib/useLive.ts` → `useLive({ areas?, projectId? }, cb)`; one shared EventSource per tab.
+
+## 5. Devices + Claude Code session sync
+
+DocStore: `devices`, `claudeSessions`, `claudeTurns/<sessionId>`, `claudeParts/<sessionId>`,
+`claudeFiles/<deviceId>`. Raw transcript bytes: ObjectStore `claude/sessions/<sessionId>/<part>.jsonl`.
+
+```ts
+interface Device { id: string; name: string; hostname: string | null; platform: string | null; userId: string | null; tokenId: string | null; agentVersion: string | null; createdAt: string; lastSeenAt: string; paths: Record<string /*projectId*/, string> }
+interface ClaudeSession { id: string /* Claude's session uuid */; projectId: string | null; deviceId: string | null; deviceName: string | null; devices: string[]; cwd: string | null; gitBranch: string | null; title: string | null; model: string | null; startedAt: string; lastActivityAt: string; status: "active" | "idle" | "ended"; turnCount: number; lineCount: number; byteCount: number; parts: number }
+interface ClaudeTurn { seq: number; role: "user" | "assistant"; text: string; tools: string[]; ts: string | null; uuid: string | null; attachments: string[] }
+```
+Routes (all need a principal; POST/PUT/DELETE need `write`):
+- `POST /api/devices` `{ id?, name, hostname, platform, agentVersion }` → Device (upsert by id; binds the calling token)
+- `GET /api/devices` · `PATCH /api/devices/{id}` `{ name?, paths? }` · `DELETE /api/devices/{id}`
+- `POST /api/claude/sync` `{ deviceId, sessionId, cwd, projectId?, gitBranch?, model?, offset, chunk, event? }`
+  `chunk` = whole JSONL lines, ≤ 4 MB. `offset` = byte offset of the chunk in the source transcript.
+  If `offset !== session.byteCount` → `409 { expectedOffset }` (idempotent + resumable).
+  → `{ ok: true, byteCount, turnCount, projectId }`
+- `GET /api/claude/sessions?project=&device=&q=&limit=` · `GET /api/claude/sessions/{id}`
+- `GET /api/claude/sessions/{id}/turns?after=<seq>&limit=` · `GET /api/claude/sessions/{id}/raw` (full JSONL)
+- `PATCH /api/claude/sessions/{id}` `{ name?, starred? }` (existing marks) · `DELETE` (drop the synced copy)
+- `PUT /api/claude/files` `{ deviceId, files: [{ kind: "memory"|"skill", project, name, rel, description?, content? }] }`
+
+## 6. Attachments
+
+DocStore `attachments` (id = the object's file name under `rich/`):
+```ts
+interface Attachment { id: string; key: string; projectId: string | null; name: string; contentType: string; size: number; source: "paste" | "drop" | "pick" | "api" | "claude"; sessionId: string | null; uploadedBy: string; createdAt: string }
+```
+- `POST /api/uploads?name=&project=&source=` (records the row) · `GET /api/uploads/{key}` (unchanged URL shape)
+- `GET /api/projects/{id}/attachments` → `{ attachments: (Attachment & { refs: { kind: string; id: string; label: string }[] })[], retentionDays, totals }`
+  (`id` may be `_unassigned` for uploads with no project)
+- `DELETE /api/attachments/{id}?force=1` · `PATCH /api/attachments/{id}` `{ projectId }`
+- `POST /api/projects/{id}/attachments/clean` `{ olderThanDays? }` → deletes UNREFERENCED ones
+- Workspace setting `attachmentRetentionDays` (default 14, 0 = never auto-delete)
+- `POST /api/cron/housekeeping` (bearer `PHD_CRON_SECRET`) + an opportunistic once-a-day run.
+
+## 7. Agent endpoints (what the device agent / hooks call)
+
+- `POST /api/agent/resolve` `{ cwd, deviceId?, remoteUrl? }` → `{ project: { id, ref, name, framework } | null, via }`
+- `GET  /api/agent/briefing?project=<id>&app=&session=&event=` → `{ project, sopHash, text, digest, feedback }`
+  `text` ≤ 9 500 chars (Claude Code caps hook context at 10 000), `digest` ≤ 900 chars.
+- `POST /api/agent/prompt` `{ projectId, sessionId, prompt, deviceId? }` → logs the user's request (actor "you")
+- `PUT  /api/projects/{id}/index` `{ deviceId, index: ProjectIndex }` → saves a device-computed index
+- `PUT  /api/projects/{id}/git/snapshot` `{ deviceId, status, log }` → DocStore `gitSnapshots/<projectId>`
+- `POST /api/mcp` — Streamable-HTTP MCP (JSON-RPC 2.0, stateless). `tools/list`, `tools/call`.
+
+## 8. Removed for good (product decisions — do not re-introduce, do not leave stubs)
+
+1. Mind-map / flows (pages, canvas, routes, store methods, MCP tools, `flows` table usage, `depFlowId`).
+2. Project "Structure" tab (`structure`, `/structure` route, `phd_set_structure`).
+3. The dedicated Tasks & Issues section: `ProjectItem` (task / issue / improvement), the project
+   "Tasks & Issues" tab, `/work`, `/raise`, `/api/items*`, `/api/projects/{id}/items`, `/api/all-work`,
+   the items mirrored onto boards, MCP `phd_list_items / phd_raise_item / phd_set_item_status /
+   phd_set_item_app / phd_move_item`. **Board cards are the only unit of work.** A card carries
+   `kind: "task" | "bug" | null` (see §9). Existing items are MIGRATED onto cards, never dropped.
+4. Machine-control panels (they cannot exist on a hosted server and were remote command execution):
+   `/ports` + kill-port, the bench command runner and dev-server supervisor (`RunJob`, `BenchServer`,
+   `commandJob`, `benchProcess`, `/run`, `/serve`), bench DB credentials (`db-creds`, `DbRootResetHelp`,
+   `system/dbReset`), `frappe-preflight`, `FrappeBootstrap`, MCP `phd_serve / phd_serve_status /
+   phd_run_status / phd_list_ports / phd_kill_port`.
+   KEPT: Frappe *awareness* — per-app scoping (`appRef`), the apps list, app connections.
+5. The Postgres / MySQL / MariaDB adapter (`sqlStore.ts`, `sqlDialect.ts`, `sqlDriver.ts`), the
+   `pg` / `mysql2` dependencies, the SQL-server migration + probe UI, and the never-implemented
+   `mongodb` / `minio` options. Backends are exactly: SQLite + files (local), Firestore + Cloud
+   Storage (hosted). `lib/migrate.ts` becomes the SQLite → Firestore mover.
+6. Server-written key files: `lib/projectKeyFile.ts`, `/api/projects/{id}/keyfile`, the Overview "Write key
+   file to folder" row. A device is connected once with `phd login`; a folder is tied to a project with
+   `phd link`. (The agent still READS an existing `tpe-api-key.json` so old setups keep working.)
+7. Dead code: `/keys` page + `/api/keys*` + `KeysManager` (→ the Access portal), `ActivityBell` + `/api/activity` + `lib/activity.ts`
+   (→ the live feed), `config.checkApiToken`, the `mcp` npm script.
+
+## 9. Cards are the only unit of work
+
+```ts
+export type CardKind = "task" | "bug";
+interface Card { …existing…; kind: CardKind | null }
+```
+- `cards.kind TEXT` (nullable) in the DDL AND in the migrations list.
+- `POST /api/cards` and `PATCH /api/cards/{id}` accept `kind` (`"task" | "bug" | null`); a kind
+  change is written to the card's history (`cardEditNote` → "Edited kind").
+- Board UI: a small kind badge on the card (bug = danger tone, task = neutral), a filter
+  (All / Tasks / Bugs), kind picker in the card drawer and in "add card".
+- MCP: `phd_add_card` takes `kind`; `phd_update_card` (new) can set `kind`, `title`, `body`, `tags`,
+  `priority`, `appRef`. The skill tells Claude: every piece of work is a card; tag it bug or task.
+- One-time migration (guarded by a `counters` flag, idempotent, runs in `init()`): every
+  `project_items` row becomes a card on its project's board — same lane when `column_id` still
+  exists on that board; otherwise open → the first lane, closed/resolved → the last lane
+  (the "Done" lane). `kind`: task → "task", issue → "bug", improvement → "task" + tag
+  `improvement`. `dir_ref` becomes a tag. **The item's `ref` (`task34`, `bug7`, `imp3`) becomes the
+  card's `ref`**, so every `#task34` already written in a log, a memory or a note still resolves
+  (`resolveRef`). `created_at` is preserved. The `project_items` table is left in place, unread.
+- "Open work" everywhere (briefing, project context, home) = cards not in the board's last lane.
+
+## 10. One way to see the user's machine
+
+The server never needs a project folder to be useful. Facts about a machine (the code index, git
+state, Claude Code sessions, the Frappe apps of a bench, the Rust workspace) are DEVICE DATA:
+- hosted: pushed by the device agent (`phd` CLI / Claude Code hooks) through §5 and §7;
+- local: the server IS a device — it may read the disk directly (existing code) but stores what
+  it finds in the SAME place, so the UI has one code path to render.
+Routes that can only work on the user's machine call `localOnly()`; the UI hides their controls
+when `useRuntime().localMachine` is false and shows where the data comes from instead
+("pushed by <device> 4 min ago").
+
+## 11. UI direction (the redesign — details in `ui-spec.md`, same folder)
+
+The owner asked for the UI to be fixed and the "AI slop" removed. That means: one restrained
+design system applied everywhere (a real type scale, spacing scale and component set instead of
+14 ad-hoc font sizes and inline styles), fewer and better-grouped screens, concrete copy (no
+slogans, no filler helper paragraphs), keyboard focus states, a responsive shell that works on a
+phone, no decorative motion. Every NEW screen is built to `ui-spec.md` from the start.

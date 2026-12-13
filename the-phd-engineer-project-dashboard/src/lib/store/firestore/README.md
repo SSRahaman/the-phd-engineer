@@ -1,0 +1,123 @@
+# `store/firestore` — the Firestore adapters
+
+| File | What it is |
+| --- | --- |
+| `client.ts` | The ONE Firestore client of the process (`firestore()`), and the collection naming (`tableCollection`, `docCollection`, `collectionPrefix`). |
+| `rows.ts`, `dataStore.ts` | The domain `DataStore` on Firestore: one collection per table (`<prefix>_<table>`). They document themselves. |
+| `docs.ts` | The `DocStore` (keyed JSON documents — the contract is in `../docs.ts`) on Firestore. **The rest of this page is about this file.** |
+
+Credentials: Application Default Credentials, nothing in code or config. The service account
+needs `roles/datastore.user`.
+
+## Where a document lives
+
+```
+users                  →  <prefix>_x_users/<id>
+claudeTurns/<session>  →  <prefix>_x_claudeTurns/<session>/rows/<id>
+```
+
+`<prefix>` is `PHD_FIRESTORE_PREFIX` (default `phd`). The parent document of a partition is never
+written; only its `rows` subcollection is.
+
+## The document encoding
+
+What is stored is **not** the caller's object verbatim.
+
+- A top-level **scalar** — string of at most 1000 characters, finite number, boolean, `null` — is a
+  native Firestore field of the same name. These are the only fields a query may touch.
+- **Everything else** at the top level — objects, arrays, longer strings, and fields whose *name*
+  Firestore cannot hold (`__x__`, `a.b`) — is packed into ONE JSON string in the reserved field `_j`.
+- `expireAt` is a native **timestamp** (see TTL below).
+
+```
+docs.set("claudeSessions", "s1", {            Firestore document  phd_x_claudeSessions/s1
+  userId: "u1",                                 userId    "u1"                       (string)
+  turns: 42,                                    turns     42                         (number)
+  endedAt: null,                                endedAt   null
+  expireAt: "2027-01-01T00:00:00.000Z",         expireAt  2027-01-01T00:00:00Z       (timestamp)
+  tags: ["a", "b"],                             _j        "{\"tags\":[\"a\",\"b\"],\"meta\":{\"cwd\":\"/x\",\"grid\":[[1,2],[3]]}}"
+  meta: { cwd: "/x", grid: [[1, 2], [3]] },
+})
+```
+
+> **WHY pack.** Firestore indexes every native field automatically, *including every key of a
+> nested map and every array element*: each entry is paid for on write and a document may have at
+> most 40,000 of them. Firestore also rejects an array inside an array, which JSON allows. And the
+> contract only lets queries see top-level scalars — so nothing else needs to be visible. `_j`
+> costs one (truncated) index entry per direction, whatever is inside.
+
+> **RESTRICTION.** `_j` is reserved: a document with a top-level field of that name is refused.
+> `patch` is a transaction (read, decode, merge, encode, replace) so a field that moves between
+> native and `_j` never leaves a stale copy behind.
+
+## Indexes
+
+**No composite index is needed for**
+
+- any number of equality filters, with no `orderBy`;
+- one inequality (with or without `orderBy` on that same field), with no equality filter;
+- `orderBy` alone; no filter at all (document-id order).
+
+Those run on the single-field indexes Firestore builds by itself.
+
+**A composite index is needed for** equality filter(s) **plus** an `orderBy` or an inequality on
+another field — e.g. `where userId == … orderBy at desc`. Create those at deploy time
+(`gcloud firestore indexes composite create …`). Every partition of a collection stores its rows in a subcollection
+called `rows`, so an index for a partitioned collection is declared on collection id `rows` and
+serves all partitioned collections alike.
+
+**When an index is missing or still building**, Firestore answers `FAILED_PRECONDITION` (gRPC 9).
+The adapter then runs only the equality filters on the server and applies the rest in memory with
+the shared `applyDocQuery` — same rows, same order, just slower. Nothing else falls back: a
+permission error or an outage is thrown.
+
+**How a missing index surfaces.** Once per distinct index: a `console.warn`, and an entry in
+`missingFirestoreIndexes()` — collection, collection id, ordered field list, and Firestore's own
+"create this index" console link when the error carried one. The list is per process and capped
+at 200 entries.
+
+## TTL
+
+`expireAt` is the one reserved field of the contract: an ISO-8601 string to callers, a Firestore
+timestamp in storage, so a TTL policy can delete the document on its own:
+
+```
+gcloud firestore fields ttls update expireAt --collection-group=<prefix>_x_<name> --enable-ttl
+```
+
+(`--collection-group=rows` covers every partitioned collection.) TTL is a backstop — Firestore may
+take a day. Anything that must expire on time also carries a plain `expiresAt` string, is checked
+on read and swept with `deleteWhere`. `expireAt` reads back as `Date.toISOString()`; `null` means
+"no expiry". It is not an indexed string, so a query on it is answered in memory.
+
+## Limits
+
+| Limit | Value | Why |
+| --- | --- | --- |
+| Encoded document | 900,000 bytes, refused with collection and id in the error | Firestore's hard limit is 1 MiB; the contract asks callers to stay under ~500 KB |
+| Queryable string | 1000 characters | longer strings are payload and live in `_j` |
+| `deleteWhere` batch | 400 documents per commit, looped until none are left | one commit is bounded |
+| `patch` / `increment` | a transaction, retried up to 25 times; queued per document inside one process | concurrent writers of one document turn each other away |
+| `watch` | re-subscribes from the highest value delivered, backoff capped at 30 s | the watched field must only ever grow |
+| `collections()` | one small query per document of every flat collection | migration and backup only |
+
+## Tests
+
+The adapter is tested against the Firestore **emulator** — the same conformance suite the
+reference adapter passes (`test/docstoreConformance.ts`), run twice (served by Firestore, and
+forced through the in-memory fallback), plus a seeded randomized comparison of all three.
+
+```
+gcloud emulators firestore start --host-port=127.0.0.1:8085        # or: firebase emulators:start --only firestore
+
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 \
+  node --experimental-transform-types --disable-warning=ExperimentalWarning \
+       --import ./test/resolve-ts.mjs --test test/docstore.firestore.test.ts
+```
+
+Every test uses its own random collection prefix and deletes what it wrote. Without
+`FIRESTORE_EMULATOR_HOST` the file is skipped, so `npm test` needs no emulator. A failing
+randomized run prints its seed; repeat it with `PHD_TEST_SEED=<seed>`.
+
+The emulator does not enforce composite indexes — which is why the fallback is forced through the
+adapter's test-only `failNativeQuery` option rather than provoked.

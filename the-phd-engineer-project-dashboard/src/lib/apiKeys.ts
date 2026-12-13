@@ -1,7 +1,6 @@
 import "server-only";
-import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { getStore } from "./store";
-import { loadConfig } from "./config";
 
 /**
  * API-key minting + verification.
@@ -40,16 +39,8 @@ export async function verifyToken(presented: string | null): Promise<boolean> {
   const token = presented?.replace(/^Bearer\s+/i, "").trim();
   if (!token) return false;
 
-  const bootstrap = loadConfig().security.apiToken;
-  if (bootstrap && safeEqual(token, bootstrap)) return true;
-
   const store = await getStore();
   const found = await store.findApiKeyByHash(hash(token));
   if (found) { store.touchApiKey(found.id).catch(() => {}); return true; }
   return false;
-}
-
-function safeEqual(a: string, b: string): boolean {
-  const ba = Buffer.from(a), bb = Buffer.from(b);
-  return ba.length === bb.length && timingSafeEqual(ba, bb);
 }

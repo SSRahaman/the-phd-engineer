@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { getStore } from "@/lib/store";
 import { BoardView } from "@/components/BoardView";
-import { boardWorkItems } from "@/lib/boardWork";
 import { benchRoot } from "@/lib/projectPaths";
 
 export const dynamic = "force-dynamic";
@@ -13,12 +12,6 @@ export default async function BoardPage({ params }: { params: Promise<{ id: stri
   const store = await getStore();
   const board = await store.getBoard(id);
   if (!board) notFound();
-
-  // The board also carries the project's OPEN tasks and bugs, each with its #ref and IN ITS OWN
-  // LANE (user directive — "apply this for all columns like working on it, testing"). Derived by
-  // `lib/boardWork`, the same function the API and phd_project_context use — so the page, a fetch
-  // and the AI never disagree about what is on this board.
-  const items = await boardWorkItems(store, board.projectId, board.columns);
 
   /*
     >>> Back goes to the PROJECT you came from, not the boards list. A board is opened from its
@@ -43,7 +36,7 @@ export default async function BoardPage({ params }: { params: Promise<{ id: stri
         id: board.id, title: board.title, projectId: board.projectId,
         columns: board.columns.map((c) => ({ id: c.id, title: c.title, color: c.color, kind: c.kind })),
         cards: board.cards.map((c) => ({ id: c.id, ref: c.ref, columnId: c.columnId, appRef: c.appRef, title: c.title, body: c.body, tags: c.tags, priority: c.priority, moveCount: c.moveCount, createdAt: c.createdAt, updatedAt: c.updatedAt })),
-      }} items={items} projectName={project?.name ?? null} isBench={!!(project && benchRoot(project))} />
+      }} projectName={project?.name ?? null} isBench={!!(project && benchRoot(project))} />
     </div>
   );
 }

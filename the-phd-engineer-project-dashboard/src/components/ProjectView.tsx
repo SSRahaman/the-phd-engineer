@@ -8,15 +8,12 @@ import { Palette, Package, Pencil, NotebookPen } from "lucide-react";
 import { DirBubble } from "./DirBubble";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { humanBytes } from "@/lib/fmt";
-import { RaiseItem } from "./RaiseItem";
 import { AssetsTab } from "./AssetsTab";
 import { StackTab } from "./StackTab";
 import { NotesTab } from "./NotesTab";
 import { PromptTab } from "./PromptTab";
-import { FolderPicker } from "./FolderPicker";
 import { DocsTab } from "./DocsTab";
 import { GitTab } from "./GitTab";
-import { ClaudeWorkspace } from "./ClaudeWorkspace";
 import { FrappeTab } from "./FrappeTab";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { Dropdown } from "./Dropdown";
@@ -49,7 +46,6 @@ interface Project {
   docs: { files: string[]; undocumentedDirs: string[] };
 }
 type JobState = { phase: string; scanned: number; total: number } | null;
-interface Item { id: string; ref: string; kind: "task" | "issue" | "improvement"; status: string; title: string; body: string | null; dirRef: string | null; appRef?: string | null; createdAt: string }
 interface Memory { id: string; content: string; author: string; createdAt: string; deletedAt?: string | null }
 interface Roadmap { id: string; title: string; detail: string | null; status: string; createdAt: string }
 interface Log { id: string; actor: string; action: string; createdAt: string }
@@ -64,20 +60,17 @@ const TABS = [
   { id: "stack", label: "Stack", icon: Package },
   { id: "frappe", label: "Frappe", icon: Server },
   { id: "git", label: "Git", icon: GitBranch },
-  { id: "work", label: "Tasks & Issues", icon: ListTodo },
   { id: "memory", label: "Memory", icon: Brain },
   { id: "docs", label: "Docs", icon: FileText },
   { id: "notes", label: "Notes", icon: NotebookPen },
-  { id: "claude", label: ".claude", icon: Bot },
   { id: "assets", label: "Assets", icon: Palette },
   { id: "roadmap", label: "Roadmap", icon: Map },
   { id: "log", label: "AI log", icon: ScrollText },
 ] as const;
 
-export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, sop: s0, log: l0 }: { project: Project; items: Item[]; memory: Memory[]; roadmap: Roadmap[]; sop: Sop[]; log: Log[] }) {
+export function ProjectView({ project: p0, memory: m0, roadmap: r0, sop: s0, log: l0 }: { project: Project; memory: Memory[]; roadmap: Roadmap[]; sop: Sop[]; log: Log[] }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("overview");
   const [p, setP] = useState(p0);
-  const [items, setItems] = useState(i0);
   const [memory, setMemory] = useState(m0);
   const [roadmap, setRoadmap] = useState(r0);
   const [sop, setSop] = useState(s0);
@@ -127,7 +120,6 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
           <button key={id} onClick={() => setTab(id)} className="btn btn-ghost"
             style={{ borderRadius: 0, borderBottom: tab === id ? "2px solid var(--accent)" : "2px solid transparent", color: tab === id ? "var(--ink)" : "var(--muted)", fontWeight: tab === id ? 650 : 500 }}>
             <Icon size={15} /> {label}
-            {id === "work" && items.some((i) => i.status === "open") && <span className="chip">{items.filter((i) => i.status === "open").length}</span>}
           </button>
         ))}
       </nav>
@@ -140,11 +132,9 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
       {tab === "stack" && <StackTab projectId={p.id} libraries={p.libraries} tech={p.techStack} />}
       {tab === "frappe" && <FrappeTab projectId={p.id} framework={p.framework} frappeApp={p.frappeApp} benchPath={p.benchPath} />}
       {tab === "git" && <GitTab projectId={p.id} />}
-      {tab === "work" && <Items projectId={p.id} items={items} setItems={setItems} defaultApp={p.frappeApp} />}
       {tab === "memory" && <MemoryTab projectId={p.id} memory={memory} setMemory={setMemory} defaultApp={p.frappeApp} />}
       {tab === "docs" && <DocsTab projectId={p.id} docsIndex={p.docs} defaultApp={p.frappeApp} />}
       {tab === "notes" && <NotesTab projectId={p.id} defaultApp={p.frappeApp} />}
-      {tab === "claude" && <ClaudeWorkspace scope="project" projectId={p.id} />}
       {tab === "assets" && <AssetsTab projectId={p.id} logoAssetId={p.logoAssetId} features={p.features} palette={p.palette} onLogo={(id) => setP({ ...p, logoAssetId: id })} onPalette={(pal) => setP({ ...p, palette: pal })} defaultApp={p.frappeApp} />}
       {tab === "roadmap" && <RoadmapTab projectId={p.id} roadmap={roadmap} setRoadmap={setRoadmap} defaultApp={p.frappeApp} />}
       {tab === "log" && <LogTab projectId={p.id} log={log} />}
@@ -230,7 +220,7 @@ function Overview({ p, setP, reindex, indexing }: { p: Project; setP: (p: Projec
                 <span style={{ fontSize: ".82rem", fontWeight: 550 }}>{title}</span>
                 {help && <span className="muted" style={{ fontSize: ".73rem" }}>{help}</span>}
                 {k === "rootPath"
-                  ? <FolderPicker value={form[k]} onChange={(v) => setForm({ ...form, rootPath: v })} placeholder={ph} />
+                  ? <input className="input" value={form[k]} onChange={(e) => setForm({ ...form, rootPath: e.target.value })} placeholder={ph} />
                   : <input className="input" placeholder={ph} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />}
               </label>
             ))}
@@ -441,96 +431,6 @@ const ITEM_META: Record<string, { label: string; color: string; Icon: typeof Lis
   improvement: { label: "improvement", color: "var(--ok)", Icon: Lightbulb },
 };
 const closedFor = (kind: string) => (kind === "issue" ? "resolved" : "closed");
-
-function Items({ projectId, items, setItems, defaultApp }: { projectId: string; items: Item[]; setItems: (u: (p: Item[]) => Item[]) => void; defaultApp?: string | null }) {
-  const [open, setOpen] = useState(false);
-  // Frappe bench: show one app's work at a time (see AppScope).
-  const apps = useBenchApps(projectId);
-  // >>> The app set as "the project" in the Frappe tab is the default scope here (user directive).
-  const [app, setApp] = useState(defaultApp ?? "");
-  const [scoped, setScoped] = useState<Item[] | null>(null);
-  useEffect(() => {
-    if (!app) { setScoped(null); return; }
-    fetch(`/api/projects/${projectId}/items?app=${encodeURIComponent(app)}`)
-      .then((r) => (r.ok ? r.json() : [])).then(setScoped).catch(() => setScoped([]));
-  }, [projectId, app]);
-  const shown = app ? (scoped ?? []) : items;
-  async function setStatus(id: string, status: string) {
-    const res = await fetch(`/api/items/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) });
-    if (res.ok) { const it: Item = await res.json(); setItems((p) => p.map((x) => x.id === id ? it : x)); }
-  }
-  async function remove(id: string) { await fetch(`/api/items/${id}`, { method: "DELETE" }); setItems((p) => p.filter((x) => x.id !== id)); }
-  /*
-    Re-file an item under another app of the bench. It LEAVES the scope you are looking at, so it
-    drops out of this list — which is the honest thing to show: the item now lives in that app's
-    tasks & issues. (An item's app used to be fixed at creation; a wrong one needed SQL.)
-  */
-  async function setItemApp(id: string, nextApp: string) {
-    const res = await fetch(`/api/items/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ app: nextApp }) });
-    if (!res.ok) { toast((await res.json().catch(() => ({}))).error || "Couldn't set the app.", "error"); return; }
-    const moved: Item = await res.json();
-    const stillInScope = (moved.appRef ?? "") === app;
-    if (app) setScoped((p) => (p ?? []).filter((x) => x.id !== id).concat(stillInScope ? [moved] : []));
-    else setItems((p) => p.map((x) => (x.id === id ? moved : x)).filter((x) => stillInScope || x.id !== id));
-    toast(nextApp ? `#${moved.ref} filed under ${nextApp}.` : `#${moved.ref} moved to the bench itself.`, "success");
-  }
-
-  const openCount = shown.filter((i) => i.status === "open").length;
-  return (
-    <div>
-      <AppScopePicker apps={apps} value={app} onChange={setApp} noun="tasks & issues" />
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: ".75rem" }}>
-        <div className="muted" style={{ fontSize: ".82rem" }}>
-          {openCount} open · {shown.length - openCount} done
-        </div>
-        <button className="btn btn-accent" onClick={() => setOpen(!open)}><Plus size={14} /> Raise</button>
-      </div>
-      {open && (
-        <div className="card" style={{ padding: ".85rem", marginBottom: ".75rem" }}>
-          <RaiseItem presetProjectId={projectId} presetApp={app || undefined} onCreated={(it) => { if (app) setScoped((p) => [it as Item, ...(p ?? [])]); else setItems((p) => [it as Item, ...p]); setOpen(false); }} />
-        </div>
-      )}
-      <div style={{ display: "grid", gap: ".5rem" }}>
-        {shown.length === 0 ? <p className="muted">Nothing yet — raise a task, bug or improvement above.</p> : shown.map((it) => {
-          const km = ITEM_META[it.kind] ?? ITEM_META.task;
-          const closedStatus = closedFor(it.kind);
-          return (
-            <div key={it.id} className="card" style={{ padding: ".65rem .75rem", opacity: it.status === "open" ? 1 : 0.6 }}>
-              <div style={{ display: "flex", alignItems: "flex-start", gap: ".5rem" }}>
-                <span className="chip" style={{ background: `color-mix(in srgb, ${km.color} 16%, transparent)`, color: km.color, display: "inline-flex", alignItems: "center", gap: ".2rem" }}><km.Icon size={11} /> {km.label}</span>
-                <span className="chip" style={{ background: it.status === "open" ? "color-mix(in srgb, var(--warn) 16%, transparent)" : "color-mix(in srgb, var(--ok) 16%, transparent)", color: it.status === "open" ? "var(--warn)" : "var(--ok)" }}>{it.status}</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 550, fontSize: ".9rem" }}>
-                    <span className="muted" style={{ fontFamily: "ui-monospace, monospace", fontSize: ".76rem", marginRight: ".4rem" }}>#{it.ref}</span>{it.title}
-                  </div>
-                  {it.dirRef && <span className="chip" style={{ marginTop: ".3rem" }}><FolderTree size={11} /> {it.dirRef}</span>}
-                  {/* Frappe bench: which app this work is in — changeable here, because an item is
-                      raised under whichever scope the tab was showing and a wrong one is easy to make. */}
-                  {apps.length > 0 && (
-                    <div style={{ display: "inline-flex", alignItems: "center", gap: ".35rem", marginTop: ".3rem", marginLeft: it.dirRef ? ".35rem" : 0 }}>
-                      <Package size={11} className="muted" />
-                      <Dropdown value={it.appRef || ""} onChange={(v) => setItemApp(it.id, v)} size="sm" width={148}
-                        options={[
-                          { value: "", label: "the bench itself" },
-                          ...apps.map((a) => ({ value: a, label: a })),
-                          ...(it.appRef && !apps.includes(it.appRef) ? [{ value: it.appRef, label: `${it.appRef} (not in this bench)` }] : []),
-                        ]} />
-                    </div>
-                  )}
-                  {it.body && <div className="phd-rich muted" style={{ fontSize: ".82rem", marginTop: ".3rem" }} dangerouslySetInnerHTML={{ __html: it.body }} />}
-                </div>
-                {it.status === "open"
-                  ? <button className="btn btn-ghost" title={`Mark ${closedStatus}`} onClick={() => setStatus(it.id, closedStatus)}><Check size={15} color="var(--ok)" /></button>
-                  : <button className="btn btn-ghost" title="Reopen" onClick={() => setStatus(it.id, "open")}><RefreshCw size={14} /></button>}
-                <button className="btn btn-ghost" onClick={() => remove(it.id)}><Trash2 size={14} color="var(--danger)" /></button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 function MemoryTab({ projectId, memory, setMemory, defaultApp }: { projectId: string; memory: Memory[]; setMemory: (u: (p: Memory[]) => Memory[]) => void; defaultApp?: string | null }) {
   const [content, setContent] = useState("");

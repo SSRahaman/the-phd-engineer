@@ -2,26 +2,32 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /*
-    >>> `node:sqlite` must NOT be listed in serverExternalPackages. It is a Node BUILT-IN, and that
-    option is for npm packages: naming a builtin there sends it through Turbopack's external-module
-    loader, which resolves with `require()` — undefined inside an ESM server chunk. The result is
-    the app answering every request with
-
-        Failed to load external module node:sqlite: ReferenceError: require is not defined
-
-    the moment anything in the module graph is re-evaluated (a hot reload of a store file was
-    enough). Next resolves `node:` builtins natively, and `import "server-only"` already keeps the
-    adapters out of the client bundle, so nothing here needs the escape hatch.
-
-    Real npm drivers (pg, mysql2, mongodb, MinIO, GCS) DO belong in this list when they land.
+    >>> `standalone` is what makes the container small and the cold start short: Next traces the
+    files the server actually needs into `.next/standalone`, and the image copies only that
+    (deploy/Dockerfile). Without it the image would carry all of node_modules.
   */
-  serverExternalPackages: ["node:sqlite"],
+  output: "standalone",
 
   /*
-    >>> A verification build MUST NOT write into the folder a running `next dev` is reading from.
-    Doing so clobbers the dev server's module cache mid-flight — it starts answering every request
-    with "Failed to load external module node:sqlite: require is not defined" and only a restart
-    brings it back. Set PHD_BUILD_DIR to build somewhere else while the app stays up:
+    >>> The Google SDKs are loaded by Node at runtime, never bundled. They pick transports and
+    load `.proto` files by path at runtime; bundling them breaks gRPC in ways that only show up
+    in production. `google-auth-library` is shared by both, so it is external too.
+  */
+  serverExternalPackages: ["@google-cloud/firestore", "@google-cloud/storage", "google-auth-library"],
+
+  experimental: {
+    /*
+      >>> The request proxy (src/proxy.ts) buffers a body before the route sees it, and Next caps
+      that buffer at 10 MB by default — a larger upload would reach the route TRUNCATED, not
+      rejected. 40 MB clears the app's own 32 MB upload limit (lib/auth/policy.ts), which is the
+      one that answers with a clear 413.
+    */
+    proxyClientMaxBodySize: "40mb",
+  },
+
+  /*
+    >>> A verification build MUST NOT write into the folder a running `next dev` is reading from —
+    it clobbers the dev server's module cache mid-flight. Build somewhere else while the app is up:
 
         PHD_BUILD_DIR=.next-verify npx next build
   */
@@ -29,10 +35,9 @@ const nextConfig: NextConfig = {
 
   /*
     >>> An icon inserted into a note, doc or card is SAVED as markup carrying its URL. The
-    architecture primitives were served from /api/flow/icon/{code} until the mind-map canvas was
-    removed and the route moved to /api/icon-catalog/primitive/{code}. Content written before the
-    move still names the old path, and nothing rewrites stored documents — so the old path must
-    keep answering forever, or every icon already in someone's notes becomes a broken image.
+    architecture primitives were once served from /api/flow/icon/{code}; content written back then
+    still names that path, and nothing rewrites stored documents — so it must keep answering, or
+    every icon already in someone's notes becomes a broken image.
   */
   async redirects() {
     return [

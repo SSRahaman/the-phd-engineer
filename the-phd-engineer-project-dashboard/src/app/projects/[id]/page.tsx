@@ -11,8 +11,8 @@ export default async function ProjectDetail({ params }: { params: Promise<{ id: 
   const store = await getStore();
   const project = await store.getProject(id);
   if (!project) notFound();
-  const [items, memory, roadmap, boards, sop, log] = await Promise.all([
-    store.listProjectItems(id), store.listMemory(id), store.listRoadmap(id), store.listBoards(id),
+  const [memory, roadmap, boards, sop, log] = await Promise.all([
+    store.listMemory(id), store.listRoadmap(id), store.listBoards(id),
     store.listSop(id), store.listLog(id),
   ]);
 
@@ -27,7 +27,7 @@ export default async function ProjectDetail({ params }: { params: Promise<{ id: 
         </h1>
         {boards[0] && <Link href={`/boards/${boards[0].id}`} className="btn" style={{ marginLeft: "auto" }}><KanbanSquare size={15} /> Board</Link>}
       </header>
-      <ProjectView project={project} items={items} memory={memory} roadmap={roadmap} sop={sop} log={log} />
+      <ProjectView project={project} memory={memory} roadmap={roadmap} sop={sop} log={log} />
     </div>
   );
 }

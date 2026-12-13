@@ -42,6 +42,8 @@ export interface LiveEvent {
   action: string;
   /** display name of whoever did it ("you", a user's name, "Claude", a device name) — for toasts */
   by: string | null;
+  /** A sentence for a person ("Claude moved #card12 — Fix login"). Only events worth a toast carry one. */
+  text?: string | null;
 }
 
 type Listener = (ev: LiveEvent) => void;
@@ -89,6 +91,14 @@ export function publish(ev: Omit<LiveEvent, "id" | "ts">): void {
         .catch(() => { /* the local fan-out already happened; other instances miss one refresh hint */ });
     }
   } catch { /* never let the feed break a mutation */ }
+}
+
+/**
+ * Publish an event that also SAYS something to whoever is watching ("Claude added a card: …").
+ * `by` is "ai" for a token (Claude, the CLI) and "you" for a person at the dashboard.
+ */
+export function tell(ev: { area: LiveArea; text: string; by: string; projectId?: string | null; entityId?: string | null }): void {
+  publish({ area: ev.area, projectId: ev.projectId ?? null, entityId: ev.entityId ?? null, action: "tell", by: ev.by, text: ev.text.slice(0, 300) });
 }
 
 export function subscribe(fn: Listener): () => void {

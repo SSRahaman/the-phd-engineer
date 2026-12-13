@@ -1,0 +1,368 @@
+import "server-only";
+import { FieldPath, type CollectionReference, type DocumentData, type DocumentReference, type Firestore, type Query } from "@google-cloud/firestore";
+import { firestore, collectionPrefix, tableCollection } from "./client";
+import { applyFindOpts, assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
+
+/**
+ * Firestore row driver — one collection per table (`<prefix>_<table>`), one document per row,
+ * document id = the row's key, fields = the row's columns.
+ *
+ * Everything that is peculiar to Firestore is dealt with HERE so rowStore.ts never has to know:
+ *
+ * >>> BIG VALUES (`_blobs`). A document may not exceed 1 MiB, and a project's file tree or a bin
+ * snapshot of a whole project is routinely bigger. So a big column is not stored in the row's
+ * document at all: its UTF-8 bytes are cut into parts under `<row>/blobs/<column>.<n>` and the row
+ * keeps only `_blobs: { <column>: <part count> }`. The columns in BLOB_COLUMNS are ALWAYS stored
+ * that way — which is also what makes `omit` cheap: a project list simply never fetches the parts.
+ * Any other column of a BLOB_TABLES row is moved out on demand when the row would not fit.
+ *
+ * >>> "HAS NO VALUE". Firestore's `== null` only matches a field that was written as null, never
+ * one that is absent. Rows are written with explicit nulls, but a row from before a column existed
+ * lacks it — so a null filter is applied in memory, after the other filters ran on the server.
+ * Only when a null filter is the ONLY filter (the Drive's root folder) is it sent to the server,
+ * because the alternative is reading the whole collection.
+ *
+ * >>> MISSING INDEXES. Equality filters never need a composite index; "filter + order + limit"
+ * does (the project log). The deploy creates those. Until one exists — or while it is building —
+ * Firestore refuses the query with FAILED_PRECONDITION; the driver then runs the filters alone
+ * and orders in memory, and remembers which index was wanted (`missingRowIndexes()`), so the app
+ * keeps working and the self-check can say exactly what to create.
+ *
+ * >>> COMMITS. A write is sent as one atomic batch when it fits (≤ 400 writes, ≤ 8 MB); a larger
+ * one is committed in order, piece by piece — see the ordering rule in rowStore.ts.
+ */
+
+/** Columns always kept outside the row document. */
+const BLOB_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  projects: ["tree_json", "dep_json", "docs_json"],
+  trash: ["snapshot"],
+};
+/** Tables whose rows may carry blobs at all (the ones with free-form text or JSON that can grow). */
+const BLOB_TABLES = new Set(["projects", "trash", "project_notes", "project_docs", "cards", "project_memory", "project_sop"]);
+/** A row document is kept comfortably under Firestore's 1 MiB. */
+const MAX_ROW_BYTES = 700_000;
+const PART_BYTES = 900_000;
+const BATCH_WRITES = 400;
+const BATCH_BYTES = 8_000_000;
+const IN_LIMIT = 30;
+
+type Prim =
+  | { kind: "create" | "set"; ref: DocumentReference; data: DocumentData; bytes: number }
+  | { kind: "update"; ref: DocumentReference; data: DocumentData; bytes: number }
+  | { kind: "delete"; ref: DocumentReference; bytes: number };
+
+interface MissingIndex { table: string; fields: string[]; url: string | null }
+const gi = globalThis as unknown as { __phdMissingRowIndexes?: Map<string, MissingIndex> };
+/** Composite indexes a query wanted and Firestore did not have (yet). Shown by the cloud self-check. */
+export function missingRowIndexes(): MissingIndex[] { return [...(gi.__phdMissingRowIndexes?.values() ?? [])]; }
+
+const grpcCode = (e: unknown): number | undefined => (e as { code?: number })?.code;
+
+/** Turn a Firestore failure into a sentence someone can act on. Never includes credentials. */
+function explain(e: unknown, what: string): Error {
+  const code = grpcCode(e);
+  const raw = e instanceof Error ? e.message : String(e);
+  if (code === 6) return new Error(`UNIQUE constraint failed: ${what} already exists`);
+  if (code === 5 && /No document to update/i.test(raw)) return new Error(`update of a missing row: ${what}`);
+  if (code === 5 && /database/i.test(raw)) return new Error(`The Firestore database was not found — create it (the deploy script does) or set PHD_FIRESTORE_DATABASE. (${what})`);
+  if (code === 5) return new Error(`update of a missing row: ${what}`);
+  if (code === 7) return new Error(`Firestore refused access (${what}) — the service account needs the role "Cloud Datastore User" (roles/datastore.user).`);
+  if (/Could not load the default credentials|Unable to detect a Project Id/i.test(raw)) {
+    return new Error("No Google Cloud credentials. On Cloud Run they are automatic; on your machine start the emulator (npm run emulators) and set FIRESTORE_EMULATOR_HOST, or run `gcloud auth application-default login`, or use PHD_DB_BACKEND=memory to try the app without a database.");
+  }
+  return e instanceof Error ? e : new Error(raw);
+}
+
+function assertKey(table: string, key: unknown): string {
+  const k = String(key ?? "");
+  if (!k || k.includes("/") || k === "." || k === ".." || /^__.*__$/.test(k) || Buffer.byteLength(k) > 1500) {
+    throw new Error(`"${k.slice(0, 60)}" cannot be used as a ${table} key`);
+  }
+  return k;
+}
+const cell = (v: unknown): string | number | null => {
+  if (v == null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "number" || typeof v === "string") return v;
+  return JSON.stringify(v);
+};
+const sizeOf = (data: DocumentData): number =>
+  Object.entries(data).reduce((n, [k, v]) => n + Buffer.byteLength(k) + 2 + (typeof v === "string" ? Buffer.byteLength(v) : Buffer.isBuffer(v) ? v.length : 9), 32);
+
+export class FirestoreRows implements RowDriver {
+  readonly backend = "firestore";
+  private get db(): Firestore { return firestore(); }
+  private coll(table: string): CollectionReference { assertTable(table); return this.db.collection(tableCollection(table)); }
+  private static partRef(row: DocumentReference, column: string, n: number): DocumentReference { return row.collection("blobs").doc(`${column}.${n}`); }
+
+  async init() { await this.ping(); }
+  async ping() {
+    try { await this.coll("counters").limit(1).get(); }
+    catch (e) { throw explain(e, "connecting"); }
+  }
+
+  // ── encoding ────────────────────────────────────────────────────────────────
+  /**
+   * Split columns into what stays in the row document and what goes to blob parts.
+   * `keep` = blob part counts already stored for columns NOT being written now (an update).
+   */
+  private static split(table: string, key: string, columns: Row, keep: Record<string, number> = {}): { main: DocumentData; blobs: Map<string, Buffer[]> } {
+    const main: DocumentData = {};
+    const blobs = new Map<string, Buffer[]>();
+    const out = (col: string, text: string) => {
+      const buf = Buffer.from(text, "utf8");
+      const parts: Buffer[] = [];
+      for (let i = 0; i < buf.length || parts.length === 0; i += PART_BYTES) parts.push(buf.subarray(i, i + PART_BYTES));
+      blobs.set(col, parts);
+      delete main[col];
+    };
+    for (const [col, raw] of Object.entries(columns)) {
+      if (raw === undefined || col === "_blobs") continue;
+      const v = cell(raw);
+      main[col] = v;
+      if (typeof v === "string" && BLOB_COLUMNS[table]?.includes(col)) out(col, v);
+    }
+    if (BLOB_TABLES.has(table)) {
+      // Still too big? Move the largest remaining text out, one column at a time.
+      while (sizeOf(main) > MAX_ROW_BYTES) {
+        const [col, text] = Object.entries(main).filter(([, v]) => typeof v === "string").sort((a, b) => (b[1] as string).length - (a[1] as string).length)[0] ?? [];
+        if (!col || (text as string).length < 2000) break;
+        out(col, text as string);
+      }
+    }
+    if (sizeOf(main) > 1_000_000) throw new Error(`${table}/${key} is too large to store (${Math.round(sizeOf(main) / 1024)} KB)`);
+    const counts: Record<string, number> = { ...keep };
+    for (const col of Object.keys(columns)) delete counts[col];           // a column written now replaces its old parts
+    for (const [col, parts] of blobs) counts[col] = parts.length;
+    if (Object.keys(counts).length) main._blobs = counts;
+    return { main, blobs };
+  }
+  /** Rows from documents, fetching the blob parts of every column that was not asked to be left out. */
+  private async decode(docs: Array<{ ref: DocumentReference; data: DocumentData }>, omit?: readonly string[]): Promise<Row[]> {
+    const skip = new Set(omit ?? []);
+    const wanted: Array<{ row: number; col: string; refs: DocumentReference[] }> = [];
+    const rows = docs.map(({ ref, data }, i) => {
+      const { _blobs, ...row } = data as DocumentData & { _blobs?: Record<string, number> };
+      for (const [col, count] of Object.entries(_blobs ?? {})) {
+        if (!skip.has(col)) wanted.push({ row: i, col, refs: Array.from({ length: count }, (_, n) => FirestoreRows.partRef(ref, col, n)) });
+      }
+      return row as Row;
+    });
+    const refs = wanted.flatMap((w) => w.refs);
+    const parts = new Map<string, Buffer>();
+    for (let i = 0; i < refs.length; i += 200) {
+      for (const snap of await this.db.getAll(...refs.slice(i, i + 200))) {
+        if (!snap.exists) throw new Error(`a stored value is incomplete (${snap.ref.path}) — its row was only partly written`);
+        parts.set(snap.ref.path, snap.get("v") as Buffer);
+      }
+    }
+    for (const w of wanted) rows[w.row][w.col] = Buffer.concat(w.refs.map((r) => parts.get(r.path)!)).toString("utf8");
+    return rows;
+  }
+
+  // ── reads ───────────────────────────────────────────────────────────────────
+  async get(table: string, id: string) {
+    try {
+      const snap = await this.coll(table).doc(assertKey(table, id)).get();
+      return snap.exists ? (await this.decode([{ ref: snap.ref, data: snap.data()! }]))[0] : null;
+    } catch (e) { throw explain(e, `${table}/${id}`); }
+  }
+
+  async find(table: string, where?: RowWhere, opts?: FindOpts) {
+    const coll = this.coll(table);
+    const entries = Object.entries(where ?? {});
+    const lists = entries.filter(([, v]) => Array.isArray(v)) as Array<[string, readonly (string | number)[]]>;
+    if (lists.length > 1) throw new Error("find: at most one list filter per query");
+    const list = lists[0];
+    if (list && !list[1].length) return [];
+    const scalars = entries.filter(([, v]) => v !== null && !Array.isArray(v)) as Array<[string, string | number]>;
+    const nulls = entries.filter(([, v]) => v === null).map(([k]) => k);
+    /*
+      >>> `== null` on the server matches an explicit null but NOT a document that lacks the field,
+      so it is only sent when it is the WHOLE filter (listing the drive's root must not read the
+      entire drive). Beside another filter, nulls are checked in memory on the narrowed rows, where
+      a missing field counts as null too.
+      RULE: every row is written with every column (null when empty) — RowStore does, and so does
+      the SQLite import. A new nullable column that will be filtered on by itself needs a
+      backfill (a once-flag step in RowStore.init), or rows written before it will not be found.
+    */
+    const nullsOnServer = !scalars.length && !list;
+    const base = (): Query => {
+      let q: Query = coll;
+      for (const [col, v] of scalars) q = q.where(col, "==", v);
+      if (nullsOnServer) for (const col of nulls) q = q.where(col, "==", null);
+      return q;
+    };
+    try {
+      let docs: Array<{ ref: DocumentReference; data: DocumentData }>;
+      if (list && list[0] === pkOf(table)) {
+        // "These keys" is a direct fetch, not a query.
+        const keys = [...new Set(list[1].map((k) => assertKey(table, k)))];
+        docs = [];
+        for (let i = 0; i < keys.length; i += 200) {
+          for (const s of await this.db.getAll(...keys.slice(i, i + 200).map((k) => coll.doc(k)))) if (s.exists) docs.push({ ref: s.ref, data: s.data()! });
+        }
+      } else if (list) {
+        const values = [...new Set(list[1])];
+        const chunks: Query[] = [];
+        for (let i = 0; i < values.length; i += IN_LIMIT) chunks.push(base().where(list[0], "in", values.slice(i, i + IN_LIMIT)));
+        docs = (await Promise.all(chunks.map((q) => q.get()))).flatMap((s) => s.docs.map((d) => ({ ref: d.ref, data: d.data() })));
+      } else {
+        docs = await this.runOrdered(table, base, scalars.map(([c]) => c), nullsOnServer || !nulls.length ? opts : undefined);
+      }
+      // The reference semantics decide; the server only narrowed the candidates.
+      const kept = docs.filter((d) => rowMatches(d.data, where));
+      const limited = opts?.orderBy || opts?.limit != null
+        ? FirestoreRows.orderDocs(kept, opts)
+        : kept;
+      return applyFindOpts(await this.decode(limited, opts?.omit), { omit: opts?.omit });
+    } catch (e) { throw explain(e, table); }
+  }
+  /** Order + limit BEFORE any blob part is fetched (a limit of 100 must not load 5,000 rows' parts). */
+  private static orderDocs<T extends { data: DocumentData }>(docs: T[], opts: FindOpts | undefined): T[] {
+    const rows = docs.map((d) => ({ ...d.data, __doc: d })) as Array<Row & { __doc: T }>;
+    return (applyFindOpts(rows, { orderBy: opts?.orderBy, limit: opts?.limit }) as Array<Row & { __doc: T }>).map((r) => r.__doc);
+  }
+  /** Run `base()` with the order/limit pushed down when possible; fall back when the index is missing. */
+  private async runOrdered(table: string, base: () => Query, equalityCols: string[], opts: FindOpts | undefined): Promise<Array<{ ref: DocumentReference; data: DocumentData }>> {
+    const plain = async () => (await base().get()).docs.map((d) => ({ ref: d.ref, data: d.data() }));
+    if (!opts?.orderBy && opts?.limit == null) return plain();
+    let q = base();
+    if (opts.orderBy) q = q.orderBy(opts.orderBy[0], opts.orderBy[1]);
+    if (opts.limit != null) q = q.limit(Math.max(0, Math.floor(opts.limit)));
+    try { return (await q.get()).docs.map((d) => ({ ref: d.ref, data: d.data() })); }
+    catch (e) {
+      if (grpcCode(e) !== 9) throw e;               // only "index missing / still building" may fall back
+      const fields = [...equalityCols, ...(opts.orderBy ? [`${opts.orderBy[0]} ${opts.orderBy[1]}`] : [])];
+      const key = `${table}:${fields.join(",")}`;
+      const seen = (gi.__phdMissingRowIndexes ??= new Map());
+      if (!seen.has(key) && seen.size < 100) {
+        const url = /https:\/\/console\.firebase\.google\.com\S+/.exec(e instanceof Error ? e.message : "")?.[0] ?? null;
+        seen.set(key, { table, fields, url });
+        console.warn(`[firestore] no composite index for ${tableCollection(table)} (${fields.join(", ")}) — ordering in memory until it exists.`);
+      }
+      return plain();
+    }
+  }
+
+  // ── writes ──────────────────────────────────────────────────────────────────
+  async write(ops: RowOp[]) {
+    if (!ops.length) return;
+    try {
+      // What is already stored as blobs matters for an update or a delete of a row that may have any.
+      const touched = new Map<string, DocumentReference>();
+      for (const op of ops) {
+        if (op.op !== "insert" && BLOB_TABLES.has(op.table)) { const ref = this.coll(op.table).doc(assertKey(op.table, op.id)); touched.set(ref.path, ref); }
+      }
+      const stored = new Map<string, DocumentData | null>();
+      const refs = [...touched.values()];
+      for (let i = 0; i < refs.length; i += 200) {
+        for (const s of await this.db.getAll(...refs.slice(i, i + 200))) stored.set(s.ref.path, s.exists ? s.data()! : null);
+      }
+      const prims: Prim[] = [];
+      const setParts = (row: DocumentReference, blobs: Map<string, Buffer[]>) => {
+        for (const [col, parts] of blobs) parts.forEach((v, n) => prims.push({ kind: "set", ref: FirestoreRows.partRef(row, col, n), data: { v }, bytes: v.length + 64 }));
+      };
+      const dropParts = (row: DocumentReference, had: Record<string, number>, now: Record<string, number>) => {
+        for (const [col, count] of Object.entries(had)) {
+          for (let n = now[col] ?? 0; n < count; n++) prims.push({ kind: "delete", ref: FirestoreRows.partRef(row, col, n), bytes: 64 });
+        }
+      };
+      for (const op of ops) {
+        if (op.op === "insert") {
+          const key = assertKey(op.table, op.row[pkOf(op.table)]);
+          const ref = this.coll(op.table).doc(key);
+          const { main, blobs } = FirestoreRows.split(op.table, key, op.row);
+          setParts(ref, blobs);                                        // parts first: a row is visible only once whole
+          prims.push({ kind: "create", ref, data: main, bytes: sizeOf(main) });
+          continue;
+        }
+        const ref = this.coll(op.table).doc(assertKey(op.table, op.id));
+        const cur = stored.get(ref.path);
+        const had = (cur?._blobs ?? {}) as Record<string, number>;
+        if (op.op === "delete") {
+          prims.push({ kind: "delete", ref, bytes: 64 });
+          dropParts(ref, had, {});
+          continue;
+        }
+        const patch = Object.fromEntries(Object.entries(op.patch).filter(([, v]) => v !== undefined).map(([k, v]) => [k, cell(v)]));
+        const simple = !BLOB_TABLES.has(op.table)
+          || (cur != null && !Object.keys(patch).some((c) => c in had || BLOB_COLUMNS[op.table]?.includes(c)) && sizeOf(patch) < 100_000);
+        if (simple) { prims.push({ kind: "update", ref, data: patch, bytes: sizeOf(patch) }); continue; }
+        if (!cur) throw Object.assign(new Error("missing"), { code: 5 });
+        // Re-pack the whole row: the patch brings or changes a big value.
+        const { _blobs: _old, ...fields } = cur;
+        void _old;
+        const { main, blobs } = FirestoreRows.split(op.table, op.id, { ...fields, ...patch }, had);
+        // Columns that stay in the document were re-read from it; only blob columns the patch did
+        // not touch keep their parts (split() carried their counts over via `had`).
+        setParts(ref, blobs);
+        prims.push({ kind: "set", ref, data: main, bytes: sizeOf(main) });
+        dropParts(ref, had, (main._blobs ?? {}) as Record<string, number>);
+      }
+      await this.commit(prims);
+    } catch (e) {
+      const first = ops[0];
+      throw explain(e, `${first.table}/${first.op === "insert" ? String(first.row[pkOf(first.table)]) : first.id}`);
+    }
+  }
+  private async commit(prims: Prim[]) {
+    let batch = this.db.batch(), count = 0, bytes = 0;
+    const flush = async () => { if (count) { await batch.commit(); batch = this.db.batch(); count = 0; bytes = 0; } };
+    for (const p of prims) {
+      if (count >= BATCH_WRITES || (count && bytes + p.bytes > BATCH_BYTES)) await flush();
+      if (p.kind === "create") batch.create(p.ref, p.data);
+      else if (p.kind === "set") batch.set(p.ref, p.data);
+      else if (p.kind === "update") batch.update(p.ref, p.data);
+      else batch.delete(p.ref);
+      count++; bytes += p.bytes;
+    }
+    await flush();
+  }
+
+  // ── counters ────────────────────────────────────────────────────────────────
+  async bump(counter: string) {
+    const ref = this.coll("counters").doc(assertKey("counters", counter));
+    try {
+      return await this.db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const n = (snap.exists ? Number(snap.get("n") ?? 0) : 0) + 1;
+        tx.set(ref, { name: counter, n });
+        return n;
+      });
+    } catch (e) { throw explain(e, `counters/${counter}`); }
+  }
+  async counter(name: string) {
+    try {
+      const snap = await this.coll("counters").doc(assertKey("counters", name)).get();
+      return snap.exists ? Number(snap.get("n") ?? 0) : null;
+    } catch (e) { throw explain(e, `counters/${name}`); }
+  }
+
+  // ── whole tables ────────────────────────────────────────────────────────────
+  async tables() {
+    const prefix = `${collectionPrefix()}_`;
+    // `<prefix>_x_…` collections belong to the document store, not to a table.
+    return (await this.db.listCollections()).map((c) => c.id).filter((n) => n.startsWith(prefix) && !n.startsWith(`${prefix}x_`)).map((n) => n.slice(prefix.length)).sort();
+  }
+  async readAll(table: string, offset: number, limit: number) {
+    const snap = await this.coll(table).orderBy(FieldPath.documentId()).offset(offset).limit(limit).get();
+    return this.decode(snap.docs.map((d) => ({ ref: d.ref, data: d.data() })));
+  }
+  async writeAll(table: string, rows: Row[]) {
+    const prims: Prim[] = [];
+    for (const row of rows) {
+      const key = row[pkOf(table)];
+      if (key == null || key === "") continue;
+      const ref = this.coll(table).doc(assertKey(table, key));
+      const { main, blobs } = FirestoreRows.split(table, String(key), row);
+      for (const [col, parts] of blobs) parts.forEach((v, n) => prims.push({ kind: "set", ref: FirestoreRows.partRef(ref, col, n), data: { v }, bytes: v.length + 64 }));
+      prims.push({ kind: "set", ref, data: main, bytes: sizeOf(main) });
+    }
+    try { await this.commit(prims); } catch (e) { throw explain(e, table); }
+  }
+  async count(table: string) {
+    try { return (await this.coll(table).count().get()).data().count; }
+    catch (e) { throw explain(e, table); }
+  }
+}

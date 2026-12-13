@@ -1,9 +1,7 @@
 "use client";
 import { useState } from "react";
-import { GitBranch, KeyRound, HardDrive, Info, Library } from "lucide-react";
+import { GitBranch, Info, Library } from "lucide-react";
 import { ForgeVault } from "./ForgeVault";
-import { KeysManager } from "./KeysManager";
-import { StorageSettings } from "./StorageSettings";
 import { ResourcesTab } from "./ResourcesTab";
 
 /*
@@ -14,9 +12,7 @@ import { ResourcesTab } from "./ResourcesTab";
 
 const TABS = [
   { id: "accounts", label: "Git accounts", icon: GitBranch },
-  { id: "keys", label: "API keys", icon: KeyRound },
   { id: "resources", label: "Resources", icon: Library },
-  { id: "storage", label: "Storage & data", icon: HardDrive },
   { id: "about", label: "About", icon: Info },
 ] as const;
 
@@ -41,16 +37,10 @@ export function SettingsView() {
       <Section show={tab === "accounts"} title="Git accounts" intro="Connect GitHub / GitLab once, then pick a default per project (its Git tab). Pushes and pull requests use it.">
         <ForgeVault />
       </Section>
-      <Section show={tab === "keys"} title="API keys" intro="The key you paste into the CLI so Claude (via the the-phd-engineer skill) can read and build your projects. Copy it when shown — it can't be revealed again.">
-        <KeysManager />
-      </Section>
       <Section show={tab === "resources"} title="Resources — cloud product knowledge" intro="Every cloud product, with your own notes on what it is, when to use it and when not to. Claude reads these before proposing a deployment, and they're the plain-language introduction for anyone new to cloud.">
         <ResourcesTab />
       </Section>
 
-      <Section show={tab === "storage"} title="Storage & data" intro="Where your workspace lives, how to move it (an external SSD works), and your backups.">
-        <StorageSettings />
-      </Section>
       <Section show={tab === "about"} title="About" intro="">
         <AboutTab />
       </Section>

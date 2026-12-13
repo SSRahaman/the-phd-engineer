@@ -1,27 +1,62 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf } from "@/lib/api";
 import { sanitizeHtml } from "@/lib/sanitize";
-import { recordActivity } from "@/lib/activity";
+import { tell } from "@/lib/live";
+import { backlogLane } from "@/lib/boardLanes";
+import { CARD_KINDS, type CardKind } from "@/lib/store/types";
+
+const PRIORITIES = new Set(["high", "medium", "low"]);
 
 /**
- * Create a card. Body: { columnId, title, body?, tags?, app? }. `body` is rich text (sanitized).
- * `app` is the Frappe bench app the work belongs to ("" / omitted = the bench itself).
- * A same-origin browser call is a person adding their own card (attributed "you"); a keyed
- * caller is Claude ("ai").
+ * Create a card — the ONE way work is filed (there is no separate task or bug list).
+ *
+ * Body: `{ title, body?, kind?, tags?, priority?, app? }` plus WHERE it goes, either
+ *   · `columnId` — an exact lane, or
+ *   · `projectId` (or `boardId`) and optionally `lane` (a lane title) — the project's board;
+ *     no `lane` means the backlog.
+ * `kind` is "task" | "bug" (omit for an untyped card). `body` is rich text (sanitized).
+ * `app` is the Frappe bench app the work belongs to ("" / omitted = the project itself).
+ *
+ * >>> WHY the second form: a caller filing a bug knows the PROJECT, not a lane id. Making it
+ * fetch the board first to copy an id out of it is a round trip that only ever goes wrong.
  */
 export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const b = await readJson<{ columnId?: string; title?: string; body?: string; tags?: string[]; app?: string }>(req);
-  if (!b.columnId || !b.title) return fail("columnId and title are required");
+  const b = await readJson<{ columnId?: string; boardId?: string; projectId?: string; lane?: string; title?: string; body?: string; tags?: string[]; app?: string; kind?: string | null; priority?: string }>(req);
+  const title = (b.title ?? "").trim();
+  if (!title) return fail("title is required");
+  const store = await getStore();
+
+  let columnId = b.columnId?.trim() || "";
+  if (!columnId) {
+    const boardId = b.boardId?.trim() || (b.projectId ? (await store.listBoards(b.projectId.trim()))[0]?.id : "");
+    if (!boardId) return fail(b.projectId ? "that project has no board" : "say where the card goes: columnId, or projectId (optionally with lane)");
+    const board = await store.getBoard(boardId);
+    if (!board) return fail("board not found", 404);
+    const want = b.lane?.trim().toLowerCase();
+    const lane = want ? board.columns.find((c) => c.title.toLowerCase() === want) : backlogLane(board.columns);
+    if (!lane) return fail(want ? `no lane called "${b.lane}" — lanes are: ${board.columns.map((c) => c.title).join(", ")}` : "that board has no lanes");
+    columnId = lane.id;
+  }
+
   // >>> The app becomes a PATH segment (`<bench>/apps/<app>`) in the briefing a card hands back,
-  // so it is format-checked here exactly like every other route that resolves an app to a folder.
+  // so it is format-checked here exactly like every other route that names an app.
   const app = (b.app ?? "").trim() || null;
   if (app && !/^[a-z][a-z0-9_]*$/i.test(app)) return fail("invalid app name", 400);
+  if (b.kind != null && b.kind !== "" && !CARD_KINDS.includes(b.kind as CardKind)) return fail(`kind must be one of: ${CARD_KINDS.join(", ")}`);
+  const kind = (b.kind || null) as CardKind | null;
   const tags = Array.isArray(b.tags) ? b.tags.slice(0, 20).map((t) => String(t).slice(0, 60)) : [];
   // >>> RESTRICTION: card body is rich text from an untrusted caller — sanitize on store (keeps <img> refs).
   const body = b.body ? sanitizeHtml(b.body).slice(0, 40000) : null;
-  const actor = req.headers.get("authorization") ? "ai" : "you";
-  const card = await (await getStore()).createCard({ columnId: b.columnId, title: b.title.slice(0, 300), body, tags, appRef: app, by: actor });
-  recordActivity({ actor, action: `${actor === "ai" ? "Claude" : "You"} added a card: ${card.title}`, kind: "board" });
+  const actor = actorOf(req);
+  const card = await store.createCard({
+    columnId, title: title.slice(0, 300), body, tags, appRef: app, kind,
+    priority: b.priority && PRIORITIES.has(b.priority) ? b.priority : null, by: actor,
+  });
+  const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
+  tell({
+    by: actor, area: "cards", projectId: where?.type === "card" ? where.projectId : null,
+    text: `${actor === "ai" ? "Claude" : "You"} added ${kind === "bug" ? "a bug" : kind === "task" ? "a task" : "a card"}: ${card.title}`,
+  });
   return json(card, 201);
 }

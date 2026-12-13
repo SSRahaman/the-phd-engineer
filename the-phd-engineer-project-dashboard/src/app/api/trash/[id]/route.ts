@@ -1,5 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
-import { recordActivity } from "@/lib/activity";
+import { tell } from "@/lib/live";
 import { json, fail, guard } from "@/lib/api";
 import { RestoreBlocked } from "@/lib/store/trashErrors";
 
@@ -25,7 +25,7 @@ export async function POST(req: Request, ctx: Ctx) {
     throw e;
   }
   if (!entry) return fail("nothing to restore", 404);
-  recordActivity({ actor: "you", action: `restored ${entry.kind} “${entry.label}”`, kind: "trash", projectId: entry.projectId ?? undefined });
+  tell({ by: "you", text: `restored ${entry.kind} “${entry.label}”`, area: "trash", projectId: entry.projectId ?? undefined });
   return json({ ok: true, restored: entry });
 }
 

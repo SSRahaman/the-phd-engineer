@@ -1,28 +1,28 @@
 import { getStore } from "@/lib/store";
-import { gitStatus, normalizeRepoUrl } from "@/lib/git";
+import { normalizeRepoUrl } from "@/lib/repoUrl";
 import { forgeInfo, listPRs } from "@/lib/forge";
 import { tokenForProject } from "@/lib/forgeAuth";
-import { codeRoot } from "@/lib/projectPaths";
+import { listGitSnapshots, repoIn } from "@/lib/deviceData";
 import { json, fail } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * Open PRs/MRs for a project's repo + everything the Git tab needs to manage
- * credentials: the assigned credential, the vault entries usable for this host,
- * and whether we can list PRs (`configured`). Tokens are resolved server-side and
- * never returned.
+ * Open pull requests for the project's repository, plus what is needed to act on them (which
+ * credential is in use, which ones could be). The repository is the project's own URL, or the
+ * remote its most recent device reported.
  */
-export async function GET(_req: Request, ctx: Ctx) {
+export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
+  const app = new URL(req.url).searchParams.get("app");
   const store = await getStore();
   const p = await store.getProject(id);
   if (!p) return fail("project not found", 404);
 
-  const st = await gitStatus(codeRoot(p) ?? p.rootPath); // Frappe → the app repo under the bench
-  const repo = p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: st.host, webUrl: st.webUrl };
+  const latest = repoIn((await listGitSnapshots(id))[0], app);
+  const repo = p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: latest?.host ?? null, webUrl: latest?.webUrl ?? null };
   const info = forgeInfo(repo.host, repo.webUrl);
-  const { token, source, label, username } = await tokenForProject(p.forgeCredentialId, repo.host);
+  const { token, source, label } = await tokenForProject(p.forgeCredentialId, repo.host);
 
   const all = await store.listForgeCredentials();
   const availableCredentials = repo.host ? all.filter((c) => c.host === repo.host) : all;
@@ -31,11 +31,11 @@ export async function GET(_req: Request, ctx: Ctx) {
   const configured = !!(info.host && info.owner && info.repo && token);
   const forge = {
     host: info.host, owner: info.owner, repo: info.repo, webUrl: repo.webUrl,
-    repoUrl: p.repoUrl ?? null, currentBranch: st.branch ?? null,
+    repoUrl: p.repoUrl ?? null, currentBranch: latest?.branch ?? null,
     configured, tokenSource: token ? source : null, tokenLabel: source === "credential" ? label : source === "env" ? "environment token" : null,
     assigned, availableCredentials,
-    hint: !info.host ? "Set the project's repository URL (Overview → Edit) to a GitHub/GitLab repo."
-      : !token ? "Assign a credential to this project below, or add one in Settings." : undefined,
+    hint: !info.host ? "Set the project's repository URL to a GitHub or GitLab repository."
+      : !token ? "Choose a credential for this project below, or add one under Settings → Git credentials." : undefined,
   };
   if (!configured) return json({ forge, prs: [] });
   const res = await listPRs(info, repo.webUrl, token!);

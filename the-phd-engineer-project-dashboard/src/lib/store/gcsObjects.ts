@@ -1,7 +1,190 @@
 import "server-only";
-import type { ObjectStore } from "./types";
+import { Storage, type Bucket, type GetFilesOptions, type GetFilesResponse } from "@google-cloud/storage";
+import { PassThroughClient } from "google-auth-library";
+import { loadConfig } from "../config";
+import { cleanObjectKey, cleanObjectPrefix } from "./objectKey";
+import type { ObjectListing, ObjectStore } from "./types";
 
-/** The Cloud Storage ObjectStore adapter. */
+/**
+ * Cloud Storage object store — the hosted counterpart of fsObjects.ts.
+ *
+ * >>> CREDENTIALS: Application Default Credentials, and nothing else. On Cloud Run that is the
+ * service's own identity; on a laptop `gcloud auth application-default login`. There is no key
+ * file to store, rotate or leak, and no option to pass one. The service account needs
+ * `roles/storage.objectUser` on the bucket — object-level permissions only; nothing here reads or
+ * changes the bucket itself.
+ *
+ * >>> RESTRICTION (path-guard): every key goes through `cleanObjectKey` — the same function the
+ * filesystem adapter uses — so one key names the same object on both backends.
+ *
+ * >>> RULE: `get` resolves null for "this object does not exist" and for NOTHING else. A refused
+ * credential, a missing bucket or an outage throws — a caller that treats null as "not uploaded
+ * yet" must never be told that about a file that is merely unreachable.
+ */
+
+/**
+ * >>> WHY 32 MB: `put` sends the object in ONE request, held in memory (Cloud Run bills memory,
+ * and its HTTP/1 request limit is 32 MiB — nothing larger can have arrived in a single upload
+ * anyway). A bigger payload is a bug or needs a resumable, streamed upload — a different method,
+ * not a bigger buffer.
+ */
+export const MAX_OBJECT_BYTES = 32 * 1024 * 1024;
+
+/** How long a "the bucket exists" answer is trusted before a 404 is double-checked again. */
+const BUCKET_SEEN_TTL_MS = 5 * 60_000;
+const PAGE_SIZE = 1000;
+
+export interface GcsObjectStoreOptions {
+  bucket: string;
+  projectId?: string;
+  /** Key prefix inside the bucket (no leading / trailing slash) — applied to every key, stripped from listings. */
+  prefix?: string;
+}
+
+function httpStatus(err: unknown): number | null {
+  if (typeof err !== "object" || err === null) return null;
+  const e = err as { code?: unknown; status?: unknown; response?: { status?: unknown } };
+  for (const v of [e.response?.status, e.status, e.code]) if (typeof v === "number") return v;
+  return null;
+}
+
+export class GcsObjectStore implements ObjectStore {
+  readonly backend = "gcs";
+  private readonly bucket: Bucket;
+  private readonly bucketName: string;
+  /** "" or "<prefix>/" — prepended to every object name. */
+  private readonly root: string;
+  private bucketSeenAt = 0;
+
+  constructor(opts: GcsObjectStoreOptions) {
+    if (!opts.bucket) throw new Error("PHD_GCS_BUCKET is not set");
+    const prefix = opts.prefix ? cleanObjectPrefix(opts.prefix).replace(/\/+$/, "") : "";
+    this.root = prefix ? `${prefix}/` : "";
+    this.bucketName = opts.bucket;
+    /*
+      >>> WHY the emulator needs more than its env var: the SDK reads STORAGE_EMULATOR_HOST itself
+      and points every request at it, but (v9) it still sends each request THROUGH its auth
+      client — and with no credentials on the machine that fails before anything leaves the
+      process ("Could not load the default credentials"). `PassThroughClient` is google-auth's
+      own "no authentication" client, made for emulators. It is selected ONLY when the emulator
+      variable is set, so a real bucket can never be reached unauthenticated by accident.
+    */
+    const emulator = Boolean(process.env.STORAGE_EMULATOR_HOST);
+    this.bucket = new Storage({
+      ...(opts.projectId ? { projectId: opts.projectId } : emulator ? { projectId: "demo-local" } : {}),
+      ...(emulator ? { authClient: new PassThroughClient() } : {}),
+    }).bucket(opts.bucket);
+  }
+
+  private name(key: string): string {
+    return this.root + cleanObjectKey(key);
+  }
+
+  /** A plain Error that says what to fix. Never carries the request (and so never a credential). */
+  private explain(action: string, err: unknown): Error {
+    const status = httpStatus(err);
+    const b = JSON.stringify(this.bucketName);
+    if (status === 401) return new Error(`Cloud Storage could not ${action}: no usable Google credentials (the app uses Application Default Credentials).`);
+    if (status === 403) return new Error(`Cloud Storage refused to ${action}: the service account running this app needs roles/storage.objectUser on bucket ${b}.`);
+    if (status === 404) return new Error(`Cloud Storage could not ${action}: bucket ${b} does not exist (the deploy script creates it; check PHD_GCS_BUCKET).`);
+    const detail = err instanceof Error ? err.message.trim() : String(err);
+    return new Error(`Cloud Storage could not ${action}${status ? ` (HTTP ${status})` : ""}: ${detail || "unknown error"}`);
+  }
+
+  /**
+   * Called after a 404 on an OBJECT: is it the object that is missing, or the whole bucket?
+   *
+   * >>> WHY this exists: Cloud Storage answers 404 for both, and a mistyped PHD_GCS_BUCKET would
+   * otherwise make every `get` resolve null — the whole workspace would look empty instead of
+   * broken. One 1-result listing settles it (it needs only `storage.objects.list`, which the
+   * object role already grants — `buckets.get` would need a broader role). The answer is
+   * remembered for a few minutes, so a run of misses costs one extra request, not one each.
+   */
+  private async assertBucketExists(action: string): Promise<void> {
+    if (Date.now() - this.bucketSeenAt < BUCKET_SEEN_TTL_MS) return;
+    try {
+      await this.bucket.getFiles({ maxResults: 1, autoPaginate: false });
+    } catch (err) {
+      throw this.explain(action, err);
+    }
+    this.bucketSeenAt = Date.now();
+  }
+
+  async put(key: string, data: Buffer | Uint8Array | string, contentType?: string): Promise<void> {
+    const name = this.name(key);
+    const body = typeof data === "string" ? Buffer.from(data) : Buffer.isBuffer(data) ? data : Buffer.from(data);
+    if (body.length > MAX_OBJECT_BYTES) {
+      throw new Error(`object ${JSON.stringify(key)} is ${body.length} bytes — larger than the ${MAX_OBJECT_BYTES}-byte (32 MB) limit of a single upload`);
+    }
+    try {
+      // >>> `resumable: false`: one request instead of three (start session, upload, finalise) — the
+      // payload is already in memory and bounded, so there is nothing to resume.
+      await this.bucket.file(name).save(body, { resumable: false, contentType: contentType || "application/octet-stream" });
+    } catch (err) {
+      throw this.explain(`write ${JSON.stringify(key)}`, err);
+    }
+    this.bucketSeenAt = Date.now();
+  }
+
+  async get(key: string): Promise<Buffer | null> {
+    let name: string;
+    try { name = this.name(key); } catch { return null; }   // a key with nothing left in it names no object — the filesystem adapter's answer too
+    try {
+      const [bytes] = await this.bucket.file(name).download();
+      this.bucketSeenAt = Date.now();
+      return bytes;
+    } catch (err) {
+      if (httpStatus(err) !== 404) throw this.explain(`read ${JSON.stringify(key)}`, err);
+    }
+    await this.assertBucketExists(`read ${JSON.stringify(key)}`);
+    return null;
+  }
+
+  async delete(key: string): Promise<void> {
+    let name: string;
+    try { name = this.name(key); } catch { return; }   // nothing it could name — nothing to delete
+    try {
+      await this.bucket.file(name).delete();
+    } catch (err) {
+      if (httpStatus(err) !== 404) throw this.explain(`delete ${JSON.stringify(key)}`, err);
+      await this.assertBucketExists(`delete ${JSON.stringify(key)}`);   // already gone — fine, as long as the bucket is real
+    }
+  }
+
+  /**
+   * >>> WHY folder markers and `.keep` files are skipped: a bucket has no folders. The Cloud
+   * Console draws one for a zero-byte object whose name ends in "/", and `ensureBucketLayout`
+   * writes `<prefix>.keep` for the same purpose. Neither is something a caller stored, and the
+   * filesystem adapter has no equivalent — returning them would make the two backends disagree.
+   */
+  async list(prefix: string, limit = 1000): Promise<ObjectListing[]> {
+    const full = this.root + cleanObjectPrefix(prefix);
+    const out: ObjectListing[] = [];
+    let page: GetFilesOptions | null = { prefix: full, autoPaginate: false, maxResults: PAGE_SIZE, fields: "items(name,size,updated),nextPageToken" };
+    try {
+      while (page && out.length < limit) {
+        const [files, next]: GetFilesResponse = await this.bucket.getFiles(page);
+        for (const f of files) {
+          if (f.name.endsWith("/") || f.name === ".keep" || f.name.endsWith("/.keep")) continue;
+          // >>> with `fields` set, the SDK (v9) hands back the bare API item instead of a File with
+          // `.metadata` — the declared type does not say so. Read whichever shape arrived.
+          const meta: { size?: string | number; updated?: string } = f.metadata ?? f;
+          out.push({ key: f.name.slice(this.root.length), size: Number(meta.size ?? 0), updatedAt: new Date(meta.updated ?? 0).toISOString() });
+          if (out.length >= limit) break;
+        }
+        page = next && "pageToken" in next && next.pageToken ? next : null;
+      }
+    } catch (err) {
+      throw this.explain(`list ${JSON.stringify(prefix)}`, err);
+    }
+    this.bucketSeenAt = Date.now();
+    return out;
+  }
+}
+
+/** The Cloud Storage ObjectStore the config describes (`PHD_GCS_BUCKET`, optional `PHD_GCS_PREFIX`). */
 export function makeGcsObjectStore(): ObjectStore {
-  throw new Error("the Cloud Storage object store is not available in this build");
+  const { bucket, projectId, prefix } = loadConfig().objects;
+  if (!bucket) throw new Error("PHD_GCS_BUCKET is not set");
+  return new GcsObjectStore({ bucket, projectId, prefix });
 }

@@ -1,6 +1,6 @@
 import type {
   Project, Board, BoardColumn, Card, CardMove, ApiKey, ForgeCredential,
-  ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
+  CardKind, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
   LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet,
   ProjectDocsIndex, Doc, DriveNode, ProjectGroup, Note, TrashEntry, AppConnection,
   ClaudeSessionMark,
@@ -8,20 +8,16 @@ import type {
 import { normalizeDoc } from "@/lib/noteDoc";
 
 /**
- * Row → domain converters, shared by EVERY SQL backend (SQLite, MariaDB/MySQL,
- * Postgres). They read a plain `Row` (column names → values), so one definition
- * keeps all adapters mapping identically — change a column's shape once, here.
- *
- * >>> WHY shared: the risk with multiple SQL adapters is that two copies of
- * `toProject` drift apart and one backend silently returns a wrong shape. A single
- * source removes that whole class of bug (DRY — Pragmatic §7).
+ * Row → domain converters. They read a plain `Row` (column names → values), which is what BOTH
+ * row drivers hand back (SQLite and Firestore store the same snake_case columns), so there is
+ * one definition of every shape — change a column once, here.
  */
 
 export type Row = Record<string, unknown>;
 
 export const jparse = <T,>(raw: unknown, fallback: T): T => {
   if (raw == null) return fallback;
-  if (typeof raw === "object") return raw as T; // pg returns JSON columns already parsed
+  if (typeof raw === "object") return raw as T; // tolerate a JSON column that arrives already parsed
   if (typeof raw !== "string") return fallback;
   try { return JSON.parse(raw) as T; } catch { return fallback; }
 };
@@ -67,12 +63,6 @@ export const toProject = (r: Row): Project => ({
 export const toGroup = (r: Row): ProjectGroup => ({
   id: r.id as string, ref: (r.ref as string) ?? "", name: r.name as string,
   description: (r.description as string) ?? null,
-  createdAt: r.created_at as string, updatedAt: r.updated_at as string,
-});
-export const toItem = (r: Row): ProjectItem => ({
-  id: r.id as string, ref: (r.ref as string) ?? "", projectId: r.project_id as string, kind: r.kind as ProjectItem["kind"], appRef: (r.app_ref as string) ?? null,
-  status: r.status as ProjectItem["status"], title: r.title as string, body: (r.body as string) ?? null,
-  dirRef: (r.dir_ref as string) ?? null, columnId: (r.column_id as string) ?? null,
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
 export const toLog = (r: Row): LogEntry => ({
@@ -123,8 +113,13 @@ export const toCard = (r: Row): Card => ({
   id: r.id as string, ref: (r.ref as string) ?? null, columnId: r.column_id as string, appRef: (r.app_ref as string) ?? null,
   title: r.title as string,
   body: (r.body as string) ?? null, tags: safeTags(r.tags), priority: (r.priority as string) ?? null,
+  kind: toCardKind(r.kind),
   position: num(r.position) ?? 0, createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
+/** Anything that is not exactly 'task' or 'bug' is "untyped" — a stray value never reaches the UI. */
+export function toCardKind(raw: unknown): CardKind | null {
+  return raw === "task" || raw === "bug" ? raw : null;
+}
 export const toSessionMark = (r: Row): ClaudeSessionMark => ({
   sessionId: r.session_id as string, name: (r.name as string) || null,
   starred: !!num(r.starred), updatedAt: r.updated_at as string,

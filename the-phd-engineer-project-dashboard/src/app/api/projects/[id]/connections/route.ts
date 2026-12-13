@@ -1,6 +1,5 @@
 import { getStore } from "@/lib/store";
-import { listBenchApps } from "@/lib/benchApps";
-import { benchRoot } from "@/lib/projectPaths";
+import { knownApps } from "@/lib/deviceData";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { json, fail, guard, readJson } from "@/lib/api";
 
@@ -51,19 +50,23 @@ export async function POST(req: Request, ctx: Ctx) {
 
   // >>> The app must really exist in THIS bench. Otherwise a typo silently creates a connection
   // for an app that isn't there, and it would sit in the AI's context as a fact.
-  const bench = benchRoot(p);
-  if (!bench) return fail("this project has no bench folder set");
-  const apps = (await listBenchApps(bench)).map((a) => a.name);
-  if (!apps.includes(b.app.trim())) return fail(`"${b.app.trim()}" is not an app in this bench`);
+  /*
+    >>> App names are checked against what a device REPORTED for the bench, when one has. The
+    server cannot list `apps/` itself. Before any device has reported, the name is accepted on its
+    format alone — refusing would make connections unusable on a project created from a phone.
+  */
+  const APP = /^[a-z][a-z0-9_]*$/i;
+  if (!APP.test(b.app.trim())) return fail("invalid app name", 400);
+  const apps = await knownApps(id);
+  if (apps.length && !apps.includes(b.app.trim())) return fail(`"${b.app.trim()}" is not an app in this bench — known apps: ${apps.join(", ")}`);
 
   const other = await store.getProject(b.connectedId);
   if (!other) return fail("that connected project doesn't exist", 404);
-  // If the far end is a bench, the named app must exist there too. (Same bench → same list.)
   const farApp = b.connectedApp?.trim() || null;
   if (farApp) {
-    const farBench = benchRoot(other);
-    const farApps = farBench ? (other.id === p.id ? apps : (await listBenchApps(farBench)).map((a) => a.name)) : [];
-    if (!farApps.includes(farApp)) return fail(`"${farApp}" is not an app in ${other.name}`);
+    if (!APP.test(farApp)) return fail("invalid connected app name", 400);
+    const farApps = other.id === p.id ? apps : await knownApps(other.id);
+    if (farApps.length && !farApps.includes(farApp)) return fail(`"${farApp}" is not an app in ${other.name}`);
   }
 
   try {

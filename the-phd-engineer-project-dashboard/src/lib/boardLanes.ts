@@ -1,43 +1,48 @@
-import type { BoardColumn } from "@/lib/store/types";
+import type { BoardColumn, CardKind } from "@/lib/store/types";
 
 /*
   Where work sits on a board — the PURE half of `lib/boardWork`, with no store and no
   `server-only`, so it can be reasoned about (and tested) on its own.
 
-  >>> WHY it is separate: deciding which lane a task or bug belongs in has three edge cases that
-  are easy to get wrong and invisible when they are — an item with no lane yet, an item whose lane
-  was deleted, and a board with no backlog lane at all. Each of those silently makes work vanish
-  from the board, which is the exact failure this feature exists to end.
+  >>> RULE: cards are the only unit of work, and "open" has ONE definition used by the home page,
+  the briefing, the project context and the board itself: a card is open while it is NOT in the
+  board's last lane. No status column, no second list. Change the rule here and nowhere else.
 */
 
-/** The backlog lane, by title — the same test the board has always used to find "To do". */
+/** The backlog lane, by title — where new work lands when the caller names no lane. */
 export const isBacklogLane = (title: string) => /to ?do|backlog/i.test(title);
 
-/**
- * The lane an item actually appears in.
- *
- * >>> An item's `columnId` is a plain string with no foreign key (a lane can be deleted while its
- * items must survive), so it can point at a lane that is gone. Both that and "never moved" resolve
- * to the BACKLOG — work always lands somewhere visible, never nowhere.
- *
- * Returns null only when the board genuinely has no backlog lane; callers show those items in the
- * first lane rather than dropping them.
- */
-export function laneForItem(columns: BoardColumn[], columnId: string | null | undefined): string | null {
-  if (columnId && columns.some((c) => c.id === columnId)) return columnId;
-  const backlog = columns.find((c) => isBacklogLane(c.title));
-  return backlog?.id ?? columns[0]?.id ?? null;
+/** The lane new work goes into: the backlog by title, else the first lane. */
+export function backlogLane(columns: BoardColumn[]): BoardColumn | null {
+  return columns.find((c) => isBacklogLane(c.title)) ?? columns[0] ?? null;
 }
 
-/** Per-lane totals — cards and mirrored items together, the one authoritative count. */
-export function countLanes<C extends { columnId: string }, I extends { columnId: string | null }>(
-  columns: BoardColumn[],
-  cards: C[],
-  items: I[],
-): { columnId: string; title: string; cards: number; items: number; total: number }[] {
+/**
+ * The lane that means "finished" — the LAST one.
+ * >>> A board with a single lane has no "done": everything on it is still open. Without this a
+ * fresh one-lane board would report all of its work as finished.
+ */
+export function doneLane(columns: BoardColumn[]): BoardColumn | null {
+  return columns.length > 1 ? columns[columns.length - 1] : null;
+}
+
+/** True while the card's lane is not the board's last lane. */
+export function isOpen(columns: BoardColumn[], columnId: string): boolean {
+  return doneLane(columns)?.id !== columnId;
+}
+
+export interface LaneCount { columnId: string; title: string; total: number; tasks: number; bugs: number }
+
+/** Per-lane totals, with how many of them are tagged task / bug. */
+export function countLanes<C extends { columnId: string; kind?: CardKind | null }>(columns: BoardColumn[], cards: C[]): LaneCount[] {
   return columns.map((c) => {
-    const inLane = cards.filter((k) => k.columnId === c.id).length;
-    const itemsHere = items.filter((i) => i.columnId === c.id).length;
-    return { columnId: c.id, title: c.title, cards: inLane, items: itemsHere, total: inLane + itemsHere };
+    const here = cards.filter((k) => k.columnId === c.id);
+    return {
+      columnId: c.id,
+      title: c.title,
+      total: here.length,
+      tasks: here.filter((k) => k.kind === "task").length,
+      bugs: here.filter((k) => k.kind === "bug").length,
+    };
   });
 }

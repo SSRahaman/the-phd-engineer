@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { recordActivity } from "@/lib/activity";
+import { tell } from "@/lib/live";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -35,6 +35,6 @@ export async function POST(req: Request, ctx: Ctx) {
   const actor = canonicalActor(b.actor);
   const sessionId = b.sessionId ? String(b.sessionId).slice(0, 120) : null;
   const entry = await (await getStore()).addLog({ projectId: id, actor, action: b.action, sessionId });
-  recordActivity({ actor, action: b.action.slice(0, 200), kind: "log", projectId: id });
+  tell({ by: actor, text: b.action.slice(0, 200), area: "log", projectId: id });
   return json(entry, 201);
 }

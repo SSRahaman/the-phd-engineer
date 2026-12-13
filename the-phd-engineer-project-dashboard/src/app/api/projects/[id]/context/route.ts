@@ -1,76 +1,51 @@
 import { getStore } from "@/lib/store";
-import { getBoardWithWork } from "@/lib/boardWork";
+import { projectWork } from "@/lib/boardWork";
 import { json, fail } from "@/lib/api";
-import { recentActivity } from "@/lib/activity";
-import { gitStatus } from "@/lib/git";
-import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { connectedRefs } from "@/lib/connections";
-import { scanBench } from "@/lib/frappeScan";
 import { recommendSkills } from "@/lib/stackSkills";
 import { getTemplate } from "@/lib/promptTemplate";
+import { getFrappeFacet, getIndexStamp, getRustFacet, listGitSnapshots, repoIn } from "@/lib/deviceData";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * One-call situational awareness for a project — "what's going on here".
+ * Everything an AI needs to start work on a project, in ONE call: the project, its SOP, memory,
+ * recent log, roadmap, boards (complete), open work, connected projects, and what the devices
+ * last reported about the code (git, Frappe apps, Rust workspace). `?app=` scopes the per-app
+ * parts to one app of a Frappe bench.
  *
- * The AI hits this at the START of any session/task so it can resume cold: the
- * project's identity + philosophies, the SOP to read before touching code, the
- * BEFORE/AFTER work prompt (§1 run first, §3 run when done), the recent working
- * log (session-stamped), cloud memory, open work, the boards (with each card's
- * shift count), any human UAT feedback awaiting it, roadmap, and recent activity.
- * Read-only — a single GET that replaces a dozen calls.
- *
- * `?app=<name>` scopes the SOP + work prompt to a Frappe bench's app (each app keeps its own),
- * and flags whether THAT app is editable or a read-only Frappe default.
+ * >>> `openWork` is the cards that are not in a board's last lane — the only definition of "open"
+ * (`lib/boardLanes`). There is no separate task or bug list: a card says which it is with `kind`.
  */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const app = new URL(req.url).searchParams.get("app");
+  if (app && !/^[a-z][a-z0-9_]*$/i.test(app)) return fail("invalid app name", 400);
   const store = await getStore();
   const project = await store.getProject(id);
   if (!project) return fail("project not found", 404);
 
-  const [sop, workPrompt, recentLog, memory, tasks, issues, roadmap, boardList, humanFeedback] = await Promise.all([
+  const [sop, workPrompt, recentLog, memory, roadmap, work, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     store.listSop(id, app),
     getTemplate(id, app).then((t) => ({ before: t.before, after: t.after })).catch(() => null),
     store.listLog(id, 25),
     store.listMemory(id, app),
-    store.listProjectItems(id, { kind: "task", app }),
-    store.listProjectItems(id, { kind: "issue", app }),
     store.listRoadmap(id),
-    store.listBoards(id),
+    projectWork(store, id, app),
     store.listHumanFeedback(id, 20),
+    listGitSnapshots(id).catch(() => []),
+    getFrappeFacet(id).catch(() => null),
+    getRustFacet(id).catch(() => null),
+    getIndexStamp(id).catch(() => null),
   ]);
   /*
-    >>> Boards arrive COMPLETE — columns, cards, the mirrored open tasks/bugs (`items`, lane by lane) and
-    the per-lane `counts` — through the same `lib/boardWork` every other reader uses. This call is
-    the FIRST thing an AI makes, and it used to hand back a board holding only cards: the tasks and
-    bugs plainly on that board were missing, so the one response that promises "here is everything"
-    was the one place they could not be seen (user directive, 18-Aug-2026).
+    >>> The SUMMARY counts every app's open work, not just the scope in `app`. `openWork` is
+    deliberately scoped (that is what the app picker means), but a count of 0 beside a board
+    plainly showing five open bugs is a contradiction inside one response.
   */
-  const boards = (await Promise.all(boardList.map((b) => getBoardWithWork(store, b.id)))).filter((b) => b !== null);
-  const git = await gitStatus(codeRoot(project) ?? project.rootPath); // Frappe → app repo; local-only (fast) — call phd_git_fetch for the real `behind`
-  // Companion skills for this project's detected stack — consult these while working here.
+  const all = app ? await projectWork(store, id) : work;
   const recommendedSkills = recommendSkills([...project.techStack.map((t) => t.name), ...project.libraries.map((l) => l.name)]);
 
-  const openTasks = tasks.filter((t) => t.status === "open");
-  const openIssues = issues.filter((t) => t.status === "open");
-  /*
-    >>> The SUMMARY counts every app's open work, not just the scope in `app`. `tasks`/`issues`
-    above are deliberately scoped (that is what the app picker means), but a bench-wide count of 0
-    beside a board plainly showing five open bugs is a contradiction inside one response — and the
-    summary is what a reader trusts for "is there anything to do here?".
-  */
-  const [allTasks, allIssues] = await Promise.all([
-    store.listProjectItems(id, { kind: "task", allApps: true }).catch(() => openTasks),
-    store.listProjectItems(id, { kind: "issue", allApps: true }).catch(() => openIssues),
-  ]);
-  const activity = recentActivity(20, id);
-
-  // The project's GROUP — its sibling projects + the shared-service relationship, so the AI
-  // understands cross-project context (this project's role, which siblings it shares services
-  // with). Null when the project isn't grouped. Siblings exclude the project itself.
   const groupFull = project.groupId ? await store.getGroup(project.groupId) : null;
   const group = groupFull ? {
     id: groupFull.id, ref: groupFull.ref, name: groupFull.name, description: groupFull.description,
@@ -78,60 +53,50 @@ export async function GET(req: Request, ctx: Ctx) {
     siblings: groupFull.members.filter((m) => m.id !== project.id),
   } : null;
 
-  // For a Frappe bench, tell the AI which apps are the user's (editable) vs. the default/core
-  // apps that are READ-ONLY (explore, never edit) — so it respects that boundary from the start.
-  // >>> Scan the BENCH (benchRoot), not project.rootPath, which for a Frappe project is the APP dir.
   let frappeApps = null;
-  const bench = benchRoot(project);
-  if (project.framework === "frappe" && bench) {
-    const scan = await scanBench(bench).catch(() => null);
-    if (scan?.isBench) {
-      const core = scan.apps.filter((a) => a.core).map((a) => a.name);
-      const owned = scan.apps.filter((a) => !a.core).map((a) => a.name);
-      const activeApp = app ?? project.frappeApp ?? null;
-      frappeApps = {
-        projectApp: project.frappeApp,
-        activeApp,
-        // Is the app currently in scope editable, or a read-only Frappe default?
-        activeAppReadOnly: activeApp ? core.includes(activeApp) : null,
-        owned, core,
-        rule: "An app is a Frappe DEFAULT (READ-ONLY) if its git remote is under the Frappe org (github.com/frappe/*) OR it's a known core app. Detected on-disk from each app's .git/config — never assume from the name alone.",
-        note: "Core apps are READ-ONLY — explore them to understand the platform, NEVER edit or set them as the project. Only 'owned' apps are yours to change.",
-      };
-    }
+  if (project.framework === "frappe" && frappe) {
+    const core = frappe.apps.filter((a) => a.core).map((a) => a.name);
+    const owned = frappe.apps.filter((a) => !a.core).map((a) => a.name);
+    const activeApp = app ?? project.frappeApp ?? null;
+    frappeApps = {
+      projectApp: project.frappeApp,
+      activeApp,
+      activeAppReadOnly: activeApp ? core.includes(activeApp) : null,
+      owned, core,
+      reportedBy: frappe.deviceName, reportedAt: frappe.at,
+      note: "Core apps (their git remote is under github.com/frappe, or they are stock Frappe apps) are READ-ONLY — read them to understand the platform, never edit them. Only 'owned' apps are yours to change.",
+    };
   }
 
-  /*
-    >>> Connected projects/apps with REAL PATHS — the same resolver the prompt and the briefing
-    use, so all three agree. This is what lets the AI open the thing on the other end of a shared
-    service, and say when a change here needs a matching change there.
-  */
+  // >>> Connected projects/apps — the same resolver the prompt and the briefing use, so all three agree.
   const connected = await connectedRefs(project, app).catch(() => []);
+  const latest = snapshots[0] ?? null;
 
   return json({
     project,
     group,
     connected,
     frappeApps,
+    rust,
     summary: {
-      // Across every app of a bench — see the note above; `tasks`/`issues` below stay app-scoped.
-      openTasks: allTasks.filter((t) => t.status === "open").length,
-      openIssues: allIssues.filter((t) => t.status === "open").length,
-      cards: boards.reduce((n, b) => n + (b?.cards.length ?? 0), 0),
+      open: all.open.length,
+      openTasks: all.tasks,
+      openBugs: all.bugs,
+      cards: all.boards.reduce((n, b) => n + b.cards.length, 0),
       pendingHumanFeedback: humanFeedback.length,
       lastLog: recentLog[0] ?? null,
+      indexedAt: indexStamp?.at ?? null,
     },
     sop,
     workPrompt,   // §1 (run BEFORE work) + §3 (run when done) — app-scoped for a Frappe bench
     recentLog,
     memory,
-    tasks: openTasks,
-    issues: openIssues,
+    openWork: work.open.map((c) => ({ id: c.id, ref: c.ref, kind: c.kind, title: c.title, lane: c.lane, priority: c.priority, appRef: c.appRef ?? null, tags: c.tags, boardId: c.boardId })),
     roadmap,
-    boards,
-    git,
+    boards: work.boards,
+    // What the most recent device said about the repo — a snapshot with its age, not a live read.
+    git: latest ? { deviceName: latest.deviceName, at: latest.at, repo: repoIn(latest, app) } : null,
     recommendedSkills,
     humanFeedback,
-    activity,
   });
 }

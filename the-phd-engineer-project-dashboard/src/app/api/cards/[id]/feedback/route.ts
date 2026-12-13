@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
-import { recordActivity } from "@/lib/activity";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { tell } from "@/lib/live";
+import { json, fail, guard, readJson, actorOf } from "@/lib/api";
 import { sanitizeHtml } from "@/lib/sanitize";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -20,13 +20,13 @@ export async function POST(req: Request, ctx: Ctx) {
   const b = await readJson<{ note?: string; rework?: boolean; toColumnId?: string }>(req);
   const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : "";
   if (!note.trim()) return fail("note is required");
-  const by = req.headers.get("authorization") ? "ai" : "you";
+  const by = actorOf(req);
 
   const feedback = await store.addCardFeedback({ cardId: id, note, by });
   if (b.rework) {
     if (!b.toColumnId) return fail("toColumnId is required to request rework");
     await store.moveCard(id, b.toColumnId, 0, { note, by });
   }
-  recordActivity({ actor: by, action: b.rework ? "requested rework on a UAT card" : "left UAT feedback on a card", kind: "card" });
+  tell({ by, text: b.rework ? "requested rework on a UAT card" : "left UAT feedback on a card", area: "cards" });
   return json({ ok: true, feedback }, 201);
 }

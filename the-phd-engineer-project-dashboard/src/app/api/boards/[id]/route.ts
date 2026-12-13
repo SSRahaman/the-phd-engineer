@@ -1,20 +1,19 @@
 import { getStore } from "@/lib/store";
-import { getBoardWithWork } from "@/lib/boardWork";
+import { getBoardView } from "@/lib/boardWork";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * Get a board with its columns + cards, PLUS the project's mirrored open tasks/bugs/improvements
- * (`items`, each in its own lane) and the per-lane `counts` that include them — see `lib/boardWork`,
- * the one definition of "what is on this board" for every reader.
+ * A board with its lanes, its cards and the per-lane `counts` (total, tasks, bugs).
  *
- * Every card and every mirrored item carries `appRef` — which app of a Frappe bench it belongs to
- * (null = the bench itself), so a reader never has to guess which `apps/<app>` the work is in.
+ * Cards are the only unit of work: each carries `kind` ("task" | "bug" | null) and `appRef` —
+ * which app of a Frappe bench it belongs to (null = the project itself). A card is OPEN while it
+ * is not in the last lane (`lib/boardLanes`).
  */
 export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const board = await getBoardWithWork(await getStore(), id);
+  const board = await getBoardView(await getStore(), id);
   return board ? json(board) : fail("board not found", 404);
 }
 

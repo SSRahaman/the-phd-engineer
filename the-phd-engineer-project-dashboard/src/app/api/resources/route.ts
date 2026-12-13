@@ -1,6 +1,6 @@
 import { listResources, addCustom, syncSkill, skillPresent, skillDir } from "@/lib/resources";
-import { json, fail, guard, readJson } from "@/lib/api";
-import { recordActivity } from "@/lib/activity";
+import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { tell } from "@/lib/live";
 
 /**
  * The cloud-product knowledge base: every product (Google's catalog + ones the user
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   if (!b.name) return fail("name is required");
   try {
     const rec = await addCustom(b.name, b.vendor);
-    recordActivity({ actor: req.headers.get("authorization") ? "ai" : "you", action: `added cloud product "${rec.name}"`, kind: "resource" });
+    tell({ by: actorOf(req), text: `added cloud product "${rec.name}"`, area: "settings" });
     return json(rec, 201);
   } catch (e) { return fail((e as Error).message); }
 }

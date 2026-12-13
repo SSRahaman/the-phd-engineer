@@ -1,14 +1,12 @@
 import Link from "next/link";
 import { KanbanSquare, FolderGit2, ArrowRight } from "lucide-react";
 import { getStore } from "@/lib/store";
-import { publicConfig } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const store = await getStore();
   const [projects, boards] = await Promise.all([store.listProjects(), store.listBoards()]);
-  const cfg = publicConfig();
 
   const tiles = [
     { href: "/boards", label: "Boards", n: boards.length, icon: KanbanSquare, hint: "Kanban planning" },
@@ -38,17 +36,6 @@ export default async function Home() {
         ))}
       </div>
 
-      <div className="card" style={{ padding: "1rem 1.1rem", marginTop: "1.25rem" }}>
-        <div style={{ fontWeight: 600, marginBottom: ".4rem" }}>Storage</div>
-        <div className="muted" style={{ fontSize: ".85rem" }}>
-          Database: <span className="chip">{cfg.db.backend}</span>{" "}
-          Objects: <span className="chip">{cfg.objects.backend}</span>{" "}
-          {cfg.hasApiToken ? <span className="chip">API token set</span> : <span className="chip">open (no token)</span>}
-        </div>
-        <div className="muted" style={{ fontSize: ".8rem", marginTop: ".5rem" }}>
-          Portable by default — the SQLite file + objects live under <code>./data</code> (relocatable to an SSD). The setup wizard for Postgres/MySQL/MariaDB/MongoDB + MinIO/GCS lands in a later pass.
-        </div>
-      </div>
     </div>
   );
 }

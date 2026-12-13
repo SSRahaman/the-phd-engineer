@@ -1,0 +1,1167 @@
+import "server-only";
+import { nanoid } from "nanoid";
+import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
+import type {
+  DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, Abbr,
+  ProjectIndex, MemoryEntry, RoadmapItem, LogEntry, HumanFeedback, SopStep, AssetFolder, Asset,
+  IconConfig, PaletteColor, Cheatsheet, Doc, DriveNode, ProjectGroup, GroupMember, Note, TrashEntry,
+  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind,
+} from "./types";
+import { SOP_MAX_TEXT, cardEditNote } from "./types";
+import {
+  toProject, toGroup, toLog, toSop, toNote, toAppConnection, toTrash, toFolder, toAsset, toIcon,
+  toCheatsheet, toDoc, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard,
+  toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
+} from "./rowMap";
+import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
+import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
+import { compareCells, pkOf, sortRows, type Row, type RowDriver, type RowOp } from "./rows";
+
+/**
+ * The DataStore — every domain rule of the dashboard, on top of a row driver (Firestore; see
+ * rows.ts for why there is a seam at all).
+ *
+ * >>> RULE (a document database does no domain work for you, so all of it is here, explicitly):
+ * - no cascades — when a parent goes, its children are deleted here, children first;
+ * - no joins — related rows are fetched by key and stitched in code;
+ * - no database ordering — every list is sorted here (`sortRows`);
+ * - no unique constraints — a slot that must be unique is checked here before the insert;
+ * - no foreign keys — "what it belonged to is gone" is checked here before a restore.
+ *
+ * >>> RULE (order of ops inside one `write`): a small write is all-or-nothing, but a very large
+ * one (a whole project going to the bin) is committed in pieces. So ops are always ordered to be
+ * SAFE IF CUT SHORT: the bin snapshot is written before anything is deleted, children are deleted
+ * before their parent, and parents are inserted before their children.
+ */
+
+const id = () => nanoid(12);
+
+/*
+  A strictly increasing clock (per process).
+  >>> WHY: a document database has no insertion order, so two events written in the same
+  millisecond (a card's "created" and its first "edited") would list in a random order. Never
+  handing out the same instant twice removes the tie instead of having to break it.
+*/
+let lastTick = 0;
+const now = (): string => {
+  lastTick = Math.max(Date.now(), lastTick + 1);
+  return new Date(lastTick).toISOString();
+};
+
+const trimOrNull = (v: string | null | undefined): string | null => v?.trim() || null;
+const str = (v: unknown): string | null => (v == null ? null : String(v));
+
+/** Columns a project LIST leaves behind — the per-project index blobs can run to megabytes. */
+const PROJECT_HEAVY = ["tree_json", "dep_json", "docs_json"] as const;
+
+/** `Project` field → `projects` column, for the fields a patch may touch. */
+const PROJECT_COLUMNS: Record<string, string> = {
+  name: "name", rootPath: "root_path", description: "description", repoUrl: "repo_url",
+  forgeCredentialId: "forge_credential_id", githubUrl: "github_url", gitlabUrl: "gitlab_url",
+  homepage: "homepage", setupGuide: "setup_guide", aiPhilosophy: "ai_philosophy",
+  uiPhilosophy: "ui_philosophy", brandColor: "brand_color", framework: "framework",
+  frappeApp: "frappe_app", benchPath: "bench_path", groupId: "group_id", groupRole: "group_role",
+  groupAppRef: "group_app_ref",
+};
+
+/** child table → [foreign-key column, parent table]. What "what it belonged to is gone" means. */
+const PARENTS: Record<string, Array<[column: string, parent: string]>> = {
+  boards: [["project_id", "projects"]],
+  board_columns: [["board_id", "boards"]],
+  cards: [["column_id", "board_columns"]],
+  card_moves: [["card_id", "cards"]],
+  project_docs: [["project_id", "projects"]],
+  project_notes: [["project_id", "projects"]],
+  project_sop: [["project_id", "projects"]],
+  project_roadmap: [["project_id", "projects"]],
+  project_memory: [["project_id", "projects"]],
+  project_log: [["project_id", "projects"]],
+  project_assets: [["project_id", "projects"]],
+  project_folders: [["project_id", "projects"]],
+  project_icons: [["project_id", "projects"]],
+  project_cheatsheets: [["project_id", "projects"]],
+  drive_nodes: [["parent_id", "drive_nodes"]],
+  app_connections: [["project_id", "projects"], ["connected_id", "projects"]],
+};
+
+/** table → column sets that must stay unique. Checked on restore (and on the writes below). */
+const UNIQUES: Record<string, string[][]> = {
+  projects: [["name"], ["slug"]],
+  project_assets: [["project_id", "folder", "name", "app_ref"]],
+  project_folders: [["project_id", "path"]],
+  project_icons: [["project_id", "scope", "key"]],
+  project_cheatsheets: [["project_id", "library"]],
+  app_connections: [["project_id", "app_ref", "connected_id", "connected_app"]],
+};
+
+/** Tables whose rows belong to a project and go with it (bin snapshot + delete). */
+const PROJECT_OWNED = [
+  "project_docs", "project_notes", "project_sop", "project_roadmap", "project_memory", "project_log",
+  "project_assets", "project_folders", "project_icons", "project_cheatsheets",
+] as const;
+
+const uniqueErr = (table: string, cols: string[]) => new Error(`UNIQUE constraint failed: ${cols.map((c) => `${table}.${c}`).join(", ")}`);
+
+export class RowStore implements DataStore {
+  readonly backend: string;
+  constructor(protected readonly d: RowDriver) { this.backend = d.backend; }
+
+  close() { this.d.close?.(); }
+  async ping() { await this.d.ping(); }
+
+  async init() {
+    await this.d.init();
+    // One-time data fixes, each guarded by a `counters` flag so it runs ONCE per workspace
+    // (init runs on every boot — and on every cold start in the cloud, where it must stay cheap).
+    const steps: Array<[flag: string, run: () => Promise<void>]> = [
+      ["card_refs_backfilled", () => this.backfillCardRefs()],
+      ["gm_backfilled", () => this.backfillGroupMembers()],
+      ["abbr_seeded", () => this.seedDefaultAbbreviations()],
+      ["items_to_cards", () => this.migrateItemsToCards()],
+    ];
+    const done = await Promise.all(steps.map(([flag]) => this.d.counter(flag)));
+    for (let i = 0; i < steps.length; i++) {
+      if (done[i] != null) continue;
+      await steps[i][1]();
+      await this.d.bump(steps[i][0]);
+    }
+  }
+
+  // ── small helpers ────────────────────────────────────────────────────────────
+  /** Next sequential human-friendly ref for a prefix, e.g. nextRef("card") → "card34". */
+  private async nextRef(prefix: string): Promise<string> { return `${prefix}${await this.d.bump(prefix)}`; }
+  /** Update a row that must exist; null when it does not (a driver's update of a missing row is an error). */
+  private async patch(table: string, rid: string, patch: Row): Promise<Row | null> {
+    const cur = await this.d.get(table, rid);
+    if (!cur) return null;
+    await this.d.write([{ op: "update", table, id: rid, patch }]);
+    return { ...cur, ...patch };
+  }
+  private del = (table: string, rows: Row[]): RowOp[] => rows.map((r) => ({ op: "delete" as const, table, id: String(r[pkOf(table)]) }));
+  private ins = (table: string, rows: Row[]): RowOp[] => rows.map((row) => ({ op: "insert" as const, table, row }));
+  /** Next free position in an ordered list (max + 1, or 0). */
+  private static nextPos(rows: Row[]): number {
+    return rows.reduce((m, r) => Math.max(m, Number(r.position ?? -1)), -1) + 1;
+  }
+
+  // ── one-time data fixes ──────────────────────────────────────────────────────
+  /** Give cards made before refs existed a sequential #card ref, oldest first. */
+  private async backfillCardRefs() {
+    const bare = sortRows((await this.d.find("cards")).filter((r) => !r.ref), ["created_at", "asc"], ["position", "asc"]);
+    for (const r of bare) await this.d.write([{ op: "update", table: "cards", id: r.id as string, patch: { ref: await this.nextRef("card") } }]);
+  }
+  /* Seed project_group_members from the legacy per-project columns. Reversible: the columns keep
+     the same data, so this only ADDS the row form — nothing is dropped. */
+  private async backfillGroupMembers() {
+    const have = new Set((await this.d.find("project_group_members")).map((m) => `${m.group_id}:${m.project_id}`));
+    const rows = (await this.d.find("projects", undefined, { omit: PROJECT_HEAVY })).filter((p) => p.group_id && !have.has(`${p.group_id}:${p.id}`));
+    await this.d.write(this.ins("project_group_members", rows.map((p) => ({
+      id: id(), group_id: p.group_id, project_id: p.id, role: p.group_role ?? null, app_ref: p.group_app_ref ?? null, created_at: now(),
+    }))));
+  }
+  /**
+   * Seed the default `$`-menu abbreviations (prj/mod/sec/dir) so the editor suggests them out of
+   * the box. The once-flag means a default a user deleted is not re-added on the next boot.
+   */
+  private async seedDefaultAbbreviations() {
+    const have = new Set((await this.d.find("abbreviations")).map((a) => a.key));
+    const defaults: [string, string][] = [["prj", "project"], ["mod", "module"], ["sec", "section"], ["dir", "dir"]];
+    await this.d.write(this.ins("abbreviations", defaults.filter(([k]) => !have.has(k)).map(([key, value]) => ({ id: id(), key, value, created_at: now() }))));
+  }
+
+  /*
+    ── tasks & issues → cards (one time) ─────────────────────────────────────────────────────────
+    The dashboard used to keep a second list of work beside the board (`project_items`: task /
+    issue / improvement). Cards are now the only unit of work, tagged `kind`. Every old item is
+    MOVED onto its project's board — never dropped:
+    - it keeps its lane when that lane still exists; otherwise open work goes to the first lane
+      and closed / resolved work to the last one (the board's "done" end);
+    - task → kind "task"; issue → kind "bug"; improvement → kind "task" + the tag "improvement";
+    - what it concerned (`dir_ref`) becomes a tag;
+    - >>> its REF BECOMES THE CARD'S REF. `#task34` and `#bug7` are written all over logs, notes
+      and memory; keeping the ref is what keeps every one of those mentions resolving.
+    The `project_items` table is left exactly as it was (no DROP, ever) — it is simply not read again.
+  */
+  private async migrateItemsToCards() {
+    const items = await this.d.find("project_items");
+    if (!items.length) return;
+    const byProject = new Map<string, Row[]>();
+    for (const it of items) byProject.set(it.project_id as string, [...(byProject.get(it.project_id as string) ?? []), it]);
+    for (const [projectId, rows] of byProject) {
+      const project = await this.d.get("projects", projectId);
+      if (!project) continue;                       // an orphan of a project that is gone
+      const { lanes, ops } = await this.lanesForItems(projectId, String(project.name ?? "Project"));
+      ops.push(...(await this.itemCardOps(rows, lanes, await this.d.find("cards", { column_id: lanes.map((l) => l.id as string) }))));
+      await this.d.write(ops);
+    }
+  }
+  /** The lanes old items land in: the project's oldest board (made now if it has none). */
+  private async lanesForItems(projectId: string, projectName: string): Promise<{ lanes: Row[]; ops: RowOp[] }> {
+    const board = sortRows(await this.d.find("boards", { project_id: projectId }), ["created_at", "asc"])[0];
+    if (board) {
+      const lanes = sortRows(await this.d.find("board_columns", { board_id: board.id as string }), ["position", "asc"]);
+      if (lanes.length) return { lanes, ops: [] };
+    }
+    const made = this.boardOps(projectId, `${projectName} board`);
+    return { lanes: made.lanes, ops: made.ops };
+  }
+  /** Card rows (+ their "created" history row) for a set of legacy items. Skips a ref already on a card. */
+  private async itemCardOps(items: Row[], lanes: Row[], cardsInLanes: Row[]): Promise<RowOp[]> {
+    const ops: RowOp[] = [];
+    if (!lanes.length) return ops;
+    const taken = new Set((await this.d.find("cards", { ref: items.map((i) => String(i.ref ?? "")).filter(Boolean) })).map((c) => c.ref));
+    const nextPos = new Map<string, number>(lanes.map((l) => [l.id as string, RowStore.nextPos(cardsInLanes.filter((c) => c.column_id === l.id))]));
+    for (const it of sortRows(items, ["created_at", "asc"])) {
+      if (it.ref && taken.has(it.ref)) continue;
+      const open = it.status === "open";
+      const lane = lanes.find((l) => l.id === it.column_id) ?? (open ? lanes[0] : lanes[lanes.length - 1]);
+      const tags = [it.kind === "improvement" ? "improvement" : null, trimOrNull(str(it.dir_ref))?.slice(0, 80) ?? null].filter(Boolean) as string[];
+      const position = nextPos.get(lane.id as string) ?? 0;
+      nextPos.set(lane.id as string, position + 1);
+      const cardId = id();
+      ops.push({ op: "insert", table: "cards", row: {
+        id: cardId, ref: (it.ref as string) || (await this.nextRef("card")), column_id: lane.id, app_ref: trimOrNull(str(it.app_ref)),
+        title: it.title, body: it.body ?? null, tags: JSON.stringify(tags), priority: null,
+        kind: it.kind === "issue" ? "bug" : "task", position,
+        created_at: it.created_at, updated_at: it.updated_at ?? it.created_at,
+      } });
+      ops.push({ op: "insert", table: "card_moves", row: {
+        id: id(), card_id: cardId, kind: "create", from_col: null, to_col: lane.title ?? null,
+        note: `Moved onto the board from Tasks & Issues${open ? "" : ` (it was ${it.status})`}`, by: "ai", created_at: it.created_at,
+      } });
+    }
+    return ops;
+  }
+
+  // ── projects ─────────────────────────────────────────────────────────────────
+  /* >>> A LIST carries no file tree, dependency graph or docs index (`dirTree`/`depGraph` null,
+     `docs` empty): those run to megabytes per project and no list shows them. `getProject` has them. */
+  async listProjects() {
+    return sortRows(await this.d.find("projects", undefined, { omit: PROJECT_HEAVY }), ["updated_at", "desc"]).map(toProject);
+  }
+  async getProject(pid: string) {
+    const r = await this.d.get("projects", pid);
+    return r ? toProject(r) : null;
+  }
+  private async assertFree(table: string, row: Row, exceptId?: string) {
+    for (const cols of UNIQUES[table] ?? []) {
+      const where = Object.fromEntries(cols.map((c) => [c, (row[c] ?? null) as string | number | null]));
+      if ((await this.d.find(table, where, { limit: 2 })).some((r) => r[pkOf(table)] !== exceptId)) throw uniqueErr(table, cols);
+    }
+  }
+  /** A board + its lifecycle lanes, as ops (so a project and its board are created together). */
+  private boardOps(projectId: string | null, title: string): { boardId: string; lanes: Row[]; ops: RowOp[] } {
+    const boardId = id();
+    const ts = now();
+    // To do → Working on it → Testing → UAT → Done. UAT is the lane a human may act on
+    // (feedback / rework); the rest stay AI-only. `kind` survives a rename of the lane.
+    const titles: [string, string | null][] = [["To do", null], ["Working on it", null], ["Testing", null], ["UAT", "uat"], ["Done", null]];
+    const lanes: Row[] = titles.map(([t, kind], i) => ({ id: id(), board_id: boardId, title: t, position: i, color: null, kind }));
+    return { boardId, lanes, ops: [{ op: "insert", table: "boards", row: { id: boardId, project_id: projectId, title, created_at: ts, updated_at: ts } }, ...this.ins("board_columns", lanes)] };
+  }
+  async createProject(input: { name: string; slug: string; rootPath?: string | null }) {
+    const ts = now();
+    const row: Row = {
+      id: id(), ref: "", name: input.name, slug: input.slug, root_path: input.rootPath ?? null,
+      description: null, repo_url: null, forge_credential_id: null, github_url: null, gitlab_url: null, homepage: null,
+      setup_guide: null, size_bytes: null, file_count: null, indexed_at: null,
+      tech_json: "[]", tree_json: null, features_json: "[]", libraries_json: "[]", docs_json: null, dep_json: null,
+      ai_philosophy: null, ui_philosophy: null, brand_color: null, palette_json: null, logo_asset_id: null,
+      framework: null, frappe_app: null, bench_path: null, group_id: null, group_role: null, group_app_ref: null,
+      created_at: ts, updated_at: ts,
+    };
+    await this.assertFree("projects", row);          // >>> RULE (user directive): a project name is unique
+    row.ref = await this.nextRef("proj");
+    // >>> RULE (user directive): every project gets a linked board at birth, so the AI can start
+    // filing work immediately — and its default (system) asset folders.
+    await this.d.write([
+      { op: "insert", table: "projects", row },
+      ...this.boardOps(row.id as string, `${input.name} board`).ops,
+      ...this.ins("project_folders", DEFAULT_FOLDERS.map((path) => ({ id: id(), project_id: row.id, path, created_at: ts }))),
+    ]);
+    return toProject(row);
+  }
+  async updateProject(pid: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>) {
+    const cur = await this.d.get("projects", pid);
+    if (!cur) return null;
+    const set: Row = { updated_at: now() };
+    for (const [field, column] of Object.entries(PROJECT_COLUMNS)) {
+      const v = (patch as Record<string, unknown>)[field];
+      if (v !== undefined) set[column] = v;
+    }
+    const next = { ...cur, ...set };
+    if (set.name !== undefined && set.name !== cur.name) await this.assertFree("projects", { name: set.name, slug: null }, pid).catch((e) => { if (/projects\.name/.test((e as Error).message)) throw e; });
+    const ops: RowOp[] = [{ op: "update", table: "projects", id: pid, patch: set }];
+    /*
+      Keep an auto-created board's title in step with a project rename.
+      >>> RULE: only boards still carrying the generated `<old name> board` title are renamed —
+      a board the user titled themselves is theirs, and must never be clobbered by a rename.
+    */
+    if (typeof set.name === "string" && set.name !== cur.name) {
+      for (const b of await this.d.find("boards", { project_id: pid, title: `${cur.name} board` })) {
+        ops.push({ op: "update", table: "boards", id: b.id as string, patch: { title: `${set.name} board`, updated_at: now() } });
+      }
+    }
+    // Keep the members table (the read source) in step with the legacy columns.
+    if (patch.groupId !== undefined || patch.groupRole !== undefined || patch.groupAppRef !== undefined) {
+      ops.push(...this.del("project_group_members", await this.d.find("project_group_members", { project_id: pid })));
+      if (next.group_id) ops.push({ op: "insert", table: "project_group_members", row: { id: id(), group_id: next.group_id, project_id: pid, role: next.group_role ?? null, app_ref: next.group_app_ref ?? null, created_at: now() } });
+    }
+    await this.d.write(ops);
+    return toProject(next);
+  }
+  async saveProjectIndex(pid: string, index: ProjectIndex) {
+    const ts = now();
+    const next = await this.patch("projects", pid, {
+      size_bytes: index.sizeBytes, file_count: index.fileCount, tech_json: JSON.stringify(index.techStack),
+      tree_json: JSON.stringify(index.dirTree), features_json: JSON.stringify(index.features),
+      libraries_json: JSON.stringify(index.libraries), docs_json: JSON.stringify(index.docs),
+      dep_json: JSON.stringify(index.depGraph), indexed_at: ts, updated_at: ts,
+    });
+    return next ? toProject(next) : null;
+  }
+  /*
+    A deleted project goes to the bin as ONE entry holding every row it owned, and its older bin
+    entries are folded into it so nothing is left pointing at a ghost.
+  */
+  async deleteProject(pid: string) {
+    const project = await this.d.get("projects", pid);
+    if (!project) return;
+    const boards = await this.d.find("boards", { project_id: pid });
+    const { cols, cards, moves } = await this.boardContents(boards.map((b) => b.id as string));
+    const owned: Record<string, Row[]> = {};
+    await Promise.all(PROJECT_OWNED.map(async (t) => { owned[t] = await this.d.find(t, { project_id: pid }); }));
+    // Both ENDS of a connection reference a project, so take the inbound ones too — once each
+    // (a link between two apps of the SAME bench matches both queries).
+    const conns = new Map<string, Row>();
+    for (const r of [...(await this.d.find("app_connections", { project_id: pid })), ...(await this.d.find("app_connections", { connected_id: pid }))]) conns.set(r.id as string, r);
+    // >>> NOT drive_nodes: the Drive is GLOBAL — a project owns its assets, not the Drive.
+    const snapshot: Record<string, Row[]> = { projects: [project], boards, board_columns: cols, cards, card_moves: moves, ...owned, app_connections: [...conns.values()] };
+    const members = await this.d.find("project_group_members", { project_id: pid });
+    const staleBin = (await this.d.find("trash", { project_id: pid }, { omit: ["snapshot"] })).filter((t) => t.entity_id !== pid);
+    await this.d.write([
+      this.trashOp("project", pid, String(project.name || "Project"), null, `${boards.length} boards · ${cards.length} cards · ${owned.project_notes.length} notes`, snapshot),
+      // Older bin entries for things inside this project can never be restored on their own now —
+      // they are part of this snapshot. Drop them rather than leave un-restorable rows in the bin.
+      ...this.del("trash", staleBin),
+      ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), ...this.del("boards", boards),
+      ...PROJECT_OWNED.flatMap((t) => this.del(t, owned[t])),
+      ...this.del("app_connections", [...conns.values()]), ...this.del("project_group_members", members),
+      { op: "delete", table: "projects", id: pid },
+    ]);
+  }
+  /** Every lane, card and history row under a set of boards. */
+  private async boardContents(boardIds: string[]): Promise<{ cols: Row[]; cards: Row[]; moves: Row[] }> {
+    const cols = boardIds.length ? await this.d.find("board_columns", { board_id: boardIds }) : [];
+    const cards = cols.length ? await this.d.find("cards", { column_id: cols.map((c) => c.id as string) }) : [];
+    const moves = cards.length ? await this.d.find("card_moves", { card_id: cards.map((c) => c.id as string) }) : [];
+    return { cols, cards, moves };
+  }
+
+  // ── project groups (a product/system of related projects that share services) ──
+  private async withMembers(groups: Row[]) {
+    if (!groups.length) return [];
+    const members = await this.d.find("project_group_members", { group_id: groups.map((g) => g.id as string) });
+    const projects = members.length ? await this.d.find("projects", { id: [...new Set(members.map((m) => m.project_id as string))] }, { omit: PROJECT_HEAVY }) : [];
+    const byId = new Map(projects.map((p) => [p.id as string, p]));
+    return groups.map((g) => ({
+      ...toGroup(g),
+      members: members.filter((m) => m.group_id === g.id && byId.has(m.project_id as string))
+        .map((m): GroupMember => {
+          const p = byId.get(m.project_id as string)!;
+          return { id: p.id as string, name: p.name as string, ref: (p.ref as string) ?? "", role: (m.role as string) ?? null, framework: (p.framework as string) ?? null, app: (m.app_ref as string) ?? null };
+        })
+        .sort((a, b) => compareCells(a.name, b.name)),
+    }));
+  }
+  async listGroups() { return this.withMembers(sortRows(await this.d.find("project_groups"), ["updated_at", "desc"])); }
+  async getGroup(gid: string) {
+    const g = await this.d.get("project_groups", gid);
+    return g ? (await this.withMembers([g]))[0] : null;
+  }
+  async createGroup(input: { name: string; description?: string | null }) {
+    const ts = now();
+    const row: Row = { id: id(), ref: await this.nextRef("grp"), name: input.name, description: input.description ?? null, created_at: ts, updated_at: ts };
+    await this.d.write([{ op: "insert", table: "project_groups", row }]);
+    return toGroup(row);
+  }
+  async updateGroup(gid: string, patch: Partial<Pick<ProjectGroup, "name" | "description">>) {
+    const set: Row = { updated_at: now() };
+    if (patch.name != null) set.name = patch.name;
+    if (patch.description !== undefined) set.description = patch.description;
+    const next = await this.patch("project_groups", gid, set);
+    return next ? toGroup(next) : null;
+  }
+  async deleteGroup(gid: string) {
+    // Detach members first (never orphan a project), then drop the group.
+    const detached = await this.d.find("projects", { group_id: gid }, { omit: PROJECT_HEAVY });
+    await this.d.write([
+      ...detached.map((p): RowOp => ({ op: "update", table: "projects", id: p.id as string, patch: { group_id: null, group_role: null } })),
+      ...this.del("project_group_members", await this.d.find("project_group_members", { group_id: gid })),
+      { op: "delete", table: "project_groups", id: gid },
+    ]);
+  }
+
+  // ── project cloud memory ─────────────────────────────────────────────────────
+  // >>> RULE: memory deletes are SOFT (deleted_at) so a note can be revived — nothing the next
+  // session might need is lost for good. `listMemory` shows only live notes.
+  async listMemory(projectId: string, app?: string | null) {
+    const rows = await this.d.find("project_memory", { project_id: projectId, app_ref: trimOrNull(app) });
+    return sortRows(rows.filter((r) => r.deleted_at == null), ["created_at", "desc"]).map(toMemory);
+  }
+  async listDeletedMemory(projectId: string) {
+    return sortRows((await this.d.find("project_memory", { project_id: projectId })).filter((r) => r.deleted_at != null), ["deleted_at", "desc"]).map(toMemory);
+  }
+  async addMemory(input: { projectId: string; content: string; author: string; appRef?: string | null }) {
+    const row: Row = { id: id(), project_id: input.projectId, content: input.content, author: input.author, app_ref: trimOrNull(input.appRef), created_at: now(), deleted_at: null };
+    await this.d.write([{ op: "insert", table: "project_memory", row }]);
+    return toMemory(row);
+  }
+  async deleteMemory(mid: string) {
+    const cur = await this.d.get("project_memory", mid);
+    if (cur && cur.deleted_at == null) await this.d.write([{ op: "update", table: "project_memory", id: mid, patch: { deleted_at: now() } }]);
+  }
+  async reviveMemory(mid: string) { await this.patch("project_memory", mid, { deleted_at: null }); }
+
+  // ── roadmap ──────────────────────────────────────────────────────────────────
+  /* `app` scopes to one app of a Frappe bench; omitted = the project's own roadmap. */
+  async listRoadmap(projectId: string, app?: string | null) {
+    return sortRows(await this.d.find("project_roadmap", { project_id: projectId, app_ref: trimOrNull(app) }), ["position", "asc"], ["created_at", "asc"]).map(toRoadmap);
+  }
+  async addRoadmapItem(input: { projectId: string; title: string; detail?: string | null; status?: RoadmapItem["status"]; appRef?: string | null }) {
+    const a = trimOrNull(input.appRef);
+    const row: Row = {
+      id: id(), project_id: input.projectId, title: input.title, detail: input.detail ?? null, status: input.status ?? "planned",
+      position: RowStore.nextPos(await this.d.find("project_roadmap", { project_id: input.projectId, app_ref: a })), app_ref: a, created_at: now(),
+    };
+    await this.d.write([{ op: "insert", table: "project_roadmap", row }]);
+    return toRoadmap(row);
+  }
+  async setRoadmapStatus(rid: string, status: RoadmapItem["status"]) { await this.patch("project_roadmap", rid, { status }); }
+  async deleteRoadmapItem(rid: string) {
+    const r = await this.d.get("project_roadmap", rid);
+    if (!r) return;
+    await this.d.write([this.trashOp("roadmap", rid, String(r.title || "Roadmap item"), str(r.project_id), str(r.status), { project_roadmap: [r] }), { op: "delete", table: "project_roadmap", id: rid }]);
+  }
+
+  // ── refs (#proj7 / #card12 / the legacy #task34 · #bug7 · #imp3) ──────────────
+  async resolveRef(ref: string): Promise<ResolvedRef | null> {
+    const clean = ref.replace(/^#/, "").trim();
+    if (!clean) return null;
+    if (clean.startsWith("proj")) {
+      const r = (await this.d.find("projects", { ref: clean }, { limit: 1 }))[0];
+      return r ? { type: "project", entity: toProject(r) } : null;
+    }
+    const c = (await this.d.find("cards", { ref: clean }, { limit: 1 }))[0];
+    if (!c) return null;
+    const lane = await this.d.get("board_columns", c.column_id as string);
+    const board = lane ? await this.d.get("boards", lane.board_id as string) : null;
+    return { type: "card", entity: toCard(c), boardId: str(board?.id), projectId: str(board?.project_id), lane: str(lane?.title) };
+  }
+
+  // ── AI/human working log ─────────────────────────────────────────────────────
+  async listLog(projectId: string, limit = 100) {
+    return (await this.d.find("project_log", { project_id: projectId }, { orderBy: ["created_at", "desc"], limit })).map(toLog);
+  }
+  async addLog(input: { projectId: string; actor: string; action: string; sessionId?: string | null }) {
+    const row: Row = { id: id(), project_id: input.projectId, actor: input.actor.slice(0, 80), action: input.action.slice(0, 4000), session_id: input.sessionId ? String(input.sessionId).slice(0, 120) : null, created_at: now() };
+    await this.d.write([{ op: "insert", table: "project_log", row }]);
+    return toLog(row);
+  }
+  /** Recent human UAT feedback/rework across this project's boards (the human→AI channel). */
+  async listHumanFeedback(projectId: string, limit = 20) {
+    const boards = await this.d.find("boards", { project_id: projectId });
+    if (!boards.length) return [];
+    const cols = await this.d.find("board_columns", { board_id: boards.map((b) => b.id as string) });
+    const cards = cols.length ? await this.d.find("cards", { column_id: cols.map((c) => c.id as string) }) : [];
+    if (!cards.length) return [];
+    // >>> Feedback is what a person SAID about a card: a note they left, or the remarks on a move
+    // (sending it back from UAT). Their edits and the cards they created are history, not a
+    // message to the AI — counting those made "3 pending" out of someone fixing a typo.
+    const moves = (await this.d.find("card_moves", { card_id: cards.map((c) => c.id as string), by: "you" }))
+      .filter((m) => (m.kind === "feedback" || m.kind === "move") && typeof m.note === "string" && m.note.trim() !== "");
+    const cardById = new Map(cards.map((c) => [c.id as string, c]));
+    const boardOfCol = new Map(cols.map((c) => [c.id as string, c.board_id as string]));
+    return sortRows(moves, ["created_at", "desc"]).slice(0, limit).map((m): HumanFeedback => {
+      const card = cardById.get(m.card_id as string)!;
+      return { cardId: m.card_id as string, cardTitle: card.title as string, boardId: boardOfCol.get(card.column_id as string) ?? "", kind: m.kind as "move" | "feedback", note: (m.note as string) ?? null, createdAt: m.created_at as string };
+    });
+  }
+
+  // ── project SOP ──────────────────────────────────────────────────────────────
+  /* `app` scopes to one app of a Frappe bench; omitted/null = the project's own SOP.
+     >>> Steps are numbered WITHIN their scope, so each app's list reads #1, #2, … of its own. */
+  async listSop(projectId: string, app?: string | null) {
+    return sortRows(await this.d.find("project_sop", { project_id: projectId, app_ref: trimOrNull(app) }), ["position", "asc"]).map(toSop);
+  }
+  async addSopStep(input: { projectId: string; text: string; dirRef?: string | null; skillRef?: string | null; appRef?: string | null }) {
+    const a = trimOrNull(input.appRef);
+    // >>> A SOP step is often a long standing instruction (a pasted prompt, a checklist with
+    // code). It is capped generously (SOP_MAX_TEXT) — a short cap silently truncated real steps.
+    const row: Row = {
+      id: id(), project_id: input.projectId, position: RowStore.nextPos(await this.d.find("project_sop", { project_id: input.projectId, app_ref: a })),
+      text: input.text.slice(0, SOP_MAX_TEXT), dir_ref: input.dirRef ?? null, skill_ref: input.skillRef ?? null, app_ref: a, created_at: now(),
+    };
+    await this.d.write([{ op: "insert", table: "project_sop", row }]);
+    return toSop(row);
+  }
+  /** Edit a step in place (text / dirRef / skillRef) — a SOP is refined over time. */
+  async updateSopStep(sid: string, patch: { text?: string; dirRef?: string | null; skillRef?: string | null }) {
+    const set: Row = {};
+    if (patch.text !== undefined) set.text = patch.text.slice(0, SOP_MAX_TEXT);
+    if (patch.dirRef !== undefined) set.dir_ref = patch.dirRef;
+    if (patch.skillRef !== undefined) set.skill_ref = patch.skillRef;
+    const next = await this.patch("project_sop", sid, set);
+    return next ? toSop(next) : null;
+  }
+  async deleteSopStep(sid: string) {
+    const r = await this.d.get("project_sop", sid);
+    if (!r) return;
+    await this.d.write([
+      this.trashOp("sop", sid, `SOP step: ${String(r.text ?? "").replace(/<[^>]*>/g, " ").trim().slice(0, 80)}`, str(r.project_id), `step ${Number(r.position) + 1}`, { project_sop: [r] }),
+      { op: "delete", table: "project_sop", id: sid },
+    ]);
+  }
+
+  // ── notes ────────────────────────────────────────────────────────────────────
+  async listNotes(projectId: string, app?: string | null) {
+    return sortRows(await this.d.find("project_notes", { project_id: projectId, app_ref: trimOrNull(app) }), ["pinned", "desc"], ["updated_at", "desc"]).map(toNote);
+  }
+  async findNote(nid: string) {
+    const r = await this.d.get("project_notes", nid);
+    return r ? toNote(r) : null;
+  }
+  async createNote(input: { projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; tags?: string[] }) {
+    const ts = now();
+    const row: Row = {
+      id: id(), project_id: input.projectId, app_ref: trimOrNull(input.appRef), title: input.title, content: input.content,
+      format: input.format === "doc" ? "doc" : "md", doc_json: input.doc ? JSON.stringify(input.doc) : null,
+      header: null, footer: null, tags: JSON.stringify(input.tags ?? []), page_numbers: 0, pinned: 0, created_at: ts, updated_at: ts,
+    };
+    await this.d.write([{ op: "insert", table: "project_notes", row }]);
+    return toNote(row);
+  }
+  async updateNote(nid: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }) {
+    // >>> `format` is deliberately NOT patchable — it is chosen at creation and locked.
+    const set: Row = { updated_at: now() };
+    if (patch.title !== undefined) set.title = patch.title;
+    if (patch.content !== undefined) set.content = patch.content;
+    if (patch.pinned !== undefined) set.pinned = patch.pinned ? 1 : 0;
+    if (patch.doc !== undefined) set.doc_json = patch.doc ? JSON.stringify(patch.doc) : null;
+    if (patch.header !== undefined) set.header = patch.header;
+    if (patch.footer !== undefined) set.footer = patch.footer;
+    if (patch.tags !== undefined) set.tags = JSON.stringify(patch.tags);
+    if (patch.pageNumbers !== undefined) set.page_numbers = patch.pageNumbers ? 1 : 0;
+    const next = await this.patch("project_notes", nid, set);
+    return next ? toNote(next) : null;
+  }
+  async deleteNote(nid: string) {
+    const r = await this.d.get("project_notes", nid);
+    if (!r) return;
+    await this.d.write([this.trashOp("note", nid, String(r.title || "Note"), str(r.project_id), null, { project_notes: [r] }), { op: "delete", table: "project_notes", id: nid }]);
+  }
+
+  /* ── the BIN ───────────────────────────────────────────────────────────────────
+     Deleting SNAPSHOTS the entity's raw rows; restore re-inserts them with their original ids,
+     so the thing reappears exactly where it was (same lane + position, same parent). */
+  private trashOp(kind: TrashEntry["kind"], entityId: string, label: string, projectId: string | null, origin: string | null, snapshot: Record<string, Row[]>): RowOp {
+    return { op: "insert", table: "trash", row: { id: id(), kind, entity_id: entityId, project_id: projectId, label: label.slice(0, 300), origin, snapshot: JSON.stringify(snapshot), deleted_by: "you", deleted_at: now() } };
+  }
+  async listTrash(limit = 200) {
+    return (await this.d.find("trash", undefined, { orderBy: ["deleted_at", "desc"], limit: Math.min(limit, 500), omit: ["snapshot"] })).map(toTrash);
+  }
+  /*
+    >>> ALL OR NOTHING, and never by overwriting. A restore that cannot fully happen — the parent
+    was purged, or something newer now occupies a unique slot — is refused BEFORE anything is
+    written, with a sentence the person can act on, and the bin entry stays. Nothing here may
+    "replace": restoring a binned file over the live file that took its name would destroy newer
+    work to undo an older delete.
+  */
+  async restoreTrash(tid: string) {
+    const t = await this.d.get("trash", tid);
+    if (!t) return null;
+    const snap = JSON.parse(t.snapshot as string) as Record<string, Row[]>;
+    // An entry that is ONLY a removed feature (a binned mind-map) has nowhere to go — say so,
+    // and leave it in the bin to be purged, rather than delete it and call that a restore.
+    const retired = retiredFeatureOf(snap);
+    if (retired) throw new RestoreBlocked(explainRetired(retired, t));
+    const tables = restorableTables(snap).filter((table) => table !== "project_items");
+    const ops: RowOp[] = [];
+    try {
+      const inSnap = (table: string, key: unknown) => (snap[table] ?? []).some((r) => r[pkOf(table)] === key);
+      const exists = new Map<string, boolean>();
+      const present = async (table: string, key: string) => {
+        const k = `${table}:${key}`;
+        if (!exists.has(k)) exists.set(k, (await this.d.get(table, key)) != null);
+        return exists.get(k)!;
+      };
+      for (const [n, table] of tables.entries()) {
+        for (const row of snap[table] ?? []) {
+          // The entity itself (first table) must not already be back; its children carry ids
+          // that can only exist if it is.
+          if (n === 0 && (await present(table, String(row[pkOf(table)])))) throw uniqueErr(table, [pkOf(table)]);
+          for (const [col, parent] of PARENTS[table] ?? []) {
+            const key = row[col];
+            if (key != null && !inSnap(parent, key) && !(await present(parent, String(key)))) throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
+          }
+          // A unique slot can only have been retaken if the row's owner stayed alive meanwhile.
+          const owned = (PARENTS[table] ?? []).some(([col, parent]) => inSnap(parent, row[col]));
+          if (!owned) await this.assertFree(table, row);
+          ops.push({ op: "insert", table, row: withoutRetiredColumns(table, row) });
+        }
+      }
+      ops.push(...(await this.restoredItemOps(snap)));
+      ops.push({ op: "delete", table: "trash", id: tid });
+      await this.d.write(ops);
+    } catch (e) {
+      throw new RestoreBlocked(explainRestoreFailure(e, t));
+    }
+    await this.rejoinGroups(snap.projects ?? []);
+    return toTrash(t);
+  }
+  /** A bin entry from before tasks & issues were folded into the board comes back as CARDS. */
+  private async restoredItemOps(snap: Record<string, Row[]>): Promise<RowOp[]> {
+    const ops: RowOp[] = [];
+    const byProject = new Map<string, Row[]>();
+    for (const it of snap.project_items ?? []) byProject.set(it.project_id as string, [...(byProject.get(it.project_id as string) ?? []), it]);
+    for (const [projectId, items] of byProject) {
+      // The lanes may be in this very snapshot (a whole project) or already live (a single item).
+      const snapBoard = sortRows((snap.boards ?? []).filter((b) => b.project_id === projectId), ["created_at", "asc"])[0];
+      const snapLanes = snapBoard ? sortRows((snap.board_columns ?? []).filter((c) => c.board_id === snapBoard.id), ["position", "asc"]) : [];
+      if (snapLanes.length) {
+        ops.push(...(await this.itemCardOps(items, snapLanes, (snap.cards ?? []).filter((c) => snapLanes.some((l) => l.id === c.column_id)))));
+        continue;
+      }
+      const project = (snap.projects ?? []).find((p) => p.id === projectId) ?? (await this.d.get("projects", projectId));
+      if (!project) throw new Error("FOREIGN KEY constraint failed: project_items.project_id");
+      const found = await this.lanesForItems(projectId, String(project.name ?? "Project"));
+      ops.push(...found.ops, ...(await this.itemCardOps(items, found.lanes, await this.d.find("cards", { column_id: found.lanes.map((l) => l.id as string) }))));
+    }
+    return ops;
+  }
+  /** A restored project rejoins its group — or forgets it, if the group is gone. */
+  private async rejoinGroups(projects: Row[]) {
+    for (const p of projects) {
+      if (!p.group_id) continue;
+      if (await this.d.get("project_groups", p.group_id as string)) {
+        const has = await this.d.find("project_group_members", { group_id: p.group_id as string, project_id: p.id as string }, { limit: 1 });
+        if (!has.length) await this.d.write([{ op: "insert", table: "project_group_members", row: { id: id(), group_id: p.group_id, project_id: p.id, role: p.group_role ?? null, app_ref: p.group_app_ref ?? null, created_at: now() } }]);
+      } else {
+        await this.d.write([{ op: "update", table: "projects", id: p.id as string, patch: { group_id: null, group_role: null, group_app_ref: null } }]);
+      }
+    }
+  }
+  /** Object-store keys held by a snapshot (asset rows + drive files) — deleted only on purge. */
+  private static keysIn(snapshotJson: unknown): string[] {
+    try {
+      const snap = JSON.parse(String(snapshotJson)) as Record<string, Row[]>;
+      return Object.values(snap).flat().map((r) => (r?.object_key as string) || "").filter(Boolean);
+    } catch { return []; }
+  }
+  /*
+    >>> A key may be SHARED with something still alive. An asset's object key is derived from its
+    folder + name, so re-uploading a file under the same name reuses the very key a binned entry
+    still remembers. Purging that entry would then delete the LIVE file's bytes. Anything another
+    row — or another bin entry — still points at is therefore never handed back for deletion.
+  */
+  private async unreferenced(keys: string[]): Promise<string[]> {
+    const unique = [...new Set(keys)];
+    if (!unique.length) return [];
+    const binned = (await this.d.find("trash")).map((t) => String(t.snapshot ?? ""));
+    const out: string[] = [];
+    for (const k of unique) {
+      if (binned.some((s) => s.includes(k))) continue;
+      if ((await this.d.find("project_assets", { object_key: k }, { limit: 1 })).length) continue;
+      if ((await this.d.find("drive_nodes", { object_key: k }, { limit: 1 })).length) continue;
+      out.push(k);
+    }
+    return out;
+  }
+  async purgeTrash(tid: string) {
+    const t = await this.d.get("trash", tid);
+    const keys = t ? RowStore.keysIn(t.snapshot) : [];
+    await this.d.write([{ op: "delete", table: "trash", id: tid }]);   // delete FIRST, then ask what is still referenced
+    return this.unreferenced(keys);
+  }
+  async emptyTrash() {
+    const all = await this.d.find("trash");
+    await this.d.write(this.del("trash", all));
+    return this.unreferenced(all.flatMap((r) => RowStore.keysIn(r.snapshot)));
+  }
+
+  /*
+    ── app-wise connections (a Frappe bench only) ────────────────────────────────────────────────
+    One row is a directed statement — "app X of this bench works with project Y" — and it is READ
+    from BOTH ends. Storing the mirror image as a second row would only create two records that can
+    disagree; reading from the other side costs nothing and can never drift.
+  */
+  async listAppConnections(projectId: string, app?: string | null) {
+    const a = trimOrNull(app);
+    const owned = await this.d.find("app_connections", a ? { project_id: projectId, app_ref: a } : { project_id: projectId });
+    /*
+      Who points AT us. When an APP is in scope, "at us" means at THAT app (connected_app) or at the
+      project as a whole (connected_app = ''). Without this the filter leaked: every app of a bench
+      saw every other app's connections, because a same-bench row has project_id = connected_id.
+    */
+    const inbound = (await this.d.find("app_connections", { connected_id: projectId }))
+      .filter((r) => !a || r.connected_app === a || (r.connected_app ?? "") === "");
+    // >>> DEDUPE BY ROW ID: a link between two apps of the SAME bench satisfies both queries.
+    const rows = [...new Map([...owned, ...inbound].map((r) => [r.id as string, r])).values()];
+    const farIds = [...new Set(rows.map((r) => (r.project_id !== projectId ? r.project_id : r.connected_id) as string))];
+    const far = new Map((farIds.length ? await this.d.find("projects", { id: farIds }, { omit: PROJECT_HEAVY }) : []).map((p) => [p.id as string, p]));
+    return rows
+      .map((r): AppConnectionView | null => {
+        const c = toAppConnection(r);
+        const inboundRow = c.projectId !== projectId;
+        const other = far.get(inboundRow ? c.projectId : c.connectedId);
+        if (!other) return null;                    // the far end is gone — the connection means nothing
+        // The folder to actually OPEN — resolved exactly as lib/connections.ts does it, so the
+        // screen and the AI's briefing never quote two different paths for the same connection.
+        const farApp = inboundRow ? c.appRef : c.connectedApp;
+        const farBench = (other.bench_path as string) || ((other.framework as string) === "frappe" ? (other.root_path as string) : null);
+        const view: AppConnectionView = {
+          ...c, inbound: inboundRow,
+          otherName: (other.name as string) ?? "(unknown)", otherRef: (other.ref as string) ?? "",
+          otherFramework: (other.framework as string) ?? null,
+          otherRootPath: farApp && farBench ? `${String(farBench).replace(/[/\\]+$/, "")}/apps/${farApp}` : ((other.root_path as string) ?? null),
+        };
+        if (inboundRow) { view.ownerName = view.otherName; view.ownerRef = view.otherRef; }
+        return view;
+      })
+      .filter((v): v is AppConnectionView => v !== null)
+      .sort((x, y) => (x.inbound === y.inbound ? x.otherName.localeCompare(y.otherName) : x.inbound ? 1 : -1));
+  }
+  async addAppConnection(input: { projectId: string; appRef: string; connectedId: string; connectedApp?: string | null; role?: string | null; note?: string | null }) {
+    const ts = now();
+    // >>> '' not NULL for "the whole project": two NULLs never collide, so NULL would let the
+    // same connection be added twice.
+    const row: Row = { id: id(), project_id: input.projectId, app_ref: input.appRef, connected_id: input.connectedId, connected_app: input.connectedApp || "", role: input.role ?? null, note: input.note ?? null, created_at: ts, updated_at: ts };
+    await this.assertFree("app_connections", row);
+    await this.d.write([{ op: "insert", table: "app_connections", row }]);
+    return toAppConnection(row);
+  }
+  async updateAppConnection(cid: string, patch: { role?: string | null; note?: string | null }) {
+    const set: Row = { updated_at: now() };
+    if (patch.role !== undefined) set.role = patch.role;
+    if (patch.note !== undefined) set.note = patch.note;
+    const next = await this.patch("app_connections", cid, set);
+    return next ? toAppConnection(next) : null;
+  }
+  async deleteAppConnection(cid: string): Promise<void> {
+    const r = await this.d.get("app_connections", cid);
+    if (!r) return;
+    const far = await this.d.get("projects", r.connected_id as string);
+    await this.d.write([
+      this.trashOp("connection", cid, `${r.app_ref} → ${(far?.name as string) ?? "a project"}`, str(r.project_id), str(r.role), { app_connections: [r] }),
+      { op: "delete", table: "app_connections", id: cid },
+    ]);
+  }
+  // ── asset folders ────────────────────────────────────────────────────────────
+  async listFolders(projectId: string) { return sortRows(await this.d.find("project_folders", { project_id: projectId }), ["path", "asc"]).map(toFolder); }
+  async createFolder(input: { projectId: string; path: string }): Promise<AssetFolder> {
+    const have = (await this.d.find("project_folders", { project_id: input.projectId, path: input.path }, { limit: 1 }))[0];
+    if (have) return toFolder(have);
+    const row: Row = { id: id(), project_id: input.projectId, path: input.path, created_at: now() };
+    await this.d.write([{ op: "insert", table: "project_folders", row }]);
+    return toFolder(row);
+  }
+  async deleteFolder(fid: string) {
+    // >>> RESTRICTION: system default folders (assets/icons/live-codebase) are permanent — never
+    // delete one, even if asked. Its assets are left intact.
+    const r = await this.d.get("project_folders", fid);
+    if (!r || isDefaultFolder(r.path as string)) return;
+    await this.d.write([{ op: "delete", table: "project_folders", id: fid }]);
+  }
+
+  // ── assets ───────────────────────────────────────────────────────────────────
+  async listAssets(projectId: string, folder?: string, app?: string | null) {
+    // App-scoped like docs/memory: a given app's assets when `app` is set, else the bench's own.
+    const where = { project_id: projectId, app_ref: trimOrNull(app), ...(folder ? { folder } : {}) };
+    return sortRows(await this.d.find("project_assets", where), ["created_at", "desc"]).map(toAsset);
+  }
+  async getAsset(aid: string) { const r = await this.d.get("project_assets", aid); return r ? toAsset(r) : null; }
+  /**
+   * >>> WHY id-stable: re-uploading a file (a new logo) must KEEP the same asset id so every
+   * reference to it (project.logoAssetId, icon configs) stays valid. So this upserts on
+   * (project, folder, name, app): update the existing row's bytes, or insert a fresh one.
+   */
+  async upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }): Promise<Asset> {
+    const ts = now();
+    const a = trimOrNull(input.appRef);
+    const existing = (await this.d.find("project_assets", { project_id: input.projectId, folder: input.folder, name: input.name, app_ref: a }, { limit: 1 }))[0];
+    if (existing) {
+      const set = { object_key: input.key, content_type: input.contentType, size: input.size, updated_at: ts };
+      await this.d.write([{ op: "update", table: "project_assets", id: existing.id as string, patch: set }]);
+      return toAsset({ ...existing, ...set });
+    }
+    const row: Row = { id: id(), project_id: input.projectId, folder: input.folder, name: input.name, object_key: input.key, content_type: input.contentType, size: input.size, tags: "[]", app_ref: a, created_at: ts, updated_at: ts };
+    await this.d.write([{ op: "insert", table: "project_assets", row }]);
+    return toAsset(row);
+  }
+  async updateAsset(aid: string, patch: { tags?: string[] }) {
+    const cur = await this.d.get("project_assets", aid);
+    if (!cur) return null;
+    const set = { tags: JSON.stringify(patch.tags ?? toAsset(cur).tags), updated_at: now() };
+    await this.d.write([{ op: "update", table: "project_assets", id: aid, patch: set }]);
+    return toAsset({ ...cur, ...set });
+  }
+  async moveAsset(aid: string, toFolderPath: string, newKey: string) {
+    const next = await this.patch("project_assets", aid, { folder: toFolderPath, object_key: newKey, updated_at: now() });
+    return next ? toAsset(next) : null;
+  }
+  async deleteAsset(aid: string) {
+    // >>> The OBJECT BYTES are deliberately NOT removed here — they stay until the bin entry is
+    // purged, so a restored asset still resolves to its file.
+    const r = await this.d.get("project_assets", aid);
+    if (!r) return;
+    await this.d.write([this.trashOp("asset", aid, String(r.name || "Asset"), str(r.project_id), `${r.folder}${r.app_ref ? ` · ${r.app_ref}` : ""}`, { project_assets: [r] }), { op: "delete", table: "project_assets", id: aid }]);
+  }
+  async setProjectLogo(projectId: string, assetId: string | null) { await this.patch("projects", projectId, { logo_asset_id: assetId }); }
+  async setProjectPalette(projectId: string, palette: PaletteColor[]) { await this.patch("projects", projectId, { palette_json: JSON.stringify(palette) }); }
+
+  // ── icon configs ─────────────────────────────────────────────────────────────
+  async listIconConfig(projectId: string) { return sortRows(await this.d.find("project_icons", { project_id: projectId }), ["scope", "asc"], ["key", "asc"]).map(toIcon); }
+  async setIconConfig(input: { projectId: string; scope: IconConfig["scope"]; key: string; assetId: string }) {
+    const have = (await this.d.find("project_icons", { project_id: input.projectId, scope: input.scope, key: input.key }, { limit: 1 }))[0];
+    if (have) {
+      await this.d.write([{ op: "update", table: "project_icons", id: have.id as string, patch: { asset_id: input.assetId } }]);
+      return toIcon({ ...have, asset_id: input.assetId });
+    }
+    const row: Row = { id: id(), project_id: input.projectId, scope: input.scope, key: input.key, asset_id: input.assetId };
+    await this.d.write([{ op: "insert", table: "project_icons", row }]);
+    return toIcon(row);
+  }
+  async deleteIconConfig(iid: string) { await this.d.write([{ op: "delete", table: "project_icons", id: iid }]); }
+
+  /*
+    ── the marks a person put on a Claude session (the transcript itself is read-only) ──
+    >>> A row lives while ANY mark is set. Clearing the last one deletes it, so an untouched
+    session leaves no trace — `mark()` is the single place that rule is enforced.
+  */
+  async listClaudeSessionMarks() { return sortRows(await this.d.find("claude_session_names"), ["updated_at", "desc"]).map(toSessionMark); }
+  private async mark(sid: string, patch: { name?: string | null; starred?: boolean }): Promise<ClaudeSessionMark | null> {
+    const cur = (await this.d.find("claude_session_names", { session_id: sid }, { limit: 1 }))[0];
+    const name = patch.name !== undefined ? (patch.name?.trim() || "") : ((cur?.name as string) ?? "");
+    const starred = patch.starred !== undefined ? patch.starred : !!Number(cur?.starred ?? 0);
+    if (!name && !starred) {
+      if (cur) await this.d.write([{ op: "delete", table: "claude_session_names", id: cur.id as string }]);
+      return null;
+    }
+    const set = { name, starred: starred ? 1 : 0, updated_at: now() };
+    if (cur) {
+      await this.d.write([{ op: "update", table: "claude_session_names", id: cur.id as string, patch: set }]);
+      return toSessionMark({ ...cur, ...set });
+    }
+    const row: Row = { id: id(), session_id: sid, ...set };
+    await this.d.write([{ op: "insert", table: "claude_session_names", row }]);
+    return toSessionMark(row);
+  }
+  async setClaudeSessionName(sid: string, name: string | null) { return this.mark(sid, { name }); }
+  async setClaudeSessionStar(sid: string, starred: boolean) { return this.mark(sid, { starred }); }
+
+  // ── per-library cheatsheets ──────────────────────────────────────────────────
+  async listCheatsheets(projectId: string) { return sortRows(await this.d.find("project_cheatsheets", { project_id: projectId }), ["library", "asc"]).map(toCheatsheet); }
+  async getCheatsheet(projectId: string, library: string) {
+    const r = (await this.d.find("project_cheatsheets", { project_id: projectId, library }, { limit: 1 }))[0];
+    return r ? toCheatsheet(r) : null;
+  }
+  async setCheatsheet(input: { projectId: string; library: string; content: string; version?: string | null }): Promise<Cheatsheet> {
+    const have = (await this.d.find("project_cheatsheets", { project_id: input.projectId, library: input.library }, { limit: 1 }))[0];
+    const set = { content: input.content, version: input.version ?? null, updated_at: now() };
+    if (have) {
+      await this.d.write([{ op: "update", table: "project_cheatsheets", id: have.id as string, patch: set }]);
+      return toCheatsheet({ ...have, ...set });
+    }
+    const row: Row = { id: id(), project_id: input.projectId, library: input.library, ...set };
+    await this.d.write([{ op: "insert", table: "project_cheatsheets", row }]);
+    return toCheatsheet(row);
+  }
+  async deleteCheatsheet(cid: string) { await this.d.write([{ op: "delete", table: "project_cheatsheets", id: cid }]); }
+
+  // ── authored documentation ───────────────────────────────────────────────────
+  async listDocs(projectId: string, kind?: "dev" | "user", app?: string | null) {
+    const rows = await this.d.find("project_docs", { project_id: projectId, app_ref: trimOrNull(app), ...(kind ? { kind } : {}) });
+    return (kind ? sortRows(rows, ["title", "asc"]) : sortRows(rows, ["kind", "asc"], ["title", "asc"])).map(toDoc);
+  }
+  async getDoc(did: string) { const r = await this.d.get("project_docs", did); return r ? toDoc(r) : null; }
+  async createDoc(input: { projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc> {
+    const row: Row = { id: id(), project_id: input.projectId, kind: input.kind, title: input.title, content: input.content, app_ref: trimOrNull(input.appRef), updated_at: now() };
+    await this.d.write([{ op: "insert", table: "project_docs", row }]);
+    return toDoc(row);
+  }
+  async updateDoc(did: string, patch: { title?: string; content?: string }) {
+    const set: Row = { updated_at: now() };
+    if (patch.title != null) set.title = patch.title;
+    if (patch.content != null) set.content = patch.content;
+    const next = await this.patch("project_docs", did, set);
+    return next ? toDoc(next) : null;
+  }
+  async deleteDoc(did: string) {
+    const r = await this.d.get("project_docs", did);
+    if (!r) return;
+    await this.d.write([this.trashOp("doc", did, String(r.title || "Doc"), str(r.project_id), `${r.kind} doc`, { project_docs: [r] }), { op: "delete", table: "project_docs", id: did }]);
+  }
+
+  // ── Drive (workspace file manager) ───────────────────────────────────────────
+  /** Folders first, then by name ignoring case — how every Drive listing reads. */
+  private static driveOrder(rows: Row[]): Row[] {
+    const key = (r: Row) => String(r.name ?? "").toLowerCase();
+    return [...rows].sort((a, b) => (a.kind === "file" ? 1 : 0) - (b.kind === "file" ? 1 : 0) || compareCells(key(a), key(b)) || compareCells(a.id, b.id));
+  }
+  async listDrive(parentId: string | null) { return RowStore.driveOrder(await this.d.find("drive_nodes", { parent_id: parentId })).map(toDrive); }
+  async searchDrive(query: string, limit = 200) {
+    const q = query.toLowerCase();
+    return RowStore.driveOrder((await this.d.find("drive_nodes")).filter((r) => String(r.name ?? "").toLowerCase().includes(q))).slice(0, limit).map(toDrive);
+  }
+  async getDriveNode(nid: string) { const r = await this.d.get("drive_nodes", nid); return r ? toDrive(r) : null; }
+  async drivePath(nid: string) {
+    const out: DriveNode[] = [];
+    let cur = await this.getDriveNode(nid);
+    while (cur) { out.unshift(cur); cur = cur.parentId ? await this.getDriveNode(cur.parentId) : null; if (out.length > 50) break; }
+    return out;
+  }
+  /** A node and everything under it, ROOT FIRST (so a restore re-creates parents before children). */
+  private async subtreeRows(nid: string): Promise<Row[]> {
+    const root = await this.d.get("drive_nodes", nid);
+    if (!root) return [];
+    const out: Row[] = [root];
+    for (let i = 0; i < out.length && out.length <= 5000; i++) out.push(...(await this.d.find("drive_nodes", { parent_id: out[i].id as string })));
+    return out;
+  }
+  async driveSubtree(nid: string) { return (await this.subtreeRows(nid)).map(toDrive); }
+  async createDriveFolder(input: { parentId: string | null; name: string; color?: string | null; addedBy?: string }): Promise<DriveNode> {
+    const ts = now();
+    const row: Row = { id: id(), parent_id: input.parentId, kind: "folder", name: input.name, object_key: null, content_type: null, size: 0, color: input.color ?? null, added_by: input.addedBy ?? "you", created_at: ts, updated_at: ts };
+    await this.d.write([{ op: "insert", table: "drive_nodes", row }]);
+    return toDrive(row);
+  }
+  async upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode> {
+    const ts = now();
+    const existing = (await this.d.find("drive_nodes", { parent_id: input.parentId, name: input.name, kind: "file" }, { limit: 1 }))[0];
+    if (existing) {
+      // >>> WHY the key stays: the object key is drive/{id} (keyed by NODE id, not name), so a
+      // re-upload / rename can never collide with another file's bytes.
+      const set = { content_type: input.contentType, size: input.size, updated_at: ts };
+      await this.d.write([{ op: "update", table: "drive_nodes", id: existing.id as string, patch: set }]);
+      return toDrive({ ...existing, ...set });
+    }
+    const nid = id();
+    const row: Row = { id: nid, parent_id: input.parentId, kind: "file", name: input.name, object_key: `drive/${nid}`, content_type: input.contentType, size: input.size, color: null, added_by: input.addedBy ?? "you", created_at: ts, updated_at: ts };
+    await this.d.write([{ op: "insert", table: "drive_nodes", row }]);
+    return toDrive(row);
+  }
+  async updateDriveNode(nid: string, patch: { name?: string; color?: string | null; parentId?: string | null }) {
+    const set: Row = { updated_at: now() };
+    if (patch.name != null) set.name = patch.name;
+    if (patch.color !== undefined) set.color = patch.color;
+    if (patch.parentId !== undefined) set.parent_id = patch.parentId;
+    const next = await this.patch("drive_nodes", nid, set);
+    return next ? toDrive(next) : null;
+  }
+  async deleteDriveNode(nid: string) {
+    // Snapshot the WHOLE subtree and keep every file's bytes until purge.
+    const rows = await this.subtreeRows(nid);
+    if (!rows.length) return;
+    const root = rows[0];
+    const files = rows.filter((r) => r.kind === "file").length;
+    await this.d.write([
+      this.trashOp("drive", nid, String(root.name || "Drive item"), null, root.kind === "folder" ? `folder · ${rows.length - 1} inside` : `${files ? "file" : "item"}`, { drive_nodes: rows }),
+      ...this.del("drive_nodes", [...rows].reverse()),       // deepest first
+    ]);
+  }
+
+  // ── boards ───────────────────────────────────────────────────────────────────
+  async listBoards(projectId?: string) {
+    return sortRows(await this.d.find("boards", projectId ? { project_id: projectId } : undefined), ["updated_at", "desc"]).map(toBoard);
+  }
+  async getBoard(bid: string) {
+    const b = await this.d.get("boards", bid);
+    if (!b) return null;
+    const columns = sortRows(await this.d.find("board_columns", { board_id: bid }), ["position", "asc"]).map(toColumn);
+    const cardRows = columns.length ? await this.d.find("cards", { column_id: columns.map((c) => c.id) }) : [];
+    // Each card carries how many times it has shifted lanes ('move' rows only — create/edit never count).
+    const shifts = new Map<string, number>();
+    if (cardRows.length) for (const m of await this.d.find("card_moves", { card_id: cardRows.map((c) => c.id as string), kind: "move" })) shifts.set(m.card_id as string, (shifts.get(m.card_id as string) ?? 0) + 1);
+    const cards = sortRows(cardRows, ["position", "asc"], ["created_at", "asc"]).map((r) => ({ ...toCard(r), moveCount: shifts.get(r.id as string) ?? 0 }));
+    return { ...toBoard(b), columns, cards };
+  }
+  async createBoard(input: { projectId?: string | null; title: string }): Promise<Board> {
+    const made = this.boardOps(input.projectId ?? null, input.title);
+    await this.d.write(made.ops);
+    return toBoard((made.ops[0] as { row: Row }).row);
+  }
+  async updateBoard(bid: string, patch: { title: string }) {
+    const next = await this.patch("boards", bid, { title: patch.title, updated_at: now() });
+    return next ? toBoard(next) : null;
+  }
+  async deleteBoard(bid: string) {
+    const board = await this.d.get("boards", bid);
+    if (!board) return;
+    const { cols, cards, moves } = await this.boardContents([bid]);
+    await this.d.write([
+      this.trashOp("board", bid, String(board.title || "Board"), str(board.project_id), `${cols.length} lanes · ${cards.length} cards`, { boards: [board], board_columns: cols, cards, card_moves: moves }),
+      ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), { op: "delete", table: "boards", id: bid },
+    ]);
+  }
+
+  // ── columns (lanes) ──────────────────────────────────────────────────────────
+  async createColumn(input: { boardId: string; title: string; color?: string | null; kind?: string | null }): Promise<BoardColumn> {
+    const row: Row = { id: id(), board_id: input.boardId, title: input.title, position: RowStore.nextPos(await this.d.find("board_columns", { board_id: input.boardId })), color: input.color ?? null, kind: input.kind ?? null };
+    await this.d.write([{ op: "insert", table: "board_columns", row }]);
+    return toColumn(row);
+  }
+  async renameColumn(cid: string, title: string) { await this.patch("board_columns", cid, { title }); }
+  async deleteColumn(cid: string) {
+    // A lane takes every card in it — so it goes to the bin WITH them, like a board.
+    const col = await this.d.get("board_columns", cid);
+    if (!col) return;
+    const cards = await this.d.find("cards", { column_id: cid });
+    const moves = cards.length ? await this.d.find("card_moves", { card_id: cards.map((c) => c.id as string) }) : [];
+    const board = await this.d.get("boards", col.board_id as string);
+    await this.d.write([
+      this.trashOp("column", cid, String(col.title || "Lane"), str(board?.project_id), `${(board?.title as string) ?? "Board"} · ${cards.length} cards`, { board_columns: [col], cards, card_moves: moves }),
+      ...this.del("card_moves", moves), ...this.del("cards", cards), { op: "delete", table: "board_columns", id: cid },
+    ]);
+  }
+
+  // ── cards ────────────────────────────────────────────────────────────────────
+  /*
+    >>> RULE (user directive): a card's history logs its whole life — CREATED, EDITED and shifted
+    — each a card_moves row with a timestamp. Only 'move' rows count as shifts, so create/edit
+    never inflate the shift badge. An edit with no real change writes nothing.
+  */
+  private eventRow(cardId: string, kind: CardMove["kind"], fromCol: string | null, toCol: string | null, note: string | null, by: string): Row {
+    return { id: id(), card_id: cardId, kind, from_col: fromCol, to_col: toCol, note, by, created_at: now() };
+  }
+  async createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[]; appRef?: string | null; kind?: CardKind | null; priority?: string | null; by?: string }): Promise<Card> {
+    const lane = await this.d.get("board_columns", input.columnId);
+    if (!lane) throw new Error("FOREIGN KEY constraint failed: cards.column_id");
+    const ts = now();
+    const row: Row = {
+      id: id(), ref: await this.nextRef("card"), column_id: input.columnId, app_ref: trimOrNull(input.appRef), title: input.title,
+      body: input.body ?? null, tags: JSON.stringify(input.tags ?? []), priority: input.priority ?? null, kind: toCardKind(input.kind),
+      position: RowStore.nextPos(await this.d.find("cards", { column_id: input.columnId })), created_at: ts, updated_at: ts,
+    };
+    await this.d.write([{ op: "insert", table: "cards", row }, { op: "insert", table: "card_moves", row: this.eventRow(row.id as string, "create", null, str(lane.title), null, input.by ?? "ai") }]);
+    return toCard(row);
+  }
+  async getCard(cid: string) { const r = await this.d.get("cards", cid); return r ? toCard(r) : null; }
+  async updateCard(cid: string, patch: CardPatch, by?: string) {
+    const r = await this.d.get("cards", cid);
+    if (!r) return null;
+    const cur = toCard(r);
+    const set: Row = { updated_at: now() };
+    if (patch.title != null) set.title = patch.title;
+    if (patch.body !== undefined) set.body = patch.body;
+    if (patch.tags != null) set.tags = JSON.stringify(patch.tags);
+    if (patch.priority !== undefined) set.priority = patch.priority;
+    if (patch.appRef !== undefined) set.app_ref = trimOrNull(patch.appRef);
+    if (patch.kind !== undefined) set.kind = toCardKind(patch.kind);
+    const note = cardEditNote(cur, patch);
+    await this.d.write([{ op: "update", table: "cards", id: cid, patch: set }, ...(note ? this.ins("card_moves", [this.eventRow(cid, "edit", null, null, note, by ?? "ai")]) : [])]);
+    return toCard({ ...r, ...set });
+  }
+  /** Move a card to a lane at a position; both affected lanes are re-numbered 0..n. */
+  async moveCard(cid: string, toColumnId: string, toPosition: number, opts?: { note?: string | null; by?: string }) {
+    const card = await this.d.get("cards", cid);
+    if (!card) return;
+    const fromColumnId = card.column_id as string;
+    const target = sortRows((await this.d.find("cards", { column_id: toColumnId })).filter((r) => r.id !== cid), ["position", "asc"], ["created_at", "asc"]);
+    const order = target.map((r) => r.id as string);
+    order.splice(Math.max(0, Math.min(toPosition, order.length)), 0, cid);
+    const posNow = new Map<string, number>([...target.map((r) => [r.id as string, Number(r.position)] as [string, number]), [cid, fromColumnId === toColumnId ? Number(card.position) : -1]]);
+    const ops: RowOp[] = [];
+    order.forEach((rid, i) => {
+      const patch: Row = rid === cid ? { column_id: toColumnId, position: i, updated_at: now() } : { position: i };
+      if (rid === cid || posNow.get(rid) !== i) ops.push({ op: "update", table: "cards", id: rid, patch });
+    });
+    if (fromColumnId !== toColumnId) {
+      sortRows((await this.d.find("cards", { column_id: fromColumnId })).filter((r) => r.id !== cid), ["position", "asc"], ["created_at", "asc"])
+        .forEach((r, i) => { if (Number(r.position) !== i) ops.push({ op: "update", table: "cards", id: r.id as string, patch: { position: i } }); });
+      // Log the shift with lane TITLES (snapshots, so history survives a later rename/delete).
+      const [from, to] = await Promise.all([this.d.get("board_columns", fromColumnId), this.d.get("board_columns", toColumnId)]);
+      ops.push({ op: "insert", table: "card_moves", row: this.eventRow(cid, "move", str(from?.title), str(to?.title), opts?.note ?? null, opts?.by ?? "ai") });
+    }
+    await this.d.write(ops);
+  }
+  async deleteCard(cid: string) {
+    const card = await this.d.get("cards", cid);
+    if (!card) return;
+    const lane = await this.d.get("board_columns", card.column_id as string);
+    const board = lane ? await this.d.get("boards", lane.board_id as string) : null;
+    const moves = await this.d.find("card_moves", { card_id: cid });
+    await this.d.write([
+      this.trashOp("card", cid, String(card.title || "Card"), str(board?.project_id), board && lane ? `${board.title} · ${lane.title}` : null, { cards: [card], card_moves: moves }),
+      ...this.del("card_moves", moves), { op: "delete", table: "cards", id: cid },
+    ]);
+  }
+  /** UAT note — the human carve-out (also usable by the AI to annotate). */
+  async addCardFeedback(input: { cardId: string; note: string; by?: string }) {
+    const row = this.eventRow(input.cardId, "feedback", null, null, input.note, input.by ?? "you");
+    await this.d.write([{ op: "insert", table: "card_moves", row }]);
+    await this.patch("cards", input.cardId, { updated_at: now() });
+    return toCardMove(row);
+  }
+  async listCardMoves(cardId: string) { return sortRows(await this.d.find("card_moves", { card_id: cardId }), ["created_at", "desc"]).map(toCardMove); }
+
+  // ── api keys ── (the hash only is stored; the raw key is shown once, at creation)
+  async listApiKeys() { return sortRows(await this.d.find("api_keys", undefined, { omit: ["key_hash"] }), ["created_at", "desc"]).map(toApiKey); }
+  async countApiKeys() { return this.d.count("api_keys"); }
+  async createApiKey(input: { name: string; keyHash: string; prefix: string }): Promise<ApiKey> {
+    const row: Row = { id: id(), name: input.name, prefix: input.prefix, key_hash: input.keyHash, created_at: now(), last_used_at: null };
+    await this.d.write([{ op: "insert", table: "api_keys", row }]);
+    return toApiKey(row);
+  }
+  async findApiKeyByHash(keyHash: string) {
+    const r = (await this.d.find("api_keys", { key_hash: keyHash }, { limit: 1 }))[0];
+    return r ? toApiKey(r) : null;
+  }
+  async touchApiKey(kid: string) { await this.patch("api_keys", kid, { last_used_at: now() }); }
+  async revokeApiKey(kid: string) { await this.d.write([{ op: "delete", table: "api_keys", id: kid }]); }
+
+  // ── forge credentials (encrypted token vault) ────────────────────────────────
+  async listForgeCredentials() { return sortRows(await this.d.find("forge_credentials", undefined, { omit: ["token_enc"] }), ["created_at", "desc"]).map(toForge); }
+  async getForgeCredential(fid: string) {
+    const r = await this.d.get("forge_credentials", fid);
+    return r ? { ...toForge(r), tokenEnc: r.token_enc as string } : null;
+  }
+  async createForgeCredential(input: { label: string; host: string; tokenType: string; tokenEnc: string; tokenTail: string; username: string | null }): Promise<ForgeCredential> {
+    const row: Row = { id: id(), label: input.label, host: input.host, token_type: input.tokenType, token_enc: input.tokenEnc, token_tail: input.tokenTail, username: input.username, created_at: now(), last_used_at: null };
+    await this.d.write([{ op: "insert", table: "forge_credentials", row }]);
+    return toForge(row);
+  }
+  async touchForgeCredential(fid: string) { await this.patch("forge_credentials", fid, { last_used_at: now() }); }
+  async deleteForgeCredential(fid: string) {
+    // Any project pointing at it falls back to "unassigned".
+    const users = await this.d.find("projects", { forge_credential_id: fid }, { omit: PROJECT_HEAVY });
+    await this.d.write([
+      ...users.map((p): RowOp => ({ op: "update", table: "projects", id: p.id as string, patch: { forge_credential_id: null } })),
+      { op: "delete", table: "forge_credentials", id: fid },
+    ]);
+  }
+
+  // ── abbreviations ────────────────────────────────────────────────────────────
+  async listAbbreviations() { return sortRows(await this.d.find("abbreviations"), ["key", "asc"]).map(toAbbr); }
+  async createAbbreviation(input: { key: string; value: string }): Promise<Abbr> {
+    // Upsert on key, so re-defining an existing shortcut just updates it.
+    const have = (await this.d.find("abbreviations", { key: input.key }, { limit: 1 }))[0];
+    if (have) {
+      await this.d.write([{ op: "update", table: "abbreviations", id: have.id as string, patch: { value: input.value } }]);
+      return toAbbr({ ...have, value: input.value });
+    }
+    const row: Row = { id: id(), key: input.key, value: input.value, created_at: now() };
+    await this.d.write([{ op: "insert", table: "abbreviations", row }]);
+    return toAbbr(row);
+  }
+  async deleteAbbreviation(aid: string) { await this.d.write([{ op: "delete", table: "abbreviations", id: aid }]); }
+
+  /*
+    ── whole tables (importing a workspace, backups) ─────────────────────────────────────────────
+    >>> NOT part of DataStore: that interface is domain-shaped on purpose. An import or a backup
+    needs whole rows — ids, timestamps and all — so it is a separate, narrower door.
+  */
+  rawTables(): Promise<string[]> { return this.d.tables(); }
+  rawRead(table: string, offset: number, limit: number): Promise<Row[]> { return this.d.readAll(table, offset, limit); }
+  rawWrite(table: string, rows: Row[]): Promise<void> { return this.d.writeAll(table, rows); }
+  rawCount(table: string): Promise<number> { return this.d.count(table); }
+}

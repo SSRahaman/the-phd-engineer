@@ -1,35 +1,36 @@
 import { getTemplate, saveTemplate, resetTemplate, composePrompt } from "@/lib/promptTemplate";
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
-import { recordActivity } from "@/lib/activity";
+import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { tell } from "@/lib/live";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * The project's standing prompt template — §1 before work, §3 when work is done.
  *
- * `?requirement=…` (or `?item=#task34`) returns the COMPOSED three-part prompt with §2
- * filled in — that's what Claude should pull when it picks up a pending task, bug or
- * rework request, so a terse ticket still carries the project's full standard.
+ * `?requirement=…` (or `?card=#card12`) returns the COMPOSED three-part prompt with §2
+ * filled in — that's what Claude should pull when it picks up a card (a task, a bug or a
+ * rework request), so a terse ticket still carries the project's full standard.
  * `?format=md` returns it as plain markdown, ready to paste.
  */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const url = new URL(req.url);
-  const item = url.searchParams.get("item");
+  const item = url.searchParams.get("card") ?? url.searchParams.get("item");   // `item` is the older name
   let requirement = url.searchParams.get("requirement") ?? "";
 
   try {
-    // an item ref (#task34 / #bug7) becomes §2 — title, body and where it lives
+    // a card ref (#card12 / #task34 / #bug7) becomes §2 — what it is, its title and its description
     if (item && !requirement) {
       const store = await getStore();
       const hit = await store.resolveRef(item.replace(/^#/, ""));
-      if (hit && hit.type !== "project") {
-        const it = hit.entity as { ref: string; kind: string; title: string; body: string | null; dirRef: string | null };
+      if (hit?.type === "card") {
+        const c = hit.entity;
         requirement = [
-          `**${it.kind === "issue" ? "Bug" : "Task"} #${it.ref} — ${it.title}**`,
-          it.dirRef ? `\nModule: \`${it.dirRef}\`` : "",
-          it.body ? `\n\n${it.body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()}` : "",
+          `**${c.kind === "bug" ? "Bug" : c.kind === "task" ? "Task" : "Card"} #${c.ref} — ${c.title}**`,
+          c.appRef ? `\nApp: \`${c.appRef}\`` : "",
+          c.tags.length ? `\nTags: ${c.tags.join(", ")}` : "",
+          c.body ? `\n\n${c.body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()}` : "",
         ].join("");
       }
     }
@@ -64,7 +65,7 @@ export async function PUT(req: Request, ctx: Ctx) {
       before: b.before?.slice(0, 100_000),
       after: b.after?.slice(0, 100_000),
     }, b.app);
-    recordActivity({ actor: req.headers.get("authorization") ? "ai" : "you", action: b.app ? `updated the standing prompt for the ${b.app} app` : "updated the project's standing prompt template", kind: "project", projectId: id });
+    tell({ by: actorOf(req), text: b.app ? `updated the standing prompt for the ${b.app} app` : "updated the project's standing prompt template", area: "projects", projectId: id });
     return json(t);
   } catch (e) { return fail((e as Error).message, 404); }
 }

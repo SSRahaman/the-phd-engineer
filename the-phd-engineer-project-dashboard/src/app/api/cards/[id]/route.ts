@@ -1,14 +1,16 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf } from "@/lib/api";
 import { sanitizeHtml } from "@/lib/sanitize";
-import { recordActivity } from "@/lib/activity";
+import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
+import { CARD_KINDS, type CardKind, type CardPatch } from "@/lib/store/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * Update a card OR move it (the drag-and-drop primitive).
- * Body for edit: { title?, body?, tags?, priority?, app? } — priority ∈ high|medium|low|"" (none);
+ * Body for edit: { title?, body?, tags?, kind?, priority?, app? } — kind ∈ task|bug|null (untyped);
+ * priority ∈ high|medium|low|"" (none);
  * `app` is the Frappe bench app this card's work belongs to ("" = the bench itself).
  * Body for move: { toColumnId, toPosition, note? } — a cross-column move records
  * a history entry carrying `note` (the purpose/remarks) and who moved it.
@@ -25,13 +27,20 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ title?: string; body?: string; tags?: string[]; priority?: string; toColumnId?: string; toPosition?: number; note?: string; app?: string }>(req);
+  const b = await readJson<{ title?: string; body?: string; tags?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number; note?: string; app?: string }>(req);
   if (b.toColumnId !== undefined) {
-    const by = req.headers.get("authorization") ? "ai" : "you";
+    const by = actorOf(req);
     const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : null;
     const card = await store.getCard(id);
     await store.moveCard(id, b.toColumnId, Number(b.toPosition) || 0, { note, by });
-    if (card) recordActivity({ actor: by, action: `${by === "ai" ? "Claude" : "You"} moved #${card.ref || card.id.slice(0, 8)} — ${card.title}`, kind: "board" });
+    if (card) {
+      const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
+      const lane = where?.type === "card" ? where.lane : null;
+      tell({
+        by, area: "cards", projectId: where?.type === "card" ? where.projectId : null,
+        text: `${by === "ai" ? "Claude" : "You"} moved #${card.ref || card.id.slice(0, 8)}${lane ? ` to ${lane}` : ""} — ${card.title}`,
+      });
+    }
     /*
       >>> The MISSION rides along with picking work up (user directive): a move returns the SOP,
       the connected projects' real paths and §1/§3, so the AI that just claimed this card cannot be
@@ -41,18 +50,21 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const briefing = by === "ai" ? await briefingForCard(id, b.app ?? null).catch(() => null) : null;
     return json({ ok: true, ...(briefing ? { briefing } : {}) });
   }
-  const patch: { title?: string; body?: string | null; tags?: string[]; priority?: string | null; appRef?: string | null } = {};
+  const patch: CardPatch = {};
   if (b.title !== undefined) patch.title = b.title.slice(0, 300);
   if (b.body !== undefined) patch.body = b.body ? sanitizeHtml(b.body).slice(0, 40000) : null;
   if (Array.isArray(b.tags)) patch.tags = b.tags.slice(0, 20).map((t) => String(t).slice(0, 60));
+  if (b.kind !== undefined) {
+    if (b.kind !== null && b.kind !== "" && !CARD_KINDS.includes(b.kind as CardKind)) return fail(`kind must be one of: ${CARD_KINDS.join(", ")} (or null)`);
+    patch.kind = (b.kind || null) as CardKind | null;
+  }
   if (b.priority !== undefined) patch.priority = PRIORITIES.has(b.priority) ? b.priority : null; // anything else clears it
   if (b.app !== undefined) {
     const app = b.app.trim() || null;                                  // "" clears it — back to the bench itself
     if (app && !APP_NAME.test(app)) return fail("invalid app name", 400);
     patch.appRef = app;
   }
-  const editedBy = req.headers.get("authorization") ? "ai" : "you";
-  const card = await store.updateCard(id, patch, editedBy);
+  const card = await store.updateCard(id, patch, actorOf(req));
   return card ? json(card) : fail("card not found", 404);
 }
 

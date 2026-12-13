@@ -2,16 +2,14 @@
   "name": "the-phd-engineer-project-dashboard",
   "version": "0.1.0",
   "private": true,
-  "description": "The engineer's big-brain dashboard — project manager + architect + planner, with a feature-tagged index of the codebase (folders, stack, dependencies) so Claude understands a huge codebase for fewer tokens. Pairs with the `the-phd-engineer` Claude skill.",
+  "description": "The PhD Engineer \u2014 one hosted source of truth for a programmer working with Claude Code: projects, a board of cards, SOP, memory, logs and Claude sessions, synced live across devices. Next.js on Cloud Run, Firestore, Cloud Storage.",
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p ${PORT:-4319}",
     "build": "next build",
-    "start": "next start -H 127.0.0.1 -p ${PORT:-4319}",
-    "start:host": "next start -H 0.0.0.0 -p ${PORT:-4319}",
-    "seed": "node scripts/seed.mjs",
+    "start": "next start -H 0.0.0.0 -p ${PORT:-4319}",
     "lint": "eslint",
     "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/*.test.ts",
-    "dev:fresh": "rm -rf .next && next dev -H 127.0.0.1 -p ${PORT:-4319}"
+    "emulators": "firebase emulators:start --only firestore --project demo-phd"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -34,10 +32,8 @@
     "@tiptap/starter-kit": "^3.27.3",
     "google-auth-library": "^11.4.0",
     "lucide-react": "^1.24.0",
-    "mysql2": "^3.23.1",
     "nanoid": "^5.1.16",
     "next": "16.2.10",
-    "pg": "^8.22.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "zod": "^4.4.3"
@@ -45,7 +41,6 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
-    "@types/pg": "^8.20.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "esbuild": "^0.28.2",

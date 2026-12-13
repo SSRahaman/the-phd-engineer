@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { getStore } from "@/lib/store";
 import { benchRoot } from "@/lib/projectPaths";
 import { json, fail, guard, readJson } from "@/lib/api";
@@ -36,7 +35,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     if (framework === "frappe") {
       const eff = { rootPath: patch.rootPath ?? current?.rootPath ?? null, framework: "frappe" as const, frappeApp: patch.frappeApp, benchPath: patch.benchPath ?? current?.benchPath ?? null };
       const bench = benchRoot(eff);
-      if (bench) { patch.rootPath = join(bench, "apps", patch.frappeApp); if (!eff.benchPath) patch.benchPath = bench; }
+      if (bench) { patch.rootPath = `${bench.replace(/[/\\]+$/, "")}/apps/${patch.frappeApp}`; if (!eff.benchPath) patch.benchPath = bench; }
     }
   }
   try {
@@ -48,6 +47,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
 }
 
+/** Move the project to the bin (restorable). What devices pushed about it stays until the bin entry is purged. */
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;

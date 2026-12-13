@@ -1,7 +1,7 @@
 import { getDoc, saveDoc, resolveName, docTemplate, removeCustom, isValidCode, safeCode } from "@/lib/resources";
 import { GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
-import { json, fail, guard, readJson } from "@/lib/api";
-import { recordActivity } from "@/lib/activity";
+import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { tell } from "@/lib/live";
 
 type Ctx = { params: Promise<{ code: string }> };
 
@@ -37,7 +37,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const b = await readJson<{ markdown?: string }>(req);
   if (typeof b.markdown !== "string") return fail("markdown is required");
   await saveDoc(code, b.markdown);
-  recordActivity({ actor: req.headers.get("authorization") ? "ai" : "you", action: `${b.markdown.trim() ? "updated" : "cleared"} use-case notes for "${name}"`, kind: "resource" });
+  tell({ by: actorOf(req), text: `${b.markdown.trim() ? "updated" : "cleared"} use-case notes for "${name}"`, area: "settings" });
   return json({ code, name, saved: true });
 }
 

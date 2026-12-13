@@ -1,12 +1,12 @@
 /**
  * DocStore — the small document seam every CROSS-DEVICE entity lives on.
  *
- * >>> WHY a second seam next to DataStore: DataStore is domain-shaped (≈120 methods, one per
- * question the dashboard asks) and has three adapters (SQLite, Postgres/MySQL, Firestore). Every
- * entity added there costs three implementations. Sign-in, API tokens, devices, synced Claude Code
- * sessions, attachments, live events and workspace settings are all "a keyed JSON document, listed
- * by one or two fields" — so they are written ONCE against this interface, and each backend only
- * has to implement these nine methods.
+ * >>> WHY a second seam next to DataStore: DataStore is domain-shaped (≈110 methods, one per
+ * question the dashboard asks) and carries the rules of the original data model (cascades, refs,
+ * the bin). Sign-in, API tokens, devices, synced Claude Code sessions, attachments, live events
+ * and workspace settings are none of that — each is "a keyed JSON document, listed by one or two
+ * fields". They are written against these nine methods, which map straight onto Firestore
+ * (firestore/docs.ts) and onto a Map for tests (docsMemory.ts).
  *
  * >>> RULES (they bind every adapter AND every caller — the conformance suite in
  * test/docstore.test.ts runs the same assertions against every adapter):
@@ -80,9 +80,9 @@ const FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export interface ParsedColl { name: string; partition: string | null }
 
 /**
- * >>> WHY validate instead of escape: a collection / id travels into a SQL key, a Firestore
- * document path AND sometimes an object key. One strict grammar is safe in all three; "escape it
- * per backend" is how a `/` or `..` ends up meaning something on exactly one of them.
+ * >>> WHY validate instead of escape: a collection / id travels into a Firestore document path
+ * AND sometimes an object key. One strict grammar is safe in both; "escape it per use" is how a
+ * `/` or `..` ends up meaning something in exactly one of them.
  */
 export function parseColl(coll: string): ParsedColl {
   const slash = coll.indexOf("/");
@@ -188,8 +188,8 @@ function matches(row: DocData, where: NonNullable<DocQuery["where"]>): boolean {
 /**
  * The reference implementation of filter → sort → limit, in plain JS.
  *
- * >>> WHY it is exported: the SQL adapters keep documents as JSON text and run EVERY query
- * through this (dialect-free, one behaviour), and the Firestore adapter runs it as the fallback
+ * >>> WHY it is exported: the in-memory adapter runs EVERY query through this (it is the
+ * definition of the right answer), and the Firestore adapter runs it as the fallback
  * when a composite index is missing or still building — so the app degrades to "a little slower",
  * never to an error. Ties in `orderBy` break on document id, so paging is stable on every backend.
  */

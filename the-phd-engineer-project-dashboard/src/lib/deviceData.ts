@@ -1,0 +1,285 @@
+import "server-only";
+import { getDocStore } from "./store";
+import { gitSnapshots, projectFacets } from "./store/collections";
+import { normalizeRepoUrl, type RepoHost } from "./repoUrl";
+
+/**
+ * Facts about a project that only the machine holding its code can know.
+ *
+ * >>> RULE: THE SERVER NEVER READS A PROJECT FOLDER. It runs on Cloud Run; the code is on the
+ * user's laptop. Everything here was computed on a device by the `phd` agent (or a Claude Code
+ * hook) and PUSHED: the git state of the repo, the Frappe apps of a bench, the Rust workspace.
+ * The dashboard only stores and shows it, always with which device said so and when — a number
+ * with no source and no age reads as live truth, and this one is a snapshot.
+ *
+ * >>> WHY per device: the same project is checked out on several machines that genuinely differ
+ * (branch, uncommitted work, even the folder path). One shared record would make the last device
+ * to push overwrite the others; a document per device keeps each one's truth and lets the UI
+ * show "laptop: 2 to push · desktop: clean".
+ *
+ * >>> RESTRICTION: everything in here comes from a client, so it is clamped (`clip`, list caps)
+ * before it is stored. A device token is `write` scope — it must not be able to grow a document
+ * past Firestore's 1 MiB limit or plant a 5 MB "branch name".
+ */
+
+export interface GitCommit { hash: string; short: string; subject: string; author: string; date: string }
+
+/** One repository as a device saw it. `app` is set when it is an app of a Frappe bench. */
+export interface GitRepoState {
+  app: string | null;
+  /** Where it is ON THAT DEVICE — informational; another device has another path. */
+  root: string | null;
+  isRepo: boolean;
+  branch: string | null;
+  detached: boolean;
+  upstream: string | null;
+  host: RepoHost | null;
+  /** Browsable URL, rebuilt from host + path so a credential in the remote can never be stored. */
+  webUrl: string | null;
+  /** Commits not on the remote yet. */
+  ahead: number;
+  /** Commits to pull — as of the device's last `git fetch`, which `fetchedAt` dates. */
+  behind: number;
+  fetchedAt: string | null;
+  dirty: boolean;
+  changed: { code: string; path: string }[];
+  /** How many files changed in total — `changed` is capped. */
+  changedCount: number;
+  lastCommit: GitCommit | null;
+  log: GitCommit[];
+}
+
+export interface GitSnapshot {
+  deviceId: string;
+  deviceName: string | null;
+  /** ISO time the device took it. */
+  at: string;
+  repos: GitRepoState[];
+}
+
+const MAX_CHANGED = 200;
+const MAX_LOG = 60;
+const MAX_REPOS = 40;
+
+const clip = (v: unknown, n: number): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 1_000_000) : 0);
+const isoOrNull = (v: unknown): string | null => {
+  const s = clip(v, 40);
+  return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null;
+};
+const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+function cleanCommit(v: unknown): GitCommit | null {
+  const c = rec(v);
+  const hash = clip(c.hash, 64);
+  if (!hash) return null;
+  return {
+    hash,
+    short: clip(c.short, 16) ?? hash.slice(0, 7),
+    subject: clip(c.subject, 300) ?? "",
+    author: clip(c.author, 120) ?? "",
+    date: isoOrNull(c.date) ?? "",
+  };
+}
+
+function cleanRepo(v: unknown): GitRepoState {
+  const r = rec(v);
+  const remote = normalizeRepoUrl(clip(r.remoteUrl, 600) ?? clip(r.webUrl, 600));
+  const changed = arr(r.changed).slice(0, MAX_CHANGED).map((x) => {
+    const f = rec(x);
+    return { code: clip(f.code, 4) ?? "?", path: clip(f.path, 500) ?? "" };
+  }).filter((f) => f.path);
+  return {
+    app: clip(r.app, 120),
+    root: clip(r.root, 1000),
+    isRepo: r.isRepo !== false,
+    branch: clip(r.branch, 250),
+    detached: r.detached === true,
+    upstream: clip(r.upstream, 250),
+    host: remote.host,
+    webUrl: remote.webUrl,
+    ahead: num(r.ahead),
+    behind: num(r.behind),
+    fetchedAt: isoOrNull(r.fetchedAt),
+    dirty: r.dirty === true || changed.length > 0,
+    changed,
+    changedCount: Math.max(num(r.changedCount), changed.length),
+    lastCommit: cleanCommit(r.lastCommit),
+    log: arr(r.log).slice(0, MAX_LOG).map(cleanCommit).filter((c): c is GitCommit => c !== null),
+  };
+}
+
+/** Store what one device reports for a project's repositories (replaces that device's last report). */
+export async function saveGitSnapshot(projectId: string, input: { deviceId: string; deviceName?: string | null; at?: string | null; repos: unknown }): Promise<GitSnapshot> {
+  const snap: GitSnapshot = {
+    deviceId: input.deviceId,
+    deviceName: clip(input.deviceName, 120),
+    at: isoOrNull(input.at) ?? new Date().toISOString(),
+    repos: arr(input.repos).slice(0, MAX_REPOS).map(cleanRepo),
+  };
+  await (await getDocStore()).set(gitSnapshots(projectId), input.deviceId, { ...snap });
+  return snap;
+}
+
+/** Every device's last report for a project, newest first. */
+export async function listGitSnapshots(projectId: string): Promise<GitSnapshot[]> {
+  const rows = await (await getDocStore()).query<GitSnapshot>(gitSnapshots(projectId));
+  return rows.map(({ id, ...s }) => ({ ...s, deviceId: s.deviceId ?? id })).sort((a, b) => (a.at < b.at ? 1 : -1));
+}
+
+/** The repo for `app` (null = the project's own) inside a snapshot. */
+export function repoIn(snap: GitSnapshot | null | undefined, app?: string | null): GitRepoState | null {
+  if (!snap) return null;
+  const want = app?.trim() || null;
+  return snap.repos.find((r) => (r.app ?? null) === want) ?? (want ? null : snap.repos[0] ?? null);
+}
+
+export async function forgetDeviceData(projectId: string, deviceId: string): Promise<void> {
+  await (await getDocStore()).delete(gitSnapshots(projectId), deviceId);
+}
+
+/* ── facets — device-computed facts with no column of their own ─────────────────────────────── */
+
+export interface FacetStamp { deviceId: string | null; deviceName: string | null; at: string }
+
+export interface FrappeAppInfo {
+  name: string;
+  version: string | null;
+  branch: string | null;
+  /** A stock Frappe app (frappe, erpnext, hrms…) — read-only for the project. */
+  core: boolean;
+  webUrl: string | null;
+  /** Top-level source folders (api, doctype, report…) — what the Features tab lists for this app. */
+  modules: string[];
+}
+export interface FrappeFacet extends FacetStamp { bench: string | null; apps: FrappeAppInfo[]; sites: string[] }
+
+export interface RustCrate {
+  name: string;
+  version: string | null;
+  /** Path of the crate inside the workspace. */
+  path: string;
+  kinds: string[];              // "bin" | "lib" | "proc-macro" | "cdylib" | …
+  edition: string | null;
+  features: string[];
+  /** Direct dependencies that are OTHER workspace crates — the internal graph. */
+  uses: string[];
+  binaries: string[];
+}
+export interface RustFacet extends FacetStamp {
+  workspaceRoot: string | null;
+  /** Rust toolchain channel from rust-toolchain(.toml), e.g. "stable" / "1.83". */
+  toolchain: string | null;
+  edition: string | null;
+  msrv: string | null;
+  crates: RustCrate[];
+  /** Third-party crates the workspace depends on directly. */
+  dependencies: { name: string; version: string | null }[];
+  profiles: string[];
+}
+
+export type FacetName = "frappe" | "rust";
+export const FACETS: readonly FacetName[] = ["frappe", "rust"];
+
+const names = (v: unknown, cap: number, len = 160): string[] =>
+  arr(v).map((x) => clip(x, len)).filter((x): x is string => x !== null).slice(0, cap);
+
+function cleanFrappe(d: Record<string, unknown>, stamp: FacetStamp): FrappeFacet {
+  return {
+    ...stamp,
+    bench: clip(d.bench, 1000),
+    sites: names(d.sites, 100),
+    apps: arr(d.apps).slice(0, 80).map((x) => {
+      const a = rec(x);
+      return {
+        name: clip(a.name, 120) ?? "",
+        version: clip(a.version, 60),
+        branch: clip(a.branch, 250),
+        core: a.core === true,
+        webUrl: normalizeRepoUrl(clip(a.remoteUrl, 600) ?? clip(a.webUrl, 600)).webUrl,
+        modules: names(a.modules, 80, 120),
+      };
+    }).filter((a) => /^[a-z][a-z0-9_]*$/i.test(a.name)),
+  };
+}
+
+function cleanRust(d: Record<string, unknown>, stamp: FacetStamp): RustFacet {
+  return {
+    ...stamp,
+    workspaceRoot: clip(d.workspaceRoot, 1000),
+    toolchain: clip(d.toolchain, 60),
+    edition: clip(d.edition, 12),
+    msrv: clip(d.msrv, 20),
+    profiles: names(d.profiles, 20, 40),
+    crates: arr(d.crates).slice(0, 300).map((x) => {
+      const c = rec(x);
+      return {
+        name: clip(c.name, 120) ?? "",
+        version: clip(c.version, 60),
+        path: clip(c.path, 500) ?? "",
+        kinds: names(c.kinds, 8, 20),
+        edition: clip(c.edition, 12),
+        features: names(c.features, 60, 80),
+        uses: names(c.uses, 200, 120),
+        binaries: names(c.binaries, 40, 120),
+      };
+    }).filter((c) => c.name),
+    dependencies: arr(d.dependencies).slice(0, 400).map((x) => {
+      const t = rec(x);
+      return { name: clip(t.name, 120) ?? "", version: clip(t.version, 60) };
+    }).filter((t) => t.name),
+  };
+}
+
+export async function saveFacet(projectId: string, name: FacetName, input: { deviceId?: string | null; deviceName?: string | null; data: unknown }): Promise<FrappeFacet | RustFacet> {
+  const stamp: FacetStamp = { deviceId: clip(input.deviceId, 80), deviceName: clip(input.deviceName, 120), at: new Date().toISOString() };
+  const clean = name === "frappe" ? cleanFrappe(rec(input.data), stamp) : cleanRust(rec(input.data), stamp);
+  await (await getDocStore()).set(projectFacets(projectId), name, { ...clean });
+  return clean;
+}
+
+export async function getFrappeFacet(projectId: string): Promise<FrappeFacet | null> {
+  const row = await (await getDocStore()).get<FrappeFacet>(projectFacets(projectId), "frappe");
+  if (!row) return null;
+  const { id: _id, ...facet } = row;
+  return facet;
+}
+
+export async function getRustFacet(projectId: string): Promise<RustFacet | null> {
+  const row = await (await getDocStore()).get<RustFacet>(projectFacets(projectId), "rust");
+  if (!row) return null;
+  const { id: _id, ...facet } = row;
+  return facet;
+}
+
+/** The app names a bench is known to hold — from the last device report. Empty when none has reported. */
+export async function knownApps(projectId: string): Promise<string[]> {
+  return (await getFrappeFacet(projectId))?.apps.map((a) => a.name) ?? [];
+}
+
+/** Drop everything devices pushed for a project (called when the project is deleted for good). */
+export async function forgetProjectDeviceData(projectId: string): Promise<void> {
+  const docs = await getDocStore();
+  await Promise.all([docs.deleteWhere(gitSnapshots(projectId)), docs.deleteWhere(projectFacets(projectId))]);
+}
+
+/* ── who indexed the project, and when ──────────────────────────────────────────────────────── */
+
+export interface IndexStamp extends FacetStamp { fileCount: number; root: string | null }
+
+export async function saveIndexStamp(projectId: string, input: { deviceId?: string | null; deviceName?: string | null; fileCount: number; root?: string | null }): Promise<IndexStamp> {
+  const stamp: IndexStamp = {
+    deviceId: clip(input.deviceId, 80), deviceName: clip(input.deviceName, 120), at: new Date().toISOString(),
+    fileCount: num(input.fileCount), root: clip(input.root, 1000),
+  };
+  await (await getDocStore()).set(projectFacets(projectId), "index", { ...stamp });
+  return stamp;
+}
+
+export async function getIndexStamp(projectId: string): Promise<IndexStamp | null> {
+  const row = await (await getDocStore()).get<IndexStamp>(projectFacets(projectId), "index");
+  if (!row) return null;
+  const { id: _id, ...stamp } = row;
+  return stamp;
+}

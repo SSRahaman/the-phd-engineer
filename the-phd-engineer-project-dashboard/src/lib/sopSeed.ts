@@ -1,7 +1,4 @@
 import "server-only";
-import { stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { getStore } from "./store";
 
 /*
@@ -22,20 +19,26 @@ import { getStore } from "./store";
 
 export const PHD_SKILL = "the-phd-engineer";
 
-/** Where the skill lives — the machine copy wins (the skill says it is the fresher one). */
-export async function findSkillPath(): Promise<string | null> {
-  const candidates = [
-    join(homedir(), ".claude", "skills", PHD_SKILL),
-    "/Users/sksafiurrahaman/Desktop/book reveled/the phd engineer project/the-phd-engineer",
-  ];
-  for (const c of candidates) {
-    try { if ((await stat(join(c, "SKILL.md"))).isFile()) return c; } catch { /* try the next */ }
-  }
-  return null;
-}
+/*
+  >>> The skill is installed on each DEVICE (`phd setup` puts it in `~/.claude/skills/`), never on
+  the server — so the step names the skill, not a path. A path would be true on one machine and a
+  lie on every other, and the server has no disk of the user's to look at anyway.
+*/
+/*
+  Steps that only apply to one kind of project, slotted in before the closing documentation step.
+  >>> Kept SHORT and checkable: each names a command that passes or fails. "Write idiomatic Rust"
+  is a wish; "`cargo clippy -- -D warnings` is clean" is a step.
+*/
+const FRAMEWORK_STEPS: Record<string, string[]> = {
+  rust: [
+    `**Rust: the toolchain is the first reviewer.** Before a card leaves *Working on it*: \`cargo fmt --all --check\`, \`cargo clippy --workspace --all-targets -- -D warnings\` and \`cargo test --workspace\` all pass — paste what you ran into the card. Fix the lint; never \`#[allow]\` it away without a comment saying why.`,
 
-const STEPS = (skillPath: string | null): string[] => [
-  `**Load the \`${PHD_SKILL}\` skill first — it is the standard this project is held to.**${skillPath ? ` It lives at \`${skillPath}\`.` : ""} Its Working Protocol governs the steps below, and its page-cited books (Clean Code · The Pragmatic Programmer) settle any craft call. Never guess a "best practice" — pull the real page.`,
+    `**Rust: errors and \`unsafe\` are part of the design.** Library crates return \`Result\` with a typed error — no \`unwrap()\`/\`expect()\` outside tests, \`main\` and provably infallible cases (say why in the message). Every \`unsafe\` block carries a \`// SAFETY:\` comment stating the invariant it relies on. A new dependency or feature flag is a decision: note it in Memory with the reason.`,
+  ],
+};
+
+const STEPS = (framework: string | null): string[] => [
+  `**Load the \`${PHD_SKILL}\` skill first — it is the standard this project is held to.** Its Working Protocol governs the steps below, and its page-cited books (Clean Code · The Pragmatic Programmer) settle any craft call. Never guess a "best practice" — pull the real page.`,
 
   `**Read before you touch code.** Follow the \`>>> WHY / RESTRICTION / RULE\` markers in the files you'll edit — they flag load-bearing intent; if a change would violate one, stop and rethink rather than delete it. Read this project's own docs and **every connected component**, not just the file you're editing.`,
 
@@ -46,6 +49,8 @@ const STEPS = (skillPath: string | null): string[] => [
   `**Log as you go — the request and the work.** Record the user's ask in their own words (\`actor: "you"\`) *before* acting on it, then what you did and why, stamped with your session id. A prompt typed into the CLI never reaches the dashboard, so if you don't record it the log shows work with no reason for it.`,
 
   `**Keep memory current for the non-derivable.** A constraint, a carve-out, a *why* the code won't reveal goes into the project's Memory immediately — not at the end, because the end may not come. Derivable facts stay in the code.`,
+
+  ...(FRAMEWORK_STEPS[framework ?? ""] ?? []),
 
   `**Documentation is part of the deliverable.** When the work is done: folder/component \`.md\` updated, \`>>> WHY / RESTRICTION / RULE\` comments left where you created load-bearing intent, an ADR for any hard-to-reverse decision, and the project skill/memory updated when a contract changed.`,
 ];
@@ -58,9 +63,9 @@ export async function seedStandardSop(projectId: string): Promise<number> {
   const store = await getStore();
   const existing = await store.listSop(projectId);
   if (existing.length > 0) return 0; // >>> never overwrite what the user already has
-  const skillPath = await findSkillPath();
+  const project = await store.getProject(projectId);
   let added = 0;
-  for (const text of STEPS(skillPath)) {
+  for (const text of STEPS(project?.framework ?? null)) {
     await store.addSopStep({ projectId, text, skillRef: PHD_SKILL });
     added++;
   }

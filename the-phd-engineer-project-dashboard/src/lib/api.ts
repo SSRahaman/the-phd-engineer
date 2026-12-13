@@ -1,6 +1,6 @@
 import "server-only";
 import { verifyToken } from "./apiKeys";
-import { authRequired, isHosted } from "./runtime";
+import { authRequired } from "./runtime";
 import { hasScope, localPrincipal, readPrincipal, expandScopes, type Principal, type Scope } from "./auth/principal";
 
 /**
@@ -53,7 +53,7 @@ export async function guard(req: Request, need: Scope = "write"): Promise<Respon
   }
   if (req.headers.get("sec-fetch-site") === "same-origin") return null;
   if (await verifyToken(req.headers.get("authorization"))) return null;
-  return fail("unauthorized — create an API key in the dashboard (API keys page) and send it as 'Authorization: Bearer <key>'", 401);
+  return fail("unauthorized — create an access token in the dashboard (Access → Tokens) and send it as 'Authorization: Bearer <key>'", 401);
 }
 
 /**
@@ -80,22 +80,17 @@ export async function principalOf(req: Request): Promise<Principal | null> {
  * network. The answer has to say where it DOES work (the device agent), or the user is left
  * staring at a button that "does nothing".
  */
-export function localOnly(what: string): Response | null {
-  if (!isHosted()) return null;
-  return json({
-    error: `${what} runs on your own machine, not on the hosted dashboard — use the device agent (the "phd" CLI) or open the dashboard locally.`,
-    code: "local_only",
-  }, 409);
+/**
+ * Who is acting, in the two-word vocabulary the history uses: "ai" for anything that presents a
+ * token (Claude over MCP, the CLI, a hook) and "you" for a person signed in at the dashboard.
+ * >>> A card's history and the human→AI feedback channel both key on this, so it must be derived
+ * from HOW the request authenticated, never taken from the request body.
+ */
+export function actorOf(req: Request): "ai" | "you" {
+  if (authRequired()) return readPrincipal(req)?.kind === "token" ? "ai" : "you";
+  return req.headers.get("authorization") ? "ai" : "you";
 }
 
-/**
- * A request body that could not be read. THROWN, never returned as `{}` —
- *
- * >>> WHY: an unreadable body used to come back as an empty object, so a route would apply no
- * fields, answer 200, and the client would report success while the user's edit was discarded.
- * Silence is the worst possible answer to "did that save?". Routes let this escape; `withApi`
- * turns it into a 413/400 the client can actually branch on.
- */
 export class BodyError extends Error {
   constructor(readonly status: number, message: string) { super(message); this.name = "BodyError"; }
 }

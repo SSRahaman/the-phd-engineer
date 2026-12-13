@@ -1,0 +1,380 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { RowStore } from "../src/lib/store/rowStore";
+import type { Row, RowDriver } from "../src/lib/store/rows";
+import { RestoreBlocked } from "../src/lib/store/trashErrors";
+import type { DirNode, ProjectIndex } from "../src/lib/store/types";
+
+/*
+  The DATA STORE suite — one set of scenarios, run against every row driver.
+
+  >>> WHY one suite for both drivers: the domain logic (`RowStore`) is written once, over a small
+  driver seam. The unit tests run on the in-memory driver; production runs on Firestore. If the
+  two drivers disagreed about a null filter, an `in` list, an order or a large row, the bug would
+  exist only in production. So the SAME scenarios run on both — store.test.ts (memory, always) and
+  store.firestore.test.ts (the Firestore emulator, when it is running).
+
+  >>> WHY scenarios and not method-by-method checks: every rule that matters here spans several
+  tables — a project owns a board that owns lanes that own cards that own history; the bin holds
+  all of it and must put all of it back. A check of one method cannot see a row left behind.
+
+  >>> Not `*.test.ts` on purpose: `npm test` runs every `test/*.test.ts`. A file that only exports
+  a suite must not match that glob, or its tests would be registered twice.
+*/
+
+export interface StoreHarness {
+  name: string;
+  /** A brand-new, empty workspace. `driver` is the same one the store sits on. */
+  make(): Promise<{ driver: RowDriver; close(): Promise<void> }>;
+}
+
+const ISO = "2026-01-05T10:00:00.000Z";
+
+/** What a mind-map row looked like while the `flows` table existed. */
+const oldFlowRow = (projectId: string | null): Row => ({
+  id: "flow_old_1", project_id: projectId, title: "Dependency map", kind: "mindmap",
+  scene: JSON.stringify({ nodes: [], edges: [] }), created_at: ISO, updated_at: ISO,
+});
+
+/** A directory tree whose JSON is well past Firestore's 1 MiB document limit. */
+function bigTree(): DirNode {
+  const leaf = (i: number, j: number): DirNode => ({ name: `module_${i}_${j}_${"x".repeat(60)}`, path: `src/pkg_${i}/module_${i}_${j}_${"x".repeat(60)}`, size: 1000 + j, files: 3, children: [] });
+  const children = Array.from({ length: 90 }, (_, i) => ({
+    name: `pkg_${i}`, path: `src/pkg_${i}`, size: 90_000, files: 270, children: Array.from({ length: 90 }, (_, j) => leaf(i, j)),
+  }));
+  return { name: "root", path: "", size: 8_100_000, files: 24_300, children };
+}
+
+const indexOf = (dirTree: DirNode): ProjectIndex => ({
+  sizeBytes: dirTree.size, fileCount: dirTree.files,
+  techStack: [{ name: "Rust", url: null, kind: "language" }],
+  dirTree,
+  features: [{ name: "Importer", tag: "importer", dirs: ["src/importer"] }],
+  libraries: [{ name: "serde", version: "1.0.210", kind: "library", url: null, source: "Cargo.toml", dev: false }],
+  docs: { files: ["README.md"], undocumentedDirs: ["src/importer"] },
+  depGraph: { nodes: [{ feature: "Importer", tag: "importer", files: 4, size: 900 }], edges: [], sourceFiles: 4, parsedAt: ISO },
+});
+
+export function storeSuite(h: StoreHarness): void {
+  const t = (name: string, fn: (store: RowStore, driver: RowDriver) => Promise<void>, seed?: (driver: RowDriver) => Promise<void>) =>
+    test(`${h.name}: ${name}`, async () => {
+      const { driver, close } = await h.make();
+      try {
+        await driver.init();
+        if (seed) await seed(driver);
+        const store = new RowStore(driver);
+        await store.init();
+        await fn(store, driver);
+      } finally {
+        await close();
+      }
+    });
+
+  // ── projects ───────────────────────────────────────────────────────────────
+
+  t("a project is created with its board and five lanes, and its name is unique", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    assert.match(p.ref, /^proj\d+$/, "it gets a short #ref");
+    assert.equal(p.rootPath, null, "a path is optional — a project can be created from a phone");
+    const [board] = await store.listBoards(p.id);
+    const full = await store.getBoard(board.id);
+    assert.deepEqual(full?.columns.map((c) => c.title), ["To do", "Working on it", "Testing", "UAT", "Done"]);
+    assert.equal(full?.columns[3].kind, "uat", "UAT is the lane a person signs off in");
+    await assert.rejects(store.createProject({ name: "Atlas", slug: "atlas-2" }), /UNIQUE constraint failed: projects\.name/);
+    await assert.rejects(store.createProject({ name: "Other", slug: "atlas" }), /UNIQUE constraint failed: projects\.slug/);
+    assert.deepEqual((await store.listProjects()).map((x) => x.name), ["Atlas"], "a refused create leaves nothing behind");
+  });
+
+  t("renaming a project keeps names unique and carries the auto-named board along", async (store) => {
+    const a = await store.createProject({ name: "Atlas", slug: "atlas" });
+    await store.createProject({ name: "Borealis", slug: "borealis" });
+    await assert.rejects(store.updateProject(a.id, { name: "Borealis" }), /UNIQUE/);
+    const renamed = await store.updateProject(a.id, { name: "Atlas 2", framework: "rust" });
+    assert.equal(renamed?.name, "Atlas 2");
+    assert.equal(renamed?.framework, "rust");
+    assert.equal((await store.listBoards(a.id))[0].title, "Atlas 2 board");
+    assert.equal(await store.updateProject("nope", { name: "x" }), null);
+  });
+
+  t("an index larger than one document round-trips, and the project LIST leaves it out", async (store) => {
+    const p = await store.createProject({ name: "Big", slug: "big" });
+    const tree = bigTree();
+    assert.ok(JSON.stringify(tree).length > 1_100_000, "the fixture really is past the 1 MiB document limit");
+    const saved = await store.saveProjectIndex(p.id, indexOf(tree));
+    assert.equal(saved?.fileCount, 24_300);
+    const full = await store.getProject(p.id);
+    assert.deepEqual(full?.dirTree, tree, "the whole tree comes back, byte for byte");
+    assert.equal(full?.depGraph?.sourceFiles, 4);
+    assert.deepEqual(full?.docs.files, ["README.md"]);
+    const [listed] = await store.listProjects();
+    assert.equal(listed.dirTree, null, "a list never carries megabytes of tree per project");
+    assert.equal(listed.fileCount, 24_300, "…but it still has the numbers a card shows");
+    // a second, smaller index replaces the first — no stale parts of the big one may survive
+    const small = { name: "root", path: "", size: 10, files: 1, children: [] };
+    await store.saveProjectIndex(p.id, indexOf(small));
+    assert.deepEqual((await store.getProject(p.id))?.dirTree, small);
+  });
+
+  // ── cards — the only unit of work ──────────────────────────────────────────
+
+  t("a card is tagged task or bug, keeps a history, and resolves by its #ref", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const board = (await store.getBoard((await store.listBoards(p.id))[0].id))!;
+    const [todo, doing] = board.columns;
+
+    const bug = await store.createCard({ columnId: todo.id, title: "Login loops forever", kind: "bug", priority: "high", tags: ["auth"], by: "ai" });
+    const plain = await store.createCard({ columnId: todo.id, title: "Tidy the README" });
+    assert.equal(bug.kind, "bug");
+    assert.equal(bug.priority, "high");
+    assert.equal(plain.kind, null, "a card with no kind is simply untyped");
+    assert.deepEqual([bug.position, plain.position], [0, 1]);
+    assert.match(bug.ref ?? "", /^card\d+$/);
+
+    const edited = await store.updateCard(bug.id, { kind: "task", title: "Login loops forever" }, "you");
+    assert.equal(edited?.kind, "task");
+    await store.updateCard(bug.id, { kind: "task" }, "you");           // same value again → no history row
+    await store.moveCard(bug.id, doing.id, 0, { note: "picking this up", by: "ai" });
+    await store.addCardFeedback({ cardId: bug.id, note: "still happens on Safari", by: "you" });
+
+    const moves = await store.listCardMoves(bug.id);
+    assert.deepEqual(moves.map((m) => m.kind).sort(), ["create", "edit", "feedback", "move"], "one row per real event");
+    assert.equal(moves.find((m) => m.kind === "edit")?.note, "Edited kind");
+    assert.equal(moves.find((m) => m.kind === "move")?.note, "picking this up");
+
+    const hit = await store.resolveRef(bug.ref!);
+    assert.ok(hit && hit.type === "card");
+    assert.deepEqual([hit.projectId, hit.boardId, hit.lane], [p.id, board.id, "Working on it"]);
+    assert.equal((await store.resolveRef(p.ref))?.type, "project");
+    assert.equal(await store.resolveRef("card99999"), null);
+
+    const fb = await store.listHumanFeedback(p.id);
+    assert.deepEqual(fb.map((f) => f.note), ["still happens on Safari"], "a person's note on a card reaches the project's feedback list");
+
+    const after = (await store.getBoard(board.id))!;
+    assert.deepEqual(after.cards.filter((c) => c.columnId === todo.id).map((c) => [c.title, c.position]), [["Tidy the README", 0]], "the lane it left is re-numbered");
+    await assert.rejects(store.createCard({ columnId: "no-such-lane", title: "x" }), /FOREIGN KEY|column/i);
+  });
+
+  t("deleting a lane or a board takes its cards and their history with it", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const extra = await store.createBoard({ projectId: p.id, title: "Spike" });
+    const lanes = (await store.getBoard(extra.id))!.columns;
+    const card = await store.createCard({ columnId: lanes[0].id, title: "try the other parser" });
+    await store.moveCard(card.id, lanes[1].id, 0);
+    await store.deleteBoard(extra.id);
+    assert.equal(await store.getBoard(extra.id), null);
+    assert.equal(await store.getCard(card.id), null);
+    assert.deepEqual(await store.listCardMoves(card.id), [], "no history row is left pointing at a card that is gone");
+    assert.equal((await store.listBoards(p.id)).length, 1, "the project's own board is untouched");
+  });
+
+  // ── the bin ────────────────────────────────────────────────────────────────
+
+  t("a deleted project comes back exactly as it was", async (store) => {
+    const project = await store.createProject({ name: "Atlas", slug: "atlas", rootPath: "/srv/atlas" });
+    const [board] = await store.listBoards(project.id);
+    const before = (await store.getBoard(board.id))!;
+    const card = await store.createCard({ columnId: before.columns[0].id, title: "wire the importer", kind: "task" });
+    await store.moveCard(card.id, before.columns[1].id, 0, { note: "started" });
+    const note = await store.createNote({ projectId: project.id, title: "Decisions", content: "ship on Friday", format: "md" });
+    const mem = await store.addMemory({ projectId: project.id, content: "the importer must stay idempotent", author: "ai" });
+    await store.addSopStep({ projectId: project.id, text: "run the tests" });
+    await store.addLog({ projectId: project.id, actor: "you", action: "asked for the importer" });
+    await store.setCheatsheet({ projectId: project.id, library: "serde", content: "# serde" });
+    const folders = await store.listFolders(project.id);
+    const snapshotOfProject = await store.getProject(project.id);
+
+    await store.deleteProject(project.id);
+    assert.equal(await store.getProject(project.id), null, "deleting takes it out of the workspace");
+    assert.equal(await store.getBoard(board.id), null);
+    assert.equal(await store.getCard(card.id), null);
+    assert.deepEqual(await store.listMemory(project.id), []);
+    const [entry] = await store.listTrash();
+    assert.equal(entry.kind, "project");
+    assert.equal(entry.entityId, project.id);
+    // the name is free again while it is in the bin…
+    const squatter = await store.createProject({ name: "Atlas", slug: "atlas" });
+    await assert.rejects(store.restoreTrash(entry.id), (e: unknown) => e instanceof RestoreBlocked, "…so a restore that would collide is refused, not half-done");
+    assert.equal(await store.getProject(project.id), null);
+    await store.deleteProject(squatter.id);
+    const squatterEntry = (await store.listTrash()).find((x) => x.entityId === squatter.id)!;
+    await store.purgeTrash(squatterEntry.id);
+
+    const restored = await store.restoreTrash(entry.id);
+    assert.equal(restored?.id, entry.id);
+    assert.deepEqual(await store.getProject(project.id), snapshotOfProject, "same project, field for field");
+    const after = (await store.getBoard(board.id))!;
+    assert.deepEqual(after.columns, before.columns, "its board lanes are back in order");
+    assert.deepEqual(after.cards.map((c) => [c.id, c.columnId, c.kind]), [[card.id, before.columns[1].id, "task"]], "and the card, in the lane it was moved to");
+    assert.equal((await store.listCardMoves(card.id)).length, 2, "with its history");
+    assert.deepEqual((await store.listNotes(project.id)).map((n) => n.id), [note.id]);
+    assert.deepEqual((await store.listMemory(project.id)).map((m) => m.id), [mem.id]);
+    assert.equal((await store.listSop(project.id)).length, 1);
+    assert.equal((await store.listLog(project.id)).length, 1);
+    assert.equal((await store.listCheatsheets(project.id)).length, 1);
+    assert.deepEqual((await store.listFolders(project.id)).map((f) => f.path).sort(), folders.map((f) => f.path).sort());
+    assert.deepEqual(await store.listTrash(), [], "a restored entry leaves the bin");
+  });
+
+  t("a project binned BEFORE mind-maps were removed still restores", async (store, driver) => {
+    const project = await store.createProject({ name: "Legacy", slug: "legacy" });
+    await store.deleteProject(project.id);
+
+    // Rewrite the entry into the shape the bin held back then: the project row carries both retired
+    // columns, and the snapshot has a `flows` table this workspace has never had.
+    const [binRow] = await driver.readAll("trash", 0, 10);
+    const snapshot = JSON.parse(binRow.snapshot as string) as Record<string, Row[]>;
+    snapshot.projects[0] = {
+      ...snapshot.projects[0],
+      dep_flow_id: "flow_old_1",
+      structure_json: JSON.stringify({ summary: "three layers", groups: [], generatedAt: ISO, by: "claude" }),
+    };
+    snapshot.flows = [oldFlowRow(project.id)];
+    await driver.writeAll("trash", [{ ...binRow, snapshot: JSON.stringify(snapshot) }]);
+
+    await store.restoreTrash(binRow.id as string);
+    assert.deepEqual(await store.getProject(project.id), project, "the project is back, minus only what no longer exists");
+    const row = await driver.get("projects", project.id);
+    assert.ok(row && !("dep_flow_id" in row) && !("structure_json" in row), "the retired columns are not written back");
+    assert.equal((await store.listBoards(project.id)).length, 1, "with its board");
+    assert.deepEqual(await store.listTrash(), []);
+    assert.ok(!(await driver.tables()).includes("flows"), "restoring must not bring the retired table back");
+  });
+
+  t("a binned mind-map cannot come back — it says why and stays in the bin to be purged", async (store, driver) => {
+    await driver.writeAll("trash", [{
+      id: "trash_old_flow", kind: "flow", entity_id: "flow_old_1", project_id: null, label: "Checkout architecture",
+      origin: "architecture", snapshot: JSON.stringify({ flows: [oldFlowRow(null)] }), deleted_by: "you", deleted_at: "2026-01-06T09:00:00.000Z",
+    }]);
+
+    await assert.rejects(store.restoreTrash("trash_old_flow"), (e: unknown) => {
+      assert.ok(e instanceof RestoreBlocked, "refused as a 409 the Bin can show, not a 500");
+      assert.match(e.message, /Checkout architecture/, "names the thing");
+      assert.match(e.message, /Mind-maps were removed/, "names the reason");
+      return true;
+    });
+    // "Succeeding" by restoring nothing and deleting the entry would silently lose it.
+    assert.deepEqual((await store.listTrash()).map((x) => x.id), ["trash_old_flow"], "still listed");
+    await store.purgeTrash("trash_old_flow");
+    assert.deepEqual(await store.listTrash(), [], "and it can be cleared");
+  });
+
+  t("emptying the bin reports the files it orphaned", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const asset = await store.upsertAsset({ projectId: p.id, folder: "docs", name: "spec.pdf", key: "assets/atlas/docs/spec.pdf", contentType: "application/pdf", size: 10 });
+    await store.deleteAsset(asset.id);
+    assert.equal((await store.listTrash())[0].kind, "asset");
+    const keys = await store.emptyTrash();
+    assert.deepEqual(keys, ["assets/atlas/docs/spec.pdf"], "the caller deletes these objects — the store only knows rows");
+    assert.deepEqual(await store.listTrash(), []);
+  });
+
+  // ── tasks & issues → cards ─────────────────────────────────────────────────
+
+  const legacyItems = (projectId: string, laneId: string): Row[] => [
+    { id: "it1", ref: "task34", project_id: projectId, kind: "task", title: "Write the runbook", body: "<p>steps</p>", status: "open", dir_ref: "docs/runbook", app_ref: null, column_id: laneId, created_at: "2026-02-01T10:00:00.000Z", updated_at: "2026-02-02T10:00:00.000Z" },
+    { id: "it2", ref: "bug7", project_id: projectId, kind: "issue", title: "Crash on empty file", body: null, status: "open", dir_ref: null, app_ref: "billing", column_id: "a-lane-that-was-deleted", created_at: "2026-02-03T10:00:00.000Z", updated_at: "2026-02-03T10:00:00.000Z" },
+    { id: "it3", ref: "imp3", project_id: projectId, kind: "improvement", title: "Faster cold start", body: null, status: "resolved", dir_ref: null, app_ref: null, column_id: null, created_at: "2026-02-04T10:00:00.000Z", updated_at: "2026-02-05T10:00:00.000Z" },
+  ];
+
+  t("old tasks and bugs become cards once — same #ref, right lane, right tag", async (store, driver) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const board = (await store.getBoard((await store.listBoards(p.id))[0].id))!;
+    const testing = board.columns[2];
+    await driver.writeAll("project_items", legacyItems(p.id, testing.id));
+    // the migration already ran (on an empty table) when this workspace was opened: run it as a
+    // workspace that has NOT seen it yet would, by clearing its once-flag
+    await driver.write([{ op: "delete", table: "counters", id: "items_to_cards" }]);
+    await new RowStore(driver).init();
+
+    const cards = (await store.getBoard(board.id))!.cards;
+    const by = (ref: string) => cards.find((c) => c.ref === ref)!;
+    assert.deepEqual(cards.map((c) => c.ref).sort(), ["bug7", "imp3", "task34"], "every item is on the board, under the ref people already wrote down");
+    assert.deepEqual([by("task34").kind, by("task34").columnId, by("task34").tags], ["task", testing.id, ["docs/runbook"]], "kept its lane; the folder became a tag");
+    assert.deepEqual([by("bug7").kind, by("bug7").columnId, by("bug7").appRef], ["bug", board.columns[0].id, "billing"], "an issue is a bug; its lane was gone, so open work starts in the first lane");
+    assert.deepEqual([by("imp3").kind, by("imp3").columnId, by("imp3").tags], ["task", board.columns[4].id, ["improvement"]], "finished work lands in the last lane");
+    assert.equal(by("task34").createdAt, "2026-02-01T10:00:00.000Z", "it is as old as it always was");
+    assert.equal((await store.resolveRef("bug7"))?.type, "card", "#bug7 in an old log still resolves");
+    assert.match((await store.listCardMoves(by("imp3").id))[0].note ?? "", /it was resolved/);
+
+    await driver.write([{ op: "delete", table: "counters", id: "items_to_cards" }]);
+    await new RowStore(driver).init();
+    assert.equal((await store.getBoard(board.id))!.cards.length, 3, "running it again adds nothing");
+    assert.equal(await driver.count("project_items"), 3, "the old rows are left exactly where they were");
+  });
+
+  t("a bin entry from before the change brings its tasks and bugs back as cards", async (store, driver) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const board = (await store.getBoard((await store.listBoards(p.id))[0].id))!;
+    await store.deleteProject(p.id);
+    const [binRow] = await driver.readAll("trash", 0, 10);
+    const snapshot = JSON.parse(binRow.snapshot as string) as Record<string, Row[]>;
+    snapshot.project_items = legacyItems(p.id, board.columns[1].id);
+    await driver.writeAll("trash", [{ ...binRow, snapshot: JSON.stringify(snapshot) }]);
+
+    await store.restoreTrash(binRow.id as string);
+    const cards = (await store.getBoard(board.id))!.cards;
+    assert.deepEqual(cards.map((c) => [c.ref, c.kind]).sort(), [["bug7", "bug"], ["imp3", "task"], ["task34", "task"]]);
+    assert.equal(await driver.count("project_items"), 0, "nothing is written back into the retired list");
+  });
+
+  // ── the rest of the model, briefly — each of these crosses a driver quirk ──
+
+  t("memory is soft-deleted and revivable; per-app scoping treats 'no app' as its own scope", async (store) => {
+    const p = await store.createProject({ name: "Bench", slug: "bench" });
+    const own = await store.addMemory({ projectId: p.id, content: "bench-wide rule", author: "ai" });
+    const scoped = await store.addMemory({ projectId: p.id, content: "billing rule", author: "ai", appRef: "billing" });
+    assert.deepEqual((await store.listMemory(p.id)).map((m) => m.id), [own.id], "no app → only the project's own notes (a null filter)");
+    assert.deepEqual((await store.listMemory(p.id, "billing")).map((m) => m.id), [scoped.id]);
+    await store.deleteMemory(own.id);
+    assert.deepEqual(await store.listMemory(p.id), []);
+    assert.deepEqual((await store.listDeletedMemory(p.id)).map((m) => m.id), [own.id]);
+    await store.reviveMemory(own.id);
+    assert.deepEqual((await store.listMemory(p.id)).map((m) => m.id), [own.id]);
+  });
+
+  t("the log returns the newest entries first, however many there are", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    for (let i = 1; i <= 12; i++) await store.addLog({ projectId: p.id, actor: "ai", action: `step ${i}` });
+    assert.deepEqual((await store.listLog(p.id, 3)).map((l) => l.action), ["step 12", "step 11", "step 10"]);
+    assert.equal((await store.listLog(p.id)).length, 12);
+  });
+
+  t("a drive folder is deleted with everything under it, and files are found by name", async (store) => {
+    const root = await store.createDriveFolder({ parentId: null, name: "Specs" });
+    const sub = await store.createDriveFolder({ parentId: root.id, name: "2026" });
+    const file = await store.upsertDriveFile({ parentId: sub.id, name: "Importer design.md", contentType: "text/markdown", size: 12 });
+    await store.upsertDriveFile({ parentId: null, name: "loose.txt", contentType: "text/plain", size: 1 });
+    assert.deepEqual((await store.drivePath(file.id)).map((n) => n.name), ["Specs", "2026", "Importer design.md"]);
+    assert.deepEqual((await store.searchDrive("importer")).map((n) => n.id), [file.id]);
+    assert.deepEqual((await store.listDrive(null)).map((n) => n.name), ["Specs", "loose.txt"], "folders first, then files");
+    await store.deleteDriveNode(root.id);
+    assert.equal(await store.getDriveNode(file.id), null);
+    assert.deepEqual((await store.listDrive(null)).map((n) => n.name), ["loose.txt"]);
+  });
+
+  t("a project group lists its members, and deleting it releases them", async (store) => {
+    const g = await store.createGroup({ name: "Storefront" });
+    const api = await store.createProject({ name: "API", slug: "api" });
+    const app = await store.createProject({ name: "App", slug: "app" });
+    await store.updateProject(api.id, { groupId: g.id, groupRole: "backend" });
+    await store.updateProject(app.id, { groupId: g.id, groupRole: "mobile" });
+    assert.deepEqual((await store.getGroup(g.id))?.members.map((m) => [m.name, m.role]).sort(), [["API", "backend"], ["App", "mobile"]]);
+    await store.deleteGroup(g.id);
+    assert.equal((await store.getProject(api.id))?.groupId, null);
+    assert.deepEqual(await store.listGroups(), []);
+  });
+
+  t("an API token is found by its hash, and refs keep counting across restarts", async (store, driver) => {
+    const key = await store.createApiKey({ name: "laptop", keyHash: "h".repeat(64), prefix: "phd_abcd" });
+    assert.equal((await store.findApiKeyByHash("h".repeat(64)))?.id, key.id);
+    assert.equal(await store.findApiKeyByHash("nope"), null);
+    await store.revokeApiKey(key.id);
+    assert.equal(await store.countApiKeys(), 0, "a revoked token no longer counts");
+    const a = await store.createProject({ name: "A", slug: "a" });
+    const again = new RowStore(driver);          // a second instance, as after a cold start
+    await again.init();
+    const b = await again.createProject({ name: "B", slug: "b" });
+    assert.notEqual(a.ref, b.ref, "two instances never hand out the same #ref");
+  });
+}
