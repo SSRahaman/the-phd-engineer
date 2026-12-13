@@ -9,14 +9,14 @@ way: Server Component → `lib/store` → backend; mutations: Client → Route H
 |------|------|-----|
 | `config.ts` | Loads `phd.config.json`; `publicConfig()` is the only shape allowed to reach the browser (backend names + has-secret flags, never a secret). `dataPath()` resolves the SSD-relocatable data dir. | this file |
 | `store/` | The persistence seam — `DataStore`/`ObjectStore` + adapters. | [store/README.md](store/README.md) |
-| `flow/` | The mind-map scene model + validator. | [flow/README.md](flow/README.md) |
+| `icons/` | The icon catalog — Google Cloud products + architecture primitives, picked by a permanent code. | [icons/README.md](icons/README.md) |
 | `apiKeys.ts` | Mint (raw shown once) + verify API keys. Stores SHA-256 hash only; constant-time compare for the bootstrap token. | this file |
 | `projectKeyFile.ts` | `writeProjectKeyFile(rootPath, name)` — mints a key and writes a git-ignored **`tpe-api-key.json`** (`{api_key,url}`) into a project's folder, revoking any key a prior file held. **`>>> RESTRICTION`: `.gitignore` is updated FIRST; if it can't be, the key is NOT written** (a committed key is worse than none). Called on project create. | this file |
 | `api.ts` | Route-handler helpers: `json`/`fail`/`readJson` + the async `guard()` (same-origin UI trusted; external callers need a key). | this file |
 | `indexer.ts` | **The codebase automation** — `indexProject(rootPath)` walks a project's tree → size, tech stack, dir tree (bubble data), and the **feature↔dir map**. Bounded (skips build/vendor dirs, caps files/depth). Its output is what `saveProjectIndex` persists. **`>>> RULE`: the feature↔dir map is produced here, never hand-edited by the AI** — re-index to refresh it; a repo's own `.phd-features.json` wins. | this file |
 | `sanitize.ts` | `sanitizeHtml()` — allowlist scrubber for rich-text bodies (incl. a safe checklist subset: disabled checkboxes only). `sanitizeSvg()` — strips script/foreignObject/on*/`javascript:` from uploaded SVGs (served sandboxed too). | this file |
 | `depgraph.ts` | Parses imports (JS/TS/Py/Go), resolves internal targets, and **aggregates to a compact feature-level dependency graph** — the Pass-4 compression that makes a huge repo graspable. Uses an mtime cache for fast re-index. | this file |
-| `indexJob.ts` | Non-blocking index **job** runner (phase + progress), the ObjectStore-backed incremental cache, and auto-generation of the dependency mind-map. In-memory registry (one long-running server). | this file |
+| `indexJob.ts` | Non-blocking index **job** runner (phase + progress), the ObjectStore-backed incremental cache; saves the dependency graph with the index. In-memory registry (one long-running server). | this file |
 | `activity.ts` | In-memory **live-change feed** (`recordActivity` / `activitySince`) — the browser polls `/api/activity` to toast + twinkle. Ephemeral; the durable record is `project_log`. | this file |
 | `markdown.ts` | Tiny dependency-free **Markdown → HTML** (memory + log rendering), piped through `sanitizeHtml`. | this file |
 | `fmt.ts` | `fmtTs()` — the house timestamp format `11-Jan-2026 12:00 PM`; `humanBytes()` — byte sizes. Both **client-safe** (so server components can call them too). | this file |

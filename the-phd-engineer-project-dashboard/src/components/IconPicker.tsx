@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { GCP_ICONS } from "@/lib/flow/gcpIcons";
-import { FLOW_ICONS_META } from "@/lib/flow/iconKeys";
-import { GcpGlyph } from "@/lib/flow/GcpGlyph";
-import { flowIcon } from "@/lib/flow/icons";
+import { GCP_ICONS } from "@/lib/icons/gcpIcons";
+import { PRIMITIVE_ICONS } from "@/lib/icons/iconKeys";
+import { GcpGlyph } from "@/lib/icons/GcpGlyph";
+import { primitiveIcon } from "@/lib/icons/icons";
 
 /*
   THE icon picker — one component, used everywhere an icon can be inserted:
@@ -37,7 +37,7 @@ export const iconHtml = (i: PickedIcon) =>
   `<img src="${i.url}" alt="${i.name}" title="${i.name}"><strong>${i.name}</strong>`;
 export const iconMarkdown = (i: PickedIcon) => `![${i.name}](${i.url}) **${i.name}**`;
 
-const PRIMITIVE_URL = (code: string) => `/api/flow/icon/${encodeURIComponent(code)}`;
+const PRIMITIVE_URL = (code: string) => `/api/icon-catalog/primitive/${encodeURIComponent(code)}`;
 
 export function IconPicker({ onPick, onClose, style }: {
   onPick: (icon: PickedIcon) => void;
@@ -62,7 +62,7 @@ export function IconPicker({ onPick, onClose, style }: {
     const gcp: PickedIcon[] = GCP_ICONS
       .filter((g) => !needle || g.name.toLowerCase().includes(needle) || g.code.includes(needle))
       .map((g) => ({ code: g.code, name: g.name, kind: "gcp", url: `/api/gcp-icons/${encodeURIComponent(g.code)}` }));
-    const prim: PickedIcon[] = FLOW_ICONS_META
+    const prim: PickedIcon[] = PRIMITIVE_ICONS
       .filter((p) => !needle || p.label.toLowerCase().includes(needle) || p.code.includes(needle))
       .map((p) => ({ code: p.code, name: p.label, kind: "primitive", url: PRIMITIVE_URL(p.code) }));
     // when idle show a useful starter set rather than 225 rows
@@ -114,6 +114,6 @@ export function IconPicker({ onPick, onClose, style }: {
 }
 
 function PrimitiveGlyph({ code }: { code: string }) {
-  const { Icon } = flowIcon(code);
+  const { Icon } = primitiveIcon(code);
   return <Icon size={20} />;
 }

@@ -9,7 +9,7 @@ import { toast } from "./Toaster";
   in-memory activity feed; new events toast AND pulse the bell + a count badge.
 */
 
-const KIND_TO_TOAST: Record<string, "info" | "success" | "warning"> = { task: "info", issue: "warning", index: "success", flow: "info", board: "info", memory: "info", log: "info" };
+const KIND_TO_TOAST: Record<string, "info" | "success" | "warning"> = { task: "info", issue: "warning", index: "success", board: "info", memory: "info", log: "info" };
 
 export function ActivityBell() {
   const since = useRef(0);

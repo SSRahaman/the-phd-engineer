@@ -1,8 +1,8 @@
 # the-phd-engineer-project-dashboard
 
-The engineer's big-brain dashboard — a **mind-map of your codebase's connected file
-paths (tagged by feature)** plus planning boards, so Claude understands a large
-project for fewer tokens. Half of a pair: the **`the-phd-engineer`** Claude skill
+The engineer's big-brain dashboard — a **feature-tagged index of your codebase (what
+lives where, and what depends on what)** plus planning boards, so Claude understands a
+large project for fewer tokens. Half of a pair: the **`the-phd-engineer`** Claude skill
 connects to it over REST + MCP.
 
 ## Run it
@@ -19,7 +19,7 @@ Then open **API keys**, create a key, and connect the skill:
 
 With the server running, `npm run seed` populates **every feature** with a demo
 project (philosophies, palette, indexed code, SOP, session-stamped log, memory,
-tasks/issues, roadmap, cheatsheet, structure map, docs, a mind-map, a full board
+tasks/issues, roadmap, cheatsheet, docs, a full board
 lifecycle incl. UAT feedback + rework, Drive files, assets, abbreviations) so you
 can click around. Re-runnable (`node scripts/seed.mjs [url]`).
 

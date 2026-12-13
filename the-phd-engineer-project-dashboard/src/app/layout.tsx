@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Brain, LayoutDashboard, Waypoints, KanbanSquare, FolderGit2, Zap, HardDrive, Settings, BookOpen, Bot, Trash2, Plug } from "lucide-react";
+import { Brain, LayoutDashboard, KanbanSquare, FolderGit2, Zap, HardDrive, Settings, BookOpen, Bot, Trash2, Plug } from "lucide-react";
 import "./globals.css";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/Toaster";
@@ -8,7 +8,7 @@ import { AppContextMenu } from "@/components/AppContextMenu";
 
 export const metadata: Metadata = {
   title: "The PhD Engineer",
-  description: "The engineer's big-brain dashboard — mind-map, boards, architecture.",
+  description: "The engineer's big-brain dashboard — projects, boards, docs and memory.",
 };
 
 /*
@@ -20,7 +20,6 @@ export const metadata: Metadata = {
 */
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/flow", label: "Mind-map", icon: Waypoints },
   { href: "/boards", label: "Boards", icon: KanbanSquare },
   { href: "/projects", label: "Projects", icon: FolderGit2 },
   { href: "/drive", label: "Drive", icon: HardDrive },
@@ -59,7 +58,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             >>> FULL WIDTH, not a centred 1200px column. The old `maxWidth: 1200; margin: 0 auto`
             pinned every page into a narrow strip and left large dead gutters on both sides of a
             wide screen — wasted space on exactly the views that want it most (the board's lanes,
-            the projects/mind-map/drive grids, wide tables). `minWidth: 0` keeps flex/grid children
+            the projects/drive grids, wide tables). `minWidth: 0` keeps flex/grid children
             shrinkable so nothing overflows the viewport; long PROSE still self-limits where it
             matters (a doc's reading column), which is a per-view decision, not a global cap.
           */}

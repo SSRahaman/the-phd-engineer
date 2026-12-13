@@ -5,9 +5,7 @@ client components in `src/components`.
 
 | Route | Page | Reads |
 |-------|------|-------|
-| `/` | Dashboard home — tiles + storage status | projects, flows, boards |
-| `/flow` | Mind-map list + New | `listFlows` |
-| `/flow/[id]` | Full-screen `FlowCanvas` | `getFlow` |
+| `/` | Dashboard home — tiles + storage status | projects, boards |
 | `/boards` | Board list + New | `listBoards` |
 | `/boards/[id]` | Read-only kanban (`BoardView`) | `getBoard` |
 | `/projects` | Project list + create (name unique) | `listProjects` |

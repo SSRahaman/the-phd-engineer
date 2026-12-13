@@ -10,7 +10,7 @@ export default async function ProjectsPage() {
     <div>
       <header style={{ marginBottom: "1.25rem" }}>
         <h1 style={{ fontSize: "1.5rem", fontWeight: 700 }}>Projects</h1>
-        <p className="muted" style={{ fontSize: ".85rem" }}>A project is a codebase you manage — its root path is what the mind-map indexer will walk (later pass).</p>
+        <p className="muted" style={{ fontSize: ".85rem" }}>A project is a codebase you manage — its root path is the folder the indexer walks.</p>
       </header>
       <div style={{ display: "grid", gap: "1.25rem" }}>
         <NewProject />

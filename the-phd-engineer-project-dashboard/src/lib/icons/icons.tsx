@@ -5,14 +5,18 @@ import {
   EyeOff, Activity, Bell, GitBranch, GitFork, Clock, Brain, AppWindow, Laptop, Smartphone, Mail,
   Folder, File, Code, Settings, House, Cloud, type LucideIcon,
 } from "lucide-react";
-import { FLOW_ICONS_META, GCP_BLUE } from "./iconKeys";
+import { PRIMITIVE_ICONS } from "./iconKeys";
 
 /**
- * code-name → a rendered glyph, for the flow canvas. We REUSE lucide (the app's
- * icon set) rather than hand-draw 60 SVGs (DRY — Pragmatic §7): each primitive
- * maps to the closest lucide icon; each GCP product maps to its category glyph
- * tinted GCP blue. `iconKeys.ts` is the string catalog (server-safe); this is the
- * client render map. Both derive their code list from the same catalog.
+ * Primitive code-name → a rendered glyph, for the icon picker's grid. We REUSE lucide
+ * (the app's icon set) rather than hand-draw every glyph (DRY — Pragmatic §7): each
+ * primitive maps to the closest lucide icon. `iconKeys.ts` is the string catalog
+ * (server-safe); this is the client render map. Both derive their code list from the
+ * same catalog.
+ *
+ * >>> Keep PRIM in step with MAP in scripts/gen-primitive-svg.mjs: that script turns the
+ * same code→lucide pairing into `primitiveSvg.ts`, the markup an INSERTED icon is served
+ * from. If the two disagree, the picker shows one glyph and the note renders another.
  */
 
 // Primitive code → lucide component.
@@ -26,12 +30,12 @@ const PRIM: Record<string, LucideIcon> = {
   code: Code, settings: Settings, home: House, cloud: Cloud,
 };
 /* >>> The "gcp-*" lucide stand-ins were removed (user directive): Google Cloud
- * PRODUCTS now render Google's REAL artwork from `gcpIcons.ts` via the `gcp:` codes
- * (see GcpGlyph below), so a tinted generic glyph is no longer the GCP path. */
-const LABEL = new Map(FLOW_ICONS_META.map((i) => [i.code, i.label]));
+ * PRODUCTS render Google's REAL artwork from `gcpIcons.ts` via the `gcp:` codes
+ * (see GcpGlyph.tsx), so a tinted generic glyph is no longer the GCP path. */
+const LABEL = new Map(PRIMITIVE_ICONS.map((i) => [i.code, i.label]));
 
 /** Resolve a primitive code → { Icon, label }. Unknown codes fall back to a box. */
-export function flowIcon(code: string | undefined): { Icon: LucideIcon; label: string; tint?: string } {
+export function primitiveIcon(code: string | undefined): { Icon: LucideIcon; label: string } {
   const c = code ?? "";
   if (c in PRIM) return { Icon: PRIM[c], label: LABEL.get(c) ?? c };
   return { Icon: Box, label: LABEL.get(c) ?? c };

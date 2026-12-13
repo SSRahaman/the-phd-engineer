@@ -2,7 +2,7 @@ import "server-only";
 import { writeFile, mkdir, access } from "node:fs/promises";
 import { join } from "node:path";
 import { getObjectStore } from "@/lib/store";
-import { GCP_ICONS, GCP_ICON_BY_CODE } from "@/lib/flow/gcpIcons";
+import { GCP_ICONS, GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
 
 /*
   RESOURCES — the product knowledge base behind every cloud icon.
@@ -10,7 +10,7 @@ import { GCP_ICONS, GCP_ICON_BY_CODE } from "@/lib/flow/gcpIcons";
   Each product (a Google Cloud service, or one the user adds) carries a markdown doc
   saying WHAT it is in plain language, WHEN to use it, and — just as importantly —
   WHEN NOT TO. Two audiences read it:
-    · Claude, before it proposes a deployment or draws an architecture, so its advice
+    · Claude, before it proposes a deployment or an architecture, so its advice
       matches how THIS team actually uses the product rather than generic docs;
     · a person new to cloud, who gets a layman introduction instead of a vendor page.
   It is also the substrate for the planned teaching mode.
@@ -191,10 +191,10 @@ export async function syncSkill(): Promise<{ written: boolean; path: string; doc
 
 These are the cloud products this team uses, with **when to use** and **when NOT to
 use** each one, written by the people who run them. Read this BEFORE proposing a
-deployment or drawing an architecture — it reflects how the products are actually
-used here, which generic vendor docs can't tell you. Icon codes are the same ones the
-mind-map uses (\`{kind:"icon", gcp:"gcp:cloud_run"}\`), so a product named here can be
-dropped straight into a diagram.
+deployment or an architecture — it reflects how the products are actually used here,
+which generic vendor docs can't tell you. Each product's code (\`gcp:cloud_run\`) is
+the same one the icon catalogue uses, so a product named here can be shown with its
+icon in a note or doc: \`![Cloud Run](/api/gcp-icons/gcp:cloud_run)\`.
 
 Full icon catalogue: [gcp-icons.md](gcp-icons.md) · live: \`phd_resources\` / \`GET /api/resources\`.
 

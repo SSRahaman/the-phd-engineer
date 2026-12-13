@@ -10,6 +10,15 @@ export class RestoreBlocked extends Error {
   constructor(message: string) { super(message); this.name = "RestoreBlocked"; }
 }
 
+/**
+ * The bin entry is a thing the dashboard no longer has at all (see rawRows.ts — a mind-map deleted
+ * before mind-maps were removed). There is nothing to wait for and nothing to move out of the way,
+ * so the only honest instruction is the one that ends it.
+ */
+export function explainRetired(feature: string, trashRow: { label?: unknown }): string {
+  return `“${String(trashRow.label ?? "This item")}” can't come back — ${feature} were removed from the dashboard, so there is nowhere to restore it to. Delete it from the bin instead.`;
+}
+
 export function explainRestoreFailure(e: unknown, trashRow: { kind?: unknown; label?: unknown; origin?: unknown }): string {
   const raw = e instanceof Error ? e.message : String(e);
   const what = `“${String(trashRow.label ?? "This item")}”`;

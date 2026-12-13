@@ -53,8 +53,8 @@ async function setup() {
 
   console.log(b("  Last step — register the MCP server with Claude Code:\n"));
   console.log(`    ${b(`claude mcp add the-phd-engineer -- node ${MCP_PATH}`)}`);
-  console.log(dim("    add  --env PHD_MCP_WRITE=1  if you want Claude to CREATE mind-maps/boards (not just read).\n"));
-  console.log(dim("  Then Claude has tools: phd_health, phd_list_flows, phd_create_flow, phd_get_board, phd_add_card, …\n"));
+  console.log(dim("    add  --env PHD_MCP_WRITE=1  if you want Claude to WRITE to the dashboard — boards, tasks, docs (not just read).\n"));
+  console.log(dim("  Then Claude has tools: phd_health, phd_project_context, phd_get_board, phd_add_card, …\n"));
 }
 
 function readExisting() {

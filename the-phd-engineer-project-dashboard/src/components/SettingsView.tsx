@@ -73,7 +73,7 @@ function AboutTab() {
   return (
     <div className="card" style={{ padding: "1.2rem", maxWidth: 620, display: "grid", gap: ".5rem" }}>
       <div style={{ fontSize: "1.05rem", fontWeight: 700 }}>The PhD Engineer</div>
-      <p className="muted" style={{ fontSize: ".85rem" }}>Your project&apos;s big-brain dashboard — mind-map, boards, docs, Drive, and Git — that Claude reads and builds through the <code>the-phd-engineer</code> skill.</p>
+      <p className="muted" style={{ fontSize: ".85rem" }}>Your project&apos;s big-brain dashboard — boards, docs, notes, Drive, and Git — that Claude reads and builds through the <code>the-phd-engineer</code> skill.</p>
       <p className="muted" style={{ fontSize: ".8rem" }}>Connect it to Claude from the <strong>API keys</strong> tab, then install the skill: <code>npm install -g the-phd-engineer</code>.</p>
     </div>
   );

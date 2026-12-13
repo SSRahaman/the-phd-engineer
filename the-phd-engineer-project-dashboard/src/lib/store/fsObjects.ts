@@ -1,5 +1,5 @@
 import "server-only";
-import { readFile, writeFile, unlink, mkdir } from "node:fs/promises";
+import { readFile, writeFile, unlink, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ObjectStore } from "./types";
 
@@ -34,5 +34,35 @@ export class FsObjectStore implements ObjectStore {
   }
   async delete(key: string) {
     try { await unlink(this.resolve(key)); } catch { /* already gone — fine */ }
+  }
+
+  /**
+   * Keys under `prefix` (a FOLDER-style prefix such as "rich/" or "claude/sessions/abc/"), oldest
+   * name first. Walks only the directory the prefix names, never the whole object root.
+   *
+   * >>> The prefix goes through the same path-guard as a key, so it cannot escape the root either.
+   */
+  async list(prefix: string, limit = 1000) {
+    const clean = prefix.replace(/\\/g, "/").replace(/^\/+/, "");
+    const dirPart = clean.endsWith("/") ? clean.slice(0, -1) : clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/")) : "";
+    const namePart = clean.endsWith("/") ? "" : clean.slice(clean.lastIndexOf("/") + 1);
+    const root = dirPart ? this.resolve(dirPart) : this.dir;
+    const out: { key: string; size: number; updatedAt: string }[] = [];
+    const walk = async (abs: string, rel: string): Promise<void> => {
+      let names: string[];
+      try { names = (await readdir(abs)).sort(); } catch { return; }   // no such folder → nothing stored under it
+      for (const name of names) {
+        if (out.length >= limit) return;
+        if (rel === dirPart && namePart && !name.startsWith(namePart)) continue;
+        const p = path.join(abs, name);
+        const st = await stat(p).catch(() => null);
+        if (!st) continue;
+        const key = rel ? `${rel}/${name}` : name;
+        if (st.isDirectory()) await walk(p, key);
+        else out.push({ key, size: st.size, updatedAt: st.mtime.toISOString() });
+      }
+    };
+    await walk(root, dirPart);
+    return out;
   }
 }

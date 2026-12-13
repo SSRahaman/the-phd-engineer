@@ -32,8 +32,7 @@ lock-step with these routes whenever one changes.
 | `projects/[id]/docs/` · `docs/[id]/` | authored dev/user documentation |
 | `drive/` · `drive/folder/` · `drive/upload/` · `drive/doc/` · `drive/[id]/` · `drive/[id]/raw/` | Drive: list · folder · upload · markdown · get/patch/delete · serve |
 | `abbreviations/` · `abbreviations/[id]/` | `$`-menu expansions: list · upsert · delete |
-| `flow/icons/` | GET — the diagram icon catalog (architecture primitives + GCP products) for scene `{kind:icon,builtin}` nodes |
-| `flows/` · `flows/[id]/` | list · create · get · replace · delete (scene validated on write) |
+| `icon-catalog/primitive/[code]/` | GET — one architecture **primitive** (server, database, queue…) as a standalone SVG, for the icon picker's `<img>` in notes and docs. Formerly `flow/icon/[code]/`; `next.config.ts` redirects that address because saved notes carry it |
 | `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards) · delete |
 | `columns/` · `columns/[id]/` | create · rename · delete |
 | `cards/` · `cards/[id]/` | create · edit **or** move (move records history + `note`) · delete |

@@ -1,5 +1,5 @@
 import { getObjectStore } from "@/lib/store";
-import { GCP_ICON_BY_CODE } from "@/lib/flow/gcpIcons";
+import { GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
 import { fail } from "@/lib/api";
 
 type Ctx = { params: Promise<{ code: string }> };

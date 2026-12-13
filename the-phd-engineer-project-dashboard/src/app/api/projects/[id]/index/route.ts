@@ -6,8 +6,8 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * Start indexing (the automation): walk rootPath → size, tech, dir tree, feature↔
- * dir map, AND parse imports into a compact feature-level dependency graph +
- * mind-map. NON-BLOCKING — returns a job immediately; poll GET for progress.
+ * dir map, AND parse imports into a compact feature-level dependency graph.
+ * NON-BLOCKING — returns a job immediately; poll GET for progress.
  */
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;

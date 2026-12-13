@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, Plus, BookOpen, Check, ArrowLeft, Save, Trash2, RefreshCw, ImageUp, RotateCcw } from "lucide-react";
-import { GcpGlyph, invalidateGcpIconOverrides } from "@/lib/flow/GcpGlyph";
+import { GcpGlyph, invalidateGcpIconOverrides } from "@/lib/icons/GcpGlyph";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { toast } from "./Toaster";
 import { ConfirmButton } from "./ConfirmButton";
@@ -124,8 +124,8 @@ export function ResourcesTab() {
 /**
  * Replace a product's ARTWORK without touching its identity.
  *
- * >>> The code and name are permanent (a mind-map, a note or an AI-authored scene
- * refers to `gcp:cloud_run` forever, on every install) — only the picture is
+ * >>> The code and name are permanent (a note, a doc or a product's use-case notes
+ * refer to `gcp:cloud_run` forever, on every install) — only the picture is
  * swappable, for when Google rebrands. Uploading here updates EVERY existing use
  * automatically, because nothing references a filename. "Restore" drops back to the
  * artwork that shipped with the app.

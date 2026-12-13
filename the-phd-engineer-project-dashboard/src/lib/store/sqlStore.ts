@@ -1,13 +1,14 @@
 import "server-only";
 import { nanoid } from "nanoid";
 import type {
-  DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, CardMove, ApiKey, ForgeCredential, Abbr,
+  DataStore, Project, Board, BoardColumn, Card, CardMove, ApiKey, ForgeCredential, Abbr,
   ProjectIndex, ProjectItem, ItemKind, MemoryEntry, RoadmapItem, LogEntry, HumanFeedback, SopStep, AssetFolder,
-  Asset, IconConfig, PaletteColor, StructureDoc, Doc, DriveNode, ProjectGroup, GroupMember, Note, TrashEntry, NoteDoc,
+  Asset, IconConfig, PaletteColor, Doc, DriveNode, ProjectGroup, GroupMember, Note, TrashEntry, NoteDoc,
   AppConnection, AppConnectionView,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
-import { RestoreBlocked, explainRestoreFailure } from "./trashErrors";
+import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
+import { restorableTables, retiredFeatureOf, liveColumns, isRetiredTable } from "./rawRows";
 import type { SqlDriver } from "./sqlDriver";
 import { makeMysqlDriver, makePgDriver } from "./sqlDriver";
 import { MARIADB, POSTGRES, type Dialect } from "./sqlDialect";
@@ -15,7 +16,7 @@ import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type { DbConfig } from "../config";
 import {
   toProject, toItem, toLog, toSop, toFolder, toAsset, toIcon, toCheatsheet, toDoc, toDrive, toSessionMark,
-  toMemory, toRoadmap, toFlow, toBoard, toColumn, toCardMove, toCard, toApiKey, toForge, toAbbr, toGroup, toNote, toTrash, toAppConnection, type Row,
+  toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toApiKey, toForge, toAbbr, toGroup, toNote, toTrash, toAppConnection, type Row,
 } from "./rowMap";
 
 /**
@@ -173,7 +174,6 @@ export class SqlStore implements DataStore {
       [index.sizeBytes, index.fileCount, JSON.stringify(index.techStack), JSON.stringify(index.dirTree), JSON.stringify(index.features), JSON.stringify(index.libraries), JSON.stringify(index.docs), JSON.stringify(index.depGraph), now(), now(), pid]);
     return this.getProject(pid);
   }
-  async setProjectDepFlow(pid: string, flowId: string) { await this.q.run("UPDATE projects SET dep_flow_id=? WHERE id=?", [flowId, pid]); }
   async deleteProject(pid: string) {
     const project = await this.q.get("SELECT * FROM projects WHERE id=?", [pid]);
     if (project) {
@@ -186,7 +186,6 @@ export class SqlStore implements DataStore {
       for (const c of cards) moves.push(...await this.rows("card_moves", "card_id=?", c.id));
       const snapshot: Record<string, Row[]> = {
         projects: [project], boards, board_columns: cols, cards, card_moves: moves,
-        flows: await this.rows("flows", "project_id=?", pid),
         project_docs: await this.rows("project_docs", "project_id=?", pid),
         project_notes: await this.rows("project_notes", "project_id=?", pid),
         project_sop: await this.rows("project_sop", "project_id=?", pid),
@@ -388,9 +387,26 @@ export class SqlStore implements DataStore {
   private async rows(table: string, where: string, ...args: unknown[]): Promise<Row[]> {
     return (await this.q.all(`SELECT * FROM ${table} WHERE ${where}`, args)) as Row[];
   }
-  private async reinsert(table: string, row: Row) {
-    const cols = Object.keys(row);
-    await this.q.run(`INSERT INTO ${table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`, cols.map((c) => row[c]));
+  private async reinsert(table: string, row: Row, known: ReadonlySet<string>) {
+    const cols = liveColumns(row, known);
+    await this.q.run(`INSERT INTO ${table} (${cols.map((c) => this.d.qi(c)).join(",")}) VALUES (${cols.map(() => "?").join(",")})`, cols.map((c) => row[c]));
+  }
+  /*
+    The columns `table` has on THIS server — see SqliteStore.columnsOf for why the live table is
+    asked rather than the schema source.
+    >>> An empty set means "could not tell" (no rights on information_schema, an unusual schema
+    search path): liveColumns then passes every key through, which is exactly what this adapter
+    did before it filtered at all — never worse, and still correct for rows of the current shape.
+  */
+  private async columnsOf(table: string): Promise<Set<string>> {
+    this.assertTable(table);
+    try {
+      const rows = await this.q.all(
+        `SELECT column_name AS name FROM information_schema.columns WHERE table_schema=${this.backend === "postgres" ? "current_schema()" : "DATABASE()"} AND table_name=?`,
+        [table],
+      );
+      return new Set((rows as Row[]).map((r) => String(r.name)));
+    } catch { return new Set(); }
   }
   async listTrash(limit = 200) {
     return ((await this.q.all("SELECT * FROM trash ORDER BY deleted_at DESC LIMIT ?", [Math.min(limit, 500)])) as Row[]).map(toTrash);
@@ -399,12 +415,17 @@ export class SqlStore implements DataStore {
     const t = await this.q.get("SELECT * FROM trash WHERE id=?", [tid]);
     if (!t) return null;
     const snap = JSON.parse(t.snapshot as string) as Record<string, Row[]>;
-    const order = ["projects", "boards", "board_columns", "cards", "card_moves", "flows", "project_docs", "project_notes", "project_sop", "project_items", "project_roadmap", "project_memory", "project_log", "project_assets", "drive_nodes", "app_connections"];
-    const tables = [...order.filter((x) => snap[x]), ...Object.keys(snap).filter((x) => !order.includes(x))];
+    // An entry that is ONLY a removed feature has nowhere to go — see SqliteStore.restoreTrash.
+    const retired = retiredFeatureOf(snap);
+    if (retired) throw new RestoreBlocked(explainRetired(retired, t));
+    const tables = restorableTables(snap);
+    // Looked up BEFORE the transaction: a failed catalogue read inside one would abort it on Postgres.
+    const known = new Map<string, Set<string>>();
+    for (const table of tables) known.set(table, await this.columnsOf(table));
     // All or nothing — see SqliteStore.restoreTrash for why a half-restore is worse than none.
     await this.q.run("BEGIN");
     try {
-      for (const table of tables) for (const row of snap[table] ?? []) await this.reinsert(table, row);
+      for (const table of tables) for (const row of snap[table] ?? []) await this.reinsert(table, row, known.get(table)!);
       await this.q.run("DELETE FROM trash WHERE id=?", [tid]);
       await this.q.run("COMMIT");
     } catch (e) {
@@ -522,7 +543,8 @@ export class SqlStore implements DataStore {
     const rows = this.backend === "postgres"
       ? await this.q.all("SELECT tablename AS name FROM pg_tables WHERE schemaname='public' ORDER BY tablename")
       : await this.q.all("SELECT table_name AS name FROM information_schema.tables WHERE table_schema=DATABASE() ORDER BY table_name");
-    return (rows as Row[]).map((r) => String(r.name));
+    // An older database still physically holds tables the app retired — not part of the workspace.
+    return (rows as Row[]).map((r) => String(r.name)).filter((name) => !isRetiredTable(name));
   }
   async rawRead(table: string, offset: number, limit: number): Promise<Row[]> {
     this.assertTable(table);
@@ -531,8 +553,11 @@ export class SqlStore implements DataStore {
   }
   async rawWrite(table: string, rows: Row[]): Promise<void> {
     this.assertTable(table);
+    // >>> The source may be an OLDER database whose rows still carry retired columns
+    // (projects.dep_flow_id, …) this one was never given — write only what this table has.
+    const known = await this.columnsOf(table);
     for (const row of rows) {
-      const cols = Object.keys(row);
+      const cols = liveColumns(row, known);
       if (!cols.length) continue;
       /*
         >>> Values arrive from ANOTHER engine: SQLite stores booleans as 0/1 and has no Date type,
@@ -611,10 +636,6 @@ export class SqlStore implements DataStore {
   }
   async setProjectLogo(projectId: string, assetId: string | null) { await this.q.run("UPDATE projects SET logo_asset_id=? WHERE id=?", [assetId, projectId]); }
   async setProjectPalette(projectId: string, palette: PaletteColor[]) { await this.q.run("UPDATE projects SET palette_json=? WHERE id=?", [JSON.stringify(palette), projectId]); }
-  async setProjectStructure(projectId: string, structure: StructureDoc | null) {
-    await this.q.run("UPDATE projects SET structure_json=?, updated_at=? WHERE id=?", [structure ? JSON.stringify(structure) : null, now(), projectId]);
-    return this.getProject(projectId);
-  }
 
   // ── icons ──
   async listIconConfig(projectId: string) { return ((await this.q.all(`SELECT * FROM project_icons WHERE project_id=? ORDER BY scope, ${this.d.qi("key")}`, [projectId])) as Row[]).map(toIcon); }
@@ -738,28 +759,6 @@ export class SqlStore implements DataStore {
         root.kind === "folder" ? `folder · ${rows.length - 1} inside` : "file", { drive_nodes: rows });
     }
     await this.q.run("DELETE FROM drive_nodes WHERE id=?", [nid]);
-  }
-
-  // ── flows ──
-  async listFlows(projectId?: string) {
-    const rows = projectId ? await this.q.all("SELECT * FROM flows WHERE project_id=? ORDER BY updated_at DESC", [projectId]) : await this.q.all("SELECT * FROM flows ORDER BY updated_at DESC");
-    return (rows as Row[]).map(toFlow);
-  }
-  async getFlow(fid: string) { const r = await this.q.get("SELECT * FROM flows WHERE id=?", [fid]); return r ? toFlow(r) : null; }
-  async createFlow(input: { projectId?: string | null; title: string; kind: FlowKind; scene: string }) {
-    const f: Flow = { id: id(), projectId: input.projectId ?? null, title: input.title, kind: input.kind, scene: input.scene, createdAt: now(), updatedAt: now() };
-    await this.q.run("INSERT INTO flows (id,project_id,title,kind,scene,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", [f.id, f.projectId, f.title, f.kind, f.scene, f.createdAt, f.updatedAt]);
-    return f;
-  }
-  async updateFlow(fid: string, patch: Partial<Pick<Flow, "title" | "kind" | "scene">>) {
-    const cur = await this.getFlow(fid); if (!cur) return null;
-    await this.q.run("UPDATE flows SET title=?, kind=?, scene=?, updated_at=? WHERE id=?", [patch.title ?? cur.title, patch.kind ?? cur.kind, patch.scene ?? cur.scene, now(), fid]);
-    return this.getFlow(fid);
-  }
-  async deleteFlow(fid: string) {
-    const r = await this.q.get("SELECT * FROM flows WHERE id=?", [fid]);
-    if (r) await this.toTrash("flow", fid, (r.title as string) || "Mind-map", (r.project_id as string) ?? null, (r.kind as string) ?? null, { flows: [r] });
-    await this.q.run("DELETE FROM flows WHERE id=?", [fid]);
   }
 
   // ── boards ──

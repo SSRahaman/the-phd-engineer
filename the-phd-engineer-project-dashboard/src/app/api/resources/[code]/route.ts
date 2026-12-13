@@ -1,5 +1,5 @@
 import { getDoc, saveDoc, resolveName, docTemplate, removeCustom, isValidCode, safeCode } from "@/lib/resources";
-import { GCP_ICON_BY_CODE } from "@/lib/flow/gcpIcons";
+import { GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
 import { json, fail, guard, readJson } from "@/lib/api";
 import { recordActivity } from "@/lib/activity";
 

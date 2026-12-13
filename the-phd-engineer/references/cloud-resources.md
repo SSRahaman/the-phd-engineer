@@ -5,10 +5,10 @@
 
 These are the cloud products this team uses, with **when to use** and **when NOT to
 use** each one, written by the people who run them. Read this BEFORE proposing a
-deployment or drawing an architecture — it reflects how the products are actually
-used here, which generic vendor docs can't tell you. Icon codes are the same ones the
-mind-map uses (`{kind:"icon", gcp:"gcp:cloud_run"}`), so a product named here can be
-dropped straight into a diagram.
+deployment or an architecture — it reflects how the products are actually used here,
+which generic vendor docs can't tell you. Each product's code (`gcp:cloud_run`) is
+the same one the icon catalogue uses, so a product named here can be shown with its
+icon in a note or doc: `![Cloud Run](/api/gcp-icons/gcp:cloud_run)`.
 
 Full icon catalogue: [gcp-icons.md](gcp-icons.md) · live: `phd_resources` / `GET /api/resources`.
 

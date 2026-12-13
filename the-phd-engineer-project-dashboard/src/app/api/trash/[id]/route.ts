@@ -13,8 +13,9 @@ export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   /*
-    A restore can be BLOCKED rather than broken — the board it lived on was purged, or something
-    newer took its place. That is a 409 with a sentence the person can act on, not a 500.
+    A restore can be BLOCKED rather than broken — the board it lived on was purged, something
+    newer took its place, or the kind of thing it was has been removed from the app. That is a
+    409 with a sentence the person can act on, not a 500.
   */
   let entry;
   try {

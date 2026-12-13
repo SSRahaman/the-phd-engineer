@@ -142,27 +142,6 @@ a { color: inherit; text-decoration: none; }
 .phd-menu-item[aria-selected="true"] { color: var(--accent); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .phd-menu-item { transition: none; } }
 
-/* Structure map — the live "creative folder-structure" visualization.
-   Islands fade/scale in (staggered), lift on hover with a zone-coloured glow;
-   folder nodes hang off a coloured tree-spine and lift on hover. */
-.phd-struct-island {
-  animation: phd-island-in .4s cubic-bezier(.2,.9,.3,1.1) both;
-  transition: transform .16s ease, box-shadow .16s ease;
-}
-.phd-struct-island:hover { transform: translateY(-3px); }
-@keyframes phd-island-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
-.phd-struct-spine { position: relative; padding-left: .9rem; }
-.phd-struct-spine::before { content: ""; position: absolute; left: 3px; top: .3rem; bottom: .3rem; width: 2px; border-radius: 2px; background: var(--spine, var(--line)); opacity: .5; }
-.phd-struct-node { position: relative; border-radius: 8px; transition: background .14s ease, transform .14s ease; }
-.phd-struct-node::before { content: ""; position: absolute; left: -.9rem; top: 1rem; width: .7rem; height: 2px; border-radius: 2px; background: var(--spine, var(--line)); opacity: .5; }
-.phd-struct-node:hover { background: var(--sunken); transform: translateX(3px); }
-/* Animated shimmer on the summary accent bar (a sign of "live") */
-.phd-shimmer { background-size: 200% 100%; animation: phd-shimmer 2.6s linear infinite; }
-@keyframes phd-shimmer { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .phd-struct-island, .phd-struct-node, .phd-shimmer { animation: none; transition: none; }
-}
-
 /* Live-activity twinkle ring on the bell */
 .phd-twinkle { animation: phd-twinkle .8s ease 2; }
 @keyframes phd-twinkle {
@@ -175,10 +154,14 @@ a { color: inherit; text-decoration: none; }
    >>> Matched on the app's own icon ROUTES rather than a class: the HTML sanitizer
    deliberately strips class/width/height from <img>, so styling by src is what keeps
    an inserted icon inline-sized in notes, docs and previews without weakening it.
-   Applies inside rich text, markdown output, and the editors' own surfaces. */
+   Applies inside rich text, markdown output, and the editors' own surfaces.
+   >>> /api/flow/icon/ is the primitives' FORMER address. Notes and docs saved before the
+   move still carry it (next.config.ts redirects the request), so it must keep its size here. */
 .phd-rich img[src^="/api/gcp-icons/"],
+.phd-rich img[src^="/api/icon-catalog/primitive/"],
 .phd-rich img[src^="/api/flow/icon/"],
 .ProseMirror img[src^="/api/gcp-icons/"],
+.ProseMirror img[src^="/api/icon-catalog/primitive/"],
 .ProseMirror img[src^="/api/flow/icon/"] {
   display: inline-block;
   height: 1.25em;

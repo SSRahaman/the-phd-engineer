@@ -1,7 +1,7 @@
 # Start here — The PhD Engineer (for everyone, no coding needed)
 
-This is your **big-brain dashboard**: a place that draws a map of your code and holds
-your plans, so Claude understands your project quickly. You do **not** need to know
+This is your **big-brain dashboard**: a place that indexes your code and holds your
+plans, notes and docs, so Claude understands your project quickly. You do **not** need to know
 programming, a terminal, or "npm" to run it.
 
 ---
@@ -21,7 +21,7 @@ That's it. Everything is saved on your computer in the `data` folder.
 
 ---
 
-## Connect Claude (so the AI can read + draw your maps)
+## Connect Claude (so the AI can read your project and keep it up to date)
 
 1. In the dashboard, click **API keys** in the sidebar → type a name → **Create**.
 2. **Copy the key it shows** (it's shown only once).

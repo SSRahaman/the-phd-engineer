@@ -5,7 +5,7 @@
  * `phd_guide`) — the whole point is that Claude in ANY surface can re-read this.
  *
  * >>> RULE: keep this factual — every command/tool named here must actually exist
- * (the MCP tools are the real 74 from mcp/dashboard.mjs — 35 read + 39 write). No
+ * (the MCP tools are the real 68 from mcp/dashboard.mjs — 32 read + 36 write). No
  * invented commands, and no stale counts: recount when the server changes.
  */
 
@@ -17,7 +17,7 @@ export const GUIDE: GuideSection[] = [
     title: "What this is",
     body: `**The PhD Engineer** is two connected pieces:
 
-- **This dashboard** — your project's "big brain": a mind-map of your codebase, boards, docs, a Drive, Git, and per-project memory + a working log.
+- **This dashboard** — your project's "big brain": an index of your codebase (folders, features, stack), boards, docs, a Drive, Git, and per-project memory + a working log.
 - **The \`the-phd-engineer\` skill + its MCP server** — how **Claude** reads and builds all of the above, over a REST API, from **Claude Code CLI, Desktop, or Chrome**.
 
 The dashboard is where *you* look; the skill + MCP is how *Claude* drives it. Once connected, Claude has full, native control of your project's knowledge — and, just as importantly, a durable place to write down what it's doing so it **never forgets context between sessions**.`,
@@ -75,7 +75,7 @@ It asks for your **Dashboard URL** (e.g. \`http://127.0.0.1:4319\`) and the **AP
 claude mcp add the-phd-engineer -s user -e PHD_MCP_WRITE=1 -- node ~/.claude/skills/the-phd-engineer/mcp/dashboard.mjs
 \`\`\`
 - \`-s user\` makes it available in **every** project (not just the current folder).
-- \`-e PHD_MCP_WRITE=1\` enables the **write** tools (add cards, log, memory…). Leave it off for a read-only connection — without it the server exposes 35 read tools; with it, all 74.
+- \`-e PHD_MCP_WRITE=1\` enables the **write** tools (add cards, log, memory…). Leave it off for a read-only connection — without it the server exposes 32 read tools; with it, all 68.
 - If the skill lives elsewhere, point at that copy's \`mcp/dashboard.mjs\` instead.
 
 **4. Verify, then restart Claude Code:**
@@ -123,14 +123,13 @@ The test: *if this session ended right now, could the next one rebuild its inten
 | \`/compact\` | Summarise the conversation at a clean break between phases (stays in the same chat). |
 | \`/clear\` | Start fresh — safe *because* the project's state lives in the dashboard, not only in the chat. |
 
-**The MCP tools Claude issues** (these are the real "commands" Claude uses — 74 total; reads are open, writes need the key):
+**The MCP tools Claude issues** (these are the real "commands" Claude uses — 68 total; reads are open, writes need the key):
 
 - **Resume & project:** \`phd_project_context\` (call FIRST), \`phd_get_project\`, \`phd_list_projects\`, \`phd_create_project\`, \`phd_index_project\`, \`phd_update_project\`, \`phd_resolve_ref\` (#proj7/#task34/#bug34).
 - **Work items:** \`phd_list_items\` (pass \`app\` on a bench), \`phd_raise_item\` (name its \`app\`), \`phd_set_item_status\`, \`phd_set_item_app\` (re-file it), \`phd_move_item\` (move it through the lanes).
 - **Memory & log & SOP:** \`phd_list_memory\`/\`phd_add_memory\`, \`phd_list_log\`/\`phd_log\` (stamp your session id!), \`phd_list_sop\`/\`phd_add_sop\`.
 - **Boards:** \`phd_list_boards\`, \`phd_get_board\` (each card carries its \`appRef\`), \`phd_create_board\`, \`phd_add_card\` (pass \`app\` on a Frappe bench), \`phd_move_card\` (with a *why* note), \`phd_card_history\`.
-- **Mind-map:** \`phd_list_flows\`, \`phd_get_flow\`, \`phd_create_flow\`, \`phd_update_flow\`.
-- **Docs, stack, structure:** \`phd_list_docs\`/\`phd_add_doc\`, \`phd_read_file\`, \`phd_list_cheatsheets\`/\`phd_set_cheatsheet\`, \`phd_set_structure\`.
+- **Docs & stack:** \`phd_list_docs\`/\`phd_add_doc\`, \`phd_read_file\`, \`phd_list_cheatsheets\`/\`phd_set_cheatsheet\`.
 - **Drive & assets:** \`phd_list_drive\`, \`phd_search_drive\`, \`phd_drive_folder\`, \`phd_add_drive_doc\`, \`phd_list_assets\`/\`phd_list_folders\`, \`phd_add_folder\`, \`phd_set_icon\`, \`phd_tag_asset\`, \`phd_set_palette\`.
 - **Git:** \`phd_git_status\`, \`phd_git_log\`, \`phd_git_prs\`, \`phd_git_fetch\`, \`phd_git_pull\`, \`phd_git_push\`, \`phd_git_push_token\`, \`phd_git_checkout\` (version travel), \`phd_git_create_pr\`, \`phd_git_merge_pr\`.
 - **Health:** \`phd_health\`.`,

@@ -15,8 +15,8 @@ const run = promisify(execFile);
   A feature has two halves. The DETERMINISTIC half comes free from what the app already knows —
   the indexer's feature→dir map, git's last-commit date for those dirs, and the open tasks/bugs/
   improvements raised against them. The AUTHORED half — what the feature is FOR, its use cases,
-  how you reach it — is prose only a mind can write, so (like the structure map, Pass 7) the AI
-  writes it through `saveFeatureDocs` and it is STORED, not recomputed on every view.
+  how you reach it — is prose only a mind can write, so the AI writes it through
+  `saveFeatureDocs` and it is STORED, not recomputed on every view.
 
   >>> WHY the AI writes the prose and not an in-app model: this app calls no LLM itself; Claude
   drives it over the API. So `purpose`/`useCases`/`navigation` stay empty until the AI fills them,

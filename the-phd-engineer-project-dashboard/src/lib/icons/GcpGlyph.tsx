@@ -8,7 +8,7 @@ import { GCP_ICON_BY_CODE } from "./gcpIcons";
   >>> WHY a code and not a file: the CODE + NAME are the identity and never change,
   the ARTWORK is replaceable. If Google rebrands a product, the owner uploads new SVG
   art for that code once (Settings → Cloud icons) and EVERY place the code is used —
-  every mind-map node, every note, every doc — picks it up automatically. Nothing
+  every note, every doc, the icon picker — picks it up automatically. Nothing
   references a filename, so nothing breaks and nothing needs re-linking. Users may
   replace the artwork but NOT rename a product (the name is Google's, and renaming
   would break the "Claude picks by name" contract).

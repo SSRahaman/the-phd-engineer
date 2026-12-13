@@ -26,6 +26,19 @@ const nextConfig: NextConfig = {
         PHD_BUILD_DIR=.next-verify npx next build
   */
   distDir: process.env.PHD_BUILD_DIR || ".next",
+
+  /*
+    >>> An icon inserted into a note, doc or card is SAVED as markup carrying its URL. The
+    architecture primitives were served from /api/flow/icon/{code} until the mind-map canvas was
+    removed and the route moved to /api/icon-catalog/primitive/{code}. Content written before the
+    move still names the old path, and nothing rewrites stored documents — so the old path must
+    keep answering forever, or every icon already in someone's notes becomes a broken image.
+  */
+  async redirects() {
+    return [
+      { source: "/api/flow/icon/:code", destination: "/api/icon-catalog/primitive/:code", permanent: true },
+    ];
+  },
 };
 
 export default nextConfig;

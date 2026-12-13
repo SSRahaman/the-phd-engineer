@@ -3,9 +3,7 @@ import { getStore, getObjectStore } from "./store";
 import { resolveRoot, walkProject, detectTech, deriveFeatures, detectLibraries } from "./indexer";
 import { codeRoot } from "./projectPaths";
 import { buildDepGraph, type DepCache } from "./depgraph";
-import { validateScene } from "./flow/scene";
 import { recordActivity } from "./activity";
-import type { DepGraph } from "./store/types";
 
 /**
  * Indexing job runner — makes indexing NON-BLOCKING so a huge repo can't time out
@@ -28,7 +26,7 @@ export interface IndexJob {
   startedAt: string;
   finishedAt?: string;
   error?: string;
-  result?: { sizeBytes: number; fileCount: number; tech: number; features: number; nodes: number; edges: number; depFlowId?: string };
+  result?: { sizeBytes: number; fileCount: number; tech: number; features: number; nodes: number; edges: number };
 }
 
 const jobs = new Map<string, IndexJob>();
@@ -72,12 +70,9 @@ async function run(job: IndexJob) {
     job.phase = "saving";
     await store.saveProjectIndex(job.projectId, { sizeBytes, fileCount, techStack, dirTree, features, libraries, docs, depGraph: graph });
 
-    job.phase = "building dependency map";
-    const depFlowId = await upsertDepFlow(project.id, project.name, graph, project.depFlowId);
-
     job.status = "done";
     job.finishedAt = new Date().toISOString();
-    job.result = { sizeBytes, fileCount, tech: techStack.length, features: features.length, nodes: graph.nodes.length, edges: graph.edges.length, depFlowId };
+    job.result = { sizeBytes, fileCount, tech: techStack.length, features: features.length, nodes: graph.nodes.length, edges: graph.edges.length };
     await store.addLog({ projectId: project.id, actor: "ai", action: `indexed: ${fileCount} files, ${graph.nodes.length} features, ${graph.edges.length} dependency links` });
     recordActivity({ actor: "ai", action: `Indexed ${project.name} — ${graph.nodes.length} features, ${graph.edges.length} links`, kind: "index", projectId: project.id });
   } catch (e) {
@@ -95,31 +90,4 @@ async function loadCache(pid: string): Promise<DepCache> {
 }
 async function saveCache(pid: string, cache: DepCache): Promise<void> {
   try { await getObjectStore().put(cacheKey(pid), JSON.stringify(cache), "application/json"); } catch { /* best-effort */ }
-}
-
-// ── auto-generate the dependency mind-map from the compact graph ─────────────
-async function upsertDepFlow(projectId: string, projectName: string, graph: DepGraph, existingFlowId: string | null): Promise<string> {
-  const store = await getStore();
-  const id = (name: string) => "n" + name.replace(/[^A-Za-z0-9]/g, "_").slice(0, 40);
-  const cols = Math.max(1, Math.ceil(Math.sqrt(graph.nodes.length || 1)));
-  const els: Record<string, unknown>[] = graph.nodes.map((n, i) => ({
-    id: id(n.feature), kind: "rect", x: (i % cols) * 320, y: Math.floor(i / cols) * 200,
-    w: 220, h: 90, text: n.feature, tag: n.tag, path: `${n.files} files`,
-  }));
-  const nodeIds = new Set(els.map((e) => e.id));
-  graph.edges.slice(0, 400).forEach((e, i) => {
-    const from = id(e.from), to = id(e.to);
-    if (nodeIds.has(from) && nodeIds.has(to)) els.push({ id: `e${i}`, kind: "arrow", from, to, anim: true });
-  });
-  if (els.length === 0) els.push({ id: "empty", kind: "text", x: 0, y: 0, w: 260, h: 60, text: "No internal dependencies detected." });
-
-  const scene = JSON.stringify(validateScene({ els }));
-  const title = `${projectName} — dependencies`;
-  if (existingFlowId && (await store.getFlow(existingFlowId))) {
-    await store.updateFlow(existingFlowId, { title, scene });
-    return existingFlowId;
-  }
-  const flow = await store.createFlow({ projectId, title, kind: "architecture", scene });
-  await store.setProjectDepFlow(projectId, flow.id);
-  return flow.id;
 }

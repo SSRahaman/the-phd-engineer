@@ -1,0 +1,88 @@
+import type { Scope } from "./principal";
+
+/**
+ * The request POLICY `src/proxy.ts` enforces — pure functions, no I/O, no Next imports, so the
+ * rules that decide "public or not", "read or write" and "is this a forged cross-site post" are
+ * unit-tested directly (test/authPolicy.test.ts) instead of only through a running server.
+ *
+ * >>> RULE: secure by default. A path is PRIVATE unless it is listed here; a method is a WRITE
+ * unless it is a safe method or listed here. Adding a route never opens it by accident.
+ */
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Paths that answer WITHOUT a signed-in caller. Each has its own reason:
+ *  - /login, /setup                  the way in (and the one-time owner claim)
+ *  - /api/health                     uptime checks carry no credential
+ *  - /api/auth/*                     sign-in, sign-out, OAuth provider callbacks, "who am I"
+ *  - /api/oauth/*                    the OAuth 2.1 server's machine endpoints (token, register,
+ *                                    device code) — each authenticates by its own protocol
+ *  - /.well-known/*                  OAuth discovery metadata an MCP client fetches first
+ *  - /api/cron/*                     Cloud Scheduler — authenticated by PHD_CRON_SECRET in the handler
+ * >>> RESTRICTION: every handler under a public prefix must do its OWN authentication where it
+ * needs one. Nothing that returns workspace data may live under these prefixes.
+ */
+const PUBLIC_EXACT = new Set(["/login", "/setup", "/api/health"]);
+const PUBLIC_PREFIXES = ["/api/auth/", "/api/oauth/", "/.well-known/", "/api/cron/"];
+
+export function isPublicPath(pathname: string): boolean {
+  if (PUBLIC_EXACT.has(pathname)) return true;
+  return PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
+}
+
+/**
+ * POST endpoints that only READ (a JSON-RPC envelope, a lookup with a body). A read-only token
+ * may call them; the handler enforces anything finer (the MCP endpoint checks each TOOL's scope).
+ */
+const READ_POSTS = new Set(["/api/mcp", "/api/agent/resolve"]);
+
+/** Whole areas only an admin may touch, whatever the method. Finer rules live in the handlers. */
+const ADMIN_PREFIXES = ["/api/settings", "/api/users", "/api/cloud"];
+
+export function requiredScope(pathname: string, method: string): Scope {
+  if (ADMIN_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"))) return "admin";
+  if (SAFE_METHODS.has(method.toUpperCase())) return "read";
+  if (READ_POSTS.has(pathname)) return "read";
+  return "write";
+}
+
+export function isSafeMethod(method: string): boolean {
+  return SAFE_METHODS.has(method.toUpperCase());
+}
+
+/**
+ * Largest request body accepted, by path.
+ *
+ * >>> WHY two limits: 8 MB clears every JSON body this API takes, and refusing more BEFORE it is
+ * buffered is what stops a declared 500 MB "JSON" from being read into memory. File uploads are
+ * the exception and get 32 MB — which is also Cloud Run's own HTTP/1 request ceiling, so a larger
+ * upload could never arrive anyway. (next.config.ts raises `proxyClientMaxBodySize` to match;
+ * without that Next would hand the route a body TRUNCATED at 10 MB.)
+ */
+export const MAX_JSON_BODY = 8_000_000;
+export const MAX_UPLOAD_BODY = 32_000_000;
+const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/(assets|logo)$/, /^\/api\/settings\/backup$/];
+
+export function maxBodyFor(pathname: string): number {
+  return UPLOAD_PATHS.some((re) => re.test(pathname)) ? MAX_UPLOAD_BODY : MAX_JSON_BODY;
+}
+
+/**
+ * Cross-site request forgery check for a COOKIE-authenticated, state-changing request.
+ *
+ * >>> WHY only cookies: a browser attaches a cookie to a request another site triggers; it never
+ * attaches an `Authorization` header on its own. So a bearer-token request cannot be forged this
+ * way, while a cookie request must prove it was sent by OUR pages.
+ * The proof is the `Origin` header (set by the browser, not settable by page script) matching one
+ * of our own origins. When a browser omits `Origin` we accept only an explicit
+ * `Sec-Fetch-Site: same-origin`; with neither, the request is refused.
+ */
+export function csrfOk(headers: { get(name: string): string | null }, ownOrigins: readonly string[]): boolean {
+  const origin = headers.get("origin");
+  if (origin && origin !== "null") {
+    const norm = origin.replace(/\/+$/, "").toLowerCase();
+    return ownOrigins.some((o) => o.replace(/\/+$/, "").toLowerCase() === norm);
+  }
+  return headers.get("sec-fetch-site") === "same-origin";
+}

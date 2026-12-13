@@ -107,35 +107,12 @@ async function main() {
   step("• Cheatsheets");
   await req("POST", `/api/projects/${pid}/cheatsheets`, { library: "stripe", version: "16.2.0", content: "## Stripe 16.2\n- `stripe.paymentIntents.create({ amount, currency, idempotencyKey })`\n- Verify webhooks: `stripe.webhooks.constructEvent(body, sig, secret)`" });
 
-  // ── 9. Creative structure map (zones) ─────────────────────────────────────
-  step("• Structure map");
-  await req("POST", `/api/projects/${pid}/structure`, {
-    summary: "Three zones: an HTTP edge, a domain core (cart/orders/payments), and shared infra.",
-    groups: [
-      { name: "HTTP edge", color: "#4f46e5", summary: "Route handlers + validation.", nodes: [{ path: "src/app/api", label: "API routes", purpose: "REST surface" }] },
-      { name: "Domain core", color: "#16a34a", summary: "The money paths.", nodes: [{ path: "src/lib/cart", label: "Cart", purpose: "line items + totals" }, { path: "src/lib/payments", label: "Payments", purpose: "gateway + idempotency" }] },
-      { name: "Infra", color: "#d97706", summary: "Cross-cutting.", nodes: [{ path: "src/lib/store", label: "Store", purpose: "persistence seam" }] },
-    ],
-  });
-
-  // ── 10. Docs (dev + user) ─────────────────────────────────────────────────
+  // ── 9. Docs (dev + user) ──────────────────────────────────────────────────
   step("• Documentation");
   await req("POST", `/api/projects/${pid}/docs`, { kind: "dev", title: "Payment gateway integration", content: "# Gateway\nWe use Stripe PaymentIntents. All charges are idempotent (see memory).\n\n## Webhooks\nVerify the signature; ignore duplicates by event id." });
   await req("POST", `/api/projects/${pid}/docs`, { kind: "user", title: "How to check out", content: "# Checking out\n1. Review your cart.\n2. Choose a payment method.\n3. Confirm — you'll get a receipt by email." });
 
-  // ── 11. Mind-map / flow ───────────────────────────────────────────────────
-  step("• Mind-map (architecture flow)");
-  await req("POST", "/api/flows", { title: "Checkout — request flow", kind: "architecture", projectId: pid, scene: { els: [
-    { id: "a", kind: "rect", x: 0, y: 0, w: 200, h: 90, text: "API route", path: "src/app/api", tag: "edge" },
-    { id: "b", kind: "rect", x: 0, y: 210, w: 200, h: 90, text: "Cart", path: "src/lib/cart", tag: "domain" },
-    { id: "c", kind: "rect", x: 260, y: 210, w: 200, h: 90, text: "Payments", path: "src/lib/payments", tag: "domain" },
-    { id: "d", kind: "cylinder", x: 130, y: 420, w: 200, h: 100, text: "orders db", tag: "infra" },
-    { id: "e1", kind: "arrow", from: "a", to: "b", anim: true },
-    { id: "e2", kind: "arrow", from: "b", to: "c" },
-    { id: "e3", kind: "arrow", from: "c", to: "d", anim: true },
-  ] } });
-
-  // ── 12. Board lifecycle (cards, moves+notes, UAT feedback + rework) ────────
+  // ── 10. Board lifecycle (cards, moves+notes, UAT feedback + rework) ────────
   step("• Board — cards, moves, UAT feedback + rework");
   const boards = await get(`/api/boards?projectId=${pid}`);
   const board = boards && boards[0] ? await get(`/api/boards/${boards[0].id}`) : null;
@@ -160,7 +137,7 @@ async function main() {
     }
   } else console.log("  (no board found — skipped)");
 
-  // ── 13. Drive (folders, markdown, uploads) ────────────────────────────────
+  // ── 11. Drive (folders, markdown, uploads) ────────────────────────────────
   step("• Drive — folders, markdown, uploads");
   const designs = await req("POST", "/api/drive/folder", { name: "Designs", color: "#4f46e5" }, "human");
   await req("POST", "/api/drive/folder", { name: "Specs" }, "ai");
@@ -170,7 +147,7 @@ async function main() {
   await req("POST", `/api/drive/upload?parent=${designs?.id ?? ""}&name=${encodeURIComponent("brand-mark.svg")}`, svg, "human", "image/svg+xml");
   await req("POST", `/api/drive/upload?name=${encodeURIComponent("notes.txt")}`, "Some plain-text notes for the demo.", "ai", "text/plain");
 
-  // ── 14. Project assets (folder, logo, icon) ───────────────────────────────
+  // ── 12. Project assets (folder, logo, icon) ───────────────────────────────
   step("• Assets — custom folder, logo (SVG), icon config");
   await req("POST", `/api/projects/${pid}/folders`, { path: "screenshots" }, "human");
   const logo = await req("POST", `/api/projects/${pid}/assets?folder=icons&name=${encodeURIComponent("logo.svg")}`, svg, "human", "image/svg+xml");
@@ -179,12 +156,12 @@ async function main() {
     await req("POST", `/api/projects/${pid}/icons`, { scope: "module", key: "checkout", assetId: logo.id }, "ai");
   }
 
-  // ── 15. Abbreviations (the $-menu) ────────────────────────────────────────
+  // ── 13. Abbreviations (the $-menu) ────────────────────────────────────────
   step("• Abbreviations");
   for (const [key, value] of [["chk", "checkout service"], ["idem", "idempotency key"], ["gw", "payment gateway"]])
     await req("POST", "/api/abbreviations", { key, value }, "human");
 
-  // ── 16. Rich text with an embedded (pasted-style) image ───────────────────
+  // ── 14. Rich text with an embedded (pasted-style) image ───────────────────
   step("• Rich text with an embedded image");
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const up = await req("POST", `/api/uploads?name=${encodeURIComponent("screenshot.png")}`, png, "human", "image/png");

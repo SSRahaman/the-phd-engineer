@@ -7,6 +7,11 @@ import { pathToFileURL } from "node:url";
   `node --test` can't load those modules directly. This hook adds the extension (and
   maps the "@/" alias) ONLY for the test runner; nothing in the app changes to suit it.
   RULE: tests bend to the source, never the other way round.
+
+  >>> WHY "server-only" is answered here too: it is not an installed package — Next.js supplies
+  it at build time as a marker that fails a CLIENT bundle which imports server code. The store
+  adapters carry it. Under `node --test` there is no bundle and no client, so the marker has
+  nothing to say; resolving it to an empty module is what Next itself does on the server.
 */
 
 const SRC = pathToFileURL(new URL("../src/", import.meta.url).pathname).href;
@@ -16,6 +21,7 @@ register(
     encodeURIComponent(`
   const SRC = ${JSON.stringify(SRC)};
   export async function resolve(spec, ctx, next) {
+    if (spec === "server-only") return { url: "data:text/javascript,export{}", shortCircuit: true };
     const s = spec.startsWith("@/") ? SRC + spec.slice(2) : spec;
     try { return await next(s, ctx); }
     catch (err) {

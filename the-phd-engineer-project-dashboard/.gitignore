@@ -22,3 +22,6 @@ npm-debug.log*
 # ── the-phd-engineer: secrets & local data (NEVER commit) ──
 phd.config.json
 /data/
+
+# verification / per-agent build + dev output (PHD_BUILD_DIR)
+/.next-*/

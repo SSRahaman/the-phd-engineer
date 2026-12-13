@@ -1,5 +1,5 @@
 import { getObjectStore } from "@/lib/store";
-import { GCP_ICON_CODES } from "@/lib/flow/gcpIcons";
+import { GCP_ICON_CODES } from "@/lib/icons/gcpIcons";
 import { sanitizeSvg } from "@/lib/sanitize";
 import { json, fail, guard } from "@/lib/api";
 
@@ -7,7 +7,7 @@ import { json, fail, guard } from "@/lib/api";
  * Which Google Cloud product icons have had their ARTWORK replaced by the owner.
  *
  * >>> WHY overrides exist: Google rebrands products. The catalog CODE and NAME are the
- * identity and must never change (a mind-map, a note or an AI-authored scene refers to
+ * identity and must never change (a note, a doc or a product's use-case notes refer to
  * `gcp:cloud_run` forever, on every install). Only the picture is swappable — upload
  * new art for a code and every existing use re-renders with it, no re-linking. Users
  * cannot rename an icon or invent new codes: an override must name a code that already

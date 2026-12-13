@@ -6,6 +6,13 @@
  *
  * >>> RULE (project name is UNIQUE — user directive): enforced at the column. The
  * API turns the resulting constraint error into a friendly 409.
+ *
+ * >>> RULE (a removed feature leaves NO trace here, and NO DROP anywhere): when the mind-map
+ * and the Structure tab were removed, the `flows` table and `projects.dep_flow_id` /
+ * `projects.structure_json` simply stopped being declared — below and in SQLITE_MIGRATIONS —
+ * so a new database never gets them. A database made earlier keeps them, unread and unwritten:
+ * dropping would destroy data on an upgrade for no gain. The code that has to cope with rows
+ * captured under the older shape (the bin, a backend migration) is store/rawRows.ts.
  */
 export const SQLITE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS projects (
@@ -28,27 +35,14 @@ CREATE TABLE IF NOT EXISTS projects (
   libraries_json TEXT NOT NULL DEFAULT '[]',
   docs_json    TEXT,
   dep_json     TEXT,
-  dep_flow_id  TEXT,
   ai_philosophy TEXT,
   ui_philosophy TEXT,
   brand_color  TEXT,
   palette_json TEXT,
-  structure_json TEXT,
   logo_asset_id TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS flows (
-  id         TEXT PRIMARY KEY,
-  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
-  title      TEXT NOT NULL,
-  kind       TEXT NOT NULL DEFAULT 'mindmap',
-  scene      TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_flows_project ON flows(project_id);
 
 CREATE TABLE IF NOT EXISTS boards (
   id         TEXT PRIMARY KEY,
@@ -387,7 +381,7 @@ CREATE INDEX IF NOT EXISTS idx_notes_project ON project_notes(project_id);
 -- same parent, same project). The snapshot column is {"<table>": [row, ...], ...}.
 CREATE TABLE IF NOT EXISTS trash (
   id         TEXT PRIMARY KEY,
-  kind       TEXT NOT NULL,       -- card | board | flow | doc | note | sop | item | roadmap
+  kind       TEXT NOT NULL,       -- card | board | column | project | doc | note | sop | item | roadmap | asset | drive | connection
   entity_id  TEXT NOT NULL,
   project_id TEXT,
   label      TEXT NOT NULL,       -- what the user sees in the bin
@@ -419,7 +413,6 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE projects ADD COLUMN tree_json TEXT",
   "ALTER TABLE projects ADD COLUMN features_json TEXT NOT NULL DEFAULT '[]'",
   "ALTER TABLE projects ADD COLUMN dep_json TEXT",
-  "ALTER TABLE projects ADD COLUMN dep_flow_id TEXT",
   "ALTER TABLE projects ADD COLUMN ref TEXT",
   "ALTER TABLE project_items ADD COLUMN ref TEXT",
   "ALTER TABLE project_items ADD COLUMN dir_ref TEXT",
@@ -440,7 +433,6 @@ export const SQLITE_MIGRATIONS: string[] = [
   "ALTER TABLE project_notes ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'",
   "ALTER TABLE project_notes ADD COLUMN page_numbers INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE projects ADD COLUMN libraries_json TEXT NOT NULL DEFAULT '[]'",
-  "ALTER TABLE projects ADD COLUMN structure_json TEXT",
   "ALTER TABLE projects ADD COLUMN docs_json TEXT",
   "ALTER TABLE drive_nodes ADD COLUMN added_by TEXT NOT NULL DEFAULT 'you'",
   "ALTER TABLE board_columns ADD COLUMN kind TEXT",

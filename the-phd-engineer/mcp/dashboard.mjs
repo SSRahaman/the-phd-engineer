@@ -2,7 +2,7 @@
 /**
  * the-phd-engineer — MCP server. A dependency-free stdio JSON-RPC 2.0 server that
  * exposes the-phd-engineer-project-dashboard's REST API as Claude tools, so an
- * agent can read and build mind-maps and boards. Works against a LOCAL or a
+ * agent can read a project and build its boards. Works against a LOCAL or a
  * HOSTED dashboard — it only needs the base URL + an API key.
  *
  * Config resolution (first match wins, per source):
@@ -54,11 +54,11 @@ const cfg = () => (CFG ??= loadConfig());
 
 const WRITE_ENABLED = process.env.PHD_MCP_WRITE === "1";
 const WRITE_TOOLS = new Set([
-  "phd_create_flow", "phd_update_flow", "phd_create_board", "phd_add_card", "phd_move_card", "phd_connect_app", "phd_kill_port",
+  "phd_create_board", "phd_add_card", "phd_move_card", "phd_connect_app", "phd_kill_port",
   "phd_create_project", "phd_index_project", "phd_raise_item", "phd_set_item_status", "phd_set_item_app", "phd_move_item",
   "phd_add_memory", "phd_delete_memory", "phd_revive_memory", "phd_add_roadmap", "phd_log", "phd_add_sop",
   "phd_update_project", "phd_add_folder", "phd_set_icon", "phd_tag_asset", "phd_set_palette",
-  "phd_set_cheatsheet", "phd_set_structure", "phd_add_doc",
+  "phd_set_cheatsheet", "phd_add_doc",
   "phd_add_resource", "phd_set_resource_doc", "phd_set_work_prompt",
   "phd_drive_folder", "phd_add_drive_doc",
   "phd_git_fetch", "phd_git_pull", "phd_git_push",
@@ -66,32 +66,16 @@ const WRITE_TOOLS = new Set([
   "phd_serve",
 ]);
 
-// The scene format — mirror of the dashboard's SCENE_SPEC (src/lib/flow/scene.ts).
-// >>> RULE: keep this in lock-step with that file when kinds/fields change.
-const SCENE_SPEC = `Scene format: {"els":[...]}. Each element: {id, kind, x, y, w, h, text?, stroke?, fill?, path?, tag?}.
-Shape kinds (code-name → shape): rect, ellipse/oval, diamond(decision), hexagon, cylinder(database), triangle, parallelogram(i/o), trapezoid, document(folded), star, cloud, actor(person), sticky/note(fill #fef3c7), text(no border), comment(speech bubble).
-ARCHITECTURE ICON nodes — two catalogs:
- · vendor-neutral primitives: {kind:"icon", builtin:"server", text:"Label", w:76, h:92} — server, container, kubernetes, function, database, nosql, cache, bucket, queue, loadbalancer, cdn, gateway, dns, firewall, secret, monitoring, ai, user, browser…
- · GOOGLE CLOUD products (Google's REAL product artwork): {kind:"icon", gcp:"gcp:cloud_run", text:"Checkout API", w:76, h:92} — e.g. gcp:cloud_run, gcp:gke, gcp:cloud_sql, gcp:firestore, gcp:cloud_storage, gcp:bigquery, gcp:pubsub, gcp:cloud_load_balancing, gcp:vertex_ai, gcp:compute_engine, gcp:cloud_spanner, gcp:apigee, gcp:looker.
-Use a gcp: icon whenever the diagram is a GCP architecture. Call phd_flow_icons for the FULL catalog (225 GCP products); the codes are identical on every install.
-MIND-MAP use: make each node a file/module — text = short label, path = repo-relative file path (e.g. "src/lib/store/sqlite.ts"), tag = feature tag. Draw a dependency with an arrow whose from & to are two node ids (auto-routed; anim:true = flowing dashes).
-table: cols:["Name","Type"] + rows:[["id","INT"]]. badge (status marker w=h=84): variant = warning|danger|pass|done|question.
-Layout: y grows downward; boxes ~160-220 wide, ~90 tall; leave 100-160px gaps.
-Example (a GCP architecture): {"els":[{"id":"lb","kind":"icon","builtin":"gcp-load-balancing","x":0,"y":0,"w":64,"h":64,"text":"HTTPS LB"},{"id":"run","kind":"icon","builtin":"gcp-cloud-run","x":220,"y":0,"w":64,"h":64,"text":"Checkout API","path":"src/app/api","tag":"api"},{"id":"db","kind":"icon","builtin":"gcp-cloud-sql","x":220,"y":200,"w":64,"h":64,"text":"Orders DB","tag":"data"},{"id":"e1","kind":"arrow","from":"lb","to":"run","anim":true},{"id":"e2","kind":"arrow","from":"run","to":"db","anim":true}]}`;
-
 const READ_TOOLS = [
   { name: "phd_health", description: "Check the dashboard is reachable and see which storage backends are live.", inputSchema: { type: "object", properties: {} } },
   { name: "phd_guide", description: "Read the dashboard's Guide book (setup dev/non-dev, connecting Claude, the working loop/SOP that keeps context, and the full command + tool reference). Read this if you're unsure how to operate here or need to (re)load how this app works.", inputSchema: { type: "object", properties: {} } },
-  { name: "phd_flow_icons", description: "List the mind-map/diagram ICON catalog — the exact code-names for a scene icon node: architecture primitives ({kind:\"icon\", builtin:\"server\"}) and 225 GOOGLE CLOUD products in Google's real artwork ({kind:\"icon\", gcp:\"gcp:cloud_run\"}). Optional `q` filters by product name. Call this BEFORE drawing an architecture diagram so you use real icon codes.", inputSchema: { type: "object", properties: { q: { type: "string", description: "filter by product name or code, e.g. \"bigquery\"" } } } },
   { name: "phd_work_prompt", description: "Get the project's STANDING PROMPT with a task/bug/requirement wrapped in it: §1 the standing instructions to follow BEFORE work, §2 the actual ask, §3 what 'done' means on this project. Pass `item` (e.g. \"#task34\" or \"#bug7\") to fill §2 from a pending ticket, or `requirement` for free text. Call this when you pick up work so a terse ticket still carries the project's full standard.", inputSchema: { type: "object", properties: { projectId: { type: "string" }, item: { type: "string", description: "a task/bug ref like #task34" }, requirement: { type: "string", description: "free-text ask (used when `item` is not given)" } }, required: ["projectId"] } },
   { name: "phd_set_work_prompt", description: "Update the project's standing prompt template — §1 (before work) and/or §3 (when work is done). Keep them current as the project's stack, rules and definition of done change. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, before: { type: "string" }, after: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_resources", description: "List the team's CLOUD PRODUCT KNOWLEDGE — every product (Google's catalog + ones the user added) and whether it has use-case notes. Use `q` to search. Call this when planning a deployment or architecture so you know which products this team documents.", inputSchema: { type: "object", properties: { q: { type: "string" }, documented: { type: "boolean", description: "only products that have notes" } } } },
   { name: "phd_resource_doc", description: "Read ONE cloud product's use-case notes: what it is in plain language, WHEN to use it and — critically — WHEN NOT TO, plus how this team uses it. ALWAYS read this before recommending or deploying that product: it reflects how the product is actually used here, which generic vendor docs cannot tell you.", inputSchema: { type: "object", properties: { code: { type: "string", description: "product code, e.g. \"gcp:cloud_run\"" } }, required: ["code"] } },
-  { name: "phd_add_resource", description: "Add a cloud product the built-in catalog doesn't have (a brand-new Google service, or another vendor) so it can be documented and used in diagrams. Then write its notes with phd_set_resource_doc. (write)", inputSchema: { type: "object", properties: { name: { type: "string" }, vendor: { type: "string", description: "code prefix, default \"gcp\"" } }, required: ["name"] } },
+  { name: "phd_add_resource", description: "Add a cloud product the built-in catalog doesn't have (a brand-new Google service, or another vendor) so it can be documented and shown with its icon in notes and docs. Then write its notes with phd_set_resource_doc. (write)", inputSchema: { type: "object", properties: { name: { type: "string" }, vendor: { type: "string", description: "code prefix, default \"gcp\"" } }, required: ["name"] } },
   { name: "phd_set_resource_doc", description: "Write a cloud product's use-case notes (markdown). Keep the headings 'What it is (in plain language)', 'When to use it', 'When NOT to use it', 'What we use it for here' — the skill reference is generated from them. Saving refreshes the reference Claude reads. (write)", inputSchema: { type: "object", properties: { code: { type: "string" }, markdown: { type: "string" } }, required: ["code", "markdown"] } },
   { name: "phd_list_projects", description: "List the codebases (projects) the user manages.", inputSchema: { type: "object", properties: {} } },
-  { name: "phd_list_flows", description: "List the user's mind-maps / architecture diagrams (id, title, kind, element count).", inputSchema: { type: "object", properties: { projectId: { type: "string" } } } },
-  { name: "phd_get_flow", description: "Get one mind-map's full scene JSON by id (read before extending it).", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
   { name: "phd_list_boards", description: "List the user's kanban boards, each with `counts` — the per-lane totals INCLUDING the mirrored tasks and bugs — plus `cards` and `items` tallies, so you can see which board has work waiting without opening each one.", inputSchema: { type: "object", properties: { projectId: { type: "string" } } } },
   { name: "phd_get_board", description: "Get a board with its columns and cards by id. Columns run To do → Working on it → Testing → UAT → Done; a column with kind='uat' is where the human leaves feedback / requests rework. The board comes back COMPLETE: `cards`, the project's OPEN tasks/bugs/improvements as `items` — each with the `columnId` of the LANE it sits in, so a bug being worked on appears in 'Working on it' — and `counts`, the per-lane totals that ALREADY include those items, so never add them up yourself. Move an item between lanes with phd_move_item. Each card carries `moveCount` (how many times it shifted) and `appRef` — WHICH APP of a Frappe bench the work belongs to (null = the bench itself); the `items` carry `appRef` too. On a bench, read it before you start: it names the `apps/<app>` folder the work is about.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
   { name: "phd_card_history", description: "A card's lifecycle trail — every column shift (with its purpose/remarks) and every UAT feedback note the human left, newest first. READ THIS before reworking a card: it's how the human's rework request reaches you.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
@@ -117,16 +101,6 @@ const READ_TOOLS = [
   { name: "phd_list_ports", description: "List every LISTENING localhost port on this machine, each classified `protected` (a system/infra service — DB, cache, OS daemon, or anything not owned by the user / outside their home) or not (a dev server the user hosts). Fields: port, pid, command, user, cwd, purpose, protected, reason. Read-only — use it to see what's holding a port before freeing it.", inputSchema: { type: "object", properties: {}, required: [] } },
 ];
 const WRITE_TOOL_DEFS = [
-  { name: "phd_create_flow", description: `Create a NEW mind-map / architecture diagram — map a codebase's connected file paths with feature tags, or an infrastructure/architecture diagram with icons. (write — needs PHD_MCP_WRITE=1)
-
-DRAW IT WELL (avoid common mistakes):
-1. Call phd_flow_icons FIRST if drawing infrastructure — use only real \`builtin\` codes; a wrong code renders a generic box.
-2. Every arrow's \`from\` and \`to\` MUST be the exact \`id\` of an existing node (not its text) — a mismatch is rejected. The arrow points AT \`to\`.
-3. Lay it out so it reads: left→right or top→down flow, ~160-220px node gaps, don't overlap boxes. y grows downward.
-4. Give each node a short \`text\` label; for code nodes add \`path\` (repo file) + \`tag\` (feature). Use icon nodes (w=h≈64) for services, shapes for logic (diamond=decision, cylinder=db).
-5. The human can drag nodes, edit labels, and RETARGET arrows afterwards — but get the connections right the first time.
-${SCENE_SPEC}`, inputSchema: { type: "object", properties: { title: { type: "string" }, kind: { type: "string", enum: ["mindmap", "architecture", "flow"] }, scene: { description: "the scene as a JSON object or string (see the format above)" }, projectId: { type: "string", description: "attach the map to a project so it shows on that project's Mind-maps tab" } }, required: ["title", "scene"] } },
-  { name: "phd_update_flow", description: "Replace an existing mind-map's scene (same format + rules as phd_create_flow). ALWAYS read it first with phd_get_flow, then send the FULL new scene (this replaces, not merges). Keep node ids stable so arrows stay valid. (write)", inputSchema: { type: "object", properties: { id: { type: "string" }, scene: { description: "the full new scene (replaces the old one)" } }, required: ["id", "scene"] } },
   { name: "phd_create_board", description: "Create a kanban board (seeded with To do / Working on it / Testing / UAT / Done). (write)", inputSchema: { type: "object", properties: { title: { type: "string" }, projectId: { type: "string" } }, required: ["title"] } },
   { name: "phd_add_card", description: "Add a card to a board column. Use phd_get_board to find a columnId. `body` is the card's description — rich text (sanitized HTML; may embed <img src=\"/api/uploads/…\">), shown when the user clicks the card. tags are feature tags. On a FRAPPE BENCH always pass `app` — a bench holds many apps behind one board, and a card that does not name its app leaves the next session guessing which one to open. (write)", inputSchema: { type: "object", properties: { columnId: { type: "string" }, title: { type: "string" }, body: { type: "string" }, tags: { type: "array", items: { type: "string" } }, app: { type: "string", description: "the Frappe bench app this work belongs to (omit for a non-Frappe project, or for the bench itself)" } }, required: ["columnId", "title"] } },
   { name: "phd_briefing", description: "THE MISSION for a project (or one Frappe bench app): its SOP, the CONNECTED projects/apps with real folder paths, and §1/§3 of the standing prompt — composed live. Call it when you start work, or any time you are unsure what the rules here are. Same payload phd_move_card hands back, so there is one answer either way. Pass `app` for a Frappe bench app. (read)", inputSchema: { type: "object", properties: { id: { type: "string" }, app: { type: "string" } }, required: ["id"] } },
@@ -154,7 +128,6 @@ ${SCENE_SPEC}`, inputSchema: { type: "object", properties: { title: { type: "str
   { name: "phd_drive_folder", description: "Create a folder in the workspace Drive (omit parentId for the root). (write)", inputSchema: { type: "object", properties: { parentId: { type: "string" }, name: { type: "string" } }, required: ["name"] } },
   { name: "phd_add_drive_doc", description: "Create or overwrite a markdown doc in the Drive (the MD store). Upserts on (parent,name). (write)", inputSchema: { type: "object", properties: { parentId: { type: "string" }, name: { type: "string" }, content: { type: "string" } }, required: ["name", "content"] } },
   { name: "phd_add_doc", description: "Add an authored documentation page (markdown) to a project — kind = dev (developer docs) or user (user-facing guide). Write user documentation as you build features. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, kind: { type: "string", enum: ["dev", "user"] }, title: { type: "string" }, content: { type: "string" } }, required: ["projectId", "kind", "title", "content"] } },
-  { name: "phd_set_structure", description: "Generate the project's CREATIVE structure map — group its folders into logical zones (e.g. 'UI layer', 'Data layer', 'API') per your understanding, each zone a colour, each folder a short purpose. Read phd_get_project (dirTree/features/depGraph) first. This is a creative view, not the mechanical dir bubble. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" }, summary: { type: "string", description: "one-paragraph overview of the architecture" }, groups: { type: "array", items: { type: "object", properties: { name: { type: "string" }, color: { type: "string", description: "hex e.g. #4f46e5" }, summary: { type: "string" }, nodes: { type: "array", items: { type: "object", properties: { path: { type: "string" }, label: { type: "string" }, purpose: { type: "string" } } } } } } } }, required: ["projectId", "groups"] } },
   { name: "phd_git_fetch", description: "Fetch a project's remote and return fresh git status — run this to see if there are commits to PULL (`behind` > 0). Read-only to the working tree; needs the user's ambient git auth for private remotes. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_git_pull", description: "Pull a project's repo, FAST-FORWARD ONLY (refuses to auto-merge). Uses the user's ambient git auth. (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
   { name: "phd_git_push", description: "Push a project's current branch to its remote (ambient git auth; fails fast if none). (write)", inputSchema: { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] } },
@@ -180,11 +153,10 @@ async function api(method, endpoint, body) {
 }
 
 async function call(name, args = {}) {
-  if (WRITE_TOOLS.has(name) && !WRITE_ENABLED) throw new Error("Writes are disabled. Restart this MCP server with PHD_MCP_WRITE=1 to allow creating mind-maps/boards.");
+  if (WRITE_TOOLS.has(name) && !WRITE_ENABLED) throw new Error("Writes are disabled. Restart this MCP server with PHD_MCP_WRITE=1 to allow changes to the dashboard.");
   switch (name) {
     case "phd_health": return api("GET", "/api/health");
     case "phd_guide": return api("GET", "/api/guide?format=md");
-    case "phd_flow_icons": return api("GET", "/api/flow/icons?format=list" + (args.q ? `&q=${encodeURIComponent(args.q)}` : ""));
     case "phd_work_prompt": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/template?format=md&compose=1&` + new URLSearchParams({ ...(args.item ? { item: args.item } : {}), ...(args.requirement ? { requirement: args.requirement } : {}) }));
     case "phd_set_work_prompt": return api("PUT", `/api/projects/${encodeURIComponent(args.projectId)}/template`, { before: args.before, after: args.after });
     case "phd_resources": return api("GET", "/api/resources?" + new URLSearchParams({ ...(args.q ? { q: args.q } : {}), ...(args.documented ? { documented: "1" } : {}) }));
@@ -192,13 +164,9 @@ async function call(name, args = {}) {
     case "phd_add_resource": return api("POST", "/api/resources", { name: args.name, vendor: args.vendor });
     case "phd_set_resource_doc": return api("PUT", `/api/resources/${encodeURIComponent(args.code)}`, { markdown: args.markdown });
     case "phd_list_projects": return api("GET", "/api/projects");
-    case "phd_list_flows": return api("GET", "/api/flows" + (args.projectId ? `?projectId=${encodeURIComponent(args.projectId)}` : ""));
-    case "phd_get_flow": return api("GET", `/api/flows/${encodeURIComponent(args.id)}`);
     case "phd_list_boards": return api("GET", "/api/boards" + (args.projectId ? `?projectId=${encodeURIComponent(args.projectId)}` : ""));
     case "phd_get_board": return api("GET", `/api/boards/${encodeURIComponent(args.id)}`);
     case "phd_card_history": return api("GET", `/api/cards/${encodeURIComponent(args.id)}/history`);
-    case "phd_create_flow": return api("POST", "/api/flows", { title: args.title, kind: args.kind || "mindmap", scene: args.scene, projectId: args.projectId });
-    case "phd_update_flow": return api("PUT", `/api/flows/${encodeURIComponent(args.id)}`, { scene: args.scene });
     case "phd_create_board": return api("POST", "/api/boards", { title: args.title, projectId: args.projectId });
     case "phd_add_card": return api("POST", "/api/cards", { columnId: args.columnId, title: args.title, body: args.body, tags: args.tags, app: args.app });
     case "phd_briefing": return api("GET", `/api/projects/${encodeURIComponent(args.id)}/briefing${args.app ? "?app=" + encodeURIComponent(args.app) : ""}`);
@@ -231,7 +199,6 @@ async function call(name, args = {}) {
     case "phd_set_palette": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/palette`, { palette: args.palette });
     case "phd_list_cheatsheets": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/cheatsheets`);
     case "phd_set_cheatsheet": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/cheatsheets`, { library: args.library, content: args.content, version: args.version });
-    case "phd_set_structure": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/structure`, { summary: args.summary, groups: args.groups, by: "ai" });
     case "phd_list_docs": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/docs` + (args.kind ? `?kind=${args.kind}` : ""));
     case "phd_read_file": return api("GET", `/api/projects/${encodeURIComponent(args.projectId)}/file?path=${encodeURIComponent(args.path)}`);
     case "phd_add_doc": return api("POST", `/api/projects/${encodeURIComponent(args.projectId)}/docs`, { kind: args.kind, title: args.title, content: args.content });

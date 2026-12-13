@@ -1,0 +1,58 @@
+import "server-only";
+import { Firestore } from "@google-cloud/firestore";
+import { loadConfig } from "../../config";
+
+/**
+ * The ONE Firestore client of this process.
+ *
+ * >>> WHY a singleton on globalThis: a Firestore client owns a gRPC channel pool. One per module
+ * graph (the request proxy and the route handlers can be compiled separately) would double the
+ * connections and, worse, give each graph its own listener state. Everything that talks to
+ * Firestore — the DataStore adapter, the DocStore adapter, the cloud self-check — goes through
+ * `firestore()`.
+ *
+ * >>> CREDENTIALS: none in code, none in config. On Cloud Run the client uses the service's own
+ * identity (Application Default Credentials); on a laptop `gcloud auth application-default login`;
+ * in tests `FIRESTORE_EMULATOR_HOST` (the SDK then needs no credentials at all).
+ *
+ * >>> `ignoreUndefinedProperties`: rows are built from optional fields; an `undefined` must be
+ * dropped (JSON semantics, same as every other backend) instead of throwing mid-write.
+ */
+
+interface Held { db: Firestore; key: string }
+const g = globalThis as unknown as { __phdFirestore?: Held };
+
+export function firestore(): Firestore {
+  const { projectId, databaseId } = loadConfig().db;
+  const key = `${projectId ?? ""}|${databaseId ?? ""}|${process.env.FIRESTORE_EMULATOR_HOST ?? ""}`;
+  if (g.__phdFirestore?.key === key) return g.__phdFirestore.db;
+  const db = new Firestore({
+    ...(projectId ? { projectId } : {}),
+    ...(databaseId && databaseId !== "(default)" ? { databaseId } : {}),
+    ignoreUndefinedProperties: true,
+  });
+  g.__phdFirestore = { db, key };
+  return db;
+}
+
+/** Close the client (tests, and `resetStores()` after a config change). The next `firestore()` builds a new one. */
+export async function closeFirestore(): Promise<void> {
+  const held = g.__phdFirestore;
+  g.__phdFirestore = undefined;
+  try { await held?.db.terminate(); } catch { /* already closed */ }
+}
+
+/**
+ * Collection-name prefix — `phd` unless PHD_FIRESTORE_PREFIX says otherwise.
+ * Lets two workspaces share one database and gives every test run its own namespace.
+ */
+export function collectionPrefix(): string {
+  const p = (loadConfig().db.prefix || "phd").trim();
+  if (!/^[A-Za-z][A-Za-z0-9]{0,30}$/.test(p)) throw new Error(`PHD_FIRESTORE_PREFIX must be letters/digits (got ${JSON.stringify(p)})`);
+  return p;
+}
+
+/** DataStore tables: one collection per SQL table → `<prefix>_<table>`. */
+export const tableCollection = (table: string): string => `${collectionPrefix()}_${table}`;
+/** DocStore collections → `<prefix>_x_<name>`; a partition lives at `<prefix>_x_<name>/<partition>/rows`. */
+export const docCollection = (name: string): string => `${collectionPrefix()}_x_${name}`;

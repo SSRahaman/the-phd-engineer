@@ -9,7 +9,7 @@ import { ConfirmButton } from "./ConfirmButton";
 /*
   One project on the Projects list. The card body is a Link into the project; a footer
   carries the Delete control as a SIBLING of the Link (never inside it) so confirming a
-  delete can't also navigate — the same shape MindmapTab uses for its map cards.
+  delete can't also navigate.
 
   >>> RULE: deleting a project is DATABASE-ONLY. `DELETE /api/projects/{id}` snapshots the
   project's rows to the Bin (restorable) and removes them; it NEVER touches the folder on

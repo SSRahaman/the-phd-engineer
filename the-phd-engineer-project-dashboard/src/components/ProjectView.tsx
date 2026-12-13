@@ -1,6 +1,5 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
 import {
   GitBranch, GitFork, Globe, RefreshCw, HardDrive, FileCode2, Waypoints, Boxes,
   ListTodo, Bug, Brain, Map, Plus, Trash2, Check, ExternalLink, ClipboardList, MessageSquareQuote, ScrollText, FolderTree, FileText, RotateCcw, AlertTriangle, KeyRound, Bot, Server, Lightbulb,
@@ -12,8 +11,6 @@ import { humanBytes } from "@/lib/fmt";
 import { RaiseItem } from "./RaiseItem";
 import { AssetsTab } from "./AssetsTab";
 import { StackTab } from "./StackTab";
-import { StructureTab } from "./StructureTab";
-import { MindmapTab } from "./MindmapTab";
 import { NotesTab } from "./NotesTab";
 import { PromptTab } from "./PromptTab";
 import { FolderPicker } from "./FolderPicker";
@@ -41,15 +38,14 @@ type Feature = { name: string; tag: string; dirs: string[] };
 type DirNode = { name: string; path: string; size: number; files: number; children: DirNode[] };
 type DepGraph = { nodes: { feature: string; tag: string; files: number; size: number }[]; edges: { from: string; to: string; weight: number }[]; sourceFiles: number } | null;
 type Lib = { name: string; version: string; kind: string; url: string | null; source: string; dev: boolean };
-type StructDoc = { summary: string; groups: { name: string; color: string; summary: string; nodes: { path: string; label: string; purpose: string }[] }[]; generatedAt: string; by: string } | null;
 interface Project {
   id: string; name: string; slug: string; rootPath: string | null; description: string | null;
   repoUrl: string | null; forgeCredentialId: string | null;
   githubUrl: string | null; gitlabUrl: string | null; homepage: string | null; setupGuide: string | null;
   aiPhilosophy: string | null; uiPhilosophy: string | null; brandColor: string | null; framework: string | null; frappeApp: string | null; benchPath: string | null; groupId: string | null; groupRole: string | null; logoAssetId: string | null;
-  palette: { name: string; color: string }[]; structure: StructDoc;
+  palette: { name: string; color: string }[];
   sizeBytes: number | null; fileCount: number | null; indexedAt: string | null;
-  techStack: Tech[]; dirTree: DirNode | null; features: Feature[]; libraries: Lib[]; depGraph: DepGraph; depFlowId: string | null;
+  techStack: Tech[]; dirTree: DirNode | null; features: Feature[]; libraries: Lib[]; depGraph: DepGraph;
   docs: { files: string[]; undocumentedDirs: string[] };
 }
 type JobState = { phase: string; scanned: number; total: number } | null;
@@ -64,8 +60,6 @@ const TABS = [
   { id: "sop", label: "SOP", icon: ClipboardList },
   { id: "prompt", label: "Prompt", icon: MessageSquareQuote },
   { id: "bubble", label: "Dir bubble", icon: HardDrive },
-  { id: "structure", label: "Structure", icon: Boxes },
-  { id: "mindmap", label: "Mind-maps", icon: Waypoints },
   { id: "features", label: "Features", icon: Waypoints },
   { id: "stack", label: "Stack", icon: Package },
   { id: "frappe", label: "Frappe", icon: Server },
@@ -90,7 +84,6 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
   const [log] = useState(l0);
   const [indexing, setIndexing] = useState(false);
   const [job, setJob] = useState<JobState>(null);
-  const router = useRouter();
 
   async function reindex() {
     if (!p.rootPath) { toast("Set a root path in Overview first.", "warning"); return; }
@@ -101,7 +94,7 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
     const poll = async () => {
       const j = await fetch(`/api/projects/${p.id}/index`).then((r) => r.json()).catch(() => ({ status: "failed" }));
       if (j.status === "running") { setJob({ phase: j.phase, scanned: j.scanned, total: j.total }); setTimeout(poll, 800); }
-      else if (j.status === "done") { const pr = await fetch(`/api/projects/${p.id}`); if (pr.ok) setP(await pr.json()); setIndexing(false); setJob(null); toast("Indexed — dependency map updated.", "success"); }
+      else if (j.status === "done") { const pr = await fetch(`/api/projects/${p.id}`); if (pr.ok) setP(await pr.json()); setIndexing(false); setJob(null); toast("Indexed — features and dependencies updated.", "success"); }
       else { setIndexing(false); setJob(null); toast(j.error || "indexing failed", "error"); }
     };
     setTimeout(poll, 700);
@@ -143,8 +136,6 @@ export function ProjectView({ project: p0, items: i0, memory: m0, roadmap: r0, s
       {tab === "sop" && <SopTab projectId={p.id} sop={sop} setSop={setSop} defaultApp={p.frappeApp} />}
       {tab === "prompt" && <PromptTab projectId={p.id} defaultApp={p.frappeApp} />}
       {tab === "bubble" && (p.dirTree ? <DirBubble tree={p.dirTree} /> : <EmptyIndex reindex={reindex} indexing={indexing} rootPath={p.rootPath} />)}
-      {tab === "structure" && <StructureTab projectId={p.id} structure={p.structure} features={p.features} onStructure={(s) => setP({ ...p, structure: s })} />}
-      {tab === "mindmap" && <MindmapTab projectId={p.id} depFlowId={p.depFlowId} />}
       {tab === "features" && <Features p={p} reindex={reindex} indexing={indexing} />}
       {tab === "stack" && <StackTab projectId={p.id} libraries={p.libraries} tech={p.techStack} />}
       {tab === "frappe" && <FrappeTab projectId={p.id} framework={p.framework} frappeApp={p.frappeApp} benchPath={p.benchPath} />}
@@ -165,8 +156,8 @@ function Overview({ p, setP, reindex, indexing }: { p: Project; setP: (p: Projec
   const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({ name: p.name || "", rootPath: p.rootPath || "", repoUrl: p.repoUrl || "", githubUrl: p.githubUrl || "", gitlabUrl: p.gitlabUrl || "", homepage: p.homepage || "", description: p.description || "", setupGuide: p.setupGuide || "", aiPhilosophy: p.aiPhilosophy || "", uiPhilosophy: p.uiPhilosophy || "", brandColor: p.brandColor || "" });
   // Changing the folder is the one edit that can quietly break things: point the project
-  // at a different codebase and the file paths on every mind-map node and item's dirRef
-  // dangle. So a folder change never rides the plain PATCH — it goes through /remap, which
+  // at a different codebase and the file paths in the feature map and on every item's
+  // dirRef dangle. So a folder change never rides the plain PATCH — it goes through /remap, which
   // verifies first and refuses a wrong codebase until this panel confirms it (an in-app
   // confirm, matching the house pattern — the app never uses a native dialog).
   const [remapConfirm, setRemapConfirm] = useState<null | { path: string; warning: string; matched: number; checked: number; missing: string[] }>(null);
@@ -272,7 +263,7 @@ function Overview({ p, setP, reindex, indexing }: { p: Project; setP: (p: Projec
                 <div style={{ display: "flex", gap: ".5rem", alignItems: "center", fontWeight: 650 }}><AlertTriangle size={16} color="var(--warn)" /> That folder looks like a different codebase</div>
                 <p className="muted" style={{ fontSize: ".82rem", margin: 0 }}>{remapConfirm.warning}</p>
                 {remapConfirm.missing.length > 0 && <div className="muted" style={{ fontSize: ".74rem", fontFamily: "ui-monospace, monospace", wordBreak: "break-all" }}>Not found there: {remapConfirm.missing.join(", ")}</div>}
-                <p className="muted" style={{ fontSize: ".76rem", margin: 0 }}>Your tasks, bugs, memory, mind-maps, boards and docs are keyed by the project — none of them are touched. Only the file map would stop lining up.</p>
+                <p className="muted" style={{ fontSize: ".76rem", margin: 0 }}>Your tasks, bugs, memory, boards and docs are keyed by the project — none of them are touched. Only the file map would stop lining up.</p>
                 <div style={{ display: "flex", gap: ".5rem" }}>
                   <button className="btn btn-accent" onClick={() => applyRemap(remapConfirm.path, true)}><Check size={14} /> Switch anyway</button>
                   <button className="btn btn-ghost" onClick={() => setRemapConfirm(null)}>Cancel</button>
@@ -365,7 +356,6 @@ function EmptyIndex({ reindex, indexing, rootPath }: { reindex: () => void; inde
 
 type FeatureView = { name: string; tag: string; dirs: string[]; purpose: string | null; useCases: string[]; navigation: string | null; lastUpdated: string | null; openItems: { ref: string; kind: string; title: string }[] };
 function Features({ p, reindex, indexing }: { p: Project; reindex: () => void; indexing: boolean }) {
-  const router = useRouter();
   const g = p.depGraph;
   const apps = useBenchApps(p.id);
   /*
@@ -396,10 +386,7 @@ function Features({ p, reindex, indexing }: { p: Project; reindex: () => void; i
         <p className="muted" style={{ fontSize: ".82rem" }}>
           {app ? <>What <strong>{app}</strong> does</> : "What this app does"} — each feature with its purpose, its folders, when it last changed, and the open work against it.
         </p>
-        <div style={{ display: "flex", gap: ".4rem" }}>
-          <button className="btn" onClick={reindex} disabled={indexing}><RefreshCw size={14} className={indexing ? "spin" : ""} /> Re-index</button>
-          {p.depFlowId && <button className="btn btn-accent" onClick={() => router.push(`/flow/${p.depFlowId}`)}><Waypoints size={14} /> Dependency map</button>}
-        </div>
+        <button className="btn" onClick={reindex} disabled={indexing}><RefreshCw size={14} className={indexing ? "spin" : ""} /> Re-index</button>
       </div>
       {g && !app && (
         <div className="muted" style={{ fontSize: ".78rem", marginBottom: ".75rem" }}>

@@ -13,13 +13,13 @@ type Ctx = { params: Promise<{ id: string }> };
   switch to an external drive.
 
   >>> WHY this is safe by construction: everything the project owns — tasks, bugs,
-  memory, roadmap, boards and cards, mind-maps, docs, SOP, the log — is keyed by the
+  memory, roadmap, boards and cards, docs, SOP, the log — is keyed by the
   PROJECT ID, never by its path. Re-indexing rewrites only the index columns (tree,
   features, libraries, dependency graph). So changing the folder cannot delete anything;
   the index simply describes the old location until it is rebuilt.
 
-  >>> WHAT ACTUALLY GOES WRONG is pointing at the WRONG folder: file paths on mind-map
-  nodes and `dirRef` on items are repo-RELATIVE, so they stay correct for the same
+  >>> WHAT ACTUALLY GOES WRONG is pointing at the WRONG folder: the feature map's folders
+  and `dirRef` on items are repo-RELATIVE, so they stay correct for the same
   project moved elsewhere — and become quietly meaningless against a different codebase.
   That is why this endpoint verifies before it switches, and why a low match needs an
   explicit `force`.
@@ -65,20 +65,20 @@ export async function POST(req: Request, ctx: Ctx) {
   const report = {
     from: project.rootPath, to: path, verdict,
     matched: v.found, checked: v.checked, missing: v.missing,
-    keeps: "tasks, bugs, memory, roadmap, boards, mind-maps, docs and the log are keyed by project — none of them are touched",
+    keeps: "tasks, bugs, memory, roadmap, boards, docs and the log are keyed by project — none of them are touched",
   };
   if (b.dryRun) return json({ ...report, applied: false });
 
   if (verdict === "different" && !b.force) {
     return json({ ...report, applied: false, needsForce: true,
-      warning: `Only ${v.found} of ${v.checked} known files were found there — this looks like a DIFFERENT codebase. File paths on mind-map nodes and items would no longer line up. Re-send with force:true if you're sure.` }, 409);
+      warning: `Only ${v.found} of ${v.checked} known files were found there — this looks like a DIFFERENT codebase. File paths on features and items would no longer line up. Re-send with force:true if you're sure.` }, 409);
   }
 
   const updated = await store.updateProject(id, { rootPath: path });
   // the previous location stays recoverable — a reference to it in the log still reads
   await store.addLog({
     projectId: id, actor: req.headers.get("authorization") ? "ai" : "you",
-    action: `Re-mapped the project folder\n\n- **From:** \`${project.rootPath ?? "(not set)"}\`\n- **To:** \`${path}\`\n- **Verified:** ${v.found}/${v.checked} known files found (${verdict})\n\nNothing was deleted — every task, bug, memory note, mind-map, board and doc is keyed by the project, not its path. Re-index to refresh the file map.`,
+    action: `Re-mapped the project folder\n\n- **From:** \`${project.rootPath ?? "(not set)"}\`\n- **To:** \`${path}\`\n- **Verified:** ${v.found}/${v.checked} known files found (${verdict})\n\nNothing was deleted — every task, bug, memory note, board and doc is keyed by the project, not its path. Re-index to refresh the file map.`,
   });
   recordActivity({ actor: "you", action: `Re-mapped ${project.name} to ${path}`, kind: "project", projectId: id });
 

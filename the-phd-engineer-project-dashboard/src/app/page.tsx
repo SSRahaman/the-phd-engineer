@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Waypoints, KanbanSquare, FolderGit2, ArrowRight } from "lucide-react";
+import { KanbanSquare, FolderGit2, ArrowRight } from "lucide-react";
 import { getStore } from "@/lib/store";
 import { publicConfig } from "@/lib/config";
 
@@ -7,13 +7,10 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const store = await getStore();
-  const [projects, flows, boards] = await Promise.all([
-    store.listProjects(), store.listFlows(), store.listBoards(),
-  ]);
+  const [projects, boards] = await Promise.all([store.listProjects(), store.listBoards()]);
   const cfg = publicConfig();
 
   const tiles = [
-    { href: "/flow", label: "Mind-maps", n: flows.length, icon: Waypoints, hint: "File-path & architecture graphs" },
     { href: "/boards", label: "Boards", n: boards.length, icon: KanbanSquare, hint: "Kanban planning" },
     { href: "/projects", label: "Projects", n: projects.length, icon: FolderGit2, hint: "Codebases you manage" },
   ];

@@ -1,0 +1,81 @@
+import "server-only";
+import { loadConfig } from "./config";
+import { runtimeMode, type RuntimeMode } from "./mode";
+
+/**
+ * Where is this server running — on the owner's own machine, or hosted (Cloud Run)?
+ *
+ * >>> WHY this is ONE module: the dashboard started life as a local tool that reads the user's
+ * disk (index a folder, run git, list ports, start a bench, read ~/.claude). None of that exists
+ * on a hosted container — there the SERVER has no project folder at all, and the user's machines
+ * push what they see through the device agent (the `phd` CLI). Every place that has to behave
+ * differently asks THIS file, so "are we hosted?" has exactly one answer and one definition.
+ *
+ * >>> RULE: local mode keeps the original behaviour byte-for-byte (SQLite + files on disk, no
+ * sign-in, the browser on the same machine is trusted). Hosted mode is the stricter posture:
+ * sign-in required, machine-bound routes answer `local_only`, state lives in Firestore + GCS.
+ *
+ * >>> RESTRICTION: `publicRuntime()` is the ONLY runtime shape allowed to reach the browser.
+ * Never add a secret, a path on the server, or a project id of the cloud account to it.
+ */
+
+export { runtimeMode, type RuntimeMode } from "./mode";
+
+export function isHosted(): boolean {
+  return runtimeMode() === "hosted";
+}
+
+/**
+ * Must a caller prove who they are?
+ * Hosted: always. Local: only when the owner opts in (PHD_AUTH=required) — e.g. the dashboard is
+ * exposed on a LAN / tunnel and "same machine" no longer means "the owner".
+ */
+export function authRequired(): boolean {
+  if (isHosted()) return true;
+  return (process.env.PHD_AUTH || "").trim().toLowerCase() === "required";
+}
+
+export interface PublicRuntime {
+  mode: RuntimeMode;
+  /** true when the server runs ON the user's machine (folder pickers, ports, bench, git, indexer work server-side). */
+  localMachine: boolean;
+  authRequired: boolean;
+  /** backend NAMES only — never a connection detail */
+  db: string;
+  objects: string;
+}
+
+export function publicRuntime(): PublicRuntime {
+  const cfg = loadConfig();
+  const mode = runtimeMode();
+  return {
+    mode,
+    localMachine: mode === "local",
+    authRequired: authRequired(),
+    db: cfg.db.backend,
+    objects: cfg.objects.backend,
+  };
+}
+
+/**
+ * The canonical public origin of this deployment (no trailing slash), e.g. `https://phd-abc.a.run.app`.
+ *
+ * >>> WHY it prefers PHD_PUBLIC_URL over the request: OAuth redirect URIs, the links the CLI prints
+ * and the `resource` an MCP client is told to use must be IDENTICAL on every instance and every
+ * request. A forwarded Host header is attacker-influenced; a configured origin is not. The request
+ * is only the fallback so a first boot (before the deploy script has written the URL back) works.
+ */
+export function publicOrigin(req?: Request): string {
+  const fixed = (process.env.PHD_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  if (fixed) return fixed;
+  if (req) {
+    const h = req.headers;
+    const host = h.get("x-forwarded-host") || h.get("host");
+    if (host) {
+      const proto = h.get("x-forwarded-proto") || (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host) ? "http" : "https");
+      return `${proto.split(",")[0].trim()}://${host.split(",")[0].trim()}`;
+    }
+    try { return new URL(req.url).origin; } catch { /* fall through */ }
+  }
+  return `http://127.0.0.1:${loadConfig().app.port}`;
+}

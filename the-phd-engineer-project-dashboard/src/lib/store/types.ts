@@ -66,8 +66,6 @@ export interface Project {
   groupAppRef: string | null;
   /** The project's colour palette (named colours) — for a project that has a UI. */
   palette: PaletteColor[];
-  /** The AI's creative, grouped view of the codebase structure (null until generated). */
-  structure: StructureDoc | null;
   /** The asset id used as the project's logo (resolved to an image), or null. */
   logoAssetId: string | null;
   // ── indexer-populated (auto, never hand-edited) ──
@@ -86,8 +84,6 @@ export interface Project {
   docs: ProjectDocsIndex;
   /** Compact feature-level dependency graph (from real imports). Null until indexed. */
   depGraph: DepGraph | null;
-  /** The auto-generated dependency mind-map flow id (regenerated each index). */
-  depFlowId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -298,15 +294,6 @@ export interface Asset {
 /** A named colour in a project's palette (when the project has a UI). */
 export interface PaletteColor { name: string; color: string }
 
-/**
- * A CREATIVE, AI-authored view of the codebase structure (Pass 7): folders
- * grouped into logical zones (UI layer, data layer, …) with per-folder purpose
- * annotations. Reflects understanding, not mechanics (that's the dir bubble).
- */
-export interface StructureNode { path: string; label: string; purpose: string }
-export interface StructureGroup { name: string; color: string; summary: string; nodes: StructureNode[] }
-export interface StructureDoc { summary: string; groups: StructureGroup[]; generatedAt: string; by: string }
-
 /** What the indexer finds about a project's OWN docs: every .md file + dirs missing a README. */
 export interface ProjectDocsIndex { files: string[]; undocumentedDirs: string[] }
 /** An authored documentation page (developer or user-facing), markdown. */
@@ -347,19 +334,6 @@ export interface IconConfig {
   assetId: string;
 }
 
-/** A visual scene: the file-path mind-map, an architecture diagram, or a flowchart. */
-export interface Flow {
-  id: string;
-  projectId: string | null;
-  title: string;
-  kind: FlowKind;
-  /** Opaque, already-validated scene JSON (see lib/flow/scene.ts). */
-  scene: string;
-  createdAt: string;
-  updatedAt: string;
-}
-export type FlowKind = "mindmap" | "architecture" | "flow";
-
 export interface Board {
   id: string;
   projectId: string | null;
@@ -391,7 +365,7 @@ export interface Card {
   appRef: string | null;
   title: string;
   body: string | null;
-  /** Feature tags — the same vocabulary the mind-map uses, so work links to files. */
+  /** Feature tags — the same vocabulary as the indexer's feature map, so work links to files. */
   tags: string[];
   /** Optional priority: "high" | "medium" | "low" | null (none). */
   priority: string | null;
@@ -566,7 +540,13 @@ export interface AppConnectionView extends AppConnection {
  */
 export interface TrashEntry {
   id: string;
-  kind: "card" | "board" | "column" | "project" | "flow" | "doc" | "note" | "sop" | "item" | "roadmap" | "asset" | "drive" | "connection";
+  /**
+   * What was deleted.
+   * >>> A bin filled before mind-maps were removed can still hold entries whose stored kind is
+   * "flow". Nothing writes that kind any more, so it is not in this union; such an entry is
+   * still listed (so it can be purged) and its restore is refused by name — see store/rawRows.ts.
+   */
+  kind: "card" | "board" | "column" | "project" | "doc" | "note" | "sop" | "item" | "roadmap" | "asset" | "drive" | "connection";
   entityId: string;
   projectId: string | null;
   /** What the user sees in the bin. */
@@ -598,8 +578,6 @@ export interface DataStore {
   updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>): Promise<Project | null>;
   /** Persist what the indexer computed (size, tech, dir tree, features, dep graph) — automation, not hand-edits. */
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
-  /** Record the id of the auto-generated dependency mind-map for this project. */
-  setProjectDepFlow(id: string, flowId: string): Promise<void>;
   deleteProject(id: string): Promise<void>;
 
   // project groups — a product/system of related projects that share services
@@ -706,8 +684,6 @@ export interface DataStore {
   deleteAsset(id: string): Promise<void>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<void>;
   setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<void>;
-  /** Store the AI's creative structure view (null clears it). */
-  setProjectStructure(projectId: string, structure: StructureDoc | null): Promise<Project | null>;
 
   // icon configs (module / section / option → an uploaded icon)
   listIconConfig(projectId: string): Promise<IconConfig[]>;
@@ -746,13 +722,6 @@ export interface DataStore {
   upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode>;
   updateDriveNode(id: string, patch: { name?: string; color?: string | null; parentId?: string | null }): Promise<DriveNode | null>;
   deleteDriveNode(id: string): Promise<void>;
-
-  // flows (mind-maps / diagrams)
-  listFlows(projectId?: string): Promise<Flow[]>;
-  getFlow(id: string): Promise<Flow | null>;
-  createFlow(input: { projectId?: string | null; title: string; kind: FlowKind; scene: string }): Promise<Flow>;
-  updateFlow(id: string, patch: Partial<Pick<Flow, "title" | "kind" | "scene">>): Promise<Flow | null>;
-  deleteFlow(id: string): Promise<void>;
 
   // boards + columns + cards (kanban)
   listBoards(projectId?: string): Promise<Board[]>;
@@ -824,4 +793,17 @@ export interface ObjectStore {
   put(key: string, data: Buffer | Uint8Array | string, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
   delete(key: string): Promise<void>;
+  /**
+   * Keys under a FOLDER-style prefix ("rich/", "claude/sessions/<id>/"), in key order, at most
+   * `limit` (default 1000). Used by housekeeping, the attachments view and the cloud self-check —
+   * never on a request's hot path.
+   */
+  list(prefix: string, limit?: number): Promise<ObjectListing[]>;
+}
+
+export interface ObjectListing {
+  key: string;
+  size: number;
+  /** ISO-8601 */
+  updatedAt: string;
 }

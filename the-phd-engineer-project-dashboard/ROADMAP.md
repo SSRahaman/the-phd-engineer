@@ -8,9 +8,7 @@ are the vision captured from the product owner — sequenced so each pass ships 
 
 - **Pluggable storage seam** — `DataStore`/`ObjectStore` interfaces; SQLite
   (`node:sqlite`, no native build) + local-FS adapters; SSD-relocatable data dir.
-- **REST API** — projects, flows, boards, columns, cards, API keys, health.
-- **Mind-map canvas** — file-path/architecture graph (nodes carry `path` + `tag`,
-  auto-routed arrows), pan/zoom/select. Scene validated + whitelist-copied.
+- **REST API** — projects, boards, columns, cards, API keys, health.
 - **Kanban** — **read-only, AI-populated** (via API/MCP); humans never edit it.
 - **API keys** — mint (hash-only, shown once) / list / revoke; the token the CLI
   pastes.
@@ -28,8 +26,7 @@ Verified (`npm run build` green + indexer smoke-tested on this codebase).
   creating a project **auto-creates its board**.
 - **Dir bubble** — dependency-free circle-pack of the directory tree, drill-in.
 - **Features ↔ dir** — **auto-produced by the indexer** (`lib/indexer.ts`), never
-  hand-edited; a repo's `.phd-features.json` wins. "Dependency mind-map" button
-  turns the map into a flow.
+  hand-edited; a repo's `.phd-features.json` wins.
 - **Tasks & issues** — raise, open/closed/resolved, counts.
 - **Cloud memory** — durable per-project notes.
 - **Roadmap** — planned / in-progress / done lanes.
@@ -62,7 +59,6 @@ Verified (build green + indexed this repo + smoke-tested).
   (e.g. `app→lib ×60`) — the compression that makes a 300 GB repo graspable cheaply.
 - **Non-blocking background job** (`lib/indexJob.ts`) with phase + progress polling;
   **incremental mtime cache** in the ObjectStore (fast re-index).
-- **Auto-generated dependency mind-map** flow, regenerated each index.
 
 ## ✅ Built — mid-batch additions (2026-07-23)
 - **Custom toasts** (no native `alert`) + **animated tooltips** (`Toaster`/`Tooltip`).
@@ -105,15 +101,6 @@ Verified (indexed this repo → 24 libs with versions; custom cheatsheet saved).
   (`lib/cheatsheets.ts`) or a **version-specific custom** one.
 - MCP: `phd_set_cheatsheet` (AI writes version-specific cheatsheets),
   `phd_list_cheatsheets`; `phd_get_project` now returns `libraries` (34 MCP tools).
-
-## ✅ Built — Pass 7: Creative folder-structure visualization
-Verified (structure set + read back; build green).
-- The AI groups a project's folders into **logical zones** (UI layer, data layer,
-  API…) — each a colour, each folder a **purpose** — via `phd_set_structure`,
-  reflecting understanding (distinct from the mechanical dir bubble).
-- **Structure** tab renders it: coloured zones + folder cards with purposes + a
-  summary; a **seed-a-starter** fallback (from the feature map) before the AI runs.
-- `StructureDoc` on the project (`phd_get_project → structure`); 35 MCP tools.
 
 ## ✅ Built — Pass 8: Documentation surface
 Verified (indexed this repo → 12 .md + 50 undocumented dirs; file-read path-guarded; doc authored).
@@ -214,6 +201,18 @@ Verified (this repo's stack → the right skills; token match rejects false hits
   `recommendedSkills` array in `phd_project_context` (the AI sees it in one call).
 - `the-phd-engineer` SKILL.md gained a "Companion skills" section: this skill is
   the craft/process; the companion skill is the framework idiom; project skill wins.
+
+## Removed — Mind-map and Structure tab
+A product decision, recorded as **ADR-006** in `ARCHITECTURE.md`: the dashboard is the
+tracking source of truth for a project, not a drawing tool.
+- **Gone:** the mind-map canvas and its pages (`/flow`), the per-project Mind-maps
+  tab, the dependency map the indexer redrew after every index, and the "creative"
+  Structure tab (Pass 7) — with their REST routes and six MCP tools (74 → 68; the
+  per-pass tool counts above are the totals of their day).
+- **Kept:** the Dir bubble, the Features tab, the dependency graph the indexer
+  computes, and the icon catalogue used in notes, docs and the cloud-resource notes.
+- **Existing data is untouched:** nothing is dropped from a database that already
+  has it, and a project deleted before the removal still restores from the Bin.
 
 ### Still pending — the non-SQLite adapters
 - MongoDB / PostgreSQL / MySQL / MariaDB `DataStore` adapters + MinIO/GCS

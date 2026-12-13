@@ -1,8 +1,8 @@
 import type {
-  Project, Flow, FlowKind, Board, BoardColumn, Card, CardMove, ApiKey, ForgeCredential,
+  Project, Board, BoardColumn, Card, CardMove, ApiKey, ForgeCredential,
   ProjectItem, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
   LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet,
-  StructureDoc, ProjectDocsIndex, Doc, DriveNode, ProjectGroup, Note, TrashEntry, AppConnection,
+  ProjectDocsIndex, Doc, DriveNode, ProjectGroup, Note, TrashEntry, AppConnection,
   ClaudeSessionMark,
 } from "./types";
 import { normalizeDoc } from "@/lib/noteDoc";
@@ -52,7 +52,6 @@ export const toProject = (r: Row): Project => ({
   groupRole: (r.group_role as string) ?? null,
   groupAppRef: (r.group_app_ref as string) ?? null,
   palette: jparse<PaletteColor[]>(r.palette_json, []),
-  structure: jparse<StructureDoc | null>(r.structure_json, null),
   logoAssetId: (r.logo_asset_id as string) ?? null,
   sizeBytes: num(r.size_bytes),
   fileCount: num(r.file_count),
@@ -63,7 +62,6 @@ export const toProject = (r: Row): Project => ({
   libraries: jparse<Library[]>(r.libraries_json, []),
   docs: jparse<ProjectDocsIndex>(r.docs_json, { files: [], undocumentedDirs: [] }),
   depGraph: jparse<DepGraph | null>(r.dep_json, null),
-  depFlowId: (r.dep_flow_id as string) ?? null,
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
 export const toGroup = (r: Row): ProjectGroup => ({
@@ -107,11 +105,6 @@ export const toRoadmap = (r: Row): RoadmapItem => ({
   id: r.id as string, projectId: r.project_id as string, title: r.title as string,
   detail: (r.detail as string) ?? null, status: r.status as RoadmapItem["status"], appRef: (r.app_ref as string) ?? null,
   position: num(r.position) ?? 0, createdAt: r.created_at as string,
-});
-export const toFlow = (r: Row): Flow => ({
-  id: r.id as string, projectId: (r.project_id as string) ?? null,
-  title: r.title as string, kind: r.kind as FlowKind, scene: r.scene as string,
-  createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
 export const toBoard = (r: Row): Board => ({
   id: r.id as string, projectId: (r.project_id as string) ?? null,

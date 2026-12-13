@@ -1,7 +1,7 @@
 {
   "name": "the-phd-engineer",
   "version": "0.1.0",
-  "description": "The PhD Engineer — a Claude skill (perfectionist working protocol + Clean Code / Pragmatic Programmer reference shelf) paired with the-phd-engineer-project-dashboard. Installs an MCP server so Claude can read and build your codebase mind-maps and boards. Requires a running dashboard (local or hosted).",
+  "description": "The PhD Engineer — a Claude skill (perfectionist working protocol + Clean Code / Pragmatic Programmer reference shelf) paired with the-phd-engineer-project-dashboard. Installs an MCP server so Claude can read your projects and build their boards, docs and memory. Requires a running dashboard (local or hosted).",
   "type": "module",
   "bin": {
     "the-phd-engineer": "bin/cli.mjs"
@@ -24,7 +24,7 @@
     "databases/",
     "the-phd-engineer-project-dashboard endpoints.md"
   ],
-  "keywords": ["claude", "skill", "mcp", "mind-map", "architecture", "code-review", "clean-code", "pragmatic-programmer"],
+  "keywords": ["claude", "skill", "mcp", "project-dashboard", "architecture", "code-review", "clean-code", "pragmatic-programmer"],
   "engines": { "node": ">=18" },
   "license": "UNLICENSED",
   "private": true

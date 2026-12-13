@@ -4,15 +4,16 @@ import { nanoid } from "nanoid";
 import { SQLITE_SCHEMA, SQLITE_MIGRATIONS } from "./schema";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
-  DataStore, Project, Flow, FlowKind, Board, BoardColumn, Card, CardMove, ApiKey, ForgeCredential, Abbr,
+  DataStore, Project, Board, BoardColumn, Card, CardMove, ApiKey, ForgeCredential, Abbr,
   ProjectIndex, ProjectItem, ItemKind, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
-  LogEntry, HumanFeedback, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet, StructureDoc,
+  LogEntry, HumanFeedback, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet,
   ProjectDocsIndex, Doc, DriveNode, ProjectGroup, GroupMember, Note, TrashEntry, NoteDoc, ClaudeSessionMark,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
 import type { AppConnection, AppConnectionView } from "./types";
 import { normalizeDoc } from "@/lib/noteDoc";
-import { RestoreBlocked, explainRestoreFailure } from "./trashErrors";
+import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
+import { restorableTables, retiredFeatureOf, liveColumns, isRetiredTable } from "./rawRows";
 
 /**
  * SQLite adapter — the portable, zero-setup default backend.
@@ -52,7 +53,6 @@ const toProject = (r: Row): Project => ({
   groupRole: (r.group_role as string) ?? null,
   groupAppRef: (r.group_app_ref as string) ?? null,
   palette: jparse<PaletteColor[]>(r.palette_json, []),
-  structure: jparse<StructureDoc | null>(r.structure_json, null),
   logoAssetId: (r.logo_asset_id as string) ?? null,
   sizeBytes: (r.size_bytes as number) ?? null,
   fileCount: (r.file_count as number) ?? null,
@@ -63,7 +63,6 @@ const toProject = (r: Row): Project => ({
   libraries: jparse<Library[]>(r.libraries_json, []),
   docs: jparse<ProjectDocsIndex>(r.docs_json, { files: [], undocumentedDirs: [] }),
   depGraph: jparse<DepGraph | null>(r.dep_json, null),
-  depFlowId: (r.dep_flow_id as string) ?? null,
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
 const toGroup = (r: Row): ProjectGroup => ({
@@ -134,11 +133,6 @@ const toRoadmap = (r: Row): RoadmapItem => ({
   id: r.id as string, projectId: r.project_id as string, title: r.title as string,
   detail: (r.detail as string) ?? null, status: r.status as RoadmapItem["status"], appRef: (r.app_ref as string) ?? null,
   position: r.position as number, createdAt: r.created_at as string,
-});
-const toFlow = (r: Row): Flow => ({
-  id: r.id as string, projectId: (r.project_id as string) ?? null,
-  title: r.title as string, kind: r.kind as FlowKind, scene: r.scene as string,
-  createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
 const toBoard = (r: Row): Board => ({
   id: r.id as string, projectId: (r.project_id as string) ?? null,
@@ -334,9 +328,6 @@ export class SqliteStore implements DataStore {
           JSON.stringify(index.features), JSON.stringify(index.libraries), JSON.stringify(index.docs), JSON.stringify(index.depGraph), now(), now(), pid);
     return this.getProject(pid);
   }
-  async setProjectDepFlow(pid: string, flowId: string) {
-    this.db.prepare("UPDATE projects SET dep_flow_id=? WHERE id=?").run(flowId, pid);
-  }
   /*
     Deleting a project used to rely on ON DELETE CASCADE, which destroyed every board, card, note,
     doc, SOP step, item, roadmap entry and asset permanently — and orphaned that project's existing
@@ -352,7 +343,6 @@ export class SqliteStore implements DataStore {
       const moves = cards.flatMap((c) => this.rows("card_moves", "card_id=?", c.id));
       const snapshot: Record<string, Row[]> = {
         projects: [project], boards, board_columns: cols, cards, card_moves: moves,
-        flows: this.rows("flows", "project_id=?", pid),
         project_docs: this.rows("project_docs", "project_id=?", pid),
         project_notes: this.rows("project_notes", "project_id=?", pid),
         project_sop: this.rows("project_sop", "project_id=?", pid),
@@ -646,10 +636,21 @@ export class SqliteStore implements DataStore {
     destroying newer work to undo an older delete. A plain INSERT surfaces the collision instead,
     and restoreTrash turns it into a message the person can act on.
   */
-  private reinsert(table: string, row: Row) {
-    const cols = Object.keys(row);
+  private reinsert(table: string, row: Row, known: ReadonlySet<string>) {
+    const cols = liveColumns(row, known);
     this.db.prepare(`INSERT INTO ${table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`)
       .run(...(cols.map((c) => row[c]) as never[]));
+  }
+  /*
+    The columns `table` has in THIS database file.
+    >>> WHY ask the database and not the schema source: a row being replayed was captured under
+    whatever shape the table had THEN (a bin snapshot from before a column was retired, or a row
+    read out of an older database by a migration), and it is going into whatever shape the table
+    has NOW — which for an old file still includes the retired columns. Only the live table knows.
+  */
+  private columnsOf(table: string): Set<string> {
+    this.assertTable(table);
+    return new Set((this.db.prepare(`PRAGMA table_info(${table})`).all() as Row[]).map((r) => r.name as string));
   }
   async listTrash(limit = 200) {
     return (this.db.prepare("SELECT * FROM trash ORDER BY deleted_at DESC LIMIT ?").all(Math.min(limit, 500)) as Row[]).map(toTrash);
@@ -658,9 +659,11 @@ export class SqliteStore implements DataStore {
     const t = this.db.prepare("SELECT * FROM trash WHERE id=?").get(tid) as Row | undefined;
     if (!t) return null;
     const snap = JSON.parse(t.snapshot as string) as Record<string, Row[]>;
-    // Parents before children (a board's columns before its cards), so foreign keys resolve.
-    const order = ["projects", "boards", "board_columns", "cards", "card_moves", "flows", "project_docs", "project_notes", "project_sop", "project_items", "project_roadmap", "project_memory", "project_log", "project_assets", "drive_nodes", "app_connections"];
-    const tables = [...order.filter((t2) => snap[t2]), ...Object.keys(snap).filter((t2) => !order.includes(t2))];
+    // An entry that is ONLY a removed feature (a binned mind-map) has nowhere to go — say so,
+    // and leave it in the bin to be purged, rather than delete it and call that a restore.
+    const retired = retiredFeatureOf(snap);
+    if (retired) throw new RestoreBlocked(explainRetired(retired, t));
+    const tables = restorableTables(snap);
     /*
       >>> ALL OR NOTHING. A restore that fails halfway — the parent board was purged, or something
       newer now occupies a unique slot — used to leave a half-restored entity behind AND a 500 with
@@ -669,7 +672,10 @@ export class SqliteStore implements DataStore {
     */
     this.db.exec("BEGIN");
     try {
-      for (const table of tables) for (const row of snap[table] ?? []) this.reinsert(table, row);
+      for (const table of tables) {
+        const known = this.columnsOf(table);
+        for (const row of snap[table] ?? []) this.reinsert(table, row, known);
+      }
       this.db.prepare("DELETE FROM trash WHERE id=?").run(tid);
       this.db.exec("COMMIT");
     } catch (e) {
@@ -802,7 +808,9 @@ export class SqliteStore implements DataStore {
     from a caller, so the interpolation below is over a fixed vocabulary.
   */
   async rawTables(): Promise<string[]> {
-    return (this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as Row[]).map((r) => r.name as string);
+    // An older file still physically holds tables the app retired — they are not part of the workspace.
+    return (this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as Row[])
+      .map((r) => r.name as string).filter((name) => !isRetiredTable(name));
   }
   private assertTable(table: string) {
     if (!/^[a-z_][a-z0-9_]*$/i.test(table)) throw new Error(`refusing an unrecognised table name: ${table}`);
@@ -814,8 +822,12 @@ export class SqliteStore implements DataStore {
   }
   async rawWrite(table: string, rows: Row[]): Promise<void> {
     this.assertTable(table);
+    // >>> The source may be an OLDER database whose rows still carry retired columns
+    // (projects.dep_flow_id, …) this one was never given — naming them would fail the whole
+    // migration with "no such column". Write only what this table has.
+    const known = this.columnsOf(table);
     for (const row of rows) {
-      const cols = Object.keys(row);
+      const cols = liveColumns(row, known);
       if (!cols.length) continue;
       this.db.prepare(`INSERT OR REPLACE INTO ${table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`)
         .run(...(cols.map((c) => row[c]) as never[]));
@@ -837,7 +849,7 @@ export class SqliteStore implements DataStore {
     return toFolder(this.db.prepare("SELECT * FROM project_folders WHERE project_id=? AND path=?").get(input.projectId, input.path) as Row);
   }
   async deleteFolder(fid: string) {
-    // >>> RESTRICTION: system default folders (assets/icons/live-codebase/mind-map)
+    // >>> RESTRICTION: system default folders (assets/icons/live-codebase)
     // are permanent — never delete one, even if asked. Its assets are left intact.
     const r = this.db.prepare("SELECT path FROM project_folders WHERE id=?").get(fid) as Row | undefined;
     if (r && isDefaultFolder(r.path as string)) return;
@@ -897,10 +909,6 @@ export class SqliteStore implements DataStore {
   }
   async setProjectLogo(projectId: string, assetId: string | null) { this.db.prepare("UPDATE projects SET logo_asset_id=? WHERE id=?").run(assetId, projectId); }
   async setProjectPalette(projectId: string, palette: PaletteColor[]) { this.db.prepare("UPDATE projects SET palette_json=? WHERE id=?").run(JSON.stringify(palette), projectId); }
-  async setProjectStructure(projectId: string, structure: StructureDoc | null) {
-    this.db.prepare("UPDATE projects SET structure_json=?, updated_at=? WHERE id=?").run(structure ? JSON.stringify(structure) : null, now(), projectId);
-    return this.getProject(projectId);
-  }
 
   // ── icon configs ──
   async listIconConfig(projectId: string) {
@@ -1049,36 +1057,6 @@ export class SqliteStore implements DataStore {
         root.kind === "folder" ? `folder · ${rows.length - 1} inside` : `${files ? "file" : "item"}`, { drive_nodes: rows });
     }
     this.db.prepare("DELETE FROM drive_nodes WHERE id=?").run(nid);
-  }
-
-  // ── flows ──
-  async listFlows(projectId?: string) {
-    const rows = projectId
-      ? this.db.prepare("SELECT * FROM flows WHERE project_id=? ORDER BY updated_at DESC").all(projectId)
-      : this.db.prepare("SELECT * FROM flows ORDER BY updated_at DESC").all();
-    return (rows as Row[]).map(toFlow);
-  }
-  async getFlow(fid: string) {
-    const r = this.db.prepare("SELECT * FROM flows WHERE id=?").get(fid) as Row | undefined;
-    return r ? toFlow(r) : null;
-  }
-  async createFlow(input: { projectId?: string | null; title: string; kind: FlowKind; scene: string }) {
-    const f: Flow = { id: id(), projectId: input.projectId ?? null, title: input.title, kind: input.kind, scene: input.scene, createdAt: now(), updatedAt: now() };
-    this.db.prepare("INSERT INTO flows (id,project_id,title,kind,scene,created_at,updated_at) VALUES (?,?,?,?,?,?,?)")
-      .run(f.id, f.projectId, f.title, f.kind, f.scene, f.createdAt, f.updatedAt);
-    return f;
-  }
-  async updateFlow(fid: string, patch: Partial<Pick<Flow, "title" | "kind" | "scene">>) {
-    const cur = await this.getFlow(fid);
-    if (!cur) return null;
-    this.db.prepare("UPDATE flows SET title=?, kind=?, scene=?, updated_at=? WHERE id=?")
-      .run(patch.title ?? cur.title, patch.kind ?? cur.kind, patch.scene ?? cur.scene, now(), fid);
-    return this.getFlow(fid);
-  }
-  async deleteFlow(fid: string) {
-    const r = this.db.prepare("SELECT * FROM flows WHERE id=?").get(fid) as Row | undefined;
-    if (r) this.toTrash("flow", fid, (r.title as string) || "Mind-map", (r.project_id as string) ?? null, r.kind as string, { flows: [r] });
-    this.db.prepare("DELETE FROM flows WHERE id=?").run(fid);
   }
 
   // ── boards ──

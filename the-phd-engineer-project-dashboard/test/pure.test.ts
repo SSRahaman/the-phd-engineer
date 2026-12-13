@@ -2,16 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderMarkdown, renderRich } from "../src/lib/markdown";
 import { sanitizeHtml, sanitizeSvg } from "../src/lib/sanitize";
-import { validateScene } from "../src/lib/flow/scene";
 
 /*
   Tests for the PURE logic — no DOM, no network, no framework.
 
-  >>> WHY these three modules and not a browser suite: everything in this app was
+  >>> WHY these two modules and not a browser suite: everything in this app was
   verified by clicking through it, which flaked constantly and still let two silent bugs
   reach the user — renderMarkdown breaking every hard-wrapped paragraph, and a card move
   that failed unnoticed. The modules below are where a regression is both LIKELY (they
-  parse messy input) and EXPENSIVE (two of them are the security boundary), and they are
+  parse messy input) and EXPENSIVE (the sanitiser is the security boundary), and they are
   pure functions, so testing them costs nothing to set up.
 
   Run with `npm test`. Node strips the TypeScript itself — deliberately no test
@@ -87,28 +86,4 @@ test("sanitizeSvg: removes script and event handlers", () => {
   const svg = sanitizeSvg('<svg><script>alert(1)</script><rect onclick="bad()" fill="#f00"/></svg>');
   assert.doesNotMatch(svg, /script|onclick/i);
   assert.match(svg, /fill="#f00"/, "the drawing itself is preserved");
-});
-
-test("validateScene: accepts a real scene and keeps its fields", () => {
-  const scene = validateScene({ els: [
-    { id: "a", kind: "rect", x: 0, y: 0, w: 160, h: 90, text: "App", path: "src/app", tag: "ui" },
-    { id: "b", kind: "icon", gcp: "gcp:cloud_run", x: 200, y: 0, w: 76, h: 92 },
-    { id: "e1", kind: "arrow", from: "a", to: "b", anim: true },
-  ] });
-  assert.equal(scene.els.length, 3);
-  assert.equal(scene.els[0].path, "src/app");
-  assert.equal(scene.els[1].gcp, "gcp:cloud_run", "a real GCP code is whitelisted");
-});
-
-test("validateScene: rejects unknown kinds, bad colours and dangling arrows", () => {
-  assert.throws(() => validateScene({ els: [{ id: "x", kind: "iframe" }] }), /unknown kind/);
-  assert.throws(() => validateScene({ els: [{ id: "a", kind: "rect" }, { id: "e", kind: "arrow", from: "a", to: "nope" }] }), /does not match any element/);
-  // a colour that could smuggle markup into an SVG attribute is dropped, not kept
-  const s = validateScene({ els: [{ id: "a", kind: "rect", stroke: 'url(#x)"onload="bad()' }] });
-  assert.notEqual(s.els[0].stroke, 'url(#x)"onload="bad()');
-});
-
-test("validateScene: an invented icon code is dropped", () => {
-  const s = validateScene({ els: [{ id: "a", kind: "icon", gcp: "gcp:not_a_real_product" }] });
-  assert.equal(s.els[0].gcp, undefined, "only codes in the shipped catalogue survive");
 });

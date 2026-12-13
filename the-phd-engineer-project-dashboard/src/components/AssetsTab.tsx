@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Upload, FolderPlus, Folder, Trash2, ImageIcon, Star, Plus, Search, X, Palette as PaletteIcon, Lock, Waypoints } from "lucide-react";
+import { Upload, FolderPlus, Folder, Trash2, ImageIcon, Star, Plus, Search, X, Palette as PaletteIcon, Lock } from "lucide-react";
 import { isDefaultFolder } from "@/lib/store/defaults";
 import { toast } from "./Toaster";
 import { Dropdown } from "./Dropdown";
@@ -92,7 +92,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette: palette0,
               onClick={() => setFolder(f.path)}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => { e.preventDefault(); const aid = e.dataTransfer.getData("assetId"); if (aid) moveToFolder(aid, f.path); }}>
-              {f.path === "mind-map" ? <Waypoints size={14} /> : sys ? <Lock size={13} /> : <Folder size={14} />} {f.path}
+              {sys ? <Lock size={13} /> : <Folder size={14} />} {f.path}
             </button>
           );
         })}

@@ -1,18 +1,20 @@
-# Google Cloud product icons — the mind-map catalog
+# Google Cloud product icons — the catalog
 
-Google's OFFICIAL product artwork, bundled with the dashboard. Use a code in a scene:
+Google's OFFICIAL product artwork, bundled with the dashboard. A product is named by
+its code everywhere — in the cloud-resources notes (`phd_resource_doc`) and as an
+icon in a note or doc:
 
-```json
-{"kind":"icon","gcp":"gcp:cloud_run","text":"Checkout API","w":72,"h":88}
+```markdown
+![Cloud Run](/api/gcp-icons/gcp:cloud_run) **Cloud Run**
 ```
 
 **The code is the identity.** Codes + names are generated from Google's own product
-names and ship inside the package, so they are **the same on every install** — a map
-drawn on one machine renders identically on another. An owner may replace an icon's
+names and ship inside the package, so they are **the same on every install** — a note
+written on one machine renders identically on another. An owner may replace an icon's
 ARTWORK (if Google rebrands) and every existing use updates automatically; the code
 and name never change, and icons cannot be renamed.
 
-Also available live: `phd_flow_icons` (MCP) or `GET /api/flow/icons`.
+Also available live: `phd_resources` (MCP) or `GET /api/resources`.
 
 225 icons — 19 current ("unique" set, the modern multi-colour marks) + 206 legacy.
 Prefer a `unique`-set icon when both exist for a product.

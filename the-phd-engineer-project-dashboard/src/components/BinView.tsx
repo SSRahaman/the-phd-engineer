@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Trash2, RotateCcw, KanbanSquare, Waypoints, FileText, NotebookPen, ClipboardList, ListTodo, Map as MapIcon, Loader2, Columns3, FolderGit2, Paperclip, HardDrive, Link2 } from "lucide-react";
+import { Trash2, RotateCcw, KanbanSquare, FileText, NotebookPen, ClipboardList, ListTodo, Map as MapIcon, Loader2, Columns3, FolderGit2, Paperclip, HardDrive, Link2 } from "lucide-react";
 import { toast } from "./Toaster";
 import { ConfirmButton } from "./ConfirmButton";
 import { fmtTs } from "@/lib/fmt";
@@ -18,9 +18,11 @@ interface Entry {
   label: string; origin: string | null; deletedBy: string; deletedAt: string;
 }
 
+// A kind not listed here (an entry binned by a feature that has since been removed) still shows,
+// with the generic bin icon — it must stay visible so it can be deleted for good.
 const ICON: Record<string, typeof Trash2> = {
   card: KanbanSquare, board: KanbanSquare, column: Columns3, project: FolderGit2,
-  flow: Waypoints, doc: FileText, note: NotebookPen, sop: ClipboardList,
+  doc: FileText, note: NotebookPen, sop: ClipboardList,
   item: ListTodo, roadmap: MapIcon, asset: Paperclip, drive: HardDrive, connection: Link2,
 };
 
