@@ -1,0 +1,19 @@
+import { publicOrigin } from "@/lib/runtime";
+import { attempts, countAttempt, retryAfter } from "@/lib/auth/audit";
+import { clientIp } from "@/lib/auth/http";
+import { oauthJson, preflight, readParams } from "@/lib/auth/oauthHttp";
+import { startDeviceFlow } from "@/lib/auth/oauthServer";
+
+/** `phd login` starts here (RFC 8628): returns the code to show and the address to open. */
+const WINDOW = 3600;
+
+export const OPTIONS = preflight;
+
+export async function POST(req: Request) {
+  const ip = clientIp(req);
+  const key = `devflow:${ip ?? "?"}`;
+  if ((await attempts(key, WINDOW)) >= 30) return oauthJson({ error: "slow_down", error_description: "too many sign-in attempts from this address" }, 429, { "retry-after": String(retryAfter(WINDOW)) });
+  await countAttempt(key, WINDOW);
+  const p = await readParams(req);
+  return oauthJson(await startDeviceFlow({ clientName: p.client_name, scope: p.scope, origin: publicOrigin(req), ip }));
+}

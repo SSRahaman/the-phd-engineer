@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { authRequired, publicOrigin } from "@/lib/runtime";
 import { authenticateRequest } from "@/lib/auth/authenticate";
 import { PRINCIPAL_HEADER, hasScope, signPrincipal } from "@/lib/auth/principal";
-import { csrfOk, isPublicPath, isSafeMethod, maxBodyFor, requiredScope } from "@/lib/auth/policy";
+import { csrfOk, isOpenPreflight, isPublicPath, isSafeMethod, maxBodyFor, requiredScope } from "@/lib/auth/policy";
 
 /**
  * The one gate in front of EVERY request (pages and API).
@@ -57,7 +57,7 @@ export default async function proxy(req: NextRequest) {
   headers.delete(PRINCIPAL_HEADER);
   const pass = () => NextResponse.next({ request: { headers } });
 
-  if (!authRequired() || isPublicPath(pathname)) return pass();
+  if (!authRequired() || isPublicPath(pathname) || isOpenPreflight(pathname, req.method)) return pass();
 
   const origin = publicOrigin(req);
   const auth = await authenticateRequest(req);

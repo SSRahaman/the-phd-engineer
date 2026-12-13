@@ -1,7 +1,7 @@
 import "server-only";
-import { verifyToken } from "./apiKeys";
 import { authRequired } from "./runtime";
-import { hasScope, localPrincipal, readPrincipal, expandScopes, type Principal, type Scope } from "./auth/principal";
+import { bearerOf, principalForToken } from "./auth/authenticate";
+import { hasScope, localPrincipal, readPrincipal, type Principal, type Scope } from "./auth/principal";
 
 /**
  * Shared Route-Handler helpers.
@@ -51,9 +51,12 @@ export async function guard(req: Request, need: Scope = "write"): Promise<Respon
     if (!hasScope(p, need)) return json({ error: `forbidden — this needs the "${need}" permission`, code: "forbidden" }, 403);
     return null;
   }
-  if (req.headers.get("sec-fetch-site") === "same-origin") return null;
-  if (await verifyToken(req.headers.get("authorization"))) return null;
-  return fail("unauthorized — create an access token in the dashboard (Access → Tokens) and send it as 'Authorization: Bearer <key>'", 401);
+  if (req.headers.get("sec-fetch-site") === "same-origin" && !req.headers.get("authorization")) return null;
+  const raw = bearerOf(req.headers.get("authorization"));
+  const p = raw ? await principalForToken(raw) : null;
+  if (!p) return fail("unauthorized — run `phd login`, or create a token in the dashboard (Access) and send it as 'Authorization: Bearer <token>'", 401);
+  if (!hasScope(p, need)) return json({ error: `forbidden — this needs the "${need}" permission`, code: "forbidden" }, 403);
+  return null;
 }
 
 /**
@@ -65,21 +68,36 @@ export async function guard(req: Request, need: Scope = "write"): Promise<Respon
  */
 export async function principalOf(req: Request): Promise<Principal | null> {
   if (authRequired()) return readPrincipal(req);
-  if (req.headers.get("sec-fetch-site") !== "same-origin" && (await verifyToken(req.headers.get("authorization")))) {
-    return { kind: "token", userId: null, name: "API key", email: null, role: null, scopes: expandScopes(["write"]), tokenId: null, deviceId: null };
-  }
-  return localPrincipal();
+  const raw = bearerOf(req.headers.get("authorization"));
+  if (raw) return principalForToken(raw);
+  return req.headers.get("sec-fetch-site") === "same-origin" ? localPrincipal() : null;
 }
 
 /**
- * Gate for a route that only works when the server runs ON the user's machine (it reads a project
- * folder, runs git / bench, lists ports, opens a native file dialog, reads ~/.claude).
- * Returns null in local mode; in hosted mode a 409 the UI and the CLI can branch on.
- *
- * >>> WHY 409 + a code instead of 404: the feature exists — it is just on the wrong side of the
- * network. The answer has to say where it DOES work (the device agent), or the user is left
- * staring at a button that "does nothing".
+ * Authorise AND identify in one call — for handlers that need to know who is asking.
+ * Returns the principal, or the Response to send back.
  */
+export async function caller(req: Request, need: Scope = "write"): Promise<Principal | Response> {
+  const denied = await guard(req, need);
+  if (denied) return denied;
+  const p = await principalOf(req);
+  return p ?? fail("unauthorized", 401);
+}
+
+/**
+ * For the Access portal: the caller must be a PERSON at the dashboard, never a token.
+ *
+ * >>> RULE: tokens cannot mint tokens, approve a device, grant an OAuth consent, or change who
+ * has access. If a leaked API key could create another key, revoking the leaked one would not end
+ * the incident. Every `/api/access/*` mutation goes through this.
+ */
+export async function person(req: Request, need: Scope = "write"): Promise<Principal | Response> {
+  const p = await caller(req, need);
+  if (p instanceof Response) return p;
+  if (p.kind === "token") return json({ error: "this needs a person signed in at the dashboard — a token cannot manage access", code: "person_required" }, 403);
+  return p;
+}
+
 /**
  * Who is acting, in the two-word vocabulary the history uses: "ai" for anything that presents a
  * token (Claude over MCP, the CLI, a hook) and "you" for a person signed in at the dashboard.

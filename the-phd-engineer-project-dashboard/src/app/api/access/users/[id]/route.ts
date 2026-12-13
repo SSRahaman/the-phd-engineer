@@ -1,0 +1,69 @@
+import { BodyError, fail, json, person, readJson } from "@/lib/api";
+import { publish } from "@/lib/live";
+import { audit } from "@/lib/auth/audit";
+import { evictAllCredentials } from "@/lib/auth/credentialCache";
+import { endAllSessions } from "@/lib/auth/sessions";
+import { revokeTokensWhere } from "@/lib/auth/tokens";
+import { activeOwnerCount, cleanName, deleteUser, getUser, patchUser, publicUser, type UserDoc } from "@/lib/auth/users";
+
+/**
+ * Change or remove a person (admin).
+ *
+ * >>> RULE: the last active owner cannot be demoted, disabled or removed. Without an owner nobody
+ * could invite, promote or repair access again — and there is no way in from outside the app.
+ * >>> Disabling or removing someone ends their sessions and revokes their tokens in the same
+ * request: "turned off" must mean every door, not only the login form.
+ */
+async function lastOwner(id: string): Promise<boolean> {
+  const u = await getUser(id);
+  return Boolean(u && u.role === "owner" && !u.disabled && (await activeOwnerCount()) <= 1);
+}
+
+export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const p = await person(req, "admin");
+  if (p instanceof Response) return p;
+  const { id } = await ctx.params;
+  const user = await getUser(id);
+  if (!user) return fail("no such person", 404);
+  try {
+    const body = await readJson<{ role?: unknown; disabled?: unknown; name?: unknown }>(req);
+    const patch: Partial<UserDoc> = {};
+    if (body.role === "owner" || body.role === "member") patch.role = body.role;
+    if (typeof body.disabled === "boolean") patch.disabled = body.disabled;
+    if (typeof body.name === "string" && cleanName(body.name)) patch.name = cleanName(body.name);
+    if (!Object.keys(patch).length) return fail("nothing to change");
+
+    const losesOwner = (patch.role === "member" && user.role === "owner") || (patch.disabled === true && !user.disabled);
+    if (losesOwner && (await lastOwner(id))) return fail("this is the only owner — make someone else an owner first", 409);
+
+    await patchUser(id, patch);
+    if (patch.disabled === true) {
+      await endAllSessions(id);
+      await revokeTokensWhere("userId", id);
+    }
+    evictAllCredentials(); // their role/name is baked into cached principals
+    const what = Object.entries(patch).map(([k, v]) => `${k} → ${v}`).join(", ");
+    audit("user.update", { actor: p.name, userId: p.userId, detail: `${user.email}: ${what}` });
+    publish({ area: "access", action: "update", projectId: null, entityId: id, by: p.name });
+    return json({ user: publicUser({ ...user, ...patch }) });
+  } catch (e) {
+    if (e instanceof BodyError) return fail(e.message, e.status);
+    throw e;
+  }
+}
+
+export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const p = await person(req, "admin");
+  if (p instanceof Response) return p;
+  const { id } = await ctx.params;
+  const user = await getUser(id);
+  if (!user) return fail("no such person", 404);
+  if (await lastOwner(id)) return fail("this is the only owner — make someone else an owner first", 409);
+  await endAllSessions(id);
+  await revokeTokensWhere("userId", id);
+  await deleteUser(id);
+  evictAllCredentials();
+  audit("user.delete", { actor: p.name, userId: p.userId, detail: user.email });
+  publish({ area: "access", action: "delete", projectId: null, entityId: id, by: p.name });
+  return json({ ok: true });
+}

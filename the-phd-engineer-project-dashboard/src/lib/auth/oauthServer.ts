@@ -1,0 +1,408 @@
+import "server-only";
+import { getDocStore } from "../store";
+import type { DocRow } from "../store/docs";
+import { DEVICE_CODES, OAUTH_CLIENTS, OAUTH_CODES, TOKENS } from "../store/collections";
+import { audit } from "./audit";
+import { newUserCode, normalizeUserCode, pkceChallenge, publicId, randomHex, safeEqual, sha256hex } from "./crypto";
+import type { Principal, Scope } from "./principal";
+import {
+  ACCESS_TOKEN_MS, DEVICE_TOKEN_MS, REFRESH_TOKEN_MS, capScopes, findTokenByRaw, mintToken, revokeToken, revokeTokensWhere, scopesOf,
+  tokenUsable, type TokenDoc,
+} from "./tokens";
+import { getUser, scopesForRole } from "./users";
+
+/**
+ * The OAuth 2.1 authorization server — how a PROGRAM gets a token without anyone copying one.
+ *
+ * Two clients use it:
+ *   - an MCP client (Claude Code, Claude on the web): discovers this server from
+ *     `/.well-known/*`, registers itself (RFC 7591), sends the person to `/oauth/authorize`,
+ *     and trades the code (+ PKCE) for an access + refresh token.
+ *   - the `phd` CLI: the device flow (RFC 8628) — it shows a short code, the person approves it
+ *     at `/activate` in a browser they are already signed in to, and the CLI's poll returns a
+ *     device token.
+ *
+ * >>> Every client is PUBLIC (no client secret): a CLI or a desktop app cannot keep one. What
+ * protects the code exchange is PKCE (S256, required) and exact redirect-URI matching.
+ * >>> RULE: nothing here trusts a client's description of itself. `client_name` is shown to the
+ * person as a claim ("… says it is …") next to the redirect host, which is the fact.
+ * >>> RULE: codes, device codes and refresh tokens are single-use, and the single use is enforced
+ * with the store's atomic `increment`, not read-then-write — two simultaneous redemptions cannot
+ * both succeed.
+ */
+
+export const OAUTH_SCOPES: readonly Scope[] = ["read", "write"];
+const CODE_TTL_MS = 120_000;
+const DEVICE_TTL_SEC = 900;
+const DEVICE_INTERVAL_SEC = 5;
+
+/* ── clients ──────────────────────────────────────────────────────────────────────────── */
+
+export interface OAuthClientDoc {
+  name: string;
+  redirectUris: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  createdIp: string | null;
+}
+export type OAuthClient = DocRow<OAuthClientDoc>;
+
+function isLoopback(u: URL): boolean {
+  return u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+}
+
+/**
+ * Why a redirect URI is refused, or null when it is acceptable.
+ * >>> https anywhere, or plain http ONLY to this machine's loopback (a CLI's temporary listener).
+ * Anything else would deliver the authorization code over a channel someone else can read.
+ */
+export function redirectUriProblem(uri: string): string | null {
+  let u: URL;
+  try { u = new URL(uri); } catch { return "not a URL"; }
+  if (u.hash) return "must not contain a fragment";
+  if (u.username || u.password) return "must not contain credentials";
+  if (u.protocol === "https:") return null;
+  if (u.protocol === "http:" && isLoopback(u)) return null;
+  return "must be https, or http on localhost / 127.0.0.1";
+}
+
+/**
+ * Is `uri` one this client registered?
+ * >>> Exact string match — except the PORT of a loopback redirect, which a native app picks at
+ * run time (RFC 8252 §7.3). Path, host and scheme must still match.
+ */
+export function redirectAllowed(client: Pick<OAuthClientDoc, "redirectUris">, uri: string): boolean {
+  if (client.redirectUris.includes(uri)) return true;
+  let given: URL;
+  try { given = new URL(uri); } catch { return false; }
+  if (given.protocol !== "http:" || !isLoopback(given) || given.hash) return false;
+  return client.redirectUris.some((r) => {
+    try {
+      const reg = new URL(r);
+      return reg.protocol === "http:" && isLoopback(reg) && reg.hostname === given.hostname && reg.pathname === given.pathname && reg.search === given.search;
+    } catch { return false; }
+  });
+}
+
+export async function registerClient(input: { name?: unknown; redirectUris?: unknown; ip: string | null }): Promise<{ client: OAuthClient } | { error: string; description: string }> {
+  const uris = Array.isArray(input.redirectUris) ? input.redirectUris.filter((u): u is string => typeof u === "string") : [];
+  if (!uris.length || uris.length > 10) return { error: "invalid_redirect_uri", description: "redirect_uris must list 1 to 10 URIs" };
+  for (const u of uris) {
+    const why = u.length > 2000 ? "too long" : redirectUriProblem(u);
+    if (why) return { error: "invalid_redirect_uri", description: `${u.slice(0, 200)}: ${why}` };
+  }
+  const name = (typeof input.name === "string" ? input.name : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || "Unnamed app";
+  const doc: OAuthClientDoc = { name, redirectUris: uris, createdAt: new Date().toISOString(), lastUsedAt: null, createdIp: input.ip };
+  const id = publicId("phdc_", 20);
+  await (await getDocStore()).set(OAUTH_CLIENTS, id, { ...doc });
+  return { client: { ...doc, id } };
+}
+
+export async function getClient(id: string): Promise<OAuthClient | null> {
+  if (!/^phdc_[a-z0-9]{8,40}$/.test(id)) return null;
+  return (await getDocStore()).get<OAuthClientDoc>(OAUTH_CLIENTS, id);
+}
+
+/** "read write" (or a list) → the scopes this server issues. Unknown words are dropped; nothing asked = read + write. */
+export function parseScope(scope: unknown): Scope[] {
+  const words = (typeof scope === "string" ? scope : "").split(/[\s,]+/).filter(Boolean);
+  const asked = OAUTH_SCOPES.filter((s) => words.includes(s));
+  if (!asked.length) return ["read", "write"];
+  return asked.includes("write") ? ["read", "write"] : ["read"];
+}
+
+/* ── authorization code + PKCE ────────────────────────────────────────────────────────── */
+
+export interface AuthorizeRequest {
+  clientId: string;
+  clientName: string;
+  redirectUri: string;
+  /** what the consent page shows as the fact about where the code goes */
+  redirectHost: string;
+  scope: Scope[];
+  state: string | null;
+  challenge: string;
+  resource: string | null;
+}
+
+export type AuthorizeCheck =
+  | { ok: true; request: AuthorizeRequest }
+  /** `redirect` set → send the browser there (the error belongs to the client). Unset → show `message` to the person and go nowhere. */
+  | { ok: false; message: string; redirect?: string };
+
+function withParams(uri: string, params: Record<string, string | null>): string {
+  const u = new URL(uri);
+  for (const [k, v] of Object.entries(params)) if (v !== null) u.searchParams.set(k, v);
+  return u.toString();
+}
+
+/**
+ * Validate the query of `/oauth/authorize`.
+ * >>> RULE (RFC 6749 §4.1.2.1): when the client id or the redirect URI is wrong, the person is
+ * shown an error and NOT redirected — sending them (and an error) to an unverified address is
+ * exactly what an attacker registering a look-alike client wants.
+ */
+export async function readAuthorizeRequest(q: Record<string, string | undefined>): Promise<AuthorizeCheck> {
+  const client = q.client_id ? await getClient(q.client_id) : null;
+  if (!client) return { ok: false, message: "This app is not registered with this dashboard. Start the connection again from the app." };
+  const redirectUri = q.redirect_uri ?? (client.redirectUris.length === 1 ? client.redirectUris[0] : "");
+  if (!redirectUri || !redirectAllowed(client, redirectUri)) {
+    return { ok: false, message: "The app asked to be sent somewhere it did not register. Nothing was shared." };
+  }
+  const state = q.state ? q.state.slice(0, 2000) : null;
+  const back = (error: string, description: string): AuthorizeCheck => ({ ok: false, message: description, redirect: withParams(redirectUri, { error, error_description: description, state }) });
+  if (q.response_type !== "code") return back("unsupported_response_type", "Only the authorization-code flow is supported.");
+  if (!q.code_challenge || (q.code_challenge_method ?? "plain") !== "S256") return back("invalid_request", "PKCE with S256 is required.");
+  if (!/^[A-Za-z0-9._~-]{43,128}$/.test(q.code_challenge)) return back("invalid_request", "The PKCE challenge is malformed.");
+  return {
+    ok: true,
+    request: {
+      clientId: client.id, clientName: client.name, redirectUri, redirectHost: new URL(redirectUri).host,
+      scope: parseScope(q.scope), state, challenge: q.code_challenge, resource: q.resource ? q.resource.slice(0, 500) : null,
+    },
+  };
+}
+
+interface CodeDoc {
+  clientId: string; userId: string | null; redirectUri: string; scope: string; challenge: string; resource: string | null;
+  createdAt: string; expiresAt: string; expireAt: string; uses: number; family: string | null;
+}
+
+/** The person answered the consent screen. Returns where to send the browser. */
+export async function decideAuthorize(request: AuthorizeRequest, who: Principal, approve: boolean): Promise<string> {
+  if (!approve) return withParams(request.redirectUri, { error: "access_denied", error_description: "The request was declined.", state: request.state });
+  const code = randomHex(32);
+  const now = Date.now();
+  const expires = new Date(now + CODE_TTL_MS).toISOString();
+  const doc: CodeDoc = {
+    clientId: request.clientId, userId: who.userId, redirectUri: request.redirectUri,
+    scope: capScopes(request.scope, who.scopes).join(" "), challenge: request.challenge, resource: request.resource,
+    createdAt: new Date(now).toISOString(), expiresAt: expires, expireAt: new Date(now + 3_600_000).toISOString(), uses: 0, family: null,
+  };
+  await (await getDocStore()).set(OAUTH_CODES, sha256hex(code), { ...doc });
+  audit("oauth.consent", { actor: who.name, userId: who.userId, detail: `${request.clientName} → ${request.redirectHost} (${doc.scope})` });
+  return withParams(request.redirectUri, { code, state: request.state });
+}
+
+/* ── token endpoint ───────────────────────────────────────────────────────────────────── */
+
+export type TokenResult = { status: 200; body: Record<string, unknown> } | { status: 400; body: { error: string; error_description?: string } };
+
+const oauthError = (error: string, error_description?: string): TokenResult => ({ status: 400, body: error_description ? { error, error_description } : { error } });
+
+/** The person a grant acts for must still exist and be allowed in; returns the scopes they may delegate. */
+async function holderScopes(userId: string | null): Promise<Scope[] | null> {
+  if (!userId) return ["read", "write"]; // an open local dashboard has no users
+  const u = await getUser(userId);
+  return u && !u.disabled ? scopesForRole(u.role) : null;
+}
+
+async function issuePair(a: { clientId: string; clientName: string; userId: string | null; scopes: Scope[]; family: string }): Promise<Record<string, unknown>> {
+  const access = await mintToken({ kind: "oauth_access", name: a.clientName, userId: a.userId, scopes: a.scopes, clientId: a.clientId, family: a.family, ttlMs: ACCESS_TOKEN_MS });
+  const refresh = await mintToken({ kind: "oauth_refresh", name: a.clientName, userId: a.userId, scopes: a.scopes, clientId: a.clientId, family: a.family, ttlMs: REFRESH_TOKEN_MS });
+  (await getDocStore()).patch(OAUTH_CLIENTS, a.clientId, { lastUsedAt: new Date().toISOString() }).catch(() => {});
+  return { access_token: access.raw, token_type: "Bearer", expires_in: Math.floor(ACCESS_TOKEN_MS / 1000), refresh_token: refresh.raw, scope: a.scopes.join(" ") };
+}
+
+async function grantCode(p: Record<string, string>): Promise<TokenResult> {
+  const docs = await getDocStore();
+  const id = p.code ? sha256hex(p.code) : "";
+  const code = id ? await docs.get<CodeDoc>(OAUTH_CODES, id) : null;
+  if (!code) return oauthError("invalid_grant", "unknown authorization code");
+  // Single use, atomically. A second redemption means the code leaked: everything the first one
+  // produced is revoked (RFC 6749 §4.1.2), so the thief and the victim both end up with nothing.
+  const uses = await docs.increment(OAUTH_CODES, id, "uses", 1);
+  if (uses > 1) {
+    const again = await docs.get<CodeDoc>(OAUTH_CODES, id);
+    if (again?.family) await revokeTokensWhere("family", again.family);
+    return oauthError("invalid_grant", "authorization code already used");
+  }
+  if (code.expiresAt <= new Date().toISOString()) return oauthError("invalid_grant", "authorization code expired");
+  if (!p.client_id || p.client_id !== code.clientId) return oauthError("invalid_grant", "client mismatch");
+  if (!p.redirect_uri || p.redirect_uri !== code.redirectUri) return oauthError("invalid_grant", "redirect_uri mismatch");
+  if (!p.code_verifier || !/^[A-Za-z0-9._~-]{43,128}$/.test(p.code_verifier) || !safeEqual(pkceChallenge(p.code_verifier), code.challenge)) {
+    return oauthError("invalid_grant", "PKCE verification failed");
+  }
+  const client = await getClient(code.clientId);
+  const holder = await holderScopes(code.userId);
+  if (!client || !holder) return oauthError("invalid_grant", "the grant is no longer valid");
+  const family = publicId("fam_", 16);
+  await docs.patch(OAUTH_CODES, id, { family });
+  const scopes = capScopes(code.scope.split(" "), holder);
+  return { status: 200, body: await issuePair({ clientId: client.id, clientName: client.name, userId: code.userId, scopes, family }) };
+}
+
+async function grantRefresh(p: Record<string, string>): Promise<TokenResult> {
+  const docs = await getDocStore();
+  const t = p.refresh_token ? await findTokenByRaw(p.refresh_token) : null;
+  if (!t || t.kind !== "oauth_refresh" || !t.clientId || !t.family) return oauthError("invalid_grant", "unknown refresh token");
+  if (p.client_id && p.client_id !== t.clientId) return oauthError("invalid_grant", "client mismatch");
+  // Rotation with re-use detection: each refresh token works once. `increment` makes "once"
+  // atomic; a second presentation — by anyone — means two parties hold the same token, so the
+  // whole family is revoked and the real client simply signs in again.
+  const uses = await docs.increment(TOKENS, t.id, "uses", 1);
+  if (uses > 1 || t.rotated) {
+    await revokeTokensWhere("family", t.family);
+    audit("oauth.refresh_reuse", { userId: t.userId, detail: `${t.name}: a used refresh token was presented again — the grant was revoked` });
+    return oauthError("invalid_grant", "refresh token already used");
+  }
+  if (!tokenUsable(t)) return oauthError("invalid_grant", "refresh token expired or revoked");
+  const client = await getClient(t.clientId);
+  const holder = await holderScopes(t.userId);
+  if (!client || !holder) {
+    await revokeTokensWhere("family", t.family);
+    return oauthError("invalid_grant", "the grant is no longer valid");
+  }
+  await revokeToken(t, { rotated: true });
+  // The previous access token of this family dies with the refresh token that came with it.
+  await revokeTokensWhere("family", t.family, (x) => x.kind === "oauth_access");
+  let scopes = capScopes(scopesOf(t), holder);
+  if (p.scope) scopes = capScopes(parseScope(p.scope), scopes); // a refresh may narrow, never widen
+  return { status: 200, body: await issuePair({ clientId: client.id, clientName: client.name, userId: t.userId, scopes, family: t.family }) };
+}
+
+/* ── device flow (the CLI) ────────────────────────────────────────────────────────────── */
+
+interface DeviceCodeDoc {
+  userCode: string;
+  clientName: string;
+  scope: string;
+  status: "pending" | "approved" | "denied";
+  userId: string | null;
+  /** what the approver named this device; falls back to clientName */
+  deviceName: string | null;
+  approved: boolean;
+  createdAt: string;
+  expiresAt: string;
+  expireAt: string;
+  lastPollAt: string | null;
+  ip: string | null;
+  redeemed: number;
+}
+
+export async function startDeviceFlow(input: { clientName?: unknown; scope?: unknown; origin: string; ip: string | null }): Promise<Record<string, unknown>> {
+  const docs = await getDocStore();
+  const deviceCode = randomHex(32);
+  let userCode = newUserCode();
+  for (let i = 0; i < 5; i++) {
+    const clash = await docs.query(DEVICE_CODES, { where: [["userCode", "==", userCode]], limit: 1 });
+    if (!clash.length) break;
+    userCode = newUserCode();
+  }
+  const now = Date.now();
+  const expires = new Date(now + DEVICE_TTL_SEC * 1000).toISOString();
+  const doc: DeviceCodeDoc = {
+    userCode,
+    clientName: (typeof input.clientName === "string" ? input.clientName : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || "phd CLI",
+    scope: parseScope(input.scope).join(" "),
+    status: "pending", userId: null, deviceName: null, approved: false,
+    createdAt: new Date(now).toISOString(), expiresAt: expires, expireAt: new Date(now + 3_600_000).toISOString(), lastPollAt: null, ip: input.ip, redeemed: 0,
+  };
+  await docs.set(DEVICE_CODES, sha256hex(deviceCode), { ...doc });
+  return {
+    device_code: deviceCode, user_code: userCode,
+    verification_uri: `${input.origin}/activate`,
+    verification_uri_complete: `${input.origin}/activate?code=${encodeURIComponent(userCode)}`,
+    expires_in: DEVICE_TTL_SEC, interval: DEVICE_INTERVAL_SEC,
+  };
+}
+
+export interface DeviceRequestView { userCode: string; clientName: string; scope: Scope[]; createdAt: string; ip: string | null }
+
+async function pendingByUserCode(input: string): Promise<DocRow<DeviceCodeDoc> | null> {
+  const userCode = normalizeUserCode(input);
+  if (!userCode) return null;
+  const rows = await (await getDocStore()).query<DeviceCodeDoc>(DEVICE_CODES, { where: [["userCode", "==", userCode]], limit: 5 });
+  const now = new Date().toISOString();
+  return rows.find((r) => r.status === "pending" && r.expiresAt > now) ?? null;
+}
+
+/** What the /activate page shows before the person decides. null = no such (live) code. */
+export async function describeDeviceRequest(userCode: string): Promise<DeviceRequestView | null> {
+  const r = await pendingByUserCode(userCode);
+  return r ? { userCode: r.userCode, clientName: r.clientName, scope: parseScope(r.scope), createdAt: r.createdAt, ip: r.ip } : null;
+}
+
+export async function decideDevice(userCode: string, who: Principal, approve: boolean, name?: unknown): Promise<boolean> {
+  const r = await pendingByUserCode(userCode);
+  if (!r) return false;
+  const deviceName = (typeof name === "string" ? name : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || null;
+  await (await getDocStore()).patch(DEVICE_CODES, r.id, { status: approve ? "approved" : "denied", approved: approve, userId: who.userId, deviceName });
+  audit(approve ? "device.approve" : "device.deny", { actor: who.name, userId: who.userId, detail: deviceName || r.clientName });
+  return true;
+}
+
+async function grantDevice(p: Record<string, string>): Promise<TokenResult> {
+  const docs = await getDocStore();
+  const id = p.device_code ? sha256hex(p.device_code) : "";
+  const r = id ? await docs.get<DeviceCodeDoc>(DEVICE_CODES, id) : null;
+  if (!r) return oauthError("invalid_grant", "unknown device code");
+  const now = Date.now();
+  if (r.expiresAt <= new Date(now).toISOString()) return oauthError("expired_token", "the code expired — run `phd login` again");
+  if (r.status === "denied") { await docs.delete(DEVICE_CODES, id); return oauthError("access_denied", "the request was declined"); }
+  if (r.status !== "approved") {
+    // RFC 8628 §3.5: a client polling faster than `interval` is told to slow down. One second of
+    // grace, so ordinary timer jitter is not punished.
+    const tooFast = r.lastPollAt !== null && now - Date.parse(r.lastPollAt) < (DEVICE_INTERVAL_SEC - 1) * 1000;
+    await docs.patch(DEVICE_CODES, id, { lastPollAt: new Date(now).toISOString() });
+    return oauthError(tooFast ? "slow_down" : "authorization_pending");
+  }
+  if ((await docs.increment(DEVICE_CODES, id, "redeemed", 1)) > 1) return oauthError("invalid_grant", "device code already used");
+  const holder = await holderScopes(r.userId);
+  if (!holder) { await docs.delete(DEVICE_CODES, id); return oauthError("access_denied", "the approving account is no longer active"); }
+  const scopes = capScopes(parseScope(r.scope), holder);
+  const { raw } = await mintToken({ kind: "device", name: r.deviceName || r.clientName, userId: r.userId, scopes, ttlMs: DEVICE_TOKEN_MS });
+  await docs.delete(DEVICE_CODES, id);
+  return { status: 200, body: { access_token: raw, token_type: "Bearer", expires_in: Math.floor(DEVICE_TOKEN_MS / 1000), scope: scopes.join(" ") } };
+}
+
+export async function grantToken(p: Record<string, string>): Promise<TokenResult> {
+  switch (p.grant_type) {
+    case "authorization_code": return grantCode(p);
+    case "refresh_token": return grantRefresh(p);
+    case "urn:ietf:params:oauth:grant-type:device_code": return grantDevice(p);
+    default: return oauthError("unsupported_grant_type");
+  }
+}
+
+/** RFC 7009. Revoking a refresh token ends its whole grant; an unknown token is not an error. */
+export async function revokePresented(raw: string): Promise<void> {
+  const t = await findTokenByRaw(raw);
+  if (!t || t.kind === "api") return; // API keys are managed by a person in the Access page, not by whoever holds one
+  if (t.family) await revokeTokensWhere("family", t.family);
+  else await revokeToken(t);
+}
+
+/* ── the Access page: apps connected by OAuth ─────────────────────────────────────────── */
+
+export interface ConnectedClient { clientId: string; name: string; redirectHosts: string[]; createdAt: string; lastUsedAt: string | null; tokens: number; userIds: string[] }
+
+/** OAuth clients that currently hold a live grant — `userId` set → only that person's. */
+export async function listConnectedClients(filter: { userId?: string | null; all?: boolean }): Promise<ConnectedClient[]> {
+  const docs = await getDocStore();
+  const rows = filter.all
+    ? await docs.query<TokenDoc>(TOKENS, { where: [["kind", "==", "oauth_refresh"]], limit: 2000 })
+    : await docs.query<TokenDoc>(TOKENS, { where: [["userId", "==", filter.userId ?? null], ["kind", "==", "oauth_refresh"]], limit: 1000 });
+  const now = new Date().toISOString();
+  const by = new Map<string, { tokens: number; users: Set<string> }>();
+  for (const t of rows) {
+    if (!t.clientId || !tokenUsable(t, now)) continue;
+    const e = by.get(t.clientId) ?? { tokens: 0, users: new Set<string>() };
+    e.tokens++;
+    if (t.userId) e.users.add(t.userId);
+    by.set(t.clientId, e);
+  }
+  const out: ConnectedClient[] = [];
+  for (const [clientId, e] of by) {
+    const c = await getClient(clientId);
+    if (!c) continue;
+    const hosts = [...new Set(c.redirectUris.map((u) => { try { return new URL(u).host; } catch { return ""; } }).filter(Boolean))];
+    out.push({ clientId, name: c.name, redirectHosts: hosts, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt, tokens: e.tokens, userIds: [...e.users] });
+  }
+  return out.sort((a, b) => (b.lastUsedAt ?? b.createdAt).localeCompare(a.lastUsedAt ?? a.createdAt));
+}
+
+/** Disconnect an app: revoke its tokens — everyone's (`userId` undefined) or one person's. */
+export async function disconnectClient(clientId: string, userId?: string | null): Promise<number> {
+  return revokeTokensWhere("clientId", clientId, userId === undefined ? undefined : (t) => t.userId === userId);
+}

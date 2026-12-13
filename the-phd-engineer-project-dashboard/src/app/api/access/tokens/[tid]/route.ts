@@ -1,0 +1,29 @@
+import { fail, json, person } from "@/lib/api";
+import { getStore } from "@/lib/store";
+import { publish } from "@/lib/live";
+import { audit } from "@/lib/auth/audit";
+import { hasScope } from "@/lib/auth/principal";
+import { findTokenByTid, revokeToken, revokeTokensWhere } from "@/lib/auth/tokens";
+
+/** Revoke a token — your own, or anyone's with the admin permission. Takes effect within 30 s everywhere. */
+export async function DELETE(req: Request, ctx: { params: Promise<{ tid: string }> }) {
+  const p = await person(req);
+  if (p instanceof Response) return p;
+  const { tid } = await ctx.params;
+
+  if (tid.startsWith("legacy_")) {
+    if (!hasScope(p, "admin")) return fail('forbidden — this needs the "admin" permission', 403);
+    await (await getStore()).revokeApiKey(tid.slice("legacy_".length));
+    audit("token.revoke", { actor: p.name, userId: p.userId, detail: "legacy API key" });
+    return json({ ok: true });
+  }
+  const t = await findTokenByTid(tid);
+  if (!t || t.revokedAt) return fail("no such token", 404);
+  if (t.userId !== p.userId && !hasScope(p, "admin")) return fail("that token belongs to someone else", 403);
+  // An OAuth access token is one half of a grant: revoking it alone would be undone by the next refresh.
+  if (t.family) await revokeTokensWhere("family", t.family);
+  else await revokeToken(t);
+  audit("token.revoke", { actor: p.name, userId: p.userId, detail: t.name });
+  publish({ area: "access", action: "delete", projectId: null, entityId: t.tid, by: p.name });
+  return json({ ok: true });
+}

@@ -1,0 +1,179 @@
+import "server-only";
+import { getDocStore } from "../store";
+import type { DocRow } from "../store/docs";
+import { SETTINGS, USERS } from "../store/collections";
+import { sha256hex } from "./crypto";
+import type { Scope } from "./principal";
+
+/**
+ * People who can sign in.
+ *
+ * >>> WHY the id is derived from the email (`u_` + the first 20 hex of its SHA-256): the document
+ * store has one atomic primitive, "create only if absent". Keying the user by its email makes
+ * "two people cannot register the same address" a property of the database, with no second
+ * lookup-then-write that two simultaneous requests could both pass.
+ * >>> Consequence: an account's email is its identity and does not change. To move someone to a
+ * new address, invite the new one and remove the old.
+ *
+ * >>> RULE: `passwordHash` never leaves this module's callers — everything that goes to a browser
+ * goes through `publicUser()`.
+ */
+
+export type Role = "owner" | "member";
+
+export interface UserDoc {
+  /** lower-case, trimmed */
+  email: string;
+  name: string;
+  role: Role;
+  passwordHash: string | null;
+  googleSub: string | null;
+  githubId: string | null;
+  disabled: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+export type User = DocRow<UserDoc>;
+
+export interface PublicUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  disabled: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  /** HOW this person can sign in — never the credential itself */
+  signIn: { password: boolean; google: boolean; github: boolean };
+}
+
+export function normalizeEmail(email: unknown): string | null {
+  const s = typeof email === "string" ? email.trim().toLowerCase() : "";
+  // Deliberately loose: one @, something on both sides, a dot in the domain. The real proof that
+  // an address works is that its owner signs in with it.
+  if (s.length < 3 || s.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return null;
+  return s;
+}
+
+export function userIdFor(email: string): string {
+  return `u_${sha256hex(email).slice(0, 20)}`;
+}
+
+/** owner → everything; member → read + write (no workspace administration). */
+export function scopesForRole(role: Role): Scope[] {
+  return role === "owner" ? ["read", "write", "admin"] : ["read", "write"];
+}
+
+export function publicUser(u: User): PublicUser {
+  return {
+    id: u.id, name: u.name, email: u.email, role: u.role, disabled: u.disabled, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt,
+    signIn: { password: Boolean(u.passwordHash), google: Boolean(u.googleSub), github: Boolean(u.githubId) },
+  };
+}
+
+export async function getUser(id: string): Promise<User | null> {
+  return (await getDocStore()).get<UserDoc>(USERS, id);
+}
+
+export async function findUserByEmail(email: string): Promise<User | null> {
+  const e = normalizeEmail(email);
+  return e ? getUser(userIdFor(e)) : null;
+}
+
+export async function findUserByProvider(provider: "google" | "github", subject: string): Promise<User | null> {
+  const field = provider === "google" ? "googleSub" : "githubId";
+  const rows = await (await getDocStore()).query<UserDoc>(USERS, { where: [[field, "==", subject]], limit: 1 });
+  return rows[0] ?? null;
+}
+
+export async function listUsers(): Promise<User[]> {
+  const rows = await (await getDocStore()).query<UserDoc>(USERS, { limit: 500 });
+  return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/*
+  "Has anyone claimed this workspace?" is asked on every visit to /login and /setup. Once true it
+  stays true (the last owner can never be removed), so a positive answer is remembered for the
+  life of the process; a negative one is re-checked every time.
+*/
+const g = globalThis as unknown as { __phdClaimed?: boolean };
+
+export async function isClaimed(): Promise<boolean> {
+  if (g.__phdClaimed) return true;
+  const docs = await getDocStore();
+  const claimed = Boolean(await docs.get(SETTINGS, "claim")) || (await docs.query(USERS, { limit: 1 })).length > 0;
+  if (claimed) g.__phdClaimed = true;
+  return claimed;
+}
+
+/**
+ * Take ownership of an unclaimed workspace — exactly one caller ever wins.
+ * >>> The claim document is the lock: `create` is atomic, so of two people racing through the
+ * setup form at the same moment, one gets `true` and becomes the owner, the other gets `false`.
+ */
+export async function claimWorkspace(email: string): Promise<boolean> {
+  const docs = await getDocStore();
+  if ((await docs.query(USERS, { limit: 1 })).length > 0) { g.__phdClaimed = true; return false; }
+  const won = await docs.create(SETTINGS, "claim", { by: email, at: new Date().toISOString() });
+  if (won) g.__phdClaimed = true;
+  return won;
+}
+
+export interface NewUser {
+  email: string;
+  name: string;
+  role: Role;
+  passwordHash?: string | null;
+  googleSub?: string | null;
+  githubId?: string | null;
+}
+
+/** Create a user. null when that email already has an account. */
+export async function createUser(input: NewUser): Promise<User | null> {
+  const email = normalizeEmail(input.email);
+  if (!email) throw new Error("invalid email");
+  const doc: UserDoc = {
+    email,
+    name: cleanName(input.name) || email.split("@")[0],
+    role: input.role,
+    passwordHash: input.passwordHash ?? null,
+    googleSub: input.googleSub ?? null,
+    githubId: input.githubId ?? null,
+    disabled: false,
+    createdAt: new Date().toISOString(),
+    lastLoginAt: null,
+  };
+  const id = userIdFor(email);
+  const ok = await (await getDocStore()).create(USERS, id, { ...doc });
+  return ok ? { ...doc, id } : null;
+}
+
+export function cleanName(name: unknown): string {
+  return (typeof name === "string" ? name : "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
+export async function patchUser(id: string, patch: Partial<UserDoc>): Promise<boolean> {
+  const { email: _never, ...rest } = patch; // the email is the identity — see the header
+  void _never;
+  return (await getDocStore()).patch(USERS, id, rest);
+}
+
+export async function deleteUser(id: string): Promise<void> {
+  await (await getDocStore()).delete(USERS, id);
+}
+
+/** Owners who can still sign in — the number that must never reach zero. */
+export async function activeOwnerCount(): Promise<number> {
+  return (await listUsers()).filter((u) => u.role === "owner" && !u.disabled).length;
+}
+
+/**
+ * `PHD_ALLOWED_EMAILS` — who may join by signing in with Google/GitHub without an invitation.
+ * Comma-separated addresses and/or whole domains written `@example.com`.
+ */
+export function emailAllowed(email: string): boolean {
+  const list = (process.env.PHD_ALLOWED_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (!list.length) return false;
+  const e = email.toLowerCase();
+  return list.some((rule) => (rule.startsWith("@") ? e.endsWith(rule) : e === rule));
+}

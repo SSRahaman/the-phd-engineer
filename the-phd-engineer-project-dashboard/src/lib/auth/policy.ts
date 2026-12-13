@@ -13,7 +13,8 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
  * Paths that answer WITHOUT a signed-in caller. Each has its own reason:
- *  - /login, /setup                  the way in (and the one-time owner claim)
+ *  - /login, /setup                  the way in (and the one-time owner claim / an invitation link)
+ *  - /manifest.webmanifest, icons    what a phone fetches to install the app — names and pictures only
  *  - /api/health                     uptime checks carry no credential
  *  - /api/auth/*                     sign-in, sign-out, OAuth provider callbacks, "who am I"
  *  - /api/oauth/*                    the OAuth 2.1 server's machine endpoints (token, register,
@@ -23,11 +24,13 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * >>> RESTRICTION: every handler under a public prefix must do its OWN authentication where it
  * needs one. Nothing that returns workspace data may live under these prefixes.
  */
-const PUBLIC_EXACT = new Set(["/login", "/setup", "/api/health"]);
+const PUBLIC_EXACT = new Set(["/login", "/setup", "/api/health", "/manifest.webmanifest", "/robots.txt"]);
+/** The app's own icons (Next serves `app/icon.*` and `app/apple-icon.*` here): a phone asks for them before sign-in when installing. */
+const PUBLIC_ICONS = /^\/(icon|apple-icon)[\w-]*(\.(svg|png|ico))?$/;
 const PUBLIC_PREFIXES = ["/api/auth/", "/api/oauth/", "/.well-known/", "/api/cron/"];
 
 export function isPublicPath(pathname: string): boolean {
-  if (PUBLIC_EXACT.has(pathname)) return true;
+  if (PUBLIC_EXACT.has(pathname) || PUBLIC_ICONS.test(pathname)) return true;
   return PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
@@ -37,8 +40,18 @@ export function isPublicPath(pathname: string): boolean {
  */
 const READ_POSTS = new Set(["/api/mcp", "/api/agent/resolve"]);
 
+/**
+ * Requests the proxy lets through WITHOUT a credential even though the path is private: the CORS
+ * preflight of the MCP endpoint. A browser sends `OPTIONS` with no `Authorization` header and no
+ * cookie by design; refusing it would make the endpoint unusable from any browser-based MCP
+ * client. A preflight carries no data and changes nothing — the real request is still authenticated.
+ */
+export function isOpenPreflight(pathname: string, method: string): boolean {
+  return method.toUpperCase() === "OPTIONS" && pathname === "/api/mcp";
+}
+
 /** Whole areas only an admin may touch, whatever the method. Finer rules live in the handlers. */
-const ADMIN_PREFIXES = ["/api/settings", "/api/users", "/api/cloud"];
+const ADMIN_PREFIXES = ["/api/settings", "/api/cloud"];
 
 export function requiredScope(pathname: string, method: string): Scope {
   if (ADMIN_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"))) return "admin";
