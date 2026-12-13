@@ -48,6 +48,9 @@ export const claudeParts = (sessionId: string) => `claudeParts/${sessionId}`;
 /** `.claude` memory / skill files a device has synced. */
 export const claudeFiles = (deviceId: string) => `claudeFiles/${deviceId}`;
 
+/** What the agent endpoints remember per Claude Code session (which feedback it has already been shown). id = session id. Expiring. */
+export const AGENT_STATE = "agentState";
+
 /** Files attached through a prompt / rich-text editor. id = the object's file name under `rich/`. */
 export const ATTACHMENTS = "attachments";
 
@@ -59,8 +62,8 @@ export const projectFacets = (projectId: string) => `projectFacets/${projectId}`
 /** Every un-partitioned collection — used by backup/export and by the cloud-setup self-check. */
 export const FLAT_COLLECTIONS = [
   USERS, SESSIONS, TOKENS, INVITES, OAUTH_CLIENTS, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT,
-  SETTINGS, LIVE, DEVICES, CLAUDE_SESSIONS, ATTACHMENTS,
+  SETTINGS, LIVE, DEVICES, CLAUDE_SESSIONS, ATTACHMENTS, AGENT_STATE,
 ] as const;
 
 /** Collections whose documents carry `expireAt` and should have a Firestore TTL policy. */
-export const TTL_COLLECTIONS = [SESSIONS, TOKENS, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT, LIVE] as const;
+export const TTL_COLLECTIONS = [SESSIONS, TOKENS, INVITES, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT, LIVE, AGENT_STATE] as const;

@@ -1,0 +1,31 @@
+import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { getStore } from "@/lib/store";
+import { agentBriefing } from "@/lib/agentBriefing";
+import { touchDevice } from "@/lib/devices";
+
+/**
+ * The person just sent Claude Code a prompt. `{ projectId, sessionId, prompt, deviceId? }`
+ *   - the request is logged in the project's log, in their own words (actor "you") — so what was
+ *     asked is on record even if the model never logs it;
+ *   - the reply carries the SOP `digest` to re-inject, including anything the person wrote on a
+ *     card since this session's last prompt.
+ * Slash commands (`/compact`, `/clear`, …) are instructions to the tool, not requests — not logged.
+ */
+export async function POST(req: Request) {
+  const p = await caller(req);
+  if (p instanceof Response) return p;
+  return withBody(async () => {
+    const body = await readJson<{ projectId?: unknown; sessionId?: unknown; prompt?: unknown; deviceId?: unknown }>(req);
+    const projectId = typeof body.projectId === "string" ? body.projectId : "";
+    const sessionId = typeof body.sessionId === "string" && /^[A-Za-z0-9._-]{8,120}$/.test(body.sessionId) ? body.sessionId : null;
+    if (typeof body.deviceId === "string") touchDevice(body.deviceId);
+    const b = await agentBriefing(projectId, { sessionId, event: "prompt" });
+    if (!b) return fail("no such project", 404);
+    const prompt = (typeof body.prompt === "string" ? body.prompt : "").trim();
+    if (prompt && !prompt.startsWith("/")) {
+      const text = prompt.length > 2000 ? `${prompt.slice(0, 2000)}…` : prompt;
+      await (await getStore()).addLog({ projectId, actor: "you", action: `Asked Claude: ${text}`, sessionId }).catch(() => {});
+    }
+    return json({ ok: true, digest: b.digest });
+  });
+}

@@ -1,0 +1,89 @@
+import { caller } from "@/lib/api";
+import { hasScope, PRINCIPAL_HEADER, signPrincipal } from "@/lib/auth/principal";
+import { handlePayload } from "@/lib/mcp/rpc";
+import { authRequired, publicOrigin } from "@/lib/runtime";
+import { buildTools, MCP_INSTRUCTIONS, type Via } from "./tools";
+
+/**
+ * The dashboard as an MCP server — `POST /api/mcp`, JSON-RPC over HTTP (see README.md here and
+ * lib/mcp/rpc.ts for the protocol).
+ *
+ * Connect Claude Code to it with:
+ *   claude mcp add --transport http phd https://<your-dashboard>/api/mcp
+ * Claude signs in through the dashboard's own OAuth server (discovered from the 401 below), or
+ * sends an access token created under Access.
+ *
+ * >>> WHY one stateless POST: Cloud Run may answer two requests from two instances. There is no
+ * session to lose, so there is nothing to pin, resume or clean up.
+ */
+
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-session-id",
+  "access-control-allow-methods": "POST, OPTIONS",
+  "access-control-max-age": "600",
+};
+
+const reply = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
+  new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: { ...(body === null ? {} : { "content-type": "application/json" }), "cache-control": "no-store", ...CORS, ...extra },
+  });
+
+/** How the tools reach the route handlers as this caller (see `Via` in tools.ts). */
+function viaFor(req: Request, signed: string | null): Via {
+  const headers: Record<string, string> = {};
+  if (signed) headers[PRINCIPAL_HEADER] = signed;
+  else {
+    // Open local dashboard: the handlers authorise from the same two headers the request came with.
+    const auth = req.headers.get("authorization");
+    const site = req.headers.get("sec-fetch-site");
+    if (auth) headers.authorization = auth;
+    if (site) headers["sec-fetch-site"] = site;
+  }
+  return { origin: publicOrigin(req), headers };
+}
+
+export async function POST(req: Request) {
+  const who = await caller(req, "read");
+  if (who instanceof Response) {
+    // >>> The `WWW-Authenticate` pointer is how an MCP client finds the OAuth server to sign in
+    // with (RFC 9728). Without it Claude Code reports "unauthorized" and stops.
+    const meta = `${publicOrigin(req)}/.well-known/oauth-protected-resource`;
+    const headers = new Headers(who.headers);
+    for (const [k, v] of Object.entries(CORS)) headers.set(k, v);
+    if (who.status === 401) headers.set("www-authenticate", `Bearer resource_metadata="${meta}"`);
+    return new Response(who.body, { status: who.status, headers });
+  }
+
+  if (Number(req.headers.get("content-length") || 0) > 4_000_000) {
+    return reply({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, 413);
+  }
+  let payload: unknown;
+  try { payload = await req.json(); } catch {
+    return reply({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+  }
+
+  const tools = buildTools(viaFor(req, authRequired() ? signPrincipal(who) : null));
+  const { status, body } = await handlePayload(payload, {
+    tools,
+    canWrite: hasScope(who, "write"),
+    // K_REVISION is the Cloud Run revision serving this request — the most useful "version" to see in a client log.
+    serverInfo: { name: "phd-engineer", title: "PhD Engineer", version: process.env.K_REVISION || "local" },
+    instructions: MCP_INSTRUCTIONS,
+  });
+  return reply(body, status);
+}
+
+/** A stateless server has no stream to open and no session to end. */
+export function GET() {
+  return reply({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "This server answers POST only." } }, 405, { allow: "POST, OPTIONS" });
+}
+
+export function DELETE() {
+  return reply(null, 405, { allow: "POST, OPTIONS" });
+}
+
+export function OPTIONS() {
+  return new Response(null, { status: 204, headers: CORS });
+}

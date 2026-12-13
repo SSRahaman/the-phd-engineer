@@ -1,0 +1,217 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { getDocStore, getStore } from "./store";
+import { AGENT_STATE } from "./store/collections";
+import { projectWork } from "./boardWork";
+import { connectedRefs } from "./connections";
+import { listSessions } from "./claude/sessions";
+import { frameworkLabel } from "./frameworks";
+import type { HumanFeedback, Project, SopStep } from "./store/types";
+
+/**
+ * What Claude Code is told about a project — automatically, by the hooks the device agent
+ * installs. This is the answer to "it must never forget the SOP".
+ *
+ * >>> WHY it has to be pushed, not fetched: a standing instruction that the model must remember
+ * to look up is forgotten exactly when it matters — after a long session, when the context has
+ * been compacted and the instruction went with it. So the SOP reaches the model three ways, none
+ * of which depend on it remembering anything:
+ *   1. `text`   — injected when a session STARTS, RESUMES, or comes back from a COMPACTION
+ *                 (the SessionStart hook fires for all three). The whole standing brief.
+ *   2. `digest` — re-injected on EVERY prompt (UserPromptSubmit). The SOP as one-liners, plus
+ *                 anything the person said on a card since the last prompt.
+ *   3. `sopMarkdown` — written by the agent to `.phd/SOP.md` and imported from the project's
+ *                 CLAUDE.md, which Claude Code keeps in context always — on every machine, even
+ *                 one where the hooks are not installed.
+ *
+ * >>> BUDGETS ARE HARD LIMITS. Claude Code caps what a hook may add (10,000 characters); a brief
+ * over the cap is cut off wherever it happens to end. So the pieces are sized HERE, in priority
+ * order — the SOP first and in full, then what the person is waiting on, then the rest.
+ *
+ * >>> RESTRICTION: everything in the brief is text people and tools wrote into the dashboard.
+ * It is flattened to plain text (no HTML) and each item is clamped, so one enormous card cannot
+ * push the SOP out of the budget.
+ */
+
+export const TEXT_BUDGET = 9500;
+export const DIGEST_BUDGET = 900;
+
+export type BriefEvent = "start" | "resume" | "compact" | "prompt";
+
+export interface AgentBriefing {
+  project: { id: string; ref: string; name: string; framework: string | null; frappeApp: string | null };
+  /** changes when any SOP step changes — the agent rewrites `.phd/SOP.md` when it does */
+  sopHash: string;
+  text: string;
+  digest: string;
+  feedback: HumanFeedback[];
+  sopMarkdown: string;
+}
+
+const plain = (s: string | null | undefined): string =>
+  (s ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div|h\d)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+
+const oneLine = (s: string | null | undefined, max: number): string => {
+  const t = plain(s).replace(/\s+/g, " ");
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+};
+
+function ago(iso: string, now = Date.now()): string {
+  const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  if (m < 60) return `${m} min ago`;
+  if (m < 48 * 60) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} days ago`;
+}
+
+export function sopHashOf(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[]): string {
+  const h = createHash("sha256");
+  for (const s of steps) h.update(`${s.text}\u0000${s.dirRef ?? ""}\u0000${s.skillRef ?? ""}\u0001`);
+  return h.digest("hex").slice(0, 16);
+}
+
+const stepLine = (s: Pick<SopStep, "text" | "dirRef" | "skillRef">, i: number, max: number): string =>
+  `${i + 1}. ${oneLine(s.text, max)}${s.dirRef ? ` (in ${s.dirRef})` : ""}${s.skillRef ? ` [skill: ${s.skillRef}]` : ""}`;
+
+/**
+ * The SOP, numbered, within `budget` characters.
+ * >>> Every step is ALWAYS present. When the full text does not fit, each step is shortened to an
+ * equal share rather than dropping the last ones — a missing step reads as "there is no such rule".
+ */
+export function sopBlock(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[], budget: number): string {
+  if (!steps.length) return "";
+  const full = steps.map((s, i) => stepLine(s, i, 100_000)).join("\n");
+  if (full.length <= budget) return full;
+  const per = Math.max(40, Math.floor(budget / steps.length) - 24);
+  return steps.map((s, i) => stepLine(s, i, per)).join("\n").slice(0, budget);
+}
+
+/** The content of `.phd/SOP.md` — the copy CLAUDE.md imports, so it is in context on every machine. */
+export function sopFile(project: Pick<Project, "name" | "ref">, steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[]): string {
+  return [
+    `<!-- Managed by the PhD Engineer dashboard (phd). Edit the SOP there, not here — this file is rewritten. -->`,
+    `# Standing operating procedure — ${project.name} (#${project.ref})`,
+    ``,
+    `Follow every step for every change in this project. This is the owner's standing instruction;`,
+    `it does not need to be repeated in a prompt to apply.`,
+    ``,
+    steps.length ? steps.map((s, i) => stepLine(s, i, 4000)).join("\n") : `_No SOP steps are set for this project yet._`,
+    ``,
+    `## How work is tracked`,
+    ``,
+    `- Every piece of work is a card on the project's board, tagged **task** or **bug**. Before`,
+    `  starting, find the card (\`phd_get_board\`) or create it (\`phd_add_card\`).`,
+    `- Move the card as you go (\`phd_move_card\`): Working on it → Testing → UAT. Never move a card`,
+    `  to Done yourself — the person does that after checking.`,
+    `- Log what you did and why (\`phd_log\`), and record anything a future session must know`,
+    `  (\`phd_add_memory\`).`,
+    ``,
+  ].join("\n");
+}
+
+interface AgentState { feedbackSeenAt?: string; expireAt?: string }
+
+/** Feedback the person left on cards that this session has not been shown yet. Marks it shown. */
+async function freshFeedback(projectId: string, sessionId: string | null, all: HumanFeedback[]): Promise<HumanFeedback[]> {
+  if (!sessionId || !/^[A-Za-z0-9._-]{8,120}$/.test(sessionId)) return all.slice(0, 3);
+  const docs = await getDocStore();
+  const state = await docs.get<AgentState>(AGENT_STATE, sessionId).catch(() => null);
+  // A session that has never been briefed sees the last day's feedback, not the project's whole history.
+  const since = state?.feedbackSeenAt ?? new Date(Date.now() - 86_400_000).toISOString();
+  const fresh = all.filter((f) => f.createdAt > since);
+  const newest = all[0]?.createdAt;
+  if (!state || (newest && newest > since)) {
+    await docs.set(AGENT_STATE, sessionId, { projectId, feedbackSeenAt: newest && newest > since ? newest : since, expireAt: new Date(Date.now() + 30 * 86_400_000).toISOString() }).catch(() => {});
+  }
+  return fresh;
+}
+
+const feedbackLine = (f: HumanFeedback, max: number): string => `- on "${oneLine(f.cardTitle, 60)}": ${oneLine(f.note, max)}`;
+
+export async function agentBriefing(projectId: string, opts: { app?: string | null; sessionId?: string | null; event?: BriefEvent } = {}): Promise<AgentBriefing | null> {
+  const store = await getStore();
+  const project = await store.getProject(projectId);
+  if (!project) return null;
+  const app = opts.app?.trim() || null;
+  const event = opts.event ?? "start";
+
+  const [steps, memory, work, feedbackAll, refs, sessions] = await Promise.all([
+    store.listSop(projectId, app).catch(() => [] as SopStep[]),
+    store.listMemory(projectId, app).catch(() => []),
+    projectWork(store, projectId, app).catch(() => null),
+    store.listHumanFeedback(projectId, 20).catch(() => [] as HumanFeedback[]),
+    connectedRefs(project, app).catch(() => []),
+    listSessions({ projectId, limit: 6 }).catch(() => []),
+  ]);
+  const feedback = [...feedbackAll].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const fresh = await freshFeedback(projectId, opts.sessionId ?? null, feedback);
+  const sopHash = sopHashOf(steps);
+
+  /* ── digest: every prompt ── */
+  const digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:`;
+  const digestTail = fresh.length
+    ? `\nNew from the person:\n${fresh.slice(0, 2).map((f) => feedbackLine(f, 140)).join("\n")}`
+    : "";
+  const sopRoom = DIGEST_BUDGET - digestHead.length - digestTail.length - 2;
+  const digest = (steps.length
+    ? `${digestHead}\n${sopBlock(steps, Math.max(120, sopRoom))}${digestTail}`
+    : `[PhD Engineer] ${project.name} (#${project.ref}) — track work as board cards (phd_add_card / phd_move_card) and log what you do (phd_log).${digestTail}`
+  ).slice(0, DIGEST_BUDGET);
+
+  /* ── text: session start / resume / after compaction ── */
+  const parts: string[] = [];
+  const lead = event === "compact"
+    ? "Your context was just compacted. This is the standing brief again — it still applies in full."
+    : event === "resume"
+      ? "This session was resumed. The standing brief, as it is now:"
+      : "This folder is a project tracked in the PhD Engineer dashboard. The standing brief:";
+  parts.push(
+    `# ${project.name} (#${project.ref})${app ? ` · app ${app}` : ""}${project.framework ? ` — ${frameworkLabel(project.framework)}` : ""}`,
+    lead,
+    `Track every piece of work as a board card tagged task or bug (phd_add_card, phd_move_card: Working on it → Testing → UAT; the person moves it to Done). Log what you do and why (phd_log). Record what a future session must know (phd_add_memory).`,
+  );
+
+  if (steps.length) parts.push(`\n## SOP — follow every step, for every change\n${sopBlock(steps, 5200)}`);
+  else parts.push(`\n## SOP\nNo SOP steps are set for this project yet.`);
+
+  if (fresh.length || feedback.length) {
+    const show = (fresh.length ? fresh : feedback).slice(0, 5);
+    parts.push(`\n## ${fresh.length ? "New from the person (act on this first)" : "Recent feedback from the person"}\n${show.map((f) => feedbackLine(f, 300)).join("\n")}`);
+  }
+
+  if (work?.open.length) {
+    // In-progress lanes first: what is being worked on matters more than the backlog.
+    const rank = (lane: string) => (/work|progress|doing/i.test(lane) ? 0 : /test|review|uat/i.test(lane) ? 1 : 2);
+    const cards = [...work.open].sort((a, b) => rank(a.lane) - rank(b.lane)).slice(0, 15);
+    parts.push(
+      `\n## Open cards (${work.open.length}: ${work.bugs} bug${work.bugs === 1 ? "" : "s"}, ${work.tasks} task${work.tasks === 1 ? "" : "s"})\n` +
+      cards.map((c) => `- #${c.ref ?? c.id} [${c.kind ?? "card"}${c.priority ? `, ${c.priority}` : ""}] (${c.lane}) ${oneLine(c.title, 100)}`).join("\n") +
+      (work.open.length > cards.length ? `\n- … ${work.open.length - cards.length} more — phd_get_board` : ""),
+    );
+  }
+
+  if (memory.length) {
+    const latest = [...memory].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 12);
+    parts.push(`\n## Memory (what earlier sessions recorded)\n${latest.map((m) => `- ${oneLine(m.content, 240)}`).join("\n")}`);
+  }
+
+  const others = sessions.filter((s) => s.id !== opts.sessionId).slice(0, 3);
+  if (others.length) {
+    parts.push(
+      `\n## Recent Claude Code sessions on this project\n` +
+      others.map((s) => `- ${s.deviceName ?? "another device"}, ${ago(s.lastActivityAt)}: ${oneLine(s.title, 90) || "(untitled)"} — phd_get_session ${s.id}`).join("\n"),
+    );
+  }
+
+  if (refs.length) {
+    parts.push(`\n## Connected projects (say so when a change here needs one there)\n${refs.slice(0, 8).map((r) => `- ${r.name}${r.ref ? ` (${r.ref})` : ""}${r.role ? ` — ${oneLine(r.role, 60)}` : ""}${r.note ? `: ${oneLine(r.note, 120)}` : ""}`).join("\n")}`);
+  }
+
+  let text = parts.join("\n");
+  if (text.length > TEXT_BUDGET) text = `${text.slice(0, TEXT_BUDGET - 60).trimEnd()}\n… (cut to fit — phd_project_context has the rest)`;
+
+  return {
+    project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp },
+    sopHash, text, digest, feedback: fresh.length ? fresh : feedback.slice(0, 5),
+    sopMarkdown: sopFile(project, steps),
+  };
+}

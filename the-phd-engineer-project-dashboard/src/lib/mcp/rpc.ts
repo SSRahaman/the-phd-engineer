@@ -1,0 +1,168 @@
+/**
+ * The Model Context Protocol, server side — JSON-RPC 2.0 over one HTTP POST ("Streamable HTTP",
+ * stateless form: a request in, a JSON response out; no session, no server-initiated stream).
+ *
+ * PURE: no I/O and no Next imports. It is handed the tools and says what to answer, so the whole
+ * protocol surface is unit-tested without a server (test/mcp.test.ts).
+ *
+ * >>> WHY stateless: Cloud Run may answer two consecutive requests from two different instances,
+ * and may stop an instance between them. Every request therefore carries everything needed to
+ * answer it — the bearer token says who, the message says what.
+ *
+ * >>> A TOOL FAILING is not a protocol error. "No such card" comes back as a normal result with
+ * `isError: true`, so the model reads the message and corrects itself. JSON-RPC errors are kept
+ * for what the CLIENT got wrong: malformed JSON, an unknown method, an unknown tool.
+ */
+
+export type ToolScope = "read" | "write";
+
+export interface McpTool {
+  name: string;
+  description: string;
+  scope: ToolScope;
+  inputSchema: Record<string, unknown>;
+  /** true for tools that delete or overwrite — surfaced to the client as a hint */
+  destructive?: boolean;
+  run(args: Record<string, unknown>): Promise<unknown>;
+}
+
+/** Thrown by a tool for a failure the MODEL should read (bad argument, not found, refused). */
+export class ToolError extends Error {
+  constructor(message: string) { super(message); this.name = "ToolError"; }
+}
+
+/** Newest first. The server speaks whichever of these the client asked for, else the newest. */
+export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
+
+export interface McpDeps {
+  tools: McpTool[];
+  /** does the caller hold the write permission? */
+  canWrite: boolean;
+  serverInfo: { name: string; title?: string; version: string };
+  /** told to the model once, at initialize: how to use this server */
+  instructions: string;
+}
+
+interface RpcRequest { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown }
+type RpcId = string | number | null;
+export interface RpcResponse { jsonrpc: "2.0"; id: RpcId; result?: unknown; error?: { code: number; message: string; data?: unknown } }
+
+const ok = (id: RpcId, result: unknown): RpcResponse => ({ jsonrpc: "2.0", id, result });
+const err = (id: RpcId, code: number, message: string): RpcResponse => ({ jsonrpc: "2.0", id, error: { code, message } });
+
+/** One tool result is one message the model reads; a board with 300 cards must not flood its context. */
+export const MAX_RESULT_CHARS = 60_000;
+
+export function toolText(value: unknown): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 1) ?? "null";
+  if (text.length <= MAX_RESULT_CHARS) return text;
+  return `${text.slice(0, MAX_RESULT_CHARS)}\n… (cut: ${text.length - MAX_RESULT_CHARS} more characters. Ask for less — a narrower tool, a filter, or a limit.)`;
+}
+
+function visibleTools(deps: McpDeps): McpTool[] {
+  // A read-only caller is not shown tools it cannot use: a model does not try what it cannot see.
+  return deps.canWrite ? deps.tools : deps.tools.filter((t) => t.scope === "read");
+}
+
+/** Answer one JSON-RPC message. null = a notification: nothing to send back. */
+export async function handleMessage(msg: unknown, deps: McpDeps): Promise<RpcResponse | null> {
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) return err(null, -32600, "Invalid Request");
+  const m = msg as RpcRequest;
+  const isNotification = m.id === undefined;
+  const id: RpcId = typeof m.id === "string" || typeof m.id === "number" ? m.id : null;
+  if (m.jsonrpc !== "2.0" || typeof m.method !== "string") return isNotification ? null : err(id, -32600, "Invalid Request");
+  if (isNotification) return null; // notifications/initialized, notifications/cancelled, …
+  const params = (m.params && typeof m.params === "object" ? m.params : {}) as Record<string, unknown>;
+
+  switch (m.method) {
+    case "initialize": {
+      const asked = typeof params.protocolVersion === "string" ? params.protocolVersion : "";
+      const version = (PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
+      return ok(id, {
+        protocolVersion: version,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: deps.serverInfo,
+        instructions: deps.instructions,
+      });
+    }
+    case "ping":
+      return ok(id, {});
+    case "tools/list":
+      return ok(id, {
+        tools: visibleTools(deps).map((t) => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: t.inputSchema,
+          annotations: { readOnlyHint: t.scope === "read", ...(t.destructive ? { destructiveHint: true } : {}) },
+        })),
+      });
+    case "tools/call": {
+      const name = typeof params.name === "string" ? params.name : "";
+      const tool = deps.tools.find((t) => t.name === name);
+      if (!tool) return err(id, -32602, `Unknown tool: ${name || "(none)"}`);
+      const fail = (text: string) => ok(id, { content: [{ type: "text", text }], isError: true });
+      if (tool.scope === "write" && !deps.canWrite) return fail(`${name} changes data, and this connection is read-only. Reconnect with a token that has the write permission.`);
+      const args = (params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {}) as Record<string, unknown>;
+      try {
+        return ok(id, { content: [{ type: "text", text: toolText(await tool.run(args)) }] });
+      } catch (e) {
+        if (e instanceof ToolError) return fail(e.message);
+        // An unexpected failure: say that it failed, not how — internals stay in the server log.
+        console.error(`[mcp] ${name} failed:`, e);
+        return fail(`${name} failed on the server. Nothing was changed by this call unless a previous message said so.`);
+      }
+    }
+    // Capabilities this server does not have, asked for anyway by some clients at start-up: an
+    // empty list is a friendlier answer than an error that aborts their connection.
+    case "resources/list": return ok(id, { resources: [] });
+    case "resources/templates/list": return ok(id, { resourceTemplates: [] });
+    case "prompts/list": return ok(id, { prompts: [] });
+    default:
+      return err(id, -32601, `Method not found: ${m.method}`);
+  }
+}
+
+/**
+ * Answer an HTTP body: one message, or a batch.
+ * `body: null` with 202 = it was only notifications; nothing is sent back (per the transport spec).
+ */
+export async function handlePayload(payload: unknown, deps: McpDeps): Promise<{ status: number; body: RpcResponse | RpcResponse[] | null }> {
+  if (Array.isArray(payload)) {
+    if (!payload.length || payload.length > 50) return { status: 400, body: err(null, -32600, "Invalid Request") };
+    const out: RpcResponse[] = [];
+    // In order, not in parallel: "create the card, then move it" in one batch must happen in that order.
+    for (const m of payload) {
+      const r = await handleMessage(m, deps);
+      if (r) out.push(r);
+    }
+    return out.length ? { status: 200, body: out } : { status: 202, body: null };
+  }
+  const r = await handleMessage(payload, deps);
+  return r ? { status: 200, body: r } : { status: 202, body: null };
+}
+
+/* ── small schema helpers, so a tool table stays readable ─────────────────────────────── */
+
+type Prop = Record<string, unknown>;
+export const s = {
+  str: (description: string, extra: Prop = {}): Prop => ({ type: "string", description, ...extra }),
+  num: (description: string): Prop => ({ type: "number", description }),
+  bool: (description: string): Prop => ({ type: "boolean", description }),
+  list: (description: string, items: Prop = { type: "string" }): Prop => ({ type: "array", description, items }),
+  oneOf: (description: string, values: readonly string[]): Prop => ({ type: "string", description, enum: values }),
+};
+
+export function schema(properties: Record<string, Prop> = {}, required: string[] = []): Record<string, unknown> {
+  return { type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false };
+}
+
+/** Read a required string argument, or fail in words the model can act on. */
+export function need(args: Record<string, unknown>, key: string): string {
+  const v = args[key];
+  if (typeof v !== "string" || !v.trim()) throw new ToolError(`"${key}" is required`);
+  return v.trim();
+}
+export function opt(args: Record<string, unknown>, key: string): string | undefined {
+  const v = args[key];
+  return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
