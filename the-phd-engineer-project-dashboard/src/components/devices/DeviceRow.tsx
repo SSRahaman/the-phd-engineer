@@ -1,0 +1,102 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Fragment, useState } from "react";
+import { plural } from "@/lib/fmt";
+import { failure, send } from "@/components/board/api";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { toast } from "@/components/Toaster";
+import { Dialog } from "@/components/ui/Dialog";
+import { Field } from "@/components/ui/Field";
+import { RelativeTime } from "@/components/ui/RelativeTime";
+
+/*
+  One device on the Devices list: its facts, the folders it linked to projects, rename, remove.
+
+  >>> RULE: removing a device revokes its token in the same step — the machine is signed out and
+  can no longer sync. The sessions it already sent stay; they are history. The confirm step says
+  the first part, because that is the part that cannot be seen from here afterwards.
+*/
+
+export interface DeviceRowData {
+  id: string;
+  name: string;
+  hostname: string | null;
+  platform: string | null;
+  agentVersion: string | null;
+  lastSeenAt: string;
+  /** Sessions this device wrote to, among the newest the page looked at. */
+  sessions: number;
+  folders: { projectId: string; projectName: string; path: string }[];
+}
+
+const PLATFORM: Record<string, string> = { darwin: "macOS", linux: "Linux", win32: "Windows" };
+
+export function DeviceRow({ device: d }: { device: DeviceRowData }) {
+  const router = useRouter();
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(d.name);
+  const [busy, setBusy] = useState(false);
+
+  async function rename() {
+    const next = name.trim();
+    if (!next || next === d.name) { setRenaming(false); return; }
+    setBusy(true);
+    const reply = await send("PATCH", `/api/devices/${d.id}`, { name: next });
+    setBusy(false);
+    if (!reply.ok) { toast(failure("The device was not renamed.", reply), "error"); return; }
+    setRenaming(false);
+    router.refresh();
+  }
+  async function remove() {
+    setBusy(true);
+    const reply = await send("DELETE", `/api/devices/${d.id}`);
+    setBusy(false);
+    if (!reply.ok) { toast(failure("The device was not removed.", reply), "error"); return; }
+    toast(`${d.name} was removed and signed out.`, "success");
+    router.refresh();
+  }
+
+  return (
+    <li className="row row-top">
+      <span className="row-main">
+        <span className="row-title">{d.name}</span>
+        <span className="row-meta">
+          {d.platform && <span>{PLATFORM[d.platform] ?? d.platform}</span>}
+          {d.hostname && d.hostname !== d.name && <span>{d.hostname}</span>}
+          <span>{plural(d.sessions, "session")}</span>
+          {d.agentVersion && <span>Agent {d.agentVersion}</span>}
+        </span>
+        {d.folders.length === 0 ? <span className="meta row-detail">No folder linked to a project.</span> : (
+          <dl className="facts row-detail">
+            {d.folders.map((f) => (
+              <Fragment key={f.projectId}>
+                <dt><Link className="link" href={`/projects/${f.projectId}`}>{f.projectName}</Link></dt>
+                <dd className="mono">{f.path}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        )}
+      </span>
+      <span className="row-end">
+        <span>Seen <RelativeTime iso={d.lastSeenAt} /></span>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setName(d.name); setRenaming(true); }} aria-label={`Rename ${d.name}`}>Rename</button>
+        <ConfirmButton className="btn btn-sm btn-ghost btn-danger" question="Sign this device out and remove it?" confirmLabel="Remove device" disabled={busy}
+          onConfirm={() => void remove()} aria-label={`Remove ${d.name}`}>
+          Remove
+        </ConfirmButton>
+      </span>
+      <Dialog open={renaming} onClose={() => setRenaming(false)} title="Rename device"
+        footer={<>
+          <button type="submit" form={`rename-${d.id}`} className="btn btn-primary" disabled={busy || !name.trim()}>Save</button>
+          <button type="button" className="btn" onClick={() => setRenaming(false)}>Cancel</button>
+        </>}>
+        <form id={`rename-${d.id}`} onSubmit={(e) => { e.preventDefault(); void rename(); }}>
+          <Field label="Name">
+            <input className="input" data-autofocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+        </form>
+      </Dialog>
+    </li>
+  );
+}
