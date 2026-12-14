@@ -9,8 +9,9 @@ import type { ObjectStore } from "./types";
  * in the Cloud Console, for the cloud self-check, and for anyone adding a lifecycle rule
  * (a rule is scoped by prefix, so it must know which prefix holds what).
  *
- * >>> RULE: a feature that writes under a NEW prefix adds it here in the same change. A prefix is
- * a full folder path ending in "/".
+ * >>> RULE: a feature that writes under a NEW prefix adds it here in the same change, and a prefix
+ * nothing writes under any more is removed: the deploy creates every folder listed, and an empty
+ * folder nobody fills reads as a feature that is broken. A prefix is a full folder path ending in "/".
  */
 export const BUCKET_LAYOUT: readonly { prefix: string; holds: string }[] = [
   { prefix: "rich/", holds: "files pasted or attached into prompts and rich text" },
@@ -18,14 +19,10 @@ export const BUCKET_LAYOUT: readonly { prefix: string; holds: string }[] = [
   { prefix: "drive/", holds: "workspace Drive file bytes (drive/<nodeId>)" },
   { prefix: "claude/sessions/", holds: "raw Claude Code transcript parts" },
   { prefix: "claude/files/", holds: "synced .claude memory files" },
-  { prefix: "exports/", holds: "generated exports" },
-  { prefix: "backups/", holds: "workspace backups" },
-  { prefix: "index-cache/", holds: "per-project incremental index caches (rebuilt when missing)" },
   { prefix: "prompt-templates/", holds: "per-project prompt templates (JSON)" },
   { prefix: "feature-docs/", holds: "per-project (and per-app) feature prose (JSON)" },
   { prefix: "gcp-docs/", holds: "Google Cloud product notes (markdown), their index and user-defined products" },
   { prefix: "gcp-icons/", holds: "custom Google Cloud icon overrides (SVG)" },
-  { prefix: "db-creds/", holds: "per-project database credentials — the password is encrypted before it is stored" },
 ];
 
 /** The marker object that makes an otherwise empty prefix visible. Adapters never return it from `list`. */

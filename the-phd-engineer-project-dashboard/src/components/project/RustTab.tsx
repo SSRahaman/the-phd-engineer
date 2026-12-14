@@ -54,7 +54,7 @@ export function RustTab({ projectId }: { projectId: string }) {
               <tbody>
                 {facet.crates.map((c) => (
                   <tr key={c.path || c.name}>
-                    <td data-label="Crate"><span className="mono">{c.name}</span>{c.path && <div className="meta">{c.path}</div>}</td>
+                    <td data-label="Crate"><span className="mono">{c.name}</span>{c.path && <div className="meta">{c.path === "." ? "repository root" : c.path}</div>}</td>
                     <td data-label="Kind">{list(c.kinds)}</td>
                     <td data-label="Version">{c.version ?? <span className="muted">None</span>}</td>
                     <td data-label="Features">{list(c.features)}</td>

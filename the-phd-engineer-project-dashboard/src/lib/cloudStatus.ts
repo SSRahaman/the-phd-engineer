@@ -115,7 +115,9 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   /* ── bucket ───────────────────────────────────────────────────────────────────────── */
   const objects = getObjectStore();
   const gcs = objects.backend === "gcs";
-  const probeKey = `exports/.selfcheck-${Date.now().toString(36)}`;
+  // At the root, outside every folder in BUCKET_LAYOUT: a probe left behind by a crash must not
+  // show up as a stray file in a feature's folder (the Files view lists `rich/`, for one).
+  const probeKey = `.selfcheck-${Date.now().toString(36)}`;
   const obj = await timed(async () => {
     await objects.put(probeKey, "ok", "text/plain");
     const back = (await objects.get(probeKey))?.toString("utf8");

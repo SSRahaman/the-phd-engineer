@@ -204,7 +204,7 @@ test("bucketLayout: every prefix is a clean, unique folder path", () => {
     assert.equal(cleanObjectPrefix(prefix), prefix);
     assert.ok(holds.length > 10, `${prefix} says what it holds`);
   }
-  for (const needed of ["rich/", "assets/", "drive/", "claude/sessions/", "claude/files/", "exports/", "backups/"]) assert.ok(prefixes.includes(needed), needed);
+  for (const needed of ["rich/", "assets/", "drive/", "claude/sessions/", "claude/files/", "prompt-templates/", "feature-docs/"]) assert.ok(prefixes.includes(needed), needed);
 });
 
 test("gcs: a missing bucket name is a clear configuration error", () => {

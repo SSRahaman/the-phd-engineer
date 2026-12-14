@@ -95,7 +95,8 @@ export function OverviewTab({ project: p, index, openCards, onChanged }: { proje
 
       {(p.aiPhilosophy || p.uiPhilosophy || isHex(p.brandColor) || palette.length > 0) && (
         <section className="panel" aria-labelledby="ov-rules">
-          <header className="panel-header"><h2 id="ov-rules" className="section-title">How Claude works here</h2></header>
+          {/* A project with colours but no written philosophy has nothing to say about how Claude works. */}
+          <header className="panel-header"><h2 id="ov-rules" className="section-title">{p.aiPhilosophy || p.uiPhilosophy ? "How Claude works here" : "Colours"}</h2></header>
           <div className="stack">
             {p.aiPhilosophy && <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderRich(p.aiPhilosophy) }} />}
             {p.uiPhilosophy && (
