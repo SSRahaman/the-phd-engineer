@@ -921,6 +921,9 @@ button.thumb:hover, .thumb.is-clickable:hover, .thumb.is-selected { border-color
 /* Numbered steps (the SOP) and the activity log. */
 .step-n { flex: none; width: 28px; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); }
 .list > .row.is-top, .list > li > .row.is-top { align-items: flex-start; }
+/* A step is several lines of prose. On a phone its two controls stack, so they cost the text one
+   button's width instead of two. */
+@media (max-width: 640px) { .list .row > .row-end.step-actions { flex-direction: column; gap: 0; } }
 .log-who { font-size: var(--text-sm); font-weight: 500; }
 
 /* A document note: its tabs on the left, the page in the middle. */
@@ -949,7 +952,7 @@ button.thumb:hover, .thumb.is-clickable:hover, .thumb.is-selected { border-color
   .stats { gap: var(--s-3) var(--s-5); }
 }
 
-/* ───────────────────────────── 19. files, sessions, devices, connect ───────────────────────────── */
+/* ───────────────────────────── 20. files, sessions, devices, connect ───────────────────────────── */
 
 /* A filter bar above a list: the controls wrap; the search takes the room that is left. */
 .filter-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-3); min-width: 0; }
@@ -1037,7 +1040,7 @@ button.pic { padding: 0; cursor: pointer; }
 }
 .icon-btn.is-danger { color: var(--danger); }
 
-/* ───────────────────────────── 20. sign-in and access ───────────────────────────── */
+/* ───────────────────────────── 21. sign-in and access ───────────────────────────── */
 
 /*
   The pages before sign-in (/login, /setup) have no shell: one narrow column, centred while it

@@ -105,7 +105,7 @@ export function SopTab({ projectId, defaultApp }: { projectId: string; defaultAp
                       </span>
                     )}
                   </div>
-                  <span className="row-end is-inline">
+                  <span className="row-end is-inline step-actions">
                     <button type="button" className="icon-btn" aria-label={`Edit step ${i + 1}`} onClick={() => setEdit({ id: s.id, draft: { text: s.text, dirRef: s.dirRef ?? "", skillRef: s.skillRef ?? "" } })}><Pencil size={14} /></button>
                     <ConfirmButton className="icon-btn" aria-label={`Delete step ${i + 1}`} question="Delete this step?" confirmLabel="Delete" onConfirm={() => void send(`/api/sop/${s.id}`, "DELETE")}><Trash2 size={14} /></ConfirmButton>
                   </span>
