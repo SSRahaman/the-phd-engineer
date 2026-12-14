@@ -218,7 +218,11 @@ export class RowStore implements DataStore {
       const tags = [it.kind === "improvement" ? "improvement" : null, trimOrNull(str(it.dir_ref))?.slice(0, 80) ?? null].filter(Boolean) as string[];
       const position = nextPos.get(lane.id as string) ?? 0;
       nextPos.set(lane.id as string, position + 1);
-      const cardId = id();
+      /* >>> WHY a derived id: an item from before refs existed has nothing else to recognise it by.
+         With the card's id derived from the item's, running this twice (an import that was
+         interrupted and started again) finds the card already there instead of making a twin. */
+      const cardId = `i_${it.id}`;
+      if (await this.d.get("cards", cardId)) continue;
       ops.push({ op: "insert", table: "cards", row: {
         id: cardId, ref: (it.ref as string) || (await this.nextRef("card")), column_id: lane.id, app_ref: trimOrNull(str(it.app_ref)),
         title: it.title, body: it.body ?? null, tags: JSON.stringify(tags), priority: null,
@@ -1164,4 +1168,19 @@ export class RowStore implements DataStore {
   rawRead(table: string, offset: number, limit: number): Promise<Row[]> { return this.d.readAll(table, offset, limit); }
   rawWrite(table: string, rows: Row[]): Promise<void> { return this.d.writeAll(table, rows); }
   rawCount(table: string): Promise<number> { return this.d.count(table); }
+
+  /**
+   * Bring rows that were just written with `rawWrite` up to today's shape: refs for cards that
+   * have none, group-membership rows, and legacy tasks & issues turned into cards.
+   *
+   * >>> WHY not left to `init()`: those fixes run ONCE per workspace, flagged in `counters`. A
+   * workspace that was opened before the import has already set the flags on its empty tables,
+   * so the imported rows would never be visited. Each fix skips what is already done, so calling
+   * this again after a second import run is safe.
+   */
+  async afterImport(): Promise<void> {
+    await this.backfillCardRefs();
+    await this.backfillGroupMembers();
+    await this.migrateItemsToCards();
+  }
 }

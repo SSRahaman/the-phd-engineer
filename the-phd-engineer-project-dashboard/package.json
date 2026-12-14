@@ -11,7 +11,8 @@
     "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/*.test.ts",
     "emulators": "firebase emulators:start --only firestore --project demo-phd",
     "indexes": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/gen-indexes.mjs",
-    "deploy": "./deploy/deploy.sh"
+    "deploy": "./deploy/deploy.sh",
+    "import-sqlite": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/import-sqlite.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
