@@ -30,11 +30,15 @@ import { useFetched } from "./ui/useFetched";
 interface DeviceGit { deviceId: string; deviceName: string | null; at: string; repo: GitRepoState }
 interface GitAnswer { repo: { webUrl: string | null }; devices: DeviceGit[] }
 interface Pr { number: number; title: string; state: string; author: string; url: string; head: string; base: string; draft?: boolean }
-interface Cred { id: string; label: string; host: string; username: string | null; tokenTail: string }
-interface Forge { host: string | null; currentBranch: string | null; configured: boolean; tokenLabel: string | null; assigned: Cred | null; availableCredentials: Cred[]; hint?: string }
+interface Cred { id: string; label: string; host: string; apiOrigin?: string | null; username: string | null; tokenTail: string }
+/* Only an admin gets the vault (ids included) to choose from; anyone else sees the assigned credential's name and provider. */
+interface Forge { host: string | null; currentBranch: string | null; configured: boolean; tokenLabel: string | null; assigned: (Partial<Cred> & { label: string; host: string }) | null; availableCredentials: Cred[]; hint?: string }
 interface PrAnswer { forge: Forge; prs: Pr[]; error?: string }
 
 const JSON_HEADERS = { "content-type": "application/json" };
+const PUBLIC_API = ["https://api.github.com", "https://gitlab.com"];
+/** The provider, or the server's name for a credential bound to a self-hosted GitLab. */
+const whereOf = (c: Cred) => (c.apiOrigin && !PUBLIC_API.includes(c.apiOrigin) ? c.apiOrigin.replace(/^https:\/\//, "") : c.host);
 
 function Device({ d }: { d: DeviceGit }) {
   const r = d.repo;
@@ -105,7 +109,8 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
   }
   async function assign(credentialId: string) {
     const res = await fetch(`/api/projects/${projectId}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ forgeCredentialId: credentialId }) }).catch(() => null);
-    if (!res?.ok) toast("The credential was not changed. Try again.", "error");
+    const answer = res && !res.ok ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
+    if (!res?.ok) toast(answer?.error || "The credential was not changed. Try again.", "error");
     pulls.reload();
   }
 
@@ -139,7 +144,7 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
             <div className="form-narrow">
               <Field label="Credential">
                 <Dropdown value={forge.assigned?.id ?? ""} onChange={(v) => void assign(v)}
-                  options={[{ value: "", label: "None" }, ...forge.availableCredentials.map((c) => ({ value: c.id, label: `${c.label} (${c.host}${c.username ? `, ${c.username}` : ""})` }))]} />
+                  options={[{ value: "", label: "None" }, ...forge.availableCredentials.map((c) => ({ value: c.id, label: `${c.label} (${whereOf(c)}${c.username ? `, ${c.username}` : ""})` }))]} />
               </Field>
             </div>
           )}

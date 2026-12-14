@@ -16,11 +16,14 @@ import { useFetched } from "./ui/useFetched";
 
   >>> RULE: a token is write-only here. It is typed once and never rendered back; only its last
   characters are shown, so two tokens can be told apart.
+
+  >>> RULE: a token is sent only to the server it was checked against when it was added — GitHub,
+  gitlab.com, or the GitLab server typed here. A project on any other server cannot use it.
 */
 
-interface Cred { id: string; label: string; host: string; tokenType: string; username: string | null; tokenTail: string; createdAt: string; lastUsedAt: string | null }
+interface Cred { id: string; label: string; host: string; tokenType: string; username: string | null; tokenTail: string; createdAt: string; lastUsedAt: string | null; apiOrigin?: string | null }
 interface Answer { credentials: Cred[]; env: { github?: boolean; gitlab?: boolean } }
-interface Form { label: string; host: string; tokenType: string; token: string }
+interface Form { label: string; host: string; tokenType: string; token: string; serverUrl: string }
 
 const TYPE_LABEL: Record<string, string> = { "fine-grained": "Fine-grained", classic: "Classic", pat: "Personal access token" };
 const HOST_LABEL: Record<string, string> = { github: "GitHub", gitlab: "GitLab" };
@@ -31,6 +34,7 @@ const TOKEN_PAGES: Record<string, { url: string; text: string }[]> = {
   ],
   gitlab: [{ url: "https://gitlab.com/-/user_settings/personal_access_tokens", text: "Access tokens on GitLab" }],
 };
+const PUBLIC_API = ["https://api.github.com", "https://gitlab.com"];
 const typeOptions = (host: string) => host === "gitlab"
   ? [{ value: "pat", label: "Personal access token" }]
   : [{ value: "fine-grained", label: "Fine-grained token" }, { value: "classic", label: "Classic token" }];
@@ -67,7 +71,7 @@ export function ForgeVault() {
       <section className="panel" aria-labelledby="forge-title">
         <header className="panel-header">
           <h2 id="forge-title" className="section-title">Credentials</h2>
-          {!form && <button type="button" className="btn btn-sm btn-primary" onClick={() => setForm({ label: "", host: "github", tokenType: "fine-grained", token: "" })}><Plus size={14} aria-hidden /> Add credential</button>}
+          {!form && <button type="button" className="btn btn-sm btn-primary" onClick={() => setForm({ label: "", host: "github", tokenType: "fine-grained", token: "", serverUrl: "" })}><Plus size={14} aria-hidden /> Add credential</button>}
         </header>
         <div className="stack">
           {fromEnv.length > 0 && <p className="note">A token for {fromEnv.join(" and ")} is set in the environment. It is used for a project that has no credential of its own.</p>}
@@ -79,6 +83,7 @@ export function ForgeVault() {
                     <span className="row-title">{c.label}</span>
                     <span className="row-meta">
                       <span>{HOST_LABEL[c.host] ?? c.host}</span>
+                      {c.apiOrigin && !PUBLIC_API.includes(c.apiOrigin) && <span className="mono">{c.apiOrigin.replace(/^https:\/\//, "")}</span>}
                       <span>{TYPE_LABEL[c.tokenType] ?? c.tokenType}</span>
                       {c.username && <span>{c.username}</span>}
                       <span className="mono">{c.tokenTail}</span>
@@ -103,13 +108,18 @@ export function ForgeVault() {
           </Field>
           <div className="field-grid">
             <Field label="Provider">
-              <Dropdown width="100%" value={form.host} onChange={(host) => setForm({ ...form, host, tokenType: host === "gitlab" ? "pat" : "fine-grained" })}
+              <Dropdown width="100%" value={form.host} onChange={(host) => setForm({ ...form, host, tokenType: host === "gitlab" ? "pat" : "fine-grained", serverUrl: "" })}
                 options={[{ value: "github", label: "GitHub" }, { value: "gitlab", label: "GitLab" }]} />
             </Field>
             <Field label="Token type">
               <Dropdown width="100%" value={form.tokenType} onChange={(tokenType) => setForm({ ...form, tokenType })} options={typeOptions(form.host)} />
             </Field>
           </div>
+          {form.host === "gitlab" && (
+            <Field label="Server" hint="Leave empty for gitlab.com. For your own GitLab, its address, like https://gitlab.example.com. The token is checked there and only ever sent there.">
+              <input className="input mono" inputMode="url" autoCapitalize="none" autoComplete="off" placeholder="https://gitlab.com" value={form.serverUrl} onChange={(e) => setForm({ ...form, serverUrl: e.target.value })} />
+            </Field>
+          )}
           <Field label="Token" hint="Needs write access to the repository. Stored encrypted and never shown again.">
             <input className="input mono" type="password" autoComplete="off" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
           </Field>

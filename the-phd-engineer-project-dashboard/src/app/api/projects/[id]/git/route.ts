@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { normalizeRepoUrl } from "@/lib/repoUrl";
-import { forgeInfo, createPR, mergePR } from "@/lib/forge";
+import { forgeInfo, createPR, mergePR, repoApiOrigin } from "@/lib/forge";
 import { tokenForProject } from "@/lib/forgeAuth";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
 import { tell } from "@/lib/live";
@@ -45,7 +45,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const p = await (await getStore()).getProject(id);
   if (!p) return fail("project not found", 404);
-  const body = await readJson<{ action?: string; title?: string; prBody?: string; base?: string; head?: string; number?: number; method?: "merge" | "squash" | "rebase"; app?: string }>(req);
+  const body = await readJson<{ action?: string; title?: string; prBody?: string; base?: string; head?: string; number?: unknown; method?: "merge" | "squash" | "rebase"; app?: string }>(req);
   const actor = actorOf(req);
   const who = actor === "ai" ? "Claude" : "You";
 
@@ -54,21 +54,23 @@ export async function POST(req: Request, ctx: Ctx) {
   }
   const latest = repoIn((await listGitSnapshots(id))[0], body.app ?? null);
   const repo = p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: latest?.host ?? null, webUrl: latest?.webUrl ?? null };
-  const { token } = await tokenForProject(p.forgeCredentialId, repo.host);
   const info = forgeInfo(repo.host, repo.webUrl);
   if (!info.host || !info.owner || !info.repo) return json({ ok: false, error: "This project isn't linked to a GitHub or GitLab repository — set its repository URL in the project settings." }, 400);
-  if (!token) return json({ ok: false, error: "No token — choose a credential for this project on the Git tab, or add one under Settings → Git credentials." }, 400);
+  const { auth, refused } = await tokenForProject(p.forgeCredentialId, info.host, repoApiOrigin(info.host, repo.webUrl));
+  if (!auth) return json({ ok: false, error: refused ?? "No token — choose a credential for this project on the Git tab, or add one under Settings → Git credentials." }, 400);
 
   if (body.action === "pr-create") {
     const head = body.head?.trim() || latest?.branch || "";
     if (!body.title?.trim() || !body.base?.trim()) return fail("title and base are required");
     if (!head) return fail("head is required — no device has reported which branch this project is on");
-    const res = await createPR(info, repo.webUrl, token, { title: body.title.trim().slice(0, 300), body: body.prBody, base: body.base.trim(), head });
+    const res = await createPR(info, repo.webUrl, auth, { title: body.title.trim().slice(0, 300), body: body.prBody, base: body.base.trim(), head });
     if (res.ok) tell({ by: actor, area: "git", projectId: id, text: `${who} opened a pull request on ${p.name}: ${body.title.trim()}` });
     return json(res, res.ok ? 201 : 400);
   }
-  if (!body.number) return fail("number is required");
-  const res = await mergePR(info, repo.webUrl, token, body.number, body.method || "squash");
-  if (res.ok) tell({ by: actor, area: "git", projectId: id, text: `${who} merged pull request #${body.number} on ${p.name}` });
+  // >>> The number becomes part of the API path: only a plain whole number may get there.
+  const number = /^\d{1,9}$/.test(String(body.number ?? "")) ? Number(body.number) : 0;
+  if (number < 1) return fail("number is required: the pull request's number, like 12");
+  const res = await mergePR(info, repo.webUrl, auth, number, body.method || "squash");
+  if (res.ok) tell({ by: actor, area: "git", projectId: id, text: `${who} merged pull request #${number} on ${p.name}` });
   return json(res, res.ok ? 200 : 400);
 }

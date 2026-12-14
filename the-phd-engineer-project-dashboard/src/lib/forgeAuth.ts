@@ -1,7 +1,8 @@
 import "server-only";
 import { getStore } from "./store";
-import { decryptSecret } from "./secret";
-import { apiBaseFor } from "./forge";
+import type { ForgeCredential, ForgeCredentialFull } from "./store/types";
+import { decryptSecret, encryptSecret } from "./secret";
+import { forgeUser, PUBLIC_API_ORIGIN, type ForgeAuth } from "./forge";
 
 /**
  * Resolve + validate forge tokens. Kept out of `forge.ts` (which is pure REST) so
@@ -9,24 +10,89 @@ import { apiBaseFor } from "./forge";
  *
  * >>> RESTRICTION: a decrypted token is a live credential — it exists only inside
  * a single server call and is never returned to the browser or logged.
+ *
+ * >>> RULE: every token here leaves as a `ForgeAuth` — the token AND the one API origin it is
+ * bound to. A stored credential is bound when an admin saves it; the environment tokens are bound
+ * to their provider's public API. Nothing a project or a device says can rebind one.
  */
 
-/** Call the provider's /user endpoint to confirm a token works + get the username. */
-export async function validateForgeToken(host: string, token: string, webUrl?: string | null): Promise<{ ok: boolean; username?: string; error?: string }> {
+type Kind = "github" | "gitlab";
+const kindOf = (h: string | null | undefined): Kind | null => (h === "github" || h === "gitlab" ? h : null);
+const NAME: Record<Kind, string> = { github: "GitHub", gitlab: "GitLab" };
+
+/**
+ * The API origin a NEW credential is bound to, from what the admin entered. GitHub: always
+ * api.github.com. GitLab: gitlab.com when left empty, else the admin's own server.
+ * >>> RESTRICTION: https only (the token would otherwise cross the network readable), no user or
+ * password in the address, and nothing after the host but an optional `/api/v4` — only the origin
+ * is kept, and the token is checked against it before it is stored.
+ */
+export function bindingOrigin(host: Kind, entered: string | null | undefined): { origin: string } | { error: string } {
+  const raw = (entered ?? "").trim();
+  if (!raw) return { origin: PUBLIC_API_ORIGIN[host] };
+  let u: URL;
+  try { u = new URL(raw); } catch { return { error: "The server address must be a full address, like https://gitlab.example.com." }; }
+  if (host === "github") {
+    return u.origin === "https://github.com" || u.origin === PUBLIC_API_ORIGIN.github
+      ? { origin: PUBLIC_API_ORIGIN.github }
+      : { error: "A GitHub credential is always used with github.com. Leave the server address empty." };
+  }
+  if (u.protocol !== "https:") return { error: "The GitLab server address must start with https://, so the token is never sent unencrypted." };
+  if (u.username || u.password || u.search || u.hash || !/^\/(?:api\/v4\/?)?$/.test(u.pathname)) {
+    return { error: "Give only the GitLab server's address, like https://gitlab.example.com, with no path or sign-in details." };
+  }
+  return { origin: u.origin };
+}
+
+/*
+  >>> WHY the origin is sealed INSIDE the encrypted token instead of beside it: the two must never
+  come apart. AES-GCM authenticates the pair, so whoever can edit a stored row but does not hold
+  PHD_SECRET still cannot send the token somewhere new.
+*/
+export function sealForgeToken(token: string, apiOrigin: string): string {
+  return encryptSecret(JSON.stringify({ v: 2, apiOrigin, token }));
+}
+
+/**
+ * A stored credential's token and bound origin. One saved before origins were kept holds the bare
+ * token: it is bound to its provider's public API, which is the only place it was ever checked.
+ */
+function openCredential(cred: ForgeCredentialFull): ForgeAuth | null {
+  const kind = kindOf(cred.host);
+  const plain = decryptSecret(cred.tokenEnc);
+  if (!kind || !plain) return null;
+  if (plain.startsWith("{")) {
+    try {
+      const s = JSON.parse(plain) as { v?: unknown; apiOrigin?: unknown; token?: unknown };
+      if (s.v === 2 && typeof s.token === "string" && typeof s.apiOrigin === "string") {
+        // A GitHub token has exactly one home, whatever the blob says.
+        if (kind === "github" && s.apiOrigin !== PUBLIC_API_ORIGIN.github) return null;
+        return { token: s.token, apiOrigin: s.apiOrigin };
+      }
+    } catch { /* a bare token that happens to start with "{" */ }
+  }
+  return { token: plain, apiOrigin: PUBLIC_API_ORIGIN[kind] };
+}
+
+/** The vault, masked, with each credential's bound origin — the token is decrypted and dropped here. */
+export async function credentialsWithOrigin(): Promise<(ForgeCredential & { apiOrigin: string | null })[]> {
+  const store = await getStore();
+  const all = await store.listForgeCredentials();
+  return Promise.all(all.map(async (c) => {
+    const full = await store.getForgeCredential(c.id);
+    return { ...c, apiOrigin: full ? openCredential(full)?.apiOrigin ?? null : null };
+  }));
+}
+
+/** Call the provider's /user endpoint at the origin the token is to be bound to: confirms it works + gets the username. */
+export async function validateForgeToken(host: string, token: string, apiOrigin: string): Promise<{ ok: boolean; username?: string; error?: string }> {
+  const kind = kindOf(host);
+  if (!kind) return { ok: false, error: "Unsupported host." };
   try {
-    if (host === "github") {
-      const res = await fetch(`${apiBaseFor("github", webUrl)}/user`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, signal: AbortSignal.timeout(15000) });
-      if (!res.ok) return { ok: false, error: `GitHub rejected the token (HTTP ${res.status}). Check its scopes / repository access.` };
-      const d = await res.json().catch(() => ({}));
-      return { ok: true, username: d.login };
-    }
-    if (host === "gitlab") {
-      const res = await fetch(`${apiBaseFor("gitlab", webUrl)}/user`, { headers: { "PRIVATE-TOKEN": token }, signal: AbortSignal.timeout(15000) });
-      if (!res.ok) return { ok: false, error: `GitLab rejected the token (HTTP ${res.status}).` };
-      const d = await res.json().catch(() => ({}));
-      return { ok: true, username: d.username };
-    }
-    return { ok: false, error: "Unsupported host." };
+    const r = await forgeUser(kind, { token, apiOrigin });
+    if (r.ok) return { ok: true, username: r.username };
+    if (!r.status) return { ok: false, error: r.error };
+    return { ok: false, error: kind === "github" ? `GitHub rejected the token (HTTP ${r.status}). Check its scopes / repository access.` : `GitLab at ${apiOrigin} rejected the token (HTTP ${r.status}).` };
   } catch (e) { return { ok: false, error: (e as Error).message.split("\n")[0] }; }
 }
 
@@ -37,18 +103,46 @@ export function envToken(host: string | null | undefined): string | null {
   return null;
 }
 
+export interface ProjectAuth {
+  auth: ForgeAuth | null;
+  source: "credential" | "env" | null;
+  label?: string;
+  username?: string | null;
+  /** Why a token that exists was NOT used for this repository — a sentence for the person. */
+  refused?: string;
+}
+
 /**
  * The token to use for a project's forge ops: its ASSIGNED credential (decrypted)
  * if set and valid, else the env fallback. Returns the source for the UI.
+ *
+ * `target` is the API origin the request would go to (`repoApiOrigin`). A token is handed out only
+ * when its bound origin IS that target; otherwise `refused` says why. `forge.ts` compares again on
+ * every request, so this is the explanation, not the only lock.
  */
-export async function tokenForProject(forgeCredentialId: string | null, host: string | null | undefined): Promise<{ token: string | null; source: "credential" | "env" | null; label?: string; username?: string | null }> {
+export async function tokenForProject(forgeCredentialId: string | null, host: string | null | undefined, target: string | null): Promise<ProjectAuth> {
+  const kind = kindOf(host);
   if (forgeCredentialId) {
-    const cred = await (await getStore()).getForgeCredential(forgeCredentialId);
-    if (cred) {
-      const token = decryptSecret(cred.tokenEnc);
-      if (token) { await (await getStore()).touchForgeCredential(cred.id); return { token, source: "credential", label: cred.label, username: cred.username }; }
+    const store = await getStore();
+    const cred = await store.getForgeCredential(forgeCredentialId);
+    const sealed = cred ? openCredential(cred) : null;
+    if (cred && sealed) {
+      const named = { source: "credential" as const, label: cred.label, username: cred.username };
+      if (cred.host !== kind) {
+        return { auth: null, ...named, refused: `The credential "${cred.label}" is for ${NAME[cred.host as Kind] ?? cred.host}, and this repository is ${kind ? `on ${NAME[kind]}` : "not on GitHub or GitLab"}. Choose a credential for its provider.` };
+      }
+      if (sealed.apiOrigin !== target) {
+        return { auth: null, ...named, refused: `The credential "${cred.label}" is only sent to ${sealed.apiOrigin}, and this repository is ${target ? `served by ${target}` : "not on a server this app can reach"}, so it was not used. An admin can add a credential for that server under Settings, Git credentials.` };
+      }
+      await store.touchForgeCredential(cred.id);
+      return { auth: sealed, ...named };
     }
   }
-  const env = envToken(host);
-  return env ? { token: env, source: "env" } : { token: null, source: null };
+  const token = envToken(kind);
+  if (!kind || !token) return { auth: null, source: null };
+  const apiOrigin = PUBLIC_API_ORIGIN[kind];
+  if (apiOrigin !== target) {
+    return { auth: null, source: "env", refused: `The ${NAME[kind]} token set in the environment is only sent to ${apiOrigin}, and this repository is elsewhere. An admin can add a credential for its server under Settings, Git credentials.` };
+  }
+  return { auth: { token, apiOrigin }, source: "env" };
 }
