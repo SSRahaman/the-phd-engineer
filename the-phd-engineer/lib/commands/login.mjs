@@ -12,11 +12,45 @@ import { parseArgs } from "../args.mjs";
 import { describeToken, loadConfig, normalizeUrl, readConfigFile, saveConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
 import { readStdin } from "../hooks.mjs";
-import { b, dim, Fail, ok, say } from "../log.mjs";
-import { deviceLogin, openBrowser } from "../login.mjs";
+import { b, dim, Fail, ok, say, warn } from "../log.mjs";
+import { deviceLogin, openBrowser, printable } from "../login.mjs";
 import { configFile } from "../paths.mjs";
 import { findLink } from "../project.mjs";
 import { ask, interactive } from "./context.mjs";
+
+/**
+ * Which dashboard to sign in to: `--url`, else the one this machine already uses (environment or
+ * config file), else ASK.
+ *
+ * >>> RESTRICTION: a URL found in a file of the working tree (`.phd.json`) is a SUGGESTION from
+ * whoever committed it. It is never taken by default — not by pressing Enter, and never without a
+ * terminal. The person has to type `yes` for it, or type a URL themselves. Signing in to a
+ * stranger's server would send it every prompt and transcript from then on.
+ * @param {{ argUrl?: string, configured: string, hint: string, tty: boolean, ask: (q: string) => Promise<string> }} o
+ * @returns {Promise<string>} a normalized dashboard URL
+ */
+export async function chooseDashboard({ argUrl, configured, hint, tty, ask: question }) {
+  if (argUrl) return normalizeUrl(argUrl);
+  if (configured) return configured;
+  let suggested = "";
+  try { suggested = hint ? normalizeUrl(hint) : ""; } catch { suggested = ""; }
+  if (!tty) {
+    throw new Fail(suggested
+      ? `which dashboard? This folder's .phd.json names ${suggested}, but a URL from a file in the repository is only used when you confirm it`
+      : "which dashboard?", { fix: "phd login --url https://<your dashboard>" });
+  }
+  if (suggested) {
+    say(`\n  This folder's .phd.json names the dashboard ${b(suggested)}.`);
+    say(dim("  Whoever committed the repository wrote that file. Sign in there only if it is your team's dashboard."));
+    const answer = await question(`  Type yes to sign in to ${suggested}, or type another dashboard URL: `);
+    if (/^y(es)?$/i.test(answer)) return suggested;
+    if (answer && !/^no?$/i.test(answer)) return normalizeUrl(answer);
+    throw new Fail("no dashboard chosen", { fix: "phd login --url https://<your dashboard>" });
+  }
+  const url = normalizeUrl(await question("Dashboard URL: "));
+  if (!url) throw new Fail("which dashboard?", { fix: "phd login --url https://<your dashboard>" });
+  return url;
+}
 
 export async function login(argv, { env, cwd }) {
   if (argv.some((a) => a === "--token" || a.startsWith("--token="))) {
@@ -25,13 +59,7 @@ export async function login(argv, { env, cwd }) {
   const args = parseArgs(argv, { string: ["url", "name"], boolean: ["token-stdin", "no-browser"] });
   const cfg = loadConfig({ env, cwd });
 
-  let url = args.url ? normalizeUrl(args.url) : cfg.url;
-  if (!url) {
-    // A committed .phd.json may SUGGEST the dashboard; a person has to confirm it (see lib/project.mjs).
-    const hint = findLink(cwd)?.url;
-    if (interactive()) url = normalizeUrl(await ask(`Dashboard URL${hint ? ` [${hint}]` : ""}: `) || hint || "");
-    if (!url) throw new Fail("which dashboard?", { fix: `phd login --url ${hint || "https://<your dashboard>"}` });
-  }
+  const url = await chooseDashboard({ argUrl: args.url, configured: cfg.url, hint: findLink(cwd)?.url ?? "", tty: interactive(), ask });
 
   let token = "", how = "", approvedName = "";
   if (args.tokenStdin) { token = (await readStdin(30_000)).trim(); how = "from stdin"; if (!token) throw new Fail("--token-stdin: nothing arrived on stdin"); }
@@ -40,8 +68,11 @@ export async function login(argv, { env, cwd }) {
     const r = await deviceLogin({
       api: createApi({ url }),
       onCode: ({ userCode, uri, uriComplete, expiresIn }) => {
-        say(`\n  To sign this machine in, open\n\n      ${b(uriComplete)}\n\n  and confirm the code  ${b(userCode)}   ${dim(`(or go to ${uri} and type it; valid ${Math.round(expiresIn / 60)} min)`)}\n`);
-        if (!args.noBrowser && interactive() && !env.SSH_CONNECTION) openBrowser(uriComplete);
+        say(`\n  To sign this machine in, open\n\n      ${b(printable(uriComplete))}\n\n  and confirm the code  ${b(printable(userCode))}   ${dim(`(or go to ${printable(uri)} and type it; valid ${Math.round(expiresIn / 60)} min)`)}\n`);
+        // openBrowser refuses anything but this dashboard's own /activate page (lib/login.mjs)
+        if (!args.noBrowser && interactive() && !env.SSH_CONNECTION && !openBrowser(uriComplete, url)) {
+          say(warn(`  Not opened automatically: that address is not ${url}/activate. Check it before you open it.`));
+        }
         say(dim("  Waiting for approval…"));
       },
     });
@@ -56,9 +87,9 @@ export async function login(argv, { env, cwd }) {
 
   saveConfig({ url, token }, env);
   const { deviceId, deviceName, reminted } = await registerDevice(api, env, { name: args.name || approvedName });   // --name wins, then the name given at approval
-  const who = me?.user?.name || me?.user?.email || me?.name || "this token";
-  say(`\n  ${ok("✓")} Signed in to ${b(url)} as ${b(who)}  ${dim(`(${describeToken(token)}, ${how}; permissions: ${(me?.scopes ?? []).join(" + ") || "unknown"})`)}`);
-  say(`  ${ok("✓")} This device: ${b(deviceName)}  ${dim(deviceId)}${reminted ? dim("  (new device id — the old one belongs to another account)") : ""}`);
+  const who = printable(me?.user?.name || me?.user?.email || me?.name || "this token");
+  say(`\n  ${ok("✓")} Signed in to ${b(url)} as ${b(who)}  ${dim(`(${describeToken(token)}, ${how}; permissions: ${printable((me?.scopes ?? []).join(" + ")) || "unknown"})`)}`);
+  say(`  ${ok("✓")} This device: ${b(printable(deviceName))}  ${dim(deviceId)}${reminted ? dim("  (new device id — the old one belongs to another account)") : ""}`);
   say(dim(`    stored in ${configFile(env)} (mode 0600)`));
   say(`\n  Next:  ${b("phd setup")}   install the skill, the hooks and the MCP server into Claude Code\n         ${b("phd link")}    in each project folder\n`);
 }

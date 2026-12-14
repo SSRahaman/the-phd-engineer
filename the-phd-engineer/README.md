@@ -108,7 +108,9 @@ plugin's hooks stand down.
 Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your device's name:
 
 - **Code index** — folder tree (names, sizes, file counts), detected tech, library names + versions,
-  feature folders, a folder-level import graph, `.md` file paths. **No file contents.**
+  feature folders, a folder-level import graph, `.md` file paths. **No file contents.** A
+  dependency given as a URL (`git+https://…`, a tarball) is sent as `git` / `url` / `path`, never
+  the URL itself, so a token inside it stays here.
 - **Rust / Frappe facets** — crate names, versions, features, binaries, dependency names; bench app
   names, versions, branches, site names.
 - **Git state** — branch, upstream, ahead/behind, changed file *paths*, the last 40 commit
@@ -116,7 +118,9 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
 - **Claude Code transcripts** of sessions run inside a *linked* folder — whole. A transcript holds
   whatever Claude read: file contents, command output. Unlinked folders are never uploaded.
 - **`.claude` files** — the content of `CLAUDE.md` (user + linked projects) and Claude's
-  auto-memory for linked projects; for skills only the name and description.
+  auto-memory for linked projects; for skills only the name and description. A memory file that is
+  a symbolic link, or really lives outside the project (or outside `~/.claude` for your own
+  files), is left out.
 - **Your prompts** in linked projects (so the log shows what was asked), and the absolute path of
   each linked checkout.
 
@@ -126,6 +130,25 @@ git remotes, Claude Code settings, anything from a folder without a `.phd.json` 
 `.phd/SOP.md` and one marked block in `CLAUDE.md`, and never prints or logs the token
 (`~/.config/phd/config.json`, mode 0600). A `.phd.json` that names a *different* dashboard is
 ignored — a cloned repo cannot redirect your token.
+
+**A cloned repository cannot choose your dashboard.** The URL and the token come only from
+`phd login`, `PHD_URL` / `PHD_TOKEN`, or the old settings in your home folder — never from a file
+in the working tree. An old per-project `tpe-api-key.json` is no longer read at all (`phd doctor`
+says so when it finds one): sign in with `phd login`. When a folder's `.phd.json` names a
+dashboard and this machine has none yet, `phd login` shows it and asks you to type `yes`; without
+a terminal it stops and asks for `--url`.
+
+**Files reached through a link are left alone.** If `CLAUDE.md`, `.claude/CLAUDE.md`, `.phd`,
+`.phd.json` or a manifest the index reads by name is a symbolic link (or points outside the
+project), `phd` neither reads nor rewrites it. For `CLAUDE.md` that means the SOP import is not
+added for you: `phd link` and `phd doctor` say so, and you add the line `@.phd/SOP.md` yourself.
+`phd setup` likewise will not rewrite a `~/.claude/settings.json` that is a link (from a dotfiles
+folder, say) — it tells you to replace the link with a plain copy first.
+
+**`phd login` opens only the dashboard's own sign-in page** (`<your dashboard>/activate`). Any
+other address the server sends is printed, with terminal control characters removed, and not
+opened. On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never through
+`cmd.exe`.
 
 ## Troubleshooting
 

@@ -11,6 +11,14 @@
  *
  * >>> RESTRICTION: the token this returns is handed straight to `saveConfig` by the caller. It is
  * never printed, and nothing here logs a response body.
+ *
+ * >>> RESTRICTION (the address to open): `verification_uri_complete` is whatever the server sent.
+ * A hostile or compromised dashboard — or one a cloned repository suggested — could send
+ * `https://evil/a&calc`, a `file:` URL, or a custom protocol. So the agent opens it by itself
+ * ONLY when it is exactly the dashboard's own `/activate` page (`openableVerificationUrl`), and
+ * on Windows never through `cmd.exe`, whose parser treats `&` `|` `^` as commands even inside a
+ * URL: `rundll32 url.dll,FileProtocolHandler` takes the URL as one plain argument. Anything else
+ * is only printed, with terminal control characters removed (`printable`).
  */
 import { spawn } from "node:child_process";
 import { hostname } from "node:os";
@@ -19,13 +27,43 @@ import { Fail } from "./log.mjs";
 
 const GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const USER_CODE_QUERY = /^\?code=[A-Za-z0-9-]{1,32}$/;
 
-/** Best-effort: open the address in the default browser. Never throws, never waits. */
-export function openBrowser(url) {
+/** A string from the server, safe to print: no escape sequences that could restyle or relink the terminal. */
+export const printable = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+
+/**
+ * `uri` when it is the sign-in page of the dashboard being logged in to — http(s), the same
+ * origin, the path `/activate` (under the dashboard's base path, if it has one), at most a
+ * `?code=…` — and null for anything else.
+ */
+export function openableVerificationUrl(uri, dashboardUrl) {
+  let u, d;
+  try { u = new URL(String(uri ?? "")); d = new URL(String(dashboardUrl ?? "")); } catch { return null; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  if (u.origin !== d.origin || u.username || u.password || u.hash) return null;
+  const base = d.pathname.replace(/\/+$/, "");
+  if (u.pathname !== "/activate" && u.pathname !== `${base}/activate`) return null;
+  if (u.search && !USER_CODE_QUERY.test(u.search)) return null;
+  return u.href;
+}
+
+/** The program that opens a URL on this platform, and its arguments. Never a shell. */
+export function browserCommand(url, platform = process.platform) {
+  if (platform === "darwin") return ["open", [url]];
+  if (platform === "win32") return ["rundll32", ["url.dll,FileProtocolHandler", url]];
+  return ["xdg-open", [url]];
+}
+
+/**
+ * Best-effort: open the dashboard's sign-in page in the default browser. Never throws, never
+ * waits. → false (and nothing is started) when `url` is not that page: the caller prints it instead.
+ */
+export function openBrowser(url, dashboardUrl) {
+  const safe = openableVerificationUrl(url, dashboardUrl);
+  if (!safe) return false;
   try {
-    const [cmd, args] = process.platform === "darwin" ? ["open", [url]]
-      : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]]
-      : ["xdg-open", [url]];
+    const [cmd, args] = browserCommand(safe);
     const child = spawn(cmd, args, { stdio: "ignore", detached: true });
     child.on("error", () => {});
     child.unref();

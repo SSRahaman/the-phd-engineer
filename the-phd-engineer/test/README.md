@@ -15,6 +15,7 @@ dashboard on `node:http`.
 | `setup.test.mjs` | `settings.json` merge / idempotence / `--remove` round trip; MCP registration with the token on stdin |
 | `mcp.test.mjs` | the stdio proxy: initialize, merged `tools/list`, forwarded `tools/call` with the bearer, local tools, offline |
 | `cli.test.mjs` | login → link → index → git → sync → status → doctor → logout; a Frappe bench |
+| `agent-security.test.mjs` | a repo file never picks the dashboard (`tpe-api-key.json`, `.phd.json` without confirmation); `phd login` opens only `/activate`, never via `cmd.exe`, and prints server text without escapes; links (`CLAUDE.md -> ~/.ssh/…`, `.phd`, `.phd.json`, `settings.json`, manifests) are never read or written through; no credential in a library version |
 
 Fixtures are written to the OS temp dir at test time (see `helpers/fixtures.mjs` for why), and
 every test runs in a sandboxed HOME — never against your real `~/.claude` or `~/.config/phd`.

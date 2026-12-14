@@ -13,10 +13,18 @@
  *   · skills — the `name` and `description` from each SKILL.md's front matter. Never the body;
  *   · nothing from a folder that is not linked to a project of this dashboard, and never
  *     settings files, credentials, `.env`, or transcripts (those have their own, explicit path).
+ *
+ * >>> RESTRICTION (links): a memory file is read only when it is a regular file inside the folder
+ * it belongs to — the checkout for `CLAUDE.md` / `.claude/CLAUDE.md` / a project skill, Claude
+ * Code's own folder for the user's files (lib/safeFiles.mjs). A repository that commits
+ * `CLAUDE.md -> ~/.aws/credentials` gets nothing sent; the file is simply not in the report.
+ * The user's OWN skill folders may be links (a skill kept in a git clone elsewhere is normal), and
+ * only a skill's front-matter name and description are read from them.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { claudeDir, claudeProjectsDir } from "./paths.mjs";
+import { readOwnFile } from "./safeFiles.mjs";
 import { encodeCwd } from "./sessions.mjs";
 
 const MAX_FILES = 400;          // the server keeps at most this many
@@ -45,11 +53,13 @@ export function skillDescriptor(text) {
   return { name: field("name"), description: field("description")?.slice(0, 600) ?? null };
 }
 
-function skillsIn(dir, relBase, project) {
+/** @param {string | null} within  when set, a SKILL.md is read only if it really lives inside this folder */
+function skillsIn(dir, relBase, project, within = null) {
   const out = [];
   for (const e of listDir(dir)) {
     if (!e.isDirectory() && !e.isSymbolicLink()) continue;
-    const text = readText(path.join(dir, e.name, "SKILL.md"));
+    const file = path.join(dir, e.name, "SKILL.md");
+    const text = within ? readOwnFile(file, within) : readText(file);
     if (text === null) continue;
     const d = skillDescriptor(text);
     out.push({ kind: "skill", project, name: d.name ?? e.name, rel: `${relBase}/${e.name}/SKILL.md`, description: d.description ?? undefined });
@@ -57,8 +67,9 @@ function skillsIn(dir, relBase, project) {
   return out.sort((a, b) => a.rel.localeCompare(b.rel));
 }
 
-function memory(file, rel, project, name = path.basename(file)) {
-  const text = readText(file);
+/** @param {string} within  the folder the file must really be in (not a link, not outside it) */
+function memory(file, rel, project, within, name = path.basename(file)) {
+  const text = readOwnFile(file, within);
   return text === null ? [] : [{ kind: "memory", project, name, rel, content: text }];
 }
 
@@ -70,18 +81,18 @@ function memory(file, rel, project, name = path.basename(file)) {
 export function collectClaudeFiles(env, links) {
   const home = claudeDir(env);
   const files = [
-    ...memory(path.join(home, "CLAUDE.md"), "~/.claude/CLAUDE.md", null),
+    ...memory(path.join(home, "CLAUDE.md"), "~/.claude/CLAUDE.md", null, home),
     ...skillsIn(path.join(home, "skills"), "~/.claude/skills", null),
   ];
   for (const { root, projectId } of links) {
-    files.push(...memory(path.join(root, "CLAUDE.md"), "CLAUDE.md", projectId));
-    files.push(...memory(path.join(root, ".claude", "CLAUDE.md"), ".claude/CLAUDE.md", projectId));
+    files.push(...memory(path.join(root, "CLAUDE.md"), "CLAUDE.md", projectId, root));
+    files.push(...memory(path.join(root, ".claude", "CLAUDE.md"), ".claude/CLAUDE.md", projectId, root));
     // Claude Code's auto-memory for this checkout: ~/.claude/projects/<encoded root>/memory/*.md
     const memDir = path.join(claudeProjectsDir(env), encodeCwd(root), "memory");
     for (const e of listDir(memDir).filter((x) => x.isFile() && x.name.toLowerCase().endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name))) {
-      files.push(...memory(path.join(memDir, e.name), `memory/${e.name}`, projectId, e.name));
+      files.push(...memory(path.join(memDir, e.name), `memory/${e.name}`, projectId, home, e.name));
     }
-    files.push(...skillsIn(path.join(root, ".claude", "skills"), ".claude/skills", projectId));
+    files.push(...skillsIn(path.join(root, ".claude", "skills"), ".claude/skills", projectId, root));
   }
 
   // one entry per (project, rel) — two links to the same project (a second clone) report the first

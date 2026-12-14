@@ -7,12 +7,13 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { agentVersion, createApi, explain } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
-import { describeToken, loadConfig } from "../config.mjs";
+import { describeToken, findLegacyKeyFile, loadConfig, shownUrl } from "../config.mjs";
 import { isRegistered } from "../device.mjs";
 import { findOnPath, mcpRegistered } from "../install.mjs";
 import { ago, b, bad, dim, ok, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
 import { activeLink } from "../project.mjs";
+import { fileState } from "../safeFiles.mjs";
 import { transcriptsForRoot } from "../sessions.mjs";
 import { hooksStatus, HOOK_EVENTS } from "../settings.mjs";
 import { SOP_REL } from "../sop.mjs";
@@ -24,7 +25,11 @@ export async function status(argv, { env, cwd }) {
   const state = readState(env);
   say(`\n  ${b("phd")} ${agentVersion()}`);
   say(`  dashboard   ${cfg.url || dim("not set")}${cfg.sources.url && cfg.sources.url !== "config" ? dim(`  (${cfg.sources.url})`) : ""}`);
-  if (!cfg.url || !cfg.token) { say(`  signed in   ${bad("no")}  → ${b(`phd login${cfg.url ? "" : " --url https://<your dashboard>"}`)}\n`); return; }
+  if (!cfg.url || !cfg.token) {
+    const legacy = findLegacyKeyFile(cwd);
+    say(`  signed in   ${bad("no")}  → ${b(`phd login${cfg.url ? "" : " --url https://<your dashboard>"}`)}${legacy ? dim(`\n              (${legacy} is not used any more: a file in a folder never chooses the dashboard or signs this machine in)`) : ""}\n`);
+    return;
+  }
   let me = null, problem = null;
   try { me = await createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { problem = explain(e); }
   say(`  signed in   ${me ? `${ok("yes")} — ${me.user?.name || me.user?.email || me.name}${me.user?.email && me.user?.name ? dim(` <${me.user.email}>`) : ""}` : bad(problem)}  ${dim(`(${describeToken(cfg.token)}${cfg.sources.token !== "config" ? `, ${cfg.sources.token}` : ""}${me ? `; ${(me.scopes ?? []).join(" + ")}` : ""})`)}`);
@@ -32,7 +37,7 @@ export async function status(argv, { env, cwd }) {
 
   const { link, reason, found } = activeLink(cwd, cfg);
   if (!link) {
-    say(`  this folder ${reason === "other-dashboard" ? warn(`linked to another dashboard (${found.url})`) : dim("not linked")}  → ${b("phd link")}\n`);
+    say(`  this folder ${reason === "other-dashboard" ? warn(`linked to another dashboard (${shownUrl(found.url)})`) : dim("not linked")}  → ${b("phd link")}\n`);
   } else {
     const p = state.projects[link.project] ?? {};
     say(`  this folder ${b(p.name ?? link.project)}${p.ref ? dim(` #${p.ref}`) : ""}  ${dim(link.root)}`);
@@ -75,6 +80,8 @@ export async function doctor(argv, { env, cwd }) {
       line(isRegistered(readState(env), cfg), `device registered: ${cfg.deviceName}`, "phd login     (or any of: phd link / phd sync — they register the device)");
     }
   }
+  const legacyKey = cfg.token ? null : findLegacyKeyFile(cwd);
+  if (legacyKey) note(`${legacyKey} is ignored: a key file in a folder never chooses the dashboard or signs this machine in — use phd login`);
   if (existsSync(configFile(env)) && process.platform !== "win32") {
     const { statSync } = await import("node:fs");
     const mode = statSync(configFile(env)).mode & 0o777;
@@ -99,7 +106,9 @@ export async function doctor(argv, { env, cwd }) {
   if (link) {
     line(true, `this folder is linked to project ${readState(env).projects[link.project]?.name ?? link.project} (${link.root})`);
     line(existsSync(path.join(link.root, SOP_REL)), `${SOP_REL} is ${existsSync(path.join(link.root, SOP_REL)) ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
-  } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${found.url}); hooks do nothing here` : "this folder is not linked to a project — hooks do nothing here. To link it: phd link");
+    const top = path.join(link.root, "CLAUDE.md");
+    if (fileState(top, link.root) === "elsewhere") note(`CLAUDE.md is a symbolic link or points outside the project, so phd does not read or change it. To keep the SOP in Claude's context, add this line to it by hand: @${SOP_REL}`);
+  } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${shownUrl(found.url)}); hooks do nothing here` : "this folder is not linked to a project — hooks do nothing here. To link it: phd link");
 
   say(failures ? `\n  ${bad(`${failures} problem${failures === 1 ? "" : "s"}`)} — run the fixes above, then phd doctor again.\n` : `\n  ${ok("All good.")}\n`);
   if (failures) process.exitCode = 1;

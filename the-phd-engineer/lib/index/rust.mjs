@@ -24,6 +24,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { readOwnFile } from "../safeFiles.mjs";
 import { tryParseToml } from "./toml.mjs";
 import { CRATE_TECH, cleanVer } from "./tech.mjs";
 import { tagOf } from "./features.mjs";
@@ -188,8 +189,9 @@ function targetsOf(m) {
 function toolchainOf(dirs) {
   for (const dir of dirs) {
     for (const name of ["rust-toolchain.toml", "rust-toolchain"]) {
-      let text;
-      try { text = readFileSync(path.join(dir, name), "utf8"); } catch { continue; }
+      // >>> a link here (`rust-toolchain -> ~/.vault-token`) would hand a one-line secret to the "channel" below
+      const text = readOwnFile(path.join(dir, name), dir);
+      if (text === null) continue;
       const channel = str(tryParseToml(text)?.toolchain?.channel);
       if (channel) return channel;
       // the legacy file is just the channel on a line of its own
@@ -287,7 +289,8 @@ export function scanRust(rootAbs, manifestRels) {
     name,
     version: d.version ? cleanVer(d.version) : d.git ? "git" : d.path ? "path" : "",
     kind: FRAMEWORK_CRATES.has(name) ? "framework" : "library",
-    url: d.git ? (/^https?:\/\/[^@/]+\//.test(d.git) ? d.git : null) : d.path ? null : `https://crates.io/crates/${name}`,
+    // a git URL with userinfo is dropped; a query or fragment (`?token=…`) is cut off
+    url: d.git ? (/^https?:\/\/[^@/?#]+\//.test(d.git) ? d.git.split(/[?#]/)[0] : null) : d.path ? null : `https://crates.io/crates/${name}`,
     source: "Cargo.toml",
     dev: d.dev,
   }));

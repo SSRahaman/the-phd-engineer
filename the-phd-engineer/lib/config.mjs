@@ -7,12 +7,16 @@
  * every local user through `ps`). `describeToken()` is the ONLY thing allowed to talk about it,
  * and it names the KIND of token, not one character of its value.
  *
- * >>> RESTRICTION (which URL a token may be sent to): a token is only ever sent to a URL the USER
- * chose — the environment or their own config file. A file inside a repository (`.phd.json`,
- * the legacy `tpe-api-key.json`) is written by whoever committed it; if its URL were trusted, a
- * cloned repo could point the agent at someone else's server and collect the device token with
- * the first hook. So a repo file may NAME a dashboard, but can never redirect a credential:
- * `tpe-api-key.json`'s url is used only together with that same file's own key.
+ * >>> RESTRICTION (which dashboard this machine talks to, and as whom): the URL and the token come
+ * ONLY from places the USER chose — the environment, their own config file, or the legacy files
+ * in their home folder. Never from a file in the working tree: `.phd.json` and the legacy
+ * `tpe-api-key.json` are written by whoever committed them. A repo file that could supply the
+ * URL (or a key to go with it) would let a cloned repository point the hooks, `phd mcp`,
+ * `phd setup` and `phd login` at its author's server, and every prompt and transcript would go
+ * there. So `tpe-api-key.json` is no longer read at all: the dashboard never writes one any more,
+ * and the keys it held were not carried over to the cloud edition (the dashboard's
+ * scripts/import-sqlite.mjs), so nothing that still works depends on it. `findLegacyKeyFile()`
+ * only lets `phd status` / `phd doctor` say that one was found and ignored.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -68,15 +72,15 @@ export function sameDashboard(a, b) {
   catch { return false; }
 }
 
-/** The legacy per-project key file (`{ api_key, url }`), nearest one walking up from `dir`. */
+/**
+ * The nearest legacy per-project key file walking up from `dir` — its PATH only. It is never read:
+ * see the RESTRICTION above. `phd status` / `phd doctor` name it so the person knows to sign in.
+ */
 export function findLegacyKeyFile(dir) {
   let cur = path.resolve(dir || ".");
   for (let i = 0; i < 40; i++) {
     const f = path.join(cur, "tpe-api-key.json");
-    if (existsSync(f)) {
-      const k = readJsonFile(f);
-      if (k && typeof k.api_key === "string" && k.api_key) return { file: f, token: k.api_key, url: typeof k.url === "string" ? k.url : "" };
-    }
+    if (existsSync(f)) return f;
     const up = path.dirname(cur);
     if (up === cur) break;
     cur = up;
@@ -84,29 +88,25 @@ export function findLegacyKeyFile(dir) {
   return null;
 }
 
+/** A URL from a file someone else wrote, made safe to print (no terminal escapes, no credential). */
+export function shownUrl(input) {
+  try { return normalizeUrl(input) || "(none)"; } catch { return JSON.stringify(String(input ?? "").slice(0, 200)); }
+}
+
 /**
  * Resolve the credentials for this run. Order (first hit wins, per field):
- *   env PHD_URL / PHD_TOKEN → config.json (`phd login`) → the pre-cloud sources, kept so an old
- *   setup keeps working: PHD_DASHBOARD_URL / PHD_API_TOKEN, ~/.the-phd-engineer/config.json, and
- *   the project's `tpe-api-key.json` (cloud-contract §8.6).
+ *   env PHD_URL / PHD_TOKEN → config.json (`phd login`) → the pre-cloud sources in the user's own
+ *   environment and home folder, kept so an old setup keeps working: PHD_DASHBOARD_URL /
+ *   PHD_API_TOKEN and ~/.the-phd-engineer/config.json. Nothing in the working tree is consulted.
  * `sources` says where each came from — `phd status` / `phd doctor` show that, never the value.
  */
-export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
+export function loadConfig({ env = process.env } = {}) {
   const file = readConfigFile(env);
   const legacyHome = readJsonFile(path.join(home(env), ".the-phd-engineer", "config.json")) ?? {};
   const pick = (...candidates) => candidates.find(([v]) => typeof v === "string" && v.trim()) ?? ["", null];
 
   let [url, urlFrom] = pick([env.PHD_URL, "env PHD_URL"], [file.url, "config"], [env.PHD_DASHBOARD_URL, "env PHD_DASHBOARD_URL (legacy)"], [legacyHome.dashboardUrl, "~/.the-phd-engineer/config.json (legacy)"]);
-  let [token, tokenFrom] = pick([env.PHD_TOKEN, "env PHD_TOKEN"], [file.token, "config"], [env.PHD_API_TOKEN, "env PHD_API_TOKEN (legacy)"], [legacyHome.apiToken, "~/.the-phd-engineer/config.json (legacy)"]);
-
-  if (!token) {
-    const key = findLegacyKeyFile(cwd);
-    if (key) {
-      token = key.token; tokenFrom = "tpe-api-key.json (legacy)";
-      // The key file's URL travels only with the key file's own key (see the RESTRICTION above).
-      if (!url && key.url) { url = key.url; urlFrom = "tpe-api-key.json (legacy)"; }
-    }
-  }
+  const [token, tokenFrom] = pick([env.PHD_TOKEN, "env PHD_TOKEN"], [file.token, "config"], [env.PHD_API_TOKEN, "env PHD_API_TOKEN (legacy)"], [legacyHome.apiToken, "~/.the-phd-engineer/config.json (legacy)"]);
   try { url = normalizeUrl(url); } catch { url = ""; urlFrom = null; }
   return {
     url, token: token.trim(),

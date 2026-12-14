@@ -10,25 +10,32 @@
  * it names a different dashboard than the one this machine signed in to, the folder is treated as
  * NOT LINKED (`activeLink` → reason "other-dashboard"). Otherwise a cloned repository could point
  * the agent at someone else's server and be handed the device token by the first hook.
+ * A `.phd.json` that is a symbolic link is "not linked" too, and is never written through
+ * (lib/safeFiles.mjs): `phd link` would otherwise overwrite whatever file the link points to.
  */
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, unlinkSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { readJsonFile, sameDashboard } from "./config.mjs";
+import { sameDashboard } from "./config.mjs";
 import { repoRoot } from "./git.mjs";
 import { benchContext, isFrappeAppDir } from "./index/frappe.mjs";
+import { Fail } from "./log.mjs";
+import { fileState, readOwnFile } from "./safeFiles.mjs";
 import { updateState } from "./state.mjs";
 
 export const LINK_FILE = ".phd.json";
 const PROJECT_ID = /^[A-Za-z0-9._-]{1,200}$/;
+const there = (file) => { try { lstatSync(file); return true; } catch { return false; } };
+const parseJson = (text) => { try { return JSON.parse(text); } catch { return null; } };
 
 /** The nearest `.phd.json` at or above `startDir`. → `{ root, file, project, url }` or null. */
 export function findLink(startDir) {
   let cur = path.resolve(startDir || ".");
   for (let i = 0; i < 40; i++) {
     const file = path.join(cur, LINK_FILE);
-    if (existsSync(file)) {
-      const j = readJsonFile(file);
+    if (there(file)) {
+      const text = readOwnFile(file, cur);    // null for a link: "not linked", like an unreadable file
+      const j = text === null ? null : parseJson(text);
       if (j && typeof j.project === "string" && PROJECT_ID.test(j.project)) return { root: cur, file, project: j.project, url: typeof j.url === "string" ? j.url : "" };
       return null;   // an unreadable link file is "not linked", not "keep looking in the parent repo"
     }
@@ -50,10 +57,14 @@ export function activeLink(dir, cfg) {
   return { link, reason: null };
 }
 
-/** Write `.phd.json`, keeping any extra keys a person added to it. */
+/** Write `.phd.json`, keeping any extra keys a person added to it. Never through a link. */
 export function writeLink(root, { project, url }) {
   const file = path.join(root, LINK_FILE);
-  const prev = readJsonFile(file);
+  if (fileState(file, root) === "elsewhere") {
+    throw new Fail(`${file} is a symbolic link (or not a plain file), so phd will not write to it — that would change the file it points to`, { fix: `delete ${file}, then run: phd link` });
+  }
+  const text = readOwnFile(file, root);
+  const prev = text === null ? null : parseJson(text);
   const next = { ...(prev && typeof prev === "object" && !Array.isArray(prev) ? prev : {}), project, url };
   writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
   return file;
@@ -138,8 +149,8 @@ export function forgetLink(env, root) {
 export function knownLinks(state, cfg) {
   const out = [];
   for (const root of Object.keys(state.links ?? {})) {
-    let j = null;
-    try { j = JSON.parse(readFileSync(path.join(root, LINK_FILE), "utf8")); } catch { continue; }
+    const text = readOwnFile(path.join(root, LINK_FILE), root);
+    const j = text === null ? null : parseJson(text);
     if (typeof j?.project !== "string" || !PROJECT_ID.test(j.project)) continue;
     if (j.url && cfg.url && !sameDashboard(j.url, cfg.url)) continue;
     out.push({ root, projectId: j.project });

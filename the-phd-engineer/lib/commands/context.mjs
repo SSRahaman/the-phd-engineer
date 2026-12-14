@@ -1,7 +1,7 @@
 /** What most commands start with: a signed-in client, the linked folder, a question on the terminal. */
 import { createInterface } from "node:readline";
 import { createApi } from "../api.mjs";
-import { loadConfig, requireLogin } from "../config.mjs";
+import { loadConfig, requireLogin, shownUrl } from "../config.mjs";
 import { isRegistered, registerDevice } from "../device.mjs";
 import { Fail } from "../log.mjs";
 import { activeLink } from "../project.mjs";
@@ -23,7 +23,8 @@ export async function withDevice({ env, cwd }, cfg, api) {
 export function linked({ cwd }, cfg) {
   const { link, reason, found } = activeLink(cwd, cfg);
   if (link) return link;
-  if (reason === "other-dashboard") throw new Fail(`this folder is linked to another dashboard (${found.url}) — this machine is signed in to ${cfg.url}`, { fix: `phd login --url ${found.url}     (or re-link it here: phd link)` });
+  // >>> the other URL came from a file in the repository: name it, never hand it over as the command to run
+  if (reason === "other-dashboard") throw new Fail(`this folder's .phd.json names another dashboard (${shownUrl(found.url)}) — this machine is signed in to ${cfg.url}`, { fix: `phd link     (link this folder to a project on ${cfg.url})\n       To use the other dashboard instead, sign in to it only if you know it is your team's: phd login --url <that dashboard>` });
   throw new Fail("this folder is not linked to a dashboard project", { fix: "phd link" });
 }
 

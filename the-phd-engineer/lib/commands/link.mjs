@@ -90,7 +90,8 @@ export async function link(argv, ctx) {
   try {
     const brief = await api.get("/api/agent/briefing", { query: { project: project.id, event: "start" } });
     const r = applySop(root, project.id, brief, env);
-    if (r.sopWritten || r.importAdded) say(`  ${ok("✓")} ${SOP_REL} written, and CLAUDE.md imports it  ${dim("— the SOP is in Claude's context on every machine")}`);
+    if (r.importSkipped) say(warn(`  ! ${r.importSkipped.reason}.\n    To keep the SOP in Claude's context, add this line to ${path.relative(root, r.importSkipped.file)} by hand: ${r.importSkipped.importLine}`));
+    else if (r.sopWritten || r.importAdded) say(`  ${ok("✓")} ${SOP_REL} written, and CLAUDE.md imports it  ${dim("— the SOP is in Claude's context on every machine")}`);
   } catch (e) { say(dim(`    (the SOP file will be written by the first session: ${e instanceof ApiError ? e.message : e})`)); }
   say(`\n  Next:  ${b("phd index")}  send the code index      ${b("phd git")}  send the git state      ${b("phd sync")}  upload Claude Code sessions\n`);
 }

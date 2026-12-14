@@ -6,7 +6,7 @@ hosted dashboard cannot), keeping its ignore rules and caps, plus Rust.
 | module | job |
 |---|---|
 | `walk.mjs` | one bounded walk: tree (pruned for storage), source files, `.md` files, `Cargo.toml` paths. Ignores `node_modules`, `.git`, `target`, build output… |
-| `tech.mjs` | tech stack and libraries from manifests (`package.json`, `Cargo.toml`, `requirements.txt`, `go.mod`) |
+| `tech.mjs` | tech stack and libraries from manifests (`package.json`, `Cargo.toml`, `requirements.txt`, `go.mod`). A version is a version: a spec that is a URL or a path is reported as `git` / `url` / `path` / `workspace` |
 | `features.mjs` | features = top folders (or `.phd-features.json`); Rust crates/modules take precedence |
 | `depgraph.mjs` | imports → feature-level dependency edges (JS/TS, Python, Go, Rust), with an mtime cache |
 | `toml.mjs` | a small TOML reader — enough for Cargo manifests, tested |
@@ -16,3 +16,6 @@ hosted dashboard cannot), keeping its ignore rules and caps, plus Rust.
 | `build.mjs` | runs them in order and returns `{ index, rust, cache }` |
 
 Everything here READS the disk and returns data; nothing is sent from this folder (`../push.mjs` does that).
+Nothing here follows a symbolic link: the walk skips them, and a file read by a fixed name
+(`package.json`, `requirements.txt`, `go.mod`, `.phd-features.json`, `rust-toolchain`) is read only
+when it is a regular file inside the project (`../safeFiles.mjs`).

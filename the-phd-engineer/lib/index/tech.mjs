@@ -4,9 +4,18 @@
  * cheatsheets). Ported from the server's old `indexer.ts`; Cargo is now read with the TOML reader
  * (lib/index/rust.mjs) instead of a regex, so `{ workspace = true }`, path and git dependencies
  * and every crate of a workspace are seen.
+ *
+ * >>> RESTRICTION (what a "version" may be): a dependency spec can be a URL with a credential in
+ * it — `"git+https://ghp_…@github.com/acme/lib.git#v1"` is a common way to pull a private
+ * package. Only a version-shaped value is sent; any spec that names a LOCATION is reported by its
+ * kind (`git`, `url`, `path`, `workspace`), the way lib/index/rust.mjs reports Cargo's
+ * `{ git }` / `{ path }`. Never the raw string.
+ * >>> RESTRICTION (links): a manifest is read by name only when it is a regular file in the
+ * project folder (lib/safeFiles.mjs), so `requirements.txt -> ~/.env` sends nothing.
  */
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { fileState } from "../safeFiles.mjs";
 
 const TECH = {
   "React": { url: "https://github.com/facebook/react", kind: "framework" },
@@ -79,6 +88,22 @@ export async function detectTech(root, extra = []) {
 const KNOWN_FRAMEWORK = new Set(["react", "next", "vue", "svelte", "@angular/core", "express", "fastify", "koa", "@nestjs/core", "tailwindcss", "astro", "solid-js", "preact", "@remix-run/react"]);
 const KNOWN_TOOL = new Set(["typescript", "eslint", "prettier", "vite", "webpack", "rollup", "esbuild", "jest", "vitest", "playwright", "tsx", "@types/node"]);
 export const cleanVer = (v) => String(v).replace(/^[\^~>=<\s]+/, "").split(" ")[0].trim();
+
+/**
+ * An npm dependency spec → the version to report: `^1.2.3` → `1.2.3`, a dist-tag as it is, and a
+ * kind word for anything that is a location (see the RESTRICTION above).
+ */
+export function depVersion(spec) {
+  const raw = String(spec ?? "").trim();
+  const alias = /^npm:(?:@[^@/\s]+\/)?[^@/\s]+@(.+)$/i.exec(raw);         // npm:other-name@^1.2
+  const s = alias ? alias[1].trim() : raw;
+  const v = cleanVer(s);
+  if (/^[\w.*+-]*$/.test(v)) return v;                                    // 1.2.3, 2.0.0-rc.1, 1.x, *, latest
+  if (/^(?:file|link|portal):|^(?:\.{0,2}|~)\//i.test(s)) return "path";              // before the `user/repo` shorthand: ../x is a path
+  if (/^(?:git[+:@]|github:|gitlab:|bitbucket:|gist:)|\.git(?:#|$)/i.test(s) || /^[\w.-]+\/[\w.-]+(?:#\S*)?$/.test(s)) return "git";
+  if (/^workspace:/i.test(s)) return "workspace";
+  return "url";
+}
 const libKind = (name) => (KNOWN_FRAMEWORK.has(name) ? "framework" : KNOWN_TOOL.has(name) ? "tool" : "library");
 
 /**
@@ -91,20 +116,24 @@ export async function detectLibraries(root, cargoLibs = []) {
     const k = name + "|" + source;
     if (name && !seen.has(k)) { seen.add(k); libs.push({ name, version, kind, url, source, dev }); }
   };
-  const read = async (f) => { try { return await readFile(path.join(root, f), "utf8"); } catch { return null; } };
+  const read = async (f) => {
+    const file = path.join(root, f);
+    if (fileState(file, root) !== "file") return null;
+    try { return await readFile(file, "utf8"); } catch { return null; }
+  };
 
   const pkgRaw = await read("package.json");
   if (pkgRaw) try {
     const pkg = JSON.parse(pkgRaw);
     for (const [scope, dev] of [["dependencies", false], ["devDependencies", true]])
       for (const [name, ver] of Object.entries(pkg[scope] || {}))
-        push(name, cleanVer(ver), libKind(name), `https://www.npmjs.com/package/${name}`, "package.json", dev);
+        push(name, depVersion(ver), libKind(name), `https://www.npmjs.com/package/${name}`, "package.json", dev);
   } catch { /* malformed package.json */ }
 
   for (const l of cargoLibs) push(l.name, l.version, l.kind, l.url, "Cargo.toml", l.dev);
 
   const req = await read("requirements.txt");
-  if (req) for (const line of req.split("\n")) { const m = /^\s*([A-Za-z0-9_.-]+)\s*[=><~!]+\s*([\d][\d.]*)/.exec(line); if (m) push(m[1], m[2], "library", `https://pypi.org/project/${m[1]}`, "requirements.txt", false); }
+  if (req) for (const line of req.split("\n")) { const m = /^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)\s*[=><~!]+\s*([\d][\d.]*)/.exec(line); if (m) push(m[1], m[2], "library", `https://pypi.org/project/${m[1]}`, "requirements.txt", false); }
 
   const gomod = await read("go.mod");
   if (gomod) for (const m of gomod.matchAll(/^\s*([\w./-]+)\s+v([\d][\d.]*\S*)/gm)) { const short = m[1].split("/").pop() || m[1]; push(short, m[2], "library", `https://pkg.go.dev/${m[1]}`, "go.mod", false); }
