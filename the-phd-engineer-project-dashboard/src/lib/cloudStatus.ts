@@ -53,7 +53,8 @@ export interface CloudStatus {
 
 const timed = async <T>(fn: () => Promise<T>): Promise<{ ms: number; value?: T; error?: string }> => {
   const t0 = Date.now();
-  try { return { ms: Date.now() - t0, value: await fn() }; }
+  // The value is awaited FIRST: inside one object literal `ms` would be computed before the call ran.
+  try { const value = await fn(); return { ms: Date.now() - t0, value }; }
   catch (e) { return { ms: Date.now() - t0, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 300) : String(e) }; }
 };
 

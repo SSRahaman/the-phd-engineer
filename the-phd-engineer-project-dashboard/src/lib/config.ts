@@ -81,8 +81,12 @@ export function loadConfig(): PhdConfig {
   const gcp = env("PHD_GCP_PROJECT") || env("GOOGLE_CLOUD_PROJECT") || env("GCLOUD_PROJECT");
   const bucket = env("PHD_GCS_BUCKET");
   cached = {
+    /* >>> WHY `turbopackIgnore` on process.cwd(): this module is reached from the request proxy, and
+       an open-ended path join there makes the build trace the WHOLE project into the standalone
+       output — the image would ship its own source. The data dir is a runtime location, not a
+       file the build needs to find. */
     app: { name: env("PHD_APP_NAME") || "The PhD Engineer", port: Number(process.env.PORT) || 4319 },
-    dataDir: env("PHD_DATA_DIR") || (hosted ? "/tmp/phd-data" : path.join(process.cwd(), "data")),
+    dataDir: env("PHD_DATA_DIR") || (hosted ? "/tmp/phd-data" : path.join(/* turbopackIgnore: true */ process.cwd(), "data")),
     db: {
       backend: pick("PHD_DB_BACKEND", DB_BACKENDS, "firestore"),
       projectId: gcp,
@@ -110,7 +114,7 @@ export function resetConfigCache(): void {
 /** Absolute path under the data dir. Creates the parent folder if missing. */
 export function dataPath(...parts: string[]): string {
   const cfg = loadConfig();
-  const root = path.isAbsolute(cfg.dataDir) ? cfg.dataDir : path.join(process.cwd(), cfg.dataDir);
+  const root = path.isAbsolute(cfg.dataDir) ? cfg.dataDir : path.join(/* turbopackIgnore: true */ process.cwd(), cfg.dataDir);
   const p = path.join(root, ...parts);
   mkdirSync(path.dirname(p), { recursive: true });
   return p;
