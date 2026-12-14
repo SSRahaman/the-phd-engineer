@@ -1,21 +1,28 @@
 # Architecture — the-phd-engineer-project-dashboard
 
-An engineer's "big-brain" dashboard: a **feature-tagged index of a codebase (what
-lives where, and what depends on what)** plus planning boards, so Claude grasps a
-large project for few tokens. Paired with the `the-phd-engineer` Claude skill over REST + MCP.
+The single source of truth for a programmer working with Claude Code: each project's index,
+board, SOP, memory, log, files and Claude sessions — hosted, and live on every device. Paired
+with `phd`, the device agent in `../the-phd-engineer`.
 
 ## Shape
 
 ```
-Claude / CLI ──(MCP: mcp/dashboard.mjs)──▶ REST API ──▶ lib/store (DataStore) ──▶ SQLite (default)
-                                             ▲                                     └─ Postgres/MySQL/MariaDB/Mongo (later)
-Browser UI ──(same-origin fetch)────────────┘          lib/store (ObjectStore) ──▶ local FS (default) / MinIO / GCS (later)
+ browser (desktop · tablet · phone) ─┐
+ Claude / any MCP client ── /api/mcp ─┤        ┌─ lib/store  DataStore (RowStore) ─▶ Firestore
+ phd agent on each computer ─ REST ───┼─▶ proxy ─▶ route handlers ─┼─ lib/store  DocStore ───────────▶ Firestore
+   hooks · index · git · sessions     │  (who is this?)            └─ lib/store  ObjectStore ────────▶ Cloud Storage
+ Cloud Scheduler ── /api/cron/* ──────┘
+                                         one container on Cloud Run · nothing kept on the instance
 ```
 
-- **One-way data flow.** Server Component → `lib/store` → backend. Mutations:
-  Client → Route Handler (`app/api/*`) → `lib/store`. `lib/*` is server-only.
-- **The skill drives the dashboard over its REST API** (not a shared DB), so a
-  *hosted* dashboard works identically to a local one.
+- **One-way data flow.** Server Component → `lib/store` → backend. Mutations: client → route
+  handler (`app/api/*`) → `lib/store`. `lib/*` is server-only.
+- **Every caller comes through the same routes.** The browser, the agent and the MCP endpoint
+  (which calls the route handlers in-process) hit one set of handlers with one set of rules.
+- **The server never reads a user's machine.** What only a computer knows — its code, its git
+  state, its Claude Code sessions — is pushed by the agent on that computer.
+- **Stateless instances.** All state is in Firestore and the bucket; live updates between
+  devices go through the database, so any instance can serve any request.
 
 ## Decisions (ADRs)
 
@@ -25,20 +32,20 @@ domain methods (`listProjects`, `createCard`, …), each adapter implements them
 natively. Consequence: adding a backend is one adapter file; no caller changes. A
 raw-SQL interface was rejected — MongoDB could never satisfy it.
 
-**ADR-002 — SQLite (`node:sqlite`) is the portable default.**
+**ADR-002 — SQLite (`node:sqlite`) is the portable default.** *(Superseded by ADR-007.)*
 Context: npm-installable, layman-runnable, SSD-relocatable, easy backup. Decision:
 default DB = Node's built-in SQLite (no native build, unlike better-sqlite3); the db
 is one file under `dataDir`; backup = copy the file. Consequence: zero external
 services to run locally; server/cloud backends are opt-in via config/wizard.
 
-**ADR-003 — skill ↔ dashboard over REST + MCP; API-key auth; same-origin UI trust.**
+**ADR-003 — skill ↔ dashboard over REST + MCP; API-key auth; same-origin UI trust.** *(Revised by ADR-009 and ADR-010.)*
 Context: the skill must reach a local OR hosted dashboard. Decision: the dashboard
 exposes REST; the skill ships an MCP server that calls it with a Bearer API key
 (hash-stored, shown once). The dashboard's own browser UI is trusted via
 same-origin. Consequence: the LOCAL-first posture is simple and safe on one
 machine; **hosted/multi-user must add real sessions** (ADR revisit in Pass 8).
 
-**ADR-004 — the kanban is AI-only / read-only to humans.**
+**ADR-004 — the kanban is AI-only / read-only to humans.** *(Superseded by ADR-011.)*
 Context: product owner directive — the board auto-populates. Decision: `BoardView`
 renders only; all writes come from Claude via the API/MCP. Humans "raise" tasks &
 issues via a (planned) rich-text form; the AI organises the board. Consequence: no
@@ -71,16 +78,97 @@ and any column the live table lacks (`src/lib/store/rawRows.ts`) — and a binne
 mind-map, which has nowhere to return to, refuses to restore and says why. The old
 icon address `/api/flow/icon/{code}` redirects, because saved notes still carry it.
 
+**ADR-007 — Hosted on Cloud Run; Firestore and Cloud Storage; no SQL.**
+Context: the dashboard only ran on one machine; the owner wants it online and chose Firebase
+(owner directive: no SQL). Decision: one container on Cloud Run; rows in Firestore, file bytes in
+a bucket. `DataStore` is still the domain-shaped seam of ADR-001, implemented once (`RowStore`)
+over a small `RowDriver` — `FirestoreRows` in production, `MemoryRows` for tests and a
+nothing-is-saved trial. Configuration is environment variables only (`lib/config.ts`): a
+read-only image has nowhere to keep a config file. Consequence: SQLite and every SQL artifact are
+gone; an old local workspace is brought across once with `npm run import-sqlite`. Queries that
+need a composite index are declared in code (ADR-014) and fall back to in-memory filtering — and
+say so — when one is missing, so a half-provisioned project degrades instead of failing.
+
+**ADR-008 — The server never reads a user's machine; a device agent pushes.**
+Context: locally the server walked the project folder, ran git and read `~/.claude`. Hosted, it
+cannot — and must not hold that kind of reach. Decision: `phd` (in `../the-phd-engineer`) runs on
+each computer and pushes the code index, per-framework facets (Rust, Frappe), git state and
+Claude Code sessions. The server stores what it is sent, per device. Consequence: no route
+executes a command or reads a path; pull requests are the one network action the server takes
+itself, through the forge API with a stored, encrypted credential.
+
+**ADR-009 — Sign-in is required when hosted; one principal for every kind of caller.**
+Context: ADR-003 trusted the same-origin browser, which is only sound on localhost. Decision:
+`src/proxy.ts` authenticates every request — a browser session cookie, or a bearer token (API
+token, device token, OAuth access token) — and hands the route a signed principal with scopes
+`read ⊂ write ⊂ admin`. The dashboard is its own OAuth 2.1 authorization server (dynamic client
+registration, PKCE, device flow) so MCP clients and `phd login` sign in through the browser and
+no secret is typed into a terminal. Tokens are stored as hashes and listed, with their last use,
+under Access. Consequence: local mode stays open for a quick trial; `PHD_MODE=hosted` (or
+`PHD_AUTH=required`) closes everything, and nothing that manages access is reachable by a tool.
+
+**ADR-010 — The MCP server is the dashboard itself.**
+Context: the tools lived in a stdio server on each machine, a second implementation of the API's
+rules that had to be installed and kept in step. Decision: `POST /api/mcp` is a stateless
+Streamable-HTTP MCP endpoint; each tool builds a request and calls the existing route HANDLER
+in-process, carrying the caller's identity. Consequence: one set of validation and permission
+rules; a read-only token sees only read tools; any MCP client can connect with a URL. The agent's
+stdio server is now a thin proxy to this endpoint plus three tools that need the local disk.
+
+**ADR-011 — Cards are the only unit of work; "task" and "bug" are a tag.**
+Context: tasks and issues lived in their own tab beside the board, so the same work was tracked
+twice (supersedes ADR-004: people and Claude both edit the board). Decision: a card carries
+`kind: task | bug`; the separate Tasks & Issues section, its routes and tools are removed. Old
+items are turned into cards once (an issue becomes a bug; a closed one lands in the last lane).
+Consequence: one board to read, one history per piece of work; only a person accepts a card
+into Done.
+
+**ADR-012 — The SOP is pushed into Claude's context, not left to be fetched.**
+Context: a long session forgets an instruction it read once, and a compaction summarises it
+away. Decision: `/api/agent/briefing` returns a bounded brief; the agent's hooks inject it at
+session start, on resume and after every compaction, and a short digest with every prompt; the
+SOP is also written to `.phd/SOP.md`, which `CLAUDE.md` imports. Feedback a person leaves on a
+card is delivered once per session. Consequence: the rules are in context by four independent
+routes; a hook is bounded in time and silent on failure, so it can never block a prompt.
+
+**ADR-013 — A Claude session is synced as an append-only byte stream.**
+Context: the same session must be readable on every device, and uploads are retried, raced and
+interrupted. Decision: the agent sends whole lines from a byte offset; the server accepts a
+piece only if it starts exactly where the stored copy ends, and answers a mismatch with where to
+continue. Raw bytes go to the bucket, parsed turns to Firestore. Consequence: uploading twice or
+from two processes cannot duplicate or corrupt a transcript; `phd pull` on another computer
+writes the same bytes back and continues from the same offset.
+
+**ADR-014 — Infrastructure is declared in code and applied by one idempotent script.**
+Context: "it works on my project" depends on indexes, expiry rules, bucket folders, secrets and
+a scheduler nobody remembers creating. Decision: composite indexes, TTL fields and index
+exemptions are declared once (`lib/store/firestore/indexes.ts`) and generated into
+`deploy/firestore.indexes.json`; `deploy/deploy.sh` creates or updates everything and never
+rotates an existing secret; the running app can check and repair itself (`lib/cloudStatus.ts`,
+Settings → Cloud). Consequence: a deploy is one command, and running it again is the update.
+
+**ADR-015 — One Files list over everything uploaded; unused pastes expire.**
+Context: images pasted into editors and into Claude Code accumulated where nobody could see
+them. Decision: every upload is recorded with its project and source, and `/files` lists
+attachments, assets and Drive files together with where each is used. An attachment still shown
+somewhere is not deleted unless the person insists; unreferenced ones are removed by the nightly
+job after the retention period set in Settings.
+
 ## Where things live
 
 | Path | Role |
 |------|------|
-| `src/lib/store/` | storage seam + adapters — [README](src/lib/store/README.md) |
-| `src/lib/icons/` | the icon catalogue (cloud products + primitives) — [README](src/lib/icons/README.md) |
-| `src/lib/{config,api,apiKeys}.ts` | config/secrets, route helpers, keys — [README](src/lib/README.md) |
-| `src/app/api/` | REST API — [README](src/app/api/README.md) |
-| `src/app/` · `src/components/` | pages · client components — [README](src/app/README.md) · [README](src/components/README.md) |
-| `../the-phd-engineer/mcp/dashboard.mjs` | the skill's MCP server (drives this API) |
-| `../the-phd-engineer/…endpoints.md` | the living API contract |
+| `src/proxy.ts` · `src/lib/auth/` | who is calling: sessions, tokens, OAuth server, policy — [README](src/lib/auth/README.md) |
+| `src/lib/store/` | the storage seam: rows, documents, objects; Firestore, memory, GCS, fs — [README](src/lib/store/README.md) |
+| `src/lib/claude/` · `src/lib/devices.ts` | session sync, transcripts, devices |
+| `src/lib/agentBriefing.ts` | the standing brief and the per-prompt digest |
+| `src/lib/files.ts` · `src/lib/attachments.ts` | the Files list, usage, retention |
+| `src/lib/cloudStatus.ts` | the deployment self-check and repair |
+| `src/app/api/` | REST API — [README](src/app/api/README.md); `mcp/` is the MCP endpoint |
+| `src/app/` · `src/components/` | pages · components — [README](src/components/README.md); the design system is `docs/ui-spec.md` |
+| `deploy/` · `Dockerfile` | one-command Google Cloud deploy — [README](deploy/README.md) |
+| `docs/cloud-contract.md` | the contract between server, agent and UI |
+| `../the-phd-engineer/` | `phd`, the device agent, and the skill |
 
-See `ROADMAP.md` for what's built vs pending, and `START-HERE.md` for layman setup.
+See `README.md` to run it, `START-HERE.md` for the plain-language version, `ROADMAP.md` for what
+is built and what is not.

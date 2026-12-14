@@ -124,6 +124,27 @@ query that needs an index, and lists the bucket's folders.
 | Secrets | Secret Manager: `phd-engineer-secret`, `-setup-code`, `-cron-secret` |
 | The app | Cloud Run service `phd-engineer` |
 
+## Backups
+
+The deploy does not turn these on — each one stores extra data and is billed by Google Cloud, so
+the retention is yours to choose. All three can be run at any time (replace the names with the
+ones the deploy printed; the database is `(default)` unless it told you otherwise):
+
+```sh
+# A daily copy of the database, kept for a week
+gcloud firestore backups schedules create --project PROJECT --database='(default)' \
+  --recurrence=daily --retention=7d
+
+# Or: restore to any minute of the last 7 days
+gcloud firestore databases update --project PROJECT --database='(default)' --enable-pitr
+
+# Keep earlier versions of files in the bucket
+gcloud storage buckets update gs://PROJECT-phd-files --versioning
+```
+
+Inside the app, almost everything a person deletes goes to the **Bin** first and can be restored
+from there; the commands above protect against losing the database or the bucket itself.
+
 ## Removing it
 
 The script never deletes anything. To remove a deployment, delete the Cloud Run service, the

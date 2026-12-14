@@ -1,48 +1,63 @@
 # `src/lib/store/` — the storage seam
 
-The one seam the whole app persists through. Everything above depends on the
-**interfaces**, never on a driver, so a new backend is a new adapter file — not a
-change to any caller (the Design Lens: deep module, small interface).
+Everything the app keeps goes through three small contracts. Callers depend on the contract,
+never on Firestore or Cloud Storage directly.
+
+| Contract | Holds | Implementations |
+|----------|-------|-----------------|
+| `DataStore` (`types.ts`) | the domain: projects, boards, cards, notes, log, SOP, bin… | `rowStore.ts` — one implementation, over a `RowDriver` |
+| `RowDriver` (`rows.ts`) | tables of rows: get, find, write (a batch), counters | `firestore/rows.ts` · `memoryRows.ts` |
+| `DocStore` (`docs.ts`) | keyed JSON documents for everything cross-device: users, tokens, devices, Claude sessions, live feed | `firestore/docs.ts` · `docsMemory.ts` |
+| `ObjectStore` (`types.ts`) | file bytes by key | `gcsObjects.ts` · `fsObjects.ts` |
 
 | File | Role |
 |------|------|
-| `types.ts` | `DataStore` + `ObjectStore` interfaces + domain entities (`Project`, `Board`, `BoardColumn`, `Card`, `ApiKey`). Domain-shaped (not raw SQL) so SQL **and** document backends can both satisfy it. |
-| `defaults.ts` | The system asset folders every project is seeded with (assets/icons/live-codebase) — permanent; `deleteFolder` + the folder route + the UI all treat them as undeletable. | this file |
-| `schema.ts` | Relational DDL for the SQL adapters. String ids (nanoid), ISO timestamps — stable across a backend migration, safe to share. |
-| `sqlite.ts` | **The implemented backend** — `node:sqlite` (built into Node 22+, no native build). Portable default: one file under the data dir (relocatable to an SSD; backup = copy the file). |
-| `rawRows.ts` | Replaying RAW rows captured under another schema — a bin snapshot, a migration source. Names the tables that were **retired** with a removed feature, orders a restore parents-first, and filters a row to the columns the live table has. Shared by both SQL adapters. |
-| `fsObjects.ts` | Local-filesystem object store. `safeKey()` path-guards every key. |
-| `index.ts` | The factory — the ONLY place that knows which backend is live. Memoizes the store + runs `init()` once. |
+| `index.ts` | the factory — the ONE place that knows which backend is live (`getStore`, `getDocStore`, `getObjectStore`) |
+| `rowStore.ts` · `rowMap.ts` | the domain logic and the row ↔ entity mapping, written once for every driver |
+| `rows.ts` | the row contract, the table list (`TABLES`) and each table's key |
+| `collections.ts` | every DocStore collection name, and which ones expire (`TTL_COLLECTIONS`) |
+| `bucketLayout.ts` | every key prefix used in the bucket (the "folders") |
+| `objectKey.ts` | the path guard every object key passes through |
+| `rawRows.ts` | replaying rows captured under an older shape (a bin snapshot, an import) |
+| `liveWrap.ts` | wraps a DataStore so every successful change publishes one live event |
+| `firestore/` | the Firestore adapters and the index declarations — [README](firestore/README.md) |
+
+## Which backend
+
+Chosen by the environment (`lib/config.ts`), nothing else:
+
+| | Database | Files |
+|---|---|---|
+| Hosted (Cloud Run) | Firestore | Cloud Storage bucket |
+| Local, real project | Firestore (your credentials via `gcloud auth application-default login`) | bucket, or a folder |
+| Local, emulator | `FIRESTORE_EMULATOR_HOST` set | a folder under `data/` |
+| Quick look / tests | `PHD_DB_BACKEND=memory` — nothing is saved | a folder |
+
+There is no SQL backend. An old SQLite workspace is imported once: `npm run import-sqlite`
+(`scripts/import-sqlite.mjs`, which copies whole tables through `rawWrite` and then runs
+`RowStore.afterImport()`).
 
 ## Invariants (don't break)
 
-- **`>>> RESTRICTION`** — object keys are always path-guarded (`safeKey`); the raw
-  API key is never stored, only its SHA-256 hash (`api_keys.key_hash`).
-- **CQS** — `findApiKeyByHash` is a pure query; `touchApiKey` is the command. Keep
-  reads and writes split.
-- **`app_ref` goes in BOTH the `CREATE TABLE` and `SQLITE_MIGRATIONS`** — the DDL serves fresh
-  installs, the idempotent `ALTER` serves databases made before the column existed. Shipping only
-  one half (as `project_notes` once did) leaves older workspaces silently without it.
-- **`cards.app_ref` is the one app scope that is PATCHABLE.** Every other entity fixes its app at
-  creation; a card's can be changed (`updateCard`), because the board is the user's to edit and
-  every card predating app scope carries none. The change is recorded in the card's history.
-- **A `.claude` session's MARKS are stored here, never in the folder.** `claude_session_names`
-  (keyed by the transcript uuid) holds the name a person gave a session AND whether they starred
-  it, because `lib/claudeScan` is read-only by restriction — Claude Code owns that directory.
-  A row lives only while SOME mark is set, so an untouched session leaves no trace and shows its
-  uuid. The table keeps its original name (it first held only names); renaming it would need a
-  bespoke copy-the-rows migration across three dialects for a cosmetic win.
-- **Removing a feature never DROPs, and never strands the bin.** Take its table/columns out of
-  `schema.ts` (DDL *and* migrations) and list the table in `rawRows.ts` `RETIRED_TABLES` in the
-  same change. An older database keeps the leftovers, unread; a bin entry or migration row that
-  still mentions them is replayed without them (`restorableTables` / `liveColumns`), so a project
-  deleted before the removal still restores. `test/trash.test.ts` holds this.
-- **Both adapters move together.** `sqlite.ts` keeps its OWN copies of the row→domain converters
-  (`toCard`, `toItem`, …) alongside `rowMap.ts`'s — editing one and not the other is the classic
-  bug here. A reserved word in an INSERT (`by`, `key`, `text`) must go through `this.d.qi(...)` in
-  `sqlStore.ts` or MariaDB rejects the statement.
-- Adding **Postgres / MySQL / MariaDB / MongoDB** or **MinIO / GCS**: write an
-  adapter implementing the interface, add a `case` in `index.ts`. The unimplemented
-  cases currently `throw` a clear message rather than pretend to work.
+- **RESTRICTION: no collection name as a string literal** outside `collections.ts` (DocStore) and
+  `rows.ts` (tables). Indexes, TTL rules and the import all read those lists; a name used
+  elsewhere is invisible to them.
+- **RESTRICTION: no object key built by hand.** Prefixes come from `bucketLayout.ts`; every key
+  goes through `safeKey` (`objectKey.ts`).
+- **RULE: a query that needs a composite index is declared in `firestore/indexes.ts`** in the same
+  change, and `npm run indexes` regenerates `deploy/firestore.indexes.json` (a test fails if the
+  two differ). Both adapters fall back to filtering in memory when an index is missing and record
+  it, so Settings → Cloud can say which one.
+- **RULE: the drivers are held to one behaviour.** `test/storeSuite.ts` and
+  `test/docstoreConformance.ts` run the same assertions against memory and against the Firestore
+  emulator. A new driver passes those before anything else.
+- **Removing a feature never strands the bin or an import.** Take its table out of `TABLES` and
+  list it in `rawRows.ts` `RETIRED_TABLES` in the same change; a snapshot that still mentions it is
+  replayed without it.
+- **One-time data fixes are flagged, not repeated** (`RowStore.init`): each runs once per
+  database behind a counter. An import calls `afterImport()` to run them again over the new rows;
+  each skips what it already did.
+- A document that expires carries `expireAt`; Firestore's TTL removes it. The memory store honours
+  the same field so tests see the same behaviour.
 
-See `ARCHITECTURE.md` (ADR-001) for why the seam is domain-shaped.
+See `ARCHITECTURE.md` (ADR-001, ADR-007, ADR-014).

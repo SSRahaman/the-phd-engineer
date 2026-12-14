@@ -1,0 +1,38 @@
+# `src/lib/auth/` — who is calling, and what they may do
+
+Every request is answered by one question first: **who is asking?** `src/proxy.ts` asks it once
+per request (when sign-in is required), and hands the route handlers a signed answer.
+
+| File | What it decides |
+|------|-----------------|
+| `policy.ts` | pure rules: which paths are public, read vs write vs admin, cross-site posts, body size limits (unit-tested in `test/authPolicy.test.ts`) |
+| `authenticate.ts` | request → `Principal`: a session cookie, or a bearer token |
+| `principal.ts` | the `Principal` shape, scopes (`read ⊂ write ⊂ admin`), and the signed header that carries it from the proxy to a route |
+| `current.ts` | the same answer for Server Components |
+| `signIn.ts` | every way a person gets in: owner claim (setup code), password, Google/GitHub, an invitation |
+| `users.ts` · `invites.ts` | people, roles, invitations |
+| `sessions.ts` | browser sessions (the cookie holds random bytes; the database only their hash) |
+| `tokens.ts` | API tokens, device tokens, OAuth access/refresh tokens — stored as hashes, listed with last use |
+| `oauthServer.ts` · `oauthHttp.ts` | the OAuth 2.1 authorization server: client registration, PKCE code flow, device flow |
+| `providers.ts` | "Continue with Google / GitHub" — on only when their client id + secret are set |
+| `audit.ts` | the audit trail and the attempt counters that throttle guessing |
+| `credentialCache.ts` | a 30-second memory of a credential's principal, so a page load is not a dozen lookups |
+| `crypto.ts` · `http.ts` | hashing, signing, cookies, the caller's address |
+
+## Rules
+
+- **RULE: a credential is stored only as something that cannot be turned back into it.** Tokens
+  and session ids are SHA-256 hashes; passwords are scrypt. The raw value is shown once.
+- **RULE: a route never authenticates by itself.** It calls `guard()` / `caller()` / `person()`
+  from `lib/api.ts`, which read the principal the proxy signed (or, in open local mode, apply the
+  local rules). A new route is protected by `policy.ts` before its code runs.
+- **RESTRICTION: nothing that manages access is reachable with a bearer token** — tokens, people,
+  sessions and settings need a signed-in person (`person()`), so a leaked API token cannot mint
+  another one.
+- **Modes.** `PHD_MODE=hosted` (set in the container) or `PHD_AUTH=required` → sign-in required.
+  Otherwise the dashboard is open on localhost: same-origin browser requests and any bearer token
+  the workspace issued are accepted.
+- Secrets (`PHD_SECRET`, OAuth client secrets, `PHD_CRON_SECRET`) are read from the environment at
+  their one point of use and never returned by any route.
+
+The wire contract (routes, token formats, flows) is in `docs/cloud-contract.md` §3.

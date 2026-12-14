@@ -1,12 +1,13 @@
 /**
- * The in-app Guide book — how to set a project up, connect Claude (CLI / Desktop /
- * Chrome), and work so context is never lost. Plain-markdown sections, so the same
- * source renders for humans (GuideView) and can be served to Claude (`/api/guide`,
- * `phd_guide`) — the whole point is that Claude in ANY surface can re-read this.
+ * The in-app Guide — how to host the dashboard, connect a computer, and work so that context is
+ * never lost. Plain-markdown sections, so the same source renders for people (GuideView) and is
+ * served to Claude (`/api/guide`, `phd_guide`): Claude on ANY surface can re-read it.
  *
- * >>> RULE: keep this factual — every command/tool named here must actually exist
- * (the MCP tools are the real 68 from mcp/dashboard.mjs — 32 read + 36 write). No
- * invented commands, and no stale counts: recount when the server changes.
+ * >>> RULE: keep this factual. Every command, page and tool named here must exist — the `phd`
+ * commands are the ones in `the-phd-engineer/bin/cli.mjs`, the tools the ones in
+ * `src/app/api/mcp/tools.ts` (29 read + 30 write) plus the agent's three local ones. No counts
+ * that will go stale, no invented commands; when a tool is added or renamed, change it here in
+ * the same commit.
  */
 
 export interface GuideSection { id: string; title: string; body: string }
@@ -15,204 +16,229 @@ export const GUIDE: GuideSection[] = [
   {
     id: "overview",
     title: "What this is",
-    body: `**The PhD Engineer** is two connected pieces:
+    body: `**The PhD Engineer** is the single source of truth for a programmer who works with Claude: what each project is, what is being worked on, what was decided, and what Claude did — readable from any device.
 
-- **This dashboard** — your project's "big brain": an index of your codebase (folders, features, stack), boards, docs, a Drive, Git, and per-project memory + a working log.
-- **The \`the-phd-engineer\` skill + its MCP server** — how **Claude** reads and builds all of the above, over a REST API, from **Claude Code CLI, Desktop, or Chrome**.
+It has two parts:
 
-The dashboard is where *you* look; the skill + MCP is how *Claude* drives it. Once connected, Claude has full, native control of your project's knowledge — and, just as importantly, a durable place to write down what it's doing so it **never forgets context between sessions**.`,
+- **This dashboard** — hosted on Google Cloud Run. Data is in Firestore, files are in a Cloud Storage bucket. It never reads your computer.
+- **\`phd\`, the device agent** — a small command-line tool on each computer where you use Claude Code. It signs the machine in, keeps the project's SOP in front of Claude, and sends the dashboard what only that machine can know: the code index, git state, and your Claude Code sessions.
+
+Claude reaches the dashboard through its **MCP tools** (\`phd_*\`). You reach it through the browser — the layout adapts to a phone or a tablet, so you can check on work away from your desk.
+
+What you will find here:
+
+| Page | What it holds |
+|---|---|
+| **Projects** | One page per project: board, SOP, prompt, sessions, code, knowledge, files, activity |
+| **Boards** | Every board; each card is a task or a bug |
+| **Sessions** | Claude Code sessions from all your computers, live |
+| **Devices** | The computers that are signed in, and what each last sent |
+| **Connect** | The exact commands to connect a new computer |
+| **Files** | Everything that was ever uploaded, per project, with delete |
+| **Drive** | Shared documents and folders |
+| **Access** | Tokens, devices, connected apps, people, the audit log |`,
   },
   {
-    id: "install",
-    title: "Set up the app — Developer & Non-developer",
-    body: `The dashboard is a **full-stack** app (Next.js 16 + React 19 + TypeScript, a pluggable database — file-based **SQLite** by default, or **MariaDB / PostgreSQL** — and a file store). Two ways to run it:
+    id: "deploy",
+    title: "Put it on Google Cloud",
+    body: `One command creates everything and can be run again at any time to update:
 
-**Non-developer (no terminal, no coding):**
-1. Open the project folder \`the phd engineer project/the-phd-engineer-project-dashboard\`.
-2. **Double-click \`setup.command\`** once (it installs everything; if it asks for Node, get it from [nodejs.org](https://nodejs.org) → the green **LTS** button, then double-click again).
-3. **Double-click \`start.command\`** to run it. Your browser opens the dashboard.
-4. First run: **Settings → Storage & data → "Set up on this computer"** (one click — a file-based database, nothing to configure).
-
-**Developer:**
 \`\`\`
-cd "the phd engineer project/the-phd-engineer-project-dashboard"
-npm install
-npm run dev        # http://127.0.0.1:4319   (or: npm run build && npm start)
-npm run seed       # optional: fill every feature with demo data to explore
+./deploy/deploy.sh --project <your Google Cloud project> --region <region>
 \`\`\`
-- **Storage** is portable and pluggable: the default is one SQLite file + a folder of objects under \`data/\` (relocatable to an SSD). To use a server DB, connect it in **Settings → Storage & data** (MariaDB/PostgreSQL). Secrets live only in \`phd.config.json\` (gitignored).
-- **The skill/MCP** lives beside it in \`the phd engineer project/the-phd-engineer\`. Both dirs share one git repo.
 
-Either way, the next step is the same — create a project and connect Claude (below).`,
+Run it from **Cloud Shell** (nothing to install) or any machine with the \`gcloud\` CLI signed in. It:
+
+1. turns on the APIs it needs;
+2. creates the **Firestore** database, its **indexes** and expiry rules (from \`deploy/firestore.indexes.json\`);
+3. creates the **Cloud Storage bucket** and the folders the app uses;
+4. creates a service account with access to only that database and bucket;
+5. creates the secrets (in Secret Manager — never printed into a file);
+6. builds and deploys the app to **Cloud Run**, with every setting mapped;
+7. schedules the nightly clean-up;
+8. asks the running app to check itself, and prints the address and a one-time **setup code**.
+
+Afterwards **Settings → Cloud** shows the same self-check (database, indexes, bucket folders, secrets, scheduler) with a **Repair** button.
+
+**Trying it without Google Cloud:** \`PHD_DB_BACKEND=memory npm run dev\` starts it on \`http://127.0.0.1:4319\` with nothing saved. For local work that persists, run the Firestore emulator and set \`FIRESTORE_EMULATOR_HOST\`.
+
+**Coming from the old local version?** \`npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects\` copies that workspace into Firestore and the bucket once: projects, boards, cards (old tasks and issues become cards), notes, files. Add \`--dry-run\` first to see what would move. API keys and stored git credentials are not copied — make new ones.`,
   },
   {
-    id: "quick-start",
-    title: "Quick start (5 minutes)",
-    body: `1. **Create a project** — go to **Projects → Add project**. Give it a name and the **folder where your code lives on this computer** (the root path).
-2. **Index it** — open the project → **Overview → Re-index**. This walks your codebase and fills in the tech stack, the directory map, features, and libraries.
-3. **Get an API key** — **Settings → API keys → Create**. Copy it (it's shown only once).
-4. **Connect Claude** — install the skill and paste the key (see *Connect Claude* below).
-5. **Tell Claude to start** — in any Claude Code surface, say:
-   > *"Use the-phd-engineer skill. Load my project context with phd_project_context for project #proj1, follow its SOP, then …"*
+    id: "first-run",
+    title: "First sign-in, people and access",
+    body: `1. Open the address the deploy printed and enter the **setup code**, your name, email and a password. The first person to do this becomes the **owner**; the code is not needed again.
+2. **Access → People** invites others with a link. Each person signs in with their own account.
+3. Sign-in with **Google** or **GitHub** appears on the sign-in page once their client id and secret are set at deploy time (see \`deploy/README.md\`).
 
-That's it. Claude now reads your project, follows its rules, and logs everything it does.`,
+**Access** is where everything that can reach the workspace is listed, and can be cut off:
+
+| Tab | What it is |
+|---|---|
+| **Tokens** | API tokens for scripts and CI. Shown once when created. Scope: read, write or admin |
+| **Devices** | Computers signed in with \`phd login\`. Removing one revokes its token |
+| **Connected apps** | MCP clients that signed in through the browser (OAuth) |
+| **Browser sessions** | Where you are signed in; sign any of them out |
+| **People** | Members, roles, invitations |
+| **Audit** | Sign-ins, token use, refusals |
+
+A token is a secret: paste it only into the tool that needs it — never into a chat, a card or a commit.`,
   },
   {
     id: "connect",
-    title: "Connect Claude (CLI · Desktop · Chrome)",
-    body: `Claude reaches the dashboard through the **\`the-phd-engineer\` skill**, which ships an **MCP server**. Connect once:
+    title: "Connect a computer",
+    body: `On each computer where you use Claude Code, from a clone of the repository:
 
-**1. Create an API key** — **Settings → API keys → Create**, copy it.
+\`\`\`
+npm install -g ./the-phd-engineer          # the phd agent (the folder next to the dashboard)
+phd login --url https://<your dashboard>   # shows a short code — approve it in any browser
+phd setup                                  # the skill, the hooks and the MCP server, into Claude Code
+\`\`\`
 
-**2. Install the skill + point it at the dashboard:**
-\`\`\`
-npm install -g the-phd-engineer
-\`\`\`
-It asks for your **Dashboard URL** (e.g. \`http://127.0.0.1:4319\`) and the **API key**, and writes them to \`~/.the-phd-engineer/config.json\`. Not a terminal person? Run \`npx the-phd-engineer setup\` any time to (re)connect.
+Then, once in each project folder:
 
-**3. Register the MCP server with Claude Code** (one line — the name must come FIRST, before flags):
 \`\`\`
-claude mcp add the-phd-engineer -s user -e PHD_MCP_WRITE=1 -- node ~/.claude/skills/the-phd-engineer/mcp/dashboard.mjs
+cd ~/code/my-project
+phd link            # pick the project (or: phd link --create "Name" --framework rust)
+phd index           # send the code index
 \`\`\`
-- \`-s user\` makes it available in **every** project (not just the current folder).
-- \`-e PHD_MCP_WRITE=1\` enables the **write** tools (add cards, log, memory…). Leave it off for a read-only connection — without it the server exposes 32 read tools; with it, all 68.
-- If the skill lives elsewhere, point at that copy's \`mcp/dashboard.mjs\` instead.
 
-**4. Verify, then restart Claude Code:**
-\`\`\`
-claude mcp get the-phd-engineer
-\`\`\`
-It should print **Status: ✔ Connected**. New sessions then have every \`phd_*\` tool natively.
+\`phd link\` writes \`.phd.json\` (no secrets — commit it, so every clone knows its project) and \`.phd/SOP.md\`, and makes \`CLAUDE.md\` import it.
 
-| Surface | How it connects |
+| Command | Does |
 |---|---|
-| **Claude Code CLI** | The \`claude mcp add …\` line above. The skill + tools are then available in every session. |
-| **Claude Desktop** | Same MCP server — add it in Desktop's MCP settings (the install prints the exact line). |
-| **Claude in Chrome** | Talks to the same dashboard URL; the browser UI is trusted same-origin, external calls use the API key. |
+| \`phd status\` | who am I, which project is this folder, when things last synced |
+| \`phd doctor\` | checks address, token, hooks, MCP — and prints the fix for each problem |
+| \`phd index\` | walk the code → features, stack, directory, Rust crates, Frappe apps |
+| \`phd git\` | send the git state (add \`--fetch\` to refresh "behind") |
+| \`phd sync\` | upload Claude Code sessions (the hooks do this after every turn) |
+| \`phd pull\` | bring this project's latest session from another computer, to continue it here |
+| \`phd setup --remove\` | take out exactly what setup added |
+| \`phd logout\` | forget and revoke this machine's token |
 
-**Local vs hosted:** reads (GET) are open; every change carries the API key as \`Authorization: Bearer <key>\`. The dashboard's own browser UI is trusted because you're at the machine.`,
+**Only the tools, nothing installed** — any MCP client can connect straight to the hosted endpoint and sign in through the browser:
+
+\`\`\`
+claude mcp add --transport http phd https://<your dashboard>/api/mcp
+\`\`\`
+
+That gives Claude the tools, but not the hooks: without \`phd setup\` the SOP is not re-injected and sessions are not synced.`,
   },
   {
     id: "sop",
-    title: "The working loop — how Claude keeps context",
-    body: `This is the heart of it. A Claude session can end at any time; the next one must be able to pick up mid-thought. So Claude works like this — and you should ask it to:
+    title: "How Claude never forgets the SOP",
+    body: `Each project has a numbered **SOP** (its tab on the project page): the steps to follow for every change. A long session forgets instructions it was given once, so the SOP is put in front of Claude **four ways**, all automatic after \`phd setup\` + \`phd link\`:
 
-1. **Open cold with one call.** Before touching anything, Claude calls **\`phd_project_context\`** — one response with the project's identity + philosophy, the **SOP to read before editing**, the recent **session-stamped log**, memory, open tasks/issues, the boards, git status, the stack's **recommended skills**, and any **human UAT feedback** waiting for it.
-2. **Follow the project SOP.** Each project has numbered steps ("read this before touching the code") on its **SOP** tab — Claude reads them first. Add your own via the tab or ask Claude to.
-3. **Log every small change** as it goes — \`phd_log\`, stamped with Claude's **session id** — so a later session can trace exactly what a past one did. Not a summary at the end; a running trail.
-4. **Commit every small change** to git the same way.
-5. **Write non-obvious decisions to memory** immediately (the **Memory** tab / \`phd_add_memory\`).
+1. **At session start** — and again on resume — a hook injects the standing brief: the SOP in full, what you are waiting on, open cards, memory.
+2. **After every compaction** the same brief is injected again, so a summarised conversation still has the rules verbatim.
+3. **With every prompt** a short digest of the SOP rides along, plus any new feedback you left on a card — each piece of feedback is shown once per session.
+4. **In the repository**: \`.phd/SOP.md\` is rewritten when the SOP changes and \`CLAUDE.md\` imports it, so the rules are in context even on a machine where the hooks are not installed.
 
-The test: *if this session ended right now, could the next one rebuild its intent from the log, memory, and commits alone?* That's how Claude avoids forgetting.`,
+A hook never blocks you: if the dashboard cannot be reached it stays silent and Claude Code carries on.
+
+The working loop the SOP asks for:
+
+- **Put the work on the board first** — one card in *Working on it*, with what, why, and how you will know it is right.
+- **Log as you go** (\`phd_log\`) — the request in your words, then what was done and why.
+- **Write down what the code cannot tell** (\`phd_add_memory\`) — a constraint, a decision, a reason.
+- **Never mark a card Done.** Claude moves it to *UAT* with how to check it; you accept it.
+
+The test: if this session ended right now, could the next one — on another computer — pick up from the board, the log and the memory alone?`,
   },
   {
-    id: "commands",
-    title: "Commands & tools reference",
-    body: `**Setup commands (you run these once, in a terminal):**
+    id: "board",
+    title: "The board: one card per piece of work",
+    body: `Cards are the only unit of work. A card is tagged **task** or **bug** (you or Claude can set or change the tag) and moves through the lanes:
 
-| Command | What it does |
+*To do → Working on it → Testing → UAT → Done*
+
+- **Both of you write to it.** Claude adds and moves cards and records why on each move; you can add, edit, move and delete cards. Every change lands in the card's history with who made it.
+- **UAT is the review lane.** Leave feedback, **Request rework** (the card goes back with your reason) or **Accept** — the only way to *Done*, and yours alone. Claude sees your feedback with its next prompt.
+- **Filter** a board by All / Tasks / Bugs.
+- A card has a short reference such as \`#card12\`; projects have \`#proj3\`. Claude's tools accept either the id or the reference.
+
+**On a Frappe bench** one board serves many apps, so each card also names its **app** (a chip on the card). The picker above the lanes narrows the board to one app, or to the cards not filed under any. When Claude picks up a card, the briefing it gets — folder, that app's SOP, connected projects — is for the card's app.
+
+On a phone the lanes sit side by side and you swipe between them; open a card to read it and move it with its lane picker.`,
+  },
+  {
+    id: "sessions",
+    title: "Claude sessions on every device",
+    body: `After each turn the agent uploads what is new in the Claude Code transcript, so **Sessions** shows every conversation from every computer — live, and readable from a phone. Open one to read it turn by turn; a session belongs to the project its folder is linked to.
+
+- **Name** a session so you can find it again, and **star** the ones you return to. Search matches the name, the title, the folder and the device.
+- **Continue on another computer:** in the same project folder there, run
+
+  \`\`\`
+  phd pull
+  claude --resume <session id>      # phd pull prints the exact line
+  \`\`\`
+
+  \`phd pull\` downloads the latest session of this project (or the one you name) into Claude Code's own folder. It never overwrites local work: if this machine has turns the dashboard does not, it tells you to run \`phd sync\` first.
+- An image pasted into Claude Code is saved as a file of that project — see **Files**.
+- **Delete** a session from the dashboard to drop its synced copy; the transcript on the computer is never touched.
+
+The transcript is stored exactly as Claude Code wrote it. It contains whatever Claude read — file contents, command output — so treat access to the dashboard like access to your code.`,
+  },
+  {
+    id: "files",
+    title: "Files: everything that was uploaded",
+    body: `**Files** lists every file in the workspace, whichever way it arrived:
+
+| Source | Where it came from |
 |---|---|
-| \`npm install -g the-phd-engineer\` | Install the skill; prompts for the dashboard URL + API key. |
-| \`npx the-phd-engineer setup\` | Re-connect / change the URL or key any time. |
-| \`claude mcp add the-phd-engineer -- node <skill>/mcp/dashboard.mjs\` | Register the MCP server with Claude Code. |
+| **Pasted / dropped / picked** | an image put into a card, a note, a document or the SOP in the browser |
+| **Claude** | an image pasted into a Claude Code prompt on any of your computers |
+| **Asset** | a logo, icon or picture added to a project's assets |
+| **Drive** | a file uploaded to the Drive |
 
-**Claude Code built-ins that protect context** (use between phases):
+Filter by project, by kind, or to the ones **not used anywhere**; each row shows its size, who added it, when, and where it is shown. The same list, already narrowed, is on each project's **Files** tab.
 
-| Command | When |
-|---|---|
-| \`/compact\` | Summarise the conversation at a clean break between phases (stays in the same chat). |
-| \`/clear\` | Start fresh — safe *because* the project's state lives in the dashboard, not only in the chat. |
-
-**The MCP tools Claude issues** (these are the real "commands" Claude uses — 68 total; reads are open, writes need the key):
-
-- **Resume & project:** \`phd_project_context\` (call FIRST), \`phd_get_project\`, \`phd_list_projects\`, \`phd_create_project\`, \`phd_index_project\`, \`phd_update_project\`, \`phd_resolve_ref\` (#proj7/#task34/#bug34).
-- **Work items:** \`phd_list_items\` (pass \`app\` on a bench), \`phd_raise_item\` (name its \`app\`), \`phd_set_item_status\`, \`phd_set_item_app\` (re-file it), \`phd_move_item\` (move it through the lanes).
-- **Memory & log & SOP:** \`phd_list_memory\`/\`phd_add_memory\`, \`phd_list_log\`/\`phd_log\` (stamp your session id!), \`phd_list_sop\`/\`phd_add_sop\`.
-- **Boards:** \`phd_list_boards\`, \`phd_get_board\` (each card carries its \`appRef\`), \`phd_create_board\`, \`phd_add_card\` (pass \`app\` on a Frappe bench), \`phd_move_card\` (with a *why* note), \`phd_card_history\`.
-- **Docs & stack:** \`phd_list_docs\`/\`phd_add_doc\`, \`phd_read_file\`, \`phd_list_cheatsheets\`/\`phd_set_cheatsheet\`.
-- **Drive & assets:** \`phd_list_drive\`, \`phd_search_drive\`, \`phd_drive_folder\`, \`phd_add_drive_doc\`, \`phd_list_assets\`/\`phd_list_folders\`, \`phd_add_folder\`, \`phd_set_icon\`, \`phd_tag_asset\`, \`phd_set_palette\`.
-- **Git:** \`phd_git_status\`, \`phd_git_log\`, \`phd_git_prs\`, \`phd_git_fetch\`, \`phd_git_pull\`, \`phd_git_push\`, \`phd_git_push_token\`, \`phd_git_checkout\` (version travel), \`phd_git_create_pr\`, \`phd_git_merge_pr\`.
-- **Health:** \`phd_health\`.`,
+- **Delete** one file, or select many and delete them together. A file that a card or note still shows is skipped and you are told where it is used; delete it anyway only if you mean to.
+- **Automatic clean-up:** once a night, pasted files that nothing shows any more and that are older than the retention period are removed. Set the period (or turn it off) under **Settings → Files**. Assets and Drive files go to the **Bin** first, which empties on its own schedule.`,
   },
   {
-    id: "boards",
-    title: "How the board works (yours and Claude's, with one review lane)",
-    body: `The kanban board runs *To do → Working on it → Testing → UAT → Done*, and **both of you write to it**: Claude adds and moves cards through the lanes recording *why* on each move, and you can add, edit, move and delete cards yourself. Every change — yours or Claude's — lands in the same timestamped card history, attributed, so a card's trail stays complete.
+    id: "code",
+    title: "Code, Git, Rust and Frappe",
+    body: `The dashboard cannot see your disk, so the project's **Code** tab shows what the agent last sent:
 
-The **UAT** lane is the review channel: there you leave rich-text **feedback**, **Request rework** (which moves the card back with your reason) or **Accept** — the only route to *Done*, and yours alone. Claude sees your feedback next session via \`phd_project_context\` → \`humanFeedback\`.
+- **Features · Stack · Directory** — from \`phd index\`: the folder map, the features it found, libraries, and which feature depends on which.
+- **Git** — from \`phd git\`: branch, ahead/behind, changed files, per computer. Pull requests are read and opened through the forge with a credential stored under **Settings → Git credentials**; fetch, pull, commit and push stay in your terminal.
+- **Rust** — for a project whose framework is **Rust**: the workspace's crates, editions, features, dependencies and binaries, read from \`Cargo.toml\`. A Rust project also gets Rust steps in its default SOP (\`cargo fmt\`, \`clippy\`, tests; typed errors; \`// SAFETY:\` on every \`unsafe\`).
+- **Frappe** — for a bench: its apps, each with its own modules and doctypes.
 
-### On a Frappe bench, every card names its app
-
-A bench holds many apps under \`apps/\` but has **one** board, so a card that doesn't say which app it belongs to leaves Claude guessing which codebase to open. Each card therefore carries an **app**:
-
-- It shows as a small chip on the card face and in the card's panel.
-- The **All apps** picker above the lanes narrows the board to one app — or to **Not filed under an app**, which is how you find the ones that were missed. Nothing is hidden by default: the board is where the whole backlog lives, tasks and bugs included, each stamped with its own app.
-- **You can set it yourself.** Open a card → **App** → pick the app (or *the bench itself*). Use this whenever Claude forgets to tag one or files it under the wrong app; the change joins the card's history like any other edit. **Tasks and bugs work the same way** — open one on the board, or change it on the project's *Tasks & issues* tab, and it moves to that app's list.
-- **Off a Frappe bench** there are no apps to choose between, so each card is tagged with the **project's own name** automatically — nothing to fill in.
-- A card added while one app is showing belongs to that app.
-
-Whichever way Claude asks for a board — \`phd_get_board\`, \`phd_project_context\` or \`phd_list_boards\` — it gets the **tasks and bugs on it**, not only the cards, plus per-lane totals that already count them. So "what's on this board" reads the same to you and to Claude.
-
-### Tasks and bugs move through the lanes too
-
-A raised task or bug appears on the board in **To do** and travels the lanes just like a card: open it and use its **Lane** picker, or ask Claude to (it has \`phd_move_item\`). So a bug someone is actually working on sits in *Working on it*, where you can see it.
-
-Moving it does **not** close it — the lane says where the work is, the status says whether it is still open. Resolve or close it on the project's *Tasks & Issues* tab and it leaves the board from wherever it was.
-
-Why it matters beyond the label: when Claude claims a card, the **briefing** it gets back — the folder path, that app's SOP, its connected projects, its read-only status — is scoped to **the card's app**. Filing a card correctly is what points the next session at the right code.`,
+Choose the framework when you create the project, or with \`phd link --create "Name" --framework rust\`. Re-run \`phd index\` after large changes; Claude can do it with the local tool \`phd_index_project\`.`,
   },
   {
-    id: "claude-workspace",
-    title: "The .claude workspace — find an old session",
-    body: `**Sidebar → .claude** browses what Claude keeps on this machine (\`~/.claude\`): every **session** transcript, the **memory** notes, and your installed **skills**. A project also has its own \`.claude\` tab for the folder inside it.
+    id: "tools",
+    title: "MCP tools Claude uses",
+    body: `A token with **read** scope sees only the read tools. Nothing that manages access (tokens, people, settings) is a tool.
 
-**The folder is never written to.** Claude Code owns those files and this app only reads them.
+- **Start here:** \`phd_briefing\` (the standing brief for a project), \`phd_project_context\`, \`phd_guide\`, \`phd_health\`, \`phd_resolve_ref\`.
+- **Projects:** \`phd_list_projects\`, \`phd_get_project\`, \`phd_create_project\`, \`phd_update_project\`, \`phd_connections\`, \`phd_connect_app\`.
+- **Board:** \`phd_list_boards\`, \`phd_get_board\`, \`phd_get_card\`, \`phd_card_history\`, \`phd_create_board\`, \`phd_add_card\`, \`phd_update_card\`, \`phd_move_card\`, \`phd_card_feedback\`.
+- **SOP, prompt, memory, log:** \`phd_list_sop\`, \`phd_add_sop\`, \`phd_update_sop\`, \`phd_work_prompt\`, \`phd_set_work_prompt\`, \`phd_list_memory\`, \`phd_add_memory\`, \`phd_delete_memory\`, \`phd_revive_memory\`, \`phd_list_log\`, \`phd_log\`, \`phd_add_roadmap\`.
+- **Docs and stack:** \`phd_list_docs\`, \`phd_add_doc\`, \`phd_set_feature_docs\`, \`phd_list_cheatsheets\`, \`phd_set_cheatsheet\`, \`phd_resources\`, \`phd_resource_doc\`, \`phd_add_resource\`, \`phd_set_resource_doc\`.
+- **Files, assets, Drive:** \`phd_list_files\`, \`phd_delete_files\`, \`phd_list_assets\`, \`phd_list_folders\`, \`phd_add_folder\`, \`phd_set_icon\`, \`phd_tag_asset\`, \`phd_set_palette\`, \`phd_list_drive\`, \`phd_search_drive\`, \`phd_drive_folder\`, \`phd_add_drive_doc\`.
+- **Sessions:** \`phd_list_sessions\`, \`phd_get_session\`.
+- **Git:** \`phd_git_status\`, \`phd_git_prs\`, \`phd_git_create_pr\`, \`phd_git_merge_pr\` (merging is your call).
+- **Local, from the agent on this computer:** \`phd_index_project\`, \`phd_git_sync\`, \`phd_sync_session\`.
 
-### Name a session so you can find it again
-
-A session is recorded under a uuid like \`dd268e53-8ec1-…\`, so a list of them is unreadable — you'd have to open each one to remember what it was. Click **Name** on any session and give it something you'll recognise ("Frappe roster debugging"). The name shows in place of the uuid, with the uuid still underneath, and **Rename** or the **✕** changes or clears it later.
-
-That name is stored **in this dashboard's database**, not inside \`.claude\` — the transcript is an untouched record of what actually happened, and your label is yours.
-
-### Star the ones you keep coming back to
-
-Hit the **☆** on any session and it appears under the **Favourites** tab — the same list, narrowed to what you starred, with its own count in the tab rail. Search works there too. It's for the handful you return to constantly, where even typing a name is more than you want to do.
-
-A star and a name are independent: star a session you never named, or name one you never star.
-
-### Pick a session back up
-
-**Resume** on any row copies the command that reopens it in a terminal:
-
-\`\`\`
-claude --resume <session-id>
-\`\`\`
-
-Paste it and you are back in that conversation. The uuid is the one thing nobody can retype from memory, which is the real reason to find a session here at all.
-
-### Search by name, path or id
-
-The **search box** on the Sessions tab matches three things:
-
-| Type this | Finds |
-|---|---|
-| part of a name | the sessions you named |
-| a folder path (e.g. \`book reveled\`) | every session that ran in that folder — spaces and all |
-| part of a uuid | that one session |
-
-Folder groups with no match drop out, so what's left is only what you asked for.`,
+A project is named by its id or its reference (\`#proj3\`); a card by its id or \`#card12\`; a lane by its title.`,
   },
   {
-    id: "backups",
-    title: "Never lose data",
-    body: `Your whole workspace — the database **and** every uploaded file — lives in **one folder** (local mode). So:
+    id: "data",
+    title: "Where your data lives",
+    body: `- **Firestore** holds every project, board, card, note, log entry and session index. Collections are named \`phd_…\`.
+- **The Cloud Storage bucket** holds file bytes: pasted images, assets, Drive files and the raw Claude Code transcripts.
+- **Secret Manager** holds the secrets the app needs. Stored git credentials are encrypted with a key kept there.
+- Nothing is kept on the Cloud Run instance, so it can scale to zero and restart without losing anything — and several of your devices can be open at once and see each other's changes live.
 
-- **Move it to an SSD** if your Mac is low on space — **Settings → Storage & data → Move it somewhere else**.
-- **Back it up** — one click makes a complete, lossless snapshot you can carry to any drive.
-- **Restore** from a snapshot here, or **from an external drive / another computer**.
-- **Reset** the app (Danger zone) to start fresh — it backs up first.
+**Deleting:** almost everything you delete — a project, board, lane, card, note, document, SOP step, asset or Drive file — goes to the **Bin** and can be put back exactly where it was until the Bin empties. Pasted files and synced sessions are deleted immediately.
 
-Because the state lives here, not in the chat, you can \`/clear\` or close Claude freely and pick up later with \`phd_project_context\`.`,
+**Backups** are Google Cloud's: turn on Firestore scheduled backups or point-in-time recovery, and object versioning on the bucket, for the retention you want (\`deploy/README.md\` has the commands).
+
+**Because the state lives here and not in the chat**, you can \`/clear\` or close Claude Code freely: the next session — on any computer — starts from the brief.`,
   },
 ];
 
