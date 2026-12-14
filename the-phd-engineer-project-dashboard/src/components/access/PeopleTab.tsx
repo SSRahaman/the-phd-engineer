@@ -59,6 +59,23 @@ export function PeopleTab({ meId }: { meId: string | null }) {
     people.reload();
   }
 
+  /*
+    >>> Turning someone off keeps their account (and everything attributed to them) but ends their
+    sessions and revokes their tokens on the server in the same request. Turning them back on does
+    NOT bring those back: they sign in again and make new tokens. Not offered on your own row — the
+    page would lock you out mid-click, and the last owner is refused by the server anyway.
+  */
+  async function setDisabled(u: Person, disabled: boolean) {
+    if (busy) return;
+    setBusy(u.id);
+    const r = await request("PATCH", `/api/access/users/${encodeURIComponent(u.id)}`, { disabled });
+    setBusy("");
+    if (!r.ok) { setFailure(explain(r, `${u.name} was not changed.`)); return; }
+    setFailure("");
+    toast(disabled ? `Turned off ${u.name}. Their sessions and tokens no longer work.` : `${u.name} can sign in again.`, "success");
+    people.reload();
+  }
+
   async function remove(u: Person) {
     const r = await request("DELETE", `/api/access/users/${encodeURIComponent(u.id)}`);
     if (!r.ok) { setFailure(explain(r, `${u.name} was not removed.`)); return; }
@@ -94,6 +111,9 @@ export function PeopleTab({ meId }: { meId: string | null }) {
               </span>
               <span className="row-end">
                 <Dropdown size="sm" width={112} align="right" ariaLabel={`Role of ${u.name}`} value={u.role} options={ROLES} disabled={busy === u.id} onChange={(role) => void setRole(u, role)} />
+                {u.id !== meId && (u.disabled
+                  ? <button type="button" className="btn btn-sm" disabled={busy === u.id} onClick={() => void setDisabled(u, false)}>Turn on</button>
+                  : <ConfirmButton className="btn btn-sm" question={`Turn off ${u.name}?`} title="Signs them out everywhere and stops their tokens; the account stays" confirmLabel="Turn off" onConfirm={() => void setDisabled(u, true)}>Turn off</ConfirmButton>)}
                 <ConfirmButton className="btn btn-sm btn-danger" question={`Remove ${u.name}?`} confirmLabel="Remove" onConfirm={() => void remove(u)}>Remove</ConfirmButton>
               </span>
             </li>

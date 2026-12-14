@@ -79,7 +79,7 @@ Afterwards **Settings → Cloud** shows the same self-check (database, indexes, 
 | **Devices** | Computers signed in with \`phd login\`. Removing one revokes its token |
 | **Connected apps** | MCP clients that signed in through the browser (OAuth) |
 | **Browser sessions** | Where you are signed in; sign any of them out |
-| **People** | Members, roles, invitations |
+| **People** | Members, roles, invitations; turn someone off (signs them out, stops their tokens) or remove them |
 | **Audit** | Sign-ins, token use, refusals |
 
 A token is a secret: paste it only into the tool that needs it — never into a chat, a card or a commit.`,

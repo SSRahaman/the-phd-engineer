@@ -15,7 +15,8 @@ end to end; anything only written is listed under **Not verified**.
 **Access**
 - Owner claim with a one-time setup code; invitations; password, Google and GitHub sign-in.
 - API tokens, device tokens, OAuth 2.1 for MCP clients (dynamic registration, PKCE, device flow).
-- The Access portal: tokens, devices, connected apps, browser sessions, people, password, audit.
+- The Access portal: tokens, devices, connected apps, browser sessions, people (invite, change
+  role, turn off, remove), password, audit.
 
 **Claude**
 - `/api/mcp`: the dashboard's own MCP endpoint (29 read + 30 write tools); read-only tokens see
@@ -71,6 +72,5 @@ end to end; anything only written is listed under **Not verified**.
 ## Not done
 
 - A project token that can only see one project (tokens are workspace-wide, with a scope).
-- Disabling a person from the Access page (the route exists; there is no button).
 - Publishing the agent to npm — it installs from a clone.
 - Search across everything (each list has its own search).
