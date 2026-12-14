@@ -1,5 +1,6 @@
 import { getStore } from "@/lib/store";
 import { saveGitSnapshot } from "@/lib/deviceData";
+import { DEVICE_ID } from "@/lib/devices";
 import { publish } from "@/lib/live";
 import { json, fail, guard, readJson } from "@/lib/api";
 
@@ -19,7 +20,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const b = await readJson<{ deviceId?: string; deviceName?: string; at?: string; repos?: unknown }>(req);
   const deviceId = (b.deviceId ?? "").trim();
-  if (!/^[A-Za-z0-9_-]{6,80}$/.test(deviceId)) return fail("deviceId is required");
+  if (!DEVICE_ID.test(deviceId)) return fail("deviceId is required");
   if (!Array.isArray(b.repos)) return fail("repos (an array) is required");
   if (!(await (await getStore()).getProject(id))) return fail("project not found", 404);
   const snap = await saveGitSnapshot(id, { deviceId, deviceName: b.deviceName, at: b.at, repos: b.repos });

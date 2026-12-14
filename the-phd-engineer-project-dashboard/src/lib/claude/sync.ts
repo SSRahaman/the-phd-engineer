@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { getDocStore, getObjectStore, getStore } from "../store";
 import { setMany } from "../store/docs";
 import { CLAUDE_SESSIONS, claudeFiles, claudeParts, claudeTurns } from "../store/collections";
@@ -32,6 +33,13 @@ import { endsOnLineBoundary, parseChunk } from "./transcript";
  */
 
 export const MAX_CHUNK_BYTES = 4 * 1024 * 1024;
+/**
+ * One line may be longer than a chunk: a pasted screenshot is base64 inside a single JSON line,
+ * and half a line is not JSON, so it cannot be split. Such a line is accepted when it is sent
+ * ALONE. Without this, a session with one large paste could never be uploaded past that point —
+ * and that image is exactly a file the owner expects to find under Files.
+ */
+export const MAX_LINE_BYTES = 24 * 1024 * 1024;
 export const SESSION_ID = /^[A-Za-z0-9._-]{8,120}$/;
 
 export interface SyncInput {
@@ -64,7 +72,12 @@ export async function applySync(input: SyncInput, by: string): Promise<SyncResul
   const offset = Number(input.offset);
   if (!Number.isInteger(offset) || offset < 0) return { ok: false, status: 400, error: "offset must be a whole number of bytes" };
   const bytes = Buffer.byteLength(chunk, "utf8");
-  if (bytes > MAX_CHUNK_BYTES) return { ok: false, status: 400, error: `chunk too large (${bytes} bytes; limit ${MAX_CHUNK_BYTES})` };
+  const oneLine = chunk.indexOf("\n") === chunk.length - 1;
+  if (bytes > (oneLine ? MAX_LINE_BYTES : MAX_CHUNK_BYTES)) {
+    return { ok: false, status: 400, error: oneLine
+      ? `line too large (${bytes} bytes; a single line may be up to ${MAX_LINE_BYTES})`
+      : `chunk too large (${bytes} bytes; limit ${MAX_CHUNK_BYTES} — a longer single line must be sent alone)` };
+  }
   if (!endsOnLineBoundary(chunk)) return { ok: false, status: 400, error: "a chunk must end on a line boundary (whole JSONL lines)" };
 
   const docs = await getDocStore();
@@ -223,7 +236,8 @@ export async function saveClaudeFiles(deviceId: string, files: unknown): Promise
     const rel = str(f.rel, 400);
     if (!kind || !rel) continue;
     // The document id must be a safe token; the readable path is kept in `rel`.
-    const id = `${kind}-${Buffer.from(`${str(f.project, 200) ?? ""}|${rel}`).toString("base64url").slice(0, 150)}`;
+    // A digest, not the path itself cut to length: two long paths that share a prefix must not collide.
+    const id = `${kind}-${createHash("sha256").update(`${str(f.project, 200) ?? ""}|${rel}`).digest("hex").slice(0, 40)}`;
     if (seen.has(id)) continue;
     seen.add(id);
     const content = kind === "memory" && typeof f.content === "string" ? f.content.slice(0, FILE_CAP) : null;

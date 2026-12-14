@@ -220,3 +220,35 @@ test("a device's .claude files replace the previous report", async () => {
   assert.equal(await saveClaudeFiles(DEVICE, [{ kind: "memory", name: "b.md", rel: "memory/b.md", content: "b" }]), 1);
   assert.deepEqual((await listClaudeFiles(DEVICE)).map((f) => f.name), ["b.md"]);
 });
+
+test("one line longer than a chunk is accepted when it is sent alone — a large paste must not block a session", async () => {
+  const big = "bbbbbbbb-1111-2222-3333-444455556666";
+  const first = line({ type: "user", uuid: "b1", timestamp: "2026-01-02T10:00:00.000Z", sessionId: big, cwd: "/Users/me/code/shop", message: { role: "user", content: "Look at this log" } });
+  const huge = line({ type: "user", uuid: "b2", parentUuid: "b1", timestamp: "2026-01-02T10:00:05.000Z", sessionId: big, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "x".repeat(4_300_000) }] } });
+  const tail = line({ type: "assistant", uuid: "b3", parentUuid: "b2", timestamp: "2026-01-02T10:00:09.000Z", sessionId: big, message: { role: "assistant", content: [{ type: "text", text: "The log shows a timeout." }] } });
+
+  // Two lines that together pass the limit are refused: the device must split at the line end.
+  const both = await applySync({ deviceId: DEVICE, sessionId: big, cwd: "/Users/me/code/shop", offset: 0, chunk: first + huge }, "t");
+  assert.equal(both.ok, false);
+  assert.match((both as { error: string }).error, /sent alone/);
+
+  const a = await applySync({ deviceId: DEVICE, sessionId: big, cwd: "/Users/me/code/shop", offset: 0, chunk: first }, "t");
+  assert.equal(a.ok, true);
+  const b = await applySync({ deviceId: DEVICE, sessionId: big, offset: Buffer.byteLength(first), chunk: huge }, "t");
+  assert.equal(b.ok, true, JSON.stringify(b).slice(0, 200));
+  const c = await applySync({ deviceId: DEVICE, sessionId: big, offset: Buffer.byteLength(first + huge), chunk: tail }, "t");
+  assert.equal(c.ok, true);
+  assert.equal((c as { byteCount: number }).byteCount, Buffer.byteLength(first + huge + tail));
+  assert.equal(await rawTranscript(big), first + huge + tail, "the stored copy is byte-for-byte what the device has");
+  assert.equal((await lastTurns(big, 5)).at(-1)?.text, "The log shows a timeout.");
+  assert.equal(await forgetSession(big), true);
+});
+
+test(".claude files with long paths that share a beginning are all kept", async () => {
+  const deep = "memory/" + "a-very-long-folder-name/".repeat(12);
+  assert.equal(await saveClaudeFiles(DEVICE, [
+    { kind: "memory", project: "shop", name: "one.md", rel: `${deep}one.md`, content: "1" },
+    { kind: "memory", project: "shop", name: "two.md", rel: `${deep}two.md`, content: "2" },
+  ]), 2);
+  assert.deepEqual((await listClaudeFiles(DEVICE)).map((f) => f.name).sort(), ["one.md", "two.md"]);
+});

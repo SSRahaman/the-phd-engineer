@@ -81,8 +81,10 @@ export function sopBlock(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[],
   if (!steps.length) return "";
   const full = steps.map((s, i) => stepLine(s, i, 100_000)).join("\n");
   if (full.length <= budget) return full;
-  const per = Math.max(40, Math.floor(budget / steps.length) - 24);
-  return steps.map((s, i) => stepLine(s, i, per)).join("\n").slice(0, budget);
+  // Shortened lines carry the rule only: the `[skill: …]` / `(in …)` suffixes would take a third
+  // of each line, and the full SOP (with them) is already in context from the session start.
+  const per = Math.max(40, Math.floor(budget / steps.length) - 5);
+  return steps.map((s, i) => `${i + 1}. ${oneLine(s.text, per)}`).join("\n").slice(0, budget);
 }
 
 /** The content of `.phd/SOP.md` — the copy CLAUDE.md imports, so it is in context on every machine. */
