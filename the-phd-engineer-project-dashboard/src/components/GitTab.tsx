@@ -32,7 +32,14 @@ interface GitAnswer { repo: { webUrl: string | null }; devices: DeviceGit[] }
 interface Pr { number: number; title: string; state: string; author: string; url: string; head: string; base: string; draft?: boolean }
 interface Cred { id: string; label: string; host: string; apiOrigin?: string | null; username: string | null; tokenTail: string }
 /* Only an admin gets the vault (ids included) to choose from; anyone else sees the assigned credential's name and provider. */
-interface Forge { host: string | null; currentBranch: string | null; configured: boolean; tokenLabel: string | null; assigned: (Partial<Cred> & { label: string; host: string }) | null; availableCredentials: Cred[]; hint?: string }
+interface Forge {
+  host: string | null; webUrl: string | null; repoUrl: string | null; currentBranch: string | null;
+  /** A token is there for this repository. */
+  configured: boolean;
+  /** This caller may open and merge with it (the server's own token needs an admin). */
+  canAct?: boolean;
+  tokenLabel: string | null; assigned: (Partial<Cred> & { label: string; host: string }) | null; availableCredentials: Cred[]; hint?: string;
+}
 interface PrAnswer { forge: Forge; prs: Pr[]; error?: string }
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -107,10 +114,18 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
     setNewPr((p) => ({ ...p, title: "" }));
     pulls.reload();
   }
-  async function assign(credentialId: string) {
-    const res = await fetch(`/api/projects/${projectId}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ forgeCredentialId: credentialId }) }).catch(() => null);
+  /*
+    >>> RULE (security review, round two): a credential is used on the project's own repository
+    address only. Choosing one sends the repository this tab shows with it — the project's own, or
+    else the one its device reported — so the repository is pinned at the moment the admin chooses,
+    and a later device report cannot move it.
+  */
+  async function assign(credentialId: string, repoShown: string | null) {
+    const body = credentialId && repoShown ? { forgeCredentialId: credentialId, repoUrl: repoShown } : { forgeCredentialId: credentialId };
+    const res = await fetch(`/api/projects/${projectId}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(body) }).catch(() => null);
     const answer = res && !res.ok ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
     if (!res?.ok) toast(answer?.error || "The credential was not changed. Try again.", "error");
+    git.reload();
     pulls.reload();
   }
 
@@ -119,6 +134,11 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
   const webUrl = git.data?.repo.webUrl ?? null;
   const forge = pulls.data?.forge ?? null;
   const prs = pulls.data?.prs ?? [];
+  const canAct = !!forge?.configured && forge.canAct !== false;
+  const repoShown = forge?.repoUrl || forge?.webUrl || webUrl;
+  // The assigned credential stays the shown choice even when it is bound to another server (and so is not offered).
+  const assigned = forge?.assigned?.id ? forge.assigned as Cred : null;
+  const assignedElsewhere = !!assigned && !forge?.availableCredentials.some((c) => c.id === assigned.id);
 
   return (
     <div className="stack">
@@ -140,12 +160,22 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
           {pulls.data === undefined && <Spinner label="Loading pull requests" />}
           {forge?.hint && <p className="muted">{forge.hint}</p>}
           {pulls.data?.error && <p className="error-text">The forge did not answer: {pulls.data.error}</p>}
-          {forge && forge.availableCredentials.length > 0 && (
+          {forge && (forge.availableCredentials.length > 0 || assigned) && (
             <div className="form-narrow">
-              <Field label="Credential">
-                <Dropdown value={forge.assigned?.id ?? ""} onChange={(v) => void assign(v)}
-                  options={[{ value: "", label: "None" }, ...forge.availableCredentials.map((c) => ({ value: c.id, label: `${c.label} (${whereOf(c)}${c.username ? `, ${c.username}` : ""})` }))]} />
+              <Field label="Credential" hint={assignedElsewhere ? "The chosen credential is for another server than this repository's, so it is not used here. Choose one for this repository's server, or None." : repoShown && !forge.repoUrl ? `Choosing a credential also sets the project's repository to ${repoShown.replace(/^https?:\/\//, "")}.` : undefined}>
+                <Dropdown value={assigned?.id ?? ""} onChange={(v) => void assign(v, repoShown)}
+                  options={[
+                    { value: "", label: "None" },
+                    ...(assignedElsewhere && assigned ? [{ value: assigned.id, label: `${assigned.label} (${whereOf(assigned)}, not usable here)` }] : []),
+                    ...forge.availableCredentials.map((c) => ({ value: c.id, label: `${c.label} (${whereOf(c)}${c.username ? `, ${c.username}` : ""})` })),
+                  ]} />
               </Field>
+              {/* A credential chosen before repositories were pinned: one click pins the repository shown. */}
+              {assigned && !forge.repoUrl && repoShown && (
+                <button type="button" className="btn btn-sm" onClick={() => void assign(assigned.id, repoShown)}>
+                  Use it on {repoShown.replace(/^https?:\/\//, "")}
+                </button>
+              )}
             </div>
           )}
           {forge?.configured && prs.length === 0 && <p className="muted">No open pull requests.</p>}
@@ -162,17 +192,19 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
                       {p.draft && <span>Draft</span>}
                     </span>
                   </span>
-                  <span className="row-end">
-                    <ConfirmButton className="btn btn-sm" disabled={busy} question={`Squash and merge #${p.number}?`} confirmLabel="Merge"
-                      onConfirm={() => void act({ action: "pr-merge", number: p.number, method: "squash" }, `Merged #${p.number}.`)}>
-                      <GitMerge size={14} aria-hidden /> Squash and merge
-                    </ConfirmButton>
-                  </span>
+                  {canAct && (
+                    <span className="row-end">
+                      <ConfirmButton className="btn btn-sm" disabled={busy} question={`Squash and merge #${p.number}?`} confirmLabel="Merge"
+                        onConfirm={() => void act({ action: "pr-merge", number: p.number, method: "squash" }, `Merged #${p.number}.`)}>
+                        <GitMerge size={14} aria-hidden /> Squash and merge
+                      </ConfirmButton>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
           )}
-          {forge?.configured && (
+          {canAct && forge && (
             <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void act({ action: "pr-create", title: newPr.title, base: newPr.base }, "Pull request opened."); }}>
               <input className="input grow" aria-label="Pull request title" placeholder={`Title, from ${forge.currentBranch ?? "the current branch"}`} value={newPr.title} onChange={(e) => setNewPr({ ...newPr, title: e.target.value })} />
               <input className="input w-short" aria-label="Base branch" value={newPr.base} onChange={(e) => setNewPr({ ...newPr, base: e.target.value })} />

@@ -1,6 +1,6 @@
 import { getObjectStore } from "@/lib/store";
 import { GCP_ICON_CODES } from "@/lib/icons/gcpIcons";
-import { sanitizeSvg } from "@/lib/sanitize";
+import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { json, fail, guard } from "@/lib/api";
 
 /**
@@ -17,7 +17,6 @@ import { json, fail, guard } from "@/lib/api";
  * code IS the key.
  */
 const KEY = (code: string) => `gcp-icons/${code.replace(/[^a-z0-9:_-]/gi, "")}.svg`;
-const MAX = 2 * 1024 * 1024; // 2 MB is plenty for an icon
 
 /** GET → { codes: [...] } — the codes that currently have custom artwork. */
 export async function GET() {
@@ -43,7 +42,7 @@ export async function POST(req: Request) {
   if (!GCP_ICON_CODES.has(code)) return fail(`unknown icon code "${code}" — icons can be re-skinned, not renamed or added`);
   const buf = Buffer.from(await req.arrayBuffer());
   if (buf.length === 0) return fail("empty upload");
-  if (buf.length > MAX) return fail("icon too large (max 2 MB)", 413);
+  if (buf.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);
   const svg = sanitizeSvg(buf.toString("utf8"));
   if (!/<svg[\s>]/i.test(svg)) return fail("only SVG artwork is accepted here");
   await getObjectStore().put(KEY(code), svg, "image/svg+xml");

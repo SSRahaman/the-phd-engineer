@@ -1,7 +1,7 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { assetKey } from "@/lib/assetKey";
-import { sanitizeSvg } from "@/lib/sanitize";
-import { SVG, isSvg, typeForName } from "@/lib/contentType";
+import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
+import { SVG, typeForName } from "@/lib/contentType";
 import { tell } from "@/lib/live";
 import { json, fail, guard, actorOf } from "@/lib/api";
 
@@ -24,7 +24,8 @@ export async function GET(req: Request, ctx: Ctx) {
  * (scripts/handlers/foreignObject stripped) before storage; served sandboxed.
  * >>> RESTRICTION: the stored type comes from the name's extension only (lib/contentType). The
  * request's Content-Type is never stored — `text/html` kept from a header was served back as a page
- * on this origin. It is read only to scrub anything the caller itself calls an SVG.
+ * on this origin. The SVG scrub runs exactly when that stored type is SVG (a header claiming SVG on
+ * a .png must not push the PNG through a UTF-8 round trip), and an SVG over 2 MB is refused first.
  */
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
@@ -38,7 +39,8 @@ export async function POST(req: Request, ctx: Ctx) {
   if (buf.length > MAX) return fail("file too large (max 10 MB)", 413);
 
   const contentType = typeForName(name);
-  const data: Buffer | string = contentType === SVG || isSvg(req.headers.get("content-type")) ? sanitizeSvg(buf.toString("utf8")) : buf;
+  if (contentType === SVG && buf.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);
+  const data: Buffer | string = contentType === SVG ? sanitizeSvg(buf.toString("utf8")) : buf;
 
   // App-scope: a Frappe bench app's assets are namespaced by app, so the same folder/name in a
   // different app can't collide in the object store. `app` is sanitised like the folder segment.

@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
 import { normalizeRepoUrl } from "@/lib/repoUrl";
 import { forgeInfo, createPR, mergePR, repoApiOrigin } from "@/lib/forge";
-import { tokenForProject } from "@/lib/forgeAuth";
+import { ENV_TOKEN_NEEDS_ADMIN, forgeRepo, mayChangePrs, tokenForProject } from "@/lib/forgeAuth";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
 import { tell } from "@/lib/live";
 import { json, fail, guard, readJson, actorOf } from "@/lib/api";
@@ -39,6 +39,8 @@ export async function GET(req: Request, ctx: Ctx) {
  * Pull-request actions on the forge (GitHub / GitLab) — the part of git that lives on the network.
  * Body: `{ action: "pr-create", title, base, head?, prBody? }` · `{ action: "pr-merge", number, method? }`.
  * `head` defaults to the branch the most recent device snapshot is on.
+ * With the project's assigned credential any write caller may act; with the server's own token
+ * (GITHUB_TOKEN / GITLAB_TOKEN) only an admin may (`mayChangePrs`).
  */
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
@@ -53,11 +55,15 @@ export async function POST(req: Request, ctx: Ctx) {
     return fail("unknown action — this endpoint opens and merges pull requests. fetch / pull / push / commit / checkout run in your terminal, on the machine that has the code.");
   }
   const latest = repoIn((await listGitSnapshots(id))[0], body.app ?? null);
-  const repo = p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: latest?.host ?? null, webUrl: latest?.webUrl ?? null };
+  // With a credential, the repository is the project's own URL only (see `forgeRepo`).
+  const repo = forgeRepo(p, latest);
+  if (repo.refused) return json({ ok: false, error: repo.refused }, 400);
   const info = forgeInfo(repo.host, repo.webUrl);
   if (!info.host || !info.owner || !info.repo) return json({ ok: false, error: "This project isn't linked to a GitHub or GitLab repository — set its repository URL in the project settings." }, 400);
-  const { auth, refused } = await tokenForProject(p.forgeCredentialId, info.host, repoApiOrigin(info.host, repo.webUrl));
-  if (!auth) return json({ ok: false, error: refused ?? "No token — choose a credential for this project on the Git tab, or add one under Settings → Git credentials." }, 400);
+  const admin = !(await guard(req, "admin"));
+  const { auth, source, refused, refusedDetail } = await tokenForProject(p.forgeCredentialId, info.host, repoApiOrigin(info.host, repo.webUrl));
+  if (!auth) return json({ ok: false, error: (admin ? refusedDetail : undefined) ?? refused ?? "No token — choose a credential for this project on the Git tab, or add one under Settings → Git credentials." }, 400);
+  if (!mayChangePrs(source, admin)) return json({ ok: false, error: ENV_TOKEN_NEEDS_ADMIN, code: "forbidden" }, 403);
 
   if (body.action === "pr-create") {
     const head = body.head?.trim() || latest?.branch || "";

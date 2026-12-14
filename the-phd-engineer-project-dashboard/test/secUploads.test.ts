@@ -91,27 +91,36 @@ test("drive: text/html with no extension is stored and served as an inert downlo
   assert.ok(isAttachment(res), "not a raster image or a PDF → attachment");
 });
 
-test("drive: an unknown extension (.html) does not take the caller's type either", async () => {
+test("drive: an .html file does not take the caller's type: it is plain text that downloads", async () => {
+  // Round two stores .html as text/plain so the Drive viewer shows its source; it was octet-stream.
   const node = await driveFile("page.html", HTML, "text/html; charset=utf-8");
-  assert.equal(node.contentType, "application/octet-stream");
+  assert.equal(node.contentType, "text/plain");
   const res = await driveServe(node.id);
-  assert.equal(res.headers.get("content-type"), "application/octet-stream");
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
   assertLockedDown(res, "drive .html");
   assert.ok(isAttachment(res));
 });
 
-test("drive: an SVG type with parameters is scrubbed and sandboxed, however it is spelled", async () => {
-  for (const [name, type] of [["logo", "image/svg+xml; charset=utf-8"], ["logo2", "Image/SVG+XML"], ["logo3.svg", "text/plain"]] as const) {
+test("drive: an SVG header on a name with no type is an inert download; an .svg name is always scrubbed", async () => {
+  // Round two scrubs only what is STORED as SVG (decided by the name). A header that merely claims SVG
+  // on a typeless name is stored as an octet-stream download — nothing renders it, so nothing to scrub.
+  for (const [name, type] of [["logo", "image/svg+xml; charset=utf-8"], ["logo2", "Image/SVG+XML"]] as const) {
     const node = await driveFile(name, EVIL_SVG, type);
+    assert.equal(node.contentType, "application/octet-stream", `${name}: the header never picks the type`);
     const res = await driveServe(node.id);
-    const body = await res.text();
-    assert.doesNotMatch(body, /<script|onload=/i, `${name} (${type}): the sanitiser ran`);
-    assertLockedDown(res, `drive svg ${name}`);
-    assert.ok(isAttachment(res), `${name}: an SVG opened directly downloads`);
+    assert.equal(res.headers.get("content-type"), "application/octet-stream");
+    assertLockedDown(res, `drive ${name}`);
+    assert.ok(isAttachment(res), `${name}: downloads`);
   }
+  const node = await driveFile("logo3.svg", EVIL_SVG, "text/plain");
+  const res = await driveServe(node.id);
+  assert.equal(res.headers.get("content-type"), "image/svg+xml");
+  assert.doesNotMatch(await res.text(), /<script|onload=/i, "logo3.svg (text/plain): the sanitiser ran");
+  assertLockedDown(res, "drive svg logo3.svg");
+  assert.ok(isAttachment(res), "an SVG opened directly downloads");
 });
 
-test("drive: images and PDFs still display inline; text is plain text and downloads", async () => {
+test("drive: images still display inline; PDFs and text download", async () => {
   const png = await driveFile("photo.png", PNG, "text/html");
   assert.equal(png.contentType, "image/png", "the name decides, not the header");
   const p = await driveServe(png.id);
@@ -124,7 +133,8 @@ test("drive: images and PDFs still display inline; text is plain text and downlo
   const d = await driveServe(pdf.id);
   assert.equal(d.headers.get("content-type"), "application/pdf");
   assertLockedDown(d, "drive pdf");
-  assert.equal(d.headers.get("content-disposition"), null, "a PDF is shown inline");
+  // Round two: the sandbox CSP disables the browser's PDF viewer, so an inline PDF showed blank.
+  assert.ok(isAttachment(d), "a PDF downloads and opens in the person's own viewer");
 
   const md = await driveFile("notes.md", "# hi <script>x</script>", "text/html");
   assert.equal(md.contentType, "text/markdown", "kept for the Drive's markdown viewer");
@@ -178,11 +188,13 @@ test("assets: text/html is never stored or served as a page", async () => {
   assert.ok(isAttachment(res));
 });
 
-test("assets: a parameterised SVG type is scrubbed; an .svg logo is scrubbed and sandboxed but still an image", async () => {
+test("assets: an SVG header on a typeless name is an inert download; an .svg logo is scrubbed and sandboxed but still an image", async () => {
   const a = await assetFile("icon", EVIL_SVG, "image/svg+xml;charset=utf-8");
+  assert.equal(a.contentType, "application/octet-stream", "stored by its name, not the header (round two: no scrub needed)");
   const r = await assetServe(a.id);
-  assert.doesNotMatch(await r.text(), /<script|onload=/i);
+  assert.equal(r.headers.get("content-type"), "application/octet-stream");
   assertLockedDown(r, "asset svg (no extension)");
+  assert.ok(isAttachment(r));
 
   const logo = await assetFile("logo.svg", EVIL_SVG, "image/svg+xml");
   assert.equal(logo.contentType, "image/svg+xml", "still an image to the Assets tab (logo, icons)");

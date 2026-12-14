@@ -2,6 +2,7 @@ import { caller, fail, json } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { MAX_IMAGE_BYTES, attachmentUrl, imageExt, saveAttachment } from "@/lib/attachments";
+import { MAX_SVG_BYTES, SVG_TOO_LARGE } from "@/lib/sanitize";
 
 /**
  * Attach an image through a prompt or an editor: paste / drop / pick it, get back a URL to embed
@@ -12,7 +13,7 @@ import { MAX_IMAGE_BYTES, attachmentUrl, imageExt, saveAttachment } from "@/lib/
  * `POST /api/uploads?name=<file name>&project=<id>&source=paste|drop|pick|api`  body = the bytes
  *
  * >>> RESTRICTION: images only (the sanitizer strips anything else from rich text anyway),
- * ≤ 10 MB, SVG scrubbed before it is stored.
+ * ≤ 10 MB, SVG ≤ 2 MB and scrubbed before it is stored.
  */
 export async function POST(req: Request) {
   const p = await caller(req);
@@ -25,6 +26,7 @@ export async function POST(req: Request) {
   const bytes = Buffer.from(await req.arrayBuffer());
   if (bytes.length === 0) return fail("empty upload");
   if (bytes.length > MAX_IMAGE_BYTES) return fail("image too large (max 10 MB)", 413);
+  if (ext === "svg" && bytes.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);
 
   // An unknown project id is dropped, not refused: the paste must not fail because a tab was stale.
   const wanted = q.get("project");

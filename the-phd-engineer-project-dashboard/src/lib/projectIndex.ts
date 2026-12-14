@@ -23,6 +23,40 @@ const list = (v: unknown, cap: number): unknown[] => (Array.isArray(v) ? v.slice
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const strings = (v: unknown, cap: number, n = 400): string[] => list(v, cap).map((x) => str(x, n)).filter(Boolean);
 
+/*
+  >>> RESTRICTION (security review, round two): a dependency's SPEC can be a URL with a credential in
+  it (`git+https://ghp_…@github.com/acme/lib.git#v1` is a common way to pull a private package), and
+  agents from before the agent's own fix sent the spec as the "version". So a version is kept only
+  when it is version-shaped; anything else is reported by the kind of place it named — `git`, `url`
+  or `path`, the words the agent sends itself now. Every link loses its user part, ?query and
+  #fragment, and only http(s) links are kept. Both run on what is stored AND on what is served
+  (`servedProject`), so an index stored before this is clean too.
+*/
+const VERSION_SHAPED = /^[\w.*+^~<>=!|, -]*$/;   // 1.2.3 · ^1.2 · >=1 <2 · 1.x · * · latest · workspace
+
+/** A version as stored and shown: as sent when it is version-shaped, else the kind of location it named. */
+export function versionOnly(v: string): string;
+export function versionOnly(v: string | null): string | null;
+export function versionOnly(v: string | null): string | null {
+  if (v === null) return null;
+  const s = v.trim();
+  if (VERSION_SHAPED.test(s)) return s;
+  const alias = /^npm:(?:@[^@/\s]+\/)?[^@/\s]+@(.+)$/i.exec(s);        // npm:other-name@^1.2
+  if (alias && VERSION_SHAPED.test(alias[1].trim())) return alias[1].trim();
+  if (/^(?:file|link|portal):|^(?:\.{0,2}|~)?\/|^[a-z]:[\\/]/i.test(s)) return "path";
+  if (/^workspace:/i.test(s)) return "workspace";
+  if (/^(?:git[+:@]|github:|gitlab:|bitbucket:|gist:|ssh:)|\.git(?:[#/]|$)/i.test(s) || /^[\w.-]+\/[\w.-]+(?:#\S*)?$/.test(s)) return "git";
+  return "url";
+}
+
+/** An http(s) link with no user part, ?query or #fragment — or null. */
+export function cleanUrl(v: string | null): string | null {
+  let u: URL;
+  try { u = new URL((v ?? "").trim()); } catch { return null; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  return `${u.origin}${u.pathname}`;
+}
+
 const TECH_KINDS = new Set(["language", "framework", "tool", "database"]);
 const LIB_KINDS = new Set(["framework", "library", "tool", "language", "plugin"]);
 
@@ -42,7 +76,7 @@ function tech(v: unknown): TechEntry[] {
   return list(v, 80).map((x) => {
     const t = obj(x);
     const kind = TECH_KINDS.has(t.kind as string) ? (t.kind as TechEntry["kind"]) : "tool";
-    return { name: str(t.name, 80), url: str(t.url, 300) || null, kind };
+    return { name: str(t.name, 80), url: cleanUrl(str(t.url, 300)), kind };
   }).filter((t) => t.name);
 }
 
@@ -50,7 +84,7 @@ function libraries(v: unknown): Library[] {
   return list(v, 600).map((x) => {
     const l = obj(x);
     const kind = LIB_KINDS.has(l.kind as string) ? (l.kind as Library["kind"]) : "library";
-    return { name: str(l.name, 160), version: str(l.version, 80), kind, url: str(l.url, 300) || null, source: str(l.source, 80), dev: l.dev === true };
+    return { name: str(l.name, 160), version: versionOnly(str(l.version, 80)), kind, url: cleanUrl(str(l.url, 300)), source: str(l.source, 80), dev: l.dev === true };
   }).filter((l) => l.name);
 }
 
@@ -95,5 +129,24 @@ export function cleanIndex(raw: unknown): ProjectIndex | string {
     libraries: libraries(i.libraries),
     docs: docs(i.docs),
     depGraph: graph(i.depGraph),
+  };
+}
+
+/**
+ * A project as a reader gets it.
+ * >>> The index fields go through the cleaners above again: an index stored before them may still
+ * hold a dependency spec with a credential in it.
+ * >>> RESTRICTION (security review, round two): the id of the project's git credential is part of
+ * the vault, which is an admin's. Anyone else learns only whether one is assigned
+ * (`hasForgeCredential`).
+ */
+export function servedProject<P extends { forgeCredentialId: string | null; techStack: TechEntry[]; libraries: Library[] }>(p: P, admin: boolean) {
+  const { forgeCredentialId, ...rest } = p;
+  return {
+    ...rest,
+    techStack: tech(p.techStack),
+    libraries: libraries(p.libraries),
+    hasForgeCredential: !!forgeCredentialId,
+    ...(admin ? { forgeCredentialId } : {}),
   };
 }

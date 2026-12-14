@@ -1,15 +1,19 @@
 import { getStore } from "@/lib/store";
 import { benchRoot } from "@/lib/projectPaths";
 import { repoSlug } from "@/lib/repoUrl";
+import { servedProject } from "@/lib/projectIndex";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Full project (metadata + indexed tech/tree/features). */
-export async function GET(_req: Request, ctx: Ctx) {
+/** One repository, however it is written (ssh or https, with or without `.git`). */
+const repoKey = (u: string | null | undefined) => repoSlug(u) ?? (u ?? "").trim();
+
+/** Full project (metadata + indexed tech/tree/features). `forgeCredentialId` for an admin only (`servedProject`). */
+export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const p = await (await getStore()).getProject(id);
-  return p ? json(p) : fail("project not found", 404);
+  return p ? json(servedProject(p, !(await guard(req, "admin")))) : fail("project not found", 404);
 }
 
 /** Update editable metadata. Body: subset of { name, rootPath, description, repoUrl, forgeCredentialId, githubUrl, gitlabUrl, homepage, setupGuide, philosophies }. */
@@ -35,10 +39,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
     The same repository written another way (ssh vs https, `.git`) is not a move — the edit form
     sends every field on each save.
   */
+  const admin = !(await guard(req, "admin"));
   const credChange = "forgeCredentialId" in patch && (patch.forgeCredentialId ?? null) !== (current.forgeCredentialId ?? null);
-  const sameRepo = (repoSlug(patch.repoUrl) ?? (patch.repoUrl ?? "").trim()) === (repoSlug(current.repoUrl) ?? (current.repoUrl ?? "").trim());
-  const repoMove = "repoUrl" in patch && !!current.forgeCredentialId && !sameRepo;
-  if ((credChange || repoMove) && (await guard(req, "admin"))) {
+  const repoChange = "repoUrl" in patch && repoKey(patch.repoUrl) !== repoKey(current.repoUrl);
+  const repoMove = repoChange && !!current.forgeCredentialId;
+  if ((credChange || repoMove) && !admin) {
     return json({
       error: credChange
         ? "Only an admin can choose or remove a project's git credential."
@@ -48,6 +53,16 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   if (credChange && patch.forgeCredentialId && !(await store.getForgeCredential(patch.forgeCredentialId))) {
     return fail("There is no git credential with that id. Add one under Settings, Git credentials, then choose it.");
+  }
+  /*
+    >>> RULE (security review, round two): a credential is used on the project's OWN repository
+    address and nothing else (lib/forgeAuth `forgeRepo`), so a project with a credential keeps one.
+    The Git tab sends the repository it shows together with the credential an admin chooses.
+  */
+  const credAfter = "forgeCredentialId" in patch ? patch.forgeCredentialId : current.forgeCredentialId;
+  const repoAfter = "repoUrl" in patch ? patch.repoUrl : current.repoUrl;
+  if (credAfter && !repoAfter?.trim() && (credChange || repoChange)) {
+    return fail("A project with a git credential needs its repository address, because the credential is only ever used on that repository. Enter the repository first, or remove the credential.");
   }
   /*
     >>> RULE (bug: "the root is hard-coded — it should change per the selected Project app"): for a
@@ -67,7 +82,22 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   try {
     const updated = await store.updateProject(id, patch);
-    return updated ? json(updated) : fail("project not found", 404);
+    if (!updated) return fail("project not found", 404);
+    /*
+      >>> RULE (security review, round two: the admin check above reads the project BEFORE the
+      write): an admin may choose a credential between that read and this write, and the credential
+      would then be used on the repository this caller just chose. The store has no conditional
+      write, so look again: if a credential appeared meanwhile and the repository is still this
+      caller's, put the repository back and say so.
+    */
+    if (repoChange && !admin && !current.forgeCredentialId) {
+      const after = await store.getProject(id);
+      if (after?.forgeCredentialId && repoKey(after.repoUrl) === repoKey(patch.repoUrl)) {
+        await store.updateProject(id, { repoUrl: current.repoUrl });
+        return json({ error: "An admin chose a git credential for this project while your change was being saved, so the repository was left as it was. Only an admin can change it now.", code: "conflict" }, 409);
+      }
+    }
+    return json(servedProject(updated, admin));
   } catch (e) {
     if (/UNIQUE|constraint/i.test((e as Error).message)) return fail("that project name is already taken", 409);
     throw e;

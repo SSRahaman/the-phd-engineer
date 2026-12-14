@@ -1,7 +1,6 @@
 import { getStore } from "@/lib/store";
-import { normalizeRepoUrl } from "@/lib/repoUrl";
 import { forgeInfo, listPRs, repoApiOrigin } from "@/lib/forge";
-import { tokenForProject, credentialsWithOrigin } from "@/lib/forgeAuth";
+import { tokenForProject, credentialsWithOrigin, forgeRepo, mayChangePrs } from "@/lib/forgeAuth";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
 import { json, fail, guard } from "@/lib/api";
 
@@ -9,8 +8,9 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * Open pull requests for the project's repository, plus what is needed to act on them (which
- * credential is in use, which ones could be). The repository is the project's own URL, or the
- * remote its most recent device reported.
+ * credential is in use, which ones could be). The repository is the project's own URL, or — only
+ * when it has no credential — the remote its most recent device reported (`forgeRepo`).
+ * `canAct` says whether this caller may open and merge pull requests here (`mayChangePrs`).
  */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
@@ -20,15 +20,17 @@ export async function GET(req: Request, ctx: Ctx) {
   if (!p) return fail("project not found", 404);
 
   const latest = repoIn((await listGitSnapshots(id))[0], app);
-  const repo = p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: latest?.host ?? null, webUrl: latest?.webUrl ?? null };
+  const repo = forgeRepo(p, latest);
   const info = forgeInfo(repo.host, repo.webUrl);
   const target = repoApiOrigin(info.host, repo.webUrl);
-  const { auth, source, label, refused } = await tokenForProject(p.forgeCredentialId, info.host, target);
+  const { auth, source, label, refused, refusedDetail } = repo.refused
+    ? { auth: null, source: null, label: undefined, refused: repo.refused, refusedDetail: undefined }
+    : await tokenForProject(p.forgeCredentialId, info.host, target);
 
   /*
-    >>> RESTRICTION: the vault — which credentials exist and their ids — is an admin's (the only
-    caller who can assign one). Anyone else who can read the project learns the name and provider
-    of the credential in use, and nothing else.
+    >>> RESTRICTION: the vault — which credentials exist, their ids, and the server each is bound
+    to — is an admin's (the only caller who can assign one). Anyone else who can read the project
+    learns the name and provider of the credential in use, and nothing else.
   */
   const admin = !(await guard(req, "admin"));
   const vault = admin ? await credentialsWithOrigin() : [];
@@ -45,14 +47,20 @@ export async function GET(req: Request, ctx: Ctx) {
   }
 
   const configured = !!(info.host && info.owner && info.repo && auth);
+  const canAct = configured && mayChangePrs(source, admin);
+  const notUsed = (admin ? refusedDetail : undefined) ?? refused;
   const forge = {
     host: info.host, owner: info.owner, repo: info.repo, webUrl: repo.webUrl,
     repoUrl: p.repoUrl ?? null, currentBranch: latest?.branch ?? null,
-    configured, tokenSource: auth ? source : null, tokenLabel: !auth ? null : source === "credential" ? label : "environment token",
+    configured, canAct, tokenSource: auth ? source : null, tokenLabel: !auth ? null : source === "credential" ? label : "environment token",
     assigned, availableCredentials,
-    hint: !info.host ? "Set the project's repository URL to a GitHub or GitLab repository."
+    hint: repo.refused ? repo.refused
+      : !info.host ? "Set the project's repository URL to a GitHub or GitLab repository."
       : !info.owner || !info.repo ? "The repository URL must name an owner and a repository, like https://github.com/owner/repo."
-      : refused ?? (!auth ? (admin ? "Choose a credential for this project below, or add one under Settings → Git credentials." : "No git credential is chosen for this project. An admin can choose one on this tab.") : undefined),
+      : notUsed ? notUsed
+      : !auth ? (admin ? "Choose a credential for this project below, or add one under Settings → Git credentials." : "No git credential is chosen for this project. An admin can choose one on this tab.")
+      : !canAct ? "These pull requests are listed with the server's own token. Opening or merging them with it needs an admin. Once an admin chooses a git credential for this project on this tab, you can open and merge them here."
+      : undefined,
   };
   if (!configured) return json({ forge, prs: [] });
   const res = await listPRs(info, repo.webUrl, auth!);

@@ -106,19 +106,182 @@ export function sanitizeHtml(html: unknown): string {
   return s;
 }
 
+/** The largest SVG an upload path scrubs and stores. An icon or a logo is a few KB. */
+export const MAX_SVG_BYTES = 2 * 1024 * 1024;
+/** The sentence every upload path answers (413) when an SVG is over MAX_SVG_BYTES. */
+export const SVG_TOO_LARGE = "An SVG file can be at most 2 MB. Make the file smaller, or save it as a PNG and upload that.";
+
+/** Dropped together with everything inside them: script, embedded HTML and plug-ins, style sheets. */
+const SVG_DROP_WITH_CONTENT = new Set(["script", "handler", "foreignobject", "iframe", "object", "embed", "style"]);
+/** Dropped as tags only: `<use>` pulls in another document; the rest only mean something to an HTML parser. */
+const SVG_DROP_TAG = new Set(["use", "meta", "link", "base"]);
+/** The closing tag of each dropped container, under any namespace prefix. Searched forward only. */
+const SVG_CLOSE = new Map([...SVG_DROP_WITH_CONTENT].map((n) => [n, new RegExp(`</(?:[\\w.-]+:)?${n}\\s*>`, "gi")]));
+const SVG_NAME = /[A-Za-z_][\w.:-]*/y;
+const SVG_UNQUOTED = /[^\s"'=<>`]+/y;
+const isSpace = (c: number) => c === 32 || c === 9 || c === 10 || c === 13 || c === 12;
+const SVG_ESCAPE: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+const escapeSvgText = (t: string) => t.replace(/[&<>]/g, (c) => SVG_ESCAPE[c]);
+
+/** An attribute value as a URL parser would read it: character references decoded, whitespace and controls gone. */
+function svgValueForCheck(v: string): string {
+  return v
+    .replace(/&#x([0-9a-f]+);?|&#(\d+);?|&(colon|tab|newline);/gi, (_m, hex?: string, dec?: string, named?: string) => {
+      if (named) return named.toLowerCase() === "colon" ? ":" : "";
+      const cp = hex ? parseInt(hex, 16) : Number(dec);
+      return Number.isFinite(cp) && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/[\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff]/g, "")
+    .toLowerCase();
+}
+
+function keepSvgAttr(name: string, value: string): boolean {
+  const local = name.slice(name.lastIndexOf(":") + 1).toLowerCase();
+  if (local.startsWith("on") || name.toLowerCase() === "xml:base") return false;          // event handlers; a base for relative links
+  const v = svgValueForCheck(value);
+  if (/(?:java|vb|live)script:/.test(v)) return false;                                     // href, xlink:href, and <set>/<animate> to=/values=
+  if (local === "attributename" && /^(?:[\w.-]+:)?on/.test(v)) return false;               // animating an event handler
+  return true;
+}
+
+type SvgTag =
+  | { kind: "tag"; name: string; closing: boolean; selfClosing: boolean; attrs: Array<[string, string]>; end: number }
+  | { kind: "bad"; at: number }
+  | { kind: "eof" };
+
+/** Read one tag starting at the `<` at `lt`, without ever looking back. */
+function readSvgTag(svg: string, lt: number): SvgTag {
+  const n = svg.length;
+  let p = lt + 1;
+  const closing = svg.charCodeAt(p) === 47;
+  if (closing) p++;
+  SVG_NAME.lastIndex = p;
+  const nm = SVG_NAME.exec(svg);
+  if (!nm) return { kind: "bad", at: p };
+  const name = nm[0];
+  p += name.length;
+  const attrs: Array<[string, string]> = [];
+  for (;;) {
+    while (p < n && isSpace(svg.charCodeAt(p))) p++;
+    if (p >= n) return { kind: "eof" };
+    const c = svg[p];
+    if (c === ">") return { kind: "tag", name, closing, selfClosing: false, attrs, end: p + 1 };
+    if (c === "/") {
+      if (svg[p + 1] === ">") return { kind: "tag", name, closing, selfClosing: true, attrs, end: p + 2 };
+      return p + 1 >= n ? { kind: "eof" } : { kind: "bad", at: p };
+    }
+    if (closing) return { kind: "bad", at: p };
+    SVG_NAME.lastIndex = p;
+    const an = SVG_NAME.exec(svg);
+    if (!an) return { kind: "bad", at: p };
+    p += an[0].length;
+    let q = p;
+    while (q < n && isSpace(svg.charCodeAt(q))) q++;
+    if (svg[q] !== "=") { attrs.push([an[0], ""]); continue; }
+    q++;
+    while (q < n && isSpace(svg.charCodeAt(q))) q++;
+    if (q >= n) return { kind: "eof" };
+    const quote = svg[q];
+    if (quote === '"' || quote === "'") {
+      const e = svg.indexOf(quote, q + 1);
+      if (e < 0) return { kind: "eof" };
+      attrs.push([an[0], svg.slice(q + 1, e)]);
+      p = e + 1;
+    } else {
+      SVG_UNQUOTED.lastIndex = q;
+      const uv = SVG_UNQUOTED.exec(svg);
+      if (!uv) return { kind: "bad", at: q };
+      attrs.push([an[0], uv[0]]);
+      p = q + uv[0].length;
+    }
+  }
+}
+
 /**
  * Sanitize an uploaded **SVG** before it is stored + served.
  * >>> RESTRICTION: an SVG is active content — it can carry `<script>`, event
  * handlers, and `<foreignObject>` (arbitrary HTML). Strip all of those here, AND
- * serve the file with a sandbox CSP (see the asset route), never inline it into
+ * serve the file with a sandbox CSP (see lib/contentType), never inline it into
  * the page DOM. Defense in depth: scrub + sandbox.
+ *
+ * >>> WHY a one-pass tokenizer and not regexes: the regex version paired every opening tag with
+ * its closing tag, so each unclosed `<script ` rescanned the rest of the file (100 KB took over a
+ * second, one 10 MB upload blocked the server for hours). Deleting matches from the text also let
+ * the pieces around a deletion join into a new tag (`<scr<script>ipt>` came out as `<script>`).
+ * Here the output is BUILT from what was read: text never contains a `<` (a stray one is written
+ * as `&lt;`), every kept tag is re-written from its name and its checked attributes, and the input
+ * is read forward once, so a file costs time in proportion to its size.
+ * >>> RULES:
+ *  - dropped with their content: script, handler, foreignObject, iframe, object, embed, style
+ *    (any case, any namespace prefix). One that is never closed drops the rest of the file — in
+ *    XML everything after it is its content.
+ *  - dropped as tags: use, meta, link, base; and every comment, processing instruction and
+ *    DOCTYPE (an internal ENTITY can expand into markup the scrub never saw).
+ *  - dropped attributes: on* (any namespace), xml:base, any value that reads as a javascript:,
+ *    vbscript: or livescript: URL once character references and whitespace are taken out
+ *    (this covers `<set to=…>` and `<animate values=…>`), and an attributeName that animates an
+ *    event handler.
+ *  - CDATA becomes escaped text; a tag that never ends drops the rest of the file.
  */
 export function sanitizeSvg(svg: string): string {
   if (typeof svg !== "string") return "";
-  // An optional namespace prefix: in an XML document `<svg:script>` IS a script element.
-  let s = svg.replace(/<((?:[\w.-]+:)?(?:script|foreignObject|iframe|object|embed|style))\b[\s\S]*?<\/\1\s*>/gi, "");
-  s = s.replace(/<\/?(?:[\w.-]+:)?(script|foreignObject|iframe|object|embed|style|use)\b[^>]*\/?>/gi, "");
-  s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");                 // on* handlers
-  s = s.replace(/(href|xlink:href)\s*=\s*("\s*javascript:[^"]*"|'\s*javascript:[^']*'|javascript:[^\s>]*)/gi, ""); // js: urls
-  return s;
+  const n = svg.length;
+  let out = "";
+  let i = 0;
+  while (i < n) {
+    const lt = svg.indexOf("<", i);
+    if (lt < 0) { out += svg.slice(i); break; }
+    out += svg.slice(i, lt);
+    if (svg.startsWith("<!--", lt)) {
+      const e = svg.indexOf("-->", lt + 4);
+      if (e < 0) break;
+      i = e + 3;
+      continue;
+    }
+    if (svg.startsWith("<![CDATA[", lt)) {
+      const e = svg.indexOf("]]>", lt + 9);
+      if (e < 0) break;
+      out += escapeSvgText(svg.slice(lt + 9, e));
+      i = e + 3;
+      continue;
+    }
+    if (svg.startsWith("<?", lt)) {
+      const e = svg.indexOf("?>", lt + 2);
+      if (e < 0) break;
+      i = e + 2;
+      continue;
+    }
+    if (svg.startsWith("<!", lt)) {
+      const gt = svg.indexOf(">", lt);
+      if (gt < 0) break;
+      // A DOCTYPE's internal subset `[ … ]` may hold `>`; look for its `[` only inside this declaration.
+      const open = svg.slice(lt, gt).indexOf("[");
+      const close = open < 0 ? gt : svg.indexOf("]", lt + open);
+      const e = open < 0 ? gt : close < 0 ? -1 : svg.indexOf(">", close);
+      if (e < 0) break;
+      i = e + 1;
+      continue;
+    }
+    if (!/[A-Za-z_/]/.test(svg[lt + 1] ?? "")) { out += "&lt;"; i = lt + 1; continue; }   // a stray `<`: no tag starts here
+    const t = readSvgTag(svg, lt);
+    if (t.kind === "eof") break;
+    if (t.kind === "bad") { out += escapeSvgText(svg.slice(lt, t.at)); i = t.at; continue; }
+    i = t.end;
+    const local = t.name.slice(t.name.lastIndexOf(":") + 1).toLowerCase();
+    if (SVG_DROP_WITH_CONTENT.has(local)) {
+      if (t.closing || t.selfClosing) continue;
+      const re = SVG_CLOSE.get(local)!;
+      re.lastIndex = t.end;
+      const c = re.exec(svg);
+      if (!c) break;
+      i = c.index + c[0].length;
+      continue;
+    }
+    if (SVG_DROP_TAG.has(local)) continue;
+    if (t.closing) { out += `</${t.name}>`; continue; }
+    let tag = `<${t.name}`;
+    for (const [k, v] of t.attrs) if (keepSvgAttr(k, v)) tag += ` ${k}="${v.replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`;
+    out += tag + (t.selfClosing ? "/>" : ">");
+  }
+  return out;
 }

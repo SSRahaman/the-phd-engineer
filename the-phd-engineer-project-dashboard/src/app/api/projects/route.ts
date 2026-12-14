@@ -1,13 +1,15 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson } from "@/lib/api";
 import { seedStandardSop } from "@/lib/sopSeed";
+import { servedProject } from "@/lib/projectIndex";
 
 const slugify = (s: string) =>
   s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "project";
 
-/** List projects. */
-export async function GET() {
-  return json(await (await getStore()).listProjects());
+/** List projects. `forgeCredentialId` for an admin only (`servedProject`). */
+export async function GET(req: Request) {
+  const admin = !(await guard(req, "admin"));
+  return json((await (await getStore()).listProjects()).map((p) => servedProject(p, admin)));
 }
 
 /**
@@ -47,7 +49,7 @@ export async function POST(req: Request) {
     // start, so its SOP is seeded with the standard (plus the steps its framework adds). Non-fatal
     // and never destructive — it only ever writes into an EMPTY SOP (see lib/sopSeed).
     const sopSeeded = await seedStandardSop(project.id).catch(() => 0);
-    return json({ ...project, sopSeeded }, 201);
+    return json({ ...servedProject(project, !(await guard(req, "admin"))), sopSeeded }, 201);
   } catch (e) {
     const msg = (e as Error).message || "";
     if (/UNIQUE|constraint/i.test(msg)) return fail(`a project named "${name}" already exists — names must be unique`, 409);

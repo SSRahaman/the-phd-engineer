@@ -8,6 +8,9 @@
 
   >>> RESTRICTION: a remote may carry a credential (`https://user:token@host/…`). `webUrl` is always
   rebuilt from host + path, so the credential can never reach a response or a page.
+  >>> RESTRICTION (security review, round two): the user part ends at the LAST `@` before the path
+  (a password may hold a raw `@`), the host is a plain host name, and a `?query` or `#fragment` is
+  cut off — a token can ride in any of those, and none of them names a repository.
 */
 
 export type RepoHost = "github" | "gitlab" | "bitbucket" | "other";
@@ -15,8 +18,8 @@ export type RepoHost = "github" | "gitlab" | "bitbucket" | "other";
 export function normalizeRepoUrl(url: string | null | undefined): { host: RepoHost | null; webUrl: string | null } {
   const raw = (url ?? "").trim();
   if (!raw) return { host: null, webUrl: null };
-  const ssh = /^(?:ssh:\/\/)?git@([^:/]+)[:/](.+?)(?:\.git)?\/?$/.exec(raw);
-  const https = /^https?:\/\/(?:[^@/]+@)?([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(raw);
+  const ssh = /^(?:ssh:\/\/)?git@([A-Za-z0-9.-]+)[:/]([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$/.exec(raw);
+  const https = /^https?:\/\/(?:[^/?#]*@)?([A-Za-z0-9.-]+(?::\d+)?)\/([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$/.exec(raw);
   const host = ssh?.[1] ?? https?.[1];
   const path = ssh?.[2] ?? https?.[2];
   if (!host || !path) return { host: "other", webUrl: null };

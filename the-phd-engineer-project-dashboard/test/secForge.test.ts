@@ -129,6 +129,11 @@ test("a device's git report cannot steer the token either", async () => {
   const secret = "ghp_OWNER_SECRET_0003";
   const cred = await legacyCredential("github", secret);
   const p = await project(null, cred.id);
+  // Round two: a report must name a device the caller speaks for, so the member reports from its own.
+  const { registerDevice } = await import("../src/lib/devices");
+  const { readPrincipal } = await import("../src/lib/auth/principal");
+  const member = readPrincipal(req("/", WRITE))!;
+  await registerDevice({ id: "device-attacker", name: "member laptop" }, { ...member, deviceId: null });
   const put = await snapshotRoute.PUT(req(`/api/projects/${p.id}/git/snapshot`, WRITE, "PUT", {
     deviceId: "device-attacker", repos: [{ root: "/x", branch: "main", remoteUrl: "https://gitlab.attacker.example/a/b.git" }],
   }), ctx(p.id));

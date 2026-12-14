@@ -1,29 +1,36 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, caller, readJson, withBody } from "@/lib/api";
 import { cleanIndex } from "@/lib/projectIndex";
-import { getIndexStamp, saveIndexStamp } from "@/lib/deviceData";
+import { getIndexStamp, reportingDevice, saveIndexStamp } from "@/lib/deviceData";
 import { tell } from "@/lib/live";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * Store an index a DEVICE computed. Body: `{ index: ProjectIndex, deviceId?, deviceName?, root? }`.
+ * Store an index a DEVICE computed. Body: `{ index: ProjectIndex, deviceId?, root? }`.
  *
  * >>> The server cannot index — the code is not here. `phd index` walks the folder on the user's
  * machine (size, tech, dir tree, feature ↔ dir map, the import graph) and sends the result; this
  * route validates it (`lib/projectIndex`) and saves it with who sent it and when.
+ * >>> A `deviceId` must be a device the caller speaks for; the name stored is its registered one
+ * (`reportingDevice`). A `deviceName` in the body is ignored.
  */
 export async function PUT(req: Request, ctx: Ctx) {
-  const denied = await guard(req); if (denied) return denied;
+  const who = await caller(req); if (who instanceof Response) return who;
   const { id } = await ctx.params;
-  const b = await readJson<{ index?: unknown; deviceId?: string; deviceName?: string; root?: string }>(req);
-  const index = cleanIndex(b.index);
-  if (typeof index === "string") return fail(index);
-  const project = await (await getStore()).saveProjectIndex(id, index);
-  if (!project) return fail("project not found", 404);
-  const stamp = await saveIndexStamp(id, { deviceId: b.deviceId, deviceName: b.deviceName, fileCount: index.fileCount, root: b.root });
-  tell({ area: "index", by: stamp.deviceName ?? "a device", projectId: id, text: `${project.name} was re-indexed${stamp.deviceName ? ` from ${stamp.deviceName}` : ""}` });
-  return json({ ok: true, indexedAt: stamp.at, fileCount: index.fileCount, features: index.features.length });
+  return withBody(async () => {
+    const b = await readJson<{ index?: unknown; deviceId?: unknown; root?: string }>(req);
+    const index = cleanIndex(b.index);
+    if (typeof index === "string") return fail(index);
+    if (!(await (await getStore()).getProject(id))) return fail("project not found", 404);
+    const device = await reportingDevice(who, b.deviceId, false);
+    if ("error" in device) return fail(device.error, device.status);
+    const project = await (await getStore()).saveProjectIndex(id, index);
+    if (!project) return fail("project not found", 404);
+    const stamp = await saveIndexStamp(id, { ...device, fileCount: index.fileCount, root: b.root });
+    tell({ area: "index", by: stamp.deviceName ?? "a device", projectId: id, text: `${project.name} was re-indexed${stamp.deviceName ? ` from ${stamp.deviceName}` : ""}` });
+    return json({ ok: true, indexedAt: stamp.at, fileCount: index.fileCount, features: index.features.length });
+  });
 }
 
 /** When this project was last indexed, and from which device. `indexed: false` until a device has sent one. */

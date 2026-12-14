@@ -15,9 +15,12 @@ test("a stored type comes from the name's extension only", () => {
   assert.equal(typeForName("logo.svg"), "image/svg+xml");
   assert.equal(typeForName("spec.pdf"), "application/pdf");
   assert.equal(typeForName("notes.md"), "text/markdown");
-  for (const name of ["report", "page.html", "page.htm", "x.xhtml", "x.js", "x.mjs", "x.xml", "x.xsl", "x.svgz", "x.", "favicon"]) {
+  for (const name of ["report", "x.xhtml", "x.xsl", "x.svgz", "x.", "favicon", "x.svg ", "x.wasm"]) {
     assert.equal(typeForName(name), "application/octet-stream", name);
   }
+  // Round two: code and markup files are plain TEXT (so the Drive viewer shows them), never their own
+  // active type — servedType below sends text/plain as an attachment, so nothing renders or runs.
+  for (const name of ["page.html", "page.htm", "x.js", "x.mjs", "x.xml"]) assert.equal(typeForName(name), "text/plain", name);
 });
 
 test("parameters are stripped and case ignored before any comparison", () => {
@@ -39,9 +42,10 @@ test("a stored type is re-checked when served: only the list is echoed, text is 
   for (const t of ["text/plain", "text/markdown", "application/json", "text/csv"]) assert.equal(servedType(t), "text/plain; charset=utf-8", t);
 });
 
-test("headers: nosniff + sandbox CSP always; inline only for raster images and PDFs", () => {
-  const inline = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon", "application/pdf"];
-  const attached = ["image/svg+xml", "text/markdown", "text/plain", "application/json", "text/html", "application/octet-stream"];
+test("headers: nosniff + sandbox CSP always; inline only for raster images", () => {
+  const inline = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon", "image/avif", "image/bmp"];
+  // A PDF is an attachment since round two: the sandbox disables the browser's PDF viewer, so inline it showed blank.
+  const attached = ["image/svg+xml", "application/pdf", "text/markdown", "text/plain", "application/json", "text/html", "application/octet-stream"];
   for (const t of [...inline, ...attached]) {
     const h = fileHeaders(t, { name: "f", cache: "private, max-age=1" });
     assert.equal(h["x-content-type-options"], "nosniff", t);

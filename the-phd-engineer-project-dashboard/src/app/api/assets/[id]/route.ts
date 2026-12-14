@@ -9,7 +9,7 @@ type Ctx = { params: Promise<{ id: string }> };
  * Serve an asset's bytes (open read — used in <img src>).
  * >>> RESTRICTION: the headers come from lib/contentType, which re-checks the STORED type at read
  * time (assets uploaded before the type allow-list may carry `text/html`), sends nosniff + a sandbox
- * CSP on every file, and makes anything that is not a raster image or a PDF an attachment.
+ * CSP on every file, and makes anything that is not a raster image an attachment.
  */
 export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;

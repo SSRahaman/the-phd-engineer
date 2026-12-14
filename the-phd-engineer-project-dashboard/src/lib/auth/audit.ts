@@ -92,6 +92,8 @@ export async function countAttempt(key: string, windowSec: number): Promise<numb
 export interface Reservation {
   /** false → over a limit: refuse WITHOUT doing the guarded work (nothing is held) */
   granted: boolean;
+  /** When refused: the key whose limit was reached (so a caller can say WHICH limit). Null when granted. */
+  refusedBy: string | null;
   /** Give the attempt back — it turned out not to be a guess (it succeeded, or failed for another reason). Safe to call twice. */
   release(): Promise<void>;
 }
@@ -118,16 +120,40 @@ export async function reserveAttempts(windowSec: number, limits: ReadonlyArray<r
     const docs = await getDocStore();
     await Promise.all(ids.map((id) => docs.increment(RATE_LIMITS, id, "count", -1).catch(() => 0)));
   };
-  for (const [key, limit] of limits) {
-    const id = bucketId(key, windowSec, now);
-    const n = await bump(id, windowSec, now);
-    held.push(id);
-    if (n > limit) {
-      await release();
-      return { granted: false, release: async () => {} };
+  /*
+    >>> RULE: a store error part-way through (the 2nd or 3rd `bump` throws) gives back what was
+    already taken before rethrowing. Without this a flaky database would leave reservations behind
+    on every failed request and push accounts and addresses toward their limits for nothing.
+    A bump that threw is not in `held`: whether it landed is unknown, and over-counting one
+    attempt in a window is the safe side.
+  */
+  try {
+    for (const [key, limit] of limits) {
+      const id = bucketId(key, windowSec, now);
+      const n = await bump(id, windowSec, now);
+      held.push(id);
+      if (n > limit) {
+        await release();
+        return { granted: false, refusedBy: key, release: async () => {} };
+      }
     }
+  } catch (err) {
+    await release().catch(() => {});
+    throw err;
   }
-  return { granted: true, release };
+  return { granted: true, refusedBy: null, release };
+}
+
+/**
+ * True for exactly ONE caller per `key` per window — "has this already been said this window?".
+ * For a notice that must be recorded once (the audit line when an account's sign-in is paused),
+ * not once per refused request. `create` is atomic, so a burst cannot record it twice.
+ */
+export async function firstInWindow(key: string, windowSec: number): Promise<boolean> {
+  const now = Date.now();
+  return (await getDocStore()).create(RATE_LIMITS, bucketId(`once:${key}`, windowSec, now), {
+    count: 1, expireAt: new Date(now + windowSec * 2000).toISOString(),
+  });
 }
 
 /** Seconds until the current window for `windowSec` ends — the honest `Retry-After`. */
@@ -136,10 +162,16 @@ export function retryAfter(windowSec: number): number {
   return Math.max(1, Math.ceil((ms - (Date.now() % ms)) / 1000));
 }
 
-/** A 429 with `Retry-After`, in the API's error shape. */
-export function tooMany(windowSec: number, what = "Too many attempts"): Response {
+/**
+ * A 429 with `Retry-After`, in the API's error shape. `what` is either the start of the sentence
+ * ("Too many attempts" → "Too many attempts — try again in 4 min") or, when the person needs more
+ * than "wait", a function that writes the whole message from the minutes left.
+ */
+export function tooMany(windowSec: number, what: string | ((minutes: number) => string) = "Too many attempts", code = "throttled"): Response {
   const wait = retryAfter(windowSec);
-  return new Response(JSON.stringify({ error: `${what} — try again in ${Math.ceil(wait / 60)} min`, code: "throttled" }), {
+  const minutes = Math.ceil(wait / 60);
+  const error = typeof what === "function" ? what(minutes) : `${what} — try again in ${minutes} min`;
+  return new Response(JSON.stringify({ error, code }), {
     status: 429,
     headers: { "content-type": "application/json", "retry-after": String(wait) },
   });

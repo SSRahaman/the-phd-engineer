@@ -3,6 +3,7 @@ import { getStore } from "./store";
 import type { ForgeCredential, ForgeCredentialFull } from "./store/types";
 import { decryptSecret, encryptSecret } from "./secret";
 import { forgeUser, PUBLIC_API_ORIGIN, type ForgeAuth } from "./forge";
+import { normalizeRepoUrl, type RepoHost } from "./repoUrl";
 
 /**
  * Resolve + validate forge tokens. Kept out of `forge.ts` (which is pure REST) so
@@ -103,13 +104,53 @@ export function envToken(host: string | null | undefined): string | null {
   return null;
 }
 
+/**
+ * The repository a project's pull-request calls are about: its own URL, or — only when it has NO
+ * credential — the remote its latest device reported (`reported`, which `?app=` may pick).
+ *
+ * >>> RULE (security review, round two: any write caller sent a git snapshot naming another
+ * repository, and the owner's credential listed, opened and merged pull requests there): with a
+ * credential assigned, the repository is the project's own URL and nothing else. An admin chose the
+ * credential FOR that repository (the Git tab pins the repository shown when it is chosen); a device
+ * report is any write caller's word. With no URL there is nothing an admin chose, so `refused`.
+ */
+export function forgeRepo(
+  p: { repoUrl: string | null; forgeCredentialId: string | null },
+  reported: { host: RepoHost | null; webUrl: string | null } | null,
+): { host: RepoHost | null; webUrl: string | null; refused?: string } {
+  if (p.forgeCredentialId) {
+    return p.repoUrl
+      ? normalizeRepoUrl(p.repoUrl)
+      : { host: null, webUrl: null, refused: "This project has a git credential but no repository address, so the credential was not used. Set the project's repository first: an admin can enter it in the project's settings, or use the credential on the repository the Git tab shows." };
+  }
+  return p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: reported?.host ?? null, webUrl: reported?.webUrl ?? null };
+}
+
+/*
+  >>> RULE (security review, round two: "confused deputy"): the environment's GITHUB_TOKEN / GH_TOKEN /
+  GITLAB_TOKEN reaches every repository it was given, and on a project with no credential any
+  write caller chooses the repository (its URL, or a device report). So with the environment token
+  anyone who can read the project may LIST pull requests, but OPENING or MERGING one acts as the
+  deployment on that repository, and needs an admin. A credential an admin assigned to a project is
+  that admin's decision for its repository, so with one, members open and merge as before.
+*/
+export function mayChangePrs(source: ProjectAuth["source"], admin: boolean): boolean {
+  return source === "credential" || admin;
+}
+export const ENV_TOKEN_NEEDS_ADMIN = "Opening or merging a pull request with the server's own GitHub/GitLab token needs an admin, because that token can reach every repository it was given. Ask an admin to choose a git credential for this project on the Git tab; then you can open and merge pull requests here.";
+
 export interface ProjectAuth {
   auth: ForgeAuth | null;
   source: "credential" | "env" | null;
   label?: string;
   username?: string | null;
-  /** Why a token that exists was NOT used for this repository — a sentence for the person. */
+  /** Why a token that exists was NOT used for this repository — a sentence anyone who can read the project may see. */
   refused?: string;
+  /**
+   * The same, naming the server the credential is bound to — for an admin only.
+   * >>> RESTRICTION: a self-hosted GitLab's address is part of the vault, which is an admin's.
+   */
+  refusedDetail?: string;
 }
 
 /**
@@ -132,7 +173,11 @@ export async function tokenForProject(forgeCredentialId: string | null, host: st
         return { auth: null, ...named, refused: `The credential "${cred.label}" is for ${NAME[cred.host as Kind] ?? cred.host}, and this repository is ${kind ? `on ${NAME[kind]}` : "not on GitHub or GitLab"}. Choose a credential for its provider.` };
       }
       if (sealed.apiOrigin !== target) {
-        return { auth: null, ...named, refused: `The credential "${cred.label}" is only sent to ${sealed.apiOrigin}, and this repository is ${target ? `served by ${target}` : "not on a server this app can reach"}, so it was not used. An admin can add a credential for that server under Settings, Git credentials.` };
+        return {
+          auth: null, ...named,
+          refused: `The credential "${cred.label}" is for another server than this repository's, so it was not used. An admin can choose a credential for this repository's server on the Git tab.`,
+          refusedDetail: `The credential "${cred.label}" is only sent to ${sealed.apiOrigin}, and this repository is ${target ? `served by ${target}` : "not on a server this app can reach"}, so it was not used. An admin can add a credential for that server under Settings, Git credentials.`,
+        };
       }
       await store.touchForgeCredential(cred.id);
       return { auth: sealed, ...named };

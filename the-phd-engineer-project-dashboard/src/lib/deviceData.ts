@@ -2,6 +2,10 @@ import "server-only";
 import { getDocStore } from "./store";
 import { gitSnapshots, projectFacets } from "./store/collections";
 import { normalizeRepoUrl, type RepoHost } from "./repoUrl";
+import { getDevice, touchDevice } from "./devices";
+import { notYourDevice, speaksFor } from "./claude/sync";
+import { versionOnly } from "./projectIndex";
+import type { Principal } from "./auth/principal";
 
 /**
  * Facts about a project that only the machine holding its code can know.
@@ -67,6 +71,18 @@ const isoOrNull = (v: unknown): string | null => {
   const s = clip(v, 40);
   return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null;
 };
+/*
+  >>> RULE (security review, round two: a report dated 2099 stayed the "latest" for ever, so no real
+  device's report ever took over): a time a device reports is never later than the server's now.
+  A device whose clock runs ahead is simply stamped "now".
+*/
+const notAfterNow = (iso: string | null): string | null => {
+  if (!iso) return null;
+  const now = new Date().toISOString();
+  return iso > now ? now : iso;
+};
+/** A stored report dated later than this is from before the rule above, and is not the latest. */
+const FUTURE_SLACK_MS = 5 * 60_000;
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
@@ -101,7 +117,7 @@ function cleanRepo(v: unknown): GitRepoState {
     webUrl: remote.webUrl,
     ahead: num(r.ahead),
     behind: num(r.behind),
-    fetchedAt: isoOrNull(r.fetchedAt),
+    fetchedAt: notAfterNow(isoOrNull(r.fetchedAt)),
     dirty: r.dirty === true || changed.length > 0,
     changed,
     changedCount: Math.max(num(r.changedCount), changed.length),
@@ -110,22 +126,48 @@ function cleanRepo(v: unknown): GitRepoState {
   };
 }
 
+/**
+ * Which device a report speaks for — checked against who sent it. → the id and REGISTERED name, or
+ * the refusal to send back.
+ *
+ * >>> RULE (security review, round two: any write caller filed git state, facets and indexes under
+ * any device id and name it liked): a report names a device the caller speaks for (`speaksFor` — a
+ * device's own token, or the person it is registered to), and the name shown with it is the one
+ * that device is registered under, never one the request carries. `required: false` (index,
+ * facets) also accepts a report that names no device; it is then shown with no device at all.
+ */
+export async function reportingDevice(who: Principal, deviceId: unknown, required: boolean): Promise<{ deviceId: string | null; deviceName: string | null } | { status: number; error: string }> {
+  const id = typeof deviceId === "string" ? deviceId.trim() : "";
+  if (!id) return required ? { status: 400, error: "deviceId is required — run `phd login` on this machine" } : { deviceId: null, deviceName: null };
+  const device = await getDevice(id);
+  if (!device) return { status: 404, error: "unknown device — run `phd login` on this machine" };
+  if (!speaksFor(who, device)) return { status: 403, error: notYourDevice(who, device) };
+  touchDevice(device.id);
+  return { deviceId: device.id, deviceName: device.name };
+}
+
 /** Store what one device reports for a project's repositories (replaces that device's last report). */
 export async function saveGitSnapshot(projectId: string, input: { deviceId: string; deviceName?: string | null; at?: string | null; repos: unknown }): Promise<GitSnapshot> {
   const snap: GitSnapshot = {
     deviceId: input.deviceId,
     deviceName: clip(input.deviceName, 120),
-    at: isoOrNull(input.at) ?? new Date().toISOString(),
+    at: notAfterNow(isoOrNull(input.at)) ?? new Date().toISOString(),
     repos: arr(input.repos).slice(0, MAX_REPOS).map(cleanRepo),
   };
   await (await getDocStore()).set(gitSnapshots(projectId), input.deviceId, { ...snap });
   return snap;
 }
 
-/** Every device's last report for a project, newest first. */
+/**
+ * Every device's last report for a project, newest first.
+ * >>> A report stored before `notAfterNow` with a time in the future goes LAST, not first: it
+ * cannot be told apart from one planted to stay "latest", and a real device's report must win.
+ */
 export async function listGitSnapshots(projectId: string): Promise<GitSnapshot[]> {
   const rows = await (await getDocStore()).query<GitSnapshot>(gitSnapshots(projectId));
-  return rows.map(({ id, ...s }) => ({ ...s, deviceId: s.deviceId ?? id })).sort((a, b) => (a.at < b.at ? 1 : -1));
+  const later = new Date(Date.now() + FUTURE_SLACK_MS).toISOString();
+  const rank = (s: GitSnapshot) => (s.at > later ? "" : s.at);
+  return rows.map(({ id, ...s }) => ({ ...s, deviceId: s.deviceId ?? id })).sort((a, b) => (rank(a) < rank(b) ? 1 : -1));
 }
 
 /** The repo for `app` (null = the project's own) inside a snapshot. */
@@ -227,7 +269,7 @@ function cleanRust(d: Record<string, unknown>, stamp: FacetStamp): RustFacet {
     }).filter((c) => c.name),
     dependencies: arr(d.dependencies).slice(0, 400).map((x) => {
       const t = rec(x);
-      return { name: clip(t.name, 120) ?? "", version: clip(t.version, 60) };
+      return { name: clip(t.name, 120) ?? "", version: versionOnly(clip(t.version, 60)) };
     }).filter((t) => t.name),
   };
 }
@@ -250,7 +292,8 @@ export async function getRustFacet(projectId: string): Promise<RustFacet | null>
   const row = await (await getDocStore()).get<RustFacet>(projectFacets(projectId), "rust");
   if (!row) return null;
   const { id: _id, ...facet } = row;
-  return facet;
+  // A facet stored before `versionOnly` existed is cleaned on the way out.
+  return { ...facet, dependencies: (facet.dependencies ?? []).map((d) => ({ ...d, version: versionOnly(d.version ?? null) })) };
 }
 
 /** The app names a bench is known to hold — from the last device report. Empty when none has reported. */

@@ -2,10 +2,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import { getDocStore, getObjectStore } from "./store";
-import type { DocRow } from "./store/docs";
+import { MAX_QUERYABLE_STRING, compareStrings, type DocRow } from "./store/docs";
 import { ATTACHMENTS, SETTINGS } from "./store/collections";
-import { sanitizeSvg } from "./sanitize";
-import { mediaType } from "./contentType";
+import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "./sanitize";
+import { OCTET, mediaType, ownType } from "./contentType";
 
 /**
  * Attachments — every file that entered through a prompt or an editor: an image pasted into a
@@ -18,7 +18,7 @@ import { mediaType } from "./contentType";
  * The bytes stay where they always were (`rich/<id>`, served by `/api/uploads/<id>`), so content
  * saved before this existed still renders.
  *
- * >>> RESTRICTION: images only, ≤ 10 MB, SVG scrubbed before it is stored. The id is generated
+ * >>> RESTRICTION: images only, ≤ 10 MB (an SVG ≤ 2 MB), SVG scrubbed before it is stored. The id is generated
  * here (or derived from the content hash for transcript images) — a client never chooses a key.
  */
 
@@ -64,12 +64,18 @@ const cleanName = (v: unknown, fallback: string): string =>
  * Which image type is this upload? From the file name's extension first, then the declared content type.
  * >>> RESTRICTION: the declared type only ever PICKS one of the extensions above (a pasted image may
  * have no name) — it is never stored itself: the record's type is IMAGE_TYPES[ext], so `text/html` is
- * refused and any spelling of an SVG type is scrubbed like an .svg.
+ * refused and any spelling of an SVG type is scrubbed like an .svg. Both tables are read by own key
+ * only (lib/contentType `ownType`): `x.constructor` or a `__proto__` header is not an image.
  */
 export function imageExt(name: string, contentType: string): string | null {
   const fromName = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
-  if (IMAGE_TYPES[fromName]) return fromName === "jpeg" ? "jpg" : fromName;
-  return EXT_FOR[mediaType(contentType)] ?? null;
+  if (ownType(IMAGE_TYPES, fromName)) return fromName === "jpeg" ? "jpg" : fromName;
+  return ownType(EXT_FOR, mediaType(contentType)) ?? null;
+}
+
+/** The stored type of an attachment extension, or undefined when it is not one. */
+export function imageTypeFor(ext: string): string | undefined {
+  return ownType(IMAGE_TYPES, ext);
 }
 
 export interface NewAttachment {
@@ -87,8 +93,10 @@ export interface NewAttachment {
 
 /** Store an image and its record. Returns the record (an existing one when `dedupe` found the same bytes). */
 export async function saveAttachment(input: NewAttachment): Promise<Attachment> {
-  const contentType = IMAGE_TYPES[input.ext];
+  const contentType = imageTypeFor(input.ext);
   if (!contentType) throw new Error("not an image type");
+  // >>> RESTRICTION: the routes refuse this first with a 413; repeated here so no caller can scrub a huge SVG.
+  if (input.ext === "svg" && input.bytes.length > MAX_SVG_BYTES) throw new Error(SVG_TOO_LARGE);
   const docs = await getDocStore();
   const id = `${input.dedupe ? `c${createHash("sha256").update(input.bytes).digest("hex").slice(0, 30)}` : nanoid()}.${input.ext}`;
   if (input.dedupe) {
@@ -118,12 +126,45 @@ export async function getAttachment(id: string): Promise<Attachment | null> {
   return (await getDocStore()).get<AttachmentDoc>(ATTACHMENTS, id);
 }
 
+/** Rows per listing query; a full page is always followed by the next. */
+const LIST_PAGE = 1000;
+/** The most rows one DocStore query may return (the contract's ceiling, see store/docs.ts checkQuery). */
+const MAX_QUERY = 10_000;
+
+/**
+ * EVERY attachment record, read in pages in createdAt order.
+ * >>> WHY paged: one query capped at 5,000 meant housekeeping never looked past the first 5,000
+ * attachments, so an unused file beyond them was kept for ever.
+ * >>> RESTRICTION: all rows or an error, never a partial list — cleanAttachments deletes from this
+ * list, and one cut short by a failed page must delete nothing. Paging needs only createdAt's own
+ * index: a page that ends inside a run of equal times (a transcript's images share its time) is
+ * completed by an equality read of that time before the next page starts after it.
+ */
+async function allAttachments(): Promise<Attachment[]> {
+  const docs = await getDocStore();
+  const rows = new Map<string, Attachment>();
+  let after: string | null = null;
+  for (;;) {
+    const page: Attachment[] = await docs.query<AttachmentDoc>(ATTACHMENTS, after === null
+      ? { orderBy: ["createdAt", "asc"], limit: LIST_PAGE }
+      : { where: [["createdAt", ">", after]], orderBy: ["createdAt", "asc"], limit: LIST_PAGE });
+    for (const r of page) rows.set(r.id, r);
+    if (page.length < LIST_PAGE) return [...rows.values()];
+    const last: unknown = page[page.length - 1].createdAt;
+    if (typeof last !== "string" || !last || last.length > MAX_QUERYABLE_STRING || (after !== null && compareStrings(last, after) <= 0)) {
+      throw new Error("The attachment list could not be read page by page, because a record has no valid creation time. Nothing was changed.");
+    }
+    const same = await docs.query<AttachmentDoc>(ATTACHMENTS, { where: [["createdAt", "==", last]], limit: MAX_QUERY });
+    if (same.length >= MAX_QUERY) throw new Error(`More than ${MAX_QUERY} attachments carry the same time (${last}), so they cannot all be listed. Nothing was changed.`);
+    for (const r of same) rows.set(r.id, r);
+    after = last;
+  }
+}
+
 /** `projectId` undefined = all; null = the ones filed under no project. */
 export async function listAttachments(projectId?: string | null): Promise<Attachment[]> {
-  const docs = await getDocStore();
-  const rows = projectId === undefined
-    ? await docs.query<AttachmentDoc>(ATTACHMENTS, { limit: 5000 })
-    : await docs.query<AttachmentDoc>(ATTACHMENTS, { where: [["projectId", "==", projectId]], limit: 5000 });
+  const all = await allAttachments();
+  const rows = projectId === undefined ? all : all.filter((a) => a.projectId === projectId);
   return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -158,13 +199,13 @@ export async function reconcileAttachments(force = false): Promise<number> {
   const docs = await getDocStore();
   const objects = await getObjectStore().list("rich/", 5000).catch(() => []);
   if (!objects.length) return 0;
-  const known = new Set((await docs.query(ATTACHMENTS, { limit: 5000 })).map((d) => d.id));
+  const known = new Set((await allAttachments()).map((d) => d.id));
   let added = 0;
   for (const o of objects) {
     const id = o.key.slice("rich/".length);
     if (known.has(id) || !ATTACHMENT_ID.test(id)) continue;
     const ext = id.split(".").pop()!.toLowerCase();
-    const doc: AttachmentDoc = { key: o.key, projectId: null, name: id, contentType: IMAGE_TYPES[ext] ?? "application/octet-stream", size: o.size, source: "paste", sessionId: null, uploadedBy: "unknown", createdAt: o.updatedAt };
+    const doc: AttachmentDoc = { key: o.key, projectId: null, name: id, contentType: imageTypeFor(ext) ?? OCTET, size: o.size, source: "paste", sessionId: null, uploadedBy: "unknown", createdAt: o.updatedAt };
     if (await docs.create(ATTACHMENTS, id, { ...doc })) added++;
   }
   return added;

@@ -81,10 +81,25 @@ export async function endSession(cookieValue: string): Promise<void> {
   evictCredential(`s:${id}`);
 }
 
+/** How many browsers the Sessions list shows at most. */
+export const SESSION_LIST_MAX = 200;
+
+/**
+ * The person's live sessions, most recently used first.
+ * >>> WHY filter and order IN the query: a capped query by user alone comes back in document-id
+ * order — the SHA-256 of the cookie — so whoever holds many sessions decides which 200 are shown,
+ * and can push the one they care about past the cap. Live rows only, newest expiry first (the
+ * expiry slides with use, so that is "most recently used"), means the browsers in use now are the
+ * ones on the page. Ending them does not depend on this list: `endAllSessions` reaches every row.
+ * (Firestore serves this from the composite index sessions (userId, expiresAt desc); until that
+ * index exists the adapter answers from the person's sessions in memory — same rows, more reads.)
+ */
 export async function listSessions(userId: string): Promise<Session[]> {
   const now = new Date().toISOString();
-  const rows = await (await getDocStore()).query<SessionDoc>(SESSIONS, { where: [["userId", "==", userId]], limit: 200 });
-  return rows.filter((s) => s.expiresAt > now).sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+  const rows = await (await getDocStore()).query<SessionDoc>(SESSIONS, {
+    where: [["userId", "==", userId], ["expiresAt", ">", now]], orderBy: ["expiresAt", "desc"], limit: SESSION_LIST_MAX,
+  });
+  return rows.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
 }
 
 /** End one session of `userId` by its public id. */
@@ -97,16 +112,35 @@ export async function endSessionBySid(userId: string, sid: string): Promise<bool
   return true;
 }
 
-/** End every session of `userId`, optionally keeping one (the browser the request came from). */
+const END_PAGE = 500;
+/** 200 pages of 500 = 100,000 sessions — far beyond any real person; a bound so a store that misbehaves cannot spin forever. */
+const END_MAX_PAGES = 200;
+
+/**
+ * End every session of `userId`, optionally keeping one (the browser the request came from).
+ * Used by "sign out everywhere", a password change and turning a person off.
+ * >>> RULE: EVERY row, not one page. Successful sign-ins are not throttled, so someone who has
+ * the password can open hundreds of sessions; a single capped read left the ones past the cap
+ * signed in after the password changed (and turning the person back on revived them). Each pass
+ * deletes what it read, so the next pass cannot see those rows again and the loop ends when a
+ * page comes back short. The kept session is re-read on every pass; it is skipped, so a full
+ * page always deletes at least `END_PAGE - 1` rows.
+ */
 export async function endAllSessions(userId: string, exceptId?: string | null): Promise<number> {
   const docs = await getDocStore();
-  const rows = await docs.query<SessionDoc>(SESSIONS, { where: [["userId", "==", userId]], limit: 500 });
   let n = 0;
-  for (const s of rows) {
-    if (exceptId && s.id === exceptId) continue;
-    await docs.delete(SESSIONS, s.id);
-    evictCredential(`s:${s.id}`);
-    n++;
+  for (let page = 0; page < END_MAX_PAGES; page++) {
+    const rows = await docs.query<SessionDoc>(SESSIONS, { where: [["userId", "==", userId]], limit: END_PAGE });
+    let ended = 0;
+    for (const s of rows) {
+      if (exceptId && s.id === exceptId) continue;
+      await docs.delete(SESSIONS, s.id);
+      evictCredential(`s:${s.id}`);
+      ended++;
+    }
+    n += ended;
+    if (rows.length < END_PAGE || ended === 0) return n;
   }
+  console.error(`[sessions] ended ${n} sessions of ${userId} and stopped after ${END_MAX_PAGES} pages — some may remain; run "sign out everywhere" again`);
   return n;
 }

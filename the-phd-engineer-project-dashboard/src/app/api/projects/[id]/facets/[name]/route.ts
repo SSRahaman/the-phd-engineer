@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
-import { FACETS, getFrappeFacet, getRustFacet, saveFacet, type FacetName } from "@/lib/deviceData";
+import { FACETS, getFrappeFacet, getRustFacet, reportingDevice, saveFacet, type FacetName } from "@/lib/deviceData";
 import { publish } from "@/lib/live";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, caller, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string; name: string }> };
 
@@ -19,21 +19,27 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 /**
- * A device reports a facet. Body: `{ deviceId?, deviceName?, data }` — `data` is the facet
+ * A device reports a facet. Body: `{ deviceId?, data }` — `data` is the facet
  * (shapes in `lib/deviceData`). The last report wins; it is stored with who sent it and when.
  * For a Rust facet the project's framework is set to "rust" if it had none.
+ * >>> A `deviceId` must be a device the caller speaks for; the name stored is its registered one
+ * (`reportingDevice`). A `deviceName` in the body is ignored.
  */
 export async function PUT(req: Request, ctx: Ctx) {
-  const denied = await guard(req); if (denied) return denied;
+  const who = await caller(req); if (who instanceof Response) return who;
   const { id, name } = await ctx.params;
   if (!isFacet(name)) return fail(`unknown facet — one of: ${FACETS.join(", ")}`, 404);
   const store = await getStore();
   const project = await store.getProject(id);
   if (!project) return fail("project not found", 404);
-  const b = await readJson<{ deviceId?: string; deviceName?: string; data?: unknown }>(req);
-  if (!b.data || typeof b.data !== "object") return fail("data is required");
-  const facet = await saveFacet(id, name, { deviceId: b.deviceId, deviceName: b.deviceName, data: b.data });
-  if (!project.framework) await store.updateProject(id, { framework: name });
-  publish({ area: "index", projectId: id, entityId: name, action: "sync", by: facet.deviceName });
-  return json({ ok: true, facet });
+  return withBody(async () => {
+    const b = await readJson<{ deviceId?: unknown; data?: unknown }>(req);
+    if (!b.data || typeof b.data !== "object") return fail("data is required");
+    const device = await reportingDevice(who, b.deviceId, false);
+    if ("error" in device) return fail(device.error, device.status);
+    const facet = await saveFacet(id, name, { ...device, data: b.data });
+    if (!project.framework) await store.updateProject(id, { framework: name });
+    publish({ area: "index", projectId: id, entityId: name, action: "sync", by: facet.deviceName });
+    return json({ ok: true, facet });
+  });
 }
