@@ -1,68 +1,107 @@
 #!/usr/bin/env node
 /**
- * the-phd-engineer CLI — `setup` connects the skill to your dashboard.
+ * `phd` — the device agent for The PhD Engineer dashboard (`the-phd-engineer` is the same command).
  *
- * >>> RULE: BOTH the skill and a reachable dashboard are mandatory. `setup`
- * refuses to finish unless it can reach the dashboard's /api/health with the URL
- * + key you give it — so a half-connected install can't silently fail later.
+ * This file only dispatches. Each command lives in lib/commands/, each job in its own lib/ module.
+ *
+ * >>> RULE (hook mode): `phd hook …` is run BY Claude Code, many times a session. It is handled
+ * first and apart from everything else: only the hook module is loaded, a hard timer ends the
+ * process at the budget whatever is still pending, the exit code is always 0, and nothing is
+ * written to stderr unless PHD_DEBUG=1. A hook that hangs or fails would hang or fail the user's
+ * prompt — so it may do nothing, but it may never get in the way.
  */
-import { createInterface } from "node:readline/promises";
-import { stdin, stdout } from "node:process";
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
-import { homedir } from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+const argv = process.argv.slice(2);
+const command = argv[0];
 
-const CFG_DIR = path.join(homedir(), ".the-phd-engineer");
-const CFG_FILE = path.join(CFG_DIR, "config.json");
-const MCP_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "mcp", "dashboard.mjs");
-
-const b = (s) => `\x1b[1m${s}\x1b[0m`;
-const dim = (s) => `\x1b[2m${s}\x1b[0m`;
-const ok = (s) => `\x1b[32m${s}\x1b[0m`;
-const warn = (s) => `\x1b[33m${s}\x1b[0m`;
-
-async function setup() {
-  console.log(b("\n  The PhD Engineer — connect your dashboard\n"));
-  console.log(dim("  You need the-phd-engineer-project-dashboard running (locally or hosted)."));
-  console.log(dim("  Open it, go to the API keys page, create a key, and paste it below.\n"));
-
-  const rl = createInterface({ input: stdin, output: stdout });
-  const existing = readExisting();
-  const url = (await rl.question(`  Dashboard URL ${dim(existing.dashboardUrl ? `[${existing.dashboardUrl}]` : "(e.g. http://127.0.0.1:4319)")}: `)).trim() || existing.dashboardUrl || "";
-  const apiToken = (await rl.question(`  API key ${dim(existing.apiToken ? "[keep existing]" : "(phd_…)")}: `)).trim() || existing.apiToken || "";
-  rl.close();
-
-  if (!url) fatal("Dashboard URL is required.");
-  if (!apiToken) fatal("An API key is required — create one on the dashboard's API keys page.");
-
-  process.stdout.write("\n  Checking the dashboard is reachable… ");
-  const base = url.replace(/\/+$/, "");
-  try {
-    const res = await fetch(base + "/api/health", { headers: { authorization: `Bearer ${apiToken}` } });
-    if (!res.ok) fatal(`dashboard responded ${res.status}. Is the URL right and the dashboard running?`);
-    const info = await res.json().catch(() => ({}));
-    console.log(ok("reachable ✓") + dim(`  (db: ${info?.db?.backend ?? "?"}, objects: ${info?.objects?.backend ?? "?"})`));
-  } catch (e) {
-    fatal(`could not reach ${base}/api/health — ${e.message}\n  Start the dashboard first, then re-run: ${b("npx the-phd-engineer setup")}`);
+if (command === "hook") {
+  const quiet = process.env.PHD_DEBUG !== "1";
+  if (quiet) { process.removeAllListeners("warning"); process.on("warning", () => {}); }
+  const bail = (e) => { if (!quiet) process.stderr.write(`[phd hook] ${e?.message ?? e}\n`); process.exit(0); };
+  process.on("uncaughtException", bail);
+  process.on("unhandledRejection", bail);
+  const started = Date.now();
+  const hooks = await import("../lib/hooks.mjs").catch(bail);
+  if (argv[1] === "--worker") {
+    await hooks.runWorker(process.env).catch(() => {});
+    process.exit(0);
   }
-
-  mkdirSync(CFG_DIR, { recursive: true });
-  writeFileSync(CFG_FILE, JSON.stringify({ dashboardUrl: base, apiToken }, null, 2), { mode: 0o600 });
-  console.log(ok(`\n  Saved ${CFG_FILE}`) + dim("  (chmod 600 — your key stays local)\n"));
-
-  console.log(b("  Last step — register the MCP server with Claude Code:\n"));
-  console.log(`    ${b(`claude mcp add the-phd-engineer -- node ${MCP_PATH}`)}`);
-  console.log(dim("    add  --env PHD_MCP_WRITE=1  if you want Claude to WRITE to the dashboard — boards, tasks, docs (not just read).\n"));
-  console.log(dim("  Then Claude has tools: phd_health, phd_project_context, phd_get_board, phd_add_card, …\n"));
+  setTimeout(() => process.exit(0), hooks.budgetMs(process.env)).unref();
+  let out = "";
+  try {
+    // The plugin's hooks.json and `phd setup` can both be present. The entries setup wrote carry
+    // `--phd-managed`; an unmarked run (the plugin's) stands down when a marked one exists for the
+    // same event — otherwise every prompt would be logged, and every brief injected, twice.
+    if (!argv.includes("--phd-managed")) {
+      const { hooksStatus } = await import("../lib/settings.mjs");
+      if (hooksStatus(process.env).installed.includes(argv[1])) process.exit(0);
+    }
+    const raw = await hooks.readStdin();
+    let input = {};
+    try { input = raw.trim() ? JSON.parse(raw) : {}; } catch { input = {}; }
+    out = await hooks.handleHook(argv[1] ?? "", input, { env: process.env, started });
+  } catch (e) {
+    if (!quiet) { const { redact } = await import("../lib/log.mjs"); process.stderr.write(`[phd hook] ${redact(e)}\n`); }
+  }
+  // one write, then leave — a pending socket must not keep the process (and Claude Code) waiting
+  if (out) process.stdout.write(out + "\n", () => process.exit(0)); else process.exit(0);
+} else {
+  await main();
 }
 
-function readExisting() {
-  if (existsSync(CFG_FILE)) { try { return JSON.parse(readFileSync(CFG_FILE, "utf8")); } catch { /* ignore */ } }
-  return {};
-}
-function fatal(msg) { console.error("\n  " + warn("✗ " + msg) + "\n"); process.exit(1); }
+async function main() {
+  const { Fail, b, bad, dim, err, say } = await import("../lib/log.mjs");
+  const ctx = { env: process.env, cwd: process.cwd() };
+  const rest = argv.slice(1);
+  const HELP = `
+  ${b("phd")} — the device agent for The PhD Engineer dashboard
 
-const cmd = process.argv[2];
-if (cmd === "setup" || !cmd) setup();
-else { console.log("Usage: the-phd-engineer setup"); process.exit(cmd === "help" ? 0 : 1); }
+  ${b("Sign in")}
+    phd login [--url <dashboard>]     approve in a browser (device code); also: --token-stdin, or PHD_TOKEN in the environment
+    phd logout                        forget (and revoke) this machine's token
+    phd status                        who am I, which project is this folder, last sync times
+    phd doctor                        check URL, token, hooks, MCP, Node — and print the exact fixes
+
+  ${b("Wire up Claude Code")}  ${dim("(once per machine)")}
+    phd setup [--stdio] [--no-mcp]    install the skill, the hooks and the MCP server
+    phd setup --remove                take out exactly what setup added
+
+  ${b("Per project")}
+    phd link [--project <ref>] [--create "<name>"] [--framework <f>]
+                                      tie this folder to a project (writes .phd.json — commit it)
+    phd index [--app <frappe app>]    send the code index (+ Rust / Frappe facets)
+    phd git [--fetch]                 send the git state (never fetches unless --fetch)
+    phd sync [--all] [--session <id>] upload Claude Code transcripts + the .claude files report
+    phd pull [<session id>] [--list] [--force]
+                                      continue a session from another machine here (then: claude --resume <id>);
+                                      the paths inside the transcript stay that machine's   (alias: phd resume)
+
+  ${b("Run by Claude Code")}
+    phd hook <Event>                  SessionStart · UserPromptSubmit · PreCompact · Stop · SessionEnd
+    phd mcp                           MCP server on stdio (a proxy to the dashboard + 3 local tools)
+
+  ${dim("State: ~/.config/phd/{config.json,state.json}   Env: PHD_URL, PHD_TOKEN, PHD_DEBUG=1")}
+`;
+  try {
+    switch (command) {
+      case "login": return await (await import("../lib/commands/login.mjs")).login(rest, ctx);
+      case "logout": return await (await import("../lib/commands/login.mjs")).logout(rest, ctx);
+      case "status": return await (await import("../lib/commands/status.mjs")).status(rest, ctx);
+      case "doctor": return await (await import("../lib/commands/status.mjs")).doctor(rest, ctx);
+      case "link": return await (await import("../lib/commands/link.mjs")).link(rest, ctx);
+      case "index": return await (await import("../lib/commands/push.mjs")).index(rest, ctx);
+      case "git": return await (await import("../lib/commands/push.mjs")).git(rest, ctx);
+      case "sync": return await (await import("../lib/commands/push.mjs")).sync(rest, ctx);
+      case "pull": case "resume": return await (await import("../lib/commands/pull.mjs")).pull(rest, ctx);
+      case "setup": return await (await import("../lib/commands/setup.mjs")).setup(rest, ctx);
+      case "mcp": return await (await import("../lib/mcp.mjs")).serveMcp(ctx);
+      case "--version": case "-v": case "version": return say((await import("../lib/api.mjs")).agentVersion());
+      case undefined: case "help": case "--help": case "-h": return say(HELP);
+      default: throw new Fail(`unknown command: ${command}`, { fix: "phd help" });
+    }
+  } catch (e) {
+    const { ApiError, explain } = await import("../lib/api.mjs");
+    if (e instanceof Fail) { err(`\n  ${bad("✗")} ${e.message}${e.fix ? `\n    fix: ${e.fix}` : ""}\n`); process.exitCode = e.exitCode; }
+    else if (e instanceof ApiError) { err(`\n  ${bad("✗")} ${explain(e)}\n`); process.exitCode = 1; }
+    else { err(`\n  ${bad("✗")} ${e?.stack ?? e}\n`); process.exitCode = 1; }
+  }
+}

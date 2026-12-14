@@ -1,0 +1,106 @@
+/**
+ * `phd status` — who am I, which project is this folder, when did things last sync.
+ * `phd doctor` — check every link in the chain and print the exact fix for each broken one.
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { agentVersion, createApi, explain } from "../api.mjs";
+import { parseArgs } from "../args.mjs";
+import { describeToken, loadConfig } from "../config.mjs";
+import { isRegistered } from "../device.mjs";
+import { findOnPath, mcpRegistered } from "../install.mjs";
+import { ago, b, bad, dim, ok, say, warn } from "../log.mjs";
+import { configFile } from "../paths.mjs";
+import { activeLink } from "../project.mjs";
+import { transcriptsForRoot } from "../sessions.mjs";
+import { hooksStatus, HOOK_EVENTS } from "../settings.mjs";
+import { SOP_REL } from "../sop.mjs";
+import { readState } from "../state.mjs";
+
+export async function status(argv, { env, cwd }) {
+  parseArgs(argv, {});
+  const cfg = loadConfig({ env, cwd });
+  const state = readState(env);
+  say(`\n  ${b("phd")} ${agentVersion()}`);
+  say(`  dashboard   ${cfg.url || dim("not set")}${cfg.sources.url && cfg.sources.url !== "config" ? dim(`  (${cfg.sources.url})`) : ""}`);
+  if (!cfg.url || !cfg.token) { say(`  signed in   ${bad("no")}  → ${b(`phd login${cfg.url ? "" : " --url https://<your dashboard>"}`)}\n`); return; }
+  let me = null, problem = null;
+  try { me = await createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { problem = explain(e); }
+  say(`  signed in   ${me ? `${ok("yes")} — ${me.user?.name || me.user?.email || me.name}${me.user?.email && me.user?.name ? dim(` <${me.user.email}>`) : ""}` : bad(problem)}  ${dim(`(${describeToken(cfg.token)}${cfg.sources.token !== "config" ? `, ${cfg.sources.token}` : ""}${me ? `; ${(me.scopes ?? []).join(" + ")}` : ""})`)}`);
+  say(`  device      ${cfg.deviceName}  ${dim(cfg.deviceId || "not registered yet")}`);
+
+  const { link, reason, found } = activeLink(cwd, cfg);
+  if (!link) {
+    say(`  this folder ${reason === "other-dashboard" ? warn(`linked to another dashboard (${found.url})`) : dim("not linked")}  → ${b("phd link")}\n`);
+  } else {
+    const p = state.projects[link.project] ?? {};
+    say(`  this folder ${b(p.name ?? link.project)}${p.ref ? dim(` #${p.ref}`) : ""}  ${dim(link.root)}`);
+    say(`    index       ${ago(p.indexedAt)}`);
+    say(`    git state   ${ago(p.gitPushedAt)}`);
+    const mine = transcriptsForRoot(env, link.root);
+    const synced = mine.filter((t) => state.sessions[t.sessionId]?.offset >= t.size).length;
+    const lastSync = mine.map((t) => state.sessions[t.sessionId]?.syncedAt).filter(Boolean).sort().pop();
+    say(`    sessions    ${mine.length} on this machine, ${synced} fully uploaded${lastSync ? ` · last upload ${ago(lastSync)}` : ""}`);
+    for (const t of mine) { const s = state.sessions[t.sessionId]; if (s?.blocked || s?.diverged) say(warn(`      ${t.sessionId.slice(0, 8)} ${s.blocked ? `blocked: ${s.blocked.reason}` : "diverged from the dashboard's copy — phd sync --session " + t.sessionId + " --reset"}`)); }
+  }
+  const w = state.lastWorker;
+  if (w) say(`  last hook   ${w.kind} ${ago(w.at)} — ${w.ok ? ok("ok") : bad(w.error ?? "failed")}${w.did?.length ? dim(`  (${w.did.join(", ")})`) : ""}`);
+  say("");
+}
+
+export async function doctor(argv, { env, cwd }) {
+  parseArgs(argv, {});
+  const cfg = loadConfig({ env, cwd });
+  let failures = 0;
+  const line = (good, what, fix) => { if (!good) failures++; say(`  ${good ? ok("✓") : bad("✗")} ${what}${!good && fix ? `\n      fix: ${b(fix)}` : ""}`); };
+  const note = (what) => say(`  ${warn("!")} ${what}`);
+  say("");
+
+  const major = Number(process.versions.node.split(".")[0]);
+  line(major >= 18, `Node ${process.versions.node}${major >= 18 ? "" : " — phd needs Node 18 or newer"}`, "install Node 18+ (https://nodejs.org) and run phd again");
+  line(spawnSync("git", ["--version"], { encoding: "utf8" }).status === 0, "git is installed", "install git — `phd git` and the Stop hook's snapshot need it");
+
+  line(!!cfg.url, cfg.url ? `dashboard URL: ${cfg.url}` : "no dashboard URL configured", "phd login --url https://<your dashboard>");
+  if (cfg.url) {
+    let reach = null;
+    try { const r = await createApi({ url: cfg.url, timeoutMs: 8000 }).request("GET", "/api/health", { raw: true, auth: false }); reach = r.status; } catch (e) { reach = explain(e); }
+    line(typeof reach === "number", typeof reach === "number" ? `the dashboard answers (HTTP ${reach})` : `the dashboard is not reachable: ${reach}`, `check the URL and your network; to change it: phd login --url <url>`);
+    if (!cfg.token) line(false, "this machine is not signed in", `phd login --url ${cfg.url}`);
+    else if (typeof reach === "number") {
+      let me = null, why = "";
+      try { me = await createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { why = explain(e); }
+      line(!!me, me ? `the token is valid (${describeToken(cfg.token)}; ${me.user?.email || me.name}; ${(me.scopes ?? []).join(" + ")})` : `the token was not accepted: ${why}`, "phd login");
+      if (me && !(me.scopes ?? []).includes("write")) note("the token is read-only — hooks cannot log prompts or upload sessions. Sign in again: phd login");
+      line(isRegistered(readState(env), cfg), `device registered: ${cfg.deviceName}`, "phd login     (or any of: phd link / phd sync — they register the device)");
+    }
+  }
+  if (existsSync(configFile(env)) && process.platform !== "win32") {
+    const { statSync } = await import("node:fs");
+    const mode = statSync(configFile(env)).mode & 0o777;
+    line((mode & 0o077) === 0, `${configFile(env)} is private (mode ${mode.toString(8)})`, `chmod 600 ${configFile(env)}`);
+  }
+
+  const h = hooksStatus(env);
+  if (!h.valid) line(false, `${h.file} is not valid JSON`, "fix the file, then: phd setup");
+  else {
+    line(h.missing.length === 0, h.missing.length ? `hooks missing in ${h.file}: ${h.missing.join(", ")}` : `hooks installed: ${HOOK_EVENTS.join(", ")}`, "phd setup");
+    if (h.installed.length) line(h.cliExists, h.cliExists ? `the hooks call ${h.cli}` : `the hooks call a script that no longer exists: ${h.cli}`, "phd setup");
+  }
+
+  const mcp = mcpRegistered(env);
+  const projectMcp = existsSync(path.join(cwd, ".mcp.json"));
+  if (mcp) line(true, `MCP server "phd" registered with Claude Code (${mcp.type}${mcp.url ? ` → ${mcp.url}` : ""})`);
+  else if (!findOnPath("claude", env)) note("MCP: the `claude` command is not on PATH, so the registration cannot be checked. After installing Claude Code: phd setup");
+  else line(false, `MCP server "phd" is not registered at user scope${projectMcp ? " (this folder has a .mcp.json — a project-scoped server may cover it)" : ""}`, "phd setup     (in a normal terminal, not inside a Claude Code session)");
+  if (mcp?.url && cfg.url && !mcp.url.startsWith(cfg.url)) note(`the registered MCP server points at ${mcp.url}, not at ${cfg.url} — run: phd setup`);
+
+  const { link, reason, found } = activeLink(cwd, cfg);
+  if (link) {
+    line(true, `this folder is linked to project ${readState(env).projects[link.project]?.name ?? link.project} (${link.root})`);
+    line(existsSync(path.join(link.root, SOP_REL)), `${SOP_REL} is ${existsSync(path.join(link.root, SOP_REL)) ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
+  } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${found.url}); hooks do nothing here` : "this folder is not linked to a project — hooks do nothing here. To link it: phd link");
+
+  say(failures ? `\n  ${bad(`${failures} problem${failures === 1 ? "" : "s"}`)} — run the fixes above, then phd doctor again.\n` : `\n  ${ok("All good.")}\n`);
+  if (failures) process.exitCode = 1;
+}

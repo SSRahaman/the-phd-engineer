@@ -1,0 +1,72 @@
+/**
+ * Terminal output — and the one place that makes sure a token can never reach it.
+ *
+ * >>> RESTRICTION: NEVER print or log a token. `redact()` is the last line of defence: every
+ * debug line, every error the CLI prints and every line the detached worker writes to its log goes
+ * through it, so a token that somehow ended up inside an error message or a URL still comes out
+ * as `phd_***`. It is a net, not a licence — no caller may pass a token to these functions.
+ */
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
+
+const colour = () => process.stdout.isTTY && !process.env.NO_COLOR;
+const wrap = (code) => (s) => (colour() ? `\x1b[${code}m${s}\x1b[0m` : String(s));
+export const b = wrap(1);
+export const dim = wrap(2);
+export const ok = wrap(32);
+export const warn = wrap(33);
+export const bad = wrap(31);
+
+const TOKEN_RES = [
+  // every token this product mints (`phd_…`, `phd_dev_…`, `phd_at_…`, `phd_rt_…`). The lookahead
+  // (a digit or capital somewhere) is what keeps a TOOL name like `phd_index_project` readable.
+  /phd_(?:dev_|at_|rt_)?(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{12,}/g,
+  /(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi,       // an Authorization header value, whatever it holds
+  /(\/\/)[^/@\s:]+:[^/@\s]+@/g,                // user:password@ inside a URL
+];
+export function redact(value) {
+  let s = typeof value === "string" ? value : value instanceof Error ? value.message : safeJson(value);
+  s = s.replace(TOKEN_RES[0], "phd_***").replace(TOKEN_RES[1], "$1***").replace(TOKEN_RES[2], "$1***@");
+  return s;
+}
+function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v); } }
+
+export const say = (...a) => { process.stdout.write(a.join(" ") + "\n"); };
+export const err = (...a) => { process.stderr.write(a.map(redact).join(" ") + "\n"); };
+
+export const debugOn = (env = process.env) => env.PHD_DEBUG === "1";
+/** stderr, only with PHD_DEBUG=1 — a hook must otherwise be silent (see lib/hooks.mjs). */
+export function debug(...a) {
+  if (debugOn()) process.stderr.write("[phd] " + a.map(redact).join(" ") + "\n");
+}
+/** Append to a log file (the detached worker's only voice). Best-effort; never throws. */
+export function logTo(file, ...a) {
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    appendFileSync(file, `${new Date().toISOString()} ${a.map(redact).join(" ")}\n`);
+  } catch { /* a log that cannot be written must not break the work */ }
+}
+
+/**
+ * An error the user can act on: `message` says what is wrong, `fix` says exactly what to run.
+ * The CLI prints both and exits with `code`; anything else that reaches the top is a bug.
+ */
+export class Fail extends Error {
+  constructor(message, { fix = null, code = 1 } = {}) {
+    super(message);
+    this.name = "Fail";
+    this.fix = fix;
+    this.exitCode = code;
+  }
+}
+
+export const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+export function ago(iso) {
+  const t = Date.parse(iso || "");
+  if (Number.isNaN(t)) return "never";
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}

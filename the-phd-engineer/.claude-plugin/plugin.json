@@ -1,0 +1,8 @@
+{
+  "name": "the-phd-engineer",
+  "version": "0.2.0",
+  "description": "A perfectionist engineer's working protocol and reference shelf, plus the phd device agent: hooks that keep the project's SOP in context, live Claude Code session sync, and the dashboard's MCP tools.",
+  "author": { "name": "The PhD Engineer" },
+  "license": "UNLICENSED",
+  "keywords": ["sop", "hooks", "mcp", "project-dashboard", "clean-code"]
+}

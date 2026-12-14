@@ -1,0 +1,242 @@
+/**
+ * Every hook event, end to end: the real CLI as a child process, the JSON Claude Code would
+ * write on stdin, a fake dashboard — and the two cases a hook must survive without a trace:
+ * "the server is down" and "this folder is not linked".
+ */
+import test, { after, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { saveConfig } from "../lib/config.mjs";
+import { installHooks } from "../lib/settings.mjs";
+import { ensureImport, removeImport } from "../lib/sop.mjs";
+import { readState } from "../lib/state.mjs";
+import { cleanup, makeRepo, runCli, sandbox, until, writeTree } from "./helpers/fixtures.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
+
+const DEVICE = "dev_0123456789abcdef01234567";
+let fake, box, repo, transcript;
+
+before(async () => { fake = await startFakeDashboard(); });
+after(async () => { await fake.close(); cleanup(); });
+beforeEach(() => {
+  box = sandbox();
+  fake.reset(); fake.sessions.clear(); fake.devices.clear(); fake.git.clear(); fake.prompts.length = 0; fake.links.length = 0;
+  fake.down = false; fake.delayMs = 0; fake.failNext.length = 0; fake.feedback.length = 0;
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: DEVICE, deviceName: "test box" }, box.env);
+  repo = makeRepo(path.join(box.root, "shop"), box.env, { "README.md": "# shop\n", ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
+  transcript = writeTranscript(box.claudeDir, { cwd: repo, count: 4 });
+});
+
+const hook = (event, extra = {}, opts = {}) => runCli(["hook", event], {
+  env: { ...box.env, CLAUDE_PROJECT_DIR: opts.projectDir ?? repo, ...(opts.env ?? {}) }, cwd: opts.cwd ?? repo,
+  input: JSON.stringify({ session_id: SESSION_A, transcript_path: transcript.file, cwd: opts.cwd ?? repo, permission_mode: "default", hook_event_name: event, ...extra }),
+});
+const workerDone = (kind) => until(() => { const w = readState(box.env).lastWorker; return w && w.kind === kind ? w : null; });
+
+test("SessionStart (startup): prints the brief as additionalContext, writes .phd/SOP.md, imports it from CLAUDE.md", async () => {
+  const r = await hook("SessionStart", { source: "startup" });
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, "");
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(Object.keys(out), ["hookSpecificOutput"]);
+  assert.equal(out.hookSpecificOutput.hookEventName, "SessionStart");
+  assert.match(out.hookSpecificOutput.additionalContext, /standing brief \(start\)[\s\S]*1\. Read the card before you start\./);
+  assert.ok(out.hookSpecificOutput.additionalContext.length < 10_000);
+
+  const q = fake.calls("/api/agent/briefing", "GET")[0];
+  assert.deepEqual(q.query, { project: "p_shop", session: SESSION_A, event: "start" });
+  assert.equal(q.auth, `Bearer ${TEST_TOKEN}`);
+
+  const sop = readFileSync(path.join(repo, ".phd", "SOP.md"), "utf8");
+  assert.match(sop, /^<!-- Managed by the PhD Engineer dashboard/);
+  assert.match(sop, /3\. Never push to main\./);
+  assert.equal(readFileSync(path.join(repo, "CLAUDE.md"), "utf8"), "<!-- phd:begin — managed by phd (The PhD Engineer). This block is rewritten; edit the SOP in the dashboard. -->\n@.phd/SOP.md\n<!-- phd:end -->\n");
+
+  // the detached worker registered the device and told the dashboard where this checkout lives
+  const w = await workerDone("start");
+  assert.equal(w.ok, true, w.error);
+  assert.equal(fake.devices.get(DEVICE).paths.p_shop, repo);
+  assert.ok(r.ms < 3000, `fast (${r.ms} ms)`);
+});
+
+test("SessionStart after resume and after COMPACTION asks for that event; the SOP file follows sopHash", async () => {
+  await hook("SessionStart", { source: "startup" });
+  fake.reset();
+  let r = await hook("SessionStart", { source: "resume" });
+  assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /standing brief \(resume\)/);
+  r = await hook("SessionStart", { source: "compact" });
+  assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /standing brief \(compact\)/);
+  r = await hook("SessionStart", { source: "clear" });
+  assert.deepEqual(fake.calls("/api/agent/briefing").map((q) => q.query.event), ["resume", "compact", "start"]);
+
+  // a hand edit survives while the SOP is unchanged (the hash matches)…
+  const file = path.join(repo, ".phd", "SOP.md");
+  writeFileSync(file, readFileSync(file, "utf8") + "local note\n");
+  await hook("SessionStart", { source: "resume" });
+  assert.match(readFileSync(file, "utf8"), /local note/);
+  // …and the file is rewritten as soon as the SOP changes on the dashboard
+  fake.sop.push("Ask before deleting data.");
+  await hook("SessionStart", { source: "resume" });
+  const sop = readFileSync(file, "utf8");
+  assert.match(sop, /4\. Ask before deleting data\./);
+  assert.doesNotMatch(sop, /local note/);
+  fake.sop.pop();
+});
+
+test("CLAUDE.md: the managed block is appended to an existing file, never duplicated, and removed alone", () => {
+  const mine = "# My project\n\nMy own rules.\n";
+  writeFileSync(path.join(repo, "CLAUDE.md"), mine);
+  assert.equal(ensureImport(repo).changed, true);
+  assert.equal(ensureImport(repo).changed, false, "idempotent");
+  const text = readFileSync(path.join(repo, "CLAUDE.md"), "utf8");
+  assert.ok(text.startsWith(mine), "the user's text is untouched");
+  assert.equal(text.split("@.phd/SOP.md").length, 2, "one import");
+  assert.equal(removeImport(repo), true);
+  assert.equal(readFileSync(path.join(repo, "CLAUDE.md"), "utf8"), mine, "exactly the block is gone");
+
+  // a hand-written import is respected; .claude/CLAUDE.md gets a path relative to itself
+  writeFileSync(path.join(repo, "CLAUDE.md"), "@.phd/SOP.md\n");
+  assert.equal(ensureImport(repo).changed, false);
+  removeImport(repo);
+  writeTree(repo, { ".claude/CLAUDE.md": "# nested\n" });
+  writeFileSync(path.join(repo, "CLAUDE.md"), ""); // an empty top-level file still wins: it exists
+  assert.equal(ensureImport(repo).file, path.join(repo, "CLAUDE.md"));
+});
+
+test("UserPromptSubmit: logs the prompt and prints the digest (≤ 900 chars), including fresh feedback", async () => {
+  fake.feedback.push("please keep the old API working");
+  const r = await hook("UserPromptSubmit", { prompt: "fix the rounding bug in checkout" });
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, "");
+  const out = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.equal(out.hookEventName, "UserPromptSubmit");
+  assert.match(out.additionalContext, /standing SOP, follow every step:\n1\. Read the card/);
+  assert.match(out.additionalContext, /please keep the old API working/);
+  assert.ok(out.additionalContext.length <= 900);
+  assert.deepEqual(fake.prompts, [{ projectId: "p_shop", sessionId: SESSION_A, prompt: "fix the rounding bug in checkout", deviceId: DEVICE }]);
+  assert.equal(fake.calls("/api/agent/prompt").length, 1, "one request");
+});
+
+test("UserPromptSubmit: an over-long digest is clamped to the budget", async () => {
+  fake.sop.push("x".repeat(3000));
+  const r = await hook("UserPromptSubmit", { prompt: "hello" });
+  fake.sop.pop();
+  const text = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  assert.equal(text.length, 900);
+  assert.ok(text.endsWith("…"));
+});
+
+test("PreCompact: uploads the transcript and prints NOTHING (stdout would become compaction instructions)", async () => {
+  const r = await hook("PreCompact", { trigger: "auto", custom_instructions: "" });
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+  await until(() => fake.sessions.get(SESSION_A)?.byteCount === Buffer.byteLength(transcript.text));
+  assert.equal(fake.sessions.get(SESSION_A).raw, transcript.text);
+  assert.equal(fake.sessions.get(SESSION_A).projectId, "p_shop");
+});
+
+test("Stop: returns at once; the detached worker uploads the transcript and a git snapshot — at most one snapshot a minute", async () => {
+  const r = await hook("Stop", { stop_hook_active: false, last_assistant_message: "done" });
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+  assert.ok(r.ms < 1500, `the hook itself does not wait for the upload (${r.ms} ms)`);
+
+  const w = await workerDone("stop");
+  assert.equal(w.ok, true, w.error);
+  assert.equal(fake.sessions.get(SESSION_A).raw, transcript.text);
+  const snaps = fake.git.get("p_shop");
+  assert.equal(snaps.length, 1);
+  assert.equal(snaps[0].deviceId, DEVICE);
+  assert.equal(snaps[0].repos[0].branch, "main");
+  assert.equal(snaps[0].repos[0].root, repo);
+  assert.equal(snaps[0].repos[0].dirty, false);
+  assert.equal(snaps[0].repos[0].lastCommit.subject, "first commit");
+  assert.ok(fake.claudeFiles.has(DEVICE), "the .claude files report went with it");
+  assert.deepEqual(w.did.map((d) => d.split(":")[0]), ["device", "link", "sync", "git", "files"]);
+
+  // a second Stop within the minute: the transcript is synced again, git is not
+  const before = readState(box.env).lastWorker.at;
+  await hook("Stop", { stop_hook_active: false });
+  await until(() => readState(box.env).lastWorker.at !== before);
+  assert.equal(fake.git.get("p_shop").length, 1, "one git snapshot per 60 s per project");
+});
+
+test("SessionEnd: the final sync marks the session ended", async () => {
+  const r = await hook("SessionEnd", { reason: "prompt_input_exit" });
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+  assert.ok(r.ms < 1500, `inside Claude Code's 1.5 s SessionEnd budget (${r.ms} ms)`);
+  const w = await workerDone("end");
+  assert.equal(w.ok, true, w.error);
+  const s = fake.sessions.get(SESSION_A);
+  assert.equal(s.raw, transcript.text);
+  assert.equal(s.status, "ended");
+  const posts = fake.calls("/api/claude/sync");
+  assert.deepEqual([posts.at(-1).body.event, posts.at(-1).body.chunk], ["end", ""]);
+});
+
+test("not linked: every event is a silent no-op — no output, no request, exit 0", async () => {
+  const elsewhere = makeRepo(path.join(box.root, "unlinked"), box.env);
+  for (const [event, extra] of [["SessionStart", { source: "startup" }], ["UserPromptSubmit", { prompt: "hi" }], ["PreCompact", {}], ["Stop", {}], ["SessionEnd", {}]]) {
+    const r = await hook(event, extra, { cwd: elsewhere, projectDir: elsewhere });
+    assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""], event);
+    assert.ok(r.ms < 1500, `${event} is quick (${r.ms} ms)`);
+  }
+  assert.equal(fake.requests.length, 0, "nothing left the machine");
+  assert.equal(existsSync(path.join(elsewhere, "CLAUDE.md")), false);
+});
+
+test("a repo whose .phd.json names ANOTHER dashboard gets nothing — the token is not sent there", async () => {
+  const other = await startFakeDashboard();
+  try {
+    writeFileSync(path.join(repo, ".phd.json"), JSON.stringify({ project: "p_shop", url: other.url }));
+    for (const event of ["SessionStart", "UserPromptSubmit", "Stop"]) {
+      const r = await hook(event, { source: "startup", prompt: "x" });
+      assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+    }
+    assert.equal(other.requests.length, 0);
+    assert.equal(fake.requests.length, 0);
+  } finally { await other.close(); }
+});
+
+test("server down: every event exits 0 inside the budget with nothing on stdout or stderr", async () => {
+  fake.down = true;   // accepts the connection and never answers
+  for (const [event, extra] of [["SessionStart", { source: "compact" }], ["UserPromptSubmit", { prompt: "hi" }], ["PreCompact", {}], ["Stop", {}], ["SessionEnd", {}]]) {
+    const r = await hook(event, extra, { env: { PHD_HOOK_BUDGET_MS: "1200" } });
+    assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""], event);
+    assert.ok(r.ms < 2500, `${event} gave up in time (${r.ms} ms)`);
+  }
+  fake.down = false;
+  // connection refused (nothing listening) is just as quiet
+  saveConfig({ url: "http://127.0.0.1:9" }, box.env);
+  const r = await hook("SessionStart", { source: "startup" });
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+});
+
+test("a 401, a 500, garbage on stdin, an unknown event, not signed in: still exit 0 and silent; PHD_DEBUG=1 explains without the token", async () => {
+  fake.failNext.push({ match: /briefing/, status: 500, body: { error: "boom" }, times: 1 });
+  assert.deepEqual(await hook("SessionStart", { source: "startup" }).then((r) => [r.code, r.stdout, r.stderr]), [0, "", ""]);
+  saveConfig({ token: "phd_dev_WRONGwrongWRONGwrong00000000" }, box.env);
+  assert.deepEqual(await hook("UserPromptSubmit", { prompt: "x" }).then((r) => [r.code, r.stdout, r.stderr]), [0, "", ""]);
+  const dbg = await hook("UserPromptSubmit", { prompt: "x" }, { env: { PHD_DEBUG: "1" } });
+  assert.equal(dbg.code, 0);
+  assert.equal(dbg.stdout, "");
+  assert.match(dbg.stderr, /401/);
+  assert.ok(!dbg.stderr.includes("WRONGwrong"), "the token is never printed, even in debug output");
+
+  const garbage = await runCli(["hook", "SessionStart"], { env: box.env, cwd: repo, input: "{not json" });
+  assert.deepEqual([garbage.code, garbage.stderr], [0, ""]);
+  assert.deepEqual(await hook("Notification", {}).then((r) => [r.code, r.stdout, r.stderr]), [0, "", ""]);
+  saveConfig({ token: null }, box.env);
+  assert.deepEqual(await hook("SessionStart", { source: "startup" }).then((r) => [r.code, r.stdout, r.stderr]), [0, "", ""]);
+});
+
+test("plugin + `phd setup` together: the unmarked (plugin) hook stands down, the marked one runs — one brief, one logged prompt", async () => {
+  installHooks(box.env, { cli: "/anywhere/cli.mjs" });
+  const input = JSON.stringify({ session_id: SESSION_A, transcript_path: transcript.file, cwd: repo, hook_event_name: "UserPromptSubmit", prompt: "once only" });
+  const env = { ...box.env, CLAUDE_PROJECT_DIR: repo };
+  const plugin = await runCli(["hook", "UserPromptSubmit"], { env, cwd: repo, input });
+  assert.deepEqual([plugin.code, plugin.stdout, plugin.stderr], [0, "", ""]);
+  const managed = await runCli(["hook", "UserPromptSubmit", "--phd-managed"], { env, cwd: repo, input });
+  assert.equal(JSON.parse(managed.stdout).hookSpecificOutput.hookEventName, "UserPromptSubmit");
+  assert.equal(fake.prompts.length, 1);
+});

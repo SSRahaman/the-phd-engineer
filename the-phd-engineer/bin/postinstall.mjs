@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 /**
- * Runs after `npm install`. If we're in a real terminal, launch the interactive
- * setup so the user connects a dashboard immediately (the "give your dashboard
- * URL" prompt). In a non-interactive context (CI, --ignore-scripts), just print
- * how to finish — never hang a headless install waiting for input.
+ * Runs after `npm install`: refreshes the bundled skill families when this machine has newer
+ * copies, then prints how to connect the machine. It never prompts (see the RULE below).
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -12,7 +10,6 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const cli = path.join(here, "cli.mjs");
 
 /*
   Refresh the bundled DevOps + Frappe skill families on install.
@@ -34,8 +31,22 @@ if (existsSync(path.join(homedir(), ".claude", "skills"))) {
   }
 }
 
-if (process.stdout.isTTY && process.stdin.isTTY && !process.env.CI) {
-  spawnSync(process.execPath, [cli, "setup"], { stdio: "inherit" });
-} else {
-  console.log("\n  the-phd-engineer installed. Finish connecting your dashboard with:\n    npx the-phd-engineer setup\n");
-}
+/*
+  >>> RULE: an install never prompts and never signs anything in. Connecting a machine is three
+  explicit commands the person runs when they are ready — an `npm install` in CI, in a Docker
+  build or with --ignore-scripts must behave exactly the same as one at a terminal.
+
+  >>> RESTRICTION: this package is private and NOT on the npm registry. Never print an
+  `npx <name> …` or `npm install -g <name>` line: it would fetch nothing — or somebody else's
+  package of that name. The fallback for "not on PATH" is the path of this very install.
+*/
+console.log(`
+  the-phd-engineer installed. Connect this machine to your dashboard:
+
+    phd login --url https://<your dashboard>     sign in (approve in a browser)
+    phd setup                                    install the skill, the hooks and the MCP server into Claude Code
+    phd link                                     in each project folder
+
+  Check with: phd doctor
+  (phd not on PATH? run the file directly: node "${path.join(here, "cli.mjs")}" …)
+`);

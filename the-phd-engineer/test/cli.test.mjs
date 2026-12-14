@@ -1,0 +1,222 @@
+/** The commands a person types, against the fake dashboard: login → link → index → git → sync → status → doctor → logout. */
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { createApi } from "../lib/api.mjs";
+import { normalizeUrl, readConfigFile } from "../lib/config.mjs";
+import { deviceLogin } from "../lib/login.mjs";
+import { detectFramework } from "../lib/project.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
+
+let fake;
+before(async () => { fake = await startFakeDashboard({ interval: 1, approveAfterPolls: 1 }); });
+after(async () => { await fake.close(); cleanup(); });
+
+const noSleep = (log) => async (ms) => { log.push(ms); };
+
+test("device-code login: honours interval, slow_down (+5 s) and authorization_pending; the token never appears in what is shown", async () => {
+  const slept = [], shown = [];
+  fake.interval = 5; fake.approveAfterPolls = 2; fake.slowDownOnce = true;
+  const r = await deviceLogin({ api: createApi({ url: fake.url }), onCode: (c) => shown.push(c), sleep: noSleep(slept) });
+  assert.match(r.token, /^phd_dev_/);
+  assert.equal(r.scope, "read write");
+  assert.deepEqual(shown, [{ userCode: "WXYZ-2345", uri: `${fake.url}/activate`, uriComplete: `${fake.url}/activate?code=WXYZ-2345`, expiresIn: 900 }]);
+  assert.deepEqual(slept, [5000, 10000, 10000], "5 s, then slow_down adds 5 s for every later poll (slow_down → pending → token)");
+  const start = fake.calls("/api/oauth/device/code")[0];
+  assert.equal(start.auth, null, "no bearer on the public endpoints");
+  assert.equal(start.body.scope, "read write");
+  const poll = fake.calls("/api/oauth/token")[0];
+  assert.match(poll.type, /x-www-form-urlencoded/);
+  assert.equal(poll.body.grant_type, "urn:ietf:params:oauth:grant-type:device_code");
+  fake.interval = 1; fake.approveAfterPolls = 1;
+});
+
+test("device-code login: access_denied and expired_token end with a clear message and the command to run", async () => {
+  for (const [status, re] of [["denied", /declined in the browser/], ["expired", /expired before it was approved/]]) {
+    const api = createApi({ url: fake.url });
+    await assert.rejects(deviceLogin({ api, onCode: () => { for (const f of fake.deviceFlow.values()) f.status = status; }, sleep: async () => {} }), (e) => re.test(e.message) && e.fix === "phd login");
+    fake.deviceFlow.clear();
+  }
+  // the code simply runs out
+  let t = 0;
+  await assert.rejects(deviceLogin({ api: createApi({ url: fake.url }), onCode: () => { fake.approveAfterPolls = 1e9; }, sleep: async (ms) => { t += ms; }, now: () => t }), /expired before it was approved/);
+  fake.approveAfterPolls = 1; fake.deviceFlow.clear();
+  assert.equal(normalizeUrl("localhost:4319/"), "http://localhost:4319");
+  assert.equal(normalizeUrl("https://u:p@x.example/base/?a=1"), "https://x.example/base");
+});
+
+test("login → link → index → git → sync → status → doctor → logout", async () => {
+  const box = sandbox();
+  const repo = makeRepo(path.join(box.root, "acme"), box.env, {
+    "Cargo.toml": `[package]\nname = "acme"\nversion = "0.4.0"\nedition = "2021"\n\n[features]\ndefault = []\nfast = []\n\n[dependencies]\ntokio = "1"\n`,
+    "src/main.rs": `mod engine;\nfn main() { crate::engine::run() }\n`,
+    "src/engine/mod.rs": `pub fn run() {}\n`,
+    "README.md": "# acme\n",
+  });
+  git(repo, box.env, "remote", "add", "origin", "https://ghp_SECRETinREMOTE12345@github.com/acme/acme.git");
+  const run = (args, opts = {}) => runCli(args, { env: box.env, cwd: repo, ...opts });
+  fake.reset();
+
+  // ── login (device code; approved after one poll) ──
+  let r = await run(["login", "--url", fake.url, "--no-browser", "--name", "Test laptop"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /activate\?code=WXYZ-2345/);
+  assert.match(r.stdout, /Signed in to http:\/\/127\.0\.0\.1:\d+ as Test Person/);
+  assert.match(r.stdout, /This device: Test laptop/);
+  const cfg = readConfigFile(box.env);
+  assert.match(cfg.token, /^phd_dev_/);
+  assert.match(cfg.deviceId, /^dev_[0-9a-f]{24}$/);
+  assert.equal(cfg.url, fake.url);
+  assert.ok(!(r.stdout + r.stderr).includes(cfg.token), "the token is never printed");
+  assert.equal(statSync(path.join(box.configDir, "config.json")).mode & 0o777, 0o600);
+  assert.deepEqual(Object.keys(cfg).sort(), ["deviceId", "deviceName", "token", "url"]);
+  const dev = fake.devices.get(cfg.deviceId);
+  assert.deepEqual([dev.name, dev.platform, dev.agentVersion], ["Test laptop", process.platform, "0.2.0"]);
+
+  // a token as an ARGUMENT is refused outright
+  r = await run(["login", "--token", "phd_dev_whatever"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /must never be a command-line argument/);
+
+  // ── link: nothing matches → non-interactive run says exactly what to type ──
+  r = await run(["link"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /phd link --project <ref>     one of: #proj1 Shop/);
+  assert.match(r.stderr, /phd link --create "acme"/);
+  const resolve = fake.calls("/api/agent/resolve")[0].body;
+  assert.deepEqual(resolve, { cwd: repo, deviceId: cfg.deviceId, remoteUrl: "https://github.com/acme/acme.git" });
+  assert.ok(!JSON.stringify(fake.requests).includes("ghp_SECRET"), "the credential in the remote never left the machine");
+
+  r = await run(["link", "--create", "Acme Engine"], { cwd: path.join(repo, "src", "engine") });   // from a sub-folder: the repo root is linked
+  assert.equal(r.code, 0, r.stderr);
+  const created = fake.projects.find((p) => p.name === "Acme Engine");
+  assert.deepEqual([created.framework, created.rootPath, created.repoUrl], ["rust", repo, "https://github.com/acme/acme.git"]);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(repo, ".phd.json"), "utf8")), { project: created.id, url: fake.url });
+  assert.deepEqual(fake.links.at(-1), { deviceId: cfg.deviceId, projectId: created.id, path: repo });
+  assert.match(readFileSync(path.join(repo, ".phd", "SOP.md"), "utf8"), /Standing operating procedure — Acme Engine/);
+  assert.match(readFileSync(path.join(repo, "CLAUDE.md"), "utf8"), /@\.phd\/SOP\.md/);
+
+  // linking again resolves through the device's own link; --project by ref also works
+  r = await run(["link"]);
+  assert.match(r.stdout, /already linked on this device/);
+  r = await run(["link", "--project", `#${created.ref}`]);
+  assert.equal(r.code, 0, r.stderr);
+  r = await run(["link", "--create", "Acme Engine"]);
+  assert.match(r.stderr, /already exists[\s\S]*phd link --project "Acme Engine"/);
+
+  // ── index (+ the Rust facet) ──
+  r = await run(["index"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Rust: 1 crate · edition 2021 · 1 dependencies/);
+  const sent = fake.index.get(created.id);
+  assert.deepEqual([sent.deviceId, sent.deviceName, sent.root], [cfg.deviceId, "Test laptop", repo]);
+  assert.ok(sent.index.techStack.some((t) => t.name === "Rust"));
+  assert.ok(sent.index.features.some((f) => f.name === "engine"));
+  const rust = fake.facets.get(`${created.id}:rust`);
+  assert.deepEqual(rust.data.crates[0], { name: "acme", version: "0.4.0", path: ".", kinds: ["bin"], edition: "2021", features: ["default", "fast"], uses: [], binaries: ["acme"] });
+  assert.equal(rust.deviceId, cfg.deviceId);
+
+  // ── git ──
+  writeFileSync(path.join(repo, "src", "main.rs"), "fn main() {}\n");
+  r = await run(["git"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /main.*\(no upstream\)/);
+  assert.match(r.stdout, /local state only \(no fetch/);
+  const snap = fake.git.get(created.id).at(-1);
+  assert.equal(snap.deviceId, cfg.deviceId);
+  const repoState = snap.repos[0];
+  assert.deepEqual([repoState.branch, repoState.remoteUrl, repoState.webUrl, repoState.dirty], ["main", "https://github.com/acme/acme.git", "https://github.com/acme/acme", true]);
+  assert.ok(repoState.changed.some((c) => c.path === "src/main.rs" && c.code === "M"));
+  assert.ok(!("fetchError" in repoState));
+
+  // ── sync ──
+  const t = writeTranscript(box.claudeDir, { cwd: repo, count: 5 });
+  writeTranscript(box.claudeDir, { cwd: path.join(box.root, "private-elsewhere"), sessionId: "ffffffff-0000-4000-8000-000000000009", count: 2 });
+  r = await run(["sync"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /1 session checked/);
+  assert.equal(fake.sessions.get(SESSION_A).raw, t.text);
+  assert.equal(fake.sessions.get(SESSION_A).projectId, created.id);
+  assert.equal(fake.sessions.size, 1, "a session from a folder that is not linked stays on the machine");
+  const files = fake.claudeFiles.get(cfg.deviceId);
+  assert.ok(files.some((f) => f.kind === "memory" && f.project === created.id && f.rel === "CLAUDE.md"));
+  r = await run(["sync", "--session", SESSION_A]);
+  assert.match(r.stdout, /up to date/);
+  r = await run(["sync", "--all", "--no-files"]);
+  assert.match(r.stdout, /1 session checked · 0 B uploaded/);
+
+  // ── status / doctor ──
+  r = await run(["status"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /signed in\s+yes — Test Person/);
+  assert.match(r.stdout, /this folder Acme Engine #proj2/);
+  assert.match(r.stdout, /sessions\s+1 on this machine, 1 fully uploaded/);
+  assert.ok(!r.stdout.includes(cfg.token));
+
+  r = await run(["doctor"], { env: { ...box.env, PATH: `/usr/bin${path.delimiter}/bin` } });
+  assert.match(r.stdout, /✓ the dashboard answers \(HTTP 200\)/);
+  assert.match(r.stdout, /✓ the token is valid \(device token; person@example\.invalid; read \+ write\)/);
+  assert.match(r.stdout, /✗ hooks missing in .*settings\.json: SessionStart, UserPromptSubmit, PreCompact, Stop, SessionEnd\n\s+fix: phd setup/);
+  assert.match(r.stdout, /✓ this folder is linked to project Acme Engine/);
+  assert.equal(r.code, 1, "problems → exit 1");
+  assert.ok(!r.stdout.includes(cfg.token));
+
+  // ── PHD_TOKEN / --token-stdin, a rejected token, logout ──
+  const other = sandbox();
+  r = await runCli(["login", "--url", fake.url, "--token-stdin"], { env: other.env, cwd: other.root, input: TEST_TOKEN + "\n" });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(readConfigFile(other.env).token, TEST_TOKEN);
+  r = await runCli(["login", "--url", fake.url], { env: { ...other.env, PHD_TOKEN: "phd_dev_NOTvalidNOTvalid00000000" }, cwd: other.root });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /that token was not accepted/);
+  assert.equal(readConfigFile(other.env).token, TEST_TOKEN, "a bad token does not replace a working sign-in");
+  assert.ok(!r.stderr.includes("NOTvalid"));
+
+  r = await run(["logout"]);
+  assert.match(r.stdout, /Signed out — the token was revoked/);
+  assert.equal(fake.tokens.has(cfg.token), false);
+  assert.equal(readConfigFile(box.env).token, undefined);
+  assert.equal(readConfigFile(box.env).deviceId, cfg.deviceId, "the device id survives a sign-out");
+  r = await run(["git"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /not signed in[\s\S]*phd login --url/);
+  r = await run(["frobnicate"]);
+  assert.match(r.stderr, /unknown command: frobnicate/);
+  r = await run(["sync", "--al"]);
+  assert.match(r.stderr, /unknown option --al/);
+  assert.ok(existsSync(path.join(repo, ".phd.json")));
+});
+
+test("a Frappe bench: link at the bench root, per-app git, the frappe facet, the project's app indexed", async () => {
+  const box = sandbox();
+  const bench = path.join(box.root, "bench");
+  writeTree(bench, { "Procfile": "web: bench serve\n", "sites/apps.txt": "frappe\nshop\n", "sites/shop.local/site_config.json": "{}" });
+  makeRepo(path.join(bench, "apps", "frappe"), box.env, { "frappe/__init__.py": `__version__ = "15.0.0"\n`, "frappe/hooks.py": "" });
+  git(path.join(bench, "apps", "frappe"), box.env, "remote", "add", "upstream", "https://github.com/frappe/frappe.git");
+  makeRepo(path.join(bench, "apps", "shop"), box.env, { "shop/__init__.py": `__version__ = "0.1.0"\n`, "shop/hooks.py": "", "shop/api/orders.py": "import frappe\n" });
+  const env = { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN };   // no `phd login` on this machine: the token comes from the environment
+  const run = (args, cwd = bench) => runCli(args, { env, cwd });
+
+  assert.equal(await detectFramework(bench), "frappe");
+  let r = await run(["link", "--create", "Shop bench"]);
+  assert.equal(r.code, 0, r.stderr);
+  const p = fake.projects.find((x) => x.name === "Shop bench");
+  assert.deepEqual([p.framework, p.benchPath, p.rootPath], ["frappe", bench, bench]);
+  assert.ok(existsSync(path.join(bench, ".phd.json")), "a bench is not a git repo — the link file sits at the bench root");
+  const deviceId = readConfigFile(box.env).deviceId;
+  assert.ok(fake.devices.has(deviceId), "the device registered itself without a login");
+
+  r = await run(["git"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(fake.git.get(p.id).at(-1).repos.map((g) => g.app), ["frappe", "shop"]);
+
+  r = await run(["index"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Frappe bench: 2 apps \(1 core, read-only\) · 1 sites · indexed app: shop/);
+  const facet = fake.facets.get(`${p.id}:frappe`).data;
+  assert.deepEqual(facet.apps.map((a) => [a.name, a.core, a.version]), [["frappe", true, "15.0.0"], ["shop", false, "0.1.0"]]);
+  assert.equal(fake.index.get(p.id).root, path.join(bench, "apps", "shop"), "the one app that is the team's own is what gets indexed");
+});

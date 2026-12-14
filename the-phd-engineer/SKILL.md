@@ -132,218 +132,85 @@ into one section and act on it?** If it only reads top-to-bottom as prose, refor
 
 ## Working through the dashboard — the resume-context discipline
 
-When a project is managed by **the-phd-engineer-project-dashboard** (its MCP tools are available), treat the dashboard as your durable memory. A session can close at any moment; the next one — maybe a different you — must be able to re-read what happened and pick up mid-thought. That only works if you write as you go.
+When a project is managed by **the-phd-engineer-project-dashboard** (its `phd_*` MCP tools are available), the dashboard is the single source of truth and your durable memory. A session can close at any moment; the next one — maybe on another machine, maybe a different you — must be able to re-read what happened and pick up mid-thought. That only works if you write as you go.
 
-- **Find your API key automatically — never paste one.** Mutating calls need `Authorization: Bearer <key>`. The MCP/CLI resolves the key + dashboard URL from the **first source that has them**: (1) the project's own **`tpe-api-key.json`** (`{ api_key, url }`, written into the project folder when the project is created, and git-ignored) — so working *inside* a project just picks up the right key; (2) `PHD_API_TOKEN` / `PHD_DASHBOARD_URL`; (3) `~/.the-phd-engineer/config.json`. Read the key from `tpe-api-key.json` in the project folder; it is git-ignored, so never commit it.
-- **Open cold with one call.** Before touching anything, call **`phd_project_context`** (`GET /api/projects/{id}/context`). One response gives you what's going on: the project's identity + AI/UI philosophy, the **SOP to read before editing**, the recent **session-stamped log**, cloud **memory**, open **tasks/issues**, the **boards** (columns + each card's shift count), the **roadmap**, and — crucially — **`humanFeedback`**: the UAT feedback / rework a person left for you. Read that first; it's what they want fixed.
-- **Log every small change, as you make it.** After each meaningful step call **`phd_log`** with *what you did and why* — not a summary at the end. This is the trail a future session follows. **Always pass your Claude `sessionId`** (find it from your session/transcript, e.g. the `…/<uuid>.jsonl` path) so every entry is attributable and a later session can trace one thread of work. Entries are rich text / any language.
-- **Log the USER'S REQUEST too — non-negotiable.** Before you act on an instruction, write
-  it to the log as **`actor: "you"`**. You are the only one who can: a prompt typed into
-  the CLI never reaches the dashboard, so if you don't record it the log shows work with
-  no reason for it, and the next session cannot tell whether that work was even the right
-  thing. Record the ask in the person's own words (trim only noise), one entry per
-  request, before the entry describing what you did about it. The log should read as an
-  alternating conversation — request, then work — with no gaps.
-- **Commit every small change too.** Mirror each logical step into a git commit (the code trail) the same way you mirror it into the log (the intent trail). Small, frequent, message-explains-why.
-- **Keep memory current for the non-derivable — non-negotiable, exactly like the log.** When you learn or decide something the code won't reveal on its own (a constraint, a carve-out, a why), write it to the project **memory** in the app (`phd_add_memory`) immediately — don't hold it in your head until the end, because the end may not come. Derivable facts stay in the code; memory holds what would otherwise be lost when the window closes. **Nothing is lost for good:** a memory that later proves wrong or stale can be pruned, and a removed one can be **revived** from the Memory tab — so record it now and correct it later, never withhold it. (This is the dashboard's cloud memory, separate from your own `~/.claude` file memory; both matter, but *this* one is what the next session on this project inherits.)
+**The dashboard is hosted. It never reads this machine.** Everything it knows about the code — the index, the git state, the Rust crates, the Frappe apps, your Claude Code sessions — was computed here by the device agent, **`phd`**, and pushed. Two consequences: what you see there is "as of the last push from a named device", and anything that has to *touch* the working tree (git, a dev server, a bench command) happens in your terminal, not through a dashboard tool.
 
-### Operate the bench THROUGH the dashboard — one diagnostic centre, with history
+- **You are already connected — never ask for, paste or print a token.** The person installed `phd` from their clone of the repository (the package is private — it is not on npm, so never suggest `npx` or `npm install -g <name>` for it), then ran `phd login` (browser approval), `phd setup` (this skill + hooks + the MCP server) and `phd link` (this folder ↔ a project, recorded in the committed `.phd.json`). The token lives in `~/.config/phd/config.json` and only `phd` reads it. If a tool answers "unauthorized", say so and ask them to run `phd login`; if the folder is not linked, `phd link`. `phd doctor` prints the exact fix for anything else.
+- **The tool list is the dashboard's, live.** `tools/list` is the authority — a tool you remember from an older version may be gone. Projects are addressed by id or `#proj7`, cards by id or `#card12`. `phd_guide` returns the current workflow notes.
 
-For a managed project, run **server and bench operations through the dashboard (UI / MCP / API), not ad-hoc in a terminal.** The dashboard is the single point of control for that bench directory, and routing everything through it is what gives you a durable, centralised record.
+### How the SOP reaches you — and what is still yours to do
 
-- **The dev server.** Control it with **`phd_serve`** (`action: start | restart | stop | free-start`) and MONITOR it with **`phd_serve_status`** — the latter returns the live status, held-port conflicts, and the **streamed `bench start` output**, so you can watch it boot, tail its logs, or read a boot failure (e.g. a Python import error). `free-start` kills whatever holds the bench's redis ports (13000/11000) then starts fresh — use it when the status is `conflict`. One supervised server per project; `stop` actually frees the port.
-- **Bench commands** — `bench update [--apps … --reset]`, the bench-CLI self-update, `migrate`, `build`, `clear-cache`, `backup`, `restore`, `install-app`, `bench init` bootstrap — all have a **gated action** in the Frappe / Git tabs (the server builds the argv from a `kind` + options; you never pass a raw command string). Each **previews the exact command first**, needs an explicit confirm for the real run, and streams its output. Kick them off there and **monitor with `phd_run_status`** (status, phase, step, streamed lines).
-- **A held port** (a dev server won't start because something's already on its port): **`phd_list_ports`** shows every listener classified system-vs-user-hosted; **`phd_kill_port`** frees one — but only a port the **user hosts**; it REFUSES any system/DB/OS port (enforced server-side), so you can't take down MariaDB or the machine. List first, confirm it's theirs, then free it.
-- **Why through the dashboard, not the terminal:** it keeps a **history** (the command job + its streamed output + the working log), it **gates** destructive/irreversible actions behind a human confirm, and it centralises **diagnostics** — a failed boot, a port conflict, a dirty-app abort, a version-mismatch restore — in one place tied to *this* bench directory. Running commands loose in a shell scatters that record and bypasses the gates, so the next session (and the user) can't see what happened or why. Terminal use is the fallback when the dashboard genuinely can't do it — and if you must, log what you ran.
+The project's SOP (its read-before-touching-code checklist) is **pushed into your context**; you do not have to remember to fetch it:
 
-### The lane discipline — non-negotiable
+1. **`CLAUDE.md` imports `.phd/SOP.md`** — written by `phd` from the dashboard, in context for the whole session, on every machine that has the repo. Never edit `.phd/SOP.md` or the marked `phd` block in `CLAUDE.md`; change the SOP in the dashboard (`phd_add_sop` / `phd_update_sop`).
+2. **At session start — including after a resume and after every compaction** — a hook injects the standing brief: the SOP in full, what the person is waiting on, open cards, memory.
+3. **On every prompt** a hook re-injects a short digest: the SOP as one-liners plus anything the person wrote on a card since your last prompt. It starts with `[PhD Engineer]`.
 
-**Every** piece of work — a feature, a fix, a script, a refactor, a chore — moves through
-the board's lanes, and you move it. No silent work: if it isn't on the board, from the
-outside it never happened and nobody can see what you're doing or verify it afterwards.
+Follow every step, every time; the digest is a reminder, not the full text. **What the hooks cannot do is still yours:**
 
-Each project has **exactly one board, created automatically with it** — don't make a new
-one; find it with `phd_list_boards` / `phd_get_board`. Every card carries its own
-timestamped history — **created, edited, moved, feedback** — so add/edit/shift are all
-recorded for you; your job is to keep the lane and the `note` (why) honest. Dates render
-in the house format, `12-Jan-2026 12:00 am`.
+- **The request.** The prompt hook logs what the person typed, verbatim. You are still responsible for the log reading *request → work*: if a prompt arrives with **no** `[PhD Engineer]` digest, the hook did not run — log the ask yourself (`phd_log`, `actor: "you"`, their words). Do the same for a request that reached you another way (a card comment, a refinement mid-conversation).
+- **The work.** After each meaningful step, `phd_log` *what you did and why*, with your Claude `sessionId` (the `<uuid>` of your transcript) so one thread of work can be traced. Not a summary at the end — the end may not come.
+- **Memory.** When you learn or decide something the code will not reveal (a constraint, a carve-out, a why), `phd_add_memory` immediately. A wrong one can be removed (`phd_delete_memory`) and a removed one revived (`phd_revive_memory`), so record now and correct later. This is the project's shared memory — separate from your own `~/.claude` memory files.
+- **The card.** Nobody moves it for you (next section).
+- **Commits.** Mirror each logical step into a small git commit, message explains why.
 
-**On a Frappe bench, every card also names its APP** (`appRef`). One board serves the whole
-bench, so a card that doesn't say which app it belongs to leaves the next session guessing
-which `apps/<app>` to open — and the app is what decides the path, the SOP, the connections
-and whether the code is read-only. Pass `app` to `phd_add_card`; `phd_get_board` returns
-`appRef` on every card and on every mirrored task/bug. If you meet a card with no app, set it
-before you start: `PATCH /api/cards/{id}` with `{ "app": "<name>" }`. Never file a card against
-a `frappeApps.core` app — those are read-only.
+**Open cold with one call:** `phd_project_context` (identity, philosophy, SOP, recent log, memory, the board, roadmap, and the feedback a person left for you) or `phd_briefing` for the same brief the hook injects. To continue work started elsewhere, `phd_list_sessions` / `phd_get_session` read the transcript another device synced.
 
-The same is true of a **task, bug or improvement**: raise it with `app` (`phd_raise_item`), and
-re-file a wrong one with **`phd_set_item_app`** — an item inherits whatever app scope was showing
-when it was raised, so a wrong one is easy to create. Note the asymmetry you must not trip on:
-`phd_list_items` with no `app` returns ONLY the bench's own items, never every app's; the BOARD is
-the one place that shows them all at once, each carrying its `appRef`. Off a Frappe bench there is
-nothing to file — a card is tagged with its project's own name automatically.
+### Cards are the only unit of work — the lane discipline (non-negotiable)
 
-**A board always arrives whole.** `phd_get_board`, `phd_project_context` and `phd_list_boards` all
-return the mirrored **`items`** (the project's open tasks/bugs/improvements) beside the cards, and
-**`counts`** — the per-lane totals that ALREADY include them. Read `counts`; never add cards and
-items up yourself, and never conclude "the board is empty" from `cards` alone.
+There are no separate "tasks", "issues" or "items" any more. **Every** piece of work — a feature, a fix, a script, a refactor, a chore — is a **card** on the project's one board, tagged `kind: "task"` or `kind: "bug"`, and you move it. No silent work: if it is not on the board, from the outside it never happened.
 
-**A task or bug MOVES through the lanes exactly like a card.** Each one carries the `columnId` of
-the lane it is in and starts in *To do*. When you pick a bug up, **`phd_move_item` it to "Working
-on it"**, then Testing, then UAT — the same discipline, for the same reason: a board that shows
-nothing moving is a board nobody can trust. The lane is independent of `status`: moving it does not
-close it, and closing it takes it off the board from wherever it sits. On a bench `summary.openTasks`/`openIssues` count every app, so they agree with what
-the board shows, while `tasks`/`issues` stay scoped to the `app` you asked for.
+| | |
+|---|---|
+| find the board / a card | `phd_get_board` (lanes, cards, per-lane counts) · `phd_get_card` · `phd_card_history` |
+| create | `phd_add_card` — title = the outcome, `kind`, a real description, `app` on a Frappe bench |
+| edit | `phd_update_card` (title, description, kind, app…) |
+| move | `phd_move_card { card, lane, note }` — `lane` is a lane title or id; `note` says why |
+| read what the person said | `phd_card_feedback`, and the `feedback` in the brief / digest |
 
 Before you touch anything:
 
-1. **Create the card in "Working on it"** (`phd_add_card`, then `phd_move_card`) — or move
-   the existing card there. Do this **first**, before the first edit. The card names the
-   outcome, not the activity ("Checkout API returns 409 on duplicate order", not "fix
-   bug") — and on a Frappe bench it names the **app** the work is in (`app`).
-2. **Work**, logging each meaningful step with `phd_log` (+ your `sessionId`) and
-   committing as you go.
-3. **When the code is done → move to "Testing"** and actually test it: build, run, and
-   exercise the behaviour. Record in the log *what you ran and what you saw* — a claim of
-   "tested" with no evidence is worse than no claim.
-4. **When your testing passes → move to "UAT"** and say plainly what the human should
-   check and how. UAT is **theirs**, not yours: never move a card to Done on your own
-   say-so. They accept it, or leave feedback and it comes back to you.
+1. **Put the card in "Working on it"** — create it (`phd_add_card`) or move the existing one (`phd_move_card`) — **before the first edit**. The title names the outcome ("Checkout API returns 409 on a duplicate order"), not the activity ("fix bug").
+2. **Work**, logging each meaningful step and committing as you go.
+3. **Code done → "Testing"**, and actually test: build, run, exercise the behaviour. Log *what you ran and what you saw* — "tested" with no evidence is worse than no claim.
+4. **Your testing passes → "UAT"**, with a short **how to check this** in the note: where to look, what to do, what they should see, and anything you could not verify from your side.
+5. **Never move a card to Done.** UAT is the person's. They accept it, or leave feedback and it comes back to you.
 
-**Testing is a state you pass THROUGH, never park in.** If your own testing passed, move
-the card to **UAT in the same session** — a card left in Testing is invisible to the
-person who has to accept it, so from their side the work simply never arrived and they
-can't act on anything. Finishing a session with tested work still sitting in Testing is a
-failure of the process, not a tidy pause.
+Rules that keep the board honest:
 
-Every card you move into UAT carries a short **"how to check this"**: where to look, what
-to do, and what they should see. If part of it can't be verified from your side (a real
-mouse gesture, an OS dialog, a device), say so plainly — that's the most valuable line in
-the note, because it tells them exactly where their attention is actually needed.
+- **One card in "Working on it" at a time — per board.** Everything else waits in To do. A lane full of cards hides which thing is actually moving.
+- **Testing is a state you pass through, never park in.** Tested work goes to UAT in the same session; if it failed, it goes back to "Working on it" with a log entry saying why. Never skip a lane.
+- **Never leave a card in "Working on it" that you are not working on.** If you stopped, move it back to To do and say why.
+- **Microtasks.** A card is ONE shippable outcome, small enough to finish and hand over in a session. "And also" in a title means two cards — split before you start.
+- **A real description:** *what* (the outcome, in the user's terms) · *why* (the problem or report) · *how you'll know it's right* (the acceptance check, written first) · what it deliberately excludes.
+- **Rework from feedback** goes back to "Working on it" with a log entry quoting what they asked for. Read feedback FIRST when you open cold.
+- **Bugs get double care** (`kind: "bug"`): reproduce, fix the cause, verify — never a quick patch.
+- **On a Frappe bench every card names its app** (`app`). One board serves the whole bench; the app decides the path, the SOP and whether the code is read-only.
+- **Don't wait — clear the backlog.** Once work is authorised, go card by card through To do → UAT without asking between cards. New requests become cards and join the queue.
+- **Destructive or irreversible steps still gate**: a site restore, a framework update, restarting someone's running server, a push to a shared branch, deleting real data. Build it, verify the safe paths, and leave the destructive step to the person — say so in the UAT note.
 
-**ONE card in "Working on it" at a time — per BOARD, not per app.** You cannot genuinely
-work on four things at once, and a lane full of cards reads as progress that isn't
-happening — it hides which thing is actually moving and makes the board useless to everyone
-else. A bench's apps share one board, so working two apps at once still breaks the rule.
-Everything else waits in **To do**. Before you claim anything new, the previous card must have left the
-lane (to Testing/UAT, or back to To do if you stopped).
+The test: **could someone watch only the board and know what you are doing, what has been verified, and what is waiting on them?** And: **if this session ended right now, could the next one reconstruct your intent from the log, memory and commits alone?**
 
-**Break work into microtasks.** A card is ONE shippable outcome, small enough to finish
-and hand over within a session. If you find yourself writing "and also" in a title, or
-the work spans several areas, split it — a queue of small finished cards is worth far
-more than one big card that's been "in progress" for hours. Split it BEFORE starting, so
-the queue shows the real shape of the work.
+### Git, servers and bench commands run in YOUR terminal
 
-**Every card carries a real description**, formatted, not a bare title:
-- **What** — the outcome in one line, in the user's terms, not the activity.
-- **Why** — the problem it solves, or the report it came from.
-- **How you'll know it's right** — the acceptance check, written before the work.
-- Anything the reviewer will need: the file/area, the risk, what it deliberately excludes.
+The dashboard no longer runs anything on a machine: there are no tools to fetch, pull, push, check out, start a dev server, run a bench command, list or free a port, or read a file from disk.
 
-A title alone forces everyone to reconstruct your intent; a good description is what lets
-someone else pick the card up, review it, or judge whether it's still worth doing.
+- **Git:** `git fetch` / `pull` / `commit` / `push` in the terminal, with the person's own credentials. Then make the dashboard current: `phd git` (or the local tool **`phd_git_sync`**; add `--fetch` / `fetch: true` only when "behind" must be fresh). `phd_git_status` shows the last snapshot each device sent. **Pull requests** are the exception — they are forge API calls, so `phd_git_prs`, `phd_git_create_pr` and `phd_git_merge_pr` work from anywhere; merging is the person's call.
+- **Dev servers, `bench` commands, ports:** run them yourself, and **log what you ran and what happened** (`phd_log`) — that log entry is now the only history of it. The gating rule above applies to anything destructive.
+- **The code index:** after adding or moving folders, `phd index` (or the local tool **`phd_index_project`**). It also sends the **Rust** facet (workspace, crates, features, binaries, dependencies — read from `Cargo.toml`, no `cargo` needed) and the **Frappe** facet (apps, versions, branches, sites).
+- **Sessions:** hooks upload your transcript after every turn; `phd sync` (or **`phd_sync_session`**) does it on demand.
+- **Continuing on another machine:** in the same project's folder there, the person runs **`phd pull`** (`--list` to choose; alias `phd resume`) and then the `claude --resume <id>` line it prints. It never overwrites local work — a diverged local copy is refused unless `--force`, which keeps it as a `.bak-<timestamp>` file. **If you were resumed that way, the transcript above you is the other machine's, verbatim: every path in it is that machine's.** Re-check where things are on *this* disk (`pwd`, `git status`) before you trust a path from earlier in the conversation.
 
-Rules that keep this honest:
-
-- **Never skip a lane.** Going straight to Testing or UAT hides whether the work was
-  actually exercised.
-- **Never leave a session with tested work in Testing.** Push it to UAT with the check
-  note, or move it back to *Working on it* if it isn't really done. Those are the only
-  two honest options.
-- **Never leave a card in "Working on it" that you aren't working on.** If you stopped,
-  move it back to To do and say why. A stale card in that lane is a lie about the state
-  of the project.
-- **If it fails in Testing, move it back to "Working on it"** and log why. A card that
-  sits in Testing while you fix things misrepresents its state.
-- **One card per shippable outcome.** If a task grows a second deliverable, raise a
-  second card rather than quietly widening the first.
-- **Rework from UAT feedback** (`humanFeedback` in `phd_project_context`) goes back to
-  "Working on it" with a log entry saying what they asked for — read it FIRST when you
-  open cold.
-- **A card's shift count is a signal, not a score.** Many shifts means the work was
-  under-specified or under-tested; say so in the log rather than hiding it.
-- **Don't wait — clear the whole backlog (user directive, non-negotiable).** Once work is
-  authorized, do not stop to ask permission between cards: work through **every** To-do,
-  task and bug, test each, and drag it to UAT — keep going until nothing is left waiting on
-  you. New requests that arrive mid-stream become cards and join the queue; you keep moving.
-  **Bugs get double focus:** treat a bug card with extra care and verification, never a
-  quick patch. The only reason to pause is a genuinely destructive or irreversible action
-  (see below) that needs the human's explicit go-ahead.
-- **Destructive/irreversible actions still gate.** Clearing the backlog autonomously does
-  NOT extend to actions that can lose the human's data or change the outside world — a site
-  **restore**, a framework/app **update**, **stop/restart** of a running server, a **push**
-  to a remote, deleting real data. Build the feature, but put the destructive step behind an
-  explicit confirmation, and never fire it against the human's real environment while merely
-  "testing" — verify the safe (read-only) paths and say in the UAT note that the destructive
-  step is theirs to trigger.
-
-The test: **could someone watch only the board and know exactly what you're doing, what's
-been verified, and what's waiting on them?** If not, the board isn't being kept.
-
-The test: **if this session ended right now, could the next one reconstruct your intent from the log, memory, and commits alone?** If not, you haven't written enough yet.
+Those three `phd_*` tools are *local* — they run on this machine through the `phd mcp` proxy and are absent when Claude Code talks to the dashboard directly over HTTP; use the `phd` commands then.
 
 ## Native Frappe & connected-project awareness
 
-The dashboard understands Frappe projects and how projects relate — read this before working in one.
-
-- **ALWAYS load the project context first — it carries the SOP + restrictions.** Before doing any
-  work on a project, and again whenever you may have lost it (a context compaction, a cold resume),
-  call **`phd_project_context`**. It returns, in one call: the **`sop`** (the read-before-touching-code
-  checklist), the **`workPrompt`** (§1 standing instructions to run *before* work + §3 what "done"
-  means), and — for a Frappe bench — the **`frappeApps`** restrictions. Never assume you remember a
-  project's rules; re-fetch them. For a Frappe bench, pass **`app`** to scope the SOP + workPrompt to
-  the app you're working on (each app keeps its own) and to learn whether *that* app is read-only.
-  The **board** is not scoped by that argument — it is one board for the whole bench — so read each
-  card's own **`appRef`** to know which app its work is in.
-- **A Frappe project's folder is the BENCH, not the code.** `rootPath` points at the bench —
-  supporting infra to run `bench` commands and host apps (`apps/`, `sites/`, `env/`,
-  `node_modules`). The **actual project is one app** under `apps/`, named by
-  **`project.frappeApp`**. The real git repo is **`<bench>/apps/<frappeApp>`** (a bench root
-  is not a repo; each app is). The dashboard resolves this everywhere via `codeRoot(project)`,
-  so **git status/log/PRs and reindexing already run inside the app** — when you reason about
-  "the repo" or "the tree", it's the app, not the bench.
-- **Default Frappe apps are READ-ONLY — explore, never edit.** The framework and every official
-  Frappe-org app that ships with a bench (`frappe`, `erpnext`, `hrms`, `payments`, `builder`, `crm`,
-  `drive`, `offsite_backups`, `india_payroll`, …) is ecosystem code. **Read and explore them to
-  understand the platform, but never modify them, and never set one as the project.** Only the
-  user's own app(s) (e.g. `yoddha`, `chaizup_toc`) are yours to change.
-  - **Detect it by the git remote, not the name.** An app is a Frappe default if its git remote is
-    under the **Frappe org** (`github.com/frappe/*`) — read on-disk from each app's `.git/config` —
-    OR it's a known core name. Do NOT judge from the name alone (that's how `offsite_backups`
-    got mistaken for an editable app). `phd_project_context` resolves this for you: **`frappeApps.core`**
-    = the read-only apps, **`frappeApps.owned`** = the editable ones, **`frappeApps.rule`** = the rule,
-    and (with `?app=`) **`frappeApps.activeAppReadOnly`**. The Frappe tab shows the same, and the app
-    picker won't let a read-only app be set as the project.
-- **Connected projects = shared-service context for you, with REAL PATHS.** A project can be
-  connected to others that form one product and share services — a Frappe backend + a React-Native
-  app + a Node.js cloud service. Two mechanisms feed this and you read them as one list:
-  - **Project groups** — whole project ↔ whole project, any framework. `phd_project_context`
-    returns **`group`** = `{ name, description, role, siblings[] }`.
-  - **App-wise connections** — *Frappe benches only*: **one app** of the bench ↔ another project.
-    A bench is a container of independent apps, so a single group membership can't say different
-    things about two apps. `phd_connections` (`GET /api/projects/{id}/connections?app=`) lists them,
-    `phd_connect_app` creates one.
-
-  Both arrive already resolved in **`context.connected[]`**, each entry carrying the far end's
-  **`path`** — the actual folder on this machine (a Frappe end resolves to `<bench>/apps/<app>`,
-  the code and its git repo, never the bench root).
-
-  **What you do with it:** before changing anything that crosses the boundary — a shared API shape,
-  a payload, a database column, an event name, a config key — **open the connected path and read
-  it**. If a change here needs a matching change there, **say so**: name the connected project, the
-  file, and what breaks without it. **Do not edit a connected project unasked** — propose it and let
-  the human decide.
-
-- **The MISSION rides along with the work — you never have to remember to fetch it.**
-  `phd_move_card` (moving a card into "Working on it") and fetching a task both return a
-  **`briefing`**: the project's **SOP**, the **connected projects with their paths**, and **§1/§3**
-  of the standing prompt, composed live. `phd_briefing` (`GET /api/projects/{id}/briefing`, `?app=`
-  to scope to a bench app, `?format=md` for the paste-ready form) gives you the same thing on
-  demand. Read it — it is the standing method for the work you just claimed, and it is current as
-  of this second, not as of whenever someone last edited a prompt.
-
-  The same block is appended to **every copy** of a prompt or SOP a human makes, so what they paste
-  into you already carries the connected paths.
+- **A Frappe project's folder is the BENCH, not the code.** The bench (`apps/`, `sites/`, `env/`) is supporting infrastructure; the project is **one app** under `apps/`, named by `project.frappeApp`. A bench root is not a git repository — each app is — so `phd git` reports one repository per app and `phd index` indexes the project's app.
+- **Default Frappe apps are READ-ONLY — explore, never edit.** The framework and every official Frappe-org app (`frappe`, `erpnext`, `hrms`, `payments`, `builder`, `crm`, `drive`, `offsite_backups`, …) is ecosystem code: read it to understand the platform, never modify it, never file a card against it. **It is decided by the git remote, not the name** — an app whose remote is under `github.com/frappe/*` is a Frappe default even under another folder name. The device agent works this out on disk and sends it as `core: true` in the Frappe facet; `phd_project_context` (pass `app` on a bench) tells you whether the app you are in is read-only.
+- **Each app keeps its own SOP and memory.** On a bench pass `app` to `phd_project_context` / `phd_briefing`; the hooks do it for you when the session runs inside `apps/<app>`. The board is one for the whole bench — read each card's app.
+- **Connected projects are shared-service context.** Projects that form one product (a Frappe backend + a mobile app + a cloud service) are connected, whole-project (groups) or app-wise on a bench (`phd_connections`, `phd_connect_app`). Before changing anything that crosses the boundary — an API shape, a payload, a column, an event name, a config key — find the other side and read it; a connected project may be checked out on this machine (ask, or look for its `.phd.json`) or only on another device. If a change here needs a matching change there, **say so**: name the project, the file, and what breaks without it. **Do not edit a connected project unasked.**
+- **Cloud and product notes** the team keeps (when they use a product, when they avoid it) are read live: `phd_resources` / `phd_resource_doc`. They win over a generic skill's advice.
 
 ## Companion skills — consult the stack expert
 

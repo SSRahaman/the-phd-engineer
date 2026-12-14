@@ -1,0 +1,99 @@
+/**
+ * `phd setup` — the three things that wire this package into Claude Code on a machine:
+ *   1. the skill itself, copied to `~/.claude/skills/the-phd-engineer` (so Claude loads SKILL.md,
+ *      and so the hooks have a STABLE path to call that survives an npm cache clean);
+ *   2. the hooks, merged into `~/.claude/settings.json` (lib/settings.mjs);
+ *   3. the MCP server registration with the `claude` CLI.
+ *
+ * >>> RESTRICTION (the token and `claude mcp add`): a command line is visible to every local user
+ * through `ps`. So the HTTP registration is handed to `claude mcp add-json … -` as JSON on STDIN —
+ * the token is never an argument. If that cannot be done (no `claude` on PATH, or Claude Code
+ * refuses stdin because the command runs INSIDE a session), the manual step is printed WITHOUT the
+ * token, and the stdio form — which needs no token at all — is offered first.
+ */
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import path from "node:path";
+import { readJsonFile } from "./config.mjs";
+import { claudeJsonFile, installedSkillDir, PACKAGE_ROOT } from "./paths.mjs";
+
+/* Not part of the installed skill: version control, dependencies, the test-suite, editor droppings. */
+const SKIP = new Set([".git", "node_modules", "test", ".DS_Store", ".next", "coverage"]);
+
+function copyTree(from, to) {
+  let copied = 0;
+  mkdirSync(to, { recursive: true });
+  for (const e of readdirSync(from, { withFileTypes: true })) {
+    if (SKIP.has(e.name) || e.name.startsWith("._")) continue;
+    const s = path.join(from, e.name), d = path.join(to, e.name);
+    if (e.isDirectory()) { copied += copyTree(s, d); continue; }
+    if (!e.isFile()) continue;
+    // unchanged files are skipped, so re-running setup after an upgrade copies only what moved
+    try { const a = statSync(s), b = statSync(d); if (a.size === b.size && Math.abs(a.mtimeMs - b.mtimeMs) < 2) continue; } catch { /* not there yet */ }
+    copyFileSync(s, d);
+    copied++;
+  }
+  return copied;
+}
+
+/** Copy this package to the skills folder. → `{ dest, copied, inPlace }` */
+export function installSkill(env) {
+  const dest = installedSkillDir(env);
+  const real = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
+  if (real(dest) === real(PACKAGE_ROOT)) return { dest, copied: 0, inPlace: true };   // already running from there (a git clone into skills/)
+  return { dest, copied: copyTree(PACKAGE_ROOT, dest), inPlace: false };
+}
+
+export function findOnPath(name, env = process.env) {
+  const exts = process.platform === "win32" ? [".cmd", ".exe", ".bat", ""] : [""];
+  for (const dir of String(env.PATH ?? "").split(path.delimiter).filter(Boolean)) {
+    for (const ext of exts) { const f = path.join(dir, name + ext); try { if (statSync(f).isFile()) return f; } catch { /* next */ } }
+  }
+  return null;
+}
+
+/** What `claude mcp add-json` is given. `stdio` keeps the token out of Claude Code's config entirely. */
+export function mcpServerConfig({ cfg, cli, stdio }) {
+  if (stdio) return { type: "stdio", command: process.execPath, args: [cli, "mcp"] };
+  return { type: "http", url: `${cfg.url}/api/mcp`, headers: { Authorization: `Bearer ${cfg.token}` } };
+}
+
+/** The steps to print when the registration could not be done for the user. NEVER contains the token. */
+export function manualMcpSteps({ cfg, cli }) {
+  return [
+    `claude mcp add --scope user phd -- ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} mcp`,
+    `   (recommended: the stdio proxy reads this machine's token from its own config file — nothing to paste)`,
+    `or, to connect Claude Code straight to the dashboard over HTTP:`,
+    `claude mcp add --scope user --transport http phd ${cfg.url || "https://<your dashboard>"}/api/mcp --header "Authorization: Bearer <token>"`,
+    `   (<token>: create one in the dashboard under Access — phd never prints the one it holds)`,
+  ];
+}
+
+export function mcpRegistered(env) {
+  const server = readJsonFile(claudeJsonFile(env))?.mcpServers?.phd;
+  return server && typeof server === "object" ? { type: server.type ?? (server.command ? "stdio" : "http"), url: server.url ?? null } : null;
+}
+
+/**
+ * Register the `phd` MCP server at user scope. → `{ ok, how, reason? }`
+ * The JSON (which holds the token in the HTTP form) goes to the child's STDIN; its output is not echoed.
+ */
+export function registerMcp({ env, cfg, cli, stdio = false }) {
+  const claude = findOnPath("claude", env);
+  if (!claude) return { ok: false, reason: "the `claude` command is not on PATH" };
+  const run = (args, input) => spawnSync(claude, args, { env, input, encoding: "utf8", timeout: 60_000, windowsHide: true, shell: process.platform === "win32" });
+  run(["mcp", "remove", "phd", "-s", "user"]);                       // replace, do not duplicate; failing is fine
+  const r = run(["mcp", "add-json", "-s", "user", "phd", "-"], JSON.stringify(mcpServerConfig({ cfg, cli, stdio })));
+  const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  const now = mcpRegistered(env);
+  // believe the result, not the exit code: the entry must be there AND be the one just asked for
+  if (r.status === 0 && now && (stdio ? now.type === "stdio" : now.url === `${cfg.url}/api/mcp`)) return { ok: true, how: stdio ? "stdio" : "http" };
+  const inside = /refused inside a Claude Code session/i.test(out);
+  return { ok: false, reason: inside ? "Claude Code does not accept this from inside a session — run `phd setup` in a normal terminal" : r.error ? `could not run claude (${r.error.code ?? "error"})` : "`claude mcp add-json` did not register the server" };
+}
+
+export function unregisterMcp({ env }) {
+  const claude = findOnPath("claude", env);
+  if (!claude || !mcpRegistered(env)) return false;
+  return spawnSync(claude, ["mcp", "remove", "phd", "-s", "user"], { env, encoding: "utf8", timeout: 60_000, windowsHide: true, shell: process.platform === "win32" }).status === 0;
+}

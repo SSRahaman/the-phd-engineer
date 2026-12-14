@@ -1,0 +1,172 @@
+# the-phd-engineer
+
+Two things in one package:
+
+1. **A Claude skill** (`SKILL.md`) — a perfectionist senior engineer's working protocol plus a
+   page-cited reference shelf (*Clean Code*, *The Pragmatic Programmer*, and bundled stack skills).
+2. **`phd`, the device agent** for [the-phd-engineer-project-dashboard] — the piece that runs on
+   *your* machine. The dashboard is hosted and never reads your disk; `phd` computes what it needs
+   to know (code index, git state, Rust crates, Frappe apps, Claude Code sessions) and pushes it,
+   and it wires Claude Code up so the project's SOP is always in context.
+
+Plain Node (ESM), **zero dependencies**, Node ≥ 18.
+
+## Install → sign in → wire up → link
+
+This package is **private — it is not published to npm**. Install it from a clone of your own
+copy of the repository (an `npm install -g <name>` or `npx <name>` would fetch nothing, or
+somebody else's package of that name):
+
+```sh
+git clone <your copy of this repository>
+npm install -g ./the-phd-engineer/the-phd-engineer     # the folder that holds this package.json
+
+phd login --url https://<your dashboard>   # prints a code + link; approve in any browser
+phd setup                                  # skill + hooks + MCP server into Claude Code (once per machine)
+cd ~/code/my-project && phd link           # this folder ↔ a dashboard project (writes .phd.json — commit it)
+```
+
+`phd` not on PATH? Run the file directly: `node <path>/bin/cli.mjs …` (for example
+`node ./the-phd-engineer/the-phd-engineer/bin/cli.mjs doctor`).
+
+Then just work in Claude Code. Useful by hand:
+
+| command | does |
+|---|---|
+| `phd status` | who am I, which project is this folder, when things last synced |
+| `phd doctor` | checks URL, token, hooks, MCP, Node — prints the exact fix for each problem |
+| `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets) |
+| `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
+| `phd sync [--all] [--session <id>]` | upload Claude Code transcripts (incremental) + the `.claude` files report |
+| `phd pull [<session id>] [--list] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
+| `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link |
+| `phd setup --remove` | take out exactly what `setup` added |
+| `phd logout` | forget and revoke this machine's token |
+
+A token is **never** a command-line argument. Besides the browser flow: `PHD_TOKEN=… phd login`,
+or `phd login --token-stdin < file`. `PHD_URL` / `PHD_TOKEN` in the environment override the config
+(for CI and containers).
+
+## Continue a session on another machine — `phd pull`
+
+You worked on machine A; now you sit at machine B, in the same project's folder (signed in, linked):
+
+```sh
+phd pull --list          # the project's synced sessions: name, device, when, size, id
+phd pull                 # the most recently active one (it says which)      — or: phd pull <session id>
+claude --resume <id>     # the exact line `phd pull` prints; run it in this folder
+```
+
+The transcript is written where Claude Code looks for it —
+`~/.claude/projects/<this folder, encoded>/<id>.jsonl` (0600) — and the sync offset is set to its
+size, so the next upload from this machine sends only what is new.
+
+**Local work is never lost.** If this machine already has that session's file:
+
+| the local file is… | `phd pull` does |
+|---|---|
+| identical | nothing — "already up to date" |
+| a byte prefix of the dashboard's copy | replaces it with the longer copy |
+| longer, and starts with the dashboard's copy | nothing — this machine is ahead; run `phd sync` |
+| anything else (the two diverged) | refuses. `--force` takes the dashboard's copy and first keeps yours as `<id>.jsonl.bak-<timestamp>` |
+
+**The transcript is machine A's, byte for byte.** Every path recorded in it — the working
+directory, files read, commands run — is a path on *that* machine; nothing is rewritten (the
+bytes must stay identical to the dashboard's copy for incremental upload to keep working). Expect
+Claude to refer to folders that do not exist here until it has looked around. Sub-agent
+transcripts and anything else Claude Code keeps beside the `.jsonl` are not synced, so they do
+not come along.
+
+## What each hook does
+
+`phd setup` adds five hooks to `~/.claude/settings.json` (marked `--phd-managed`). Each runs
+`phd hook <Event>` with Claude Code's JSON on stdin.
+
+| event | what it does | prints |
+|---|---|---|
+| **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}` |
+| **UserPromptSubmit** | `POST /api/agent/prompt` — the dashboard logs what you asked; the reply is the SOP digest (≤ 900 chars) + anything new you wrote on a card. | same shape, `hookEventName: "UserPromptSubmit"` |
+| **PreCompact** | uploads the transcript before it is compacted | nothing (stdout would become compaction instructions) |
+| **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project); `.claude` files report (at most every 10 min) | nothing |
+| **SessionEnd** | detached: final upload with `event: "end"` | nothing |
+
+**A hook never blocks or breaks Claude Code:** ~4 s budget, every request has a timeout, every
+failure is swallowed (exit 0, silent unless `PHD_DEBUG=1`), slow work runs in a detached process,
+and a folder that is not linked is a no-op.
+
+Hook input/output was checked against Claude Code 2.1 **on paper** (the hooks reference at
+code.claude.com/docs/en/hooks and the strings in the installed binary): stdin carries `session_id`,
+`transcript_path`, `cwd`, `hook_event_name` plus `source` (SessionStart) / `prompt`
+(UserPromptSubmit); `additionalContext` is capped at 10,000 characters by Claude Code.
+
+**As a plugin instead:** this folder is also a Claude Code plugin (`.claude-plugin/plugin.json`,
+`hooks/hooks.json`, `.mcp.json`). Use the plugin *or* `phd setup`; if both are present the
+plugin's hooks stand down.
+
+## What leaves this machine — and what never does
+
+Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your device's name:
+
+- **Code index** — folder tree (names, sizes, file counts), detected tech, library names + versions,
+  feature folders, a folder-level import graph, `.md` file paths. **No file contents.**
+- **Rust / Frappe facets** — crate names, versions, features, binaries, dependency names; bench app
+  names, versions, branches, site names.
+- **Git state** — branch, upstream, ahead/behind, changed file *paths*, the last 40 commit
+  subjects/authors/dates, the remote URL **with credentials stripped**.
+- **Claude Code transcripts** of sessions run inside a *linked* folder — whole. A transcript holds
+  whatever Claude read: file contents, command output. Unlinked folders are never uploaded.
+- **`.claude` files** — the content of `CLAUDE.md` (user + linked projects) and Claude's
+  auto-memory for linked projects; for skills only the name and description.
+- **Your prompts** in linked projects (so the log shows what was asked), and the absolute path of
+  each linked checkout.
+
+Never sent: source files (outside transcripts), `.env` / credentials / SSH keys, tokens embedded in
+git remotes, Claude Code settings, anything from a folder without a `.phd.json` for this dashboard.
+`phd` never runs `git fetch` on its own, never changes your working tree beyond `.phd.json`,
+`.phd/SOP.md` and one marked block in `CLAUDE.md`, and never prints or logs the token
+(`~/.config/phd/config.json`, mode 0600). A `.phd.json` that names a *different* dashboard is
+ignored — a cloned repo cannot redirect your token.
+
+## Troubleshooting
+
+`phd doctor` first — it names the fix. Otherwise:
+
+| symptom | cause → fix |
+|---|---|
+| hooks do nothing | folder not linked (`phd link`), not signed in (`phd login`), or `.phd.json` names another dashboard. `PHD_DEBUG=1 phd hook SessionStart < /dev/null` shows why; the detached worker logs to `~/.config/phd/hook.log` when `PHD_DEBUG=1`. |
+| `unauthorized` | token revoked or expired → `phd login` |
+| `unknown device` | the dashboard forgot this device → `phd login` (or any `phd link` / `phd sync`) |
+| MCP "not registered — … inside a session" | Claude Code refuses registrations made from within a session → run `phd setup` in a normal terminal, or the printed manual step |
+| a session shows `blocked` | one transcript line is refused by the dashboard: over 24 MiB, or its request over 32 MB (a very large pasted image). A line up to 24 MiB is fine — it is sent alone. Everything before the refused line is uploaded; `phd sync` offers it again |
+| `phd pull` refuses: "a different copy" | this machine and the dashboard each have lines the other lacks → keep working here and `phd sync --session <id> --reset` (this file wins), or `phd pull <id> --force` (the dashboard's wins; yours is kept as `.bak-<timestamp>`) |
+| `claude --resume <id>` finds nothing after a pull | run it in the **same folder** `phd pull` was run in — Claude Code looks up sessions by folder |
+| a session shows `diverged` | the dashboard's copy and the local file differ → `phd sync --session <id> --reset` |
+| "behind" looks stale | by design nothing fetches → `phd git --fetch` |
+| moved the skill / upgraded | `phd setup` again (idempotent) |
+
+## Not verified
+
+Everything above is covered by the test suite against a fake dashboard, and the commands were run
+against a real one. Two things were **not** verified and are still open:
+
+- **Inside a live Claude Code session.** The hooks, the plugin form and the MCP registration were
+  checked against the documentation and the installed binary, and with stand-ins in the tests —
+  never in a running interactive session. `phd pull` is tested up to the file it writes; that
+  `claude --resume <id>` then picks that file up, with another machine's paths in it, has **not**
+  been tried.
+- **Windows.** The code avoids POSIX-only calls where it can (file modes are best effort there),
+  but nothing has been run on Windows.
+
+## Layout
+
+| path | what |
+|---|---|
+| `SKILL.md`, `references/`, `books/`, `devops/`, `programming/`, `databases/` | the skill |
+| `bin/cli.mjs` | the `phd` command (dispatch only) |
+| `lib/` | the agent — one module per job ([lib/README.md](lib/README.md)) |
+| `hooks/hooks.json`, `.mcp.json`, `.claude-plugin/` | the plugin form |
+| `mcp/dashboard.mjs` | legacy entry → `phd mcp` |
+| `test/` | `npm test` (`node --test test/`), against a fake dashboard |
+| `the-phd-engineer-project-dashboard endpoints.md` | the endpoints `phd` calls |
+
+[the-phd-engineer-project-dashboard]: ../the-phd-engineer-project-dashboard

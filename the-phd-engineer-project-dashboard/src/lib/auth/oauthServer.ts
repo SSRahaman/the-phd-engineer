@@ -353,7 +353,9 @@ async function grantDevice(p: Record<string, string>): Promise<TokenResult> {
   const scopes = capScopes(parseScope(r.scope), holder);
   const { raw } = await mintToken({ kind: "device", name: r.deviceName || r.clientName, userId: r.userId, scopes, ttlMs: DEVICE_TOKEN_MS });
   await docs.delete(DEVICE_CODES, id);
-  return { status: 200, body: { access_token: raw, token_type: "Bearer", expires_in: Math.floor(DEVICE_TOKEN_MS / 1000), scope: scopes.join(" ") } };
+  // `device_name` is what the approver typed on the confirmation page, if anything — the agent
+  // registers the computer under it, so Access and Devices show the name the person chose.
+  return { status: 200, body: { access_token: raw, token_type: "Bearer", expires_in: Math.floor(DEVICE_TOKEN_MS / 1000), scope: scopes.join(" "), ...(r.deviceName ? { device_name: r.deviceName } : {}) } };
 }
 
 export async function grantToken(p: Record<string, string>): Promise<TokenResult> {

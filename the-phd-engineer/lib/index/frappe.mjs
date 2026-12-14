@@ -1,0 +1,158 @@
+/**
+ * Native Frappe awareness — recognise a Frappe **bench** and its **apps** on disk, read-only.
+ * A bench is the working tree `bench init` builds: an `apps/` folder (each app a git repo), a
+ * `sites/` folder (each site a directory), a `Procfile`, `env/`, `config/`.
+ *
+ * Ported from the dashboard's `frappeScan.ts` + `benchApps.ts` + `appTree.ts` + `frappeApps.ts`.
+ * The result is the `FrappeFacet` PUT to `/api/projects/{id}/facets/frappe`.
+ *
+ * >>> WHY on-disk, not `bench` CLI: reading the tree is safe, needs no Python env, and works
+ * even when the bench isn't running. We surface what a Frappe dev checks by hand — which apps are
+ * installed, their version + branch, and which sites exist. Bounded + read-only.
+ *
+ * >>> RULE (user directive): the default Frappe apps — the framework itself and the official
+ * Frappe-org apps that ship with a bench — are READ-ONLY to the AI. `core: true` is how the
+ * dashboard (and through it, Claude) knows. It is decided by the git REMOTE first — an app under
+ * github.com/frappe is a Frappe default even when its name is not on the list — and by the
+ * curated name list second. Judging by name alone is how `offsite_backups` was once mistaken for
+ * an editable app.
+ *
+ * >>> SECURITY: bench embeds credentials right in the app remotes
+ * (`https://ghp_XXXX@github.com/org/app.git`). The raw URL is used only to decide `core`; what
+ * leaves this module is `sanitizeRemote()`'d.
+ */
+import { readdir, readFile, stat } from "node:fs/promises";
+import path from "node:path";
+import { sanitizeRemote } from "../remoteUrl.mjs";
+
+/** Apps that ship WITH Frappe / a bench (framework + official Frappe-org apps). Read-only. */
+export const FRAPPE_CORE = new Set([
+  "frappe", "erpnext", "payments", "hrms", "builder", "insights", "lms", "helpdesk",
+  "wiki", "gameplan", "print_designer", "webshop", "india_compliance", "crm", "drive",
+  "raven", "education", "healthcare", "lending", "hospitality", "frappe_docs",
+  "offsite_backups", "india_payroll",
+]);
+export const isCoreApp = (name) => FRAPPE_CORE.has(String(name).trim().toLowerCase());
+/** A git remote under the official Frappe org — https (incl. an embedded token) and ssh forms. */
+export const isFrappeOrgUrl = (url) => !!url && /(?:@|\/\/)github\.com[:/]frappe\//i.test(url);
+export const isFrappeApp = (name, ...remoteUrls) => isCoreApp(name) || remoteUrls.some(isFrappeOrgUrl);
+
+export const isAppName = (s) => /^[a-z][a-z0-9_]*$/i.test(s) && s.length <= 100;
+
+/* Folders that are never an app's "module": heavy, generated, or not source (from `appTree.ts`). */
+const SKIP = new Set([
+  "node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build", ".next",
+  "public", ".cache", "coverage", ".pytest_cache", ".mypy_cache", "site-packages",
+]);
+
+const exists = async (p) => { try { await stat(p); return true; } catch { return false; } };
+
+/** Version from an app's `<app>/<module>/__init__.py` (`__version__ = "x"`). */
+async function appVersion(appDir, name) {
+  const mod = name.replace(/-/g, "_"); // app "frappe" → module "frappe"; "hrms" etc.
+  for (const cand of [path.join(appDir, name, "__init__.py"), path.join(appDir, mod, "__init__.py")]) {
+    try {
+      const m = (await readFile(cand, "utf8")).match(/__version__\s*=\s*["']([^"']+)["']/);
+      if (m) return m[1];
+    } catch { /* try the next candidate */ }
+  }
+  return null;
+}
+
+/** Current branch from an app's `.git/HEAD` (`ref: refs/heads/<branch>`). */
+async function gitBranch(appDir) {
+  try {
+    const head = (await readFile(path.join(appDir, ".git", "HEAD"), "utf8")).trim();
+    const m = head.match(/ref:\s*refs\/heads\/(.+)$/);
+    return m ? m[1] : head.slice(0, 8); // detached HEAD → short hash
+  } catch { return null; }
+}
+
+/** `{ origin: url, upstream: url, … }` read from an app's `.git/config` — no git process needed. */
+async function gitRemotes(appDir) {
+  const remotes = {};
+  try {
+    const cfg = await readFile(path.join(appDir, ".git", "config"), "utf8");
+    let current = null;
+    for (const line of cfg.split(/\r?\n/)) {
+      const section = /^\s*\[remote\s+"([^"]+)"\]/.exec(line);
+      if (section) { current = section[1]; continue; }
+      if (/^\s*\[/.test(line)) { current = null; continue; }
+      const url = /^\s*url\s*=\s*(.+)$/i.exec(line);
+      if (current && url && !remotes[current]) remotes[current] = url[1].trim();
+    }
+  } catch { /* not a repo, or unreadable */ }
+  return remotes;
+}
+
+/** An app's top-level source folders (api, doctype, report…) — what the Features tab lists for it. */
+async function appModules(appDir, name) {
+  for (const pkg of [...new Set([name, name.replace(/-/g, "_")])]) {
+    let entries;
+    try { entries = await readdir(path.join(appDir, pkg), { withFileTypes: true }); } catch { continue; }
+    return entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name)).map((e) => e.name).sort().slice(0, 80);
+  }
+  return [];
+}
+
+/**
+ * Where `dir` sits relative to a bench: the bench root itself, or inside `<bench>/apps/<app>`.
+ * @returns {Promise<{ bench: string, app: string | null } | null>}
+ */
+export async function benchContext(dir) {
+  const abs = path.resolve(dir);
+  if (await isBench(abs)) return { bench: abs, app: null };
+  let cur = abs;
+  for (let i = 0; i < 12; i++) {
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    if (path.basename(parent) === "apps" && await isBench(path.dirname(parent))) return { bench: path.dirname(parent), app: path.basename(cur) };
+    cur = parent;
+  }
+  return null;
+}
+
+export async function isBench(root) {
+  return await exists(path.join(root, "apps")) && (
+    await exists(path.join(root, "sites")) ||
+    await exists(path.join(root, "Procfile")) ||
+    await exists(path.join(root, "apps.txt")) ||
+    await exists(path.join(root, "sites", "apps.txt"))
+  );
+}
+
+/** A single Frappe app (not a bench)? It has a top-level or one-level-down `hooks.py`. */
+export async function isFrappeAppDir(root) {
+  return await exists(path.join(root, "hooks.py")) || await exists(path.join(root, path.basename(root).replace(/-/g, "_"), "hooks.py"));
+}
+
+/**
+ * Scan a bench into the FrappeFacet payload: `{ bench, apps: [{ name, version, branch, core, remoteUrl, modules }], sites }`.
+ * Returns null when `root` is not a bench.
+ */
+export async function scanBench(root) {
+  if (!(await isBench(root))) return null;
+  const appDirs = (await readdir(path.join(root, "apps"), { withFileTypes: true }).catch(() => []))
+    .filter((d) => d.isDirectory() && !d.name.startsWith(".") && isAppName(d.name));
+  const apps = [];
+  for (const d of appDirs.slice(0, 80)) {
+    const appDir = path.join(root, "apps", d.name);
+    const remotes = await gitRemotes(appDir);
+    const raw = remotes.origin ?? remotes.upstream ?? Object.values(remotes)[0] ?? null;
+    apps.push({
+      name: d.name,
+      version: await appVersion(appDir, d.name),
+      branch: await gitBranch(appDir),
+      core: isFrappeApp(d.name, ...Object.values(remotes)),
+      remoteUrl: sanitizeRemote(raw),
+      modules: await appModules(appDir, d.name),
+    });
+  }
+  apps.sort((a, b) => (a.name === "frappe" ? -1 : b.name === "frappe" ? 1 : a.name.localeCompare(b.name)));
+
+  const sites = (await readdir(path.join(root, "sites"), { withFileTypes: true }).catch(() => []))
+    .filter((d) => d.isDirectory() && d.name !== "assets" && !d.name.startsWith("."))
+    .map((d) => d.name).slice(0, 100).sort();
+
+  return { bench: root, apps, sites };
+}

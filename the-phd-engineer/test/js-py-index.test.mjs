@@ -1,0 +1,127 @@
+/** `phd index` on a JS + Python project: tech, libraries, tree, features and import edges. */
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { buildProjectIndex } from "../lib/index/build.mjs";
+import { isBench, scanBench, benchContext } from "../lib/index/frappe.mjs";
+import { cleanup, tempDir, writeTree } from "./helpers/fixtures.mjs";
+
+after(cleanup);
+
+const PROJECT = {
+  "package.json": JSON.stringify({
+    name: "shop", version: "1.0.0",
+    dependencies: { next: "^15.1.0", react: "19.0.0", "@prisma/client": "~5.2.0" },
+    devDependencies: { typescript: "^5.6.0", vitest: "^2.0.0" },
+  }),
+  "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": ["./src/*"] } } }),
+  "requirements.txt": "# tools\nrequests==2.32.3\npandas>=2.0\n",
+  "README.md": "# shop\n",
+  "src/cart/index.ts": `import { price } from "../pricing/price";\nimport { db } from "@/db/client";\nexport const cart = () => price() + db;\n`,
+  "src/cart/README.md": "# cart\n",
+  "src/pricing/price.ts": `import { db } from "@/db/client";\nimport React from "react";\nexport const price = () => 1;\n`,
+  "src/db/client.ts": `export const db = 1;\n`,
+  "src/ui/Button.tsx": `const cart = require("../cart");\nexport default function Button() { return import("../pricing/price"); }\n`,
+  "src/jobs/sync.py": `from . import helpers\nimport os\nfrom ..db import client\n`,
+  "src/jobs/helpers.py": `x = 1\n`,
+  // must be ignored
+  "node_modules/left-pad/index.js": "module.exports = 1;\n",
+  ".next/server/app.js": "x\n",
+  "dist/out.js": "x\n",
+  ".git/HEAD": "ref: refs/heads/main\n",
+};
+
+test("a JS/TS + Python project", async () => {
+  const root = writeTree(tempDir("phd-js-"), PROJECT);
+  const { index, rust, stats } = await buildProjectIndex(root);
+  assert.equal(rust, null, "no Cargo.toml → no Rust facet");
+
+  // ignored folders are not walked
+  const top = index.dirTree.children.map((c) => c.name);
+  assert.deepEqual(top.sort(), ["src"]);
+  assert.equal(stats.sourceFiles, 6);
+  assert.equal(index.fileCount, 11, "4 root files + 7 under src (6 source files and one README)");
+  assert.ok(index.sizeBytes > 0);
+
+  const tech = Object.fromEntries(index.techStack.map((t) => [t.name, t]));
+  for (const name of ["Next.js", "React", "TypeScript"]) assert.ok(tech[name], `tech has ${name}`);
+  assert.ok(index.techStack.every((t) => ["language", "framework", "tool", "database"].includes(t.kind)));
+
+  const lib = Object.fromEntries(index.libraries.map((l) => [l.name, l]));
+  assert.equal(lib.next.version, "15.1.0");
+  assert.equal(lib["@prisma/client"].version, "5.2.0");
+  assert.equal(lib.typescript.dev, true);
+  assert.equal(lib.requests.version, "2.32.3");
+  assert.equal(lib.requests.source, "requirements.txt");
+  assert.ok(index.libraries.findIndex((l) => l.name === "react") < index.libraries.findIndex((l) => l.name === "vitest"), "runtime before dev");
+
+  assert.deepEqual(index.features.map((f) => f.name).sort(), ["cart", "db", "jobs", "pricing", "ui"]);
+  assert.deepEqual(index.features.find((f) => f.name === "cart").dirs, ["src/cart"]);
+
+  assert.ok(index.docs.files.includes("src/cart/README.md"));
+  assert.ok(index.docs.undocumentedDirs.includes("src/pricing"));
+  assert.ok(!index.docs.undocumentedDirs.includes("src/cart"));
+
+  const edge = (from, to) => index.depGraph.edges.find((e) => e.from === from && e.to === to);
+  assert.ok(edge("cart", "pricing"), "relative import");
+  assert.equal(edge("cart", "db").weight, 1, "@/ alias import");
+  assert.ok(edge("pricing", "db"));
+  assert.ok(edge("ui", "cart"), "require()");
+  assert.ok(edge("ui", "pricing"), "dynamic import()");
+  assert.ok(edge("jobs", "db"), "python relative import: from ..db import client");
+  assert.ok(!index.depGraph.edges.some((e) => e.to === "react" || e.from === e.to), "packages and self-imports are not edges");
+  const node = Object.fromEntries(index.depGraph.nodes.map((n) => [n.feature, n]));
+  assert.equal(node.jobs.files, 2);
+  assert.equal(node.cart.tag, "cart");
+  assert.equal(index.depGraph.sourceFiles, 6);
+});
+
+test(".phd-features.json overrides the derived features", async () => {
+  const root = writeTree(tempDir("phd-feat-"), { ...PROJECT, ".phd-features.json": JSON.stringify([{ name: "Checkout", tag: "checkout", dirs: ["src/cart", "src/pricing"] }, { nope: true }]) });
+  const { index } = await buildProjectIndex(root);
+  assert.deepEqual(index.features, [{ name: "Checkout", tag: "checkout", dirs: ["src/cart", "src/pricing"] }]);
+  assert.ok(index.depGraph.edges.find((e) => e.from === "Checkout" && e.to === "src"), "files outside every declared feature fall back to their top folder");
+});
+
+test("a Frappe bench: apps, core flag from the remote, sanitised remotes, modules, sites", async () => {
+  const bench = writeTree(tempDir("phd-bench-"), {
+    "Procfile": "web: bench serve\n",
+    "sites/apps.txt": "frappe\nshop\n",
+    "sites/shop.localhost/site_config.json": "{}",
+    "sites/assets/x.js": "",
+    "apps/frappe/frappe/__init__.py": `__version__ = "15.40.0"\n`,
+    "apps/frappe/frappe/hooks.py": "",
+    "apps/frappe/.git/HEAD": "ref: refs/heads/version-15\n",
+    "apps/frappe/.git/config": `[remote "upstream"]\n\turl = https://github.com/frappe/frappe.git\n`,
+    "apps/shop/shop/__init__.py": `__version__ = '0.2.0'\n`,
+    "apps/shop/shop/hooks.py": "",
+    "apps/shop/shop/api/orders.py": "",
+    "apps/shop/shop/shop/doctype/order/order.py": "",
+    "apps/shop/shop/public/js/x.js": "",
+    "apps/shop/shop/__pycache__/x.pyc": "",
+    "apps/shop/.git/HEAD": "0123456789abcdef0123456789abcdef01234567\n",
+    "apps/shop/.git/config": `[core]\n\tbare = false\n[remote "origin"]\n\turl = https://ghp_SECRETSECRETSECRET1234@github.com/acme/shop.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch "main"]\n\tremote = origin\n`,
+    "apps/renamed_fork/renamed_fork/__init__.py": "",
+    "apps/renamed_fork/.git/config": `[remote "origin"]\n\turl = git@github.com:frappe/some_official_app.git\n`,
+    "apps/.hidden/x": "",
+  });
+  assert.equal(await isBench(bench), true);
+  const facet = await scanBench(bench);
+  assert.equal(facet.bench, bench);
+  assert.deepEqual(facet.apps.map((a) => a.name), ["frappe", "renamed_fork", "shop"], "frappe first, then by name; hidden folders skipped");
+  const app = Object.fromEntries(facet.apps.map((a) => [a.name, a]));
+  assert.equal(app.frappe.version, "15.40.0");
+  assert.equal(app.frappe.branch, "version-15");
+  assert.equal(app.frappe.core, true);
+  assert.equal(app.shop.version, "0.2.0");
+  assert.equal(app.shop.branch, "01234567", "detached HEAD → short hash");
+  assert.equal(app.shop.core, false);
+  assert.equal(app.shop.remoteUrl, "https://github.com/acme/shop.git", "the token embedded in the remote is stripped");
+  assert.ok(!JSON.stringify(facet).includes("ghp_"), "no credential anywhere in the payload");
+  assert.equal(app.renamed_fork.core, true, "core is decided by the remote, not only the name");
+  assert.deepEqual(app.shop.modules, ["api", "shop"], "top-level source folders; public/ and __pycache__ are not modules");
+  assert.deepEqual(facet.sites, ["shop.localhost"]);
+
+  assert.deepEqual(await benchContext(bench), { bench, app: null });
+  assert.deepEqual(await benchContext(`${bench}/apps/shop/shop/api`), { bench, app: "shop" });
+  assert.equal(await scanBench(`${bench}/apps/shop`), null);
+});

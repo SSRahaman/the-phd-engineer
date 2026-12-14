@@ -1,30 +1,37 @@
 {
   "name": "the-phd-engineer",
-  "version": "0.1.0",
-  "description": "The PhD Engineer — a Claude skill (perfectionist working protocol + Clean Code / Pragmatic Programmer reference shelf) paired with the-phd-engineer-project-dashboard. Installs an MCP server so Claude can read your projects and build their boards, docs and memory. Requires a running dashboard (local or hosted).",
+  "version": "0.2.0",
+  "description": "The PhD Engineer — a Claude skill (perfectionist working protocol + Clean Code / Pragmatic Programmer reference shelf) and `phd`, the device agent for the-phd-engineer-project-dashboard: sign-in, Claude Code hooks that keep the project's SOP in context, live session sync across machines, code/git/Rust/Frappe snapshots, and an MCP proxy. Zero dependencies.",
   "type": "module",
   "bin": {
+    "phd": "bin/cli.mjs",
     "the-phd-engineer": "bin/cli.mjs"
   },
   "scripts": {
     "postinstall": "node bin/postinstall.mjs",
+    "test": "node --test test/",
     "setup": "node bin/cli.mjs setup",
-    "mcp": "node mcp/dashboard.mjs",
+    "mcp": "node bin/cli.mjs mcp",
     "sync-skills": "node scripts/sync-skills.mjs"
   },
   "files": [
     "SKILL.md",
+    "README.md",
     "references/",
     "books/",
     "scripts/",
     "mcp/",
     "bin/",
+    "lib/",
+    "hooks/",
+    ".claude-plugin/",
+    ".mcp.json",
     "devops/",
     "programming/",
     "databases/",
     "the-phd-engineer-project-dashboard endpoints.md"
   ],
-  "keywords": ["claude", "skill", "mcp", "project-dashboard", "architecture", "code-review", "clean-code", "pragmatic-programmer"],
+  "keywords": ["claude", "skill", "mcp", "project-dashboard", "architecture", "code-review", "clean-code", "pragmatic-programmer", "claude-code", "hooks", "rust", "cli"],
   "engines": { "node": ">=18" },
   "license": "UNLICENSED",
   "private": true

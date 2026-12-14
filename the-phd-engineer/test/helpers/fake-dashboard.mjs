@@ -1,0 +1,310 @@
+/**
+ * A fake dashboard — just enough of the server contract (docs/cloud-contract.md in the dashboard
+ * repo, plus `src/lib/claude/sync.ts` / `devices.ts` there) for the agent to be exercised end to
+ * end over real HTTP, with no network and no credentials.
+ *
+ * >>> RULE: it mirrors the server's REFUSALS as carefully as its answers — the offset check
+ * (409), the whole-lines rule, the 4 MiB chunk limit (24 MiB for one line sent alone), the 32 MB
+ * body cap, the id patterns, 401 without a valid
+ * bearer, 404 for an unknown device. A fake that accepts anything would let a client bug through.
+ *
+ * Everything it received is kept on the returned object (`requests`, `sessions`, `devices`, …) so
+ * a test asserts on what actually crossed the wire.
+ */
+import http from "node:http";
+import { createHash, randomBytes } from "node:crypto";
+
+export const TEST_TOKEN = "phd_dev_FAKEtoken0123456789abcdefABCDEF";
+const MAX_CHUNK = 4 * 1024 * 1024;
+const MAX_LINE = 24 * 1024 * 1024;     // one line, sent alone
+const MAX_UPLOAD_BODY = 32_000_000;
+const DEVICE_ID = /^[A-Za-z0-9._-]{6,80}$/;
+const SESSION_ID = /^[A-Za-z0-9._-]{8,120}$/;
+
+/**
+ * @param {object} [opts]
+ * @param {object[]} [opts.projects]   seed projects `{ id, ref, name, framework?, frappeApp?, repoUrl? }`
+ * @param {string[]} [opts.sop]        SOP step texts (drive sopHash / text / digest / sopMarkdown)
+ * @param {number}  [opts.approveAfterPolls]  the device code is approved after this many token polls (default 2)
+ */
+export async function startFakeDashboard(opts = {}) {
+  const fake = {
+    url: "",
+    tokens: new Set([TEST_TOKEN]),
+    requests: [],            // { method, path, query, auth, body }
+    devices: new Map(),      // id → device
+    projects: (opts.projects ?? [{ id: "p_shop", ref: "proj1", name: "Shop", framework: "nextjs", frappeApp: null, repoUrl: null }]).map((p) => ({ framework: null, frappeApp: null, repoUrl: null, ...p })),
+    sop: opts.sop ?? ["Read the card before you start.", "Write the test first.", "Never push to main."],
+    feedback: [],
+    sessions: new Map(),     // sessionId → { byteCount, raw, turnCount, status, projectId, cwd, gitBranch, model, deviceId, posts }
+    claudeFiles: new Map(),  // deviceId → files[]
+    index: new Map(), git: new Map(), facets: new Map(), prompts: [], links: [],
+    deviceFlow: new Map(),   // device_code → { user_code, polls, status }
+    approveAfterPolls: opts.approveAfterPolls ?? 2,
+    interval: opts.interval ?? 5,
+    /** behaviour knobs a test can turn */
+    delayMs: 0,              // added to every answer
+    down: false,             // answer nothing at all (socket left hanging) — "the server is unreachable"
+    failNext: [],            // [{ match: RegExp, status, body, times, skip? }]
+    busyOnce: new Set(),     // session ids whose next upload is answered `409 { busy: true }`
+    slowDownOnce: false,     // the next token poll is answered `slow_down`
+    mcpTools: [
+      { name: "phd_health", description: "Is the dashboard up?", inputSchema: { type: "object", properties: {} } },
+      { name: "phd_list_projects", description: "List projects.", inputSchema: { type: "object", properties: {} } },
+      { name: "phd_add_card", description: "Add a card.", inputSchema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
+    ],
+    close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
+    /** requests to one path, optionally one method */
+    calls: (path, method) => fake.requests.filter((q) => q.path === path && (!method || q.method === method)),
+    reset: () => { fake.requests.length = 0; },
+  };
+
+  const sopHash = () => createHash("sha256").update(fake.sop.join("\u0001")).digest("hex").slice(0, 16);
+  const briefing = (project, event) => {
+    const steps = fake.sop.map((s, i) => `${i + 1}. ${s}`).join("\n");
+    const fb = fake.feedback.splice(0);
+    return {
+      project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp },
+      sopHash: sopHash(),
+      text: `[PhD Engineer] ${project.name} (#${project.ref}) — standing brief (${event})\n\nSOP — follow every step:\n${steps}\n\nOpen cards:\n- #c12 Fix checkout rounding (Working on it)`,
+      digest: `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${steps}${fb.length ? `\nNew from the person:\n${fb.map((f) => `- ${f}`).join("\n")}` : ""}`,
+      feedback: fb,
+      sopMarkdown: `<!-- Managed by the PhD Engineer dashboard (phd). Edit the SOP there, not here — this file is rewritten. -->\n# Standing operating procedure — ${project.name} (#${project.ref})\n\n${steps}\n`,
+    };
+  };
+
+  const send = (res, status, data, headers = {}) => {
+    const body = data === undefined ? "" : JSON.stringify(data);
+    setTimeout(() => { res.writeHead(status, { "content-type": "application/json", ...headers }); res.end(body); }, fake.delayMs);
+  };
+  const fail = (res, status, error, extra = {}) => send(res, status, { error, ...extra });
+
+  async function handle(req, res) {
+    if (fake.down) return;   // never answers; the client's timeout is what ends it
+    const url = new URL(req.url, "http://x");
+    const path = url.pathname;
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const rawBytes = Buffer.concat(chunks);
+    const rawBody = rawBytes.toString("utf8");
+    const type = req.headers["content-type"] ?? "";
+    let body = null;
+    if (rawBody) {
+      if (type.includes("application/x-www-form-urlencoded")) body = Object.fromEntries(new URLSearchParams(rawBody));
+      else { try { body = JSON.parse(rawBody); } catch { return fail(res, 400, "malformed JSON body — nothing was saved"); } }
+    }
+    const auth = req.headers.authorization ?? null;
+    const entry = { method: req.method, path, query: Object.fromEntries(url.searchParams), auth, body, type, accept: req.headers.accept ?? null, status: null };
+    fake.requests.push(entry);
+    res.on("finish", () => { entry.status = res.statusCode; });
+
+    const planned = fake.failNext.find((f) => f.match.test(`${req.method} ${path}`) && f.times > 0);
+    if (planned && planned.skip > 0) planned.skip--;      // `skip: n` lets the first n matching requests through
+    else if (planned) { planned.times--; return send(res, planned.status, planned.body ?? { error: "planned failure" }); }
+
+    /* ── public: OAuth device flow ── */
+    if (req.method === "POST" && path === "/api/oauth/device/code") {
+      const device_code = randomBytes(24).toString("base64url");
+      const user_code = "WXYZ-2345";
+      fake.deviceFlow.set(device_code, { user_code, polls: 0, status: "pending", scope: body?.scope ?? "read write", clientName: body?.client_name ?? null });
+      return send(res, 200, { device_code, user_code, verification_uri: `${fake.url}/activate`, verification_uri_complete: `${fake.url}/activate?code=${user_code}`, expires_in: 900, interval: fake.interval });
+    }
+    if (req.method === "POST" && path === "/api/oauth/token") {
+      if (body?.grant_type !== "urn:ietf:params:oauth:grant-type:device_code") return send(res, 400, { error: "unsupported_grant_type" });
+      const flow = fake.deviceFlow.get(body.device_code);
+      if (!flow) return send(res, 400, { error: "invalid_grant", error_description: "unknown device code" });
+      flow.polls++;
+      if (fake.slowDownOnce) { fake.slowDownOnce = false; return send(res, 400, { error: "slow_down" }); }
+      if (flow.status === "denied") return send(res, 400, { error: "access_denied", error_description: "the request was declined" });
+      if (flow.status === "expired") return send(res, 400, { error: "expired_token", error_description: "the code expired — run `phd login` again" });
+      if (flow.polls <= fake.approveAfterPolls) return send(res, 400, { error: "authorization_pending" });
+      const token = "phd_dev_" + randomBytes(24).toString("base64url");
+      fake.tokens.add(token);
+      fake.deviceFlow.delete(body.device_code);
+      return send(res, 200, { access_token: token, token_type: "Bearer", expires_in: 31536000, scope: flow.scope });
+    }
+    if (req.method === "POST" && path === "/api/oauth/revoke") {
+      if (body?.token) fake.tokens.delete(body.token);
+      return send(res, 200, {});
+    }
+    if (req.method === "GET" && path === "/api/health") return send(res, 200, { ok: true });
+
+    /* ── everything else needs a valid bearer ── */
+    const token = /^Bearer\s+(.+)$/i.exec(auth ?? "")?.[1] ?? null;
+    if (!token || !fake.tokens.has(token)) return send(res, 401, { error: "unauthorized — run `phd login`, or create a token in the dashboard (Access) and send it as 'Authorization: Bearer <token>'", code: "unauthorized" }, path === "/api/mcp" ? { "www-authenticate": `Bearer resource_metadata="${fake.url}/.well-known/oauth-protected-resource"` } : {});
+
+    if (req.method === "GET" && path === "/api/auth/me") {
+      const device = [...fake.devices.values()].find((d) => d.token === token);
+      return send(res, 200, { kind: "token", name: device?.name ?? "Test token", scopes: ["read", "write"], tokenId: "tok_1", deviceId: device?.id ?? null, user: { id: "u_1", name: "Test Person", email: "person@example.invalid", role: "owner" } });
+    }
+
+    if (path === "/api/devices" && req.method === "POST") {
+      if (typeof body?.id !== "string" || !DEVICE_ID.test(body.id)) return fail(res, 400, "a device id is required (6–80 characters: letters, digits, . _ -)");
+      const prev = fake.devices.get(body.id);
+      if (prev?.foreign) return fail(res, 403, "that device is registered to someone else");
+      const d = { id: body.id, name: body.name || prev?.name || body.hostname || "Device", hostname: body.hostname ?? null, platform: body.platform ?? null, agentVersion: body.agentVersion ?? null, paths: prev?.paths ?? {}, token, lastSeenAt: new Date().toISOString() };
+      fake.devices.set(d.id, d);
+      const { token: _t, ...shown } = d;
+      return send(res, 200, shown);
+    }
+
+    if (path === "/api/projects" && req.method === "GET") return send(res, 200, fake.projects);
+    if (path === "/api/projects" && req.method === "POST") {
+      const name = String(body?.name ?? "").trim();
+      if (!name) return fail(res, 400, "name is required");
+      if (fake.projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) return fail(res, 409, `a project named "${name}" already exists — names must be unique`);
+      const p = { id: "p_" + randomBytes(4).toString("hex"), ref: `proj${fake.projects.length + 1}`, name, framework: body.framework ?? null, frappeApp: body.frappeApp ?? null, repoUrl: body.repoUrl ?? null, rootPath: body.rootPath ?? null, benchPath: body.benchPath ?? null };
+      fake.projects.push(p);
+      return send(res, 201, { ...p, sopSeeded: 7 });
+    }
+
+    if (path === "/api/agent/resolve" && req.method === "POST") {
+      const cwd = String(body?.cwd ?? "").replace(/\/+$/, "");
+      const device = fake.devices.get(body?.deviceId);
+      let best = null;
+      for (const [pid, p] of Object.entries(device?.paths ?? {})) {
+        if ((cwd === p || cwd.startsWith(p + "/")) && (!best || p.length > best.len)) best = { pid, len: p.length };
+      }
+      const slug = (u) => /[:/]([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(String(u ?? ""))?.[1]?.toLowerCase() ?? null;
+      let project = best ? fake.projects.find((p) => p.id === best.pid) : null, via = project ? "link" : null;
+      if (!project && slug(body?.remoteUrl)) { project = fake.projects.find((p) => slug(p.repoUrl) === slug(body.remoteUrl)) ?? null; via = project ? "remote" : null; }
+      if (!project) return send(res, 200, { project: null, via: null });
+      return send(res, 200, { project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp }, via });
+    }
+    if (path === "/api/agent/link" && req.method === "POST") {
+      if (!fake.projects.some((p) => p.id === body?.projectId)) return fail(res, 404, "no such project");
+      const device = fake.devices.get(body?.deviceId);
+      if (!device) return fail(res, 404, "unknown device — run `phd login` on this machine");
+      if (body.path === null) delete device.paths[body.projectId];
+      else if (typeof body.path === "string" && body.path.startsWith("/")) device.paths[body.projectId] = body.path.replace(/\/+$/, "");
+      else return fail(res, 400, "path must be an absolute folder path");
+      fake.links.push({ deviceId: device.id, projectId: body.projectId, path: body.path });
+      const { token: _t, ...shown } = device;
+      return send(res, 200, { ok: true, device: shown });
+    }
+    if (path === "/api/agent/briefing" && req.method === "GET") {
+      const project = fake.projects.find((p) => p.id === url.searchParams.get("project"));
+      if (!project) return fail(res, 404, "no such project");
+      const event = ["start", "resume", "compact", "prompt"].find((e) => e === url.searchParams.get("event")) ?? "start";
+      return send(res, 200, briefing(project, event));
+    }
+    if (path === "/api/agent/prompt" && req.method === "POST") {
+      const project = fake.projects.find((p) => p.id === body?.projectId);
+      if (!project) return fail(res, 404, "no such project");
+      const prompt = String(body.prompt ?? "").trim();
+      if (prompt && !prompt.startsWith("/")) fake.prompts.push({ projectId: project.id, sessionId: body.sessionId ?? null, prompt, deviceId: body.deviceId ?? null });
+      return send(res, 200, { ok: true, digest: briefing(project, "prompt").digest });
+    }
+
+    const proj = /^\/api\/projects\/([^/]+)\/(index|git\/snapshot|facets\/(?:frappe|rust))$/.exec(path);
+    if (proj && req.method === "PUT") {
+      const [, id, what] = proj;
+      if (!fake.projects.some((p) => p.id === id)) return fail(res, 404, "project not found");
+      if (what === "index") {
+        if (!body?.index || typeof body.index !== "object") return fail(res, 400, "index (an object) is required");
+        fake.index.set(id, body);
+        return send(res, 200, { ok: true, indexedAt: new Date().toISOString() });
+      }
+      if (what === "git/snapshot") {
+        if (!DEVICE_ID.test(String(body?.deviceId ?? ""))) return fail(res, 400, "deviceId is required");
+        if (!Array.isArray(body.repos)) return fail(res, 400, "repos (an array) is required");
+        fake.git.set(id, [...(fake.git.get(id) ?? []), body]);
+        return send(res, 200, { ok: true, at: body.at ?? new Date().toISOString(), repos: body.repos.length });
+      }
+      if (!body?.data || typeof body.data !== "object") return fail(res, 400, "data (an object) is required");
+      fake.facets.set(`${id}:${what.slice(7)}`, body);
+      return send(res, 200, { ok: true });
+    }
+
+    if (path === "/api/claude/sync" && req.method === "POST") {
+      if (rawBytes.length > MAX_UPLOAD_BODY) return fail(res, 413, "body too large — the request was not saved (limit 32 MB)");
+      const b = body ?? {};
+      if (typeof b.sessionId !== "string" || !SESSION_ID.test(b.sessionId)) return fail(res, 400, "sessionId is required");
+      if (typeof b.deviceId !== "string" || !DEVICE_ID.test(b.deviceId)) return fail(res, 400, "deviceId is required — run `phd login` on this machine");
+      const chunk = typeof b.chunk === "string" ? b.chunk : "";
+      const offset = Number(b.offset);
+      if (!Number.isInteger(offset) || offset < 0) return fail(res, 400, "offset must be a whole number of bytes");
+      const bytes = Buffer.byteLength(chunk, "utf8");
+      const oneLine = chunk.indexOf("\n") === chunk.length - 1;
+      if (bytes > (oneLine ? MAX_LINE : MAX_CHUNK)) {
+        return fail(res, 400, oneLine ? `line too large (${bytes} bytes; a single line may be up to ${MAX_LINE})` : `chunk too large (${bytes} bytes; limit ${MAX_CHUNK} — a longer single line must be sent alone)`);
+      }
+      if (chunk !== "" && !chunk.endsWith("\n")) return fail(res, 400, "a chunk must end on a line boundary (whole JSONL lines)");
+      if (!fake.devices.has(b.deviceId)) return fail(res, 404, "unknown device — run `phd login` on this machine");
+      const s = fake.sessions.get(b.sessionId);
+      const have = s?.byteCount ?? 0;
+      if (fake.busyOnce.delete(b.sessionId)) return send(res, 409, { error: "offset mismatch", expectedOffset: offset, busy: true });
+      if (offset !== have) return send(res, 409, { error: "offset mismatch", expectedOffset: have });
+      const event = b.event === "end" ? "end" : null;
+      const projectId = fake.projects.some((p) => p.id === b.projectId) ? b.projectId : s?.projectId ?? null;
+      if (!bytes) {
+        if (s && event) s.status = "ended";
+        if (s) s.projectId = projectId;
+        return send(res, 200, { ok: true, byteCount: have, turnCount: s?.turnCount ?? 0, projectId, added: 0 });
+      }
+      const lines = chunk.split("\n").filter(Boolean);
+      const turns = lines.filter((l) => { try { const j = JSON.parse(l); return j.type === "user" || j.type === "assistant"; } catch { return false; } }).length;
+      const next = {
+        byteCount: have + bytes, raw: (s?.raw ?? "") + chunk, turnCount: (s?.turnCount ?? 0) + turns, status: event ? "ended" : "active",
+        projectId, cwd: b.cwd ?? s?.cwd ?? null, gitBranch: b.gitBranch ?? s?.gitBranch ?? null, model: b.model ?? s?.model ?? null,
+        deviceId: b.deviceId, posts: (s?.posts ?? 0) + 1, chunkSizes: [...(s?.chunkSizes ?? []), bytes],
+        lineCount: (s?.lineCount ?? 0) + lines.length, lastActivityAt: new Date().toISOString(), title: s?.title ?? null,
+      };
+      fake.sessions.set(b.sessionId, next);
+      return send(res, 200, { ok: true, byteCount: next.byteCount, turnCount: next.turnCount, projectId, added: turns });
+    }
+    if (path === "/api/claude/files" && req.method === "PUT") {
+      if (typeof body?.deviceId !== "string" || !fake.devices.has(body.deviceId)) return fail(res, 404, "unknown device — run `phd login` on this machine");
+      const files = (Array.isArray(body.files) ? body.files : []).slice(0, 400).filter((f) => (f?.kind === "memory" || f?.kind === "skill") && typeof f.rel === "string" && f.rel);
+      fake.claudeFiles.set(body.deviceId, files);
+      return send(res, 200, { ok: true, saved: files.length });
+    }
+    if (path === "/api/claude/sessions" && req.method === "GET") {
+      const project = url.searchParams.get("project");
+      const limit = Number(url.searchParams.get("limit")) || 100;
+      const sessions = [...fake.sessions.entries()]
+        .filter(([, v]) => !project || v.projectId === project)
+        .map(([id, v]) => ({ id, projectId: v.projectId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, gitBranch: v.gitBranch ?? null, title: v.title ?? null, name: v.name ?? null, lastActivityAt: v.lastActivityAt ?? "2026-01-01T00:00:00.000Z", byteCount: v.byteCount, lineCount: v.lineCount ?? 0, turnCount: v.turnCount ?? 0, status: v.status ?? "active", devices: [v.deviceId].filter(Boolean) }))
+        .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0, limit);
+      return send(res, 200, { sessions });
+    }
+    const rawOf = /^\/api\/claude\/sessions\/([^/]+)\/raw$/.exec(path);
+    if (rawOf && req.method === "GET") {
+      const v = fake.sessions.get(rawOf[1]);
+      if (!v || typeof v.raw !== "string") return fail(res, 404, "no such session");
+      return setTimeout(() => { res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": `attachment; filename="${rawOf[1]}.jsonl"`, "x-content-type-options": "nosniff" }); res.end(v.raw); }, fake.delayMs);
+    }
+    const sess = /^\/api\/claude\/sessions\/([^/]+)$/.exec(path);
+    if (sess && req.method === "DELETE") return send(res, 200, { ok: fake.sessions.delete(sess[1]) });
+
+    /* ── MCP: JSON-RPC 2.0, single message or batch, JSON answers, 202 for notifications ── */
+    if (path === "/api/mcp" && req.method === "POST") {
+      const one = (m) => {
+        if (!m || m.jsonrpc !== "2.0" || typeof m.method !== "string") return { jsonrpc: "2.0", id: m?.id ?? null, error: { code: -32600, message: "invalid request" } };
+        if (m.id === undefined) return null;   // a notification
+        if (m.method === "initialize") return { jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "the-phd-engineer", version: "9.9.9" }, instructions: "Cards are the only unit of work." } };
+        if (m.method === "ping") return { jsonrpc: "2.0", id: m.id, result: {} };
+        if (m.method === "tools/list") return { jsonrpc: "2.0", id: m.id, result: { tools: fake.mcpTools } };
+        if (m.method === "tools/call") {
+          if (!fake.mcpTools.some((t) => t.name === m.params?.name)) return { jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `unknown tool ${m.params?.name}` } };
+          return { jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: JSON.stringify({ tool: m.params.name, args: m.params.arguments ?? {} }) }] } };
+        }
+        return { jsonrpc: "2.0", id: m.id, error: { code: -32601, message: `method not found: ${m.method}` } };
+      };
+      if (Array.isArray(body)) {
+        const out = body.map(one).filter(Boolean);
+        return out.length ? send(res, 200, out) : send(res, 202, undefined);
+      }
+      const out = one(body);
+      return out ? send(res, 200, out) : send(res, 202, undefined);
+    }
+
+    return fail(res, 404, `no such route: ${req.method} ${path}`);
+  }
+
+  const server = http.createServer((req, res) => { handle(req, res).catch((e) => { try { fail(res, 500, String(e?.message ?? e)); } catch { /* socket gone */ } }); });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  fake.url = `http://127.0.0.1:${server.address().port}`;
+  fake.port = server.address().port;
+  return fake;
+}

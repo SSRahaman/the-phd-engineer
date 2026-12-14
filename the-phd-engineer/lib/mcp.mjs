@@ -1,0 +1,146 @@
+/**
+ * `phd mcp` — an MCP server on stdio that is a thin PROXY to the dashboard's `POST /api/mcp`.
+ *
+ * >>> WHY a proxy and not a tool table: the dashboard owns the tools (cards, memory, SOP, docs…)
+ * and changes them without a new release of this package. Every JSON-RPC message is forwarded
+ * as it came, with this machine's token attached; `tools/list` is answered by the server. A
+ * second copy of the tool list here would be wrong the day after it was written.
+ *
+ * What is NOT forwarded:
+ *   · three LOCAL tools, appended to `tools/list` — they need this machine's disk, which the
+ *     server by design never reads: `phd_index_project`, `phd_git_sync`, `phd_sync_session`;
+ *   · `ping` — answered here, so "is the proxy alive" does not depend on the network.
+ *
+ * Transport: newline-delimited JSON-RPC 2.0 on stdin/stdout (the MCP stdio transport). stdout
+ * carries protocol messages ONLY; anything for a human goes to stderr.
+ *
+ * >>> RESTRICTION: the token is read from the config per request (so a `phd login` while Claude
+ * Code is open is picked up) and sent only in the Authorization header to the configured URL.
+ */
+import path from "node:path";
+import { agentVersion, ApiError, createApi, explain } from "./api.mjs";
+import { loadConfig } from "./config.mjs";
+import { registerDevice, isRegistered } from "./device.mjs";
+import { activeLink } from "./project.mjs";
+import { pushGit, pushIndex } from "./push.mjs";
+import { findTranscript, syncSession, transcriptsForRoot } from "./sessions.mjs";
+import { readState } from "./state.mjs";
+
+const PATH_ARG = { path: { type: "string", description: "A folder inside the project (default: the folder Claude Code was started in)." } };
+export const LOCAL_TOOLS = [
+  { name: "phd_index_project", description: "Index THIS machine's checkout of the linked project (tree, tech stack, libraries, features, dependency graph; Rust crates and Frappe apps when present) and send it to the dashboard. Run after adding or moving folders.", inputSchema: { type: "object", properties: { ...PATH_ARG, app: { type: "string", description: "In a Frappe bench: the app to index." } } } },
+  { name: "phd_git_sync", description: "Send this checkout's git state (branch, ahead/behind, changed files, recent commits) to the dashboard. Reads only; fetches from the remote only when `fetch` is true.", inputSchema: { type: "object", properties: { ...PATH_ARG, fetch: { type: "boolean", description: "Run `git fetch` first so `behind` is current." } } } },
+  { name: "phd_sync_session", description: "Upload this machine's Claude Code transcript(s) for the linked project to the dashboard, so the session can be read on another device. Incremental and safe to repeat.", inputSchema: { type: "object", properties: { ...PATH_ARG, session: { type: "string", description: "One session id (default: every session of this project)." } } } },
+];
+const LOCAL = new Set(LOCAL_TOOLS.map((t) => t.name));
+
+const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+const text = (value, isError = false) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }], ...(isError ? { isError: true } : {}) });
+
+/** POST one JSON-RPC payload to the dashboard. → the parsed answer, or null for 202 / an empty body. */
+async function forward(cfg, payload) {
+  const api = createApi({ url: cfg.url, token: cfg.token, timeoutMs: 120_000 });
+  const res = await api.request("POST", "/api/mcp", { body: payload, raw: true, headers: { accept: "application/json, text/event-stream" } });
+  const body = await res.text();
+  if (res.status === 401) throw new ApiError("unauthorized", { status: 401 });
+  if (!res.ok && !body.trim().startsWith("{") && !body.trim().startsWith("[")) throw new ApiError(`POST /api/mcp → ${res.status}`, { status: res.status });
+  if (!body.trim()) return null;
+  if ((res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+    const data = body.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).filter(Boolean);
+    return data.length ? JSON.parse(data[data.length - 1]) : null;
+  }
+  return JSON.parse(body);
+}
+
+async function callLocal(name, args, { env, cwd }) {
+  const cfg = loadConfig({ env, cwd });
+  if (!cfg.url || !cfg.token) return text("This machine is not signed in to the dashboard. In a terminal run: phd login", true);
+  const dir = path.resolve(typeof args?.path === "string" && args.path ? args.path : env.CLAUDE_PROJECT_DIR || cwd);
+  const { link, reason } = activeLink(dir, cfg);
+  if (!link) return text(reason === "other-dashboard" ? `${dir} is linked to a different dashboard than the one this machine is signed in to.` : `${dir} is not linked to a dashboard project. In a terminal run: phd link`, true);
+  const api = createApi({ url: cfg.url, token: cfg.token });
+  try {
+    if (!isRegistered(readState(env), cfg)) await registerDevice(api, env);
+    const live = loadConfig({ env, cwd });
+    if (name === "phd_index_project") {
+      const r = await pushIndex({ api, cfg: live, env, root: link.root, projectId: link.project, app: typeof args?.app === "string" ? args.app : null });
+      return text({ ok: true, indexed: r.target, sent: r.sent, files: r.index.fileCount, features: r.index.features.length, libraries: r.index.libraries.length, crates: r.rust?.crates.length ?? 0 });
+    }
+    if (name === "phd_git_sync") {
+      const r = await pushGit({ api, cfg: live, env, root: link.root, projectId: link.project, fetch: args?.fetch === true });
+      return text({ ok: true, at: r.at, repos: r.repos.map((g) => ({ app: g.app, branch: g.branch, detached: g.detached, ahead: g.ahead, behind: g.behind, changed: g.changedCount, fetchedAt: g.fetchedAt, ...(g.fetchError ? { fetchError: g.fetchError } : {}) })) });
+    }
+    const list = typeof args?.session === "string" && args.session ? [findTranscript(env, args.session)].filter(Boolean) : transcriptsForRoot(env, link.root);
+    const out = [];
+    for (const t of list) {
+      const r = await syncSession({ api, env, deviceId: live.deviceId, sessionId: t.sessionId, file: t.file, cwd: t.cwd ?? link.root, projectId: link.project, lockWaitMs: 5000 });
+      out.push({ session: t.sessionId, status: r.status, sentBytes: r.sent, ...(r.reason ? { reason: r.reason } : {}) });
+    }
+    return text({ ok: true, sessions: out });
+  } catch (e) { return text(explain(e), true); }
+}
+
+/**
+ * Answer one JSON-RPC message (not a batch). → the response object, or null for a notification.
+ */
+export async function handleMessage(msg, ctx) {
+  const isRequest = msg && typeof msg === "object" && msg.id !== undefined && msg.id !== null;
+  if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return rpcError(msg?.id, -32600, "invalid request");
+  if (msg.method === "ping") return isRequest ? { jsonrpc: "2.0", id: msg.id, result: {} } : null;
+  if (msg.method === "tools/call" && LOCAL.has(msg.params?.name)) return { jsonrpc: "2.0", id: msg.id, result: await callLocal(msg.params.name, msg.params.arguments ?? {}, ctx) };
+
+  const cfg = loadConfig({ env: ctx.env, cwd: ctx.cwd });
+  const signedIn = !!(cfg.url && cfg.token);
+  let answer = null, problem = null;
+  if (signedIn) {
+    try { answer = await forward(cfg, msg); }
+    catch (e) { problem = e instanceof ApiError && e.status === 401 ? "the dashboard did not accept this machine's token — in a terminal run: phd login" : explain(e); }
+  } else problem = "this machine is not signed in to the dashboard — in a terminal run: phd login";
+  if (!isRequest) return null;
+
+  if (msg.method === "tools/list") {
+    // local tools are always offered — they are the ones that still work with the dashboard unreachable
+    const remote = Array.isArray(answer?.result?.tools) ? answer.result.tools.filter((t) => !LOCAL.has(t?.name)) : [];
+    if (answer?.result) return { ...answer, result: { ...answer.result, tools: [...remote, ...LOCAL_TOOLS] } };
+    if (problem) process.stderr.write(`[phd mcp] ${problem}\n`);
+    return { jsonrpc: "2.0", id: msg.id, result: { tools: LOCAL_TOOLS } };
+  }
+  if (msg.method === "initialize" && !answer?.result) {
+    // Starting must not fail because the network is down: come up with the local tools and say why.
+    return { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "phd", version: agentVersion() }, instructions: `The PhD Engineer dashboard is not reachable right now (${problem ?? "no answer"}). Only the local tools are available.` } };
+  }
+  if (answer) return answer;
+  return rpcError(msg.id, -32001, problem ?? "the dashboard returned no answer");
+}
+
+/** Serve MCP on stdio until stdin closes. */
+export function serveMcp({ env = process.env, cwd = process.cwd(), input = process.stdin, output = process.stdout } = {}) {
+  const ctx = { env, cwd };
+  const write = (obj) => { if (obj) output.write(JSON.stringify(obj) + "\n"); };
+  let buffer = "", pending = 0, ended = false;
+  return new Promise((resolve) => {
+    const settle = () => { if (ended && pending === 0) resolve(); };
+    const handleLine = async (line) => {
+      let msg;
+      try { msg = JSON.parse(line); } catch { return write(rpcError(null, -32700, "parse error")); }
+      if (Array.isArray(msg)) {
+        const out = (await Promise.all(msg.map((m) => handleMessage(m, ctx).catch((e) => rpcError(m?.id, -32603, String(e?.message ?? e)))))).filter(Boolean);
+        return out.length ? write(out) : undefined;
+      }
+      write(await handleMessage(msg, ctx).catch((e) => rpcError(msg?.id, -32603, String(e?.message ?? e))));
+    };
+    input.setEncoding("utf8");
+    input.on("data", (d) => {
+      buffer += d;
+      let nl;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (!line) continue;
+        pending++;
+        handleLine(line).finally(() => { pending--; settle(); });
+      }
+    });
+    input.on("end", () => { ended = true; settle(); });
+  });
+}

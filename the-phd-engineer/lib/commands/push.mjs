@@ -1,0 +1,92 @@
+/**
+ * `phd index [--app <frappe app>]` · `phd git [--fetch]` · `phd sync [--all] [--session <id>] [--reset]`
+ * — compute on this machine, send to the dashboard (lib/push.mjs, lib/sessions.mjs).
+ */
+import { parseArgs } from "../args.mjs";
+import { reportClaudeFiles } from "../claudeFiles.mjs";
+import { b, bad, bytes, dim, Fail, ok, say, warn } from "../log.mjs";
+import { activeLink, knownLinks, rememberLink } from "../project.mjs";
+import { pushGit, pushIndex } from "../push.mjs";
+import { findTranscript, syncSession, transcriptsForRoot } from "../sessions.mjs";
+import { readState, updateState } from "../state.mjs";
+import { linked, signedIn, withDevice } from "./context.mjs";
+
+export async function index(argv, ctx) {
+  const args = parseArgs(argv, { string: ["app"] });
+  const { cfg: cfg0, api } = signedIn(ctx);
+  const l = linked(ctx, cfg0);
+  const cfg = await withDevice(ctx, cfg0, api);
+  const tty = process.stdout.isTTY;
+  const r = await pushIndex({ api, cfg, env: ctx.env, root: l.root, projectId: l.project, app: args.app ?? null, onPhase: (p) => { if (tty) process.stdout.write(`\r  ${dim(p + "…")}            `); } });
+  if (tty) process.stdout.write("\r                                        \r");
+  const i = r.index;
+  say(`  ${ok("✓")} indexed ${b(r.target)}`);
+  say(`    ${i.fileCount} files · ${bytes(i.sizeBytes)} · ${i.techStack.map((t) => t.name).slice(0, 8).join(", ") || "no tech detected"}`);
+  say(`    ${i.features.length} features · ${i.libraries.length} libraries · ${i.depGraph.edges.length} dependency edges from ${i.depGraph.sourceFiles} source files`);
+  if (r.rust) say(`    Rust: ${r.rust.crates.length} crate${r.rust.crates.length === 1 ? "" : "s"}${r.rust.toolchain ? ` · toolchain ${r.rust.toolchain}` : ""}${r.rust.edition ? ` · edition ${r.rust.edition}` : ""} · ${r.rust.dependencies.length} dependencies`);
+  if (r.frappe) say(`    Frappe bench: ${r.frappe.apps.length} apps (${r.frappe.apps.filter((a) => a.core).length} core, read-only) · ${r.frappe.sites.length} sites${r.app ? ` · indexed app: ${r.app}` : ""}`);
+  say(dim(`    sent: ${r.sent.map((s) => `PUT …/${s}`).join(", ")}`));
+}
+
+export async function git(argv, ctx) {
+  const args = parseArgs(argv, { boolean: ["fetch"] });
+  const { cfg: cfg0, api } = signedIn(ctx);
+  const l = linked(ctx, cfg0);
+  const cfg = await withDevice(ctx, cfg0, api);
+  const r = await pushGit({ api, cfg, env: ctx.env, root: l.root, projectId: l.project, fetch: !!args.fetch });
+  for (const g of r.repos) {
+    const name = g.app ? `${g.app}: ` : "";
+    if (!g.isRepo) { say(`  ${warn("–")} ${name}${g.root} is not a git repository`); continue; }
+    const where = g.detached ? `detached at ${g.lastCommit?.short ?? "?"}` : `${b(g.branch)}${g.upstream ? dim(` → ${g.upstream}`) : dim(" (no upstream)")}`;
+    say(`  ${ok("✓")} ${name}${where}  ↑${g.ahead} ↓${g.behind}  ${g.changedCount ? warn(`${g.changedCount} changed`) : "clean"}${g.lastCommit ? dim(`  ${g.lastCommit.short} ${g.lastCommit.subject.slice(0, 60)}`) : ""}`);
+    if (g.fetchError) say(`    ${bad(g.fetchError)}`);
+  }
+  say(dim(`    ${args.fetch ? "fetched, then " : "local state only (no fetch — pass --fetch to refresh ↓), "}sent ${r.repos.length} repo${r.repos.length === 1 ? "" : "s"} to the dashboard`));
+}
+
+export async function sync(argv, ctx) {
+  const args = parseArgs(argv, { string: ["session"], boolean: ["all", "reset", "no-files"] });
+  const { env } = ctx;
+  const { cfg: cfg0, api } = signedIn(ctx);
+  const cfg = await withDevice(ctx, cfg0, api);
+
+  // which transcripts: one session · this folder's project · every linked project on this machine
+  let jobs = [];
+  if (args.session) {
+    const t = findTranscript(env, args.session);
+    if (!t) throw new Fail(`no transcript for session ${args.session} on this machine`);
+    const l = t.cwd ? activeLink(t.cwd, cfg).link : null;
+    jobs = [{ ...t, projectId: l?.project ?? null }];
+  } else {
+    const here = activeLink(ctx.cwd, cfg).link;
+    if (here) rememberLink(env, { root: here.root, projectId: here.project, url: cfg.url });
+    const links = args.all ? knownLinks(readState(env), cfg) : here ? [{ root: here.root, projectId: here.project }] : [];
+    if (!links.length) { linked(ctx, cfg); }
+    for (const l of links) for (const t of transcriptsForRoot(env, l.root)) jobs.push({ ...t, projectId: l.projectId });
+  }
+
+  let sent = 0, problems = 0;
+  for (const t of jobs.sort((a, b2) => a.mtimeMs - b2.mtimeMs)) {
+    if (args.reset) {
+      // the dashboard's copy and this file no longer line up: drop the synced copy and send the file again
+      await api.del(`/api/claude/sessions/${encodeURIComponent(t.sessionId)}`).catch(() => {});
+      updateState((s) => { delete s.sessions[t.sessionId]; }, env);
+    }
+    const r = await syncSession({ api, env, deviceId: cfg.deviceId, sessionId: t.sessionId, file: t.file, cwd: t.cwd, projectId: t.projectId, lockWaitMs: 10_000, retryBlocked: true });
+    sent += r.sent;
+    const id = t.sessionId.slice(0, 8);
+    if (r.status === "ok") { if (r.sent || args.session) say(`  ${ok("✓")} ${id}  ${r.sent ? `+${bytes(r.sent)} in ${r.chunks} chunk${r.chunks === 1 ? "" : "s"}` : "up to date"}  ${dim(`${bytes(r.offset)} total${r.turnCount != null ? ` · ${r.turnCount} turns` : ""}`)}`); }
+    else {
+      problems++;
+      say(`  ${r.status === "busy" ? warn("…") : bad("✗")} ${id}  ${r.status}: ${r.reason ?? ""}`);
+      if (r.status === "diverged") say(dim(`      to replace the dashboard's copy with this file:  phd sync --session ${t.sessionId} --reset`));
+    }
+  }
+  say(`  ${jobs.length} session${jobs.length === 1 ? "" : "s"} checked · ${bytes(sent)} uploaded${problems ? ` · ${problems} not synced` : ""}`);
+
+  if (!args.noFiles) {
+    const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });
+    say(dim(`  .claude files reported: ${f.memory} memory file${f.memory === 1 ? "" : "s"} (with content), ${f.skills} skill${f.skills === 1 ? "" : "s"} (name + description only)`));
+  }
+  if (problems) process.exitCode = 1;
+}

@@ -1,0 +1,46 @@
+/**
+ * One index run: walk → Rust workspace → tech + libraries → features → dependency graph.
+ * Returns the `ProjectIndex` exactly as `PUT /api/projects/{id}/index` stores it (shape:
+ * dashboard `src/lib/store/types.ts`), plus the `RustFacet` when the project has Cargo manifests.
+ *
+ * >>> RULE: this module reads the disk and returns data. It does not talk to the dashboard and
+ * does not write into the project — `lib/commands/index.mjs` does the sending, and the import
+ * cache it is handed lives in the agent's own cache dir.
+ */
+import { walkProject } from "./walk.mjs";
+import { detectLibraries, detectTech } from "./tech.mjs";
+import { deriveFeatures } from "./features.mjs";
+import { buildDepGraph } from "./depgraph.mjs";
+import { rustContext, rustFeatures, scanRust } from "./rust.mjs";
+
+/**
+ * @param {string} rootAbs
+ * @param {{ cache?: object, skipDirs?: string[], onPhase?: (phase: string) => void }} [opts]
+ */
+export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], onPhase = () => {} } = {}) {
+  onPhase("walking files");
+  const { dirTree, fullTree, sourceFiles, docs, cargoManifests, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs });
+
+  onPhase("reading manifests");
+  const rust = scanRust(rootAbs, cargoManifests);
+  const techStack = await detectTech(rootAbs, rust?.tech ?? []);
+  const libraries = await detectLibraries(rootAbs, rust?.libraries ?? []);
+  const features = await deriveFeatures(rootAbs, fullTree, rust ? rustFeatures(rust.crates, sourceFiles) : []);
+
+  onPhase("parsing dependencies");
+  /*
+    >>> The cached import list of a `.rs` file was resolved against a particular set of crates.
+    Add or move a crate and the same source resolves differently, so the cache is only valid for
+    the crate layout it was built with.
+  */
+  const fingerprint = JSON.stringify((rust?.crates ?? []).map((c) => [c.name, c.dir, c.libIdent]));
+  const usable = cache?.fingerprint === fingerprint && cache.files ? cache.files : {};
+  const { graph, cache: files } = await buildDepGraph(sourceFiles, features, usable, { rust: rustContext(rust?.crates) });
+
+  return {
+    index: { sizeBytes, fileCount, techStack, dirTree, features, libraries, docs, depGraph: graph },
+    rust: rust?.facet ?? null,
+    cache: { fingerprint, files },
+    stats: { sourceFiles: sourceFiles.length, crates: rust?.crates.length ?? 0 },
+  };
+}

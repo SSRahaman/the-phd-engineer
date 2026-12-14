@@ -1,0 +1,109 @@
+/**
+ * `phd link [--project <ref|id|name>] [--create "<name>"] [--framework <f>] [--unlink]`
+ *
+ * Ties this folder to a dashboard project: writes `.phd.json` at the repo root (commit it), tells
+ * the dashboard where the project lives on THIS device, and drops the SOP into `.phd/SOP.md`.
+ */
+import path from "node:path";
+import { ApiError } from "../api.mjs";
+import { parseArgs } from "../args.mjs";
+import { remoteOf } from "../git.mjs";
+import { benchContext } from "../index/frappe.mjs";
+import { b, dim, Fail, ok, say, warn } from "../log.mjs";
+import { detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
+import { applySop, removeImport, SOP_REL } from "../sop.mjs";
+import { projectState, updateState } from "../state.mjs";
+import { ask, interactive, signedIn, withDevice } from "./context.mjs";
+
+const label = (p) => `${b(p.name)} ${dim(`#${p.ref}`)}`;
+
+function pick(projects, wanted) {
+  const w = wanted.trim().replace(/^#/, "").toLowerCase();
+  return projects.find((p) => p.id === wanted) ?? projects.find((p) => String(p.ref).toLowerCase() === w) ?? projects.find((p) => String(p.name).toLowerCase() === w) ?? null;
+}
+
+export async function link(argv, ctx) {
+  const args = parseArgs(argv, { string: ["project", "create", "framework"], boolean: ["unlink"] });
+  const { env, cwd } = ctx;
+  const { cfg: cfg0, api } = signedIn(ctx);
+  const root = await detectRoot(cwd);
+
+  if (args.unlink) {
+    const cur = findLink(root);
+    if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
+    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: null }); } catch { /* the local unlink still stands */ }
+    removeLink(root); removeImport(root); forgetLink(env, root);
+    say(`  ${ok("✓")} Unlinked ${root} ${dim(`(${SOP_REL} is left in place — delete it if you no longer want it)`)}`);
+    return;
+  }
+
+  const cfg = await withDevice(ctx, cfg0, api);
+  const remoteUrl = await remoteOf(root);
+  const bench = await benchContext(root);
+  let project = null, via = null;
+
+  if (args.project) {
+    const projects = await api.get("/api/projects");
+    project = pick(projects, args.project);
+    if (!project) throw new Fail(`no project matches "${args.project}"`, { fix: `phd link --project <ref>     one of: ${projects.map((p) => `#${p.ref} ${p.name}`).join(", ") || "(none yet)"}\n       phd link --create "<name>"` });
+    via = "chosen";
+  } else if (args.create !== undefined) {
+    project = await create(api, args.create, { root, bench, remoteUrl, framework: args.framework });
+    via = "created";
+  } else {
+    const r = await api.post("/api/agent/resolve", { cwd: root, deviceId: cfg.deviceId, remoteUrl: remoteUrl ?? undefined });
+    if (r?.project) { project = r.project; via = r.via; }
+    else {
+      const projects = await api.get("/api/projects");
+      const suggestion = path.basename(root);
+      if (!interactive()) {
+        throw new Fail("the dashboard does not know this folder yet", { fix: `phd link --project <ref>     one of: ${projects.map((p) => `#${p.ref} ${p.name}`).join(", ") || "(none yet)"}\n       phd link --create "${suggestion}"` });
+      }
+      say(`\n  Which project is ${b(root)}?\n`);
+      projects.forEach((p, i) => say(`    ${String(i + 1).padStart(2)}. ${label(p)}${p.framework ? dim(`  ${p.framework}`) : ""}`));
+      say(`     n. create a new project\n`);
+      const answer = await ask("  Number, #ref, or n: ");
+      if (/^n$/i.test(answer)) {
+        project = await create(api, (await ask(`  Name [${suggestion}]: `)) || suggestion, { root, bench, remoteUrl, framework: args.framework });
+        via = "created";
+      } else {
+        project = /^\d+$/.test(answer) ? projects[Number(answer) - 1] : pick(projects, answer);
+        if (!project) throw new Fail("no such project", { fix: "phd link" });
+        via = "chosen";
+      }
+    }
+  }
+
+  const before = findLink(root);
+  const file = writeLink(root, { project: project.id, url: cfg.url });
+  await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: project.id, path: root });
+  rememberLink(env, { root, projectId: project.id, url: cfg.url });
+  updateState((s) => {
+    if (s.links?.[root]) s.links[root].posted = true;
+    Object.assign(projectState(s, project.id), { name: project.name, ref: project.ref, frappeApp: project.frappeApp ?? null });
+  }, env);
+
+  say(`\n  ${ok("✓")} ${root}\n    → ${label(project)}  ${dim(`(${via === "link" ? "already linked on this device" : via === "remote" ? "matched by its git remote" : via === "path" ? "matched by its path" : via})`)}`);
+  if (before && before.root === root && before.project !== project.id) say(warn(`    (it was linked to project ${before.project} before)`));
+  say(`  ${ok("✓")} wrote ${path.relative(cwd, file) || LINK_FILE}  ${dim("— no secrets in it; commit it so every clone knows its project")}`);
+
+  try {
+    const brief = await api.get("/api/agent/briefing", { query: { project: project.id, event: "start" } });
+    const r = applySop(root, project.id, brief, env);
+    if (r.sopWritten || r.importAdded) say(`  ${ok("✓")} ${SOP_REL} written, and CLAUDE.md imports it  ${dim("— the SOP is in Claude's context on every machine")}`);
+  } catch (e) { say(dim(`    (the SOP file will be written by the first session: ${e instanceof ApiError ? e.message : e})`)); }
+  say(`\n  Next:  ${b("phd index")}  send the code index      ${b("phd git")}  send the git state      ${b("phd sync")}  upload Claude Code sessions\n`);
+}
+
+async function create(api, nameArg, { root, bench, remoteUrl, framework }) {
+  const name = String(nameArg || "").trim() || path.basename(root);
+  const fw = framework || await detectFramework(root);
+  const body = { name, framework: fw, rootPath: root, repoUrl: remoteUrl ?? undefined };
+  // a bench root is the bench; an app inside one is the project's code, with the bench beside it
+  if (fw === "frappe" && bench) { body.benchPath = bench.bench; if (bench.app) body.frappeApp = bench.app; }
+  try { return await api.post("/api/projects", body); }
+  catch (e) {
+    if (e instanceof ApiError && e.status === 409) throw new Fail(`a project named "${name}" already exists`, { fix: `phd link --project "${name}"` });
+    throw e;
+  }
+}

@@ -1,0 +1,133 @@
+/** `phd mcp`: a stdio JSON-RPC proxy to POST /api/mcp, with the bearer attached and three local tools merged in. */
+import test, { after, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { saveConfig } from "../lib/config.mjs";
+import { handleMessage, LOCAL_TOOLS } from "../lib/mcp.mjs";
+import { CLI, cleanup, makeRepo, sandbox } from "./helpers/fixtures.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
+
+let fake, box, repo;
+before(async () => { fake = await startFakeDashboard(); });
+after(async () => { await fake.close(); cleanup(); });
+beforeEach(() => {
+  box = sandbox();
+  fake.reset(); fake.down = false; fake.sessions.clear(); fake.devices.clear(); fake.git.clear(); fake.index.clear();
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test box" }, box.env);
+  repo = makeRepo(path.join(box.root, "shop"), box.env, { "src/a/x.js": "export const x = 1;\n", ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
+});
+
+/** Talk to a real `phd mcp` process over stdio. */
+function client(env, cwd) {
+  const child = spawn(process.execPath, [CLI, "mcp"], { env, cwd, stdio: ["pipe", "pipe", "pipe"] });
+  let buf = "", stderr = "";
+  const waiting = new Map();
+  child.stderr.on("data", (d) => { stderr += d; });
+  child.stdout.on("data", (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const msg = JSON.parse(buf.slice(0, nl)); buf = buf.slice(nl + 1);
+      const key = Array.isArray(msg) ? "batch" : msg.id;
+      waiting.get(key)?.(msg); waiting.delete(key);
+    }
+  });
+  let id = 0;
+  return {
+    request: (method, params) => new Promise((resolve) => { const n = ++id; waiting.set(n, resolve); child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: n, method, ...(params ? { params } : {}) }) + "\n"); }),
+    notify: (method) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method }) + "\n"),
+    raw: (line, key) => new Promise((resolve) => { waiting.set(key, resolve); child.stdin.write(line + "\n"); }),
+    close: () => new Promise((resolve) => { child.on("close", (code) => resolve({ code, stderr })); child.stdin.end(); }),
+  };
+}
+
+test("initialize, tools/list (server tools + local tools), tools/call forwarded with the bearer, ping answered locally", async () => {
+  const c = client({ ...box.env, CLAUDE_PROJECT_DIR: repo }, repo);
+
+  const init = await c.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+  assert.equal(init.result.serverInfo.name, "the-phd-engineer", "the dashboard's own answer, passed through");
+  assert.equal(init.result.protocolVersion, "2025-06-18");
+  c.notify("notifications/initialized");
+
+  const list = await c.request("tools/list");
+  const names = list.result.tools.map((t) => t.name);
+  assert.deepEqual(names, ["phd_health", "phd_list_projects", "phd_add_card", "phd_index_project", "phd_git_sync", "phd_sync_session"]);
+  assert.ok(list.result.tools.every((t) => t.inputSchema?.type === "object" && t.description));
+
+  const call = await c.request("tools/call", { name: "phd_add_card", arguments: { title: "Fix rounding", kind: "bug" } });
+  assert.deepEqual(JSON.parse(call.result.content[0].text), { tool: "phd_add_card", args: { title: "Fix rounding", kind: "bug" } });
+
+  const before = fake.calls("/api/mcp").length;
+  assert.deepEqual((await c.request("ping")).result, {});
+  assert.equal(fake.calls("/api/mcp").length, before, "ping does not need the network");
+
+  const unknown = await c.request("tools/call", { name: "phd_no_such_tool", arguments: {} });
+  assert.equal(unknown.error.code, -32602, "the dashboard's error comes back untouched");
+  const batch = await c.raw(JSON.stringify([{ jsonrpc: "2.0", id: 901, method: "ping" }, { jsonrpc: "2.0", id: 902, method: "tools/list" }]), "batch");
+  assert.deepEqual(batch.map((m) => m.id), [901, 902]);
+  const bad = await c.raw("this is not json", null);
+  assert.equal(bad.error.code, -32700);
+
+  const { code, stderr } = await c.close();
+  assert.equal(code, 0);
+  assert.equal(stderr, "");
+
+  const posts = fake.calls("/api/mcp", "POST");
+  assert.ok(posts.length >= 5);
+  for (const p of posts) {
+    assert.equal(p.auth, `Bearer ${TEST_TOKEN}`);
+    assert.match(p.type, /application\/json/);
+    assert.match(p.accept, /application\/json/);
+  }
+  assert.deepEqual(posts.map((p) => p.body.method).slice(0, 4), ["initialize", "notifications/initialized", "tools/list", "tools/call"]);
+  assert.equal(posts[3].body.params.name, "phd_add_card", "forwarded as it came");
+});
+
+test("the three local tools run on this machine and push to the dashboard", async () => {
+  const { text } = writeTranscript(box.claudeDir, { cwd: repo, count: 3 });
+  const ctx = { env: { ...box.env, CLAUDE_PROJECT_DIR: repo }, cwd: repo };
+  const call = async (name, args = {}) => JSON.parse((await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, ctx)).result.content[0].text);
+
+  const idx = await call("phd_index_project");
+  assert.equal(idx.ok, true);
+  assert.equal(idx.indexed, repo);
+  assert.equal(fake.index.get("p_shop").index.fileCount, 2);
+  assert.equal(fake.index.get("p_shop").deviceId, "dev_0123456789abcdef01234567");
+
+  const git = await call("phd_git_sync");
+  assert.equal(git.repos[0].branch, "main");
+  assert.equal(fake.git.get("p_shop").length, 1);
+
+  const sync = await call("phd_sync_session");
+  assert.deepEqual(sync.sessions, [{ session: SESSION_A, status: "ok", sentBytes: Buffer.byteLength(text) }]);
+  assert.equal(fake.sessions.get(SESSION_A).raw, text);
+  assert.equal(fake.calls("/api/mcp").length, 0, "none of these went through the server's tool endpoint");
+
+  const elsewhere = await handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "phd_git_sync", arguments: { path: box.root } } }, ctx);
+  assert.equal(elsewhere.result.isError, true);
+  assert.match(elsewhere.result.content[0].text, /not linked to a dashboard project.*phd link/);
+});
+
+test("dashboard unreachable, token refused, not signed in: the proxy still starts and says what to do", async () => {
+  const ctx = { env: box.env, cwd: repo };
+  const req = (method, params) => handleMessage({ jsonrpc: "2.0", id: 7, method, params }, ctx);
+
+  saveConfig({ token: "phd_dev_REVOKEDrevokedREVOKED000000" }, box.env);
+  const refused = await req("tools/call", { name: "phd_add_card", arguments: {} });
+  assert.equal(refused.error.code, -32001);
+  assert.match(refused.error.message, /did not accept this machine's token.*phd login/);
+  assert.ok(!JSON.stringify(refused).includes("REVOKED"));
+
+  saveConfig({ url: "http://127.0.0.1:9", token: TEST_TOKEN }, box.env);
+  const init = await req("initialize", { protocolVersion: "2025-06-18" });
+  assert.equal(init.result.serverInfo.name, "phd");
+  assert.match(init.result.instructions, /not reachable/);
+  assert.deepEqual((await req("tools/list")).result.tools.map((t) => t.name), LOCAL_TOOLS.map((t) => t.name));
+  assert.equal(await handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, ctx), null, "a notification never gets an answer");
+
+  saveConfig({ token: null }, box.env);
+  assert.match((await req("tools/call", { name: "phd_list_projects" })).error.message, /not signed in.*phd login/);
+  assert.equal((await handleMessage({ id: 1, method: "x" }, ctx)).error.code, -32600);
+});
