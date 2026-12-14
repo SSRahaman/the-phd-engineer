@@ -1,14 +1,11 @@
 /**
  * Storage contracts — the seam the whole app is built on.
  *
- * >>> WHY: the product must run on SQLite (portable default), Postgres, MySQL/
- * MariaDB or MongoDB, with objects on the local disk, MinIO or Google Cloud
- * Storage — chosen by the server owner in a first-run wizard, local OR remote,
- * and relocatable to an SSD. A raw-SQL interface could never satisfy MongoDB, so
- * these interfaces are DOMAIN-SHAPED (deep modules): every adapter implements the
- * same small vocabulary its own way, and the rest of the app never learns which
- * backend is live. Add a backend by writing one adapter — never by touching a
- * caller. (See references/engineering-loops.md §C in the the-phd-engineer skill.)
+ * >>> WHY: these interfaces are DOMAIN-SHAPED (deep modules) — `listProjects`, `createCard`, … —
+ * not a query language. The app never learns which backend is live: Firestore when hosted, an
+ * in-memory driver for tests and a nothing-is-saved trial; file bytes in a Cloud Storage bucket
+ * or a local folder. A raw-query interface would tie every caller to one engine's idea of a
+ * query. (See ARCHITECTURE.md ADR-001 and ADR-007.)
  */
 
 import type { NoteDoc } from "@/lib/noteDoc";
@@ -553,9 +550,8 @@ export interface DataStore {
   /** Create tables / indexes / collections if missing. Idempotent. */
   init(): Promise<void>;
   /**
-   * Release the backend's handles (SQLite holds a live file lock). Only the
-   * storage-relocation flow calls this — it must close before moving the files,
-   * then the factory rebuilds at the new path.
+   * Release the backend's handles, when it holds any. Called when the stores are reset
+   * (tests; a changed configuration) so the factory can rebuild.
    */
   close?(): void;
   /** Cheap liveness probe for /api/health and the setup wizard's "test" button. */

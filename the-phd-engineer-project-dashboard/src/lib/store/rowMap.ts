@@ -9,7 +9,7 @@ import { normalizeDoc } from "@/lib/noteDoc";
 
 /**
  * Row → domain converters. They read a plain `Row` (column names → values), which is what BOTH
- * row drivers hand back (SQLite and Firestore store the same snake_case columns), so there is
+ * row drivers hand back (Firestore and the in-memory driver store the same snake_case columns), so there is
  * one definition of every shape — change a column once, here.
  */
 

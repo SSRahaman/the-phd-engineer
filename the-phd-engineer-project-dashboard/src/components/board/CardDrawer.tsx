@@ -235,7 +235,7 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
         </div>
         {editingBody ? (
           <>
-            <RichEditor value={bodyDraft} onChange={setBodyDraft} placeholder="What needs doing, why, and how to tell it is done" />
+            <RichEditor projectId={projectId} value={bodyDraft} onChange={setBodyDraft} placeholder="What needs doing, why, and how to tell it is done" />
             <div className="cluster">
               <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void saveBody()}>Save description</button>
               <button type="button" className="btn" disabled={busy} onClick={() => setEditingBody(false)}>Cancel</button>
@@ -252,7 +252,7 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
           </div>
           {writing && (
             <>
-              <RichEditor value={note} onChange={setNote} placeholder="What is being taken further, and why now" />
+              <RichEditor projectId={projectId} value={note} onChange={setNote} placeholder="What is being taken further, and why now" />
               <p className="hint">Reopening needs a reason. It is kept on this card, above its existing history.</p>
               <div className="cluster">
                 <button type="button" className="btn btn-primary" disabled={busy || empty} onClick={() => void reopen()}>Reopen into {backlog?.title}</button>
@@ -269,7 +269,7 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
           </div>
           {composing && (
             <>
-              <RichEditor value={note} onChange={setNote} placeholder={isUat ? "What you found in review" : "What Claude should know about this card"} />
+              <RichEditor projectId={projectId} value={note} onChange={setNote} placeholder={isUat ? "What you found in review" : "What Claude should know about this card"} />
               <div className="cluster">
                 {isUat && <button type="button" className="btn btn-primary" disabled={busy || !done} onClick={() => void accept()}>Accept</button>}
                 {isUat && <button type="button" className="btn" disabled={busy || empty || !back} onClick={() => void sendFeedback(true)}>Request rework</button>}

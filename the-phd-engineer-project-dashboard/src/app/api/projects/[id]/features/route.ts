@@ -6,7 +6,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * The enriched Features view.
- *   GET  → per feature: dirs, last-updated (git), open tasks/bugs, and the AI's purpose/use-cases.
+ *   GET  → per feature: dirs, last-updated (git), open cards, and the AI's purpose/use-cases.
  *   PUT  → the AI stores that prose. Body: `{ docs: { <tag>: { purpose?, useCases?, navigation? } } }`.
  * Both take `?app=` to scope to one app of a Frappe bench — and the prose is stored per app, so
  * writing one app's features can never overwrite another's.
