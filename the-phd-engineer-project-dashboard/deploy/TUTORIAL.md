@@ -22,6 +22,11 @@ Run this in the terminal. It shows what it will create and asks before doing any
 It asks for a region (choose the one nearest you, for example `asia-south1`). The first build
 takes a few minutes.
 
+If the project already has a Firestore database with Firebase security rules that could let web
+or mobile apps in, the script stops before writing anything and explains the two ways forward
+(a separate database with `--database phd-engineer`, or `--accept-existing-rules` once you have
+checked the rules). See "An existing Firebase project" in `deploy/README.md`.
+
 ## Claim your workspace
 
 When the script finishes it prints an address and a **setup code**.

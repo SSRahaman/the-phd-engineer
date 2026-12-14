@@ -5,16 +5,18 @@
 #     ./deploy/deploy.sh                         # asks for the project and region, then does everything
 #     ./deploy/deploy.sh --project my-proj --region asia-south1 --yes
 #
-# What it creates (only what is missing — nothing is ever deleted or overwritten):
+# What it creates (only what is missing — no data, bucket or secret is ever deleted or overwritten):
 #   1. the Google Cloud APIs the app uses
 #   2. a Firestore database, its composite indexes and its TTL policies   (deploy/firestore.indexes.json)
 #   3. a Cloud Storage bucket, private, for every uploaded file
-#   4. a service account that can reach exactly those two things
+#   4. a service account that can reach exactly that database and that bucket
 #   5. three secrets in Secret Manager: the encryption secret, the one-time setup code, the scheduler's secret
 #   6. the Cloud Run service, built from this folder
 #   7. a Cloud Scheduler job for the daily clean-up
 # Then it asks the running service to create its folders in the bucket and to prove it can
 # reach its database and its bucket, and prints the address and the setup code.
+# A database or bucket it did not create is used only after checking that nobody else can reach
+# it: no Firebase security rules open the database, and the bucket is private and in this project.
 #
 # Steps can be run on their own (the Cloud Run button uses this — see app.json):
 #     ./deploy/deploy.sh provision     # 1–5
@@ -46,15 +48,21 @@ FIRESTORE_LOCATION="${PHD_FIRESTORE_LOCATION:-}"
 PREFIX="${PHD_FIRESTORE_PREFIX:-phd}"
 PUBLIC_URL="${PHD_PUBLIC_URL:-}"
 ALLOWED_EMAILS="${PHD_ALLOWED_EMAILS:-}"
+# >>> WHY a separate "given" flag: the service's settings are merged, so leaving --allowed-emails
+# out keeps the list already on the service, and only an explicit empty value removes it.
+ALLOWED_EMAILS_GIVEN="${ALLOWED_EMAILS:+1}"
 GOOGLE_CLIENT_ID="${GOOGLE_OAUTH_CLIENT_ID:-}"
 GITHUB_CLIENT_ID="${GITHUB_OAUTH_CLIENT_ID:-}"
+REMOVE_GOOGLE=""
+REMOVE_GITHUB=""
+ACCEPT_EXISTING_RULES="${PHD_ACCEPT_EXISTING_RULES:-}"
 MEMORY="${PHD_MEMORY:-1Gi}"
 MAX_INSTANCES="${PHD_MAX_INSTANCES:-3}"
 MIN_INSTANCES="${PHD_MIN_INSTANCES:-0}"
 ASSUME_YES="${PHD_YES:-}"
 STEP="all"
 
-usage() { sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
+usage() { sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 
 Options:
   --project ID             Google Cloud project (default: the gcloud configuration's)
@@ -64,7 +72,12 @@ Options:
   --database ID            Firestore database id (default: (default))
   --firestore-location L   where the database lives, if not the region (e.g. nam5, eur3)
   --url https://…          the address people will use, if you map a custom domain
-  --allowed-emails a@x,b@y who may sign in with Google / GitHub without an invitation
+  --allowed-emails a@x,b@y who may sign in with Google / GitHub without an invitation;
+                           --allowed-emails "" removes the list (left out: the service keeps its list)
+  --remove-sign-in P       turn off sign-in with P (google or github) on the service
+  --accept-existing-rules  use an existing database even though Firebase security rules are
+                           published for it — only once you have checked that none of them
+                           match the collections the app uses (they start with "phd_")
   --min-instances N        keep N instances warm (default 0: scale to zero, a few seconds to wake)
   --max-instances N        (default 3)
   --memory SIZE            (default 1Gi)
@@ -81,7 +94,15 @@ while [ $# -gt 0 ]; do
     --database) DATABASE="$2"; shift 2 ;;
     --firestore-location) FIRESTORE_LOCATION="$2"; shift 2 ;;
     --url) PUBLIC_URL="${2%/}"; shift 2 ;;
-    --allowed-emails) ALLOWED_EMAILS="$2"; shift 2 ;;
+    --allowed-emails) ALLOWED_EMAILS="$2"; ALLOWED_EMAILS_GIVEN=1; shift 2 ;;
+    --remove-sign-in)
+      case "$2" in
+        google) REMOVE_GOOGLE=1 ;;
+        github) REMOVE_GITHUB=1 ;;
+        *) echo "--remove-sign-in takes google or github, not '$2'." >&2; exit 2 ;;
+      esac
+      shift 2 ;;
+    --accept-existing-rules) ACCEPT_EXISTING_RULES=1; shift ;;
     --min-instances) MIN_INSTANCES="$2"; shift 2 ;;
     --max-instances) MAX_INSTANCES="$2"; shift 2 ;;
     --memory) MEMORY="$2"; shift 2 ;;
@@ -91,6 +112,12 @@ while [ $# -gt 0 ]; do
     *) echo "Unknown option: $1" >&2; echo "Try: $0 --help" >&2; exit 2 ;;
   esac
 done
+if [ -n "$REMOVE_GOOGLE" ] && [ -n "$GOOGLE_CLIENT_ID" ]; then
+  echo "You asked to turn off Google sign-in, and GOOGLE_OAUTH_CLIENT_ID is also set. Unset it (unset GOOGLE_OAUTH_CLIENT_ID) or leave out --remove-sign-in google." >&2; exit 2
+fi
+if [ -n "$REMOVE_GITHUB" ] && [ -n "$GITHUB_CLIENT_ID" ]; then
+  echo "You asked to turn off GitHub sign-in, and GITHUB_OAUTH_CLIENT_ID is also set. Unset it (unset GITHUB_OAUTH_CLIENT_ID) or leave out --remove-sign-in github." >&2; exit 2
+fi
 
 # ── small helpers ────────────────────────────────────────────────────────────────────────────
 if [ -t 1 ]; then B=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; GRN=$'\033[32m'; YLW=$'\033[33m'; Z=$'\033[0m'; else B=""; DIM=""; RED=""; GRN=""; YLW=""; Z=""; fi
@@ -174,6 +201,57 @@ resolve_settings() {
   fi
 }
 
+# The running service's allow-list and client ids, one per line (empty: not set, or no service yet).
+service_sign_in() {
+  local json; json="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format=json 2>/dev/null || true)"
+  SERVICE_JSON="$json" python3 - <<'PY'
+import json, os
+env = {}
+try:
+    for c in json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]["spec"].get("containers", []):
+        for e in c.get("env", []) or []:
+            env[e.get("name")] = " ".join(str(e.get("value", "set")).split())
+except Exception:
+    pass
+for name in ("PHD_ALLOWED_EMAILS", "GOOGLE_OAUTH_CLIENT_ID", "GITHUB_OAUTH_CLIENT_ID"):
+    print(env.get(name, ""))
+PY
+}
+
+# Who can sign in once this run is done. Settings are merged into the service, so what is already
+# on it stays unless this run changes it: show that, so nobody believes a left-out flag removed it.
+sign_in_plan() {
+  local cur_allowed="" cur_google="" cur_github=""
+  { read -r cur_allowed; read -r cur_google; read -r cur_github; } < <(service_sign_in || true) || true
+
+  if [ -n "$ALLOWED_EMAILS" ]; then
+    printf '  Allow-list   %s — may join by signing in with Google or GitHub, without an invitation\n' "$ALLOWED_EMAILS"
+  elif [ -n "$ALLOWED_EMAILS_GIVEN" ] && [ -n "$cur_allowed" ]; then
+    printf '  Allow-list   removed (was %s) — only people you invite can join\n' "$cur_allowed"
+  elif [ -n "$cur_allowed" ]; then
+    printf '  Allow-list   %s — kept from the running service (--allowed-emails "" removes it)\n' "$cur_allowed"
+  else
+    printf '  Allow-list   none — only people you invite can join\n'
+  fi
+
+  local p label id remove current_id secret
+  for p in google github; do
+    if [ "$p" = google ]; then label=Google; id="$GOOGLE_CLIENT_ID"; remove="$REMOVE_GOOGLE"; current_id="$cur_google"; secret="$SECRET_GOOGLE"
+    else label=GitHub; id="$GITHUB_CLIENT_ID"; remove="$REMOVE_GITHUB"; current_id="$cur_github"; secret="$SECRET_GITHUB"; fi
+    if [ -n "$remove" ]; then
+      printf '  %-12s turned off by this run\n' "$label"
+    elif [ -n "$id" ] && exists "${G[@]}" secrets describe "$secret"; then
+      printf '  %-12s on\n' "$label"
+    elif [ -n "$id" ]; then
+      printf '  %-12s off — there is no secret %s in Secret Manager yet (deploy/README.md)\n' "$label" "$secret"
+    elif [ -n "$current_id" ]; then
+      printf '  %-12s stays on, as set on the running service (--remove-sign-in %s turns it off)\n' "$label" "$p"
+    else
+      printf '  %-12s off\n' "$label"
+    fi
+  done
+}
+
 confirm() {
   say "PhD Engineer → Google Cloud"
   cat <<EOF
@@ -183,10 +261,14 @@ confirm() {
   Database     Firestore "$DATABASE" in $FIRESTORE_LOCATION   (collections start with "${PREFIX}_")
   Files        gs://$BUCKET
   Scale        $MIN_INSTANCES to $MAX_INSTANCES instances, $MEMORY each
+EOF
+  sign_in_plan
+  cat <<EOF
 
   Costs: with no traffic this is within Google Cloud's free tier (Cloud Run scales to zero;
   Firestore and Cloud Storage bill for what is stored and read). The project needs billing enabled.
 EOF
+  [ "$DATABASE" = "(default)" ] || note "Only the (default) database is covered by Firestore's free daily quota: \"$DATABASE\" is billed from its first read."
   [ -n "$ASSUME_YES" ] && return 0
   [ -t 0 ] || die "Not a terminal. Pass --yes to confirm."
   printf '\nCreate what is missing and deploy? [y/N] '; read -r answer
@@ -204,17 +286,166 @@ enable_apis() {
 }
 
 # ── 2. Firestore: database, indexes, TTL ─────────────────────────────────────────────────────
+# >>> WHY: the app reaches Firestore with its own identity, which security rules do not apply to.
+# Web and mobile apps (the Firebase client SDKs) reach it through the rules published for the
+# database. In an existing Firebase project those rules may let any signed-in user — or, in test
+# mode, anyone — read the workspace or write themselves an owner account, past the app's sign-in.
+# So a database this run did not create is used only when no rules are published for it, or the
+# published rules allow nothing.
+RULES_API="https://firebaserules.googleapis.com"
+# >>> RESTRICTION: the request carries the operator's Google access token, so the address can only
+# be moved to this machine (test/secDeploy*.test.ts answers there), never to another host.
+if [[ "${PHD_TEST_RULES_API:-}" =~ ^http://127\.0\.0\.1:[0-9]+$ ]]; then RULES_API="$PHD_TEST_RULES_API"; fi
+DB_CREATED=""
+RULES_CHECKED=""
+
+# GET <API path> into <file>; prints the HTTP status (000: no answer). The token (check_client_rules'
+# local RULES_TOKEN) is handed to curl on its standard input by printf, a shell builtin, so it never
+# appears in a process's arguments and is never exported.
+rules_get() {
+  printf 'header = "Authorization: Bearer %s"\n' "$RULES_TOKEN" \
+    | curl -sS -m 30 -K - -H "x-goog-user-project: $PROJECT" -o "$2" -w '%{http_code}' "$RULES_API/v1/$1" 2>/dev/null || true
+}
+
+# release|ruleset <answer file> <HTTP status> → one line: "<verdict><TAB><detail>"
+#   none (no rules can apply) · ruleset <name> (fetch it next) · deny (every allow is "if false")
+#   open (a rule can let a client in; detail names it) · error (could not tell)
+rules_verdict() {
+  python3 - "$1" "$2" "$3" "$PROJECT_NUMBER" <<'PY'
+import json, re, sys
+mode, path, code, number = sys.argv[1:5]
+try:
+    raw = open(path, encoding="utf-8", errors="replace").read()
+except OSError:
+    raw = ""
+try:
+    d = json.loads(raw) if raw.strip() else {}
+except ValueError:
+    d = {}
+d = d if isinstance(d, dict) else {}
+one = lambda s: "".join(c for c in " ".join(str(s).split()) if c.isprintable())[:240]
+
+if code == "000":
+    print("error\tthe Firebase Rules API did not answer (network)"); sys.exit()
+if mode == "release":
+    if code == "404":
+        print("none\tno security rules are published for it"); sys.exit()
+    if code == "200":
+        name = d.get("rulesetName", "")
+        if re.fullmatch(r"projects/[A-Za-z0-9._:-]+/rulesets/[A-Za-z0-9_-]+", name or ""):
+            print("ruleset\t" + name)
+        else:
+            print("error\tthe published rules name no ruleset")
+        sys.exit()
+    err = d.get("error") if isinstance(d.get("error"), dict) else {}
+    infos = [x for x in err.get("details", []) or [] if isinstance(x, dict) and x.get("reason") == "SERVICE_DISABLED"]
+    # The API being off in THIS project (not in some other consumer project) means nothing was ever published.
+    ours = lambda m: m.get("consumer", f"projects/{number}") == f"projects/{number}" and m.get("service", "firebaserules.googleapis.com") == "firebaserules.googleapis.com"
+    if code == "403" and infos and all(ours(x.get("metadata") or {}) for x in infos):
+        print("none\tthe Firebase Rules API is not turned on in this project, so no rules are published")
+    else:
+        print(f"error\tthe Firebase Rules API answered {code}: {one(err.get('message') or raw or 'nothing')}")
+    sys.exit()
+
+if code != "200":
+    err = d.get("error") if isinstance(d.get("error"), dict) else {}
+    print(f"error\tthe Firebase Rules API answered {code}: {one(err.get('message') or raw or 'nothing')}"); sys.exit()
+files = (d.get("source") or {}).get("files") or []
+text = "\n".join(str(f.get("content", "")) for f in files if isinstance(f, dict))
+# Blank out comments and string literals (same length, newlines kept) so positions still point into
+# the original text and an "allow" inside either is not mistaken for a rule.
+out, i, n = [], 0, len(text)
+while i < n:
+    if text.startswith("//", i):
+        j = text.find("\n", i); j = n if j < 0 else j
+    elif text.startswith("/*", i):
+        j = text.find("*/", i + 2); j = n if j < 0 else j + 2
+    elif text[i] in "'\"":
+        j = i + 1
+        while j < n and text[j] != text[i]:
+            j += 2 if text[j] == "\\" else 1
+        j = min(j + 1, n)
+    else:
+        out.append(text[i]); i += 1; continue
+    out.append("".join(c if c == "\n" else " " for c in text[i:j])); i = j
+src = "".join(out)
+deny = re.compile(r"allow\s+[a-z]+(\s*,\s*[a-z]+)*\s*:\s*if\b\s*(\(\s*)*false(\s*\))*\s*[;}]")
+for m in re.finditer(r"\ballow\b", src):
+    end = min([k for k in (src.find(";", m.start()), src.find("}", m.start())) if k >= 0] or [n - 1])
+    if not deny.fullmatch(src[m.start():end + 1]):
+        line = text.count("\n", 0, m.start()) + 1
+        print(f"open\tline {line}: {one(text.split(chr(10))[line - 1])}"); sys.exit()
+print("deny\tthe published rules allow nothing")
+PY
+}
+
+# Stops the deploy, before anything is written to the database, with the two ways forward.
+rules_stop() {
+  local other="$SERVICE"; [ "$DATABASE" != "$SERVICE" ] || other="$SERVICE-data"
+  local quota=""
+  [ "$DATABASE" != "(default)" ] || quota=" Only the (default) database is covered by Firestore's free daily quota, so a named one is billed from its first read."
+  die "$1
+  The app keeps everything in collections starting with \"${PREFIX}_\". If a published rule matches them, anyone it lets in could read the workspace, or make themselves its owner, without the app's sign-in. This run has written nothing to database \"$DATABASE\".
+  Two ways forward:
+    1. A separate database that only the app uses: run again with --database $other.$quota
+    2. Once you have checked that none of the published rules match collections starting with \"${PREFIX}_\" (a rule on /{document=**} does), run again with --accept-existing-rules."
+}
+
+check_client_rules() {
+  [ -z "$RULES_CHECKED" ] || return 0
+  RULES_CHECKED=1
+  if [ -n "$ACCEPT_EXISTING_RULES" ]; then
+    warn "Security rules of database \"$DATABASE\" not checked (--accept-existing-rules): none of them may match collections starting with \"${PREFIX}_\"."
+    return 0
+  fi
+  local release="cloud.firestore" RULES_TOKEN
+  [ "$DATABASE" = "(default)" ] || release="cloud.firestore/$DATABASE"
+  RULES_TOKEN="$(gcloud auth print-access-token 2>/dev/null || true)"
+  [[ "$RULES_TOKEN" =~ ^[A-Za-z0-9._~+/=-]+$ ]] \
+    || rules_stop "Could not read the Firebase security rules of database \"$DATABASE\": gcloud gave no access token (sign in again with: gcloud auth login)."
+  local tmp code verdict detail
+  tmp="$(mktemp -d)"
+  code="$(rules_get "projects/$PROJECT/releases/$release" "$tmp/release.json")"
+  IFS=$'\t' read -r verdict detail < <(rules_verdict release "$tmp/release.json" "$code") || true
+  if [ "${verdict:-}" = ruleset ]; then
+    code="$(rules_get "$detail" "$tmp/ruleset.json")"
+    IFS=$'\t' read -r verdict detail < <(rules_verdict ruleset "$tmp/ruleset.json" "$code") || true
+  fi
+  rm -rf "$tmp"; RULES_TOKEN=""
+  case "${verdict:-}" in
+    none|deny) ok "web and mobile apps cannot reach database \"$DATABASE\": ${detail:-}" ;;
+    open) rules_stop "Database \"$DATABASE\" already has Firebase security rules that can let web and mobile apps read or write it directly (${detail:-})." ;;
+    *) rules_stop "Could not read the Firebase security rules of database \"$DATABASE\" (${detail:-no answer}). They decide whether web and mobile apps can reach it directly, so the deploy does not go on without knowing." ;;
+  esac
+}
+
+# Before the service is pointed at the database: a step run on its own gets the same check.
+guard_database() {
+  [ -z "$DB_CREATED$RULES_CHECKED" ] || return 0
+  [ "$(db_type "$DATABASE")" = "FIRESTORE_NATIVE" ] || return 0
+  check_client_rules
+}
+
 provision_firestore() {
   say "2/7  Firestore"
-  local kind; kind="$(db_type "$DATABASE")"
+  local kind out; kind="$(db_type "$DATABASE")"
   [ -z "${DATABASE_NOTE:-}" ] || note "$DATABASE_NOTE"
   if [ -z "$kind" ]; then
-    create "${G[@]}" firestore databases create --database="$DATABASE" --location="$FIRESTORE_LOCATION" --type=firestore-native \
-      || die "Could not create the database in '$FIRESTORE_LOCATION'. Not every Cloud Run region is a Firestore location — pass --firestore-location (for example nam5, eur3, asia-south1)."
-    ok "database \"$DATABASE\" created in $FIRESTORE_LOCATION"
-  elif [ "$kind" = "FIRESTORE_NATIVE" ]; then
+    if out="$("${G[@]}" firestore databases create --database="$DATABASE" --location="$FIRESTORE_LOCATION" --type=firestore-native 2>&1)"; then
+      DB_CREATED=1
+      ok "database \"$DATABASE\" created in $FIRESTORE_LOCATION"
+      note "Never publish Firebase security rules that open this database to web or mobile apps: only the app should reach it, behind its own sign-in."
+    elif printf '%s' "$out" | grep -qiE 'already exists|ALREADY_EXISTS'; then
+      kind="FIRESTORE_NATIVE"   # made meanwhile by someone else: check it like any existing one
+    else
+      printf '%s\n' "$out" >&2
+      die "Could not create the database in '$FIRESTORE_LOCATION'. Not every Cloud Run region is a Firestore location — pass --firestore-location (for example nam5, eur3, asia-south1)."
+    fi
+  fi
+  if [ "$kind" = "FIRESTORE_NATIVE" ]; then
     ok "database \"$DATABASE\" exists"
-  else
+    check_client_rules
+  elif [ -n "$kind" ]; then
     die "Database \"$DATABASE\" is in Datastore mode. Pass --database <another-id> to create a separate one."
   fi
 
@@ -260,13 +491,49 @@ PY
 }
 
 # ── 3. the bucket ────────────────────────────────────────────────────────────────────────────
+# >>> RULE: bucket names are global, and the default one is easy to guess. A bucket is used only if
+# it belongs to THIS project and is private (uniform access, public access prevented) — checked
+# on every run, also right after creating it, before the service account is given any access.
+# --raw: the standard view of `buckets describe` does not include the project number.
+bucket_problems() { # <describe --raw JSON> → one line per reason the bucket cannot be used
+  BUCKET_JSON="$1" python3 - "$BUCKET" "$PROJECT" "$PROJECT_NUMBER" <<'PY'
+import json, os, sys
+bucket, project, number = sys.argv[1:4]
+try:
+    d = json.loads(os.environ["BUCKET_JSON"])
+except ValueError:
+    d = {}
+iam = d.get("iamConfiguration") or {}
+owner = str(d.get("projectNumber") or "")
+if owner != number:
+    seen = f"project number {owner}" if owner else "a project gcloud did not name"
+    print(f"    gs://{bucket} belongs to another Google Cloud project ({seen}; '{project}' is {number}). Bucket names are shared by everyone, so someone else may have taken this one, and every file the app stores would go to them. Pass --bucket <another-name>.")
+if not (iam.get("uniformBucketLevelAccess") or {}).get("enabled"):
+    print(f"    gs://{bucket} lets single files be shared on their own (fine-grained access). Turn on uniform access: gcloud storage buckets update gs://{bucket} --uniform-bucket-level-access")
+if iam.get("publicAccessPrevention") != "enforced":
+    print(f"    gs://{bucket} does not prevent public access. Turn that on: gcloud storage buckets update gs://{bucket} --public-access-prevention")
+PY
+}
+
+verify_bucket() {
+  local json problems
+  json="$("${G[@]}" storage buckets describe "gs://$BUCKET" --raw --format=json 2>/dev/null)" \
+    || die "Could not read the settings of gs://$BUCKET. Check that you can see it: gcloud storage buckets describe gs://$BUCKET --project $PROJECT"
+  problems="$(bucket_problems "$json")" || die "Could not check the settings of gs://$BUCKET."
+  [ -z "$problems" ] || die "gs://$BUCKET cannot hold the app's files:
+$problems
+  Nothing was stored in it, and no access to it was granted."
+}
+
 provision_bucket() {
   say "3/7  Cloud Storage"
   if exists "${G[@]}" storage buckets describe "gs://$BUCKET"; then
-    ok "bucket gs://$BUCKET exists"
+    verify_bucket
+    ok "bucket gs://$BUCKET exists (in this project; private: uniform access, public access prevented)"
   else
     create "${G[@]}" storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access --public-access-prevention \
       || die "Could not create gs://$BUCKET. Bucket names are global — pass --bucket <another-name> if this one is taken."
+    verify_bucket
     ok "bucket gs://$BUCKET created (private: nothing in it is ever public; the app serves files to signed-in people)"
   fi
   note "its folders are created by the service itself in the last step"
@@ -281,12 +548,24 @@ provision_identity() {
     create "${G[@]}" iam service-accounts create "$SA_NAME" --display-name="PhD Engineer dashboard" || die "Could not create the service account."
     ok "$SA created"
   fi
-  # Exactly what the app does: read and write Firestore documents, read and write objects in ITS bucket.
-  retry "${G[@]}" projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role=roles/datastore.user --condition=None >/dev/null \
+  # Exactly what the app does: read and write documents in ITS database, objects in ITS bucket.
+  # >>> RULE: roles/datastore.user granted on the project reaches every database in it, so the
+  # grant carries a condition naming the one database. Another app's database in the same project
+  # (for example a (default) one in Datastore mode) stays out of reach.
+  local out
+  retry "${G[@]}" projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role=roles/datastore.user \
+    --condition="expression=resource.name==\"projects/$PROJECT/databases/$DATABASE\",title=phd: database $DATABASE only" >/dev/null \
     || die "Could not grant Firestore access to $SA."
+  # >>> WHY: earlier versions of this script granted the role on the whole project. Taking that
+  # grant away (after the narrow one is in place) makes a re-deploy fix an existing install.
+  if out="$("${G[@]}" projects remove-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role=roles/datastore.user --condition=None 2>&1)"; then
+    note "removed the earlier project-wide Firestore grant"
+  elif ! printf '%s' "$out" | grep -qi 'not found'; then
+    warn "Could not remove the earlier project-wide Firestore grant of $SA. Remove it yourself: gcloud projects remove-iam-policy-binding $PROJECT --member=serviceAccount:$SA --role=roles/datastore.user --condition=None"
+  fi
   retry "${G[@]}" storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount:$SA" --role=roles/storage.objectAdmin >/dev/null \
     || die "Could not grant bucket access to $SA."
-  ok "can use Firestore and gs://$BUCKET — nothing else"
+  ok "can use Firestore database \"$DATABASE\" and the files in gs://$BUCKET, and (next step) read its own secrets — the script grants it nothing else"
 }
 
 # ── 5. secrets ───────────────────────────────────────────────────────────────────────────────
@@ -321,16 +600,28 @@ provision_secrets() {
 
 # ── 6. the service ───────────────────────────────────────────────────────────────────────────
 # Settings are MERGED into the service (--update-…), so anything you set by hand in the console survives a re-deploy.
+# Removing one is explicit: --allowed-emails "" and --remove-sign-in (gcloud applies removals first).
 service_settings() {
   local env="PHD_MODE=hosted@@PHD_GCP_PROJECT=$PROJECT@@PHD_GCS_BUCKET=$BUCKET@@PHD_FIRESTORE_PREFIX=$PREFIX@@PHD_PUBLIC_URL=$PUBLIC_URL"
+  local remove_env="" remove_secrets=""
   [ "$DATABASE" = "(default)" ] || env="$env@@PHD_FIRESTORE_DATABASE=$DATABASE"
-  [ -z "$ALLOWED_EMAILS" ] || env="$env@@PHD_ALLOWED_EMAILS=$ALLOWED_EMAILS"
+  if [ -n "$ALLOWED_EMAILS" ]; then
+    env="$env@@PHD_ALLOWED_EMAILS=$ALLOWED_EMAILS"
+  elif [ -n "$ALLOWED_EMAILS_GIVEN" ]; then
+    remove_env="PHD_ALLOWED_EMAILS"
+  fi
   local secrets="PHD_SECRET=$SECRET_MAIN:latest,PHD_SETUP_CODE=$SECRET_SETUP:latest,PHD_CRON_SECRET=$SECRET_CRON:latest"
   if [ -n "$GOOGLE_CLIENT_ID" ] && exists "${G[@]}" secrets describe "$SECRET_GOOGLE"; then
     env="$env@@GOOGLE_OAUTH_CLIENT_ID=$GOOGLE_CLIENT_ID"; secrets="$secrets,GOOGLE_OAUTH_CLIENT_SECRET=$SECRET_GOOGLE:latest"
   fi
   if [ -n "$GITHUB_CLIENT_ID" ] && exists "${G[@]}" secrets describe "$SECRET_GITHUB"; then
     env="$env@@GITHUB_OAUTH_CLIENT_ID=$GITHUB_CLIENT_ID"; secrets="$secrets,GITHUB_OAUTH_CLIENT_SECRET=$SECRET_GITHUB:latest"
+  fi
+  if [ -n "$REMOVE_GOOGLE" ]; then
+    remove_env="${remove_env:+$remove_env,}GOOGLE_OAUTH_CLIENT_ID"; remove_secrets="${remove_secrets:+$remove_secrets,}GOOGLE_OAUTH_CLIENT_SECRET"
+  fi
+  if [ -n "$REMOVE_GITHUB" ]; then
+    remove_env="${remove_env:+$remove_env,}GITHUB_OAUTH_CLIENT_ID"; remove_secrets="${remove_secrets:+$remove_secrets,}GITHUB_OAUTH_CLIENT_SECRET"
   fi
   SETTINGS=(
     --region "$REGION" --service-account "$SA"
@@ -339,10 +630,13 @@ service_settings() {
     # One hour: the live feed is a long-lived stream; the browser reconnects when it ends.
     --timeout 3600 --cpu-boost --port 8080
   )
+  [ -z "$remove_env" ] || SETTINGS+=(--remove-env-vars "$remove_env")
+  [ -z "$remove_secrets" ] || SETTINGS+=(--remove-secrets "$remove_secrets")
 }
 
 release() {
   say "6/7  Build and deploy (the first build takes a few minutes)"
+  guard_database
   service_settings
   # --allow-unauthenticated: the APP signs people in. Cloud Run's own gate would lock out the
   # CLI, the MCP endpoint and the scheduler, none of which hold a Google identity token.
@@ -353,6 +647,7 @@ release() {
 
 configure() {
   say "Service settings"
+  guard_database
   service_settings
   "${G[@]}" run services update "$SERVICE" "${SETTINGS[@]}" >/dev/null || die "Could not update the service."
   ok "service points at the database, the bucket and the secrets"

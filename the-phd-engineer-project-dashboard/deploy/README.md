@@ -11,9 +11,9 @@ It asks which project and region, shows what it will create, and then:
 | # | What | Detail |
 |---|---|---|
 | 1 | APIs | Cloud Run, Firestore, Cloud Storage, Secret Manager, Cloud Build, Artifact Registry, Cloud Scheduler |
-| 2 | Firestore | a Native-mode database, the composite indexes and the TTL policies listed in [`firestore.indexes.json`](firestore.indexes.json) |
-| 3 | Cloud Storage | one private bucket (`<project>-phd-files`) with uniform access and public access prevented |
-| 4 | Service account | `phd-engineer@<project>` — Firestore read/write and object access to that one bucket, nothing else |
+| 2 | Firestore | a Native-mode database, the composite indexes and the TTL policies listed in [`firestore.indexes.json`](firestore.indexes.json). An existing database is used only if no Firebase security rules open it ([below](#an-existing-firebase-project)) |
+| 3 | Cloud Storage | one private bucket (`<project>-phd-files`) with uniform access and public access prevented. An existing bucket of that name is used only if it belongs to this project and has both settings |
+| 4 | Service account | `phd-engineer@<project>` — read/write in that one Firestore database (an IAM condition on its name), object access to that one bucket, and read access to its own secrets. The script grants it nothing else |
 | 5 | Secrets | the encryption secret, a one-time setup code, the scheduler's secret — in Secret Manager |
 | 6 | Cloud Run | builds this folder with the `Dockerfile` and deploys it, wired to 2–5 |
 | 7 | Cloud Scheduler | a daily call to the clean-up (old unused pasted files, expired bin entries) |
@@ -50,6 +50,27 @@ There is also a Cloud Run button, which runs the same script in two halves (`app
   and read.
 - Permission to create resources in it (Owner or Editor is enough).
 
+## An existing Firebase project
+
+Firebase web and mobile apps reach Firestore directly, through the **security rules** published
+for the database. The dashboard does not use those rules: it reaches the database with its own
+service account and signs people in itself. So if the project's rules let clients in (for example
+test mode, or `allow read, write: if request.auth != null` on `/{document=**}`), anyone they let in
+could read the workspace or make themselves its owner without going through the dashboard.
+
+Before it uses a database it did not create, the script reads that database's published rules
+(through the Firebase Rules API, with your own gcloud sign-in). It goes on only if no rules are
+published, or if every rule is `allow …: if false`. Otherwise it stops before writing anything,
+shows the rule, and offers two ways forward:
+
+- **A separate database for the dashboard**: run again with `--database phd-engineer`. No rules
+  are published for a new database, so web and mobile apps cannot reach it. Only the `(default)`
+  database is covered by Firestore's free daily quota, so a named one is billed from its first read.
+- **Keep the database**: once you have checked that none of your rules match collections that
+  start with `phd_` (a rule on `/{document=**}` does), run again with `--accept-existing-rules`.
+
+Never publish Firebase security rules that open the dashboard's database to web or mobile apps.
+
 ## Options
 
 ```text
@@ -61,11 +82,15 @@ There is also a Cloud Run button, which runs the same script in two halves (`app
 --service NAME           Cloud Run service name (default phd-engineer)
 --url https://…          the address people use, when you map your own domain
 --allowed-emails a@x,b@y who may sign in with Google or GitHub without an invitation
+                         (--allowed-emails "" removes the list from the service)
+--remove-sign-in P       turn off sign-in with P (google or github) on the service
+--accept-existing-rules  use an existing database whose Firebase rules you have checked
 --min-instances N        keep N instances warm (default 0)
 --yes                    do not ask for confirmation
 ```
 
-Each can also be given as an environment variable (see the top of `deploy.sh`).
+Each can also be given as an environment variable (see the top of `deploy.sh`;
+`PHD_ACCEPT_EXISTING_RULES=1` for `--accept-existing-rules`).
 
 ## Updating
 
@@ -76,6 +101,18 @@ git pull
 
 Nothing is recreated. Secrets are never rotated by the script: the encryption secret protects
 sign-in sessions and stored git credentials, and replacing it would invalidate both.
+
+Settings are added to the service, never taken away by leaving a flag out: an allow-list or a
+sign-in provider set by an earlier run stays on. The confirmation screen shows the allow-list and
+the providers that will be on. To remove them:
+
+```bash
+./deploy/deploy.sh --allowed-emails ""            # only invited people can join
+./deploy/deploy.sh --remove-sign-in google        # or github
+```
+
+A deploy made with an earlier version of the script gave the service account Firestore access on
+the whole project. Running this version replaces that with access to the dashboard's database only.
 
 ## Sign in with Google or GitHub (optional)
 
@@ -99,6 +136,8 @@ Email and password works without any of this.
    ```
 
 Only people you invite (Access → People) or list in `--allowed-emails` can sign in this way.
+To turn a provider off again: `./deploy/deploy.sh --remove-sign-in google` (the secret stays in
+Secret Manager until you delete it).
 
 ## Your own domain
 
@@ -153,7 +192,7 @@ from there; the commands above protect against losing the database or the bucket
 
 ## Removing it
 
-The script never deletes anything. To remove a deployment, delete the Cloud Run service, the
+The script never deletes data, buckets or secrets. To remove a deployment, delete the Cloud Run service, the
 scheduler job, the bucket, the secrets and the service account in the console — or delete the
 project. Deleting the bucket or the database deletes your data.
 
