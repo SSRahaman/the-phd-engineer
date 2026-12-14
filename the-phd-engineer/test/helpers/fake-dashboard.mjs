@@ -15,6 +15,8 @@ import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 
 export const TEST_TOKEN = "phd_dev_FAKEtoken0123456789abcdefABCDEF";
+/** The person every valid token belongs to (`GET /api/auth/me` → user.id); a synced session's owner. */
+export const TEST_USER_ID = "u_1";
 const MAX_CHUNK = 4 * 1024 * 1024;
 const MAX_LINE = 24 * 1024 * 1024;     // one line, sent alone
 const MAX_UPLOAD_BODY = 32_000_000;
@@ -135,7 +137,7 @@ export async function startFakeDashboard(opts = {}) {
 
     if (req.method === "GET" && path === "/api/auth/me") {
       const device = [...fake.devices.values()].find((d) => d.token === token);
-      return send(res, 200, { kind: "token", name: device?.name ?? "Test token", scopes: ["read", "write"], tokenId: "tok_1", deviceId: device?.id ?? null, user: { id: "u_1", name: "Test Person", email: "person@example.invalid", role: "owner" } });
+      return send(res, 200, { kind: "token", name: device?.name ?? "Test token", scopes: ["read", "write"], tokenId: "tok_1", deviceId: device?.id ?? null, user: { id: TEST_USER_ID, name: "Test Person", email: "person@example.invalid", role: "owner" } });
     }
 
     if (path === "/api/devices" && req.method === "POST") {
@@ -249,6 +251,7 @@ export async function startFakeDashboard(opts = {}) {
         projectId, cwd: b.cwd ?? s?.cwd ?? null, gitBranch: b.gitBranch ?? s?.gitBranch ?? null, model: b.model ?? s?.model ?? null,
         deviceId: b.deviceId, posts: (s?.posts ?? 0) + 1, chunkSizes: [...(s?.chunkSizes ?? []), bytes],
         lineCount: (s?.lineCount ?? 0) + lines.length, lastActivityAt: new Date().toISOString(), title: s?.title ?? null,
+        userId: s ? s.userId ?? null : TEST_USER_ID,   // the server: the owner of the device that first sent it
       };
       fake.sessions.set(b.sessionId, next);
       return send(res, 200, { ok: true, byteCount: next.byteCount, turnCount: next.turnCount, projectId, added: turns });
@@ -264,7 +267,7 @@ export async function startFakeDashboard(opts = {}) {
       const limit = Number(url.searchParams.get("limit")) || 100;
       const sessions = [...fake.sessions.entries()]
         .filter(([, v]) => !project || v.projectId === project)
-        .map(([id, v]) => ({ id, projectId: v.projectId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, gitBranch: v.gitBranch ?? null, title: v.title ?? null, name: v.name ?? null, lastActivityAt: v.lastActivityAt ?? "2026-01-01T00:00:00.000Z", byteCount: v.byteCount, lineCount: v.lineCount ?? 0, turnCount: v.turnCount ?? 0, status: v.status ?? "active", devices: [v.deviceId].filter(Boolean) }))
+        .map(([id, v]) => ({ id, projectId: v.projectId ?? null, userId: v.userId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, gitBranch: v.gitBranch ?? null, title: v.title ?? null, name: v.name ?? null, lastActivityAt: v.lastActivityAt ?? "2026-01-01T00:00:00.000Z", byteCount: v.byteCount, lineCount: v.lineCount ?? 0, turnCount: v.turnCount ?? 0, status: v.status ?? "active", devices: [v.deviceId].filter(Boolean) }))
         .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0, limit);
       return send(res, 200, { sessions });
     }
@@ -276,6 +279,11 @@ export async function startFakeDashboard(opts = {}) {
     }
     const sess = /^\/api\/claude\/sessions\/([^/]+)$/.exec(path);
     if (sess && req.method === "DELETE") return send(res, 200, { ok: fake.sessions.delete(sess[1]) });
+    if (sess && req.method === "GET") {
+      const v = fake.sessions.get(sess[1]);
+      if (!v) return fail(res, 404, "no such session");
+      return send(res, 200, { session: { id: sess[1], projectId: v.projectId ?? null, userId: v.userId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, title: v.title ?? null, byteCount: v.byteCount, status: v.status ?? "active" }, project: null, turns: [] });
+    }
 
     /* ── MCP: JSON-RPC 2.0, single message or batch, JSON answers, 202 for notifications ── */
     if (path === "/api/mcp" && req.method === "POST") {

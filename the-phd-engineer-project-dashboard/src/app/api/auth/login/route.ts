@@ -1,10 +1,11 @@
 import { BodyError, fail, readJson } from "@/lib/api";
 import { authRequired } from "@/lib/runtime";
-import { reserveAttempts, tooMany } from "@/lib/auth/audit";
-import { clientIp, fromOurPages, jsonWithCookies, knownBrowser, knownBrowserCookie } from "@/lib/auth/http";
+import { audit, firstInWindow, reserveAttempts, tooMany } from "@/lib/auth/audit";
+import { clientIp, fromOurPages, jsonWithCookies, knownBrowser, knownBrowserCookie, throttleAddress } from "@/lib/auth/http";
+import { providerConfigured } from "@/lib/auth/providers";
 import { startSession } from "@/lib/auth/sessions";
 import { SIGN_IN_MESSAGE, signInWithPassword } from "@/lib/auth/signIn";
-import { normalizeEmail, publicUser } from "@/lib/auth/users";
+import { findUserByEmail, normalizeEmail, publicUser } from "@/lib/auth/users";
 
 /**
  * Email + password.
@@ -15,15 +16,31 @@ import { normalizeEmail, publicUser } from "@/lib/auth/users";
  *   - 8 for one email FROM one address — stops guessing one account from one place;
  *   - 30 for one email from ANYWHERE — so rotating addresses (a botnet, an IPv6 /64) cannot reset
  *     the budget: at most ~2,900 guesses a day at any one account, whatever the attacker owns.
- * >>> The trade-off of that last ceiling: a stranger can use it up on purpose and make password
- * sign-in wait for the window to end. So it does not apply to a browser that has signed in to
- * the account before (lib/auth/http.ts `knownBrowser`) — that browser has a bucket of its own,
- * 8 per window. During such an attack the owner's usual browsers, their open sessions and
- * Google/GitHub sign-in keep working; only a brand-new browser has to wait.
+ * >>> The trade-off of that last ceiling: a stranger who knows the email can use it up on purpose
+ * and make password sign-in wait for the window to end. So it does not apply to a browser that
+ * has signed in to the account before (lib/auth/http.ts `knownBrowser`) — that browser has a
+ * bucket of its own, 8 per window. During such an attack the owner's usual browsers, their open
+ * sessions and Google/GitHub sign-in keep working; only a browser without the marker has to wait.
+ * >>> RULE: that pause is SOFT and VISIBLE. The refusal says what still works (a browser used
+ * before, Google/GitHub when set up) and how long to wait, and the first refusal of each window
+ * writes "sign-in paused for <email>" to the audit trail, so the owner sees it in Access → Activity.
+ * The message is the same whether or not the email has an account — the ceiling counts any email.
+ * The ceiling itself stays: without it, guesses from many addresses would have no bound at all.
+ * >>> Per-address keys count an IPv6 caller by its /64 (`throttleAddress`).
  * >>> The attempt is RESERVED before the password is checked (`reserveAttempts`), so a parallel
  * burst cannot slip more guesses past the limits than they allow; a sign-in that succeeds gives it back.
  */
 const WINDOW = 15 * 60;
+const ACCOUNT_LIMIT = 30;
+
+/** The refusal when the account-wide ceiling is what stopped this attempt: what still works, then how long to wait. */
+function pausedMessage(minutes: number): string {
+  const providers = [providerConfigured("google") && "Google", providerConfigured("github") && "GitHub"].filter(Boolean).join(" or ");
+  return "Password sign-in to this account is paused because of too many wrong passwords from other places. "
+    + `You can still sign in from a browser you have used for this account before${providers ? `, or with ${providers}` : ""}`
+    // " — " is where the sign-in page cuts the server's words and adds its own "Try again in N min, at HH:MM."
+    + ` — or wait and try again in ${minutes} min`;
+}
 
 export async function POST(req: Request) {
   if (!authRequired()) return fail("sign-in is not turned on for this dashboard", 409);
@@ -35,15 +52,23 @@ export async function POST(req: Request) {
     if (e instanceof BodyError) return fail(e.message, e.status);
     throw e;
   }
-  const ip = clientIp(req) ?? "?";
+  const ip = throttleAddress(clientIp(req));
   const email = normalizeEmail(body.email) ?? "?";
   const known = email === "?" ? null : knownBrowser(req, email);
+  const accountKey = `login-acct:${email}`;
   const hold = await reserveAttempts(WINDOW, [
     [`login-ip:${ip}`, 40],
     [`login:${email}|${ip}`, 8],
-    known ? [`login-known:${known}`, 8] : [`login-acct:${email}`, 30],
+    known ? [`login-known:${known}`, 8] : [accountKey, ACCOUNT_LIMIT],
   ]);
-  if (!hold.granted) return tooMany(WINDOW, "Too many failed sign-ins");
+  if (!hold.granted) {
+    if (hold.refusedBy !== accountKey || email === "?") return tooMany(WINDOW, "Too many failed sign-ins");
+    if (await firstInWindow(accountKey, WINDOW).catch(() => false)) {
+      const user = await findUserByEmail(email).catch(() => null);
+      audit("login.paused", { userId: user?.id ?? null, detail: `sign-in paused for ${email}: ${ACCOUNT_LIMIT} wrong passwords in 15 min`, ip: clientIp(req) });
+    }
+    return tooMany(WINDOW, pausedMessage, "sign_in_paused");
+  }
   try {
     const r = await signInWithPassword(req, body);
     if (!r.ok) {

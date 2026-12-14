@@ -42,6 +42,16 @@ export interface DocQuery {
   where?: Array<[field: string, op: DocOp, value: DocValue]>;
   orderBy?: [field: string, dir: "asc" | "desc"];
   limit?: number;
+  /**
+   * Only documents whose id sorts AFTER this one — the cursor of a walk in document-id order
+   * (Firestore: `orderBy(documentId()).startAfter(id)`). Allowed only when the query runs in id
+   * order: no `orderBy` and no inequality.
+   * >>> WHY a cursor and not an offset: a skipped document is still a billed read on Firestore, so
+   * walking N documents by offset costs ~N²/(2·page) reads; and a document deleted before the
+   * offset slides the next page past one it never returns. A field value is no cursor either when
+   * many documents share it (a start time copied from a transcript) — the id is unique.
+   */
+  afterId?: string;
 }
 
 export type DocData = Record<string, unknown>;
@@ -136,6 +146,10 @@ export function checkQuery(q: DocQuery | undefined): void {
   if (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > 10_000)) {
     throw new Error(`invalid query limit: ${JSON.stringify(q.limit)}`);
   }
+  if (q.afterId !== undefined) {
+    if (typeof q.afterId !== "string" || (q.afterId !== "" && !isSafeDocKey(q.afterId))) throw new Error(`invalid afterId: ${JSON.stringify(q.afterId)}`);
+    if (q.orderBy || ineq) throw new Error("afterId pages in document-id order — it cannot be combined with orderBy or an inequality");
+  }
 }
 
 /** Total order used by every in-memory comparison: null < boolean < number < string; missing sorts with null. */
@@ -212,6 +226,8 @@ export function applyDocQuery<T extends DocData>(rows: DocRow<T>[], q?: DocQuery
     out.sort((a, b) => sign * (compareDocValues(a[field], b[field]) || byId(a, b)));
   } else {
     out.sort(byId);
+    const after = q?.afterId;
+    if (after) out = out.filter((r) => compareStrings(r.id, after) > 0);
   }
   return q?.limit ? out.slice(0, q.limit) : out;
 }

@@ -15,7 +15,7 @@
  */
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { fileState } from "../safeFiles.mjs";
+import { canRead, fileState } from "../safeFiles.mjs";
 
 const TECH = {
   "React": { url: "https://github.com/facebook/react", kind: "framework" },
@@ -118,7 +118,7 @@ export async function detectLibraries(root, cargoLibs = []) {
   };
   const read = async (f) => {
     const file = path.join(root, f);
-    if (fileState(file, root) !== "file") return null;
+    if (!canRead(fileState(file, root))) return null;   // a link may lead elsewhere in the checkout, never out of it
     try { return await readFile(file, "utf8"); } catch { return null; }
   };
 

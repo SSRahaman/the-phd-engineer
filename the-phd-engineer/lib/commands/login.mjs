@@ -12,7 +12,7 @@ import { parseArgs } from "../args.mjs";
 import { describeToken, loadConfig, normalizeUrl, readConfigFile, saveConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
 import { readStdin } from "../hooks.mjs";
-import { b, dim, Fail, ok, say, warn } from "../log.mjs";
+import { b, dim, Fail, ok, say } from "../log.mjs";
 import { deviceLogin, openBrowser, printable } from "../login.mjs";
 import { configFile } from "../paths.mjs";
 import { findLink } from "../project.mjs";
@@ -67,11 +67,11 @@ export async function login(argv, { env, cwd }) {
   else {
     const r = await deviceLogin({
       api: createApi({ url }),
+      // `uri` / `uriComplete` are built from `url` (the dashboard chosen above), never taken from the server (lib/login.mjs)
       onCode: ({ userCode, uri, uriComplete, expiresIn }) => {
         say(`\n  To sign this machine in, open\n\n      ${b(printable(uriComplete))}\n\n  and confirm the code  ${b(printable(userCode))}   ${dim(`(or go to ${printable(uri)} and type it; valid ${Math.round(expiresIn / 60)} min)`)}\n`);
-        // openBrowser refuses anything but this dashboard's own /activate page (lib/login.mjs)
         if (!args.noBrowser && interactive() && !env.SSH_CONNECTION && !openBrowser(uriComplete, url)) {
-          say(warn(`  Not opened automatically: that address is not ${url}/activate. Check it before you open it.`));
+          say(dim("  (No browser was opened: open the link above yourself.)"));
         }
         say(dim("  Waiting for approval…"));
       },
@@ -94,14 +94,17 @@ export async function login(argv, { env, cwd }) {
   say(`\n  Next:  ${b("phd setup")}   install the skill, the hooks and the MCP server into Claude Code\n         ${b("phd link")}    in each project folder\n`);
 }
 
-export async function logout(argv, { env, cwd }) {
+export async function logout(argv, { env }) {
   parseArgs(argv, {});
   const file = readConfigFile(env);
   if (!file.token) { say("  Not signed in (no stored token)."); if (env.PHD_TOKEN) say(dim("  PHD_TOKEN is set in this shell — unset it to stop using that token.")); return; }
-  const cfg = loadConfig({ env: { ...env, PHD_TOKEN: "" }, cwd });
+  // >>> RESTRICTION: the stored token is revoked at the dashboard it was stored FOR (config.json's
+  // own url) — never at PHD_URL, which may name another server (lib/config.mjs, loadConfig).
+  let ownUrl = "";
+  try { ownUrl = normalizeUrl(typeof file.url === "string" ? file.url : ""); } catch { ownUrl = ""; }
   // RFC 7009 revocation: best effort — the local token is forgotten whether or not the server heard.
   let revoked = false;
-  if (cfg.url) { try { await createApi({ url: cfg.url, timeoutMs: 8000 }).request("POST", "/api/oauth/revoke", { form: { token: file.token }, auth: false }); revoked = true; } catch { /* offline */ } }
+  if (ownUrl) { try { await createApi({ url: ownUrl, timeoutMs: 8000 }).request("POST", "/api/oauth/revoke", { form: { token: file.token }, auth: false }); revoked = true; } catch { /* offline */ } }
   saveConfig({ token: null }, env);
   say(`  ${ok("✓")} Signed out${revoked ? " — the token was revoked on the dashboard" : " locally (the dashboard could not be reached; remove the device under Access there)"}.`);
   say(dim("    The device id is kept, so signing in again shows up as the same device."));

@@ -173,21 +173,57 @@ export async function revokeTokensWhere(
   }
 }
 
+const LIST_PAGE = 1000;
+/** 50 pages of 1,000 live rows. Past that a listing says it is incomplete (`complete: false`) instead of reading on. */
+const LIST_MAX_PAGES = 50;
+
 /**
- * Live (not revoked, not expired) tokens. Refresh tokens are an implementation detail of an OAuth grant and are not listed.
- * >>> The cap counts live rows only. Those are bounded by what a person created or approved: a
- * grant holds at most one live access + one live refresh token (each refresh revokes the pair
- * before it), so no token holder can push someone's API key out of this list.
+ * EVERY live row matching `where` (to which `revokedAt == null` is added), up to the bound above.
+ *
+ * >>> WHY page to the end: one capped read ordered by document id — the SHA-256 of the raw token,
+ * which the holder knows — let anyone with many live rows (a member approving a thousand OAuth
+ * consents) push other people's tokens past the cap and out of the owner's "everyone" view.
+ * >>> HOW, without a cursor in the DocStore: the common case is one unordered page (equality
+ * filters only — no composite index). Only when that page is FULL are the rows walked in `tid`
+ * order with `tid > last seen`; `tid` is unique, so no row is skipped or read twice. Firestore
+ * serves that walk from a composite index (the filters + tid); without it the adapter answers
+ * from the equality matches in memory — the same rows, more reads.
  */
-export async function listTokens(filter: { userId?: string | null; all?: boolean }): Promise<Token[]> {
+export async function liveTokens(where: NonNullable<DocQuery["where"]>): Promise<{ rows: Token[]; complete: boolean }> {
   const docs = await getDocStore();
-  const rows = filter.all
-    ? await docs.query<TokenDoc>(TOKENS, { where: [["revokedAt", "==", null]], limit: 2000 })
-    : await docs.query<TokenDoc>(TOKENS, { where: [["userId", "==", filter.userId ?? null], ["revokedAt", "==", null]], limit: 1000 });
+  const live: NonNullable<DocQuery["where"]> = [...where, ["revokedAt", "==", null]];
+  const first = await docs.query<TokenDoc>(TOKENS, { where: live, limit: LIST_PAGE });
+  if (first.length < LIST_PAGE) return { rows: first, complete: true };
+  const rows: Token[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < LIST_MAX_PAGES; page++) {
+    const next: Token[] = await docs.query<TokenDoc>(TOKENS, {
+      where: after === null ? live : [...live, ["tid", ">", after]], orderBy: ["tid", "asc"], limit: LIST_PAGE,
+    });
+    rows.push(...next);
+    if (next.length < LIST_PAGE) return { rows, complete: true };
+    after = next[next.length - 1].tid;
+  }
+  console.error(`[tokens] a listing stopped at ${rows.length} live tokens (${JSON.stringify(where)}) — it is shown as incomplete`);
+  return { rows, complete: false };
+}
+
+/**
+ * Live (not revoked, not expired) tokens, newest first; `complete: false` when there were more
+ * than a listing reads (see `liveTokens`). Refresh tokens are an implementation detail of an
+ * OAuth grant and are not listed.
+ */
+export async function listLiveTokens(filter: { userId?: string | null; all?: boolean }): Promise<{ tokens: Token[]; complete: boolean }> {
+  const { rows, complete } = await liveTokens(filter.all ? [] : [["userId", "==", filter.userId ?? null]]);
   const now = new Date().toISOString();
-  return rows
+  const tokens = rows
     .filter((t) => t.kind !== "oauth_refresh" && tokenUsable(t, now))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { tokens, complete };
+}
+
+export async function listTokens(filter: { userId?: string | null; all?: boolean }): Promise<Token[]> {
+  return (await listLiveTokens(filter)).tokens;
 }
 
 export interface PublicToken {

@@ -57,6 +57,34 @@ export function clientIp(req: { headers: Headers }): string | null {
   return null;
 }
 
+/**
+ * The "address" a per-address throttle counts by: an IPv4 address as it is, an IPv6 address by
+ * its /64 network (`2001:db8:1:2::/64`). Display and the audit trail keep the full address (`clientIp`).
+ * >>> WHY the /64: an IPv6 line is normally given a whole /64 — 2^64 addresses — so counting per
+ * full address would hand anyone with IPv6 an endless supply of fresh "addresses", each with a
+ * fresh allowance. An IPv4-mapped address (`::ffff:192.0.2.1`) is its IPv4 address. Anything that
+ * does not parse is counted as given.
+ */
+export function throttleAddress(ip: string | null): string {
+  if (!ip) return "?";
+  let a = ip.trim().toLowerCase();
+  if (a.startsWith("[")) a = a.slice(1, a.includes("]") ? a.indexOf("]") : undefined);
+  if (a.includes("%")) a = a.slice(0, a.indexOf("%")); // a zone id (fe80::1%eth0) names an interface, not a network
+  if (!a.includes(":")) return a;
+  const v4 = /^(?:(?:0{1,4}:){5}|::(?:0{1,4}:)?)ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
+  if (v4) return v4[1];
+  const halves = a.split("::");
+  if (halves.length > 2) return a;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const width = (g: string[]) => g.length + (g.length && g[g.length - 1].includes(".") ? 1 : 0); // a trailing dotted IPv4 fills two groups
+  const missing = 8 - width(head) - width(tail);
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return a;
+  const groups = [...head, ...Array<string>(halves.length === 2 ? missing : 0).fill("0"), ...tail].slice(0, 4);
+  if (!groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return a;
+  return `${groups.map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}
+
 export function userAgent(req: { headers: Headers }): string | null {
   const ua = req.headers.get("user-agent");
   return ua ? ua.slice(0, 300) : null;

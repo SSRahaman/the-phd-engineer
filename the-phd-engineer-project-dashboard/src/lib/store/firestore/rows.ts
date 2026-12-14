@@ -1,5 +1,6 @@
 import "server-only";
 import { FieldPath, type CollectionReference, type DocumentData, type DocumentReference, type Firestore, type Query } from "@google-cloud/firestore";
+import { loadConfig } from "../../config";
 import { firestore, collectionPrefix, tableCollection } from "./client";
 import { applyFindOpts, assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 
@@ -68,7 +69,12 @@ function explain(e: unknown, what: string): Error {
   if (code === 5 && /No document to update/i.test(raw)) return new Error(`update of a missing row: ${what}`);
   if (code === 5 && /database/i.test(raw)) return new Error(`The Firestore database was not found — create it (the deploy script does) or set PHD_FIRESTORE_DATABASE. (${what})`);
   if (code === 5) return new Error(`update of a missing row: ${what}`);
-  if (code === 7) return new Error(`Firestore refused access (${what}) — the service account needs the role "Cloud Datastore User" (roles/datastore.user).`);
+  if (code === 7) {
+    // >>> The deploy grants the role on ONE database, through an IAM condition — a project-wide grant reaches every database in the project.
+    const { projectId, databaseId } = loadConfig().db;
+    const db = databaseId || "(default)";
+    return new Error(`Firestore refused access (${what}) — the service account needs the role "Cloud Datastore User" (roles/datastore.user) on database "${db}", granted through an IAM condition${projectId ? ` (resource.name == "projects/${projectId}/databases/${db}")` : ""}; the deploy script grants it that way.`);
+  }
   if (/Could not load the default credentials|Unable to detect a Project Id/i.test(raw)) {
     return new Error("No Google Cloud credentials. On Cloud Run they are automatic; on your machine start the emulator (npm run emulators) and set FIRESTORE_EMULATOR_HOST, or run `gcloud auth application-default login`, or use PHD_DB_BACKEND=memory to try the app without a database.");
   }
@@ -350,6 +356,17 @@ export class FirestoreRows implements RowDriver {
   async readAll(table: string, offset: number, limit: number) {
     const snap = await this.coll(table).orderBy(FieldPath.documentId()).offset(offset).limit(limit).get();
     return this.decode(snap.docs.map((d) => ({ ref: d.ref, data: d.data() })));
+  }
+  async readAfter(table: string, after: string | null, limit: number) {
+    try {
+      let q = this.coll(table).orderBy(FieldPath.documentId());
+      if (after !== null) q = q.startAfter(assertKey(table, after));
+      const snap = await q.limit(Math.max(1, Math.floor(limit))).get();
+      const rows = await this.decode(snap.docs.map((d) => ({ ref: d.ref, data: d.data() })));
+      // The document id IS the key; a row whose key column went missing still has to be a cursor.
+      const pk = pkOf(table);
+      return rows.map((r, i) => (r[pk] == null || r[pk] === "" ? { ...r, [pk]: snap.docs[i].id } : r));
+    } catch (e) { throw explain(e, table); }
   }
   async writeAll(table: string, rows: Row[]) {
     const prims: Prim[] = [];

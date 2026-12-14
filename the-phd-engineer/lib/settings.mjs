@@ -10,14 +10,18 @@
  *     only when removing them left it EMPTY. Every other hook, matcher and setting is untouched;
  *   · the file is backed up once (`settings.json.phd-backup`) before the first change;
  *   · a settings file that is not valid JSON is never overwritten — the user is told instead;
- *   · neither is one that is a symbolic link (a dotfiles setup, say) or lives outside Claude Code's
- *     folder: rewriting it would replace the link with a plain file (lib/safeFiles.mjs).
+ *   · a settings file that is a symbolic link (GNU stow, chezmoi or another dotfiles setup) is read
+ *     and rewritten at the file it points to, so the link stays a link and the dotfiles repository
+ *     sees an ordinary edit. A repository cannot plant this file, so the link is the person's own.
+ *     It is followed only to a regular file inside their home folder (or Claude Code's folder):
+ *     anything else — a link out of the home folder, a dangling link, a folder — is refused with a
+ *     sentence that says what it is (lib/safeFiles.mjs, `ownFile`).
  */
-import { copyFileSync, existsSync, lstatSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { writeJsonFile } from "./config.mjs";
 import { Fail } from "./log.mjs";
-import { claudeDir, claudeSettingsFile } from "./paths.mjs";
-import { fileState } from "./safeFiles.mjs";
+import { claudeDir, claudeSettingsFile, home } from "./paths.mjs";
+import { ownFile } from "./safeFiles.mjs";
 
 export const MARK = "--phd-managed";
 /**
@@ -79,27 +83,39 @@ function load(file) {
   return { settings, text };
 }
 
-/** Refuse, with the way out, before anything is read for rewriting. */
-function mustBePlain(file, env) {
-  try { lstatSync(file); } catch { return; }            // not there yet: it is created as a plain file
-  if (fileState(file, claudeDir(env)) !== "elsewhere") return;
-  throw new Fail(`${file} is a symbolic link (or not a plain file inside ${claudeDir(env)}), so phd will not rewrite it — that would replace your link with a plain file`, { fix: `replace the link with a plain copy of the file it points to, then run: phd setup` });
+/**
+ * Where the settings really are: `{ file, real }` — `real` is the file a link leads to (or `file`
+ * itself, which may not exist yet). Refuses, with the way out, before anything is read for rewriting.
+ */
+function settingsTarget(env) {
+  const file = claudeSettingsFile(env);
+  const t = ownFile(file, [home(env), claudeDir(env)]);
+  if (t.state === "absent") return { file, real: file };
+  if (t.state === "file") return { file, real: t.real };
+  throw new Fail(`${file} ${t.why}, so phd will not change it`, {
+    fix: t.linked
+      ? `point the link at a file inside your home folder (${home(env)}), or replace it with a plain file, then run: phd setup`
+      : `replace it with a plain JSON file (or remove it), then run: phd setup`,
+  });
 }
 
-function save(file, settings, text) {
+/** Write `settings` to `real`; the one-time backup sits beside `file` (the path Claude Code reads). */
+function save(file, real, settings, text) {
   if (text !== null && JSON.stringify(settings, null, 2) + "\n" === text) return false;
   const backup = `${file}.phd-backup`;
-  if (text !== null && !existsSync(backup)) copyFileSync(file, backup);   // once: the file as it was before phd ever touched it
-  writeJsonFile(file, settings);
+  if (text !== null && !existsSync(backup)) copyFileSync(real, backup);   // once: the file as it was before phd ever touched it
+  // keep the file's own permissions (a dotfiles file may be private)
+  let mode;
+  if (text !== null) { try { mode = statSync(real).mode & 0o777; } catch { mode = undefined; } }
+  writeJsonFile(real, settings, mode);
   return true;
 }
 
 /** → `{ file, changed }` */
 export function installHooks(env, { cli, node }) {
-  const file = claudeSettingsFile(env);
-  mustBePlain(file, env);
-  const cur = load(file);
-  const changed = save(file, mergeHooks(cur.settings, { cli, node }), cur.text);
+  const { file, real } = settingsTarget(env);
+  const cur = load(real);
+  const changed = save(file, real, mergeHooks(cur.settings, { cli, node }), cur.text);
   return { file, changed };
 }
 
@@ -107,10 +123,10 @@ export function installHooks(env, { cli, node }) {
 export function uninstallHooks(env) {
   const file = claudeSettingsFile(env);
   if (!existsSync(file)) return { file, removed: 0 };
-  mustBePlain(file, env);
-  const cur = load(file);
+  const { real } = settingsTarget(env);
+  const cur = load(real);
   const { settings, removed } = removeHooks(cur.settings);
-  if (removed) save(file, settings, cur.text);
+  if (removed) save(file, real, settings, cur.text);
   return { file, removed };
 }
 

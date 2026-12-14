@@ -2,7 +2,7 @@ import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { getSession } from "@/lib/claude/sessions";
-import { forgetSession, lastTurns } from "@/lib/claude/sync";
+import { forgetRefusal, forgetSession, lastTurns } from "@/lib/claude/sync";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -40,12 +40,19 @@ export async function PATCH(req: Request, ctx: Ctx) {
   });
 }
 
-/** Drop the synced copy. The transcript on the machine is untouched; the next sync would send it again. */
+/**
+ * Drop the synced copy. The transcript on the machine is untouched; the next sync from the
+ * owner's own devices would send it again.
+ * >>> Only the session's owner or a workspace owner (`forgetRefusal`), and the id stays held for
+ * the owner afterwards — removing someone else's session was the first step of taking it over.
+ */
 export async function DELETE(req: Request, ctx: Ctx) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   if (p.kind === "token") return fail("only a person at the dashboard can delete a synced session", 403);
   const { id } = await ctx.params;
+  const refused = await forgetRefusal(p, id);
+  if (refused) return fail(refused, 403);
   if (!(await forgetSession(id))) return fail("no such session", 404);
   return json({ ok: true });
 }

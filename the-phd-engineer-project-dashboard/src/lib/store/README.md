@@ -6,9 +6,9 @@ never on Firestore or Cloud Storage directly.
 | Contract | Holds | Implementations |
 |----------|-------|-----------------|
 | `DataStore` (`types.ts`) | the domain: projects, boards, cards, notes, log, SOP, bin… | `rowStore.ts` — one implementation, over a `RowDriver` |
-| `RowDriver` (`rows.ts`) | tables of rows: get, find, write (a batch), counters | `firestore/rows.ts` · `memoryRows.ts` |
+| `RowDriver` (`rows.ts`) | tables of rows: get, find, write (a batch), counters, and a whole-table walk by key (`readAfter`) | `firestore/rows.ts` · `memoryRows.ts` |
 | `DocStore` (`docs.ts`) | keyed JSON documents for everything cross-device: users, tokens, devices, Claude sessions, live feed | `firestore/docs.ts` · `docsMemory.ts` |
-| `ObjectStore` (`types.ts`) | file bytes by key | `gcsObjects.ts` · `fsObjects.ts` |
+| `ObjectStore` (`types.ts`) | file bytes by key — whole (`get`) or only the first bytes (`getHead`) | `gcsObjects.ts` · `fsObjects.ts` |
 
 | File | Role |
 |------|------|
@@ -58,6 +58,17 @@ There is no SQL backend. An old SQLite workspace is imported once: `npm run impo
   database behind a counter. An import calls `afterImport()` to run them again over the new rows;
   each skips what it already did.
 - A document that expires carries `expireAt`; Firestore's TTL removes it. The memory store honours
-  the same field so tests see the same behaviour.
+  the same field so tests see the same behaviour. A document that must expire ON TIME carries a
+  plain `expiresAt` string, is checked on read and swept with `deleteWhere`. `claudeClaims` (a
+  Claude Code session id held for the person who asked or forgot it, 30 days) uses ONLY that —
+  it is not in `TTL_COLLECTIONS` — and the daily housekeeping sweeps it.
+- **RULE: a walk over a whole table or collection pages by KEY, never by offset or by a field a
+  caller writes.** `RowDriver.readAfter(table, afterKey, limit)` and `DocQuery.afterId` (document-id
+  order; not combinable with `orderBy` or an inequality) start each page after the last key of the
+  one before. An offset is billed for every row it skips (~N²/(2·page) reads for N rows) and slides
+  past a row when one before it is deleted mid-walk; a page of ties on a caller-written field never
+  moves. `test/secData2Store.test.ts` holds both backends to it.
+- **RESTRICTION: read a text file you only search with `getHead(key, maxBytes)`**, not `get`, when
+  it can be large — `get` downloads the whole object into memory.
 
 See `ARCHITECTURE.md` (ADR-001, ADR-007, ADR-014).

@@ -10,8 +10,8 @@ It asks which project and region, shows what it will create, and then:
 
 | # | What | Detail |
 |---|---|---|
-| 1 | APIs | Cloud Run, Firestore, Cloud Storage, Secret Manager, Cloud Build, Artifact Registry, Cloud Scheduler |
-| 2 | Firestore | a Native-mode database, the composite indexes and the TTL policies listed in [`firestore.indexes.json`](firestore.indexes.json). An existing database is used only if no Firebase security rules open it ([below](#an-existing-firebase-project)) |
+| 1 | APIs | Cloud Run, Firestore, Cloud Storage, Secret Manager, Cloud Build, Artifact Registry, Cloud Scheduler, IAM, and the Firebase Rules API (only read, to check the database's security rules) |
+| 2 | Firestore | a Native-mode database, the composite indexes and the TTL policies listed in [`firestore.indexes.json`](firestore.indexes.json). A database, existing or about to be created, is used only if no Firebase security rules open it ([below](#an-existing-firebase-project)) |
 | 3 | Cloud Storage | one private bucket (`<project>-phd-files`) with uniform access and public access prevented. An existing bucket of that name is used only if it belongs to this project and has both settings |
 | 4 | Service account | `phd-engineer@<project>` — read/write in that one Firestore database (an IAM condition on its name), object access to that one bucket, and read access to its own secrets. The script grants it nothing else |
 | 5 | Secrets | the encryption secret, a one-time setup code, the scheduler's secret — in Secret Manager |
@@ -58,16 +58,24 @@ service account and signs people in itself. So if the project's rules let client
 test mode, or `allow read, write: if request.auth != null` on `/{document=**}`), anyone they let in
 could read the workspace or make themselves its owner without going through the dashboard.
 
-Before it uses a database it did not create, the script reads that database's published rules
-(through the Firebase Rules API, with your own gcloud sign-in). It goes on only if no rules are
-published, or if every rule is `allow …: if false`. Otherwise it stops before writing anything,
-shows the rule, and offers two ways forward:
+Before it uses a database, and before it creates one, the script reads the rules published for
+that database's id (through the Firebase Rules API, with your own gcloud sign-in). A new database
+is checked too: rules are kept under the database's id and outlive the database, so if a database
+with the same id was deleted (for example to move it), its rules apply to the new one. The script
+goes on only if no rules are published, or if every rule is `allow …: if false`. Otherwise it
+stops before writing or creating anything, shows the rule, and offers ways forward:
 
-- **A separate database for the dashboard**: run again with `--database phd-engineer`. No rules
-  are published for a new database, so web and mobile apps cannot reach it. Only the `(default)`
-  database is covered by Firestore's free daily quota, so a named one is billed from its first read.
+- **A separate database for the dashboard**: run again with `--database phd-engineer`. The script
+  checks that database's rules in the same way. Only the `(default)` database is covered by
+  Firestore's free daily quota, so a named one is billed from its first read.
 - **Keep the database**: once you have checked that none of your rules match collections that
   start with `phd_` (a rule on `/{document=**}` does), run again with `--accept-existing-rules`.
+- **Rules left from a deleted database** (the stop message says so): if no web or mobile app uses
+  them, replace them with rules that allow nothing (Firebase console → Firestore → Rules:
+  `allow read, write: if false;`) and run again.
+
+If the script cannot tell whether the database exists (for example gcloud has no permission to
+see it), or cannot read its rules, it stops too: not knowing is never taken as "nothing there".
 
 Never publish Firebase security rules that open the dashboard's database to web or mobile apps.
 
@@ -84,13 +92,28 @@ Never publish Firebase security rules that open the dashboard's database to web 
 --allowed-emails a@x,b@y who may sign in with Google or GitHub without an invitation
                          (--allowed-emails "" removes the list from the service)
 --remove-sign-in P       turn off sign-in with P (google or github) on the service
---accept-existing-rules  use an existing database whose Firebase rules you have checked
+--accept-existing-rules  use the database although Firebase rules are published for it,
+                         once you have checked that none match collections starting with phd_
 --min-instances N        keep N instances warm (default 0)
+--max-instances N        at most N instances (default 3)
+--memory SIZE            memory of each instance (default 1Gi)
+--concurrency N          requests one instance serves at a time (default 40)
 --yes                    do not ask for confirmation
 ```
 
-Each can also be given as an environment variable (see the top of `deploy.sh`;
-`PHD_ACCEPT_EXISTING_RULES=1` for `--accept-existing-rules`).
+Each can also be given as an environment variable (see the top of `deploy.sh`). For
+`--accept-existing-rules` that is `PHD_ACCEPT_EXISTING_RULES=1`: only the value `1` turns the
+rules check off.
+
+### Memory and requests at a time
+
+Each request that carries a large upload can make the server hold up to 32 MiB of it in memory
+until the upload ends, before the app's own checks run. So for upload-heavy use the memory of an
+instance should cover `--concurrency` × 32 MiB, plus room for the app itself: for example
+`--memory 2Gi` with the default `--concurrency 40`, or `--concurrency 20` at `1Gi`. The
+defaults (`1Gi`, 40) suit ordinary use: most requests are small, and each open browser tab keeps
+one long-lived request for the live feed, so a much lower concurrency starts more instances.
+The confirmation screen shows both numbers.
 
 ## Updating
 
@@ -103,7 +126,9 @@ Nothing is recreated. Secrets are never rotated by the script: the encryption se
 sign-in sessions and stored git credentials, and replacing it would invalidate both.
 
 Settings are added to the service, never taken away by leaving a flag out: an allow-list or a
-sign-in provider set by an earlier run stays on. The confirmation screen shows the allow-list and
+sign-in provider set by an earlier run stays on. The database is the exception: each run points
+the service at the database it checked (`PHD_FIRESTORE_DATABASE` is set for a named database and
+removed for `(default)`). The confirmation screen shows the allow-list and
 the providers that will be on. To remove them:
 
 ```bash

@@ -5,6 +5,7 @@ import { DEVICES, TOKENS } from "./store/collections";
 import { evictCredential } from "./auth/credentialCache";
 import { hasScope, type Principal } from "./auth/principal";
 import { findTokenByTid, revokeTokensWhere } from "./auth/tokens";
+import { authRequired } from "./runtime";
 import { repoSlug } from "./repoUrl";
 import type { Project } from "./store/types";
 
@@ -65,9 +66,24 @@ export async function listDevices(): Promise<Device[]> {
 }
 
 /**
+ * Is `who` a workspace owner? The admin permission, or — for a device token, which `phd login`
+ * never gives more than read + write — a person whose role is owner.
+ */
+export function isWorkspaceOwner(who: Principal): boolean {
+  return hasScope(who, "admin") || (who.userId !== null && who.role === "owner");
+}
+
+/**
  * Register (or refresh) the calling machine.
  * >>> A device belongs to whoever registered it: another person's token cannot re-register the
  * same id and take the device (and the paths and sessions shown under its name) over.
+ * >>> RULE (sign-in required): a device registered with NO owner — on the open local dashboard,
+ * before sign-in was switched on — may be taken on only by a workspace owner (the person who ran
+ * that dashboard, now running `phd login` on the same machine). The sessions such a device sent
+ * become theirs to continue (lib/claude/sync.ts), so a member's token must not be able to claim
+ * it — it stays an admin's to manage, as `deviceRefusal` says. Likewise a token with no person
+ * behind it cannot re-register a person's device. The agent answers a 403 here by registering
+ * under a fresh id (the-phd-engineer/lib/device.mjs), so a refused login still completes.
  */
 export async function registerDevice(input: { id?: unknown; name?: unknown; hostname?: unknown; platform?: unknown; agentVersion?: unknown }, who: Principal): Promise<Device | { error: string; status: number }> {
   const id = typeof input.id === "string" && DEVICE_ID.test(input.id) ? input.id : null;
@@ -76,6 +92,12 @@ export async function registerDevice(input: { id?: unknown; name?: unknown; host
   const now = new Date().toISOString();
   const existing = await getDevice(id);
   if (existing && existing.userId && who.userId && existing.userId !== who.userId) return { error: "that device is registered to someone else", status: 403 };
+  if (existing && who.kind !== "local" && authRequired()) {
+    if (existing.userId === null && who.userId !== null && !isWorkspaceOwner(who)) {
+      return { error: "that device was set up before sign-in was switched on — only a workspace owner can take it over", status: 403 };
+    }
+    if (existing.userId !== null && who.userId === null) return { error: "that device is registered to someone else", status: 403 };
+  }
 
   const doc: DeviceDoc = {
     name: clean(input.name, 80) || existing?.name || clean(input.hostname, 80) || "Device",
@@ -91,7 +113,8 @@ export async function registerDevice(input: { id?: unknown; name?: unknown; host
   await docs.set(DEVICES, id, { ...doc });
 
   // Bind the token to the device, so the token list can say "Work laptop" and removing the device
-  // can revoke it. (Only a token that is not already bound elsewhere.)
+  // can revoke it. (Only a token that is not already bound elsewhere.) For a device token this is
+  // also what it speaks for from now on; an API key keeps speaking as its person (auth/authenticate.ts).
   if (who.kind === "token" && who.tokenId && !who.tokenId.startsWith("legacy_") && who.deviceId !== id) {
     const t = await findTokenByTid(who.tokenId);
     if (t && !t.deviceId) {
@@ -104,8 +127,9 @@ export async function registerDevice(input: { id?: unknown; name?: unknown; host
 
 /**
  * Why `who` may NOT rename, re-path or remove device `d` — null when they may.
- * >>> RULE: a device token acts on its own device only; a person on the devices they registered,
- * or on any device with the admin permission. Removing a device revokes its token, so without
+ * >>> RULE: a device token acts on its own device only — and any other token (an API key, an MCP
+ * connection) on none: it carries no device (auth/authenticate.ts), so devices are managed from
+ * the dashboard. A person acts on the devices they registered, or on any with the admin permission. Removing a device revokes its token, so without
  * this any member could sign the owner's laptop out (and re-point where its projects live).
  * A device with no owner (made on an open local dashboard) is an admin's to manage.
  */

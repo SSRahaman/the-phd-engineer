@@ -17,12 +17,12 @@ import { useAccessList } from "./useAccessList";
  * full navigation to /login — the shell around the page still believes someone is signed in.
  */
 export function SessionsTab() {
-  const { data, error, loaded, reload } = useAccessList<{ sessions: BrowserSession[] }>("/api/access/sessions");
+  const { data, error, loaded, reload } = useAccessList<{ sessions: BrowserSession[]; more?: boolean }>("/api/access/sessions");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
   // This browser first, then the most recently seen.
   const sessions = [...(data?.sessions ?? [])].sort((a, b) => Number(b.current) - Number(a.current) || b.lastSeenAt.localeCompare(a.lastSeenAt));
-  const others = sessions.filter((s) => !s.current).length;
+  const others = sessions.filter((s) => !s.current).length + (data?.more ? 1 : 0);
 
   async function signOut(s: BrowserSession) {
     if (busy) return;
@@ -64,6 +64,7 @@ export function SessionsTab() {
           </li>
         ))}
       </ul>
+      {data?.more && <p className="muted">Only the {sessions.length} most recently used browsers are listed. Sign out everywhere else ends every one of them, listed or not.</p>}
     </Section>
   );
 }

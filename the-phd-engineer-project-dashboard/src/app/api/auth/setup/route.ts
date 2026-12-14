@@ -1,7 +1,7 @@
 import { BodyError, fail, readJson } from "@/lib/api";
 import { authRequired } from "@/lib/runtime";
 import { reserveAttempts, tooMany } from "@/lib/auth/audit";
-import { clientIp, fromOurPages, jsonWithCookies, knownBrowserCookie } from "@/lib/auth/http";
+import { clientIp, fromOurPages, jsonWithCookies, knownBrowserCookie, throttleAddress } from "@/lib/auth/http";
 import { startSession } from "@/lib/auth/sessions";
 import { SIGN_IN_MESSAGE, claimWithPassword } from "@/lib/auth/signIn";
 import { publicUser } from "@/lib/auth/users";
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   if (!fromOurPages(req)) return fail("cross-site request refused", 403);
   // The setup code is the only thing between a stranger and a fresh workspace: bound the guessing.
   // Reserved before the code is checked, so a parallel burst gets no more tries than the limit.
-  const hold = await reserveAttempts(WINDOW, [[`setup:${clientIp(req) ?? "?"}`, 10]]);
+  const hold = await reserveAttempts(WINDOW, [[`setup:${throttleAddress(clientIp(req))}`, 10]]);
   if (!hold.granted) return tooMany(WINDOW);
   try {
     const body = await readJson<{ setupCode?: unknown; name?: unknown; email?: unknown; password?: unknown }>(req);

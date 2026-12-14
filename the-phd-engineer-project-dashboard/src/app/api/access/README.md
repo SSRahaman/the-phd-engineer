@@ -15,13 +15,20 @@ Rules that bind every handler here:
 - **Own things by default.** A member sees and revokes their own tokens / sessions / apps.
   `?all=1`, people, invitations and the audit trail need the `admin` permission (owners). The same
   holds for devices (`/api/devices/{id}`): a person renames or removes their own, an owner any,
-  a device token only itself.
+  a device token only itself. The Devices page shows Rename / Remove only to those who may use
+  them (components/devices/DeviceRow.tsx `canManageDevice`).
+- **Lists are complete.** `?all=1` token and app listings read every live row, not the first
+  page (lib/auth/tokens.ts `liveTokens`); `complete: false` appears only past 50,000 live rows.
+  The Sessions list shows the person's live sessions, most recently used first, with
+  `more: true` when there are more than 200; "sign out everywhere" ends every one of them.
 - **Revoking reaches every live row.** Token queries ask for `revokedAt == null` and revocation
   loops until nothing is left (lib/auth/tokens.ts), so dead rows can never hide a live one.
   Revoking an OAuth token revokes the token clicked AND its whole grant; Disconnect revokes every
   live token of that app for that person.
 - **Guessing is bounded under concurrency.** The device-code lookup / decision and the
   password change reserve an attempt BEFORE checking (`reserveAttempts`, lib/auth/audit.ts).
+  Consent approvals (`oauth/decision`) are limited to 20 per person per hour — each one becomes
+  a grant that lives up to 60 days; a declined or invalid request is not counted.
 - **A secret is shown once.** `POST tokens` and `POST invites` return the raw token / link in
   that one response; only a SHA-256 is stored.
 - **The last owner is permanent.** The final active owner cannot be demoted, disabled or removed —

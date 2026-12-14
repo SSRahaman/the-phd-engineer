@@ -8,9 +8,14 @@
  * >>> RESTRICTION: the bearer token goes in the Authorization header and nowhere else — not in
  * a URL, not in an error. `ApiError.message` is built from the server's own `{ error }` text and
  * the path, never from request headers.
+ *
+ * >>> RESTRICTION: the server's text is printed by the CLI, so it goes through `printable()` first
+ * (lib/log.mjs): a dashboard — even the one the person chose — never gets to put terminal escapes
+ * or bidirectional overrides on their screen.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { printable } from "./log.mjs";
 import { PACKAGE_ROOT } from "./paths.mjs";
 
 let cachedVersion;
@@ -69,7 +74,7 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 })
       // `code`: the server's own machine code (`unauthorized`, `forbidden`), or an OAuth error word
       // (`authorization_pending`, `slow_down`, …) — never a free-text message.
       const code = typeof data?.code === "string" ? data.code : typeof data?.error === "string" && /^[a-z_]{3,40}$/.test(data.error) ? data.error : "http";
-      throw new ApiError(`${method} ${endpoint} → ${res.status}${said ? `: ${String(said).slice(0, 300)}` : ""}`, { status: res.status, code, body: data, retryAfter: Number(res.headers.get("retry-after")) || 0 });
+      throw new ApiError(`${method} ${endpoint} → ${res.status}${said ? `: ${printable(said).slice(0, 300)}` : ""}`, { status: res.status, code, body: data, retryAfter: Number(res.headers.get("retry-after")) || 0 });
     }
     return data;
   }
@@ -92,7 +97,7 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 })
 export function explain(e) {
   if (!(e instanceof ApiError)) return e?.message || String(e);
   if (e.status === 401) return "the dashboard did not accept this machine's token — run `phd login`";
-  if (e.status === 403) return `${e.body?.error || "this token is not allowed to do that"} — sign in again with \`phd login\` (it asks for read + write)`;
+  if (e.status === 403) return `${printable(e.body?.error).slice(0, 300) || "this token is not allowed to do that"} — sign in again with \`phd login\` (it asks for read + write)`;
   if (e.status === 404 && /unknown device/i.test(e.body?.error ?? "")) return "the dashboard does not know this device — run `phd login`";
   if (e.code === "network" || e.code === "timeout") return `cannot reach the dashboard (${e.message}) — check the URL with \`phd doctor\``;
   return e.message;

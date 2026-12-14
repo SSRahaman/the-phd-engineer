@@ -94,10 +94,10 @@ export const SESSION_LIST_MAX = 200;
  * (Firestore serves this from the composite index sessions (userId, expiresAt desc); until that
  * index exists the adapter answers from the person's sessions in memory — same rows, more reads.)
  */
-export async function listSessions(userId: string): Promise<Session[]> {
+export async function listSessions(userId: string, limit = SESSION_LIST_MAX): Promise<Session[]> {
   const now = new Date().toISOString();
   const rows = await (await getDocStore()).query<SessionDoc>(SESSIONS, {
-    where: [["userId", "==", userId], ["expiresAt", ">", now]], orderBy: ["expiresAt", "desc"], limit: SESSION_LIST_MAX,
+    where: [["userId", "==", userId], ["expiresAt", ">", now]], orderBy: ["expiresAt", "desc"], limit,
   });
   return rows.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
 }
@@ -131,15 +131,16 @@ export async function endAllSessions(userId: string, exceptId?: string | null): 
   let n = 0;
   for (let page = 0; page < END_MAX_PAGES; page++) {
     const rows = await docs.query<SessionDoc>(SESSIONS, { where: [["userId", "==", userId]], limit: END_PAGE });
-    let ended = 0;
-    for (const s of rows) {
-      if (exceptId && s.id === exceptId) continue;
-      await docs.delete(SESSIONS, s.id);
-      evictCredential(`s:${s.id}`);
-      ended++;
+    const doomed = rows.filter((s) => !(exceptId && s.id === exceptId));
+    // 25 at a time: one by one, a large count would take minutes on Firestore; all at once would flood it.
+    for (let i = 0; i < doomed.length; i += 25) {
+      await Promise.all(doomed.slice(i, i + 25).map(async (s) => {
+        await docs.delete(SESSIONS, s.id);
+        evictCredential(`s:${s.id}`);
+      }));
     }
-    n += ended;
-    if (rows.length < END_PAGE || ended === 0) return n;
+    n += doomed.length;
+    if (rows.length < END_PAGE || doomed.length === 0) return n;
   }
   console.error(`[sessions] ended ${n} sessions of ${userId} and stopped after ${END_MAX_PAGES} pages — some may remain; run "sign out everywhere" again`);
   return n;

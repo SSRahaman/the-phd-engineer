@@ -23,7 +23,7 @@ import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { configDir, configFile, home } from "./paths.mjs";
-import { Fail } from "./log.mjs";
+import { Fail, printable } from "./log.mjs";
 
 export function readJsonFile(file) {
   try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; }
@@ -60,8 +60,8 @@ export function normalizeUrl(input) {
   if (!s) return "";
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = (/^(localhost|127\.|\[::1\])/i.test(s) ? "http://" : "https://") + s;
   let u;
-  try { u = new URL(s); } catch { throw new Fail(`not a URL: ${input}`); }
-  if (u.protocol !== "https:" && u.protocol !== "http:") throw new Fail(`the dashboard URL must be http(s): ${input}`);
+  try { u = new URL(s); } catch { throw new Fail(`not a URL: ${shownText(input)}`); }
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new Fail(`the dashboard URL must be http(s): ${shownText(input)}`);
   // A credential typed into the URL would end up in config.json and in every log line.
   u.username = ""; u.password = ""; u.search = ""; u.hash = "";
   return (u.origin + u.pathname).replace(/\/+$/, "");
@@ -88,9 +88,17 @@ export function findLegacyKeyFile(dir) {
   return null;
 }
 
-/** A URL from a file someone else wrote, made safe to print (no terminal escapes, no credential). */
+/** Any text, cut and quoted, with control and bidirectional characters removed first (lib/log.mjs). */
+const shownText = (input) => JSON.stringify(printable(input).slice(0, 200));
+
+/**
+ * A URL from a file someone else wrote, made safe to print (no terminal escapes, no credential).
+ * >>> `normalizeUrl` gives plain ASCII (the URL parser percent-encodes the rest). When it refuses
+ * the text, the raw string is printed quoted — and only after `printable()`, because
+ * `JSON.stringify` escapes C0 controls but keeps C1 (U+009B acts as ESC [) and bidi overrides.
+ */
 export function shownUrl(input) {
-  try { return normalizeUrl(input) || "(none)"; } catch { return JSON.stringify(String(input ?? "").slice(0, 200)); }
+  try { return normalizeUrl(input) || "(none)"; } catch { return shownText(input); }
 }
 
 /**
@@ -99,15 +107,28 @@ export function shownUrl(input) {
  *   environment and home folder, kept so an old setup keeps working: PHD_DASHBOARD_URL /
  *   PHD_API_TOKEN and ~/.the-phd-engineer/config.json. Nothing in the working tree is consulted.
  * `sources` says where each came from — `phd status` / `phd doctor` show that, never the value.
+ *
+ * >>> RESTRICTION (which URL a STORED token may go to): a token kept in a file was issued by the
+ * dashboard named in that same file. It is used only when the URL chosen for this run is that
+ * dashboard (`sameDashboard`). `PHD_URL=https://elsewhere phd …` on a signed-in machine would
+ * otherwise send the team's device token to `elsewhere` on the first request. A token from the
+ * environment (PHD_TOKEN, PHD_API_TOKEN) was put there by the person together with the URL, so it
+ * goes with whichever URL wins.
  */
 export function loadConfig({ env = process.env } = {}) {
   const file = readConfigFile(env);
   const legacyHome = readJsonFile(path.join(home(env), ".the-phd-engineer", "config.json")) ?? {};
-  const pick = (...candidates) => candidates.find(([v]) => typeof v === "string" && v.trim()) ?? ["", null];
+  const pick = (...candidates) => candidates.find(([v, , usable = true]) => typeof v === "string" && v.trim() && usable) ?? ["", null];
 
   let [url, urlFrom] = pick([env.PHD_URL, "env PHD_URL"], [file.url, "config"], [env.PHD_DASHBOARD_URL, "env PHD_DASHBOARD_URL (legacy)"], [legacyHome.dashboardUrl, "~/.the-phd-engineer/config.json (legacy)"]);
-  const [token, tokenFrom] = pick([env.PHD_TOKEN, "env PHD_TOKEN"], [file.token, "config"], [env.PHD_API_TOKEN, "env PHD_API_TOKEN (legacy)"], [legacyHome.apiToken, "~/.the-phd-engineer/config.json (legacy)"]);
   try { url = normalizeUrl(url); } catch { url = ""; urlFrom = null; }
+  const issuedFor = (where) => typeof where === "string" && !!url && sameDashboard(where, url);
+  const [token, tokenFrom] = pick(
+    [env.PHD_TOKEN, "env PHD_TOKEN"],
+    [file.token, "config", issuedFor(file.url)],
+    [env.PHD_API_TOKEN, "env PHD_API_TOKEN (legacy)"],
+    [legacyHome.apiToken, "~/.the-phd-engineer/config.json (legacy)", issuedFor(legacyHome.dashboardUrl)],
+  );
   return {
     url, token: token.trim(),
     deviceId: typeof file.deviceId === "string" ? file.deviceId : "",

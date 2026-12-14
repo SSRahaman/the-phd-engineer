@@ -1,6 +1,6 @@
 import { publicOrigin } from "@/lib/runtime";
 import { countAttempt, retryAfter } from "@/lib/auth/audit";
-import { clientIp } from "@/lib/auth/http";
+import { clientIp, throttleAddress } from "@/lib/auth/http";
 import { oauthJson, preflight, readParams } from "@/lib/auth/oauthHttp";
 import { startDeviceFlow } from "@/lib/auth/oauthServer";
 
@@ -11,7 +11,7 @@ export const OPTIONS = preflight;
 
 export async function POST(req: Request) {
   const ip = clientIp(req);
-  const key = `devflow:${ip ?? "?"}`;
+  const key = `devflow:${throttleAddress(ip)}`; // an IPv6 caller is counted by its /64
   // Counted first, then compared: the increment is atomic, so a parallel burst cannot all pass a read-only check.
   if ((await countAttempt(key, WINDOW)) > 30) return oauthJson({ error: "slow_down", error_description: "too many sign-in attempts from this address" }, 429, { "retry-after": String(retryAfter(WINDOW)) });
   const p = await readParams(req);

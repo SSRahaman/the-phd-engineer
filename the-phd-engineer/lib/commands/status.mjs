@@ -7,17 +7,26 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { agentVersion, createApi, explain } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
-import { describeToken, findLegacyKeyFile, loadConfig, shownUrl } from "../config.mjs";
+import { describeToken, findLegacyKeyFile, loadConfig, readConfigFile, shownUrl } from "../config.mjs";
 import { isRegistered } from "../device.mjs";
 import { findOnPath, mcpRegistered } from "../install.mjs";
-import { ago, b, bad, dim, ok, say, warn } from "../log.mjs";
+import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
 import { activeLink } from "../project.mjs";
-import { fileState } from "../safeFiles.mjs";
 import { transcriptsForRoot } from "../sessions.mjs";
 import { hooksStatus, HOOK_EVENTS } from "../settings.mjs";
-import { SOP_REL } from "../sop.mjs";
+import { importState, SOP_REL } from "../sop.mjs";
 import { readState } from "../state.mjs";
+
+/** Who the dashboard says this token belongs to — its text, made safe to print. */
+const whoIs = (me) => printable(me?.user?.name || me?.user?.email || me?.name || "this token");
+
+/** A stored token that was not used because the URL for this run is another dashboard's (lib/config.mjs). */
+function unpairedTokenNote(env, cfg) {
+  const file = readConfigFile(env);
+  if (cfg.token || typeof file.token !== "string" || !file.token || cfg.sources.url === "config") return "";
+  return `\n              (config.json holds a sign-in for ${shownUrl(file.url)}, which is not ${cfg.url || "the dashboard named for this run"}; it is only sent there. Set PHD_TOKEN as well, or run phd login)`;
+}
 
 export async function status(argv, { env, cwd }) {
   parseArgs(argv, {});
@@ -27,12 +36,12 @@ export async function status(argv, { env, cwd }) {
   say(`  dashboard   ${cfg.url || dim("not set")}${cfg.sources.url && cfg.sources.url !== "config" ? dim(`  (${cfg.sources.url})`) : ""}`);
   if (!cfg.url || !cfg.token) {
     const legacy = findLegacyKeyFile(cwd);
-    say(`  signed in   ${bad("no")}  → ${b(`phd login${cfg.url ? "" : " --url https://<your dashboard>"}`)}${legacy ? dim(`\n              (${legacy} is not used any more: a file in a folder never chooses the dashboard or signs this machine in)`) : ""}\n`);
+    say(`  signed in   ${bad("no")}  → ${b(`phd login${cfg.url ? "" : " --url https://<your dashboard>"}`)}${legacy ? dim(`\n              (${legacy} is not used any more: a file in a folder never chooses the dashboard or signs this machine in)`) : ""}${dim(unpairedTokenNote(env, cfg))}\n`);
     return;
   }
   let me = null, problem = null;
   try { me = await createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { problem = explain(e); }
-  say(`  signed in   ${me ? `${ok("yes")} — ${me.user?.name || me.user?.email || me.name}${me.user?.email && me.user?.name ? dim(` <${me.user.email}>`) : ""}` : bad(problem)}  ${dim(`(${describeToken(cfg.token)}${cfg.sources.token !== "config" ? `, ${cfg.sources.token}` : ""}${me ? `; ${(me.scopes ?? []).join(" + ")}` : ""})`)}`);
+  say(`  signed in   ${me ? `${ok("yes")} — ${whoIs(me)}${me.user?.email && me.user?.name ? dim(` <${printable(me.user.email)}>`) : ""}` : bad(problem)}  ${dim(`(${describeToken(cfg.token)}${cfg.sources.token !== "config" ? `, ${cfg.sources.token}` : ""}${me ? `; ${printable((me.scopes ?? []).join(" + "))}` : ""})`)}`);
   say(`  device      ${cfg.deviceName}  ${dim(cfg.deviceId || "not registered yet")}`);
 
   const { link, reason, found } = activeLink(cwd, cfg);
@@ -40,17 +49,26 @@ export async function status(argv, { env, cwd }) {
     say(`  this folder ${reason === "other-dashboard" ? warn(`linked to another dashboard (${shownUrl(found.url)})`) : dim("not linked")}  → ${b("phd link")}\n`);
   } else {
     const p = state.projects[link.project] ?? {};
-    say(`  this folder ${b(p.name ?? link.project)}${p.ref ? dim(` #${p.ref}`) : ""}  ${dim(link.root)}`);
+    say(`  this folder ${b(printable(p.name ?? link.project))}${p.ref ? dim(` #${printable(p.ref)}`) : ""}  ${dim(link.root)}`);
     say(`    index       ${ago(p.indexedAt)}`);
     say(`    git state   ${ago(p.gitPushedAt)}`);
     const mine = transcriptsForRoot(env, link.root);
     const synced = mine.filter((t) => state.sessions[t.sessionId]?.offset >= t.size).length;
     const lastSync = mine.map((t) => state.sessions[t.sessionId]?.syncedAt).filter(Boolean).sort().pop();
     say(`    sessions    ${mine.length} on this machine, ${synced} fully uploaded${lastSync ? ` · last upload ${ago(lastSync)}` : ""}`);
-    for (const t of mine) { const s = state.sessions[t.sessionId]; if (s?.blocked || s?.diverged) say(warn(`      ${t.sessionId.slice(0, 8)} ${s.blocked ? `blocked: ${s.blocked.reason}` : "diverged from the dashboard's copy — phd sync --session " + t.sessionId + " --reset"}`)); }
+    for (const t of mine) { const s = state.sessions[t.sessionId]; if (s?.blocked || s?.diverged) say(warn(`      ${t.sessionId.slice(0, 8)} ${s.blocked ? `blocked: ${printable(s.blocked.reason)}` : "diverged from the dashboard's copy — phd sync --session " + t.sessionId + " --reset"}`)); }
+    if (mine.some((t) => state.sessions[t.sessionId]?.blocked)) say(dim(`      (the hooks leave these alone until this machine signs in again; ${b("phd sync")} tries them once more now)`));
+  }
+  // sessions refused anywhere else on this machine (another project folder, or one no longer linked)
+  const here = new Set(link ? transcriptsForRoot(env, link.root).map((t) => t.sessionId) : []);
+  const elsewhere = Object.entries(state.sessions).filter(([id, s]) => s?.blocked && !here.has(id));
+  if (elsewhere.length) {
+    say(`  elsewhere   ${warn(`${elsewhere.length} session${elsewhere.length === 1 ? "" : "s"} not uploaded`)}`);
+    for (const [id, s] of elsewhere.slice(0, 10)) say(warn(`      ${id.slice(0, 8)} ${printable(s.blocked.reason)}`));
+    if (elsewhere.length > 10) say(dim(`      … and ${elsewhere.length - 10} more`));
   }
   const w = state.lastWorker;
-  if (w) say(`  last hook   ${w.kind} ${ago(w.at)} — ${w.ok ? ok("ok") : bad(w.error ?? "failed")}${w.did?.length ? dim(`  (${w.did.join(", ")})`) : ""}`);
+  if (w) say(`  last hook   ${w.kind} ${ago(w.at)} — ${w.ok ? ok("ok") : bad(printable(w.error ?? "failed"))}${w.did?.length ? dim(`  (${w.did.join(", ")})`) : ""}`);
   say("");
 }
 
@@ -71,11 +89,11 @@ export async function doctor(argv, { env, cwd }) {
     let reach = null;
     try { const r = await createApi({ url: cfg.url, timeoutMs: 8000 }).request("GET", "/api/health", { raw: true, auth: false }); reach = r.status; } catch (e) { reach = explain(e); }
     line(typeof reach === "number", typeof reach === "number" ? `the dashboard answers (HTTP ${reach})` : `the dashboard is not reachable: ${reach}`, `check the URL and your network; to change it: phd login --url <url>`);
-    if (!cfg.token) line(false, "this machine is not signed in", `phd login --url ${cfg.url}`);
+    if (!cfg.token) line(false, `this machine is not signed in${unpairedTokenNote(env, cfg)}`, `phd login --url ${cfg.url}`);
     else if (typeof reach === "number") {
       let me = null, why = "";
       try { me = await createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { why = explain(e); }
-      line(!!me, me ? `the token is valid (${describeToken(cfg.token)}; ${me.user?.email || me.name}; ${(me.scopes ?? []).join(" + ")})` : `the token was not accepted: ${why}`, "phd login");
+      line(!!me, me ? `the token is valid (${describeToken(cfg.token)}; ${printable(me.user?.email || me.name)}; ${printable((me.scopes ?? []).join(" + "))})` : `the token was not accepted: ${why}`, "phd login");
       if (me && !(me.scopes ?? []).includes("write")) note("the token is read-only — hooks cannot log prompts or upload sessions. Sign in again: phd login");
       line(isRegistered(readState(env), cfg), `device registered: ${cfg.deviceName}`, "phd login     (or any of: phd link / phd sync — they register the device)");
     }
@@ -104,10 +122,11 @@ export async function doctor(argv, { env, cwd }) {
 
   const { link, reason, found } = activeLink(cwd, cfg);
   if (link) {
-    line(true, `this folder is linked to project ${readState(env).projects[link.project]?.name ?? link.project} (${link.root})`);
+    line(true, `this folder is linked to project ${printable(readState(env).projects[link.project]?.name ?? link.project)} (${link.root})`);
     line(existsSync(path.join(link.root, SOP_REL)), `${SOP_REL} is ${existsSync(path.join(link.root, SOP_REL)) ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
-    const top = path.join(link.root, "CLAUDE.md");
-    if (fileState(top, link.root) === "elsewhere") note(`CLAUDE.md is a symbolic link or points outside the project, so phd does not read or change it. To keep the SOP in Claude's context, add this line to it by hand: @${SOP_REL}`);
+    // a memory file phd may not change: say what it is, and stop saying it once the line is there
+    const imp = importState(link.root);
+    if (!imp.writable && !imp.present) note(`${path.relative(link.root, imp.file)} ${imp.why}, so phd does not change it. To keep the SOP in Claude's context, add this line to it by hand: ${imp.importLine}`);
   } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${shownUrl(found.url)}); hooks do nothing here` : "this folder is not linked to a project — hooks do nothing here. To link it: phd link");
 
   say(failures ? `\n  ${bad(`${failures} problem${failures === 1 ? "" : "s"}`)} — run the fixes above, then phd doctor again.\n` : `\n  ${ok("All good.")}\n`);

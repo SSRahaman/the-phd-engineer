@@ -151,11 +151,12 @@ test("a row deleted mid-scan does not make the scan skip the rows after it", asy
   const i = await image("deep-log");
   // 1,500 log rows with known ids; the image is in a row just past the first page of 1,000.
   const rows: Row[] = Array.from({ length: 1500 }, (_, n) => ({ id: `log-${String(n).padStart(5, "0")}`, project_id: pid, actor: "ai", action: n === 1002 ? i.md : `line ${n}`, session_id: null, created_at: OLD }));
-  const raw = (globalThis as unknown as { __phdStores: { data: { rawWrite(t: string, r: Row[]): Promise<void>; rawRead(t: string, o: number, l: number): Promise<Row[]>; d: { write(ops: unknown[]): Promise<void> } } } }).__phdStores.data;
+  // (The scan walks tables with `rawReadAfter`, a key cursor; the hook is on that read.)
+  const raw = (globalThis as unknown as { __phdStores: { data: { rawWrite(t: string, r: Row[]): Promise<void>; rawReadAfter(t: string, a: string | null, l: number): Promise<Row[]>; d: { write(ops: unknown[]): Promise<void> } } } }).__phdStores.data;
   await raw.rawWrite("project_log", rows);
-  const read = raw.rawRead.bind(raw);
+  const read = raw.rawReadAfter.bind(raw);
   let first = true;
-  raw.rawRead = async (t, o, l) => {
+  raw.rawReadAfter = async (t, o, l) => {
     const page = await read(t, o, l);
     if (t === "project_log" && first) {
       first = false;
@@ -168,15 +169,15 @@ test("a row deleted mid-scan does not make the scan skip the rows after it", asy
     assert.equal((await cleanAttachments({ olderThanDays: 0 })).deleted, 0);
     assert.ok(await getAttachment(i.id), "the image in log row 1002 was found although the pages slid");
   } finally {
-    delete (raw as Partial<typeof raw>).rawRead;
+    delete (raw as Partial<typeof raw>).rawReadAfter;
   }
 });
 
 test("if any part of the workspace cannot be read, nothing is deleted", async () => {
   const victim = (await image("unused-but-unverifiable")).id;
-  const raw = (globalThis as unknown as { __phdStores: { data: { rawRead(t: string, o: number, l: number): Promise<Row[]> } } }).__phdStores.data;
-  const read = raw.rawRead.bind(raw);
-  raw.rawRead = async (t, o, l) => { if (t === "project_log") throw new Error("deadline exceeded"); return read(t, o, l); };
+  const raw = (globalThis as unknown as { __phdStores: { data: { rawReadAfter(t: string, a: string | null, l: number): Promise<Row[]> } } }).__phdStores.data;
+  const read = raw.rawReadAfter.bind(raw);
+  raw.rawReadAfter = async (t, o, l) => { if (t === "project_log") throw new Error("deadline exceeded"); return read(t, o, l); };
   try {
     const report = await runHousekeeping();
     assert.equal(report.attachments.deleted, 0);
@@ -189,7 +190,7 @@ test("if any part of the workspace cannot be read, nothing is deleted", async ()
     assert.match((await page.json()).error, /Could not check where files are still shown/);
     for (const id of [victim, ...Object.values(shown)]) assert.ok(await getAttachment(id), `${id} survived`);
   } finally {
-    delete (raw as Partial<typeof raw>).rawRead;
+    delete (raw as Partial<typeof raw>).rawReadAfter;
   }
 
   // The same for the object store: an unreadable listing is not an empty one.

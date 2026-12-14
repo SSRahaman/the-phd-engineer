@@ -235,7 +235,9 @@ export class FirestoreDocStore implements DocStore {
     const { projectId, databaseId } = loadConfig().db;
     const detail = err instanceof Error ? err.message.replace(/^\d+ [A-Z_]+: /, "") : String(err);
     if (code === 7) {
-      return new Error(`Firestore refused to ${action} (PERMISSION_DENIED): the service account running this app needs roles/datastore.user${projectId ? ` on project "${projectId}"` : ""}.`);
+      // >>> The deploy grants the role on ONE database, through an IAM condition — a project-wide grant reaches every database in the project.
+      const db = databaseId || "(default)";
+      return new Error(`Firestore refused to ${action} (PERMISSION_DENIED): the service account running this app needs roles/datastore.user on database "${db}", granted through an IAM condition${projectId ? ` (resource.name == "projects/${projectId}/databases/${db}")` : ""} — the deploy script grants it that way.`);
     }
     if (code === 16) {
       return new Error(`Firestore could not ${action} (UNAUTHENTICATED): no usable Google credentials — the app uses Application Default Credentials.`);
@@ -344,6 +346,8 @@ export class FirestoreDocStore implements DocStore {
     const sortField = order && !pinned.has(order[0]) ? order[0] : null;
     if (order && sortField) query = query.orderBy(sortField, order[1]);
     if (order && (sortField || order[1] === "desc")) query = query.orderBy(FieldPath.documentId(), order[1]);
+    // `checkQuery` allows a cursor only in id order (no orderBy, no inequality): exactly this.
+    if (q?.afterId) query = query.orderBy(FieldPath.documentId()).startAfter(q.afterId);
     if (q?.limit) query = query.limit(q.limit);
     const snap = await query.get();
     return snap.docs.map((d) => ({ ...decode(d.data(), `${c.label}/${d.id}`), id: d.id }));

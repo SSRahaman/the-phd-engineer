@@ -1,11 +1,12 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getDocStore, getObjectStore, getStore } from "../store";
-import { setMany } from "../store/docs";
-import { CLAUDE_SESSIONS, claudeFiles, claudeParts, claudeTurns } from "../store/collections";
+import { setMany, type DocStore } from "../store/docs";
+import { CLAUDE_CLAIMS, CLAUDE_SESSIONS, claudeFiles, claudeParts, claudeTurns } from "../store/collections";
 import { publish } from "../live";
 import { ATTACHMENT_ID, attachmentUrl, saveAttachment } from "../attachments";
-import { DEVICE_ID, cleanPath, getDevice, resolveProject, touchDevice, type Device } from "../devices";
+import { DEVICE_ID, cleanPath, getDevice, isWorkspaceOwner, resolveProject, touchDevice, type Device } from "../devices";
+import { authRequired } from "../runtime";
 import type { Principal } from "../auth/principal";
 import type { ClaudeSession } from "./sessions";
 import { endsOnLineBoundary, parseChunk } from "./transcript";
@@ -35,7 +36,9 @@ import { endsOnLineBoundary, parseChunk } from "./transcript";
  * who registered it, and Claude Code replays a session's lines as that person's own earlier words
  * when it is resumed (`phd pull` + `claude --resume`). So a piece is accepted only from that
  * device's own token or from the same person (`speaksFor`), and only into a session that person's
- * devices started (`sessionOwner`) — device and session ids are listed to every reader.
+ * devices started (`continueAs`) — device and session ids are listed to every reader. A session id
+ * with no row yet is held for the person who first asked Claude in it, and a removed session's id
+ * for its owner (`CLAUDE_CLAIMS`), so neither can be taken by sending it first.
  */
 
 export const MAX_CHUNK_BYTES = 4 * 1024 * 1024;
@@ -87,11 +90,17 @@ const str = (v: unknown, max: number): string | null => {
 
 const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
 
+/** `ts` when it is not later than `nowMs`, else null. */
+const notFuture = (ts: string | null | undefined, nowMs: number): string | null => (ts && Date.parse(ts) <= nowMs ? ts : null);
+
 /**
  * May `who` send data in the name of `device` — a transcript piece, its `.claude` report, a folder link?
- * >>> RULE: a device token speaks for its own device and no other; anyone else (a person, an
- * Access token, an MCP connection) only for devices registered to the same person. The open local
- * dashboard is the owner at their own machine, so there is nobody else to keep out.
+ * >>> RULE: a device token (`phd login`) speaks for its own device and no other; anyone else (a
+ * person, an API key — also when it is PHD_TOKEN on several machines —, an MCP connection) only
+ * for devices registered to the same person. Only a device token carries `deviceId`
+ * (auth/authenticate.ts). A key with no person behind it (made on an open local dashboard) speaks
+ * for the devices that have none. The open local dashboard's own page is the owner at their own
+ * machine, so there is nobody else to keep out.
  */
 export function speaksFor(who: Principal, device: Pick<Device, "id" | "userId">): boolean {
   if (who.kind === "local") return true;
@@ -106,18 +115,100 @@ export function notYourDevice(who: Principal, device: Pick<Device, "name">): str
     : `the device "${device.name}" is registered to someone else — only its owner (or that machine itself) can send its sessions and files`;
 }
 
+/** How long a claim on a session id that has no row is kept (see `CLAUDE_CLAIMS`). */
+export const CLAIM_DAYS = 30;
+
+/** Who a session id with no row is held for. */
+export interface ClaimDoc {
+  /** `asked`: the first prompt of a session not synced yet · `forgotten`: a session removed from the dashboard */
+  reason: "asked" | "forgotten";
+  /** The person it is held for; absent = a removed session whose owner could not be told. */
+  userId?: string | null;
+  /** forgotten: the devices that had sent it and when it was last written, as on its row (see `sendingDevices`) */
+  deviceId?: string | null;
+  devices?: string[];
+  lastUploadAt?: string;
+  at: string;
+  expiresAt: string;
+}
+
+/** What tells whose a session is — a session row, or a claim. */
+type Holder = { userId?: string | null; deviceId?: string | null; devices?: string[]; lastUploadAt?: string };
+
+function claimDoc(reason: ClaimDoc["reason"], userId: string | null | undefined): ClaimDoc {
+  const now = Date.now();
+  return { reason, ...(userId !== undefined ? { userId } : {}), at: new Date(now).toISOString(), expiresAt: new Date(now + CLAIM_DAYS * 86_400_000).toISOString() };
+}
+
+/** The claim on a session id that has no row, unless it has expired. */
+async function liveClaim(docs: DocStore, sessionId: string): Promise<ClaimDoc | null> {
+  const c = await docs.get<ClaimDoc>(CLAUDE_CLAIMS, sessionId);
+  if (!c || !(c.expiresAt > new Date().toISOString())) return null;
+  return c.reason === "asked" || c.reason === "forgotten" ? c : null;
+}
+
 /**
- * The person a session belongs to: the owner of the device that first sent it.
- * `undefined` = cannot be told any more (a session from before this was recorded, whose devices
- * have all been removed) — the next device to continue it takes it on.
+ * The devices that sent a session and are still the SAME registration.
+ * >>> A device id that was removed and then registered again — by anyone — was created after the
+ * session was last written, so it did not send it. Without this, "remove the old laptop, register
+ * its id from another account" made that account the owner of every session the laptop sent.
  */
-async function sessionOwner(s: SessionDoc): Promise<string | null | undefined> {
-  if (s.userId !== undefined) return s.userId;
-  for (const id of [s.deviceId, ...(s.devices ?? [])]) {
+async function sendingDevices(s: Holder): Promise<Device[]> {
+  const out: Device[] = [];
+  for (const id of new Set([s.deviceId, ...(s.devices ?? [])])) {
     const d = id ? await getDevice(id) : null;
-    if (d) return d.userId ?? null;
+    if (d && s.lastUploadAt && d.createdAt <= s.lastUploadAt) out.push(d);
   }
-  return undefined;
+  return out;
+}
+
+/**
+ * The person a session belongs to: the owner of the device that first sent it (`userId` on its row).
+ * A row from before that was recorded is resolved through the devices that sent it.
+ * `undefined` = cannot be told any more (no device that sent it is still registered).
+ */
+async function sessionOwner(s: Holder): Promise<string | null | undefined> {
+  if (s.userId !== undefined) return s.userId;
+  const [d] = await sendingDevices(s);
+  return d ? d.userId ?? null : undefined;
+}
+
+const REFUSED = {
+  other: "this Claude Code session was started on another person's device — it can only be continued from that person's own devices; start a new session here instead",
+  nobody: "this Claude Code session was synced before sign-in was switched on, from a device that is not yours — only the person who now owns that device can continue it; start a new session here instead",
+  unknown: "this Claude Code session was synced before owners were recorded, and none of the devices that sent it is registered any more — only a workspace owner can take it on; start a new session here instead",
+  forgotten: "this Claude Code session was removed from the dashboard and belongs to another person — only their own devices can send it again; start a new session here instead",
+  asked: "another person asked Claude in this session first — it can only be sent from that person's own devices; start a new session here instead",
+} as const;
+
+/**
+ * May `who`, sending from `device`, write into a session that is already held — by its row, or by
+ * a claim on an id that has none? → the person it is filed under from now on, or why not.
+ *
+ * >>> RULES, in order:
+ *  - the session's owner's devices may (the normal "pull on the desktop, continue there");
+ *  - an id held by a prompt from a caller with no person (an open-dashboard key) is held for nobody;
+ *  - a session whose owner cannot be told any more: only a workspace owner takes it on (anyone
+ *    could otherwise register a removed device's id and continue its sessions);
+ *  - a session synced with NO owner (open dashboard, userless key) is adopted by the person who
+ *    now owns one of the devices that sent it — the owner switching to sign-in and running
+ *    `phd login` on the same machine (a device with no owner can only be taken on by a workspace
+ *    owner, lib/devices.ts);
+ *  - anyone else: refused, in words that say why.
+ */
+async function continueAs(prior: Holder, reason: "row" | ClaimDoc["reason"], device: Device, who: Principal): Promise<{ userId: string | null } | { error: string }> {
+  const mine = device.userId ?? null;
+  const owner = await sessionOwner(prior);
+  // The open local dashboard's own page is the owner at their own machine.
+  if (who.kind === "local") return { userId: reason === "row" && owner !== undefined ? owner : mine };
+  if (owner === mine) return { userId: mine };
+  if (reason === "asked" && owner === null) return { userId: mine };
+  if (owner === undefined) return !authRequired() || isWorkspaceOwner(who) ? { userId: mine } : { error: REFUSED.unknown };
+  if (owner === null) {
+    if (mine !== null && reason !== "asked" && (await sendingDevices(prior)).some((d) => d.userId === mine)) return { userId: mine };
+    return { error: REFUSED.nobody };
+  }
+  return { error: reason === "row" ? REFUSED.other : REFUSED[reason] };
 }
 
 /** The attachment ids a page of turns shows. */
@@ -156,10 +247,13 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
   touchDevice(deviceId);
 
   const existing = await docs.get<SessionDoc>(CLAUDE_SESSIONS, sessionId);
-  const owner = existing ? await sessionOwner(existing) : undefined;
+  const hold = existing ? null : await liveClaim(docs, sessionId);
+  let userId = device.userId ?? null;
   // >>> Checked before the offset, so another person cannot even move this session's sync point.
-  if (owner !== undefined && who.kind !== "local" && owner !== (device.userId ?? null)) {
-    return { ok: false, status: 403, error: "this Claude Code session was started on another person's device — it can only be continued from that person's own devices; start a new session here instead" };
+  if (existing || hold) {
+    const access = existing ? await continueAs(existing, "row", device, who) : await continueAs(hold!, hold!.reason, device, who);
+    if ("error" in access) return { ok: false, status: 403, error: access.error };
+    userId = access.userId;
   }
   const have = existing?.byteCount ?? 0;
   if (offset !== have) return { ok: false, status: 409, expectedOffset: have };
@@ -181,7 +275,7 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
   if (!bytes) {
     // Nothing new to store — but "the session ended" (or a project that was linked since) is still news.
     if (existing && (event || projectId !== existing.projectId)) {
-      await docs.patch(CLAUDE_SESSIONS, sessionId, { ...(event ? { status: "ended" } : {}), projectId, lastUploadAt: now });
+      await docs.patch(CLAUDE_SESSIONS, sessionId, { ...(event ? { status: "ended" } : {}), projectId, userId, lastUploadAt: now });
       publish({ area: "claude", action: event ? "end" : "sync", projectId, entityId: sessionId, by: device.name });
     }
     return { ok: true, byteCount: have, turnCount: existing?.turnCount ?? 0, projectId, added: 0 };
@@ -230,9 +324,14 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
   const shown = known && [...new Set([...known, ...attachmentIdsOf(rows)])];
   const indexed = shown && shown.length <= MAX_INDEXED_ATTACHMENTS ? shown : null;
 
+  // >>> Times come from the transcript, which is the sender's to write: one in the future would
+  // keep a session at the top of every list — and be what `phd pull` picks when given no id.
+  const nowMs = Date.parse(now);
+  const lastTs = notFuture(parsed.lastTs, nowMs);
+  const prevTs = notFuture(existing?.lastActivityAt, nowMs);
   const doc: SessionDoc = {
     projectId,
-    userId: owner !== undefined ? owner : device.userId ?? null,
+    userId,
     deviceId,
     deviceName: device.name,
     devices: [...new Set([...(existing?.devices ?? []), deviceId])].slice(-20),
@@ -240,8 +339,8 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
     gitBranch: str(input.gitBranch, 200) ?? parsed.gitBranch ?? existing?.gitBranch ?? null,
     title: existing?.title ?? parsed.title,
     model: str(input.model, 80) ?? parsed.model ?? existing?.model ?? null,
-    startedAt: existing?.startedAt ?? parsed.firstTs ?? now,
-    lastActivityAt: parsed.lastTs && parsed.lastTs > (existing?.lastActivityAt ?? "") ? parsed.lastTs : existing?.lastActivityAt ?? now,
+    startedAt: (existing ? notFuture(existing.startedAt, nowMs) : notFuture(parsed.firstTs, nowMs)) ?? now,
+    lastActivityAt: lastTs && (!prevTs || lastTs > prevTs) ? lastTs : prevTs ?? now,
     status: event ? "ended" : "active",
     turnCount: firstSeq + rows.length,
     lineCount: (existing?.lineCount ?? 0) + parsed.lines,
@@ -338,11 +437,58 @@ export async function rawTranscript(sessionId: string): Promise<string | null> {
   return t ? new Response(t.stream).text() : null;
 }
 
-/** Drop the synced copy of a session: turns, parts, raw bytes and the row. Attachments stay (they are listed under Files). */
+/**
+ * Why `who` may NOT remove session `sessionId` from the dashboard — null when they may, or when
+ * there is no such session (the route answers 404 then).
+ * >>> RULE: only its owner, or a workspace owner. Removing a session drops the record of whose it
+ * is, so "remove another person's session, then send the same id from your own device" was a way
+ * to take it over — and their other machines would `phd pull` what you wrote under it.
+ */
+export async function forgetRefusal(who: Principal, sessionId: string): Promise<string | null> {
+  if (!SESSION_ID.test(sessionId)) return null;
+  const s = await (await getDocStore()).get<SessionDoc>(CLAUDE_SESSIONS, sessionId);
+  if (!s || who.kind === "local" || isWorkspaceOwner(who)) return null;
+  const owner = await sessionOwner(s);
+  if (owner && owner === who.userId) return null;
+  return "only the person whose devices sent this session, or a workspace owner, can remove it from the dashboard";
+}
+
+/**
+ * Hold a session id for the person asking Claude in it, until its first piece arrives. Called by
+ * /api/agent/prompt BEFORE the prompt — and with it the session id — goes into the project log,
+ * which every reader sees.
+ * >>> WHY: Claude Code sends a session when a turn ends, minutes after the prompt. Without this a
+ * member who read the id in the log could create the session from their own device first, and
+ * the owner's machine would then be refused its own session. `create`: the first prompt wins,
+ * and anyone naming the same id later changes nothing.
+ */
+const gc = globalThis as unknown as { __phdClaimed?: Set<string> };
+export async function claimSession(sessionId: string, who: Principal): Promise<void> {
+  if (!SESSION_ID.test(sessionId)) return;
+  const seen = (gc.__phdClaimed ??= new Set<string>());
+  if (seen.has(sessionId)) return;   // one write per session per instance, not one per prompt
+  await (await getDocStore()).create(CLAUDE_CLAIMS, sessionId, { ...claimDoc("asked", who.userId ?? null) });
+  if (seen.size >= 5000) seen.clear();
+  seen.add(sessionId);
+}
+
+/** Remove expired claims (housekeeping). */
+export async function sweepClaims(): Promise<number> {
+  return (await getDocStore()).deleteWhere(CLAUDE_CLAIMS, { where: [["expiresAt", "<", new Date().toISOString()]] });
+}
+
+/**
+ * Drop the synced copy of a session: turns, parts, raw bytes and the row. Attachments stay (they are listed under Files).
+ * >>> The id stays held for the session's owner for CLAIM_DAYS (`CLAUDE_CLAIMS`), written FIRST:
+ * their own devices may send it again, nobody else may re-create it under that id.
+ */
 export async function forgetSession(sessionId: string): Promise<boolean> {
   if (!SESSION_ID.test(sessionId)) return false;
   const docs = await getDocStore();
   const s = await docs.get<SessionDoc>(CLAUDE_SESSIONS, sessionId);
+  if (s) {
+    await docs.set(CLAUDE_CLAIMS, sessionId, { ...claimDoc("forgotten", await sessionOwner(s)), deviceId: s.deviceId ?? null, devices: s.devices ?? [], lastUploadAt: s.lastUploadAt ?? null });
+  }
   const objects = getObjectStore();
   // Every piece, page by page — a cap here left the bytes of a long session in the bucket for good.
   for await (const p of partsOf(sessionId)) await objects.delete(p.key).catch(() => {});

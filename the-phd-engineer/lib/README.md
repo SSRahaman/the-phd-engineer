@@ -5,27 +5,30 @@ One module, one job. `bin/cli.mjs` only dispatches into here.
 | module | job |
 |---|---|
 | `paths.mjs` | where the agent's and Claude Code's files live (`~/.config/phd`, `~/.claude`) |
-| `log.mjs` | terminal output, `redact()` (a token can never be printed), `Fail` (error + exact fix) |
+| `log.mjs` | terminal output, `redact()` (a token can never be printed), `printable()` (strips terminal control and bidi characters from anything a server or a file sent), `Fail` (error + exact fix) |
 | `args.mjs` | argv parser — an unknown flag is an error |
-| `config.mjs` | `config.json` (0600): url, token, deviceId, deviceName; `PHD_URL` / `PHD_TOKEN`; legacy sources in the home folder (never a file in the working tree) |
+| `config.mjs` | `config.json` (0600): url, token, deviceId, deviceName; `PHD_URL` / `PHD_TOKEN`; legacy sources in the home folder (never a file in the working tree). A stored token goes only to the dashboard it was issued for: `PHD_URL` naming another one gets no token unless `PHD_TOKEN` is set too |
 | `state.mjs`, `lock.mjs` | `state.json` (sync offsets, stamps — a cache, never the truth) and lock files with a stale timeout |
-| `api.mjs` | the HTTPS client: bearer header, a timeout on every request, deadline-aware for hooks |
-| `login.mjs`, `device.mjs` | device-code sign-in (opens only the dashboard's own `/activate` page, never via `cmd.exe`); registering this machine |
-| `safeFiles.mjs` | `fileState()` / `readOwnFile()`: a file found by a fixed name is used only if it is a regular file really inside its folder — never through a symbolic link |
+| `api.mjs` | the HTTPS client: bearer header, a timeout on every request, deadline-aware for hooks; the server's error sentences are shown only through `printable()` |
+| `login.mjs`, `device.mjs` | device-code sign-in: the link shown and opened is built here, `<dashboard>/activate?code=<code>`, from the dashboard the person chose and a code of plain letters, digits and dashes — the server's `verification_uri` is never used — and never opened via `cmd.exe`; registering this machine |
+| `safeFiles.mjs` | `fileState()` / `readOwnFile()`: a project file found by a fixed name is read only if it is a regular file really inside the project — directly, or through a link that stays inside it (`CLAUDE.md -> AGENTS.md`) — and written only when it is not a link. `ownFile()` / `readOwn()`: the person's own files (`~/.claude/settings.json`, `~/.claude/CLAUDE.md`, memory) may be links into their home folder (dotfiles), never out of it |
 | `project.mjs` | `.phd.json`: find / write the link, detect the repo root and framework |
-| `sop.mjs` | `.phd/SOP.md` and the managed import block in `CLAUDE.md` |
-| `remoteUrl.mjs`, `git.mjs` | credential-free remote URLs; read-only git state (never fetches unless asked) |
+| `sop.mjs` | `.phd/SOP.md` and the managed import block in `CLAUDE.md`; a `CLAUDE.md` that is a link is read (is the import there?) but never written — `importState()` tells `phd doctor` whether to ask for the line by hand |
+| `remoteUrl.mjs`, `git.mjs` | credential-free remote URLs; read-only git state (never fetches unless asked). Every git run is hardened (`SAFE_CONFIG`, `repoGuard()`): no fsmonitor, hooks, filters, signature programs or upload-pack named by the repository's own `.git/config`; no terminal prompt; a fetch is refused when that config names an ssh command, proxy or credential helper |
 | `index/` | the code index, Rust and Frappe scans ([index/README.md](index/README.md)) |
 | `push.mjs` | compute + `PUT`: index, facets, git snapshot |
-| `sessions.mjs`, `claudeFiles.mjs` | transcript upload (whole lines, byte offsets, resume on 409, a long line alone); the `.claude` files report |
-| `pull.mjs` | `phd pull`: a session synced from another machine → this machine's `~/.claude/projects`, never over local work |
+| `sessions.mjs`, `claudeFiles.mjs` | transcript upload (whole lines, byte offsets, resume on 409, a long line alone; 400/413 and 403 remembered as `blocked` with the server's reason, so a hook does not resend them every turn); the `.claude` files report |
+| `pull.mjs` | `phd pull`: a session synced from another machine → this machine's `~/.claude/projects`, never over local work; with no id, only the signed-in person's own newest session (`defaultSession()`, owner from `GET /api/auth/me`) |
 | `hooks.mjs` | `phd hook <Event>` and its detached worker |
-| `settings.mjs`, `install.mjs` | hooks in `settings.json` (merge / remove); skill copy; MCP registration |
+| `settings.mjs`, `install.mjs` | hooks in `settings.json` (merge / remove; a dotfiles link is written through to its file inside the home folder and kept, anything else that is not a plain file is refused); skill copy; MCP registration |
 | `mcp.mjs` | `phd mcp`: stdio proxy to `POST /api/mcp` + three local tools |
 | `commands/` | what each `phd <command>` prints and in what order it calls the above |
 
 Rules that hold everywhere: no dependencies; every network call has a timeout; a token is never
-printed, logged or passed as an argument; nothing reads or writes inside a project except
-`.phd.json`, `.phd/SOP.md` and the marked block in `CLAUDE.md`, and none of those is read or
-written through a symbolic link (`safeFiles.mjs`). (`phd pull` writes one transcript
-into `~/.claude/projects/` — Claude Code's folder, not the project's.)
+printed, logged or passed as an argument, and a stored token is sent only to the dashboard it
+was issued for; nothing writes inside a project except `.phd.json`, `.phd/SOP.md` and the marked
+block in `CLAUDE.md`, never through a symbolic link, and a project file is read through a link only
+when the link's target is a regular file inside the project (`safeFiles.mjs`); text a server sent is
+printed only through `printable()`; git never runs a program the repository's own config names.
+(`phd pull` writes one transcript into `~/.claude/projects/` — Claude Code's folder, not the
+project's.)

@@ -1,7 +1,7 @@
 import { BodyError, fail, json, readJson } from "@/lib/api";
 import { authRequired } from "@/lib/runtime";
 import { reserveAttempts, tooMany } from "@/lib/auth/audit";
-import { clientIp, fromOurPages, jsonWithCookies, knownBrowserCookie } from "@/lib/auth/http";
+import { clientIp, fromOurPages, jsonWithCookies, knownBrowserCookie, throttleAddress } from "@/lib/auth/http";
 import { findInviteByCode } from "@/lib/auth/invites";
 import { startSession } from "@/lib/auth/sessions";
 import { SIGN_IN_MESSAGE, joinWithInvite } from "@/lib/auth/signIn";
@@ -18,7 +18,7 @@ const LIMIT = 20;
 
 export async function GET(req: Request) {
   if (!authRequired()) return fail("sign-in is not turned on for this dashboard", 409);
-  const hold = await reserveAttempts(WINDOW, [[`join:${clientIp(req) ?? "?"}`, LIMIT]]);
+  const hold = await reserveAttempts(WINDOW, [[`join:${throttleAddress(clientIp(req))}`, LIMIT]]);
   if (!hold.granted) return tooMany(WINDOW);
   const invite = await findInviteByCode(new URL(req.url).searchParams.get("code") || "");
   if (!invite) return fail(SIGN_IN_MESSAGE.invite_invalid, 404);
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   if (!authRequired()) return fail("sign-in is not turned on for this dashboard", 409);
   if (!fromOurPages(req)) return fail("cross-site request refused", 403);
-  const hold = await reserveAttempts(WINDOW, [[`join:${clientIp(req) ?? "?"}`, LIMIT]]);
+  const hold = await reserveAttempts(WINDOW, [[`join:${throttleAddress(clientIp(req))}`, LIMIT]]);
   if (!hold.granted) return tooMany(WINDOW);
   try {
     const body = await readJson<{ code?: unknown; name?: unknown; password?: unknown }>(req);

@@ -15,8 +15,8 @@
 #   7. a Cloud Scheduler job for the daily clean-up
 # Then it asks the running service to create its folders in the bucket and to prove it can
 # reach its database and its bucket, and prints the address and the setup code.
-# A database or bucket it did not create is used only after checking that nobody else can reach
-# it: no Firebase security rules open the database, and the bucket is private and in this project.
+# Nothing else may reach what the app uses: the database is used, or created, only when no Firebase
+# security rules open it, and a bucket only when it is private and belongs to this project.
 #
 # Steps can be run on their own (the Cloud Run button uses this — see app.json):
 #     ./deploy/deploy.sh provision     # 1–5
@@ -55,8 +55,11 @@ GOOGLE_CLIENT_ID="${GOOGLE_OAUTH_CLIENT_ID:-}"
 GITHUB_CLIENT_ID="${GITHUB_OAUTH_CLIENT_ID:-}"
 REMOVE_GOOGLE=""
 REMOVE_GITHUB=""
+# >>> RESTRICTION: only the value 1 turns the rules check off. A safety check must not be skipped
+# by PHD_ACCEPT_EXISTING_RULES=0 or =false, which read as "do not accept".
 ACCEPT_EXISTING_RULES="${PHD_ACCEPT_EXISTING_RULES:-}"
 MEMORY="${PHD_MEMORY:-1Gi}"
+CONCURRENCY="${PHD_CONCURRENCY:-40}"
 MAX_INSTANCES="${PHD_MAX_INSTANCES:-3}"
 MIN_INSTANCES="${PHD_MIN_INSTANCES:-0}"
 ASSUME_YES="${PHD_YES:-}"
@@ -75,12 +78,15 @@ Options:
   --allowed-emails a@x,b@y who may sign in with Google / GitHub without an invitation;
                            --allowed-emails "" removes the list (left out: the service keeps its list)
   --remove-sign-in P       turn off sign-in with P (google or github) on the service
-  --accept-existing-rules  use an existing database even though Firebase security rules are
-                           published for it — only once you have checked that none of them
-                           match the collections the app uses (they start with "phd_")
+  --accept-existing-rules  use the database even though Firebase security rules are published
+                           for it — only once you have checked that none of them match the
+                           collections the app uses (they start with "phd_"). Env: =1 only
   --min-instances N        keep N instances warm (default 0: scale to zero, a few seconds to wake)
   --max-instances N        (default 3)
   --memory SIZE            (default 1Gi)
+  --concurrency N          requests one instance serves at a time (default 40). Each request
+                           with a large upload can hold up to 32 MiB of memory, so for many
+                           uploads at once the memory should cover N x 32 MiB (deploy/README.md)
   --yes                    do not ask for confirmation
 EOF
 }
@@ -106,6 +112,7 @@ while [ $# -gt 0 ]; do
     --min-instances) MIN_INSTANCES="$2"; shift 2 ;;
     --max-instances) MAX_INSTANCES="$2"; shift 2 ;;
     --memory) MEMORY="$2"; shift 2 ;;
+    --concurrency) CONCURRENCY="$2"; shift 2 ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     -h|--help) usage; exit 0 ;;
     provision|release|configure|finish|status|all) STEP="$1"; shift ;;
@@ -117,6 +124,9 @@ if [ -n "$REMOVE_GOOGLE" ] && [ -n "$GOOGLE_CLIENT_ID" ]; then
 fi
 if [ -n "$REMOVE_GITHUB" ] && [ -n "$GITHUB_CLIENT_ID" ]; then
   echo "You asked to turn off GitHub sign-in, and GITHUB_OAUTH_CLIENT_ID is also set. Unset it (unset GITHUB_OAUTH_CLIENT_ID) or leave out --remove-sign-in github." >&2; exit 2
+fi
+if ! [[ "$CONCURRENCY" =~ ^[1-9][0-9]{0,3}$ ]] || [ "$CONCURRENCY" -gt 1000 ]; then
+  echo "--concurrency takes a whole number from 1 to 1000, not '$CONCURRENCY'." >&2; exit 2
 fi
 
 # ── small helpers ────────────────────────────────────────────────────────────────────────────
@@ -149,7 +159,27 @@ retry() {
 }
 
 exists() { "$@" >/dev/null 2>&1; }
-db_type() { "${G[@]}" firestore databases describe --database="$1" --format='value(type)' 2>/dev/null || true; }
+
+# Sets DB_KIND to the type of Firestore database $1 (FIRESTORE_NATIVE or DATASTORE_MODE), or to ""
+# when there is no such database. With "api-may-be-off" as $2 (only before step 1 has turned the
+# Firestore API on), an answer that the API is off also counts as "": the steps that use the
+# database read it again, without that allowance.
+# >>> RULE: fails closed. Any other failure stops the deploy: a permission or network error must
+# never read as "there is no database", which would skip the check of its security rules.
+db_kind() {
+  local err; err="$(mktemp)"
+  if DB_KIND="$("${G[@]}" firestore databases describe --database="$1" --format='value(type)' 2>"$err")"; then
+    rm -f "$err"; DB_KIND="${DB_KIND//[[:space:]]/}"; return 0
+  fi
+  DB_KIND=""
+  # gcloud prints a Google API error as "<status>: <message>", or "HTTPError <code>: …" when it has no status.
+  if grep -qE '(^|[^A-Z_])NOT_FOUND:|HTTPError 404' "$err" \
+    || { [ "${2:-}" = api-may-be-off ] && grep -qE 'SERVICE_DISABLED|has not been used in project' "$err" && grep -q 'firestore\.googleapis\.com' "$err"; }; then
+    rm -f "$err"; return 0
+  fi
+  local why; why="$(tr -s '[:space:]' ' ' <"$err" | sed 's/^ //; s/ $//' | cut -c1-300)"; rm -f "$err"
+  die "Could not tell whether Firestore database \"$1\" exists (${why:-gcloud gave no reason}). The deploy does not go on without knowing, because it must check the security rules of the database it uses. Check that you can see it: gcloud firestore databases describe --database=\"$1\" --project $PROJECT"
+}
 
 # ── what we are deploying to ─────────────────────────────────────────────────────────────────
 resolve_settings() {
@@ -195,9 +225,13 @@ resolve_settings() {
   # The default database of an older project can be in Datastore mode, which this app cannot use
   # and which cannot be converted once it holds data. A named database sits beside it instead.
   # Decided HERE, not in the Firestore step, so every step (and every re-run) agrees on the name.
-  if [ "$DATABASE" = "(default)" ] && [ "$(db_type "(default)")" = "DATASTORE_MODE" ]; then
-    DATABASE="$SERVICE"
-    DATABASE_NOTE="the (default) database is in Datastore mode, so a separate one is used"
+  # (`status` does not touch the database, so it does not ask.)
+  if [ "$DATABASE" = "(default)" ] && [ "$STEP" != status ]; then
+    db_kind "(default)" api-may-be-off
+    if [ "$DB_KIND" = "DATASTORE_MODE" ]; then
+      DATABASE="$SERVICE"
+      DATABASE_NOTE="the (default) database is in Datastore mode, so a separate one is used"
+    fi
   fi
 }
 
@@ -260,7 +294,7 @@ confirm() {
   Service      $SERVICE  →  $PUBLIC_URL
   Database     Firestore "$DATABASE" in $FIRESTORE_LOCATION   (collections start with "${PREFIX}_")
   Files        gs://$BUCKET
-  Scale        $MIN_INSTANCES to $MAX_INSTANCES instances, $MEMORY each
+  Scale        $MIN_INSTANCES to $MAX_INSTANCES instances, $MEMORY each, at most $CONCURRENCY requests at a time on each
 EOF
   sign_in_plan
   cat <<EOF
@@ -278,9 +312,11 @@ EOF
 # ── 1. APIs ──────────────────────────────────────────────────────────────────────────────────
 enable_apis() {
   say "1/7  Google Cloud APIs"
+  # firebaserules: only read, so that step 2 can always read the database's security rules.
   "${G[@]}" services enable \
     run.googleapis.com firestore.googleapis.com storage.googleapis.com secretmanager.googleapis.com \
     cloudbuild.googleapis.com artifactregistry.googleapis.com cloudscheduler.googleapis.com iam.googleapis.com \
+    firebaserules.googleapis.com \
     || die "Could not enable the APIs. Is billing enabled on '$PROJECT'? https://console.cloud.google.com/billing/linkedaccount?project=$PROJECT"
   ok "enabled"
 }
@@ -290,13 +326,14 @@ enable_apis() {
 # Web and mobile apps (the Firebase client SDKs) reach it through the rules published for the
 # database. In an existing Firebase project those rules may let any signed-in user — or, in test
 # mode, anyone — read the workspace or write themselves an owner account, past the app's sign-in.
-# So a database this run did not create is used only when no rules are published for it, or the
-# published rules allow nothing.
+# So a database is used only when no rules are published for it, or the published rules allow
+# nothing. That is read for a database this run creates too: rules are published under the
+# database's id and outlive it, so a database deleted and made again gets the old one's rules.
 RULES_API="https://firebaserules.googleapis.com"
 # >>> RESTRICTION: the request carries the operator's Google access token, so the address can only
 # be moved to this machine (test/secDeploy*.test.ts answers there), never to another host.
 if [[ "${PHD_TEST_RULES_API:-}" =~ ^http://127\.0\.0\.1:[0-9]+$ ]]; then RULES_API="$PHD_TEST_RULES_API"; fi
-DB_CREATED=""
+DB_NEW=""
 RULES_CHECKED=""
 
 # GET <API path> into <file>; prints the HTTP status (000: no answer). The token (check_client_rules'
@@ -339,9 +376,10 @@ if mode == "release":
         sys.exit()
     err = d.get("error") if isinstance(d.get("error"), dict) else {}
     infos = [x for x in err.get("details", []) or [] if isinstance(x, dict) and x.get("reason") == "SERVICE_DISABLED"]
-    # The API being off in THIS project (not in some other consumer project) means nothing was ever published.
-    ours = lambda m: m.get("consumer", f"projects/{number}") == f"projects/{number}" and m.get("service", "firebaserules.googleapis.com") == "firebaserules.googleapis.com"
-    if code == "403" and infos and all(ours(x.get("metadata") or {}) for x in infos):
+    # The Rules API being off in THIS project (not in some other consumer project, and not some other
+    # API) means nothing was ever published. An answer that does not say both is not taken as that.
+    ours = lambda m: isinstance(m, dict) and m.get("consumer") == f"projects/{number}" and m.get("service") == "firebaserules.googleapis.com"
+    if code == "403" and infos and all(ours(x.get("metadata")) for x in infos):
         print("none\tthe Firebase Rules API is not turned on in this project, so no rules are published")
     else:
         print(f"error\tthe Firebase Rules API answered {code}: {one(err.get('message') or raw or 'nothing')}")
@@ -379,25 +417,34 @@ print("deny\tthe published rules allow nothing")
 PY
 }
 
-# Stops the deploy, before anything is written to the database, with the two ways forward.
+# <why> [open] → stops the deploy, before anything is written to the database, with the ways forward.
 rules_stop() {
   local other="$SERVICE"; [ "$DATABASE" != "$SERVICE" ] || other="$SERVICE-data"
-  local quota=""
+  local quota="" done_="This run has written nothing to database \"$DATABASE\"." more="" ways="Two"
   [ "$DATABASE" != "(default)" ] || quota=" Only the (default) database is covered by Firestore's free daily quota, so a named one is billed from its first read."
+  if [ -n "$DB_NEW" ]; then
+    done_="This run has not created database \"$DATABASE\": rules are kept under a database's id and outlive the database, so rules published for an earlier database \"$DATABASE\" would apply to the new one."
+  fi
+  if [ -n "$DB_NEW" ] && [ "${2:-}" = open ]; then
+    ways="Three"
+    more="
+    3. If no web or mobile app uses them, replace them with rules that allow nothing (Firebase console, Firestore, Rules: allow read, write: if false;) and run again."
+  fi
   die "$1
-  The app keeps everything in collections starting with \"${PREFIX}_\". If a published rule matches them, anyone it lets in could read the workspace, or make themselves its owner, without the app's sign-in. This run has written nothing to database \"$DATABASE\".
-  Two ways forward:
+  The app keeps everything in collections starting with \"${PREFIX}_\". If a published rule matches them, anyone it lets in could read the workspace, or make themselves its owner, without the app's sign-in. $done_
+  $ways ways forward:
     1. A separate database that only the app uses: run again with --database $other.$quota
-    2. Once you have checked that none of the published rules match collections starting with \"${PREFIX}_\" (a rule on /{document=**} does), run again with --accept-existing-rules."
+    2. Once you have checked that none of the published rules match collections starting with \"${PREFIX}_\" (a rule on /{document=**} does), run again with --accept-existing-rules.$more"
 }
 
 check_client_rules() {
   [ -z "$RULES_CHECKED" ] || return 0
   RULES_CHECKED=1
-  if [ -n "$ACCEPT_EXISTING_RULES" ]; then
+  if [ "$ACCEPT_EXISTING_RULES" = 1 ]; then
     warn "Security rules of database \"$DATABASE\" not checked (--accept-existing-rules): none of them may match collections starting with \"${PREFIX}_\"."
     return 0
   fi
+  [ -z "$ACCEPT_EXISTING_RULES" ] || note "PHD_ACCEPT_EXISTING_RULES is \"$ACCEPT_EXISTING_RULES\", not 1, so the security rules are checked."
   local release="cloud.firestore" RULES_TOKEN
   [ "$DATABASE" = "(default)" ] || release="cloud.firestore/$DATABASE"
   RULES_TOKEN="$(gcloud auth print-access-token 2>/dev/null || true)"
@@ -414,39 +461,54 @@ check_client_rules() {
   rm -rf "$tmp"; RULES_TOKEN=""
   case "${verdict:-}" in
     none|deny) ok "web and mobile apps cannot reach database \"$DATABASE\": ${detail:-}" ;;
-    open) rules_stop "Database \"$DATABASE\" already has Firebase security rules that can let web and mobile apps read or write it directly (${detail:-})." ;;
+    open)
+      if [ -n "$DB_NEW" ]; then
+        rules_stop "Database \"$DATABASE\" does not exist yet, but Firebase security rules are published under its id that can let web and mobile apps read or write it directly (${detail:-})." open
+      else
+        rules_stop "Database \"$DATABASE\" already has Firebase security rules that can let web and mobile apps read or write it directly (${detail:-})." open
+      fi ;;
     *) rules_stop "Could not read the Firebase security rules of database \"$DATABASE\" (${detail:-no answer}). They decide whether web and mobile apps can reach it directly, so the deploy does not go on without knowing." ;;
   esac
 }
 
-# Before the service is pointed at the database: a step run on its own gets the same check.
+# Before the service is pointed at the database: a step run on its own gets the same check, and
+# stops when it cannot tell (db_kind), when there is no database yet, or when the app cannot use it.
 guard_database() {
-  [ -z "$DB_CREATED$RULES_CHECKED" ] || return 0
-  [ "$(db_type "$DATABASE")" = "FIRESTORE_NATIVE" ] || return 0
-  check_client_rules
+  [ -z "$RULES_CHECKED" ] || return 0
+  db_kind "$DATABASE"
+  case "$DB_KIND" in
+    FIRESTORE_NATIVE) check_client_rules ;;
+    "") die "Firestore database \"$DATABASE\" does not exist. Run the whole deploy (./deploy/deploy.sh), or ./deploy/deploy.sh provision, first." ;;
+    *) die "Database \"$DATABASE\" is in Datastore mode, which the app cannot use. Pass --database <another-id> to create a separate one." ;;
+  esac
 }
 
 provision_firestore() {
   say "2/7  Firestore"
-  local kind out; kind="$(db_type "$DATABASE")"
+  local out
+  db_kind "$DATABASE"
   [ -z "${DATABASE_NOTE:-}" ] || note "$DATABASE_NOTE"
-  if [ -z "$kind" ]; then
+  case "$DB_KIND" in
+    FIRESTORE_NATIVE) ok "database \"$DATABASE\" exists" ;;
+    "") DB_NEW=1 ;;
+    *) die "Database \"$DATABASE\" is in Datastore mode. Pass --database <another-id> to create a separate one." ;;
+  esac
+  # >>> RULE: read before creating too, so a database is never made under rules that open it.
+  check_client_rules
+  if [ -n "$DB_NEW" ]; then
     if out="$("${G[@]}" firestore databases create --database="$DATABASE" --location="$FIRESTORE_LOCATION" --type=firestore-native 2>&1)"; then
-      DB_CREATED=1
       ok "database \"$DATABASE\" created in $FIRESTORE_LOCATION"
       note "Never publish Firebase security rules that open this database to web or mobile apps: only the app should reach it, behind its own sign-in."
     elif printf '%s' "$out" | grep -qiE 'already exists|ALREADY_EXISTS'; then
-      kind="FIRESTORE_NATIVE"   # made meanwhile by someone else: check it like any existing one
+      # Made meanwhile by someone else. Its rules were read just above (they are kept under its id),
+      # but it may be in Datastore mode.
+      db_kind "$DATABASE"
+      [ "$DB_KIND" = "FIRESTORE_NATIVE" ] || die "Database \"$DATABASE\" was created meanwhile, in Datastore mode. Pass --database <another-id> to create a separate one."
+      ok "database \"$DATABASE\" exists"
     else
       printf '%s\n' "$out" >&2
       die "Could not create the database in '$FIRESTORE_LOCATION'. Not every Cloud Run region is a Firestore location — pass --firestore-location (for example nam5, eur3, asia-south1)."
     fi
-  fi
-  if [ "$kind" = "FIRESTORE_NATIVE" ]; then
-    ok "database \"$DATABASE\" exists"
-    check_client_rules
-  elif [ -n "$kind" ]; then
-    die "Database \"$DATABASE\" is in Datastore mode. Pass --database <another-id> to create a separate one."
   fi
 
   # deploy/firestore.indexes.json → one line per thing to create. The file is written for the
@@ -604,11 +666,17 @@ provision_secrets() {
 service_settings() {
   local env="PHD_MODE=hosted@@PHD_GCP_PROJECT=$PROJECT@@PHD_GCS_BUCKET=$BUCKET@@PHD_FIRESTORE_PREFIX=$PREFIX@@PHD_PUBLIC_URL=$PUBLIC_URL"
   local remove_env="" remove_secrets=""
-  [ "$DATABASE" = "(default)" ] || env="$env@@PHD_FIRESTORE_DATABASE=$DATABASE"
+  # >>> RULE: the database is never left to the merge. A PHD_FIRESTORE_DATABASE kept from an earlier
+  # run would point the app at a database whose rules and access this run did not check.
+  if [ "$DATABASE" = "(default)" ]; then
+    remove_env="PHD_FIRESTORE_DATABASE"
+  else
+    env="$env@@PHD_FIRESTORE_DATABASE=$DATABASE"
+  fi
   if [ -n "$ALLOWED_EMAILS" ]; then
     env="$env@@PHD_ALLOWED_EMAILS=$ALLOWED_EMAILS"
   elif [ -n "$ALLOWED_EMAILS_GIVEN" ]; then
-    remove_env="PHD_ALLOWED_EMAILS"
+    remove_env="${remove_env:+$remove_env,}PHD_ALLOWED_EMAILS"
   fi
   local secrets="PHD_SECRET=$SECRET_MAIN:latest,PHD_SETUP_CODE=$SECRET_SETUP:latest,PHD_CRON_SECRET=$SECRET_CRON:latest"
   if [ -n "$GOOGLE_CLIENT_ID" ] && exists "${G[@]}" secrets describe "$SECRET_GOOGLE"; then
@@ -626,7 +694,10 @@ service_settings() {
   SETTINGS=(
     --region "$REGION" --service-account "$SA"
     --update-env-vars "^@@^$env" --update-secrets "$secrets"
-    --memory "$MEMORY" --cpu 1 --concurrency 80 --min-instances "$MIN_INSTANCES" --max-instances "$MAX_INSTANCES"
+    # >>> WHY not Cloud Run's 80: Next holds each request's body in memory, up to 32 MiB, before the
+    # app's own checks run (next.config.ts). Memory should cover concurrency x 32 MiB for
+    # upload-heavy use; 40 at 1Gi halves what 80 allowed and keeps room for live-feed streams.
+    --memory "$MEMORY" --cpu 1 --concurrency "$CONCURRENCY" --min-instances "$MIN_INSTANCES" --max-instances "$MAX_INSTANCES"
     # One hour: the live feed is a long-lived stream; the browser reconnects when it ends.
     --timeout 3600 --cpu-boost --port 8080
   )

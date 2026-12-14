@@ -47,8 +47,21 @@ export const claudeTurns = (sessionId: string) => `claudeTurns/${sessionId}`;
 export const claudeParts = (sessionId: string) => `claudeParts/${sessionId}`;
 /** `.claude` memory / skill files a device has synced. */
 export const claudeFiles = (deviceId: string) => `claudeFiles/${deviceId}`;
+/**
+ * Who a Claude Code session id is held for while it has NO row in CLAUDE_SESSIONS: the person who
+ * first asked Claude in it (`reason: "asked"`, written by /api/agent/prompt before the id appears
+ * in the project log) or whose session was removed from the dashboard (`reason: "forgotten"`).
+ * id = session id. Carries `expiresAt` (checked on read, swept by housekeeping — lib/files.ts).
+ */
+export const CLAUDE_CLAIMS = "claudeClaims";
 
-/** What the agent endpoints remember per Claude Code session (which feedback it has already been shown). id = session id. Expiring. */
+/**
+ * What the agent endpoints remember per Claude Code session AND per caller (which feedback it has
+ * already been shown). id = "s" + the first 40 hex digits of sha256(sessionId + "\u0000" + caller),
+ * caller = `token:<tid>` | `user:<uid>` | the principal's kind (lib/agentBriefing.ts); the document
+ * also carries `sessionId`. Expiring — documents from before the caller was part of the id are
+ * no longer read and go with the TTL.
+ */
 export const AGENT_STATE = "agentState";
 
 /** Files attached through a prompt / rich-text editor. id = the object's file name under `rich/`. */
@@ -62,7 +75,7 @@ export const projectFacets = (projectId: string) => `projectFacets/${projectId}`
 /** Every un-partitioned collection — used by backup/export and by the cloud-setup self-check. */
 export const FLAT_COLLECTIONS = [
   USERS, SESSIONS, TOKENS, INVITES, OAUTH_CLIENTS, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT,
-  SETTINGS, LIVE, DEVICES, CLAUDE_SESSIONS, ATTACHMENTS, AGENT_STATE,
+  SETTINGS, LIVE, DEVICES, CLAUDE_SESSIONS, CLAUDE_CLAIMS, ATTACHMENTS, AGENT_STATE,
 ] as const;
 
 /** Collections whose documents carry `expireAt` and should have a Firestore TTL policy. */

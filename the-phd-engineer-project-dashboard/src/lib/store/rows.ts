@@ -68,6 +68,15 @@ export interface RowDriver {
   */
   tables(): Promise<string[]>;
   readAll(table: string, offset: number, limit: number): Promise<Row[]>;
+  /**
+   * Up to `limit` rows whose key sorts after `after` (null = from the first), in key order — a
+   * walk over a whole table where each page starts after the last key of the one before.
+   * >>> WHY besides `readAll`: Firestore bills every row an offset skips, so reading a table of N
+   * rows by offset costs ~N²/(2·page) reads, and a row deleted mid-walk slides the next page past
+   * one it never returns. The key cursor costs N reads and cannot skip a row that was there all
+   * along. Every row returned carries its key column.
+   */
+  readAfter(table: string, after: string | null, limit: number): Promise<Row[]>;
   writeAll(table: string, rows: Row[]): Promise<void>;
   count(table: string): Promise<number>;
 }

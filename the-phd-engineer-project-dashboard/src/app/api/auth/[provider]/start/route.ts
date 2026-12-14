@@ -2,7 +2,7 @@ import { BodyError, fail, readJson } from "@/lib/api";
 import { authRequired, publicOrigin } from "@/lib/runtime";
 import { reserveAttempts, tooMany } from "@/lib/auth/audit";
 import { pkceChallenge, randomHex } from "@/lib/auth/crypto";
-import { clientIp, cookieHeader, fromOurPages, redirectWithCookies, safeNext, sealEnvelope } from "@/lib/auth/http";
+import { clientIp, cookieHeader, fromOurPages, redirectWithCookies, safeNext, sealEnvelope, throttleAddress } from "@/lib/auth/http";
 import { authorizeUrl, isProvider, type Provider } from "@/lib/auth/providers";
 import { SIGN_IN_MESSAGE, setupCodeOk } from "@/lib/auth/signIn";
 import { isClaimed } from "@/lib/auth/users";
@@ -46,7 +46,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ provider: stri
   if (!fromOurPages(req)) return fail("cross-site request refused", 403);
   const WINDOW = 15 * 60;
   // Same budget as the password setup form (one key per address), reserved before the code is checked.
-  const hold = await reserveAttempts(WINDOW, [[`setup:${clientIp(req) ?? "?"}`, 10]]);
+  const hold = await reserveAttempts(WINDOW, [[`setup:${throttleAddress(clientIp(req))}`, 10]]);
   if (!hold.granted) return tooMany(WINDOW);
   try {
     const body = await readJson<{ setupCode?: unknown }>(req);

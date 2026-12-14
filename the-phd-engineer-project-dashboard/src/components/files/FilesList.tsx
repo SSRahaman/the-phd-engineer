@@ -43,7 +43,11 @@ const KINDS: readonly { id: KindFilter; label: string }[] = [
   { id: "asset", label: "Assets" },
   { id: "drive", label: "Drive" },
 ];
-const USED_AS: Record<UsedIn["type"], string> = { card: "Card", note: "Note", doc: "Doc", memory: "Memory", sop: "", log: "Activity" };
+// The kinds of place that are not a project's own content name themselves in their label ("Drive: notes.md") — see UsedIn in lib/files.ts.
+const USED_AS: Record<UsedIn["type"], string> = {
+  card: "Card", note: "Note", doc: "Doc", memory: "Memory", sop: "", log: "Activity",
+  roadmap: "", drive: "", product: "", setting: "", session: "", bin: "",
+};
 const HOW: Record<string, string> = { paste: "Pasted", drop: "Dropped", pick: "Picked", api: "Uploaded through the API" };
 
 const keyOf = (f: { kind: FileKind; id: string }) => `${f.kind}:${f.id}`;

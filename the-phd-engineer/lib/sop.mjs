@@ -13,16 +13,19 @@
  * the block is appended once, replaced in place if it is stale, and removed alone by
  * `phd setup --remove` / `phd link --unlink`.
  *
- * >>> RESTRICTION: a `CLAUDE.md`, `.claude/CLAUDE.md` or `.phd/SOP.md` that is a symbolic link,
- * or that really lives outside the project, is never read, rewritten or deleted
- * (lib/safeFiles.mjs). A repository could otherwise commit `CLAUDE.md -> ~/.ssh/id_ed25519` and
- * have the key copied into the working tree. `ensureImport` reports it as `skipped`, and the
- * caller tells the person to add the import line by hand.
+ * >>> RESTRICTION: a `CLAUDE.md`, `.claude/CLAUDE.md` or `.phd/SOP.md` that is a symbolic link is
+ * NEVER rewritten or deleted, and one that really lives outside the project (or is not a regular
+ * file) is not even read (lib/safeFiles.mjs). A repository could otherwise commit
+ * `CLAUDE.md -> ~/.ssh/id_ed25519` and have the key copied into the working tree, or have a
+ * rewrite replace a file elsewhere. A link that stays inside the checkout (`CLAUDE.md ->
+ * AGENTS.md`) IS read, so a line the person added by hand is seen. `ensureImport` reports a memory
+ * file it may not change, and that does not import the SOP yet, as `skipped`; the caller tells the
+ * person to add the import line by hand.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { fileState } from "./safeFiles.mjs";
+import { canRead, fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
 export const SOP_REL = ".phd/SOP.md";
@@ -42,24 +45,44 @@ function writeAtomic(file, text) {
 /** Write `.phd/SOP.md` if its content differs. → true when the file changed. */
 export function writeSop(root, markdown) {
   const file = path.join(root, SOP_REL);
-  if (fileState(file, root) === "elsewhere") return false;   // a linked `.phd` or SOP.md: leave it alone
+  const state = fileState(file, root);
+  if (state !== "file" && state !== "absent") return false;   // a linked `.phd` or SOP.md: leave it alone
   const text = markdown.endsWith("\n") ? markdown : markdown + "\n";
   if (read(file) === text) return false;
   writeAtomic(file, text);
   return true;
 }
 
+const hasImport = (text, importLine) => text.split(/\r?\n/).some((l) => l.trim() === importLine);
+
 /**
  * Which memory file carries the import: an existing `CLAUDE.md`, else an existing `.claude/CLAUDE.md`,
- * else a new `CLAUDE.md`. A top-level `CLAUDE.md` that is a link is `elsewhere`: it is not replaced.
+ * else a new `CLAUDE.md`. `state` is its `fileState`: only "file" and "absent" may be written; a
+ * top-level `CLAUDE.md` that is anything else is not replaced.
  */
 function memoryFile(root) {
   const top = path.join(root, "CLAUDE.md");
   const nested = path.join(root, ".claude", "CLAUDE.md");
   const topState = fileState(top, root);
-  if (topState !== "absent") return { file: top, importLine: `@${SOP_REL}`, elsewhere: topState === "elsewhere" };
-  if (fileState(nested, root) === "file") return { file: nested, importLine: `@../${SOP_REL}` };   // imports resolve relative to the importing file
-  return { file: top, importLine: `@${SOP_REL}` };
+  if (topState !== "absent") return { file: top, importLine: `@${SOP_REL}`, state: topState };
+  // imports resolve relative to the importing file. A nested file that is a link is used only when it
+  // already imports the SOP; otherwise a new, plain top-level CLAUDE.md carries the import.
+  const nestedLine = `@../${SOP_REL}`;
+  const nestedState = fileState(nested, root);
+  if (nestedState === "file") return { file: nested, importLine: nestedLine, state: nestedState };
+  if (nestedState === "link" && hasImport(readOwnFile(nested, root) ?? "", nestedLine)) return { file: nested, importLine: nestedLine, state: nestedState };
+  return { file: top, importLine: `@${SOP_REL}`, state: "absent" };
+}
+
+/**
+ * Does the project's memory file import the SOP, and can phd keep it that way? — what `phd doctor`
+ * shows. → `{ file, importLine, present, writable, why }`: `present` is read through a link that
+ * stays inside the checkout too; `why` says what the file is when phd may not change it.
+ */
+export function importState(root) {
+  const { file, importLine, state } = memoryFile(root);
+  const text = canRead(state) ? readOwnFile(file, root) : null;
+  return { file, importLine, present: text !== null && hasImport(text, importLine), writable: state === "file" || state === "absent", why: state === "file" || state === "absent" ? null : whyNot(file, root) };
 }
 
 const block = (importLine) => `${BEGIN}\n${importLine}\n${END}\n`;
@@ -67,12 +90,20 @@ const block = (importLine) => `${BEGIN}\n${importLine}\n${END}\n`;
 /**
  * Make sure the project's CLAUDE.md imports `.phd/SOP.md`.
  * → `{ file, changed, skipped? }`. A hand-written import of the same file is respected (no block is
- * added). `skipped` (with `importLine`) means the memory file is a link or lives outside the
- * project: nothing was read or written, and the person has to add the line themselves.
+ * added). `skipped` (with `importLine`) means the memory file is one phd may not change (a link,
+ * a folder, a file outside the project) and does not import the SOP yet: nothing was written, and
+ * the person has to add the line themselves. Once they have (through a link that stays inside the
+ * checkout), it is no longer `skipped`.
  */
 export function ensureImport(root) {
-  const { file, importLine, elsewhere } = memoryFile(root);
-  if (elsewhere) return { file, changed: false, skipped: `${path.relative(root, file)} is a symbolic link or points outside the project, so phd did not read or change it`, importLine };
+  const { file, importLine, state } = memoryFile(root);
+  if (state !== "file" && state !== "absent") {
+    // >>> read-only: a link inside the checkout is read (the person may have added the line by hand); nothing is ever written through it
+    const text = state === "link" ? readOwnFile(file, root) : null;
+    if (text !== null && hasImport(text, importLine)) return { file, changed: false };
+    const didRead = state === "link" ? "did not change it" : "did not read or change it";
+    return { file, changed: false, skipped: `${path.relative(root, file)} ${whyNot(file, root)}, so phd ${didRead}`, importLine };
+  }
   const cur = read(file);
   if (cur === null) { writeAtomic(file, block(importLine)); return { file, changed: true }; }
   const want = block(importLine);
@@ -82,7 +113,7 @@ export function ensureImport(root) {
     writeAtomic(file, cur.slice(0, m.index) + want + cur.slice(m.index + m[0].length));
     return { file, changed: true };
   }
-  if (cur.split(/\r?\n/).some((l) => l.trim() === importLine)) return { file, changed: false };
+  if (hasImport(cur, importLine)) return { file, changed: false };
   const sep = cur.length === 0 ? "" : cur.endsWith("\n\n") ? "" : cur.endsWith("\n") ? "\n" : "\n\n";
   writeAtomic(file, cur + sep + want);
   return { file, changed: true };

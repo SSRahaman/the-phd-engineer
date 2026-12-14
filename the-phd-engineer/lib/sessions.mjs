@@ -33,6 +33,7 @@ import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from 
 import path from "node:path";
 import { ApiError } from "./api.mjs";
 import { waitLock } from "./lock.mjs";
+import { printable } from "./log.mjs";
 import { claudeProjectsDir, lockDir } from "./paths.mjs";
 import { readState, updateState } from "./state.mjs";
 
@@ -49,6 +50,13 @@ export const MAX_CHUNK_BYTES = 4_000_000;
  * limit (never offered), one whose JSON request would pass `MAX_BODY_BYTES` (never offered), or
  * one the server answered 400/413 for. The offset is remembered, so a hook does not push the
  * same megabytes again on every turn; `phd sync` by hand offers it once more.
+ *
+ * >>> RULE (403): the dashboard refuses the SESSION, not a line — it was started on another
+ * person's device, or this sign-in belongs to another machine or may not write. Sending it again
+ * on every Stop hook changes nothing, so it is remembered as blocked (`refused`, with the server's
+ * own sentence) and the hooks leave it alone until this machine signs in again (`phd login`
+ * re-registers the device, which is newer than the refusal) or `phd sync` offers it by hand.
+ * `phd status` lists it with the reason.
  */
 export const MAX_LINE_BYTES = 24 * 1024 * 1024;
 /** The whole JSON request may be at most 32,000,000 bytes — a line full of quotes grows when escaped. */
@@ -199,7 +207,12 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
   const remember = (patch) => updateState((s) => { s.sessions[sessionId] = { ...s.sessions[sessionId], file, ...patch }; }, env);
   try {
     try { fd = openSync(file, "r"); } catch { return { ...result, status: "missing", reason: "the transcript file is gone" }; }
-    const known = readState(env).sessions[sessionId] ?? {};
+    const state = readState(env);
+    const known = state.sessions[sessionId] ?? {};
+    // refused by the dashboard (403): not again until this machine has signed in since, or by hand
+    if (known.blocked?.refused && !retryBlocked && !((state.registered?.at ?? "") > (known.blocked.since ?? ""))) {
+      return { ...result, status: "blocked", reason: known.blocked.reason, offset: known.offset ?? 0 };
+    }
     let size = fstatSync(fd).size;
     let offset = Number.isInteger(known.offset) && known.offset >= 0 && known.offset <= size && onLineBoundary(fd, known.offset) ? known.offset : 0;
     let conflicts = 0, endSent = false;
@@ -210,7 +223,8 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
     for (;;) {
       const piece = nextChunk(fd, offset, chunkBytes, lineBytes);
       if (piece.blocked) { remember({ offset, blocked: { at: offset, reason: piece.blocked } }); return { ...result, status: "blocked", reason: piece.blocked }; }
-      if (piece.oversize && known.blocked?.at === offset && !retryBlocked) return { ...result, status: "blocked", reason: known.blocked.reason };
+      // the same bytes from the same offset were refused before (400/413): not again on every turn
+      if (known.blocked && !known.blocked.refused && known.blocked.at === offset && !retryBlocked) return { ...result, status: "blocked", reason: known.blocked.reason };
       const last = piece.bytes === 0;
       if (last && (!event || endSent)) break;
 
@@ -243,8 +257,13 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
           continue;
         }
         if (e.status === 400 || e.status === 413) {
-          const reason = piece.oversize ? `the dashboard refused one ${(piece.bytes / 1048576).toFixed(1)} MB transcript line (${e.body?.error ?? `HTTP ${e.status}`})` : e.message;
+          const reason = piece.oversize ? `the dashboard refused one ${(piece.bytes / 1048576).toFixed(1)} MB transcript line (${printable(e.body?.error ?? `HTTP ${e.status}`).slice(0, 300)})` : e.message;
           remember({ offset, blocked: { at: offset, reason } });
+          return { ...result, status: "blocked", reason };
+        }
+        if (e.status === 403) {
+          const reason = printable(typeof e.body?.error === "string" ? e.body.error : "").slice(0, 300) || e.message;
+          remember({ offset, blocked: { at: offset, reason, refused: true, since: new Date().toISOString() } });
           return { ...result, status: "blocked", reason };
         }
         if (e.code === "timeout" && result.sent > 0) return { ...result, status: "partial", reason: e.message };

@@ -7,7 +7,10 @@
 | `docs.ts` | The `DocStore` (keyed JSON documents — the contract is in `../docs.ts`) on Firestore. **The rest of this page is about this file.** |
 
 Credentials: Application Default Credentials, nothing in code or config. The service account
-needs `roles/datastore.user`.
+needs `roles/datastore.user` **on this app's database only**: the deploy script grants it through
+an IAM condition, `resource.name == "projects/<project>/databases/<database>"`, so the app cannot
+read or write any other database in the project. A `PERMISSION_DENIED` says exactly that — the
+role, the database and the condition — because a project-wide grant is the wrong fix.
 
 ## Where a document lives
 
@@ -56,7 +59,10 @@ docs.set("claudeSessions", "s1", {            Firestore document  phd_x_claudeSe
 
 - any number of equality filters, with no `orderBy`;
 - one inequality (with or without `orderBy` on that same field), with no equality filter;
-- `orderBy` alone; no filter at all (document-id order).
+- `orderBy` alone; no filter at all (document-id order);
+- `afterId` (document-id order, `orderBy(documentId()).startAfter(id)`), alone or after equality
+  filters — the cursor for walking a whole collection. It cannot be combined with `orderBy` or an
+  inequality; a query that tries is refused.
 
 Those run on the single-field indexes Firestore builds by itself.
 

@@ -1,0 +1,180 @@
+import { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+/*
+  deploy/deploy.sh against a stand-in `gcloud` and a stand-in Firebase Rules API. Shared by
+  test/secDeploy.test.ts and test/secDeploy2.test.ts (not a test file itself).
+
+  >>> WHY: the deploy runs against someone's real Google Cloud project, often an existing Firebase
+  project. What it refuses to touch (a database whose published rules let web and mobile apps in,
+  a bucket that is someone else's or not private), how narrowly it grants access, and which
+  sign-in settings it leaves on can only be seen by running it. Here every gcloud call is answered
+  by a stub and written to a log; the Rules API is a local server; the real gcloud is never on PATH.
+*/
+
+export const root = path.resolve(import.meta.dirname, "..");
+const SCRIPT = path.join(root, "deploy/deploy.sh");
+const work = mkdtempSync(path.join(tmpdir(), "phd-secdeploy-"));
+const bin = path.join(work, "bin");
+export const NUMBER = "123456789012";
+export const TOKEN = "ya29.stub-token-THAT-must-never-leak_0123456789";
+
+// ── the stand-in gcloud: answers from a per-run state file, logs every call ──────────────────
+// Its errors are worded the way gcloud words a Google API error: "(gcloud.<command>) <STATUS>: <message>".
+const STUB = `#!${process.execPath}
+const fs = require("fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.STUB_LOG, JSON.stringify(args) + "\\n");
+const state = JSON.parse(fs.readFileSync(process.env.STUB_STATE, "utf8"));
+const save = () => fs.writeFileSync(process.env.STUB_STATE, JSON.stringify(state));
+const rest = []; for (let i = 0; i < args.length; i++) { if (args[i] === "--project") i++; else if (args[i] !== "--quiet") rest.push(args[i]); }
+const cmd = rest.join(" ");
+const flag = (n) => { const a = rest.find((x) => x.startsWith("--" + n + "=")); return a ? a.slice(n.length + 3) : undefined; };
+const out = (s) => { process.stdout.write(s); process.exit(0); };
+const fail = (s) => { process.stderr.write("ERROR: " + s + "\\n"); process.exit(1); };
+const has = (p) => cmd.startsWith(p);
+if (has("config get-value")) out("");
+if (has("projects describe")) out(state.projectNumber + "\\n");
+if (has("auth print-access-token")) out(state.token + "\\n");
+if (has("firestore databases describe")) {
+  if (state.firestoreApiOff) fail("(gcloud.firestore.databases.describe) PERMISSION_DENIED: Cloud Firestore API has not been used in project " + state.projectNumber + " before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/firestore.googleapis.com/overview?project=" + state.projectNumber + " then retry.\\n- '@type': type.googleapis.com/google.rpc.ErrorInfo\\n  domain: googleapis.com\\n  metadata:\\n    consumer: projects/" + state.projectNumber + "\\n    service: firestore.googleapis.com\\n  reason: SERVICE_DISABLED");
+  if (state.describeError) fail("(gcloud.firestore.databases.describe) " + state.describeError);
+  const t = state.databases[flag("database")];
+  t ? out(t + "\\n") : fail("(gcloud.firestore.databases.describe) NOT_FOUND: The database " + flag("database") + " does not exist for project " + state.projectNumber);
+}
+if (has("firestore databases create")) {
+  state.databases[flag("database")] = "FIRESTORE_NATIVE";
+  // How many Rules API requests had been made when the database was created.
+  state.rulesLookupsBeforeCreate = fs.readFileSync(process.env.STUB_CURL_LOG, "utf8").split("\\n").filter(Boolean).length;
+  save(); out("");
+}
+if (has("services enable")) { if (rest.includes("firestore.googleapis.com")) { state.firestoreApiOff = false; save(); } out(""); }
+if (has("storage buckets describe")) { if (!state.bucket) fail("gs://x not found: 404"); out(rest.includes("--raw") ? JSON.stringify(state.bucket) : "name: x\\n"); }
+if (has("storage buckets create")) { state.bucket = { name: rest[3], projectNumber: state.projectNumber, iamConfiguration: { uniformBucketLevelAccess: { enabled: true }, publicAccessPrevention: "enforced" } }; save(); out(""); }
+if (has("projects remove-iam-policy-binding")) { if (state.projectWideGrant) { state.projectWideGrant = false; save(); out(""); } fail("Policy binding with the specified principal, role, and condition not found!"); }
+if (has("secrets describe")) { state.secrets.includes(rest[2]) ? out("name: " + rest[2] + "\\n") : fail("NOT_FOUND: secret"); }
+if (has("secrets versions access")) out("stub-secret-value");
+if (has("secrets create")) { fs.readFileSync(0); state.secrets.push(rest[2]); save(); out(""); }
+if (has("run services describe")) { state.service ? out(JSON.stringify(state.service)) : fail("Cannot find service"); }
+const fine = ["firestore indexes", "firestore fields", "storage buckets add-iam-policy-binding", "iam service-accounts describe",
+  "iam service-accounts create", "projects add-iam-policy-binding", "secrets add-iam-policy-binding", "run deploy", "run services update"];
+if (fine.some(has)) out("");
+fail("the stub gcloud does not know: " + cmd);
+`;
+
+// ── the stand-in Firebase Rules API, keyed by project so runs can go in parallel ─────────────
+type Answer = { status: number; body: unknown };
+export type Rules = { releases?: Record<string, Answer>; rulesets?: Record<string, Answer> };
+type Seen = { url: string; auth?: string; userProject?: string };
+const rulesFor = new Map<string, Rules>();
+const seenFor = new Map<string, Seen[]>();
+let server: Server;
+let api = "";
+
+const PATH = [bin, ...(process.env.PATH ?? "").split(path.delimiter).filter((d) => d && !existsSync(path.join(d, "gcloud")))].join(path.delimiter);
+
+before(async () => {
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "gcloud"), STUB); chmodSync(path.join(bin, "gcloud"), 0o755);
+  // curl is the real one, behind a wrapper that writes down its arguments (the token must not be among them).
+  const curl = execFileSync("bash", ["-c", "command -v curl"], { encoding: "utf8" }).trim();
+  // Anything but this machine answers like a network that is not there: no test reaches the internet.
+  writeFileSync(path.join(bin, "curl"), [
+    "#!/usr/bin/env bash",
+    `printf '%s\\n' "$*" >> "$STUB_CURL_LOG"`,
+    `for a in "$@"; do if [[ "$a" =~ ^http://127\\.0\\.0\\.1:[0-9]+/ ]]; then exec ${curl} "$@"; fi; done`,
+    "printf 000; exit 7", "",
+  ].join("\n"));
+  chmodSync(path.join(bin, "curl"), 0o755);
+  server = createServer((req, res) => {
+    const m = /^\/v1\/projects\/([^/]+)\/(releases|rulesets)\/(.+)$/.exec(req.url ?? "");
+    const project = m?.[1] ?? "";
+    const seen = seenFor.get(project) ?? [];
+    seen.push({ url: req.url ?? "", auth: req.headers.authorization, userProject: req.headers["x-goog-user-project"] as string | undefined });
+    seenFor.set(project, seen);
+    const rules = rulesFor.get(project) ?? {};
+    const answer = !m ? undefined : m[2] === "releases" ? rules.releases?.[m[3]] : rules.rulesets?.[`projects/${project}/rulesets/${m[3]}`];
+    const a = answer ?? { status: 404, body: { error: { code: 404, status: "NOT_FOUND", message: "not found" } } };
+    res.writeHead(a.status, { "content-type": "application/json" });
+    res.end(JSON.stringify(a.body));
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const addr = server.address();
+  api = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
+});
+
+after(() => { server?.close(); rmSync(work, { recursive: true, force: true }); });
+
+export type State = {
+  projectNumber: string; token: string; databases: Record<string, string>; bucket: unknown;
+  projectWideGrant: boolean; secrets: string[]; service: unknown;
+  // gcloud cannot describe any database: the text after "(gcloud.firestore.databases.describe) ".
+  describeError?: string;
+  // The Firestore API is off until `services enable` turns it on.
+  firestoreApiOff?: boolean;
+  // Written by the stub when the run creates a database.
+  rulesLookupsBeforeCreate?: number;
+};
+export type Run = { project: string; code: number; out: string; err: string; calls: string[][]; curl: string; seen: Seen[]; state: State };
+
+let runs = 0;
+export async function deploy(args: string[], opts: { state?: Partial<State>; rules?: (project: string) => Rules; env?: Record<string, string> } = {}): Promise<Run> {
+  const project = `acme-${++runs}`;
+  const dir = path.join(work, project);
+  mkdirSync(dir);
+  const state: State = {
+    projectNumber: NUMBER, token: TOKEN, databases: {}, bucket: null, projectWideGrant: false, service: null,
+    secrets: ["phd-engineer-secret", "phd-engineer-setup-code", "phd-engineer-cron-secret"], ...opts.state,
+  };
+  writeFileSync(path.join(dir, "state.json"), JSON.stringify(state));
+  writeFileSync(path.join(dir, "gcloud.log"), "");
+  writeFileSync(path.join(dir, "curl.log"), "");
+  if (opts.rules) rulesFor.set(project, opts.rules(project));
+  const env: NodeJS.ProcessEnv = {
+    NODE_ENV: "test", PATH, HOME: dir, TMPDIR: dir, LANG: "C.UTF-8", NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1",
+    STUB_STATE: path.join(dir, "state.json"), STUB_LOG: path.join(dir, "gcloud.log"), STUB_CURL_LOG: path.join(dir, "curl.log"),
+    PHD_TEST_RULES_API: api, ...opts.env,
+  };
+  const { code, out, err } = await new Promise<{ code: number; out: string; err: string }>((done) => {
+    execFile("bash", [SCRIPT, ...args, "--project", project, "--region", "us-central1"], { env, timeout: 60_000 }, (e, stdout, stderr) => {
+      done({ code: e ? (typeof e.code === "number" ? e.code : -1) : 0, out: String(stdout), err: String(stderr) });
+    });
+  });
+  const calls = readFileSync(path.join(dir, "gcloud.log"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as string[]);
+  const final = JSON.parse(readFileSync(path.join(dir, "state.json"), "utf8")) as State;
+  return { project, code, out, err, calls, curl: readFileSync(path.join(dir, "curl.log"), "utf8"), seen: seenFor.get(project) ?? [], state: final };
+}
+
+// The gcloud calls whose command words (flags left out) contain `words`, plus every flag in `flags`.
+export const called = (r: Run, words: string, ...flags: string[]) =>
+  r.calls.filter((c) => ` ${c.filter((a) => !a.startsWith("-")).join(" ")} `.includes(` ${words} `) && flags.every((f) => c.includes(f)));
+// Rules published for a database: the release names a ruleset, the ruleset holds the source.
+export const published = (source: string, release = "cloud.firestore") => (project: string): Rules => ({
+  releases: { [release]: { status: 200, body: { name: `projects/${project}/releases/${release}`, rulesetName: `projects/${project}/rulesets/rs-1` } } },
+  rulesets: { [`projects/${project}/rulesets/rs-1`]: { status: 200, body: { name: `projects/${project}/rulesets/rs-1`, source: { files: [{ name: "firestore.rules", content: source }] } } } },
+});
+export const releaseAnswer = (status: number, body: unknown, release = "cloud.firestore") => (): Rules => ({ releases: { [release]: { status, body } } });
+export const wrap = (body: string) => `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /{document=**} {\n      ${body}\n    }\n  }\n}\n`;
+export const EXISTING = { databases: { "(default)": "FIRESTORE_NATIVE" } };
+export const nothingWritten = (r: Run) => {
+  for (const w of ["firestore indexes", "firestore fields", "storage buckets", "projects add-iam-policy-binding", "secrets create", "run deploy", "run services update"]) {
+    assert.equal(called(r, w).length, 0, `"${w}" ran before the deploy stopped`);
+  }
+};
+export const noLeak = (r: Run) => {
+  assert.ok(!r.curl.includes(TOKEN), "the access token was on curl's command line");
+  assert.ok(!r.calls.some((c) => c.join(" ").includes(TOKEN)), "the access token was passed to gcloud");
+  assert.ok(!r.out.includes(TOKEN) && !r.err.includes(TOKEN), "the access token was printed");
+};
+// The settings a `run services update` (or `run deploy`) call gave the service.
+export const settingsOf = (r: Run, words = "run services update") => {
+  const u = called(r, words)[0];
+  assert.ok(u, `no "${words}":\n${r.err}`);
+  const value = (f: string) => { const i = u.indexOf(f); return i < 0 ? undefined : u[i + 1]; };
+  return { env: value("--update-env-vars") ?? "", secrets: value("--update-secrets") ?? "", removeEnv: value("--remove-env-vars"), removeSecrets: value("--remove-secrets"), value };
+};

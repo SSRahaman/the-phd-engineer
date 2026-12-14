@@ -5,10 +5,12 @@ import { Fragment, useState } from "react";
 import { plural } from "@/lib/fmt";
 import { failure, send } from "@/components/board/api";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { useRuntime } from "@/components/RuntimeProvider";
 import { toast } from "@/components/Toaster";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { canManageDevice } from "./canManage";
 
 /*
   One device on the Devices list: its facts, the folders it linked to projects, rename, remove.
@@ -16,6 +18,9 @@ import { RelativeTime } from "@/components/ui/RelativeTime";
   >>> RULE: removing a device revokes its token in the same step — the machine is signed out and
   can no longer sync. The sessions it already sent stay; they are history. The confirm step says
   the first part, because that is the part that cannot be seen from here afterwards.
+
+  >>> RULE: Rename and Remove are shown only to someone who may use them — the person the device
+  belongs to, or a workspace owner (see canManage.ts). The server still decides.
 */
 
 export interface DeviceRowData {
@@ -28,12 +33,15 @@ export interface DeviceRowData {
   /** Sessions this device wrote to, among the newest the page looked at. */
   sessions: number;
   folders: { projectId: string; projectName: string; path: string }[];
+  /** The person the device belongs to; null = nobody (made on an open local dashboard). Left out → not known here, so the buttons are shown and the server decides. */
+  userId?: string | null;
 }
 
 const PLATFORM: Record<string, string> = { darwin: "macOS", linux: "Linux", win32: "Windows" };
 
 export function DeviceRow({ device: d }: { device: DeviceRowData }) {
   const router = useRouter();
+  const canManage = canManageDevice(useRuntime(), d.userId);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(d.name);
   const [busy, setBusy] = useState(false);
@@ -80,13 +88,15 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
       </span>
       <span className="row-end">
         <span>Seen <RelativeTime iso={d.lastSeenAt} /></span>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setName(d.name); setRenaming(true); }} aria-label={`Rename ${d.name}`}>Rename</button>
-        <ConfirmButton className="btn btn-sm btn-ghost btn-danger" question="Sign this device out and remove it?" confirmLabel="Remove device" disabled={busy}
-          onConfirm={() => void remove()} aria-label={`Remove ${d.name}`}>
-          Remove
-        </ConfirmButton>
+        {canManage && <>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setName(d.name); setRenaming(true); }} aria-label={`Rename ${d.name}`}>Rename</button>
+          <ConfirmButton className="btn btn-sm btn-ghost btn-danger" question="Sign this device out and remove it?" confirmLabel="Remove device" disabled={busy}
+            onConfirm={() => void remove()} aria-label={`Remove ${d.name}`}>
+            Remove
+          </ConfirmButton>
+        </>}
       </span>
-      <Dialog open={renaming} onClose={() => setRenaming(false)} title="Rename device"
+      {canManage && <Dialog open={renaming} onClose={() => setRenaming(false)} title="Rename device"
         footer={<>
           <button type="submit" form={`rename-${d.id}`} className="btn btn-primary" disabled={busy || !name.trim()}>Save</button>
           <button type="button" className="btn" onClick={() => setRenaming(false)}>Cancel</button>
@@ -96,7 +106,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
             <input className="input" data-autofocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
         </form>
-      </Dialog>
+      </Dialog>}
     </li>
   );
 }

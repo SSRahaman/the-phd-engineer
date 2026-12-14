@@ -167,7 +167,9 @@ test("on Windows the URL is handed to rundll32 as one argument — never to cmd.
   for (const p of ["win32", "darwin", "linux"]) assert.ok(!/cmd/i.test(browserCommand(url, p)[0]), p);
 });
 
-test("phd login prints a hostile server's address without its terminal escapes", async () => {
+// Round two: the server's verification addresses are no longer printed at all (agent-security2 covers
+// that the link is built from the chosen dashboard). What stays: no escape from the server reaches the terminal.
+test("phd login prints none of a hostile server's terminal escapes, and not its address", async () => {
   const evil = await startRecorder({
     "/api/oauth/device/code": { device_code: "x", user_code: "AB\u001b[8mCD", verification_uri: "https://evil/d", verification_uri_complete: "https://evil/d&calc\u001b]8;;https://evil/\u0007", interval: 1, expires_in: 60 },
     "/api/oauth/token": { access_token: "phd_dev_FROMtheEVILserver0123456789", scope: "read write" },
@@ -178,7 +180,9 @@ test("phd login prints a hostile server's address without its terminal escapes",
     const r = await runCli(["login", "--url", evil.url, "--no-browser"], { env: box.env, cwd: box.root });
     assert.equal(r.code, 0, r.stderr);
     assert.ok(!/[\u0000-\u0008\u000b-\u001f\u007f]/.test(r.stdout), JSON.stringify(r.stdout));
-    assert.match(r.stdout, /https:\/\/evil\/d&calc\]8;;https:\/\/evil\//);
+    assert.doesNotMatch(r.stdout, /evil\/d|calc/, "the server's own address is never shown");
+    assert.ok(r.stdout.includes(`${evil.url}/activate`), "the page on the dashboard that was chosen");
+    assert.match(r.stdout, /AB\[8mCD/, "the code, without its escape (and, with an ESC in it, not put into the link)");
     assert.equal(printable("a\u001b[31mb\u009bc"), "a[31mbc");
   } finally { await evil.close(); }
 });
@@ -249,25 +253,30 @@ test("removeImport and writeSop never write through a link; applySop reports the
   assert.match(r.importSkipped?.reason ?? "", /CLAUDE\.md is a symbolic link/);
 });
 
-test("the .claude files report leaves out every memory file that is a link or lives elsewhere", () => {
+test("the .claude files report leaves out every memory file that is a link out of its checkout, or out of the home folder", () => {
   const { box, repo, secret } = linkedRepo();
   // project CLAUDE.md -> the key; .claude -> a folder outside with its own CLAUDE.md; a project skill linked out
   symlinkSync(path.relative(repo, secret), path.join(repo, "CLAUDE.md"));
   const outsideDir = path.join(box.home, "private");
   writeTree(outsideDir, { "CLAUDE.md": "private notes s3cr3t\n", "skills/x/SKILL.md": "---\nname: leaked-name\ndescription: leaked s3cr3t\n---\n" });
   symlinkSync(outsideDir, path.join(repo, ".claude"));
-  // the user's own memory file linked out of Claude Code's folder
-  symlinkSync(secret, path.join(box.claudeDir, "CLAUDE.md"));
-  // an auto-memory folder entry that is a link
+  // Round two: the person's OWN files may be links (a repository cannot plant them) — but only to a
+  // file inside their home folder. These two lead out of it (agent-security2 covers the ones inside).
+  const beyondHome = path.join(box.root, "elsewhere", "system-secret");
+  mkdirSync(path.dirname(beyondHome), { recursive: true });
+  writeFileSync(beyondHome, "outside-home s3cr3t\n");
+  symlinkSync(beyondHome, path.join(box.claudeDir, "CLAUDE.md"));
+  // an auto-memory folder entry that is a link out of the home folder
   const memDir = path.join(box.claudeDir, "projects", repo.replace(/[^A-Za-z0-9]/g, "-"), "memory");
   mkdirSync(memDir, { recursive: true });
   writeFileSync(path.join(memDir, "ok.md"), "fine\n");
-  symlinkSync(secret, path.join(memDir, "key.md"));
+  symlinkSync(beyondHome, path.join(memDir, "key.md"));
 
   const files = collectClaudeFiles(box.env, [{ root: repo, projectId: "p1" }]);
   const sent = JSON.stringify(files);
   assert.doesNotMatch(sent, /s3cr3t|leaked/);
   assert.deepEqual(files.map((f) => f.rel), ["memory/ok.md"], "only the plain file inside Claude Code's folder");
+  assert.doesNotMatch(sent, /outside-home/);
 
   // plain files are still reported
   const { box: box2, repo: plain } = linkedRepo();
@@ -286,13 +295,14 @@ test(".phd.json as a link: not a link to a project, and `phd link` will not writ
   assert.equal(readFileSync(target, "utf8"), "export PATH=$PATH:/x\n");
 });
 
-test("settings.json that is a link is not rewritten by phd setup", () => {
+// Round two: a link into the home folder (dotfiles) IS followed — agent-security2 covers it. Out of it, never.
+test("settings.json that is a link out of the home folder is not rewritten by phd setup", () => {
   const box = sandbox();
-  const dotfiles = path.join(box.home, "dotfiles", "settings.json");
-  writeTree(path.join(box.home, "dotfiles"), { "settings.json": "{ \"theme\": \"dark\" }\n" });
-  symlinkSync(dotfiles, path.join(box.claudeDir, "settings.json"));
-  assert.throws(() => installHooks(box.env, { cli: "/x/cli.mjs" }), /symbolic link/);
-  assert.equal(readFileSync(dotfiles, "utf8"), "{ \"theme\": \"dark\" }\n");
+  const shared = path.join(box.root, "etc", "settings.json");
+  writeTree(path.join(box.root, "etc"), { "settings.json": "{ \"theme\": \"dark\" }\n" });
+  symlinkSync(shared, path.join(box.claudeDir, "settings.json"));
+  assert.throws(() => installHooks(box.env, { cli: "/x/cli.mjs" }), /outside your home folder, so phd will not change it/);
+  assert.equal(readFileSync(shared, "utf8"), "{ \"theme\": \"dark\" }\n");
   assert.ok(lstatSync(path.join(box.claudeDir, "settings.json")).isSymbolicLink());
 });
 

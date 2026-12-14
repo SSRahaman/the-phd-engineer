@@ -14,17 +14,22 @@
  *   · nothing from a folder that is not linked to a project of this dashboard, and never
  *     settings files, credentials, `.env`, or transcripts (those have their own, explicit path).
  *
- * >>> RESTRICTION (links): a memory file is read only when it is a regular file inside the folder
- * it belongs to — the checkout for `CLAUDE.md` / `.claude/CLAUDE.md` / a project skill, Claude
- * Code's own folder for the user's files (lib/safeFiles.mjs). A repository that commits
- * `CLAUDE.md -> ~/.aws/credentials` gets nothing sent; the file is simply not in the report.
- * The user's OWN skill folders may be links (a skill kept in a git clone elsewhere is normal), and
- * only a skill's front-matter name and description are read from them.
+ * >>> RESTRICTION (links in a CHECKOUT): a project's memory file or skill is read only when it
+ * really lives inside the checkout — a regular file there, or a link to one (`CLAUDE.md ->
+ * AGENTS.md` is a common layout and exposes nothing new). A repository that commits
+ * `CLAUDE.md -> ~/.aws/credentials` gets nothing sent; the file is simply not in the report
+ * (lib/safeFiles.mjs, `fileState`).
+ * >>> The person's OWN files are different: a repository cannot put anything into `~/.claude`, so
+ * a `~/.claude/CLAUDE.md` kept in a dotfiles folder, or a `~/.claude/projects` moved to another
+ * disk, is the person's own link and is followed — to a regular file inside their home folder,
+ * Claude Code's folder or the folder `~/.claude/projects` really is (`ownFile`). Their skill
+ * folders may be links too (a skill kept in a git clone elsewhere is normal), and only a skill's
+ * front-matter name and description are read from them.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { claudeDir, claudeProjectsDir } from "./paths.mjs";
-import { readOwnFile } from "./safeFiles.mjs";
+import { claudeDir, claudeProjectsDir, home as homeDir } from "./paths.mjs";
+import { readOwn, readOwnFile } from "./safeFiles.mjs";
 import { encodeCwd } from "./sessions.mjs";
 
 const MAX_FILES = 400;          // the server keeps at most this many
@@ -67,9 +72,12 @@ function skillsIn(dir, relBase, project, within = null) {
   return out.sort((a, b) => a.rel.localeCompare(b.rel));
 }
 
-/** @param {string} within  the folder the file must really be in (not a link, not outside it) */
+/**
+ * @param {string | string[]} within   a checkout (one folder: the file must really be in it), or the
+ *                                     person's own folders (a list: `ownFile`'s roots)
+ */
 function memory(file, rel, project, within, name = path.basename(file)) {
-  const text = readOwnFile(file, within);
+  const text = Array.isArray(within) ? readOwn(file, within) : readOwnFile(file, within);
   return text === null ? [] : [{ kind: "memory", project, name, rel, content: text }];
 }
 
@@ -80,8 +88,9 @@ function memory(file, rel, project, within, name = path.basename(file)) {
  */
 export function collectClaudeFiles(env, links) {
   const home = claudeDir(env);
+  const own = [homeDir(env), home, claudeProjectsDir(env)];
   const files = [
-    ...memory(path.join(home, "CLAUDE.md"), "~/.claude/CLAUDE.md", null, home),
+    ...memory(path.join(home, "CLAUDE.md"), "~/.claude/CLAUDE.md", null, own),
     ...skillsIn(path.join(home, "skills"), "~/.claude/skills", null),
   ];
   for (const { root, projectId } of links) {
@@ -89,8 +98,8 @@ export function collectClaudeFiles(env, links) {
     files.push(...memory(path.join(root, ".claude", "CLAUDE.md"), ".claude/CLAUDE.md", projectId, root));
     // Claude Code's auto-memory for this checkout: ~/.claude/projects/<encoded root>/memory/*.md
     const memDir = path.join(claudeProjectsDir(env), encodeCwd(root), "memory");
-    for (const e of listDir(memDir).filter((x) => x.isFile() && x.name.toLowerCase().endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name))) {
-      files.push(...memory(path.join(memDir, e.name), `memory/${e.name}`, projectId, home, e.name));
+    for (const e of listDir(memDir).filter((x) => (x.isFile() || x.isSymbolicLink()) && x.name.toLowerCase().endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name))) {
+      files.push(...memory(path.join(memDir, e.name), `memory/${e.name}`, projectId, own, e.name));
     }
     files.push(...skillsIn(path.join(root, ".claude", "skills"), ".claude/skills", projectId, root));
   }

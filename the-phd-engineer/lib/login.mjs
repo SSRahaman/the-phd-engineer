@@ -12,25 +12,40 @@
  * >>> RESTRICTION: the token this returns is handed straight to `saveConfig` by the caller. It is
  * never printed, and nothing here logs a response body.
  *
- * >>> RESTRICTION (the address to open): `verification_uri_complete` is whatever the server sent.
- * A hostile or compromised dashboard — or one a cloned repository suggested — could send
- * `https://evil/a&calc`, a `file:` URL, or a custom protocol. So the agent opens it by itself
- * ONLY when it is exactly the dashboard's own `/activate` page (`openableVerificationUrl`), and
- * on Windows never through `cmd.exe`, whose parser treats `&` `|` `^` as commands even inside a
- * URL: `rundll32 url.dll,FileProtocolHandler` takes the URL as one plain argument. Anything else
- * is only printed, with terminal control characters removed (`printable`).
+ * >>> RESTRICTION (the address to open): the server's `verification_uri` and
+ * `verification_uri_complete` are NOT used at all. A hostile or compromised dashboard — or one a
+ * cloned repository suggested — could send `https://evil/a&calc`, a `file:` URL or a custom
+ * protocol; and an honest one builds them from its own idea of its public address
+ * (PHD_PUBLIC_URL), which is not the address the person typed when they reach it through a custom
+ * domain or the other run.app form. The page to open is built HERE, from the dashboard URL the
+ * person chose and the user code (only when the code is letters, digits and `-`):
+ * `<dashboard>/activate?code=<code>` (`activationUrl`). `openBrowser` checks that shape once more,
+ * and on Windows never goes through `cmd.exe`, whose parser treats `&` `|` `^` as commands even
+ * inside a URL: `rundll32 url.dll,FileProtocolHandler` takes the URL as one plain argument.
+ * Server text that is printed (the user code) has terminal control characters removed (`printable`).
  */
 import { spawn } from "node:child_process";
 import { hostname } from "node:os";
 import { ApiError } from "./api.mjs";
-import { Fail } from "./log.mjs";
+import { Fail, printable } from "./log.mjs";
+
+export { printable };
 
 const GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** The dashboard's codes are `ABCD-EFGH`; anything with another character never goes into a URL. */
+const USER_CODE = /^[A-Za-z0-9-]{1,32}$/;
 const USER_CODE_QUERY = /^\?code=[A-Za-z0-9-]{1,32}$/;
 
-/** A string from the server, safe to print: no escape sequences that could restyle or relink the terminal. */
-export const printable = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+/**
+ * The sign-in page to open: `<dashboard>/activate?code=<code>`, built from the dashboard URL the
+ * person chose — never from an address the server sent. A code outside the strict charset is left
+ * out (the person types it on `<dashboard>/activate`).
+ */
+export function activationUrl(dashboardUrl, userCode) {
+  const base = `${String(dashboardUrl ?? "").replace(/\/+$/, "")}/activate`;
+  return USER_CODE.test(String(userCode ?? "")) ? `${base}?code=${userCode}` : base;
+}
 
 /**
  * `uri` when it is the sign-in page of the dashboard being logged in to — http(s), the same
@@ -75,6 +90,8 @@ export function openBrowser(url, dashboardUrl) {
  * @param {object} o
  * @param {ReturnType<import("./api.mjs").createApi>} o.api   a client for the dashboard (no token needed)
  * @param {(info: { userCode: string, uri: string, uriComplete: string, expiresIn: number }) => void} o.onCode
+ *   `uri` / `uriComplete` are `<dashboard>/activate` and `activationUrl(…)`, built from `api.url` —
+ *   whatever addresses the server put in its answer are ignored.
  * @param {(ms: number) => Promise<void>} [o.sleep]   injectable for tests
  * @param {() => number} [o.now]
  * @returns {Promise<{ token: string, scope: string, deviceName: string }>}
@@ -89,7 +106,8 @@ export async function deviceLogin({ api, onCode, sleep = realSleep, now = Date.n
     throw e;
   }
   if (!start?.device_code || !start?.user_code) throw new Fail("the dashboard did not return a device code");
-  onCode({ userCode: start.user_code, uri: start.verification_uri, uriComplete: start.verification_uri_complete || start.verification_uri, expiresIn: Number(start.expires_in) || 900 });
+  const userCode = String(start.user_code);
+  onCode({ userCode, uri: activationUrl(api.url, ""), uriComplete: activationUrl(api.url, userCode), expiresIn: Number(start.expires_in) || 900 });
 
   // RFC 8628 §3.5: honour `interval`; never poll faster than once a second whatever a server says.
   let interval = Math.max(1, Number(start.interval) || 5);

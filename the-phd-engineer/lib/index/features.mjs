@@ -12,7 +12,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileState } from "../safeFiles.mjs";
+import { canRead, fileState } from "../safeFiles.mjs";
 
 const MAX_GENERIC = 24;
 const MAX_FEATURES = 200;   // the server keeps at most 300
@@ -28,7 +28,7 @@ const within = (dir, parent) => dir === parent || dir.startsWith(parent + "/");
 export async function deriveFeatures(root, tree, rustFeats = []) {
   try {
     const declFile = path.join(root, ".phd-features.json");
-    if (fileState(declFile, root) !== "file") throw new Error("no declaration");   // absent, or a link out of the project
+    if (!canRead(fileState(declFile, root))) throw new Error("no declaration");   // absent, or a link out of the project
     const decl = JSON.parse(await readFile(declFile, "utf8"));
     if (Array.isArray(decl)) return decl.filter((f) => f?.name && Array.isArray(f?.dirs))
       .map((f) => ({ name: String(f.name), tag: String(f.tag || f.name).toLowerCase(), dirs: f.dirs.map(String) }));

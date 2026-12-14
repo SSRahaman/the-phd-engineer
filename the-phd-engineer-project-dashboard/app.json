@@ -4,6 +4,7 @@
     "allow-unauthenticated": true,
     "memory": "1Gi",
     "cpu": "1",
+    "concurrency": 40,
     "port": 8080
   },
   "hooks": {

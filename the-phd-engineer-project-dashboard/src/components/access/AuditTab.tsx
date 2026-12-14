@@ -9,6 +9,7 @@ const EVENT: Record<string, string> = {
   "login.ok": "Signed in",
   "login.fail": "Sign-in failed",
   "login.refused": "Sign-in refused",
+  "login.paused": "Password sign-in paused",
   "workspace.claim": "Claimed the workspace",
   "user.create": "Account created",
   "user.link": "Linked a sign-in provider",

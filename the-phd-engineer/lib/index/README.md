@@ -16,6 +16,7 @@ hosted dashboard cannot), keeping its ignore rules and caps, plus Rust.
 | `build.mjs` | runs them in order and returns `{ index, rust, cache }` |
 
 Everything here READS the disk and returns data; nothing is sent from this folder (`../push.mjs` does that).
-Nothing here follows a symbolic link: the walk skips them, and a file read by a fixed name
-(`package.json`, `requirements.txt`, `go.mod`, `.phd-features.json`, `rust-toolchain`) is read only
-when it is a regular file inside the project (`../safeFiles.mjs`).
+The walk never follows a symbolic link. A file read by a fixed name (`package.json`,
+`requirements.txt`, `go.mod`, `.phd-features.json`, `rust-toolchain`) is read only when it is a
+regular file inside the project — itself, or through a link whose target is a regular file that is
+also inside the project; a link leading out of it is never read (`../safeFiles.mjs`).

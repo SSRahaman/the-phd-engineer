@@ -8,7 +8,7 @@ import path from "node:path";
 import { parseArgs } from "../args.mjs";
 import { loadConfig } from "../config.mjs";
 import { installSkill, manualMcpSteps, registerMcp, unregisterMcp } from "../install.mjs";
-import { b, dim, ok, say, warn } from "../log.mjs";
+import { b, bad, dim, err, Fail, ok, say, warn } from "../log.mjs";
 import { CLI_PATH, PACKAGE_ROOT } from "../paths.mjs";
 import { HOOK_EVENTS, installHooks, uninstallHooks } from "../settings.mjs";
 
@@ -17,8 +17,14 @@ export async function setup(argv, { env, cwd }) {
   const cfg = loadConfig({ env, cwd });
 
   if (args.remove) {
-    const h = uninstallHooks(env);
-    say(`  ${ok("✓")} hooks: removed ${h.removed} entr${h.removed === 1 ? "y" : "ies"} from ${h.file} ${dim("(your other hooks were not touched)")}`);
+    try {
+      const h = uninstallHooks(env);
+      say(`  ${ok("✓")} hooks: removed ${h.removed} entr${h.removed === 1 ? "y" : "ies"} from ${h.file} ${dim("(your other hooks were not touched)")}`);
+    } catch (e) {
+      if (!(e instanceof Fail)) throw e;
+      err(`  ${bad("✗")} hooks: not removed — ${e.message}${e.fix ? `\n      fix: ${e.fix.replace(/phd setup$/, "phd setup --remove")}` : ""}`);
+      process.exitCode = 1;
+    }
     if (!args.noMcp) say(unregisterMcp({ env }) ? `  ${ok("✓")} MCP server "phd" unregistered` : dim(`  MCP: nothing registered by phd at user scope (or \`claude\` is not on PATH) — check with: claude mcp list`));
     say(dim(`  Left in place: the skill folder, ${"`.phd.json`"} / .phd/SOP.md in your repos, and your sign-in (phd logout).`));
     return;
@@ -37,9 +43,17 @@ export async function setup(argv, { env, cwd }) {
     say(`  ${ok("✓")} skill: ${s.inPlace ? `already running from ${s.dest}` : `${s.copied} file${s.copied === 1 ? "" : "s"} copied to ${s.dest}`}`);
   }
 
-  // 2. the hooks — they call the INSTALLED copy, a path that does not move
-  const h = installHooks(env, { cli });
-  say(`  ${ok("✓")} hooks: ${HOOK_EVENTS.join(", ")} ${h.changed ? "installed in" : "already current in"} ${h.file}`);
+  // 2. the hooks — they call the INSTALLED copy, a path that does not move.
+  // >>> A settings file phd will not change (a link out of the home folder, say) stops only this
+  // step: the MCP server is still registered, and the exit code says something needs a hand.
+  try {
+    const h = installHooks(env, { cli });
+    say(`  ${ok("✓")} hooks: ${HOOK_EVENTS.join(", ")} ${h.changed ? "installed in" : "already current in"} ${h.file}`);
+  } catch (e) {
+    if (!(e instanceof Fail)) throw e;
+    err(`  ${bad("✗")} hooks: not installed — ${e.message}${e.fix ? `\n      fix: ${e.fix}` : ""}`);
+    process.exitCode = 1;
+  }
 
   // 3. the MCP server
   if (!args.noMcp) {

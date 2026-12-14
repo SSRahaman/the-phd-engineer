@@ -45,17 +45,24 @@ Then just work in Claude Code. Useful by hand:
 
 A token is **never** a command-line argument. Besides the browser flow: `PHD_TOKEN=… phd login`,
 or `phd login --token-stdin < file`. `PHD_URL` / `PHD_TOKEN` in the environment override the config
-(for CI and containers).
+(for CI and containers). A `PHD_URL` naming another dashboard than the one in `config.json` does
+not inherit its token: set `PHD_TOKEN` with it, or run `phd login --url …`.
 
 ## Continue a session on another machine — `phd pull`
 
 You worked on machine A; now you sit at machine B, in the same project's folder (signed in, linked):
 
 ```sh
-phd pull --list          # the project's synced sessions: name, device, when, size, id
-phd pull                 # the most recently active one (it says which)      — or: phd pull <session id>
+phd pull --list          # the project's synced sessions: name, owner, device, when, size, id
+phd pull                 # your most recently active one (it says which)     — or: phd pull <session id>
 claude --resume <id>     # the exact line `phd pull` prints; run it in this folder
 ```
+
+With no id, `phd pull` takes only a session that is **yours** (the signed-in person's), never
+simply the newest one: anyone who may write to the project could otherwise put theirs first. You
+can still pull another person's session by its id to read it, and `phd pull` says so — it cannot be
+continued from here, because the dashboard keeps a session for its owner and refuses what another
+person's machine adds to it.
 
 The transcript is written where Claude Code looks for it —
 `~/.claude/projects/<this folder, encoded>/<id>.jsonl` (0600) — and the sync offset is set to its
@@ -118,15 +125,18 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
 - **Claude Code transcripts** of sessions run inside a *linked* folder — whole. A transcript holds
   whatever Claude read: file contents, command output. Unlinked folders are never uploaded.
 - **`.claude` files** — the content of `CLAUDE.md` (user + linked projects) and Claude's
-  auto-memory for linked projects; for skills only the name and description. A memory file that is
-  a symbolic link, or really lives outside the project (or outside `~/.claude` for your own
-  files), is left out.
+  auto-memory for linked projects; for skills only the name and description. Your own
+  `~/.claude/CLAUDE.md` and memory files may be links into your home folder (a dotfiles folder);
+  one that really lives outside your home folder is left out, and so is a project's file that is a
+  link out of the project.
 - **Your prompts** in linked projects (so the log shows what was asked), and the absolute path of
   each linked checkout.
 
 Never sent: source files (outside transcripts), `.env` / credentials / SSH keys, tokens embedded in
 git remotes, Claude Code settings, anything from a folder without a `.phd.json` for this dashboard.
-`phd` never runs `git fetch` on its own, never changes your working tree beyond `.phd.json`,
+`phd` never runs `git fetch` on its own, never runs a program a repository's own `.git/config`
+names (fsmonitor, hooks, filters, a signature program, an upload-pack, an ssh command or credential
+helper — a fetch is refused rather than run with those), never changes your working tree beyond `.phd.json`,
 `.phd/SOP.md` and one marked block in `CLAUDE.md`, and never prints or logs the token
 (`~/.config/phd/config.json`, mode 0600). A `.phd.json` that names a *different* dashboard is
 ignored — a cloned repo cannot redirect your token.
@@ -138,17 +148,23 @@ says so when it finds one): sign in with `phd login`. When a folder's `.phd.json
 dashboard and this machine has none yet, `phd login` shows it and asks you to type `yes`; without
 a terminal it stops and asks for `--url`.
 
-**Files reached through a link are left alone.** If `CLAUDE.md`, `.claude/CLAUDE.md`, `.phd`,
-`.phd.json` or a manifest the index reads by name is a symbolic link (or points outside the
-project), `phd` neither reads nor rewrites it. For `CLAUDE.md` that means the SOP import is not
-added for you: `phd link` and `phd doctor` say so, and you add the line `@.phd/SOP.md` yourself.
-`phd setup` likewise will not rewrite a `~/.claude/settings.json` that is a link (from a dotfiles
-folder, say) — it tells you to replace the link with a plain copy first.
+**Links are read only when they stay inside, and never written through.** If `CLAUDE.md`,
+`.claude/CLAUDE.md`, `.phd`, `.phd.json` or a manifest the index reads by name is a symbolic link,
+`phd` reads it only when the link's target is a regular file inside the project (`CLAUDE.md ->
+AGENTS.md` is read and uploaded); a link leading out of the project is neither read nor uploaded.
+Either way `phd` never writes through a link, so the SOP import is not added to a linked
+`CLAUDE.md` for you: `phd link` and `phd doctor` say so, and you add the line `@.phd/SOP.md` yourself
+(`phd doctor` stops asking once it is there). A `CLAUDE.md` that is a folder or a pipe is reported as
+such, not as a link. `phd setup` follows a `~/.claude/settings.json` that is a link to a file inside
+your home folder (from a dotfiles folder, say): it reads and writes that file and keeps the link. A
+link out of your home folder, or to something that is not a file, is refused with the reason; the
+MCP step still runs, and the command ends with an error.
 
-**`phd login` opens only the dashboard's own sign-in page** (`<your dashboard>/activate`). Any
-other address the server sends is printed, with terminal control characters removed, and not
-opened. On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never through
-`cmd.exe`.
+**`phd login` opens only the dashboard's own sign-in page.** The link is built on this machine —
+`<the dashboard you chose>/activate?code=<code>`, the code being letters, digits and dashes only —
+and the address the server sends (`verification_uri`) is neither printed nor opened. Text the
+server sends (error sentences, names) is printed with terminal control and bidi characters removed.
+On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never through `cmd.exe`.
 
 ## Troubleshooting
 
@@ -161,6 +177,9 @@ opened. On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler
 | `unknown device` | the dashboard forgot this device → `phd login` (or any `phd link` / `phd sync`) |
 | MCP "not registered — … inside a session" | Claude Code refuses registrations made from within a session → run `phd setup` in a normal terminal, or the printed manual step |
 | a session shows `blocked` | one transcript line is refused by the dashboard: over 24 MiB, or its request over 32 MB (a very large pasted image). A line up to 24 MiB is fine — it is sent alone. Everything before the refused line is uploaded; `phd sync` offers it again |
+| a session shows `blocked: …` with the dashboard's sentence | the dashboard refused the session itself (HTTP 403): it belongs to another person, or this sign-in may not write. `phd status` lists it with the reason; the hooks leave it alone until this machine signs in again (`phd login`), and `phd sync` tries it once more |
+| `phd pull` says "none of this project's synced sessions is yours" | every synced session belongs to someone else → `phd pull --list` shows the owners; `phd pull <id>` pulls one to read |
+| `phd git --fetch` says "not fetched: this repository's own .git/config sets …" | the repository's config names a program (ssh command, proxy, credential helper) → check that config, run `git fetch` yourself, then `phd git` |
 | `phd pull` refuses: "a different copy" | this machine and the dashboard each have lines the other lacks → keep working here and `phd sync --session <id> --reset` (this file wins), or `phd pull <id> --force` (the dashboard's wins; yours is kept as `.bak-<timestamp>`) |
 | `claude --resume <id>` finds nothing after a pull | run it in the **same folder** `phd pull` was run in — Claude Code looks up sessions by folder |
 | a session shows `diverged` | the dashboard's copy and the local file differ → `phd sync --session <id> --reset` |

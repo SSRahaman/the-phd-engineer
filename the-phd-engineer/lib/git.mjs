@@ -17,9 +17,31 @@
  *
  * >>> RESTRICTION (credentials): the remote URL is passed through `sanitizeRemote()` before it
  * is returned — a token embedded in a remote never leaves this module.
+ *
+ * >>> RESTRICTION (a .git/config the person did not write): the Stop hook runs git in every linked
+ * folder, on its own, many times an hour — and a folder can come from a downloaded archive whose
+ * `.git/config` (or a file it includes) was written by someone else. Several settings there make
+ * even a "read-only" git command RUN A PROGRAM: `core.fsmonitor` (on `status`), a filter driver's
+ * `clean` / `process` (on `status`, for a file whose index entry looks stale), `core.hooksPath`
+ * (the reference-transaction hook, on `fetch`), `log.showSignature` + `gpg.program` (on `log`),
+ * `remote.<name>.uploadpack` (on a local `fetch`), `core.gitProxy` / an `ext::` URL (on `fetch`).
+ * So every call here:
+ *   · passes `SAFE_CONFIG` on the command line (it overrides every config file): no fsmonitor, hooks
+ *     looked up in the null device, no signature checks, `ext::` never, `file://` only as asked;
+ *   · runs with GIT_PROXY_COMMAND set (empty unless the person set one), which makes git ignore
+ *     `core.gitProxy` from config;
+ * and `repoState` first reads which of those settings come from the REPOSITORY's own config (scope
+ * local / worktree, includes followed) and overrides each one (`repoGuard`): its filter drivers get
+ * empty commands (git then stores the file as it is), and `fetch` is told `--upload-pack=
+ * git-upload-pack` (for that key the FIRST value git reads wins, so `-c` cannot override it). The
+ * person's own filters (global / system, e.g. git-lfs) keep working. `git status` does not descend
+ * into submodules (`--ignore-submodules=dirty`), whose config was not checked, and `fetch` does not
+ * recurse into them. A repository config that sets its own ssh command, credential helper, proxy
+ * command or alternate-refs command is not fetched for at all (`fetchError` says why): those
+ * settings have legitimate uses, but phd cannot tell a planted one from yours.
  */
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { describeRemote, sanitizeRemote } from "./remoteUrl.mjs";
 
@@ -28,13 +50,34 @@ const MAX_LOG = 40;
 const MAX_REPOS = 40;
 const FORMAT = "%H%x1f%h%x1f%s%x1f%an%x1f%cI";
 
-const gitEnv = () => ({ ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GCM_INTERACTIVE: "never", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" });
+const NULL_DEVICE = process.platform === "win32" ? "NUL" : "/dev/null";
+/** On every call, before the subcommand. Command-line config wins over every config file. */
+export const SAFE_CONFIG = [
+  "--no-pager",
+  "-c", "core.fsmonitor=false",
+  "-c", `core.hooksPath=${NULL_DEVICE}`,
+  "-c", "protocol.file.allow=user",
+  "-c", "protocol.ext.allow=never",
+  "-c", "log.showSignature=false",
+  "-c", "fetch.recurseSubmodules=false",
+];
 
-/** Run git; resolve with stdout, or null when it fails for any reason (not a repo, no upstream, no git). */
-function git(cwd, args, { timeoutMs = 15_000, raw = false } = {}) {
+const gitEnv = () => ({
+  ...process.env,
+  // GIT_TERMINAL_PROMPT=0 + no askpass: a call that wants a credential fails instead of waiting for a person
+  GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GCM_INTERACTIVE: "never", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C",
+  // set (even empty), it makes git ignore core.gitProxy from any config file
+  GIT_PROXY_COMMAND: process.env.GIT_PROXY_COMMAND ?? "",
+});
+
+/**
+ * Run git; resolve with stdout, or null when it fails for any reason (not a repo, no upstream, no git).
+ * `emptyOn`: exit codes that mean "nothing found" rather than failure (`git config --get-regexp` exits 1).
+ */
+function git(cwd, args, { timeoutMs = 15_000, raw = false, guard = [], emptyOn = [] } = {}) {
   return new Promise((resolve) => {
-    execFile("git", args, { cwd, timeout: timeoutMs, env: gitEnv(), maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
-      if (error) return resolve(null);
+    execFile("git", [...SAFE_CONFIG, ...guard, ...args], { cwd, timeout: timeoutMs, env: gitEnv(), maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
+      if (error) return resolve(emptyOn.includes(error.code) ? "" : null);
       const s = String(stdout);
       resolve(raw ? s : s.trim());
     });
@@ -47,8 +90,60 @@ const toCommit = (line) => {
   return hash ? { hash, short, subject: subject ?? "", author: author ?? "", date: date ?? "" } : null;
 };
 
-/** The repository root containing `dir`, or null. */
-export const repoRoot = (dir) => git(dir, ["rev-parse", "--show-toplevel"]);
+/**
+ * The repository root containing `dir`, or null.
+ * >>> A `.git/config` can move the work tree (`core.worktree`) to a parent folder — the home
+ * folder, say — and `status` would then list every file name in it. A root with no `.git` of its
+ * own (folder or file) is not taken.
+ */
+export async function repoRoot(dir) {
+  const top = await git(dir, ["rev-parse", "--show-toplevel"]);
+  if (!top) return null;
+  if (existsSync(path.join(top, ".git"))) return top;
+  let real = top;
+  try { real = realpathSync(top); } catch { /* keep top */ }
+  return existsSync(path.join(real, ".git")) ? top : null;
+}
+
+/** Repository config keys that run a program, whatever command reads them. */
+const GUARDED = /^(filter\..+\.(clean|smudge|process)|remote\..+\.(uploadpack|receivepack)|core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper)$/i;
+/** Read only by `fetch`, and legitimate in a repository's own config — so a fetch is refused, not altered. */
+const NO_FETCH = /^(core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper)$/i;
+const SAFE_NAME = /^[A-Za-z0-9._-]{1,100}$/;
+const TRUSTED_SCOPES = new Set(["global", "system", "command"]);
+
+/**
+ * What the repository's OWN config sets that would run a program, and how to neutralise it.
+ * → `{ args, fetchArgs, ok, noFetch }`: `args` are `-c` overrides for every call, `fetchArgs`
+ * options for `git fetch`; `ok` false means a filter driver could not be overridden safely (an
+ * odd name) — then `status` is not run at all; `noFetch` names settings that make phd refuse to fetch.
+ */
+export async function repoGuard(root) {
+  const re = "^(filter\\..*\\.(clean|smudge|process)|remote\\..*\\.(uploadpack|receivepack)|core\\.(sshcommand|gitproxy|alternaterefscommand)|credential\\..*helper)$";
+  // `--show-scope` (git 2.26+) keeps the person's own global filters (git-lfs) working; older git: treat everything as the repository's
+  let out = await git(root, ["config", "--show-scope", "--includes", "-z", "--get-regexp", re], { raw: true, emptyOn: [1] });
+  const scoped = out !== null;
+  if (!scoped) out = await git(root, ["config", "--includes", "-z", "--get-regexp", re], { raw: true, emptyOn: [1] });
+  const fields = String(out ?? "").split("\0").filter((f) => f !== "");
+  const args = [], fetchArgs = [], noFetch = new Set();
+  let ok = true;
+  for (let i = 0; i < fields.length; i++) {
+    let scope = "local";
+    if (scoped) { scope = fields[i]; i++; }
+    const key = (fields[i] ?? "").split("\n")[0];
+    if (!key || TRUSTED_SCOPES.has(scope) || !GUARDED.test(key)) continue;
+    if (NO_FETCH.test(key)) { noFetch.add(key.toLowerCase()); continue; }
+    if (/^remote\./i.test(key)) {
+      // receive-pack runs only on push, which phd never does
+      if (/\.uploadpack$/i.test(key) && !fetchArgs.length) fetchArgs.push("--upload-pack=git-upload-pack");
+      continue;
+    }
+    const m = /^filter\.(.+)\.[a-z]+$/i.exec(key);
+    if (!m || !SAFE_NAME.test(m[1])) { ok = false; continue; }
+    args.push("-c", `filter.${m[1]}.clean=`, "-c", `filter.${m[1]}.smudge=`, "-c", `filter.${m[1]}.process=`);
+  }
+  return { args, fetchArgs, ok, noFetch: [...noFetch] };
+}
 
 /** `git status --porcelain=v1 -z` → [{ code, path }]. A rename/copy carries its old path as a second field. */
 export function parsePorcelainZ(out) {
@@ -99,6 +194,7 @@ const notARepo = (dir, app) => ({
 export async function repoState(dir, { app = null, fetch = false } = {}) {
   const root = await repoRoot(dir);
   if (!root) return notARepo(dir, app);
+  const guard = await repoGuard(root);
 
   // `symbolic-ref` names the branch even before its first commit; it fails only on a detached HEAD.
   const branch = (await git(root, ["symbolic-ref", "--short", "-q", "HEAD"])) || null;
@@ -107,7 +203,8 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
   let fetchError = null, fetchedNow = false;
   if (fetch) {
     if (!remote.name) fetchError = "no remote to fetch from";
-    else if ((await git(root, ["fetch", "--quiet", "--prune", remote.name], { timeoutMs: 60_000 })) === null) fetchError = `git fetch ${remote.name} failed (no network, or it needs a credential)`;
+    else if (guard.noFetch.length) fetchError = `not fetched: this repository's own .git/config sets ${guard.noFetch.join(", ")}, which runs a program, and phd does not run programs a repository's config names. Run git fetch yourself, then phd git`;
+    else if ((await git(root, ["fetch", "--quiet", "--prune", "--no-recurse-submodules", ...guard.fetchArgs, remote.name], { timeoutMs: 60_000, guard: guard.args })) === null) fetchError = `git fetch ${remote.name} failed (no network, or it needs a credential)`;
     else fetchedNow = true;
   }
 
@@ -118,9 +215,9 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
     if (lr) { const [b, a] = lr.split(/\s+/).map(Number); behind = b || 0; ahead = a || 0; }
   }
 
-  // raw: a leading space is part of the two-column status
-  const all = parsePorcelainZ(await git(root, ["status", "--porcelain=v1", "-z"], { raw: true }));
-  const log = ((await git(root, ["log", "-n", String(MAX_LOG), `--format=${FORMAT}`])) ?? "").split("\n").map(toCommit).filter(Boolean);
+  // raw: a leading space is part of the two-column status. Not run when a repository setting could not be neutralised.
+  const all = guard.ok ? parsePorcelainZ(await git(root, ["status", "--porcelain=v1", "-z", "--ignore-submodules=dirty"], { raw: true, guard: guard.args })) : [];
+  const log = ((await git(root, ["log", "--no-show-signature", "-n", String(MAX_LOG), `--format=${FORMAT}`], { guard: guard.args })) ?? "").split("\n").map(toCommit).filter(Boolean);
 
   let fetchedAt = null;
   if (fetchedNow) fetchedAt = new Date().toISOString();

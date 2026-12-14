@@ -1,0 +1,215 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { EXISTING, NUMBER, called, deploy, nothingWritten, published, releaseAnswer, root, settingsOf, wrap, type Run } from "./secDeploy2Harness";
+
+/*
+  deploy/deploy.sh, second round: what the first round's rules check still let through.
+
+  >>> WHY: rules are kept by the Firebase Rules service under a database's id, not in the
+  database, so a database deleted and made again (a common way to move it) gets the old one's
+  rules. A check that skips new databases, or that reads "could not tell" as "nothing there", or
+  an old setting left on the service, each points the app at a database nobody checked.
+*/
+
+const OPEN = wrap("allow read, write: if request.auth != null;");
+const created = (r: Run) => called(r, "firestore databases create").length;
+
+// ── a database this run creates: its id may already carry rules ─────────────────────────────
+
+test("rules left under the id of a database this run would create stop the deploy before the database is made", async () => {
+  const [plain, named, all] = await Promise.all([
+    deploy(["provision"], { rules: published(OPEN) }),
+    deploy(["provision", "--database", "phd-engineer"], { rules: published(wrap("allow read, write: if true;"), "cloud.firestore/phd-engineer") }),
+    deploy(["--yes"], { rules: published(OPEN) }),
+  ]);
+  for (const [r, db, release] of [[plain, "(default)", "cloud.firestore"], [named, "phd-engineer", "cloud.firestore/phd-engineer"], [all, "(default)", "cloud.firestore"]] as const) {
+    assert.equal(r.code, 1, `${r.out}\n${r.err}`);
+    const id = db.replace(/[()]/g, "\\$&");
+    assert.match(r.err, new RegExp(`Database "${id}" does not exist yet, but Firebase security rules are published under its id that can let web and mobile apps read or write it directly \\(line \\d+: `));
+    assert.match(r.err, new RegExp(`This run has not created database "${id}": rules are kept under a database's id and outlive the database`));
+    assert.match(r.err, /Three ways forward:/);
+    assert.match(r.err, /3\. If no web or mobile app uses them, replace them with rules that allow nothing/);
+    assert.deepEqual(r.seen.map((s) => s.url), [`/v1/projects/${r.project}/releases/${release}`, `/v1/projects/${r.project}/rulesets/rs-1`]);
+    assert.equal(created(r), 0, "the database was created under open rules");
+    nothingWritten(r);
+  }
+  assert.match(named.err, /run again with --database phd-engineer-data\./, "the way out names a database other than the one refused");
+});
+
+test("a new database is created only after its rules are read and found closed", async () => {
+  const [none, deny, unreadable] = await Promise.all([
+    deploy(["provision"]),
+    deploy(["provision"], { rules: published(wrap("allow read, write: if false;")) }),
+    deploy(["provision"], { rules: releaseAnswer(500, { error: { code: 500, message: "internal" } }) }),
+  ]);
+  for (const r of [none, deny]) {
+    assert.equal(r.code, 0, r.err);
+    assert.equal(created(r), 1);
+    assert.ok((r.state.rulesLookupsBeforeCreate ?? 0) >= 1, "the database was created before its rules were read");
+    assert.ok(called(r, "firestore indexes composite create").length > 0);
+  }
+  assert.match(none.out, /cannot reach database "\(default\)": no security rules are published for it/);
+  assert.match(deny.out, /cannot reach database "\(default\)": the published rules allow nothing/);
+  // Not knowing is not "closed": nothing is created, and there is no third way (nothing to replace).
+  assert.equal(unreadable.code, 1);
+  assert.match(unreadable.err, /Could not read the Firebase security rules of database "\(default\)" \(the Firebase Rules API answered 500: internal\)/);
+  assert.match(unreadable.err, /This run has not created database "\(default\)"/);
+  assert.match(unreadable.err, /Two ways forward:/);
+  assert.equal(created(unreadable), 0);
+  nothingWritten(unreadable);
+});
+
+test("the Cloud Run button's two halves: provision refuses a reused id with open rules, so finish never reaches the service", async () => {
+  const rules = published(OPEN);
+  const provision = await deploy(["provision"], { rules });
+  assert.equal(provision.code, 1);
+  assert.equal(created(provision), 0);
+  // Had the database been made some other way, `finish` checks it again in its own process.
+  const finish = await deploy(["finish"], { state: EXISTING, rules });
+  assert.equal(finish.code, 1);
+  assert.match(finish.err, /already has Firebase security rules/);
+  assert.equal(called(finish, "run services update").length, 0);
+});
+
+// ── "could not tell" is not "no database" ───────────────────────────────────────────────────
+
+test("when gcloud cannot say whether the database exists, every step stops with a sentence before using it", async () => {
+  const error = "PERMISSION_DENIED: The caller does not have permission";
+  const steps = [["configure"], ["release"], ["finish"], ["provision"], ["--yes"], ["configure", "--database", "team-db"]];
+  const results = await Promise.all(steps.map((args) => deploy(args, { state: { ...EXISTING, describeError: error }, rules: published(OPEN) })));
+  results.forEach((r, i) => {
+    const db = steps[i].includes("team-db") ? "team-db" : "\\(default\\)";
+    assert.equal(r.code, 1, `${steps[i].join(" ")}\n${r.err}`);
+    assert.match(r.err, new RegExp(`Could not tell whether Firestore database "${db}" exists \\(ERROR: \\(gcloud\\.firestore\\.databases\\.describe\\) PERMISSION_DENIED: The caller does not have permission\\s*\\)\\. The deploy does not go on without knowing`), steps[i].join(" "));
+    assert.match(r.err, /Check that you can see it: gcloud firestore databases describe --database=/);
+    assert.equal(created(r), 0);
+    assert.equal(called(r, "run services update").length + called(r, "run deploy").length, 0, `${steps[i].join(" ")} touched the service`);
+    nothingWritten(r);
+  });
+});
+
+test("configure or release on their own stop when the database is missing or in Datastore mode", async () => {
+  const [missing, datastore] = await Promise.all([
+    deploy(["configure"]),
+    deploy(["release", "--database", "legacy"], { state: { databases: { legacy: "DATASTORE_MODE" } } }),
+  ]);
+  assert.equal(missing.code, 1);
+  assert.match(missing.err, /Firestore database "\(default\)" does not exist\. Run the whole deploy \(\.\/deploy\/deploy\.sh\), or \.\/deploy\/deploy\.sh provision, first\./);
+  assert.equal(datastore.code, 1);
+  assert.match(datastore.err, /Database "legacy" is in Datastore mode, which the app cannot use/);
+  for (const r of [missing, datastore]) assert.equal(called(r, "run services update").length + called(r, "run deploy").length, 0);
+});
+
+test("a first deploy into a project whose Firestore API is still off goes ahead, and a lone step there stops", async () => {
+  // Before step 1 the API being off only means the (default) database cannot be in Datastore mode
+  // yet; step 2 asks again once the API is on, with no allowance.
+  const first = await deploy(["provision"], { state: { firestoreApiOff: true } });
+  assert.equal(first.code, 0, first.err);
+  assert.equal(created(first), 1);
+  const off = await deploy(["configure"], { state: { firestoreApiOff: true } });
+  assert.equal(off.code, 1);
+  assert.match(off.err, /Could not tell whether Firestore database "\(default\)" exists \(.*Cloud Firestore API has not been used in project/);
+  assert.equal(called(off, "run services update").length, 0);
+});
+
+// ── the Rules API is turned on; "off" counts only when the answer says so exactly ────────────
+
+test("step 1 turns on the Firebase Rules API, and SERVICE_DISABLED counts as 'nothing published' only for that API in this project", async () => {
+  const r = await deploy(["provision"]);
+  assert.equal(r.code, 0, r.err);
+  assert.ok(called(r, "services enable")[0]?.includes("firebaserules.googleapis.com"), "the Rules API is not turned on");
+
+  const off = (metadata: unknown) => releaseAnswer(403, { error: { code: 403, status: "PERMISSION_DENIED", message: "API disabled", details: [{ reason: "SERVICE_DISABLED", ...(metadata === undefined ? {} : { metadata }) }] } });
+  const closed = [
+    { why: "no metadata", rules: off(undefined) },
+    { why: "metadata is not an object", rules: off("projects/" + NUMBER) },
+    { why: "no service named", rules: off({ consumer: `projects/${NUMBER}` }) },
+    { why: "no consumer named", rules: off({ service: "firebaserules.googleapis.com" }) },
+    { why: "another API is off", rules: off({ consumer: `projects/${NUMBER}`, service: "serviceusage.googleapis.com" }) },
+    { why: "the Rules API is off in another project", rules: off({ consumer: "projects/999", service: "firebaserules.googleapis.com" }) },
+  ];
+  const results = await Promise.all(closed.map((c) => deploy(["provision"], { state: EXISTING, rules: c.rules })));
+  results.forEach((x, i) => {
+    assert.equal(x.code, 1, closed[i].why);
+    assert.match(x.err, /Could not read the Firebase security rules of database "\(default\)" \(the Firebase Rules API answered 403: API disabled\)/, closed[i].why);
+    nothingWritten(x);
+  });
+  const ours = await deploy(["provision"], { state: EXISTING, rules: off({ consumer: `projects/${NUMBER}`, service: "firebaserules.googleapis.com" }) });
+  assert.equal(ours.code, 0, ours.err);
+  assert.match(ours.out, /the Firebase Rules API is not turned on in this project, so no rules are published/);
+});
+
+// ── the way around the check takes exactly 1 ─────────────────────────────────────────────────
+
+test("PHD_ACCEPT_EXISTING_RULES turns the check off only when it is 1", async () => {
+  const values = ["0", "false", "no", "yes", "true", " 1", "1 "];
+  const results = await Promise.all(values.map((v) => deploy(["provision"], { state: EXISTING, rules: published(OPEN), env: { PHD_ACCEPT_EXISTING_RULES: v } })));
+  results.forEach((r, i) => {
+    assert.equal(r.code, 1, `PHD_ACCEPT_EXISTING_RULES=${JSON.stringify(values[i])} skipped the check`);
+    assert.equal(r.seen.length, 2);
+    assert.ok(r.out.includes(`PHD_ACCEPT_EXISTING_RULES is "${values[i]}", not 1, so the security rules are checked.`), r.out);
+    nothingWritten(r);
+  });
+  const one = await deploy(["provision"], { state: EXISTING, rules: published(OPEN), env: { PHD_ACCEPT_EXISTING_RULES: "1" } });
+  assert.equal(one.code, 0, one.err);
+  assert.equal(one.seen.length, 0);
+  assert.match(one.err, /not checked \(--accept-existing-rules\)/);
+});
+
+// ── the service uses the database this run checked ───────────────────────────────────────────
+
+test("a run that uses (default) takes away a PHD_FIRESTORE_DATABASE an earlier run left on the service", async () => {
+  const [configure, release, named] = await Promise.all([
+    deploy(["configure"], { state: EXISTING }),
+    deploy(["release"], { state: EXISTING }),
+    deploy(["configure", "--database", "team-db"], { state: { databases: { "team-db": "FIRESTORE_NATIVE" } } }),
+  ]);
+  for (const r of [configure, release, named]) assert.equal(r.code, 0, r.err);
+  for (const s of [settingsOf(configure), settingsOf(release, "run deploy")]) {
+    assert.equal(s.removeEnv, "PHD_FIRESTORE_DATABASE");
+    assert.doesNotMatch(s.env, /PHD_FIRESTORE_DATABASE/);
+  }
+  assert.match(settingsOf(named).env, /@@PHD_FIRESTORE_DATABASE=team-db(@@|$)/);
+  assert.equal(settingsOf(named).removeEnv, undefined);
+});
+
+// ── memory and requests at a time ────────────────────────────────────────────────────────────
+
+test("--concurrency sets how many requests one instance takes (default 40 at 1Gi) and is shown before anything changes", async () => {
+  const [plain, flag, env] = await Promise.all([
+    deploy(["configure"], { state: EXISTING }),
+    deploy(["configure", "--concurrency", "12", "--memory", "2Gi"], { state: EXISTING }),
+    deploy(["release"], { state: EXISTING, env: { PHD_CONCURRENCY: "25" } }),
+  ]);
+  for (const r of [plain, flag, env]) assert.equal(r.code, 0, r.err);
+  assert.equal(settingsOf(plain).value("--concurrency"), "40");
+  assert.equal(settingsOf(plain).value("--memory"), "1Gi");
+  assert.equal(settingsOf(flag).value("--concurrency"), "12");
+  assert.equal(settingsOf(flag).value("--memory"), "2Gi");
+  assert.equal(settingsOf(env, "run deploy").value("--concurrency"), "25");
+
+  const bad = ["0", "abc", "1001", "-5", "", "4 0", "08"];
+  const refused = await Promise.all(bad.map((v) => deploy(["configure", "--concurrency", v], { state: EXISTING })));
+  refused.forEach((r, i) => {
+    assert.equal(r.code, 2, JSON.stringify(bad[i]));
+    assert.ok(r.err.includes(`--concurrency takes a whole number from 1 to 1000, not '${bad[i]}'.`), r.err);
+    assert.equal(r.calls.length, 0, "stopped before any gcloud call");
+  });
+
+  // Not a terminal and no --yes: the plan is printed, then nothing changes.
+  const [shown, shownBig] = await Promise.all([deploy([]), deploy(["--concurrency", "12", "--memory", "2Gi"])]);
+  assert.match(shown.out, /Scale {8}0 to 3 instances, 1Gi each, at most 40 requests at a time on each/);
+  assert.match(shownBig.out, /2Gi each, at most 12 requests at a time on each/);
+  for (const r of [shown, shownBig]) assert.equal(called(r, "services enable").length, 0);
+
+  const help = await deploy(["--help"]);
+  assert.equal(help.code, 0);
+  assert.match(help.out, /--concurrency N {10}requests one instance serves at a time \(default 40\)/);
+
+  // The Cloud Run button's first revision gets the same numbers.
+  const button = JSON.parse(readFileSync(path.join(root, "app.json"), "utf8")) as { options: Record<string, unknown> };
+  assert.equal(button.options.concurrency, 40);
+  assert.equal(button.options.memory, "1Gi");
+});

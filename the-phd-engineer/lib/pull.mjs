@@ -37,6 +37,48 @@ export async function remoteSessions(api, projectId, limit = 30) {
   return Array.isArray(r?.sessions) ? r.sessions : [];
 }
 
+/** The id of the person this machine is signed in as (`GET /api/auth/me`), or null for a token with no person. */
+export async function signedInUserId(api) {
+  const me = await api.get("/api/auth/me");
+  return typeof me?.user?.id === "string" && me.user.id ? me.user.id : null;
+}
+
+/** A dashboard from before sessions had owners sends no `userId` at all. */
+const ownersKnown = (sessions) => sessions.some((s) => s && typeof s === "object" && "userId" in s);
+
+/**
+ * Whose session this is, seen from the signed-in person: "mine", "theirs", or "unknown" (no owner
+ * recorded — a session synced before sessions had owners, or a dashboard that does not say).
+ */
+export function ownership(session, myId) {
+  if (!session || !("userId" in session)) return "unknown";
+  if ((session.userId ?? null) === (myId ?? null)) return "mine";
+  return session.userId == null ? "unknown" : "theirs";
+}
+
+/**
+ * The session `phd pull` takes when no id is given: the newest one the signed-in person owns.
+ * >>> RESTRICTION: "most recently active" alone is not enough. Anyone who may write to the project
+ * can sync a session into it, date its transcript in the future so it sorts first, and name their
+ * device like yours — and `claude --resume` would then load THEIR text as your conversation. So the
+ * default is limited to sessions whose owner (`userId`, set by the dashboard from the device that
+ * first sent it) is the person signed in here. A dashboard that records no owners at all keeps the
+ * old behaviour (the newest), since there is nothing to compare.
+ * @returns {object | null}
+ */
+export function defaultSession(sessions, myId) {
+  if (!ownersKnown(sessions)) return sessions[0] ?? null;
+  return sessions.find((s) => ownership(s, myId) === "mine") ?? null;
+}
+
+/** The owner of one session, from the dashboard's session detail; undefined when it cannot be told. */
+export async function ownerOf(api, id) {
+  try {
+    const r = await api.get(`/api/claude/sessions/${encodeURIComponent(id)}`, { query: { turns: 1 } });
+    return r?.session && "userId" in r.session ? { userId: r.session.userId ?? null, deviceName: r.session.deviceName ?? null } : undefined;
+  } catch { return undefined; }
+}
+
 /** The transcript as the dashboard holds it. A session it does not know is a `Fail`, not a crash. */
 export async function fetchTranscript(api, id) {
   const endpoint = `/api/claude/sessions/${encodeURIComponent(id)}/raw`;

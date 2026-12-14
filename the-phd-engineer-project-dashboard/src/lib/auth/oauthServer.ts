@@ -6,8 +6,8 @@ import { audit, countAttempt, retryAfter } from "./audit";
 import { newUserCode, normalizeUserCode, pkceChallenge, publicId, randomHex, safeEqual, sha256hex } from "./crypto";
 import type { Principal, Scope } from "./principal";
 import {
-  ACCESS_TOKEN_MS, DEVICE_TOKEN_MS, REFRESH_TOKEN_MS, capScopes, findTokenByRaw, mintToken, revokeToken, revokeTokensWhere, scopesOf,
-  tokenUsable, type TokenDoc,
+  ACCESS_TOKEN_MS, DEVICE_TOKEN_MS, REFRESH_TOKEN_MS, capScopes, findTokenByRaw, liveTokens, mintToken, revokeToken, revokeTokensWhere, scopesOf,
+  tokenUsable,
 } from "./tokens";
 import { getUser, scopesForRole } from "./users";
 
@@ -209,6 +209,24 @@ async function issuePair(a: { clientId: string; clientName: string; userId: stri
   return { access_token: access.raw, token_type: "Bearer", expires_in: Math.floor(ACCESS_TOKEN_MS / 1000), refresh_token: refresh.raw, scope: a.scopes.join(" ") };
 }
 
+/*
+  >>> WHY look again AFTER issuing (the re-use race): two parties present the same single-use
+  credential at the same moment. The atomic `uses` counter picks one winner; the loser revokes the
+  family. But the loser's revocation can run BEFORE the winner has written its new pair — and then
+  the new pair, minted into a family that was just declared stolen, survives. Theft detection
+  would fail exactly when a thief's refresh races the victim's.
+  The winner therefore reads the counter again once its pair is WRITTEN:
+    - it is above 1 → the other presentation already happened: revoke the family (the new pair
+      included) and answer as for a re-used credential;
+    - it is still 1 → any later presentation increments it afterwards, and its revocation query
+      runs after the new pair exists, so it finds and revokes it.
+  Either way both parties end up with nothing, which is the point of re-use detection.
+*/
+async function presentedAgain(coll: string, id: string): Promise<boolean> {
+  const again = await (await getDocStore()).get<{ uses?: unknown }>(coll, id);
+  return Number(again?.uses) > 1;
+}
+
 async function grantCode(p: Record<string, string>): Promise<TokenResult> {
   const docs = await getDocStore();
   const id = p.code ? sha256hex(p.code) : "";
@@ -234,7 +252,12 @@ async function grantCode(p: Record<string, string>): Promise<TokenResult> {
   const family = publicId("fam_", 16);
   await docs.patch(OAUTH_CODES, id, { family });
   const scopes = capScopes(code.scope.split(" "), holder);
-  return { status: 200, body: await issuePair({ clientId: client.id, clientName: client.name, userId: code.userId, scopes, family }) };
+  const body = await issuePair({ clientId: client.id, clientName: client.name, userId: code.userId, scopes, family });
+  if (await presentedAgain(OAUTH_CODES, id)) {
+    await revokeTokensWhere("family", family);
+    return oauthError("invalid_grant", "authorization code already used");
+  }
+  return { status: 200, body };
 }
 
 async function grantRefresh(p: Record<string, string>): Promise<TokenResult> {
@@ -272,7 +295,12 @@ async function grantRefresh(p: Record<string, string>): Promise<TokenResult> {
   await revokeTokensWhere("family", t.family, { kind: "oauth_access" });
   let scopes = capScopes(scopesOf(t), holder);
   if (p.scope) scopes = capScopes(parseScope(p.scope), scopes); // a refresh may narrow, never widen
-  return { status: 200, body: await issuePair({ clientId: client.id, clientName: client.name, userId: t.userId, scopes, family: t.family }) };
+  const body = await issuePair({ clientId: client.id, clientName: client.name, userId: t.userId, scopes, family: t.family });
+  if (await presentedAgain(TOKENS, t.id)) {
+    await revokeTokensWhere("family", t.family);
+    return oauthError("invalid_grant", "refresh token already used");
+  }
+  return { status: 200, body };
 }
 
 /* ── device flow (the CLI) ────────────────────────────────────────────────────────────── */
@@ -395,11 +423,18 @@ export interface ConnectedClient { clientId: string; name: string; redirectHosts
 
 /** OAuth clients that currently hold a live grant — `userId` set → only that person's. */
 export async function listConnectedClients(filter: { userId?: string | null; all?: boolean }): Promise<ConnectedClient[]> {
-  const docs = await getDocStore();
-  // Live refresh tokens only: rotated ones are stamped revoked, so a busy grant cannot push others past the cap (see tokens.ts).
-  const rows = filter.all
-    ? await docs.query<TokenDoc>(TOKENS, { where: [["kind", "==", "oauth_refresh"], ["revokedAt", "==", null]], limit: 2000 })
-    : await docs.query<TokenDoc>(TOKENS, { where: [["userId", "==", filter.userId ?? null], ["kind", "==", "oauth_refresh"], ["revokedAt", "==", null]], limit: 1000 });
+  return (await listConnectedClientsComplete(filter)).clients;
+}
+
+/**
+ * The same, and whether every live grant was read (`complete`).
+ * >>> Live refresh tokens only, read to the end (`liveTokens`): rotated ones are stamped revoked,
+ * and no person's many grants can push another app out of the owner's "everyone" view.
+ */
+export async function listConnectedClientsComplete(filter: { userId?: string | null; all?: boolean }): Promise<{ clients: ConnectedClient[]; complete: boolean }> {
+  const { rows, complete } = await liveTokens(filter.all
+    ? [["kind", "==", "oauth_refresh"]]
+    : [["userId", "==", filter.userId ?? null], ["kind", "==", "oauth_refresh"]]);
   const now = new Date().toISOString();
   const by = new Map<string, { tokens: number; users: Set<string> }>();
   for (const t of rows) {
@@ -416,7 +451,7 @@ export async function listConnectedClients(filter: { userId?: string | null; all
     const hosts = [...new Set(c.redirectUris.map((u) => { try { return new URL(u).host; } catch { return ""; } }).filter(Boolean))];
     out.push({ clientId, name: c.name, redirectHosts: hosts, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt, tokens: e.tokens, userIds: [...e.users] });
   }
-  return out.sort((a, b) => (b.lastUsedAt ?? b.createdAt).localeCompare(a.lastUsedAt ?? a.createdAt));
+  return { clients: out.sort((a, b) => (b.lastUsedAt ?? b.createdAt).localeCompare(a.lastUsedAt ?? a.createdAt)), complete };
 }
 
 /** Disconnect an app: revoke every live token it holds — everyone's (`userId` undefined) or one person's. */

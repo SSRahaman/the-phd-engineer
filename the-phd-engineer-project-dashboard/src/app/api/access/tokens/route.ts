@@ -3,13 +3,14 @@ import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
 import { hasScope } from "@/lib/auth/principal";
-import { capScopes, listTokens, mintToken, publicToken, type PublicToken } from "@/lib/auth/tokens";
+import { capScopes, listLiveTokens, mintToken, publicToken, type PublicToken } from "@/lib/auth/tokens";
 import { listUsers } from "@/lib/auth/users";
 
 /**
  * API keys and device tokens.
  * GET            the caller's own live tokens; `?all=1` (admin) everyone's, plus keys carried
- *                over from an old local workspace (`legacy: true`).
+ *                over from an old local workspace (`legacy: true`). Every live row is read;
+ *                `complete: false` only past the listing bound in lib/auth/tokens.ts.
  * POST           create an API key. The secret is in THIS response and nowhere else, ever.
  */
 export async function GET(req: Request) {
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
   const all = new URL(req.url).searchParams.get("all") === "1";
   if (all && !hasScope(p, "admin")) return fail('forbidden — this needs the "admin" permission', 403);
 
-  const rows = await listTokens(all ? { all: true } : { userId: p.userId });
+  const { tokens: rows, complete } = await listLiveTokens(all ? { all: true } : { userId: p.userId });
   const names = new Map((all || p.userId ? await listUsers() : []).map((u) => [u.id, u.name]));
   const tokens: PublicToken[] = rows.map((t) => publicToken(t, t.userId ? names.get(t.userId) ?? null : null));
 
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
       tokens.push({ tid: `legacy_${k.id}`, kind: "legacy", name: k.name, prefix: k.prefix, scopes: ["read", "write"], deviceId: null, clientId: null, userId: null, userName: null, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt, expiresAt: null, legacy: true });
     }
   }
-  return json({ tokens });
+  return json({ tokens, complete });
 }
 
 export async function POST(req: Request) {

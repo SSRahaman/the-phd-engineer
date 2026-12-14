@@ -1,6 +1,6 @@
 import "server-only";
 import type { Dirent } from "node:fs";
-import { readFile, writeFile, unlink, mkdir, readdir, stat } from "node:fs/promises";
+import { open, readFile, writeFile, unlink, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { compareStrings } from "./docs";
 import { cleanObjectKey, cleanObjectPrefix } from "./objectKey";
@@ -31,6 +31,23 @@ export class FsObjectStore implements ObjectStore {
   async get(key: string): Promise<Buffer | null> {
     try { return await readFile(this.resolve(key)); }
     catch { return null; }
+  }
+  async getHead(key: string, maxBytes: number): Promise<Buffer | null> {
+    let fh;
+    try { fh = await open(this.resolve(key), "r"); } catch { return null; }
+    try {
+      const want = Math.max(0, Math.min(Math.floor(maxBytes), (await fh.stat()).size));
+      const buf = Buffer.alloc(want);
+      let got = 0;
+      while (got < want) {
+        const { bytesRead } = await fh.read(buf, got, want - got, got);
+        if (!bytesRead) break;
+        got += bytesRead;
+      }
+      return buf.subarray(0, got);
+    } finally {
+      await fh.close();
+    }
   }
   async delete(key: string) {
     try { await unlink(this.resolve(key)); } catch { /* already gone — fine */ }

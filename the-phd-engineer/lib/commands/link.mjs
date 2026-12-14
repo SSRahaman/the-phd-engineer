@@ -9,13 +9,14 @@ import { ApiError } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { remoteOf } from "../git.mjs";
 import { benchContext } from "../index/frappe.mjs";
-import { b, dim, Fail, ok, say, warn } from "../log.mjs";
+import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
 import { applySop, removeImport, SOP_REL } from "../sop.mjs";
 import { projectState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
-const label = (p) => `${b(p.name)} ${dim(`#${p.ref}`)}`;
+// project names and refs come from the dashboard: printed only through printable()
+const label = (p) => `${b(printable(p.name))} ${dim(`#${printable(p.ref)}`)}`;
 
 function pick(projects, wanted) {
   const w = wanted.trim().replace(/^#/, "").toLowerCase();
@@ -45,7 +46,7 @@ export async function link(argv, ctx) {
   if (args.project) {
     const projects = await api.get("/api/projects");
     project = pick(projects, args.project);
-    if (!project) throw new Fail(`no project matches "${args.project}"`, { fix: `phd link --project <ref>     one of: ${projects.map((p) => `#${p.ref} ${p.name}`).join(", ") || "(none yet)"}\n       phd link --create "<name>"` });
+    if (!project) throw new Fail(`no project matches "${args.project}"`, { fix: `phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "<name>"` });
     via = "chosen";
   } else if (args.create !== undefined) {
     project = await create(api, args.create, { root, bench, remoteUrl, framework: args.framework });
@@ -57,10 +58,10 @@ export async function link(argv, ctx) {
       const projects = await api.get("/api/projects");
       const suggestion = path.basename(root);
       if (!interactive()) {
-        throw new Fail("the dashboard does not know this folder yet", { fix: `phd link --project <ref>     one of: ${projects.map((p) => `#${p.ref} ${p.name}`).join(", ") || "(none yet)"}\n       phd link --create "${suggestion}"` });
+        throw new Fail("the dashboard does not know this folder yet", { fix: `phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "${suggestion}"` });
       }
       say(`\n  Which project is ${b(root)}?\n`);
-      projects.forEach((p, i) => say(`    ${String(i + 1).padStart(2)}. ${label(p)}${p.framework ? dim(`  ${p.framework}`) : ""}`));
+      projects.forEach((p, i) => say(`    ${String(i + 1).padStart(2)}. ${label(p)}${p.framework ? dim(`  ${printable(p.framework)}`) : ""}`));
       say(`     n. create a new project\n`);
       const answer = await ask("  Number, #ref, or n: ");
       if (/^n$/i.test(answer)) {

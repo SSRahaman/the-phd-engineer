@@ -61,13 +61,21 @@ export async function principalForToken(raw: string): Promise<Principal | null> 
   if (t) {
     // A refresh token buys a new access token at /api/oauth/token and nothing else.
     if (t.kind === "oauth_refresh" || !tokenUsable(t)) { putCredential(key, null, null); return null; }
+    /*
+      >>> RULE: only a DEVICE token (minted by `phd login`, one per machine) speaks as one machine.
+      An API key from the Access page — or PHD_TOKEN on a CI box or a cloud dev box — is the
+      person's own key and is routinely used on several machines; it is bound to the first
+      device it registered only for display (the token list, and "remove this device" revoking
+      it). Carrying that binding here made the same key fail on every machine but the first.
+    */
+    const deviceId = t.kind === "device" ? t.deviceId : null;
     let principal: Principal;
     if (t.userId) {
       const u = await getUser(t.userId);
       if (!u || u.disabled) { putCredential(key, null, null); return null; }
-      principal = { kind: "token", userId: u.id, name: t.name, email: u.email, role: u.role, scopes: capScopes(scopesOf(t), scopesForRole(u.role)), tokenId: t.tid, deviceId: t.deviceId };
+      principal = { kind: "token", userId: u.id, name: t.name, email: u.email, role: u.role, scopes: capScopes(scopesOf(t), scopesForRole(u.role)), tokenId: t.tid, deviceId };
     } else {
-      principal = { kind: "token", userId: null, name: t.name, email: null, role: null, scopes: scopesOf(t), tokenId: t.tid, deviceId: t.deviceId };
+      principal = { kind: "token", userId: null, name: t.name, email: null, role: null, scopes: scopesOf(t), tokenId: t.tid, deviceId };
     }
     touch(putCredential(key, principal, t.id), touchToken);
     return principal;

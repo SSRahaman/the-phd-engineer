@@ -140,6 +140,24 @@ export class GcsObjectStore implements ObjectStore {
     return null;
   }
 
+  async getHead(key: string, maxBytes: number): Promise<Buffer | null> {
+    let name: string;
+    try { name = this.name(key); } catch { return null; }
+    const want = Math.max(0, Math.floor(maxBytes));
+    try {
+      // A ranged download: only the bytes asked for leave the bucket.
+      const [bytes] = await this.bucket.file(name).download(want ? { start: 0, end: want - 1 } : {});
+      this.bucketSeenAt = Date.now();
+      return want ? bytes.subarray(0, want) : Buffer.alloc(0);
+    } catch (err) {
+      // 416: the object is empty — a range from byte 0 cannot be satisfied.
+      if (httpStatus(err) === 416) return Buffer.alloc(0);
+      if (httpStatus(err) !== 404) throw this.explain(`read ${JSON.stringify(key)}`, err);
+    }
+    await this.assertBucketExists(`read ${JSON.stringify(key)}`);
+    return null;
+  }
+
   async delete(key: string): Promise<void> {
     let name: string;
     try { name = this.name(key); } catch { return; }   // nothing it could name — nothing to delete

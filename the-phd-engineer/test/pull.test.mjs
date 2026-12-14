@@ -15,7 +15,7 @@ import { compareCopies } from "../lib/pull.mjs";
 import { encodeCwd, syncSession, transcriptsForRoot } from "../lib/sessions.mjs";
 import { readState } from "../lib/state.mjs";
 import { cleanup, makeRepo, runCli, sandbox } from "./helpers/fixtures.mjs";
-import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+import { startFakeDashboard, TEST_TOKEN, TEST_USER_ID } from "./helpers/fake-dashboard.mjs";
 import { line, SESSION_A, SESSION_B } from "./helpers/transcripts.mjs";
 
 const DEVICE_B = "dev_bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -26,7 +26,8 @@ let fake, box, repo;
 const linesA = (count, from = 0, sessionId = SESSION_A) => Array.from({ length: count }, (_, i) => line(from + i, { cwd: CWD_A, sessionId })).join("");
 /** Put a session on the "dashboard" as if machine A had synced it. */
 function stored(id, raw, extra = {}) {
-  fake.sessions.set(id, { raw, byteCount: Buffer.byteLength(raw), lineCount: raw.split("\n").length - 1, turnCount: 2, status: "active", projectId: "p_shop", cwd: CWD_A, gitBranch: "main", deviceId: "dev_aaaaaaaaaaaaaaaaaaaaaaaa", deviceName: "ada-macbook", title: "Fix checkout rounding", lastActivityAt: "2026-12-14T09:00:00.000Z", ...extra });
+  // userId: machine A belongs to the same person as this machine (the fake's GET /api/auth/me)
+  fake.sessions.set(id, { raw, byteCount: Buffer.byteLength(raw), lineCount: raw.split("\n").length - 1, turnCount: 2, status: "active", projectId: "p_shop", cwd: CWD_A, gitBranch: "main", deviceId: "dev_aaaaaaaaaaaaaaaaaaaaaaaa", deviceName: "ada-macbook", title: "Fix checkout rounding", lastActivityAt: "2026-12-14T09:00:00.000Z", userId: TEST_USER_ID, ...extra });
 }
 const localFile = (id = SESSION_A) => path.join(box.claudeDir, "projects", encodeCwd(repo), `${id}.jsonl`);
 function writeLocal(text, id = SESSION_A) {
@@ -55,7 +56,7 @@ test("no local copy: the newest session of the project is chosen, written 0600 w
   const r = await pull();
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stderr, "");
-  assert.match(r.stdout, /Most recently active session of this project: Fix checkout rounding\s+\(ada-macbook, /);
+  assert.match(r.stdout, /Your most recently active session of this project: Fix checkout rounding\s+\(ada-macbook, /);
   assert.match(r.stdout, /✓ session pulled/);
   assert.match(r.stdout, new RegExp(`Continue it here \\(run in this folder\\):\\s+claude --resume ${SESSION_A}\\n`));
   assert.match(r.stdout, /paths recorded in it \(\/Users\/ada\/shop\) are that machine's, not this one's/);

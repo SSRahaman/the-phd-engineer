@@ -5,9 +5,9 @@ import type { DocRow, DocStore } from "./store/docs";
 import type { Row } from "./store/rows";
 import { subscribe } from "./live";
 import {
-  ATTACHMENT_ID, attachmentUrl, deleteAttachment, getFileSettings, listAttachments, reconcileAttachments, setAttachmentProject,
+  ATTACHMENT_ID, attachmentUrl, deleteAttachment, getAttachment, getFileSettings, listAttachments, reconcileAttachments, setAttachmentProject,
 } from "./attachments";
-import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, type SessionDoc } from "./claude/sync";
+import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } from "./claude/sync";
 import type { DataStore, DriveNode, Project } from "./store/types";
 
 /**
@@ -32,10 +32,18 @@ import type { DataStore, DriveNode, Project } from "./store/types";
 export type FileKind = "attachment" | "asset" | "drive";
 
 export interface UsedIn {
-  type: "card" | "note" | "doc" | "memory" | "sop" | "log";
+  /**
+   * What kind of place. The first six are a project's content, and the Files page puts its word for
+   * the kind before `label` (components/files/FilesList.tsx, `USED_AS`). The others name themselves
+   * in `label` ("Drive: notes.md") — most are outside any project, where "Doc" would be wrong:
+   * roadmap = a roadmap item · drive = a Drive text file · product = a product (resource) doc ·
+   * setting = a workspace setting (a project group, a shortcut) · session = a Claude Code session ·
+   * bin = something in the bin.
+   */
+  type: "card" | "note" | "doc" | "memory" | "sop" | "log" | "roadmap" | "drive" | "product" | "setting" | "session" | "bin";
   id: string;
   label: string;
-  /** null = shown outside any project (the Drive, a product doc, a shortcut) */
+  /** null = shown outside any project (the Drive, a product doc, a setting, a session filed under no project) */
   projectId: string | null;
 }
 
@@ -78,8 +86,15 @@ export class UsageUnknown extends Error {
   }
 }
 
-interface Usage { at: number; map: Map<string, UsedIn[]> }
-const g = globalThis as unknown as { __phdFileUsage?: Usage; __phdFileUsageWatch?: boolean };
+type UsageMap = Map<string, UsedIn[]>;
+interface Usage { at: number; map: UsageMap }
+const g = globalThis as unknown as {
+  __phdFileUsage?: Usage; __phdFileUsageWatch?: boolean;
+  /** bumped whenever content changes — a scan that started before a bump does not become the remembered answer */
+  __phdFileUsageGen?: number;
+  /** the scan running now, and the one queued behind it for callers that need a fresh answer */
+  __phdUsageRunning?: Promise<UsageMap>; __phdUsageNext?: Promise<UsageMap>;
+};
 
 /*
   The remembered answer is dropped the moment any content that can show a file changes — on this
@@ -90,29 +105,54 @@ const CONTENT_AREAS = new Set(["projects", "cards", "notes", "docs", "memory", "
 function watchContent(): void {
   if (g.__phdFileUsageWatch) return;
   g.__phdFileUsageWatch = true;
-  subscribe((ev) => { if (CONTENT_AREAS.has(ev.area)) g.__phdFileUsage = undefined; });
+  subscribe((ev) => { if (CONTENT_AREAS.has(ev.area)) forgetUsage(); });
+}
+
+/** Start a scan; its answer is remembered only if no content changed while it ran. */
+function startScan(): Promise<UsageMap> {
+  const gen = g.__phdFileUsageGen ?? 0;
+  const at = Date.now();
+  const run: Promise<UsageMap> = scanUsage()
+    .then((map) => {
+      if ((g.__phdFileUsageGen ?? 0) === gen) g.__phdFileUsage = { at, map };
+      return map;
+    })
+    .finally(() => { if (g.__phdUsageRunning === run) g.__phdUsageRunning = undefined; });
+  g.__phdUsageRunning = run;
+  return run;
 }
 
 /**
  * attachment id → the places that show it. Remembered for 30 seconds (a Files page that re-sorts
  * must not re-read the workspace).
+ * >>> ONE SCAN AT A TIME per instance, shared: callers that arrive while a scan runs wait for it
+ * (`fresh` ones for the next, which all of them share) instead of starting their own — the scan
+ * reads the whole workspace, and twenty-five people (or one script) opening Files at once must
+ * cost one scan, not twenty-five.
  * >>> Anything that DELETES based on this passes `fresh: true`: a file pasted a second ago must
- * never be removed on the strength of a half-minute-old answer.
+ * never be removed on the strength of a half-minute-old answer — nor of a scan that had already
+ * started when it was asked for.
  * >>> Throws `UsageUnknown` when any part of the workspace could not be read. A listing that failed
  * is NOT an empty listing: treating it as one is how every image of a project gets deleted after
  * one transient error.
  */
-export async function usageIndex(fresh = false): Promise<Map<string, UsedIn[]>> {
+export async function usageIndex(fresh = false): Promise<UsageMap> {
   watchContent();
-  const now = Date.now();
-  if (!fresh && g.__phdFileUsage && now - g.__phdFileUsage.at < 30_000) return g.__phdFileUsage.map;
-  const map = await scanUsage();
-  g.__phdFileUsage = { at: now, map };
-  return map;
+  const kept = g.__phdFileUsage;
+  if (!fresh && kept && Date.now() - kept.at < 30_000) return kept.map;
+  const running = g.__phdUsageRunning;
+  if (!running) return startScan();
+  if (!fresh) return running;
+  g.__phdUsageNext ??= running.then(() => undefined, () => undefined).then(() => {
+    g.__phdUsageNext = undefined;
+    return g.__phdUsageRunning ?? startScan();   // one started since then also started after these callers asked
+  });
+  return g.__phdUsageNext;
 }
 
 export function forgetUsage(): void {
   g.__phdFileUsage = undefined;
+  g.__phdFileUsageGen = (g.__phdFileUsageGen ?? 0) + 1;
 }
 
 /*
@@ -127,13 +167,17 @@ export function forgetUsage(): void {
        (resource) docs, and every text file in the Drive;
     3. Claude Code sessions: the images each one's turns show (see `attachmentIds` in claude/sync.ts).
 
-  WHAT IT COSTS (Firestore): one document read per row, page by page. Whole-table reads page by
-  OFFSET, and Firestore bills the rows an offset skips, so a table of N rows costs about
-  N + N²/(2·page) reads — a 20,000-row log at 1,000 a page is ~220,000 reads (≈ $0.13 at list
-  price). Plus one object read per template, feature-notes file, product doc and Drive text file,
+  WHAT IT COSTS (Firestore): one document read per row — tables and sessions are walked by
+  document id (`rawReadAfter`, `afterId`), each page starting after the last id of the one before,
+  so nothing is read twice and no skipped row is billed. Plus one object read per template,
+  feature-notes file, product doc and Drive text file — at most the first MAX_TEXT_BYTES of each —,
   one read per Claude session (and its turns once, for a session synced before its image list was
-  kept). Memory stays at one page of rows. It runs once a day (housekeeping), before every delete,
-  and when someone opens Files (reused for 30 s unless content changes).
+  kept). Memory stays at one page of rows. It runs once a day (housekeeping, and only when some
+  file is old enough to be removed), before a delete of a file that exists, and when someone opens
+  Files (one scan at a time, shared, reused for 30 s unless content changes).
+  >>> RESTRICTION: a file reference past the first MAX_TEXT_BYTES of a text file does not count
+  as a use. A Drive file can be up to 32 MB, read once per scan; a markdown file that shows a
+  pasted image tens of megabytes in is not a case worth that.
 */
 
 /** Never opened by the scan: counters hold numbers, the other two hold credentials. */
@@ -145,39 +189,28 @@ const DEFAULT_PAGE = 1000;
 const LIST_MAX = 20_000;
 const SESSION_PAGE = 200;
 const TURN_PAGE = 500;
+/** How much of one stored text file the scan reads (see WHAT IT COSTS). */
+export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
-interface WholeTables { rawTables(): Promise<string[]>; rawRead(table: string, offset: number, limit: number): Promise<Row[]> }
+interface WholeTables { rawTables(): Promise<string[]>; rawReadAfter(table: string, after: string | null, limit: number): Promise<Row[]> }
 
 const text = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));
 
 /**
- * Every row of a table, each once.
- * >>> Offset pages slide when a row before the current page is deleted mid-scan, and the row that
- * slid past would never be read — with its images then deleted while it still shows them. So each
- * page overlaps the previous one by a row; when a page no longer starts on a row already seen, the
- * read steps back until it does.
+ * Every row of a table, each once: pages by key, each starting after the last key of the one before.
+ * >>> WHY by key and not by offset: a row deleted before an offset slides the next page past a row
+ * it never returns (whose images would then be deleted while it still shows them), and Firestore
+ * bills every row an offset skips — ~N²/(2·page) reads for a table of N rows.
  */
 async function* tableRows(store: WholeTables, table: string): AsyncGenerator<Row> {
   const page = PAGE[table] ?? DEFAULT_PAGE;
-  const seen = new Set<string>();
-  let offset = 0;
-  for (let reads = 0; ; ) {
-    let rows = await store.rawRead(table, offset, page);
-    reads++;
-    while (seen.size && rows.length && !seen.has(text(rows[0].id ?? rows[0].name)) && offset > 0) {
-      offset = Math.max(0, offset - page);
-      rows = await store.rawRead(table, offset, page);
-      reads++;
-    }
-    if (reads > 3 * (seen.size / Math.max(1, page - 1)) + 20) throw new Error(`${table} kept changing while it was read`);
-    for (const r of rows) {
-      const k = text(r.id ?? r.name);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      yield r;
-    }
+  for (let after: string | null = null; ; ) {
+    const rows = await store.rawReadAfter(table, after, page);
+    for (const r of rows) yield r;
     if (rows.length < page) return;
-    offset += rows.length - 1;
+    const last = text(rows[rows.length - 1].id ?? rows[rows.length - 1].name);
+    if (!last || last === after) throw new Error(`${table} could not be read page by page (a row without a key)`);
+    after = last;
   }
 }
 
@@ -194,12 +227,12 @@ function placeOf(table: string, r: Row): Place {
     case "project_memory": return { type: "memory", id, label: `${short(text(r.content))}${r.deleted_at ? " (removed)" : ""}`, projectId };
     case "project_sop": return { type: "sop", id, label: `SOP ${Number(r.position) + 1}: ${short(text(r.text), 40)}`, projectId };
     case "project_log": return { type: "log", id, label: short(text(r.action)), projectId };
-    case "project_roadmap": return { type: "doc", id, label: `Roadmap: ${short(text(r.title))}`, projectId };
+    case "project_roadmap": return { type: "roadmap", id, label: `Roadmap: ${short(text(r.title))}`, projectId };
     case "project_cheatsheets": return { type: "doc", id, label: `Cheatsheet: ${short(text(r.library))}`, projectId };
     case "app_connections": return { type: "doc", id, label: `Connection note: ${short(text(r.note), 40)}`, projectId };
-    case "trash": return { type: "doc", id, label: `Bin: ${short(text(r.label))}`, projectId };
-    case "project_groups": return { type: "doc", id, label: `Group: ${short(text(r.name))}`, projectId: null };
-    case "abbreviations": return { type: "doc", id, label: `Shortcut $${short(text(r.key), 30)}`, projectId: null };
+    case "trash": return { type: "bin", id, label: `Bin: ${short(text(r.label))}`, projectId };
+    case "project_groups": return { type: "setting", id, label: `Project group: ${short(text(r.name))}`, projectId: null };
+    case "abbreviations": return { type: "setting", id, label: `Shortcut $${short(text(r.key), 30)}`, projectId: null };
     case "cards": return { type: "card", id, label: `${r.ref ? `#${text(r.ref)} ` : ""}${short(text(r.title))}`, projectId: null };
     case "card_moves": return { type: "card", id, label: "card history", projectId: null };
     default: return { type: "doc", id, label: `${table.replace(/_/g, " ")} ${id}`, projectId };
@@ -226,14 +259,14 @@ async function scanUsage(): Promise<Map<string, UsedIn[]>> {
 
   /* 1. the data store, table by table */
   const store = (await step("the data store", () => getStore())) as DataStore & Partial<WholeTables>;
-  if (typeof store.rawTables !== "function" || typeof store.rawRead !== "function") throw new UsageUnknown("the data store", "it cannot be read table by table");
+  if (typeof store.rawTables !== "function" || typeof store.rawReadAfter !== "function") throw new UsageUnknown("the data store", "it cannot be read table by table");
   const whole = store as DataStore & WholeTables;
   const projectName = new Map<string, string>();
   const boardProject = new Map<string, string | null>();
   const laneBoard = new Map<string, string>();
   const cardInfo = new Map<string, { label: string; lane: string }>();
   const cardPlaces: Array<{ place: Place; card: string }> = [];
-  const textFiles: Array<{ key: string; name: string; id: string }> = [];
+  const textFiles: Array<{ key: string; name: string; id: string; size: number }> = [];
   for (const table of await step("the list of tables", () => whole.rawTables())) {
     if (NOT_CONTENT.has(table)) continue;
     await step(`the ${table.replace(/_/g, " ")} table`, async () => {
@@ -244,7 +277,7 @@ async function scanUsage(): Promise<Map<string, UsedIn[]>> {
         else if (table === "board_columns") laneBoard.set(id, text(r.board_id));
         else if (table === "cards") cardInfo.set(id, { label: placeOf(table, r).label, lane: text(r.column_id) });
         else if (table === "drive_nodes" && r.kind === "file" && typeof r.object_key === "string" && isTextFile(text(r.content_type), text(r.name))) {
-          textFiles.push({ key: r.object_key, name: text(r.name), id });
+          textFiles.push({ key: r.object_key, name: text(r.name), id, size: Number(r.size) || 0 });
         }
         let place: Place | null = null;
         for (const v of Object.values(r)) {
@@ -266,39 +299,34 @@ async function scanUsage(): Promise<Map<string, UsedIn[]>> {
     place.projectId = c ? boardProject.get(laneBoard.get(c.lane) ?? "") ?? null : null;
   }
 
-  /* 2. documents in the object store */
+  /* 2. documents in the object store — at most the first MAX_TEXT_BYTES of each */
   const objects = getObjectStore();
+  const readText = (key: string, size: number) => (size > 0 && size <= MAX_TEXT_BYTES ? objects.get(key) : objects.getHead(key, MAX_TEXT_BYTES));
   for (const f of textFiles) {
-    const buf = await step(`the Drive file "${f.name}"`, () => objects.get(f.key));
-    if (buf) note(buf.toString("utf8"), { type: "doc", id: f.id, label: `Drive: ${short(f.name)}`, projectId: null });
+    const buf = await step(`the Drive file "${f.name}"`, () => readText(f.key, f.size));
+    if (buf) note(buf.toString("utf8"), { type: "drive", id: f.id, label: `Drive: ${short(f.name)}`, projectId: null });
   }
   const stored: Array<{ prefix: string; place: (rest: string) => Place }> = [
     { prefix: "prompt-templates/", place: (rest) => { const [pid, app] = rest.replace(/\.json$/, "").split("__app-"); return { type: "doc", id: `prompt:${rest}`, label: `Prompt template — ${short(projectName.get(pid) ?? pid)}${app ? ` (${app})` : ""}`, projectId: projectName.has(pid) ? pid : null }; } },
     { prefix: "feature-docs/", place: (rest) => { const [pid, app] = rest.replace(/\.json$/, "").split("__"); return { type: "doc", id: `features:${rest}`, label: `Feature notes — ${short(projectName.get(pid) ?? pid)}${app ? ` (${app})` : ""}`, projectId: projectName.has(pid) ? pid : null }; } },
-    { prefix: "gcp-docs/", place: (rest) => ({ type: "doc", id: `resource:${rest}`, label: `Resource: ${rest.replace(/\.md$/, "")}`, projectId: null }) },
+    { prefix: "gcp-docs/", place: (rest) => ({ type: "product", id: `resource:${rest}`, label: `Product doc: ${rest.replace(/\.md$/, "")}`, projectId: null }) },
   ];
   for (const { prefix, place } of stored) {
     const listed = await step(`the stored ${prefix.slice(0, -1)}`, () => objects.list(prefix, LIST_MAX));
     if (listed.length >= LIST_MAX) throw new UsageUnknown(`the stored ${prefix.slice(0, -1)}`, `more than ${LIST_MAX} files`);
     for (const o of listed) {
-      const buf = await step(o.key, () => objects.get(o.key));
+      const buf = await step(o.key, () => readText(o.key, o.size));
       if (buf) note(buf.toString("utf8"), place(o.key.slice(prefix.length)));
     }
   }
 
-  /* 3. Claude Code sessions */
+  /* 3. Claude Code sessions — walked by document id: unique, so no page can be all ties */
   await step("the Claude Code sessions", async () => {
     const docs = await getDocStore();
-    const seen = new Set<string>();
-    for (let cursor = ""; ; ) {
-      // Paged on `startedAt` (set once, never changes); ties across a page boundary are read twice and counted once.
-      const page = await docs.query<SessionDoc>(CLAUDE_SESSIONS, { where: [["startedAt", ">=", cursor]], orderBy: ["startedAt", "asc"], limit: SESSION_PAGE });
-      let added = 0;
+    for (let after = ""; ; ) {
+      const page = await docs.query<SessionDoc>(CLAUDE_SESSIONS, { afterId: after, limit: SESSION_PAGE });
       for (const s of page) {
-        if (seen.has(s.id)) continue;
-        seen.add(s.id);
-        added++;
-        const where: Place = { type: "doc", id: s.id, label: `Claude Code session: ${short(s.title)}`, projectId: s.projectId ?? null };
+        const where: Place = { type: "session", id: s.id, label: `Claude Code session: ${short(s.title)}`, projectId: s.projectId ?? null };
         for (const id of await sessionImages(docs, s)) {
           const list = map.get(id) ?? [];
           if (!list.some((u) => u.id === s.id)) list.push(where);
@@ -306,8 +334,7 @@ async function scanUsage(): Promise<Map<string, UsedIn[]>> {
         }
       }
       if (page.length < SESSION_PAGE) break;
-      if (!added) throw new Error(`more than ${SESSION_PAGE} sessions share one start time`);
-      cursor = page[page.length - 1].startedAt;
+      after = page[page.length - 1].id;
     }
   });
   return map;
@@ -463,7 +490,14 @@ export async function deleteFiles(ids: unknown, force: boolean): Promise<DeleteR
   const list = (Array.isArray(ids) ? ids : []).slice(0, 1000) as { kind?: unknown; id?: unknown }[];
   const store = await getStore();
   const out: DeleteResult = { deleted: 0, skipped: [] };
-  const usage = list.some((x) => x?.kind === "attachment") && !force ? await usageIndex(true) : null;
+  // >>> Which named attachments exist is asked FIRST: the scan reads the whole workspace, and a
+  // request naming only files that are not there must not be able to make it run (again and again).
+  const present = new Set<string>();
+  for (const x of list) {
+    const id = typeof x?.id === "string" ? x.id : "";
+    if (x?.kind === "attachment" && ATTACHMENT_ID.test(id) && !present.has(id) && (await getAttachment(id))) present.add(id);
+  }
+  const usage = present.size && !force ? await usageIndex(true) : null;
   for (const x of list) {
     const id = typeof x?.id === "string" ? x.id : "";
     const kind = x?.kind as FileKind;
@@ -471,6 +505,7 @@ export async function deleteFiles(ids: unknown, force: boolean): Promise<DeleteR
     try {
       if (kind === "attachment") {
         if (!ATTACHMENT_ID.test(id)) { out.skipped.push({ kind, id, reason: "not a file" }); continue; }
+        if (!present.has(id)) { out.skipped.push({ kind, id, reason: "already gone" }); continue; }
         const used = usage?.get(id) ?? [];
         if (used.length) { out.skipped.push({ kind, id, reason: `still shown in ${used.length === 1 ? used[0].label : `${used.length} places`}` }); continue; }
         await deleteAttachment(id);
@@ -507,13 +542,15 @@ async function sessionKept(docs: DocStore, sessionId: string): Promise<boolean> 
  * >>> Throws `UsageUnknown`, having deleted nothing, when the workspace could not be read in full.
  */
 export async function cleanAttachments(opts: { projectId?: string | null; olderThanDays: number }): Promise<{ deleted: number; bytes: number }> {
-  const usage = await usageIndex(true);
   const cutoff = new Date(Date.now() - Math.max(0, opts.olderThanDays) * 86_400_000).toISOString();
+  const candidates = (await listAttachments()).filter((a) => (opts.projectId === undefined || a.projectId === opts.projectId) && a.createdAt <= cutoff);
+  // Nothing old enough to remove — no need to read the whole workspace to find that out.
+  if (!candidates.length) return { deleted: 0, bytes: 0 };
+  const usage = await usageIndex(true);
   const docs = await getDocStore();
   let deleted = 0, bytes = 0;
-  for (const a of await listAttachments()) {
-    if (opts.projectId !== undefined && a.projectId !== opts.projectId) continue;
-    if (a.createdAt > cutoff || (usage.get(a.id)?.length ?? 0) > 0) continue;
+  for (const a of candidates) {
+    if ((usage.get(a.id)?.length ?? 0) > 0) continue;
     // Its createdAt is the transcript's own time, so a session uploaded today can bring "old"
     // images — and the scan may have run just before its row was written.
     if (a.sessionId && (await sessionKept(docs, a.sessionId))) continue;
@@ -561,6 +598,8 @@ export async function runHousekeeping(): Promise<HousekeepingReport> {
       bin.objects += keys.length;
     }
   }
+  // Expired holds on Claude Code session ids (lib/claude/sync.ts) — they are checked on read; this only keeps the collection small.
+  await sweepClaims().catch((e) => console.error("[housekeeping]", (e as Error).message));
   const report: HousekeepingReport = { attachments, bin, at: new Date().toISOString() };
   await (await getDocStore()).set(SETTINGS, "housekeeping", { ...report }).catch(() => {});
   return report;

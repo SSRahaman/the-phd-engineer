@@ -14,10 +14,10 @@ except the three OAuth endpoints. Errors are `{ "error": "<message>" }`; `401` a
 
 | call | body → answer |
 |---|---|
-| `POST /api/oauth/device/code` | `{ client_name, scope: "read write" }` → `{ device_code, user_code: "ABCD-EFGH", verification_uri, verification_uri_complete, expires_in: 900, interval: 5 }` |
+| `POST /api/oauth/device/code` | `{ client_name, scope: "read write" }` → `{ device_code, user_code: "ABCD-EFGH", verification_uri, verification_uri_complete, expires_in: 900, interval: 5 }`. The agent ignores both addresses: it shows and opens `<the dashboard it asked>/activate?code=<user_code>`, built locally, and only when `user_code` is letters, digits and dashes (else `<dashboard>/activate` and the code printed for typing). |
 | `POST /api/oauth/token` | form: `grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=…` → `200 { access_token: "phd_dev_…", token_type: "Bearer", expires_in, scope }` · `400 { error }` with `authorization_pending` (keep polling) · `slow_down` (+5 s) · `expired_token` · `access_denied` · `invalid_grant` · `429 slow_down` + `Retry-After` |
 | `POST /api/oauth/revoke` | form: `token=…` → `200 {}` always (`phd logout`) |
-| `GET /api/auth/me` | → `{ kind, name, scopes, tokenId, deviceId, user: { id, name, email, role } \| null }` or `401` (`phd status`, `phd doctor`, checking a token before it is stored) |
+| `GET /api/auth/me` | → `{ kind, name, scopes, tokenId, deviceId, user: { id, name, email, role } \| null }` or `401` (`phd status`, `phd doctor`, checking a token before it is stored; `phd pull` reads `user.id` to tell the person's own sessions from others') |
 
 ## The device — `lib/device.mjs`
 
@@ -57,8 +57,10 @@ another account → the agent mints a new one.
   back) means another upload of that piece is in flight: stop, the next run picks it up.
 - An empty `chunk` with `event: "end"` at the current offset marks the session ended (SessionEnd).
 - `404` unknown device · `400` not whole lines · `400` "chunk too large (… a longer single line
-  must be sent alone)" · `400` "line too large (…)" · `413` body over 32,000,000 bytes. The last
-  two are the only cases the agent marks a session `blocked` for.
+  must be sent alone)" · `400` "line too large (…)" · `413` body over 32,000,000 bytes · `403 { error }`
+  the session is refused (another person's, or this sign-in may not write). A `400`/`413` is
+  remembered as `blocked` at that offset; a `403` as `blocked` for the whole session, with the
+  server's sentence, until this machine signs in again — `phd sync` by hand offers either once more.
 
 `PUT /api/claude/files` `{ deviceId, files: [{ kind: "memory" | "skill", project, name, rel, description?, content? }] }`
 → `{ ok, saved }`. Each call **replaces** the device's previous report (≤ 400 files; `content` only
@@ -70,7 +72,8 @@ Reading them back — `phd pull` (`lib/pull.mjs`), read scope:
 
 | call | answer |
 |---|---|
-| `GET /api/claude/sessions?project=<projectId>&limit=30` | `{ sessions: [{ id, projectId, deviceId, deviceName, cwd, gitBranch, title, name, lastActivityAt, byteCount, lineCount, turnCount, status, devices: [] }] }`, most recently active first |
+| `GET /api/claude/sessions?project=<projectId>&limit=30` | `{ sessions: [{ id, projectId, userId, deviceId, deviceName, cwd, gitBranch, title, name, lastActivityAt, byteCount, lineCount, turnCount, status, devices: [] }] }`, most recently active first. With no id, `phd pull` takes the first whose `userId` is the signed-in person's (the first of all only when no session carries `userId`, an older dashboard). |
+| `GET /api/claude/sessions/{id}?turns=1` | `{ session: { id, userId, deviceName, … }, … }` — who owns a session pulled by its full id, so `phd pull` can say it is another person's |
 | `GET /api/claude/sessions/{id}/raw` | the transcript bytes **exactly as uploaded** (`content-type: application/x-ndjson`, sent as an attachment) · `404 { error }` unknown session. The agent compares them byte for byte with a local copy before writing anything. |
 
 ## What the device computes and pushes — `lib/push.mjs`

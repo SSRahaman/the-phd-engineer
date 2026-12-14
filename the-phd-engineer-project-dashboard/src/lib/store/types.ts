@@ -755,6 +755,12 @@ export interface ObjectStore {
   readonly backend: string;
   put(key: string, data: Buffer | Uint8Array | string, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
+  /**
+   * The first `maxBytes` bytes of an object — all of it when it is smaller; null when it does not
+   * exist (same rule as `get`). For a bounded look at a file that may be large (the usage scan of
+   * the Files page, lib/files.ts) without downloading all of it.
+   */
+  getHead(key: string, maxBytes: number): Promise<Buffer | null>;
   delete(key: string): Promise<void>;
   /**
    * Keys under a FOLDER-style prefix ("rich/", "claude/sessions/<id>/"), in key order, at most

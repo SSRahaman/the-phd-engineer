@@ -31,6 +31,16 @@ export function redact(value) {
 }
 function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v); } }
 
+/**
+ * Text that came from somewhere else (a dashboard's answer, a file in a repository), safe to print.
+ * >>> RESTRICTION: C0 controls and DEL (ESC starts a sequence that can restyle, retitle or relink
+ * the terminal), the C1 controls U+0080–U+009F (a terminal that reads UTF-8 C1 treats U+009B as
+ * ESC [), and the bidirectional overrides and isolates (they make printed text read differently
+ * from what it is — "Trojan Source") are all removed. Use it on every string the person did not
+ * type and the agent did not write.
+ */
+export const printable = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g, "");
+
 export const say = (...a) => { process.stdout.write(a.join(" ") + "\n"); };
 export const err = (...a) => { process.stderr.write(a.map(redact).join(" ") + "\n"); };
 

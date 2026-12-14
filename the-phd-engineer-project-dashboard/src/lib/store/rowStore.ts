@@ -1166,6 +1166,8 @@ export class RowStore implements DataStore {
   */
   rawTables(): Promise<string[]> { return this.d.tables(); }
   rawRead(table: string, offset: number, limit: number): Promise<Row[]> { return this.d.readAll(table, offset, limit); }
+  /** A page of a whole-table walk by key — see `RowDriver.readAfter` (the usage scan in lib/files.ts). */
+  rawReadAfter(table: string, after: string | null, limit: number): Promise<Row[]> { return this.d.readAfter(table, after, limit); }
   rawWrite(table: string, rows: Row[]): Promise<void> { return this.d.writeAll(table, rows); }
   rawCount(table: string): Promise<number> { return this.d.count(table); }
 

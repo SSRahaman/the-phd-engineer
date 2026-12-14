@@ -1,3 +1,4 @@
+import { compareStrings } from "./docs";
 import { applyFindOpts, assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
 /**
@@ -74,6 +75,11 @@ export class MemoryRows implements RowDriver {
   async readAll(table: string, offset: number, limit: number) {
     const keys = [...this.table(table).keys()].sort();
     return keys.slice(offset, offset + limit).map((k) => MemoryRows.copy(this.table(table).get(k)!));
+  }
+  async readAfter(table: string, after: string | null, limit: number) {
+    // Code-point order (= UTF-8 byte order), the order Firestore walks document ids in.
+    const keys = [...this.table(table).keys()].filter((k) => after === null || compareStrings(k, after) > 0).sort(compareStrings);
+    return keys.slice(0, Math.max(1, Math.floor(limit))).map((k) => MemoryRows.copy(this.table(table).get(k)!));
   }
   async writeAll(table: string, rows: Row[]) {
     for (const row of rows) {
