@@ -1,11 +1,12 @@
-import { caller, json, readJson, withBody } from "@/lib/api";
+import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { getFileSettings } from "@/lib/attachments";
 import { publish } from "@/lib/live";
-import { cleanAttachments } from "@/lib/files";
+import { cleanAttachments, UsageUnknown } from "@/lib/files";
 
 /**
  * Delete attachments that nothing shows. `{ project?, olderThanDays? }` — with no age given, the
  * workspace's retention setting is used; `olderThanDays: 0` removes every unused one now.
+ * 503 = the workspace could not be read in full; nothing was deleted.
  */
 export async function POST(req: Request) {
   const p = await caller(req);
@@ -14,7 +15,11 @@ export async function POST(req: Request) {
     const body = await readJson<{ project?: unknown; olderThanDays?: unknown }>(req);
     const days = body.olderThanDays === undefined ? (await getFileSettings()).attachmentRetentionDays : Math.max(0, Math.floor(Number(body.olderThanDays)) || 0);
     const projectId = body.project === "_none" ? null : typeof body.project === "string" && body.project ? body.project : undefined;
-    const r = await cleanAttachments({ projectId, olderThanDays: days });
+    let r;
+    try { r = await cleanAttachments({ projectId, olderThanDays: days }); } catch (e) {
+      if (e instanceof UsageUnknown) return fail(e.message, 503);
+      throw e;
+    }
     if (r.deleted) publish({ area: "attachments", action: "delete", projectId: projectId ?? null, entityId: null, by: p.name });
     return json({ ...r, olderThanDays: days });
   });

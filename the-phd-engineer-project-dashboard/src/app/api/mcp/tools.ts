@@ -217,7 +217,7 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_briefing",
       description: "The standing brief for a project as plain text: the SOP in full, what a person is waiting on, the cards in progress, and where the last session stopped. The same text Claude Code is given when a session starts. Call it any time you are unsure what the rules here are.",
-      inputSchema: schema({ projectId: PROJECT, app: APP, sessionId: s.str("your Claude session id, so feedback you have already been shown is not repeated") }, ["projectId"]),
+      inputSchema: schema({ projectId: PROJECT, app: APP, sessionId: s.str("your Claude session id; with a connection that may write, feedback you have already been shown is not repeated") }, ["projectId"]),
       run: async (a) => {
         const id = await pid(a);
         const b = (await call(agentBrief, "GET", "/api/agent/briefing", { query: { project: id, app: opt(a, "app"), session: opt(a, "sessionId"), event: "start" } })) as { text: string };

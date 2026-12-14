@@ -1,6 +1,6 @@
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { getStore } from "@/lib/store";
-import { agentBriefing } from "@/lib/agentBriefing";
+import { agentBriefing, briefedAs } from "@/lib/agentBriefing";
 import { touchDevice } from "@/lib/devices";
 
 /**
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const projectId = typeof body.projectId === "string" ? body.projectId : "";
     const sessionId = typeof body.sessionId === "string" && /^[A-Za-z0-9._-]{8,120}$/.test(body.sessionId) ? body.sessionId : null;
     if (typeof body.deviceId === "string") touchDevice(body.deviceId);
-    const b = await agentBriefing(projectId, { sessionId, event: "prompt" });
+    const b = await agentBriefing(projectId, { sessionId, event: "prompt", seenBy: briefedAs(p) });
     if (!b) return fail("no such project", 404);
     const prompt = (typeof body.prompt === "string" ? body.prompt : "").trim();
     if (prompt && !prompt.startsWith("/")) {

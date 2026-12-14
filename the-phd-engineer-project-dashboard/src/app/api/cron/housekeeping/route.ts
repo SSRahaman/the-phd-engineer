@@ -10,10 +10,13 @@ import { runHousekeeping } from "@/lib/files";
  * must present `PHD_CRON_SECRET` as a bearer token. With no secret configured the route is
  * closed — never open. It takes no parameters and only ever removes what the retention settings
  * already say may be removed.
+ * >>> Answers 500 when the attachment clean-up was skipped because the workspace could not be read
+ * in full (nothing was deleted): the scheduler then shows a failed run instead of a quiet success.
  */
 export async function POST(req: Request) {
   const secret = (process.env.PHD_CRON_SECRET || "").trim();
   const given = bearerOf(req.headers.get("authorization"));
   if (!secret || !given || !safeEqual(given, secret)) return fail("unauthorized", 401);
-  return json({ ok: true, ...(await runHousekeeping()) });
+  const report = await runHousekeeping();
+  return json({ ok: !report.attachments.error, ...report }, report.attachments.error ? 500 : 200);
 }

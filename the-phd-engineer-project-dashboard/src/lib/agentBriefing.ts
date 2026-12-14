@@ -6,6 +6,7 @@ import { projectWork } from "./boardWork";
 import { connectedRefs } from "./connections";
 import { listSessions } from "./claude/sessions";
 import { frameworkLabel } from "./frameworks";
+import { hasScope, type Principal } from "./auth/principal";
 import type { HumanFeedback, Project, SopStep } from "./store/types";
 
 /**
@@ -112,24 +113,50 @@ export function sopFile(project: Pick<Project, "name" | "ref">, steps: Pick<SopS
 
 interface AgentState { feedbackSeenAt?: string; expireAt?: string }
 
-/** Feedback the person left on cards that this session has not been shown yet. Marks it shown. */
-async function freshFeedback(projectId: string, sessionId: string | null, all: HumanFeedback[]): Promise<HumanFeedback[]> {
+/**
+ * Who is being briefed, as the key its "already shown" state is kept under — or null when this
+ * caller may not record anything.
+ * >>> RULE: a read-scope call NEVER writes seen-state. Marking feedback as delivered changes what
+ * a live Claude session is told next, so it is a write, whatever HTTP verb carries it.
+ * >>> The state is kept PER CALLER (the token, else the person): another caller asking with the
+ * same session id — a different token, an MCP connection — only ever moves its own copy, never
+ * the one the session's own hooks read.
+ */
+export function briefedAs(p: Principal): string | null {
+  if (!hasScope(p, "write")) return null;
+  return p.tokenId ? `token:${p.tokenId}` : p.userId ? `user:${p.userId}` : p.kind;
+}
+
+/** Document id of one caller's state for one session (a digest: both parts are free text). */
+const stateId = (sessionId: string, seenBy: string): string =>
+  `s${createHash("sha256").update(`${sessionId}\u0000${seenBy}`).digest("hex").slice(0, 40)}`;
+
+/**
+ * Feedback the person left on cards that this session has not been shown yet. When `seenBy` is
+ * given, marks it shown for that caller; without it nothing is written.
+ */
+async function freshFeedback(projectId: string, sessionId: string | null, seenBy: string | null, all: HumanFeedback[]): Promise<HumanFeedback[]> {
   if (!sessionId || !/^[A-Za-z0-9._-]{8,120}$/.test(sessionId)) return all.slice(0, 3);
   const docs = await getDocStore();
-  const state = await docs.get<AgentState>(AGENT_STATE, sessionId).catch(() => null);
+  const id = seenBy ? stateId(sessionId, seenBy) : null;
+  const state = id ? await docs.get<AgentState>(AGENT_STATE, id).catch(() => null) : null;
   // A session that has never been briefed sees the last day's feedback, not the project's whole history.
   const since = state?.feedbackSeenAt ?? new Date(Date.now() - 86_400_000).toISOString();
   const fresh = all.filter((f) => f.createdAt > since);
   const newest = all[0]?.createdAt;
-  if (!state || (newest && newest > since)) {
-    await docs.set(AGENT_STATE, sessionId, { projectId, feedbackSeenAt: newest && newest > since ? newest : since, expireAt: new Date(Date.now() + 30 * 86_400_000).toISOString() }).catch(() => {});
+  if (id && (!state || (newest && newest > since))) {
+    await docs.set(AGENT_STATE, id, { projectId, sessionId, feedbackSeenAt: newest && newest > since ? newest : since, expireAt: new Date(Date.now() + 30 * 86_400_000).toISOString() }).catch(() => {});
   }
   return fresh;
 }
 
 const feedbackLine = (f: HumanFeedback, max: number): string => `- on "${oneLine(f.cardTitle, 60)}": ${oneLine(f.note, max)}`;
 
-export async function agentBriefing(projectId: string, opts: { app?: string | null; sessionId?: string | null; event?: BriefEvent } = {}): Promise<AgentBriefing | null> {
+/**
+ * `seenBy` — from `briefedAs(caller)`: given, the feedback shown now is recorded as seen by that
+ * caller in that session; absent (a read-only caller, or no caller at all), nothing is recorded.
+ */
+export async function agentBriefing(projectId: string, opts: { app?: string | null; sessionId?: string | null; event?: BriefEvent; seenBy?: string | null } = {}): Promise<AgentBriefing | null> {
   const store = await getStore();
   const project = await store.getProject(projectId);
   if (!project) return null;
@@ -145,7 +172,7 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
     listSessions({ projectId, limit: 6 }).catch(() => []),
   ]);
   const feedback = [...feedbackAll].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const fresh = await freshFeedback(projectId, opts.sessionId ?? null, feedback);
+  const fresh = await freshFeedback(projectId, opts.sessionId ?? null, opts.seenBy ?? null, feedback);
   const sopHash = sopHashOf(steps);
 
   /* ── digest: every prompt ── */

@@ -298,12 +298,15 @@ test("feedback a person leaves reaches the session once as new, then stops being
   assert.equal(hit?.type, "card");
   await store.addCardFeedback({ cardId: hit!.entity.id, note: "The total is still wrong for zero-rated items.", by: "you" });
 
-  const first = (await agentBriefing(projectId, { sessionId: "sess-fb-1", event: "prompt" }))!;
+  // `seenBy` is the session's own hook (a write-scope token). Without it nothing is recorded —
+  // which is what a read-only caller gets (see test/secDataBriefing.test.ts).
+  const hook = "token:device-hook";
+  const first = (await agentBriefing(projectId, { sessionId: "sess-fb-1", event: "prompt", seenBy: hook }))!;
   assert.match(first.digest, /zero-rated items/);
   assert.match(first.digest, /New from the person/);
-  const second = (await agentBriefing(projectId, { sessionId: "sess-fb-1", event: "prompt" }))!;
+  const second = (await agentBriefing(projectId, { sessionId: "sess-fb-1", event: "prompt", seenBy: hook }))!;
   assert.doesNotMatch(second.digest, /New from the person/);
   // Another session (another device) has not seen it yet.
-  const other = (await agentBriefing(projectId, { sessionId: "sess-fb-2", event: "prompt" }))!;
+  const other = (await agentBriefing(projectId, { sessionId: "sess-fb-2", event: "prompt", seenBy: hook }))!;
   assert.match(other.digest, /zero-rated items/);
 });

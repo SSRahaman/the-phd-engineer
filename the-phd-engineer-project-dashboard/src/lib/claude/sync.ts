@@ -4,8 +4,9 @@ import { getDocStore, getObjectStore, getStore } from "../store";
 import { setMany } from "../store/docs";
 import { CLAUDE_SESSIONS, claudeFiles, claudeParts, claudeTurns } from "../store/collections";
 import { publish } from "../live";
-import { attachmentUrl, saveAttachment } from "../attachments";
-import { DEVICE_ID, cleanPath, getDevice, resolveProject, touchDevice } from "../devices";
+import { ATTACHMENT_ID, attachmentUrl, saveAttachment } from "../attachments";
+import { DEVICE_ID, cleanPath, getDevice, resolveProject, touchDevice, type Device } from "../devices";
+import type { Principal } from "../auth/principal";
 import type { ClaudeSession } from "./sessions";
 import { endsOnLineBoundary, parseChunk } from "./transcript";
 
@@ -30,6 +31,11 @@ import { endsOnLineBoundary, parseChunk } from "./transcript";
  *
  * >>> RESTRICTION: the transcript is DATA. It contains whatever the model read — file contents,
  * command output, text from web pages. Nothing in it is interpreted here beyond its JSON shape.
+ * >>> RESTRICTION: WHO sends a piece matters as much as its offset. A device belongs to the person
+ * who registered it, and Claude Code replays a session's lines as that person's own earlier words
+ * when it is resumed (`phd pull` + `claude --resume`). So a piece is accepted only from that
+ * device's own token or from the same person (`speaksFor`), and only into a session that person's
+ * devices started (`sessionOwner`) — device and session ids are listed to every reader.
  */
 
 export const MAX_CHUNK_BYTES = 4 * 1024 * 1024;
@@ -41,6 +47,14 @@ export const MAX_CHUNK_BYTES = 4 * 1024 * 1024;
  */
 export const MAX_LINE_BYTES = 24 * 1024 * 1024;
 export const SESSION_ID = /^[A-Za-z0-9._-]{8,120}$/;
+/**
+ * The most one session may hold. Pieces are streamed out again (`openTranscript`), so this is not
+ * about memory: it stops one caller from filling the bucket through a single session, and it is
+ * far above a real session (a long day of work with pasted screenshots is tens of MB).
+ */
+export const MAX_SESSION_BYTES = 512 * 1024 * 1024;
+/** Attachment ids kept on a session row (see `attachmentIds`); a session with more is read turn by turn instead. */
+export const MAX_INDEXED_ATTACHMENTS = 500;
 
 export interface SyncInput {
   deviceId?: unknown; sessionId?: unknown; cwd?: unknown; projectId?: unknown; gitBranch?: unknown; model?: unknown;
@@ -51,9 +65,19 @@ export type SyncResult =
   | { ok: true; byteCount: number; turnCount: number; projectId: string | null; added: number }
   /** `busy` = this very piece is being stored by another request right now: stop, it will be there on the next run */
   | { ok: false; status: 409; expectedOffset: number; busy?: boolean }
-  | { ok: false; status: 400 | 403 | 404; error: string };
+  | { ok: false; status: 400 | 403 | 404 | 413; error: string };
 
-type SessionDoc = Omit<ClaudeSession, "id"> & { lastUploadAt: string };
+export type SessionDoc = Omit<ClaudeSession, "id"> & {
+  lastUploadAt: string;
+  /**
+   * Every attachment this session's turns show, and up to which turn that list is complete. Kept
+   * so housekeeping can tell an image a session still shows without reading every turn of every
+   * session (lib/files.ts). Absent on a session synced before it existed, or with more than
+   * MAX_INDEXED_ATTACHMENTS images — those are read turn by turn.
+   */
+  attachmentIds?: string[];
+  attachmentIdsAt?: number;
+};
 
 const pad = (n: number, width: number) => String(n).padStart(width, "0");
 const str = (v: unknown, max: number): string | null => {
@@ -63,7 +87,52 @@ const str = (v: unknown, max: number): string | null => {
 
 const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
 
-export async function applySync(input: SyncInput, by: string): Promise<SyncResult> {
+/**
+ * May `who` send data in the name of `device` — a transcript piece, its `.claude` report, a folder link?
+ * >>> RULE: a device token speaks for its own device and no other; anyone else (a person, an
+ * Access token, an MCP connection) only for devices registered to the same person. The open local
+ * dashboard is the owner at their own machine, so there is nobody else to keep out.
+ */
+export function speaksFor(who: Principal, device: Pick<Device, "id" | "userId">): boolean {
+  if (who.kind === "local") return true;
+  if (who.deviceId) return who.deviceId === device.id;
+  return (device.userId ?? null) === (who.userId ?? null);
+}
+
+/** Why `speaksFor` said no, in words the person at that machine can act on. */
+export function notYourDevice(who: Principal, device: Pick<Device, "name">): string {
+  return who.deviceId
+    ? `this sign-in belongs to another machine, not to "${device.name}" — run \`phd login\` on this machine to give it its own`
+    : `the device "${device.name}" is registered to someone else — only its owner (or that machine itself) can send its sessions and files`;
+}
+
+/**
+ * The person a session belongs to: the owner of the device that first sent it.
+ * `undefined` = cannot be told any more (a session from before this was recorded, whose devices
+ * have all been removed) — the next device to continue it takes it on.
+ */
+async function sessionOwner(s: SessionDoc): Promise<string | null | undefined> {
+  if (s.userId !== undefined) return s.userId;
+  for (const id of [s.deviceId, ...(s.devices ?? [])]) {
+    const d = id ? await getDevice(id) : null;
+    if (d) return d.userId ?? null;
+  }
+  return undefined;
+}
+
+/** The attachment ids a page of turns shows. */
+function attachmentIdsOf(rows: Array<{ data: Record<string, unknown> }>): string[] {
+  const out: string[] = [];
+  for (const r of rows) {
+    for (const url of (r.data.attachments as string[] | undefined) ?? []) {
+      const id = url.slice(url.lastIndexOf("/") + 1);
+      if (ATTACHMENT_ID.test(id)) out.push(id);
+    }
+  }
+  return out;
+}
+
+export async function applySync(input: SyncInput, who: Principal): Promise<SyncResult> {
   const sessionId = typeof input.sessionId === "string" && SESSION_ID.test(input.sessionId) ? input.sessionId : null;
   if (!sessionId) return { ok: false, status: 400, error: "sessionId is required" };
   const deviceId = typeof input.deviceId === "string" && DEVICE_ID.test(input.deviceId) ? input.deviceId : null;
@@ -83,11 +152,20 @@ export async function applySync(input: SyncInput, by: string): Promise<SyncResul
   const docs = await getDocStore();
   const device = await getDevice(deviceId);
   if (!device) return { ok: false, status: 404, error: "unknown device — run `phd login` on this machine" };
+  if (!speaksFor(who, device)) return { ok: false, status: 403, error: notYourDevice(who, device) };
   touchDevice(deviceId);
 
   const existing = await docs.get<SessionDoc>(CLAUDE_SESSIONS, sessionId);
+  const owner = existing ? await sessionOwner(existing) : undefined;
+  // >>> Checked before the offset, so another person cannot even move this session's sync point.
+  if (owner !== undefined && who.kind !== "local" && owner !== (device.userId ?? null)) {
+    return { ok: false, status: 403, error: "this Claude Code session was started on another person's device — it can only be continued from that person's own devices; start a new session here instead" };
+  }
   const have = existing?.byteCount ?? 0;
   if (offset !== have) return { ok: false, status: 409, expectedOffset: have };
+  if (have + bytes > MAX_SESSION_BYTES) {
+    return { ok: false, status: 413, error: `this session has reached the dashboard's limit of ${MAX_SESSION_BYTES / 1048576} MB — nothing more of it is stored. Start a new Claude Code session to keep syncing` };
+  }
 
   const now = new Date().toISOString();
   const event = input.event === "end" ? "end" : null;
@@ -146,8 +224,15 @@ export async function applySync(input: SyncInput, by: string): Promise<SyncResul
   }
   await setMany(docs, claudeTurns(sessionId), rows);
 
+  // Extend the list of shown images only when it was complete up to here; otherwise leave it out
+  // and housekeeping reads this session's turns (and records the list itself).
+  const known = !existing ? [] : existing.attachmentIdsAt === firstSeq && Array.isArray(existing.attachmentIds) ? existing.attachmentIds : null;
+  const shown = known && [...new Set([...known, ...attachmentIdsOf(rows)])];
+  const indexed = shown && shown.length <= MAX_INDEXED_ATTACHMENTS ? shown : null;
+
   const doc: SessionDoc = {
     projectId,
+    userId: owner !== undefined ? owner : device.userId ?? null,
     deviceId,
     deviceName: device.name,
     devices: [...new Set([...(existing?.devices ?? []), deviceId])].slice(-20),
@@ -163,6 +248,7 @@ export async function applySync(input: SyncInput, by: string): Promise<SyncResul
     byteCount: have + bytes,
     parts: part + 1,
     lastUploadAt: now,
+    ...(indexed ? { attachmentIds: indexed, attachmentIdsAt: firstSeq + rows.length } : {}),
   };
   await docs.set(CLAUDE_SESSIONS, sessionId, { ...doc });
   publish({ area: "claude", action: event ? "end" : "sync", projectId, entityId: sessionId, by: device.name });
@@ -188,18 +274,68 @@ export async function lastTurns(sessionId: string, limit = 20): Promise<StoredTu
   return rows.reverse().map((r) => ({ seq: r.seq, role: r.role, text: r.text, tools: r.tools ?? [], ts: r.ts ?? null, uuid: r.uuid ?? null, attachments: r.attachments ?? [] }));
 }
 
-/** The whole raw transcript, parts in upload order. null = nothing stored. */
-export async function rawTranscript(sessionId: string): Promise<string | null> {
-  if (!SESSION_ID.test(sessionId)) return null;
-  const parts = await (await getDocStore()).query<{ key: string; offset: number }>(claudeParts(sessionId), { orderBy: ["offset", "asc"], limit: 5000 });
-  if (!parts.length) return null;
-  const objects = getObjectStore();
-  const out: string[] = [];
-  for (const p of parts) {
-    const buf = await objects.get(p.key);
-    if (buf) out.push(buf.toString("utf8"));
+/** Stored pieces fetched per query — the list is walked a page at a time, never read whole. */
+const PART_PAGE = 200;
+
+interface PartDoc { key: string; offset: number; bytes?: number }
+
+/** A session's stored pieces in upload order. */
+async function* partsOf(sessionId: string): AsyncGenerator<PartDoc> {
+  const docs = await getDocStore();
+  let after = -1;
+  for (;;) {
+    const page = await docs.query<PartDoc>(claudeParts(sessionId), { where: [["offset", ">", after]], orderBy: ["offset", "asc"], limit: PART_PAGE });
+    for (const p of page) yield p;
+    if (page.length < PART_PAGE) return;
+    after = page[page.length - 1].offset;
   }
-  return out.join("");
+}
+
+export interface TranscriptStream { bytes: number; stream: ReadableStream<Uint8Array> }
+
+/**
+ * The raw transcript exactly as the device sent it, one stored piece at a time. null = nothing stored.
+ * >>> STREAMED, never joined: a long session with pasted screenshots runs to hundreds of MB, and
+ * holding it (as a string, then re-encoded) took several copies of that in a 1 GiB instance.
+ * >>> Exactly the `byteCount` bytes the session row has committed, in order. A piece whose upload
+ * died half-way (claimed, never committed) is not part of the copy; a missing or out-of-place
+ * piece ends the stream with an ERROR rather than a shorter body — `phd pull` writes what it gets
+ * into ~/.claude, and a transcript with a hole in it would look whole there.
+ */
+export async function openTranscript(sessionId: string): Promise<TranscriptStream | null> {
+  if (!SESSION_ID.test(sessionId)) return null;
+  const s = await (await getDocStore()).get<SessionDoc>(CLAUDE_SESSIONS, sessionId);
+  const total = s?.byteCount ?? 0;
+  if (!total) return null;
+  const parts = partsOf(sessionId);
+  const objects = getObjectStore();
+  let sent = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        if (sent >= total) { controller.close(); return; }
+        const next = await parts.next();
+        if (next.done) throw new Error(`the stored copy of session ${sessionId} ends at byte ${sent} of ${total}`);
+        const buf = await objects.get(next.value.key);
+        if (next.value.offset !== sent || !buf || sent + buf.length > total) {
+          throw new Error(`the stored piece at byte ${next.value.offset} of session ${sessionId} is ${buf ? "out of place" : "missing"} — the copy cannot be sent whole`);
+        }
+        sent += buf.length;
+        controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, buf.length));
+      } catch (e) {
+        controller.error(e);
+        await parts.return(undefined);
+      }
+    },
+    async cancel() { await parts.return(undefined); },
+  });
+  return { bytes: total, stream };
+}
+
+/** The whole raw transcript as one string — for tests and small reads; the route streams `openTranscript`. */
+export async function rawTranscript(sessionId: string): Promise<string | null> {
+  const t = await openTranscript(sessionId);
+  return t ? new Response(t.stream).text() : null;
 }
 
 /** Drop the synced copy of a session: turns, parts, raw bytes and the row. Attachments stay (they are listed under Files). */
@@ -207,9 +343,9 @@ export async function forgetSession(sessionId: string): Promise<boolean> {
   if (!SESSION_ID.test(sessionId)) return false;
   const docs = await getDocStore();
   const s = await docs.get<SessionDoc>(CLAUDE_SESSIONS, sessionId);
-  const parts = await docs.query<{ key: string }>(claudeParts(sessionId), { limit: 5000 });
   const objects = getObjectStore();
-  for (const p of parts) await objects.delete(p.key).catch(() => {});
+  // Every piece, page by page — a cap here left the bytes of a long session in the bucket for good.
+  for await (const p of partsOf(sessionId)) await objects.delete(p.key).catch(() => {});
   await docs.deleteWhere(claudeParts(sessionId));
   await docs.deleteWhere(claudeTurns(sessionId));
   await docs.delete(CLAUDE_SESSIONS, sessionId);

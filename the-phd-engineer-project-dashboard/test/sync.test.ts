@@ -89,22 +89,22 @@ const part2 =
   line({ type: "assistant", uuid: "a2", timestamp: "2026-12-01T10:05:09Z", message: { role: "assistant", content: [{ type: "text", text: "Added." }] } });
 
 test("sync: pieces arrive once, in order; a wrong offset is answered with where to continue", async () => {
-  const bad = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: 0, chunk: '{"half":' }, "t");
+  const bad = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: 0, chunk: '{"half":' }, localPrincipal());
   assert.deepEqual([bad.ok, bad.ok ? 0 : bad.status], [false, 400], "half a line is refused");
-  assert.equal((await applySync({ deviceId: "dev-unknown-99", sessionId: SESSION, offset: 0, chunk: part1 }, "t")).ok, false);
+  assert.equal((await applySync({ deviceId: "dev-unknown-99", sessionId: SESSION, offset: 0, chunk: part1 }, localPrincipal())).ok, false);
 
-  const r1 = await applySync({ deviceId: DEVICE, sessionId: SESSION, cwd: "/Users/me/code/shop", offset: 0, chunk: part1 }, "t");
+  const r1 = await applySync({ deviceId: DEVICE, sessionId: SESSION, cwd: "/Users/me/code/shop", offset: 0, chunk: part1 }, localPrincipal());
   assert.ok(r1.ok);
   assert.equal(r1.byteCount, Buffer.byteLength(part1));
   assert.equal(r1.turnCount, 2);
   assert.equal(r1.projectId, projectId, "resolved from the folder this device linked");
 
-  const again = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: 0, chunk: part1 }, "t");
+  const again = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: 0, chunk: part1 }, localPrincipal());
   assert.deepEqual(again, { ok: false, status: 409, expectedOffset: Buffer.byteLength(part1) }, "a retry of a stored piece is told where the copy ends");
-  const gap = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: 999_999, chunk: part2 }, "t");
+  const gap = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: 999_999, chunk: part2 }, localPrincipal());
   assert.deepEqual(gap, { ok: false, status: 409, expectedOffset: Buffer.byteLength(part1) });
 
-  const r2 = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: Buffer.byteLength(part1), chunk: part2 }, "t");
+  const r2 = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: Buffer.byteLength(part1), chunk: part2 }, localPrincipal());
   assert.ok(r2.ok);
   assert.equal(r2.byteCount, Buffer.byteLength(part1 + part2), "offsets are BYTES — the multi-byte characters count as they are stored");
   assert.equal(r2.turnCount, 4);
@@ -128,7 +128,7 @@ test("sync: pieces arrive once, in order; a wrong offset is answered with where 
   assert.deepEqual((await lastTurns(SESSION, 2)).map((t) => t.seq), [2, 3]);
   assert.equal((await listSessions({ projectId })).length, 1);
 
-  const ended = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: r2.byteCount, chunk: "", event: "end" }, "t");
+  const ended = await applySync({ deviceId: DEVICE, sessionId: SESSION, offset: r2.byteCount, chunk: "", event: "end" }, localPrincipal());
   assert.ok(ended.ok && ended.added === 0);
   assert.equal((await getSession(SESSION))?.status, "ended");
 });
@@ -148,7 +148,7 @@ test("an image pasted into Claude Code is filed under the session's project — 
 
   // The same image in another session is the same file.
   const other = "ffffffff-1111-2222-3333-444455556666";
-  await applySync({ deviceId: DEVICE, sessionId: other, cwd: "/Users/me/code/shop", offset: 0, chunk: part1 }, "t");
+  await applySync({ deviceId: DEVICE, sessionId: other, cwd: "/Users/me/code/shop", offset: 0, chunk: part1 }, localPrincipal());
   assert.equal((await listFiles({ kind: "attachment" })).files.length, 1);
   assert.equal(await forgetSession(other), true);
   assert.equal(await getSession(other), null);
@@ -170,8 +170,11 @@ test("files: used ones are protected, unused ones are cleaned, assets go to the 
   assert.deepEqual(row.usedIn.map((u) => [u.type, u.id]), [["card", card.id]]);
   assert.equal(row.projectId, projectId, "an upload with no project is filed where its content lives");
   assert.equal(all.totals.count, 3);
-  assert.equal(all.totals.unused, 2, "the scratch file and the session image are shown by no saved content");
-  assert.equal((await listFiles({ kind: "attachment", unused: true })).files.length, 2);
+  // Only the scratch file. The image pasted into Claude Code is shown by that session's turns,
+  // and the session is still stored — it used to count as unused, and housekeeping deleted it.
+  assert.equal(all.totals.unused, 1, "the scratch file is shown by no saved content");
+  assert.deepEqual(all.files.find((f) => f.source === "claude")!.usedIn.map((u) => u.id), [SESSION], "a stored session still shows its pasted image");
+  assert.equal((await listFiles({ kind: "attachment", unused: true })).files.length, 1);
   assert.equal((await listFiles({ q: "scratch" })).files.length, 1);
   assert.equal((await listFiles({ project: "_none", kind: "attachment" })).files.length, 0);
 
@@ -183,7 +186,7 @@ test("files: used ones are protected, unused ones are cleaned, assets go to the 
   const notYet = await cleanAttachments({ olderThanDays: 30 });
   assert.equal(notYet.deleted, 0, "nothing is old enough");
   const cleaned = await cleanAttachments({ olderThanDays: 0 });
-  assert.equal(cleaned.deleted, 2);
+  assert.equal(cleaned.deleted, 1, "the scratch file only: the session image is still shown");
   assert.equal(await getObjectStore().get(`rich/${loose.id}`), null);
   assert.ok(await getObjectStore().get(`rich/${used.id}`), "what a card shows survives a clean-up");
 
@@ -228,15 +231,15 @@ test("one line longer than a chunk is accepted when it is sent alone — a large
   const tail = line({ type: "assistant", uuid: "b3", parentUuid: "b2", timestamp: "2026-01-02T10:00:09.000Z", sessionId: big, message: { role: "assistant", content: [{ type: "text", text: "The log shows a timeout." }] } });
 
   // Two lines that together pass the limit are refused: the device must split at the line end.
-  const both = await applySync({ deviceId: DEVICE, sessionId: big, cwd: "/Users/me/code/shop", offset: 0, chunk: first + huge }, "t");
+  const both = await applySync({ deviceId: DEVICE, sessionId: big, cwd: "/Users/me/code/shop", offset: 0, chunk: first + huge }, localPrincipal());
   assert.equal(both.ok, false);
   assert.match((both as { error: string }).error, /sent alone/);
 
-  const a = await applySync({ deviceId: DEVICE, sessionId: big, cwd: "/Users/me/code/shop", offset: 0, chunk: first }, "t");
+  const a = await applySync({ deviceId: DEVICE, sessionId: big, cwd: "/Users/me/code/shop", offset: 0, chunk: first }, localPrincipal());
   assert.equal(a.ok, true);
-  const b = await applySync({ deviceId: DEVICE, sessionId: big, offset: Buffer.byteLength(first), chunk: huge }, "t");
+  const b = await applySync({ deviceId: DEVICE, sessionId: big, offset: Buffer.byteLength(first), chunk: huge }, localPrincipal());
   assert.equal(b.ok, true, JSON.stringify(b).slice(0, 200));
-  const c = await applySync({ deviceId: DEVICE, sessionId: big, offset: Buffer.byteLength(first + huge), chunk: tail }, "t");
+  const c = await applySync({ deviceId: DEVICE, sessionId: big, offset: Buffer.byteLength(first + huge), chunk: tail }, localPrincipal());
   assert.equal(c.ok, true);
   assert.equal((c as { byteCount: number }).byteCount, Buffer.byteLength(first + huge + tail));
   assert.equal(await rawTranscript(big), first + huge + tail, "the stored copy is byte-for-byte what the device has");

@@ -15,6 +15,11 @@ export interface ClaudeSession {
   /** Claude Code's own session uuid. */
   id: string;
   projectId: string | null;
+  /**
+   * The person whose devices may continue this session (the owner of the device that first sent
+   * it). Absent on a session synced before this was recorded. See `sessionOwner` in sync.ts.
+   */
+  userId?: string | null;
   /** The device that wrote last. */
   deviceId: string | null;
   deviceName: string | null;
@@ -66,7 +71,11 @@ const ACTIVE_MS = 3 * 60_000;
   never sends a goodbye, so a stored "active" would stay true forever. Only "ended" is a fact the
   device reports (the SessionEnd hook).
 */
-function withStatus(s: ClaudeSession): ClaudeSession {
+function withStatus(row: ClaudeSession): ClaudeSession {
+  // The list of images a session shows is housekeeping's bookkeeping (sync.ts), not part of the session a reader is sent.
+  const s = { ...row } as ClaudeSession & { attachmentIds?: unknown; attachmentIdsAt?: unknown };
+  delete s.attachmentIds;
+  delete s.attachmentIdsAt;
   if (s.status === "ended") return s;
   const fresh = Date.now() - Date.parse(s.lastActivityAt) < ACTIVE_MS;
   return { ...s, status: fresh ? "active" : "idle" };
