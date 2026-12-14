@@ -13,7 +13,7 @@
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isIsoDate, legacyDate, parseSkillFrontMatter, readVersionsFile, todayAnywhere, VERSION_ECOSYSTEMS } from "../lib/skillFormat.mjs";
 import { loadRegistry, MIRRORED_FAMILIES } from "../lib/stacksRegistry.mjs";
@@ -329,7 +329,7 @@ test("checker: a well-formed skill has no problems, and the listing finds it", (
 test("checker: each format rule fires", () => {
   const g = goodSkill("go");
   const cases = [
-    ["short description", edit(g, "SKILL.md", /description: >-[\s\S]*?\n---/, "description: Write idiomatic Go.\n---"), /the description is 18 characters/],
+    ["short description", edit(g, "SKILL.md", /description: >-[\s\S]*?\n---/, "description: Write idiomatic Go.\n---"), /the description is 19 characters/],
     ["angle bracket in description", edit(g, "SKILL.md", "for this test fixture", "for <this> test fixture"), /angle bracket/],
     ["description without the label or an alias", edit(g, "SKILL.md", /Write idiomatic Go for this test fixture/, "Write idiomatic code for this test fixture"), /name neither the registry label "Go"/],
     ["name differs from the folder", edit(g, "SKILL.md", "name: go", "name: golang"), /name "golang" does not match the folder "go"/],
@@ -560,5 +560,3 @@ test("todayAnywhere is the latest calendar date on Earth (UTC+14)", () => {
   assert.ok(isIsoDate("2024-02-29") && !isIsoDate("2026-02-29") && !isIsoDate("2026-1-01"));
 });
 
-// keep the unused-import linter quiet about helpers used only by some environments
-void rmSync;
