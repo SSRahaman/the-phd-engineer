@@ -211,7 +211,7 @@ Token formats (raw value shown once, only the SHA-256 is stored):
 ### 3.1 Auth data (DocStore) — exact shapes
 
 ```ts
-// USERS — id = "u_" + nanoid(12)
+// USERS — id = "u_" + the first 20 hex of sha256(lower-case email), so two sign-ups for one address cannot both be created
 interface UserDoc { email: string /* lower-case */; name: string; role: "owner" | "member"; passwordHash: string | null /* "scrypt$N$r$p$<salt b64url>$<hash b64url>" */; googleSub: string | null; githubId: string | null; disabled: boolean; createdAt: string; lastLoginAt: string | null }
 // SESSIONS — id = sha256hex(cookie value). Cookie `phd_session` = 32 random bytes, base64url.
 interface SessionDoc { sid: string /* public id, nanoid */; userId: string; createdAt: string; lastSeenAt: string; expiresAt: string; expireAt: string; userAgent: string | null; ip: string | null }
@@ -242,11 +242,12 @@ Public (`/api/auth/*`, each does its own checks; cookie-setting POSTs verify `cs
 - `POST /api/auth/logout`
 - `GET  /api/auth/{google|github}/start?next=` → 302 to the provider (state + PKCE verifier in a short-lived signed, HttpOnly cookie)
 - `GET  /api/auth/{google|github}/callback` → accepts the sign-in when (a) a user with that VERIFIED email exists (links the provider id), or (b) an invite for it exists, or (c) `PHD_ALLOWED_EMAILS` lists it (creates a member), or (d) no user exists yet and the flow was started from `/setup` with a valid setup code (creates the owner). Otherwise `/login?error=not_invited`.
-- `GET  /api/auth/me` → `{ user, scopes }` or 401
+- `GET  /api/auth/me` → `{ user, kind, name, scopes, tokenId, deviceId }` or 401 (works for a cookie and for a token — the CLI uses it)
+- `GET  /api/auth/join?code=` → `{ email, role, expiresAt }` · `POST /api/auth/join` `{ code, name, password }` — accept an invitation by its link (`/setup?invite=<code>`); creates the person and signs them in. Throttled.
 
 Private (`/api/access/*` — the Access portal's API):
 - `GET /api/access/tokens[?all=1]` → `{ tokens: PublicToken[] }` (own; `all=1` needs admin). Legacy `api_keys` rows are listed too (`legacy: true`).
-- `POST /api/access/tokens` `{ name, scope: "read" | "write" | "admin", projectId?, expiresInDays? }` → `{ token: PublicToken, secret }` (secret shown once)
+- `POST /api/access/tokens` `{ name, scope: "read" | "write" | "admin", expiresInDays? }` (tokens are workspace-wide; there is no per-project token) → `{ token: PublicToken, secret }` (secret shown once)
 - `DELETE /api/access/tokens/{tid}` (revoke; own or admin)
 - `GET /api/access/sessions` · `DELETE /api/access/sessions/{sid}` · `DELETE /api/access/sessions` (sign out everywhere else)
 - `GET /api/access/clients` (apps connected by OAuth, with their live token counts) · `DELETE /api/access/clients/{clientId}` (revokes its tokens)
@@ -262,10 +263,10 @@ OAuth 2.1 authorization server (for MCP clients and the CLI):
 - `POST /api/oauth/register` (RFC 7591; public, throttled) — public clients only; every redirect URI must be `https://…` or loopback `http://localhost|127.0.0.1|[::1][:port]/…`
 - `/oauth/authorize` — a PAGE behind sign-in (consent: client name, redirect host, scopes). It calls
   `POST /api/access/oauth/decision` `{ client_id, redirect_uri, state?, scope, code_challenge, code_challenge_method: "S256", resource?, approve }` → `{ redirect }`
-- `POST /api/oauth/token` — `authorization_code` (+ `code_verifier`, exact `redirect_uri`, one-time code, 60 s), `refresh_token` (rotation; reuse of a rotated token revokes the family), `urn:ietf:params:oauth:grant-type:device_code`. Form-encoded or JSON.
+- `POST /api/oauth/token` — `authorization_code` (+ `code_verifier`, exact `redirect_uri`, one-time code, 120 s), `refresh_token` (rotation; reuse of a rotated token revokes the family), `urn:ietf:params:oauth:grant-type:device_code`. Form-encoded or JSON.
 - `POST /api/oauth/revoke`
 - `POST /api/oauth/device/code` `{ client_name?, scope? }` → `{ device_code, user_code /* "ABCD-EFGH" */, verification_uri: "<origin>/activate", verification_uri_complete, expires_in: 900, interval: 5 }`
-- `/activate` — a PAGE behind sign-in: enter/confirm the user code, see what is asking, approve → `POST /api/access/device/decision` `{ user_code, approve, name? }`. The CLI's next poll of `/api/oauth/token` returns `{ access_token: "phd_dev_…", token_type: "Bearer", scope }`.
+- `/activate` — a PAGE behind sign-in: enter/confirm the user code, see what is asking, approve → `POST /api/access/device/decision` `{ user_code, approve, name? }` (`GET /api/access/device?code=` describes the waiting request: program, address, age). The CLI's next poll of `/api/oauth/token` returns `{ access_token: "phd_dev_…", token_type: "Bearer", scope }`.
 
 ## 4. Live change feed
 
@@ -297,13 +298,21 @@ Routes (all need a principal; POST/PUT/DELETE need `write`):
 - `POST /api/devices` `{ id?, name, hostname, platform, agentVersion }` → Device (upsert by id; binds the calling token)
 - `GET /api/devices` · `PATCH /api/devices/{id}` `{ name?, paths? }` · `DELETE /api/devices/{id}`
 - `POST /api/claude/sync` `{ deviceId, sessionId, cwd, projectId?, gitBranch?, model?, offset, chunk, event? }`
-  `chunk` = whole JSONL lines, ≤ 4 MB. `offset` = byte offset of the chunk in the source transcript.
-  If `offset !== session.byteCount` → `409 { expectedOffset }` (idempotent + resumable).
-  → `{ ok: true, byteCount, turnCount, projectId }`
+  `chunk` = whole JSONL lines, ≤ 4 MiB — or exactly ONE line sent alone, ≤ 24 MiB (a pasted image is
+  base64 inside one line and cannot be split). The whole body ≤ 32 MB. `offset` = byte offset of the
+  chunk in the source transcript.
+  If `offset !== session.byteCount` → `409 { expectedOffset, busy? }` (idempotent + resumable;
+  `busy` = that very piece is being stored by another request — stop, do not loop).
+  → `{ ok: true, byteCount, turnCount, projectId, added }`
 - `GET /api/claude/sessions?project=&device=&q=&limit=` · `GET /api/claude/sessions/{id}`
 - `GET /api/claude/sessions/{id}/turns?after=<seq>&limit=` · `GET /api/claude/sessions/{id}/raw` (full JSONL)
 - `PATCH /api/claude/sessions/{id}` `{ name?, starred? }` (existing marks) · `DELETE` (drop the synced copy)
 - `PUT /api/claude/files` `{ deviceId, files: [{ kind: "memory"|"skill", project, name, rel, description?, content? }] }`
+  (replaces that device's report; a row's id is a digest of project + path)
+- Continuing on another computer (`phd pull`): the agent lists `GET /api/claude/sessions?project=`,
+  downloads `…/raw`, writes it into Claude Code's project folder for the LOCAL path and sets its
+  sync offset to the file size — the two copies are then byte-identical, so the next upload from
+  that computer starts exactly where the stored copy ends.
 
 ## 6. Files — everything that was ever uploaded, in one place
 
@@ -324,7 +333,7 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `DELETE /api/files` `{ ids: [{ kind, id }], force? }` → `{ deleted, skipped: [{ id, reason }] }`. An attachment still referenced by content is skipped unless `force`. Assets and drive files go to the bin (restorable); attachments are deleted for good.
 - `PATCH /api/attachments/{id}` `{ projectId }` (file an unassigned upload under a project)
 - `POST /api/files/clean` `{ project?, olderThanDays? }` → deletes attachments that nothing references and that are older than the cut-off.
-- Workspace setting `attachmentRetentionDays` (default 30, 0 = never auto-delete): unreferenced attachments older than this are removed by housekeeping.
+- Workspace settings `attachmentRetentionDays` and `binRetentionDays` (default 30 each, 0 = never): `GET /api/files/settings` · `PUT /api/files/settings` (admin). Unreferenced attachments older than the first are removed by housekeeping; bin entries older than the second are purged.
 - `POST /api/cron/housekeeping` (bearer `PHD_CRON_SECRET`; Cloud Scheduler calls it daily) + an opportunistic once-a-day run on a request. Also expires bin entries older than the bin retention and purges their objects.
 
 ## 7. Agent endpoints (what the device agent / hooks / MCP call)
@@ -332,7 +341,9 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `POST /api/agent/resolve` `{ cwd, deviceId?, remoteUrl? }` → `{ project: { id, ref, name, framework, frappeApp } | null, via: "link" | "remote" | "path" | null }`
   (match order: the device's linked paths → the git remote → a stored root path)
 - `POST /api/agent/link` `{ deviceId, projectId, path }` → records `Device.paths[projectId] = path`
-- `GET  /api/agent/briefing?project=<id>&app=&session=&event=` → `{ project, sopHash, text, digest, feedback }`
+- `GET  /api/agent/briefing?project=<id>&app=&session=&event=` → `{ project, sopHash, sopMarkdown, text, digest, feedback }`
+  (`sopMarkdown` = the content of `.phd/SOP.md`; the agent rewrites the file when `sopHash` changes.
+  With `session`, feedback already delivered to that session is not repeated — DocStore `agentState`, expiring.)
   `text` ≤ 9 500 chars (Claude Code caps hook context at 10 000): the SOP in full, then memory,
   open cards, pending human feedback, connected projects. `digest` ≤ 900 chars: the SOP steps as
   one-liners, for re-injection on every prompt. `event` ∈ start | compact | prompt | resume.
@@ -345,6 +356,10 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
   `PATCH /api/cards/{id}` edit `{ title?, body?, tags?, kind?, priority?, app? }` or move `{ toColumnId, toPosition, note? }` ·
   `GET /api/cards/{id}` (with its briefing) · `POST /api/cards/{id}/feedback` `{ note }` · `GET /api/ref/{ref}`
 - `GET /api/projects/{id}/context?app=` — everything at once (project, sop, memory, recentLog, roadmap, boards, `openWork`, connected, git, frappeApps, rust)
+- `GET /api/resources?format=md` → the resource catalogue as one markdown digest (the server no longer writes into any skill folder).
+- `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` ·
+  `POST /api/cloud/setup` (admin) → the same after repairing what it can (bucket folders) ·
+  `POST /api/cron/setup` (bearer `PHD_CRON_SECRET`; the deploy script calls it) → 200, or 503 when a check fails.
 - `POST /api/mcp` — Streamable-HTTP MCP (JSON-RPC 2.0, stateless). `initialize`, `tools/list`, `tools/call`, `ping`.
   Unauthenticated → `401` + `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
 
