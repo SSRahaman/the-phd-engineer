@@ -98,7 +98,9 @@ test("the deploy script parses, and only sets settings the app reads", () => {
   // The container must listen where Cloud Run sends traffic, and run the traced server.
   const docker = readFileSync(path.join(root, "Dockerfile"), "utf8");
   assert.match(docker, /PORT=8080/);
-  assert.match(docker, /CMD \["node", "server\.js"\]/);
+  // the body guard is loaded before the server, so request bodies are counted from the first byte
+  assert.match(docker, /CMD \["node", "--require", "\.\/server\/bodyGuard\.cjs", "server\.js"\]/);
+  assert.match(docker, /COPY --from=build [^\n]*\/app\/server \.\/server/, "the guard file must be in the image");
   assert.match(text, /--port 8080/);
   assert.match(readFileSync(path.join(root, "next.config.ts"), "utf8"), /output: "standalone"/);
 });
