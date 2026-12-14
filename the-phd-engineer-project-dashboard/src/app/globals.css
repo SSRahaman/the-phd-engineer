@@ -822,3 +822,285 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
   /* A spinner that does not turn says nothing — it slows down instead of stopping. */
   .spinner, .spin { animation-duration: 2.4s; }
 }
+
+/* ───────────────────────────── 19. project page, editors, settings, drive ───────────────────────────── */
+
+/* Small layout helpers the screens below share. */
+.push-end { margin-left: auto; }
+.span-all { grid-column: 1 / -1; }
+.w-search { width: 240px; max-width: 100%; }
+.w-short { width: 160px; max-width: 100%; }
+.w-tiny { width: 96px; max-width: 100%; }
+.form-narrow { max-width: 560px; }
+.toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); min-width: 0; }
+.tab-panel { min-width: 0; }
+.tab-panel:focus { outline: none; }
+.scroll-x { overflow-x: auto; min-width: 0; }
+.scroll-box { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
+.title-line { display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--ink-2); }
+.note { padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunken); font-size: var(--text-sm); color: var(--ink-2); }
+.note-warn { background: var(--warn-soft); border-color: transparent; color: var(--ink); }
+
+/* Facts: a label column and a value column (repo, framework, device). One column on a phone. */
+.facts { display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, 1fr); gap: var(--s-2) var(--s-4); margin: 0; font-size: var(--text-md); }
+.facts > dt { color: var(--muted); font-size: var(--text-sm); }
+.facts > dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* Key numbers, in a row: the value, then what it counts. */
+.stats { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-6); margin: 0; }
+.stat { display: flex; flex-direction: column; min-width: 0; }
+.stat-value { font-size: var(--text-xl); font-weight: 600; line-height: 1.3; }
+.stat-label { font-size: var(--text-xs); color: var(--muted); }
+.cols-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); align-items: start; }
+/* A list on the left, what is selected on the right (docs, guide). The list goes above on a phone. */
+.two-pane { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.two-pane > * { min-width: 0; }
+/* A colour the USER chose (palette, brand, a document's text colour). */
+.color-chip { display: inline-block; flex: none; width: 16px; height: 16px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--line-strong); }
+button.color-chip { cursor: pointer; }
+.color-input { flex: none; width: 36px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
+.check-line { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--text-sm); cursor: pointer; }
+.check-line > input { accent-color: var(--ink); width: 15px; height: 15px; }
+
+/* Editors (rich text, markdown, document): one frame, a toolbar that scrolls sideways, the text. */
+.editor { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.editor-bar { display: flex; align-items: center; gap: 2px; flex: none; padding: var(--s-1); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.editor-bar::-webkit-scrollbar { display: none; }
+.editor-bar > * { flex: none; }
+.editor-bar .icon-btn[aria-pressed="true"] { background: var(--hover); color: var(--ink); }
+.editor-sep { width: 1px; height: 18px; margin: 0 var(--s-1); background: var(--line); }
+.editor-hint { padding: 0 var(--s-2); font-size: var(--text-xs); color: var(--muted); white-space: nowrap; }
+.editor-body { padding: var(--s-3) var(--s-4); min-width: 0; }
+.editor-row { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2); border-bottom: 1px solid var(--line); }
+.editor-panes { display: flex; flex: 1 1 auto; min-height: 0; }
+.editor-pane { position: relative; flex: 1 1 0%; min-width: 0; min-height: 0; }
+.editor-pane + .editor-pane { border-left: 1px solid var(--line); }
+.editor-text {
+  display: block; width: 100%; padding: var(--s-3) var(--s-4); border: 0; border-radius: 0; resize: none; outline: none;
+  background: var(--surface); color: var(--ink); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6;
+}
+.editor-preview { padding: var(--s-3) var(--s-4); overflow-y: auto; }
+.editor.is-half { height: 58vh; }
+.editor.is-full { position: fixed; inset: 0; z-index: var(--z-overlay); border: 0; border-radius: 0; }
+.editor.is-half .editor-text, .editor.is-full .editor-text, .editor.is-half .editor-preview, .editor.is-full .editor-preview { height: 100%; }
+/* Something that floats beside its trigger inside an editor (the icon picker). Placed by its owner. */
+.popover {
+  position: absolute; z-index: var(--z-menu); width: min(300px, calc(100vw - 2rem)); padding: var(--s-2);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop); animation: phd-pop .12s ease-out;
+}
+.icon-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; max-height: 220px; overflow-y: auto; margin: var(--s-2) 0; }
+.icon-cell { display: grid; place-items: center; aspect-ratio: 1; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
+.icon-cell.is-active { background: var(--hover); border-color: var(--line-strong); }
+
+/* Files shown by what they look like (assets, the Drive grid, cloud products). */
+.thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-3); }
+.thumb { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; padding: var(--s-2); text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+button.thumb, .thumb.is-clickable { cursor: pointer; }
+button.thumb:hover, .thumb.is-clickable:hover, .thumb.is-selected { border-color: var(--line-strong); }
+.thumb-img { display: grid; place-items: center; height: 84px; overflow: hidden; background: var(--sunken); border-radius: var(--radius-sm); color: var(--muted); }
+.thumb-img > img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.thumb-name { font-size: var(--text-sm); font-weight: 500; }
+.thumb-open { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--s-2); }
+.tile { align-items: center; text-align: center; gap: var(--s-2); padding: var(--s-3) var(--s-2); }
+.tile > .thumb-name { font-size: var(--text-xs); }
+.dropzone { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-4); text-align: center; border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--text-sm); }
+.dropzone.is-over { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.tag-input { width: 64px; min-height: 0; padding: 0 4px; border: 0; background: transparent; color: var(--ink); font-size: var(--text-xs); outline: none; }
+.tag-input:focus { box-shadow: 0 0 0 1px var(--line-strong); border-radius: var(--radius-sm); }
+.tag > button { display: inline-flex; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; font-size: var(--text-sm); color: var(--muted); }
+
+/* The directory map: folders as circles sized by bytes. The fills are the map's own palette. */
+.dir-map { display: block; width: 100%; height: 460px; background: var(--sunken); border-radius: var(--radius); }
+.dir-map text { pointer-events: none; fill: var(--ink); font-weight: 500; }
+.dir-map text.is-sub { fill: var(--muted); font-weight: 400; }
+.dir-map g.is-open { cursor: pointer; }
+
+/* Numbered steps (the SOP) and the activity log. */
+.step-n { flex: none; width: 28px; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); }
+.list > .row.is-top, .list > li > .row.is-top { align-items: flex-start; }
+.log-who { font-size: var(--text-sm); font-weight: 500; }
+
+/* A document note: its tabs on the left, the page in the middle. */
+.doc-layout { display: grid; grid-template-columns: minmax(120px, 168px) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.doc-rail { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.doc-rail .nav-item { white-space: normal; overflow-wrap: anywhere; text-align: left; border: 0; background: none; cursor: pointer; padding-block: var(--s-1); }
+.doc-rail .nav-item[aria-current="true"] { background: var(--hover); color: var(--ink); font-weight: 500; }
+.doc-strip { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-3); background: var(--sunken); border-radius: var(--radius); font-size: var(--text-sm); }
+.doc-strip > .input { flex: 1 1 160px; width: auto; background: var(--surface); }
+
+@media (max-width: 1024px) {
+  .cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .facts > dd { margin-bottom: var(--s-2); }
+  .cols-3, .two-pane, .doc-layout { grid-template-columns: minmax(0, 1fr); }
+  .doc-rail { flex-direction: row; flex-wrap: wrap; }
+  .thumb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .w-search, .w-short { width: 100%; }
+  .editor-panes { flex-direction: column; }
+  .editor-pane + .editor-pane { border-left: 0; border-top: 1px solid var(--line); }
+  .editor-hint { display: none; }
+  .dir-map { height: 340px; }
+  .stats { gap: var(--s-3) var(--s-5); }
+}
+
+/* ───────────────────────────── 19. files, sessions, devices, connect ───────────────────────────── */
+
+/* A filter bar above a list: the controls wrap; the search takes the room that is left. */
+.filter-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-3); min-width: 0; }
+.filter-select { width: 200px; max-width: 100%; }
+.filter-select > .phd-select { display: block; }
+.filter-search { flex: 1 1 200px; max-width: 320px; margin-left: auto; }
+/* The search of a list that has no other filter starts the bar instead of ending it. */
+.filter-search-start { margin-left: 0; }
+/* The line of numbers above a list, with at most one action at its end. */
+.summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2) var(--s-3); min-height: 32px; margin-bottom: var(--s-2); font-size: var(--text-sm); color: var(--muted); }
+.summary a { color: var(--accent); }
+.summary a:hover { text-decoration: underline; }
+
+/* A native checkbox in the ink colour. `.check-label` is a labelled one; `.row-check` is the hit area of a bare one in a row. */
+.check { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.check-label { display: inline-flex; align-items: center; gap: var(--s-2); min-height: 32px; font-size: var(--text-sm); color: var(--ink-2); cursor: pointer; user-select: none; white-space: nowrap; }
+/* >>> WHY the z-index: a row's link is stretched over the whole row (`.row-link::after`); the checkbox has to stay above it. */
+.row-check { position: relative; z-index: 1; display: grid; place-items: center; flex: none; width: 24px; height: 32px; cursor: pointer; }
+/* The first line of a selectable list: select-all, and the bulk actions while something is selected. It stays in view while the list scrolls. */
+.list-head {
+  position: sticky; top: var(--topbar-h); z-index: 2;
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3);
+  min-height: 44px; padding: var(--s-1) var(--s-4);
+  background: var(--surface); border-bottom: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0;
+  font-size: var(--text-sm); color: var(--muted);
+}
+/* A selected row stays the selection colour under the pointer (the row's own hover step would hide it). */
+.row.is-selected:has(> .row-main .row-link):hover { background: var(--accent-soft); }
+/*
+  `.list-row` (a row inside an already padded panel or dialog) in the `li > .row` form. A clickable
+  one keeps its text on the panel's edge and lets its hover block reach a little past it.
+*/
+.list > li > .row.list-row { padding: var(--s-3) 0; }
+.list > li > button.row.list-row { width: calc(100% + var(--s-4)); margin-inline: calc(var(--s-2) * -1); padding-inline: var(--s-2); border-radius: var(--radius-sm); }
+/* A button that reads as the text it holds (a row title that opens something in place). */
+.plain-btn { padding: 0; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.row-title.plain-btn { font-weight: 500; color: var(--ink); }
+
+/* A file's picture, or the icon of its type. */
+.pic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; overflow: hidden; border-radius: var(--radius-sm); background: var(--sunken); color: var(--muted); }
+.pic > img { width: 100%; height: 100%; object-fit: cover; }
+.pic-lg { width: 96px; height: 72px; border: 1px solid var(--line); }
+a.pic:hover, button.pic:hover { border-color: var(--line-strong); }
+button.pic { padding: 0; cursor: pointer; }
+.preview { display: grid; place-items: center; min-height: 160px; background: var(--sunken); border-radius: var(--radius); overflow: hidden; }
+.preview > img { max-width: 100%; max-height: 60vh; max-height: 60dvh; object-fit: contain; }
+/* A row whose main part runs to several lines: its trailing controls stay level with the title. */
+.row-top { align-items: flex-start; }
+.bullets { margin: 0; padding-left: 1.1rem; }
+.bullets > li + li { margin-top: var(--s-1); }
+/* Read-only text as it was written (a memory file). */
+.plain-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; }
+
+/* A conversation: what was asked sits on a sunken block, what was answered is plain text under it. */
+.turns { display: flex; flex-direction: column; gap: var(--s-5); list-style: none; margin: 0; padding: 0; max-width: var(--reading-max); }
+/* A turn can be jumped to ("Go to the latest turn"): it must land below the phone's top bar. */
+.turn { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); }
+.turn-head { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--text-xs); color: var(--muted); }
+.turn-who { font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
+.turn-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.turn-user > .turn-text { padding: var(--s-3) var(--s-4); background: var(--sunken); border-radius: var(--radius); }
+.turn-tools { display: flex; flex-direction: column; gap: 2px; list-style: none; margin: 0; padding: 0 0 0 var(--s-3); border-left: 2px solid var(--line); font-size: var(--text-xs); color: var(--muted); }
+.turn-tools > li { display: flex; gap: var(--s-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.star-btn[aria-pressed="true"] { color: var(--ink); }
+.star-btn[aria-pressed="true"] > svg, .is-starred { fill: currentColor; }
+
+/* A command to copy: one line that scrolls sideways inside its own box, the copy button at its end. */
+.command { display: flex; align-items: center; gap: var(--s-2); min-width: 0; padding: 2px 2px 2px var(--s-3); background: var(--sunken); border-radius: var(--radius); }
+.command > code { flex: 1 1 0%; min-width: 0; padding: var(--s-2) 0; overflow-x: auto; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-sm); scrollbar-width: thin; }
+/* Numbered blocks (the two ways to connect). */
+.steps { display: flex; flex-direction: column; gap: var(--s-4); list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.steps > li { counter-increment: step; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.steps > li > .section-title::before { content: counter(step) ". "; color: var(--muted); font-weight: 400; }
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .check { width: 18px; height: 18px; }
+  .check-label { min-height: 40px; }
+  .row-check { width: 32px; height: 40px; margin-left: -6px; }
+}
+@media (max-width: 640px) {
+  .filter-select, .filter-search { flex: 1 1 100%; width: auto; max-width: none; margin-left: 0; }
+  /* A row that starts with a checkbox and a picture keeps both, and its menu, beside the title; only the facts (`.row-facts`) drop below, under the title. */
+  .list .row:has(> .row-check) { row-gap: var(--s-1); }
+  .list .row > .row-end.row-facts { order: 9; padding-left: calc(32px + 40px + var(--s-3) * 2 - 6px); }
+}
+.icon-btn.is-danger { color: var(--danger); }
+
+/* ───────────────────────────── 20. sign-in and access ───────────────────────────── */
+
+/*
+  The pages before sign-in (/login, /setup) have no shell: one narrow column, centred while it
+  fits and starting from the top when it does not (a phone with the keyboard up).
+*/
+.auth {
+  display: flex; flex-direction: column; align-items: center;
+  min-height: 100vh; min-height: 100dvh;
+  padding: var(--s-6) var(--s-4) calc(var(--s-6) + env(safe-area-inset-bottom));
+}
+.auth-box { display: flex; flex-direction: column; gap: var(--s-4); width: 100%; max-width: 380px; margin-block: auto; }
+.auth-brand { display: flex; align-items: center; gap: var(--s-2); font-size: var(--text-md); font-weight: 600; color: var(--ink); }
+/* The two approval screens (/activate, /oauth/authorize) are pages inside the shell, one decision wide. */
+.page-focus { max-width: 520px; }
+/* "or" between a password form and the provider buttons. */
+.or-line { display: flex; align-items: center; gap: var(--s-3); font-size: var(--text-xs); color: var(--muted); }
+.or-line::before, .or-line::after { content: ""; flex: 1 1 0%; border-top: 1px solid var(--line); }
+/* The fact sheet on the approval screens is `.facts` (defined above with the device pages). */
+/* What a program will be able to do, one plain line each. */
+.perm-list { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; padding-left: 1.1rem; list-style: disc; font-size: var(--text-md); }
+.perm-list > li::marker { color: var(--line-strong); }
+/* A statement that is neither an error nor a control (this dashboard is open; a request was approved). */
+.notice { padding: var(--s-3) var(--s-4); background: var(--sunken); border-radius: var(--radius); font-size: var(--text-sm); color: var(--ink-2); }
+/* A secret shown once: mono, wraps anywhere, selected whole by one click. */
+.secret { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); background: var(--sunken); border-radius: var(--radius); }
+.secret > code { flex: 1 1 0%; min-width: 0; font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; user-select: all; }
+/* The code a terminal prints (BCDF-GHJK): typed in, then shown back to be compared. */
+.input-code { font-family: var(--font-mono); letter-spacing: .08em; }
+.device-code { font-family: var(--font-mono); font-size: var(--text-xl); font-weight: 600; letter-spacing: .08em; color: var(--ink); }
+/* A table inside a panel: it runs edge to edge like a list, its cells line up with the panel header, and it scrolls inside itself. */
+.table-card { overflow-x: auto; }
+.panel > .table-card { margin-inline: calc(var(--s-4) * -1); }
+.panel > .panel-header:first-child + .table-card { margin-top: calc(var(--s-4) * -1); }
+.panel > .table-card:last-child { margin-bottom: calc(var(--s-4) * -1); }
+.table-card .table th:first-child, .table-card .table td:first-child { padding-left: var(--s-4); }
+.table-card .table th:last-child, .table-card .table td:last-child { padding-right: var(--s-4); }
+.table td.cell-quiet { color: var(--muted); font-size: var(--text-sm); white-space: nowrap; }
+/*
+  >>> WHY: a dialog's body scrolls, so it clips a Dropdown's menu that hangs below the last field.
+  While such a menu is open in a form marked `.form-pop` the body stops clipping and the menu lies
+  over the footer. Not on a phone: there the dialog is a full-screen sheet with room below.
+*/
+@media (min-width: 641px) {
+  .dialog:has(.form-pop [aria-expanded="true"]) .overlay-body { overflow: visible; }
+}
+
+@media (max-width: 640px) {
+  .auth { padding-top: var(--s-5); }
+  .auth-box { margin-block: 0 auto; }
+  .table-card { padding-inline: var(--s-4); }
+  .table-card .table th:first-child, .table-card .table td:first-child { padding-left: 0; }
+  .table-card .table th:last-child, .table-card .table td:last-child { padding-right: 0; }
+  .table td.cell-quiet { white-space: normal; }
+  /* A fact that was not recorded is not a line. */
+  .table-card .table td:empty { display: none; }
+}
+.dir-map circle { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.25; }
+.dir-map g.is-open:hover circle, .dir-map g.is-open:focus-visible circle { stroke-width: 2.5; }
+.dir-map g:focus { outline: none; }
+/* A toggle that is on: an icon button (pin, logo) or a tag used as a filter. */
+.icon-btn[aria-pressed="true"] { background: var(--hover); color: var(--ink); }
+button.tag { cursor: pointer; }
+button.tag[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.stack-0 { display: flex; flex-direction: column; min-width: 0; }
+ul.thumb-grid, ul.tile-grid, ul.cluster, ul.stats { list-style: none; margin: 0; padding: 0; }
+fieldset.stack-sm { margin: 0; padding: 0; border: 0; min-width: 0; }
