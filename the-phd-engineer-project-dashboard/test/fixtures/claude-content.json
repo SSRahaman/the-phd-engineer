@@ -1,0 +1,900 @@
+{
+  "about": [
+    "Shared test vectors for checkContent(path, bytes, scopes) (SPEC 4.4) and the per-file size caps (2.2).",
+    "Owner: the dashboard (G1). Read by test/docsContent.test.ts; test/docsPaths.test.ts checks the file is well formed.",
+    "Each vector: rule, name, path, scopes? (replaces the top-level scopes), and the bytes as ONE of:",
+    "  content (a string, or an array of strings joined with \"\" \u2014 credential-shaped values are split so no",
+    "  scanner flags this file; every one of them is fake), contentBase64, or fill + bytes",
+    "  (content = fill.prefix + fill.repeat repeated + fill.suffix, exactly `bytes` UTF-8 bytes long).",
+    "Then ok. warnings (ok: true) and reasons (ok: false, code claude_content) are the COMPLETE list expected:",
+    "the same count, any order, and each listed text is contained in a different returned one. No warnings key = none.",
+    "Size vectors (rule 4.4.2) carry code too_large instead: compare the byte length with claudeFileMaxBytes(path).",
+    "Reason texts: the spec's exact words for binary skills, grants, name reserved, inline shell, imports and credentials;",
+    "the others (not text, name/description checks) are chosen here and are part of the contract."
+  ],
+  "scopes": [
+    {
+      "key": "frontend",
+      "path": "frontend"
+    }
+  ],
+  "reasons": {
+    "binarySkill": "binary or unsupported file in a skill",
+    "grants": "skills from the cloud cannot grant tools, hooks or a shell",
+    "reserved": "name reserved",
+    "inlineShell": "inline shell (!`\u2026`) is not allowed in cloud-kept files",
+    "importLeaves": "import leaves the project",
+    "credential": "looks like a credential (line N)",
+    "credentialWarning": "looks like a credential at line N",
+    "notText": "not valid UTF-8 text",
+    "nameMissing": "SKILL.md needs a name",
+    "nameShape": "a skill name uses only a-z, 0-9 and - (at most 64 characters, starting with a letter or digit)",
+    "nameMismatch": "the skill name must match its folder name",
+    "descriptionMissing": "SKILL.md needs a description",
+    "descriptionLong": "the description is longer than 1,024 characters"
+  },
+  "vectors": [
+    {
+      "rule": "4.4.1",
+      "name": "a text reference file in a skill",
+      "path": ".claude/skills/review/references/rules.md",
+      "content": "# Rules\n\nKeep it small.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.1",
+      "name": "a python helper in a skill",
+      "path": ".claude/skills/review/scripts/check.py",
+      "content": "print('ok')\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.1",
+      "name": "csv data in a skill",
+      "path": ".claude/skills/review/data/rules.csv",
+      "content": "id,rule\n1,keep it small\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.1",
+      "name": "upper-case extension counts as allowed",
+      "path": ".claude/skills/review/NOTES.MD",
+      "content": "# Notes\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.1",
+      "name": "a PNG inside a skill",
+      "path": ".claude/skills/review/logo.png",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "binary or unsupported file in a skill"
+      ],
+      "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    },
+    {
+      "rule": "4.4.1",
+      "name": "an unsupported extension, even as text",
+      "path": ".claude/skills/review/run.bash",
+      "content": "echo hi\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "binary or unsupported file in a skill"
+      ]
+    },
+    {
+      "rule": "4.4.1",
+      "name": "a file with no extension in a skill",
+      "path": ".claude/skills/review/Makefile",
+      "content": "all:\n\techo hi\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "binary or unsupported file in a skill"
+      ]
+    },
+    {
+      "rule": "4.4.1",
+      "name": "a NUL byte in a memory file",
+      "path": ".claude/memory/2026-12-14-x.md",
+      "content": "a\u0000b\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "not valid UTF-8 text"
+      ]
+    },
+    {
+      "rule": "4.4.1",
+      "name": "invalid UTF-8 in CLAUDE.md",
+      "path": ".claude/CLAUDE.md",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "not valid UTF-8 text"
+      ],
+      "contentBase64": "IyBOb3Rlcwr/"
+    },
+    {
+      "rule": "4.4.2",
+      "name": "SKILL.md at exactly 128,000 bytes",
+      "path": ".claude/skills/x/SKILL.md",
+      "fill": {
+        "prefix": "---\nname: x\ndescription: d\n---\n",
+        "repeat": "a",
+        "suffix": "\n"
+      },
+      "bytes": 128000,
+      "ok": true
+    },
+    {
+      "rule": "4.4.2",
+      "name": "SKILL.md one byte over",
+      "path": ".claude/skills/x/SKILL.md",
+      "fill": {
+        "prefix": "---\nname: x\ndescription: d\n---\n",
+        "repeat": "a",
+        "suffix": "\n"
+      },
+      "bytes": 128001,
+      "ok": false,
+      "code": "too_large"
+    },
+    {
+      "rule": "4.4.2",
+      "name": "CLAUDE.md at exactly 256,000 bytes",
+      "path": ".claude/CLAUDE.md",
+      "fill": {
+        "prefix": "# Notes\n",
+        "repeat": "a",
+        "suffix": "\n"
+      },
+      "bytes": 256000,
+      "ok": true
+    },
+    {
+      "rule": "4.4.2",
+      "name": "CLAUDE.md one byte over",
+      "path": ".claude/CLAUDE.md",
+      "fill": {
+        "prefix": "# Notes\n",
+        "repeat": "a",
+        "suffix": "\n"
+      },
+      "bytes": 256001,
+      "ok": false,
+      "code": "too_large"
+    },
+    {
+      "rule": "4.4.2",
+      "name": "a memory file one byte over",
+      "path": "frontend/.claude/memory/2026-12-14-big.md",
+      "fill": {
+        "prefix": "",
+        "repeat": "a",
+        "suffix": ""
+      },
+      "bytes": 256001,
+      "ok": false,
+      "code": "too_large"
+    },
+    {
+      "rule": "4.4.2",
+      "name": "a skill reference at 256,000 bytes (only SKILL.md has the smaller cap)",
+      "path": ".claude/skills/x/references/big.md",
+      "fill": {
+        "prefix": "",
+        "repeat": "a",
+        "suffix": ""
+      },
+      "bytes": 256000,
+      "ok": true
+    },
+    {
+      "rule": "4.4.3",
+      "name": "a minimal valid skill",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: Checks a change before it is merged.\n---\n# review\n\nBody.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.3",
+      "name": "other keys are fine (license, version, model)",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: Checks a change before it is merged.\nlicense: MIT\nversion: 1.0.0\nmodel: sonnet\n---\n# review\n\nBody.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.3",
+      "name": "Windows line endings",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\r\nname: review\r\ndescription: Checks a change.\r\n---\r\n# review\r\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.3",
+      "name": "a part's skill",
+      "path": "frontend/.claude/skills/ui-check/SKILL.md",
+      "content": "---\nname: ui-check\ndescription: Checks a change before it is merged.\n---\n# ui-check\n\nBody.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.3",
+      "name": "a description of exactly 1,024 characters",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n---\n# review\n\nBody.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.3",
+      "name": "a description of 1,025 characters",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n---\n# review\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "the description is longer than 1,024 characters"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "allowed-tools is refused",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: Checks a change before it is merged.\nallowed-tools: Bash(*)\n---\n# review\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "skills from the cloud cannot grant tools, hooks or a shell"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "hooks is refused",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: Checks a change before it is merged.\nhooks:\n  PreToolUse:\n    - command: echo hi\n---\n# review\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "skills from the cloud cannot grant tools, hooks or a shell"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "shell is refused",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: Checks a change before it is merged.\nshell: bash\n---\n# review\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "skills from the cloud cannot grant tools, hooks or a shell"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "a quoted key is the same key to a YAML parser",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: Checks a change before it is merged.\n\"allowed-tools\": Bash\n---\n# review\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "skills from the cloud cannot grant tools, hooks or a shell"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "a different case of the key is refused too",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: Checks a change before it is merged.\nAllowed-Tools: Bash\n---\n# review\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "skills from the cloud cannot grant tools, hooks or a shell"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "front matter written as one flow mapping",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\n{name: review, description: Checks., allowed-tools: Bash}\n---\n# review\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "skills from the cloud cannot grant tools, hooks or a shell",
+        "SKILL.md needs a name",
+        "SKILL.md needs a description"
+      ],
+      "note": "keys are read from key: lines at column 0, so name and description are missing too"
+    },
+    {
+      "rule": "4.4.3",
+      "name": "no front matter at all",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "# review\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "SKILL.md needs a name",
+        "SKILL.md needs a description"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "front matter never closed",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\ndescription: Checks.\n# review\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "SKILL.md needs a name",
+        "SKILL.md needs a description"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "no name",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\ndescription: Checks.\n---\n# review\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "SKILL.md needs a name"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "no description",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: review\n---\n# review\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "SKILL.md needs a description"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "the name differs from the folder",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": "---\nname: reviewer\ndescription: Checks a change before it is merged.\n---\n# reviewer\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "the skill name must match its folder name"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "an upper-case name (the folder matches only case-insensitively)",
+      "path": ".claude/skills/Review/SKILL.md",
+      "content": "---\nname: Review\ndescription: Checks a change before it is merged.\n---\n# Review\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "a skill name uses only a-z, 0-9 and - (at most 64 characters, starting with a letter or digit)"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "the-phd-engineer is reserved",
+      "path": ".claude/skills/the-phd-engineer/SKILL.md",
+      "content": "---\nname: the-phd-engineer\ndescription: Checks a change before it is merged.\n---\n# the-phd-engineer\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "name reserved"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "the-phd-engineer-cloud is reserved in a part",
+      "path": "frontend/.claude/skills/the-phd-engineer-cloud/SKILL.md",
+      "content": "---\nname: the-phd-engineer-cloud\ndescription: Checks a change before it is merged.\n---\n# the-phd-engineer-cloud\n\nBody.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "name reserved"
+      ]
+    },
+    {
+      "rule": "4.4.3",
+      "name": "the dashboard's own generated skill passes (users cannot write it: 409 generated)",
+      "path": ".claude/skills/the-phd-engineer-cloud/SKILL.md",
+      "content": "---\nname: the-phd-engineer-cloud\ndescription: This repository is managed by The PhD Engineer dashboard.\nversion: 0.3.0\n---\n# the-phd-engineer-cloud\n\nBody.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.4",
+      "name": "inline shell in CLAUDE.md",
+      "path": ".claude/CLAUDE.md",
+      "content": "# Notes\n\nRun !`git status` first.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "inline shell (!`\u2026`) is not allowed in cloud-kept files"
+      ]
+    },
+    {
+      "rule": "4.4.4",
+      "name": "inline shell at the start of a line",
+      "path": ".claude/memory/2026-12-14-x.md",
+      "content": "!`ls -la`\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "inline shell (!`\u2026`) is not allowed in cloud-kept files"
+      ]
+    },
+    {
+      "rule": "4.4.4",
+      "name": "inline shell in a skill reference",
+      "path": ".claude/skills/review/references/a.md",
+      "content": "Then !`date`.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "inline shell (!`\u2026`) is not allowed in cloud-kept files"
+      ]
+    },
+    {
+      "rule": "4.4.4",
+      "name": "inline shell inside a code span still runs (only fences protect)",
+      "path": ".claude/CLAUDE.md",
+      "content": "Use `x` and !`date` here.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "inline shell (!`\u2026`) is not allowed in cloud-kept files"
+      ]
+    },
+    {
+      "rule": "4.4.4",
+      "name": "an unclosed fence does not protect (fail closed)",
+      "path": ".claude/CLAUDE.md",
+      "content": "# Notes\n\n```\n!`ls`\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "inline shell (!`\u2026`) is not allowed in cloud-kept files"
+      ]
+    },
+    {
+      "rule": "4.4.4",
+      "name": "inside a ``` fence",
+      "path": ".claude/CLAUDE.md",
+      "content": "# Notes\n\n```bash\n!`ls`\n```\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.4",
+      "name": "inside a ~~~ fence",
+      "path": ".claude/CLAUDE.md",
+      "content": "# Notes\n\n~~~\n!`ls`\n~~~\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.4",
+      "name": "an escaped bang",
+      "path": ".claude/CLAUDE.md",
+      "content": "Write \\!`cmd` to show the syntax.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.4",
+      "name": "a bang and a code span apart",
+      "path": ".claude/CLAUDE.md",
+      "content": "Done! `npm test` passes.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.4",
+      "name": "not .md: a script inside a skill is not scanned",
+      "path": ".claude/skills/review/scripts/run.py",
+      "content": "print('!`ls`')\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.5",
+      "name": "the root block's own imports",
+      "path": ".claude/CLAUDE.md",
+      "content": "@../.phd/SOP.md\n@memory/MEMORY.md\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.5",
+      "name": "a part block's own imports",
+      "path": "frontend/.claude/CLAUDE.md",
+      "content": "@../.phd/SOP.md\n@memory/MEMORY.md\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.5",
+      "name": "a part importing the root CLAUDE.md",
+      "path": "frontend/.claude/CLAUDE.md",
+      "content": "See @../../.claude/CLAUDE.md\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.5",
+      "name": "a memory file importing the root README",
+      "path": ".claude/memory/2026-12-14-x.md",
+      "content": "@../../README.md\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.5",
+      "name": "an e-mail address is not an import",
+      "path": ".claude/CLAUDE.md",
+      "content": "Write to ops@example.com.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.5",
+      "name": "inside a code span",
+      "path": ".claude/CLAUDE.md",
+      "content": "Never write `@../../../etc/passwd`.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.5",
+      "name": "inside a fence",
+      "path": ".claude/CLAUDE.md",
+      "content": "```\n@/etc/passwd\n```\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.5",
+      "name": "climbing out of the docs root",
+      "path": ".claude/CLAUDE.md",
+      "content": "@../../etc/passwd\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "import leaves the project"
+      ]
+    },
+    {
+      "rule": "4.4.5",
+      "name": "an absolute path",
+      "path": ".claude/CLAUDE.md",
+      "content": "@/etc/passwd\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "import leaves the project"
+      ]
+    },
+    {
+      "rule": "4.4.5",
+      "name": "a home path",
+      "path": ".claude/CLAUDE.md",
+      "content": "Read @~/.ssh/config first.\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "import leaves the project"
+      ]
+    },
+    {
+      "rule": "4.4.5",
+      "name": "a backslash",
+      "path": ".claude/CLAUDE.md",
+      "content": "@..\\secrets.txt\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "import leaves the project"
+      ]
+    },
+    {
+      "rule": "4.4.5",
+      "name": "a Windows drive path is absolute too",
+      "path": ".claude/CLAUDE.md",
+      "content": "@C:/Windows/win.ini\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "import leaves the project"
+      ]
+    },
+    {
+      "rule": "4.4.5",
+      "name": "into .phd/ other than a scope's SOP.md",
+      "path": ".claude/CLAUDE.md",
+      "content": "@../.phd/state/auth.json\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "import leaves the project"
+      ]
+    },
+    {
+      "rule": "4.4.5",
+      "name": "the SOP.md of a folder that is not a scope",
+      "path": ".claude/CLAUDE.md",
+      "content": "@../docs/x/.phd/SOP.md\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "import leaves the project"
+      ]
+    },
+    {
+      "rule": "4.4.5",
+      "name": "a memory file climbing out",
+      "path": "frontend/.claude/memory/2026-12-14-x.md",
+      "content": "@../../../../outside.md\n",
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "import leaves the project"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "AWS access key id",
+      "path": ".claude/CLAUDE.md",
+      "content": [
+        "# Notes\n\nkey = ",
+        "AK",
+        "IA",
+        "FAKEFAKEFAKEFAKE",
+        "\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 3)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "GitHub classic token",
+      "path": ".claude/CLAUDE.md",
+      "content": [
+        "# Notes\n\nkey = ",
+        "gh",
+        "p_",
+        "FAKEfakeFAKEfakeFAKEfakeFAKEfake0000",
+        "\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 3)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "GitHub fine-grained token",
+      "path": ".claude/CLAUDE.md",
+      "content": [
+        "# Notes\n\nkey = ",
+        "github",
+        "_pat_",
+        "FAKE_fake_FAKE_fake_FAKE_fake_FAKE_fake_FAKE_fake_",
+        "\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 3)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "Slack token",
+      "path": ".claude/CLAUDE.md",
+      "content": [
+        "# Notes\n\nkey = ",
+        "xo",
+        "xb-",
+        "FAKE-fake-0000",
+        "\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 3)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "Anthropic key",
+      "path": ".claude/CLAUDE.md",
+      "content": [
+        "# Notes\n\nkey = ",
+        "sk",
+        "-ant-",
+        "FAKE-fake-FAKE-fake-0000",
+        "\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 3)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "sk- key",
+      "path": ".claude/CLAUDE.md",
+      "content": [
+        "# Notes\n\nkey = ",
+        "sk",
+        "-",
+        "FAKEfakeFAKEfakeFAKEfakeFAKEfake",
+        "\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 3)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "Google API key",
+      "path": ".claude/CLAUDE.md",
+      "content": [
+        "# Notes\n\nkey = ",
+        "AI",
+        "za",
+        "FAKE_fake-FAKE_fake-FAKE_fake-FAKE0",
+        "\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 3)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "a private key block",
+      "path": ".claude/memory/2026-12-14-x.md",
+      "content": [
+        "line one\n",
+        "-----BEGIN ",
+        "RSA PRIVATE",
+        " KEY-----",
+        "\nMIIFAKEFAKEFAKE\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 2)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "an OpenSSH private key block",
+      "path": ".claude/skills/review/references/a.md",
+      "content": [
+        "-----BEGIN ",
+        "OPENSSH PRIVATE",
+        " KEY-----",
+        "\nFAKEFAKEFAKE\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 1)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "this dashboard's own API token",
+      "path": ".claude/CLAUDE.md",
+      "content": [
+        "# Notes\n\nkey = ",
+        "ph",
+        "d_",
+        "0123456789abcdef0123456789abcdef0123456789abcdef",
+        "\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 3)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "this dashboard's device token",
+      "path": ".claude/skills/review/scripts/run.sh",
+      "content": [
+        "#!/bin/sh\nTOKEN=",
+        "ph",
+        "d_dev_",
+        "0123456789abcdef0123456789abcdef0123456789abcdef",
+        "\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 2)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "a credential in SKILL.md front matter",
+      "path": ".claude/skills/review/SKILL.md",
+      "content": [
+        "---\nname: review\ndescription: Checks.\ntoken: ",
+        "gh",
+        "p_",
+        "FAKEfakeFAKEfakeFAKEfakeFAKEfake0000",
+        "\n---\n# review\n"
+      ],
+      "ok": false,
+      "code": "claude_content",
+      "reasons": [
+        "looks like a credential (line 4)"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "phd tool names are not tokens",
+      "path": ".claude/CLAUDE.md",
+      "content": "Use phd_set_feature_docs, phd_list_cheatsheets and phd_list_cheatsheets_for_everything_here.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.6",
+      "name": "a short sk- word is not a key",
+      "path": ".claude/CLAUDE.md",
+      "content": "The sk-learn and sk-ant-short notes.\n",
+      "ok": true
+    },
+    {
+      "rule": "4.4.6",
+      "name": "outside .claude a credential is only a warning",
+      "path": "docs/dev/setup.md",
+      "content": [
+        "# Notes\n\nkey = ",
+        "AK",
+        "IA",
+        "FAKEFAKEFAKEFAKE",
+        "\n"
+      ],
+      "ok": true,
+      "warnings": [
+        "looks like a credential at line 3"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "outside .claude, a private key block warns",
+      "path": "frontend/docs/keys.md",
+      "content": [
+        "# Keys\n",
+        "-----BEGIN ",
+        "RSA PRIVATE",
+        " KEY-----",
+        "\nFAKEFAKEFAKE\n"
+      ],
+      "ok": true,
+      "warnings": [
+        "looks like a credential at line 2"
+      ]
+    },
+    {
+      "rule": "4.4.6",
+      "name": "a conflict copy of a .claude file is outside the managed shapes: a warning",
+      "path": "_conflicts/.claude/CLAUDE.md.laptop-20261214093000",
+      "content": [
+        "# Notes\n\nkey = ",
+        "gh",
+        "p_",
+        "FAKEfakeFAKEfakeFAKEfakeFAKEfake0000",
+        "\n"
+      ],
+      "ok": true,
+      "warnings": [
+        "looks like a credential at line 3"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1313 @@
+{
+  "about": [
+    "Shared test vectors for the docs path rules (SPEC 2.3) and the .claude shapes (2.3 rule 6, 4.1).",
+    "Owner: the dashboard (G1). Read by test/docsPaths.test.ts and by the agent's test/claudeSync.test.mjs.",
+    "Each vector: in (any JSON value), folder? (the path names a folder), read? (clean WITHOUT scopes: rule 6 is skipped),",
+    "scopes? (replaces the top-level scopes for this vector), rule (which step it covers), note?, ok,",
+    "then path + pathKey when ok, or code (bad_path | reserved | claude_path) when not.",
+    "Vectors may also state scope (string, \"\" = root, or null), managed, generated, protected: the answers of",
+    "scopeOf, isManagedClaudePath (kind = folder ? folder : file), isGenerated and isProtected for that path.",
+    "rule \"3x\" is hardening beyond the spec's list (invisible and format characters); the agent may skip it.",
+    "The root scope is always a scope; scopes lists the parts. A part with readOnly: true has no .claude."
+  ],
+  "scopes": [
+    {
+      "key": "frontend",
+      "path": "frontend"
+    },
+    {
+      "key": "backend",
+      "path": "backend"
+    },
+    {
+      "key": "web",
+      "path": "apps/web"
+    },
+    {
+      "key": "ui",
+      "path": "apps/web/packages/ui"
+    },
+    {
+      "key": "frappe",
+      "path": "apps/frappe",
+      "readOnly": true
+    }
+  ],
+  "sameKey": [
+    [
+      "Docs/Guide.md",
+      "docs/GUIDE.md"
+    ],
+    [
+      "docs/cafe\u0301.md",
+      "DOCS/CAF\u00c9.md"
+    ],
+    [
+      ".claude/CLAUDE.md",
+      ".CLAUDE/claude.md"
+    ],
+    [
+      "\u212a.md",
+      "k.md"
+    ]
+  ],
+  "differentKey": [
+    [
+      "docs/\u0130.md",
+      "docs/i.md"
+    ],
+    [
+      "docs/\u0131.md",
+      "docs/i.md"
+    ],
+    [
+      "docs/stra\u00dfe.md",
+      "docs/strasse.md"
+    ]
+  ],
+  "vectors": [
+    {
+      "rule": "1",
+      "in": "docs/a.md",
+      "ok": true,
+      "path": "docs/a.md",
+      "pathKey": "docs/a.md",
+      "note": "the plain case"
+    },
+    {
+      "rule": "1",
+      "in": "Docs/Guide.MD",
+      "ok": true,
+      "path": "Docs/Guide.MD",
+      "pathKey": "docs/guide.md",
+      "note": "case is kept in path, folded in pathKey"
+    },
+    {
+      "rule": "1",
+      "in": 42,
+      "ok": false,
+      "code": "bad_path",
+      "note": "not a string"
+    },
+    {
+      "rule": "1",
+      "in": null,
+      "ok": false,
+      "code": "bad_path",
+      "note": "not a string"
+    },
+    {
+      "rule": "1",
+      "in": " docs/a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "leading space: never trimmed"
+    },
+    {
+      "rule": "1",
+      "in": "docs/a.md ",
+      "ok": false,
+      "code": "bad_path",
+      "note": "trailing space"
+    },
+    {
+      "rule": "1",
+      "in": "docs/a.md\n",
+      "ok": false,
+      "code": "bad_path",
+      "note": "trailing line break"
+    },
+    {
+      "rule": "1",
+      "in": "\u00a0docs/a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "leading no-break space"
+    },
+    {
+      "rule": "nfc",
+      "in": "docs/cafe\u0301.md",
+      "ok": true,
+      "path": "docs/caf\u00e9.md",
+      "pathKey": "docs/caf\u00e9.md",
+      "note": "NFD input is stored NFC"
+    },
+    {
+      "rule": "nfc",
+      "in": "docs/caf\u00e9.md",
+      "ok": true,
+      "path": "docs/caf\u00e9.md",
+      "pathKey": "docs/caf\u00e9.md",
+      "note": "NFC input is unchanged"
+    },
+    {
+      "rule": "nfc",
+      "in": "Docs/CAFE\u0301.MD",
+      "ok": true,
+      "path": "Docs/CAF\u00c9.MD",
+      "pathKey": "docs/caf\u00e9.md",
+      "note": "NFD + upper case: same key as the NFC lower-case name"
+    },
+    {
+      "rule": "nfc",
+      "in": "\u212a.md",
+      "ok": true,
+      "path": "K.md",
+      "pathKey": "k.md",
+      "note": "KELVIN SIGN is a singleton: NFC makes it K"
+    },
+    {
+      "rule": "nfc",
+      "in": "docs/\u1112\u1161\u11ab.md",
+      "ok": true,
+      "path": "docs/\ud55c.md",
+      "pathKey": "docs/\ud55c.md",
+      "note": "Hangul jamo compose to one syllable"
+    },
+    {
+      "rule": "turkish",
+      "in": "Docs/\u0130stanbul.md",
+      "ok": true,
+      "path": "Docs/\u0130stanbul.md",
+      "pathKey": "docs/i\u0307stanbul.md",
+      "note": "capital I with dot lower-cases to i + U+0307, locale-free"
+    },
+    {
+      "rule": "turkish",
+      "in": "docs/\u0131.md",
+      "ok": true,
+      "path": "docs/\u0131.md",
+      "pathKey": "docs/\u0131.md",
+      "note": "dotless i is already lower case"
+    },
+    {
+      "rule": "turkish",
+      "in": "docs/I.md",
+      "ok": true,
+      "path": "docs/I.md",
+      "pathKey": "docs/i.md",
+      "note": "plain I folds to plain i (not dotless)"
+    },
+    {
+      "rule": "2",
+      "in": "docs\\a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "backslash: use /"
+    },
+    {
+      "rule": "2",
+      "in": "/docs/a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "leading /"
+    },
+    {
+      "rule": "2",
+      "in": "~/notes.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "leading ~"
+    },
+    {
+      "rule": "2",
+      "in": "~notes.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "leading ~ without a slash"
+    },
+    {
+      "rule": "2",
+      "in": "docs/~draft.md",
+      "ok": true,
+      "path": "docs/~draft.md",
+      "pathKey": "docs/~draft.md",
+      "note": "~ inside a name is fine"
+    },
+    {
+      "rule": "2",
+      "in": "docs//a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "//"
+    },
+    {
+      "rule": "2",
+      "in": "docs/",
+      "ok": false,
+      "code": "bad_path",
+      "note": "trailing / on a file"
+    },
+    {
+      "rule": "2",
+      "in": "docs/",
+      "ok": true,
+      "path": "docs",
+      "pathKey": "docs",
+      "folder": true,
+      "note": "a folder may end with one /"
+    },
+    {
+      "rule": "2",
+      "in": "docs//",
+      "ok": false,
+      "code": "bad_path",
+      "folder": true,
+      "note": "// even on a folder"
+    },
+    {
+      "rule": "2",
+      "in": "docs/dev",
+      "ok": true,
+      "path": "docs/dev",
+      "pathKey": "docs/dev",
+      "folder": true
+    },
+    {
+      "rule": "2",
+      "in": "docs/./a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": ". segment"
+    },
+    {
+      "rule": "2",
+      "in": "docs/../a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": ".. segment"
+    },
+    {
+      "rule": "2",
+      "in": ".",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "2",
+      "in": "..",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "2",
+      "in": "..",
+      "ok": false,
+      "code": "bad_path",
+      "folder": true
+    },
+    {
+      "rule": "2",
+      "in": "",
+      "ok": false,
+      "code": "bad_path",
+      "note": "empty"
+    },
+    {
+      "rule": "2",
+      "in": "",
+      "ok": false,
+      "code": "bad_path",
+      "folder": true,
+      "note": "empty folder path (the root is not a path)"
+    },
+    {
+      "rule": "2",
+      "in": "/",
+      "ok": false,
+      "code": "bad_path",
+      "folder": true
+    },
+    {
+      "rule": "2",
+      "in": "docs/..a.md",
+      "ok": true,
+      "path": "docs/..a.md",
+      "pathKey": "docs/..a.md",
+      "note": "only exactly . and .. are dot segments"
+    },
+    {
+      "rule": "2",
+      "in": ".hidden/.notes.md",
+      "ok": true,
+      "path": ".hidden/.notes.md",
+      "pathKey": ".hidden/.notes.md",
+      "note": "dot-files are ordinary names"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a\u0000.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "NUL"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a\u001f.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "U+001F"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a\u007f.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "DEL"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a\tb.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "tab"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a\nb.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "line break inside"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a<b.md",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a>b.md",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a:b.md",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a\"b.md",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a|b.md",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a?b.md",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a*b.md",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "3",
+      "in": "docs/a.",
+      "ok": false,
+      "code": "bad_path",
+      "note": "trailing dot"
+    },
+    {
+      "rule": "3",
+      "in": "docs./a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "trailing dot on a folder segment"
+    },
+    {
+      "rule": "3",
+      "in": "docs /a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "trailing space on a folder segment"
+    },
+    {
+      "rule": "3",
+      "in": "docs/...",
+      "ok": false,
+      "code": "bad_path",
+      "note": "... ends with a dot"
+    },
+    {
+      "rule": "3",
+      "in": "docs/ a.md",
+      "ok": true,
+      "path": "docs/ a.md",
+      "pathKey": "docs/ a.md",
+      "note": "a leading space inside the path is allowed"
+    },
+    {
+      "rule": "3",
+      "in": "CON",
+      "ok": false,
+      "code": "bad_path",
+      "note": "Windows device name"
+    },
+    {
+      "rule": "3",
+      "in": "docs/con.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "device name with an extension"
+    },
+    {
+      "rule": "3",
+      "in": "docs/Aux.tar.gz",
+      "ok": false,
+      "code": "bad_path",
+      "note": "any case, any extension"
+    },
+    {
+      "rule": "3",
+      "in": "docs/com1",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "3",
+      "in": "docs/LPT9.txt",
+      "ok": false,
+      "code": "bad_path"
+    },
+    {
+      "rule": "3",
+      "in": "nul/a.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "device name as a folder"
+    },
+    {
+      "rule": "3",
+      "in": "docs/com0.md",
+      "ok": true,
+      "path": "docs/com0.md",
+      "pathKey": "docs/com0.md",
+      "note": "COM0 is not in the list"
+    },
+    {
+      "rule": "3",
+      "in": "docs/console.md",
+      "ok": true,
+      "path": "docs/console.md",
+      "pathKey": "docs/console.md",
+      "note": "only the exact device names"
+    },
+    {
+      "rule": "3",
+      "in": "docs/lpt10.md",
+      "ok": true,
+      "path": "docs/lpt10.md",
+      "pathKey": "docs/lpt10.md"
+    },
+    {
+      "rule": "3",
+      "in": "docs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md",
+      "ok": true,
+      "path": "docs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md",
+      "pathKey": "docs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md",
+      "note": "a 120-character name"
+    },
+    {
+      "rule": "3",
+      "in": "docs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "a 121-character name"
+    },
+    {
+      "rule": "3",
+      "in": "docs/\u65e5\u672c\u8a9e.md",
+      "ok": true,
+      "path": "docs/\u65e5\u672c\u8a9e.md",
+      "pathKey": "docs/\u65e5\u672c\u8a9e.md",
+      "note": "non-Latin names are fine"
+    },
+    {
+      "rule": "3",
+      "in": "docs/R\u00e9sum\u00e9 Guide.md",
+      "ok": true,
+      "path": "docs/R\u00e9sum\u00e9 Guide.md",
+      "pathKey": "docs/r\u00e9sum\u00e9 guide.md",
+      "note": "spaces inside a name are fine"
+    },
+    {
+      "rule": "3",
+      "in": "docs/launch-\ud83d\ude80.md",
+      "ok": true,
+      "path": "docs/launch-\ud83d\ude80.md",
+      "pathKey": "docs/launch-\ud83d\ude80.md",
+      "note": "an emoji without a joiner is fine"
+    },
+    {
+      "rule": "3x",
+      "in": "docs/a\u200bb.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "zero-width space"
+    },
+    {
+      "rule": "3x",
+      "in": ".g\u200cit/config",
+      "ok": false,
+      "code": "bad_path",
+      "note": "ZWNJ: on an HFS+ disk this name IS .git"
+    },
+    {
+      "rule": "3x",
+      "in": "docs/\u202egnp.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "right-to-left override (spoofs the extension)"
+    },
+    {
+      "rule": "3x",
+      "in": "docs/a\u00adb.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "soft hyphen"
+    },
+    {
+      "rule": "3x",
+      "in": "docs/\ufeffa.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "byte-order mark"
+    },
+    {
+      "rule": "3x",
+      "in": "docs/a\u0085b.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "NEL, a C1 control"
+    },
+    {
+      "rule": "3x",
+      "in": "docs/a\u2028b.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "line separator would split tool output"
+    },
+    {
+      "rule": "3x",
+      "in": "docs/a\udb40\udc41.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "a tag character (hidden text for a model)"
+    },
+    {
+      "rule": "3x",
+      "in": "docs/\ud800.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "a lone surrogate is not text"
+    },
+    {
+      "rule": "4",
+      "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaa",
+      "ok": true,
+      "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaa",
+      "pathKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaa",
+      "note": "exactly 512 characters"
+    },
+    {
+      "rule": "4",
+      "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaa",
+      "ok": false,
+      "code": "bad_path",
+      "note": "513 characters"
+    },
+    {
+      "rule": "4",
+      "in": "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p.md",
+      "ok": true,
+      "path": "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p.md",
+      "pathKey": "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p.md",
+      "note": "exactly 16 segments"
+    },
+    {
+      "rule": "4",
+      "in": "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "17 segments"
+    },
+    {
+      "rule": "5",
+      "in": ".git/config",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": "docs/.git/HEAD",
+      "ok": false,
+      "code": "reserved",
+      "note": "anywhere, not only at the top"
+    },
+    {
+      "rule": "5",
+      "in": ".GIT/config",
+      "ok": false,
+      "code": "reserved",
+      "note": "any case (a case-insensitive disk would make it .git)"
+    },
+    {
+      "rule": "5",
+      "in": ".git",
+      "ok": false,
+      "code": "reserved",
+      "folder": true
+    },
+    {
+      "rule": "5",
+      "in": ".phd/SOP.md",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": "frontend/.phd/SOP.md",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": "node_modules/x/README.md",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": "docs/Node_Modules/a.md",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": ".phd.json",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": "frontend/.mcp.json",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": ".env",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": ".env.local",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": "backend/.ENV.production",
+      "ok": false,
+      "code": "reserved"
+    },
+    {
+      "rule": "5",
+      "in": ".env/notes.md",
+      "ok": false,
+      "code": "reserved",
+      "note": "a folder named .env"
+    },
+    {
+      "rule": "5",
+      "in": ".envrc",
+      "ok": true,
+      "path": ".envrc",
+      "pathKey": ".envrc",
+      "note": ".env.* needs the dot"
+    },
+    {
+      "rule": "5",
+      "in": "docs/env.md",
+      "ok": true,
+      "path": "docs/env.md",
+      "pathKey": "docs/env.md"
+    },
+    {
+      "rule": "5",
+      "in": ".gitignore",
+      "ok": true,
+      "path": ".gitignore",
+      "pathKey": ".gitignore",
+      "note": "only the exact name .git"
+    },
+    {
+      "rule": "5",
+      "in": ".github/workflows/ci.yml",
+      "ok": true,
+      "path": ".github/workflows/ci.yml",
+      "pathKey": ".github/workflows/ci.yml"
+    },
+    {
+      "rule": "5",
+      "in": "docs/.phd.json.md",
+      "ok": true,
+      "path": "docs/.phd.json.md",
+      "pathKey": "docs/.phd.json.md"
+    },
+    {
+      "rule": "order",
+      "in": ".git/a\\b.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "rule 2 runs before rule 5"
+    },
+    {
+      "rule": "order",
+      "in": ".git/con",
+      "ok": false,
+      "code": "bad_path",
+      "note": "rule 3 runs before rule 5"
+    },
+    {
+      "rule": "order",
+      "in": ".claude/.env",
+      "ok": false,
+      "code": "reserved",
+      "note": "rule 5 runs before rule 6"
+    },
+    {
+      "rule": "order",
+      "in": ".claude/node_modules/x.md",
+      "ok": false,
+      "code": "reserved",
+      "note": "rule 5 runs before rule 6"
+    },
+    {
+      "rule": "order",
+      "in": ".claude/skills/x/a\\b.md",
+      "ok": false,
+      "code": "bad_path",
+      "note": "rule 2 runs before rule 6"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/CLAUDE.md",
+      "ok": true,
+      "path": ".claude/CLAUDE.md",
+      "pathKey": ".claude/claude.md",
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": ".claude/claude.md",
+      "ok": true,
+      "path": ".claude/claude.md",
+      "pathKey": ".claude/claude.md",
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": true,
+      "note": "case-insensitive; the same key as .claude/CLAUDE.md (a second one is 409 exists)"
+    },
+    {
+      "rule": "6",
+      "in": ".Claude/Memory/2026-12-14-deploy.md",
+      "ok": true,
+      "path": ".Claude/Memory/2026-12-14-deploy.md",
+      "pathKey": ".claude/memory/2026-12-14-deploy.md",
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": false
+    },
+    {
+      "rule": "6",
+      "in": ".claude/memory/MEMORY.md",
+      "ok": true,
+      "path": ".claude/memory/MEMORY.md",
+      "pathKey": ".claude/memory/memory.md",
+      "scope": "",
+      "managed": true,
+      "generated": true,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": "frontend/.claude/memory/memory.md",
+      "ok": true,
+      "path": "frontend/.claude/memory/memory.md",
+      "pathKey": "frontend/.claude/memory/memory.md",
+      "scope": "frontend",
+      "managed": true,
+      "generated": true,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/review/SKILL.md",
+      "ok": true,
+      "path": ".claude/skills/review/SKILL.md",
+      "pathKey": ".claude/skills/review/skill.md",
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": false
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/review/references/checklist.md",
+      "ok": true,
+      "path": ".claude/skills/review/references/checklist.md",
+      "pathKey": ".claude/skills/review/references/checklist.md",
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": false
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/saaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/SKILL.md",
+      "ok": true,
+      "path": ".claude/skills/saaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/SKILL.md",
+      "pathKey": ".claude/skills/saaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/skill.md",
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": false,
+      "note": "a 64-character skill name"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/the-phd-engineer-cloud/SKILL.md",
+      "ok": true,
+      "path": ".claude/skills/the-phd-engineer-cloud/SKILL.md",
+      "pathKey": ".claude/skills/the-phd-engineer-cloud/skill.md",
+      "scope": "",
+      "managed": true,
+      "generated": true,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": "frontend/.claude/skills/the-phd-engineer-cloud/SKILL.md",
+      "ok": true,
+      "path": "frontend/.claude/skills/the-phd-engineer-cloud/SKILL.md",
+      "pathKey": "frontend/.claude/skills/the-phd-engineer-cloud/skill.md",
+      "scope": "frontend",
+      "managed": true,
+      "generated": false,
+      "protected": false,
+      "note": "only the root's copy is generated; a user SKILL.md with this name fails the content check (name reserved)"
+    },
+    {
+      "rule": "6",
+      "in": "frontend/.claude/CLAUDE.md",
+      "ok": true,
+      "path": "frontend/.claude/CLAUDE.md",
+      "pathKey": "frontend/.claude/claude.md",
+      "scope": "frontend",
+      "managed": true,
+      "generated": false,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": "Backend/.claude/CLAUDE.md",
+      "ok": true,
+      "path": "Backend/.claude/CLAUDE.md",
+      "pathKey": "backend/.claude/claude.md",
+      "scope": "backend",
+      "managed": true,
+      "generated": false,
+      "protected": true,
+      "note": "the scope is matched case-insensitively and reported as the part spells it"
+    },
+    {
+      "rule": "6",
+      "in": "apps/web/.claude/CLAUDE.md",
+      "ok": true,
+      "path": "apps/web/.claude/CLAUDE.md",
+      "pathKey": "apps/web/.claude/claude.md",
+      "scope": "apps/web",
+      "managed": true,
+      "generated": false,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": "apps/web/packages/ui/.claude/memory/2026-12-14-tokens.md",
+      "ok": true,
+      "path": "apps/web/packages/ui/.claude/memory/2026-12-14-tokens.md",
+      "pathKey": "apps/web/packages/ui/.claude/memory/2026-12-14-tokens.md",
+      "scope": "apps/web/packages/ui",
+      "managed": true,
+      "generated": false,
+      "protected": false,
+      "note": "a part nested in a part"
+    },
+    {
+      "rule": "6",
+      "in": ".claude",
+      "ok": true,
+      "path": ".claude",
+      "pathKey": ".claude",
+      "folder": true,
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": ".claude/memory",
+      "ok": true,
+      "path": ".claude/memory",
+      "pathKey": ".claude/memory",
+      "folder": true,
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills",
+      "ok": true,
+      "path": ".claude/skills",
+      "pathKey": ".claude/skills",
+      "folder": true,
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/review",
+      "ok": true,
+      "path": ".claude/skills/review",
+      "pathKey": ".claude/skills/review",
+      "folder": true,
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": false
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/review/references",
+      "ok": true,
+      "path": ".claude/skills/review/references",
+      "pathKey": ".claude/skills/review/references",
+      "folder": true,
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": false,
+      "note": "folders inside a skill"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/the-phd-engineer-cloud",
+      "ok": true,
+      "path": ".claude/skills/the-phd-engineer-cloud",
+      "pathKey": ".claude/skills/the-phd-engineer-cloud",
+      "folder": true,
+      "scope": "",
+      "managed": true,
+      "generated": false,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": "frontend/.claude/",
+      "ok": true,
+      "path": "frontend/.claude",
+      "pathKey": "frontend/.claude",
+      "folder": true,
+      "scope": "frontend",
+      "managed": true,
+      "generated": false,
+      "protected": true
+    },
+    {
+      "rule": "6",
+      "in": "docs/.claude-notes.md",
+      "ok": true,
+      "path": "docs/.claude-notes.md",
+      "pathKey": "docs/.claude-notes.md",
+      "scope": null,
+      "managed": false,
+      "generated": false,
+      "protected": false,
+      "note": "only a segment that IS .claude counts"
+    },
+    {
+      "rule": "6",
+      "in": "oldpart/.claude/CLAUDE.md",
+      "ok": true,
+      "path": "oldpart/.claude/CLAUDE.md",
+      "pathKey": "oldpart/.claude/claude.md",
+      "read": true,
+      "scope": null,
+      "managed": false,
+      "generated": false,
+      "protected": false,
+      "note": "a removed part's files stay readable (no scopes passed)"
+    },
+    {
+      "rule": "6",
+      "in": "apps/frappe/.claude/CLAUDE.md",
+      "ok": true,
+      "path": "apps/frappe/.claude/CLAUDE.md",
+      "pathKey": "apps/frappe/.claude/claude.md",
+      "read": true,
+      "scope": null,
+      "managed": false,
+      "generated": false,
+      "protected": false,
+      "note": "read-only part: readable, never managed"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/settings.json",
+      "ok": false,
+      "code": "claude_path"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/settings.local.json",
+      "ok": false,
+      "code": "claude_path"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/commands/deploy.md",
+      "ok": false,
+      "code": "claude_path"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/agents/reviewer.md",
+      "ok": false,
+      "code": "claude_path"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/hooks/check.sh",
+      "ok": false,
+      "code": "claude_path"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/README.md",
+      "ok": false,
+      "code": "claude_path"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/memory/sub/x.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "memory is flat"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/memory/notes.txt",
+      "ok": false,
+      "code": "claude_path",
+      "note": "memory files are .md"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/memory/.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "a memory file needs a name"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/SKILL.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "a skill lives in its own folder"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/My_Skill/SKILL.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "_ is not allowed in a skill name"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/-x/SKILL.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "a skill name starts with a letter or digit"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/saaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/SKILL.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "65 characters is one too many"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/review",
+      "ok": false,
+      "code": "claude_path",
+      "note": "a skill is a folder, not a file"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/CLAUDE.md",
+      "ok": false,
+      "code": "claude_path",
+      "folder": true,
+      "note": "CLAUDE.md is a file, not a folder"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/memory/2026-12-14-x.md",
+      "ok": false,
+      "code": "claude_path",
+      "folder": true,
+      "note": "no folders inside memory/"
+    },
+    {
+      "rule": "6",
+      "in": ".claude",
+      "ok": false,
+      "code": "claude_path",
+      "note": ".claude as a file"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/memory",
+      "ok": false,
+      "code": "claude_path",
+      "note": "memory as a file"
+    },
+    {
+      "rule": "6",
+      "in": "frontend/src/.claude/CLAUDE.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "frontend/src is not a scope"
+    },
+    {
+      "rule": "6",
+      "in": "apps/frappe/.claude/CLAUDE.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "a read-only (core bench) part has no .claude"
+    },
+    {
+      "rule": "6",
+      "in": "oldpart/.claude/CLAUDE.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "a removed part: writes are refused until it is confirmed again"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/skills/x/.claude/CLAUDE.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "exactly one .claude segment"
+    },
+    {
+      "rule": "6",
+      "in": "docs/.claude/notes.md",
+      "ok": false,
+      "code": "claude_path"
+    },
+    {
+      "rule": "6",
+      "in": "frontend/.claude/CLAUDE.md",
+      "ok": false,
+      "code": "claude_path",
+      "scopes": [],
+      "note": "with no parts, only the root is a scope"
+    },
+    {
+      "rule": "6",
+      "in": ".claude/settings.json",
+      "ok": true,
+      "path": ".claude/settings.json",
+      "pathKey": ".claude/settings.json",
+      "read": true,
+      "note": "reads skip the shape rule; such a file can never exist in the cloud"
+    },
+    {
+      "rule": "7",
+      "in": "_conflicts/docs/dev/api.md.laptop-20261214093000",
+      "ok": true,
+      "path": "_conflicts/docs/dev/api.md.laptop-20261214093000",
+      "pathKey": "_conflicts/docs/dev/api.md.laptop-20261214093000"
+    },
+    {
+      "rule": "7",
+      "in": "_conflicts",
+      "ok": true,
+      "path": "_conflicts",
+      "pathKey": "_conflicts",
+      "folder": true
+    },
+    {
+      "rule": "7",
+      "in": "_conflicts/.claude/CLAUDE.md.laptop-20261214093000",
+      "ok": true,
+      "path": "_conflicts/.claude/CLAUDE.md.laptop-20261214093000",
+      "pathKey": "_conflicts/.claude/claude.md.laptop-20261214093000",
+      "scope": null,
+      "managed": false,
+      "generated": false,
+      "protected": false,
+      "note": "a .claude conflict copy is an ordinary doc (SPEC 9.3)"
+    },
+    {
+      "rule": "7",
+      "in": "_conflicts/frontend/.claude/memory/2026-12-14-x.md.laptop-20261214093000",
+      "ok": true,
+      "path": "_conflicts/frontend/.claude/memory/2026-12-14-x.md.laptop-20261214093000",
+      "pathKey": "_conflicts/frontend/.claude/memory/2026-12-14-x.md.laptop-20261214093000",
+      "scope": null,
+      "managed": false,
+      "generated": false,
+      "protected": false
+    },
+    {
+      "rule": "7",
+      "in": "docs/_conflicts/.claude/CLAUDE.md",
+      "ok": false,
+      "code": "claude_path",
+      "note": "only the top-level _conflicts/ is exempt"
+    },
+    {
+      "rule": "7",
+      "in": "_conflicts/.phd/SOP.md",
+      "ok": false,
+      "code": "reserved",
+      "note": "reserved names still apply"
+    }
+  ]
+}

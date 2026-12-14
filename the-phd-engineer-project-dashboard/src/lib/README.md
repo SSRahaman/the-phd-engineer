@@ -44,6 +44,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `forge.ts` · `forgeAuth.ts` · `repoUrl.ts` | GitHub / GitLab REST for pull requests; resolving the stored credential; remote URL → browsable URL (credentials stripped) |
 | `resources.ts` · `stackSkills.ts` · `cheatsheets.ts` | the resource catalogue and its digest; stack → companion skills; bundled cheatsheets |
 | `noteDoc.ts` · `markdown.ts` · `mdToHtml.ts` · `docx.ts` | document notes and their index; Markdown rendering; Word export |
+| `docs/` | cloud docs and each scope's `.claude` folder; `docs/contract.ts` (shared with the browser and copied by the agent) is the frozen contract — [README](docs/README.md) |
 | `featuresView.ts` · `fmt.ts` (shared) | a feature's documentation (purpose, use cases) joined to the index; dates and byte sizes |
 | `icons/` | the icon catalogue — [README](icons/README.md) |
 
