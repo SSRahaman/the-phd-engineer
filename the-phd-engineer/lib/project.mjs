@@ -11,8 +11,9 @@
  * NOT LINKED (`activeLink` → reason "other-dashboard"). Otherwise a cloned repository could point
  * the agent at someone else's server and be handed the device token by the first hook.
  * A `.phd.json` that is a symbolic link out of the checkout is "not linked" too; one that points
- * to a file inside the checkout is read. Neither is ever written through (lib/safeFiles.mjs):
- * `phd link` would otherwise overwrite whatever file the link points to.
+ * to a `.json` file inside the checkout that git tracks is read. Neither is ever written through
+ * (lib/safeFiles.mjs): `phd link` would otherwise overwrite whatever file the link points to. When
+ * a linked `.phd.json` already names the project and dashboard, `phd link` has nothing to write.
  */
 import { lstatSync, unlinkSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -58,10 +59,17 @@ export function activeLink(dir, cfg) {
   return { link, reason: null };
 }
 
-/** Write `.phd.json`, keeping any extra keys a person added to it. Never through a link. */
+/**
+ * Write `.phd.json`, keeping any extra keys a person added to it. Never through a link.
+ * → `{ file, written }`: `written` false when a linked `.phd.json` already says exactly this.
+ */
 export function writeLink(root, { project, url }) {
   const file = path.join(root, LINK_FILE);
   const state = fileState(file, root);
+  if (state === "link") {
+    const cur = parseJson(readOwnFile(file, root) ?? "");
+    if (cur?.project === project && typeof cur.url === "string" && sameDashboard(cur.url, url)) return { file, written: false };
+  }
   if (state !== "file" && state !== "absent") {
     throw new Fail(`${file} ${whyNot(file, root)}, so phd will not write to it — that would change ${state === "link" ? "the file it points to" : "something that is not this project's link file"}`, { fix: `delete ${file}, then run: phd link` });
   }
@@ -69,7 +77,7 @@ export function writeLink(root, { project, url }) {
   const prev = text === null ? null : parseJson(text);
   const next = { ...(prev && typeof prev === "object" && !Array.isArray(prev) ? prev : {}), project, url };
   writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
-  return file;
+  return { file, written: true };
 }
 
 export function removeLink(root) {

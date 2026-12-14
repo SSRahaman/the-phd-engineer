@@ -20,6 +20,12 @@ import path from "node:path";
   - U6     the sandbox CSP disables the browser's PDF viewer, so a PDF opened inline was blank.
   - U7     the Drive's own 50 MB cap could never be reached behind the 32 MB request limit.
   - U8     housekeeping read only the first 5,000 attachments.
+  Round three (the verifiers' findings on the fixes above):
+  - U8     paging by createdAt failed for everyone once one device synced 10,000 images that share
+           a time; the listing now pages by document id.
+  - U5     dropping every DOCTYPE broke Illustrator files that declare their namespaces as
+           entities (`xmlns="&ns_svg;"`); plain-string entities are now expanded first.
+  - U1     more text formats (.diff, .lua, .tex, .vtt, .proto, …) are plain text again.
   These tests drive the real route handlers and library code.
 */
 
@@ -40,7 +46,10 @@ const { MAX_UPLOAD_BODY } = await import("../src/lib/auth/policy");
 const ct = await import("../src/lib/contentType");
 const { sanitizeSvg, MAX_SVG_BYTES } = await import("../src/lib/sanitize");
 const { imageExt, imageTypeFor, listAttachments } = await import("../src/lib/attachments");
-const { cleanAttachments } = await import("../src/lib/files");
+const { cleanAttachments, runHousekeeping } = await import("../src/lib/files");
+const { localPrincipal } = await import("../src/lib/auth/principal");
+const { registerDevice } = await import("../src/lib/devices");
+const { applySync } = await import("../src/lib/claude/sync");
 const driveUpload = await import("../src/app/api/drive/upload/route");
 const driveRaw = await import("../src/app/api/drive/[id]/raw/route");
 const driveNode = await import("../src/app/api/drive/[id]/route");
@@ -312,7 +321,7 @@ test("U8: listAttachments pages past 5,000, including a run of rows that share o
   await bulkAttachments(rows);
   const listed = (await listAttachments()).filter((a) => a.uploadedBy === BULK);
   assert.equal(listed.length, 5600, "every record is listed once");
-  assert.equal(new Set(listed.map((a) => a.id)).size, 5600, "no duplicates from the overlapping tie read");
+  assert.equal(new Set(listed.map((a) => a.id)).size, 5600, "no duplicates across pages");
   assert.ok(listed.every((a, i) => i === 0 || listed[i - 1].createdAt >= a.createdAt), "newest first");
 });
 
@@ -336,4 +345,134 @@ test("U8: a failed page deletes nothing; then cleanAttachments removes every unu
   const r = await cleanAttachments({ olderThanDays: 1 });
   assert.equal(r.deleted, 5600, "every unused old attachment, past the first 5,000");
   assert.equal(await bulkCount(), 0);
+});
+
+/* ── Round three ──────────────────────────────────────────────────────────────────────────── */
+
+test("R3 U8: one device's sync of 10,000 images that share one time leaves the Files list and housekeeping working", async () => {
+  // A transcript image takes its createdAt from the turn, and the device chooses the turn's time.
+  const d = await registerDevice({ id: "dev-ties-r3-01", name: "Ties" }, localPrincipal());
+  assert.ok(!("error" in d));
+  const ts = "2020-01-01T00:00:00.000Z";
+  let chunk = "";
+  let n = 0;
+  for (let t = 0; t < 1250; t++) {
+    const content: unknown[] = [];
+    for (let k = 0; k < 8; k++) {
+      const b = Buffer.alloc(8);
+      b.writeUInt32BE(n++, 0);
+      content.push({ type: "image", source: { type: "base64", media_type: "image/png", data: b.toString("base64") } });
+    }
+    chunk += JSON.stringify({ type: "user", timestamp: ts, uuid: `r3u${t}`, message: { role: "user", content } }) + "\n";
+  }
+  const r = await applySync({ deviceId: "dev-ties-r3-01", sessionId: "0a1b2c3d-1111-2222-3333-444455559901", offset: 0, chunk }, localPrincipal());
+  assert.ok(r.ok, JSON.stringify(r));
+
+  const tied = (await listAttachments()).filter((a) => a.createdAt === ts);
+  assert.equal(tied.length, 10_000, "every image is listed, once");
+  assert.equal(new Set(tied.map((a) => a.id)).size, 10_000);
+  const files = await filesRoute.GET(get("/api/files"));
+  assert.equal(files.status, 200, "the Files page still loads");
+  await cleanAttachments({ olderThanDays: 1 });
+  const report = await runHousekeeping();
+  assert.equal(report.attachments.error, undefined, "housekeeping read the attachment list");
+});
+
+test("R3 U8: listing pages by document id, one query per page and no extra read for equal times", async () => {
+  const docs = await getDocStore();
+  const original = docs.query.bind(docs);
+  const seen: Array<Parameters<typeof original>[1]> = [];
+  docs.query = (async (coll: string, q?: Parameters<typeof original>[1]) => {
+    if (coll === ATTACHMENTS) seen.push(q);
+    return original(coll, q);
+  }) as typeof docs.query;
+  let total = 0;
+  try {
+    total = (await listAttachments()).length;
+  } finally {
+    docs.query = original;
+  }
+  assert.ok(total >= 10_000);
+  assert.equal(seen.length, Math.floor(total / 1000) + 1, "one query per 1,000 rows");
+  for (const q of seen) {
+    assert.equal(q?.orderBy, undefined, "no createdAt order");
+    assert.equal(typeof q?.afterId, "string", "an id cursor");
+    assert.equal(q?.where, undefined, "no equality read of a tie");
+  }
+});
+
+test("R3 U5: an Illustrator file's namespace entities are expanded, so it still renders", () => {
+  const ai = `<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 16.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
+	<!ENTITY ns_extend "http://ns.adobe.com/Extensibility/1.0/">
+	<!ENTITY ns_ai "http://ns.adobe.com/AdobeIllustrator/10.0/">
+	<!ENTITY ns_graphs "http://ns.adobe.com/Graphs/1.0/">
+	<!ENTITY ns_svg "http://www.w3.org/2000/svg">
+	<!ENTITY ns_xlink "http://www.w3.org/1999/xlink">
+	<!ENTITY st0 'fill:#FF0000;'>
+]>
+<svg version="1.1" id="Layer_1" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns:graph="&ns_graphs;"
+	 xmlns="&ns_svg;" xmlns:xlink="&ns_xlink;" x="0px" y="0px" width="100px" height="100px"
+	 viewBox="0 0 100 100" enable-background="new 0 0 100 100" xml:space="preserve">
+<rect x="10" y="10" style="&st0;" width="80" height="80"/>
+<text>&ns_graphs; &amp; &lt;</text>
+</svg>
+`;
+  const out = sanitizeSvg(ai);
+  assert.match(out, /<svg version="1\.1" id="Layer_1" xmlns:x="http:\/\/ns\.adobe\.com\/Extensibility\/1\.0\/" xmlns:i="http:\/\/ns\.adobe\.com\/AdobeIllustrator\/10\.0\/" xmlns:graph="http:\/\/ns\.adobe\.com\/Graphs\/1\.0\/" xmlns="http:\/\/www\.w3\.org\/2000\/svg" xmlns:xlink="http:\/\/www\.w3\.org\/1999\/xlink" /);
+  assert.match(out, /<rect x="10" y="10" style="fill:#FF0000;" width="80" height="80"\/>/);
+  assert.match(out, /<text>http:\/\/ns\.adobe\.com\/Graphs\/1\.0\/ &amp; &lt;<\/text>/, "in text too; XML's own references are untouched");
+  assert.doesNotMatch(out, /<!DOCTYPE|<!ENTITY/, "the DOCTYPE itself is still dropped");
+  // Every reference left is one XML defines without a DOCTYPE, so the output parses.
+  for (const m of out.matchAll(/&([^;\s]*);/g)) assert.match(m[1], /^(?:lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+)$/i, `undefined entity &${m[1]};`);
+});
+
+test("R3 U5: only plain-string entities are expanded, and the attribute check sees the expanded value", () => {
+  const dt = (decls: string, body: string) => `<!DOCTYPE svg [${decls}]><svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+  // A URL scheme hidden in an entity is checked after expansion.
+  let out = sanitizeSvg(dt(`<!ENTITY js "javascript:alert(1)"><!ENTITY on "onload">`, `<a href="&js;" xlink:href="java&js;">x</a><set attributeName="&on;" to="alert(1)"/>`));
+  assert.doesNotMatch(out, /javascript:|href=|attributeName=/i, out);
+  // Markup, references, parameter and external entities stay undefined: such a file fails closed.
+  for (const decl of [`<!ENTITY e "&#60;script&#62;alert(1)&#60;/script&#62;">`, `<!ENTITY e "<script>alert(1)</script>">`, `<!ENTITY e "&other;">`, `<!ENTITY e SYSTEM "file:///etc/passwd">`, `<!ENTITY % e "x">`]) {
+    out = sanitizeSvg(dt(decl, `<text>&e;</text><a title="&e;">t</a>`));
+    assert.match(out, /<text>&e;<\/text><a title="&e;">t<\/a>/, `${decl}: ${out}`);
+  }
+  // XML's own five keep their meaning, whatever a DOCTYPE says.
+  out = sanitizeSvg(dt(`<!ENTITY lt "x"><!ENTITY amp "y">`, `<text>&lt;&amp;</text>`));
+  assert.match(out, /<text>&lt;&amp;<\/text>/);
+  // Quotes and `>` in a value cannot leave the attribute or close CDATA in text.
+  out = sanitizeSvg(dt(`<!ENTITY q '" onload="alert(1)'><!ENTITY g ">">`, `<a title="&q;">x</a><text>]]&g;</text>`));
+  assert.match(out, /<a title="&quot; onload=&quot;alert\(1\)">x<\/a><text>\]\]&gt;<\/text>/, out);
+  // The first declaration wins, as in XML.
+  assert.match(sanitizeSvg(dt(`<!ENTITY a "one"><!ENTITY a "two">`, `<text>&a;</text>`)), /<text>one<\/text>/);
+});
+
+test("R3 U5: entity expansion cannot blow a small file up", () => {
+  // 1 MB value, referenced 300,000 times: unbounded, that is 300 GB of output.
+  const svg = `<!DOCTYPE svg [<!ENTITY a "${"x".repeat(1_000_000)}">]><svg xmlns="http://www.w3.org/2000/svg"><text>${"&a;".repeat(300_000)}</text></svg>`;
+  const t = performance.now();
+  const out = sanitizeSvg(svg);
+  const ms = performance.now() - t;
+  assert.ok(out.length <= svg.length + MAX_SVG_BYTES, `output ${out.length} characters`);
+  assert.ok(ms < 2000, `took ${ms.toFixed(0)} ms`);
+  // Many declarations and references stay linear too.
+  const decls = Array.from({ length: 20_000 }, (_, i) => `<!ENTITY e${i} "v${i}">`).join("");
+  const refs = Array.from({ length: 20_000 }, (_, i) => `<rect class="&e${i};"/>`).join("");
+  const t2 = performance.now();
+  const out2 = sanitizeSvg(`<!DOCTYPE svg [${decls}]><svg>${refs}</svg>`);
+  assert.ok(performance.now() - t2 < 2000);
+  assert.match(out2, /<rect class="v19999"\/><\/svg>$/);
+});
+
+test("R3 U1: more text formats are plain text, so the Drive viewer shows them", async () => {
+  const names = ["fix.diff", "fix.patch", "run.pl", "init.lua", "paper.tex", "README.rst", "subs.vtt", "meet.ics", "card.vcf", "App.scala",
+    "Main.hs", "log.jsonl", "log.ndjson", "App.vue", "App.svelte", "post.mdx", "app.properties", "build.gradle", "main.tf", "schema.graphql", "api.proto"];
+  for (const name of names) assert.equal(ct.typeForName(name), "text/plain", name);
+  const node = await driveFile("fix.patch", "--- a\n+++ b\n<script>alert(1)</script>", "text/x-diff");
+  assert.equal(node.contentType, "text/plain");
+  const raw = await driveServe(node.id);
+  assert.equal(raw.headers.get("content-type"), "text/plain; charset=utf-8");
+  assertLockedDown(raw, "fix.patch");
+  assert.ok(isAttachment(raw));
 });

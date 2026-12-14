@@ -22,8 +22,9 @@ const nextConfig: NextConfig = {
       proxy has decided anything (next/dist/server/body-streams). Next also holds the proxy's answer
       back until the upload ends — so on its own, even a request the proxy refuses (a 401, a 413)
       kept its body for as long as the client kept the upload open. This number caps that copy; the
-      production server's guard (server/bodyGuard.cjs) caps it lower, at the path's own limit, and
-      ends the upload of a refused request so its memory is let go at once.
+      production server's guard (server/bodyGuard.cjs) caps it lower, at the path's own limit. For a
+      refused request whose upload is unfinished, the guard ends the body so the answer goes out at
+      once, then closes the connection LINGER_MS (500 ms) later; the copy is let go at that close.
       RULE: it must stay ABOVE the largest body any route takes (MAX_UPLOAD_BODY, 32,000,000 bytes,
       lib/auth/policy.ts) by more than one network chunk. Past this cap Next does not refuse: it
       silently cuts the body short. The proxy counts every body, so anything cut here was already
@@ -45,9 +46,9 @@ const nextConfig: NextConfig = {
     stored bytes (uploads, Drive files, icons, assets) set a sandboxing CSP (lib/contentType.ts),
     and a page CSP here would silently drop it.
     >>> RULE: so every route that serves stored bytes must stay under /api/, where this config sets
-    no CSP. A new byte route outside /api/ would lose its sandbox. test/secLimits2.test.ts checks
-    every route under src/app/api against these rules. API responses are kept out of frames by
-    X-Frame-Options instead, which no route sets.
+    no CSP. A new byte route outside /api/ would lose its sandbox. test/secLimits2.test.ts walks
+    every route in src/app: none under /api/ gets a CSP from here, and none outside /api/ sets its
+    own. API responses are kept out of frames by X-Frame-Options instead, which no route sets.
   */
   async headers() {
     return [

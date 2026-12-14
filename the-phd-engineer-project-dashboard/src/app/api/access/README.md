@@ -15,10 +15,13 @@ Rules that bind every handler here:
 - **Own things by default.** A member sees and revokes their own tokens / sessions / apps.
   `?all=1`, people, invitations and the audit trail need the `admin` permission (owners). The same
   holds for devices (`/api/devices/{id}`): a person renames or removes their own, an owner any,
-  a device token only itself. The Devices page shows Rename / Remove only to those who may use
-  them (components/devices/DeviceRow.tsx `canManageDevice`).
-- **Lists are complete.** `?all=1` token and app listings read every live row, not the first
-  page (lib/auth/tokens.ts `liveTokens`); `complete: false` appears only past 50,000 live rows.
+  a device token only itself. The server refuses (403) whoever may not. `DeviceRow` hides Rename /
+  Remove from them once the page tells it whose device a row is (`userId`,
+  components/devices/canManage.ts `canManageDevice`); a row without `userId` still shows both and
+  the server's answer stands.
+- **Lists are complete.** Token and app listings read every live row, not the first page
+  (lib/auth/tokens.ts `liveTokens`, N reads for N rows, no composite index needed);
+  `complete: false` appears only past 50,000 live rows.
   The Sessions list shows the person's live sessions, most recently used first, with
   `more: true` when there are more than 200; "sign out everywhere" ends every one of them.
 - **Revoking reaches every live row.** Token queries ask for `revokedAt == null` and revocation
@@ -29,6 +32,9 @@ Rules that bind every handler here:
   password change reserve an attempt BEFORE checking (`reserveAttempts`, lib/auth/audit.ts).
   Consent approvals (`oauth/decision`) are limited to 20 per person per hour — each one becomes
   a grant that lives up to 60 days; a declined or invalid request is not counted.
+- **Making tokens is bounded per person.** `POST tokens`: 20 new API keys an hour (429 with
+  `Retry-After`) and 100 working keys at once (409 "You already have 100 API tokens …"). The
+  hour's slot is reserved before the key is written; a refused or failed request gives it back.
 - **A secret is shown once.** `POST tokens` and `POST invites` return the raw token / link in
   that one response; only a SHA-256 is stored.
 - **The last owner is permanent.** The final active owner cannot be demoted, disabled or removed —

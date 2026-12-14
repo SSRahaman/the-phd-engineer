@@ -18,5 +18,6 @@ hosted dashboard cannot), keeping its ignore rules and caps, plus Rust.
 Everything here READS the disk and returns data; nothing is sent from this folder (`../push.mjs` does that).
 The walk never follows a symbolic link. A file read by a fixed name (`package.json`,
 `requirements.txt`, `go.mod`, `.phd-features.json`, `rust-toolchain`) is read only when it is a
-regular file inside the project — itself, or through a link whose target is a regular file that is
-also inside the project; a link leading out of it is never read (`../safeFiles.mjs`).
+regular file inside the project — itself, or through a link whose target is a file of the same
+kind (`requirements.txt` → a `.txt`) inside the project that git tracks; a link leading out of it,
+or to an untracked file such as a git-ignored `.env`, is never read (`../safeFiles.mjs`).

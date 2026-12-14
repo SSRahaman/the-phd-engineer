@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import { getDocStore, getObjectStore } from "./store";
-import { MAX_QUERYABLE_STRING, compareStrings, type DocRow } from "./store/docs";
+import { compareStrings, type DocQuery, type DocRow } from "./store/docs";
 import { ATTACHMENTS, SETTINGS } from "./store/collections";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "./sanitize";
 import { OCTET, mediaType, ownType } from "./contentType";
@@ -128,44 +128,42 @@ export async function getAttachment(id: string): Promise<Attachment | null> {
 
 /** Rows per listing query; a full page is always followed by the next. */
 const LIST_PAGE = 1000;
-/** The most rows one DocStore query may return (the contract's ceiling, see store/docs.ts checkQuery). */
-const MAX_QUERY = 10_000;
 
 /**
- * EVERY attachment record, read in pages in createdAt order.
+ * EVERY attachment record (or every one that matches `where`), read in pages in document-id order.
  * >>> WHY paged: one query capped at 5,000 meant housekeeping never looked past the first 5,000
  * attachments, so an unused file beyond them was kept for ever.
+ * >>> WHY by document id and not by createdAt: a transcript image takes its createdAt from the
+ * turn that carried it, and the device chooses that time. One sync could give 10,000 images the
+ * same time, and a run of equal times that long could not be paged past, so the Files page and
+ * housekeeping failed for everyone. An id is unique, so a page never ends inside a tie and each
+ * page is one query (`afterId`, the cursor the store's contract provides for this). Callers sort.
  * >>> RESTRICTION: all rows or an error, never a partial list — cleanAttachments deletes from this
- * list, and one cut short by a failed page must delete nothing. Paging needs only createdAt's own
- * index: a page that ends inside a run of equal times (a transcript's images share its time) is
- * completed by an equality read of that time before the next page starts after it.
+ * list, and one cut short by a failed page must delete nothing.
  */
-async function allAttachments(): Promise<Attachment[]> {
+async function allAttachments(where?: DocQuery["where"]): Promise<Attachment[]> {
   const docs = await getDocStore();
-  const rows = new Map<string, Attachment>();
-  let after: string | null = null;
-  for (;;) {
-    const page: Attachment[] = await docs.query<AttachmentDoc>(ATTACHMENTS, after === null
-      ? { orderBy: ["createdAt", "asc"], limit: LIST_PAGE }
-      : { where: [["createdAt", ">", after]], orderBy: ["createdAt", "asc"], limit: LIST_PAGE });
-    for (const r of page) rows.set(r.id, r);
-    if (page.length < LIST_PAGE) return [...rows.values()];
-    const last: unknown = page[page.length - 1].createdAt;
-    if (typeof last !== "string" || !last || last.length > MAX_QUERYABLE_STRING || (after !== null && compareStrings(last, after) <= 0)) {
-      throw new Error("The attachment list could not be read page by page, because a record has no valid creation time. Nothing was changed.");
-    }
-    const same = await docs.query<AttachmentDoc>(ATTACHMENTS, { where: [["createdAt", "==", last]], limit: MAX_QUERY });
-    if (same.length >= MAX_QUERY) throw new Error(`More than ${MAX_QUERY} attachments carry the same time (${last}), so they cannot all be listed. Nothing was changed.`);
-    for (const r of same) rows.set(r.id, r);
+  const rows: Attachment[] = [];
+  for (let after = ""; ;) {
+    const page: Attachment[] = await docs.query<AttachmentDoc>(ATTACHMENTS, { ...(where ? { where } : {}), afterId: after, limit: LIST_PAGE });
+    rows.push(...page);
+    if (page.length < LIST_PAGE) return rows;
+    const last = page[page.length - 1].id;
+    // A store that hands back a page that does not move forward would otherwise loop for ever.
+    if (compareStrings(last, after) <= 0) throw new Error("The attachment list could not be read page by page. Nothing was changed.");
     after = last;
   }
 }
 
+/** Newest first. A record without a usable time sorts last instead of breaking the whole list. */
+const byNewest = (a: Attachment, b: Attachment): number =>
+  compareStrings(typeof b.createdAt === "string" ? b.createdAt : "", typeof a.createdAt === "string" ? a.createdAt : "");
+
 /** `projectId` undefined = all; null = the ones filed under no project. */
 export async function listAttachments(projectId?: string | null): Promise<Attachment[]> {
-  const all = await allAttachments();
-  const rows = projectId === undefined ? all : all.filter((a) => a.projectId === projectId);
-  return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // An equality filter in id order needs no composite index (store/docs.ts), so a project's list reads only its own rows.
+  const rows = await allAttachments(projectId === undefined ? undefined : [["projectId", "==", projectId]]);
+  return rows.sort(byNewest);
 }
 
 export async function setAttachmentProject(id: string, projectId: string | null): Promise<boolean> {

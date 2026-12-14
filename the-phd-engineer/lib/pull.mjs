@@ -3,6 +3,7 @@
  * `claude --resume <id>` works here.
  *
  *   GET /api/claude/sessions?project=<id>&limit=30   the project's sessions, most recently active first
+ *                                                    (limit=500, the dashboard's cap, when none of 30 is yours)
  *   GET /api/claude/sessions/<id>/raw                the transcript bytes exactly as they were uploaded
  *
  * The file is written where Claude Code looks for it: `~/.claude/projects/<encoded cwd>/<id>.jsonl`.
@@ -31,10 +32,30 @@ import { claudeProjectsDir } from "./paths.mjs";
 import { encodeCwd, SESSION_ID } from "./sessions.mjs";
 import { updateState } from "./state.mjs";
 
+/** How many sessions a list shows at first, and the most the dashboard sends in one answer (src/lib/claude/sessions.ts). */
+export const FIRST_PAGE = 30;
+export const MOST = 500;
+
 /** The project's synced sessions, most recently active first. */
-export async function remoteSessions(api, projectId, limit = 30) {
+export async function remoteSessions(api, projectId, limit = FIRST_PAGE) {
   const r = await api.get("/api/claude/sessions", { query: { project: projectId, limit } });
   return Array.isArray(r?.sessions) ? r.sessions : [];
+}
+
+/**
+ * The sessions to choose from: the 30 most recently active — or, when none of those is the
+ * signed-in person's own and there may be more, as many as the dashboard sends (500).
+ * >>> WHY: in a busy team project 30 newer sessions by others would hide the person's own, and
+ * `phd pull` would say none is theirs. → `{ sessions, complete }`: `complete` false means the
+ * dashboard may hold older sessions than these.
+ */
+export async function sessionsToChooseFrom(api, projectId, myId, { all = false } = {}) {
+  let sessions = all ? [] : await remoteSessions(api, projectId, FIRST_PAGE);
+  if (all || (sessions.length >= FIRST_PAGE && ownersKnown(sessions) && !sessions.some((s) => ownership(s, myId) === "mine"))) {
+    sessions = await remoteSessions(api, projectId, MOST);
+    return { sessions, complete: sessions.length < MOST };
+  }
+  return { sessions, complete: sessions.length < FIRST_PAGE };
 }
 
 /** The id of the person this machine is signed in as (`GET /api/auth/me`), or null for a token with no person. */

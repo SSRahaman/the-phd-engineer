@@ -10,11 +10,13 @@
  * `.phd.json`, the manifests the index reads by name — is first checked with `fileState()`:
  *   · a regular file really inside the project is "file": read it, rewrite it;
  *   · a symbolic link whose real path is a regular file inside the project (`CLAUDE.md ->
- *     AGENTS.md`, a very common layout) is "link": it exposes nothing that is not in the checkout
- *     already, so it may be READ and sent — but it is NEVER written through (that would replace
- *     the link with a plain file, or change the file it points to behind the person's back);
+ *     AGENTS.md`, a very common layout) is "link" — but only when that file is part of the
+ *     REPOSITORY (see `followable`): then it exposes nothing that is not in the checkout already,
+ *     so it may be READ and sent. It is NEVER written through (that would replace the link with a
+ *     plain file, or change the file it points to behind the person's back);
  *   · a link out of the project, a dangling link, a folder, a FIFO or anything else that is not a
- *     regular file, or a file reached through a linked folder that leads out, is "elsewhere":
+ *     regular file, a file reached through a linked folder that leads out, or a link to a file in
+ *     the checkout that is not part of the repository (a git-ignored `.env`, `.git/config`), is "elsewhere":
  *     treated as ABSENT for reading and NEVER rewritten, replaced or deleted. The caller tells the
  *     person what to do by hand instead, in words that say what the path really is (`whyNot`).
  *
@@ -25,58 +27,116 @@
  * Code's folder), never further.
  * (The index walk never follows a link either: lib/index/walk.mjs.)
  */
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { gitEnv, SAFE_CONFIG } from "./git.mjs";
 
 const inside = (real, base) => real.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
 const realOrNull = (p) => { try { return realpathSync(p); } catch { return null; } };
+
+/** Is `real` (a regular file) in git's index — committed or staged, not merely lying in the work tree? */
+function tracked(real) {
+  try {
+    // --literal-pathspecs: the file name is the target's, so `*` or `:(…)` in it is a name, not a pattern
+    const out = execFileSync("git", [...SAFE_CONFIG, "--literal-pathspecs", "ls-files", "-z", "--", path.basename(real)], {
+      cwd: path.dirname(real), env: gitEnv(), timeout: 5000, maxBuffer: 1 << 20, stdio: ["ignore", "pipe", "ignore"], windowsHide: true,
+    });
+    return out.length > 0;
+  } catch { return false; }   // not a repository, no git, an error: not followed
+}
+
+/**
+ * Why a link to a regular file INSIDE the checkout may not be read (null: it may).
+ * >>> RESTRICTION: a checkout holds files that are not part of the repository — a git-ignored
+ * `.env`, `.git/config` with a token in its remote URL. A repository that commits `CLAUDE.md -> .env`
+ * or `requirements.txt -> .env` would otherwise have the Stop hook upload every teammate's local
+ * secrets. So a link is followed only to a file that is
+ *   · not inside a `.git` folder,
+ *   · the same kind as the name the agent asked for (`CLAUDE.md` → a `.md` file, `requirements.txt`
+ *     → a `.txt` file, `Gemfile` → a file named `Gemfile`), and
+ *   · tracked by git (its content is in the repository already; a folder that is not a git
+ *     repository follows no link).
+ * @returns {null | "into-git" | "other-kind" | "untracked"}
+ */
+function followable(file, real, realBase) {
+  if (path.relative(realBase, real).split(path.sep).some((part) => part.toLowerCase() === ".git")) return "into-git";
+  const ext = path.extname(file).toLowerCase();
+  if (ext ? path.extname(real).toLowerCase() !== ext : path.basename(real) !== path.basename(file)) return "other-kind";
+  return tracked(real) ? null : "untracked";
+}
+
+/** `fileState` plus the real path it checked — the one a read must use. */
+function inspect(file, base) {
+  const realBase = realOrNull(base);
+  if (!realBase) return { state: "elsewhere", real: null };
+  let st;
+  try { st = lstatSync(file); }
+  catch (e) {
+    if (e?.code !== "ENOENT") return { state: "elsewhere", real: null };
+    // Nothing there yet: the nearest folder that does exist decides where a new file would land.
+    // A link on the way (even a dangling one) is "elsewhere", like a link at the file itself.
+    for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+      let d;
+      try { d = lstatSync(dir); } catch (err) { if (err?.code !== "ENOENT" || path.dirname(dir) === dir) return { state: "elsewhere", real: null }; continue; }
+      if (!d.isDirectory()) return { state: "elsewhere", real: null };
+      const real = realOrNull(dir);
+      return { state: real && (real === realBase || inside(real, realBase)) ? "absent" : "elsewhere", real: null };
+    }
+  }
+  const real = realOrNull(file);
+  if (!real || !inside(real, realBase)) return { state: "elsewhere", real };    // a link out, a dangling link, a linked FOLDER on the way out
+  if (st.isSymbolicLink()) {
+    let target = null;
+    try { target = statSync(real); } catch { /* vanished */ }
+    return { state: target?.isFile() && followable(file, real, realBase) === null ? "link" : "elsewhere", real };
+  }
+  return { state: st.isFile() ? "file" : "elsewhere", real };                   // a folder, a FIFO, a socket, a device
+}
+
+/**
+ * The text of the regular file at `real`, or null. It is opened with O_NOFOLLOW and O_NONBLOCK and
+ * checked AFTER opening: if the file was replaced by a link since it was checked, the open fails;
+ * if by a FIFO, the open does not block and the check refuses it.
+ * @param {{ follow?: boolean }} [o]  follow a link at the end of the path (for a path not resolved yet)
+ */
+export function readRegular(real, { follow = false } = {}) {
+  let fd;
+  try {
+    fd = openSync(real, constants.O_RDONLY | (follow ? 0 : constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : null;
+  } catch { return null; } finally {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* already closed */ }
+  }
+}
 
 /**
  * @param {string} file   the path the agent would read or write
  * @param {string} base   the folder it must stay in (a project root)
  * @returns {"file" | "link" | "absent" | "elsewhere"}
  *   file      — a regular file, not a link, really inside `base`: read it, rewrite it
- *   link      — a symbolic link to a regular file really inside `base`: read it, never write it
+ *   link      — a symbolic link to a regular file really inside `base` that git tracks (see
+ *               `followable`): read it, never write it
  *   absent    — nothing there, and a new file (with any missing folders) would land inside `base`
- *   elsewhere — a link out of `base` or to nothing, not a regular file, or outside `base`:
- *               treat as absent, never write it
+ *   elsewhere — a link out of `base` or to nothing, a link to a file that is not the
+ *               repository's, not a regular file, or outside `base`: treat as absent, never write it
  */
 export function fileState(file, base) {
-  const realBase = realOrNull(base);
-  if (!realBase) return "elsewhere";
-  let st;
-  try { st = lstatSync(file); }
-  catch (e) {
-    if (e?.code !== "ENOENT") return "elsewhere";
-    // Nothing there yet: the nearest folder that does exist decides where a new file would land.
-    // A link on the way (even a dangling one) is "elsewhere", like a link at the file itself.
-    for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
-      let d;
-      try { d = lstatSync(dir); } catch (err) { if (err?.code !== "ENOENT" || path.dirname(dir) === dir) return "elsewhere"; continue; }
-      if (!d.isDirectory()) return "elsewhere";
-      const real = realOrNull(dir);
-      return real && (real === realBase || inside(real, realBase)) ? "absent" : "elsewhere";
-    }
-  }
-  const real = realOrNull(file);
-  if (!real || !inside(real, realBase)) return "elsewhere";    // a link out, a dangling link, a linked FOLDER on the way out
-  if (st.isSymbolicLink()) {
-    try { return statSync(real).isFile() ? "link" : "elsewhere"; } catch { return "elsewhere"; }
-  }
-  return st.isFile() ? "file" : "elsewhere";                   // a folder, a FIFO, a socket, a device
+  return inspect(file, base).state;
 }
 
 /** "file" and "link" may be read; nothing else. */
 export const canRead = (state) => state === "file" || state === "link";
 
 /**
- * The text of `file` when it is a regular file inside `base`, or a link to one; null otherwise.
- * >>> A link is read at the real path that was checked, so it cannot be swapped between the check and the read.
+ * The text of `file` when it is a regular file inside `base`, or a link `fileState` calls "link"; null otherwise.
+ * >>> The file is read at the real path that was checked — resolved once, not again — and opened so
+ * that a link or a FIFO put there since is refused (`readRegular`). Only a process already running
+ * on this machine could swap a folder on that path in between.
  */
 export function readOwnFile(file, base) {
-  const state = fileState(file, base);
-  if (!canRead(state)) return null;
-  try { return readFileSync(state === "link" ? realpathSync(file) : file, "utf8"); } catch { return null; }
+  const { state, real } = inspect(file, base);
+  return canRead(state) && real ? readRegular(real) : null;
 }
 
 /**
@@ -93,7 +153,13 @@ export function whyNot(file, base, where = "the project") {
     try { target = statSync(real); } catch { /* vanished */ }
     if (!target?.isFile()) return "is a symbolic link to something that is not a regular file";
     const realBase = realOrNull(base);
-    return realBase && inside(real, realBase) ? "is a symbolic link" : `is a symbolic link to a file outside ${where}`;
+    if (!realBase || !inside(real, realBase)) return `is a symbolic link to a file outside ${where}`;
+    const no = followable(file, real, realBase);
+    const ext = path.extname(file);
+    return no === "into-git" ? "is a symbolic link into a .git folder"
+      : no === "other-kind" ? `is a symbolic link to a file that is not ${ext ? `a ${ext} file` : `named ${path.basename(file)}`}`
+        : no === "untracked" ? "is a symbolic link to a file git does not track (not part of the repository)"
+          : "is a symbolic link";
   }
   if (st.isDirectory()) return "is a folder, not a file";
   if (!st.isFile()) return "is not a regular file (a pipe, socket or device)";
@@ -125,6 +191,5 @@ export function ownFile(file, roots) {
 /** The text of one of the person's own files (`ownFile`), or null. */
 export function readOwn(file, roots) {
   const f = ownFile(file, roots);
-  if (f.state !== "file") return null;
-  try { return readFileSync(f.real, "utf8"); } catch { return null; }
+  return f.state === "file" ? readRegular(f.real) : null;
 }

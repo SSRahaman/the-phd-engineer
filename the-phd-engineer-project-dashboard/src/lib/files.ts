@@ -150,6 +150,12 @@ export async function usageIndex(fresh = false): Promise<UsageMap> {
   return g.__phdUsageNext;
 }
 
+/** The remembered answer while it is still current (no content changed since it was taken, under 30 s old), else null. */
+function rememberedUsage(): UsageMap | null {
+  const kept = g.__phdFileUsage;
+  return kept && Date.now() - kept.at < 30_000 ? kept.map : null;
+}
+
 export function forgetUsage(): void {
   g.__phdFileUsage = undefined;
   g.__phdFileUsageGen = (g.__phdFileUsageGen ?? 0) + 1;
@@ -173,8 +179,9 @@ export function forgetUsage(): void {
   feature-notes file, product doc and Drive text file — at most the first MAX_TEXT_BYTES of each —,
   one read per Claude session (and its turns once, for a session synced before its image list was
   kept). Memory stays at one page of rows. It runs once a day (housekeeping, and only when some
-  file is old enough to be removed), before a delete of a file that exists, and when someone opens
-  Files (one scan at a time, shared, reused for 30 s unless content changes).
+  file is old enough to be removed), before a delete of a file that exists (not when the remembered
+  answer already shows every named file in use), and when someone opens Files (one scan at a time,
+  shared, reused for 30 s unless content changes).
   >>> RESTRICTION: a file reference past the first MAX_TEXT_BYTES of a text file does not count
   as a use. A Drive file can be up to 32 MB, read once per scan; a markdown file that shows a
   pasted image tens of megabytes in is not a case worth that.
@@ -301,9 +308,11 @@ async function scanUsage(): Promise<Map<string, UsedIn[]>> {
 
   /* 2. documents in the object store — at most the first MAX_TEXT_BYTES of each */
   const objects = getObjectStore();
-  const readText = (key: string, size: number) => (size > 0 && size <= MAX_TEXT_BYTES ? objects.get(key) : objects.getHead(key, MAX_TEXT_BYTES));
+  // >>> Always a bounded read, whatever size the listing says: a Drive file's recorded size is
+  // written before its bytes, so two uploads under one name can leave a small size beside a large object.
+  const readText = (key: string) => objects.getHead(key, MAX_TEXT_BYTES);
   for (const f of textFiles) {
-    const buf = await step(`the Drive file "${f.name}"`, () => readText(f.key, f.size));
+    const buf = await step(`the Drive file "${f.name}"`, () => readText(f.key));
     if (buf) note(buf.toString("utf8"), { type: "drive", id: f.id, label: `Drive: ${short(f.name)}`, projectId: null });
   }
   const stored: Array<{ prefix: string; place: (rest: string) => Place }> = [
@@ -315,7 +324,7 @@ async function scanUsage(): Promise<Map<string, UsedIn[]>> {
     const listed = await step(`the stored ${prefix.slice(0, -1)}`, () => objects.list(prefix, LIST_MAX));
     if (listed.length >= LIST_MAX) throw new UsageUnknown(`the stored ${prefix.slice(0, -1)}`, `more than ${LIST_MAX} files`);
     for (const o of listed) {
-      const buf = await step(o.key, () => readText(o.key, o.size));
+      const buf = await step(o.key, () => readText(o.key));
       if (buf) note(buf.toString("utf8"), place(o.key.slice(prefix.length)));
     }
   }
@@ -497,7 +506,13 @@ export async function deleteFiles(ids: unknown, force: boolean): Promise<DeleteR
     const id = typeof x?.id === "string" ? x.id : "";
     if (x?.kind === "attachment" && ATTACHMENT_ID.test(id) && !present.has(id) && (await getAttachment(id))) present.add(id);
   }
-  const usage = present.size && !force ? await usageIndex(true) : null;
+  // >>> A FRESH scan is needed only to say "unused" — that is what deletes. When the remembered
+  // answer already shows every named file in use, they are skipped on its strength: a stale "in
+  // use" deletes nothing, and naming a used file (GET /api/files lists them all) must not buy a
+  // whole-workspace scan per request.
+  const kept = present.size && !force ? rememberedUsage() : null;
+  const allShown = kept !== null && [...present].every((id) => (kept.get(id)?.length ?? 0) > 0);
+  const usage = present.size && !force ? (allShown ? kept : await usageIndex(true)) : null;
   for (const x of list) {
     const id = typeof x?.id === "string" ? x.id : "";
     const kind = x?.kind as FileKind;

@@ -57,7 +57,10 @@ export async function status(argv, { env, cwd }) {
     const lastSync = mine.map((t) => state.sessions[t.sessionId]?.syncedAt).filter(Boolean).sort().pop();
     say(`    sessions    ${mine.length} on this machine, ${synced} fully uploaded${lastSync ? ` · last upload ${ago(lastSync)}` : ""}`);
     for (const t of mine) { const s = state.sessions[t.sessionId]; if (s?.blocked || s?.diverged) say(warn(`      ${t.sessionId.slice(0, 8)} ${s.blocked ? `blocked: ${printable(s.blocked.reason)}` : "diverged from the dashboard's copy — phd sync --session " + t.sessionId + " --reset"}`)); }
-    if (mine.some((t) => state.sessions[t.sessionId]?.blocked)) say(dim(`      (the hooks leave these alone until this machine signs in again; ${b("phd sync")} tries them once more now)`));
+    // a 403 (refused) is lifted by signing in again; a 400/413 waits for `phd sync` by hand
+    const held = mine.map((t) => state.sessions[t.sessionId]?.blocked).filter(Boolean);
+    const refused = held.some((x) => x.refused), other = held.some((x) => !x.refused);
+    if (held.length) say(dim(`      (the hooks leave ${refused && other ? "these alone — the ones the dashboard refused until this machine signs in again, the others until you run phd sync" : refused ? "these alone until this machine signs in again" : "these alone until you run phd sync"}; ${b("phd sync")} tries them once more now)`));
   }
   // sessions refused anywhere else on this machine (another project folder, or one no longer linked)
   const here = new Set(link ? transcriptsForRoot(env, link.root).map((t) => t.sessionId) : []);
@@ -107,7 +110,7 @@ export async function doctor(argv, { env, cwd }) {
   }
 
   const h = hooksStatus(env);
-  if (!h.valid) line(false, `${h.file} is not valid JSON`, "fix the file, then: phd setup");
+  if (!h.valid) line(false, `${h.file} ${h.why ?? "is not valid JSON"}`, "fix the file, then: phd setup");
   else {
     line(h.missing.length === 0, h.missing.length ? `hooks missing in ${h.file}: ${h.missing.join(", ")}` : `hooks installed: ${HOOK_EVENTS.join(", ")}`, "phd setup");
     if (h.installed.length) line(h.cliExists, h.cliExists ? `the hooks call ${h.cli}` : `the hooks call a script that no longer exists: ${h.cli}`, "phd setup");
@@ -126,7 +129,7 @@ export async function doctor(argv, { env, cwd }) {
     line(existsSync(path.join(link.root, SOP_REL)), `${SOP_REL} is ${existsSync(path.join(link.root, SOP_REL)) ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
     // a memory file phd may not change: say what it is, and stop saying it once the line is there
     const imp = importState(link.root);
-    if (!imp.writable && !imp.present) note(`${path.relative(link.root, imp.file)} ${imp.why}, so phd does not change it. To keep the SOP in Claude's context, add this line to it by hand: ${imp.importLine}`);
+    if (!imp.writable && !imp.present) note(`${path.relative(link.root, imp.file)} ${imp.why}, so phd does not ${imp.readable ? "change" : "read or change"} it. To keep the SOP in Claude's context, ${imp.readable ? `add this line to it by hand: ${imp.importLine}` : `make it a plain file (or a link to a .md file the repository tracks) holding this line: ${imp.importLine}`}`);
   } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${shownUrl(found.url)}); hooks do nothing here` : "this folder is not linked to a project — hooks do nothing here. To link it: phd link");
 
   say(failures ? `\n  ${bad(`${failures} problem${failures === 1 ? "" : "s"}`)} — run the fixes above, then phd doctor again.\n` : `\n  ${ok("All good.")}\n`);

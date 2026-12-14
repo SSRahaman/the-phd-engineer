@@ -6,10 +6,13 @@
  * `defaultSession`) — never simply the newest, which anyone who may write to the project can put
  * first. `--list` names each session's owner, and pulling another person's session says that it
  * can be read here but not continued: the dashboard refuses what this machine would add to it.
+ * >>> When none of the 30 most recently active sessions is yours, up to 500 are asked for, so a busy
+ * team project does not hide yours; `--list` then shows the 30 newest and every one of yours
+ * (`--all`: every session the dashboard sent).
  */
 import { parseArgs } from "../args.mjs";
 import { ago, b, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
-import { defaultSession, localTranscriptPath, ownerOf, ownership, pullSession, remoteSessions, signedInUserId } from "../pull.mjs";
+import { defaultSession, FIRST_PAGE, localTranscriptPath, MOST, ownerOf, ownership, pullSession, remoteSessions, sessionsToChooseFrom, signedInUserId } from "../pull.mjs";
 import { existsSync } from "node:fs";
 import { linked, signedIn } from "./context.mjs";
 
@@ -19,26 +22,34 @@ const device = (s) => printable(s?.deviceName ?? "unknown device");
 const OWNER = { mine: "yours", theirs: "another person's", unknown: "owner not recorded" };
 
 export async function pull(argv, ctx) {
-  const args = parseArgs(argv, { boolean: ["list", "force"] });
+  const args = parseArgs(argv, { boolean: ["list", "force", "all"] });
   const { env, cwd } = ctx;
   const { cfg, api } = signedIn(ctx);
   const link = linked(ctx, cfg);
   let id = args._[0] ?? null;
 
-  let sessions = null;
-  if (args.list || !id || id.length < 36) sessions = await remoteSessions(api, link.project);
   const myId = await signedInUserId(api);
+  let sessions = null, complete = true;
+  // a shortened id may belong to an older session: look through as many as the dashboard sends
+  if (id && id.length < 36 && !args.list) sessions = await remoteSessions(api, link.project, MOST);
+  else if (args.list || !id) ({ sessions, complete } = await sessionsToChooseFrom(api, link.project, myId, { all: !!args.all }));
 
   if (args.list) {
     if (!sessions.length) return say("  The dashboard has no synced sessions for this project yet. On the machine that has them: phd sync");
+    // the newest 30, and every one of yours among the rest (all of them with --all)
+    const shown = args.all ? sessions : sessions.filter((s, i) => i < FIRST_PAGE || ownership(s, myId) === "mine");
     say("");
-    for (const s of sessions) {
+    for (const s of shown) {
       const here = existsSync(localTranscriptPath(env, cwd, s.id));
       const whose = ownership(s, myId);
       say(`  ${b(label(s).slice(0, 70))}${s.status === "ended" ? dim("  (ended)") : ""}  ${whose === "mine" ? ok(OWNER.mine) : warn(OWNER[whose])}`);
       say(dim(`      ${device(s)} · ${ago(s.lastActivityAt)} · ${bytes(s.byteCount ?? 0)} · ${s.turnCount ?? 0} turns${s.gitBranch ? ` · ${printable(s.gitBranch)}` : ""}${here ? " · a copy is on this machine" : ""}`));
       say(`      ${printable(s.id)}`);
     }
+    const hidden = sessions.length - shown.length;
+    if (hidden) say(dim(`\n  … ${hidden} older session${hidden === 1 ? "" : "s"} by other people not shown: phd pull --list --all`));
+    else if (!complete && !args.all) say(dim(`\n  (the ${sessions.length} most recently active; phd pull --list --all shows up to ${MOST})`));
+    else if (!complete) say(dim(`\n  (the ${sessions.length} most recently active; older ones are not listed — pull one by its id)`));
     say(`\n  ${dim("to continue one of yours here:")} phd pull <session id>   ${dim("(another person's can be pulled and read, not continued)")}\n`);
     return;
   }
@@ -47,8 +58,9 @@ export async function pull(argv, ctx) {
   if (!id) {
     chosen = defaultSession(sessions, myId);
     if (!chosen) {
-      throw new Fail(sessions.length ? "none of this project's synced sessions is yours" : "the dashboard has no synced sessions for this project yet", {
-        fix: sessions.length ? "phd pull --list     (every session, with its owner)\n       phd pull <session id>     (to read another person's)" : "on the machine that has them: phd sync",
+      const none = complete ? "none of this project's synced sessions is yours" : `none of this project's ${sessions.length} most recently active synced sessions is yours`;
+      throw new Fail(sessions.length ? none : "the dashboard has no synced sessions for this project yet", {
+        fix: sessions.length ? "phd pull --list     (the most recently active sessions, with their owners)\n       phd pull <session id>     (to read another person's)" : "on the machine that has them: phd sync",
       });
     }
     id = chosen.id;

@@ -44,6 +44,8 @@ interface PrAnswer { forge: Forge; prs: Pr[]; error?: string }
 
 const JSON_HEADERS = { "content-type": "application/json" };
 const PUBLIC_API = ["https://api.github.com", "https://gitlab.com"];
+const PROVIDER: Record<string, string> = { github: "GitHub", gitlab: "GitLab" };
+const bare = (u: string) => u.replace(/^https?:\/\//, "");
 /** The provider, or the server's name for a credential bound to a self-hosted GitLab. */
 const whereOf = (c: Cred) => (c.apiOrigin && !PUBLIC_API.includes(c.apiOrigin) ? c.apiOrigin.replace(/^https:\/\//, "") : c.host);
 
@@ -102,6 +104,8 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
   const pulls = useFetched<PrAnswer>(`/api/projects/${projectId}/git/prs${q}`);
   const [newPr, setNewPr] = useState({ title: "", base: "main" });
   const [busy, setBusy] = useState(false);
+  // A credential choice waiting for the admin to confirm the repository it will be used on.
+  const [pin, setPin] = useState<{ id: string; label: string; repo: string } | null>(null);
   useLive({ areas: ["git", "index"], projectId }, () => { git.reload(); pulls.reload(); });
 
   async function act(body: Record<string, unknown>, done: string) {
@@ -119,6 +123,10 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
     address only. Choosing one sends the repository this tab shows with it — the project's own, or
     else the one its device reported — so the repository is pinned at the moment the admin chooses,
     and a later device report cannot move it.
+    >>> RULE (round three: the tab reloads on every device report, so the repository shown could
+    change under the admin's cursor): choosing a credential first asks "Use <credential> on
+    <repository>?", with the repository taken at the moment of the choice, and Confirm sends exactly
+    that one.
   */
   async function assign(credentialId: string, repoShown: string | null) {
     const body = credentialId && repoShown ? { forgeCredentialId: credentialId, repoUrl: repoShown } : { forgeCredentialId: credentialId };
@@ -139,6 +147,17 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
   // The assigned credential stays the shown choice even when it is bound to another server (and so is not offered).
   const assigned = forge?.assigned?.id ? forge.assigned as Cred : null;
   const assignedElsewhere = !!assigned && !forge?.availableCredentials.some((c) => c.id === assigned.id);
+  // Why the assigned credential is not used: another provider, or the same provider on another server.
+  const provider = (h: string) => PROVIDER[h] ?? h;
+  const elsewhereHint = !assigned ? undefined
+    : !forge?.host ? `The chosen credential is for ${provider(assigned.host)}, and this repository is not on GitHub or GitLab, so it is not used here.`
+    : assigned.host !== forge.host ? `The chosen credential is for ${provider(assigned.host)}, and this repository is on ${provider(forge.host)}, so it is not used here. Choose a credential for ${provider(forge.host)}, or None.`
+    : "The chosen credential is for another server than this repository's, so it is not used here. Choose one for this repository's server, or None.";
+  function choose(id: string) {
+    if (!id || !repoShown) { setPin(null); void assign(id, repoShown); return; }
+    const c = forge?.availableCredentials.find((x) => x.id === id) ?? (assigned?.id === id ? assigned : null);
+    setPin({ id, label: c?.label ?? "this credential", repo: repoShown });
+  }
 
   return (
     <div className="stack">
@@ -162,19 +181,26 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
           {pulls.data?.error && <p className="error-text">The forge did not answer: {pulls.data.error}</p>}
           {forge && (forge.availableCredentials.length > 0 || assigned) && (
             <div className="form-narrow">
-              <Field label="Credential" hint={assignedElsewhere ? "The chosen credential is for another server than this repository's, so it is not used here. Choose one for this repository's server, or None." : repoShown && !forge.repoUrl ? `Choosing a credential also sets the project's repository to ${repoShown.replace(/^https?:\/\//, "")}.` : undefined}>
-                <Dropdown value={assigned?.id ?? ""} onChange={(v) => void assign(v, repoShown)}
+              <Field label="Credential" hint={assignedElsewhere ? elsewhereHint : repoShown && !forge.repoUrl ? `Choosing a credential also sets the project's repository to ${bare(repoShown)}.` : undefined}>
+                <Dropdown value={assigned?.id ?? ""} onChange={choose}
                   options={[
                     { value: "", label: "None" },
                     ...(assignedElsewhere && assigned ? [{ value: assigned.id, label: `${assigned.label} (${whereOf(assigned)}, not usable here)` }] : []),
                     ...forge.availableCredentials.map((c) => ({ value: c.id, label: `${c.label} (${whereOf(c)}${c.username ? `, ${c.username}` : ""})` })),
                   ]} />
               </Field>
-              {/* A credential chosen before repositories were pinned: one click pins the repository shown. */}
-              {assigned && !forge.repoUrl && repoShown && (
-                <button type="button" className="btn btn-sm" onClick={() => void assign(assigned.id, repoShown)}>
-                  Use it on {repoShown.replace(/^https?:\/\//, "")}
+              {/* A credential chosen before repositories were pinned: pins the repository shown, after the same confirmation. */}
+              {assigned && !forge.repoUrl && repoShown && !pin && (
+                <button type="button" className="btn btn-sm" onClick={() => setPin({ id: assigned.id, label: assigned.label, repo: repoShown })}>
+                  Use it on {bare(repoShown)}
                 </button>
+              )}
+              {pin && (
+                <span className="cluster" role="group" aria-label="Confirm the repository" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setPin(null); } }}>
+                  <span className="meta">Use “{pin.label}” on {bare(pin.repo)}? It becomes the project&apos;s repository, and the only one this credential is used on.</span>
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => { const chosen = pin; setPin(null); void assign(chosen.id, chosen.repo); }}>Use it</button>
+                  <button type="button" className="btn btn-sm" autoFocus onClick={() => setPin(null)}>Cancel</button>
+                </span>
               )}
             </div>
           )}

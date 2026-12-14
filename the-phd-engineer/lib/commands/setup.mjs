@@ -19,7 +19,8 @@ export async function setup(argv, { env, cwd }) {
   if (args.remove) {
     try {
       const h = uninstallHooks(env);
-      say(`  ${ok("✓")} hooks: removed ${h.removed} entr${h.removed === 1 ? "y" : "ies"} from ${h.file} ${dim("(your other hooks were not touched)")}`);
+      if (h.why) say(`  ${ok("✓")} hooks: nothing to remove — ${h.file} ${h.why} ${dim("(the file it named is gone, so it holds no hooks)")}`);
+      else say(`  ${ok("✓")} hooks: removed ${h.removed} entr${h.removed === 1 ? "y" : "ies"} from ${h.file} ${dim("(your other hooks were not touched)")}`);
     } catch (e) {
       if (!(e instanceof Fail)) throw e;
       err(`  ${bad("✗")} hooks: not removed — ${e.message}${e.fix ? `\n      fix: ${e.fix.replace(/phd setup$/, "phd setup --remove")}` : ""}`);

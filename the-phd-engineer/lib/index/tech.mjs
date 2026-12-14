@@ -11,11 +11,12 @@
  * kind (`git`, `url`, `path`, `workspace`), the way lib/index/rust.mjs reports Cargo's
  * `{ git }` / `{ path }`. Never the raw string.
  * >>> RESTRICTION (links): a manifest is read by name only when it is a regular file in the
- * project folder (lib/safeFiles.mjs), so `requirements.txt -> ~/.env` sends nothing.
+ * project folder, or a link to a file of the same kind that git tracks (lib/safeFiles.mjs), so
+ * `requirements.txt -> ~/.env` and `requirements.txt -> .env` (git-ignored, in the checkout) send nothing.
  */
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import path from "node:path";
-import { canRead, fileState } from "../safeFiles.mjs";
+import { readOwnFile } from "../safeFiles.mjs";
 
 const TECH = {
   "React": { url: "https://github.com/facebook/react", kind: "framework" },
@@ -69,7 +70,7 @@ export async function detectTech(root, extra = []) {
   if (await has(path.join(root, "package.json"))) {
     add("Node.js");
     try {
-      const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+      const pkg = JSON.parse(readOwnFile(path.join(root, "package.json"), root) ?? "");
       const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
       for (const d of Object.keys(deps)) if (DEP_MAP[d]) add(DEP_MAP[d]);
     } catch { /* Node.js already added */ }
@@ -116,11 +117,8 @@ export async function detectLibraries(root, cargoLibs = []) {
     const k = name + "|" + source;
     if (name && !seen.has(k)) { seen.add(k); libs.push({ name, version, kind, url, source, dev }); }
   };
-  const read = async (f) => {
-    const file = path.join(root, f);
-    if (!canRead(fileState(file, root))) return null;   // a link may lead elsewhere in the checkout, never out of it
-    try { return await readFile(file, "utf8"); } catch { return null; }
-  };
+  // a link may lead to a tracked file of the same kind in the checkout — never out of it, never to a local secret
+  const read = async (f) => readOwnFile(path.join(root, f), root);
 
   const pkgRaw = await read("package.json");
   if (pkgRaw) try {

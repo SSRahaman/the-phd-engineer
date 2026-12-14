@@ -42,18 +42,29 @@ per request (when sign-in is required), and hands the route handlers a signed an
   (`throttleAddress`, http.ts); the audit trail keeps the full address.
 - **Password sign-in has a per-ACCOUNT ceiling** (30 failures / 15 min from anywhere), so rotating
   addresses cannot reset the guessing budget. A browser that has signed in to that account before
-  (`phd_known` cookie, http.ts) has its own bucket instead, so a stranger failing on purpose cannot
-  lock the owner's usual browsers out. Other browsers DO wait: the 429 (`code: "sign_in_paused"`)
-  says what still works (a browser used before, Google/GitHub when set up) and how long to wait,
-  and the first refusal per window writes `login.paused` ("sign-in paused for <email>") to the
-  audit trail. The message is the same for every email, registered or not.
+  (`phd_known` cookie, http.ts) has its own bucket instead, and so does a network where the person
+  has a live session right now (`signedInFrom`, sessions.ts; sessions record the address they
+  signed in from, an IPv6 caller by its /64), so a stranger failing on purpose cannot lock the
+  owner's usual browsers and networks out. Other browsers on other networks DO wait: the 429
+  (`code: "sign_in_paused"`) says what still works (a browser used before, a network where you are
+  signed in, Google/GitHub when set up) and how long to wait, and the first refusal per window
+  writes `login.paused` ("sign-in paused for <email>") to the audit trail. The message is the same
+  for every email, registered or not.
 - **RULE: token queries ask for live rows only** (`revokedAt == null`, which `mintToken` writes
   explicitly) and revocation loops until a page comes back short. Dead rows are kept 30 days and
   sort by the token's hash, so a capped query without that filter could be steered past a live
-  token. Listings read every live row too (`liveTokens`: one page, then a walk in `tid` order),
-  so nobody's many grants can push someone else's token out of the owner's `?all=1` view; past
-  50,000 live rows a listing says `complete: false`. OAuth refreshes are throttled per grant
-  (30 an hour); consent approvals per person (20 an hour).
+  token. Listings read every live row too (`liveTokens`: pages of 1,000 in document-id order with
+  the `afterId` cursor), so nobody's many grants can push someone else's token out of the owner's
+  `?all=1` view; past 50,000 live rows a listing says `complete: false`. A listing of N live rows
+  costs N reads and needs no composite index.
+- **RESTRICTION: a token query has equality filters only.** An `orderBy` or a range on another
+  field needs a composite index; until one exists the Firestore adapter answers from every
+  equality match in memory, on every page — a walk of N rows would read about N²/1,000 documents.
+  A query that must sort (the Sessions list) declares its index in `store/firestore/indexes.ts`.
+- **Making live tokens is limited**, so no member can pile up rows that every listing must read:
+  API keys 20 new an hour per person and 100 working at once (`POST /api/access/tokens`), consent
+  approvals 20 an hour per person, OAuth refreshes 30 an hour per grant. Device tokens (`phd
+  login`) are bounded by the device-code start limit, 30 an hour per address (an IPv6 /64).
 - **RULE: ending sessions reaches every row.** `endAllSessions` (sign out everywhere, a password
   change, turning a person off) loops until a page comes back short; successful sign-ins are not
   throttled, so one capped read could be outnumbered. The Sessions list shows live sessions only,
@@ -62,11 +73,34 @@ per request (when sign-in is required), and hands the route handlers a signed an
   token or authorization code is presented twice at once, the winner reads the use counter again
   once its new pair is written, and revokes the family if the other presentation already
   happened; otherwise the other one's revocation runs late enough to find the new pair. Either
-  way neither party keeps a working token (oauthServer.ts `presentedAgain`).
+  way neither party keeps a working token (oauthServer.ts `presentedAgain`). The price: a client
+  that sends the same refresh token twice at once (two parallel requests that both saw a 401)
+  loses its grant and must connect again. An OAuth client must refresh one request at a time.
 - **The workspace is claimed** when the claim document exists or an active owner does — never just
   because some user exists. Until then the invitation and allow-list paths admit nobody
   (`not_invited`); only the setup code (password or Google/GitHub) makes the first owner.
 - **`safeNext` resolves, it does not pattern-match:** control characters and `\` are refused, the
   rest is parsed the way a browser will parse it, and the result must be a path on this site.
+
+## Known limits
+
+- **Two refreshes at once end a grant.** Re-use detection cannot tell a thief's refresh from the
+  client's own second request, so an OAuth client that refreshes in parallel must connect again.
+  Clients should refresh one request at a time. (The phd agent uses the device grant: unaffected.)
+- **The password pause can be held.** About 32 wrong passwords per 15 minutes, from 4 addresses
+  (or 4 IPv6 /64s), keep password sign-in paused for one account. A browser that signed in to the
+  account before, a network where the person has a live session, and Google/GitHub keep working;
+  a new browser on a new network has to wait until the attack stops. The owner sees one
+  `login.paused` line per window (at most 96 a day). Removing the ceiling would leave guessing
+  from many addresses with no bound at all.
+- **A revoked credential can work for up to 30 seconds** on another server instance (the
+  credential cache, `credentialCache.ts`).
+- **The Sessions list needs its index.** Until the composite index sessions (userId, expiresAt
+  desc) exists — the first minutes after a deploy creates it — each load reads all of the
+  person's sessions. Token and app listings need no composite index.
+- **A listing stops at 50,000 live rows** and says `complete: false`. Which rows fall past that
+  point depends on their document ids (random).
+- **Device tokens** are bounded by the device-code start limit (30 an hour per address or IPv6
+  /64), not per person.
 
 The wire contract (routes, token formats, flows) is in `docs/cloud-contract.md` §3.

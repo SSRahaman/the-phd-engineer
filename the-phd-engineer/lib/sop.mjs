@@ -17,8 +17,9 @@
  * NEVER rewritten or deleted, and one that really lives outside the project (or is not a regular
  * file) is not even read (lib/safeFiles.mjs). A repository could otherwise commit
  * `CLAUDE.md -> ~/.ssh/id_ed25519` and have the key copied into the working tree, or have a
- * rewrite replace a file elsewhere. A link that stays inside the checkout (`CLAUDE.md ->
- * AGENTS.md`) IS read, so a line the person added by hand is seen. `ensureImport` reports a memory
+ * rewrite replace a file elsewhere. A link that stays inside the checkout to a `.md` file git
+ * tracks (`CLAUDE.md -> AGENTS.md`) IS read, so a line the person added by hand is seen; a link to
+ * anything else in the checkout (`CLAUDE.md -> .env`) is not even read. `ensureImport` reports a memory
  * file it may not change, and that does not import the SOP yet, as `skipped`; the caller tells the
  * person to add the import line by hand.
  */
@@ -76,13 +77,14 @@ function memoryFile(root) {
 
 /**
  * Does the project's memory file import the SOP, and can phd keep it that way? — what `phd doctor`
- * shows. → `{ file, importLine, present, writable, why }`: `present` is read through a link that
- * stays inside the checkout too; `why` says what the file is when phd may not change it.
+ * shows. → `{ file, importLine, present, writable, readable, why }`: `present` is read through a
+ * link that stays inside the checkout too; `readable` false means phd does not even read the file
+ * (a link to `.env`, a folder); `why` says what the file is when phd may not change it.
  */
 export function importState(root) {
   const { file, importLine, state } = memoryFile(root);
   const text = canRead(state) ? readOwnFile(file, root) : null;
-  return { file, importLine, present: text !== null && hasImport(text, importLine), writable: state === "file" || state === "absent", why: state === "file" || state === "absent" ? null : whyNot(file, root) };
+  return { file, importLine, present: text !== null && hasImport(text, importLine), writable: state === "file" || state === "absent", readable: canRead(state) || state === "absent", why: state === "file" || state === "absent" ? null : whyNot(file, root) };
 }
 
 const block = (importLine) => `${BEGIN}\n${importLine}\n${END}\n`;
@@ -102,7 +104,7 @@ export function ensureImport(root) {
     const text = state === "link" ? readOwnFile(file, root) : null;
     if (text !== null && hasImport(text, importLine)) return { file, changed: false };
     const didRead = state === "link" ? "did not change it" : "did not read or change it";
-    return { file, changed: false, skipped: `${path.relative(root, file)} ${whyNot(file, root)}, so phd ${didRead}`, importLine };
+    return { file, changed: false, skipped: `${path.relative(root, file)} ${whyNot(file, root)}, so phd ${didRead}`, importLine, readable: state === "link" };
   }
   const cur = read(file);
   if (cur === null) { writeAtomic(file, block(importLine)); return { file, changed: true }; }
@@ -137,7 +139,7 @@ export function removeImport(root) {
 /**
  * Apply a briefing to a checkout: refresh `.phd/SOP.md` when the SOP changed, and keep the import.
  * Never throws — a read-only checkout must not break the hook that called this.
- * @returns {{ sopWritten: boolean, importAdded: boolean, importSkipped: null | { file: string, reason: string, importLine: string } }}
+ * @returns {{ sopWritten: boolean, importAdded: boolean, importSkipped: null | { file: string, reason: string, importLine: string, readable: boolean } }}
  */
 export function applySop(root, projectId, briefing, env = process.env) {
   const out = { sopWritten: false, importAdded: false, importSkipped: null };
@@ -152,7 +154,7 @@ export function applySop(root, projectId, briefing, env = process.env) {
     }
     const imp = ensureImport(root);
     out.importAdded = imp.changed;
-    if (imp.skipped) out.importSkipped = { file: imp.file, reason: imp.skipped, importLine: imp.importLine };
+    if (imp.skipped) out.importSkipped = { file: imp.file, reason: imp.skipped, importLine: imp.importLine, readable: imp.readable };
   } catch { /* read-only tree, odd permissions: the SessionStart brief still carried the SOP */ }
   return out;
 }

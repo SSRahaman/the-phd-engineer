@@ -68,7 +68,8 @@ There is no SQL backend. An old SQLite workspace is imported once: `npm run impo
   one before. An offset is billed for every row it skips (~N²/(2·page) reads for N rows) and slides
   past a row when one before it is deleted mid-walk; a page of ties on a caller-written field never
   moves. `test/secData2Store.test.ts` holds both backends to it.
-- **RESTRICTION: read a text file you only search with `getHead(key, maxBytes)`**, not `get`, when
-  it can be large — `get` downloads the whole object into memory.
+- **RESTRICTION: read a text file you only search with `getHead(key, maxBytes)`**, not `get` —
+  `get` downloads the whole object into memory. Do not choose between them by a size recorded
+  elsewhere (a Drive row's `size`): it is written before the bytes and can disagree with them.
 
 See `ARCHITECTURE.md` (ADR-001, ADR-007, ADR-014).

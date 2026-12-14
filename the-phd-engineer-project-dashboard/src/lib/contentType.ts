@@ -33,6 +33,8 @@ const PLAIN_TEXT = [
   "log", "yaml", "yml", "xml", "html", "htm", "css", "scss", "sass", "less",
   "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "rb", "go", "rs", "java", "kt", "kts", "swift", "php", "cs",
   "c", "h", "cc", "cpp", "hpp", "sh", "bash", "zsh", "toml", "ini", "cfg", "conf", "sql", "tsv",
+  "diff", "patch", "pl", "lua", "scala", "hs", "vue", "svelte", "mdx", "tex", "rst", "vtt", "ics", "vcf",
+  "jsonl", "ndjson", "properties", "gradle", "tf", "graphql", "proto",
 ];
 
 /** extension → the type a file with that name is stored as. Nothing outside this list is typed. */

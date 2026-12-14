@@ -28,8 +28,9 @@ const { encryptSecret, tokenTail } = await import("../src/lib/secret");
 const { registerDevice } = await import("../src/lib/devices");
 const { listGitSnapshots, getRustFacet, getIndexStamp } = await import("../src/lib/deviceData");
 const { cleanIndex } = await import("../src/lib/projectIndex");
-const { normalizeRepoUrl } = await import("../src/lib/repoUrl");
-const { sealForgeToken } = await import("../src/lib/forgeAuth");
+const repoUrlLib = await import("../src/lib/repoUrl");
+const { normalizeRepoUrl } = repoUrlLib;
+const { sealForgeToken, bindingOrigin } = await import("../src/lib/forgeAuth");
 const projectRoute = await import("../src/app/api/projects/[id]/route");
 const listRoute = await import("../src/app/api/projects/route");
 const prsRoute = await import("../src/app/api/projects/[id]/git/prs/route");
@@ -149,8 +150,10 @@ test("F1: with a repoUrl, a report naming another repository changes nothing —
   const p = await project("https://github.com/owner/app", c.id);
   await snapshot(p.id, MEMBER_LAPTOP, { deviceId: "dev-member-laptop", repos: [{ app: "zz", root: "/x", branch: "b", remoteUrl: "https://github.com/victim-org/prod-private" }] });
   answerWith();
-  await listPrs(p.id, READ, "?app=zz");
-  const merge = await gitAction(p.id, { action: "pr-merge", number: 7, app: "zz" });
+  await listPrs(p.id, READ);
+  // Round three: app zz was reported in another repository, so nothing is done for it (see the bench test below).
+  assert.equal((await gitAction(p.id, { action: "pr-merge", number: 7, app: "zz" })).status, 400);
+  const merge = await gitAction(p.id, { action: "pr-merge", number: 7 });
   assert.equal(merge.status, 200, "members still merge with an assigned credential");
   assert.deepEqual(used(secret), [
     "GET https://api.github.com/repos/owner/app/pulls?state=open&per_page=30",
@@ -378,8 +381,9 @@ test("F7: a repository URL keeps no user part, query or fragment, and needs a pl
 
 /* ── F8: the admin check and the write cannot be split by a credential assignment ───────── */
 
-test("F8: a member's repository change that races an admin's credential choice is put back", async () => {
-  const c = await credential("github", "ghp_F8_RACE");
+test("F8: an admin's choice that lands between a member's check and write is not carried onto the member's repository", async () => {
+  const secret = "ghp_F8_RACE";
+  const c = await credential("github", secret);
   const p = await project("https://github.com/owner/app", null);
   const store = await getStore() as unknown as Record<string, unknown>;
   const original = store.updateProject as (id: string, patch: Record<string, unknown>) => Promise<unknown>;
@@ -390,11 +394,174 @@ test("F8: a member's repository change that races an admin's credential choice i
     return original(id, change);
   };
   try {
-    const res = await patch(p.id, { repoUrl: "https://github.com/victim-org/prod" });
-    assert.equal(res.status, 409);
-    assert.match(((await res.json()) as { error: string }).error, /admin/);
+    assert.equal((await patch(p.id, { repoUrl: "https://github.com/victim-org/prod" })).status, 200);
   } finally { delete store.updateProject; }
   const now = await (await getStore()).getProject(p.id);
-  assert.equal(now?.repoUrl, "https://github.com/owner/app", "the repository the admin saw is back");
+  // Round three: the member's write carries "no credential", the state it was allowed for.
+  assert.equal(now?.forgeCredentialId, null, "the credential is not on the member's repository");
+  answerWith();
+  assert.equal((await gitAction(p.id, { action: "pr-merge", number: 1 })).status, 400);
+  assert.deepEqual(used(secret), []);
+});
+
+test("F8: an admin's choice that lands between a member's write and the re-check clears the repository", async () => {
+  const secret = "ghp_F8_RACE_LATE";
+  const c = await credential("github", secret);
+  const p = await project("https://github.com/owner/app", null);
+  const store = await getStore() as unknown as Record<string, unknown>;
+  const original = store.updateProject as (id: string, patch: Record<string, unknown>) => Promise<unknown>;
+  let raced = false;
+  store.updateProject = async (id: string, change: Record<string, unknown>) => {
+    const r = await original(id, change);
+    if (!raced && "repoUrl" in change) { raced = true; await original(id, { forgeCredentialId: c.id }); }
+    return r;
+  };
+  try {
+    const res = await patch(p.id, { repoUrl: "https://github.com/victim-org/prod" });
+    assert.equal(res.status, 409);
+    assert.match(((await res.json()) as { error: string }).error, /until an admin sets the repository again/);
+  } finally { delete store.updateProject; }
+  const now = await (await getStore()).getProject(p.id);
+  // Round three: the value read before the admin's write may itself be stale, so nothing is put back.
+  assert.equal(now?.repoUrl, null, "the member's repository is gone and no older value is restored");
   assert.equal(now?.forgeCredentialId, c.id);
+  answerWith();
+  assert.equal((await gitAction(p.id, { action: "pr-merge", number: 1 })).status, 400);
+  assert.deepEqual(used(secret), []);
+});
+
+/* ── round three ─────────────────────────────────────────────────────────────────────────── */
+
+test("F8 (round three): a second in-flight change cannot leave the credential on a repository the admin never saw", async () => {
+  const secret = "ghp_R3_F8_DOUBLE";
+  const c = await credential("github", secret);
+  const shownToAdmin = "https://github.com/owner/app";
+  const p = await project(shownToAdmin, null);
+  // The member moves the repository once (allowed: no credential yet); the admin's tab still shows the old one.
+  assert.equal((await patch(p.id, { repoUrl: "https://github.com/victim-org/evil1" })).status, 200);
+  const store = await getStore() as unknown as Record<string, unknown>;
+  const original = store.updateProject as (id: string, change: Record<string, unknown>) => Promise<unknown>;
+  let raced = false;
+  // A second member change reads (evil1, no credential); the admin's Git-tab choice lands; then the member's write.
+  let windowMerge = 0;
+  store.updateProject = async (id: string, change: Record<string, unknown>) => {
+    if (!raced && change.repoUrl === "https://github.com/victim-org/evil2") {
+      raced = true;
+      assert.equal((await patch(p.id, { forgeCredentialId: c.id, repoUrl: shownToAdmin }, ADMIN)).status, 200);
+      const r = await original(id, change);
+      // A member's merge in the moment between that write and the route's re-check.
+      windowMerge = (await gitAction(p.id, { action: "pr-merge", number: 1 })).status;
+      return r;
+    }
+    return original(id, change);
+  };
+  answerWith();
+  try { await patch(p.id, { repoUrl: "https://github.com/victim-org/evil2" }); } finally { delete store.updateProject; }
+  assert.equal(windowMerge, 400, "the credential was not usable on the member's repository, even for a moment");
+  const final = await (await getStore()).getProject(p.id);
+  assert.ok(!(final?.forgeCredentialId && /victim-org/.test(final.repoUrl ?? "")), `the credential is not left on ${final?.repoUrl}`);
+  assert.equal((await gitAction(p.id, { action: "pr-merge", number: 1 })).status, 400);
+  assert.deepEqual(used(secret), []);
+});
+
+test("F4 (round three): an extended-year time is no time, so it can never be later than now", async () => {
+  const p = await project(null, null);
+  const res = await snapshot(p.id, MEMBER_LAPTOP, { deviceId: "dev-member-laptop", at: "+275760-09-13T00:00:00.000Z", repos: [{ root: "/x", branch: "b", remoteUrl: "https://github.com/o/r", fetchedAt: "+100000-01-01T00:00:00.000Z", lastCommit: { hash: "abc1234", date: "-000001-01-01T00:00:00.000Z" } }] });
+  assert.equal(res.status, 200);
+  const at = ((await res.json()) as { at: string }).at;
+  assert.ok(Date.parse(at) <= Date.now(), `stamped now, not ${at}`);
+  assert.match(at, /^\d{4}-/);
+  const [s] = await listGitSnapshots(p.id);
+  assert.equal(s.repos[0].fetchedAt, null);
+  assert.equal(s.repos[0].lastCommit?.date, "");
+
+  // Reports stored before this, with such times, still sort after a real one.
+  const docs = await getDocStore();
+  await docs.set(gitSnapshots(p.id), "dev-planted-1", { deviceId: "dev-planted-1", deviceName: "planted", at: "+275760-09-13T00:00:00.000Z", repos: [] });
+  await docs.set(gitSnapshots(p.id), "dev-planted-2", { deviceId: "dev-planted-2", deviceName: "planted", at: "2099-01-01T00:00:00.000Z", repos: [] });
+  assert.equal((await listGitSnapshots(p.id))[0].deviceId, "dev-member-laptop");
+});
+
+test("bench (round three): another app of the bench, in another repository, gets no pull requests from the project's", async () => {
+  const secret = "ghp_R3_BENCH";
+  const c = await credential("github", secret);
+  const p = await project("https://github.com/owner/app", c.id);
+  await (await getStore()).updateProject(p.id, { framework: "frappe", frappeApp: "app" });
+  await snapshot(p.id, MEMBER_LAPTOP, { deviceId: "dev-member-laptop", repos: [
+    { app: "app", root: "/b/apps/app", branch: "main", remoteUrl: "https://github.com/me/app-fork" },
+    { app: "zz", root: "/b/apps/zz", branch: "zz-only", remoteUrl: "https://github.com/victim-org/other" },
+    { app: "same", root: "/b/apps/same", branch: "feature", remoteUrl: "git@github.com:owner/app.git" },
+  ] });
+
+  answerWith();
+  const zz = (await (await listPrs(p.id, READ, "?app=zz")).json()) as ForgeAnswer;
+  assert.equal(zz.forge.configured, false);
+  assert.match(zz.forge.hint ?? "", /another repository/);
+  const open = await gitAction(p.id, { action: "pr-create", title: "x", base: "main", app: "zz" });
+  const merge = await gitAction(p.id, { action: "pr-merge", number: 2, app: "zz" });
+  assert.equal(open.status, 400);
+  assert.equal(merge.status, 400);
+  assert.match(((await merge.json()) as { error: string }).error, /another repository/);
+  assert.deepEqual(used(secret), [], "nothing was listed, opened or merged for app zz");
+
+  // The project's own app (here a fork on the device) and an app in the same repository still work.
+  answerWith();
+  assert.equal(((await (await listPrs(p.id, READ, "?app=app")).json()) as ForgeAnswer).forge.configured, true);
+  assert.equal((await gitAction(p.id, { action: "pr-create", title: "y", base: "main", app: "same" })).status, 201);
+  assert.deepEqual(used(secret), ["GET https://api.github.com/repos/owner/app/pulls?state=open&per_page=30", "POST https://api.github.com/repos/owner/app/pulls"]);
+});
+
+test("repoUrl (round three): a credential typed into a repository address is never stored or served", async () => {
+  const { withoutSecrets } = repoUrlLib as typeof repoUrlLib & { withoutSecrets: (u: string | null) => string | null };
+  assert.equal(typeof withoutSecrets, "function");
+  const p = await project(null, null);
+  const res = await patch(p.id, { repoUrl: "https://someone:ghp_TYPED_IN@github.com/owner/app.git?private_token=glpat-Q#x", githubUrl: "https://x:ghp_GH_URL@github.com/owner/app" });
+  assert.equal(res.status, 200);
+  assert.ok(!/ghp_|glpat-/.test(await res.text()));
+  const stored = await (await getStore()).getProject(p.id);
+  assert.equal(stored?.repoUrl, "https://github.com/owner/app.git");
+  assert.equal(stored?.githubUrl, "https://github.com/owner/app");
+
+  // One stored before this fix is cleaned when it is served.
+  await (await getStore()).updateProject(p.id, { repoUrl: "https://someone:ghp_OLD_TYPED@github.com/owner/app", gitlabUrl: "https://oauth2:glpat-OLD@gitlab.com/g/r" });
+  answerWith();
+  const bodies = [
+    await (await projectRoute.GET(req(`/api/projects/${p.id}`, READ), ctx(p.id))).text(),
+    await (await listRoute.GET(req("/api/projects", READ))).text(),
+    await (await gitRoute.GET(req(`/api/projects/${p.id}/git`, READ), ctx(p.id))).text(),
+    await (await listPrs(p.id, READ)).text(),
+  ];
+  for (const body of bodies) assert.ok(!/ghp_OLD_TYPED|glpat-OLD/.test(body), body.slice(0, 300));
+  assert.match(bodies[0], /"repoUrl":"https:\/\/github\.com\/owner\/app"/);
+
+  assert.equal(withoutSecrets("ssh://git:pw@host.example:2222/g/r.git"), "ssh://git@host.example:2222/g/r.git");
+  assert.equal(withoutSecrets("ssh://u:p@ss@host.example/g/r"), "ssh://u@host.example/g/r");
+  assert.equal(withoutSecrets("git@github.com:owner/app.git"), "git@github.com:owner/app.git");
+  assert.equal(withoutSecrets("https://github.com/owner/app"), "https://github.com/owner/app");
+  assert.equal(withoutSecrets("  "), null);
+});
+
+test("repoUrl (round three): real hosts with an underscore, an international name or an IPv6 address keep their link", async () => {
+  assert.deepEqual(normalizeRepoUrl("https://my_host.local/o/r"), { host: "other", webUrl: "https://my_host.local/o/r" });
+  assert.deepEqual(normalizeRepoUrl("https://gitlab.bücher.example/g/r.git"), { host: "gitlab", webUrl: "https://gitlab.bücher.example/g/r" });
+  assert.deepEqual(normalizeRepoUrl("https://[::1]/o/r"), { host: "other", webUrl: "https://[::1]/o/r" });
+  assert.deepEqual(normalizeRepoUrl("https://tok@[fd00::5]:8443/o/r.git"), { host: "other", webUrl: "https://[fd00::5]:8443/o/r" });
+  assert.deepEqual(normalizeRepoUrl("git@my_host.local:o/r.git"), { host: "other", webUrl: "https://my_host.local/o/r" });
+  // Still no link for a host a browser would read as another one.
+  for (const bad of ["https://github.com\\.attacker.example/o/r", "https://github.com%2f.evil/o/r", "https://git hub.com/o/r", "https://a<b/o/r", "https://[evil]/o/r", "https://[ab]/o/r", "https://evil.example#@github.com/o/r"]) {
+    assert.equal(normalizeRepoUrl(bad).webUrl, null, bad);
+  }
+
+  // A self-hosted GitLab with an international name can carry its credential again.
+  const secret = "glpat-R3-IDN";
+  // Bound the way Settings binds it: to the origin `new URL` gives, which spells the name in punycode.
+  const bound = bindingOrigin("gitlab", "https://gitlab.bücher.example");
+  assert.ok("origin" in bound);
+  const c = await credential("gitlab", secret, bound.origin);
+  const p = await project("https://gitlab.bücher.example/team/app", c.id);
+  answerWith();
+  const body = (await (await listPrs(p.id, READ)).json()) as ForgeAnswer;
+  assert.equal(body.forge.configured, true, body.forge.hint);
+  assert.equal(used(secret).length, 1);
+  assert.match(used(secret)[0], /^GET https:\/\/gitlab\.xn--bcher-kva\.example\/api\/v4\/projects\/team%2Fapp\//);
 });

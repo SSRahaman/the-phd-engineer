@@ -2,6 +2,7 @@ import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson } from "@/lib/api";
 import { seedStandardSop } from "@/lib/sopSeed";
 import { servedProject } from "@/lib/projectIndex";
+import { withoutSecrets } from "@/lib/repoUrl";
 
 const slugify = (s: string) =>
   s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "project";
@@ -36,7 +37,9 @@ export async function POST(req: Request) {
     // afterwards, so `frappeApp` is only set when the caller names one — never guessed from a folder.
     const meta: { framework?: string; frappeApp?: string; benchPath?: string; repoUrl?: string; description?: string } = {};
     if (b.framework?.trim()) meta.framework = b.framework.trim().slice(0, 40);
-    if (b.repoUrl?.trim()) meta.repoUrl = b.repoUrl.trim().slice(0, 600);
+    // >>> A token pasted into the repository address is never stored (`withoutSecrets`).
+    const repoUrl = withoutSecrets(typeof b.repoUrl === "string" ? b.repoUrl : null)?.slice(0, 600);
+    if (repoUrl) meta.repoUrl = repoUrl;
     if (b.description?.trim()) meta.description = b.description.trim().slice(0, 4000);
     if (meta.framework === "frappe") {
       const bench = (b.benchPath ?? "").trim();

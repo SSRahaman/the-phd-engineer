@@ -16,12 +16,15 @@
  *     It is followed only to a regular file inside their home folder (or Claude Code's folder):
  *     anything else — a link out of the home folder, a dangling link, a folder — is refused with a
  *     sentence that says what it is (lib/safeFiles.mjs, `ownFile`).
+ *   · a settings file that is a FIFO, a socket or a device is never opened for reading in a way
+ *     that waits: `phd doctor` and every unmarked hook (bin/cli.mjs) read this file, and a read that
+ *     blocks would hang them (`readRegular`).
  */
-import { copyFileSync, existsSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, statSync } from "node:fs";
 import { writeJsonFile } from "./config.mjs";
 import { Fail } from "./log.mjs";
 import { claudeDir, claudeSettingsFile, home } from "./paths.mjs";
-import { ownFile } from "./safeFiles.mjs";
+import { ownFile, readRegular } from "./safeFiles.mjs";
 
 export const MARK = "--phd-managed";
 /**
@@ -73,13 +76,21 @@ export function mergeHooks(settings, { cli, node = process.execPath }) {
   return settings;
 }
 
+/** A refusal that also says, on its own, what the file is (`why`) — for `phd doctor`. */
+const refuse = (file, why, fix) => Object.assign(new Fail(`${file} ${why} — it was left untouched`, { fix }), { why });
+
 function load(file) {
   if (!existsSync(file)) return { settings: {}, text: null };
-  const text = readFileSync(file, "utf8");
+  const text = readRegular(file, { follow: true });
+  if (text === null) {
+    let st = null;
+    try { st = statSync(file); } catch { /* gone */ }
+    throw refuse(file, st?.isDirectory() ? "is a folder, not a file" : st && !st.isFile() ? "is not a regular file (a pipe, socket or device)" : "cannot be read", `replace it with a plain JSON file (or move it aside), then run: phd setup`);
+  }
   if (!text.trim()) return { settings: {}, text };
   let settings;
   try { settings = JSON.parse(text); } catch { settings = undefined; }
-  if (!isObj(settings)) throw new Fail(`${file} is not valid JSON — it was left untouched`, { fix: `fix the file (or move it aside), then run: phd setup` });
+  if (!isObj(settings)) throw refuse(file, "is not valid JSON", `fix the file (or move it aside), then run: phd setup`);
   return { settings, text };
 }
 
@@ -119,10 +130,14 @@ export function installHooks(env, { cli, node }) {
   return { file, changed };
 }
 
-/** → `{ file, removed }` */
+/** → `{ file, removed, why? }` — `why` when there was nothing to read: the file is a link that leads nowhere */
 export function uninstallHooks(env) {
   const file = claudeSettingsFile(env);
-  if (!existsSync(file)) return { file, removed: 0 };
+  if (!existsSync(file)) {
+    let link = false;
+    try { link = lstatSync(file).isSymbolicLink(); } catch { /* no file at all */ }
+    return { file, removed: 0, ...(link ? { why: "is a symbolic link that leads nowhere" } : {}) };
+  }
   const { real } = settingsTarget(env);
   const cur = load(real);
   const { settings, removed } = removeHooks(cur.settings);
@@ -130,11 +145,11 @@ export function uninstallHooks(env) {
   return { file, removed };
 }
 
-/** For `phd doctor`: which events have a managed entry, and does the script they call exist? */
+/** For `phd doctor`: which events have a managed entry, and does the script they call exist? (`why`: what is wrong with a file that is not `valid`) */
 export function hooksStatus(env) {
   const file = claudeSettingsFile(env);
   let settings = {};
-  try { settings = load(file).settings; } catch { return { file, valid: false, installed: [], missing: HOOK_EVENTS, cli: null, cliExists: false }; }
+  try { settings = load(file).settings; } catch (e) { return { file, valid: false, why: e?.why ?? "cannot be read", installed: [], missing: HOOK_EVENTS, cli: null, cliExists: false }; }
   const installed = [], commands = [];
   for (const event of HOOK_EVENTS) {
     const hit = (Array.isArray(settings.hooks?.[event]) ? settings.hooks[event] : []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).find(managed);

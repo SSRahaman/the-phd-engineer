@@ -89,9 +89,11 @@ async function countBody(req: NextRequest, max: number): Promise<number | null> 
 
 /**
  * Tell the production body guard (server/bodyGuard.cjs) that no route will read this request's body.
- * It ends the upload where Next sees it, so Next sends this proxy's answer at once and lets go of
- * its copy. Without this, Next holds a refusal back until the client has sent its whole body — and
- * an anonymous client that stops sending held up to 32 MiB per connection for minutes.
+ * If the upload is unfinished, the guard ends it where Next sees it, so Next sends this proxy's
+ * answer at once (saying `Connection: close`) and lets go of its copy when the connection closes.
+ * A body that has already arrived is left alone, and its connection stays open. Without this, Next
+ * holds a refusal back until the client has sent its whole body — and an anonymous client that
+ * stops sending held up to 32 MiB per connection for minutes.
  * >>> RESTRICTION: call it ONLY for a request this proxy answers itself. A route that read a body
  * ended this way would get it cut short.
  * The guard is loaded only by the production server (Dockerfile); in `next dev` and the tests this does nothing.
@@ -110,7 +112,7 @@ function refuse(req: NextRequest, res: Response): Response {
 }
 
 export default async function proxy(req: NextRequest) {
-  const max = maxBodyFor(req.nextUrl.pathname);
+  const max = maxBodyFor(req.nextUrl.pathname, req.method);
   const declared = Number(req.headers.get("content-length") || 0);
   if (declared > max) return refuse(req, tooLarge(max, declared));
 

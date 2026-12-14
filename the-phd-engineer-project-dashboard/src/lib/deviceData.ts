@@ -67,19 +67,26 @@ const MAX_REPOS = 40;
 
 const clip = (v: unknown, n: number): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 1_000_000) : 0);
+/*
+  >>> RULE (security review, round three: `+275760-09-13T…` passed every check below as a string): a
+  time outside the years 0000-9999 is no time. Its ISO form starts with a sign, so it neither
+  compares nor sorts like a date.
+*/
 const isoOrNull = (v: unknown): string | null => {
   const s = clip(v, 40);
-  return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null;
+  if (!s || Number.isNaN(Date.parse(s))) return null;
+  const iso = new Date(s).toISOString();
+  return /^\d{4}-/.test(iso) ? iso : null;
 };
 /*
   >>> RULE (security review, round two: a report dated 2099 stayed the "latest" for ever, so no real
   device's report ever took over): a time a device reports is never later than the server's now.
-  A device whose clock runs ahead is simply stamped "now".
+  A device whose clock runs ahead is simply stamped "now". Compared as instants, not as strings.
 */
 const notAfterNow = (iso: string | null): string | null => {
   if (!iso) return null;
-  const now = new Date().toISOString();
-  return iso > now ? now : iso;
+  const now = Date.now();
+  return Date.parse(iso) > now ? new Date(now).toISOString() : iso;
 };
 /** A stored report dated later than this is from before the rule above, and is not the latest. */
 const FUTURE_SLACK_MS = 5 * 60_000;
@@ -165,9 +172,9 @@ export async function saveGitSnapshot(projectId: string, input: { deviceId: stri
  */
 export async function listGitSnapshots(projectId: string): Promise<GitSnapshot[]> {
   const rows = await (await getDocStore()).query<GitSnapshot>(gitSnapshots(projectId));
-  const later = new Date(Date.now() + FUTURE_SLACK_MS).toISOString();
-  const rank = (s: GitSnapshot) => (s.at > later ? "" : s.at);
-  return rows.map(({ id, ...s }) => ({ ...s, deviceId: s.deviceId ?? id })).sort((a, b) => (rank(a) < rank(b) ? 1 : -1));
+  const later = Date.now() + FUTURE_SLACK_MS;
+  const rank = (s: GitSnapshot) => { const t = Date.parse(s.at); return Number.isNaN(t) || t > later ? -Infinity : t; };
+  return rows.map(({ id, ...s }) => ({ ...s, deviceId: s.deviceId ?? id })).sort((a, b) => rank(b) - rank(a));
 }
 
 /** The repo for `app` (null = the project's own) inside a snapshot. */

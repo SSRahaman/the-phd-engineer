@@ -183,26 +183,23 @@ const LIST_MAX_PAGES = 50;
  * >>> WHY page to the end: one capped read ordered by document id — the SHA-256 of the raw token,
  * which the holder knows — let anyone with many live rows (a member approving a thousand OAuth
  * consents) push other people's tokens past the cap and out of the owner's "everyone" view.
- * >>> HOW, without a cursor in the DocStore: the common case is one unordered page (equality
- * filters only — no composite index). Only when that page is FULL are the rows walked in `tid`
- * order with `tid > last seen`; `tid` is unique, so no row is skipped or read twice. Firestore
- * serves that walk from a composite index (the filters + tid); without it the adapter answers
- * from the equality matches in memory — the same rows, more reads.
+ * >>> HOW: pages of 1,000 in document-id order, each starting after the last id of the one before
+ * (`afterId`). Equality filters in id order need NO composite index, so Firestore serves every
+ * page from its own single-field indexes: N live rows cost N reads, on a fresh deployment too.
+ * >>> RESTRICTION: no `orderBy` and no inequality here. Either one needs a composite index, and
+ * until that exists the adapter answers from ALL the equality matches in memory, on every page —
+ * a walk of N rows then reads about N²/1,000 documents (seen: 15,001 keys → 241,016 reads).
  */
 export async function liveTokens(where: NonNullable<DocQuery["where"]>): Promise<{ rows: Token[]; complete: boolean }> {
   const docs = await getDocStore();
   const live: NonNullable<DocQuery["where"]> = [...where, ["revokedAt", "==", null]];
-  const first = await docs.query<TokenDoc>(TOKENS, { where: live, limit: LIST_PAGE });
-  if (first.length < LIST_PAGE) return { rows: first, complete: true };
   const rows: Token[] = [];
-  let after: string | null = null;
+  let after: string | undefined;
   for (let page = 0; page < LIST_MAX_PAGES; page++) {
-    const next: Token[] = await docs.query<TokenDoc>(TOKENS, {
-      where: after === null ? live : [...live, ["tid", ">", after]], orderBy: ["tid", "asc"], limit: LIST_PAGE,
-    });
+    const next: Token[] = await docs.query<TokenDoc>(TOKENS, { where: live, limit: LIST_PAGE, ...(after === undefined ? {} : { afterId: after }) });
     rows.push(...next);
     if (next.length < LIST_PAGE) return { rows, complete: true };
-    after = next[next.length - 1].tid;
+    after = next[next.length - 1].id;
   }
   console.error(`[tokens] a listing stopped at ${rows.length} live tokens (${JSON.stringify(where)}) — it is shown as incomplete`);
   return { rows, complete: false };
@@ -224,6 +221,13 @@ export async function listLiveTokens(filter: { userId?: string | null; all?: boo
 
 export async function listTokens(filter: { userId?: string | null; all?: boolean }): Promise<Token[]> {
   return (await listLiveTokens(filter)).tokens;
+}
+
+/** How many API keys `userId` holds that still work (not revoked, not expired) — what the per-person key limit counts. */
+export async function usableApiKeys(userId: string | null): Promise<number> {
+  const { rows } = await liveTokens([["userId", "==", userId], ["kind", "==", "api"]]);
+  const now = new Date().toISOString();
+  return rows.filter((t) => tokenUsable(t, now)).length;
 }
 
 export interface PublicToken {

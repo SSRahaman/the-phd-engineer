@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { normalizeRepoUrl } from "@/lib/repoUrl";
+import { normalizeRepoUrl, withoutSecrets } from "@/lib/repoUrl";
 import { forgeInfo, createPR, mergePR, repoApiOrigin } from "@/lib/forge";
 import { ENV_TOKEN_NEEDS_ADMIN, forgeRepo, mayChangePrs, tokenForProject } from "@/lib/forgeAuth";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
@@ -29,7 +29,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const devices = snaps.map((s) => ({ deviceId: s.deviceId, deviceName: s.deviceName, at: s.at, repo: repoIn(s, app) })).filter((d) => d.repo);
   const declared = normalizeRepoUrl(p.repoUrl);
   return json({
-    repo: { repoUrl: p.repoUrl ?? null, host: declared.host ?? devices[0]?.repo?.host ?? null, webUrl: declared.webUrl ?? devices[0]?.repo?.webUrl ?? null },
+    repo: { repoUrl: withoutSecrets(p.repoUrl), host: declared.host ?? devices[0]?.repo?.host ?? null, webUrl: declared.webUrl ?? devices[0]?.repo?.webUrl ?? null },
     devices,
     how: devices.length ? undefined : "No device has reported yet. Run `phd link` in the project folder, then `phd git` (the Claude Code hooks keep it current after that).",
   });
@@ -54,9 +54,10 @@ export async function POST(req: Request, ctx: Ctx) {
   if (body.action !== "pr-create" && body.action !== "pr-merge") {
     return fail("unknown action — this endpoint opens and merges pull requests. fetch / pull / push / commit / checkout run in your terminal, on the machine that has the code.");
   }
-  const latest = repoIn((await listGitSnapshots(id))[0], body.app ?? null);
-  // With a credential, the repository is the project's own URL only (see `forgeRepo`).
-  const repo = forgeRepo(p, latest);
+  const app = typeof body.app === "string" ? body.app : null;   // a JSON body may carry any type here
+  const latest = repoIn((await listGitSnapshots(id))[0], app);
+  // With a credential, the repository is the project's own URL only; another bench app in another repository gets nothing (see `forgeRepo`).
+  const repo = forgeRepo(p, latest, app);
   if (repo.refused) return json({ ok: false, error: repo.refused }, 400);
   const info = forgeInfo(repo.host, repo.webUrl);
   if (!info.host || !info.owner || !info.repo) return json({ ok: false, error: "This project isn't linked to a GitHub or GitLab repository — set its repository URL in the project settings." }, 400);

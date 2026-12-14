@@ -18,19 +18,25 @@
    2. Body bytes are counted as Node's HTTP parser hands them over. Past the path's limit no more
       reach Next: the client gets a 413 and the connection is closed.
    3. When src/proxy.ts answers a request itself (401, 403, 413, a redirect), it calls `refused()`
-      here. No route will read that body, so the guard ends it where Next sees it: Next stops waiting
-      and sends the proxy's answer at once.
-   4. When a response has gone out while the upload is still unfinished, the connection is closed
-      shortly after. Everything Next held for that request is then let go.
+      here. No route will read that body. If the body is already in, nothing more is done and the
+      connection stays open for the client's next request. If it is not, the guard ends it where
+      Next sees it: Next stops waiting and sends the proxy's answer at once.
+   4. A response that goes out while its upload is still unfinished says `Connection: close`. The
+      guard then ends its side of the connection at once and drops it LINGER_MS later. Everything
+      Next held for that request is let go at the drop.
 
+  >>> RULE: the guard never closes a connection after an answer that told the client to keep it
+  open. A client (or Cloud Run's front end) that reuses it would see its next request fail.
   >>> RULE: the limits below must equal maxBodyFor() in src/lib/auth/policy.ts. This file is plain
   CommonJS loaded outside Next's bundle, so it cannot import that TypeScript. test/secLimits2.test.ts
-  compares the two over a list of paths: change both together.
+  compares the two, rule by rule (policy.ts exports its lists for that): change both together.
   >>> RESTRICTION: a body is ENDED early only on the proxy's word (`refused()`), never because of a
   count. A body cut short and then handed to a route would be saved truncated. An over-limit body is
-  refused and its connection closed instead, and Next's copy of it never ends.
+  refused and its connection closed instead; the count itself never ends it.
   >>> RESTRICTION: only servers created with their request listener passed to createServer() are
-  guarded. That is how Next's start-server creates its server; a warning is logged otherwise.
+  guarded. That is how Next's start-server creates its server (`node server.js` and `next start`);
+  a warning is logged otherwise. Next's opt-in Switchyard server (`next start
+  --experimental-new-server`, __NEXT_EXPERIMENTAL_SWITCHYARD=1) is not covered.
 */
 
 // This file is CommonJS on purpose: `node --require` loads it before Next, outside any bundler.
@@ -47,7 +53,9 @@ const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/pro
 const PUBLIC_API_EXACT = new Set(["/api/health"]);
 const PUBLIC_API_PREFIXES = ["/api/auth/", "/api/oauth/", "/api/cron/"];
 
-function maxBodyFor(pathname) {
+function maxBodyFor(pathname, method) {
+  // A preflight carries no data, and the MCP endpoint's is let in without a credential (policy.ts).
+  if (String(method || "").toUpperCase() === "OPTIONS") return MAX_PUBLIC_BODY;
   if (UPLOAD_PATHS.some((re) => re.test(pathname))) return MAX_UPLOAD_BODY;
   if (!pathname.startsWith("/api/") || PUBLIC_API_EXACT.has(pathname) || PUBLIC_API_PREFIXES.some((p) => pathname.startsWith(p))) return MAX_PUBLIC_BODY;
   return MAX_JSON_BODY;
@@ -63,8 +71,9 @@ function pathOf(target) {
 }
 
 /**
- * How long a connection stays open after its answer went out mid-upload, so the client can read
- * that answer before the close. What Next held for the request is let go at the close.
+ * How long a connection stays open after its answer went out mid-upload. The guard ends its side
+ * (FIN) at once, so the client reads the answer and stops sending; the socket is destroyed
+ * LINGER_MS later, and what Next held for the request is let go then.
  */
 const LINGER_MS = 500;
 
@@ -118,6 +127,17 @@ function closeSoon(ctl) {
 }
 
 /**
+ * The answer is going out while the upload is unfinished: say `Connection: close`, so no client
+ * reuses a connection the guard is about to close. Node then calls socket.destroySoon() once the
+ * answer is flushed; that is the guard's lingering close here, for the reason given at tooLarge().
+ */
+function closeAfterAnswer(ctl) {
+  if (ctl.res.headersSent) return;
+  ctl.res.shouldKeepAlive = false;
+  if (ctl.socket) ctl.socket.destroySoon = () => closeSoon(ctl);
+}
+
+/**
  * Count this request's body, and close the connection if its answer goes out before the body is in.
  *
  * >>> HOW the count works: Node's HTTP parser feeds a request body into its IncomingMessage with
@@ -130,7 +150,10 @@ function closeSoon(ctl) {
  * changes what the count forwards to.
  */
 function watch(req, res, max) {
-  const ctl = { req, socket: req.socket, forward: req.push, seen: 0, over: false, ended: false, closing: false, closeTimer: null };
+  const ctl = { req, res, socket: req.socket, forward: req.push, seen: 0, over: false, ended: false, closing: false, closeTimer: null, releasing: false };
+  // An HTTP/1.1 request without Content-Length or Transfer-Encoding has no body at all.
+  const hasBody = req.headers["transfer-encoding"] !== undefined || Number(req.headers["content-length"]) > 0;
+  const unfinished = () => ctl.ended || (hasBody && !req.complete);
   function countedPush(chunk, encoding) {
     if (chunk === null) {
       // The parser's own end of the body. Not passed on for an over-limit body (see the RESTRICTION above).
@@ -152,7 +175,14 @@ function watch(req, res, max) {
     get: () => countedPush,
     set: (fn) => { ctl.forward = fn; },
   });
-  res.once("finish", () => { if (ctl.ended || !req.complete) closeSoon(ctl); });
+  // >>> Every response's headers pass through writeHead (Node's _implicitHeader calls it too), so
+  // this is the last moment to say `Connection: close` for a connection that will be closed.
+  const writeHead = res.writeHead;
+  res.writeHead = function guardedWriteHead(...args) {
+    if (unfinished()) closeAfterAnswer(ctl);
+    return writeHead.apply(this, args);
+  };
+  res.once("finish", () => { if (unfinished()) closeSoon(ctl); });
   return ctl;
 }
 
@@ -161,23 +191,32 @@ const current = new AsyncLocalStorage();
 
 /**
  * The proxy has answered this request itself: end the body where Next sees it, so Next sends that answer now.
+ * >>> WHY one turn of the event loop first: the proxy's refusal often runs while Node's parser is
+ * still inside the packet that carried the whole body, between its "body" and "message complete"
+ * callbacks (promises run in between). Ended right then, a small body that had fully arrived would
+ * count as unfinished, and its keep-alive connection would be closed for nothing. setImmediate runs
+ * after the parser has handled every byte that has arrived; a body that is in by then ends by itself.
  * >>> `complete` is set first because Node destroys a request that ends before its parser says the
  * message is complete, and takes the connection down with it (IncomingMessage._destroy) — the
  * answer would never go out. From here on no more of this body is delivered, so it is complete for
- * everyone reading it; `ctl.ended` remembers the upload itself is not, and the connection is closed
- * once the answer is out.
+ * everyone reading it; `ctl.ended` remembers the upload itself is not, so the answer says
+ * `Connection: close` and the connection is closed once the answer is out.
  */
 function release(ctl) {
-  const { req } = ctl;
-  if (ctl.ended || req.complete || req.destroyed) return;
-  ctl.ended = true;
-  req.complete = true;
-  ctl.forward.call(req, null);
+  if (ctl.releasing) return;
+  ctl.releasing = true;
+  setImmediate(() => {
+    const { req } = ctl;
+    if (ctl.ended || req.complete || req.destroyed) return;
+    ctl.ended = true;
+    req.complete = true;
+    ctl.forward.call(req, null);
+  });
 }
 
 function guard(listener) {
   return function guardedRequest(req, res) {
-    const max = maxBodyFor(pathOf(req.url));
+    const max = maxBodyFor(pathOf(req.url), req.method);
     const ctl = watch(req, res, max);
     const declared = Number(req.headers["content-length"]) || 0;
     if (declared > max) {
@@ -191,7 +230,7 @@ function guard(listener) {
 
 /** `Expect: 100-continue`: refuse a declared oversize BEFORE the client is told to send its body. */
 function checkContinue(req, res) {
-  const max = maxBodyFor(pathOf(req.url));
+  const max = maxBodyFor(pathOf(req.url), req.method);
   const declared = Number(req.headers["content-length"]) || 0;
   if (declared > max) {
     tooLarge(watch(req, res, max), res, max, declared);
@@ -225,4 +264,4 @@ Object.defineProperty(globalThis, Symbol.for("phd.bodyGuard"), {
   value: Object.freeze({ refused() { const ctl = current.getStore(); if (ctl) release(ctl); } }),
 });
 
-module.exports = { maxBodyFor, pathOf, MAX_PUBLIC_BODY, MAX_JSON_BODY, MAX_UPLOAD_BODY, LINGER_MS };
+module.exports = { maxBodyFor, pathOf, MAX_PUBLIC_BODY, MAX_JSON_BODY, MAX_UPLOAD_BODY, LINGER_MS, UPLOAD_PATHS, PUBLIC_API_EXACT, PUBLIC_API_PREFIXES };

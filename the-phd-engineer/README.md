@@ -38,7 +38,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets) |
 | `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
 | `phd sync [--all] [--session <id>]` | upload Claude Code transcripts (incremental) + the `.claude` files report |
-| `phd pull [<session id>] [--list] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
+| `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link |
 | `phd setup --remove` | take out exactly what `setup` added |
 | `phd logout` | forget and revoke this machine's token |
@@ -53,13 +53,15 @@ not inherit its token: set `PHD_TOKEN` with it, or run `phd login --url …`.
 You worked on machine A; now you sit at machine B, in the same project's folder (signed in, linked):
 
 ```sh
-phd pull --list          # the project's synced sessions: name, owner, device, when, size, id
+phd pull --list          # the project's synced sessions: name, owner, device, when, size, id (--all: every one)
 phd pull                 # your most recently active one (it says which)     — or: phd pull <session id>
 claude --resume <id>     # the exact line `phd pull` prints; run it in this folder
 ```
 
 With no id, `phd pull` takes only a session that is **yours** (the signed-in person's), never
-simply the newest one: anyone who may write to the project could otherwise put theirs first. You
+simply the newest one: anyone who may write to the project could otherwise put theirs first. When
+none of the 30 most recently active sessions is yours (a busy team project), it looks through up to
+500, the most the dashboard sends at once; `--list` then shows the 30 newest plus every one of yours. You
 can still pull another person's session by its id to read it, and `phd pull` says so — it cannot be
 continued from here, because the dashboard keeps a session for its owner and refuses what another
 person's machine adds to it.
@@ -136,7 +138,9 @@ Never sent: source files (outside transcripts), `.env` / credentials / SSH keys,
 git remotes, Claude Code settings, anything from a folder without a `.phd.json` for this dashboard.
 `phd` never runs `git fetch` on its own, never runs a program a repository's own `.git/config`
 names (fsmonitor, hooks, filters, a signature program, an upload-pack, an ssh command or credential
-helper — a fetch is refused rather than run with those), never changes your working tree beyond `.phd.json`,
+helper — a fetch is refused rather than run with those, and so is one through the repository's own
+HTTP proxy or TLS setting; when that config cannot be read to check it, `git status` is skipped and
+the fetch refused), never changes your working tree beyond `.phd.json`,
 `.phd/SOP.md` and one marked block in `CLAUDE.md`, and never prints or logs the token
 (`~/.config/phd/config.json`, mode 0600). A `.phd.json` that names a *different* dashboard is
 ignored — a cloned repo cannot redirect your token.
@@ -148,10 +152,13 @@ says so when it finds one): sign in with `phd login`. When a folder's `.phd.json
 dashboard and this machine has none yet, `phd login` shows it and asks you to type `yes`; without
 a terminal it stops and asks for `--url`.
 
-**Links are read only when they stay inside, and never written through.** If `CLAUDE.md`,
+**Links are read only to files of the repository, and never written through.** If `CLAUDE.md`,
 `.claude/CLAUDE.md`, `.phd`, `.phd.json` or a manifest the index reads by name is a symbolic link,
-`phd` reads it only when the link's target is a regular file inside the project (`CLAUDE.md ->
-AGENTS.md` is read and uploaded); a link leading out of the project is neither read nor uploaded.
+`phd` reads it only when the link's target is a regular file inside the project, of the same kind
+(a `.md` for `CLAUDE.md`, a `.txt` for `requirements.txt`), not inside `.git`, and **tracked by
+git** — so `CLAUDE.md -> AGENTS.md` is read and uploaded, while a committed `CLAUDE.md -> .env`
+(your git-ignored secrets) or `.claude/CLAUDE.md -> ../.git/config` is neither read nor uploaded,
+and neither is a link leading out of the project.
 Either way `phd` never writes through a link, so the SOP import is not added to a linked
 `CLAUDE.md` for you: `phd link` and `phd doctor` say so, and you add the line `@.phd/SOP.md` yourself
 (`phd doctor` stops asking once it is there). A `CLAUDE.md` that is a folder or a pipe is reported as
@@ -176,15 +183,37 @@ On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never
 | `unauthorized` | token revoked or expired → `phd login` |
 | `unknown device` | the dashboard forgot this device → `phd login` (or any `phd link` / `phd sync`) |
 | MCP "not registered — … inside a session" | Claude Code refuses registrations made from within a session → run `phd setup` in a normal terminal, or the printed manual step |
-| a session shows `blocked` | one transcript line is refused by the dashboard: over 24 MiB, or its request over 32 MB (a very large pasted image). A line up to 24 MiB is fine — it is sent alone. Everything before the refused line is uploaded; `phd sync` offers it again |
+| a session shows `blocked` | one transcript line is refused by the dashboard: over 24 MiB, or its request over 32 MB (a very large pasted image). A line up to 24 MiB is fine — it is sent alone. Everything before the refused line is uploaded; the hooks do not send it again, and `phd sync` offers it once more |
 | a session shows `blocked: …` with the dashboard's sentence | the dashboard refused the session itself (HTTP 403): it belongs to another person, or this sign-in may not write. `phd status` lists it with the reason; the hooks leave it alone until this machine signs in again (`phd login`), and `phd sync` tries it once more |
-| `phd pull` says "none of this project's synced sessions is yours" | every synced session belongs to someone else → `phd pull --list` shows the owners; `phd pull <id>` pulls one to read |
-| `phd git --fetch` says "not fetched: this repository's own .git/config sets …" | the repository's config names a program (ssh command, proxy, credential helper) → check that config, run `git fetch` yourself, then `phd git` |
+| `phd pull` says "none of this project's synced sessions is yours" | no session it looked through is yours (it looks through up to the 500 most recently active; the message says so when there may be older ones) → `phd pull --list --all` shows them with their owners; `phd pull <id>` pulls one to read |
+| `phd git --fetch` says "not fetched: this repository's own .git/config sets …" | the repository's config names a program (ssh command, proxy command, credential helper) or an HTTP proxy / TLS setting (`http.proxy`, `http.sslVerify`, `http.sslCAInfo`, `remote.<name>.proxy`) → check that config, run `git fetch` yourself, then `phd git` |
+| `phd git --fetch` says "phd could not read this repository's own .git/config" | git failed or timed out reading it, or it is too large to read back (over 32 MB), so phd cannot check what it would run; `git status` is skipped too and the repository shows no changed files → check `.git/config` (and what it includes), run `git fetch` yourself |
 | `phd pull` refuses: "a different copy" | this machine and the dashboard each have lines the other lacks → keep working here and `phd sync --session <id> --reset` (this file wins), or `phd pull <id> --force` (the dashboard's wins; yours is kept as `.bak-<timestamp>`) |
 | `claude --resume <id>` finds nothing after a pull | run it in the **same folder** `phd pull` was run in — Claude Code looks up sessions by folder |
 | a session shows `diverged` | the dashboard's copy and the local file differ → `phd sync --session <id> --reset` |
 | "behind" looks stale | by design nothing fetches → `phd git --fetch` |
 | moved the skill / upgraded | `phd setup` again (idempotent) |
+
+## Known limits
+
+Trade-offs made on purpose, so that a cloned repository or a downloaded archive cannot use `phd`
+against you:
+
+- **A link in a checkout is followed only to a file git tracks.** A folder that is not a git
+  repository (a Frappe bench root) follows no link, and a `CLAUDE.md` you link yourself to an
+  untracked file is not uploaded until you `git add` that file. A tracked file is read as it is on
+  disk, local edits included.
+- **A repository's own `.git/config` can stop `phd git --fetch`** — an ssh command, credential
+  helper, proxy command, alternate-refs command, HTTP proxy or TLS setting there makes phd refuse,
+  even when you put it there yourself. Run `git fetch` yourself. A `url.<base>.insteadOf` there is
+  not refused: the repository chooses its remote URL anyway, and a rewritten URL only makes your
+  credential helper answer for the host it names.
+- **When phd cannot check a repository's config, `git status` is skipped** and the dashboard shows
+  that repository with no changed files.
+- **`phd pull` looks through at most 500 sessions** (the most the dashboard sends at once), newest
+  first. Pull an older one of yours by its id.
+- Between the check of a file and its read, only a process already running on this machine could
+  swap a folder on the path; the file itself is opened so that a link or a FIFO put there is refused.
 
 ## Not verified
 

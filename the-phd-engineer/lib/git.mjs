@@ -30,19 +30,27 @@
  *     looked up in the null device, no signature checks, `ext::` never, `file://` only as asked;
  *   · runs with GIT_PROXY_COMMAND set (empty unless the person set one), which makes git ignore
  *     `core.gitProxy` from config;
- * and `repoState` first reads which of those settings come from the REPOSITORY's own config (scope
- * local / worktree, includes followed) and overrides each one (`repoGuard`): its filter drivers get
- * empty commands (git then stores the file as it is), and `fetch` is told `--upload-pack=
- * git-upload-pack` (for that key the FIRST value git reads wins, so `-c` cannot override it). The
- * person's own filters (global / system, e.g. git-lfs) keep working. `git status` does not descend
- * into submodules (`--ignore-submodules=dirty`), whose config was not checked, and `fetch` does not
- * recurse into them. A repository config that sets its own ssh command, credential helper, proxy
- * command or alternate-refs command is not fetched for at all (`fetchError` says why): those
- * settings have legitimate uses, but phd cannot tell a planted one from yours.
+ * and `repoState` first reads which of those settings come from the REPOSITORY's own config
+ * (`git config --local`, and `--worktree` when the repository turns that file on; includes
+ * followed) and overrides each one (`repoGuard`): its filter drivers get empty commands (git then
+ * stores the file as it is), and `fetch` is told `--upload-pack=git-upload-pack` (for that key the
+ * FIRST value git reads wins, so `-c` cannot override it). The person's own filters (global /
+ * system, e.g. git-lfs) keep working. `git status` does not descend into submodules
+ * (`--ignore-submodules=dirty`), whose config was not checked, and `fetch` does not recurse into
+ * them. A repository config that sets its own ssh command, credential helper, proxy command or
+ * alternate-refs command — or an HTTP proxy or TLS trust setting, which would let someone else read
+ * the credential YOUR helper sends to the real host — is not fetched for at all (`fetchError` says
+ * why): those settings have legitimate uses, but phd cannot tell a planted one from yours.
+ * >>> FAIL CLOSED: when the repository's config cannot be read for that check (git fails or times
+ * out, an option it does not know, a config too large to read back), nothing that config could
+ * make run is run: `status` is skipped and `fetch` is refused. The check uses only `--local` /
+ * `--worktree` (every git since 2.20), never `--show-scope` (2.26+): on an older git that fallback
+ * once read the person's GLOBAL credential helper as the repository's.
  */
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { printable } from "./log.mjs";
 import { describeRemote, sanitizeRemote } from "./remoteUrl.mjs";
 
 const MAX_CHANGED = 200;   // the server's cap (src/lib/deviceData.ts); the total goes in changedCount
@@ -62,7 +70,7 @@ export const SAFE_CONFIG = [
   "-c", "fetch.recurseSubmodules=false",
 ];
 
-const gitEnv = () => ({
+export const gitEnv = () => ({
   ...process.env,
   // GIT_TERMINAL_PROMPT=0 + no askpass: a call that wants a credential fails instead of waiting for a person
   GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GCM_INTERACTIVE: "never", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C",
@@ -84,10 +92,11 @@ function git(cwd, args, { timeoutMs = 15_000, raw = false, guard = [], emptyOn =
   });
 }
 
+// >>> a commit message is written by whoever made the commit: no terminal escape or bidi control from it is printed by `phd git` or shown on the dashboard
 const toCommit = (line) => {
   if (!line) return null;
   const [hash, short, subject, author, date] = line.split("\x1f");
-  return hash ? { hash, short, subject: subject ?? "", author: author ?? "", date: date ?? "" } : null;
+  return hash ? { hash, short, subject: printable(subject), author: printable(author), date: date ?? "" } : null;
 };
 
 /**
@@ -105,34 +114,37 @@ export async function repoRoot(dir) {
   return existsSync(path.join(real, ".git")) ? top : null;
 }
 
-/** Repository config keys that run a program, whatever command reads them. */
-const GUARDED = /^(filter\..+\.(clean|smudge|process)|remote\..+\.(uploadpack|receivepack)|core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper)$/i;
+/**
+ * Repository config keys that run a program, whatever command reads them — or that would show the
+ * person's credential (sent by their own helper for the real host) to someone else on `fetch`.
+ */
+const GUARDED = /^(filter\..+\.(clean|smudge|process)|remote\..+\.(uploadpack|receivepack|proxy)|core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper|http\.(.+\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve))$/i;
 /** Read only by `fetch`, and legitimate in a repository's own config — so a fetch is refused, not altered. */
-const NO_FETCH = /^(core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper)$/i;
+const NO_FETCH = /^(core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper|remote\..+\.proxy|http\.(.+\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve))$/i;
+/** The same keys for `git config --get-regexp` (it lower-cases section and key), plus the switch that turns on `config.worktree`. */
+const GUARD_RE = "^(filter\\..*\\.(clean|smudge|process)|remote\\..*\\.(uploadpack|receivepack|proxy)|core\\.(sshcommand|gitproxy|alternaterefscommand)|credential\\..*helper|http\\.(.*\\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve)|extensions\\.worktreeconfig)$";
 const SAFE_NAME = /^[A-Za-z0-9._-]{1,100}$/;
-const TRUSTED_SCOPES = new Set(["global", "system", "command"]);
 
 /**
  * What the repository's OWN config sets that would run a program, and how to neutralise it.
- * → `{ args, fetchArgs, ok, noFetch }`: `args` are `-c` overrides for every call, `fetchArgs`
- * options for `git fetch`; `ok` false means a filter driver could not be overridden safely (an
- * odd name) — then `status` is not run at all; `noFetch` names settings that make phd refuse to fetch.
+ * → `{ args, fetchArgs, ok, noFetch, unread }`: `args` are `-c` overrides for every call,
+ * `fetchArgs` options for `git fetch`; `ok` false means a filter driver could not be overridden
+ * safely (an odd name) — then `status` is not run at all; `noFetch` names settings that make phd
+ * refuse to fetch; `unread` means the config could not be read for this check (see FAIL CLOSED).
  */
 export async function repoGuard(root) {
-  const re = "^(filter\\..*\\.(clean|smudge|process)|remote\\..*\\.(uploadpack|receivepack)|core\\.(sshcommand|gitproxy|alternaterefscommand)|credential\\..*helper)$";
-  // `--show-scope` (git 2.26+) keeps the person's own global filters (git-lfs) working; older git: treat everything as the repository's
-  let out = await git(root, ["config", "--show-scope", "--includes", "-z", "--get-regexp", re], { raw: true, emptyOn: [1] });
-  const scoped = out !== null;
-  if (!scoped) out = await git(root, ["config", "--includes", "-z", "--get-regexp", re], { raw: true, emptyOn: [1] });
-  const fields = String(out ?? "").split("\0").filter((f) => f !== "");
+  // `--local` is the repository's own .git/config (and what it includes), never the person's global
+  // or system file; exit 1 is "no such key". Anything else — null — is a failure, and fails closed.
+  const read = (scope) => git(root, ["config", scope, "--includes", "-z", "--get-regexp", GUARD_RE], { raw: true, emptyOn: [1] });
+  const local = await read("--local");
+  const worktree = local !== null && /(^|\0)extensions\.worktreeconfig(\n|\0|$)/i.test(local) ? await read("--worktree") : "";
+  if (local === null || worktree === null) return { args: [], fetchArgs: [], ok: false, noFetch: [], unread: true };
   const args = [], fetchArgs = [], noFetch = new Set();
   let ok = true;
-  for (let i = 0; i < fields.length; i++) {
-    let scope = "local";
-    if (scoped) { scope = fields[i]; i++; }
-    const key = (fields[i] ?? "").split("\n")[0];
-    if (!key || TRUSTED_SCOPES.has(scope) || !GUARDED.test(key)) continue;
-    if (NO_FETCH.test(key)) { noFetch.add(key.toLowerCase()); continue; }
+  for (const field of `${local}\0${worktree}`.split("\0")) {
+    const key = field.split("\n")[0];
+    if (!key || !GUARDED.test(key)) continue;
+    if (NO_FETCH.test(key)) { noFetch.add(printable(key.toLowerCase()).slice(0, 120)); continue; }
     if (/^remote\./i.test(key)) {
       // receive-pack runs only on push, which phd never does
       if (/\.uploadpack$/i.test(key) && !fetchArgs.length) fetchArgs.push("--upload-pack=git-upload-pack");
@@ -142,7 +154,7 @@ export async function repoGuard(root) {
     if (!m || !SAFE_NAME.test(m[1])) { ok = false; continue; }
     args.push("-c", `filter.${m[1]}.clean=`, "-c", `filter.${m[1]}.smudge=`, "-c", `filter.${m[1]}.process=`);
   }
-  return { args, fetchArgs, ok, noFetch: [...noFetch] };
+  return { args, fetchArgs, ok, noFetch: [...noFetch], unread: false };
 }
 
 /** `git status --porcelain=v1 -z` → [{ code, path }]. A rename/copy carries its old path as a second field. */
@@ -203,7 +215,8 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
   let fetchError = null, fetchedNow = false;
   if (fetch) {
     if (!remote.name) fetchError = "no remote to fetch from";
-    else if (guard.noFetch.length) fetchError = `not fetched: this repository's own .git/config sets ${guard.noFetch.join(", ")}, which runs a program, and phd does not run programs a repository's config names. Run git fetch yourself, then phd git`;
+    else if (guard.unread) fetchError = "not fetched: phd could not read this repository's own .git/config to check what it would run (git failed or timed out, or the file is too large), and it does not fetch without that check. Run git fetch yourself, then phd git";
+    else if (guard.noFetch.length) fetchError = `not fetched: this repository's own .git/config sets ${guard.noFetch.join(", ")}, which runs a program or changes who the connection is made to, and phd does not let a repository's config do that. Run git fetch yourself, then phd git`;
     else if ((await git(root, ["fetch", "--quiet", "--prune", "--no-recurse-submodules", ...guard.fetchArgs, remote.name], { timeoutMs: 60_000, guard: guard.args })) === null) fetchError = `git fetch ${remote.name} failed (no network, or it needs a credential)`;
     else fetchedNow = true;
   }
@@ -215,7 +228,7 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
     if (lr) { const [b, a] = lr.split(/\s+/).map(Number); behind = b || 0; ahead = a || 0; }
   }
 
-  // raw: a leading space is part of the two-column status. Not run when a repository setting could not be neutralised.
+  // raw: a leading space is part of the two-column status. Not run when a repository setting could not be neutralised, or not checked.
   const all = guard.ok ? parsePorcelainZ(await git(root, ["status", "--porcelain=v1", "-z", "--ignore-submodules=dirty"], { raw: true, guard: guard.args })) : [];
   const log = ((await git(root, ["log", "--no-show-signature", "-n", String(MAX_LOG), `--format=${FORMAT}`], { guard: guard.args })) ?? "").split("\n").map(toCommit).filter(Boolean);
 

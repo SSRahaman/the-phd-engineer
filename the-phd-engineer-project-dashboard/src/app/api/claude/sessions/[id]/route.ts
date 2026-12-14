@@ -2,7 +2,7 @@ import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { getSession } from "@/lib/claude/sessions";
-import { forgetRefusal, forgetSession, lastTurns } from "@/lib/claude/sync";
+import { lastTurns, removeSession } from "@/lib/claude/sync";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -43,16 +43,17 @@ export async function PATCH(req: Request, ctx: Ctx) {
 /**
  * Drop the synced copy. The transcript on the machine is untouched; the next sync from the
  * owner's own devices would send it again.
- * >>> Only the session's owner or a workspace owner (`forgetRefusal`), and the id stays held for
+ * >>> Only the session's owner or a workspace owner (`removeSession`), and the id stays held for
  * the owner afterwards — removing someone else's session was the first step of taking it over.
+ * An id with no row yet is a 404 that touches nothing (its first piece may be on its way in).
  */
 export async function DELETE(req: Request, ctx: Ctx) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   if (p.kind === "token") return fail("only a person at the dashboard can delete a synced session", 403);
   const { id } = await ctx.params;
-  const refused = await forgetRefusal(p, id);
-  if (refused) return fail(refused, 403);
-  if (!(await forgetSession(id))) return fail("no such session", 404);
+  const r = await removeSession(id, p);
+  if (r === "missing") return fail("no such session", 404);
+  if (r !== "removed") return fail(r.refused, 403);
   return json({ ok: true });
 }

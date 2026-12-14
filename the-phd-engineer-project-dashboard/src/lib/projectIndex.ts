@@ -1,4 +1,5 @@
 import type { DepGraph, DirNode, FeatureRef, Library, ProjectDocsIndex, ProjectIndex, TechEntry } from "./store/types";
+import { withoutSecrets } from "./repoUrl";
 
 /*
   A project index, as a device sends it.
@@ -139,11 +140,16 @@ export function cleanIndex(raw: unknown): ProjectIndex | string {
  * >>> RESTRICTION (security review, round two): the id of the project's git credential is part of
  * the vault, which is an admin's. Anyone else learns only whether one is assigned
  * (`hasForgeCredential`).
+ * >>> The repository addresses lose any user part, password, ?query and #fragment (`withoutSecrets`):
+ * one stored before the routes cleaned them on the way in may still hold a pasted token.
  */
-export function servedProject<P extends { forgeCredentialId: string | null; techStack: TechEntry[]; libraries: Library[] }>(p: P, admin: boolean) {
+export function servedProject<P extends { forgeCredentialId: string | null; techStack: TechEntry[]; libraries: Library[]; repoUrl: string | null; githubUrl: string | null; gitlabUrl: string | null }>(p: P, admin: boolean) {
   const { forgeCredentialId, ...rest } = p;
   return {
     ...rest,
+    repoUrl: withoutSecrets(p.repoUrl),
+    githubUrl: withoutSecrets(p.githubUrl),
+    gitlabUrl: withoutSecrets(p.gitlabUrl),
     techStack: tech(p.techStack),
     libraries: libraries(p.libraries),
     hasForgeCredential: !!forgeCredentialId,

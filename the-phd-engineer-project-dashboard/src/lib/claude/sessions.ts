@@ -50,7 +50,7 @@ export async function listSessions(filter: SessionFilter = {}): Promise<ClaudeSe
   const rows = await docs.query<Omit<ClaudeSession, "id">>(CLAUDE_SESSIONS, {
     where, orderBy: ["lastActivityAt", "desc"], limit: Math.min(Math.max(filter.limit ?? 50, 1), 500),
   });
-  // >>> A time in the future can only be on a row stored before sync refused one (lib/claude/sync.ts).
+  // >>> A time in the future can only be on a row stored before sync clamped times to its clock (lib/claude/sync.ts).
   // It goes LAST, not first: it cannot be told apart from one planted to stay on top — and the
   // first session listed is what `phd pull` takes when it is given no id. (`sort` is stable.)
   const later = Date.now() + 5 * 60_000;
@@ -77,10 +77,12 @@ const ACTIVE_MS = 3 * 60_000;
   device reports (the SessionEnd hook).
 */
 function withStatus(row: ClaudeSession): ClaudeSession {
-  // The list of images a session shows is housekeeping's bookkeeping (sync.ts), not part of the session a reader is sent.
-  const s = { ...row } as ClaudeSession & { attachmentIds?: unknown; attachmentIdsAt?: unknown };
+  // The list of images a session shows, and when each device first sent it, are bookkeeping
+  // (sync.ts), not part of the session a reader is sent.
+  const s = { ...row } as ClaudeSession & { attachmentIds?: unknown; attachmentIdsAt?: unknown; deviceSince?: unknown };
   delete s.attachmentIds;
   delete s.attachmentIdsAt;
+  delete s.deviceSince;
   if (s.status === "ended") return s;
   const age = Date.now() - Date.parse(s.lastActivityAt);
   const fresh = age >= -60_000 && age < ACTIVE_MS;

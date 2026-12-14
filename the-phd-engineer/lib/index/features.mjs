@@ -10,9 +10,8 @@
  * crate's top-level module folders (lib/index/rust.mjs → `rustFeatures`). A generic folder
  * feature is dropped when a crate already accounts for that folder, so nothing is listed twice.
  */
-import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { canRead, fileState } from "../safeFiles.mjs";
+import { readOwnFile } from "../safeFiles.mjs";
 
 const MAX_GENERIC = 24;
 const MAX_FEATURES = 200;   // the server keeps at most 300
@@ -28,8 +27,9 @@ const within = (dir, parent) => dir === parent || dir.startsWith(parent + "/");
 export async function deriveFeatures(root, tree, rustFeats = []) {
   try {
     const declFile = path.join(root, ".phd-features.json");
-    if (!canRead(fileState(declFile, root))) throw new Error("no declaration");   // absent, or a link out of the project
-    const decl = JSON.parse(await readFile(declFile, "utf8"));
+    const text = readOwnFile(declFile, root);   // null: absent, or a link out of the project / to a file git does not track
+    if (text === null) throw new Error("no declaration");
+    const decl = JSON.parse(text);
     if (Array.isArray(decl)) return decl.filter((f) => f?.name && Array.isArray(f?.dirs))
       .map((f) => ({ name: String(f.name), tag: String(f.tag || f.name).toLowerCase(), dirs: f.dirs.map(String) }));
   } catch { /* derive heuristically */ }

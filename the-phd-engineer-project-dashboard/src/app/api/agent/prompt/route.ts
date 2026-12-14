@@ -25,11 +25,14 @@ export async function POST(req: Request) {
     if (!b) return fail("no such project", 404);
     // >>> Before the log entry below shows the session id to every reader: from here on only the
     // asking person's devices may send this session first (lib/claude/sync.ts, `claimSession`).
-    if (sessionId) await claimSession(sessionId, p);
+    // >>> RULE: if the hold cannot be written (a store hiccup), the log entry goes WITHOUT the id —
+    // never the id without the hold — and the hook still gets its digest: the SOP reminder must
+    // not fail because of the bookkeeping around it. The next prompt tries the hold again.
+    const held = sessionId ? await claimSession(sessionId, p).then(() => true, () => false) : false;
     const prompt = (typeof body.prompt === "string" ? body.prompt : "").trim();
     if (prompt && !prompt.startsWith("/")) {
       const text = prompt.length > 2000 ? `${prompt.slice(0, 2000)}…` : prompt;
-      await (await getStore()).addLog({ projectId, actor: "you", action: `Asked Claude: ${text}`, sessionId }).catch(() => {});
+      await (await getStore()).addLog({ projectId, actor: "you", action: `Asked Claude: ${text}`, sessionId: held ? sessionId : null }).catch(() => {});
     }
     return json({ ok: true, digest: b.digest });
   });

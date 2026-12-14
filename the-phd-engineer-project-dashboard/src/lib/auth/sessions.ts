@@ -4,7 +4,7 @@ import { getDocStore } from "../store";
 import type { DocRow } from "../store/docs";
 import { SESSIONS } from "../store/collections";
 import { publicId, sha256hex } from "./crypto";
-import { clearCookieHeader, clientIp, cookieHeader, userAgent } from "./http";
+import { clearCookieHeader, clientIp, cookieHeader, throttleAddress, userAgent } from "./http";
 import { evictCredential } from "./credentialCache";
 
 /**
@@ -32,6 +32,8 @@ export interface SessionDoc {
   expireAt: string;
   userAgent: string | null;
   ip: string | null;
+  /** the network it signed in from — `ip` as the throttles count it (an IPv6 /64); absent on sessions made before it was recorded */
+  net?: string | null;
 }
 export type Session = DocRow<SessionDoc>;
 
@@ -54,6 +56,7 @@ export async function startSession(userId: string, req: Request): Promise<{ setC
     userAgent: userAgent(req),
     ip: clientIp(req),
   };
+  doc.net = doc.ip ? throttleAddress(doc.ip) : null;
   await (await getDocStore()).set(SESSIONS, sessionIdFor(value), { ...doc });
   return { setCookie: cookieHeader(req, SESSION_COOKIE, value, SESSION_MS / 1000), sid: doc.sid };
 }
@@ -91,8 +94,9 @@ export const SESSION_LIST_MAX = 200;
  * and can push the one they care about past the cap. Live rows only, newest expiry first (the
  * expiry slides with use, so that is "most recently used"), means the browsers in use now are the
  * ones on the page. Ending them does not depend on this list: `endAllSessions` reaches every row.
- * (Firestore serves this from the composite index sessions (userId, expiresAt desc); until that
- * index exists the adapter answers from the person's sessions in memory — same rows, more reads.)
+ * >>> RULE: Firestore serves this from the composite index sessions (userId, expiresAt desc),
+ * declared in store/firestore/indexes.ts so the deploy creates it. Until it exists the adapter
+ * answers from ALL the person's sessions in memory — same rows, but as many reads as sessions.
  */
 export async function listSessions(userId: string, limit = SESSION_LIST_MAX): Promise<Session[]> {
   const now = new Date().toISOString();
@@ -100,6 +104,26 @@ export async function listSessions(userId: string, limit = SESSION_LIST_MAX): Pr
     where: [["userId", "==", userId], ["expiresAt", ">", now]], orderBy: ["expiresAt", "desc"], limit,
   });
   return rows.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+}
+
+/**
+ * Is `userId` still signed in (a live session) from the network `ip` belongs to?
+ * >>> WHY: the password ceiling per ACCOUNT can be held down by a stranger from a few addresses.
+ * A network where the person is signed in right now is theirs (home, office) — the login route
+ * gives it its own small bucket instead, like a browser that carries the known-browser marker.
+ * It also covers browsers from before that marker existed: every session records its address.
+ * >>> Equality filters only (no composite index): by `net` first, then by the exact `ip` for
+ * sessions made before `net` was recorded. A few rows each; any live one is enough.
+ */
+export async function signedInFrom(userId: string, ip: string | null): Promise<boolean> {
+  if (!ip) return false;
+  const docs = await getDocStore();
+  const now = new Date().toISOString();
+  for (const [field, value] of [["net", throttleAddress(ip)], ["ip", ip]] as const) {
+    const rows = await docs.query<SessionDoc>(SESSIONS, { where: [["userId", "==", userId], [field, "==", value]], limit: 10 });
+    if (rows.some((s) => s.expiresAt > now)) return true;
+  }
+  return false;
 }
 
 /** End one session of `userId` by its public id. */

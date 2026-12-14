@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { benchRoot } from "@/lib/projectPaths";
-import { repoSlug } from "@/lib/repoUrl";
+import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
 import { json, fail, guard, readJson } from "@/lib/api";
 
@@ -25,6 +25,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
   for (const k of ["name", "rootPath", "description", "repoUrl", "forgeCredentialId", "githubUrl", "gitlabUrl", "homepage", "setupGuide", "aiPhilosophy", "uiPhilosophy", "brandColor", "framework", "frappeApp", "benchPath", "groupId", "groupRole", "groupAppRef"]) {
     if (b[k] !== undefined) patch[k] = b[k] === "" ? null : String(b[k]).slice(0, 20000);
   }
+  // >>> RESTRICTION (security review, round three): a token pasted into a repository address is never stored (`withoutSecrets`).
+  // Cleaned before it is cut to length, so a cut can never keep part of a secret.
+  for (const k of ["repoUrl", "githubUrl", "gitlabUrl"]) if (k in patch) patch[k] = withoutSecrets(String(b[k]))?.slice(0, 20000) ?? null;
   const store = await getStore();
   const current = await store.getProject(id);
   if (!current) return fail("project not found", 404);
@@ -65,6 +68,15 @@ export async function PATCH(req: Request, ctx: Ctx) {
     return fail("A project with a git credential needs its repository address, because the credential is only ever used on that repository. Enter the repository first, or remove the credential.");
   }
   /*
+    >>> RULE (security review, round three: in the moment between this caller's write and the
+    re-check after it, a credential an admin had just chosen could be used on this caller's
+    repository): a non-admin's repository change is written TOGETHER with the credential state it
+    was allowed for, which is none. An admin's choice that lands between the check above and this
+    write is undone by it, instead of being carried onto this caller's repository. The store has no
+    conditional write; writing both fields at once is what keeps them from disagreeing.
+  */
+  if (repoChange && !admin) patch.forgeCredentialId = null;
+  /*
     >>> RULE (bug: "the root is hard-coded — it should change per the selected Project app"): for a
     Frappe project the code root IS the selected app's dir. When the Project app is (re)designated,
     re-sync `rootPath` = `<bench>/apps/<app>` here — so EVERY surface that reads rootPath (the
@@ -86,15 +98,19 @@ export async function PATCH(req: Request, ctx: Ctx) {
     /*
       >>> RULE (security review, round two: the admin check above reads the project BEFORE the
       write): an admin may choose a credential between that read and this write, and the credential
-      would then be used on the repository this caller just chose. The store has no conditional
-      write, so look again: if a credential appeared meanwhile and the repository is still this
-      caller's, put the repository back and say so.
+      would then be used on the repository this caller just chose. The write above carries "no
+      credential" for that case; an admin's choice can still land AFTER it. So look again: if a
+      credential appeared meanwhile and the repository is still this caller's, undo it and say so.
+      >>> RULE (round three: the value read before the write was put back, and a second change in
+      flight had made that value another one of the caller's): the repository is CLEARED, never
+      restored. A credential with no repository is used nowhere (lib/forgeAuth `forgeRepo`) until
+      an admin sets the repository again.
     */
     if (repoChange && !admin && !current.forgeCredentialId) {
       const after = await store.getProject(id);
       if (after?.forgeCredentialId && repoKey(after.repoUrl) === repoKey(patch.repoUrl)) {
-        await store.updateProject(id, { repoUrl: current.repoUrl });
-        return json({ error: "An admin chose a git credential for this project while your change was being saved, so the repository was left as it was. Only an admin can change it now.", code: "conflict" }, 409);
+        await store.updateProject(id, { repoUrl: null });
+        return json({ error: "An admin chose a git credential for this project while your change was being saved, so your repository change was undone and the project's repository was cleared. The credential is not used until an admin sets the repository again.", code: "conflict" }, 409);
       }
     }
     return json(servedProject(updated, admin));

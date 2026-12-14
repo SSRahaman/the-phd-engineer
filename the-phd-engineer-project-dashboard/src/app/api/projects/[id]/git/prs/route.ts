@@ -3,6 +3,7 @@ import { forgeInfo, listPRs, repoApiOrigin } from "@/lib/forge";
 import { tokenForProject, credentialsWithOrigin, forgeRepo, mayChangePrs } from "@/lib/forgeAuth";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
 import { json, fail, guard } from "@/lib/api";
+import { withoutSecrets } from "@/lib/repoUrl";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -20,7 +21,7 @@ export async function GET(req: Request, ctx: Ctx) {
   if (!p) return fail("project not found", 404);
 
   const latest = repoIn((await listGitSnapshots(id))[0], app);
-  const repo = forgeRepo(p, latest);
+  const repo = forgeRepo(p, latest, app);
   const info = forgeInfo(repo.host, repo.webUrl);
   const target = repoApiOrigin(info.host, repo.webUrl);
   const { auth, source, label, refused, refusedDetail } = repo.refused
@@ -51,7 +52,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const notUsed = (admin ? refusedDetail : undefined) ?? refused;
   const forge = {
     host: info.host, owner: info.owner, repo: info.repo, webUrl: repo.webUrl,
-    repoUrl: p.repoUrl ?? null, currentBranch: latest?.branch ?? null,
+    repoUrl: withoutSecrets(p.repoUrl), currentBranch: latest?.branch ?? null,
     configured, canAct, tokenSource: auth ? source : null, tokenLabel: !auth ? null : source === "credential" ? label : "environment token",
     assigned, availableCredentials,
     hint: repo.refused ? repo.refused

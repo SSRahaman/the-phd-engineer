@@ -205,3 +205,58 @@ test("D9: places outside a project are labelled as what they are, not as a proje
   // the Drive and a session, checked above
   assert.equal(usage.get(lastSessionImage)?.[0].type, "session");
 });
+
+/* ── Round three ──────────────────────────────────────────────────────────────────────────
+  >>> WHY (round-two verification): a DELETE naming a file that IS there and still used ran a
+  fresh whole-workspace scan every time (the list of files is one GET away); and a Drive file
+  whose recorded size was small was downloaded whole, although that size is written before its
+  bytes and two uploads under one name can leave a small size beside a large object.
+*/
+test("R3 D7: DELETEs naming a file that is still used cost one scan, not one each — and still delete nothing", async () => {
+  const store = await getStore();
+  const used = await image("still-used");
+  const project = await store.createProject({ name: "Uses it", slug: "uses-it-r3" });
+  await store.updateProject(project.id, { description: used.md } as never);
+  forgetUsage();
+  const scans = await countScans();
+  try {
+    for (let n = 0; n < 5; n++) {
+      const res = await filesRoute.DELETE(new Request("http://x/api/files", { method: "DELETE", headers: { [PRINCIPAL_HEADER]: WRITER, "content-type": "application/json" }, body: JSON.stringify({ ids: [{ kind: "attachment", id: used.id }] }) }));
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { deleted: number; skipped: Array<{ reason: string }> };
+      assert.equal(body.deleted, 0);
+      assert.match(body.skipped[0].reason, /^still shown in /);
+    }
+    assert.equal(scans.n, 1, "the remembered answer already shows it in use");
+    assert.ok(await getAttachment(used.id));
+    // An unused file named with it still gets the fresh scan that deleting needs.
+    const unused = await image("unused-beside-used");
+    assert.equal((await deleteFiles([{ kind: "attachment", id: used.id }, { kind: "attachment", id: unused.id }], false)).deleted, 1);
+    assert.equal(scans.n, 2);
+    assert.equal(await getAttachment(unused.id), null);
+  } finally {
+    scans.stop();
+  }
+});
+
+test("R3 D7: a Drive file is never read whole, whatever size its row records", async () => {
+  const store = await getStore();
+  const late = await image("late-in-mislabelled");
+  const body = Buffer.alloc(3 * 1024 * 1024, 0x20);
+  body.write(late.md, MAX_TEXT_BYTES + 4096);
+  // The row says 10 bytes (a second upload under the same name wrote its size first); the object is 3 MB.
+  const node = await store.upsertDriveFile({ parentId: null, name: "mislabelled.md", contentType: "text/markdown", size: 10, addedBy: "you" });
+  await getObjectStore().put(node.objectKey!, body, "text/markdown");
+  const objects = await (globalThis as unknown as { __phdStores: { objects: Promise<{ get(k: string): Promise<Buffer | null> }> } }).__phdStores.objects;
+  const get = objects.get.bind(objects);
+  const whole: string[] = [];
+  objects.get = async (k) => { whole.push(k); return get(k); };
+  try {
+    forgetUsage();
+    const usage = await usageIndex(true);
+    assert.ok(!whole.includes(node.objectKey!), "read with getHead, never downloaded whole");
+    assert.equal(usage.get(late.id), undefined, "past the first 2 MB, as documented");
+  } finally {
+    delete (objects as Partial<typeof objects>).get;
+  }
+});

@@ -123,6 +123,45 @@ const isSpace = (c: number) => c === 32 || c === 9 || c === 10 || c === 13 || c 
 const SVG_ESCAPE: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
 const escapeSvgText = (t: string) => t.replace(/[&<>]/g, (c) => SVG_ESCAPE[c]);
 
+/**
+ * A DOCTYPE's plain-string entities, e.g. Illustrator's `<!ENTITY ns_svg "http://www.w3.org/2000/svg">`.
+ * >>> WHY: Illustrator's "Save As SVG" declares its namespaces this way and writes
+ * `xmlns="&ns_svg;"`. The DOCTYPE is always dropped (below), so without these the references are
+ * undefined and the file does not render at all.
+ * >>> RESTRICTION: only a literal value with no `<`, `&` or `%` is kept: it can only ever be plain
+ * text, never markup, another reference or a parameter entity. Every other entity (markup,
+ * external, parameter) is left undefined, so a file that relies on one still fails closed.
+ */
+const SVG_ENTITY_DECL = /<!ENTITY\s+([A-Za-z_][\w.:-]*)\s+(?:"([^"]*)"|'([^']*)')\s*>/g;
+const SVG_ENTITY_REF = /&([A-Za-z_][\w.:-]*);/g;
+/** XML's own five; a DOCTYPE may not give them another meaning. */
+const XML_PREDEFINED = new Set(["lt", "gt", "amp", "quot", "apos"]);
+
+function svgEntities(subset: string, into: Map<string, string>): void {
+  for (const m of subset.matchAll(SVG_ENTITY_DECL)) {
+    const value = m[2] ?? m[3] ?? "";
+    // The first declaration of a name is the one XML uses.
+    if (/[<&%]/.test(value) || XML_PREDEFINED.has(m[1]) || into.has(m[1])) continue;
+    into.set(m[1], value);
+  }
+}
+
+/**
+ * Replace each reference to a kept entity with its value. Unknown references stay as they are.
+ * >>> RESTRICTION: the expansion of a whole file is capped at MAX_SVG_BYTES characters, so a long
+ * value referenced many times cannot turn a small upload into a huge stored file; past the cap,
+ * references stay undefined.
+ */
+function expandSvgEntities(s: string, ents: Map<string, string>, budget: { left: number }, escape: (v: string) => string): string {
+  if (!ents.size || !s.includes("&")) return s;
+  return s.replace(SVG_ENTITY_REF, (ref, name: string) => {
+    const v = ents.get(name);
+    if (v === undefined || v.length > budget.left) return ref;
+    budget.left -= v.length;
+    return escape(v);
+  });
+}
+
 /** An attribute value as a URL parser would read it: character references decoded, whitespace and controls gone. */
 function svgValueForCheck(v: string): string {
   return v
@@ -216,7 +255,10 @@ function readSvgTag(svg: string, lt: number): SvgTag {
  *    (any case, any namespace prefix). One that is never closed drops the rest of the file — in
  *    XML everything after it is its content.
  *  - dropped as tags: use, meta, link, base; and every comment, processing instruction and
- *    DOCTYPE (an internal ENTITY can expand into markup the scrub never saw).
+ *    DOCTYPE (an internal ENTITY can expand into markup the scrub never saw). A DOCTYPE's
+ *    plain-string entities (no `<`, `&` or `%` in the value) are expanded in text and attribute
+ *    values first, and attributes are checked on the expanded value; any other entity reference
+ *    is left undefined, so a file that relies on one does not render.
  *  - dropped attributes: on* (any namespace), xml:base, any value that reads as a javascript:,
  *    vbscript: or livescript: URL once character references and whitespace are taken out
  *    (this covers `<set to=…>` and `<animate values=…>`), and an attributeName that animates an
@@ -228,10 +270,15 @@ export function sanitizeSvg(svg: string): string {
   const n = svg.length;
   let out = "";
   let i = 0;
+  const ents = new Map<string, string>();
+  const budget = { left: MAX_SVG_BYTES };
+  // In text the value is escaped (a `>` could close `]]>`); in an attribute it is checked, then written quoted and escaped.
+  const text = (t: string) => expandSvgEntities(t, ents, budget, escapeSvgText);
+  const attr = (v: string) => expandSvgEntities(v, ents, budget, (x) => x);
   while (i < n) {
     const lt = svg.indexOf("<", i);
-    if (lt < 0) { out += svg.slice(i); break; }
-    out += svg.slice(i, lt);
+    if (lt < 0) { out += text(svg.slice(i)); break; }
+    out += text(svg.slice(i, lt));
     if (svg.startsWith("<!--", lt)) {
       const e = svg.indexOf("-->", lt + 4);
       if (e < 0) break;
@@ -259,6 +306,7 @@ export function sanitizeSvg(svg: string): string {
       const close = open < 0 ? gt : svg.indexOf("]", lt + open);
       const e = open < 0 ? gt : close < 0 ? -1 : svg.indexOf(">", close);
       if (e < 0) break;
+      if (open >= 0 && svg.startsWith("<!DOCTYPE", lt)) svgEntities(svg.slice(lt + open + 1, close), ents);
       i = e + 1;
       continue;
     }
@@ -280,7 +328,10 @@ export function sanitizeSvg(svg: string): string {
     if (SVG_DROP_TAG.has(local)) continue;
     if (t.closing) { out += `</${t.name}>`; continue; }
     let tag = `<${t.name}`;
-    for (const [k, v] of t.attrs) if (keepSvgAttr(k, v)) tag += ` ${k}="${v.replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`;
+    for (const [k, raw] of t.attrs) {
+      const v = attr(raw);
+      if (keepSvgAttr(k, v)) tag += ` ${k}="${v.replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`;
+    }
     out += tag + (t.selfClosing ? "/>" : ">");
   }
   return out;

@@ -3,7 +3,7 @@ import { getStore } from "./store";
 import type { ForgeCredential, ForgeCredentialFull } from "./store/types";
 import { decryptSecret, encryptSecret } from "./secret";
 import { forgeUser, PUBLIC_API_ORIGIN, type ForgeAuth } from "./forge";
-import { normalizeRepoUrl, type RepoHost } from "./repoUrl";
+import { normalizeRepoUrl, repoSlug, type RepoHost } from "./repoUrl";
 
 /**
  * Resolve + validate forge tokens. Kept out of `forge.ts` (which is pure REST) so
@@ -106,7 +106,8 @@ export function envToken(host: string | null | undefined): string | null {
 
 /**
  * The repository a project's pull-request calls are about: its own URL, or — only when it has NO
- * credential — the remote its latest device reported (`reported`, which `?app=` may pick).
+ * credential — the remote its latest device reported (`reported`, which `?app=` may pick). `app` is
+ * that `?app=`, the bench app the call is for.
  *
  * >>> RULE (security review, round two: any write caller sent a git snapshot naming another
  * repository, and the owner's credential listed, opened and merged pull requests there): with a
@@ -115,15 +116,27 @@ export function envToken(host: string | null | undefined): string | null {
  * report is any write caller's word. With no URL there is nothing an admin chose, so `refused`.
  */
 export function forgeRepo(
-  p: { repoUrl: string | null; forgeCredentialId: string | null },
+  p: { repoUrl: string | null; forgeCredentialId: string | null; frappeApp?: string | null },
   reported: { host: RepoHost | null; webUrl: string | null } | null,
+  app?: string | null,
 ): { host: RepoHost | null; webUrl: string | null; refused?: string } {
-  if (p.forgeCredentialId) {
-    return p.repoUrl
-      ? normalizeRepoUrl(p.repoUrl)
-      : { host: null, webUrl: null, refused: "This project has a git credential but no repository address, so the credential was not used. Set the project's repository first: an admin can enter it in the project's settings, or use the credential on the repository the Git tab shows." };
+  if (p.forgeCredentialId && !p.repoUrl) {
+    return { host: null, webUrl: null, refused: "This project has a git credential but no repository address, so the credential was not used. Set the project's repository first: an admin can enter it in the project's settings, or use the credential on the repository the Git tab shows." };
   }
-  return p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: reported?.host ?? null, webUrl: reported?.webUrl ?? null };
+  const repo = p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: reported?.host ?? null, webUrl: reported?.webUrl ?? null };
+  /*
+    >>> RULE (security review, round three: on a Frappe bench, `?app=zz` listed the project's pull
+    requests under app zz, and opened one there from zz's branch): when `app` names ANOTHER app of
+    the bench than the project's own, and its device reported it in another repository, nothing is
+    listed, opened or merged for it here. The project's own app may sit in a fork on a device, so it
+    is not compared.
+  */
+  const want = app?.trim() || null;
+  if (want && want !== (p.frappeApp ?? null) && reported?.webUrl && repo.webUrl && repoSlug(reported.webUrl) !== repoSlug(repo.webUrl)) {
+    const bare = (u: string) => u.replace(/^https:\/\//, "");
+    return { host: null, webUrl: null, refused: `Pull requests here are for the project's repository, ${bare(repo.webUrl)}. This app is in another repository, ${bare(reported.webUrl)}, so its pull requests are not listed, opened or merged here.` };
+  }
+  return repo;
 }
 
 /*

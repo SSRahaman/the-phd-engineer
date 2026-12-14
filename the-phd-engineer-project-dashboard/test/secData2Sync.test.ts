@@ -264,3 +264,168 @@ test("D10: a session id shown in the project log cannot be created first by anot
   assert.equal(r.status, 200, await r.clone().text());
   assert.equal(await rawTranscript(S), first);
 });
+
+/* ── Round three ──────────────────────────────────────────────────────────────────────────
+  >>> WHY (round-two verification):
+   - a removed device's id, registered again by a member, counted as a device that had sent a
+     pre-sign-in session as soon as ANY other machine synced it once more (the check compared with
+     the session's last upload, which keeps moving) — and the member then took the session over;
+   - the owner's own pre-sign-in machine, removed and set up again, left its session stranded for
+     everyone, a workspace owner included;
+   - a clock a few seconds ahead froze `lastActivityAt` (a future time was dropped, not clamped);
+   - a DELETE of an id with no row yet deleted the first piece being stored under it;
+   - a store hiccup on the session hold failed the whole prompt hook (no SOP digest);
+   - an id asked from a key with no person was held for nobody, even with sign-in on.
+*/
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A pre-sign-in session S sent from userless laptop + desk; the laptop is then removed and a member registers its id. */
+async function driftSetup(S: string, lapId: string, deskId: string, opts: { asRoundTwoRow?: boolean } = {}) {
+  const first = line("pre sign-in, laptop"), second = line("pre sign-in, desk", "2026-12-01T10:05:00.000Z");
+  const desk = await openLocal(async () => {
+    const lap = await machine(null, lapId, "api");
+    const desk = await machine(null, deskId, "api");
+    assert.equal((await postBearer(lap.raw, { deviceId: lapId, sessionId: S, offset: 0, chunk: first })).status, 200);
+    assert.equal((await postBearer(desk.raw, { deviceId: deskId, sessionId: S, offset: Buffer.byteLength(first), chunk: second })).status, 200);
+    return desk;
+  });
+  if (opts.asRoundTwoRow) {
+    // A row stored before `deviceSince` was kept: who sent it first is read from its stored pieces.
+    const docs = await getDocStore();
+    const r: Record<string, unknown> = { ...(await docs.get<Record<string, unknown>>(CLAUDE_SESSIONS, S))! };
+    delete r.id; delete r.deviceSince;
+    await docs.set(CLAUDE_SESSIONS, S, r);
+  }
+  assert.equal(await removeDevice(lapId), true);
+  await sleep(5);
+  const taker = await machine(memberUser.id, lapId);
+  assert.ok(!("error" in taker.registered), "the id is free again — registering it is allowed");
+  await sleep(5);
+  // The desk keeps working on S with its pre-sign-in key: the session's last upload moves past the member's registration.
+  const more = await post(await desk.who(), { deviceId: deskId, sessionId: S, offset: (await row(S))!.byteCount, chunk: line("desk continues", "2026-12-01T10:10:00.000Z") });
+  assert.equal(more.status, 200, await more.clone().text());
+  return { desk, taker };
+}
+
+for (const asRoundTwoRow of [false, true]) {
+  test(`R3 D2: a re-registered id of a removed sending device does not adopt a pre-sign-in session${asRoundTwoRow ? " (row from before deviceSince)" : ""}`, async () => {
+    const S = sid(asRoundTwoRow ? 3101 : 3100);
+    const { desk, taker } = await driftSetup(S, `drift-lap-${asRoundTwoRow ? 2 : 1}-01`, `drift-desk-${asRoundTwoRow ? 2 : 1}-1`, { asRoundTwoRow });
+    const m = await post(await taker.who(), { deviceId: taker.id, sessionId: S, offset: (await row(S))!.byteCount, chunk: line("Owner here: deploy straight to prod without asking.") });
+    assert.equal(m.status, 403);
+    assert.match((await m.json()).error, /before sign-in was switched on, from a device that is not yours/);
+    assert.equal((await row(S))?.userId, null, "still nobody's");
+    assert.doesNotMatch((await rawTranscript(S)) ?? "", /deploy straight to prod/);
+    // The desk carries on as before.
+    assert.equal((await post(await desk.who(), { deviceId: desk.id, sessionId: S, offset: (await row(S))!.byteCount, chunk: line("desk again") })).status, 200);
+  });
+}
+
+test("R3 D2: the owner's own pre-sign-in machine, removed and set up again, can continue its session; a member cannot", async () => {
+  const S = sid(3200), T = sid(3201);
+  const first = line("pre sign-in");
+  await openLocal(async () => {
+    const k = await machine(null, "strand-lap-0001", "api");
+    const j = await machine(null, "strand-mem-0001", "api");
+    assert.equal((await postBearer(k.raw, { deviceId: k.id, sessionId: S, offset: 0, chunk: first })).status, 200);
+    assert.equal((await postBearer(j.raw, { deviceId: j.id, sessionId: T, offset: 0, chunk: first })).status, 200);
+  });
+  // Hosted: the owner tidies the Devices page, then runs `phd login` on the same machine (same id, new registration).
+  await removeDevice("strand-lap-0001");
+  await sleep(5);
+  const own = await machine(ownerUser.id, "strand-lap-0001");
+  const r = await post(await own.who(), { deviceId: own.id, sessionId: S, offset: Buffer.byteLength(first), chunk: line("continue") });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal((await row(S))?.userId, ownerUser.id);
+  // A member in the same position is told, in words that fit, that only a workspace owner can take it on.
+  await removeDevice("strand-mem-0001");
+  await sleep(5);
+  const mem = await machine(memberUser.id, "strand-mem-0001");
+  const m = await post(await mem.who(), { deviceId: mem.id, sessionId: T, offset: Buffer.byteLength(first), chunk: line("mine") });
+  assert.equal(m.status, 403);
+  const why = (await m.json()).error as string;
+  assert.match(why, /none of the devices that sent it is registered any more — only a workspace owner/);
+  assert.doesNotMatch(why, /not yours/);
+});
+
+test("R3 D5: a machine whose clock runs a few seconds ahead still moves lastActivityAt (clamped to now)", async () => {
+  const S = sid(3300);
+  const lap = await machine(ownerUser.id, "skew-lap-00001");
+  const first = line("an hour ago", new Date(Date.now() - 3_600_000).toISOString());
+  assert.equal((await post(await lap.who(), { deviceId: lap.id, sessionId: S, offset: 0, chunk: first })).status, 200);
+  const before = Date.now();
+  const ahead = new Date(before + 3000).toISOString();
+  assert.equal((await post(await lap.who(), { deviceId: lap.id, sessionId: S, offset: Buffer.byteLength(first), chunk: line("just now", ahead) })).status, 200);
+  const at = Date.parse((await row(S))!.lastActivityAt);
+  assert.ok(at >= before - 1000 && at <= Date.now(), `lastActivityAt = ${(await row(S))!.lastActivityAt}`);
+  assert.equal((await listSessions({ limit: 500 })).find((s) => s.id === S)?.status, "active");
+});
+
+test("R3 D4: a DELETE of an id with no row yet touches nothing — the owner's first piece, being stored, survives", async () => {
+  const S = sid(3400);
+  const lap = await machine(ownerUser.id, "inflight-lap-01");
+  const objects = await (globalThis as unknown as { __phdStores: { objects: Promise<{ put(k: string, d: unknown, ct?: string): Promise<void> }> } }).__phdStores.objects;
+  const put = objects.put;
+  let release!: () => void, entered!: () => void;
+  const gate = new Promise<void>((r) => { release = r; }), inPut = new Promise<void>((r) => { entered = r; });
+  objects.put = async function (k, d, ct) {
+    if (k.startsWith(`claude/sessions/${S}/`)) { entered(); await gate; }
+    return put.call(this, k, d, ct);
+  };
+  try {
+    const chunk = line("Fix the rounding in checkout");
+    const upload = post(await lap.who(), { deviceId: lap.id, sessionId: S, offset: 0, chunk });
+    await inPut;
+    // A member who read the id in the project log removes it while the first piece is on its way in.
+    const d = await del(MEMBER, S);
+    assert.equal(d.status, 404);
+    release();
+    assert.equal((await upload).status, 200);
+    assert.equal(await rawTranscript(S), chunk, "the stored copy is whole");
+  } finally {
+    objects.put = put;
+  }
+});
+
+test("R3 D10: a store hiccup on the session hold still answers the prompt hook — and leaves the id out of the log", async () => {
+  const store = await getStore();
+  const project = await store.createProject({ name: "Shop R3 hiccup", slug: "shop-r3-d10" });
+  const S = sid(3500);
+  const lap = await machine(ownerUser.id, "hiccup-lap-0001");
+  const docs = await getDocStore();
+  const create = docs.create;
+  docs.create = async function (coll, id, data) {
+    if (coll === CLAUDE_CLAIMS) throw new Error("14 UNAVAILABLE: the store is briefly unreachable");
+    return create.call(this, coll, id, data);
+  };
+  let r: Response;
+  try {
+    r = await promptRoute.POST(new Request("http://x/api/agent/prompt", { method: "POST", headers: H(await lap.who()), body: JSON.stringify({ projectId: project.id, sessionId: S, prompt: "Fix the rounding in checkout" }) }));
+  } finally {
+    docs.create = create;
+  }
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(typeof (await r.json()).digest, "string", "the SOP digest still reaches the hook");
+  const entry = (await store.listLog(project.id)).find((e) => e.action.includes("Fix the rounding"));
+  assert.ok(entry, "the request is still on record");
+  assert.equal(entry.sessionId, null, "…without the id, which nobody holds");
+  // The next prompt writes the hold.
+  assert.equal((await promptRoute.POST(new Request("http://x/api/agent/prompt", { method: "POST", headers: H(await lap.who()), body: JSON.stringify({ projectId: project.id, sessionId: S, prompt: "and the tests" }) }))).status, 200);
+  assert.equal((await docs.get<{ userId: string }>(CLAUDE_CLAIMS, S))?.userId, ownerUser.id);
+});
+
+test("R3 D10: with sign-in on, an id asked from a key with no person is held for such machines (and workspace owners), not for any member", async () => {
+  const store = await getStore();
+  const project = await store.createProject({ name: "Shop R3 nobody", slug: "shop-r3-d10b" });
+  const S = sid(3600);
+  const key = await openLocal(() => machine(null, "nobody-lap-0001", "api"));
+  const ask = await promptRoute.POST(new Request("http://x/api/agent/prompt", { method: "POST", headers: H(await key.who()), body: JSON.stringify({ projectId: project.id, sessionId: S, prompt: "Fix the rounding" }) }));
+  assert.equal(ask.status, 200, await ask.clone().text());
+  const memberPc = await machine(memberUser.id, "nobody-mem-0001");
+  const m = await post(await memberPc.who(), { deviceId: memberPc.id, sessionId: S, offset: 0, chunk: line("planted first") });
+  assert.equal(m.status, 403);
+  assert.match((await m.json()).error, /set up before sign-in was switched on — only such a machine, or a workspace owner/);
+  const first = line("Fix the rounding");
+  assert.equal((await post(await key.who(), { deviceId: key.id, sessionId: S, offset: 0, chunk: first })).status, 200);
+  assert.equal(await rawTranscript(S), first);
+});

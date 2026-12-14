@@ -29,6 +29,15 @@ const PUBLIC_EXACT = new Set(["/login", "/setup", "/api/health", "/manifest.webm
 const PUBLIC_ICONS = /^\/(icon|apple-icon)[\w-]*(\.(svg|png|ico))?$/;
 const PUBLIC_PREFIXES = ["/api/auth/", "/api/oauth/", "/.well-known/", "/api/cron/"];
 
+/**
+ * The public-path rules as data, for the production body guard's drift test (test/secLimits2.test.ts
+ * checks server/bodyGuard.cjs against every entry). Copies: changing them changes nothing here.
+ */
+export const PUBLIC_PATH_RULES = Object.freeze({
+  exact: Object.freeze([...PUBLIC_EXACT]),
+  prefixes: Object.freeze([...PUBLIC_PREFIXES]),
+});
+
 export function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT.has(pathname) || PUBLIC_ICONS.test(pathname)) return true;
   return PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
@@ -76,6 +85,9 @@ export function isSafeMethod(method: string): boolean {
  *  - 32 MB for file uploads, which is also Cloud Run's own HTTP/1 request ceiling, so a larger
  *    upload could never arrive anyway. (next.config.ts sets `proxyClientMaxBodySize` just above it;
  *    see there.)
+ * >>> WHY an OPTIONS request gets 64 KB on every path: a CORS preflight carries no data, and the
+ * MCP endpoint's preflight is let through WITHOUT a credential (isOpenPreflight). With the path's
+ * 8 MB, anyone could make the server hold 8 MB per connection by sending one and pausing.
  * >>> RULE: a check on Content-Length alone is not a limit. A chunked request — and an HTTP/2
  * request Cloud Run forwards — has none, and a header check then compares the body against 0.
  * >>> RULE: server/bodyGuard.cjs (the production server's guard, plain CommonJS outside Next's
@@ -89,8 +101,11 @@ export const MAX_UPLOAD_BODY = 32_000_000;
 // upload limit; the device agent never sends a sync request over 32,000,000 bytes.
 // (/api/projects/:id/logo is NOT here: it takes JSON `{ assetId }` naming an asset already uploaded.)
 const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/assets$/, /^\/api\/claude\/sync$/];
+/** The upload paths' patterns, for the guard's drift test (see PUBLIC_PATH_RULES). */
+export const UPLOAD_PATH_PATTERNS: readonly string[] = Object.freeze(UPLOAD_PATHS.map((re) => re.source));
 
-export function maxBodyFor(pathname: string): number {
+export function maxBodyFor(pathname: string, method?: string): number {
+  if (method?.toUpperCase() === "OPTIONS") return MAX_PUBLIC_BODY;
   if (UPLOAD_PATHS.some((re) => re.test(pathname))) return MAX_UPLOAD_BODY;
   if (!pathname.startsWith("/api/") || isPublicPath(pathname)) return MAX_PUBLIC_BODY;
   return MAX_JSON_BODY;

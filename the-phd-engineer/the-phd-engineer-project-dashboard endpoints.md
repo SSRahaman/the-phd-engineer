@@ -72,7 +72,7 @@ Reading them back — `phd pull` (`lib/pull.mjs`), read scope:
 
 | call | answer |
 |---|---|
-| `GET /api/claude/sessions?project=<projectId>&limit=30` | `{ sessions: [{ id, projectId, userId, deviceId, deviceName, cwd, gitBranch, title, name, lastActivityAt, byteCount, lineCount, turnCount, status, devices: [] }] }`, most recently active first. With no id, `phd pull` takes the first whose `userId` is the signed-in person's (the first of all only when no session carries `userId`, an older dashboard). |
+| `GET /api/claude/sessions?project=<projectId>&limit=30` | `{ sessions: [{ id, projectId, userId, deviceId, deviceName, cwd, gitBranch, title, name, lastActivityAt, byteCount, lineCount, turnCount, status, devices: [] }] }`, most recently active first. With no id, `phd pull` takes the first whose `userId` is the signed-in person's (the first of all only when no session carries `userId`, an older dashboard). When none of the 30 is the person's, it asks again with `limit=500` (the dashboard's cap); so do `--list --all` and a shortened id. |
 | `GET /api/claude/sessions/{id}?turns=1` | `{ session: { id, userId, deviceName, … }, … }` — who owns a session pulled by its full id, so `phd pull` can say it is another person's |
 | `GET /api/claude/sessions/{id}/raw` | the transcript bytes **exactly as uploaded** (`content-type: application/x-ndjson`, sent as an attachment) · `404 { error }` unknown session. The agent compares them byte for byte with a local copy before writing anything. |
 
@@ -81,7 +81,7 @@ Reading them back — `phd pull` (`lib/pull.mjs`), read scope:
 | call | body |
 |---|---|
 | `PUT /api/projects/{id}/index` | `{ index: ProjectIndex, deviceId, deviceName, root }` — tree, tech stack, libraries, features, docs, dependency graph (`lib/index/`) |
-| `PUT /api/projects/{id}/git/snapshot` | `{ deviceId, deviceName, at, repos: [GitRepoState] }` — one repo, or one per app on a Frappe bench (`app` names it). Each: `{ app, root, isRepo, branch, detached, upstream, remoteUrl, host, webUrl, ahead, behind, fetchedAt, dirty, changed: [{ code, path }] (≤ 200), changedCount, lastCommit, log (≤ 40) }` |
+| `PUT /api/projects/{id}/git/snapshot` | `{ deviceId, deviceName, at, repos: [GitRepoState] }` — one repo, or one per app on a Frappe bench (`app` names it). Each: `{ app, root, isRepo, branch, detached, upstream, remoteUrl, host, webUrl, ahead, behind, fetchedAt, dirty, changed: [{ code, path }] (≤ 200), changedCount, lastCommit, log (≤ 40) }`. Commit `subject` / `author` have control and bidi characters removed. When the repository's own config could not be checked, `changed` is empty (status was not run). |
 | `PUT /api/projects/{id}/facets/rust` | `{ deviceId, deviceName, data: { workspaceRoot, toolchain, edition, msrv, crates: [{ name, version, path, kinds, edition, features, uses, binaries }], dependencies: [{ name, version }], profiles } }` |
 | `PUT /api/projects/{id}/facets/frappe` | `{ deviceId, deviceName, data: { bench, apps: [{ name, version, branch, core, remoteUrl, modules }], sites } }` |
 

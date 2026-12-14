@@ -2,9 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register, createRequire } from "node:module";
 import http from "node:http";
+import net from "node:net";
+import { tmpdir } from "node:os";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -44,8 +47,9 @@ process.env.PHD_PUBLIC_URL = "http://127.0.0.1";
 const plainCreateServer = http.createServer;
 const require = createRequire(import.meta.url);
 const guard = require("../server/bodyGuard.cjs") as {
-  maxBodyFor(path: string): number; pathOf(target: string): string; LINGER_MS: number;
+  maxBodyFor(path: string, method?: string): number; pathOf(target: string): string; LINGER_MS: number;
   MAX_PUBLIC_BODY: number; MAX_JSON_BODY: number; MAX_UPLOAD_BODY: number;
+  UPLOAD_PATHS: RegExp[]; PUBLIC_API_EXACT: Set<string>; PUBLIC_API_PREFIXES: string[];
 };
 
 const { getCloneableBody } = await import("next/dist/server/body-streams");
@@ -174,6 +178,25 @@ function upload(port: number, path: string, bytes: number, opts: { headers?: Rec
 
 const until = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), ms))]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(cond: () => boolean, ms: number): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) await sleep(10);
+  return cond();
+}
+
+/** A raw TCP connection, for what a client library hides: exact framing, pipelining, and when the server closes. */
+async function rawConnection(port: number) {
+  const c = { socket: net.connect(port, "127.0.0.1"), data: "", closed: false };
+  c.socket.on("data", (d) => (c.data += d));
+  c.socket.on("close", () => { c.closed = true; });
+  c.socket.on("error", () => {});
+  await new Promise((r) => c.socket.once("connect", r));
+  return c;
+}
+/** The responses in what a raw connection received: status and header block of each. */
+function responses(data: string): { status: number; head: string }[] {
+  return data.split(/(?=HTTP\/1\.1 \d{3} )/).filter(Boolean).map((r) => ({ status: Number(r.slice(9, 12)), head: r.split("\r\n\r\n")[0] }));
+}
 function heldBuffers(): number { gc(); gc(); return process.memoryUsage().arrayBuffers; }
 
 /* ── the limits table ── */
@@ -189,11 +212,29 @@ test("guard: its limit table equals policy.ts maxBodyFor() for every kind of pat
     "/api/uploads", "/api/drive/upload", "/api/projects/p1/assets", "/api/projects/p%201/assets", "/api/claude/sync",
     "/api/uploads/x.png", "/api/projects/p1/assets/a1", "/api/", "/api",
   ];
-  for (const p of paths) assert.equal(guard.maxBodyFor(p), policy.maxBodyFor(p), p);
+  // Rule by rule, from policy.ts's own lists: a public prefix or upload path added there alone fails here.
+  const rules = policy.PUBLIC_PATH_RULES;
+  for (const p of rules.exact) paths.push(p, `${p}x`);
+  for (const p of rules.prefixes) paths.push(p, `${p}x`, `${p}x/y`, p.slice(0, -1));
+  for (const method of [undefined, "POST", "PUT", "OPTIONS", "options"]) {
+    for (const p of paths) assert.equal(guard.maxBodyFor(p, method), policy.maxBodyFor(p, method), `${method} ${p}`);
+  }
+  assert.deepEqual(guard.UPLOAD_PATHS.map((re) => re.source), [...policy.UPLOAD_PATH_PATTERNS]);
+  assert.deepEqual([...guard.PUBLIC_API_EXACT].sort(), rules.exact.filter((p) => p.startsWith("/api/")).sort());
+  assert.deepEqual([...guard.PUBLIC_API_PREFIXES].sort(), rules.prefixes.filter((p) => p.startsWith("/api/")).sort());
   assert.deepEqual(
     [guard.MAX_PUBLIC_BODY, guard.MAX_JSON_BODY, guard.MAX_UPLOAD_BODY],
     [policy.MAX_PUBLIC_BODY, policy.MAX_JSON_BODY, policy.MAX_UPLOAD_BODY],
   );
+});
+
+test("policy and guard: an OPTIONS request gets the 64 KB public limit on every path", () => {
+  for (const path of ["/api/mcp", "/api/projects", "/api/uploads", "/api/claude/sync", "/"]) {
+    assert.equal(policy.maxBodyFor(path, "OPTIONS"), policy.MAX_PUBLIC_BODY, path);
+    assert.equal(guard.maxBodyFor(path, "OPTIONS"), policy.MAX_PUBLIC_BODY, path);
+  }
+  assert.equal(policy.maxBodyFor("/api/mcp", "POST"), policy.MAX_JSON_BODY);
+  assert.equal(policy.maxBodyFor("/api/mcp"), policy.MAX_JSON_BODY);
 });
 
 test("policy: the project logo route takes JSON { assetId }, so it gets the 8 MB JSON limit, not 32 MB", () => {
@@ -242,11 +283,15 @@ test("guard: 10 anonymous 8 MB uploads that stop sending get their 401 and are f
   const s = await listen(http.createServer);
   const before = heldBuffers();
   const ups = Array.from({ length: N }, () => upload(s.port, "/api/projects", BYTES, { end: false }));
+  // Also when an assertion fails: a server or upload left open keeps the test run from ending.
+  t.after(() => { for (const u of ups) u.req.destroy(); return s.close(); });
   const answers = await until(Promise.all(ups.map((u) => u.response)), 3000);
   assert.notEqual(answers, "timeout", "the 401s never came");
   for (const a of answers as Outcome[]) {
     assert.equal(a.status, 401);
     assert.match(a.body, /unauthorized/);
+    // The connection is about to be closed, so the answer must not invite the client to reuse it.
+    assert.equal(a.headers.connection, "close");
   }
   const answeredAt = Date.now();
   await sleep(1000);
@@ -255,7 +300,6 @@ test("guard: 10 anonymous 8 MB uploads that stop sending get their 401 and are f
   assert.ok(held < 4 * MB, `still holding ${(held / MB).toFixed(1)} MB a second after answering`);
   await sleep(guard.LINGER_MS);
   for (const u of ups) assert.ok(u.closedAt() > 0 && u.closedAt() - answeredAt <= guard.LINGER_MS + 500, "the connection was left open after the answer");
-  await s.close();
 });
 
 test("guard: an over-limit body is cut at the path's limit with a 413 — signed in, or not, chunked", async () => {
@@ -370,6 +414,122 @@ test("guard: legitimate requests are untouched — chunked JSON, a 30 MB sync, s
   }
 });
 
+test("guard: an open MCP preflight that carries a large body is cut at 64 KB — it cannot hold 8 MB per connection", async (t) => {
+  const s = await listen(http.createServer);
+  const preflight = { origin: "https://elsewhere.example", "access-control-request-method": "POST" };
+  try {
+    // Chunked, pausing just under 8 MB: before, the proxy let it in without a credential and Next held it all.
+    const before = heldBuffers();
+    const ups = Array.from({ length: 10 }, () => upload(s.port, "/api/mcp", 7_990_000, { method: "OPTIONS", end: false, headers: { ...preflight, "transfer-encoding": "chunked" } }));
+    t.after(() => { for (const u of ups) u.req.destroy(); });
+    const answers = await until(Promise.all(ups.map((u) => u.response)), 3000);
+    assert.notEqual(answers, "timeout", "a preflight with a large body was never answered");
+    for (const a of answers as Outcome[]) {
+      assert.equal(a.status, 413);
+      assert.match(a.body, /limit 64 KB/);
+      assert.equal(a.headers.connection, "close");
+    }
+    await sleep(1000);
+    const held = heldBuffers() - before;
+    t.diagnostic(`10 paused 8 MB preflights: ${(held / MB).toFixed(1)} MB held one second after the 413s`);
+    assert.ok(held < 4 * MB, `still holding ${(held / MB).toFixed(1)} MB`);
+
+    // A declared 8 MB is refused before a byte of it is read.
+    const declared = upload(s.port, "/api/mcp", 0, { method: "OPTIONS", end: false, headers: { ...preflight, "content-length": "8000000" } });
+    t.after(() => declared.req.destroy());
+    const d = await until(declared.response, 2000);
+    assert.notEqual(d, "timeout");
+    assert.equal((d as Outcome).status, 413);
+    assert.match((d as Outcome).body, /\(8 MB, limit 64 KB\)/);
+
+    // A real browser preflight has no body, and still reaches the route.
+    const real = upload(s.port, "/api/mcp", 0, { method: "OPTIONS", headers: preflight });
+    const r = (await real.response)!;
+    assert.equal(r.status, 200);
+    assert.deepEqual(JSON.parse(r.body), { got: 0 });
+  } finally {
+    await s.close();
+  }
+});
+
+test("guard: a refused request whose body has arrived keeps its keep-alive connection — the next request on it is answered", async (t) => {
+  const s = await listen(http.createServer);
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+  const post = `POST /api/mcp HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+  const get = "GET /api/health HTTP/1.1\r\nHost: x\r\n\r\n";
+  try {
+    // An MCP client's first, unauthenticated POST, then its next request on the same connection;
+    // once one after the other, once pipelined in one packet.
+    for (const pipelined of [false, true]) {
+      const c = await rawConnection(s.port);
+      c.socket.write(pipelined ? post + get : post);
+      if (!pipelined) {
+        assert.ok(await waitFor(() => responses(c.data).length === 1, 2000), "no answer to the POST");
+        await sleep(50);
+        c.socket.write(get);
+      }
+      await waitFor(() => responses(c.data).length === 2 || c.closed, 2000);
+      const [refusal, next] = responses(c.data);
+      assert.equal(refusal?.status, 401, pipelined ? "pipelined" : "sequential");
+      assert.doesNotMatch(refusal.head, /^connection: close/im, "a complete body's refusal closes the connection");
+      assert.equal(next?.status, 200, `the next request on the connection was not answered (${pipelined ? "pipelined" : "sequential"}; closed: ${c.closed})`);
+      c.socket.destroy();
+    }
+
+    // Node's own keep-alive agent, many times over: the request after a refusal never fails on the reused socket.
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const send = (opts: http.RequestOptions, data?: string) => new Promise<{ status?: number; err?: string; reused: boolean }>((resolve) => {
+      const r = http.request({ host: "127.0.0.1", port: s.port, agent, ...opts }, (res) => { res.resume(); res.on("end", () => resolve({ status: res.statusCode, reused: r.reusedSocket })); });
+      r.on("error", (e: NodeJS.ErrnoException) => resolve({ err: e.code || e.message, reused: r.reusedSocket }));
+      r.end(data);
+    });
+    let failed = 0, reused = 0;
+    for (let i = 0; i < 100; i++) {
+      const a = await send({ method: "POST", path: "/api/mcp", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, body);
+      assert.equal(a.status, 401);
+      const b = await send({ method: "GET", path: "/api/health" });
+      if (b.status !== 200) failed++;
+      if (b.reused) reused++;
+    }
+    agent.destroy();
+    t.diagnostic(`keep-alive agent: ${failed} of 100 requests after a 401 failed; ${reused} reused the connection`);
+    assert.equal(failed, 0, `${failed} of 100 requests after a refusal failed on a reused connection`);
+    assert.ok(reused > 90, `the connection was reused only ${reused} times of 100`);
+  } finally {
+    await s.close();
+  }
+});
+
+test("guard: an answer that goes out before its upload is in says Connection: close, and the connection is then closed", async () => {
+  // A listener that answers at once, without reading the body: what Next does for a path the proxy
+  // skips (/_next/static/...). The guard closes such a connection; its answer must say so.
+  const server = http.createServer((_req, res) => { res.setHeader("content-type", "text/plain"); res.end("early"); });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  try {
+    const up = upload(port, "/_next/static/x.js", 30_000, { end: false });
+    const a = await until(up.response, 2000);
+    assert.notEqual(a, "timeout");
+    assert.equal((a as Outcome).body, "early");
+    assert.equal((a as Outcome).headers.connection, "close", "the guard closes this connection after an answer that said keep-alive");
+    await sleep(guard.LINGER_MS + 300);
+    assert.ok(up.closedAt() > 0, "the connection of an unfinished upload stayed open");
+    up.req.destroy();
+
+    // A request without a body answered the same way keeps its connection.
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const statuses: (string | undefined)[] = [];
+    for (let i = 0; i < 2; i++) {
+      statuses.push(await new Promise((r) => http.get({ host: "127.0.0.1", port, path: "/", agent }, (res) => { res.resume(); r(res.headers.connection); })));
+    }
+    agent.destroy();
+    assert.deepEqual(statuses, ["keep-alive", "keep-alive"]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});
+
 test("guard: a refusal ends only its own request's body — a signed-in upload running beside it arrives whole", async () => {
   const s = await listen(http.createServer);
   try {
@@ -402,18 +562,53 @@ test("Dockerfile: the run stage copies server/ and starts Node with the guard lo
 
 /* ── next.config: no CSP under /api/ ── */
 
+/**
+ * Every route handler under an app/ folder: the URL path it answers (route groups and parallel-route
+ * slots dropped, [params] filled in, private _folders skipped) and its source.
+ */
+function routeFiles(appDir: URL): { path: string; file: URL }[] {
+  const found: { path: string; file: URL }[] = [];
+  const walk = (dir: URL, at: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isDirectory()) { if (/^route\.(ts|tsx|js|mjs)$/.test(e.name)) found.push({ path: at || "/", file: new URL(e.name, dir) }); continue; }
+      if (e.name.startsWith("_")) continue;
+      const segment = /^\(.+\)$|^@/.test(e.name) ? "" : `/${e.name.replace(/^\[\[?\.\.\.(.+?)\]?\]$/, "a/b").replace(/^\[(.+)\]$/, "x")}`;
+      walk(new URL(`${e.name}/`, dir), `${at}${segment}`);
+    }
+  };
+  walk(appDir, "");
+  return found;
+}
+
+/** Routes outside /api/ whose source sets a Content-Security-Policy: next.config's page CSP would replace it. */
+function cspRoutesOutsideApi(appDir: URL): string[] {
+  return routeFiles(appDir)
+    .filter((r) => r.path !== "/api" && !r.path.startsWith("/api/"))
+    .filter((r) => /content-security-policy|FILE_CSP|fileHeaders\(/i.test(readFileSync(r.file, "utf8")))
+    .map((r) => r.path);
+}
+
+test("next.config: routes that set their own CSP all live under /api/ — the checker finds one that does not", () => {
+  // The checker itself, on a made-up app folder: a byte route in a route group outside /api/ is caught.
+  const fixture = mkdtempSync(`${tmpdir()}/csp-routes-`);
+  try {
+    const put = (rel: string, src: string) => { mkdirSync(`${fixture}/${rel}`, { recursive: true }); writeFileSync(`${fixture}/${rel}/route.ts`, src); };
+    put("(files)/files/[id]", `import { fileHeaders } from "@/lib/contentType";\nexport async function GET() { return new Response("x", { headers: fileHeaders("a", { name: "a", cache: "" }) }); }`);
+    put("api/raw/[id]", `export async function GET() { return new Response("x", { headers: { "content-security-policy": "sandbox" } }); }`);
+    put(".well-known/meta", `export async function GET() { return Response.json({}); }`);
+    assert.deepEqual(cspRoutesOutsideApi(pathToFileURL(`${fixture}/`)), ["/files/x"]);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+  // The real app.
+  assert.deepEqual(cspRoutesOutsideApi(new URL("../src/app/", import.meta.url)), [], "a route outside /api/ sets a CSP that next.config replaces — move it under /api/");
+});
+
 test("next.config: no Content-Security-Policy from the config reaches any API route, so a route's own CSP stands", async () => {
   const { buildCustomRoute } = await import("next/dist/lib/build-custom-route");
   const rules = (await nextConfig.headers!()).map((r) => ({ ...r, re: new RegExp(buildCustomRoute("header", r).regex) }));
-  // Every route under src/app/api, with its [params] filled in, plus files below the byte routes.
-  const paths: string[] = [];
-  const walk = (dir: URL, at: string) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      if (!e.isDirectory()) { if (e.name === "route.ts") paths.push(at || "/api"); continue; }
-      walk(new URL(`${e.name}/`, dir), `${at}/${e.name.replace(/^\[\.\.\.(.+)\]$/, "a/b").replace(/^\[(.+)\]$/, "x")}`);
-    }
-  };
-  walk(new URL("../src/app/api/", import.meta.url), "/api");
+  // Every route under /api/, with its [params] filled in, plus files below the byte routes.
+  const paths = routeFiles(new URL("../src/app/", import.meta.url)).map((r) => r.path).filter((p) => p === "/api" || p.startsWith("/api/"));
   assert.ok(paths.length > 50, `found only ${paths.length} API routes`);
   paths.push("/api/uploads/x.svg", "/api/drive/d1/raw", "/api/icon-catalog/primitive/a1", "/api/projects/p1/assets/a1");
   for (const path of paths) {

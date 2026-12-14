@@ -148,7 +148,8 @@ test("G2: ~/.claude/CLAUDE.md from a dotfiles folder and auto-memory on another 
 
 test("G3: CLAUDE.md -> AGENTS.md is read and reported, but never written through; once the line is there, it is no longer 'skipped'", () => {
   const box = sandbox();
-  const repo = writeTree(path.join(box.root, "repo"), { "AGENTS.md": "# agents\nbe careful\n" });
+  // round three: a link is followed only to a file git tracks, so AGENTS.md is committed (agent-security3.test.mjs)
+  const repo = makeRepo(path.join(box.root, "repo"), box.env, { "AGENTS.md": "# agents\nbe careful\n" });
   symlinkSync("AGENTS.md", path.join(repo, "CLAUDE.md"));
 
   const files = claudeFiles.collectClaudeFiles(box.env, [{ root: repo, projectId: "p1" }]);
@@ -159,7 +160,7 @@ test("G3: CLAUDE.md -> AGENTS.md is read and reported, but never written through
   assert.equal(r.skipped, "CLAUDE.md is a symbolic link, so phd did not change it");
   assert.equal(readlinkSync(path.join(repo, "CLAUDE.md")), "AGENTS.md", "still the link");
   assert.equal(readFileSync(path.join(repo, "AGENTS.md"), "utf8"), "# agents\nbe careful\n", "the target is not rewritten");
-  assert.deepEqual(sop.importState(repo), { file: path.join(repo, "CLAUDE.md"), importLine: "@.phd/SOP.md", present: false, writable: false, why: "is a symbolic link" });
+  assert.deepEqual(sop.importState(repo), { file: path.join(repo, "CLAUDE.md"), importLine: "@.phd/SOP.md", present: false, writable: false, readable: true, why: "is a symbolic link" });
 
   appendFileSync(path.join(repo, "AGENTS.md"), "@.phd/SOP.md\n");   // the person follows the instruction
   r = sop.ensureImport(repo);
@@ -170,7 +171,7 @@ test("G3: CLAUDE.md -> AGENTS.md is read and reported, but never written through
 
 test("G3: writes never go through an in-checkout link (.phd/SOP.md, .phd.json); reads do (.phd.json, a manifest)", async () => {
   const box = sandbox();
-  const repo = writeTree(path.join(box.root, "repo"), {
+  const repo = makeRepo(path.join(box.root, "repo"), box.env, {   // committed: links are followed only to tracked files
     "config/phd.json": JSON.stringify({ project: "p_shop", url: fake.url }),
     "docs/sop.md": "kept\n",
     "packages/app/package.json": JSON.stringify({ dependencies: { react: "^18.2.0" } }),
@@ -347,8 +348,9 @@ test("G7: status, log and fetch in a repository with a planted .git/config run n
   git(other, box.env, "add", "-A"); git(other, box.env, "commit", "-q", "-m", "upstream");
   git(other, box.env, "push", "-q", "origin", "main");
 
-  // a signed commit (made with a stand-in signer), so `log.showSignature` would call gpg.program
-  const signer = writeTree(path.join(box.root, "bin"), { signer: '#!/bin/sh\necho "[GNUPG:] SIG_CREATED D 1 8 00 0 X" >&2\nprintf -- "-----BEGIN PGP SIGNATURE-----\\n\\nx\\n-----END PGP SIGNATURE-----\\n"\n', verifier: `#!/bin/sh\n${shell("gpg")}\n` });
+  // a signed commit (made with a stand-in signer), so `log.showSignature` would call gpg.program.
+  // The signer reads its input first: one that exits before git has written it fails the commit now and then (EPIPE).
+  const signer = writeTree(path.join(box.root, "bin"), { signer: '#!/bin/sh\ncat > /dev/null\necho "[GNUPG:] SIG_CREATED D 1 8 00 0 X" >&2\nprintf -- "-----BEGIN PGP SIGNATURE-----\\n\\nx\\n-----END PGP SIGNATURE-----\\n"\n', verifier: `#!/bin/sh\n${shell("gpg")}\n` });
   chmodSync(path.join(signer, "signer"), 0o755); chmodSync(path.join(signer, "verifier"), 0o755);
   git(dir, box.env, "-c", `gpg.program=${path.join(signer, "signer")}`, "commit", "-q", "--allow-empty", "-S", "-m", "signed");
 

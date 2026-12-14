@@ -1,4 +1,4 @@
-import { TTL_COLLECTIONS, CLAUDE_SESSIONS } from "../collections";
+import { TTL_COLLECTIONS, CLAUDE_SESSIONS, SESSIONS } from "../collections";
 
 /**
  * Everything Firestore must be TOLD about, in one place — the composite indexes, the TTL
@@ -54,6 +54,9 @@ export function firestoreIndexes(prefix = "phd"): FirestoreIndexes {
     { collectionGroup: doc(CLAUDE_SESSIONS), queryScope: "COLLECTION", fields: [asc("projectId"), desc("lastActivityAt")] },
     { collectionGroup: doc(CLAUDE_SESSIONS), queryScope: "COLLECTION", fields: [asc("deviceId"), desc("lastActivityAt")] },
     { collectionGroup: doc(CLAUDE_SESSIONS), queryScope: "COLLECTION", fields: [asc("deviceId"), asc("projectId"), desc("lastActivityAt")] },
+    // auth/sessions.listSessions — a person's live sign-in sessions, latest expiry first (Access → Sessions).
+    // Without it every load reads ALL of the person's sessions, and someone with the password decides how many there are.
+    { collectionGroup: doc(SESSIONS), queryScope: "COLLECTION", fields: [asc("userId"), desc("expiresAt")] },
   ];
 
   const fieldOverrides: FieldOverride[] = [

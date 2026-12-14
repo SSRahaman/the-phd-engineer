@@ -15,14 +15,26 @@
 
 export type RepoHost = "github" | "gitlab" | "bitbucket" | "other";
 
+/*
+  >>> RULE (security review, round three: the round-two host rule also refused real hosts, so their
+  link was lost): a host is a name of letters in any script, digits, dots, hyphens and underscores,
+  or an IPv6 address in brackets. Anything that can make a browser read ANOTHER host than the one
+  written — a backslash, `%`, `@`, a space, `<` — still gives no link, and the host must also be
+  one `new URL` accepts.
+*/
+const HOST = String.raw`\[[0-9A-Fa-f:.]+\]|[\p{L}\p{M}\p{N}._-]+`;
+const SSH = new RegExp(String.raw`^(?:ssh:\/\/)?git@(${HOST})[:/]([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$`, "u");
+const HTTPS = new RegExp(String.raw`^https?:\/\/(?:[^/?#]*@)?((?:${HOST})(?::\d+)?)\/([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$`, "u");
+const parsesAsHost = (host: string) => { try { return !!new URL(`https://${host}/`).hostname; } catch { return false; } };
+
 export function normalizeRepoUrl(url: string | null | undefined): { host: RepoHost | null; webUrl: string | null } {
   const raw = (url ?? "").trim();
   if (!raw) return { host: null, webUrl: null };
-  const ssh = /^(?:ssh:\/\/)?git@([A-Za-z0-9.-]+)[:/]([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$/.exec(raw);
-  const https = /^https?:\/\/(?:[^/?#]*@)?([A-Za-z0-9.-]+(?::\d+)?)\/([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$/.exec(raw);
+  const ssh = SSH.exec(raw);
+  const https = HTTPS.exec(raw);
   const host = ssh?.[1] ?? https?.[1];
   const path = ssh?.[2] ?? https?.[2];
-  if (!host || !path) return { host: "other", webUrl: null };
+  if (!host || !path || !parsesAsHost(host)) return { host: "other", webUrl: null };
   const kind: RepoHost = /github\./i.test(host) ? "github" : /gitlab\./i.test(host) ? "gitlab" : /bitbucket\./i.test(host) ? "bitbucket" : "other";
   return { host: kind, webUrl: `https://${host}/${path}` };
 }
@@ -32,4 +44,23 @@ export function repoSlug(url: string | null | undefined): string | null {
   const { webUrl } = normalizeRepoUrl(url);
   if (!webUrl) return null;
   return webUrl.replace(/^https:\/\//, "").toLowerCase();
+}
+
+/**
+ * A repository address as it is stored and served: what was entered, without the parts that can
+ * carry a secret — the user part of an http(s) address, the password of an ssh one, any `?query`
+ * and `#fragment`. An scp-style `git@host:path` keeps its login name, which is not a secret.
+ *
+ * >>> RESTRICTION (security review, round three: `https://user:TOKEN@host/o/r` pasted into the
+ * repository field was served as typed to everyone who can read the project): the project routes
+ * store this, and serve it again for a value stored before.
+ */
+export function withoutSecrets(url: string | null | undefined): string | null {
+  const raw = (url ?? "").trim();
+  if (!raw) return null;
+  const out = raw
+    .replace(/^(https?:\/\/)[^/]*@/i, "$1")                                                   // through the LAST @ before the path
+    .replace(/^((?:ssh|git\+ssh):\/\/)([^/]*)@/i, (_m, scheme: string, user: string) => `${scheme}${user.split(":")[0]}@`)
+    .replace(/[?#].*$/s, "");
+  return out || null;
 }

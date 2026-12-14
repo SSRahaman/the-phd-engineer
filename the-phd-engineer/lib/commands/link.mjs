@@ -76,7 +76,7 @@ export async function link(argv, ctx) {
   }
 
   const before = findLink(root);
-  const file = writeLink(root, { project: project.id, url: cfg.url });
+  const { file, written } = writeLink(root, { project: project.id, url: cfg.url });
   await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: project.id, path: root });
   rememberLink(env, { root, projectId: project.id, url: cfg.url });
   updateState((s) => {
@@ -86,12 +86,16 @@ export async function link(argv, ctx) {
 
   say(`\n  ${ok("✓")} ${root}\n    → ${label(project)}  ${dim(`(${via === "link" ? "already linked on this device" : via === "remote" ? "matched by its git remote" : via === "path" ? "matched by its path" : via})`)}`);
   if (before && before.root === root && before.project !== project.id) say(warn(`    (it was linked to project ${before.project} before)`));
-  say(`  ${ok("✓")} wrote ${path.relative(cwd, file) || LINK_FILE}  ${dim("— no secrets in it; commit it so every clone knows its project")}`);
+  if (written) say(`  ${ok("✓")} wrote ${path.relative(cwd, file) || LINK_FILE}  ${dim("— no secrets in it; commit it so every clone knows its project")}`);
+  else say(`  ${ok("✓")} ${path.relative(cwd, file) || LINK_FILE} already names this project  ${dim("(it is a link inside this checkout; phd never writes through a link)")}`);
 
   try {
     const brief = await api.get("/api/agent/briefing", { query: { project: project.id, event: "start" } });
     const r = applySop(root, project.id, brief, env);
-    if (r.importSkipped) say(warn(`  ! ${r.importSkipped.reason}.\n    To keep the SOP in Claude's context, add this line to ${path.relative(root, r.importSkipped.file)} by hand: ${r.importSkipped.importLine}`));
+    if (r.importSkipped) {
+      const rel = path.relative(root, r.importSkipped.file);
+      say(warn(`  ! ${r.importSkipped.reason}.\n    To keep the SOP in Claude's context, ${r.importSkipped.readable ? `add this line to ${rel} by hand` : `make ${rel} a plain file (or a link to a .md file the repository tracks) holding this line`}: ${r.importSkipped.importLine}`));
+    }
     else if (r.sopWritten || r.importAdded) say(`  ${ok("✓")} ${SOP_REL} written, and CLAUDE.md imports it  ${dim("— the SOP is in Claude's context on every machine")}`);
   } catch (e) { say(dim(`    (the SOP file will be written by the first session: ${e instanceof ApiError ? e.message : e})`)); }
   say(`\n  Next:  ${b("phd index")}  send the code index      ${b("phd git")}  send the git state      ${b("phd sync")}  upload Claude Code sessions\n`);
