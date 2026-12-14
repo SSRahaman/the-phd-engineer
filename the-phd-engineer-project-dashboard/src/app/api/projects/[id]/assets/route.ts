@@ -1,15 +1,12 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { assetKey } from "@/lib/assetKey";
 import { sanitizeSvg } from "@/lib/sanitize";
+import { SVG, isSvg, typeForName } from "@/lib/contentType";
 import { tell } from "@/lib/live";
 import { json, fail, guard, actorOf } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const MAX = 10 * 1024 * 1024; // 10 MB
-const EXT_TYPE: Record<string, string> = {
-  svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
-  gif: "image/gif", webp: "image/webp", ico: "image/x-icon", pdf: "application/pdf",
-};
 
 /** List a project's assets (optionally ?folder=). */
 export async function GET(req: Request, ctx: Ctx) {
@@ -25,6 +22,9 @@ export async function GET(req: Request, ctx: Ctx) {
  * (`safeKey`), and the filename is basename-only + character-stripped, so an
  * upload can never escape its `assets/{projectId}/` prefix. SVGs are sanitized
  * (scripts/handlers/foreignObject stripped) before storage; served sandboxed.
+ * >>> RESTRICTION: the stored type comes from the name's extension only (lib/contentType). The
+ * request's Content-Type is never stored — `text/html` kept from a header was served back as a page
+ * on this origin. It is read only to scrub anything the caller itself calls an SVG.
  */
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
@@ -32,15 +32,13 @@ export async function POST(req: Request, ctx: Ctx) {
   const url = new URL(req.url);
   const folder = (url.searchParams.get("folder") || "assets").replace(/\.\./g, "").replace(/[^a-zA-Z0-9._/-]/g, "").replace(/^\/+|\/+$/g, "") || "assets";
   const name = (url.searchParams.get("name") || "file").split(/[/\\]/).pop()!.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "file";
-  const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
 
   const buf = Buffer.from(await req.arrayBuffer());
   if (buf.length === 0) return fail("empty upload");
   if (buf.length > MAX) return fail("file too large (max 10 MB)", 413);
 
-  let contentType = EXT_TYPE[ext] || req.headers.get("content-type") || "application/octet-stream";
-  let data: Buffer | string = buf;
-  if (contentType === "image/svg+xml" || ext === "svg") { contentType = "image/svg+xml"; data = sanitizeSvg(buf.toString("utf8")); }
+  const contentType = typeForName(name);
+  const data: Buffer | string = contentType === SVG || isSvg(req.headers.get("content-type")) ? sanitizeSvg(buf.toString("utf8")) : buf;
 
   // App-scope: a Frappe bench app's assets are namespaced by app, so the same folder/name in a
   // different app can't collide in the object store. `app` is sanitised like the folder segment.

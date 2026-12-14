@@ -1,5 +1,6 @@
 import { getObjectStore } from "@/lib/store";
 import { GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
+import { SVG, fileHeaders } from "@/lib/contentType";
 import { fail } from "@/lib/api";
 
 type Ctx = { params: Promise<{ code: string }> };
@@ -11,19 +12,15 @@ type Ctx = { params: Promise<{ code: string }> };
  *
  * >>> RESTRICTION: the code must exist in the generated catalog (so this can only ever
  * address a known icon), uploaded SVG was sanitized on the way in, and it is served
- * with a strict sandbox CSP + nosniff so it can never execute in the page context.
+ * with lib/contentType's headers (sandbox CSP + nosniff, an attachment if opened directly)
+ * so it can never execute in the page context.
  */
 export async function GET(_req: Request, ctx: Ctx) {
   const { code } = await ctx.params;
   const icon = GCP_ICON_BY_CODE.get(decodeURIComponent(code));
   if (!icon) return fail("unknown icon code", 404);
 
-  const headers: Record<string, string> = {
-    "content-type": "image/svg+xml",
-    "cache-control": "private, max-age=60",
-    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-    "x-content-type-options": "nosniff",
-  };
+  const headers = fileHeaders(SVG, { name: `${icon.code.replace(/[^a-z0-9_-]/gi, "_")}.svg`, cache: "private, max-age=60" });
   const custom = await getObjectStore().get(`gcp-icons/${icon.code.replace(/[^a-z0-9:_-]/gi, "")}.svg`).catch(() => null);
   if (custom) return new Response(new Uint8Array(custom), { headers });
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${icon.viewBox}">${icon.body}</svg>`;

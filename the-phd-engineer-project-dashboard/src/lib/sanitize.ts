@@ -115,8 +115,9 @@ export function sanitizeHtml(html: unknown): string {
  */
 export function sanitizeSvg(svg: string): string {
   if (typeof svg !== "string") return "";
-  let s = svg.replace(/<(script|foreignObject|iframe|object|embed|style)[\s\S]*?<\/\1>/gi, "");
-  s = s.replace(/<(script|foreignObject|iframe|object|embed|style|use)\b[^>]*\/?>/gi, "");
+  // An optional namespace prefix: in an XML document `<svg:script>` IS a script element.
+  let s = svg.replace(/<((?:[\w.-]+:)?(?:script|foreignObject|iframe|object|embed|style))\b[\s\S]*?<\/\1\s*>/gi, "");
+  s = s.replace(/<\/?(?:[\w.-]+:)?(script|foreignObject|iframe|object|embed|style|use)\b[^>]*\/?>/gi, "");
   s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");                 // on* handlers
   s = s.replace(/(href|xlink:href)\s*=\s*("\s*javascript:[^"]*"|'\s*javascript:[^']*'|javascript:[^\s>]*)/gi, ""); // js: urls
   return s;

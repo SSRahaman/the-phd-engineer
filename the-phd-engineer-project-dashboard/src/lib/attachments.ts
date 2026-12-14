@@ -5,6 +5,7 @@ import { getDocStore, getObjectStore } from "./store";
 import type { DocRow } from "./store/docs";
 import { ATTACHMENTS, SETTINGS } from "./store/collections";
 import { sanitizeSvg } from "./sanitize";
+import { mediaType } from "./contentType";
 
 /**
  * Attachments — every file that entered through a prompt or an editor: an image pasted into a
@@ -59,11 +60,16 @@ export function asSource(v: unknown): AttachmentSource {
 const cleanName = (v: unknown, fallback: string): string =>
   ((typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f/\\]/g, " ").trim().slice(0, 160)) || fallback;
 
-/** Which image type is this upload? From the file name's extension first, then the declared content type. */
+/**
+ * Which image type is this upload? From the file name's extension first, then the declared content type.
+ * >>> RESTRICTION: the declared type only ever PICKS one of the extensions above (a pasted image may
+ * have no name) — it is never stored itself: the record's type is IMAGE_TYPES[ext], so `text/html` is
+ * refused and any spelling of an SVG type is scrubbed like an .svg.
+ */
 export function imageExt(name: string, contentType: string): string | null {
   const fromName = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
   if (IMAGE_TYPES[fromName]) return fromName === "jpeg" ? "jpg" : fromName;
-  return EXT_FOR[contentType.split(";")[0].trim().toLowerCase()] ?? null;
+  return EXT_FOR[mediaType(contentType)] ?? null;
 }
 
 export interface NewAttachment {
