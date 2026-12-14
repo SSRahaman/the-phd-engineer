@@ -74,8 +74,11 @@ packages:
 2. **If the stack deserves its own skill:** copy `references/stack-skill-template.md` into
    `stacks/<name>/`, add an empty `.authored` file, and write `SKILL.md`, the references and a
    dated `references/versions.md`. Read every version you write from the official registry on
-   the day you write it. A skill name is lowercase letters, digits and hyphens, and must not
-   contain `claude` or `anthropic`.
+   the day you write it. A skill name is 2–64 lowercase letters, digits and hyphens, starting
+   with a letter. It must not contain `claude` or `anthropic`, must not end in `-devops`,
+   `-rust-lang` or `-zig-lang`, must not be a name a mirrored family claims, and must not be a
+   Claude Code built-in skill name (`BUILTIN_SKILL_NAMES` in `lib/stacksRegistry.mjs`). Create
+   `.authored` first: the catalogue test fails any folder here that has no marker.
 
 3. **Check it.** From `the-phd-engineer/`:
 
@@ -87,6 +90,12 @@ packages:
 
    The first command validates the registry and every skill folder. The second regenerates the
    router (`references/stack-skills.md`).
+
+   Run the second command only when `skills.manifest.json` exists next to this folder. That file
+   comes with the sync that knows which families this package owns. The older sync script ignores
+   `--family`, mirrors every family from `~/.claude/skills`, and deletes and rewrites `devops/`,
+   `programming/` and `databases/` while it does so. Without the manifest, skip that step and say
+   so in the log.
 
 4. **In the dashboard:** run `npm run sync-stacks`. If the row names a new SOP key, add its steps
    to `src/lib/stacks/sops.ts`. Then run `npm test`.

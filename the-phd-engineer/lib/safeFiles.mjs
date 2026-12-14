@@ -10,10 +10,11 @@
  * `.phd.json`, the manifests the index reads by name — is first checked with `fileState()`:
  *   · a regular file really inside the project is "file": read it, rewrite it;
  *   · a symbolic link whose real path is a regular file inside the project (`CLAUDE.md ->
- *     AGENTS.md`, a very common layout) is "link" — but only when that file is part of the
- *     REPOSITORY (see `followable`): then it exposes nothing that is not in the checkout already,
- *     so it may be READ and sent. It is NEVER written through (that would replace the link with a
- *     plain file, or change the file it points to behind the person's back);
+ *     AGENTS.md`, a very common layout) — or a file reached through a linked FOLDER that stays
+ *     inside (`.claude -> config/claude`) — is "link", but only when that file is part of the
+ *     checkout's REPOSITORY (see `followable`): then it exposes nothing that is not in the checkout
+ *     already, so it may be READ and sent. It is NEVER written through (that would replace the link
+ *     with a plain file, or change the file it points to behind the person's back);
  *   · a link out of the project, a dangling link, a folder, a FIFO or anything else that is not a
  *     regular file, a file reached through a linked folder that leads out, or a link to a file in
  *     the checkout that is not part of the repository (a git-ignored `.env`, `.git/config`), is "elsewhere":
@@ -35,6 +36,7 @@ import { gitEnv, SAFE_CONFIG } from "./git.mjs";
 const inside = (real, base) => real.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
 const realOrNull = (p) => { try { return realpathSync(p); } catch { return null; } };
 const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
+const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 
 /**
  * Is `real` (a regular file inside `realBase`) in the index of the CHECKOUT's repository — committed
@@ -131,9 +133,11 @@ export function readRegular(real, { follow = false } = {}) {
  * @param {string} base   the folder it must stay in (a project root)
  * @returns {"file" | "link" | "absent" | "elsewhere"}
  *   file      — a regular file, not a link, really inside `base`: read it, rewrite it
- *   link      — a symbolic link to a regular file really inside `base` that git tracks (see
- *               `followable`): read it, never write it
+ *   link      — a symbolic link (or a path through a linked folder) to a regular file really
+ *               inside `base` that the checkout's repository tracks (see `followable`): read it,
+ *               never write it
  *   absent    — nothing there, and a new file (with any missing folders) would land inside `base`
+ *               with no link on the way
  *   elsewhere — a link out of `base` or to nothing, a link to a file that is not the
  *               repository's, not a regular file, or outside `base`: treat as absent, never write it
  */
@@ -166,7 +170,7 @@ export function whyNot(file, base, where = "the project") {
     // nothing there: which folder on the way is a link, and does it stay inside?
     for (let dir = path.dirname(file); path.dirname(dir) !== dir; dir = path.dirname(dir)) {
       if (!existsSync(dir) && !isLink(dir)) continue;
-      if (!isLink(dir) && !statSync(dir).isDirectory()) return `is inside ${path.basename(dir)}, which is a file, not a folder`;
+      if (!isLink(dir) && !isDir(dir)) return `is inside ${path.basename(dir)}, which is not a folder`;
       const real = realOrNull(dir);
       return real && realBase && (real === realBase || inside(real, realBase))
         ? "is inside a folder that is a symbolic link (phd never writes through a link)"

@@ -43,13 +43,18 @@ per request (when sign-in is required), and hands the route handlers a signed an
 - **Password sign-in has a per-ACCOUNT ceiling** (30 failures / 15 min from anywhere), so rotating
   addresses cannot reset the guessing budget. A browser that has signed in to that account before
   (`phd_known` cookie, http.ts) has its own bucket instead, and so does a network where the person
-  has a live session right now (`signedInFrom`, sessions.ts; sessions record the address they
-  signed in from, an IPv6 caller by its /64), so a stranger failing on purpose cannot lock the
-  owner's usual browsers and networks out. Other browsers on other networks DO wait: the 429
-  (`code: "sign_in_paused"`) says what still works (a browser used before, a network where you are
-  signed in, Google/GitHub when set up) and how long to wait, and the first refusal per window
-  writes `login.paused` ("sign-in paused for <email>") to the audit trail. The message is the same
-  for every email, registered or not.
+  signed in and is still signed in (`signedInFrom`, sessions.ts; a session records the address it
+  signed in from, an IPv6 caller by its /64, and keeps it), so a stranger failing on purpose cannot
+  lock the owner's usual browsers and networks out. Other browsers on other networks DO wait: the
+  429 (`code: "sign_in_paused"`) says what still works (a browser used before, a network where you
+  signed in on another device that is still signed in, Google/GitHub when set up) and how long to
+  wait, and the first refusal per window writes `login.paused` ("sign-in paused for <email>") to
+  the audit trail. The message is the same for every email, registered or not.
+- **RULE: a paused sign-in does the same work for every email.** It looks up the user by email
+  and the sessions of the id that email has (`userIdFor`), registered or not. A paused refusal
+  costs the caller nothing, so any difference in work could be timed again and again and would
+  tell who has an account. `signedInFrom` pages on past expired sessions (up to 500 per field) and
+  costs one empty query per field for an address where nobody signed in.
 - **RULE: token queries ask for live rows only** (`revokedAt == null`, which `mintToken` writes
   explicitly) and revocation loops until a page comes back short. Dead rows are kept 30 days and
   sort by the token's hash, so a capped query without that filter could be steered past a live
@@ -62,9 +67,11 @@ per request (when sign-in is required), and hands the route handlers a signed an
   equality match in memory, on every page — a walk of N rows would read about N²/1,000 documents.
   A query that must sort (the Sessions list) declares its index in `store/firestore/indexes.ts`.
 - **Making live tokens is limited**, so no member can pile up rows that every listing must read:
-  API keys 20 new an hour per person and 100 working at once (`POST /api/access/tokens`), consent
-  approvals 20 an hour per person, OAuth refreshes 30 an hour per grant. Device tokens (`phd
-  login`) are bounded by the device-code start limit, 30 an hour per address (an IPv6 /64).
+  API keys 20 new an hour per person and 100 working at once (`POST /api/access/tokens`), device
+  approvals 20 an hour per person and 100 working device tokens at once (`POST
+  /api/access/device/decision`), consent approvals 20 an hour per person, OAuth refreshes 30 an
+  hour per grant. The hour's slot is reserved first; a key or an approval keeps it, and so does
+  the 409 at 100 (it reads all the person's tokens of that kind, so asking again must not be free).
 - **RULE: ending sessions reaches every row.** `endAllSessions` (sign out everywhere, a password
   change, turning a person off) loops until a page comes back short; successful sign-ins are not
   throttled, so one capped read could be outnumbered. The Sessions list shows live sessions only,
@@ -89,8 +96,8 @@ per request (when sign-in is required), and hands the route handlers a signed an
   Clients should refresh one request at a time. (The phd agent uses the device grant: unaffected.)
 - **The password pause can be held.** About 32 wrong passwords per 15 minutes, from 4 addresses
   (or 4 IPv6 /64s), keep password sign-in paused for one account. A browser that signed in to the
-  account before, a network where the person has a live session, and Google/GitHub keep working;
-  a new browser on a new network has to wait until the attack stops. The owner sees one
+  account before, a network where the person signed in and is still signed in, and Google/GitHub
+  keep working; a new browser on a new network has to wait until the attack stops. The owner sees one
   `login.paused` line per window (at most 96 a day). Removing the ceiling would leave guessing
   from many addresses with no bound at all.
 - **A revoked credential can work for up to 30 seconds** on another server instance (the
@@ -100,7 +107,13 @@ per request (when sign-in is required), and hands the route handlers a signed an
   person's sessions. Token and app listings need no composite index.
 - **A listing stops at 50,000 live rows** and says `complete: false`. Which rows fall past that
   point depends on their document ids (random).
-- **Device tokens** are bounded by the device-code start limit (30 an hour per address or IPv6
-  /64), not per person.
+- **A session counts for the network it signed in from**, not the one it is used from now: a
+  laptop that signed in at home and is carried to the office does not make the office familiar
+  during a pause. The laptop itself still works: it is signed in. The paused message says "a
+  network where you signed in".
+- **Expired sessions can hide a live one** from `signedInFrom` only past 500 rows from one network
+  that the TTL sweep has not removed yet (it removes them within about a day).
+- **Each 100 is passed by at most one burst.** 100 working API keys or device tokens is checked
+  before the new one is made, so parallel requests at 99 can each pass it, at most 20 an hour.
 
 The wire contract (routes, token formats, flows) is in `docs/cloud-contract.md` §3.

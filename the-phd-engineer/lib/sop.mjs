@@ -13,9 +13,10 @@
  * the block is appended once, replaced in place if it is stale, and removed alone by
  * `phd setup --remove` / `phd link --unlink`.
  *
- * >>> RESTRICTION: a `CLAUDE.md`, `.claude/CLAUDE.md` or `.phd/SOP.md` that is a symbolic link is
- * NEVER rewritten or deleted, and one that really lives outside the project (or is not a regular
- * file) is not even read (lib/safeFiles.mjs). A repository could otherwise commit
+ * >>> RESTRICTION: a `CLAUDE.md`, `.claude/CLAUDE.md` or `.phd/SOP.md` that is a symbolic link, or
+ * that sits in a linked folder (`.phd -> docs`, `.claude -> notes`), is NEVER rewritten or
+ * deleted, and one that really lives outside the project (or is not a regular file) is not even
+ * read (lib/safeFiles.mjs). A repository could otherwise commit
  * `CLAUDE.md -> ~/.ssh/id_ed25519` and have the key copied into the working tree, or have a
  * rewrite replace a file elsewhere. A link that stays inside the checkout to a `.md` file git
  * tracks (`CLAUDE.md -> AGENTS.md`) IS read, so a line the person added by hand is seen; a link to

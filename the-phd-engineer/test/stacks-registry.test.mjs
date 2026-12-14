@@ -205,6 +205,7 @@ test("each rejection rule fires on a minimal bad change", () => {
   rejects((j) => { row(j, "astro").detect.deps.npm = ["a/../b"]; }, /"a\/\.\.\/b" is not a npm name/);
   rejects((j) => { row(j, "claude-api").detect.deps.go = ["github.com/x//y"]; }, /is not a go name/);
   rejects((j) => { row(j, "nextjs").floors[0].dep = "npm:../next"; }, /must be "<ecosystem>:<name>"/);
+  rejects((j) => { row(j, "java").detect.deps.maven = ["org..springframework.boot:*"]; }, /is not a maven name/);
   // malformed shapes are reported, never thrown
   for (const bad of [
     (j) => { j.stacks[3] = null; }, (j) => { j.stacks[3].detect = []; }, (j) => { j.stacks[3].detect.deps = { npm: "next" }; },

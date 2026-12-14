@@ -61,7 +61,8 @@ claude --resume <id>     # the exact line `phd pull` prints; run it in this fold
 With no id, `phd pull` takes only a session that is **yours** (the signed-in person's), never
 simply the newest one: anyone who may write to the project could otherwise put theirs first. When
 none of the 30 most recently active sessions is yours (a busy team project), it looks through up to
-500, the most the dashboard sends at once; `--list` then shows the 30 newest plus every one of yours. You
+500, the most the dashboard sends at once; `--list` then shows the 30 newest plus every one of yours,
+and a line counts the others it left out (other people's, and those with no owner recorded). You
 can still pull another person's session by its id to read it, and `phd pull` says so — it cannot be
 continued from here, because the dashboard keeps a session for its owner and refuses what another
 person's machine adds to it.
@@ -166,7 +167,8 @@ git-ignored folder (even one that is a git repository of its own) or a link lead
 project is neither read nor uploaded.
 Either way `phd` never writes through a link — nor through a linked folder: with `.phd -> docs`
 it does not write `.phd/SOP.md`, and with `.claude -> notes` it puts the SOP import in a plain
-top-level `CLAUDE.md` instead. So the SOP import is not added to a linked `CLAUDE.md` for you: `phd link` and `phd doctor` say so, and you add the line `@.phd/SOP.md` yourself
+top-level `CLAUDE.md` instead. So the SOP import is not added to a linked `CLAUDE.md` for you:
+`phd link` and `phd doctor` say so, and you add the line `@.phd/SOP.md` yourself
 (`phd doctor` stops asking once it is there). A `CLAUDE.md` that is a folder or a pipe is reported as
 such, not as a link. `phd setup` follows a `~/.claude/settings.json` that is a link to a file inside
 your home folder (from a dotfiles folder, say): it reads and writes that file and keeps the link. A
@@ -212,12 +214,13 @@ against you:
   same holds for a file reached through a linked folder. A tracked file is read as it is on disk,
   local edits included.
 - **phd never writes through a linked folder**: with `.phd` linked to another folder, phd does not
-  keep `.phd/SOP.md` up to date (Claude still gets the SOP at session start, and a digest of it with each prompt).
+  keep `.phd/SOP.md` up to date (Claude still gets the SOP at session start, and a digest of it
+  with each prompt).
 - **A repository's own `.git/config` can stop `phd git --fetch`** — an ssh command, credential
   helper, proxy command, alternate-refs command, gc hook, HTTP proxy, TLS setting or HTTP cookie
-  file there makes phd refuse, even when you put it there yourself. Run `git fetch` yourself. A `url.<base>.insteadOf` there is
-  not refused: the repository chooses its remote URL anyway, and a rewritten URL only makes your
-  credential helper answer for the host it names.
+  file there makes phd refuse, even when you put it there yourself. Run `git fetch` yourself. A
+  `url.<base>.insteadOf` there is not refused: the repository chooses its remote URL anyway, and a
+  rewritten URL only makes your credential helper answer for the host it names.
 - **When phd cannot check a repository's config, `git status` is skipped** and the dashboard shows
   that repository with no changed files.
 - **`phd git --fetch` never starts git's automatic gc or maintenance**; your own git commands still do.

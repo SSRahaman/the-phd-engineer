@@ -6,8 +6,9 @@
  * >>> WHY "every folder that exists", not "all 31": the skills are written one folder at a time by
  * separate groups, each of which runs this file until it is green. The check that every registry
  * skill has a folder (and every folder a registry entry) belongs to test/stacks-integration.test.mjs,
- * which runs once the writing is done. A folder without `.authored` is reported as skipped, not
- * failed: it is a folder someone is still creating.
+ * which runs once the writing is done. Every folder that exists is checked, `.authored` or not
+ * (design §8.1): a folder without the marker FAILS. Skipping it would leave a whole skill unchecked
+ * (no credential scan, no model-id scan, no name rules) because a writer forgot one empty file.
  * >>> WHY the checker is exercised on fixtures too: on a tree with no skills yet, the real-folder
  * tests check nothing; the fixture tests prove each rule fires before a writer depends on it.
  */
@@ -15,8 +16,8 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { isIsoDate, legacyDate, parseSkillFrontMatter, readVersionsFile, todayAnywhere, VERSION_ECOSYSTEMS } from "../lib/skillFormat.mjs";
-import { loadRegistry, MIRRORED_FAMILIES } from "../lib/stacksRegistry.mjs";
+import { hasInvisible, isIsoDate, legacyDate, parseSkillFrontMatter, readVersionsFile, todayAnywhere, VERSION_ECOSYSTEMS } from "../lib/skillFormat.mjs";
+import { BUILTIN_SKILL_NAMES, loadRegistry, MIRRORED_FAMILIES } from "../lib/stacksRegistry.mjs";
 import { cleanup, PACKAGE_ROOT, tempDir, writeTree } from "./helpers/fixtures.mjs";
 
 after(() => cleanup());
@@ -34,9 +35,12 @@ const DEFAULT_REVIEW_DAYS = 45;
 /** Design §6.3: the skills that carry the precedence line for visual design. */
 const UI_SKILLS = new Set(["html", "css", "tailwindcss", "javascript", "vue-nuxt", "angular", "svelte-sveltekit", "react-native-expo",
   "flutter-dart", "swift-ios", "kotlin-android", "electron", "frappe-ui-frontend"]);
-/** Claude Code's built-in skill names known on 2026-12-14. An owned skill must not shadow one; add new built-ins here. */
-const BUILTIN_SKILL_NAMES = new Set(["claude-api", "code-review", "security-review", "simplify", "init", "review", "loop", "run", "batch", "debug",
-  "update-config", "keybindings-help", "session-start-hook", "fewer-permission-prompts", "dataviz", "workflow-authoring", "plugin-authoring"]);
+/** Claude Code's built-in skill names (one list, in lib/stacksRegistry.mjs). An owned skill must not shadow one. */
+const BUILTINS = new Set(BUILTIN_SKILL_NAMES);
+/** Names the mirrored families claimed by whitelist on 2026-12-14 (scripts/sync-skills.mjs `FAMILIES`); `mirroredWhitelist` adds what the script lists today. */
+const MIRROR_WHITELIST = ["typescript", "nodejs", "nodejs-expert", "react", "nextjs", "ai-model-gateway", "mariadb-best-practices", "postgresql", "mongodb", "supabase", "chromadb"];
+/** A character a reader cannot see in a skill file: format (zero-width, bidirectional override, BOM), private use, line/paragraph separators, and controls other than tab, LF and CR. */
+const HIDDEN_CHAR = /[\p{Cf}\p{Co}\p{Zl}\p{Zp}]|[^\P{Cc}\t\n\r]/u;
 /** Shapes of real credentials (T2). A skill uses obvious placeholders instead. */
 const CREDENTIALS = [
   ["an AWS access key id", /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
@@ -64,23 +68,40 @@ function transferredNames(root) {
   return new Set(["nextjs"]);
 }
 
+/**
+ * Every name a mirrored family claims by whitelist (design §6.1: an owned name must not be one).
+ * Reads the `new Set([...])` lists inside `FAMILIES` in scripts/sync-skills.mjs, so a name added
+ * there is refused here too; the 2026-12-14 list stays as the floor if the script changes shape.
+ */
+function mirroredWhitelist(root) {
+  const names = new Set(MIRROR_WHITELIST);
+  try {
+    const src = readFileSync(path.join(root, "scripts", "sync-skills.mjs"), "utf8");
+    const start = src.indexOf("const FAMILIES");
+    const end = start < 0 ? -1 : src.indexOf("\n];", start);
+    const block = start < 0 ? "" : src.slice(start, end < 0 ? undefined : end);
+    for (const m of block.matchAll(/new Set\(\[([^\]]*)\]\)/g)) for (const q of m[1].matchAll(/"([a-z0-9-]+)"/g)) names.add(q[1]);
+  } catch { /* no sync script in a fixture root */ }
+  return names;
+}
+
 const lf = (s) => s.replace(/\r\n?/g, "\n");
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Every authored skill folder under `root`, and the folders skipped because they have no `.authored` yet. */
+/** Every skill folder under `root`'s owned families. All are checked; `unmarked` names the ones with no `.authored` (they fail). */
 function authoredFolders(root) {
-  const checked = [], skipped = [];
+  const checked = [], unmarked = [];
   for (const family of AUTHORED_FAMILIES) {
     const base = path.join(root, family);
     if (!existsSync(base)) continue;
     for (const e of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (e.isSymbolicLink()) { checked.push({ family, name: e.name }); continue; }   // checkSkill reports it
       if (!e.isDirectory()) continue;                                               // registry.json, README.md
-      if (existsSync(path.join(base, e.name, ".authored"))) checked.push({ family, name: e.name });
-      else skipped.push({ family, name: e.name });
+      checked.push({ family, name: e.name });
+      if (!existsSync(path.join(base, e.name, ".authored"))) unmarked.push({ family, name: e.name });
     }
   }
-  return { checked, skipped };
+  return { checked, unmarked };
 }
 
 /** Every file under `dir` (relative paths), without following links; links are reported. */
@@ -133,8 +154,9 @@ function checkSkill({ root, family, name, registry, today = todayAnywhere() }) {
   if (!/^[a-z][a-z0-9-]{1,63}$/.test(name)) p("the name must be lowercase letters, digits and hyphens, 2–64 characters, starting with a letter");
   if (/-(?:devops|rust-lang|zig-lang)$/.test(name)) p("the name must not end in -devops, -rust-lang or -zig-lang (mirrored families own those suffixes)");
   if (/claude|anthropic/.test(name)) p("the name must not contain the reserved word \"claude\" or \"anthropic\"");
-  if (BUILTIN_SKILL_NAMES.has(name)) p(`the name shadows Claude Code's built-in skill /${name}`);
+  if (BUILTINS.has(name)) p(`the name shadows Claude Code's built-in skill /${name}`);
   const transferred = transferredNames(root);
+  if (mirroredWhitelist(root).has(name) && !transferred.has(name)) p(`the name is whitelisted for a mirrored family in scripts/sync-skills.mjs; a sync would claim it`);
   for (const fam of MIRRORED_FAMILIES) if (existsSync(path.join(root, fam, name)) && !transferred.has(name)) p(`a mirrored skill of the same name exists in ${fam}/${name}`);
   for (const fam of AUTHORED_FAMILIES) if (fam !== family && existsSync(path.join(root, fam, name))) p(`a skill of the same name exists in ${fam}/${name}`);
   if (existsSync(path.join(root, "design", name))) p(`a design skill of the same name exists in design/${name}`);
@@ -149,6 +171,8 @@ function checkSkill({ root, family, name, registry, today = todayAnywhere() }) {
   for (const f of tree.files) {
     const text = readFileSync(path.join(dir, f), "utf8");
     for (const [label, re] of CREDENTIALS) if (re.test(text)) p(`${f}: contains what looks like ${label}; use an obvious placeholder`);
+    const hidden = HIDDEN_CHAR.exec(text);
+    if (hidden) p(`${f}: contains an invisible or direction-changing character (U+${hidden[0].codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}); skill text must read the same to people and to Claude`);
     for (const re of MODEL_IDS) if (re.test(text)) { p(`${f}: contains a model identifier; route model choice to /claude-api and the live docs`); break; }
   }
 
@@ -165,6 +189,7 @@ function checkSkill({ root, family, name, registry, today = todayAnywhere() }) {
   const desc = fm.description ?? "";
   if (desc.length < DESCRIPTION.min || desc.length > DESCRIPTION.max) p(`the description is ${desc.length} characters (${DESCRIPTION.min}–${DESCRIPTION.max})`);
   if (/[<>]/.test(desc)) p("the description contains an angle bracket (< or >); Agent Skills descriptions carry no XML tags");
+  if (hasInvisible(desc.replace(/\n/g, ""))) p("the description contains a control or invisible character");
   if (entry) {
     const words = [entry.label, ...registry.stacks.filter((r) => [...r.skills, ...r.nearest, ...r.skillsIf.flatMap((c) => c.skills)].includes(name)).flatMap((r) => r.aliases)];
     const head = desc.slice(0, 250).toLowerCase();
@@ -228,12 +253,20 @@ const REAL = authoredFolders(PACKAGE_ROOT);
 
 test("catalogue: the skill folders this run checks", (t) => {
   const planned = Object.entries(REGISTRY.skills).filter(([, s]) => AUTHORED_FAMILIES.includes(s.family)).map(([n, s]) => `${s.family}/${n}`);
-  const present = new Set([...REAL.checked, ...REAL.skipped].map((s) => `${s.family}/${s.name}`));
+  const present = new Set(REAL.checked.map((s) => `${s.family}/${s.name}`));
   t.diagnostic(`checked (${REAL.checked.length}): ${REAL.checked.map((s) => `${s.family}/${s.name}`).join(", ") || "none yet"}`);
-  if (REAL.skipped.length) t.diagnostic(`skipped, no .authored marker yet (${REAL.skipped.length}): ${REAL.skipped.map((s) => `${s.family}/${s.name}`).join(", ")}`);
+  if (REAL.unmarked.length) t.diagnostic(`no .authored marker, so failing (${REAL.unmarked.length}): ${REAL.unmarked.map((s) => `${s.family}/${s.name}`).join(", ")}`);
   const missing = planned.filter((s) => !present.has(s));
   t.diagnostic(`not written yet (${missing.length} of ${planned.length}; test/stacks-integration.test.mjs requires all): ${missing.join(", ") || "none"}`);
   assert.equal(planned.length, 31);
+  // the planned names already obey the rules a folder would be held to (design §6.1), before anyone writes one
+  const whitelist = mirroredWhitelist(PACKAGE_ROOT), transferred = transferredNames(PACKAGE_ROOT);
+  for (const id of planned) {
+    const name = id.split("/")[1];
+    assert.ok(!(whitelist.has(name) && !transferred.has(name)), `${id} is claimed by a mirrored family's whitelist`);
+    assert.ok(!BUILTINS.has(name), `${id} shadows a Claude Code built-in`);
+    for (const fam of MIRRORED_FAMILIES) assert.ok(transferred.has(name) || !existsSync(path.join(PACKAGE_ROOT, fam, name)), `${id} collides with ${fam}/${name}`);
+  }
 });
 
 for (const s of REAL.checked) {
@@ -322,9 +355,10 @@ const edit = (files, file, from, to) => ({ ...files, [file]: files[file].replace
 test("checker: a well-formed skill has no problems, and the listing finds it", () => {
   const root = fixture("go", goodSkill("go"));
   assert.deepEqual(problemsOf(root, "go"), []);
-  mkdirSync(path.join(root, "stacks", "rust"));                                     // a folder still being created
+  mkdirSync(path.join(root, "stacks", "rust"));                                     // a folder with no marker: listed and checked
   writeFileSync(path.join(root, "stacks", "registry.json"), "{}");
-  assert.deepEqual(authoredFolders(root), { checked: [{ family: "stacks", name: "go" }], skipped: [{ family: "stacks", name: "rust" }] });
+  assert.deepEqual(authoredFolders(root), { checked: [{ family: "stacks", name: "go" }, { family: "stacks", name: "rust" }], unmarked: [{ family: "stacks", name: "rust" }] });
+  assert.ok(problemsOf(root, "rust").some((x) => /has no \.authored marker/.test(x)), "an unmarked folder fails; it is never skipped");
 });
 
 test("checker: each format rule fires", () => {
@@ -361,6 +395,9 @@ test("checker: each format rule fires", () => {
     ["a private key header", edit(g, "references/idioms.md", "Return early.", `-----BEGIN ${"RSA PRIVATE"} KEY-----`), /looks like a private key/],
     ["an Anthropic key shape", edit(g, "references/idioms.md", "Return early.", `${"sk-"}ant-${"x".repeat(30)}`), /looks like an Anthropic API key/],
     ["a model identifier", edit(g, "references/idioms.md", "Return early.", `Use ${["claude", "9", "example"].join("-")}.`), /contains a model identifier/],
+    ["a bidirectional override in a reference", edit(g, "references/idioms.md", "Return early.", "Return \u202Eylrae."), /references\/idioms\.md: contains an invisible or direction-changing character \(U\+202E\)/],
+    ["a zero-width space in SKILL.md", edit(g, "SKILL.md", "Fixture only.", "Fixture\u200B only."), /SKILL\.md: contains an invisible .* \(U\+200B\)/],
+    ["a control character in the description", edit(g, "SKILL.md", "for this test fixture", "for this \u0007test fixture"), /description contains a control or invisible character/],
     ["SKILL.md over 32 KB", edit(g, "SKILL.md", "Fixture only.", "x".repeat(33 * 1024)), /SKILL\.md is \d+ bytes \(at most 32768\)/],
     ["a reference over 56 KB", edit(g, "references/idioms.md", "Return early.", "y".repeat(57 * 1024)), /references\/idioms\.md is \d+ bytes \(at most 57344\)/],
     ["the folder over 400 KB", Object.assign({ ...g }, ...Array.from({ length: 9 }, (_, i) => ({ [`references/big-${i}.md`]: `# Big ${i}\n\nA large reference file used only to fill the folder.\n\n${"z".repeat(50 * 1024)}\n\n## Sources\n\n- https://go.dev\n` }))), /the folder holds \d+ bytes \(at most 409600\)/],
@@ -398,6 +435,13 @@ test("checker: names — reserved words, built-ins, mirrored collisions, other f
   assert.ok(claudeNamed.some((x) => /is not in the skills map/.test(x)));
   assert.ok(problemsOf(fixture("simplify", goodSkill("simplify")), "simplify").some((x) => /shadows Claude Code's built-in skill \/simplify/.test(x)));
   assert.ok(problemsOf(fixture("tools-devops", goodSkill("tools-devops")), "tools-devops").some((x) => /must not end in -devops/.test(x)));
+  for (const n of ["tools-rust-lang", "build-zig-lang"]) assert.ok(problemsOf(fixture(n, goodSkill(n)), n).some((x) => /must not end in -devops, -rust-lang or -zig-lang/.test(x)), n);
+  assert.ok(problemsOf(fixture("anthropic-sdk", goodSkill("anthropic-sdk")), "anthropic-sdk").some((x) => /reserved word/.test(x)));
+  assert.ok(problemsOf(fixture("verify", goodSkill("verify")), "verify").some((x) => /shadows Claude Code's built-in skill \/verify/.test(x)));
+  // a name a mirrored family claims by whitelist, even when the mirror is not on disk (the real sync script's list)
+  const wl = fixture("nodejs-expert", goodSkill("nodejs-expert"), { more: { "scripts/sync-skills.mjs": readFileSync(path.join(PACKAGE_ROOT, "scripts", "sync-skills.mjs"), "utf8") } });
+  assert.ok(problemsOf(wl, "nodejs-expert").some((x) => /whitelisted for a mirrored family/.test(x)));
+  assert.ok(mirroredWhitelist(PACKAGE_ROOT).has("chromadb") && !mirroredWhitelist(PACKAGE_ROOT).has("build"), "only the FAMILIES lists are read");
 
   const mirrored = fixture("go", goodSkill("go"), { more: { "programming/go/SKILL.md": "---\nname: go\n---\n" } });
   assert.ok(problemsOf(mirrored, "go").some((x) => /a mirrored skill of the same name exists in programming\/go/.test(x)));
@@ -559,6 +603,45 @@ test("legacyDate reads the mirrored skills' date line in each of its forms", () 
   assert.equal(legacyDate("no date here"), null);
   const ts = path.join(PACKAGE_ROOT, "programming", "typescript", "references", "versions-and-updates.md");
   if (existsSync(ts)) assert.ok(isIsoDate(legacyDate(readFileSync(ts, "utf8"))), "the bundled typescript skill's date line reads");
+});
+
+test("the readers survive hostile input: odd types, CRLF and BOM, huge files, quadratic traps and path tricks", () => {
+  // odd types and missing front matter: an error or null, never a throw
+  for (const v of [null, undefined, 42, {}, [], Buffer.from("x")]) {
+    assert.match(parseSkillFrontMatter(v).error ?? "", /must start with a `---`|no closing/);
+    assert.match(readVersionsFile(v).error ?? "", /must start with a `---`|no closing/);
+    assert.equal(legacyDate(v), null);
+  }
+  assert.equal(readVersionsFile("---\nchecked: 2026-12-01\nreview-days: 45\n---\n", null).checked, "2026-12-01", "null options mean the defaults");
+  // CRLF, a lone CR and a byte-order mark read like LF
+  const crlf = readVersionsFile("\uFEFF---\r\nchecked: 2026-12-01\r\nreview-days: 45\r\npackages:\r\n  npm:next: 16.5.1\r\n---\r\n# T\r\n", { today: TODAY });
+  assert.deepEqual([crlf.checked, crlf.packages], ["2026-12-01", [{ ecosystem: "npm", name: "next", version: "16.5.1" }]]);
+  assert.equal(readVersionsFile("---\rchecked: 2026-12-01\rreview-days: 45\r---\r", { today: TODAY }).reviewDays, 45);
+  assert.equal(legacyDate("\uFEFFintro\r\n**Last verified: 2026-07-19**\r\n"), "2026-07-19");
+  // huge input: an answer, not a RangeError, and linear time
+  let t = Date.now();
+  assert.deepEqual(parseSkillFrontMatter(`---\nk:\n${"  - a\n".repeat(300_000)}---\n`).fields.k.length, 300_000);
+  assert.equal(parseSkillFrontMatter(`---\nk: >-\n${"  a\n".repeat(300_000)}---\n`).fields.k.length, 599_999);
+  assert.match(parseSkillFrontMatter(`---\n${"x: y\n".repeat(1_000_000)}`).error, /no closing/);
+  assert.equal(parseSkillFrontMatter(`---\ndescription: a${" ".repeat(200_000)}b\n---\n`).description.length, 200_002);
+  assert.equal(parseSkillFrontMatter(`---\ndescription: a${" ".repeat(200_000)}#b c\n---\n`).description, "a");
+  assert.equal(legacyDate(`> ${" ".repeat(500_000)}x\n`.repeat(4)), null);
+  assert.ok(Date.now() - t < 5000, `the readers took ${Date.now() - t} ms on multi-megabyte input`);
+  // package names cannot climb out of a registry URL path; docs and runtimes hold no invisible characters
+  const ok = "---\nchecked: 2026-12-01\nreview-days: 45\n";
+  for (const [lines, want] of [
+    ["packages:\n  go:github.com/x/../../y: v1.0.0", /not a registry name/],
+    ["packages:\n  npm:a//b: 1.0.0", /not a registry name/],
+    ["packages:\n  npm:a/./b: 1.0.0", /not a registry name/],
+    ["packages:\n  npm:a/: 1.0.0", /not a registry name/],
+    ["packages:\n  maven:org.example:..: 1.0.0", /not a registry name/],
+    ["packages:\n  maven:org..example:lib: 1.0.0", /not a registry name/],
+    ["packages:\n  gmaven:com.android.:gradle: 1.0.0", /not a registry name/],
+    ["docs:\n  - https://example.com/a\u202Eb", /printable ASCII/],
+    ["runtimes:\n  node: 22\u200B", /no control or invisible/],
+    ["runtimes:\n  node: 22\u2066x", /no control or invisible/],
+  ]) assert.match(readVersionsFile(`${ok}${lines}\n---\n`, { today: TODAY }).error ?? "(no error)", want, lines);
+  assert.deepEqual(readVersionsFile(`${ok}packages:\n  maven:com.anthropic:anthropic-java: 3.22.0\n  npm:@anthropic-ai/sdk: 1.21.0\n---\n`, { today: TODAY }).packages.map((x) => x.name), ["com.anthropic:anthropic-java", "@anthropic-ai/sdk"]);
 });
 
 test("todayAnywhere is the latest calendar date on Earth (UTC+14)", () => {

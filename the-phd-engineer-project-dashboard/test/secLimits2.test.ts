@@ -542,6 +542,7 @@ test("guard: a route's own `Connection: keep-alive` (as /api/live sets) still sa
     "head-object": (res) => { res.writeHead(200, { "content-type": "text/plain", Connection: "keep-alive" }); res.end("live"); },
     "head-flat": (res) => { res.writeHead(200, "OK", ["content-type", "text/plain", "connection", "keep-alive"]); res.end("live"); },
     "head-pairs": (res) => { res.writeHead(200, [["content-type", "text/plain"], ["connection", "keep-alive"]] as never); res.end("live"); },
+    "stored-then-flat": (res) => { res.setHeader("x-a", "1"); res.writeHead(200, ["connection", "keep-alive", "content-type", "text/plain"]); res.end("live"); },
     "mixed": (res) => { res.setHeader("Connection", "keep-alive"); res.writeHead(200, { connection: "keep-alive", "content-type": "text/plain" }); res.end("live"); },
   };
   const server = http.createServer((req, res) => styles[req.url!.slice(1)](res));

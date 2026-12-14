@@ -42,9 +42,10 @@
  * >>> RULE: a framework id of 2026-12-14 (`LEGACY_IDS`) can never be removed, relabelled or made a
  * non-framework row: projects store the id, and the dashboard shows its label forever.
  * >>> RESTRICTION: every string here reaches the session brief, generated code and the terminal.
- * The validator keeps them to fixed character sets (no control characters, no `<`/`>`, no
- * placeholders but `{labels}`), so a tampered pull request cannot smuggle markup, escapes or
- * instructions through a row (design T15, T17).
+ * The validator keeps them to fixed character sets (no control, zero-width or bidirectional
+ * characters, no `<`/`>`, no placeholders but `{labels}`, no `.`/`..` path segments in names), so
+ * a tampered pull request cannot smuggle markup, escapes or instructions through a row (design
+ * T15, T17).
  */
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -153,7 +154,7 @@ const textOk = (v, max) => typeof v === "string" && v.length >= 1 && v.length <=
 function depNameOk(ecosystem, name) {
   if (typeof name !== "string") return false;
   if (name === "*") return true;
-  if (ecosystem === "maven") return /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}:(?:\*|[A-Za-z0-9_][A-Za-z0-9._-]{0,99})$/.test(name);   // group:artifact or group:*
+  if (ecosystem === "maven") return /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}:(?:\*|[A-Za-z0-9_][A-Za-z0-9._-]{0,99})$/.test(name) && !name.includes("..");   // group:artifact or group:*
   if (!DEP_NAME.test(name) || normaliseDep(ecosystem, name) === null) return false;
   if (name.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) return false;   // no path tricks in a package name
   return !name.includes(":");

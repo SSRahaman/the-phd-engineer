@@ -15,8 +15,9 @@
  *     settings files, credentials, `.env`, or transcripts (those have their own, explicit path).
  *
  * >>> RESTRICTION (links in a CHECKOUT): a project's memory file or skill is read only when it
- * really lives inside the checkout — a regular file there, or a link to a `.md` file there that git
- * tracks (`CLAUDE.md -> AGENTS.md` is a common layout and exposes nothing new). A repository that
+ * really lives inside the checkout — a regular file there, or a link (or a linked folder on the way)
+ * to a `.md` file there that the checkout's own repository tracks (`CLAUDE.md -> AGENTS.md` is a
+ * common layout and exposes nothing new; a link into a git-ignored folder does). A repository that
  * commits `CLAUDE.md -> ~/.aws/credentials`, `CLAUDE.md -> .env` (git-ignored) or
  * `.claude/CLAUDE.md -> ../.git/config` gets nothing sent; the file is simply not in the report
  * (lib/safeFiles.mjs, `fileState`).
