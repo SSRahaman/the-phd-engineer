@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { authRequired, publicOrigin } from "@/lib/runtime";
 import { authenticateRequest } from "@/lib/auth/authenticate";
 import { PRINCIPAL_HEADER, hasScope, signPrincipal } from "@/lib/auth/principal";
-import { csrfOk, isOpenPreflight, isPublicPath, isSafeMethod, maxBodyFor, requiredScope } from "@/lib/auth/policy";
+import { csrfOk, isOpenPreflight, isPublicPath, isSafeMethod, maxBodyFor, requiredScope, sizeLabel } from "@/lib/auth/policy";
 
 /**
  * The one gate in front of EVERY request (pages and API).
@@ -10,12 +10,14 @@ import { csrfOk, isOpenPreflight, isPublicPath, isSafeMethod, maxBodyFor, requir
  * >>> Next 16 renamed this file convention from `middleware` to `proxy` — same position in the
  * request path, same `config.matcher`. It runs on the Node.js runtime, so it may use the store.
  *
- * It does three jobs, in this order:
+ * It does three jobs:
  *
  * 1. BODY SIZE. An oversized body is refused HERE with a real 413. readJson() used to answer an
  *    over-limit body with `{}`, so the route applied no fields, replied 200, and the client said
  *    "saved" while the user's work was discarded. A refusal has to be visible, and doing it here
- *    gives every mutating route the same honest answer.
+ *    gives every mutating route the same honest answer. A declared Content-Length is checked
+ *    first; then, once the request is let through, the body's bytes are COUNTED as they arrive
+ *    (see `countBody` below for why a header check alone is no limit).
  *
  * 2. THE PRINCIPAL HEADER IS OURS. Whatever `x-phd-principal` a client sent is deleted — always,
  *    in every mode — before anything else looks at the request.
@@ -39,25 +41,80 @@ function isApi(pathname: string): boolean {
   return pathname.startsWith("/api/");
 }
 
-export default async function proxy(req: NextRequest) {
-  const { pathname, search } = req.nextUrl;
+function tooLarge(max: number, sent?: number): Response {
+  const what = sent ? `${sizeLabel(sent)}, limit ${sizeLabel(max)}` : `limit ${sizeLabel(max)}`;
+  return NextResponse.json({ error: `body too large — nothing was saved (${what})` }, { status: 413 });
+}
 
-  if (isApi(pathname)) {
-    const len = Number(req.headers.get("content-length") || 0);
-    const max = maxBodyFor(pathname);
-    if (len > max) {
-      return NextResponse.json(
-        { error: `body too large — nothing was saved (${(len / 1e6).toFixed(1)} MB, limit ${max / 1e6} MB)` },
-        { status: 413 },
-      );
+/**
+ * Read this request's body without keeping it, and stop as soon as more than `max` bytes came in.
+ * Returns the bytes counted, or null when the body could not be read to its end (the client went
+ * away, or its upload failed).
+ *
+ * >>> WHY the proxy must read the body at all: Next copies every request body it hands the proxy
+ * into TWO streams — this one, and the one it keeps for the route — and fills both as the bytes
+ * arrive (next/dist/server/body-streams). A proxy that leaves its copy unread leaves a second whole
+ * copy in memory until the upload ends; and without counting, a body with no Content-Length (chunked,
+ * or HTTP/2 forwarded by Cloud Run) was checked against 0 and passed whatever its size.
+ * >>> RESTRICTION: cancelling a copy that was never read does NOT stop Next filling it — the read
+ * has to have started (test/secLimits.test.ts pins this down). Hence `refuse` reads, then cancels.
+ */
+async function countBody(req: NextRequest, max: number): Promise<number | null> {
+  if (!req.body) return 0;
+  const reader = req.body.getReader();
+  let failed = false;
+  const stop = () => { failed = true; void reader.cancel().catch(() => {}); };
+  // A client that stops sending and disconnects never ends the stream: without this the proxy would wait forever.
+  req.signal.addEventListener("abort", stop, { once: true });
+  let n = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return failed ? null : n;
+      n += value.byteLength;
+      if (n > max) { void reader.cancel().catch(() => {}); return n; }
     }
+  } catch {
+    return null;
+  } finally {
+    req.signal.removeEventListener("abort", stop);
   }
+}
+
+/** Send a refusal, and let go of the proxy's copy of a body nobody will read. */
+function refuse(req: NextRequest, res: Response): Response {
+  void countBody(req, 0);
+  return res;
+}
+
+export default async function proxy(req: NextRequest) {
+  const max = maxBodyFor(req.nextUrl.pathname);
+  const declared = Number(req.headers.get("content-length") || 0);
+  if (declared > max) return refuse(req, tooLarge(max, declared));
+
+  const verdict = await admit(req);
+  if (verdict instanceof Response) return refuse(req, verdict);
+
+  // >>> Counted AFTER the caller is known, so an anonymous body to a private path gets its 401 without
+  // being counted. Next waits for the whole upload before the route runs in any case, so counting
+  // it here adds no delay.
+  const counted = await countBody(req, max);
+  if (counted === null) return NextResponse.json({ error: "the request body did not arrive in full — nothing was saved" }, { status: 400 });
+  if (counted > max) return tooLarge(max);
+  return NextResponse.next({ request: { headers: verdict } });
+}
+
+/**
+ * Jobs 2 and 3: who is calling, and may they. Returns the request headers to pass on (the
+ * client's principal header removed, ours added), or the refusal to send.
+ */
+async function admit(req: NextRequest): Promise<Headers | Response> {
+  const { pathname, search } = req.nextUrl;
 
   const headers = new Headers(req.headers);
   headers.delete(PRINCIPAL_HEADER);
-  const pass = () => NextResponse.next({ request: { headers } });
 
-  if (!authRequired() || isPublicPath(pathname) || isOpenPreflight(pathname, req.method)) return pass();
+  if (!authRequired() || isPublicPath(pathname) || isOpenPreflight(pathname, req.method)) return headers;
 
   const origin = publicOrigin(req);
   const auth = await authenticateRequest(req);
@@ -93,7 +150,7 @@ export default async function proxy(req: NextRequest) {
   }
 
   headers.set(PRINCIPAL_HEADER, signPrincipal(auth.principal));
-  return pass();
+  return headers;
 }
 
 /*

@@ -17,12 +17,46 @@ const nextConfig: NextConfig = {
 
   experimental: {
     /*
-      >>> The request proxy (src/proxy.ts) buffers a body before the route sees it, and Next caps
-      that buffer at 10 MB by default — a larger upload would reach the route TRUNCATED, not
-      rejected. 40 MB clears the app's own 32 MB upload limit (lib/auth/policy.ts), which is the
-      one that answers with a clear 413.
+      >>> The most memory ONE request can make Next hold. For every request the proxy runs on,
+      Next keeps its own copy of the body for the route, filled as the bytes arrive and BEFORE the
+      proxy has decided anything — even for a request the proxy then refuses (a 401, a 413), until
+      the client stops sending (next/dist/server/body-streams). This number caps that copy.
+      RULE: it must stay ABOVE the largest body any route takes (MAX_UPLOAD_BODY, 32,000,000 bytes,
+      lib/auth/policy.ts) by more than one network chunk. Past this cap Next does not refuse: it
+      silently cuts the body short. The proxy counts every body, so anything cut here was already
+      counted past the route's limit and answered with a clear 413 — never handed on truncated.
+      32 MiB (33,554,432 bytes) leaves 1.5 MB of margin and is Cloud Run's own HTTP/1 request
+      ceiling, so nothing larger can arrive in production anyway. (It was 40 MB.)
     */
-    proxyClientMaxBodySize: "40mb",
+    proxyClientMaxBodySize: 32 * 1024 * 1024,
+  },
+
+  /*
+    >>> Headers on EVERY response. nosniff: a browser never guesses a script or a page out of a
+    response whose type says otherwise. Referrer policy: another site is told our origin, never a
+    path (paths carry project and document ids). No framing: no other site can put our pages in a
+    frame and trick a click (nothing in the app frames itself, so DENY costs nothing).
+    >>> RESTRICTION: Content-Security-Policy is set here on PAGES only (everything outside /api/).
+    Next adds a route handler's own header only when the config has not set it already
+    (next/dist/server/send-response) — so a CSP here would silently REPLACE the sandboxing CSP that
+    routes serving stored files set (lib/contentType.ts). API responses are kept out of frames by
+    X-Frame-Options instead, which no route sets.
+  */
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+      {
+        source: "/((?!api/).*)",
+        headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }],
+      },
+    ];
   },
 
   /*

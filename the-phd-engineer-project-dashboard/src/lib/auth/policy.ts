@@ -65,22 +65,39 @@ export function isSafeMethod(method: string): boolean {
 }
 
 /**
- * Largest request body accepted, by path.
+ * Largest request body accepted, by path — counted on the bytes that ARRIVE, not on what
+ * Content-Length says (src/proxy.ts and readJson both count).
  *
- * >>> WHY two limits: 8 MB clears every JSON body this API takes, and refusing more BEFORE it is
- * buffered is what stops a declared 500 MB "JSON" from being read into memory. File uploads are
- * the exception and get 32 MB — which is also Cloud Run's own HTTP/1 request ceiling, so a larger
- * upload could never arrive anyway. (next.config.ts raises `proxyClientMaxBodySize` to match;
- * without that Next would hand the route a body TRUNCATED at 10 MB.)
+ * >>> WHY three limits:
+ *  - 64 KB for every public path and every page. Anyone on the internet can send these a body
+ *    without signing in, and none needs more: a sign-in form, an OAuth form or client metadata
+ *    (RFC 7591 documents are a few KB), a device-code request. No page takes a body at all.
+ *  - 8 MB for a signed-in JSON route — it clears every JSON body this API takes.
+ *  - 32 MB for file uploads, which is also Cloud Run's own HTTP/1 request ceiling, so a larger
+ *    upload could never arrive anyway. (next.config.ts sets `proxyClientMaxBodySize` just above it;
+ *    see there.)
+ * >>> RULE: a check on Content-Length alone is not a limit. A chunked request — and an HTTP/2
+ * request Cloud Run forwards — has none, and a header check then compares the body against 0.
  */
+export const MAX_PUBLIC_BODY = 64_000;
 export const MAX_JSON_BODY = 8_000_000;
 export const MAX_UPLOAD_BODY = 32_000_000;
-// The transcript sync is JSON, but its `chunk` is up to 4 MB of JSONL — which, escaped inside a
-// JSON string (every quote doubles), can pass 8 MB. It gets the upload limit.
+// The transcript sync is JSON, but its `chunk` is up to 4 MB of JSONL — or one line of up to 24 MiB
+// sent alone — which, escaped inside a JSON string (every quote doubles), passes 8 MB. It gets the
+// upload limit; the device agent never sends a sync request over 32,000,000 bytes.
 const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/(assets|logo)$/, /^\/api\/claude\/sync$/];
 
 export function maxBodyFor(pathname: string): number {
-  return UPLOAD_PATHS.some((re) => re.test(pathname)) ? MAX_UPLOAD_BODY : MAX_JSON_BODY;
+  if (UPLOAD_PATHS.some((re) => re.test(pathname))) return MAX_UPLOAD_BODY;
+  if (!pathname.startsWith("/api/") || isPublicPath(pathname)) return MAX_PUBLIC_BODY;
+  return MAX_JSON_BODY;
+}
+
+/** A body size for a person to read in an error message: "64 KB", "8 MB", "12.3 MB". */
+export function sizeLabel(bytes: number): string {
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} KB`;
+  const mb = bytes / 1_000_000;
+  return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
 }
 
 /**

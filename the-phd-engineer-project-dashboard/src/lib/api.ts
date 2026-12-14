@@ -2,6 +2,7 @@ import "server-only";
 import { authRequired } from "./runtime";
 import { bearerOf, principalForToken } from "./auth/authenticate";
 import { hasScope, localPrincipal, readPrincipal, type Principal, type Scope } from "./auth/principal";
+import { MAX_JSON_BODY, maxBodyFor, sizeLabel } from "./auth/policy";
 
 /**
  * Shared Route-Handler helpers.
@@ -113,14 +114,55 @@ export class BodyError extends Error {
   constructor(readonly status: number, message: string) { super(message); this.name = "BodyError"; }
 }
 
-export async function readJson<T = Record<string, unknown>>(req: Request, max = 8_000_000): Promise<T> {
-  // >>> Reject an oversized body BEFORE buffering it — a declared multi-hundred-MB payload would
-  // otherwise be read fully into memory before any per-field slice() cap applies. 8 MB clears every
-  // ordinary JSON body this API accepts; the transcript sync passes its own, larger limit.
-  if (Number(req.headers.get("content-length") || 0) > max) {
-    throw new BodyError(413, `body too large — the request was not saved (limit ${Math.round(max / 1e6)} MB)`);
+/** The route's limit: the same one src/proxy.ts enforces for this path. */
+function bodyLimit(req: Request): number {
+  try { return maxBodyFor(new URL(req.url).pathname); } catch { return MAX_JSON_BODY; }
+}
+
+/**
+ * The request body as text, reading at most `max` bytes of it (default: the path's limit from
+ * lib/auth/policy.ts — 64 KB on a public endpoint, 8 MB on a JSON route, 32 MB on an upload).
+ * Throws a 413 BodyError as soon as more has arrived; decodes UTF-8 exactly like `req.text()`.
+ *
+ * >>> WHY count what is READ and not trust Content-Length: a chunked request (and an HTTP/2 request
+ * Cloud Run forwards) has no Content-Length, so a header check compares the body against 0 and
+ * `req.json()` then reads the whole thing. The proxy counts too; this is the route's own lock, so a
+ * route is never only as safe as the proxy in front of it.
+ */
+export async function readText(req: Request, max = bodyLimit(req)): Promise<string> {
+  // A declared oversize is refused before a single byte is read.
+  if (Number(req.headers.get("content-length") || 0) > max) throw tooLargeBody(max);
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const decoder = new TextDecoder();
+  let n = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    n += value.byteLength;
+    if (n > max) {
+      void reader.cancel().catch(() => {});
+      throw tooLargeBody(max);
+    }
+    text += decoder.decode(value, { stream: true });
   }
-  try { return (await req.json()) as T; } catch { throw new BodyError(400, "malformed JSON body — nothing was saved"); }
+}
+
+function tooLargeBody(max: number): BodyError {
+  return new BodyError(413, `body too large — the request was not saved (limit ${sizeLabel(max)})`);
+}
+
+export async function readJson<T = Record<string, unknown>>(req: Request, max = bodyLimit(req)): Promise<T> {
+  // >>> Reject an oversized body BEFORE buffering it — a multi-hundred-MB payload would otherwise be
+  // read fully into memory before any per-field slice() cap applies. The limit is the path's (see
+  // readText); the transcript sync passes its own, larger one.
+  let text: string;
+  try { text = await readText(req, max); } catch (e) {
+    if (e instanceof BodyError) throw e;
+    throw new BodyError(400, "malformed JSON body — nothing was saved");
+  }
+  try { return JSON.parse(text) as T; } catch { throw new BodyError(400, "malformed JSON body — nothing was saved"); }
 }
 
 /** Run a handler body; a refused request body becomes its proper 4xx instead of a 500. */
