@@ -1,7 +1,9 @@
+import { BodyError, readText } from "@/lib/api";
 import { countAttempt, retryAfter } from "@/lib/auth/audit";
 import { clientIp } from "@/lib/auth/http";
 import { oauthJson, preflight } from "@/lib/auth/oauthHttp";
 import { registerClient } from "@/lib/auth/oauthServer";
+import { MAX_PUBLIC_BODY } from "@/lib/auth/policy";
 
 /**
  * Dynamic client registration (RFC 7591). Open by design — an MCP client registers itself before
@@ -17,9 +19,11 @@ export async function POST(req: Request) {
   const key = `dcr:${ip ?? "?"}`;
   // Counted first, then compared: the increment is atomic, so a parallel burst cannot all pass a read-only check.
   if ((await countAttempt(key, WINDOW)) > 30) return oauthJson({ error: "slow_down", error_description: "too many registrations from this address" }, 429, { "retry-after": String(retryAfter(WINDOW)) });
-  if (Number(req.headers.get("content-length") || 0) > 64_000) return oauthJson({ error: "invalid_client_metadata", error_description: "body too large" }, 400);
+  // Counted as read, with or without a Content-Length: client metadata is a few KB, and this endpoint is open to anyone.
   let body: Record<string, unknown>;
-  try { body = (await req.json()) as Record<string, unknown>; } catch { return oauthJson({ error: "invalid_client_metadata", error_description: "the body must be JSON" }, 400); }
+  try { body = JSON.parse(await readText(req, MAX_PUBLIC_BODY)) as Record<string, unknown>; } catch (e) {
+    return oauthJson({ error: "invalid_client_metadata", error_description: e instanceof BodyError ? "body too large" : "the body must be JSON" }, 400);
+  }
   const method = body?.token_endpoint_auth_method;
   if (method !== undefined && method !== "none") return oauthJson({ error: "invalid_client_metadata", error_description: "only public clients (token_endpoint_auth_method: none) are supported" }, 400);
   const r = await registerClient({ name: body?.client_name, redirectUris: body?.redirect_uris, ip });

@@ -90,7 +90,8 @@ export async function caller(req: Request, need: Scope = "write"): Promise<Princ
  *
  * >>> RULE: tokens cannot mint tokens, approve a device, grant an OAuth consent, or change who
  * has access. If a leaked API key could create another key, revoking the leaked one would not end
- * the incident. Every `/api/access/*` mutation goes through this.
+ * the incident. Every `/api/access/*` route goes through this, reads included: who has access,
+ * which tokens and sessions exist, and the audit log are not for a token to list either.
  */
 export async function person(req: Request, need: Scope = "write"): Promise<Principal | Response> {
   const p = await caller(req, need);

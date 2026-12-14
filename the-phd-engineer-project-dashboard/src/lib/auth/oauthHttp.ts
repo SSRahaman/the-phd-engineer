@@ -1,4 +1,6 @@
 import "server-only";
+import { readText } from "@/lib/api";
+import { MAX_PUBLIC_BODY } from "./policy";
 
 /**
  * Response helpers for the OAuth machine endpoints (`/api/oauth/*`, `/.well-known/*`).
@@ -29,18 +31,23 @@ export function preflight(): Response {
   return new Response(null, { status: 204, headers: CORS });
 }
 
-/** A request body that may be form-encoded (the OAuth default) or JSON → flat string fields. */
+/**
+ * A request body that may be form-encoded (the OAuth default) or JSON → flat string fields.
+ * >>> Read with the counting reader (lib/api.ts readText): at most 64 KB is read, whatever
+ * Content-Length says or leaves out. These endpoints are open to anyone, so the route holds its own
+ * limit instead of relying only on the proxy in front of it.
+ */
 export async function readParams(req: Request): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-  if (Number(req.headers.get("content-length") || 0) > 64_000) return out;
   const type = (req.headers.get("content-type") || "").toLowerCase();
   try {
+    const text = await readText(req, MAX_PUBLIC_BODY);
     if (type.includes("application/json")) {
-      const body = (await req.json()) as Record<string, unknown>;
+      const body = JSON.parse(text) as Record<string, unknown>;
       for (const [k, v] of Object.entries(body ?? {})) if (typeof v === "string") out[k] = v;
     } else {
-      for (const [k, v] of new URLSearchParams(await req.text())) out[k] = v;
+      for (const [k, v] of new URLSearchParams(text)) out[k] = v;
     }
-  } catch { /* an unreadable body is an empty one: the handler answers invalid_request */ }
+  } catch { /* an unreadable or oversized body is an empty one: the handler answers invalid_request */ }
   return out;
 }

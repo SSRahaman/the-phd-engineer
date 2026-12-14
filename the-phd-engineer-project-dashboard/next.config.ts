@@ -19,8 +19,11 @@ const nextConfig: NextConfig = {
     /*
       >>> The most memory ONE request can make Next hold. For every request the proxy runs on,
       Next keeps its own copy of the body for the route, filled as the bytes arrive and BEFORE the
-      proxy has decided anything — even for a request the proxy then refuses (a 401, a 413), until
-      the client stops sending (next/dist/server/body-streams). This number caps that copy.
+      proxy has decided anything (next/dist/server/body-streams). Next also holds the proxy's answer
+      back until the upload ends — so on its own, even a request the proxy refuses (a 401, a 413)
+      kept its body for as long as the client kept the upload open. This number caps that copy; the
+      production server's guard (server/bodyGuard.cjs) caps it lower, at the path's own limit, and
+      ends the upload of a refused request so its memory is let go at once.
       RULE: it must stay ABOVE the largest body any route takes (MAX_UPLOAD_BODY, 32,000,000 bytes,
       lib/auth/policy.ts) by more than one network chunk. Past this cap Next does not refuse: it
       silently cuts the body short. The proxy counts every body, so anything cut here was already
@@ -37,9 +40,13 @@ const nextConfig: NextConfig = {
     path (paths carry project and document ids). No framing: no other site can put our pages in a
     frame and trick a click (nothing in the app frames itself, so DENY costs nothing).
     >>> RESTRICTION: Content-Security-Policy is set here on PAGES only (everything outside /api/).
-    Next adds a route handler's own header only when the config has not set it already
-    (next/dist/server/send-response) — so a CSP here would silently REPLACE the sandboxing CSP that
-    routes serving stored files set (lib/contentType.ts). API responses are kept out of frames by
+    A CSP set here REPLACES a route's own CSP: Next adds a route handler's header only when the
+    config has not set that header already (next/dist/server/send-response). Routes that serve
+    stored bytes (uploads, Drive files, icons, assets) set a sandboxing CSP (lib/contentType.ts),
+    and a page CSP here would silently drop it.
+    >>> RULE: so every route that serves stored bytes must stay under /api/, where this config sets
+    no CSP. A new byte route outside /api/ would lose its sandbox. test/secLimits2.test.ts checks
+    every route under src/app/api against these rules. API responses are kept out of frames by
     X-Frame-Options instead, which no route sets.
   */
   async headers() {

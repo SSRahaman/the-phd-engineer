@@ -7,9 +7,9 @@
   >>> WHY it exists: for every request the proxy (src/proxy.ts) runs on, Next copies the body into a
   buffer it keeps for the route (next/dist/server/body-streams), up to `proxyClientMaxBodySize`
   (32 MiB, next.config.ts), as fast as the bytes arrive and BEFORE the proxy has decided anything.
-  Next also holds back the proxy's answer (a 401, a 413) until the upload has ENDED. So a client
-  that signs in as nobody, sends a large body and then stops sending kept up to 32 MiB in memory per
-  connection until Node's 5-minute request timeout; about 30 such connections fill a 1 GiB instance.
+  Next also holds back the proxy's answer (a 401, a 413) until the upload has ENDED. So an anonymous
+  client that sent a large body and then stopped sending kept up to 32 MiB in memory per connection
+  until Node's 5-minute request timeout; about 30 such connections fill a 1 GiB instance.
   Nothing inside Next can reach that buffer or that wait. This file sits in front of Next, in the
   same process, and works on the raw Node request:
 
@@ -33,6 +33,8 @@
   guarded. That is how Next's start-server creates its server; a warning is logged otherwise.
 */
 
+// This file is CommonJS on purpose: `node --require` loads it before Next, outside any bundler.
+/* eslint-disable @typescript-eslint/no-require-imports */
 const http = require("node:http");
 const https = require("node:https");
 const { AsyncLocalStorage } = require("node:async_hooks");
@@ -60,8 +62,11 @@ function pathOf(target) {
   try { return new URL(target || "/", "http://localhost").pathname; } catch { return "/"; }
 }
 
-/** How long a connection stays open after its answer went out mid-upload, so the client can read that answer before the close. */
-const LINGER_MS = 1000;
+/**
+ * How long a connection stays open after its answer went out mid-upload, so the client can read
+ * that answer before the close. What Next held for the request is let go at the close.
+ */
+const LINGER_MS = 500;
 
 function sizeLabel(bytes) {
   if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} KB`;
@@ -69,9 +74,18 @@ function sizeLabel(bytes) {
   return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
 }
 
-/** Answer 413 with the same words the proxy uses. Returns false when an answer has already started. */
-function tooLarge(res, max, sent) {
+/**
+ * Answer 413 with the same words the proxy uses, and close the connection after it. Returns false
+ * when an answer has already started.
+ * >>> Node closes a `Connection: close` response's socket the moment the answer is flushed
+ * (socket.destroySoon). A client still uploading then gets a reset instead of the 413 — its unread
+ * bytes make the kernel send RST, and the client may drop the answer it had not read yet. So this
+ * socket's destroySoon is the guard's lingering close instead.
+ */
+function tooLarge(ctl, res, max, sent) {
   if (res.headersSent || res.writableEnded || res.destroyed) return false;
+  ctl.closing = true;
+  if (ctl.socket) ctl.socket.destroySoon = () => closeSoon(ctl);
   const what = sent ? `${sizeLabel(sent)}, limit ${sizeLabel(max)}` : `limit ${sizeLabel(max)}`;
   const body = JSON.stringify({ error: `body too large — nothing was saved (${what})` });
   for (const name of res.getHeaderNames()) res.removeHeader(name);
@@ -79,22 +93,28 @@ function tooLarge(res, max, sent) {
     "content-type": "application/json",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
+    // The headers next.config.ts puts on every response; this answer never passes through Next.
     "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "x-frame-options": "DENY",
     connection: "close",
   });
   res.end(body);
   return true;
 }
 
-/** Close a connection whose answer is out, after giving the client a moment to read it. Further body bytes are thrown away meanwhile. */
+/**
+ * Close a connection whose answer is out: end our side now, and drop the connection LINGER_MS later.
+ * Further body bytes are thrown away meanwhile.
+ */
 function closeSoon(ctl) {
   ctl.closing = true;
   const { socket } = ctl;
-  if (!socket || socket.destroyed) return;
+  if (ctl.closeTimer || !socket || socket.destroyed) return;
   socket.end();
-  const timer = setTimeout(() => socket.destroy(), LINGER_MS);
-  timer.unref();
-  socket.once("close", () => clearTimeout(timer));
+  ctl.closeTimer = setTimeout(() => socket.destroy(), LINGER_MS);
+  ctl.closeTimer.unref();
+  socket.once("close", () => clearTimeout(ctl.closeTimer));
 }
 
 /**
@@ -103,38 +123,56 @@ function closeSoon(ctl) {
  * >>> HOW the count works: Node's HTTP parser feeds a request body into its IncomingMessage with
  * `stream.push(chunk)`, looked up on the instance. Wrapping that one instance's `push` sees every
  * body byte before Next does, whatever the framing (Content-Length or chunked).
+ * >>> WHY an accessor and not a plain property: Next's finalize() copies its own stream's methods
+ * onto the request (replaceRequestBody in next/dist/server/body-streams), `push` included. A plain
+ * wrapper would be overwritten there: the count would stop, and the parser's next chunk would hit
+ * an ended stream and tear the connection down before Next's answer went out. So an assignment only
+ * changes what the count forwards to.
  */
 function watch(req, res, max) {
-  const push = req.push;
-  const ctl = { req, socket: req.socket, push, seen: 0, over: false, ended: false, closing: false };
-  req.push = function countedPush(chunk, encoding) {
+  const ctl = { req, socket: req.socket, forward: req.push, seen: 0, over: false, ended: false, closing: false, closeTimer: null };
+  function countedPush(chunk, encoding) {
     if (chunk === null) {
       // The parser's own end of the body. Not passed on for an over-limit body (see the RESTRICTION above).
       if (ctl.over || ctl.ended) return false;
-      return push.call(this, chunk, encoding);
+      return ctl.forward.call(this, chunk, encoding);
     }
     if (ctl.over || ctl.ended || ctl.closing) return true;
     ctl.seen += chunk.length;
-    if (ctl.seen <= max) return push.call(this, chunk, encoding);
+    if (ctl.seen <= max) return ctl.forward.call(this, chunk, encoding);
     ctl.over = true;
     // This one chunk still goes through, so the proxy, counting its copy, sees the body is over and
     // answers its own 413 (and calls refused(), which lets Next finish). Then nothing more.
-    push.call(this, chunk, encoding);
-    if (!tooLarge(res, max)) ctl.socket?.destroy();
+    ctl.forward.call(this, chunk, encoding);
+    if (!tooLarge(ctl, res, max)) ctl.socket?.destroy();
     return true;
-  };
-  res.once("finish", () => { if (!req.complete) closeSoon(ctl); });
+  }
+  Object.defineProperty(req, "push", {
+    configurable: true,
+    get: () => countedPush,
+    set: (fn) => { ctl.forward = fn; },
+  });
+  res.once("finish", () => { if (ctl.ended || !req.complete) closeSoon(ctl); });
   return ctl;
 }
 
 /** The request each call into the app belongs to, so `refused()` from the proxy finds its own request. */
 const current = new AsyncLocalStorage();
 
-/** The proxy has answered this request itself: end the body where Next sees it, so Next sends that answer now. */
+/**
+ * The proxy has answered this request itself: end the body where Next sees it, so Next sends that answer now.
+ * >>> `complete` is set first because Node destroys a request that ends before its parser says the
+ * message is complete, and takes the connection down with it (IncomingMessage._destroy) — the
+ * answer would never go out. From here on no more of this body is delivered, so it is complete for
+ * everyone reading it; `ctl.ended` remembers the upload itself is not, and the connection is closed
+ * once the answer is out.
+ */
 function release(ctl) {
-  if (ctl.ended || ctl.req.complete || ctl.req.destroyed) return;
+  const { req } = ctl;
+  if (ctl.ended || req.complete || req.destroyed) return;
   ctl.ended = true;
-  ctl.push.call(ctl.req, null);
+  req.complete = true;
+  ctl.forward.call(req, null);
 }
 
 function guard(listener) {
@@ -144,8 +182,7 @@ function guard(listener) {
     const declared = Number(req.headers["content-length"]) || 0;
     if (declared > max) {
       // Next never sees this request: whatever body arrives before the close is thrown away.
-      ctl.closing = true;
-      tooLarge(res, max, declared);
+      tooLarge(ctl, res, max, declared);
       return;
     }
     return current.run(ctl, () => listener.call(this, req, res));
@@ -157,8 +194,7 @@ function checkContinue(req, res) {
   const max = maxBodyFor(pathOf(req.url));
   const declared = Number(req.headers["content-length"]) || 0;
   if (declared > max) {
-    watch(req, res, max).closing = true;
-    tooLarge(res, max, declared);
+    tooLarge(watch(req, res, max), res, max, declared);
     return;
   }
   res.writeContinue();
