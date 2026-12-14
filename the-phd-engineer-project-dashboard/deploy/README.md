@@ -40,6 +40,8 @@ cd the-phd-engineer/the-phd-engineer-project-dashboard
 ```
 
 There is also a Cloud Run button, which runs the same script in two halves (`app.json`):
+`provision`, then `finish`. A step run on its own (`release`, `configure`, `finish`) checks the
+database and the bucket the same way first, and stops if either is missing or cannot be used.
 
 [![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/SSRahaman/the-phd-engineer&dir=the-phd-engineer-project-dashboard)
 
@@ -60,22 +62,38 @@ could read the workspace or make themselves its owner without going through the 
 
 Before it uses a database, and before it creates one, the script reads the rules published for
 that database's id (through the Firebase Rules API, with your own gcloud sign-in). A new database
-is checked too: rules are kept under the database's id and outlive the database, so if a database
-with the same id was deleted (for example to move it), its rules apply to the new one. The script
-goes on only if no rules are published, or if every rule is `allow …: if false`. Otherwise it
-stops before writing or creating anything, shows the rule, and offers ways forward:
+is checked too: rules are kept under the database's id by that separate service, so if a database
+with the same id was deleted (for example to move it), its rules can still be there and apply to
+the new one. The script goes on only if no rules are published, or if every rule is
+`allow …: if false`. Otherwise it stops before writing or creating anything, shows the rule, and
+offers ways forward:
 
 - **A separate database for the dashboard**: run again with `--database phd-engineer`. The script
   checks that database's rules in the same way. Only the `(default)` database is covered by
   Firestore's free daily quota, so a named one is billed from its first read.
 - **Keep the database**: once you have checked that none of your rules match collections that
   start with `phd_` (a rule on `/{document=**}` does), run again with `--accept-existing-rules`.
-- **Rules left from a deleted database** (the stop message says so): if no web or mobile app uses
-  them, replace them with rules that allow nothing (Firebase console → Firestore → Rules:
-  `allow read, write: if false;`) and run again.
+- **Rules left from a deleted database** (the stop message says so, and prints this command with
+  your project filled in): if no web or mobile app uses them, delete them and run again. The
+  Firebase console shows rules under a database, so it may not offer rules whose database is
+  gone. The rules are named `cloud.firestore` for the `(default)` database and `cloud.firestore/<id>` for a
+  named one; your sign-in is passed to `curl` on its standard input, never on its command line:
+
+  ```bash
+  gcloud auth print-access-token | sed 's/^/Authorization: Bearer /' \
+    | curl -sS -X DELETE -H @- -H 'x-goog-user-project: YOUR_PROJECT' \
+      https://firebaserules.googleapis.com/v1/projects/YOUR_PROJECT/releases/cloud.firestore
+  ```
 
 If the script cannot tell whether the database exists (for example gcloud has no permission to
 see it), or cannot read its rules, it stops too: not knowing is never taken as "nothing there".
+
+The Firebase Rules API being off is not taken as "no rules" either: rules published before it was
+turned off may still apply. Step 1 turns it on (a step run on its own does it when it finds it
+off), and the script asks again for about a minute while Google spreads the change. If it cannot
+turn it on, for example because an organization policy keeps it off, it stops and says so: turn
+it on, or use `--accept-existing-rules` once you have checked the rules yourself. The same short
+wait applies to the Firestore API right after step 1 turns it on.
 
 Never publish Firebase security rules that open the dashboard's database to web or mobile apps.
 
@@ -108,11 +126,13 @@ rules check off.
 ### Memory and requests at a time
 
 Each request that carries a large upload can make the server hold up to 32 MiB of it in memory
-until the upload ends, before the app's own checks run. So for upload-heavy use the memory of an
-instance should cover `--concurrency` × 32 MiB, plus room for the app itself: for example
-`--memory 2Gi` with the default `--concurrency 40`, or `--concurrency 20` at `1Gi`. The
-defaults (`1Gi`, 40) suit ordinary use: most requests are small, and each open browser tab keeps
-one long-lived request for the live feed, so a much lower concurrency starts more instances.
+until the upload ends, before the app's own checks run, and the upload then reads it into a
+second copy: about 64 MiB at the peak. So for upload-heavy use the memory of an instance should
+cover `--concurrency` × 64 MiB, plus room for the app itself: for example `--concurrency 12` at
+`1Gi`, or `--memory 4Gi` with the default `--concurrency 40` (4Gi is the most Cloud Run allows
+with the one CPU the script sets). The defaults (`1Gi`, 40) suit ordinary use: most requests are
+small, only signed-in people can send large uploads, and each open browser tab keeps one
+long-lived request for the live feed, so a much lower concurrency starts more instances.
 The confirmation screen shows both numbers.
 
 ## Updating
@@ -128,7 +148,7 @@ sign-in sessions and stored git credentials, and replacing it would invalidate b
 Settings are added to the service, never taken away by leaving a flag out: an allow-list or a
 sign-in provider set by an earlier run stays on. The database is the exception: each run points
 the service at the database it checked (`PHD_FIRESTORE_DATABASE` is set for a named database and
-removed for `(default)`). The confirmation screen shows the allow-list and
+removed for `(default)`, also when it was set from Secret Manager). The confirmation screen shows the allow-list and
 the providers that will be on. To remove them:
 
 ```bash
@@ -214,6 +234,25 @@ gcloud storage buckets update gs://PROJECT-phd-files --versioning
 
 Inside the app, almost everything a person deletes goes to the **Bin** first and can be restored
 from there; the commands above protect against losing the database or the bucket itself.
+
+## Known limits
+
+- **The rules check is made when the deploy runs.** Rules published later are not checked, so
+  never publish rules that open the dashboard's database (see above). Someone who may publish
+  rules in the project can always open it; the check guards against rules that are already there.
+- **The rules are read as text, not compiled.** The script looks for every `allow` and accepts
+  only `allow …: if false`. It errs towards "open": anything it cannot read as closed stops the
+  deploy, and `--accept-existing-rules` is the way past once you have checked by hand.
+- **For `(default)`, only the rules named `cloud.firestore` are read.** That is the name the
+  Firebase CLI and console use for the `(default)` database (the Firebase CLI maps `(default)` to
+  it explicitly); a release named `cloud.firestore/(default)` is not looked for.
+- **Not checked against Google Cloud itself:** that rules left from a deleted database apply to a
+  new one with the same id (the script assumes they can), and the exact wording of every gcloud
+  error it reads (taken from the gcloud source).
+- **Many large uploads at once can use more memory than one instance has** with the defaults
+  (`1Gi`, 40 at a time; see [Memory and requests at a time](#memory-and-requests-at-a-time)). Only
+  signed-in people can send large uploads, and Cloud Run replaces an instance that runs out of
+  memory.
 
 ## Removing it
 

@@ -472,10 +472,10 @@ rules_stop() {
     done_="This run has not created database \"$DATABASE\": security rules are kept under a database's id, apart from the database, so rules published for an earlier database \"$DATABASE\" can apply to the new one."
   fi
   if [ -n "$DB_NEW" ] && [ "${2:-}" = open ]; then
-    # >>> WHY not "replace them in the Firebase console": the console shows rules only for a
-    # database that exists. Deleting the release (the Rules API's name for published rules) leaves
-    # the id with no rules, which lets no web or mobile app in. The token goes to curl on its
-    # standard input (-H @-), never on a command line.
+    # >>> WHY not "replace them in the Firebase console": the console shows rules under a
+    # database, so it may not offer rules whose database is gone. Deleting the release (the Rules
+    # API's name for published rules) leaves the id with no rules, which lets no web or mobile app
+    # in. The token goes to curl on its standard input (-H @-), never on a command line.
     ways="Three"
     more="
     3. If no web or mobile app uses them, delete them (the published rules named $RULES_RELEASE), then run again:

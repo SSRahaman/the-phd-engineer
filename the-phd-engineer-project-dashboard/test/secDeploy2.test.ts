@@ -31,7 +31,7 @@ test("rules left under the id of a database this run would create stop the deplo
     assert.match(r.err, new RegExp(`This run has not created database "${id}": security rules are kept under a database's id, apart from the database, so rules published for an earlier database "${id}" can apply to the new one\\.`));
     assert.match(r.err, /Three ways forward:/);
     // >>> Changed in round three: the third way deletes the leftover rules. The Firebase console
-    // shows rules only for a database that exists, so "replace them in the console" could not be done.
+    // shows rules under a database, so "replace them in the console" may not be possible once it is gone.
     assert.ok(r.err.includes(`3. If no web or mobile app uses them, delete them (the published rules named ${release}), then run again:\n`), r.err);
     assert.ok(r.err.includes(`gcloud auth print-access-token | sed 's/^/Authorization: Bearer /' | curl -sS -X DELETE -H @- -H 'x-goog-user-project: ${r.project}' https://firebaserules.googleapis.com/v1/projects/${r.project}/releases/${release}\n`), r.err);
     assert.doesNotMatch(r.err, /Firebase console/);
