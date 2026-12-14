@@ -20,7 +20,7 @@ One module, one job. `bin/cli.mjs` only dispatches into here.
 | `sessions.mjs`, `claudeFiles.mjs` | transcript upload (whole lines, byte offsets, resume on 409, a long line alone; 400/413 and 403 remembered as `blocked` with the server's reason, so a hook does not resend them every turn); the `.claude` files report |
 | `pull.mjs` | `phd pull`: a session synced from another machine → this machine's `~/.claude/projects`, never over local work; with no id, only the signed-in person's own newest session (`defaultSession()`, owner from `GET /api/auth/me`) |
 | `hooks.mjs` | `phd hook <Event>` and its detached worker |
-| `settings.mjs`, `install.mjs` | hooks in `settings.json` (merge / remove; a dotfiles link is written through to its file inside the home folder and kept, anything else that is not a plain file is refused); skill copy; MCP registration |
+| `settings.mjs`, `install.mjs` | hooks in `settings.json` (merge / remove; a dotfiles link is written through to its file inside the home folder and kept, anything else that is not a plain file is refused); skill copy; the bundled design skills copied to `~/.claude/skills/<name>` (only where the user has none of their own; ours carry a `.phd-bundled` marker); MCP registration |
 | `mcp.mjs` | `phd mcp`: stdio proxy to `POST /api/mcp` + three local tools |
 | `commands/` | what each `phd <command>` prints and in what order it calls the above |
 

@@ -12,7 +12,7 @@
  * token, and the stdio form — which needs no token at all — is offered first.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readJsonFile } from "./config.mjs";
 import { claudeJsonFile, installedSkillDir, PACKAGE_ROOT } from "./paths.mjs";
@@ -42,6 +42,47 @@ export function installSkill(env) {
   const real = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
   if (real(dest) === real(PACKAGE_ROOT)) return { dest, copied: 0, inPlace: true };   // already running from there (a git clone into skills/)
   return { dest, copied: copyTree(PACKAGE_ROOT, dest), inPlace: false };
+}
+
+/** The design skills under `design/` that setup also installs as skills of their own. */
+export const BUNDLED_SKILLS = ["ui-ux-pro-max", "design-system", "ui-styling", "design", "brand", "banner-design", "slides"];
+const BUNDLED_MARK = ".phd-bundled";
+
+/**
+ * Install each bundled design skill as `~/.claude/skills/<name>`. → `[{ name, action }]`,
+ * action ∈ installed | refreshed | kept-yours | missing.
+ *
+ * >>> WHY top-level copies: Claude Code discovers a skill only at `skills/<name>/SKILL.md`. Inside
+ * `skills/the-phd-engineer/design/` the router can point at them, but Claude cannot invoke them
+ * by name. The user asked for UI/UX Pro Max to be there by default, so setup puts them where
+ * Claude looks.
+ *
+ * >>> RULE (never overwrite the user's own skill): a folder of that name without our marker file
+ * was installed by the user (perhaps a newer upstream version) and is left alone. A folder WITH
+ * the marker is ours, and a refresh replaces it whole so a file removed upstream goes too. A
+ * symbolic link in place of the folder is the user's arrangement and is left alone as well.
+ */
+export function installBundledSkills(env, { root = PACKAGE_ROOT } = {}) {
+  const skills = path.dirname(installedSkillDir(env));
+  const out = [];
+  for (const name of BUNDLED_SKILLS) {
+    const from = path.join(root, "design", name);
+    if (!existsSync(path.join(from, "SKILL.md"))) { out.push({ name, action: "missing" }); continue; }
+    const dest = path.join(skills, name);
+    let st = null;
+    try { st = lstatSync(dest); } catch { /* not there */ }
+    if (st) {
+      const mark = path.join(dest, BUNDLED_MARK);
+      let ours = false;
+      try { ours = st.isDirectory() && lstatSync(mark).isFile(); } catch { /* no marker */ }
+      if (!ours) { out.push({ name, action: "kept-yours" }); continue; }
+      rmSync(dest, { recursive: true, force: true });
+    }
+    copyTree(from, dest);
+    writeFileSync(path.join(dest, BUNDLED_MARK), "Installed by `phd setup` from the-phd-engineer/design/. Delete this file to keep your own changes here: setup then leaves the folder alone.\n");
+    out.push({ name, action: st ? "refreshed" : "installed" });
+  }
+  return out;
 }
 
 export function findOnPath(name, env = process.env) {

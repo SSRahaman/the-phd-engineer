@@ -216,8 +216,8 @@ Those three `phd_*` tools are *local* — they run on this machine through the `
 
 This skill is the *working discipline*; it doesn't replace deep, stack-specific expertise. When a project uses a stack you have a dedicated skill for, **invoke that skill for the framework-specific decisions** and keep using this one for the craft/process. The dashboard does the matching for you: a project's **`recommendedSkills`** (in `phd_project_context` / the Stack tab) lists exactly which installed skills fit its detected tech. Reach for them:
 
-**61 of those skills ship INSIDE this package**, so the expertise is present even on a
-machine that has never installed them. Three routers index them — and they index down
+**68 of those skills ship INSIDE this package**, so the expertise is present even on a
+machine that has never installed them. Four routers index them — and they index down
 to the individual topic file:
 
 | If the work touches… | Open this router |
@@ -225,12 +225,21 @@ to the individual topic file:
 | Cloud, Kubernetes, Terraform, CI/CD, IAM, SRE (25 skills) | [`references/devops-skills.md`](references/devops-skills.md) |
 | A language or framework — Rust, Zig, TypeScript, Node, React, Next.js (31 skills) | [`references/programming-skills.md`](references/programming-skills.md) |
 | A database — MariaDB/MySQL, PostgreSQL, MongoDB, Supabase, Chroma (5 skills) | [`references/database-skills.md`](references/database-skills.md) |
+| Anything a person sees or touches — pages, components, layout, accessibility, colour, type, motion, charts, design systems, brand (7 skills, UI/UX Pro Max) | [`references/design-skills.md`](references/design-skills.md) |
 
 **Read the router, then ONE topic file — never the family.** Each router lists every
 skill's reference files with a direct path and what each covers, precisely so you can
 open the single file that answers the question (`devops/<skill>/references/<topic>.md`)
 and leave the other ~5 MB unread. Reading a whole skill to find one answer defeats the
 point of the index.
+
+**UI work always consults `ui-ux-pro-max`.** Before building or reviewing anything that
+changes how a product looks, feels, moves or is interacted with, check it against that
+skill's priority rules (accessibility and touch first) and search it for the specifics the
+project has not already decided. `phd setup` installs it, and the other six design skills,
+as skills of their own. **The project's own UI rules win** — its design system, house
+components, tokens and UI philosophy. Use the design skills to improve work inside that
+system, never to replace it (see the router for the full precedence).
 
 Two caveats worth knowing:
 - If the same skill is **also installed on the machine** (`~/.claude/skills/<name>`),

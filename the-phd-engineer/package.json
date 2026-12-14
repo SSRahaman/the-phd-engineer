@@ -12,7 +12,8 @@
     "test": "node --test test/",
     "setup": "node bin/cli.mjs setup",
     "mcp": "node bin/cli.mjs mcp",
-    "sync-skills": "node scripts/sync-skills.mjs"
+    "sync-skills": "node scripts/sync-skills.mjs",
+    "vendor-design-skills": "node scripts/vendor-design-skills.mjs"
   },
   "files": [
     "SKILL.md",
@@ -29,6 +30,7 @@
     "devops/",
     "programming/",
     "databases/",
+    "design/",
     "the-phd-engineer-project-dashboard endpoints.md"
   ],
   "keywords": ["claude", "skill", "mcp", "project-dashboard", "architecture", "code-review", "clean-code", "pragmatic-programmer", "claude-code", "hooks", "rust", "cli"],
