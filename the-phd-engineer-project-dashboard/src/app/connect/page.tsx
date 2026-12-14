@@ -49,7 +49,7 @@ export default async function ConnectPage() {
             {/* >>> The agent is installed from a clone: it is not published to a package registry,
                 so an `npx <name>` line here would fetch nothing — or somebody else's package. */}
             <div className="stack-sm">
-              <span className="label">Install the agent, from a clone of the repository</span>
+              <span className="label">Install the agent — run in the root of a clone of the repository</span>
               <Command text="npm install -g ./the-phd-engineer" />
             </div>
             <div className="stack-sm">
