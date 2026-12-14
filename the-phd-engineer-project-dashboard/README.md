@@ -1,50 +1,87 @@
 # the-phd-engineer-project-dashboard
 
-The engineer's big-brain dashboard — a **feature-tagged index of your codebase (what
-lives where, and what depends on what)** plus planning boards, so Claude understands a
-large project for fewer tokens. Half of a pair: the **`the-phd-engineer`** Claude skill
-connects to it over REST + MCP.
+The single source of truth for a programmer working with Claude Code: every project's board,
+SOP, memory, log, files, code index and Claude sessions — hosted on Google Cloud and live on
+every device, phone included. Its other half is **`phd`**, the device agent in
+[`../the-phd-engineer`](../the-phd-engineer), which connects each computer and keeps the
+project's SOP in front of Claude.
 
-## Run it
+- **Next.js 16** (App Router, React 19, TypeScript) on **Cloud Run**
+- **Firestore** for data · **Cloud Storage** for files · Secret Manager · Cloud Scheduler
+- Sign-in with a password, Google or GitHub; API tokens, device tokens and OAuth for MCP clients
+- An **MCP endpoint** at `/api/mcp` — Claude's tools are served by the dashboard itself
 
-- **Layman / no terminal:** double-click `setup.command`, then `start.command`.
-  Full guide: **[START-HERE.md](START-HERE.md)**.
-- **Developers:** `npm install` → `npm run dev` (or `npm run build && npm start`).
-  Serves on `http://127.0.0.1:4319`.
+## Deploy
 
-Then open **API keys**, create a key, and connect the skill:
-`npm install -g the-phd-engineer` (it asks for the URL + key).
+```sh
+./deploy/deploy.sh --project <google-cloud-project> --region <region>
+```
 
-### Try it with dummy data
+One command, safe to re-run (that is also how you update). It creates the database, its indexes
+and expiry rules, the bucket and its folders, a least-privilege service account, the secrets, the
+Cloud Run service and the nightly job — then asks the running app to check itself and prints the
+address and a one-time setup code. Details, options, the Cloud Shell button, sign-in providers
+and backups: **[deploy/README.md](deploy/README.md)**. Plain-language walkthrough:
+**[START-HERE.md](START-HERE.md)**.
 
-With the server running, `npm run seed` populates **every feature** with a demo
-project (philosophies, palette, indexed code, SOP, session-stamped log, memory,
-tasks/issues, roadmap, cheatsheet, docs, a full board
-lifecycle incl. UAT feedback + rework, Drive files, assets, abbreviations) so you
-can click around. Re-runnable (`node scripts/seed.mjs [url]`).
+## Connect a computer
 
-## What's inside
+From a clone of this repository, on each machine where you use Claude Code:
+
+```sh
+npm install -g ./the-phd-engineer            # from the repository root: the agent's folder
+phd login --url https://<your dashboard>     # approve the code in a browser
+phd setup                                    # skill + hooks + MCP server into Claude Code
+cd ~/code/my-project && phd link             # once per project folder
+```
+
+Tools only, nothing installed: `claude mcp add --transport http phd https://<your dashboard>/api/mcp`.
+
+## Run it locally
+
+| Goal | Command |
+|------|---------|
+| A quick look — nothing is saved | `PHD_DB_BACKEND=memory npm run dev` |
+| The real database engine, locally | `npm run emulators` (downloads the Firebase CLI; needs Java), then `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 PHD_GCP_PROJECT=demo-phd npm run dev` — data lasts until the emulator stops |
+| Against your real project | `gcloud auth application-default login`, then `PHD_GCP_PROJECT=… PHD_GCS_BUCKET=… npm run dev` |
+
+It serves on `http://127.0.0.1:4319`. Locally the dashboard is open (no sign-in) unless
+`PHD_AUTH=required`. With a dev server running, `node scripts/seed-dev.mjs --url http://127.0.0.1:4319`
+fills it with a sample project.
+
+All configuration is environment variables — see the header of `src/lib/config.ts` and the table
+in `deploy/README.md`. There is no config file and no SQL database.
+
+**Coming from the old local version:** `npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects --dry-run`,
+then again without `--dry-run`, with the environment pointing at the target project.
+
+## Checks
+
+```sh
+npm test            # unit + route tests on the in-memory store
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npm test                      # the same suites on the Firestore emulator
+npx tsc --noEmit -p . && npm run lint
+npm run indexes     # regenerate deploy/firestore.indexes.json after changing a query
+```
+
+## Where to read
 
 | Doc | |
 |-----|--|
-| [START-HERE.md](START-HERE.md) | Plain-language setup, hosting, SSD, backup |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Design + ADRs |
-| [ROADMAP.md](ROADMAP.md) | Built vs pending (the full vision) |
-| `../the-phd-engineer/the-phd-engineer-project-dashboard endpoints.md` | The API contract |
+| [START-HERE.md](START-HERE.md) | put it online and connect a computer, without jargon |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | the shape and the decisions (ADRs) |
+| [docs/cloud-contract.md](docs/cloud-contract.md) | the contract between server, agent and UI: routes, tokens, sync |
+| [docs/ui-spec.md](docs/ui-spec.md) | the design system: tokens, components, page patterns, what is banned |
+| [deploy/README.md](deploy/README.md) | deploying, updating, removing, backups |
+| [ROADMAP.md](ROADMAP.md) | what is built, what was removed, what is not done |
 
-Every folder under `src/` carries its own `README.md`.
-
-## Stack
-
-Next.js 16 (App Router, React 19, TypeScript) · Tailwind 4 · `node:sqlite` (portable
-default; Postgres/MySQL/MariaDB/MongoDB + MinIO/GCS via the later setup wizard) ·
-local-FS object store. Data lives under `./data` (relocatable to an SSD; backup =
-copy the folder).
+Every folder under `src/` carries its own `README.md`. The in-app **Guide** (also `phd_guide`)
+is `src/lib/guide.ts`.
 
 ## Conventions
 
-- Server-only `lib/*` (`import "server-only"`); one-way data flow; `'use client'`
-  at the leaves.
-- No Unicode emoji in UI chrome (lucide icons); borderless inputs that lift on focus.
-- Change code → update its folder/component `.md` and the endpoints doc in the same
-  change. See the `the-phd-engineer` skill's Working Protocol.
+- `lib/*` is server-only; data flows one way (server component → store; client → route → store).
+- `>>> WHY / RULE / RESTRICTION` comments mark load-bearing intent — read them before editing.
+- One component for one job (`src/components/ui/`); no native `<select>`, no emoji in the
+  interface, no decoration that carries no information.
+- Change code → update its folder README, the contract and the Guide in the same change.

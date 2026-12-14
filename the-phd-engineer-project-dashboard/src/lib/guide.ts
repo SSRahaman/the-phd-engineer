@@ -60,7 +60,7 @@ Run it from **Cloud Shell** (nothing to install) or any machine with the \`gclou
 
 Afterwards **Settings → Cloud** shows the same self-check (database, indexes, bucket folders, secrets, scheduler) with a **Repair** button.
 
-**Trying it without Google Cloud:** \`PHD_DB_BACKEND=memory npm run dev\` starts it on \`http://127.0.0.1:4319\` with nothing saved. For local work that persists, run the Firestore emulator and set \`FIRESTORE_EMULATOR_HOST\`.
+**Trying it without Google Cloud:** \`PHD_DB_BACKEND=memory npm run dev\` starts it on \`http://127.0.0.1:4319\` with nothing saved. To run against the real database engine locally, start the Firestore emulator (\`npm run emulators\`) and set \`FIRESTORE_EMULATOR_HOST=127.0.0.1:8085\`.
 
 **Coming from the old local version?** \`npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects\` copies that workspace into Firestore and the bucket once: projects, boards, cards (old tasks and issues become cards), notes, files. Add \`--dry-run\` first to see what would move. API keys and stored git credentials are not copied — make new ones.`,
   },

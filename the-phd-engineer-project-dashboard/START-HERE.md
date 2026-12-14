@@ -1,75 +1,97 @@
-# Start here — The PhD Engineer (for everyone, no coding needed)
+# Start here — The PhD Engineer
 
-This is your **big-brain dashboard**: a place that indexes your code and holds your
-plans, notes and docs, so Claude understands your project quickly. You do **not** need to know
-programming, a terminal, or "npm" to run it.
-
----
-
-## Run it on your own Mac (easiest — 2 steps)
-
-1. **Double-click `setup.command`** (once). It installs everything for you.
-   - If your Mac says *"cannot be opened"*, right-click the file → **Open** → **Open**.
-   - If it says Node.js is missing, it will tell you exactly what to download from
-     [nodejs.org](https://nodejs.org) — click the green **LTS** button, install, and
-     double-click `setup.command` again.
-2. **Double-click `start.command`.** Your dashboard opens in your browser at
-   `http://127.0.0.1:4319`. Keep that little black window open while you use it;
-   close it to stop.
-
-That's it. Everything is saved on your computer in the `data` folder.
+One place that remembers everything about your projects — what is being worked on, what was
+decided, what Claude did — and shows it on any device. This page gets you from nothing to a
+working dashboard on Google Cloud. No programming needed; you copy a few lines.
 
 ---
 
-## Connect Claude (so the AI can read your project and keep it up to date)
+## 1. Put it online (about ten minutes)
 
-1. In the dashboard, click **API keys** in the sidebar → type a name → **Create**.
-2. **Copy the key it shows** (it's shown only once).
-3. Install the skill and paste the key when asked:
+You need a Google account and a Google Cloud project with billing turned on.
+
+1. Open **[deploy/README.md](deploy/README.md)** and press **Open in Cloud Shell**. A terminal
+   opens in your browser with this project already in it — nothing to install.
+2. Run the one line it shows you:
+   ```sh
+   ./deploy/deploy.sh --project YOUR-PROJECT --region YOUR-REGION
    ```
-   npm install -g the-phd-engineer
-   ```
-   It will ask for your **Dashboard URL** (`http://127.0.0.1:4319`) and your **API key**.
-   Not in a terminal person? After installing, just run `npx the-phd-engineer setup`
-   any time to (re)connect.
-4. It prints one line to give Claude Code the tools — copy-paste that line. Done.
+3. Wait for **Done**. It prints two things — keep them:
+   - the **address** of your dashboard
+   - a **setup code**
 
----
+Everything it needs is created for you: the database, the file storage, the passwords the app
+keeps for itself, and a nightly clean-up. Running the same line again later updates the app; it
+never deletes your data.
 
-## Put your data on an external SSD (if your Mac is low on space)
+## 2. Make it yours
 
-Everything lives in the `data` folder. To keep it on an SSD instead:
+1. Open the address.
+2. Type the setup code, your name, your email and a password. You are now the owner. The code is
+   used up.
+3. To let someone else in: **Access → People → Invite**, and send them the link.
 
-1. Copy the `data` folder onto your SSD.
-2. Open `phd.config.json` (create it next to `package.json` if it's missing) and set:
-   ```json
-   { "dataDir": "/Volumes/YourSSD/phd-data" }
-   ```
-3. Restart with `start.command`. **Backup = copy that folder. Restore = copy it back.**
-   Your whole workspace is portable and shareable.
+## 3. Connect your computer
 
----
+On each computer where you use Claude Code, in a terminal, from a copy of this repository:
 
-## Host it for your team (a cloud server or shared machine)
+```sh
+npm install -g ./the-phd-engineer
+phd login --url https://YOUR-ADDRESS
+phd setup
+```
 
-The dashboard runs anywhere Node.js runs.
+`phd login` shows a short code and a link. Open the link (on any device where you are signed in),
+check the code matches, press **Approve**. No password or key is ever typed into the terminal.
 
-- Copy this folder to the server, run `setup.command` (or `npm install && npm run build`).
-- Start it open to the network:  `npm run start:host`  (listens on all interfaces).
-- Put it behind HTTPS (a reverse proxy like Caddy/Nginx handles the certificate).
-- Each person creates their own **API key** on the **API keys** page and connects
-  their Claude to your server's URL (e.g. `https://phd.yourteam.com`).
-- Bigger setups can point at a cloud database + object store — that chooser (Postgres/
-  MySQL/MariaDB/MongoDB + MinIO/Google Cloud Storage) arrives in the setup wizard.
+Then, in each project's folder:
 
-> On Windows or Linux there are no `.command` files — open a terminal in this folder and
-> run `npm install` then `npm start`. Same result.
+```sh
+phd link
+```
+
+From now on Claude Code gets that project's rules (its SOP) at the start of every session, after
+every clean-up of its memory, and with every message — and each conversation is saved to the
+dashboard as it happens.
+
+The **Connect** page in the dashboard shows these same lines with your address filled in.
+
+## 4. Use it from your phone
+
+Open the same address on a phone or tablet and sign in. You can read every board and every Claude
+session, leave feedback on a card, accept finished work, and delete files — the layout adapts.
+Add it to your home screen from the browser's menu to open it like an app.
+
+## 5. Day to day
+
+- **Board** — every piece of work is a card, marked *task* or *bug*. Claude moves it along; only
+  you move it to **Done**.
+- **Sessions** — every Claude Code conversation from every computer. To continue one on another
+  computer: `phd pull`, then the `claude --resume …` line it prints.
+- **Files** — every picture or file that was pasted or uploaded, by project. Delete what you do
+  not need; pasted files nothing uses any more are removed automatically after 30 days (change
+  that in **Settings → Files**).
+- **Bin** — almost anything you delete can be put back from here.
+
+## 6. Coming from the old version that ran on your computer?
+
+Your old data is in its `data` folder. One command copies it into the new dashboard — projects,
+boards, cards, notes and files. Old tasks and issues become cards. Ask whoever set up the
+deployment to run it (it needs access to the Google Cloud project):
+
+```sh
+npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects --dry-run
+```
+
+`--dry-run` only shows what would be copied. Run it again without it to do the copy.
 
 ---
 
 ## Trouble?
 
-- **Browser didn't open** → type `http://127.0.0.1:4319` into it yourself.
-- **"Port in use"** → set a different one: it reads the `PORT` you give it.
-- **Claude can't connect** → make sure the dashboard is running, then re-run
-  `npx the-phd-engineer setup` and check the URL + key.
+- **Settings → Cloud** checks the whole installation (database, storage, schedule) and has a
+  **Repair** button.
+- **`phd doctor`** on a computer checks its connection and prints the fix for each problem.
+- **Lost the setup code before using it?** The deploy README shows how to read it again.
+- **Never paste a token or password into a chat, a card or a note.** If one leaks, revoke it under
+  **Access** and make a new one.

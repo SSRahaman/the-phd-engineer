@@ -115,6 +115,12 @@ or, signed in as the owner, **Settings → Cloud**. Both run the same check
 (`src/lib/cloudStatus.ts`): it writes and reads a document, writes and reads a file, runs each
 query that needs an index, and lists the bucket's folders.
 
+The setup code is only needed until the first person has used it. To read it again before then:
+
+```bash
+gcloud secrets versions access latest --secret=phd-engineer-setup-code --project YOUR_PROJECT
+```
+
 ## What is where
 
 | Thing | Where it lives |
