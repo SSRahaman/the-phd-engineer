@@ -1,5 +1,5 @@
 /**
- * `phd pull [<session id>] [--list] [--force]`   (alias: `phd resume`)
+ * `phd pull [<session id>] [--list [--all]] [--force]`   (alias: `phd resume`)
  * Continue on this machine a Claude Code session that was synced from another one.
  *
  * >>> RESTRICTION: with no id, only a session the signed-in person owns is taken (lib/pull.mjs,
@@ -20,6 +20,15 @@ import { linked, signedIn } from "./context.mjs";
 const label = (s) => printable(s.name || s.title || "(untitled session)");
 const device = (s) => printable(s?.deviceName ?? "unknown device");
 const OWNER = { mine: "yours", theirs: "another person's", unknown: "owner not recorded" };
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+/** "3 older sessions by other people", "2 older sessions with no owner recorded", or both — never one count for the two. */
+function hiddenLine(hidden, myId) {
+  const theirs = hidden.filter((s) => ownership(s, myId) === "theirs").length;
+  const unknown = hidden.length - theirs;
+  if (!unknown) return `${plural(theirs, "older session", "older sessions")} by other people`;
+  if (!theirs) return `${plural(unknown, "older session", "older sessions")} with no owner recorded`;
+  return `${plural(hidden.length, "older session", "older sessions")} (${theirs} by other people, ${unknown} with no owner recorded)`;
+}
 
 export async function pull(argv, ctx) {
   const args = parseArgs(argv, { boolean: ["list", "force", "all"] });
@@ -47,7 +56,7 @@ export async function pull(argv, ctx) {
       say(`      ${printable(s.id)}`);
     }
     const hidden = sessions.length - shown.length;
-    if (hidden) say(dim(`\n  … ${hidden} older session${hidden === 1 ? "" : "s"} by other people not shown: phd pull --list --all`));
+    if (hidden) say(dim(`\n  … ${hiddenLine(sessions.filter((s) => !shown.includes(s)), myId)} not shown: phd pull --list --all`));
     else if (!complete && !args.all) say(dim(`\n  (the ${sessions.length} most recently active; phd pull --list --all shows up to ${MOST})`));
     else if (!complete) say(dim(`\n  (the ${sessions.length} most recently active; older ones are not listed — pull one by its id)`));
     say(`\n  ${dim("to continue one of yours here:")} phd pull <session id>   ${dim("(another person's can be pulled and read, not continued)")}\n`);

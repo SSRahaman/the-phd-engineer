@@ -26,6 +26,11 @@ import path from "node:path";
   - U5     dropping every DOCTYPE broke Illustrator files that declare their namespaces as
            entities (`xmlns="&ns_svg;"`); plain-string entities are now expanded first.
   - U1     more text formats (.diff, .lua, .tex, .vtt, .proto, …) are plain text again.
+  Round four:
+  - U5     the 2 MB expansion budget counted characters, not the bytes written: a `"` in an
+           attribute is written as `&quot;`, so one 2 MB upload could be stored as about 25 MB.
+  - wording an editor's failed image upload ended with two periods when the server's reason was
+           already a sentence (the SVG limit).
   These tests drive the real route handlers and library code.
 */
 
@@ -449,12 +454,13 @@ test("R3 U5: only plain-string entities are expanded, and the attribute check se
 });
 
 test("R3 U5: entity expansion cannot blow a small file up", () => {
-  // 1 MB value, referenced 300,000 times: unbounded, that is 300 GB of output.
-  const svg = `<!DOCTYPE svg [<!ENTITY a "${"x".repeat(1_000_000)}">]><svg xmlns="http://www.w3.org/2000/svg"><text>${"&a;".repeat(300_000)}</text></svg>`;
+  // A 500,000-character value, referenced 300,000 times: unbounded, that is 375 GB of output.
+  // Each `>` is written as `&gt;`, so the stored size is measured in bytes, not characters.
+  const svg = `<!DOCTYPE svg [<!ENTITY a "${"x>".repeat(250_000)}">]><svg xmlns="http://www.w3.org/2000/svg"><text>${"&a;".repeat(300_000)}</text></svg>`;
   const t = performance.now();
   const out = sanitizeSvg(svg);
   const ms = performance.now() - t;
-  assert.ok(out.length <= svg.length + MAX_SVG_BYTES, `output ${out.length} characters`);
+  assert.ok(Buffer.byteLength(out) <= Buffer.byteLength(svg) + MAX_SVG_BYTES, `output ${Buffer.byteLength(out)} bytes`);
   assert.ok(ms < 2000, `took ${ms.toFixed(0)} ms`);
   // Many declarations and references stay linear too.
   const decls = Array.from({ length: 20_000 }, (_, i) => `<!ENTITY e${i} "v${i}">`).join("");
@@ -463,6 +469,60 @@ test("R3 U5: entity expansion cannot blow a small file up", () => {
   const out2 = sanitizeSvg(`<!DOCTYPE svg [${decls}]><svg>${refs}</svg>`);
   assert.ok(performance.now() - t2 < 2000);
   assert.match(out2, /<rect class="v19999"\/><\/svg>$/);
+});
+
+/* ── Round four ── */
+
+test("R4 U5: entity expansion is charged the bytes it writes, so escaping cannot multiply it", () => {
+  const bytes = (s: string) => Buffer.byteLength(s);
+  const doc = (value: string, body: string) => `<!DOCTYPE svg [<!ENTITY a '${value}'>]><svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+  const refs = "&a;".repeat(2097);
+  // [what, value, where it is used, bytes one reference writes]
+  const cases: Array<[string, string, string, number]> = [
+    ["quotes in an attribute (each written as &quot;)", '"'.repeat(1000), `<g x="${refs}"/>`, 6000],
+    ["> in text (each written as &gt;)", ">".repeat(1000), `<text>${refs}</text>`, 4000],
+    ["three-byte characters", "€".repeat(1000), `<text>${refs}</text>`, 3000],
+    ["four-byte characters", "😀".repeat(500), `<text>${refs}</text>`, 2000],
+  ];
+  for (const [what, value, body, cost] of cases) {
+    const svg = doc(value, body);
+    const out = sanitizeSvg(svg);
+    // Nothing else in these files needs escaping, so the whole output is within input + 2 MB.
+    assert.ok(bytes(out) <= bytes(svg) + MAX_SVG_BYTES, `${what}: ${bytes(svg)} bytes in, ${bytes(out)} out`);
+    // References past the cap stay as they are (the file then fails closed, as for any undefined entity).
+    assert.equal((out.match(/&a;/g) ?? []).length, 2097 - Math.floor(MAX_SVG_BYTES / cost), what);
+  }
+  // The verifier's file: the same entity, plus raw quotes in a single-quoted attribute. The quotes are
+  // escaped whatever happens (that is the scrub's own growth); expansion adds at most 2 MB on top.
+  const body = `<g x="${refs}"/><g y='${'"'.repeat(1_500_000)}'/>`;
+  const expanded = sanitizeSvg(doc('"'.repeat(1000), body));
+  const notExpanded = sanitizeSvg(`<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`);
+  assert.ok(bytes(expanded) <= bytes(notExpanded) + MAX_SVG_BYTES, `expansion added ${bytes(expanded) - bytes(notExpanded)} bytes`);
+});
+
+test("R4: an editor's failed image upload reads as one sentence, ending with one period", async () => {
+  const { uploadImage } = await import("../src/components/ui/uploadImage");
+  // The editor's own fetch, answered by the real upload route (signed in as the writer).
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    headers.set(PRINCIPAL_HEADER, writer());
+    return uploads.POST(new Request(ORIGIN + String(input), { ...init, headers }));
+  }) as typeof fetch;
+  try {
+    const big = new File([`<svg xmlns="http://www.w3.org/2000/svg"><text>${"x".repeat(MAX_SVG_BYTES)}</text></svg>`], "big.svg", { type: "image/svg+xml" });
+    assert.deepEqual(await uploadImage(big, { via: "paste" }),
+      { error: "The image was not uploaded: An SVG file can be at most 2 MB. Make the file smaller, or save it as a PNG and upload that." });
+    // A reason with no period of its own still ends with one.
+    const notImage = new File(["hello"], "notes.txt", { type: "text/plain" });
+    assert.deepEqual(await uploadImage(notImage, { via: "paste" }),
+      { error: "The image was not uploaded: only image uploads are allowed here (png, jpg, gif, webp, svg)." });
+    // A good image still comes back as a URL.
+    const ok = await uploadImage(new File([new Uint8Array(PNG)], "dot.png", { type: "image/png" }), { via: "paste" });
+    assert.ok("url" in ok, JSON.stringify(ok));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test("R3 U1: more text formats are plain text, so the Drive viewer shows them", async () => {

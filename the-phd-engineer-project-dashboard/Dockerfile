@@ -33,8 +33,10 @@ ENV NODE_ENV=production \
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 # The request-body guard Node loads before Next's server (server/README.md). Next's own copy of a
-# request body is filled before the proxy decides, and held until the upload ends; the guard caps it
-# at the path's limit and lets it go as soon as the proxy refuses the request.
+# request body is filled before the proxy decides, and held until the upload ends. The guard caps it
+# at the path's limit (413, connection closed). When the proxy refuses an upload that is still
+# arriving, the guard has the answer sent at once and closes the connection 500 ms later, which is
+# when that copy is let go. A refused body that has fully arrived keeps its connection.
 COPY --from=build --chown=node:node /app/server ./server
 # Not root: nothing here needs to write outside /tmp (scratch files go to /tmp/phd-data).
 USER node

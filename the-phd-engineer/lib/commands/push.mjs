@@ -4,7 +4,7 @@
  */
 import { parseArgs } from "../args.mjs";
 import { reportClaudeFiles } from "../claudeFiles.mjs";
-import { b, bad, bytes, dim, Fail, ok, say, warn } from "../log.mjs";
+import { b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, knownLinks, rememberLink } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { findTranscript, syncSession, transcriptsForRoot } from "../sessions.mjs";
@@ -37,7 +37,8 @@ export async function git(argv, ctx) {
   for (const g of r.repos) {
     const name = g.app ? `${g.app}: ` : "";
     if (!g.isRepo) { say(`  ${warn("–")} ${name}${g.root} is not a git repository`); continue; }
-    const where = g.detached ? `detached at ${g.lastCommit?.short ?? "?"}` : `${b(g.branch)}${g.upstream ? dim(` → ${g.upstream}`) : dim(" (no upstream)")}`;
+    // a branch or upstream name comes from the repository: it cannot hold a control character, but it can hold a bidi one
+    const where = g.detached ? `detached at ${g.lastCommit?.short ?? "?"}` : `${b(printable(g.branch))}${g.upstream ? dim(` → ${printable(g.upstream)}`) : dim(" (no upstream)")}`;
     say(`  ${ok("✓")} ${name}${where}  ↑${g.ahead} ↓${g.behind}  ${g.changedCount ? warn(`${g.changedCount} changed`) : "clean"}${g.lastCommit ? dim(`  ${g.lastCommit.short} ${g.lastCommit.subject.slice(0, 60)}`) : ""}`);
     if (g.fetchError) say(`    ${bad(g.fetchError)}`);
   }

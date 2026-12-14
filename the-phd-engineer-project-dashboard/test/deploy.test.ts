@@ -114,7 +114,7 @@ test("the self-check does each thing for real, creates the bucket's folders, and
   assert.equal(before.ok, true, JSON.stringify(before.checks.filter((c) => c.state === "fail")));
   const byId = Object.fromEntries(before.checks.map((c) => [c.id, c]));
   assert.equal(byId.bucket.state, "ok", byId.bucket.detail);
-  assert.equal(before.indexes.declared.length, 4);
+  assert.equal(before.indexes.declared.length, firestoreIndexes().indexes.length, "the self-check lists every declared index");
   if (emulated) {
     assert.equal(byId.db.state, "ok", byId.db.detail);
     assert.equal(byId["db-write"].state, "ok", byId["db-write"].detail);

@@ -174,7 +174,7 @@ test("API keys: at most 20 new per person per hour, even in a parallel burst; a 
   const over = await createKey(mallory, { name: "one more" });
   assert.equal(over.status, 429);
   assert.ok(Number(over.headers.get("retry-after")) > 0);
-  assert.match(((await over.json()) as { error: string }).error, /^You have created too many API tokens in the last hour — try again in \d+ min$/);
+  assert.match(((await over.json()) as { error: string }).error, /^You have tried to create too many API tokens in the last hour — try again in \d+ min$/);
   assert.equal(await usableApiKeys("u_keyflood"), 20);
 
   // Someone else is not affected.
@@ -236,7 +236,7 @@ test("the password pause does not hold on a network where the person is signed i
   assert.equal(away.status, 429);
   const body = await away.json() as { error: string; code: string };
   assert.equal(body.code, "sign_in_paused");
-  assert.match(body.error, /from a network where you are signed in on another device/);
+  assert.match(body.error, /from a network where you signed in on another device that is still signed in/);
   assert.equal((await signIn("192.0.2.150", OWNER)).status, 429, "an expired session does not make a network familiar");
 
   // A browser without the marker on the office network (a live session from setup): signs in.

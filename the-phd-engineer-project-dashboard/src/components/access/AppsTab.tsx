@@ -19,7 +19,7 @@ import { useAccessList } from "./useAccessList";
  * no permission rather than a guessed one.
  */
 export function AppsTab() {
-  const apps = useAccessList<{ clients: ConnectedApp[] }>("/api/access/clients");
+  const apps = useAccessList<{ clients: ConnectedApp[]; complete?: boolean }>("/api/access/clients");
   const tokens = useAccessList<{ tokens: AccessToken[] }>("/api/access/tokens");
   const [failure, setFailure] = useState("");
   const list = apps.data?.clients ?? [];
@@ -58,6 +58,8 @@ export function AppsTab() {
           );
         })}
       </ul>
+      {/* the server stops reading past its listing bound (lib/auth/tokens.ts) and says so */}
+      {apps.data?.complete === false && <p className="muted">Not every app may be listed: there are more than 50,000 app grants, and the list stops there.</p>}
     </Section>
   );
 }

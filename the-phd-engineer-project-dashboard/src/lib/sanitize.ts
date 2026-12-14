@@ -122,6 +122,22 @@ const SVG_UNQUOTED = /[^\s"'=<>`]+/y;
 const isSpace = (c: number) => c === 32 || c === 9 || c === 10 || c === 13 || c === 12;
 const SVG_ESCAPE: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
 const escapeSvgText = (t: string) => t.replace(/[&<>]/g, (c) => SVG_ESCAPE[c]);
+/** An attribute value as it is written between double quotes. */
+const quoteSvgAttr = (v: string) => v.replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+/** How many bytes a string takes once stored as UTF-8. No Buffer: this module is also bundled for the browser. */
+function utf8Bytes(s: string): number {
+  let n = s.length;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) continue;
+    if (c < 0x800) { n += 1; continue; }
+    // A surrogate pair is two code units and four bytes; anything else here is three bytes (a lone surrogate is written as U+FFFD).
+    if (c >= 0xd800 && c <= 0xdbff && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) { n += 2; i++; continue; }
+    n += 2;
+  }
+  return n;
+}
 
 /**
  * A DOCTYPE's plain-string entities, e.g. Illustrator's `<!ENTITY ns_svg "http://www.w3.org/2000/svg">`.
@@ -137,28 +153,37 @@ const SVG_ENTITY_REF = /&([A-Za-z_][\w.:-]*);/g;
 /** XML's own five; a DOCTYPE may not give them another meaning. */
 const XML_PREDEFINED = new Set(["lt", "gt", "amp", "quot", "apos"]);
 
-function svgEntities(subset: string, into: Map<string, string>): void {
+/** A kept entity: its value, the value as written in text, and the bytes one reference writes in text and in an attribute. */
+interface SvgEntity { value: string; text: string; textBytes: number; attrBytes: number }
+
+function svgEntities(subset: string, into: Map<string, SvgEntity>): void {
   for (const m of subset.matchAll(SVG_ENTITY_DECL)) {
     const value = m[2] ?? m[3] ?? "";
     // The first declaration of a name is the one XML uses.
     if (/[<&%]/.test(value) || XML_PREDEFINED.has(m[1]) || into.has(m[1])) continue;
-    into.set(m[1], value);
+    const text = escapeSvgText(value);
+    into.set(m[1], { value, text, textBytes: utf8Bytes(text), attrBytes: utf8Bytes(quoteSvgAttr(value)) });
   }
 }
 
 /**
  * Replace each reference to a kept entity with its value. Unknown references stay as they are.
- * >>> RESTRICTION: the expansion of a whole file is capped at MAX_SVG_BYTES characters, so a long
+ * >>> RESTRICTION: a whole file's expansion may write at most MAX_SVG_BYTES bytes, so a long
  * value referenced many times cannot turn a small upload into a huge stored file; past the cap,
- * references stay undefined.
+ * references stay undefined. Each reference is charged what it WRITES: the UTF-8 bytes after
+ * escaping (a `"` in an attribute is 6 bytes, `&quot;`; a `>` in text is 4, `&gt;`), not its
+ * character count, or a value of quotes would write six times the cap.
  */
-function expandSvgEntities(s: string, ents: Map<string, string>, budget: { left: number }, escape: (v: string) => string): string {
+function expandSvgEntities(s: string, ents: Map<string, SvgEntity>, budget: { left: number }, inAttr: boolean): string {
   if (!ents.size || !s.includes("&")) return s;
   return s.replace(SVG_ENTITY_REF, (ref, name: string) => {
-    const v = ents.get(name);
-    if (v === undefined || v.length > budget.left) return ref;
-    budget.left -= v.length;
-    return escape(v);
+    const e = ents.get(name);
+    if (e === undefined) return ref;
+    const cost = inAttr ? e.attrBytes : e.textBytes;
+    if (cost > budget.left) return ref;
+    budget.left -= cost;
+    // An attribute value is returned raw: it is checked as it reads, then written with quoteSvgAttr.
+    return inAttr ? e.value : e.text;
   });
 }
 
@@ -258,7 +283,8 @@ function readSvgTag(svg: string, lt: number): SvgTag {
  *    DOCTYPE (an internal ENTITY can expand into markup the scrub never saw). A DOCTYPE's
  *    plain-string entities (no `<`, `&` or `%` in the value) are expanded in text and attribute
  *    values first, and attributes are checked on the expanded value; any other entity reference
- *    is left undefined, so a file that relies on one does not render.
+ *    is left undefined, so a file that relies on one does not render. Expansion writes at most
+ *    MAX_SVG_BYTES bytes per file; references past that stay undefined too.
  *  - dropped attributes: on* (any namespace), xml:base, any value that reads as a javascript:,
  *    vbscript: or livescript: URL once character references and whitespace are taken out
  *    (this covers `<set to=…>` and `<animate values=…>`), and an attributeName that animates an
@@ -270,11 +296,11 @@ export function sanitizeSvg(svg: string): string {
   const n = svg.length;
   let out = "";
   let i = 0;
-  const ents = new Map<string, string>();
+  const ents = new Map<string, SvgEntity>();
   const budget = { left: MAX_SVG_BYTES };
   // In text the value is escaped (a `>` could close `]]>`); in an attribute it is checked, then written quoted and escaped.
-  const text = (t: string) => expandSvgEntities(t, ents, budget, escapeSvgText);
-  const attr = (v: string) => expandSvgEntities(v, ents, budget, (x) => x);
+  const text = (t: string) => expandSvgEntities(t, ents, budget, false);
+  const attr = (v: string) => expandSvgEntities(v, ents, budget, true);
   while (i < n) {
     const lt = svg.indexOf("<", i);
     if (lt < 0) { out += text(svg.slice(i)); break; }
@@ -330,7 +356,7 @@ export function sanitizeSvg(svg: string): string {
     let tag = `<${t.name}`;
     for (const [k, raw] of t.attrs) {
       const v = attr(raw);
-      if (keepSvgAttr(k, v)) tag += ` ${k}="${v.replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`;
+      if (keepSvgAttr(k, v)) tag += ` ${k}="${quoteSvgAttr(v)}"`;
     }
     out += tag + (t.selfClosing ? "/>" : ">");
   }

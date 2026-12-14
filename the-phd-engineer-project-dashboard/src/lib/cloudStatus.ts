@@ -9,6 +9,7 @@ import { collectionPrefix } from "./store/firestore/client";
 import { clearMissingRowIndexes, missingRowIndexes } from "./store/firestore/rows";
 import { clearMissingFirestoreIndexes, missingFirestoreIndexes } from "./store/firestore/docs";
 import { listSessions } from "./claude/sessions";
+import { listSessions as listSignInSessions } from "./auth/sessions";
 import { isClaimed } from "./auth/users";
 import { providerConfigured } from "./auth/providers";
 
@@ -100,6 +101,8 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       await listSessions({ projectId: "selfcheck", limit: 1 });
       await listSessions({ deviceId: "selfcheck", limit: 1 });
       await listSessions({ projectId: "selfcheck", deviceId: "selfcheck", limit: 1 });
+      // Access → Browser sessions: a person's live sign-in sessions, latest expiry first
+      await listSignInSessions("selfcheck", 1);
     });
     missing = [
       ...missingRowIndexes().map((m) => `${collectionPrefix()}_${m.table} (${m.fields.join(", ")})`),

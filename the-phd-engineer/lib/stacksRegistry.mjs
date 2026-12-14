@@ -5,8 +5,8 @@
  * labels, the "Built on" list, SOP keys, skill routing and cautions can never disagree.
  * Adding a stack is one row in the JSON file (see `stacks/README.md`).
  *
- * Zero dependencies (node built-ins and two sibling modules that use only built-ins), so the
- * dashboard's generator can import `validateRegistry` straight from the agent package.
+ * Zero dependencies (node built-ins, plus log.mjs, paths.mjs and skillFormat.mjs, which use only
+ * built-ins), so the dashboard's generator can import `validateRegistry` straight from the agent package.
  *
  * The shape (every key not listed is an error):
  *   { version: 1, checked: "YYYY-MM-DD", groups: [label…], stacks: [row…], skills: { name: entry },
@@ -50,7 +50,7 @@ import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { Fail } from "./log.mjs";
 import { PACKAGE_ROOT } from "./paths.mjs";
-import { isIsoDate, todayAnywhere } from "./skillFormat.mjs";
+import { hasInvisible, isIsoDate, todayAnywhere } from "./skillFormat.mjs";
 
 /** The 13 "Built on" values of 2026-12-14, with their labels. A stored project keeps both forever. */
 const LEGACY = Object.freeze({
@@ -72,6 +72,18 @@ export const MIRRORED_FAMILIES = Object.freeze(["devops", "programming", "databa
 /** Owned families when there is no `skills.manifest.json` yet (its `ownedFamilies[].id` win when it exists). */
 export const DEFAULT_OWNED_FAMILIES = Object.freeze(["design", "stacks", "frappe"]);
 export const TECH_KINDS = Object.freeze(["language", "framework", "tool", "database"]);
+/**
+ * Claude Code's built-in (bundled) skills and the names it reserves, as listed on
+ * https://code.claude.com/docs/en/skills (checked 2026-12-14), plus the built-ins this session's
+ * Claude Code offered that day. A skill this package writes must not take one of these names
+ * (design §6.1); a `builtin` entry in the registry must name one. Add new built-ins here.
+ */
+export const BUILTIN_SKILL_NAMES = Object.freeze([
+  "anthropic-skills", "batch", "checkup", "claude-api", "code-review", "dataviz", "debug", "doctor", "fewer-permission-prompts",
+  "init", "keybindings-help", "loop", "plugin-authoring", "review", "run", "run-skill-generator", "security-review",
+  "session-start-hook", "ship", "ship-local", "simplify", "skill-doctor", "steward", "synced", "update-config", "verify",
+  "workflow-authoring",
+]);
 
 const CAPS = { stacks: 200, skills: 300, cautions: 20, groups: 20, depsPerEcosystem: 30, files: 20, aliases: 20, rowSkills: 12, sop: 6, floors: 10, ownsDirs: 10, tags: 10, skillsIf: 5 };
 const ID = /^[a-z][a-z0-9-]{1,39}$/;
@@ -83,7 +95,6 @@ const APP = /^[a-z][a-z0-9_]{0,39}$/;
 const TECH_NAME = /^[A-Za-z0-9.#+][A-Za-z0-9 .+#/-]{0,39}$/;
 const DEP_NAME = /^[A-Za-z0-9@_][A-Za-z0-9@._/:+-]{0,213}$/;
 const VERSION = /^\d{1,6}(?:\.\d{1,9}){0,3}(?:-[0-9A-Za-z.-]{1,40})?$/;
-const SAFE_TEXT = /^[^\u0000-\u001f\u007f-\u009f<>]*$/;     // printable, no markup
 const SEGMENT = /^[A-Za-z0-9._-]{1,64}$/;
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -93,14 +104,20 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
  * exactly as written. → string, or null for an unknown ecosystem or an empty name.
  */
 export function normaliseDep(ecosystem, name) {
-  const n = String(name ?? "").trim();
-  if (!n || !DEP_ECOSYSTEMS.includes(ecosystem)) return null;
+  if (typeof name !== "string" || !DEP_ECOSYSTEMS.includes(ecosystem)) return null;
+  const n = name.trim();
+  if (!n) return null;
   if (n === "*") return n;
   switch (ecosystem) {
     case "pypi": return n.toLowerCase().replace(/[-_.]+/g, "-");
     case "nuget": case "composer": return n.toLowerCase();
     case "spm": {
-      const last = n.replace(/[?#].*$/, "").replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
+      // >>> WHY a loop, not `replace(/\/+$/)`: that pattern is quadratic on a long run of "/" that does not end the string
+      let url = n.replace(/[?#].*$/, "");
+      let end = url.length;
+      while (end > 0 && url[end - 1] === "/") end--;
+      url = url.slice(0, end);
+      const last = url.split(/[/:]/).pop() ?? "";
       return last.replace(/\.git$/i, "").toLowerCase() || null;
     }
     default: return n;
@@ -126,14 +143,19 @@ export function matchDep(ecosystem, pattern, name) {
   return n === p;
 }
 
-/** A plain label: 1–max printable characters, no markup, no surrounding spaces. */
-const textOk = (v, max) => typeof v === "string" && v.length >= 1 && v.length <= max && v.trim() === v && SAFE_TEXT.test(v);
+/**
+ * A plain label: 1–max printable characters, no markup, no surrounding spaces, and no control,
+ * zero-width, bidirectional-override or private-use character (those can reorder or hide text in a
+ * terminal, the brief or generated code).
+ */
+const textOk = (v, max) => typeof v === "string" && v.length >= 1 && v.length <= max && v.trim() === v && !/[<>]/.test(v) && !hasInvisible(v);
 
 function depNameOk(ecosystem, name) {
   if (typeof name !== "string") return false;
   if (name === "*") return true;
   if (ecosystem === "maven") return /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}:(?:\*|[A-Za-z0-9_][A-Za-z0-9._-]{0,99})$/.test(name);   // group:artifact or group:*
   if (!DEP_NAME.test(name) || normaliseDep(ecosystem, name) === null) return false;
+  if (name.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) return false;   // no path tricks in a package name
   return !name.includes(":");
 }
 
@@ -154,7 +176,9 @@ function fileOk(f) {
  *   `skills.manifest.json`); `builtin` and the mirrored families are always allowed. `today`: `YYYY-MM-DD`.
  * @returns {{ ok: boolean, errors: string[] }}
  */
-export function validateRegistry(json, { families = DEFAULT_OWNED_FAMILIES, today = todayAnywhere() } = {}) {
+export function validateRegistry(json, opts = {}) {
+  const families = Array.isArray(opts?.families) ? opts.families : DEFAULT_OWNED_FAMILIES;
+  const today = opts?.today ?? todayAnywhere();
   const errors = [];
   const err = (where, msg) => { if (errors.length < 200) errors.push(`${where}: ${msg}`); };
   if (!isObj(json)) return { ok: false, errors: ["registry: must be a JSON object"] };
@@ -181,7 +205,7 @@ export function validateRegistry(json, { families = DEFAULT_OWNED_FAMILIES, toda
   };
 
   unknownKeys(json, ["$comment", "version", "checked", "groups", "stacks", "skills", "cautions"], "registry");
-  if (json.$comment !== undefined && (typeof json.$comment !== "string" || json.$comment.length > 1000)) err("$comment", "must be text of at most 1,000 characters");
+  if (json.$comment !== undefined && !textOk(json.$comment, 1000)) err("$comment", "must be 1–1,000 printable characters");
   if (json.version !== 1) err("version", "must be 1");
   dateOk(json.checked, "checked");
 
@@ -205,7 +229,9 @@ export function validateRegistry(json, { families = DEFAULT_OWNED_FAMILIES, toda
       // the Agent Skills naming rules for a skill this package writes (design §6.1)
       if (/-(?:devops|rust-lang|zig-lang)$/.test(name)) err(where, "an owned skill name must not end in -devops, -rust-lang or -zig-lang (those suffixes belong to mirrored families)");
       if (/claude|anthropic/.test(name)) err(where, "an owned skill name must not contain the reserved words \"claude\" or \"anthropic\"");
+      if (BUILTIN_SKILL_NAMES.includes(name)) err(where, `an owned skill name must not equal Claude Code's built-in skill /${name}`);
     }
+    if (s.family === "builtin" && !BUILTIN_SKILL_NAMES.includes(name)) err(where, `family "builtin" names a Claude Code built-in skill, and /${name} is not one (BUILTIN_SKILL_NAMES lists them)`);
     if (s.aliases !== undefined) list(s.aliases, `${where}.aliases`, CAPS.aliases, (a) => { if (typeof a !== "string" || !ALIAS.test(a)) err(`${where}.aliases`, `${JSON.stringify(a)} is not a lowercase alias`); });
   }
   const skillRef = (where) => (n) => { if (!Object.hasOwn(skills, n)) err(where, `${JSON.stringify(n)} is not a key of skills`); };
@@ -329,7 +355,10 @@ function ownedFamilies(root) {
   try { text = readFileSync(path.join(root, "skills.manifest.json"), "utf8"); } catch { return [...DEFAULT_OWNED_FAMILIES]; }
   let m;
   try { m = JSON.parse(text); } catch { throw new Fail("skills.manifest.json is not valid JSON.", { fix: "Fix the file; the stack registry reads its ownedFamilies." }); }
-  const ids = Array.isArray(m?.ownedFamilies) ? m.ownedFamilies.map((f) => f?.id).filter((id) => typeof id === "string" && /^[a-z][a-z0-9-]{0,30}$/.test(id)) : [];
+  // `builtin` and the mirrored families are never owned: listing one would put the owned-name rules on skills nobody here writes
+  const ids = Array.isArray(m?.ownedFamilies)
+    ? m.ownedFamilies.map((f) => f?.id).filter((id) => typeof id === "string" && /^[a-z][a-z0-9-]{0,30}$/.test(id) && id !== "builtin" && !MIRRORED_FAMILIES.includes(id))
+    : [];
   return ids.length ? ids : [...DEFAULT_OWNED_FAMILIES];
 }
 
@@ -366,7 +395,10 @@ export function loadRegistry(root = PACKAGE_ROOT) {
   const file = path.join(key, "stacks", "registry.json");
   let text;
   try {
-    if (statSync(file).size > MAX_REGISTRY_BYTES) throw new Fail(`${file} is larger than 1 MB.`, { fix: "The registry is a table of rows; something is wrong with this file." });
+    const st = statSync(file);
+    // a device or FIFO reports size 0 and never ends: only a regular file is read
+    if (!st.isFile()) throw new Fail(`${file} is not a regular file.`, { fix: "Restore stacks/registry.json from git." });
+    if (st.size > MAX_REGISTRY_BYTES) throw new Fail(`${file} is larger than 1 MB.`, { fix: "The registry is a table of rows; something is wrong with this file." });
     text = readFileSync(file, "utf8");
   } catch (e) {
     if (e instanceof Fail) throw e;

@@ -35,9 +35,9 @@ export function todayAnywhere(now = new Date()) {
   return new Date(now.getTime() + 14 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-const lf = (text) => String(text ?? "").replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+const lf = (text) => String(text ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 
-/** The `---` block at the very top. → `{ lines, start, bodyStart }` (1-based line numbers) or `{ error }`. */
+/** The `---` block at the very top. → `{ lines, start, body, bodyLine }` (1-based line numbers) or `{ error }`. */
 function frontBlock(text) {
   const all = lf(text).split("\n");
   if (all[0]?.trimEnd() !== "---") return { error: "line 1: the file must start with a `---` front matter line" };
@@ -57,7 +57,10 @@ function scalar(raw, where) {
     if (!/^'(?:[^']|'')*'$/.test(v)) return { error: `${where}: a single-quoted value must close on the same line` };
     return { value: v.slice(1, -1).replace(/''/g, "'") };
   }
-  return { value: v.replace(/\s+#.*$/, "") };
+  // >>> WHY search, not `replace(/\s+#.*$/)`: that pattern backtracks quadratically on a long run of
+  // spaces with no `#` after it (40,000 spaces took a second; a 512 KB line would hang the reader).
+  const hash = v.search(/\s#/);
+  return { value: hash < 0 ? v : v.slice(0, hash).trimEnd() };
 }
 
 /** Lines of a `>` / `|` block (indent already removed) → the value YAML would give. */
@@ -100,7 +103,7 @@ export function parseSkillFrontMatter(text) {
     const line = lines[i];
     const where = `line ${start + i}`;
     if (line.trim() === "" || /^\s*#/.test(line)) continue;
-    if (/^\t| \t/.test(line)) return { error: `${where}: tabs are not allowed in front matter indentation` };
+    if (/^[ ]*\t/.test(line)) return { error: `${where}: tabs are not allowed in front matter indentation` };
     const m = /^([A-Za-z][A-Za-z0-9_-]*):(?:[ ]+(.*))?$/.exec(line);
     if (!m) return { error: `${where}: expected \`key: value\`, found ${JSON.stringify(line.slice(0, 60))}` };
     const [, key, rawValue = ""] = m;
@@ -109,17 +112,19 @@ export function parseSkillFrontMatter(text) {
     // the indented lines that belong to this key
     const sub = [];
     while (i + 1 < lines.length && (lines[i + 1].trim() === "" || /^[ ]+\S/.test(lines[i + 1]))) sub.push(lines[++i]);
-    while (sub.length && sub[sub.length - 1].trim() === "") sub.pop();
-    if (sub.some((l) => /^\s*\t/.test(l))) return { error: `${where}: tabs are not allowed in front matter indentation` };
-    const indent = Math.min(...sub.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length));
-    const inner = sub.map((l) => (l.trim() ? l.slice(indent) : ""));
+    if (sub.some((l) => /^[ ]*\t/.test(l))) return { error: `${where}: tabs are not allowed in front matter indentation` };
+    const content = sub.filter((l) => l.trim());
+    // >>> WHY a loop, not Math.min(...list): spreading 120,000+ lines into one call throws RangeError; a huge file must give an answer, not a crash
+    let indent = content.length ? Infinity : 0;
+    for (const l of content) indent = Math.min(indent, l.length - l.trimStart().length);
+    const inner = sub.map((l) => (l.trim() ? l.slice(indent) : ""));       // trailing blank lines kept: a `|+` / `>+` block keeps them
 
     const block = /^([>|])([+-]?)\s*$/.exec(rawValue.trim());
     if (block) { fields[key] = blockValue(inner, block[1], block[2]); continue; }
     if (/^[>|]/.test(rawValue.trim())) return { error: `${where}: block indicator ${JSON.stringify(rawValue.trim())} is not supported (use >- or |)` };
 
     if (rawValue.trim() === "") {
-      if (!inner.length) { fields[key] = ""; continue; }
+      if (!content.length) { fields[key] = ""; continue; }
       if (inner.every((l) => l === "" || l.startsWith("- "))) {
         const items = [];
         for (const l of inner.filter(Boolean)) {
@@ -144,7 +149,7 @@ export function parseSkillFrontMatter(text) {
 
     const first = scalar(rawValue, where);
     if (first.error) return { error: first.error };
-    if (inner.length) {
+    if (content.length) {
       if (/^["']/.test(rawValue.trim())) return { error: `${where}: a quoted value must close on the same line` };
       fields[key] = [first.value, ...inner.filter(Boolean).map((l) => l.trim())].join(" ");   // a plain scalar continued on indented lines
     } else fields[key] = first.value;
@@ -156,7 +161,26 @@ export function parseSkillFrontMatter(text) {
 const VERSION_SHAPE = /^v?\d{1,6}(?:\.\d{1,9}){0,3}(?:[-+][0-9A-Za-z.+-]{1,40})?$/;
 const PACKAGE_NAME = /^[A-Za-z0-9@_][A-Za-z0-9@._/:+-]{0,213}$/;
 const RUNTIME_NAME = /^[a-z][a-z0-9.+-]{0,30}$/;
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/** Control, format (zero-width, bidirectional overrides, BOM), line/paragraph separator and private-use characters: none may reach a terminal or a brief. */
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}]/u;
+/** True when `text` holds a character a reader cannot see (control, zero-width, bidirectional override, private use). Tabs and newlines count. */
+export const hasInvisible = (text) => INVISIBLE.test(String(text ?? ""));
+
+/**
+ * A registry name that cannot climb out of its URL path: no empty, `.` or `..` segment between
+ * `/`, and for Maven a `group:artifact` whose parts are plain (the group's dots become folders).
+ * >>> WHY: `phd skills check --online` builds registry URLs from these names (Go and Maven keep the
+ * `/` raw), so `go:github.com/x/../../y` would ask the registry for a different path.
+ */
+function plainPackageName(ecosystem, name) {
+  if (!PACKAGE_NAME.test(name)) return false;
+  if (name.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) return false;
+  if (ecosystem === "maven" || ecosystem === "gmaven") {
+    const parts = name.split(":");
+    return parts.length === 2 && parts.every((x) => /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(x) && !x.includes("..") && !x.endsWith("."));
+  }
+  return true;
+}
 
 /**
  * The front matter of a `references/versions.md` (design §3.3).
@@ -181,7 +205,8 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
  * @returns {{ checked: string, reviewDays: number, packages: {ecosystem: string, name: string, version: string}[],
  *             runtimes: Record<string, string>, docs: string[], body: string } | { error: string }}
  */
-export function readVersionsFile(text, { today = todayAnywhere() } = {}) {
+export function readVersionsFile(text, opts = {}) {
+  const today = opts?.today ?? todayAnywhere();
   const fb = frontBlock(text);
   if (fb.error) return { error: fb.error };
   const out = { checked: null, reviewDays: null, packages: [], runtimes: {}, docs: [], body: fb.body };
@@ -225,7 +250,7 @@ export function readVersionsFile(text, { today = todayAnywhere() } = {}) {
       if (!m) return { error: `${where}: a docs entry is \`- https://…\`` };
       let url;
       try { url = new URL(m[1]); } catch { return { error: `${where}: not a URL: ${JSON.stringify(m[1].slice(0, 80))}` }; }
-      if (url.protocol !== "https:" || url.username || url.password || m[1].length > 300) return { error: `${where}: docs URLs are https:// only, with no user name or password, at most 300 characters` };
+      if (url.protocol !== "https:" || url.username || url.password || m[1].length > 300 || !/^[\x21-\x7e]+$/.test(m[1])) return { error: `${where}: docs URLs are https:// only, printable ASCII, with no user name or password, at most 300 characters` };
       out.docs.push(m[1]);
       continue;
     }
@@ -235,7 +260,7 @@ export function readVersionsFile(text, { today = todayAnywhere() } = {}) {
     const value = entry.slice(cut + 2).trim();
     if (section === "runtimes") {
       if (!RUNTIME_NAME.test(key)) return { error: `${where}: runtime name ${JSON.stringify(key)} is not lowercase letters, digits, ".", "+" or "-"` };
-      if (!value || value.length > 80 || CONTROL.test(value)) return { error: `${where}: a runtime value is 1–80 printable characters` };
+      if (!value || value.length > 80 || INVISIBLE.test(value)) return { error: `${where}: a runtime value is 1–80 printable characters (no control or invisible characters)` };
       if (Object.hasOwn(out.runtimes, key)) return { error: `${where}: runtime \`${key}\` appears twice` };
       out.runtimes[key] = value;
       continue;
@@ -245,8 +270,8 @@ export function readVersionsFile(text, { today = todayAnywhere() } = {}) {
     const ecosystem = colon < 0 ? "" : key.slice(0, colon);
     const name = colon < 0 ? "" : key.slice(colon + 1);
     if (!VERSION_ECOSYSTEMS.includes(ecosystem)) return { error: `${where}: unknown ecosystem ${JSON.stringify(ecosystem)} (allowed: ${VERSION_ECOSYSTEMS.join(", ")})` };
-    if (!PACKAGE_NAME.test(name)) return { error: `${where}: package name ${JSON.stringify(name.slice(0, 80))} is not a registry name` };
     if ((ecosystem === "maven" || ecosystem === "gmaven") && !/^[^:]+:[^:]+$/.test(name)) return { error: `${where}: a Maven package is written group:artifact` };
+    if (!plainPackageName(ecosystem, name)) return { error: `${where}: package name ${JSON.stringify(name.slice(0, 80))} is not a registry name (no empty, "." or ".." path segment)` };
     if (value !== "verify" && !VERSION_SHAPE.test(value)) return { error: `${where}: ${JSON.stringify(value.slice(0, 40))} is not a version (write the version as the registry shows it, or \`verify\`)` };
     if (seenPackages.has(key)) return { error: `${where}: package \`${key}\` appears twice` };
     seenPackages.add(key);

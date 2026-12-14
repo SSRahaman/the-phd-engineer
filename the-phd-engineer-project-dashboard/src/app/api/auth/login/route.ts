@@ -5,7 +5,7 @@ import { clientIp, fromOurPages, jsonWithCookies, knownBrowser, knownBrowserCook
 import { providerConfigured } from "@/lib/auth/providers";
 import { signedInFrom, startSession } from "@/lib/auth/sessions";
 import { SIGN_IN_MESSAGE, signInWithPassword } from "@/lib/auth/signIn";
-import { findUserByEmail, normalizeEmail, publicUser } from "@/lib/auth/users";
+import { findUserByEmail, normalizeEmail, publicUser, userIdFor } from "@/lib/auth/users";
 
 /**
  * Email + password.
@@ -19,17 +19,17 @@ import { findUserByEmail, normalizeEmail, publicUser } from "@/lib/auth/users";
  * >>> The trade-off of that last ceiling: a stranger who knows the email can use it up on purpose
  * and make password sign-in wait for the window to end. So it does not apply to a browser that
  * has signed in to the account before (lib/auth/http.ts `knownBrowser`) — that browser has a
- * bucket of its own, 8 per window. Nor does it apply on a network where the person is signed in
- * right now (lib/auth/sessions.ts `signedInFrom`: their home or office, also for browsers that
- * signed in before the marker existed) — there the 8 per email+address is the bucket. During such
- * an attack the owner's usual browsers and networks, their open sessions and Google/GitHub sign-in
- * keep working; only a browser without the marker, on a network without a session, has to wait.
+ * bucket of its own, 8 per window. Nor does it apply on a network where the person signed in and
+ * is still signed in (lib/auth/sessions.ts `signedInFrom`: their home or office, also for browsers
+ * that signed in before the marker existed) — there the 8 per email+address is the bucket. During
+ * such an attack the owner's usual browsers and networks, their open sessions and Google/GitHub
+ * sign-in keep working; only a browser without the marker, on a network without a session, waits.
  * Each such bucket is small and the attacker cannot make one, so guesses stay bounded:
  * 30 + 8 per marker browser or signed-in network, per window.
  * >>> RULE: that pause is SOFT and VISIBLE. The refusal says what still works (a browser used
- * before, a network where the person is signed in, Google/GitHub when set up) and how long to
- * wait, and the first refusal of each window writes "sign-in paused for <email>" to the audit
- * trail, so the owner sees it in Access → Activity.
+ * before, a network where the person signed in and is still signed in, Google/GitHub when set up)
+ * and how long to wait, and the first refusal of each window writes "sign-in paused for <email>"
+ * to the audit trail, so the owner sees it in Access → Activity.
  * The message is the same whether or not the email has an account — the ceiling counts any email.
  * The ceiling itself stays: without it, guesses from many addresses would have no bound at all.
  * >>> Per-address keys count an IPv6 caller by its /64 (`throttleAddress`).
@@ -44,7 +44,7 @@ function pausedMessage(minutes: number): string {
   const providers = [providerConfigured("google") && "Google", providerConfigured("github") && "GitHub"].filter(Boolean).join(" or ");
   return "Password sign-in to this account is paused because of too many wrong passwords from other places. "
     + "You can still sign in from a browser you have used for this account before, "
-    + `from a network where you are signed in on another device${providers ? `, or with ${providers}` : ""}`
+    + `from a network where you signed in on another device that is still signed in${providers ? `, or with ${providers}` : ""}`
     // " — " is where the sign-in page cuts the server's words and adds its own "Try again in N min, at HH:MM."
     + ` — or wait and try again in ${minutes} min`;
 }
@@ -70,8 +70,16 @@ export async function POST(req: Request) {
   ]);
   // Only once the account-wide ceiling refused (rare: an attack is on) is the person's own network
   // looked up. A refusal gave back what it took, so this asks the two per-address limits afresh.
-  const user = !hold.granted && hold.refusedBy === accountKey && email !== "?" ? await findUserByEmail(email).catch(() => null) : null;
-  if (user && (await signedInFrom(user.id, clientIp(req)).catch(() => false))) {
+  // >>> RULE: the SAME lookups whether or not the email has an account — the user by email, and the
+  // sessions of the id that email has (`userIdFor`, which exists for every email). A refused
+  // request costs nothing, so any difference in work could be timed as often as one likes, and
+  // would tell who has an account. From an address where nobody signed in, both queries come back
+  // empty for every email (sessions.ts `signedInFrom`).
+  const paused = !hold.granted && hold.refusedBy === accountKey && email !== "?";
+  const [user, familiar] = paused
+    ? await Promise.all([findUserByEmail(email).catch(() => null), signedInFrom(userIdFor(email), clientIp(req)).catch(() => false)])
+    : [null, false];
+  if (user && familiar) {
     hold = await reserveAttempts(WINDOW, [[`login-ip:${ip}`, 40], [`login:${email}|${ip}`, 8]]);
   }
   if (!hold.granted) {

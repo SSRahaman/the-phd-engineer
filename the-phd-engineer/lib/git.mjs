@@ -27,7 +27,8 @@
  * `remote.<name>.uploadpack` (on a local `fetch`), `core.gitProxy` / an `ext::` URL (on `fetch`).
  * So every call here:
  *   · passes `SAFE_CONFIG` on the command line (it overrides every config file): no fsmonitor, hooks
- *     looked up in the null device, no signature checks, `ext::` never, `file://` only as asked;
+ *     looked up in the null device, no signature checks, `ext::` never, `file://` only as asked, and
+ *     no automatic gc / maintenance (a fetch starts it, and gc runs `gc.recentObjectsHook`);
  *   · runs with GIT_PROXY_COMMAND set (empty unless the person set one), which makes git ignore
  *     `core.gitProxy` from config;
  * and `repoState` first reads which of those settings come from the REPOSITORY's own config
@@ -37,10 +38,11 @@
  * FIRST value git reads wins, so `-c` cannot override it). The person's own filters (global /
  * system, e.g. git-lfs) keep working. `git status` does not descend into submodules
  * (`--ignore-submodules=dirty`), whose config was not checked, and `fetch` does not recurse into
- * them. A repository config that sets its own ssh command, credential helper, proxy command or
- * alternate-refs command — or an HTTP proxy or TLS trust setting, which would let someone else read
- * the credential YOUR helper sends to the real host — is not fetched for at all (`fetchError` says
- * why): those settings have legitimate uses, but phd cannot tell a planted one from yours.
+ * them. A repository config that sets its own ssh command, credential helper, proxy command,
+ * alternate-refs command or gc hook — or an HTTP proxy or TLS trust setting, which would let someone
+ * else read the credential YOUR helper sends to the real host, or an HTTP cookie file, which a fetch
+ * with `http.saveCookies` overwrites — is not fetched for at all (`fetchError` says why): those
+ * settings have legitimate uses, but phd cannot tell a planted one from yours.
  * >>> FAIL CLOSED: when the repository's config cannot be read for that check (git fails or times
  * out, an option it does not know, a config too large to read back), nothing that config could
  * make run is run: `status` is skipped and `fetch` is refused. The check uses only `--local` /
@@ -56,7 +58,12 @@ import { describeRemote, sanitizeRemote } from "./remoteUrl.mjs";
 const MAX_CHANGED = 200;   // the server's cap (src/lib/deviceData.ts); the total goes in changedCount
 const MAX_LOG = 40;
 const MAX_REPOS = 40;
-const FORMAT = "%H%x1f%h%x1f%s%x1f%an%x1f%cI";
+// NUL between the fields, and (with `log -z`) after each commit: git cannot put a NUL in a subject or
+// a name, so a planted \x1f or newline in a commit message cannot shift the fields that follow it
+const FORMAT = "%H%x00%h%x00%s%x00%an%x00%cI";
+const FIELDS = 5;
+const HEX = /^[0-9a-f]{4,64}$/;
+const ISO_DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)$/;
 
 const NULL_DEVICE = process.platform === "win32" ? "NUL" : "/dev/null";
 /** On every call, before the subcommand. Command-line config wins over every config file. */
@@ -68,6 +75,10 @@ export const SAFE_CONFIG = [
   "-c", "protocol.ext.allow=never",
   "-c", "log.showSignature=false",
   "-c", "fetch.recurseSubmodules=false",
+  // >>> no automatic housekeeping: `fetch` would start `gc --auto` / `maintenance run --auto`, and
+  // gc runs a repository's own `gc.recentObjectsHook` through the shell (git 2.42+)
+  "-c", "gc.auto=0",
+  "-c", "maintenance.auto=false",
 ];
 
 export const gitEnv = () => ({
@@ -92,12 +103,23 @@ function git(cwd, args, { timeoutMs = 15_000, raw = false, guard = [], emptyOn =
   });
 }
 
-// >>> a commit message is written by whoever made the commit: no terminal escape or bidi control from it is printed by `phd git` or shown on the dashboard
-const toCommit = (line) => {
-  if (!line) return null;
-  const [hash, short, subject, author, date] = line.split("\x1f");
-  return hash ? { hash, short, subject: printable(subject), author: printable(author), date: date ?? "" } : null;
-};
+/**
+ * `git log -z --format=FORMAT` → [{ hash, short, subject, author, date }].
+ * >>> a commit message and its author name are written by whoever made the commit: no terminal
+ * escape or bidi control from them is printed by `phd git` or shown on the dashboard (`printable`),
+ * the hashes must be hex and the date an ISO date (else ""), and parsing stops at the first record
+ * that does not look like one — a field is never shown in another field's place.
+ */
+export function parseLog(out) {
+  const f = String(out ?? "").split("\0");
+  const commits = [];
+  for (let i = 0; i + FIELDS <= f.length; i += FIELDS) {
+    const [hash, short, subject, author, date] = f.slice(i, i + FIELDS);
+    if (!HEX.test(hash) || !HEX.test(short)) break;
+    commits.push({ hash, short, subject: printable(subject), author: printable(author), date: ISO_DATE.test(date) ? date : "" });
+  }
+  return commits;
+}
 
 /**
  * The repository root containing `dir`, or null.
@@ -118,11 +140,18 @@ export async function repoRoot(dir) {
  * Repository config keys that run a program, whatever command reads them — or that would show the
  * person's credential (sent by their own helper for the real host) to someone else on `fetch`.
  */
-const GUARDED = /^(filter\..+\.(clean|smudge|process)|remote\..+\.(uploadpack|receivepack|proxy)|core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper|http\.(.+\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve))$/i;
-/** Read only by `fetch`, and legitimate in a repository's own config — so a fetch is refused, not altered. */
-const NO_FETCH = /^(core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper|remote\..+\.proxy|http\.(.+\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve))$/i;
+const GUARDED = /^(filter\..+\.(clean|smudge|process)|remote\..+\.(uploadpack|receivepack|proxy)|core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper|http\.(.+\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve|cookiefile|savecookies)|(gc|pack)\.(.+\.)?recentobjectshook)$/i;
+/**
+ * Read only by `fetch` (or by the housekeeping a fetch could start), and legitimate in a repository's
+ * own config — so a fetch is refused, not altered. >>> `http.cookieFile` + `http.saveCookies` make
+ * the fetch WRITE a cookie jar over any file the person can write (and `-c http.saveCookies=false`
+ * cannot undo it: a URL-specific `http.<url>.saveCookies` wins over the plain key).
+ * `gc.recentObjectsHook` (`pack.` on git 2.41) is a shell command; SAFE_CONFIG already keeps gc from
+ * running, and a fetch is refused as well, so no later change there can bring it back.
+ */
+const NO_FETCH = /^(core\.(sshcommand|gitproxy|alternaterefscommand)|credential\..*helper|remote\..+\.proxy|http\.(.+\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve|cookiefile|savecookies)|(gc|pack)\.(.+\.)?recentobjectshook)$/i;
 /** The same keys for `git config --get-regexp` (it lower-cases section and key), plus the switch that turns on `config.worktree`. */
-const GUARD_RE = "^(filter\\..*\\.(clean|smudge|process)|remote\\..*\\.(uploadpack|receivepack|proxy)|core\\.(sshcommand|gitproxy|alternaterefscommand)|credential\\..*helper|http\\.(.*\\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve)|extensions\\.worktreeconfig)$";
+const GUARD_RE = "^(filter\\..*\\.(clean|smudge|process)|remote\\..*\\.(uploadpack|receivepack|proxy)|core\\.(sshcommand|gitproxy|alternaterefscommand)|credential\\..*helper|http\\.(.*\\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve|cookiefile|savecookies)|(gc|pack)\\.(.*\\.)?recentobjectshook|extensions\\.worktreeconfig)$";
 const SAFE_NAME = /^[A-Za-z0-9._-]{1,100}$/;
 
 /**
@@ -137,7 +166,15 @@ export async function repoGuard(root) {
   // or system file; exit 1 is "no such key". Anything else — null — is a failure, and fails closed.
   const read = (scope) => git(root, ["config", scope, "--includes", "-z", "--get-regexp", GUARD_RE], { raw: true, emptyOn: [1] });
   const local = await read("--local");
-  const worktree = local !== null && /(^|\0)extensions\.worktreeconfig(\n|\0|$)/i.test(local) ? await read("--worktree") : "";
+  // >>> git reads `config.worktree` only when extensions.worktreeConfig is TRUE in the repository's
+  // own config file — not through an include, and not when it is false. Ask git for that value the
+  // way git reads it (`--local` without `--includes`, as a boolean): `--worktree` fails (exit 128)
+  // in a repository with a linked worktree whose extension is false, and that is not "unreadable".
+  let worktree = "";
+  if (local !== null && /(^|\0)extensions\.worktreeconfig(\n|\0|$)/i.test(local)) {
+    const on = await git(root, ["config", "--local", "--bool", "--get", "extensions.worktreeConfig"], { emptyOn: [1] });
+    worktree = on === null ? null : on === "true" ? await read("--worktree") : "";
+  }
   if (local === null || worktree === null) return { args: [], fetchArgs: [], ok: false, noFetch: [], unread: true };
   const args = [], fetchArgs = [], noFetch = new Set();
   let ok = true;
@@ -216,7 +253,7 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
   if (fetch) {
     if (!remote.name) fetchError = "no remote to fetch from";
     else if (guard.unread) fetchError = "not fetched: phd could not read this repository's own .git/config to check what it would run (git failed or timed out, or the file is too large), and it does not fetch without that check. Run git fetch yourself, then phd git";
-    else if (guard.noFetch.length) fetchError = `not fetched: this repository's own .git/config sets ${guard.noFetch.join(", ")}, which runs a program or changes who the connection is made to, and phd does not let a repository's config do that. Run git fetch yourself, then phd git`;
+    else if (guard.noFetch.length) fetchError = `not fetched: this repository's own .git/config sets ${guard.noFetch.join(", ")}, which runs a program, writes a file or changes who the connection is made to, and phd does not let a repository's config do that. Run git fetch yourself, then phd git`;
     else if ((await git(root, ["fetch", "--quiet", "--prune", "--no-recurse-submodules", ...guard.fetchArgs, remote.name], { timeoutMs: 60_000, guard: guard.args })) === null) fetchError = `git fetch ${remote.name} failed (no network, or it needs a credential)`;
     else fetchedNow = true;
   }
@@ -230,7 +267,7 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
 
   // raw: a leading space is part of the two-column status. Not run when a repository setting could not be neutralised, or not checked.
   const all = guard.ok ? parsePorcelainZ(await git(root, ["status", "--porcelain=v1", "-z", "--ignore-submodules=dirty"], { raw: true, guard: guard.args })) : [];
-  const log = ((await git(root, ["log", "--no-show-signature", "-n", String(MAX_LOG), `--format=${FORMAT}`], { guard: guard.args })) ?? "").split("\n").map(toCommit).filter(Boolean);
+  const log = parseLog(await git(root, ["log", "--no-show-signature", "-z", "-n", String(MAX_LOG), `--format=${FORMAT}`], { raw: true, guard: guard.args }));
 
   let fetchedAt = null;
   if (fetchedNow) fetchedAt = new Date().toISOString();

@@ -18,7 +18,10 @@ import { listUsers } from "@/lib/auth/users";
  * Access pages, so without a bound one member could make any number of them and the workspace
  * would pay for reading them on every view. A person who scripts against the API needs a handful.
  * The hour's slot is RESERVED before the key is written, so a parallel burst cannot pass it (and
- * can pass the 100 by at most that burst); a refused or failed request gives it back.
+ * can pass the 100 by at most that burst); a missing name, a permission the person does not hold
+ * or an error gives it back.
+ * >>> RULE: the 409 at 100 KEEPS its slot. It reads all the person's keys to count them, so if it
+ * gave the slot back, someone at the cap could ask again and again, each time for those reads.
  */
 const WINDOW = 60 * 60;
 const NEW_PER_HOUR = 20;
@@ -46,7 +49,7 @@ export async function POST(req: Request) {
   const p = await person(req);
   if (p instanceof Response) return p;
   const hold = await reserveAttempts(WINDOW, [[`apikey:${p.userId ?? "local"}`, NEW_PER_HOUR]]);
-  if (!hold.granted) return tooMany(WINDOW, "You have created too many API tokens in the last hour");
+  if (!hold.granted) return tooMany(WINDOW, "You have tried to create too many API tokens in the last hour");
   try {
     const body = await readJson<{ name?: unknown; scope?: unknown; expiresInDays?: unknown }>(req);
     const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -56,7 +59,6 @@ export async function POST(req: Request) {
     const scopes = capScopes([scope], p.scopes);
     if (!scopes.includes(scope)) { await hold.release(); return fail(`you cannot create a token with the "${scope}" permission`, 403); }
     if ((await usableApiKeys(p.userId)) >= MAX_KEYS) {
-      await hold.release();
       return fail(`You already have ${MAX_KEYS} API tokens. Revoke the ones you no longer use, then create this one.`, 409);
     }
     const days = Number(body.expiresInDays);

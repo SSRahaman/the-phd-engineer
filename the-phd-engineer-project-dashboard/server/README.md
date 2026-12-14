@@ -15,10 +15,12 @@ The Dockerfile copies this folder into the run stage. `next dev` and the tests d
 | Situation | What the guard does |
 |---|---|
 | Declared `Content-Length` over the path's limit | Answers 413 with `Connection: close` at once. Next never sees the request. With `Expect: 100-continue`, the client is never told to send. |
-| Counted body bytes pass the path's limit (chunked or not) | No more bytes reach Next. Answers 413 if no answer has started, otherwise drops the connection. |
-| `src/proxy.ts` refuses a request whose body has fully arrived (401, 403, 413, a redirect) | Nothing more. The answer goes out as usual and the connection stays open for the client's next request. |
+| Counted body bytes pass the path's limit (chunked or not) | No more bytes reach Next. Answers 413 with `Connection: close` if no answer has started, otherwise drops the connection. |
+| `src/proxy.ts` refuses a request whose body has fully arrived (401, 403, a redirect) | Nothing more. The answer goes out as usual and the connection stays open for the client's next request. |
 | `src/proxy.ts` refuses a request whose upload is unfinished | The proxy calls `refused()`. The guard ends the body where Next sees it, so Next sends the proxy's answer at once, with `Connection: close`. |
-| Any answer that goes out while its upload is unfinished | The answer says `Connection: close`. The guard ends its side of the connection at once (the client reads the answer and stops sending), and destroys the socket 500 ms later (`LINGER_MS`). Whatever Next held for the request is let go at that point. |
+| Any answer that goes out while its upload is unfinished | The answer says `Connection: close`, even when the route set its own `Connection: keep-alive` (as `/api/live` does). The guard ends its side of the connection at once (the client reads the answer and stops sending), and destroys the socket 500 ms later (`LINGER_MS`). Whatever Next held for the request is let go at that point. |
+
+Every 413 a client gets from the production server comes from the guard (the first two rows) and says `Connection: close`, even when the whole body was sent. The guard counts the bytes before the proxy does, with the same limits, so its 413 always goes out first; the proxy's own 413 is seen only where the guard is not loaded (`next dev`, the tests).
 
 The limits are those of `maxBodyFor()` in `src/lib/auth/policy.ts`: 64 KB for public paths and pages, 8 MB for signed-in JSON routes, 32 MB for the four upload paths. An `OPTIONS` request gets 64 KB on every path: a CORS preflight carries no data, and the MCP endpoint's preflight is let in without a credential.
 
@@ -27,12 +29,12 @@ Measured on a real `next build` standalone server: 10 anonymous 8 MB uploads tha
 **Rules**
 
 - The guard never closes a connection after an answer that told the client to keep it open. A client, or Cloud Run's front end, that reused it would see its next request fail. So an answer that goes out before its upload is in always says `Connection: close`.
-- The limits table must equal `maxBodyFor()` in `src/lib/auth/policy.ts`. Change both together. `test/secLimits2.test.ts` compares them rule by rule: `policy.ts` exports its public paths and upload paths, and a rule added on one side only fails the test.
+- The limits table must equal `maxBodyFor()` in `src/lib/auth/policy.ts`. Change both together. `test/secLimits2.test.ts` compares them rule by rule, for every HTTP method Node accepts: `policy.ts` exports its public paths and upload paths, and a rule added on one side only fails the test.
 - A body is ended early only when the proxy says so (`refused()`), never because of a count. A body cut short and then handed to a route would be saved truncated. An over-limit body gets a 413 and its connection is closed; the count itself never ends it.
 - `refused()` acts only on the request whose call into the app is running (AsyncLocalStorage). No request can end another request's body.
 - Only servers created with their request listener passed to `createServer()` are guarded, which is how Next's start-server creates its server (both `node server.js` and `next start`). A warning is logged otherwise. Check this when upgrading Next. Next's opt-in Switchyard server (`next start --experimental-new-server`, `__NEXT_EXPERIMENTAL_SWITCHYARD=1`) is not covered; do not turn it on in production.
 
-**Tests**: `test/secLimits2.test.ts` drives a real `http.Server` whose listener handles a body exactly as Next's server does: Next's own tee, the real proxy through Next's adapter, and `finalize()` before the answer. Besides the attacks above, it checks that a refused request whose body has arrived keeps its keep-alive connection (100 requests through Node's keep-alive agent, and raw pipelined requests), and that every answer the guard closes after says `Connection: close`.
+**Tests**: `test/secLimits2.test.ts` drives a real `http.Server` whose listener handles a body exactly as Next's server does: Next's own tee, the real proxy through Next's adapter, and `finalize()` before the answer. Besides the attacks above, it checks that a refused request whose body has arrived keeps its keep-alive connection (100 requests through Node's keep-alive agent, and raw pipelined requests), and that every answer the guard closes after says `Connection: close`, including one whose route set its own `Connection: keep-alive`. It also checks that the Dockerfile and `npm start` both load the guard.
 
 ## Running it without Docker
 
@@ -46,13 +48,13 @@ Any public server must load the guard; without it, signed-out clients can make t
   cd .next/standalone && node --require ./server/bodyGuard.cjs server.js
   ```
 
-- `next start`, from the dashboard folder:
+- `next start`, from the dashboard folder. `npm start` runs exactly this (the `start` script in `package.json`), with the port from `PORT` (4319 if unset):
 
   ```
   node --require ./server/bodyGuard.cjs node_modules/next/dist/bin/next start -H 0.0.0.0 -p 4319
   ```
 
-  Plain `next start` (and an `npm start` that runs only that) does not load the guard.
+  Plain `next start` (or `npx next start`) does not load the guard. Next prints a warning that `next start` does not suit an `output: "standalone"` build; it still serves the app, guarded.
 
 To check that a running server has the guard, send a request that declares a large body and sends none. With the guard it gets a 413 at once; without it, it waits:
 
@@ -66,4 +68,5 @@ The answer is `{"error":"body too large — nothing was saved (100 MB, limit 64 
 
 - An upload that pauses below its path's limit is held until Node's request timeout (5 minutes). On public paths and pages that is at most 64 KB per connection. Signed-in uploads to the upload paths can hold up to 32 MB each while in flight; that is legitimate use, and only for signed-in callers.
 - After a refusal, the guard waits one turn of the event loop before ending the body, so a body that arrived whole is not mistaken for an unfinished one. A body that arrives a moment later than that is treated as unfinished: the answer says `Connection: close`, and the client opens a new connection for its next request.
+- A route can answer before Node has read the end of a chunked body (the final `0` chunk), even when that end is already on its way. The guard cannot tell this apart from an unfinished upload, so the answer says `Connection: close` and the client opens a new connection. A `Content-Length` body is counted to its declared length, so that case keeps its connection.
 

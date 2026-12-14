@@ -17,13 +17,16 @@
       Next never sees the request.
    2. Body bytes are counted as Node's HTTP parser hands them over. Past the path's limit no more
       reach Next: the client gets a 413 and the connection is closed.
-   3. When src/proxy.ts answers a request itself (401, 403, 413, a redirect), it calls `refused()`
+      So every 413 the server sends comes from 1 or 2 and says `Connection: close`, even for a body
+      that was sent whole: the guard counts before the proxy, with the same limits.
+   3. When src/proxy.ts answers a request itself (401, 403, a redirect), it calls `refused()`
       here. No route will read that body. If the body is already in, nothing more is done and the
       connection stays open for the client's next request. If it is not, the guard ends it where
       Next sees it: Next stops waiting and sends the proxy's answer at once.
-   4. A response that goes out while its upload is still unfinished says `Connection: close`. The
-      guard then ends its side of the connection at once and drops it LINGER_MS later. Everything
-      Next held for that request is let go at the drop.
+   4. A response that goes out while its upload is still unfinished says `Connection: close`, even
+      if its route set `Connection: keep-alive` itself (/api/live does). The guard then ends its
+      side of the connection at once and drops it LINGER_MS later. Everything Next held for that
+      request is let go at the drop.
 
   >>> RULE: the guard never closes a connection after an answer that told the client to keep it
   open. A client (or Cloud Run's front end) that reuses it would see its next request fail.
@@ -138,6 +141,25 @@ function closeAfterAnswer(ctl) {
 }
 
 /**
+ * `headers` (writeHead's object, flat [name, value, ...] list, or list of pairs) with every
+ * Connection value set to "close". The same object back when it has none.
+ * >>> WHY replaced and not removed: a Connection header the app set itself (/api/live says
+ * keep-alive) wins over shouldKeepAlive in Node, so it must go. But Node sends NO Connection header
+ * at all once one was removed (res.removeHeader sets _removedConnection), and an HTTP/1.1 client
+ * reads no header as keep-alive. "close" both says it and makes Node close after the answer.
+ */
+function withConnectionClose(headers) {
+  const isConnection = (name) => typeof name === "string" && name.toLowerCase() === "connection";
+  if (!headers || typeof headers !== "object") return headers;
+  if (Array.isArray(headers)) {
+    if (Array.isArray(headers[0])) return headers.some(([k]) => isConnection(k)) ? headers.map(([k, v]) => [k, isConnection(k) ? "close" : v]) : headers;
+    return headers.some((v, i) => i % 2 === 0 && isConnection(v)) ? headers.map((v, i) => (i % 2 === 1 && isConnection(headers[i - 1]) ? "close" : v)) : headers;
+  }
+  if (!Object.keys(headers).some(isConnection)) return headers;
+  return Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, isConnection(k) ? "close" : v]));
+}
+
+/**
  * Count this request's body, and close the connection if its answer goes out before the body is in.
  *
  * >>> HOW the count works: Node's HTTP parser feeds a request body into its IncomingMessage with
@@ -153,7 +175,11 @@ function watch(req, res, max) {
   const ctl = { req, res, socket: req.socket, forward: req.push, seen: 0, over: false, ended: false, closing: false, closeTimer: null, releasing: false };
   // An HTTP/1.1 request without Content-Length or Transfer-Encoding has no body at all.
   const hasBody = req.headers["transfer-encoding"] !== undefined || Number(req.headers["content-length"]) > 0;
-  const unfinished = () => ctl.ended || (hasBody && !req.complete);
+  // >>> A Content-Length body whose last byte has been counted is in, even before the parser sets
+  // req.complete: an answer can go out in between (promises and 'data' listeners run after the
+  // parser's body callback, before its message-complete one). A chunked body has no such count.
+  const lengthIn = () => req.headers["transfer-encoding"] === undefined && ctl.seen >= Number(req.headers["content-length"]);
+  const unfinished = () => ctl.ended || (hasBody && !req.complete && !lengthIn());
   function countedPush(chunk, encoding) {
     if (chunk === null) {
       // The parser's own end of the body. Not passed on for an over-limit body (see the RESTRICTION above).
@@ -177,9 +203,15 @@ function watch(req, res, max) {
   });
   // >>> Every response's headers pass through writeHead (Node's _implicitHeader calls it too), so
   // this is the last moment to say `Connection: close` for a connection that will be closed.
+  // A Connection header the app set (with setHeader, or in writeHead's own headers) becomes "close" too.
   const writeHead = res.writeHead;
   res.writeHead = function guardedWriteHead(...args) {
-    if (unfinished()) closeAfterAnswer(ctl);
+    if (unfinished() && !res.headersSent) {
+      closeAfterAnswer(ctl);
+      if (res.hasHeader("connection")) res.setHeader("connection", "close");
+      const at = args.findIndex((a) => a !== null && typeof a === "object");
+      if (at !== -1) args[at] = withConnectionClose(args[at]);
+    }
     return writeHead.apply(this, args);
   };
   res.once("finish", () => { if (unfinished()) closeSoon(ctl); });

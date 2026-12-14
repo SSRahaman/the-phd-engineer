@@ -71,7 +71,7 @@ async function main() {
     phd index [--app <frappe app>]    send the code index (+ Rust / Frappe facets)
     phd git [--fetch]                 send the git state (never fetches unless --fetch)
     phd sync [--all] [--session <id>] upload Claude Code transcripts + the .claude files report
-    phd pull [<session id>] [--list] [--force]
+    phd pull [<session id>] [--list [--all]] [--force]
                                       continue a session from another machine here (then: claude --resume <id>);
                                       the paths inside the transcript stay that machine's   (alias: phd resume)
 

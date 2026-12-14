@@ -48,6 +48,8 @@ export default async function DevicesPage() {
           {devices.map((d) => (
             <DeviceRow key={d.id} device={{
               id: d.id, name: d.name, hostname: d.hostname, platform: d.platform, agentVersion: d.agentVersion, lastSeenAt: d.lastSeenAt,
+              // whose it is: DeviceRow offers Rename / Remove only to its owner or a workspace owner (canManage.ts)
+              userId: d.userId,
               sessions: count.get(d.id) ?? 0,
               folders: Object.entries(d.paths)
                 .filter(([projectId]) => nameOf.has(projectId))

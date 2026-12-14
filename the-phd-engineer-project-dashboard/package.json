@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p ${PORT:-4319}",
     "build": "next build",
-    "start": "next start -H 0.0.0.0 -p ${PORT:-4319}",
+    "start": "node --require ./server/bodyGuard.cjs node_modules/next/dist/bin/next start -H 0.0.0.0 -p ${PORT:-4319}",
     "lint": "eslint",
     "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/*.test.ts",
     "emulators": "npx --yes firebase-tools emulators:start --only firestore --project demo-phd",

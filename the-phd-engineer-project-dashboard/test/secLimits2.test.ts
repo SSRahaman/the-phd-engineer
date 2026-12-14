@@ -6,7 +6,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -216,7 +216,11 @@ test("guard: its limit table equals policy.ts maxBodyFor() for every kind of pat
   const rules = policy.PUBLIC_PATH_RULES;
   for (const p of rules.exact) paths.push(p, `${p}x`);
   for (const p of rules.prefixes) paths.push(p, `${p}x`, `${p}x/y`, p.slice(0, -1));
-  for (const method of [undefined, "POST", "PUT", "OPTIONS", "options"]) {
+  // Every method Node's parser accepts (req.method is always one of them), as sent and in lower case:
+  // a rule keyed on any method, added on one side only, fails here.
+  const methods = [undefined, ...http.METHODS, ...http.METHODS.map((m) => m.toLowerCase())];
+  assert.ok(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].every((m) => methods.includes(m)));
+  for (const method of methods) {
     for (const p of paths) assert.equal(guard.maxBodyFor(p, method), policy.maxBodyFor(p, method), `${method} ${p}`);
   }
   assert.deepEqual(guard.UPLOAD_PATHS.map((re) => re.source), [...policy.UPLOAD_PATH_PATTERNS]);
@@ -530,6 +534,82 @@ test("guard: an answer that goes out before its upload is in says Connection: cl
   }
 });
 
+test("guard: a route's own `Connection: keep-alive` (as /api/live sets) still says close when its upload is unfinished", async () => {
+  // >>> In Node a Connection header the app sets wins over shouldKeepAlive: without the guard's
+  // rewrite the answer said keep-alive and the guard then closed the connection.
+  const styles: Record<string, (res: ServerResponse) => void> = {
+    "set-header": (res) => { res.setHeader("connection", "keep-alive"); res.setHeader("content-type", "text/plain"); res.end("live"); },
+    "head-object": (res) => { res.writeHead(200, { "content-type": "text/plain", Connection: "keep-alive" }); res.end("live"); },
+    "head-flat": (res) => { res.writeHead(200, "OK", ["content-type", "text/plain", "connection", "keep-alive"]); res.end("live"); },
+    "head-pairs": (res) => { res.writeHead(200, [["content-type", "text/plain"], ["connection", "keep-alive"]] as never); res.end("live"); },
+    "mixed": (res) => { res.setHeader("Connection", "keep-alive"); res.writeHead(200, { connection: "keep-alive", "content-type": "text/plain" }); res.end("live"); },
+  };
+  const server = http.createServer((req, res) => styles[req.url!.slice(1)](res));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  try {
+    for (const style of Object.keys(styles)) {
+      // A GET whose body is unfinished: the answer must say close, once, and the connection then closes.
+      const c = await rawConnection(port);
+      c.socket.write(`GET /${style} HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n01234`);
+      assert.ok(await waitFor(() => c.data.includes("live"), 2000), `${style}: no answer`);
+      const said = (responses(c.data)[0].head.match(/^connection: [^\r\n]*/gim) ?? []).map((h) => h.toLowerCase());
+      assert.deepEqual(said, ["connection: close"], `${style}: the answer said ${said.join(", ") || "no Connection header"}, and the guard closes this connection`);
+      assert.ok(await waitFor(() => c.closed, guard.LINGER_MS + 1000), `${style}: the connection of an unfinished upload stayed open`);
+
+      // The same route asked without a body keeps its keep-alive connection, and the next request on it is answered.
+      const k = await rawConnection(port);
+      k.socket.write(`GET /${style} HTTP/1.1\r\nHost: x\r\n\r\n`);
+      assert.ok(await waitFor(() => k.data.includes("live"), 2000), `${style}: no answer without a body`);
+      assert.match(responses(k.data)[0].head, /^connection: keep-alive\r?$/im, style);
+      k.socket.write(`GET /${style} HTTP/1.1\r\nHost: x\r\n\r\n`);
+      assert.ok(await waitFor(() => responses(k.data).length === 2, 2000), `${style}: the kept connection did not answer its next request`);
+      assert.equal(k.closed, false, style);
+      k.socket.destroy();
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test("guard: an answer sent as the last byte of a Content-Length body is counted keeps its keep-alive connection", async () => {
+  // The route answers from its first 'data' event: inside the parser's body callback, before the
+  // parser sets req.complete. All declared bytes are in, so this is no unfinished upload.
+  const server = http.createServer((req, res) => {
+    if (req.method === "GET") { res.end("next"); return; }
+    req.once("data", () => res.end("early"));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  const said = (head: string) => (head.match(/^connection: [^\r\n]*/gim) ?? []).map((h) => h.toLowerCase()).join(", ");
+  try {
+    // The whole body in one write, with the next request behind it.
+    const c = await rawConnection(port);
+    c.socket.write("POST /api/live HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n0123456789GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert.ok(await waitFor(() => responses(c.data).length === 2, 2000), `the request behind it was not answered: ${JSON.stringify(c.data)}`);
+    assert.equal(said(responses(c.data)[0].head), "connection: keep-alive");
+    await sleep(guard.LINGER_MS + 200);
+    assert.equal(c.closed, false, "a connection whose body had arrived was closed");
+    c.socket.destroy();
+
+    // Still unfinished: a Content-Length body short of its length, or a chunked body without its last chunk, says close and is closed.
+    for (const [label, request] of [
+      ["Content-Length, 10 of 100 bytes", "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n0123456789"],
+      ["chunked, no last chunk", "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\na\r\n0123456789\r\n"],
+    ]) {
+      const u = await rawConnection(port);
+      u.socket.write(request);
+      assert.ok(await waitFor(() => u.data.includes("early"), 2000), `${label}: no answer`);
+      assert.equal(said(responses(u.data)[0].head), "connection: close", label);
+      assert.ok(await waitFor(() => u.closed, guard.LINGER_MS + 1000), `${label}: stayed open`);
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});
+
 test("guard: a refusal ends only its own request's body — a signed-in upload running beside it arrives whole", async () => {
   const s = await listen(http.createServer);
   try {
@@ -558,6 +638,15 @@ test("Dockerfile: the run stage copies server/ and starts Node with the guard lo
   assert.match(run, /CMD \["node", "--require", "\.\/server\/bodyGuard\.cjs", "server\.js"\]/);
   const ignored = readFileSync(new URL("../.dockerignore", import.meta.url), "utf8").split("\n").map((l) => l.trim());
   assert.ok(!ignored.some((l) => l === "server" || l === "server/" || l.startsWith("server/") || l === "*.cjs"), ".dockerignore drops the guard");
+});
+
+test("package.json: `npm start` loads the guard before Next too — a server run without Docker is guarded", () => {
+  // >>> WHY: plain `next start` serves the app without the guard, so signed-out clients could make it
+  // hold up to 32 MiB per connection (server/README.md, "Running it without Docker").
+  const { scripts } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { scripts: Record<string, string> };
+  assert.match(scripts.start, /^node --require \.\/server\/bodyGuard\.cjs node_modules\/next\/dist\/bin\/next start(\s|$)/);
+  // The script runs Next's own CLI file, as installed.
+  assert.ok(existsSync(new URL("../node_modules/next/dist/bin/next", import.meta.url)), "node_modules/next/dist/bin/next is missing");
 });
 
 /* ── next.config: no CSP under /api/ ── */

@@ -26,7 +26,8 @@ export async function uploadImage(file: File, target: UploadTarget = {}): Promis
     });
     const data = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
     if (res.ok && data?.url) return { url: data.url };
-    return { error: data?.error ? `The image was not uploaded: ${data.error}.` : "The image was not uploaded. Check the connection and try again." };
+    // >>> WHY the trim: the server's reason may already be a full sentence (the SVG limit is one); it ends with one period, not two.
+    return { error: data?.error ? `The image was not uploaded: ${data.error.replace(/\.\s*$/, "")}.` : "The image was not uploaded. Check the connection and try again." };
   } catch {
     return { error: "The image was not uploaded. Check the connection and try again." };
   }

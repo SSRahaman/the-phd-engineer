@@ -35,7 +35,7 @@ const EXPIRY = [
  * dialog's state while the dialog is open and nowhere else; closing the dialog drops it.
  */
 export function TokensTab({ canAdmin }: { canAdmin: boolean }) {
-  const { data, error, loaded, reload } = useAccessList<{ tokens: AccessToken[] }>("/api/access/tokens");
+  const { data, error, loaded, reload } = useAccessList<{ tokens: AccessToken[]; complete?: boolean }>("/api/access/tokens");
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState("");
   const tokens = (data?.tokens ?? []).filter((t) => t.kind === "api" || t.kind === "legacy");
@@ -73,6 +73,8 @@ export function TokensTab({ canAdmin }: { canAdmin: boolean }) {
             </li>
           ))}
         </ul>
+        {/* the server stops reading past its listing bound (lib/auth/tokens.ts) and says so */}
+        {data?.complete === false && <p className="muted">Not every token is listed: there are more than 50,000, and the list stops there.</p>}
       </Section>
       <NewToken open={creating} canAdmin={canAdmin} onClose={() => setCreating(false)} onCreated={reload} />
     </>

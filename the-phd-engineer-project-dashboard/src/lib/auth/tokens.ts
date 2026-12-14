@@ -223,11 +223,21 @@ export async function listTokens(filter: { userId?: string | null; all?: boolean
   return (await listLiveTokens(filter)).tokens;
 }
 
-/** How many API keys `userId` holds that still work (not revoked, not expired) — what the per-person key limit counts. */
-export async function usableApiKeys(userId: string | null): Promise<number> {
-  const { rows } = await liveTokens([["userId", "==", userId], ["kind", "==", "api"]]);
+/** How many tokens of `kind` `userId` holds that still work (not revoked, not expired). */
+async function usableTokens(userId: string | null, kind: TokenKind): Promise<number> {
+  const { rows } = await liveTokens([["userId", "==", userId], ["kind", "==", kind]]);
   const now = new Date().toISOString();
   return rows.filter((t) => tokenUsable(t, now)).length;
+}
+
+/** How many API keys `userId` holds that still work — what the per-person key limit counts. */
+export async function usableApiKeys(userId: string | null): Promise<number> {
+  return usableTokens(userId, "api");
+}
+
+/** How many device tokens (`phd login`) `userId` holds that still work — what the per-person device limit counts. */
+export async function usableDeviceTokens(userId: string | null): Promise<number> {
+  return usableTokens(userId, "device");
 }
 
 export interface PublicToken {

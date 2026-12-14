@@ -1,6 +1,6 @@
 import { BodyError, readText } from "@/lib/api";
 import { countAttempt, retryAfter } from "@/lib/auth/audit";
-import { clientIp } from "@/lib/auth/http";
+import { clientIp, throttleAddress } from "@/lib/auth/http";
 import { oauthJson, preflight } from "@/lib/auth/oauthHttp";
 import { registerClient } from "@/lib/auth/oauthServer";
 import { MAX_PUBLIC_BODY } from "@/lib/auth/policy";
@@ -16,7 +16,8 @@ export const OPTIONS = preflight;
 
 export async function POST(req: Request) {
   const ip = clientIp(req);
-  const key = `dcr:${ip ?? "?"}`;
+  // per address; an IPv6 caller per /64, so rotating through its own network gets no fresh allowance
+  const key = `dcr:${throttleAddress(ip)}`;
   // Counted first, then compared: the increment is atomic, so a parallel burst cannot all pass a read-only check.
   if ((await countAttempt(key, WINDOW)) > 30) return oauthJson({ error: "slow_down", error_description: "too many registrations from this address" }, 429, { "retry-after": String(retryAfter(WINDOW)) });
   // Counted as read, with or without a Content-Length: client metadata is a few KB, and this endpoint is open to anyone.

@@ -365,6 +365,12 @@ export async function describeDeviceRequest(userCode: string): Promise<DeviceReq
   return r ? { userCode: r.userCode, clientName: r.clientName, scope: parseScope(r.scope), createdAt: r.createdAt, ip: r.ip } : null;
 }
 
+/**
+ * Record the person's answer to a pending code. false = no such (live, pending) code.
+ * >>> RULE: every approval becomes a device token that lives a year. The caller bounds approvals
+ * per person (api/access/device/decision: 20 an hour, 100 working device tokens); any other
+ * caller must do the same.
+ */
 export async function decideDevice(userCode: string, who: Principal, approve: boolean, name?: unknown): Promise<boolean> {
   const r = await pendingByUserCode(userCode);
   if (!r) return false;

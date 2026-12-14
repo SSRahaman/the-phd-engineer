@@ -106,22 +106,41 @@ export async function listSessions(userId: string, limit = SESSION_LIST_MAX): Pr
   return rows.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
 }
 
+/** `signedInFrom` reads a network's sessions in pages of this many, and at most this many pages per field. */
+const FROM_PAGE = 50;
+const FROM_MAX_PAGES = 10;
+
 /**
- * Is `userId` still signed in (a live session) from the network `ip` belongs to?
+ * Did `userId` sign in from the network `ip` belongs to, in a session that is still live?
  * >>> WHY: the password ceiling per ACCOUNT can be held down by a stranger from a few addresses.
- * A network where the person is signed in right now is theirs (home, office) — the login route
- * gives it its own small bucket instead, like a browser that carries the known-browser marker.
- * It also covers browsers from before that marker existed: every session records its address.
+ * A network where the person signed in and is still signed in is theirs (home, office) — the
+ * login route gives it its own small bucket instead, like a browser that carries the
+ * known-browser marker. It also covers browsers from before that marker existed: every session
+ * records its address.
+ * >>> It is the network the session SIGNED IN from (`net`, `ip` are written once, at sign-in):
+ * a laptop that signed in at home and is now used at the office does not make the office count.
+ * The paused message says "a network where you signed in", not "where you are now".
  * >>> Equality filters only (no composite index): by `net` first, then by the exact `ip` for
- * sessions made before `net` was recorded. A few rows each; any live one is enough.
+ * sessions made before `net` was recorded. Rows come back in document-id order (the hash of the
+ * cookie), not by expiry, so expired rows the TTL sweep has not removed yet can come first:
+ * it pages on (`afterId`) until it finds a live one or the rows end, up to 500 per field.
+ * >>> RULE: an address with no session costs the same one empty query per field, whoever the
+ * user is — the login route relies on that to look the same for every email (see its RULE).
  */
 export async function signedInFrom(userId: string, ip: string | null): Promise<boolean> {
   if (!ip) return false;
   const docs = await getDocStore();
   const now = new Date().toISOString();
   for (const [field, value] of [["net", throttleAddress(ip)], ["ip", ip]] as const) {
-    const rows = await docs.query<SessionDoc>(SESSIONS, { where: [["userId", "==", userId], [field, "==", value]], limit: 10 });
-    if (rows.some((s) => s.expiresAt > now)) return true;
+    let afterId: string | undefined;
+    for (let page = 0; page < FROM_MAX_PAGES; page++) {
+      const rows = await docs.query<SessionDoc>(SESSIONS, {
+        where: [["userId", "==", userId], [field, "==", value]], limit: FROM_PAGE, ...(afterId === undefined ? {} : { afterId }),
+      });
+      if (rows.some((s) => s.expiresAt > now)) return true;
+      if (rows.length < FROM_PAGE) break;
+      afterId = rows[rows.length - 1].id;
+    }
   }
   return false;
 }

@@ -199,7 +199,8 @@ function checkSkill({ root, family, name, registry, today = todayAnywhere() }) {
   const refs = existsSync(refDir) ? readdirSync(refDir, { withFileTypes: true }) : [];
   for (const e of refs) if (!(e.isFile() && e.name.endsWith(".md"))) p(`references/${e.name} is not a .md file (only references/*.md are served)`);
   const files = refs.filter((e) => e.isFile() && e.name.endsWith(".md")).map((e) => e.name);
-  const linked = new Set([...skill.matchAll(/references\/([A-Za-z0-9._-]+\.md)/g)].map((m) => m[1]));
+  // this skill's own `references/x.md` (or `./references/x.md`); `programming/react/references/x.md` is another skill's file
+  const linked = new Set([...skill.matchAll(/(?<![\w./-])(?:\.\/)?references\/([A-Za-z0-9._-]+\.md)/g)].map((m) => m[1]));
   for (const l of linked) if (!files.includes(l)) p(`SKILL.md links references/${l}, which does not exist`);
   for (const f of files) if (!linked.has(f)) p(`references/${f} is not linked from SKILL.md`);
   if (!files.includes("versions.md")) p("has no references/versions.md");
@@ -331,7 +332,7 @@ test("checker: each format rule fires", () => {
   const cases = [
     ["short description", edit(g, "SKILL.md", /description: >-[\s\S]*?\n---/, "description: Write idiomatic Go.\n---"), /the description is 19 characters/],
     ["angle bracket in description", edit(g, "SKILL.md", "for this test fixture", "for <this> test fixture"), /angle bracket/],
-    ["description without the label or an alias", edit(g, "SKILL.md", /Write idiomatic Go for this test fixture/, "Write idiomatic code for this test fixture"), /name neither the registry label "Go"/],
+    ["description without the label or an alias", edit(g, "SKILL.md", /\bGo\b/g, "code"), /name neither the registry label "Go"/],
     ["name differs from the folder", edit(g, "SKILL.md", "name: go", "name: golang"), /name "golang" does not match the folder "go"/],
     ["extra front matter key", edit(g, "SKILL.md", "name: go\n", "name: go\nlicense: MIT\n"), /front matter has license/],
     ["broken front matter", edit(g, "SKILL.md", "name: go\n", "name go\n"), /SKILL.md front matter: line 2/],
@@ -342,6 +343,7 @@ test("checker: each format rule fires", () => {
     ["no rules section", edit(g, "SKILL.md", "## The rules that matter most", "## Advice"), /no rules section/],
     ["a reference that is not linked", { ...g, "references/extra.md": g["references/idioms.md"] }, /references\/extra\.md is not linked from SKILL\.md/],
     ["a link to a missing reference", edit(g, "SKILL.md", "## Scope note", "See references/missing.md.\n\n## Scope note"), /links references\/missing\.md, which does not exist/],
+    ["a ./ link to a missing reference", edit(g, "SKILL.md", "## Scope note", "See [this](./references/gone.md).\n\n## Scope note"), /links references\/gone\.md, which does not exist/],
     ["no versions.md", { ...g, "references/versions.md": null }, /has no references\/versions\.md/],
     ["a non-markdown reference", { ...g, "references/data.json": "{}" }, /references\/data\.json is not a \.md file/],
     ["reference without a title", edit(g, "references/idioms.md", "# Go idioms\n", ""), /references\/idioms\.md: must start with a `# ` title/],
@@ -369,6 +371,11 @@ test("checker: each format rule fires", () => {
     const got = problemsOf(fixture("go", files), "go");
     assert.ok(got.some((x) => want.test(x)), `${label}: expected ${want}, got:\n  - ${got.join("\n  - ") || "(no problems)"}`);
   }
+});
+
+test("checker: another skill's reference file named in SKILL.md is not this skill's link", () => {
+  const files = edit(goodSkill("go"), "SKILL.md", "## Scope note", "Ownership: `programming/ownership-borrowing-rust-lang/references/lifetimes.md` and ../python/references/typing.md.\n\n## Scope note");
+  assert.deepEqual(problemsOf(fixture("go", files), "go"), []);
 });
 
 test("checker: links inside a skill folder, and a linked skill folder, are refused", () => {
