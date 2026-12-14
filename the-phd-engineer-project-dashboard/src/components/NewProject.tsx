@@ -2,8 +2,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { Dropdown } from "./Dropdown";
 import { FRAMEWORKS } from "@/lib/frameworks";
+import { Dropdown } from "./Dropdown";
+import { Dialog } from "./ui/Dialog";
+import { Field } from "./ui/Field";
 
 /*
   New project — a name and what it is built on. That is all the server needs.
@@ -13,14 +15,24 @@ import { FRAMEWORKS } from "@/lib/frameworks";
   (`phd link`, run in the folder) — the step shown right after creating. So a project can be
   created from a phone and linked later.
   >>> RULE: Frappe is the FRAMEWORK; ERPNext is a product built on it — never one choice.
+  >>> The form opens in a Dialog from one button, so the same control works in a page header and
+  in an empty state, and the list below it is not pushed down by a form nobody asked for.
 */
+const BUILT_ON = [{ value: "", label: "Not set" }, ...FRAMEWORKS];
+
 export function NewProject() {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [framework, setFramework] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  function close() {
+    if (busy) return;
+    setOpen(false); setName(""); setFramework(""); setRepoUrl(""); setError("");
+  }
 
   async function create() {
     if (!name.trim() || busy) return;
@@ -28,33 +40,41 @@ export function NewProject() {
     const res = await fetch("/api/projects", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ name: name.trim(), framework: framework || undefined, repoUrl: repoUrl.trim() || undefined }),
-    });
-    setBusy(false);
-    if (!res.ok) { setError((await res.json().catch(() => ({}))).error || "Could not create the project."); return; }
+    }).catch(() => null);
+    if (!res?.ok) {
+      setBusy(false);
+      const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+      setError(why || (res ? "The project was not created. Try again." : "The server could not be reached. Check the connection and try again."));
+      return;
+    }
     const project = (await res.json()) as { id: string };
+    // Stays "busy" until the project page replaces this one, so a second press cannot create a twin.
     router.push(`/projects/${project.id}?new=1`);
     router.refresh();
   }
 
   return (
-    <form className="card form-card" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-      <label className="field">
-        <span className="field-label">Name</span>
-        <input className="input" placeholder="Checkout service" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} autoComplete="off" />
-      </label>
-      <label className="field">
-        <span className="field-label">Built on</span>
-        <Dropdown value={framework} onChange={setFramework} options={[{ value: "", label: "Not set" }, ...FRAMEWORKS]} />
-      </label>
-      <label className="field">
-        <span className="field-label">Repository <span className="muted">(optional)</span></span>
-        <input className="input" placeholder="https://github.com/you/checkout" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} autoComplete="off" inputMode="url" />
-        <span className="field-hint">A folder opened in Claude Code is matched to this project by its git remote.</span>
-      </label>
-      {error && <p className="field-error" role="alert">{error}</p>}
-      <button className="btn btn-accent" type="submit" disabled={busy || !name.trim()} style={{ justifySelf: "start" }}>
-        <Plus size={15} /> {busy ? "Adding…" : "Add project"}
-      </button>
-    </form>
+    <>
+      <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}><Plus size={14} aria-hidden /> New project</button>
+      <Dialog open={open} onClose={close} title="New project"
+        footer={<>
+          <button type="submit" form="new-project" className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? "Creating" : "Create project"}</button>
+          <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
+        </>}>
+        <form id="new-project" className="stack" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+          <Field label="Name" error={error || undefined}>
+            <input className="input" data-autofocus placeholder="Checkout service" value={name} maxLength={120} autoComplete="off"
+              onChange={(e) => { setName(e.target.value); setError(""); }} />
+          </Field>
+          <Field label="Built on">
+            <Dropdown value={framework} onChange={setFramework} options={BUILT_ON} />
+          </Field>
+          <Field label="Repository (optional)" hint="A folder opened in Claude Code is matched to this project by its git remote.">
+            <input className="input" placeholder="https://github.com/you/checkout" value={repoUrl} autoComplete="off" inputMode="url" autoCapitalize="none"
+              onChange={(e) => setRepoUrl(e.target.value)} />
+          </Field>
+        </form>
+      </Dialog>
+    </>
   );
 }

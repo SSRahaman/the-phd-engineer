@@ -23,3 +23,45 @@ export function humanBytes(bytes: number): string {
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
   return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${u[i]}`;
 }
+
+/** A calendar date the way the UI writes it: "13 Dec 2026". */
+export function fmtDate(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** Date and time, for a tooltip behind a relative time: "13 Dec 2026, 14:05". */
+export function fmtDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return `${fmtDate(iso)}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * "4 min ago" — THE relative-time formatter (the `RelativeTime` component is its only renderer).
+ * Past a month it stops being relative and becomes the date, because "47 days ago" makes the
+ * reader do the arithmetic the date already did.
+ *
+ * >>> A time slightly in the FUTURE reads "just now": the clock of the device that wrote it and
+ * the clock of the device reading it are never exactly the same, and "in 3 seconds" is noise.
+ */
+export function fmtRelative(iso: string, now: number = Date.now()): string {
+  const t = new Date(iso).getTime();
+  if (isNaN(t)) return iso;
+  const s = Math.round((now - t) / 1000);
+  if (s < 45) return "just now";
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return h === 1 ? "1 hour ago" : `${h} hours ago`;
+  const days = Math.round(h / 24);
+  if (days === 1) return "yesterday";
+  if (days < 30) return `${days} days ago`;
+  return fmtDate(iso);
+}
+
+/** "1 card" / "3 cards" — a count with its noun, so a number never stands alone. */
+export function plural(n: number, one: string, many: string = `${one}s`): string {
+  return `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+}

@@ -1,42 +1,48 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { getStore } from "@/lib/store";
-import { BoardView } from "@/components/BoardView";
-import { benchRoot } from "@/lib/projectPaths";
+import { getBoardView } from "@/lib/boardWork";
+import { isOpen } from "@/lib/boardLanes";
+import { plural } from "@/lib/fmt";
+import { BoardView } from "@/components/board/BoardView";
+import { PageHeader } from "@/components/ui/PageHeader";
 
 export const dynamic = "force-dynamic";
 
-export default async function BoardPage({ params }: { params: Promise<{ id: string }> }) {
+type Props = { params: Promise<{ id: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const board = await (await getStore()).getBoard((await params).id);
+  return { title: board?.title ?? "Board" };
+}
+
+export default async function BoardPage({ params }: Props) {
   const { id } = await params;
   const store = await getStore();
-  const board = await store.getBoard(id);
+  const board = await getBoardView(store, id);
   if (!board) notFound();
 
   /*
-    >>> Back goes to the PROJECT you came from, not the boards list. A board is opened from its
-    project ("Board" button), so a back arrow to /boards dumped you out of the project entirely and
-    you had to navigate back in — the reported frustration. When the board belongs to a project we
-    return there (named, so it's obvious where back goes) and offer "All boards" as the secondary.
+    >>> Back goes to the PROJECT the board belongs to, not to the boards list: a board is opened
+    from its project, and a back link to /boards dropped you out of the project altogether. The
+    link names where it goes. A board with no project goes back to Boards.
   */
   const project = board.projectId ? await store.getProject(board.projectId) : null;
-  const backHref = project ? `/projects/${project.id}` : "/boards";
-  const backLabel = project ? project.name : "Boards";
+  const open = board.cards.filter((c) => isOpen(board.columns, c.columnId)).length;
 
   return (
-    <div>
-      <header style={{ display: "flex", alignItems: "center", gap: ".75rem", marginBottom: "1.25rem", flexWrap: "wrap" }}>
-        <Link href={backHref} className="btn btn-ghost" title={`Back to ${backLabel}`} style={{ gap: ".4rem" }}>
-          <ArrowLeft size={16} /> <span style={{ fontSize: ".82rem", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{backLabel}</span>
-        </Link>
-        <h1 style={{ fontSize: "1.4rem", fontWeight: 700 }}>{board.title}</h1>
-        {project && <Link href="/boards" className="muted" style={{ fontSize: ".76rem", marginLeft: "auto" }}>All boards →</Link>}
-      </header>
-      <BoardView initial={{
-        id: board.id, title: board.title, projectId: board.projectId,
-        columns: board.columns.map((c) => ({ id: c.id, title: c.title, color: c.color, kind: c.kind })),
-        cards: board.cards.map((c) => ({ id: c.id, ref: c.ref, columnId: c.columnId, appRef: c.appRef, title: c.title, body: c.body, tags: c.tags, priority: c.priority, moveCount: c.moveCount, createdAt: c.createdAt, updatedAt: c.updatedAt })),
-      }} projectName={project?.name ?? null} isBench={!!(project && benchRoot(project))} />
+    // The page fills the viewport and the lanes scroll inside it, so lane titles stay on screen.
+    <div className="page page-wide page-fill">
+      <PageHeader
+        title={board.title}
+        back={project ? { href: `/projects/${project.id}`, label: project.name } : { href: "/boards", label: "Boards" }}
+        meta={<span>{plural(board.cards.length, "card")}, {open} open</span>}
+      />
+      {/* >>> A bench (Frappe) project holds many apps behind one board, so its cards can name their app. */}
+      <BoardView
+        initial={{ id: board.id, projectId: board.projectId, title: board.title, createdAt: board.createdAt, updatedAt: board.updatedAt, columns: board.columns, cards: board.cards }}
+        isBench={project?.framework === "frappe"}
+      />
     </div>
   );
 }

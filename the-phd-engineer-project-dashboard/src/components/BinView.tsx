@@ -1,108 +1,110 @@
 "use client";
-import { useEffect, useState } from "react";
-import { Trash2, RotateCcw, KanbanSquare, FileText, NotebookPen, ClipboardList, ListTodo, Map as MapIcon, Loader2, Columns3, FolderGit2, Paperclip, HardDrive, Link2 } from "lucide-react";
-import { toast } from "./Toaster";
+import { useCallback, useRef, useState } from "react";
+import type { TrashEntry } from "@/lib/store/types";
+import { useLive } from "@/lib/useLive";
+import { plural } from "@/lib/fmt";
+import { actorName } from "./board/model";
 import { ConfirmButton } from "./ConfirmButton";
-import { fmtTs } from "@/lib/fmt";
+import { toast } from "./Toaster";
+import { Badge } from "./ui/Badge";
+import { EmptyState } from "./ui/EmptyState";
+import { PageHeader } from "./ui/PageHeader";
+import { RelativeTime } from "./ui/RelativeTime";
 
 /*
-  The BIN — everything deleted, restorable.
+  The Bin — everything deleted, restorable.
 
-  >>> RESTORE puts it back EXACTLY where it was: deleting snapshots the entity's raw rows, so
-  restoring re-inserts them with their original ids — same lane and position, same parent, same
-  project, and its whole history comes back with it. Purging is the only permanent step.
+  >>> RESTORE puts a thing back EXACTLY where it was: deleting snapshots its rows, so restoring
+  re-inserts them with their original ids — same lane and position, same project, and its whole
+  history comes back with it. "Delete forever" and "Empty bin" are the only permanent steps, and
+  both are two-step.
+
+  >>> Live: another device (or Claude) deleting or restoring something re-reads the list.
 */
 
-interface Entry {
-  id: string; kind: string; entityId: string; projectId: string | null;
-  label: string; origin: string | null; deletedBy: string; deletedAt: string;
-}
+type Entry = Omit<TrashEntry, "kind"> & { kind: string };
 
-// A kind not listed here (an entry binned by a feature that has since been removed) still shows,
-// with the generic bin icon — it must stay visible so it can be deleted for good.
-const ICON: Record<string, typeof Trash2> = {
-  card: KanbanSquare, board: KanbanSquare, column: Columns3, project: FolderGit2,
-  doc: FileText, note: NotebookPen, sop: ClipboardList,
-  item: ListTodo, roadmap: MapIcon, asset: Paperclip, drive: HardDrive, connection: Link2,
+// A kind not listed here (binned by a feature that has since been removed) still shows, under its
+// stored name — it must stay visible so it can be deleted for good.
+const KIND: Record<string, string> = {
+  card: "Card", board: "Board", column: "Lane", project: "Project", doc: "Doc", note: "Note", sop: "SOP step",
+  item: "Item", roadmap: "Roadmap item", asset: "Asset", drive: "Drive file", connection: "Connection",
 };
 
-export function BinView() {
-  const [entries, setEntries] = useState<Entry[] | null>(null);
+export function BinView({ initial }: { initial: Entry[] }) {
+  const [entries, setEntries] = useState<Entry[]>(initial);
   const [busy, setBusy] = useState<string | null>(null);
+  const seq = useRef(0);
 
-  const load = () => fetch("/api/trash").then((r) => r.json()).then(setEntries).catch(() => setEntries([]));
-  useEffect(() => { load(); }, []);
+  const load = useCallback(async () => {
+    const mine = ++seq.current;
+    const res = await fetch("/api/trash", { cache: "no-store" }).catch(() => null);
+    if (!res?.ok || mine !== seq.current) return;
+    setEntries((await res.json()) as Entry[]);
+  }, []);
+  useLive({ areas: ["trash"] }, () => void load());
+
+  const drop = (id: string) => setEntries((list) => list.filter((e) => e.id !== id));
 
   async function restore(e: Entry) {
     setBusy(e.id);
-    const res = await fetch(`/api/trash/${e.id}`, { method: "POST" });
+    const res = await fetch(`/api/trash/${e.id}`, { method: "POST" }).catch(() => null);
     setBusy(null);
-    if (res.ok) { setEntries((p) => (p ?? []).filter((x) => x.id !== e.id)); toast(`Restored “${e.label}” to where it was.`, "success"); return; }
-    // The server knows WHY (its parent is gone, its place is taken) — say that, not "could not".
-    const why = await res.json().catch(() => null);
-    toast(why?.error || "Could not restore that.", "error");
+    if (res?.ok) { drop(e.id); toast(`${e.label} was restored to where it was.`, "success"); return; }
+    // The server knows WHY (its board is gone, its place is taken) — say that.
+    const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+    toast(why || "It was not restored. Check the connection and try again.", "error");
   }
   async function purge(e: Entry) {
-    const res = await fetch(`/api/trash/${e.id}`, { method: "DELETE" });
-    if (res.ok) { setEntries((p) => (p ?? []).filter((x) => x.id !== e.id)); toast("Permanently deleted.", "success"); }
-    else toast("Could not delete it.", "error");
+    setBusy(e.id);
+    const res = await fetch(`/api/trash/${e.id}`, { method: "DELETE" }).catch(() => null);
+    setBusy(null);
+    if (res?.ok) { drop(e.id); toast(`${e.label} was deleted for good.`, "success"); }
+    else toast("It was not deleted. Check the connection and try again.", "error");
   }
   async function empty() {
-    const res = await fetch("/api/trash", { method: "DELETE" });
-    if (res.ok) { setEntries([]); toast("Bin emptied.", "success"); }
-    else toast("Could not empty the bin.", "error");
+    const res = await fetch("/api/trash", { method: "DELETE" }).catch(() => null);
+    if (res?.ok) { setEntries([]); toast("The Bin was emptied.", "success"); }
+    else toast("The Bin was not emptied. Check the connection and try again.", "error");
   }
 
   return (
-    <div>
-      <header style={{ marginBottom: "1.25rem", display: "flex", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap" }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h1 style={{ fontSize: "1.5rem", fontWeight: 700 }}>Bin</h1>
-          <p className="muted" style={{ fontSize: ".85rem" }}>
-            Everything you delete lands here. <strong>Restore</strong> puts it back exactly where it was — same board and lane, same project, with its history.
-          </p>
-        </div>
-        {!!entries?.length && (
-          <ConfirmButton className="btn btn-ghost" style={{ color: "var(--danger)" }}
-            question="Permanently delete everything in the bin? This can't be undone." confirmLabel="Empty bin" onConfirm={empty}>
-            <Trash2 size={15} /> Empty bin
+    <div className="page">
+      <PageHeader
+        title="Bin"
+        meta={entries.length > 0 ? `${plural(entries.length, "item")}. Restoring puts an item back where it was.` : undefined}
+        actions={entries.length > 0 && (
+          <ConfirmButton className="btn btn-danger" question="Delete everything in the Bin for good?" confirmLabel="Empty bin" onConfirm={() => void empty()}>
+            Empty bin
           </ConfirmButton>
         )}
-      </header>
-
-      {!entries ? <p className="muted" style={{ fontSize: ".85rem" }}>Loading…</p>
-        : entries.length === 0 ? (
-          <div className="card" style={{ padding: "2rem", textAlign: "center" }}>
-            <Trash2 size={28} color="var(--muted)" />
-            <p className="muted" style={{ marginTop: ".5rem" }}>The bin is empty — nothing deleted.</p>
-          </div>
-        ) : (
-          <div style={{ display: "grid", gap: ".5rem" }}>
-            {entries.map((e) => {
-              const Icon = ICON[e.kind] ?? Trash2;
-              return (
-                <div key={e.id} className="card" style={{ padding: ".7rem .85rem", display: "flex", alignItems: "center", gap: ".7rem", flexWrap: "wrap" }}>
-                  <Icon size={16} className="muted" style={{ flexShrink: 0 }} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: ".88rem", fontWeight: 550, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.label}</div>
-                    <div className="muted" style={{ fontSize: ".72rem", display: "flex", gap: ".4rem", flexWrap: "wrap", alignItems: "center" }}>
-                      <span className="chip" style={{ fontSize: ".62rem" }}>{e.kind}</span>
-                      {e.origin && <span>from {e.origin}</span>}
-                      <span>· deleted {fmtTs(e.deletedAt)}</span>
-                    </div>
-                  </div>
-                  <button className="btn" style={{ padding: ".25rem .6rem", fontSize: ".78rem" }} disabled={busy === e.id} onClick={() => restore(e)}>
-                    {busy === e.id ? <Loader2 size={14} className="spin" /> : <RotateCcw size={14} />} Restore
-                  </button>
-                  <ConfirmButton className="btn btn-ghost" style={{ padding: ".25rem .5rem", fontSize: ".78rem", color: "var(--danger)" }}
-                    question="Delete permanently? This can't be undone." confirmLabel="Delete forever" onConfirm={() => purge(e)}>
-                    <Trash2 size={13} />
-                  </ConfirmButton>
-                </div>
-              );
-            })}
-          </div>
-        )}
+      />
+      {entries.length === 0 ? (
+        <div className="panel"><EmptyState title="The Bin is empty." body="Deleted cards, projects and files are kept here until you delete them for good." /></div>
+      ) : (
+        <ul className="list card">
+          {entries.map((e) => (
+            <li key={e.id} className="row">
+              <span className="row-main">
+                <span className="row-title">{e.label}</span>
+                <span className="row-meta">
+                  <Badge>{KIND[e.kind] ?? e.kind}</Badge>
+                  {e.origin && <span>{e.origin}</span>}
+                  <span>Deleted by {actorName(e.deletedBy)}</span>
+                  <RelativeTime iso={e.deletedAt} />
+                </span>
+              </span>
+              <span className="row-end">
+                <button type="button" className="btn btn-sm" disabled={busy === e.id} onClick={() => void restore(e)}>Restore</button>
+                <ConfirmButton className="btn btn-sm btn-ghost btn-danger" question="Delete for good?" confirmLabel="Delete forever" disabled={busy === e.id}
+                  onConfirm={() => void purge(e)} aria-label={`Delete ${e.label} forever`}>
+                  Delete forever
+                </ConfirmButton>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

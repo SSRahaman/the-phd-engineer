@@ -18,10 +18,11 @@ import type { Option } from "./Dropdown";
 
 export function MultiSelect({
   values, options, onChange, placeholder = "Select…", ariaLabel, width, size = "md",
-  searchThreshold = 8, noun = "selected",
+  searchThreshold = 8, noun = "selected", id,
+  "aria-labelledby": labelledBy, "aria-describedby": describedBy,
 }: {
   values: string[];
-  options: Option[];
+  options: readonly Option[];
   onChange: (v: string[]) => void;
   placeholder?: string;
   ariaLabel?: string;
@@ -31,12 +32,16 @@ export function MultiSelect({
   searchThreshold?: number;
   /** Word used in the "3 selected" summary. */
   noun?: string;
+  id?: string;
+  "aria-labelledby"?: string;
+  "aria-describedby"?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [q, setQ] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const valueId = id ? `${id}-value` : undefined;
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -45,12 +50,12 @@ export function MultiSelect({
 
   useEffect(() => {
     if (!open) return;
+    // Focus the search as soon as it opens — twenty apps is a lot to scroll past.
+    searchRef.current?.focus();
     const onDoc = (e: MouseEvent) => { if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
-  // Focus the search as soon as it opens — twenty apps is a lot to scroll past.
-  useEffect(() => { if (open) searchRef.current?.focus(); }, [open]);
 
   const toggle = (v: string) => onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
 
@@ -67,8 +72,6 @@ export function MultiSelect({
     else if (e.key === "Tab") setOpen(false);
   }
 
-  const pad = size === "sm" ? ".3rem .5rem" : ".45rem .6rem";
-  const fs = size === "sm" ? ".78rem" : ".9rem";
   // One name reads better than "1 selected"; past three, the count is the readable form.
   const chosen = options.filter((o) => values.includes(o.value));
   const summary = chosen.length === 0 ? placeholder
@@ -78,39 +81,35 @@ export function MultiSelect({
   return (
     <div ref={rootRef} className="phd-select" style={{ width }}>
       <button
-        type="button" className="input phd-select-trigger" aria-haspopup="listbox" aria-expanded={open}
-        aria-label={ariaLabel} onClick={() => setOpen((o) => !o)} onKeyDown={onKey}
-        style={{ display: "flex", alignItems: "center", gap: ".4rem", padding: pad, fontSize: fs, textAlign: "left" }}
+        type="button" id={id} className={`input phd-select-trigger${size === "sm" ? " input-sm" : ""}`}
+        aria-haspopup="listbox" aria-expanded={open}
+        aria-label={labelledBy ? undefined : ariaLabel}
+        aria-labelledby={labelledBy && valueId ? `${labelledBy} ${valueId}` : labelledBy}
+        aria-describedby={describedBy}
+        onClick={() => setOpen((o) => !o)} onKeyDown={onKey}
       >
-        <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: chosen.length ? "var(--ink)" : "var(--muted)" }}>
-          {summary}
-        </span>
-        {chosen.length > 0 && (
-          <span className="chip" style={{ fontSize: ".64rem", flexShrink: 0, background: "color-mix(in srgb,var(--accent) 16%,transparent)", color: "var(--accent)", fontWeight: 600 }}>
-            {chosen.length}
-          </span>
-        )}
-        <ChevronDown size={15} className="muted" style={{ flexShrink: 0, transition: "transform .16s ease", transform: open ? "rotate(180deg)" : "none" }} />
+        <span id={valueId} className={`grow truncate${chosen.length ? "" : " muted"}`}>{summary}</span>
+        {chosen.length > 0 && <span className="count">{chosen.length}</span>}
+        <ChevronDown size={14} className="muted" aria-hidden />
       </button>
 
-      {/* overflow hidden so ONLY the list scrolls — .phd-menu scrolls by default, which would carry
-          the search box and the footer away with it. */}
+      {/* The popover is a column whose LIST scrolls — `.phd-menu` scrolls as a whole by default,
+          which would carry the search box and the footer away with it. */}
       {open && (
-        <div className="phd-menu phd-fade-in" style={{ padding: 0, maxHeight: 320, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <div className="phd-menu multi-menu">
           {options.length >= searchThreshold && (
-            <div style={{ display: "flex", alignItems: "center", gap: ".35rem", padding: ".4rem .55rem", borderBottom: "1px solid var(--line)" }}>
-              <Search size={13} className="muted" style={{ flexShrink: 0 }} />
+            <div className="input-icon multi-search">
+              <Search size={14} aria-hidden />
               <input
-                ref={searchRef} value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey}
-                placeholder="Search…"
-                style={{ flex: 1, minWidth: 0, border: 0, outline: "none", background: "transparent", color: "var(--ink)", fontSize: ".8rem" }}
+                ref={searchRef} className="input input-sm" value={q} aria-label="Search options"
+                onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} placeholder="Search"
               />
-              {q && <button type="button" onClick={() => setQ("")} style={{ border: 0, background: "transparent", cursor: "pointer", padding: 0, lineHeight: 1 }}><X size={12} className="muted" /></button>}
+              {q && <button type="button" className="icon-btn icon-btn-sm" aria-label="Clear search" onClick={() => setQ("")}><X size={14} /></button>}
             </div>
           )}
 
-          <ul role="listbox" aria-multiselectable tabIndex={-1} style={{ margin: 0, padding: 0, listStyle: "none", overflowY: "auto", flex: 1 }}>
-            {shown.length === 0 && <li className="muted" style={{ padding: ".5rem .6rem", fontSize: ".8rem" }}>Nothing matches that.</li>}
+          <ul role="listbox" aria-multiselectable tabIndex={-1} className="multi-list">
+            {shown.length === 0 && <li className="menu-label">Nothing matches.</li>}
             {shown.map((o, i) => {
               const sel = values.includes(o.value);
               return (
@@ -120,34 +119,23 @@ export function MultiSelect({
                   onMouseEnter={() => setActive(i)}
                   // mousedown, not click: the trigger's blur would close the menu first.
                   onMouseDown={(e) => { e.preventDefault(); toggle(o.value); }}
-                  style={{ fontSize: fs }}
                 >
-                  <span aria-hidden style={{
-                    width: 15, height: 15, borderRadius: 4, flexShrink: 0, display: "grid", placeItems: "center",
-                    border: `1.5px solid ${sel ? "var(--accent)" : "var(--line)"}`,
-                    background: sel ? "var(--accent)" : "transparent",
-                  }}>
-                    {sel && <Check size={11} style={{ color: "#fff" }} />}
-                  </span>
-                  <span style={{ flex: 1 }}>{o.label}</span>
+                  <span aria-hidden className="checkbox" data-checked={sel}>{sel && <Check size={11} />}</span>
+                  <span className="grow">{o.label}</span>
                 </li>
               );
             })}
           </ul>
 
           {options.length > 1 && (
-            <div style={{ display: "flex", gap: ".4rem", alignItems: "center", padding: ".35rem .55rem", borderTop: "1px solid var(--line)" }}>
-              <button type="button" className="btn btn-ghost" style={{ padding: ".15rem .4rem", fontSize: ".72rem" }}
-                onMouseDown={(e) => { e.preventDefault(); onChange(shown.map((o) => o.value)); }}>
+            <div className="multi-foot">
+              <button type="button" className="btn btn-ghost btn-sm" onMouseDown={(e) => { e.preventDefault(); onChange(shown.map((o) => o.value)); }}>
                 Select all{q ? " shown" : ""}
               </button>
               {values.length > 0 && (
-                <button type="button" className="btn btn-ghost" style={{ padding: ".15rem .4rem", fontSize: ".72rem" }}
-                  onMouseDown={(e) => { e.preventDefault(); onChange([]); }}>
-                  Clear
-                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onMouseDown={(e) => { e.preventDefault(); onChange([]); }}>Clear</button>
               )}
-              <span className="muted" style={{ fontSize: ".7rem", marginLeft: "auto" }}>{values.length} {noun}</span>
+              <span className="meta grow multi-count">{values.length} {noun}</span>
             </div>
           )}
         </div>

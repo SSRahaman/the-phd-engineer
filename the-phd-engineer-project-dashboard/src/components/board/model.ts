@@ -1,0 +1,93 @@
+import type { Board, BoardColumn, Card, CardKind } from "@/lib/store/types";
+
+/*
+  The board's data and the PURE operations on it — no React, no fetch — so filtering, ordering
+  and "where does a dropped card land" can be reasoned about (and tested) on their own.
+
+  >>> RULE: cards are the only unit of work. There is no second list mirrored onto the board; a
+  card says what it is with `kind` ("task" | "bug" | null).
+*/
+
+/** A board as `GET /api/boards/{id}` returns it. */
+export type BoardData = Board & { columns: BoardColumn[]; cards: Card[] };
+
+export type KindFilter = "all" | CardKind;
+
+/*
+  Filter value for "nobody filed this under an app yet" — how you FIND what was missed and fix it
+  in the card's drawer. It can never collide with a real app: app names are format-checked
+  `^[a-z][a-z0-9_]*$` on write, so they cannot start with a bracket.
+*/
+export const NO_APP = "(none)";
+
+export interface BoardFilter { kind: KindFilter; app: string; query: string }
+
+export const KIND_LABEL: Record<CardKind, string> = { task: "Task", bug: "Bug" };
+export const PRIORITY_LABEL: Record<string, string> = { high: "High", medium: "Medium", low: "Low" };
+
+export const inApp = (card: Card, app: string): boolean => !app || (app === NO_APP ? !card.appRef : card.appRef === app);
+
+/**
+ * Does the card pass the toolbar's filters? The search matches the title, tags, the app and the
+ * ref — so "card12", "#card12", "yoddha" or a word from the title all find it.
+ */
+export function cardMatches(card: Card, f: BoardFilter): boolean {
+  if (f.kind !== "all" && card.kind !== f.kind) return false;
+  if (!inApp(card, f.app)) return false;
+  const q = f.query.trim().toLowerCase().replace(/^#/, "");
+  if (!q) return true;
+  return card.title.toLowerCase().includes(q)
+    || card.tags.some((t) => t.toLowerCase().includes(q))
+    || (card.appRef ?? "").toLowerCase().includes(q)
+    || (card.ref ?? "").toLowerCase().includes(q)
+    || card.id.toLowerCase().startsWith(q);
+}
+
+/** Every card of a lane, in board order. */
+export function laneCards(board: BoardData, laneId: string): Card[] {
+  return board.cards.filter((c) => c.columnId === laneId).sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * Where a card dropped at `visibleIndex` among a lane's VISIBLE cards belongs among ALL of the
+ * lane's cards — the `toPosition` the API takes (an index that does not count the card itself).
+ *
+ * >>> WHY this exists: with a filter or a search on, the lane shows a subset. Sending the visible
+ * index would drop the card in the wrong place among the hidden ones. It lands just before the
+ * visible card it was dropped above; past the last visible card, just after that card.
+ */
+export function fullIndex(all: Card[], visible: Card[], visibleIndex: number, movingId: string): number {
+  const full = all.filter((c) => c.id !== movingId);
+  const shown = visible.filter((c) => c.id !== movingId);
+  if (shown.length === 0) return full.length;
+  if (visibleIndex >= shown.length) return full.findIndex((c) => c.id === shown[shown.length - 1].id) + 1;
+  return Math.max(0, full.findIndex((c) => c.id === shown[Math.max(0, visibleIndex)].id));
+}
+
+/** The board after moving one card — what the screen shows while the server catches up. */
+export function withCardMoved(board: BoardData, cardId: string, toLaneId: string, toPosition: number): BoardData {
+  const card = board.cards.find((c) => c.id === cardId);
+  if (!card) return board;
+  const target = laneCards(board, toLaneId).filter((c) => c.id !== cardId);
+  target.splice(Math.max(0, Math.min(toPosition, target.length)), 0, { ...card, columnId: toLaneId });
+  const placed = new Map(target.map((c, i) => [c.id, i]));
+  return {
+    ...board,
+    cards: board.cards.map((c) => (placed.has(c.id) ? { ...c, columnId: toLaneId, position: placed.get(c.id)! } : c)),
+  };
+}
+
+/** The lane a card goes back to for rework: where work happens — never UAT, never the last lane. */
+export function reworkLane(columns: BoardColumn[]): BoardColumn | null {
+  const last = columns.length > 1 ? columns[columns.length - 1] : null;
+  return columns.find((c) => /working|progress|doing/i.test(c.title) && c.kind !== "uat" && c.id !== last?.id)
+    ?? columns.find((c) => c.kind !== "uat" && c.id !== last?.id)
+    ?? columns[0]
+    ?? null;
+}
+
+/** True when rich text has nothing in it but markup. */
+export const isBlank = (html: string): boolean => !html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() && !/<img\b/i.test(html);
+
+/** Who did something, as the UI names them. */
+export const actorName = (by: string): string => (by === "you" ? "You" : /^(ai|claude)$/i.test(by) ? "Claude" : by);

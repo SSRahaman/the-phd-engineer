@@ -1,0 +1,28 @@
+/*
+  The board's calls to the card API. One helper so every call sends JSON the same way and no
+  caller has to remember that a failed fetch throws while a failed request does not.
+*/
+
+export interface Reply<T = unknown> { ok: boolean; status: number; data: T | null; error: string | null }
+
+export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<Reply<T>> {
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+    return { ok: res.ok, status: res.status, data: res.ok ? data : null, error: res.ok ? null : data?.error ?? null };
+  } catch {
+    return { ok: false, status: 0, data: null, error: null };
+  }
+}
+
+/** What to tell the person when a request did not go through: what happened, then what to do. */
+export function failure(what: string, reply: Reply): string {
+  if (reply.status === 0) return `${what} The server could not be reached. Check the connection and try again.`;
+  if (reply.status === 401 || reply.status === 403) return `${what} You do not have permission for this, or your sign-in has expired.`;
+  if (reply.status === 413) return `${what} It is too large to save. Shorten it or remove an image.`;
+  return `${what} Try again.`;
+}

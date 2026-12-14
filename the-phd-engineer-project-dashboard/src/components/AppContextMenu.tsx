@@ -1,62 +1,70 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  LayoutDashboard, KanbanSquare, FolderGit2, SquarePen, Zap, KeyRound, RefreshCw,
-} from "lucide-react";
 
 /*
-  Custom right-click menu whose options adapt to the module you're in (user
-  directive). Shift+right-click always yields the native browser menu (escape
-  hatch). Options are navigation-first so they work app-wide without per-page
-  wiring; the module-specific action leads the list.
+  Custom right-click menu: quick navigation from anywhere on a page.
+
+  >>> It steps aside wherever the browser's own menu is the useful one — on a link (open in a new
+  tab), in a field or an editor (paste, spellcheck), on an image, over selected text (copy) — and
+  on a long-press, which is how a phone selects text. Shift + right-click always gives the native
+  menu. Hijacking those would trade real features for a list of links.
 */
 
-type Opt = { label: string; icon: React.ComponentType<{ size?: number }>; href?: string; event?: string };
+interface Opt { label: string; href: string }
 
-function optionsFor(path: string): Opt[] {
-  const common: Opt[] = [
-    { label: "Dashboard", icon: LayoutDashboard, href: "/" },
-    { label: "Boards", icon: KanbanSquare, href: "/boards" },
-    { label: "Projects", icon: FolderGit2, href: "/projects" },
-    { label: "Raise task/issue", icon: SquarePen, href: "/raise" },
-    { label: "Abbreviations", icon: Zap, href: "/abbreviations" },
-    { label: "API keys", icon: KeyRound, href: "/keys" },
-  ];
-  // lead with the module-specific action
-  if (path.startsWith("/projects/") && path.length > "/projects/".length)
-    return [{ label: "Re-index this project", icon: RefreshCw, event: "phd-reindex" }, { label: "Raise task/issue", icon: SquarePen, href: "/raise" }, ...common.slice(0, 4)];
-  return common;
-}
+const PLACES: Opt[] = [
+  { label: "Home", href: "/" },
+  { label: "Projects", href: "/projects" },
+  { label: "Boards", href: "/boards" },
+  { label: "Sessions", href: "/sessions" },
+  { label: "Drive", href: "/drive" },
+  { label: "Settings", href: "/settings" },
+];
+
+const NATIVE = "a, input, textarea, select, img, video, [contenteditable='true'], .phd-rich, pre, code";
 
 export function AppContextMenu() {
   const path = usePathname();
   const router = useRouter();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const opts = PLACES.filter((o) => o.href !== path);
 
   useEffect(() => {
     function onCtx(e: MouseEvent) {
-      if (e.shiftKey) return;               // Shift+right-click → native menu
+      if (e.shiftKey || (e as PointerEvent).pointerType === "touch") return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest(NATIVE) || window.getSelection()?.toString()) return;
       e.preventDefault();
-      setMenu({ x: e.clientX, y: e.clientY });
+      setMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - PLACES.length * 34 - 16) });
     }
-    function onClick() { setMenu(null); }
+    const close = () => setMenu(null);
     document.addEventListener("contextmenu", onCtx);
-    document.addEventListener("click", onClick);
-    return () => { document.removeEventListener("contextmenu", onCtx); document.removeEventListener("click", onClick); };
+    document.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("contextmenu", onCtx);
+      document.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
   }, []);
+  useEffect(() => { if (menu) box.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus(); }, [menu]);
 
   if (!menu) return null;
-  const opts = optionsFor(path);
+  function onKey(e: React.KeyboardEvent) {
+    const els = [...(box.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])];
+    const i = els.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); setMenu(null); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); els[(i + 1) % els.length]?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); els[(i - 1 + els.length) % els.length]?.focus(); }
+  }
   return (
-    <div className="card" style={{ position: "fixed", top: Math.min(menu.y, window.innerHeight - opts.length * 34 - 20), left: Math.min(menu.x, window.innerWidth - 220), zIndex: 900, padding: ".3rem", minWidth: 200, boxShadow: "var(--shadow)" }}>
+    <div ref={box} className="menu" role="menu" aria-label="Go to" style={{ top: Math.max(8, menu.y), left: Math.max(8, menu.x) }} onKeyDown={onKey}>
       {opts.map((o) => (
-        <div key={o.label} onMouseDown={(e) => { e.preventDefault(); if (o.href) router.push(o.href); else if (o.event) window.dispatchEvent(new CustomEvent(o.event)); setMenu(null); }}
-          style={{ display: "flex", alignItems: "center", gap: ".55rem", padding: ".4rem .55rem", borderRadius: 6, cursor: "pointer", fontSize: ".85rem" }}
-          onMouseEnter={(e) => (e.currentTarget.style.background = "var(--sunken)")}
-          onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>
-          <o.icon size={15} /> {o.label}
-        </div>
+        <button key={o.href} type="button" role="menuitem" className="menu-item" onClick={() => { setMenu(null); router.push(o.href); }}>{o.label}</button>
       ))}
     </div>
   );

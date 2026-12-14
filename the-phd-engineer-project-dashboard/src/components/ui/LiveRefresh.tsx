@@ -1,0 +1,30 @@
+"use client";
+import { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { useLive } from "@/lib/useLive";
+
+/**
+ * Keeps a SERVER-rendered page current: when the live feed reports a change in one of `areas`
+ * (optionally for one project) the page's data is fetched again. Renders nothing.
+ *
+ * >>> `router.refresh()` re-reads the server components and merges the result into what is on
+ * screen — focus, scroll position and anything being typed are left alone.
+ * >>> A burst of events (one card move publishes two or three) becomes ONE refresh.
+ * >>> The `resync` that arrives right after the first connect is skipped: the page was rendered a
+ * moment ago. A later one (the tab was hidden, the connection dropped) does refresh.
+ */
+export function LiveRefresh({ areas, projectId }: { areas: readonly string[]; projectId?: string | null }) {
+  const router = useRouter();
+  const settled = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => { settled.current = true; }, 3000);
+    return () => { clearTimeout(t); if (timer.current) clearTimeout(timer.current); };
+  }, []);
+  useLive({ areas, projectId }, (ev) => {
+    if (ev.action === "resync" && !settled.current) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => router.refresh(), 250);
+  });
+  return null;
+}

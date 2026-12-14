@@ -1,12 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, AlertTriangle, XCircle, Info, X } from "lucide-react";
+import { CircleCheck, CircleX, Info, TriangleAlert, X } from "lucide-react";
 
 /*
-  Custom animated toasts — the house replacement for the browser's native
-  `alert()` (user directive: whole app uses custom alerts, never "127.0.0.1 says…").
-  Call `toast(message, type)` from anywhere; the <Toaster/> mounted in the layout
-  renders it. Reduced-motion aware.
+  Toasts — the house replacement for the browser's native `alert()` (house rule: never a native
+  dialog). Call `toast(message, type)` from anywhere; the <Toaster/> mounted once in the layout
+  shows it. Top-right on a desktop; along the bottom, above the home indicator, on a phone.
+
+  A toast is announced to a screen reader (errors assertively) and leaves by itself after a few
+  seconds — so it is for confirmation, never for something the person must act on.
 */
 
 export type ToastType = "success" | "error" | "warning" | "info";
@@ -18,30 +20,32 @@ export function toast(msg: string, type: ToastType = "info") {
   window.dispatchEvent(new CustomEvent("phd-toast", { detail: { id: ++counter, msg, type } }));
 }
 
-const ICON = { success: CheckCircle2, error: XCircle, warning: AlertTriangle, info: Info };
-const COLOR = { success: "var(--ok)", error: "var(--danger)", warning: "var(--warn)", info: "var(--accent)" };
+const ICON = { success: CircleCheck, error: CircleX, warning: TriangleAlert, info: Info };
+const TONE = { success: "toast-ok", error: "toast-danger", warning: "toast-warn", info: "toast-info" };
+/** An error stays longer: it usually says what to do next. */
+const LIFE_MS = { success: 4000, info: 5000, warning: 6000, error: 8000 };
 
 export function Toaster() {
   const [items, setItems] = useState<Toast[]>([]);
   useEffect(() => {
     function on(e: Event) {
       const t = (e as CustomEvent<Toast>).detail;
-      setItems((p) => [...p, t]);
-      setTimeout(() => setItems((p) => p.filter((x) => x.id !== t.id)), 4000);
+      setItems((p) => [...p.slice(-3), t]);
+      setTimeout(() => setItems((p) => p.filter((x) => x.id !== t.id)), LIFE_MS[t.type]);
     }
-    window.addEventListener("phd-toast", on as EventListener);
-    return () => window.removeEventListener("phd-toast", on as EventListener);
+    window.addEventListener("phd-toast", on);
+    return () => window.removeEventListener("phd-toast", on);
   }, []);
 
   return (
-    <div style={{ position: "fixed", top: 16, right: 16, zIndex: 1000, display: "grid", gap: ".5rem", maxWidth: 360 }}>
+    <div className="toaster" aria-live="polite">
       {items.map((t) => {
         const Icon = ICON[t.type];
         return (
-          <div key={t.id} className="card phd-toast" style={{ padding: ".7rem .85rem", display: "flex", alignItems: "flex-start", gap: ".55rem", borderLeft: `3px solid ${COLOR[t.type]}` }}>
-            <Icon size={17} color={COLOR[t.type]} style={{ flexShrink: 0, marginTop: 1 }} />
-            <span style={{ flex: 1, fontSize: ".85rem" }}>{t.msg}</span>
-            <button onClick={() => setItems((p) => p.filter((x) => x.id !== t.id))} className="btn btn-ghost" style={{ padding: 2 }}><X size={14} className="muted" /></button>
+          <div key={t.id} className={`toast ${TONE[t.type]}`} role={t.type === "error" ? "alert" : "status"}>
+            <Icon size={16} aria-hidden />
+            <span className="grow">{t.msg}</span>
+            <button type="button" className="icon-btn icon-btn-sm" aria-label="Dismiss" onClick={() => setItems((p) => p.filter((x) => x.id !== t.id))}><X size={14} /></button>
           </div>
         );
       })}
