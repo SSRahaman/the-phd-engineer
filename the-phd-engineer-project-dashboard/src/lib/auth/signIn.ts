@@ -70,6 +70,10 @@ export async function claimWithPassword(req: Request, input: { setupCode?: unkno
   const email = normalizeEmail(input.email);
   if (!email) return refuse("invalid_email");
   if (passwordProblem(input.password)) return refuse("weak_password");
+  // >>> Checked BEFORE taking the one-time claim: an address that already has an account (a member
+  // left from before there was an owner) would fail `createUser` after the lock is held, and leave
+  // a claimed workspace with no owner.
+  if (await findUserByEmail(email)) return refuse("exists");
   const passwordHash = await hashPassword(input.password as string);
   if (!(await claimWorkspace(email))) return refuse("already_claimed");
   const user = await createUser({ email, name: cleanName(input.name), role: "owner", passwordHash });
@@ -128,6 +132,13 @@ export async function signInWithProvider(req: Request, who: ProviderIdentity, op
   if (opts.claim && !(await isClaimed())) {
     if (!(await claimWorkspace(who.email))) return refuse("already_claimed");
     return make("owner", `claimed with ${how}`);
+  }
+  // >>> RULE: an invitation or the allow-list admits someone INTO a workspace that has an owner.
+  // Before the claim nobody is let in this way — a member created first would leave the workspace
+  // without anyone who can administer it.
+  if (!(await isClaimed())) {
+    audit("login.refused", { detail: `${who.email} (${how}) — the workspace has no owner yet`, ip: clientIp(req) });
+    return refuse("not_invited");
   }
   const invite = await findInviteByEmail(who.email);
   if (invite) {

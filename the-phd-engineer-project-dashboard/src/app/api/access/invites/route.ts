@@ -1,4 +1,4 @@
-import { BodyError, caller, fail, json, person, readJson } from "@/lib/api";
+import { BodyError, fail, json, person, readJson } from "@/lib/api";
 import { publicOrigin } from "@/lib/runtime";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
@@ -10,7 +10,7 @@ import { findUserByEmail, normalizeEmail } from "@/lib/auth/users";
  * passes the link on. The invited person can also just sign in with Google/GitHub using that address.
  */
 export async function GET(req: Request) {
-  const p = await caller(req, "admin");
+  const p = await person(req, "admin");
   if (p instanceof Response) return p;
   const invites = (await listInvites()).map((i) => ({ id: i.id, email: i.email, role: i.role, invitedBy: i.invitedBy, createdAt: i.createdAt, expiresAt: i.expiresAt }));
   return json({ invites });

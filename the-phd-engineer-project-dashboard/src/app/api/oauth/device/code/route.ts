@@ -1,5 +1,5 @@
 import { publicOrigin } from "@/lib/runtime";
-import { attempts, countAttempt, retryAfter } from "@/lib/auth/audit";
+import { countAttempt, retryAfter } from "@/lib/auth/audit";
 import { clientIp } from "@/lib/auth/http";
 import { oauthJson, preflight, readParams } from "@/lib/auth/oauthHttp";
 import { startDeviceFlow } from "@/lib/auth/oauthServer";
@@ -12,8 +12,8 @@ export const OPTIONS = preflight;
 export async function POST(req: Request) {
   const ip = clientIp(req);
   const key = `devflow:${ip ?? "?"}`;
-  if ((await attempts(key, WINDOW)) >= 30) return oauthJson({ error: "slow_down", error_description: "too many sign-in attempts from this address" }, 429, { "retry-after": String(retryAfter(WINDOW)) });
-  await countAttempt(key, WINDOW);
+  // Counted first, then compared: the increment is atomic, so a parallel burst cannot all pass a read-only check.
+  if ((await countAttempt(key, WINDOW)) > 30) return oauthJson({ error: "slow_down", error_description: "too many sign-in attempts from this address" }, 429, { "retry-after": String(retryAfter(WINDOW)) });
   const p = await readParams(req);
   return oauthJson(await startDeviceFlow({ clientName: p.client_name, scope: p.scope, origin: publicOrigin(req), ip }));
 }

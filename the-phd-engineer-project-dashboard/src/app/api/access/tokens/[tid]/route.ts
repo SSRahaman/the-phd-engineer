@@ -20,9 +20,10 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ tid: string 
   const t = await findTokenByTid(tid);
   if (!t || t.revokedAt) return fail("no such token", 404);
   if (t.userId !== p.userId && !hasScope(p, "admin")) return fail("that token belongs to someone else", 403);
-  // An OAuth access token is one half of a grant: revoking it alone would be undone by the next refresh.
+  // The token that was clicked goes first, whatever else happens. An OAuth access token is one half
+  // of a grant: revoking it alone would be undone by the next refresh, so its whole family goes too.
+  await revokeToken(t);
   if (t.family) await revokeTokensWhere("family", t.family);
-  else await revokeToken(t);
   audit("token.revoke", { actor: p.name, userId: p.userId, detail: t.name });
   publish({ area: "access", action: "delete", projectId: null, entityId: t.tid, by: p.name });
   return json({ ok: true });

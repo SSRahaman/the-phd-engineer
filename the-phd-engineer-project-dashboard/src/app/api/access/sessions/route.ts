@@ -1,4 +1,4 @@
-import { caller, json, person } from "@/lib/api";
+import { json, person } from "@/lib/api";
 import { currentSessionId } from "@/lib/auth/authenticate";
 import { audit } from "@/lib/auth/audit";
 import { describeAgent } from "@/lib/auth/http";
@@ -6,7 +6,7 @@ import { endAllSessions, listSessions } from "@/lib/auth/sessions";
 
 /** The browsers you are signed in on. DELETE signs out every one EXCEPT the one asking. */
 export async function GET(req: Request) {
-  const p = await caller(req, "read");
+  const p = await person(req, "read");
   if (p instanceof Response) return p;
   if (!p.userId) return json({ sessions: [] });
   const here = currentSessionId(req);

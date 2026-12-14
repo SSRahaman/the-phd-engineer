@@ -25,7 +25,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const q = await searchParams;
   if (!authRequired()) redirect("/");
   const next = nextPath(q.next);
-  if (!(await isClaimed())) redirect("/setup");
+  if (!(await isClaimed())) {
+    // A Google/GitHub sign-in refused because nobody owns the workspace yet lands here first: keep its reason.
+    const code = one(q.error);
+    redirect(code ? `/setup?error=${encodeURIComponent(code)}` : "/setup");
+  }
   if (await alreadySignedIn()) redirect(next);
   // A failed claim through a provider comes back to /setup and may be forwarded here once an owner exists.
   const error = errorSentence(q.error);

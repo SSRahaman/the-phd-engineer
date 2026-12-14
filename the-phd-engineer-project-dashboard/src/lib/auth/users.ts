@@ -95,13 +95,21 @@ export async function listUsers(): Promise<User[]> {
   "Has anyone claimed this workspace?" is asked on every visit to /login and /setup. Once true it
   stays true (the last owner can never be removed), so a positive answer is remembered for the
   life of the process; a negative one is re-checked every time.
+  >>> RULE: claimed = the claim document exists, or an ACTIVE OWNER does. Not "any user": a member
+  without an owner (which an older version let the allow-list create) must not shut the setup
+  code out — that left a workspace nobody could administer and no way to repair it from the app.
 */
 const g = globalThis as unknown as { __phdClaimed?: boolean };
+
+async function hasActiveOwner(docs: Awaited<ReturnType<typeof getDocStore>>): Promise<boolean> {
+  const owners = await docs.query<UserDoc>(USERS, { where: [["role", "==", "owner"]], limit: 50 });
+  return owners.some((u) => !u.disabled);
+}
 
 export async function isClaimed(): Promise<boolean> {
   if (g.__phdClaimed) return true;
   const docs = await getDocStore();
-  const claimed = Boolean(await docs.get(SETTINGS, "claim")) || (await docs.query(USERS, { limit: 1 })).length > 0;
+  const claimed = Boolean(await docs.get(SETTINGS, "claim")) || (await hasActiveOwner(docs));
   if (claimed) g.__phdClaimed = true;
   return claimed;
 }
@@ -113,7 +121,7 @@ export async function isClaimed(): Promise<boolean> {
  */
 export async function claimWorkspace(email: string): Promise<boolean> {
   const docs = await getDocStore();
-  if ((await docs.query(USERS, { limit: 1 })).length > 0) { g.__phdClaimed = true; return false; }
+  if (await hasActiveOwner(docs)) { g.__phdClaimed = true; return false; }
   const won = await docs.create(SETTINGS, "claim", { by: email, at: new Date().toISOString() });
   if (won) g.__phdClaimed = true;
   return won;

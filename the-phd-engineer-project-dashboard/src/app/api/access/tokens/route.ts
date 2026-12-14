@@ -1,4 +1,4 @@
-import { BodyError, caller, fail, json, person, readJson } from "@/lib/api";
+import { BodyError, fail, json, person, readJson } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
@@ -13,7 +13,7 @@ import { listUsers } from "@/lib/auth/users";
  * POST           create an API key. The secret is in THIS response and nowhere else, ever.
  */
 export async function GET(req: Request) {
-  const p = await caller(req, "read");
+  const p = await person(req, "read");
   if (p instanceof Response) return p;
   const all = new URL(req.url).searchParams.get("all") === "1";
   if (all && !hasScope(p, "admin")) return fail('forbidden — this needs the "admin" permission', 403);

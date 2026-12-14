@@ -1,6 +1,6 @@
 import { authRequired, publicOrigin } from "@/lib/runtime";
 import { safeEqual } from "@/lib/auth/crypto";
-import { clearCookieHeader, openEnvelope, readCookie, redirectWithCookies, safeNext } from "@/lib/auth/http";
+import { clearCookieHeader, knownBrowserCookie, openEnvelope, readCookie, redirectWithCookies, safeNext } from "@/lib/auth/http";
 import { identify, isProvider } from "@/lib/auth/providers";
 import { startSession } from "@/lib/auth/sessions";
 import { signInWithProvider } from "@/lib/auth/signIn";
@@ -33,5 +33,5 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   const r = await signInWithProvider(req, who, { claim: sealed.c === true });
   if (!r.ok) return back(r.error);
   const s = await startSession(r.user.id, req);
-  return redirectWithCookies(`${origin}${safeNext(sealed.n)}`, [s.setCookie, clear]);
+  return redirectWithCookies(`${origin}${safeNext(sealed.n)}`, [s.setCookie, clear, knownBrowserCookie(req, r.user.email)]);
 }

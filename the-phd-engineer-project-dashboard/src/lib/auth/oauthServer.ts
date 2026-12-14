@@ -2,7 +2,7 @@ import "server-only";
 import { getDocStore } from "../store";
 import type { DocRow } from "../store/docs";
 import { DEVICE_CODES, OAUTH_CLIENTS, OAUTH_CODES, TOKENS } from "../store/collections";
-import { audit } from "./audit";
+import { audit, countAttempt, retryAfter } from "./audit";
 import { newUserCode, normalizeUserCode, pkceChallenge, publicId, randomHex, safeEqual, sha256hex } from "./crypto";
 import type { Principal, Scope } from "./principal";
 import {
@@ -35,6 +35,8 @@ export const OAUTH_SCOPES: readonly Scope[] = ["read", "write"];
 const CODE_TTL_MS = 120_000;
 const DEVICE_TTL_SEC = 900;
 const DEVICE_INTERVAL_SEC = 5;
+/** Refreshes one grant may make per hour. A client refreshes about once an hour (that is how long an access token lives). */
+const REFRESH_PER_HOUR = 30;
 
 /* ── clients ──────────────────────────────────────────────────────────────────────────── */
 
@@ -186,7 +188,10 @@ export async function decideAuthorize(request: AuthorizeRequest, who: Principal,
 
 /* ── token endpoint ───────────────────────────────────────────────────────────────────── */
 
-export type TokenResult = { status: 200; body: Record<string, unknown> } | { status: 400; body: { error: string; error_description?: string } };
+export type TokenResult =
+  | { status: 200; body: Record<string, unknown> }
+  | { status: 400; body: { error: string; error_description?: string } }
+  | { status: 429; body: { error: string; error_description?: string }; retryAfter: number };
 
 const oauthError = (error: string, error_description?: string): TokenResult => ({ status: 400, body: error_description ? { error, error_description } : { error } });
 
@@ -237,6 +242,15 @@ async function grantRefresh(p: Record<string, string>): Promise<TokenResult> {
   const t = p.refresh_token ? await findTokenByRaw(p.refresh_token) : null;
   if (!t || t.kind !== "oauth_refresh" || !t.clientId || !t.family) return oauthError("invalid_grant", "unknown refresh token");
   if (p.client_id && p.client_id !== t.clientId) return oauthError("invalid_grant", "client mismatch");
+  /*
+    >>> Throttled per grant, BEFORE the single use below is spent: a throttled client keeps a
+    refresh token that still works once the hour is over. Every refresh leaves two rows behind for
+    30 days, so an unthrottled holder could grow its grant without bound. A token already rotated
+    skips this and goes straight to re-use detection — a theft signal is never delayed.
+  */
+  if (!t.rotated && (await countAttempt(`refresh:${t.family}`, 3600)) > REFRESH_PER_HOUR) {
+    return { status: 429, body: { error: "slow_down", error_description: "too many refreshes for this grant — try again later" }, retryAfter: retryAfter(3600) };
+  }
   // Rotation with re-use detection: each refresh token works once. `increment` makes "once"
   // atomic; a second presentation — by anyone — means two parties hold the same token, so the
   // whole family is revoked and the real client simply signs in again.
@@ -255,7 +269,7 @@ async function grantRefresh(p: Record<string, string>): Promise<TokenResult> {
   }
   await revokeToken(t, { rotated: true });
   // The previous access token of this family dies with the refresh token that came with it.
-  await revokeTokensWhere("family", t.family, (x) => x.kind === "oauth_access");
+  await revokeTokensWhere("family", t.family, { kind: "oauth_access" });
   let scopes = capScopes(scopesOf(t), holder);
   if (p.scope) scopes = capScopes(parseScope(p.scope), scopes); // a refresh may narrow, never widen
   return { status: 200, body: await issuePair({ clientId: client.id, clientName: client.name, userId: t.userId, scopes, family: t.family }) };
@@ -371,8 +385,8 @@ export async function grantToken(p: Record<string, string>): Promise<TokenResult
 export async function revokePresented(raw: string): Promise<void> {
   const t = await findTokenByRaw(raw);
   if (!t || t.kind === "api") return; // API keys are managed by a person in the Access page, not by whoever holds one
+  await revokeToken(t);
   if (t.family) await revokeTokensWhere("family", t.family);
-  else await revokeToken(t);
 }
 
 /* ── the Access page: apps connected by OAuth ─────────────────────────────────────────── */
@@ -382,9 +396,10 @@ export interface ConnectedClient { clientId: string; name: string; redirectHosts
 /** OAuth clients that currently hold a live grant — `userId` set → only that person's. */
 export async function listConnectedClients(filter: { userId?: string | null; all?: boolean }): Promise<ConnectedClient[]> {
   const docs = await getDocStore();
+  // Live refresh tokens only: rotated ones are stamped revoked, so a busy grant cannot push others past the cap (see tokens.ts).
   const rows = filter.all
-    ? await docs.query<TokenDoc>(TOKENS, { where: [["kind", "==", "oauth_refresh"]], limit: 2000 })
-    : await docs.query<TokenDoc>(TOKENS, { where: [["userId", "==", filter.userId ?? null], ["kind", "==", "oauth_refresh"]], limit: 1000 });
+    ? await docs.query<TokenDoc>(TOKENS, { where: [["kind", "==", "oauth_refresh"], ["revokedAt", "==", null]], limit: 2000 })
+    : await docs.query<TokenDoc>(TOKENS, { where: [["userId", "==", filter.userId ?? null], ["kind", "==", "oauth_refresh"], ["revokedAt", "==", null]], limit: 1000 });
   const now = new Date().toISOString();
   const by = new Map<string, { tokens: number; users: Set<string> }>();
   for (const t of rows) {
@@ -404,7 +419,7 @@ export async function listConnectedClients(filter: { userId?: string | null; all
   return out.sort((a, b) => (b.lastUsedAt ?? b.createdAt).localeCompare(a.lastUsedAt ?? a.createdAt));
 }
 
-/** Disconnect an app: revoke its tokens — everyone's (`userId` undefined) or one person's. */
+/** Disconnect an app: revoke every live token it holds — everyone's (`userId` undefined) or one person's. */
 export async function disconnectClient(clientId: string, userId?: string | null): Promise<number> {
-  return revokeTokensWhere("clientId", clientId, userId === undefined ? undefined : (t) => t.userId === userId);
+  return revokeTokensWhere("clientId", clientId, userId === undefined ? {} : { userId });
 }

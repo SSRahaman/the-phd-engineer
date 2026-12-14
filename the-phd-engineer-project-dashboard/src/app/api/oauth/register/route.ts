@@ -1,4 +1,4 @@
-import { attempts, countAttempt, retryAfter } from "@/lib/auth/audit";
+import { countAttempt, retryAfter } from "@/lib/auth/audit";
 import { clientIp } from "@/lib/auth/http";
 import { oauthJson, preflight } from "@/lib/auth/oauthHttp";
 import { registerClient } from "@/lib/auth/oauthServer";
@@ -15,8 +15,8 @@ export const OPTIONS = preflight;
 export async function POST(req: Request) {
   const ip = clientIp(req);
   const key = `dcr:${ip ?? "?"}`;
-  if ((await attempts(key, WINDOW)) >= 30) return oauthJson({ error: "slow_down", error_description: "too many registrations from this address" }, 429, { "retry-after": String(retryAfter(WINDOW)) });
-  await countAttempt(key, WINDOW);
+  // Counted first, then compared: the increment is atomic, so a parallel burst cannot all pass a read-only check.
+  if ((await countAttempt(key, WINDOW)) > 30) return oauthJson({ error: "slow_down", error_description: "too many registrations from this address" }, 429, { "retry-after": String(retryAfter(WINDOW)) });
   if (Number(req.headers.get("content-length") || 0) > 64_000) return oauthJson({ error: "invalid_client_metadata", error_description: "body too large" }, 400);
   let body: Record<string, unknown>;
   try { body = (await req.json()) as Record<string, unknown>; } catch { return oauthJson({ error: "invalid_client_metadata", error_description: "the body must be JSON" }, 400); }

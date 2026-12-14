@@ -1,7 +1,7 @@
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
-import { getDevice, patchDevice, removeDevice } from "@/lib/devices";
+import { deviceRefusal, getDevice, patchDevice, removeDevice } from "@/lib/devices";
 import { listClaudeFiles } from "@/lib/claude/sync";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -16,11 +16,15 @@ export async function GET(req: Request, ctx: Ctx) {
   return json({ device, files: await listClaudeFiles(id) });
 }
 
-/** Rename a device, or correct where its projects are checked out. */
+/** Rename a device, or correct where its projects are checked out — your own (any, with admin; a token: its own). */
 export async function PATCH(req: Request, ctx: Ctx) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   const { id } = await ctx.params;
+  const existing = await getDevice(id);
+  if (!existing) return fail("no such device", 404);
+  const refused = deviceRefusal(p, existing);
+  if (refused) return fail(refused, 403);
   return withBody(async () => {
     const d = await patchDevice(id, await readJson(req));
     if (!d) return fail("no such device", 404);
@@ -32,15 +36,17 @@ export async function PATCH(req: Request, ctx: Ctx) {
 /**
  * Remove a device: its tokens are revoked in the same step, so the machine can no longer sync.
  * The sessions it already sent stay — they are history. To use it again: `phd login`.
+ * >>> Who may: see `deviceRefusal` — a device itself, the person it belongs to, or an owner.
  */
 export async function DELETE(req: Request, ctx: Ctx) {
   const p = await caller(req);
   if (p instanceof Response) return p;
-  // A device token must not be able to remove OTHER devices; only a person (or that device itself).
   const { id } = await ctx.params;
-  if (p.kind === "token" && p.deviceId !== id) return fail("only a person at the dashboard can remove another device", 403);
   const d = await getDevice(id);
-  if (!d || !(await removeDevice(id))) return fail("no such device", 404);
+  if (!d) return fail("no such device", 404);
+  const refused = deviceRefusal(p, d);
+  if (refused) return fail(refused, 403);
+  if (!(await removeDevice(id))) return fail("no such device", 404);
   audit("device.remove", { actor: p.name, userId: p.userId, detail: d.name });
   publish({ area: "devices", action: "delete", projectId: null, entityId: id, by: p.name });
   return json({ ok: true });

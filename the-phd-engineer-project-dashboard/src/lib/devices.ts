@@ -3,7 +3,7 @@ import { getDocStore, getStore } from "./store";
 import type { DocRow } from "./store/docs";
 import { DEVICES, TOKENS } from "./store/collections";
 import { evictCredential } from "./auth/credentialCache";
-import type { Principal } from "./auth/principal";
+import { hasScope, type Principal } from "./auth/principal";
 import { findTokenByTid, revokeTokensWhere } from "./auth/tokens";
 import { repoSlug } from "./repoUrl";
 import type { Project } from "./store/types";
@@ -100,6 +100,19 @@ export async function registerDevice(input: { id?: unknown; name?: unknown; host
     }
   }
   return { ...doc, id };
+}
+
+/**
+ * Why `who` may NOT rename, re-path or remove device `d` — null when they may.
+ * >>> RULE: a device token acts on its own device only; a person on the devices they registered,
+ * or on any device with the admin permission. Removing a device revokes its token, so without
+ * this any member could sign the owner's laptop out (and re-point where its projects live).
+ * A device with no owner (made on an open local dashboard) is an admin's to manage.
+ */
+export function deviceRefusal(who: Principal, d: Device): string | null {
+  if (who.kind === "token") return who.deviceId === d.id ? null : "a token can only change the device it belongs to — manage other devices from the dashboard";
+  if (hasScope(who, "admin") || (d.userId !== null && d.userId === who.userId)) return null;
+  return "that device belongs to someone else — only its owner or a workspace owner can change or remove it";
 }
 
 /*

@@ -1,6 +1,6 @@
 import { BodyError, fail, readJson } from "@/lib/api";
 import { authRequired, publicOrigin } from "@/lib/runtime";
-import { attempts, countAttempt, tooMany } from "@/lib/auth/audit";
+import { reserveAttempts, tooMany } from "@/lib/auth/audit";
 import { pkceChallenge, randomHex } from "@/lib/auth/crypto";
 import { clientIp, cookieHeader, fromOurPages, redirectWithCookies, safeNext, sealEnvelope } from "@/lib/auth/http";
 import { authorizeUrl, isProvider, type Provider } from "@/lib/auth/providers";
@@ -45,16 +45,19 @@ export async function POST(req: Request, ctx: { params: Promise<{ provider: stri
   if (!authRequired() || !isProvider(provider)) return fail(SIGN_IN_MESSAGE.provider_off, 404);
   if (!fromOurPages(req)) return fail("cross-site request refused", 403);
   const WINDOW = 15 * 60;
-  const key = `setup:${clientIp(req) ?? "?"}`;
-  if ((await attempts(key, WINDOW)) >= 10) return tooMany(WINDOW);
+  // Same budget as the password setup form (one key per address), reserved before the code is checked.
+  const hold = await reserveAttempts(WINDOW, [[`setup:${clientIp(req) ?? "?"}`, 10]]);
+  if (!hold.granted) return tooMany(WINDOW);
   try {
     const body = await readJson<{ setupCode?: unknown }>(req);
-    if (await isClaimed()) return fail(SIGN_IN_MESSAGE.already_claimed, 409);
-    if (!setupCodeOk(body.setupCode)) { await countAttempt(key, WINDOW); return fail(SIGN_IN_MESSAGE.setup_code, 400); }
+    if (await isClaimed()) { await hold.release(); return fail(SIGN_IN_MESSAGE.already_claimed, 409); }
+    if (!setupCodeOk(body.setupCode)) return fail(SIGN_IN_MESSAGE.setup_code, 400);
+    await hold.release();
     const started = begin(req, provider, "/", true);
     if (!started) return fail(SIGN_IN_MESSAGE.provider_off, 404);
     return new Response(JSON.stringify({ url: started.url }), { headers: { "content-type": "application/json", "set-cookie": started.cookie, "cache-control": "no-store" } });
   } catch (e) {
+    await hold.release();
     if (e instanceof BodyError) return fail(e.message, e.status);
     throw e;
   }

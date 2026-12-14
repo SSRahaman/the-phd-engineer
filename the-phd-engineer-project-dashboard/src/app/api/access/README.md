@@ -6,11 +6,22 @@ invitations, the audit trail — plus the two "a person approves a program" deci
 
 Rules that bind every handler here:
 
-- **A person, never a token.** Each mutation starts with `person(req)` (lib/api.ts): a token
-  cannot mint a token, approve a device, grant a consent, or change who has access. If a leaked
-  key could create another key, revoking the leaked one would not end the incident.
+- **A person, never a token.** Every handler here — reads as well as changes — starts with
+  `person(req)` (lib/api.ts): a token cannot mint a token, approve a device, grant a consent, or
+  change who has access. If a leaked key could create another key, revoking the leaked one would
+  not end the incident. Reads are person-only too: browser sessions carry IP addresses, and the
+  token / app inventory is not what a read-only key was given for. (Only `GET /api/auth/me` tells
+  a token about itself.)
 - **Own things by default.** A member sees and revokes their own tokens / sessions / apps.
-  `?all=1`, people, invitations and the audit trail need the `admin` permission (owners).
+  `?all=1`, people, invitations and the audit trail need the `admin` permission (owners). The same
+  holds for devices (`/api/devices/{id}`): a person renames or removes their own, an owner any,
+  a device token only itself.
+- **Revoking reaches every live row.** Token queries ask for `revokedAt == null` and revocation
+  loops until nothing is left (lib/auth/tokens.ts), so dead rows can never hide a live one.
+  Revoking an OAuth token revokes the token clicked AND its whole grant; Disconnect revokes every
+  live token of that app for that person.
+- **Guessing is bounded under concurrency.** The device-code lookup / decision and the
+  password change reserve an attempt BEFORE checking (`reserveAttempts`, lib/auth/audit.ts).
 - **A secret is shown once.** `POST tokens` and `POST invites` return the raw token / link in
   that one response; only a SHA-256 is stored.
 - **The last owner is permanent.** The final active owner cannot be demoted, disabled or removed —

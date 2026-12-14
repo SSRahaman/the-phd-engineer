@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { deriveKey } from "../secret";
 import { publicOrigin } from "../runtime";
 import { csrfOk } from "./policy";
@@ -100,15 +100,55 @@ export function openEnvelope<T = Record<string, unknown>>(purpose: string, raw: 
 }
 
 /**
+ * "This browser has signed in to this account before" — a signed, HttpOnly cookie set on every
+ * successful sign-in, sent only to `/api/auth/*`.
+ *
+ * >>> WHY: the password throttle has a ceiling per ACCOUNT that does not depend on the address
+ * (rotating addresses — a botnet, an IPv6 /64 — must not reset the guessing budget). A hard
+ * account-wide ceiling alone would let anyone lock the owner out by failing on purpose from a
+ * handful of addresses. A browser carrying this marker for the account is counted against its OWN
+ * small bucket instead, so the owner's usual browsers keep working during such an attack
+ * (the "device cookie" defence). It proves nothing by itself: the password is still checked, and
+ * only someone who already signed in to the account can hold one.
+ * >>> It holds a hash of the email (never the email) and a random id that names its bucket.
+ */
+export const KNOWN_BROWSER_COOKIE = "phd_known";
+const KNOWN_BROWSER_SEC = 365 * 86_400;
+const emailTag = (email: string) => createHash("sha256").update(email.trim().toLowerCase()).digest("base64url").slice(0, 22);
+
+export function knownBrowserCookie(req: Request, email: string): string {
+  const sealed = sealEnvelope("known-browser", { e: emailTag(email), n: randomBytes(12).toString("base64url") }, KNOWN_BROWSER_SEC);
+  return cookieHeader(req, KNOWN_BROWSER_COOKIE, sealed, KNOWN_BROWSER_SEC, "/api/auth");
+}
+
+/** The marker's id when this browser signed in to `email` before; null when it did not (or the cookie is not ours). */
+export function knownBrowser(req: { headers: Headers }, email: string): string | null {
+  const m = openEnvelope<{ e?: unknown; n?: unknown }>("known-browser", readCookie(req, KNOWN_BROWSER_COOKIE));
+  return m && m.e === emailTag(email) && typeof m.n === "string" ? m.n : null;
+}
+
+/**
  * Where to send someone after sign-in. Only a path on THIS site is accepted.
  * >>> WHY: `?next=https://evil.example` after a genuine sign-in is a phishing gift — the address
  * bar showed our login page, so the user trusts whatever comes next. `//host` and `/\host` are
  * the classic ways a "path" turns into another site.
+ * >>> WHY resolve instead of pattern-match: the browser follows what the WHATWG URL parser makes
+ * of the string, not the string. That parser drops tab / CR / LF anywhere, reads `\` as `/` and
+ * resolves dot segments — `/<TAB>/evil.example` and `/.//evil.example` both become `//evil.example`.
+ * So control characters and backslashes are refused outright, the rest is resolved against a
+ * placeholder origin, and what comes back must still be on that origin AND not start with `//`
+ * (a resolved `/.//x` has the path `//x`, which a browser would read as a host).
  */
+const NEXT_BASE = "https://next.invalid";
+
 export function safeNext(next: unknown): string {
   const s = typeof next === "string" ? next : "";
-  if (!s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\") || /[\r\n]/.test(s)) return "/";
-  return s.slice(0, 2000);
+  if (!s.startsWith("/") || s.length > 2000 || /[\u0000-\u001f\u007f\\]/.test(s)) return "/";
+  let u: URL;
+  try { u = new URL(s, NEXT_BASE); } catch { return "/"; }
+  const path = u.pathname + u.search + u.hash;
+  if (u.origin !== NEXT_BASE || !path.startsWith("/") || path.startsWith("//")) return "/";
+  return path;
 }
 
 /**

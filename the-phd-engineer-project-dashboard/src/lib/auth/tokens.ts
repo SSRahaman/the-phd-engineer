@@ -1,6 +1,6 @@
 import "server-only";
 import { getDocStore } from "../store";
-import type { DocRow } from "../store/docs";
+import type { DocQuery, DocRow } from "../store/docs";
 import { TOKENS } from "../store/collections";
 import { publicId, randomHex, sha256hex } from "./crypto";
 import { evictCredential } from "./credentialCache";
@@ -95,7 +95,7 @@ export async function mintToken(input: MintInput): Promise<{ raw: string; token:
     createdAt: new Date(now).toISOString(),
     lastUsedAt: null,
     expiresAt,
-    revokedAt: null,
+    revokedAt: null, // written explicitly: the "live only" queries below match `== null`, which a missing field never does
   };
   // Kept a week past expiry so "expired 2 days ago" can still be shown; then swept.
   if (expiresAt) doc.expireAt = new Date(now + (input.ttlMs as number) + 7 * 86_400_000).toISOString();
@@ -141,18 +141,49 @@ export async function revokeToken(t: Token, extra: Record<string, unknown> = {})
   await stampRevoked([t], extra);
 }
 
-/** Revoke every live token where `field` equals `value` (a user's, a device's, an OAuth client's, a family). */
-export async function revokeTokensWhere(field: "userId" | "deviceId" | "clientId" | "family", value: string, also?: (t: Token) => boolean): Promise<number> {
-  const rows = await (await getDocStore()).query<TokenDoc>(TOKENS, { where: [[field, "==", value]], limit: 1000 });
-  return stampRevoked(also ? rows.filter(also) : rows);
+/*
+  >>> RULE: every query that revokes or lists tokens asks for LIVE rows only (`revokedAt == null`).
+  Revoked and rotated rows stay for 30 days and every OAuth refresh leaves two, so a grant (or a
+  person) can carry thousands of dead rows. A capped query without that filter reads them first —
+  ordered by document id, which is the SHA-256 of the raw token, so a holder can steer its live
+  rows past the cap and make them unrevocable. `mintToken` writes `revokedAt: null` explicitly,
+  which is what `== null` matches on every backend (a missing field never does).
+*/
+const PAGE = 500;
+
+/**
+ * Revoke every live token where `field` equals `value` (a user's, a device's, an OAuth client's,
+ * a family) — narrowed by `and` (one person's tokens of a client; one kind within a family).
+ * >>> Loops until a page comes back short: each pass stamps every row it read, so the next pass
+ * cannot see them again and the loop ends however many rows there are.
+ */
+export async function revokeTokensWhere(
+  field: "userId" | "deviceId" | "clientId" | "family", value: string, and: { userId?: string | null; kind?: TokenKind } = {},
+): Promise<number> {
+  const docs = await getDocStore();
+  const where: NonNullable<DocQuery["where"]> = [[field, "==", value], ["revokedAt", "==", null]];
+  if (and.userId !== undefined) where.push(["userId", "==", and.userId]);
+  if (and.kind) where.push(["kind", "==", and.kind]);
+  let total = 0;
+  for (;;) {
+    const rows = await docs.query<TokenDoc>(TOKENS, { where, limit: PAGE });
+    const n = await stampRevoked(rows);
+    total += n;
+    if (rows.length < PAGE || n === 0) return total;
+  }
 }
 
-/** Live (not revoked, not expired) tokens. Refresh tokens are an implementation detail of an OAuth grant and are not listed. */
+/**
+ * Live (not revoked, not expired) tokens. Refresh tokens are an implementation detail of an OAuth grant and are not listed.
+ * >>> The cap counts live rows only. Those are bounded by what a person created or approved: a
+ * grant holds at most one live access + one live refresh token (each refresh revokes the pair
+ * before it), so no token holder can push someone's API key out of this list.
+ */
 export async function listTokens(filter: { userId?: string | null; all?: boolean }): Promise<Token[]> {
   const docs = await getDocStore();
   const rows = filter.all
-    ? await docs.query<TokenDoc>(TOKENS, { limit: 2000 })
-    : await docs.query<TokenDoc>(TOKENS, { where: [["userId", "==", filter.userId ?? null]], limit: 1000 });
+    ? await docs.query<TokenDoc>(TOKENS, { where: [["revokedAt", "==", null]], limit: 2000 })
+    : await docs.query<TokenDoc>(TOKENS, { where: [["userId", "==", filter.userId ?? null], ["revokedAt", "==", null]], limit: 1000 });
   const now = new Date().toISOString();
   return rows
     .filter((t) => t.kind !== "oauth_refresh" && tokenUsable(t, now))
