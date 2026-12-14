@@ -88,8 +88,9 @@ const PUBLIC_POSTS = ["/api/auth/login", "/api/auth/setup", "/api/auth/join", "/
 test("policy: public endpoints and pages take 64 KB, JSON routes 8 MB, uploads keep 32 MB", () => {
   assert.equal(policy.MAX_PUBLIC_BODY, PUBLIC_LIMIT);
   for (const p of [...PUBLIC_POSTS, "/api/cron/housekeeping", "/login", "/setup", "/", "/projects/p1"]) assert.equal(maxBodyFor(p), PUBLIC_LIMIT, p);
-  for (const p of ["/api/projects", "/api/mcp", "/api/access/oauth/decision", "/api/cards/c1"]) assert.equal(maxBodyFor(p), MAX_JSON_BODY, p);
-  for (const p of ["/api/uploads", "/api/drive/upload", "/api/projects/p1/assets", "/api/projects/p1/logo", "/api/claude/sync"]) assert.equal(maxBodyFor(p), MAX_UPLOAD_BODY, p);
+  // The logo route takes JSON `{ assetId }`, not the image: it gets the JSON limit.
+  for (const p of ["/api/projects", "/api/mcp", "/api/access/oauth/decision", "/api/cards/c1", "/api/projects/p1/logo"]) assert.equal(maxBodyFor(p), MAX_JSON_BODY, p);
+  for (const p of ["/api/uploads", "/api/drive/upload", "/api/projects/p1/assets", "/api/claude/sync"]) assert.equal(maxBodyFor(p), MAX_UPLOAD_BODY, p);
 });
 
 test("proxy: an anonymous chunked body to a public endpoint is refused past 64 KB, after reading about 64 KB", async () => {
@@ -162,8 +163,10 @@ test("proxy: a client that stalls mid-body and goes away does not leave the prox
 
 /*
   Next's tee: for a request the proxy runs on, Next copies the body into TWO streams — one for the
-  proxy, one kept for the route — and holds both until the upload ends. A proxy that never reads its
-  copy leaves a whole second copy of the body in memory; these pin down that it does not.
+  proxy, one kept for the route — pushing the SAME Buffer into both. These pin down that the proxy's
+  own stream does not keep a queue of chunks after it has decided. That is tidiness, not a memory
+  saving: the route's copy references the same bytes until the upload ends, and freeing it is the
+  production guard's job (server/bodyGuard.cjs, test/secLimits2.test.ts).
 */
 async function throughNextTee(path: string, bytes: number, headers: Record<string, string>) {
   const input = new PassThrough();

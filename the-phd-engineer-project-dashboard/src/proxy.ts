@@ -18,6 +18,10 @@ import { csrfOk, isOpenPreflight, isPublicPath, isSafeMethod, maxBodyFor, requir
  *    gives every mutating route the same honest answer. A declared Content-Length is checked
  *    first; then, once the request is let through, the body's bytes are COUNTED as they arrive
  *    (see `countBody` below for why a header check alone is no limit).
+ *    >>> What this does NOT do: bound the MEMORY a body takes. Next fills its own copy of the body
+ *    for the route before this function runs, and holds it (and this function's answer) until the
+ *    upload ends. In production server/bodyGuard.cjs bounds and frees that copy; every refusal here
+ *    tells it so (`bodyNotWanted`).
  *
  * 2. THE PRINCIPAL HEADER IS OURS. Whatever `x-phd-principal` a client sent is deleted — always,
  *    in every mode — before anything else looks at the request.
@@ -51,11 +55,13 @@ function tooLarge(max: number, sent?: number): Response {
  * Returns the bytes counted, or null when the body could not be read to its end (the client went
  * away, or its upload failed).
  *
- * >>> WHY the proxy must read the body at all: Next copies every request body it hands the proxy
- * into TWO streams — this one, and the one it keeps for the route — and fills both as the bytes
- * arrive (next/dist/server/body-streams). A proxy that leaves its copy unread leaves a second whole
- * copy in memory until the upload ends; and without counting, a body with no Content-Length (chunked,
- * or HTTP/2 forwarded by Cloud Run) was checked against 0 and passed whatever its size.
+ * >>> WHY the proxy reads the body: to COUNT it. A body with no Content-Length (chunked, or HTTP/2
+ * forwarded by Cloud Run) was otherwise checked against 0 and passed whatever its size.
+ * >>> What reading it does NOT do: save memory. Next tees every body it hands the proxy into two
+ * streams — this one, and the one it keeps for the route — and pushes the SAME Buffer into both
+ * (next/dist/server/body-streams). The route's copy holds every byte that arrived, up to
+ * `proxyClientMaxBodySize` (next.config.ts), whether this copy is read or not, until the upload ends.
+ * Freeing that is server/bodyGuard.cjs's job, not this function's.
  * >>> RESTRICTION: cancelling a copy that was never read does NOT stop Next filling it — the read
  * has to have started (test/secLimits.test.ts pins this down). Hence `refuse` reads, then cancels.
  */
@@ -81,8 +87,24 @@ async function countBody(req: NextRequest, max: number): Promise<number | null> 
   }
 }
 
-/** Send a refusal, and let go of the proxy's copy of a body nobody will read. */
+/**
+ * Tell the production body guard (server/bodyGuard.cjs) that no route will read this request's body.
+ * It ends the upload where Next sees it, so Next sends this proxy's answer at once and lets go of
+ * its copy. Without this, Next holds a refusal back until the client has sent its whole body — and
+ * an anonymous client that stops sending held up to 32 MiB per connection for minutes.
+ * >>> RESTRICTION: call it ONLY for a request this proxy answers itself. A route that read a body
+ * ended this way would get it cut short.
+ * The guard is loaded only by the production server (Dockerfile); in `next dev` and the tests this does nothing.
+ */
+const BODY_GUARD = Symbol.for("phd.bodyGuard");
+function bodyNotWanted(): void {
+  const guard = (globalThis as unknown as Record<symbol, { refused?: () => void } | undefined>)[BODY_GUARD];
+  guard?.refused?.();
+}
+
+/** Send a refusal: the body is not wanted, and the proxy's copy of it is let go. */
 function refuse(req: NextRequest, res: Response): Response {
+  bodyNotWanted();
   void countBody(req, 0);
   return res;
 }
@@ -100,7 +122,10 @@ export default async function proxy(req: NextRequest) {
   // it here adds no delay.
   const counted = await countBody(req, max);
   if (counted === null) return NextResponse.json({ error: "the request body did not arrive in full — nothing was saved" }, { status: 400 });
-  if (counted > max) return tooLarge(max);
+  if (counted > max) {
+    bodyNotWanted();
+    return tooLarge(max);
+  }
   return NextResponse.next({ request: { headers: verdict } });
 }
 

@@ -78,6 +78,8 @@ export function isSafeMethod(method: string): boolean {
  *    see there.)
  * >>> RULE: a check on Content-Length alone is not a limit. A chunked request — and an HTTP/2
  * request Cloud Run forwards — has none, and a header check then compares the body against 0.
+ * >>> RULE: server/bodyGuard.cjs (the production server's guard, plain CommonJS outside Next's
+ * bundle) keeps a copy of this table. Change both together; test/secLimits2.test.ts compares them.
  */
 export const MAX_PUBLIC_BODY = 64_000;
 export const MAX_JSON_BODY = 8_000_000;
@@ -85,7 +87,8 @@ export const MAX_UPLOAD_BODY = 32_000_000;
 // The transcript sync is JSON, but its `chunk` is up to 4 MB of JSONL — or one line of up to 24 MiB
 // sent alone — which, escaped inside a JSON string (every quote doubles), passes 8 MB. It gets the
 // upload limit; the device agent never sends a sync request over 32,000,000 bytes.
-const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/(assets|logo)$/, /^\/api\/claude\/sync$/];
+// (/api/projects/:id/logo is NOT here: it takes JSON `{ assetId }` naming an asset already uploaded.)
+const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/assets$/, /^\/api\/claude\/sync$/];
 
 export function maxBodyFor(pathname: string): number {
   if (UPLOAD_PATHS.some((re) => re.test(pathname))) return MAX_UPLOAD_BODY;
