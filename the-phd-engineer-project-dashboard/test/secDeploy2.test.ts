@@ -329,7 +329,7 @@ test("configure, release and finish run on their own check the bucket before poi
   });
   missing.forEach((r, i) => {
     assert.equal(r.code, 1, steps[i]);
-    assert.match(r.err, /Could not read the settings of gs:\/\/acme-\d+-phd-files\. If it does not exist yet, run the whole deploy \(\.\/deploy\/deploy\.sh\), or \.\/deploy\/deploy\.sh provision, first\. Otherwise: Check that you can see it/, steps[i]);
+    assert.match(r.err, /Could not read the settings of gs:\/\/acme-\d+-phd-files\. If it does not exist yet, run the whole deploy \(\.\/deploy\/deploy\.sh\), or \.\/deploy\/deploy\.sh provision, first\. Check that you can see it: gcloud storage buckets describe/, steps[i]);
   });
   for (const r of [...taken, ...missing]) {
     assert.equal(called(r, "run services update").length + called(r, "run deploy").length, 0, "the service was pointed at a bucket nobody checked");

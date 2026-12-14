@@ -664,7 +664,7 @@ $problems
 # gets the same check as step 3, so it never sends the app's files to a bucket nobody checked.
 guard_bucket() {
   [ -z "$BUCKET_CHECKED" ] || return 0
-  verify_bucket "If it does not exist yet, run the whole deploy (./deploy/deploy.sh), or ./deploy/deploy.sh provision, first. Otherwise: "
+  verify_bucket "If it does not exist yet, run the whole deploy (./deploy/deploy.sh), or ./deploy/deploy.sh provision, first. "
 }
 
 provision_bucket() {
