@@ -154,6 +154,9 @@ export function missingFirestoreIndexes(): MissingFirestoreIndex[] {
   return [...(gMissing.__phdMissingFirestoreIndexes?.values() ?? [])];
 }
 
+/** Forget what was missing — the self-check does this before probing, so an index that has since been built stops being reported. */
+export function clearMissingFirestoreIndexes(): void { gMissing.__phdMissingFirestoreIndexes?.clear(); }
+
 function recordMissingIndex(c: Coll, q: DocQuery | undefined, err: unknown): void {
   const registry = (gMissing.__phdMissingFirestoreIndexes ??= new Map());
   const equalities = [...new Set((q?.where ?? []).filter(([, op]) => op === "==").map(([f]) => f))].sort(compareStrings);

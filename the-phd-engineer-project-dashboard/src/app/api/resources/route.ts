@@ -1,4 +1,4 @@
-import { listResources, addCustom, syncSkill, skillPresent, skillDir } from "@/lib/resources";
+import { listResources, addCustom, resourcesDigest } from "@/lib/resources";
 import { json, fail, guard, readJson, actorOf } from "@/lib/api";
 import { tell } from "@/lib/live";
 
@@ -15,6 +15,11 @@ export async function GET(req: Request) {
   const q = (url.searchParams.get("q") || "").trim().toLowerCase();
   const onlyDocumented = url.searchParams.get("documented") === "1";
 
+  // The whole team's notes as one page — what Claude reads before proposing a deployment.
+  if (url.searchParams.get("format") === "md") {
+    return new Response(await resourcesDigest(), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+  }
+
   let items = await listResources();
   if (q) items = items.filter((r) => r.name.toLowerCase().includes(q) || r.code.includes(q));
   if (onlyDocumented) items = items.filter((r) => r.hasDoc);
@@ -22,7 +27,6 @@ export async function GET(req: Request) {
   return json({
     items,
     counts: { total: items.length, documented: items.filter((r) => r.hasDoc).length },
-    skill: { dir: skillDir(), present: await skillPresent() },
   });
 }
 
@@ -36,11 +40,4 @@ export async function POST(req: Request) {
     tell({ by: actorOf(req), text: `added cloud product "${rec.name}"`, area: "settings" });
     return json(rec, 201);
   } catch (e) { return fail((e as Error).message); }
-}
-
-/** Force a rewrite of the skill reference (normally automatic on every save). */
-export async function PUT(req: Request) {
-  const denied = await guard(req); if (denied) return denied;
-  try { return json(await syncSkill()); }
-  catch (e) { return fail(`could not write to the skill folder: ${(e as Error).message}`); }
 }

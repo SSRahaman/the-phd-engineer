@@ -1,0 +1,17 @@
+# Keep the build context small and the image free of anything local.
+.git
+node_modules
+.next
+.next-*
+data
+phd.config.json
+.env*
+*.tsbuildinfo
+test
+docs
+deploy
+scripts
+*.md
+Dockerfile
+.dockerignore
+.gcloudignore

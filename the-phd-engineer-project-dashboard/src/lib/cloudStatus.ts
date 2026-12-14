@@ -1,0 +1,182 @@
+import "server-only";
+import { loadConfig } from "./config";
+import { authRequired, isHosted, publicOrigin } from "./runtime";
+import { getDocStore, getObjectStore, getStore } from "./store";
+import { SETTINGS } from "./store/collections";
+import { BUCKET_LAYOUT, ensureBucketLayout } from "./store/bucketLayout";
+import { describeIndex, firestoreIndexes } from "./store/firestore/indexes";
+import { collectionPrefix } from "./store/firestore/client";
+import { clearMissingRowIndexes, missingRowIndexes } from "./store/firestore/rows";
+import { clearMissingFirestoreIndexes, missingFirestoreIndexes } from "./store/firestore/docs";
+import { listSessions } from "./claude/sessions";
+import { isClaimed } from "./auth/users";
+import { providerConfigured } from "./auth/providers";
+
+/**
+ * "Is this deployment wired up?" — answered by DOING each thing, not by reading configuration.
+ *
+ * Used three ways:
+ *   · the deploy script calls it as its last step (`POST /api/cron/setup`), so a deploy that
+ *     cannot reach its database or write to its bucket fails in the terminal, not at 2 a.m.;
+ *   · Settings → Cloud shows it (`GET /api/cloud/status`) and can repair what the app is allowed
+ *     to repair (`POST /api/cloud/setup`);
+ *   · it is what creates the bucket's folders, on the first run and after a new one is added.
+ *
+ * >>> WHAT THE APP CAN AND CANNOT FIX. It can create its folders in the bucket (it has write
+ * access to objects). It cannot create an index, a TTL policy or a bucket: those need admin
+ * rights the running service is deliberately not given. For those it says exactly what is
+ * missing and the command that creates it.
+ *
+ * >>> RESTRICTION: nothing here returns a secret, a key or a token — only whether one is set.
+ */
+
+export type CheckState = "ok" | "warn" | "fail";
+export interface CloudCheck {
+  id: string;
+  label: string;
+  state: CheckState;
+  /** what was found, in a sentence */
+  detail: string;
+  /** what to do about it (only when it is not ok) */
+  fix?: string;
+}
+
+export interface CloudStatus {
+  ok: boolean;
+  at: string;
+  mode: "local" | "hosted";
+  database: { backend: string; project: string | null; databaseId: string; prefix: string; emulator: boolean };
+  bucket: { backend: string; name: string | null; prefix: string | null; folders: { prefix: string; holds: string; present: boolean }[] };
+  indexes: { declared: string[]; missing: string[] };
+  checks: CloudCheck[];
+}
+
+const timed = async <T>(fn: () => Promise<T>): Promise<{ ms: number; value?: T; error?: string }> => {
+  const t0 = Date.now();
+  try { return { ms: Date.now() - t0, value: await fn() }; }
+  catch (e) { return { ms: Date.now() - t0, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 300) : String(e) }; }
+};
+
+const REDEPLOY = "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing.";
+
+export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}): Promise<CloudStatus> {
+  const cfg = loadConfig();
+  const hosted = isHosted();
+  const firestore = cfg.db.backend === "firestore";
+  const checks: CloudCheck[] = [];
+  const add = (c: CloudCheck) => { checks.push(c); };
+
+  /* ── database ─────────────────────────────────────────────────────────────────────── */
+  const ping = await timed(async () => (await getStore()).ping());
+  add(ping.error
+    ? { id: "db", label: "Database", state: "fail", detail: `Could not reach ${firestore ? "Firestore" : "the database"}: ${ping.error}`, fix: firestore ? "Check that the Firestore database exists and the service account has the Cloud Datastore User role. " + REDEPLOY : undefined }
+    : firestore
+      ? { id: "db", label: "Database", state: "ok", detail: `Firestore answered in ${ping.ms} ms (project ${cfg.db.projectId ?? "from credentials"}, database ${cfg.db.databaseId || "(default)"}).` }
+      : { id: "db", label: "Database", state: hosted ? "fail" : "warn", detail: "Running on the in-memory database: nothing is saved when the process stops.", fix: "Set PHD_DB_BACKEND=firestore." });
+
+  if (!ping.error) {
+    const stamp = new Date().toISOString();
+    const rt = await timed(async () => {
+      const docs = await getDocStore();
+      await docs.set(SETTINGS, "selfcheck", { at: stamp });
+      return (await docs.get<{ at: string }>(SETTINGS, "selfcheck"))?.at === stamp;
+    });
+    add(rt.error || !rt.value
+      ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `A write was refused: ${rt.error}` : "A document was written but did not read back.", fix: "The service account needs the Cloud Datastore User role on this project." }
+      : { id: "db-write", label: "Database write", state: "ok", detail: `Wrote and read back a document in ${rt.ms} ms.` });
+  }
+
+  /* ── indexes ──────────────────────────────────────────────────────────────────────── */
+  const declared = firestoreIndexes(collectionPrefix());
+  let missing: string[] = [];
+  if (firestore && !ping.error) {
+    // Run each query that needs a composite index once; the adapters record the ones Firestore refuses.
+    clearMissingRowIndexes();
+    clearMissingFirestoreIndexes();
+    const probe = await timed(async () => {
+      const store = await getStore();
+      await store.listLog("selfcheck-no-such-project", 1);
+      await listSessions({ projectId: "selfcheck", limit: 1 });
+      await listSessions({ deviceId: "selfcheck", limit: 1 });
+      await listSessions({ projectId: "selfcheck", deviceId: "selfcheck", limit: 1 });
+    });
+    missing = [
+      ...missingRowIndexes().map((m) => `${collectionPrefix()}_${m.table} (${m.fields.join(", ")})`),
+      ...missingFirestoreIndexes().map((m) => `${m.collectionGroup} (${m.fields.map(([f, d]) => `${f} ${d}`).join(", ")})`),
+    ];
+    add(probe.error
+      ? { id: "indexes", label: "Indexes", state: "warn", detail: `Could not check the indexes: ${probe.error}` }
+      : missing.length
+        ? { id: "indexes", label: "Indexes", state: "warn", detail: `${missing.length} of ${declared.indexes.length} composite indexes are missing or still building. The app works without them, but those lists are slower and read more documents.`, fix: "A new index takes a few minutes to build. If this persists: " + REDEPLOY }
+        : { id: "indexes", label: "Indexes", state: "ok", detail: `All ${declared.indexes.length} composite indexes answer.` });
+  }
+
+  /* ── bucket ───────────────────────────────────────────────────────────────────────── */
+  const objects = getObjectStore();
+  const gcs = objects.backend === "gcs";
+  const probeKey = `exports/.selfcheck-${Date.now().toString(36)}`;
+  const obj = await timed(async () => {
+    await objects.put(probeKey, "ok", "text/plain");
+    const back = (await objects.get(probeKey))?.toString("utf8");
+    await objects.delete(probeKey);
+    return back === "ok";
+  });
+  add(obj.error || !obj.value
+    ? { id: "bucket", label: "File storage", state: "fail", detail: obj.error ? `Could not write to ${gcs ? `the bucket ${cfg.objects.bucket ?? ""}` : "the files folder"}: ${obj.error}` : "A file was written but did not read back.", fix: gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : undefined }
+    : gcs
+      ? { id: "bucket", label: "File storage", state: "ok", detail: `Wrote, read and deleted a file in gs://${cfg.objects.bucket} in ${obj.ms} ms.` }
+      : { id: "bucket", label: "File storage", state: hosted ? "fail" : "ok", detail: hosted ? "Files are stored on the container's own disk, which is erased whenever an instance stops." : "Files are stored in a folder on this machine.", fix: hosted ? "Set PHD_OBJECTS_BACKEND=gcs and PHD_GCS_BUCKET." : undefined });
+
+  let folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: !gcs }));
+  if (gcs && !obj.error) {
+    const layout = await timed(async () => {
+      if (opts.repair) return ensureBucketLayout(objects);
+      const present: string[] = [];
+      for (const { prefix } of BUCKET_LAYOUT) if ((await objects.get(`${prefix}.keep`)) !== null) present.push(prefix);
+      return { created: [] as string[], present };
+    });
+    if (layout.value) {
+      const have = new Set([...layout.value.present, ...layout.value.created]);
+      folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: have.has(f.prefix) }));
+      const absent = folders.filter((f) => !f.present).length;
+      add(absent
+        ? { id: "folders", label: "Bucket folders", state: "warn", detail: `${absent} of ${folders.length} folders have not been created yet. Files still save: a folder appears with its first file.`, fix: "Use “Create folders” here, or run the deploy script again." }
+        : { id: "folders", label: "Bucket folders", state: "ok", detail: layout.value.created.length ? `Created ${layout.value.created.length} folders; all ${folders.length} are in place.` : `All ${folders.length} folders are in place.` });
+    } else {
+      add({ id: "folders", label: "Bucket folders", state: "warn", detail: `Could not check the folders: ${layout.error}` });
+    }
+  }
+
+  /* ── configuration that only matters once other people can reach the app ──────────── */
+  if (hosted) {
+    add(process.env.PHD_SECRET?.trim()
+      ? { id: "secret", label: "Encryption secret", state: "ok", detail: "PHD_SECRET is set." }
+      : { id: "secret", label: "Encryption secret", state: "fail", detail: "PHD_SECRET is not set. Sign-in cookies and stored git credentials cannot be protected.", fix: REDEPLOY });
+    const fixed = (process.env.PHD_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+    const seen = opts.req ? publicOrigin(opts.req) : fixed;
+    add(!fixed
+      ? { id: "url", label: "Public address", state: "warn", detail: "PHD_PUBLIC_URL is not set, so sign-in links are built from each request's Host header.", fix: "Set PHD_PUBLIC_URL to the address people use. " + REDEPLOY }
+      : { id: "url", label: "Public address", state: "ok", detail: `${fixed}${seen && seen !== fixed ? " (this request arrived on another address, which is fine for a custom domain you have not switched to yet)" : ""}` });
+    add(process.env.PHD_CRON_SECRET?.trim()
+      ? { id: "cron", label: "Daily clean-up", state: "ok", detail: "The scheduler's secret is set. Old unused files and expired bin entries are removed once a day." }
+      : { id: "cron", label: "Daily clean-up", state: "warn", detail: "No scheduler secret is set, so the scheduled clean-up cannot call in. The app still tidies up once a day when someone uses it.", fix: REDEPLOY });
+  }
+  if (authRequired()) {
+    const claimed = await isClaimed().catch(() => false);
+    add(claimed
+      ? { id: "owner", label: "Owner", state: "ok", detail: "The workspace has an owner." }
+      : { id: "owner", label: "Owner", state: "warn", detail: "Nobody has claimed this workspace yet.", fix: `Open ${publicOrigin(opts.req)}/setup and enter the setup code the deploy script printed.` });
+    const providers = (["google", "github"] as const).filter(providerConfigured);
+    add({ id: "providers", label: "Sign-in", state: "ok", detail: providers.length ? `Email and password, plus ${providers.map((p) => (p === "google" ? "Google" : "GitHub")).join(" and ")}.` : "Email and password. (Google and GitHub sign-in are optional; add their client id and secret to turn them on.)" });
+  }
+
+  return {
+    ok: !checks.some((c) => c.state === "fail"),
+    at: new Date().toISOString(),
+    mode: hosted ? "hosted" : "local",
+    database: { backend: cfg.db.backend, project: cfg.db.projectId ?? null, databaseId: cfg.db.databaseId || "(default)", prefix: collectionPrefix(), emulator: Boolean(process.env.FIRESTORE_EMULATOR_HOST) },
+    bucket: { backend: objects.backend, name: cfg.objects.bucket ?? null, prefix: cfg.objects.prefix ?? null, folders },
+    indexes: { declared: declared.indexes.map(describeIndex), missing },
+    checks,
+  };
+}

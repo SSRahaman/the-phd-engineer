@@ -349,9 +349,11 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_resources",
-      description: "The team's cloud product notes: every product in the catalog and whether this team has written down how it uses it. Call it when planning a deployment or an architecture.",
-      inputSchema: schema({ q: s.str("search by name"), documented: s.bool("only products that have notes") }),
-      run: (a) => call(listResources, "GET", "/api/resources", { query: { q: opt(a, "q"), documented: a.documented === true } }),
+      description: "The team's cloud product notes. With no arguments: one page of every product this team has documented, with when to use it and when NOT to. Read it before planning a deployment or an architecture. Pass `q` to search the whole catalog by name instead (returns codes for phd_resource_doc).",
+      inputSchema: schema({ q: s.str("search the catalog by name"), documented: s.bool("with q: only products that have notes") }),
+      run: (a) => opt(a, "q")
+        ? call(listResources, "GET", "/api/resources", { query: { q: opt(a, "q"), documented: a.documented === true } })
+        : call(listResources, "GET", "/api/resources", { query: { format: "md" } }),
     },
     {
       name: "phd_resource_doc",

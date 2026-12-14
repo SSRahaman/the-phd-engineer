@@ -1,0 +1,17 @@
+{
+  "name": "phd-engineer",
+  "options": {
+    "allow-unauthenticated": true,
+    "memory": "1Gi",
+    "cpu": "1",
+    "port": 8080
+  },
+  "hooks": {
+    "precreate": {
+      "commands": ["bash \"${APP_DIR:-.}/deploy/deploy.sh\" provision"]
+    },
+    "postcreate": {
+      "commands": ["bash \"${APP_DIR:-.}/deploy/deploy.sh\" finish"]
+    }
+  }
+}

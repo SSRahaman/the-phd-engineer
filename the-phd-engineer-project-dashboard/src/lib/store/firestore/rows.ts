@@ -55,6 +55,8 @@ interface MissingIndex { table: string; fields: string[]; url: string | null }
 const gi = globalThis as unknown as { __phdMissingRowIndexes?: Map<string, MissingIndex> };
 /** Composite indexes a query wanted and Firestore did not have (yet). Shown by the cloud self-check. */
 export function missingRowIndexes(): MissingIndex[] { return [...(gi.__phdMissingRowIndexes?.values() ?? [])]; }
+/** Forget what was missing — the self-check does this before probing, so an index that has since been built stops being reported. */
+export function clearMissingRowIndexes(): void { gi.__phdMissingRowIndexes?.clear(); }
 
 const grpcCode = (e: unknown): number | undefined => (e as { code?: number })?.code;
 

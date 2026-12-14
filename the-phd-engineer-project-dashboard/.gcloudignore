@@ -1,0 +1,7 @@
+# What `gcloud run deploy --source .` uploads to Cloud Build. Start from .gitignore
+# (node_modules, build output, local data, env files) and drop what a build never reads.
+#!include:.gitignore
+.git
+.gitignore
+test/
+docs/
