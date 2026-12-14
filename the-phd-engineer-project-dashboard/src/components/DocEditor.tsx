@@ -2,7 +2,6 @@
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
-import Link from "@tiptap/extension-link";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Image from "@tiptap/extension-image";
@@ -11,49 +10,63 @@ import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
 import Highlight from "@tiptap/extension-highlight";
 import TextAlign from "@tiptap/extension-text-align";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Bold, Italic, Strikethrough, Code, Heading1, Heading2, List, ListOrdered, ListChecks, Quote,
-  Link2, ImagePlus, Table as TableIcon, Rows3, Columns3, Trash2, Baseline, Highlighter,
-  AlignLeft, AlignCenter, AlignRight, Undo2, Redo2,
-  ArrowUpToLine, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, Merge, Split,
+  AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, Bold, Code,
+  Columns3, Heading1, Heading2, Highlighter, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, Merge, Quote,
+  Redo2, Rows3, Split, Strikethrough, Table as TableIcon, Trash2, Undo2,
 } from "lucide-react";
 import { markdownToHtml, looksLikeMarkdown } from "@/lib/mdToHtml";
 import { toast } from "./Toaster";
+import { ToolButton } from "./ui/ToolButton";
+import { uploadImage, type UploadVia } from "./ui/uploadImage";
 
 /*
-  The DOC editor — a document surface for format="doc" notes.
+  The DOCUMENT editor — for format="doc" notes. On top of ordinary rich text: tables, text colour,
+  highlight and alignment. A document's header, footer, tabs and pages live one level up (NotesTab):
+  they are properties of the document, not marks in the text.
 
-  On top of the ordinary rich text it adds what a document needs: TABLES (insert, add/remove rows
-  and columns, header row), COLOUR (text + highlight), and ALIGNMENT. Page furniture (header /
-  footer) and the tab/page structure live one level up in NotesTab, because they are DOCUMENT
-  PROPERTIES rather than editor marks — they become real parts of the exported .docx.
+  >>> Pasted markdown is converted to formatted text on the way in — headings, lists, tables and
+  code land as real nodes instead of raw `#` and `*`.
 
-  >>> PASTING MARKDOWN: a pasted .md file (or any markdown-looking text) is converted to formatted
-  rich text on the way in — headings, lists, tables, code, quotes and links all land as real nodes
-  instead of raw `#`/`*` characters.
+  >>> Link comes from StarterKit (v3 ships it); adding the extension again registers it twice.
 */
 
-const SWATCHES = ["#111827", "#4f46e5", "#0891b2", "#059669", "#d97706", "#dc2626", "#7c3aed", "#6b7280"];
+/* Text colours a writer can pick. They are the DOCUMENT's content (kept in the exported .docx), not UI colours. */
+const TEXT_COLORS = ["#111827", "#2f5bd3", "#0891b2", "#1a7f37", "#8a5a00", "#c62828", "#7c3aed", "#6b7280"];
+const HIGHLIGHT = "#fde68a";
 
-async function uploadImage(file: File): Promise<string | null> {
-  try {
-    const res = await fetch(`/api/uploads?name=${encodeURIComponent(file.name || "image")}`, {
-      method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file,
-    });
-    if (!res.ok) return null;
-    return (await res.json()).url as string;
-  } catch { return null; }
-}
-
-export function DocEditor({ value, onChange, placeholder }: { value: string; onChange: (html: string) => void; placeholder?: string }) {
+export function DocEditor({ value, onChange, placeholder, projectId }: {
+  value: string;
+  onChange: (html: string) => void;
+  placeholder?: string;
+  projectId?: string | null;
+}) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [linkUrl, setLinkUrl] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const last = useRef(value);
+  // What the handlers tiptap was created with must read fresh. Written in an effect, read after commit.
+  const live = useRef({ onChange, projectId, editor: null as Editor | null });
+
+  /*
+    >>> An upload can finish AFTER the editor is gone (another page, the note closed). Calling
+    `.chain()` on a destroyed instance throws, so the liveness check belongs to the insert.
+  */
+  function insertImage(file: File, via: UploadVia) {
+    void uploadImage(file, { projectId: live.current.projectId, via }).then((r) => {
+      const ed = live.current.editor;
+      if ("error" in r) { toast(r.error, "error"); return; }
+      if (!ed || ed.isDestroyed) { toast("The upload finished after you left this page. Insert the image again.", "warning"); return; }
+      ed.chain().focus().setImage({ src: r.url }).run();
+    });
+  }
+
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
-      StarterKit,
-      Placeholder.configure({ placeholder: placeholder || "Write the document…  (paste markdown and it converts automatically)" }),
-      Link.configure({ openOnClick: false }),
+      StarterKit.configure({ link: { openOnClick: false } }),
+      Placeholder.configure({ placeholder: placeholder || "Write the document. Pasted markdown is converted." }),
       TaskList, TaskItem.configure({ nested: true }),
       Image.configure({ inline: false }),
       TableKit.configure({ table: { resizable: true } }),
@@ -62,160 +75,118 @@ export function DocEditor({ value, onChange, placeholder }: { value: string; onC
     ],
     content: value,
     editorProps: {
-      attributes: { class: "phd-rich phd-doc", style: "outline:none;min-height:320px" },
-      /* Markdown paste → formatted rich text. */
-      handlePaste(view, event) {
+      attributes: { class: "phd-rich phd-doc" },
+      handlePaste(_view, event) {
         const text = event.clipboardData?.getData("text/plain") ?? "";
         const html = event.clipboardData?.getData("text/html") ?? "";
         if (!html && text && looksLikeMarkdown(text)) {
           event.preventDefault();
-          editorRef.current?.chain().focus().insertContent(markdownToHtml(text)).run();
-          toast("Markdown converted to document formatting.", "success");
+          live.current.editor?.chain().focus().insertContent(markdownToHtml(text)).run();
           return true;
         }
         const file = Array.from(event.clipboardData?.files ?? [])[0];
-        if (file?.type.startsWith("image/")) {
-          event.preventDefault();
-          uploadImage(file).then((url) => insertImage(url));
-          return true;
-        }
+        if (file?.type.startsWith("image/")) { event.preventDefault(); insertImage(file, "paste"); return true; }
         return false;
       },
     },
-    onUpdate: ({ editor: e }) => { const html = e.getHTML(); last.current = html; onChange(html); },
+    onUpdate: ({ editor: e }) => { const html = e.getHTML(); last.current = html; live.current.onChange(html); },
   });
-  /*
-    The live editor, reachable from an async callback. Written in an EFFECT, not during render:
-    a ref mutated while rendering is read-torn under concurrent rendering, and the linter is right
-    to refuse it. The paste/upload handlers only ever run after commit, so an effect is soon enough.
-  */
-  const editorRef = useRef(editor);
-  useEffect(() => { editorRef.current = editor; }, [editor]);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => { live.current = { onChange, projectId, editor }; });
 
-  /*
-    >>> An upload can finish AFTER the editor is gone (switch page, close the note). Calling
-    .chain() on a destroyed tiptap instance throws and the image is lost with no explanation —
-    so the liveness check is the insert's job, not each call site's.
-  */
-  const insertImage = (url: string | null) => {
-    const e = editorRef.current;
-    if (!url) { toast("That image could not be uploaded.", "error"); return; }
-    if (!e || e.isDestroyed) { toast("The upload finished after you left this page — insert it again.", "warning"); return; }
-    e.chain().focus().setImage({ src: url }).run();
-  };
-
-  // Re-sync when the caller swaps the content (switching tab or page).
+  // The owner swapped the content (another tab or page of the document).
   useEffect(() => {
     if (editor && value !== last.current) { last.current = value; editor.commands.setContent(value || "", { emitUpdate: false }); }
   }, [value, editor]);
 
-  if (!editor) return <div className="card" style={{ padding: "1rem" }}><span className="muted" style={{ fontSize: ".8rem" }}>Loading editor…</span></div>;
+  if (!editor) return <div className="editor"><div className="editor-body muted">Loading the editor</div></div>;
+
+  const on = (name: string, attrs?: Record<string, unknown>) => editor.isActive(name, attrs);
+  const cmd = () => editor.chain().focus();
+  function applyLink() {
+    const url = (linkUrl || "").trim();
+    if (url) cmd().setLink({ href: url }).run(); else cmd().unsetLink().run();
+    setLinkUrl(null);
+  }
 
   return (
-    <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-      {/* toolbar */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: ".1rem", alignItems: "center", padding: ".35rem .5rem", borderBottom: "1px solid var(--line)", background: "var(--surface)" }}>
-        <B title="Undo" act={() => editor.chain().focus().undo().run()}><Undo2 size={14} /></B>
-        <B title="Redo" act={() => editor.chain().focus().redo().run()}><Redo2 size={14} /></B>
-        <span style={{ width: 1, height: 18, background: "var(--line)", margin: "0 .25rem" }} />
-        <B title="Bold" on={editor.isActive("bold")} act={() => editor.chain().focus().toggleBold().run()}><Bold size={14} /></B>
-        <B title="Italic" on={editor.isActive("italic")} act={() => editor.chain().focus().toggleItalic().run()}><Italic size={14} /></B>
-        <B title="Strikethrough" on={editor.isActive("strike")} act={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={14} /></B>
-        <B title="Inline code" on={editor.isActive("code")} act={() => editor.chain().focus().toggleCode().run()}><Code size={14} /></B>
-        <span style={{ width: 1, height: 18, background: "var(--line)", margin: "0 .25rem" }} />
-        <B title="Heading 1" on={editor.isActive("heading", { level: 1 })} act={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}><Heading1 size={14} /></B>
-        <B title="Heading 2" on={editor.isActive("heading", { level: 2 })} act={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}><Heading2 size={14} /></B>
-        <B title="Bullet list" on={editor.isActive("bulletList")} act={() => editor.chain().focus().toggleBulletList().run()}><List size={14} /></B>
-        <B title="Numbered list" on={editor.isActive("orderedList")} act={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered size={14} /></B>
-        <B title="Checklist" on={editor.isActive("taskList")} act={() => editor.chain().focus().toggleTaskList().run()}><ListChecks size={14} /></B>
-        <B title="Quote" on={editor.isActive("blockquote")} act={() => editor.chain().focus().toggleBlockquote().run()}><Quote size={14} /></B>
-        <span style={{ width: 1, height: 18, background: "var(--line)", margin: "0 .25rem" }} />
-        <B title="Align left" act={() => editor.chain().focus().setTextAlign("left").run()}><AlignLeft size={14} /></B>
-        <B title="Align centre" act={() => editor.chain().focus().setTextAlign("center").run()}><AlignCenter size={14} /></B>
-        <B title="Align right" act={() => editor.chain().focus().setTextAlign("right").run()}><AlignRight size={14} /></B>
-        <span style={{ width: 1, height: 18, background: "var(--line)", margin: "0 .25rem" }} />
-
-        {/* colour + highlight */}
-        <span style={{ display: "inline-flex", alignItems: "center", gap: ".15rem" }} title="Text colour">
-          <Baseline size={14} className="muted" />
-          {SWATCHES.map((c) => (
-            <button key={c} type="button" title={c} onClick={() => editor.chain().focus().setColor(c).run()}
-              style={{ width: 13, height: 13, borderRadius: 3, background: c, border: "1px solid var(--line)", cursor: "pointer" }} />
+    <div className="editor">
+      <div className="editor-bar" role="toolbar" aria-label="Formatting">
+        <ToolButton label="Undo" onClick={() => cmd().undo().run()}><Undo2 size={16} /></ToolButton>
+        <ToolButton label="Redo" onClick={() => cmd().redo().run()}><Redo2 size={16} /></ToolButton>
+        <span className="editor-sep" aria-hidden />
+        <ToolButton label="Bold" pressed={on("bold")} onClick={() => cmd().toggleBold().run()}><Bold size={16} /></ToolButton>
+        <ToolButton label="Italic" pressed={on("italic")} onClick={() => cmd().toggleItalic().run()}><Italic size={16} /></ToolButton>
+        <ToolButton label="Strikethrough" pressed={on("strike")} onClick={() => cmd().toggleStrike().run()}><Strikethrough size={16} /></ToolButton>
+        <ToolButton label="Inline code" pressed={on("code")} onClick={() => cmd().toggleCode().run()}><Code size={16} /></ToolButton>
+        <span className="editor-sep" aria-hidden />
+        <ToolButton label="Heading 1" pressed={on("heading", { level: 1 })} onClick={() => cmd().toggleHeading({ level: 1 }).run()}><Heading1 size={16} /></ToolButton>
+        <ToolButton label="Heading 2" pressed={on("heading", { level: 2 })} onClick={() => cmd().toggleHeading({ level: 2 }).run()}><Heading2 size={16} /></ToolButton>
+        <ToolButton label="Bullet list" pressed={on("bulletList")} onClick={() => cmd().toggleBulletList().run()}><List size={16} /></ToolButton>
+        <ToolButton label="Numbered list" pressed={on("orderedList")} onClick={() => cmd().toggleOrderedList().run()}><ListOrdered size={16} /></ToolButton>
+        <ToolButton label="Checklist" pressed={on("taskList")} onClick={() => cmd().toggleTaskList().run()}><ListChecks size={16} /></ToolButton>
+        <ToolButton label="Quote" pressed={on("blockquote")} onClick={() => cmd().toggleBlockquote().run()}><Quote size={16} /></ToolButton>
+        <span className="editor-sep" aria-hidden />
+        <ToolButton label="Align left" pressed={editor.isActive({ textAlign: "left" })} onClick={() => cmd().setTextAlign("left").run()}><AlignLeft size={16} /></ToolButton>
+        <ToolButton label="Align centre" pressed={editor.isActive({ textAlign: "center" })} onClick={() => cmd().setTextAlign("center").run()}><AlignCenter size={16} /></ToolButton>
+        <ToolButton label="Align right" pressed={editor.isActive({ textAlign: "right" })} onClick={() => cmd().setTextAlign("right").run()}><AlignRight size={16} /></ToolButton>
+        <span className="editor-sep" aria-hidden />
+        <span className="row" role="group" aria-label="Text colour">
+          {TEXT_COLORS.map((c) => (
+            // A colour the writer picks for their own text: content, not a UI colour.
+            <button key={c} type="button" className="color-chip" aria-label={`Text colour ${c}`} style={{ background: c }}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => cmd().setColor(c).run()} />
           ))}
         </span>
-        <B title="Highlight" on={editor.isActive("highlight")} act={() => editor.chain().focus().toggleHighlight({ color: "#fde68a" }).run()}><Highlighter size={14} /></B>
-        <span style={{ width: 1, height: 18, background: "var(--line)", margin: "0 .25rem" }} />
-
-        {/* table */}
-        <B title="Insert table" act={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={14} /></B>
-        {editor.isActive("table") && (
+        <ToolButton label="Highlight" pressed={on("highlight")} onClick={() => cmd().toggleHighlight({ color: HIGHLIGHT }).run()}><Highlighter size={16} /></ToolButton>
+        <span className="editor-sep" aria-hidden />
+        <ToolButton label="Insert table" onClick={() => cmd().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></ToolButton>
+        {on("table") && (
           <>
-            <B title="Add row below" act={() => editor.chain().focus().addRowAfter().run()}><Rows3 size={14} /></B>
-            <B title="Add column after" act={() => editor.chain().focus().addColumnAfter().run()}><Columns3 size={14} /></B>
-            <B title="Delete row" act={() => editor.chain().focus().deleteRow().run()}><Rows3 size={14} color="var(--danger)" /></B>
-            <B title="Delete column" act={() => editor.chain().focus().deleteColumn().run()}><Columns3 size={14} color="var(--danger)" /></B>
-            <B title="Delete table" act={() => editor.chain().focus().deleteTable().run()}><Trash2 size={14} color="var(--danger)" /></B>
+            <ToolButton label="Add row below" onClick={() => cmd().addRowAfter().run()}><ArrowDownToLine size={16} /></ToolButton>
+            <ToolButton label="Add column after" onClick={() => cmd().addColumnAfter().run()}><ArrowRightToLine size={16} /></ToolButton>
+            <ToolButton label="Delete row" danger onClick={() => cmd().deleteRow().run()}><Rows3 size={16} /></ToolButton>
+            <ToolButton label="Delete column" danger onClick={() => cmd().deleteColumn().run()}><Columns3 size={16} /></ToolButton>
+            <ToolButton label="Delete table" danger onClick={() => cmd().deleteTable().run()}><Trash2 size={16} /></ToolButton>
           </>
         )}
-        <span style={{ width: 1, height: 18, background: "var(--line)", margin: "0 .25rem" }} />
-        <B title="Link" act={() => { const url = window.prompt("Link URL"); if (url) editor.chain().focus().setLink({ href: url }).run(); }}><Link2 size={14} /></B>
-        <B title="Insert image" act={() => {
-          const input = document.createElement("input"); input.type = "file"; input.accept = "image/*";
-          input.onchange = async () => { const f = input.files?.[0]; if (f) insertImage(await uploadImage(f)); };
-          input.click();
-        }}><ImagePlus size={14} /></B>
+        <span className="editor-sep" aria-hidden />
+        <ToolButton label="Link" pressed={on("link")} onClick={() => setLinkUrl((editor.getAttributes("link").href as string | undefined) || "")}><Link2 size={16} /></ToolButton>
+        <ToolButton label="Insert image" onClick={() => fileRef.current?.click()}><ImagePlus size={16} /></ToolButton>
+        <input ref={fileRef} type="file" hidden accept="image/*"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f, "pick"); e.target.value = ""; }} />
       </div>
+      {linkUrl !== null && (
+        <div className="editor-row">
+          <input autoFocus className="input input-sm" aria-label="Link address" placeholder="https://example.com" value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyLink(); } if (e.key === "Escape") { e.stopPropagation(); setLinkUrl(null); } }} />
+          <button type="button" className="btn btn-sm" onClick={applyLink}>Apply</button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => { cmd().unsetLink().run(); setLinkUrl(null); }}>Remove link</button>
+        </div>
+      )}
 
       {/*
-        RIGHT-CLICK INSIDE A TABLE for the row/column actions. Table editing is positional — "add a
-        column after THIS one" — so the controls belong where the pointer already is, not on a
-        toolbar the user has to travel to and then aim from.
+        Right-click inside a table for the row and column actions: table editing is positional
+        ("a column after THIS one"), so the controls belong where the pointer already is. Outside a
+        table the browser's own menu is still the right one. The toolbar carries the same actions
+        for touch and keyboard.
       */}
-      <div style={{ padding: ".85rem 1rem" }}
-        onContextMenu={(e) => {
-          if (!editor.isActive("table")) return;      // outside a table, the browser menu is still the right one
-          e.preventDefault();
-          setMenu({ x: e.clientX, y: e.clientY });
-        }}>
+      <div className="editor-body" onContextMenu={(e) => { if (!editor.isActive("table")) return; e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}>
         <EditorContent editor={editor} />
       </div>
-
       {menu && <TableMenu editor={editor} at={menu} close={() => setMenu(null)} />}
     </div>
   );
 }
 
-/** A toolbar button. Hoisted for the same reason as MenuItem — a component defined inside a render
-    is a brand-new type each pass, so React remounts it and every hover/focus state is lost. */
-function B({ on, title, children, act }: { on?: boolean; title: string; children: React.ReactNode; act: () => void }) {
-  return (
-    <button type="button" className="btn btn-ghost" title={title} onClick={act}
-      style={{ padding: ".22rem .4rem", ...(on ? { color: "var(--accent)", background: "color-mix(in srgb,var(--accent) 12%,transparent)" } : {}) }}>
-      {children}
-    </button>
-  );
+function MenuRow({ icon, label, onPick, danger }: { icon: ReactNode; label: string; onPick: () => void; danger?: boolean }) {
+  return <button type="button" role="menuitem" className={`menu-item${danger ? " is-danger" : ""}`} onClick={onPick}>{icon} {label}</button>;
 }
 
-/** One row of the table context menu. Hoisted: a component defined inside a render is a new type
-    on every pass, which remounts it and loses focus/hover state. */
-function MenuItem({ icon, label, onPick, danger }: { icon: React.ReactNode; label: string; onPick: () => void; danger?: boolean }) {
-  return (
-    <button type="button" className="btn btn-ghost" onClick={onPick}
-      style={{ justifyContent: "flex-start", width: "100%", padding: ".3rem .55rem", fontSize: ".78rem", gap: ".45rem", ...(danger ? { color: "var(--danger)" } : {}) }}>
-      {icon} {label}
-    </button>
-  );
-}
-const MenuSep = () => <div style={{ height: 1, background: "var(--line)", margin: ".2rem 0" }} />;
-const MenuHead = ({ children }: { children: React.ReactNode }) => (
-  <span className="muted" style={{ fontSize: ".64rem", fontWeight: 650, letterSpacing: ".05em", textTransform: "uppercase", padding: ".25rem .55rem" }}>{children}</span>
-);
-
-/** The table context menu: add/remove rows and columns, merge/split, delete the table. */
+/** The table's context menu: rows, columns, merge and split, delete. */
 function TableMenu({ editor, at, close }: { editor: Editor; at: { x: number; y: number }; close: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Close on the next click anywhere, on Escape, or on scroll — a menu that outlives its moment is a bug.
+  // A menu that outlives its moment is a bug: the next click, Escape or a scroll closes it.
   useEffect(() => {
     const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as globalThis.Node)) close(); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
@@ -224,39 +195,28 @@ function TableMenu({ editor, at, close }: { editor: Editor; at: { x: number; y: 
     window.addEventListener("scroll", close, true);
     return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", key); window.removeEventListener("scroll", close, true); };
   }, [close]);
-
-  // Keep the menu on screen when the click lands near the right or bottom edge.
-  const [pos, setPos] = useState(at);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    setPos({
-      x: Math.min(at.x, Math.max(8, window.innerWidth - r.width - 8)),
-      y: Math.min(at.y, Math.max(8, window.innerHeight - r.height - 8)),
-    });
-  }, [at]);
-
+  // Kept on screen when the click lands near the right or bottom edge (the menu is about 220 × 400).
+  const x = Math.max(8, Math.min(at.x, window.innerWidth - 228)), y = Math.max(8, Math.min(at.y, window.innerHeight - 340));
   const run = (fn: () => void) => () => { fn(); close(); };
+  const cmd = () => editor.chain().focus();
   return (
-    <div ref={ref} className="card" role="menu"
-      style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 60, padding: ".25rem", minWidth: 208, display: "grid", gap: ".05rem", boxShadow: "0 10px 30px rgba(0,0,0,.18)" }}>
-      <MenuHead>Row</MenuHead>
-      <MenuItem icon={<ArrowUpToLine size={13} />} label="Insert row above" onPick={run(() => editor.chain().focus().addRowBefore().run())} />
-      <MenuItem icon={<ArrowDownToLine size={13} />} label="Insert row below" onPick={run(() => editor.chain().focus().addRowAfter().run())} />
-      <MenuItem icon={<Trash2 size={13} />} label="Delete row" danger onPick={run(() => editor.chain().focus().deleteRow().run())} />
-      <MenuSep />
-      <MenuHead>Column</MenuHead>
-      <MenuItem icon={<ArrowLeftToLine size={13} />} label="Insert column left" onPick={run(() => editor.chain().focus().addColumnBefore().run())} />
-      <MenuItem icon={<ArrowRightToLine size={13} />} label="Insert column right" onPick={run(() => editor.chain().focus().addColumnAfter().run())} />
-      <MenuItem icon={<Trash2 size={13} />} label="Delete column" danger onPick={run(() => editor.chain().focus().deleteColumn().run())} />
-      <MenuSep />
-      <MenuItem icon={<Merge size={13} />} label="Merge cells" onPick={run(() => editor.chain().focus().mergeCells().run())} />
-      <MenuItem icon={<Split size={13} />} label="Split cell" onPick={run(() => editor.chain().focus().splitCell().run())} />
-      <MenuItem icon={<Rows3 size={13} />} label="Toggle header row" onPick={run(() => editor.chain().focus().toggleHeaderRow().run())} />
-      <MenuItem icon={<Columns3 size={13} />} label="Toggle header column" onPick={run(() => editor.chain().focus().toggleHeaderColumn().run())} />
-      <MenuSep />
-      <MenuItem icon={<Trash2 size={13} />} label="Delete table" danger onPick={run(() => editor.chain().focus().deleteTable().run())} />
+    <div ref={ref} className="menu" role="menu" aria-label="Table" style={{ left: x, top: y }}>
+      <div className="menu-label">Row</div>
+      <MenuRow icon={<ArrowUpToLine size={14} />} label="Insert row above" onPick={run(() => cmd().addRowBefore().run())} />
+      <MenuRow icon={<ArrowDownToLine size={14} />} label="Insert row below" onPick={run(() => cmd().addRowAfter().run())} />
+      <MenuRow icon={<Trash2 size={14} />} label="Delete row" danger onPick={run(() => cmd().deleteRow().run())} />
+      <div className="menu-sep" />
+      <div className="menu-label">Column</div>
+      <MenuRow icon={<ArrowLeftToLine size={14} />} label="Insert column left" onPick={run(() => cmd().addColumnBefore().run())} />
+      <MenuRow icon={<ArrowRightToLine size={14} />} label="Insert column right" onPick={run(() => cmd().addColumnAfter().run())} />
+      <MenuRow icon={<Trash2 size={14} />} label="Delete column" danger onPick={run(() => cmd().deleteColumn().run())} />
+      <div className="menu-sep" />
+      <MenuRow icon={<Merge size={14} />} label="Merge cells" onPick={run(() => cmd().mergeCells().run())} />
+      <MenuRow icon={<Split size={14} />} label="Split cell" onPick={run(() => cmd().splitCell().run())} />
+      <MenuRow icon={<Rows3 size={14} />} label="Toggle header row" onPick={run(() => cmd().toggleHeaderRow().run())} />
+      <MenuRow icon={<Columns3 size={14} />} label="Toggle header column" onPick={run(() => cmd().toggleHeaderColumn().run())} />
+      <div className="menu-sep" />
+      <MenuRow icon={<Trash2 size={14} />} label="Delete table" danger onPick={run(() => cmd().deleteTable().run())} />
     </div>
   );
 }

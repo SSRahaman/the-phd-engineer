@@ -1,142 +1,127 @@
 "use client";
-import { useEffect, useState } from "react";
-import { KeyRound, Plus, Trash2, ShieldCheck, User, ExternalLink, GitBranch, Lock } from "lucide-react";
-import { toast } from "./Toaster";
+import { useState } from "react";
+import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
-import { fmtTs } from "@/lib/fmt";
+import { toast } from "./Toaster";
+import { Field } from "./ui/Field";
+import { RelativeTime } from "./ui/RelativeTime";
+import { Spinner } from "./ui/Spinner";
+import { useFetched } from "./ui/useFetched";
 
 /*
-  The universal token vault (Settings → Git accounts). Many named GitHub/GitLab
-  credentials; each is VALIDATED on add (we fetch the username to prove it works)
-  and stored ENCRYPTED. The token is entered once, never shown again — only a
-  masked tail. Projects pick a default from this vault (Git tab).
-  >>> RULE: the raw token is write-only from the UI's view — never rendered back.
+  Git credentials — named GitHub and GitLab tokens. Each is checked with the provider when it is
+  added (the account name it answers with proves it works) and stored encrypted. A project picks
+  one under Code, Git.
+
+  >>> RULE: a token is write-only here. It is typed once and never rendered back; only its last
+  characters are shown, so two tokens can be told apart.
 */
 
 interface Cred { id: string; label: string; host: string; tokenType: string; username: string | null; tokenTail: string; createdAt: string; lastUsedAt: string | null }
+interface Answer { credentials: Cred[]; env: { github?: boolean; gitlab?: boolean } }
+interface Form { label: string; host: string; tokenType: string; token: string }
+
 const TYPE_LABEL: Record<string, string> = { "fine-grained": "Fine-grained", classic: "Classic", pat: "Personal access token" };
-const TOKEN_HELP: Record<string, { url: string; text: string }[]> = {
+const HOST_LABEL: Record<string, string> = { github: "GitHub", gitlab: "GitLab" };
+const TOKEN_PAGES: Record<string, { url: string; text: string }[]> = {
   github: [
-    { url: "https://github.com/settings/tokens?type=beta", text: "Create a fine-grained token" },
-    { url: "https://github.com/settings/tokens", text: "…or a classic token" },
+    { url: "https://github.com/settings/tokens?type=beta", text: "Fine-grained tokens on GitHub" },
+    { url: "https://github.com/settings/tokens", text: "Classic tokens on GitHub" },
   ],
-  gitlab: [{ url: "https://gitlab.com/-/user_settings/personal_access_tokens", text: "Create a GitLab token" }],
+  gitlab: [{ url: "https://gitlab.com/-/user_settings/personal_access_tokens", text: "Access tokens on GitLab" }],
 };
+const typeOptions = (host: string) => host === "gitlab"
+  ? [{ value: "pat", label: "Personal access token" }]
+  : [{ value: "fine-grained", label: "Fine-grained token" }, { value: "classic", label: "Classic token" }];
 
 export function ForgeVault() {
-  const [creds, setCreds] = useState<Cred[]>([]);
-  const [env, setEnv] = useState<{ github: boolean; gitlab: boolean }>({ github: false, gitlab: false });
-  const [form, setForm] = useState<{ label: string; host: string; tokenType: string; token: string } | null>(null);
+  const { data, reload } = useFetched<Answer>("/api/settings/forge");
+  const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
-  const [testing, setTesting] = useState(false);
 
-  const load = () => fetch("/api/settings/forge").then((r) => r.json()).then((d) => { setCreds(d.credentials || []); setEnv(d.env || {}); }).catch(() => {});
-  useEffect(() => { load(); }, []);
-
-  const typeOptions = (host: string) => host === "gitlab"
-    ? [{ value: "pat", label: "Personal access token" }]
-    : [{ value: "fine-grained", label: "Fine-grained token" }, { value: "classic", label: "Token (classic)" }];
-
-  async function add() {
-    if (!form?.token.trim()) { toast("Paste a token first.", "error"); return; }
+  /** Save the token, or only check it (`test`) without storing anything. */
+  async function submit(test: boolean) {
+    if (!form?.token.trim()) return;
     setBusy(true);
-    const res = await fetch("/api/settings/forge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(form) });
-    const d = await res.json().catch(() => ({}));
+    const res = await fetch("/api/settings/forge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(test ? { ...form, action: "test" } : form) }).catch(() => null);
+    const answer = res ? ((await res.json().catch(() => null)) as { error?: string; username?: string } | null) : null;
     setBusy(false);
-    if (res.ok) { toast(`Connected ${d.host} as ${d.username || d.label}.`, "success"); setForm(null); load(); }
-    else toast(d.error || "Could not add the token.", "error");
+    if (!res?.ok) { toast(answer?.error || "The provider did not accept that token.", "error"); return; }
+    if (test) { toast(`The token works${answer?.username ? ` for ${answer.username}` : ""}. It is not saved yet.`, "success"); return; }
+    setForm(null);
+    reload();
   }
-  /* Check a token WITHOUT saving it — works for classic and fine-grained alike, and tells you
-     which account it authenticated as, so a typo or a wrong-scope token is caught before it
-     ever reaches the vault. Nothing is stored either way. */
-  async function test() {
-    if (!form?.token.trim()) { toast("Paste a token first.", "error"); return; }
-    setTesting(true);
-    const res = await fetch("/api/settings/forge", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...form, action: "test" }),
-    });
-    const d = await res.json().catch(() => ({}));
-    setTesting(false);
-    if (res.ok) toast(`Works — authenticated as ${d.username || "(no username reported)"}. Not saved yet.`, "success");
-    else toast(d.error || "That token didn't work.", "error");
+  async function remove(id: string) {
+    const res = await fetch(`/api/settings/forge/${id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) { toast("The credential was not removed. Try again.", "error"); return; }
+    reload();
   }
-  async function del(id: string) {
-    await fetch(`/api/settings/forge/${id}`, { method: "DELETE" });
-    setCreds((p) => p.filter((c) => c.id !== id)); toast("Credential removed.", "info");
-  }
+
+  if (data === undefined) return <Spinner label="Loading credentials" />;
+  const creds = data?.credentials ?? [];
+  const fromEnv = [data?.env?.github && "GitHub", data?.env?.gitlab && "GitLab"].filter(Boolean);
 
   return (
-    <div style={{ display: "grid", gap: "1rem", maxWidth: 720 }}>
-      <div className="muted" style={{ fontSize: ".82rem", display: "flex", alignItems: "center", gap: ".4rem" }}>
-        <Lock size={14} /> Tokens are validated on add, then <strong>encrypted at rest</strong> (AES-256-GCM) — stored, never shown again, never sent back to the browser.
-      </div>
-
-      {/* env fallback note */}
-      {(env.github || env.gitlab) && (
-        <div className="card" style={{ padding: ".6rem .85rem", fontSize: ".8rem", display: "flex", alignItems: "center", gap: ".4rem" }}>
-          <ShieldCheck size={14} color="var(--accent)" /> Environment token detected for {[env.github && "GitHub", env.gitlab && "GitLab"].filter(Boolean).join(" & ")} — used as a fallback when a project has no credential assigned.
+    <div className="stack">
+      <section className="panel" aria-labelledby="forge-title">
+        <header className="panel-header">
+          <h2 id="forge-title" className="section-title">Credentials</h2>
+          {!form && <button type="button" className="btn btn-sm btn-primary" onClick={() => setForm({ label: "", host: "github", tokenType: "fine-grained", token: "" })}><Plus size={14} aria-hidden /> Add credential</button>}
+        </header>
+        <div className="stack">
+          {fromEnv.length > 0 && <p className="note">A token for {fromEnv.join(" and ")} is set in the environment. It is used for a project that has no credential of its own.</p>}
+          {creds.length === 0 ? <p className="muted">No credentials yet. Pull requests need one.</p> : (
+            <ul className="list">
+              {creds.map((c) => (
+                <li key={c.id} className="row">
+                  <span className="row-main">
+                    <span className="row-title">{c.label}</span>
+                    <span className="row-meta">
+                      <span>{HOST_LABEL[c.host] ?? c.host}</span>
+                      <span>{TYPE_LABEL[c.tokenType] ?? c.tokenType}</span>
+                      {c.username && <span>{c.username}</span>}
+                      <span className="mono">{c.tokenTail}</span>
+                      <span>Added <RelativeTime iso={c.createdAt} /></span>
+                      {c.lastUsedAt && <span>Used <RelativeTime iso={c.lastUsedAt} /></span>}
+                    </span>
+                  </span>
+                  <span className="row-end is-inline">
+                    <ConfirmButton className="icon-btn" aria-label={`Remove ${c.label}`} question={`Remove ${c.label}? Projects using it lose access.`} confirmLabel="Remove" onConfirm={() => void remove(c.id)}><Trash2 size={14} /></ConfirmButton>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      )}
+      </section>
 
-      {/* the vault */}
-      <div style={{ display: "grid", gap: ".5rem" }}>
-        {creds.length === 0 ? <p className="muted" style={{ fontSize: ".85rem" }}>No Git accounts yet — add one below to push and open PRs.</p>
-          : creds.map((c) => (
-            <div key={c.id} className="card" style={{ padding: ".7rem .9rem", display: "flex", gap: ".7rem", alignItems: "center" }}>
-              <GitBranch size={18} color="var(--accent)" style={{ flexShrink: 0 }} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: ".9rem", fontWeight: 600, display: "flex", alignItems: "center", gap: ".4rem", flexWrap: "wrap" }}>
-                  {c.label}
-                  <span className="chip" style={{ fontSize: ".62rem" }}>{c.host}</span>
-                  <span className="chip" style={{ fontSize: ".62rem" }}>{TYPE_LABEL[c.tokenType] || c.tokenType}</span>
-                </div>
-                <div className="muted" style={{ fontSize: ".74rem", marginTop: ".2rem", display: "flex", gap: ".6rem", flexWrap: "wrap" }}>
-                  {c.username && <span style={{ display: "inline-flex", alignItems: "center", gap: ".2rem" }}><User size={11} /> {c.username}</span>}
-                  <span style={{ fontFamily: "ui-monospace, monospace" }}>{c.tokenTail}</span>
-                  <span>added {fmtTs(c.createdAt)}</span>
-                  {c.lastUsedAt && <span>· used {fmtTs(c.lastUsedAt)}</span>}
-                </div>
-              </div>
-              <button className="btn btn-ghost" style={{ padding: 5 }} title="Remove" onClick={() => del(c.id)}><Trash2 size={14} color="var(--danger)" /></button>
-            </div>
-          ))}
-      </div>
-
-      {/* add */}
-      {form ? (
-        <div className="card" style={{ padding: "1rem", display: "grid", gap: ".6rem", borderColor: "var(--accent)" }}>
-          <div style={{ display: "flex", gap: ".6rem", flexWrap: "wrap", alignItems: "flex-end" }}>
-            <label style={{ display: "grid", gap: ".2rem", flex: "1 1 200px" }}>
-              <span style={{ fontSize: ".8rem", fontWeight: 550 }}>Account name</span>
-              <input className="input" placeholder="e.g. Work GitHub" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
-            </label>
-            <label style={{ display: "grid", gap: ".2rem" }}>
-              <span style={{ fontSize: ".8rem", fontWeight: 550 }}>Provider</span>
-              <Dropdown width={130} ariaLabel="Provider" value={form.host} onChange={(v) => setForm({ ...form, host: v, tokenType: v === "gitlab" ? "pat" : "fine-grained" })}
+      {form && (
+        <form className="panel stack form-narrow" aria-label="New credential" onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
+          <Field label="Name" hint="How this credential is listed. For example: Work GitHub.">
+            <input className="input" autoFocus value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+          </Field>
+          <div className="field-grid">
+            <Field label="Provider">
+              <Dropdown width="100%" value={form.host} onChange={(host) => setForm({ ...form, host, tokenType: host === "gitlab" ? "pat" : "fine-grained" })}
                 options={[{ value: "github", label: "GitHub" }, { value: "gitlab", label: "GitLab" }]} />
-            </label>
-            <label style={{ display: "grid", gap: ".2rem" }}>
-              <span style={{ fontSize: ".8rem", fontWeight: 550 }}>Token type</span>
-              <Dropdown width={190} ariaLabel="Token type" value={form.tokenType} onChange={(v) => setForm({ ...form, tokenType: v })} options={typeOptions(form.host)} />
-            </label>
+            </Field>
+            <Field label="Token type">
+              <Dropdown width="100%" value={form.tokenType} onChange={(tokenType) => setForm({ ...form, tokenType })} options={typeOptions(form.host)} />
+            </Field>
           </div>
-          <label style={{ display: "grid", gap: ".2rem" }}>
-            <span style={{ fontSize: ".8rem", fontWeight: 550 }}>Access token</span>
-            <input className="input" type="password" autoComplete="off" placeholder="Paste your token (entered once, then encrypted)" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
-          </label>
-          <div className="muted" style={{ fontSize: ".72rem", display: "flex", gap: ".8rem", flexWrap: "wrap" }}>
-            {(TOKEN_HELP[form.host] || []).map((h) => <a key={h.url} href={h.url} target="_blank" rel="noreferrer" style={{ color: "var(--accent)", display: "inline-flex", alignItems: "center", gap: ".2rem" }}>{h.text} <ExternalLink size={11} /></a>)}
-            <span>needs <code>repo</code> / <code>write</code> scope to push.</span>
+          <Field label="Token" hint="Needs write access to the repository. Stored encrypted and never shown again.">
+            <input className="input mono" type="password" autoComplete="off" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
+          </Field>
+          <p className="cluster">
+            {(TOKEN_PAGES[form.host] ?? []).map((h) => <a key={h.url} className="link" href={h.url} target="_blank" rel="noreferrer">{h.text} <ExternalLink size={11} aria-label="opens in a new tab" /></a>)}
+          </p>
+          <div className="cluster">
+            <button type="submit" className="btn btn-primary" disabled={busy || !form.token.trim()}>Check and save</button>
+            <button type="button" className="btn" disabled={busy || !form.token.trim()} onClick={() => void submit(true)}>Check only</button>
+            <button type="button" className="btn" onClick={() => setForm(null)}>Cancel</button>
           </div>
-          <div style={{ display: "flex", gap: ".4rem" }}>
-            <button className="btn" disabled={busy || testing} onClick={test} title="Check the token with the provider without saving it"><ShieldCheck size={14} /> {testing ? "Testing…" : "Test connection"}</button>
-            <button className="btn btn-accent" disabled={busy} onClick={add}><ShieldCheck size={14} /> Validate &amp; save</button>
-            <button className="btn btn-ghost" onClick={() => setForm(null)}>Cancel</button>
-          </div>
-        </div>
-      ) : (
-        <button className="btn" style={{ justifySelf: "start" }} onClick={() => setForm({ label: "", host: "github", tokenType: "fine-grained", token: "" })}><Plus size={15} /> Add a Git account</button>
+        </form>
       )}
     </div>
   );

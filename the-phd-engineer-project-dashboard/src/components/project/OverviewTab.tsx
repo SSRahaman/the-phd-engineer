@@ -1,0 +1,133 @@
+"use client";
+import { useState } from "react";
+import { ExternalLink, Pencil } from "lucide-react";
+import type { Project } from "@/lib/store/types";
+import { frameworkLabel } from "@/lib/frameworks";
+import { humanBytes } from "@/lib/fmt";
+import { renderRich } from "@/lib/markdown";
+import { ConnectionsPanel } from "../ConnectionsPanel";
+import { CopyButton } from "../ui/CopyButton";
+import { RelativeTime } from "../ui/RelativeTime";
+import { Swatch } from "../ui/Swatch";
+import type { IndexInfo } from "./ProjectPage";
+import { ProjectForm } from "./ProjectForm";
+
+/*
+  Overview — what the project is and where it lives: repository and setup facts, the description,
+  how Claude should work in it, what it is connected to, its tech stack and its key numbers.
+
+  >>> Size, files, tech and features are what a device last pushed. The numbers always carry which
+  device and how long ago — without that a snapshot reads as live truth.
+*/
+
+const isHex = (v: string | null | undefined): v is string => !!v && /^#[0-9a-f]{3,8}$/i.test(v);
+
+function Out({ href }: { href: string }) {
+  return <a className="link" href={href} target="_blank" rel="noreferrer">{href.replace(/^https?:\/\//, "")} <ExternalLink size={12} aria-label="opens in a new tab" /></a>;
+}
+
+export function OverviewTab({ project: p, index, openCards, onChanged }: { project: Project; index: IndexInfo | null; openCards: number; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const framework = frameworkLabel(p.framework);
+  const palette = p.palette.filter((c) => isHex(c.color));
+
+  return (
+    <div className="stack">
+      <div className="split">
+        <section className="panel" aria-labelledby="ov-repo">
+          <header className="panel-header">
+            <h2 id="ov-repo" className="section-title">Repository and setup</h2>
+            <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden /> Edit</button>
+          </header>
+          <div className="stack">
+            {p.description && <p>{p.description}</p>}
+            <dl className="facts">
+              <dt>Reference</dt>
+              <dd className="row"><span className="ref">#{p.ref}</span><CopyButton text={`#${p.ref}`} name="Copy reference" /></dd>
+              {framework && <><dt>Built on</dt><dd>{framework}</dd></>}
+              <dt>Repository</dt>
+              <dd>{p.repoUrl ? <Out href={p.repoUrl} /> : <span className="muted">Not set</span>}</dd>
+              {p.githubUrl && <><dt>GitHub</dt><dd><Out href={p.githubUrl} /></dd></>}
+              {p.gitlabUrl && <><dt>GitLab</dt><dd><Out href={p.gitlabUrl} /></dd></>}
+              {p.homepage && <><dt>Website</dt><dd><Out href={p.homepage} /></dd></>}
+              {p.frappeApp && <><dt>Project app</dt><dd className="mono">{p.frappeApp}</dd></>}
+              {p.rootPath && <><dt>Folder</dt><dd className="mono">{p.rootPath}</dd></>}
+              {p.benchPath && <><dt>Bench</dt><dd className="mono">{p.benchPath}</dd></>}
+            </dl>
+            {p.setupGuide && (
+              <div className="stack-sm">
+                <h3 className="label">Setup steps</h3>
+                <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderRich(p.setupGuide) }} />
+              </div>
+            )}
+          </div>
+        </section>
+
+        <div className="stack">
+          <section className="panel" aria-labelledby="ov-numbers">
+            <header className="panel-header"><h2 id="ov-numbers" className="section-title">Key numbers</h2></header>
+            <div className="stack">
+              <ul className="stats">
+                <li className="stat"><span className="stat-value">{openCards}</span><span className="stat-label">open cards</span></li>
+                {p.fileCount != null && <li className="stat"><span className="stat-value">{p.fileCount.toLocaleString("en-US")}</span><span className="stat-label">files</span></li>}
+                {p.sizeBytes != null && <li className="stat"><span className="stat-value">{humanBytes(p.sizeBytes)}</span><span className="stat-label">of code</span></li>}
+                {p.features.length > 0 && <li className="stat"><span className="stat-value">{p.features.length}</span><span className="stat-label">features</span></li>}
+                {p.libraries.length > 0 && <li className="stat"><span className="stat-value">{p.libraries.length}</span><span className="stat-label">dependencies</span></li>}
+              </ul>
+              {index
+                ? <p className="meta">Indexed <RelativeTime iso={index.at} /> by {index.deviceName ?? "a device"}.</p>
+                : <p className="meta">No device has indexed this project yet. Run <code className="code">{"phd\u00a0index"}</code> in the project folder.</p>}
+            </div>
+          </section>
+
+          {p.techStack.length > 0 && (
+            <section className="panel" aria-labelledby="ov-tech">
+              <header className="panel-header"><h2 id="ov-tech" className="section-title">Tech stack</h2></header>
+              <ul className="cluster">
+                {p.techStack.map((t) => (
+                  <li key={t.name}>{t.url ? <a className="tag" href={t.url} target="_blank" rel="noreferrer">{t.name}</a> : <span className="tag">{t.name}</span>}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </div>
+
+      {(p.aiPhilosophy || p.uiPhilosophy || isHex(p.brandColor) || palette.length > 0) && (
+        <section className="panel" aria-labelledby="ov-rules">
+          <header className="panel-header"><h2 id="ov-rules" className="section-title">How Claude works here</h2></header>
+          <div className="stack">
+            {p.aiPhilosophy && <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderRich(p.aiPhilosophy) }} />}
+            {p.uiPhilosophy && (
+              <div className="stack-sm">
+                <h3 className="label">Look and feel</h3>
+                <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderRich(p.uiPhilosophy) }} />
+              </div>
+            )}
+            {(isHex(p.brandColor) || palette.length > 0) && (
+              <ul className="cluster" aria-label="Colours">
+                {/* The project's own colours: the user's data, so the one place a colour is inline. */}
+                {isHex(p.brandColor) && <li className="row"><Swatch color={p.brandColor} /><span className="meta">Brand <span className="mono">{p.brandColor}</span></span></li>}
+                {palette.map((c) => (
+                  <li key={c.name + c.color} className="row"><Swatch color={c.color} /><span className="meta">{c.name || "Unnamed"} <span className="mono">{c.color}</span></span></li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/*
+        >>> A bench (Frappe) project does not get the project-level panel: its connections belong
+        to each APP and live under Code → Frappe. Two panels answering overlapping questions is
+        how they end up disagreeing.
+      */}
+      {p.framework !== "frappe" && (
+        <ConnectionsPanel project={{ id: p.id, name: p.name, groupId: p.groupId, groupRole: p.groupRole }} onUpdate={onChanged} />
+      )}
+
+      {/* Mounted only while open: each opening starts from what is stored now, and a live refresh never resets a form being typed in. */}
+      {editing && <ProjectForm project={p} open onClose={() => setEditing(false)} onSaved={onChanged} />}
+    </div>
+  );
+}

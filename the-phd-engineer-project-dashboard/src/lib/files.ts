@@ -4,7 +4,6 @@ import { CLAUDE_SESSIONS, RATE_LIMITS, SETTINGS } from "./store/collections";
 import { subscribe } from "./live";
 import {
   ATTACHMENT_ID, attachmentUrl, deleteAttachment, getFileSettings, listAttachments, reconcileAttachments, setAttachmentProject,
-  type Attachment,
 } from "./attachments";
 import type { DriveNode, Project } from "./store/types";
 

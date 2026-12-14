@@ -1,274 +1,274 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import {
-  Folder, FileText, FileImage, File as FileIcon, FolderPlus, Upload, ChevronRight,
-  Home, Trash2, Download, Pencil, Check, X, LayoutGrid, List, Bot, User, Search, ArrowUpDown,
-} from "lucide-react";
-import { toast } from "./Toaster";
+import { ArrowDown, ArrowUp, ChevronRight, Download, File as FileIcon, FileImage, FileText, Folder, FolderPlus, LayoutGrid, List, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { humanBytes, plural } from "@/lib/fmt";
+import { renderMarkdown } from "@/lib/markdown";
+import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { MarkdownEditor } from "./MarkdownEditor";
-import { renderMarkdown } from "@/lib/markdown";
-import { fmtTs } from "@/lib/fmt";
+import { MultiSelect } from "./MultiSelect";
+import { PromptButton } from "./PromptButton";
+import { toast } from "./Toaster";
+import { Dialog } from "./ui/Dialog";
+import { EmptyState } from "./ui/EmptyState";
+import { PageHeader } from "./ui/PageHeader";
+import { RelativeTime } from "./ui/RelativeTime";
+import { useFetched } from "./ui/useFetched";
+import { useHydrated } from "./ui/useHydrated";
 
 /*
-  Drive — a workspace file manager over the ObjectStore. Grid + list views (list
-  uses kflow's animated accent-bar rows), inline rename, added/modified times,
-  and who added it (Claude vs you). Markdown opens in a viewer/editor (the MD
-  store); images render; anything else downloads.
+  Drive — the workspace's own files and folders, kept in object storage. Markdown opens in a
+  viewer and editor, images are shown, anything else downloads.
+
+  >>> Search covers the WHOLE drive; browsing is one folder. While a search is typed the list is
+  the search result, and opening a folder from it ends the search.
 */
 
 interface Node { id: string; parentId: string | null; kind: "folder" | "file"; name: string; contentType: string | null; size: number; color: string | null; addedBy: string; createdAt: string; updatedAt: string }
-const human = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+interface Listing { nodes: Node[]; path: Node[] }
+
 const ext = (n: Node) => (n.name.includes(".") ? n.name.split(".").pop()!.toLowerCase() : "");
 const isSvg = (n: Node) => n.contentType === "image/svg+xml" || ext(n) === "svg";
 const isImg = (n: Node) => (n.contentType || "").startsWith("image/");
-const isMd = (n: Node) => (n.contentType || "") === "text/markdown" || /\.md$/i.test(n.name);
+const isMd = (n: Node) => n.contentType === "text/markdown" || ext(n) === "md";
+const isText = (n: Node) => isMd(n) || (n.contentType || "").startsWith("text/");
 
-/** Multi-select type filters (folder / image / svg / pdf / md / code / …). */
-const TYPE_FILTERS: { id: string; label: string; match: (n: Node) => boolean }[] = [
-  { id: "folder", label: "Folders", match: (n) => n.kind === "folder" },
-  { id: "image", label: "Images", match: (n) => isImg(n) && !isSvg(n) },
-  { id: "svg", label: "SVG", match: isSvg },
-  { id: "pdf", label: "PDF", match: (n) => ext(n) === "pdf" },
-  { id: "md", label: "Markdown", match: (n) => ext(n) === "md" || n.contentType === "text/markdown" },
-  { id: "js", label: "JS/TS", match: (n) => ["js", "jsx", "ts", "tsx", "mjs", "cjs"].includes(ext(n)) },
-  { id: "css", label: "CSS", match: (n) => ["css", "scss", "sass", "less"].includes(ext(n)) },
-  { id: "json", label: "JSON", match: (n) => ext(n) === "json" },
-  { id: "sheet", label: "Sheets", match: (n) => ["xlsx", "xls", "csv"].includes(ext(n)) },
+const TYPES: { value: string; label: string; match: (n: Node) => boolean }[] = [
+  { value: "folder", label: "Folders", match: (n) => n.kind === "folder" },
+  { value: "image", label: "Images", match: (n) => isImg(n) && !isSvg(n) },
+  { value: "svg", label: "SVG", match: isSvg },
+  { value: "pdf", label: "PDF", match: (n) => ext(n) === "pdf" },
+  { value: "md", label: "Markdown", match: isMd },
+  { value: "js", label: "JavaScript and TypeScript", match: (n) => ["js", "jsx", "ts", "tsx", "mjs", "cjs"].includes(ext(n)) },
+  { value: "css", label: "CSS", match: (n) => ["css", "scss", "sass", "less"].includes(ext(n)) },
+  { value: "json", label: "JSON", match: (n) => ext(n) === "json" },
+  { value: "sheet", label: "Spreadsheets", match: (n) => ["xlsx", "xls", "csv"].includes(ext(n)) },
 ];
-const SORTS = [
-  { id: "name", label: "Name" }, { id: "added", label: "Added" }, { id: "modified", label: "Modified" }, { id: "size", label: "Size" },
-] as const;
-type SortId = typeof SORTS[number]["id"];
-function sortNodes(list: Node[], by: SortId, dir: 1 | -1): Node[] {
+const SORTS = [{ value: "name", label: "Name" }, { value: "added", label: "Added" }, { value: "modified", label: "Modified" }, { value: "size", label: "Size" }];
+const VIEW_KEY = "phd-drive-view";
+
+function sortNodes(list: Node[], by: string, dir: 1 | -1): Node[] {
   const cmp = (a: Node, b: Node) =>
-    by === "name" ? a.name.localeCompare(b.name)
-      : by === "size" ? a.size - b.size
-      : (by === "added" ? a.createdAt : a.updatedAt).localeCompare(by === "added" ? b.createdAt : b.updatedAt);
-  // folders always first, then by the chosen key
+    by === "size" ? a.size - b.size
+      : by === "added" ? a.createdAt.localeCompare(b.createdAt)
+      : by === "modified" ? a.updatedAt.localeCompare(b.updatedAt)
+      : a.name.localeCompare(b.name);
+  // Folders always come first, then the chosen order.
   return [...list].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "folder" ? -1 : 1) || cmp(a, b) * dir);
 }
-const NodeIcon = ({ n, size = 24 }: { n: Node; size?: number }) =>
-  n.kind === "folder" ? <Folder size={size} color={n.color || "var(--accent)"} />
-    : isImg(n) ? <FileImage size={size} className="muted" /> : isMd(n) ? <FileText size={size} color="var(--accent)" /> : <FileIcon size={size} className="muted" />;
+function NodeIcon({ n, size }: { n: Node; size: number }) {
+  if (n.kind === "folder") return <Folder size={size} aria-hidden />;
+  if (isImg(n)) return <FileImage size={size} aria-hidden />;
+  if (isText(n)) return <FileText size={size} aria-hidden />;
+  return <FileIcon size={size} aria-hidden />;
+}
+const who = (n: Node) => (n.addedBy === "ai" ? "Claude" : "You");
 
 export function DriveManager() {
   const [parentId, setParentId] = useState<string | null>(null);
-  const [nodes, setNodes] = useState<Node[]>([]);
-  const [path, setPath] = useState<Node[]>([]);
-  const [view, setView] = useState<"grid" | "list">("grid");
-  const [newFolder, setNewFolder] = useState("");
-  const [preview, setPreview] = useState<{ node: Node; content?: string } | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
-  const [confirmDel, setConfirmDel] = useState<string | null>(null);
-  const [dropping, setDropping] = useState(false);
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<Node[]>([]);
-  const [filters, setFilters] = useState<Set<string>>(new Set());
-  const [sortBy, setSortBy] = useState<SortId>("name");
+  const [asked, setAsked] = useState("");   // the query, once typing has paused
+  const [types, setTypes] = useState<string[]>([]);
+  const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState<1 | -1>(1);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [chosenView, setChosenView] = useState<"grid" | "list" | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [preview, setPreview] = useState<{ node: Node; content?: string; draft: string | null } | null>(null);
+  const [over, setOver] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
 
-  function load(pid: string | null) {
-    fetch(`/api/drive${pid ? `?parent=${pid}` : ""}`).then((r) => r.json()).then((d) => { setNodes(d.nodes); setPath(d.path); }).catch(() => {});
-  }
-  useEffect(() => { load(parentId); setPreview(null); setConfirmDel(null); setRenaming(null); }, [parentId]);
-  useEffect(() => { const v = localStorage.getItem("phd-drive-view"); if (v === "list" || v === "grid") setView(v); }, []);
-  const switchView = (v: "grid" | "list") => { setView(v); localStorage.setItem("phd-drive-view", v); };
+  const hydrated = useHydrated();
+  const view = chosenView ?? (hydrated && localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid");
+  const pickView = (v: "grid" | "list") => { setChosenView(v); localStorage.setItem(VIEW_KEY, v); };
 
-  // Search is global (whole drive); folder browsing is scoped. Debounce keystrokes.
-  const searching = query.trim().length > 0;
   useEffect(() => {
-    const q = query.trim();
-    if (!q) { setHits([]); return; }
-    const t = setTimeout(() => { fetch(`/api/drive/search?q=${encodeURIComponent(q)}`).then((r) => r.json()).then((d) => setHits(d.nodes || [])).catch(() => {}); }, 200);
+    const t = setTimeout(() => setAsked(query.trim()), 200);
     return () => clearTimeout(t);
   }, [query]);
 
-  // What the grid/list actually renders: search hits or the current folder, then
-  // type-filtered (ANY selected type matches) and sorted (folders stay on top).
-  const active = TYPE_FILTERS.filter((f) => filters.has(f.id));
-  const displayed = sortNodes(
-    (searching ? hits : nodes).filter((n) => active.length === 0 || active.some((f) => f.match(n))),
+  const folder = useFetched<Listing>(`/api/drive${parentId ? `?parent=${encodeURIComponent(parentId)}` : ""}`);
+  const search = useFetched<{ nodes: Node[] }>(asked ? `/api/drive/search?q=${encodeURIComponent(asked)}` : null);
+  const searching = asked.length > 0;
+  const path = folder.data?.path ?? [];
+  const active = TYPES.filter((t) => types.includes(t.value));
+  const shown = sortNodes(
+    ((searching ? search.data?.nodes : folder.data?.nodes) ?? []).filter((n) => active.length === 0 || active.some((t) => t.match(n))),
     sortBy, sortDir,
   );
-  const toggleFilter = (id: string) => setFilters((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const loading = searching ? search.data === undefined : folder.data === undefined;
 
-  async function uploadFiles(files: File[]) {
+  function reload() { folder.reload(); if (searching) search.reload(); }
+  function go(id: string | null) { setQuery(""); setAsked(""); setRenaming(null); setParentId(id); }
+
+  async function send(url: string, body: unknown, method = "POST"): Promise<Response | null> {
+    const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    if (res?.ok) return res;
+    const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+    toast(why || "That was not saved. Check the connection and try again.", "error");
+    return null;
+  }
+  async function upload(files: File[]) {
     for (const f of files) {
-      const res = await fetch(`/api/drive/upload?${parentId ? `parent=${parentId}&` : ""}name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "content-type": f.type || "application/octet-stream" }, body: f });
-      if (res.ok) toast(`Uploaded ${f.name}`, "success"); else toast((await res.json().catch(() => ({}))).error || "upload failed", "error");
+      const res = await fetch(`/api/drive/upload?${parentId ? `parent=${encodeURIComponent(parentId)}&` : ""}name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "content-type": f.type || "application/octet-stream" }, body: f }).catch(() => null);
+      if (!res?.ok) {
+        const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+        toast(why || `${f.name} was not uploaded. Check the connection and try again.`, "error");
+      }
     }
-    load(parentId);
+    reload();
   }
-  async function addFolder() {
-    if (!newFolder.trim()) return;
-    const res = await fetch("/api/drive/folder", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ parentId, name: newFolder.trim() }) });
-    if (res.ok) { setNewFolder(""); load(parentId); } else toast("could not create folder", "error");
+  async function addFolder(name: string) { if (await send("/api/drive/folder", { parentId, name })) reload(); }
+  async function addDoc(name: string) {
+    const file = /\.md$/i.test(name) ? name : `${name}.md`;
+    const res = await send("/api/drive/doc", { parentId, name: file, content: `# ${file.replace(/\.md$/i, "")}\n` });
+    if (!res) return;
+    reload();
+    void open((await res.json()) as Node);
   }
-  async function newDoc() {
-    const res = await fetch("/api/drive/doc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ parentId, name: "Untitled.md", content: "# Untitled\n" }) });
-    if (res.ok) { const n: Node = await res.json(); load(parentId); openNode(n); toast("Markdown doc created", "success"); }
+  async function open(n: Node) {
+    if (n.kind === "folder") { go(n.id); return; }
+    if (!isText(n)) { setPreview({ node: n, draft: null }); return; }
+    const r = await fetch(`/api/drive/${n.id}`).catch(() => null);
+    const d = r?.ok ? ((await r.json()) as { content?: string }) : null;
+    if (!d) { toast("The file could not be opened. Try again.", "error"); return; }
+    setPreview({ node: n, content: d.content ?? "", draft: null });
   }
-  async function openNode(n: Node) {
-    if (renaming) return;
-    if (n.kind === "folder") { setQuery(""); setParentId(n.id); return; }
-    setEditing(null);
-    if (isMd(n) || (n.contentType || "").startsWith("text/")) { const r = await fetch(`/api/drive/${n.id}`); const d = await r.json(); setPreview({ node: n, content: d.content ?? "" }); }
-    else setPreview({ node: n });
+  async function saveDoc() {
+    if (!preview || preview.draft === null) return;
+    const { node, draft } = preview;
+    if (await send("/api/drive/doc", { parentId: node.parentId, name: node.name, content: draft })) { setPreview({ node, content: draft, draft: null }); reload(); }
   }
-  async function saveDoc(node: Node, content: string) {
-    const res = await fetch("/api/drive/doc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ parentId: node.parentId, name: node.name, content }) });
-    if (res.ok) { setPreview({ node, content }); setEditing(null); load(parentId); toast("Saved", "success"); }
+  async function rename() {
+    const r = renaming;
+    setRenaming(null);
+    if (!r || !r.name.trim()) return;
+    if (await send(`/api/drive/${r.id}`, { name: r.name.trim() }, "PATCH")) reload();
   }
-  async function doRename() {
-    if (!renaming || !renaming.name.trim()) { setRenaming(null); return; }
-    await fetch(`/api/drive/${renaming.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: renaming.name.trim() }) });
-    setRenaming(null); load(parentId);
+  async function remove(n: Node) {
+    const res = await fetch(`/api/drive/${n.id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) { toast(`${n.name} was not deleted. Try again.`, "error"); return; }
+    if (preview?.node.id === n.id) setPreview(null);
+    reload();
   }
-  async function del(n: Node) {
-    const res = await fetch(`/api/drive/${n.id}`, { method: "DELETE" }); setConfirmDel(null);
-    if (res.ok) { const d = await res.json(); if (preview?.node.id === n.id) setPreview(null); load(parentId); toast(`Deleted (${d.removed} item${d.removed === 1 ? "" : "s"})`, "info"); }
-  }
-  const who = (n: Node) => n.addedBy === "ai"
-    ? <span className="chip" style={{ fontSize: ".64rem" }}><Bot size={10} /> Claude</span>
-    : <span className="muted" style={{ fontSize: ".68rem", display: "inline-flex", alignItems: "center", gap: ".2rem" }}><User size={10} /> You</span>;
 
-  const RenameInput = ({ n }: { n: Node }) => (
-    <input autoFocus className="input" style={{ padding: ".15rem .35rem", fontSize: ".8rem" }} value={renaming!.name}
-      onClick={(e) => e.stopPropagation()} onChange={(e) => setRenaming({ id: n.id, name: e.target.value })}
-      onKeyDown={(e) => { if (e.key === "Enter") doRename(); if (e.key === "Escape") setRenaming(null); }} onBlur={doRename} />
-  );
-  const Actions = ({ n }: { n: Node }) => (
-    <div style={{ display: "flex", gap: ".15rem", alignItems: "center" }} onClick={(e) => e.stopPropagation()}>
-      <button className="btn btn-ghost" style={{ padding: 3 }} title="Rename" onClick={() => setRenaming({ id: n.id, name: n.name })}><Pencil size={12} className="muted" /></button>
-      {n.kind === "file" && <a className="btn btn-ghost" style={{ padding: 3 }} href={`/api/drive/${n.id}/raw?download=1`} title="Download"><Download size={12} className="muted" /></a>}
-      {confirmDel === n.id
-        ? <button className="btn btn-ghost" style={{ padding: "1px 5px", fontSize: ".64rem", color: "var(--danger)" }} onClick={() => del(n)}>Delete{n.kind === "folder" ? " all?" : "?"}</button>
-        : <button className="btn btn-ghost" style={{ padding: 3 }} title="Delete" onClick={() => setConfirmDel(n.id)}><Trash2 size={12} color="var(--danger)" /></button>}
-    </div>
+  const nameOf = (n: Node) => renaming?.id === n.id ? (
+    <input autoFocus className="input input-sm" aria-label={`New name for ${n.name}`} value={renaming.name}
+      onChange={(e) => setRenaming({ id: n.id, name: e.target.value })} onBlur={() => void rename()}
+      onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setRenaming(null); }} />
+  ) : null;
+  const actions = (n: Node) => (
+    <span className="cluster">
+      <button type="button" className="icon-btn icon-btn-sm" aria-label={`Rename ${n.name}`} onClick={() => setRenaming({ id: n.id, name: n.name })}><Pencil size={13} /></button>
+      {n.kind === "file" && <a className="icon-btn icon-btn-sm" href={`/api/drive/${n.id}/raw?download=1`} aria-label={`Download ${n.name}`}><Download size={13} /></a>}
+      <ConfirmButton className="icon-btn icon-btn-sm" aria-label={`Delete ${n.name}`} question={n.kind === "folder" ? `Delete ${n.name} and everything in it?` : `Delete ${n.name}?`} confirmLabel="Delete" onConfirm={() => void remove(n)}><Trash2 size={13} /></ConfirmButton>
+    </span>
   );
 
+  const p = preview;
   return (
-    <div>
-      {/* breadcrumb + view toggle */}
-      <div style={{ display: "flex", alignItems: "center", gap: ".2rem", flexWrap: "wrap", marginBottom: ".9rem", fontSize: ".85rem" }}>
-        <button className="btn btn-ghost" style={{ padding: ".25rem .5rem" }} onClick={() => setParentId(null)}><Home size={14} /> Drive</button>
-        {path.map((p) => (
-          <span key={p.id} style={{ display: "inline-flex", alignItems: "center", gap: ".2rem" }}>
-            <ChevronRight size={13} className="muted" />
-            <button className="btn btn-ghost" style={{ padding: ".25rem .5rem" }} onClick={() => setParentId(p.id)}>{p.name}</button>
+    <>
+      <PageHeader title="Drive"
+        meta={
+          <nav className="crumbs" aria-label="Folder path">
+            {path.length === 0 ? <span aria-current="page">All files</span> : <button type="button" className="link" onClick={() => go(null)}>All files</button>}
+            {path.map((f, i) => (
+              <span key={f.id} className="cluster">
+                <ChevronRight size={13} aria-hidden />
+                {i === path.length - 1 ? <span aria-current="page">{f.name}</span> : <button type="button" className="link" onClick={() => go(f.id)}>{f.name}</button>}
+              </span>
+            ))}
+          </nav>
+        }
+        actions={
+          <>
+            <PromptButton className="btn" label="Folder name" placeholder="Folder name" submitLabel="Create" onSubmit={(v) => void addFolder(v)}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
+            <PromptButton className="btn" label="File name" placeholder="File name" defaultValue="Untitled.md" submitLabel="Create" onSubmit={(v) => void addDoc(v)}><Plus size={14} aria-hidden /> New markdown file</PromptButton>
+            <button type="button" className="btn btn-primary" onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Upload</button>
+            <input ref={picker} type="file" hidden multiple onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void upload(files); e.target.value = ""; }} />
+          </>
+        } />
+
+      <div className="stack">
+        <div className="toolbar">
+          <input className="input w-search" type="search" aria-label="Search the whole drive" placeholder="Search the whole drive" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <MultiSelect values={types} onChange={setTypes} options={TYPES.map((t) => ({ value: t.value, label: t.label }))} placeholder="All types" ariaLabel="File types" noun="types" size="sm" width={180} />
+          <span className="cluster push-end">
+            <Dropdown size="sm" width={120} ariaLabel="Sort by" value={sortBy} onChange={setSortBy} options={SORTS} />
+            <button type="button" className="icon-btn" aria-label={sortDir === 1 ? "Ascending. Switch to descending" : "Descending. Switch to ascending"} onClick={() => setSortDir((d) => (d === 1 ? -1 : 1))}>
+              {sortDir === 1 ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
+            </button>
+            <button type="button" className="icon-btn" aria-pressed={view === "grid"} aria-label="Show as a grid" onClick={() => pickView("grid")}><LayoutGrid size={14} /></button>
+            <button type="button" className="icon-btn" aria-pressed={view === "list"} aria-label="Show as a list" onClick={() => pickView("list")}><List size={14} /></button>
           </span>
-        ))}
-        <div style={{ marginLeft: "auto", display: "flex", gap: 2 }}>
-          <button className="btn btn-ghost" style={{ padding: ".3rem", color: view === "grid" ? "var(--accent)" : "var(--muted)" }} onClick={() => switchView("grid")} title="Grid"><LayoutGrid size={16} /></button>
-          <button className="btn btn-ghost" style={{ padding: ".3rem", color: view === "list" ? "var(--accent)" : "var(--muted)" }} onClick={() => switchView("list")} title="List"><List size={16} /></button>
         </div>
-      </div>
+        {searching && !loading && <p className="meta">{plural(shown.length, "result")} in the whole drive</p>}
 
-      {/* toolbar */}
-      <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap", alignItems: "center", marginBottom: "1rem" }}>
-        <button className="btn btn-accent" onClick={() => fileRef.current?.click()}><Upload size={15} /> Upload</button>
-        <input ref={fileRef} type="file" hidden multiple onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) uploadFiles(fs); e.target.value = ""; }} />
-        <button className="btn" onClick={newDoc}><FileText size={15} /> New markdown</button>
-        <div style={{ display: "flex", gap: ".3rem", alignItems: "center" }}>
-          <input className="input" style={{ width: 140, padding: ".35rem .5rem" }} placeholder="new folder…" value={newFolder} onChange={(e) => setNewFolder(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addFolder()} />
-          <button className="btn" onClick={addFolder}><FolderPlus size={15} /></button>
-        </div>
-      </div>
-
-      {/* search + type filters + sort */}
-      <div style={{ display: "flex", gap: ".6rem", flexWrap: "wrap", alignItems: "center", marginBottom: ".8rem" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: ".4rem", background: "var(--sunken)", borderRadius: 9, padding: ".3rem .6rem", flex: "1 1 220px", maxWidth: 340 }}>
-          <Search size={14} className="muted" />
-          <input className="input" style={{ background: "transparent", padding: 0, flex: 1, fontSize: ".82rem" }} placeholder="search the whole drive…" value={query} onChange={(e) => setQuery(e.target.value)} />
-          {query && <button className="btn btn-ghost" style={{ padding: 2 }} onClick={() => setQuery("")}><X size={13} className="muted" /></button>}
-        </div>
-        <div style={{ display: "flex", gap: ".3rem", alignItems: "center", flexWrap: "wrap" }}>
-          {TYPE_FILTERS.map((f) => {
-            const on = filters.has(f.id);
-            return <button key={f.id} className="btn btn-ghost" onClick={() => toggleFilter(f.id)}
-              style={{ padding: ".2rem .55rem", fontSize: ".72rem", borderRadius: 20, border: `1px solid ${on ? "var(--accent)" : "var(--line)"}`, color: on ? "var(--accent)" : "var(--muted)", background: on ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "transparent" }}>{f.label}</button>;
-          })}
-          {filters.size > 0 && <button className="btn btn-ghost" style={{ padding: ".2rem .4rem", fontSize: ".7rem" }} onClick={() => setFilters(new Set())}>clear</button>}
-        </div>
-        <div style={{ display: "flex", gap: ".3rem", alignItems: "center", marginLeft: "auto" }}>
-          <ArrowUpDown size={13} className="muted" />
-          <Dropdown size="sm" align="right" width={112} ariaLabel="Sort by" value={sortBy} onChange={(v) => setSortBy(v as SortId)}
-            options={SORTS.map((s) => ({ value: s.id, label: s.label }))} />
-          <button className="btn btn-ghost" style={{ padding: ".25rem .45rem", fontSize: ".72rem" }} onClick={() => setSortDir((d) => (d === 1 ? -1 : 1))} title={sortDir === 1 ? "Ascending" : "Descending"}>{sortDir === 1 ? "↑" : "↓"}</button>
-        </div>
-      </div>
-      {searching && <p className="muted" style={{ fontSize: ".76rem", marginTop: "-.4rem", marginBottom: ".7rem" }}>{displayed.length} result{displayed.length === 1 ? "" : "s"} across the whole drive for “{query.trim()}”.</p>}
-
-      <div style={{ display: "grid", gridTemplateColumns: preview ? "1fr minmax(300px, 460px)" : "1fr", gap: "1rem", alignItems: "start" }}>
-        {/* files (drop zone) */}
-        <div
-          onDragOver={(e) => { e.preventDefault(); setDropping(true); }} onDragLeave={() => setDropping(false)}
-          onDrop={(e) => { e.preventDefault(); setDropping(false); const fs = Array.from(e.dataTransfer.files); if (fs.length) uploadFiles(fs); }}
-          style={{ border: `1.5px dashed ${dropping ? "var(--accent)" : "transparent"}`, borderRadius: 12, padding: dropping ? ".5rem" : 0, minHeight: 120, transition: "border-color .12s" }}>
-          {displayed.length === 0 ? <p className="muted" style={{ fontSize: ".85rem", padding: "1rem" }}>{searching ? "No files match your search." : filters.size > 0 ? "No items match the selected filters." : "Empty — drag files here, upload, or create a folder / markdown doc."}</p>
-            : view === "grid" ? (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(140px,1fr))", gap: ".6rem" }}>
-                {displayed.map((n) => (
-                  <div key={n.id} className="card phd-drive-card phd-fade-in" style={{ padding: ".55rem", position: "relative", background: preview?.node.id === n.id ? "var(--sunken)" : undefined }} onClick={() => openNode(n)}>
-                    <div style={{ height: 62, display: "flex", alignItems: "center", justifyContent: "center", background: "var(--sunken)", borderRadius: 8, overflow: "hidden" }}>
-                      {isImg(n) ? <img src={`/api/drive/${n.id}/raw`} alt={n.name} style={{ maxWidth: "100%", maxHeight: "100%" }} /> : <NodeIcon n={n} size={26} />}
-                    </div>
-                    {renaming?.id === n.id ? <div style={{ marginTop: ".35rem" }}><RenameInput n={n} /></div>
-                      : <div style={{ fontSize: ".74rem", marginTop: ".35rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={n.name}>{n.name}</div>}
-                    <div className="muted" style={{ fontSize: ".62rem", display: "flex", justifyContent: "space-between", marginTop: ".1rem" }}><span>{n.kind === "folder" ? "folder" : human(n.size)}</span>{who(n)}</div>
-                    <div className="muted" style={{ fontSize: ".6rem", marginTop: ".1rem" }} title={`added ${fmtTs(n.createdAt)}`}>mod {fmtTs(n.updatedAt)}</div>
-                    <div style={{ marginTop: ".25rem" }}><Actions n={n} /></div>
-                  </div>
+        <div className={`drop-area${over ? " is-over" : ""}`}
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+          onDrop={(e) => { e.preventDefault(); setOver(false); const files = Array.from(e.dataTransfer.files); if (files.length) void upload(files); }}>
+          {loading ? null : shown.length === 0 ? (
+            <EmptyState title={searching ? "No file matches the search." : types.length > 0 ? "Nothing of these types here." : "This folder is empty."}
+              body={searching || types.length > 0 ? undefined : "Drop files here, or use Upload."} />
+          ) : view === "grid" ? (
+            <ul className="thumb-grid">
+              {shown.map((n) => (
+                <li key={n.id} className="thumb">
+                  <button type="button" className="thumb-open" onClick={() => void open(n)} aria-label={`Open ${n.name}`}>
+                    <span className="thumb-img">{isImg(n) ? <img src={`/api/drive/${n.id}/raw`} alt="" loading="lazy" /> : <NodeIcon n={n} size={26} />}</span>
+                  </button>
+                  {nameOf(n) ?? <span className="thumb-name truncate" title={n.name}>{n.name}</span>}
+                  <span className="meta">{n.kind === "folder" ? "Folder" : humanBytes(n.size)}, <RelativeTime iso={n.updatedAt} /></span>
+                  {actions(n)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <table className="table">
+              <thead><tr><th>Name</th><th>Added by</th><th>Added</th><th>Modified</th><th>Size</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {shown.map((n) => (
+                  <tr key={n.id}>
+                    <td data-label="Name">
+                      {nameOf(n) ?? <button type="button" className="link title-line" onClick={() => void open(n)}><NodeIcon n={n} size={14} /> <span className="truncate">{n.name}</span></button>}
+                    </td>
+                    <td data-label="Added by">{who(n)}</td>
+                    <td data-label="Added"><RelativeTime iso={n.createdAt} /></td>
+                    <td data-label="Modified"><RelativeTime iso={n.updatedAt} /></td>
+                    <td data-label="Size">{n.kind === "folder" ? "" : humanBytes(n.size)}</td>
+                    <td data-label="Actions">{actions(n)}</td>
+                  </tr>
                 ))}
-              </div>
-            ) : (
-              <div className="phd-drive-list phd-fade-in">
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 90px 150px 150px 80px 90px", gap: ".5rem", padding: ".45rem .7rem", borderBottom: "1px solid var(--line)", fontSize: ".7rem", fontWeight: 600 }} className="muted">
-                  <span>Name</span><span>Added by</span><span>Added</span><span>Modified</span><span>Size</span><span></span>
-                </div>
-                {displayed.map((n) => (
-                  <div key={n.id} className="phd-drive-row" style={{ display: "grid", gridTemplateColumns: "1fr 90px 150px 150px 80px 90px", gap: ".5rem", padding: ".45rem .7rem", alignItems: "center", borderBottom: "1px solid var(--line)", fontSize: ".8rem" }} onClick={() => openNode(n)}>
-                    <span style={{ display: "flex", alignItems: "center", gap: ".45rem", minWidth: 0 }}>
-                      <NodeIcon n={n} size={16} />
-                      {renaming?.id === n.id ? <RenameInput n={n} /> : <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.name}</span>}
-                    </span>
-                    <span>{who(n)}</span>
-                    <span className="muted" style={{ fontSize: ".72rem" }}>{fmtTs(n.createdAt)}</span>
-                    <span className="muted" style={{ fontSize: ".72rem" }}>{fmtTs(n.updatedAt)}</span>
-                    <span className="muted" style={{ fontSize: ".72rem" }}>{n.kind === "folder" ? "—" : human(n.size)}</span>
-                    <Actions n={n} />
-                  </div>
-                ))}
-              </div>
-            )}
+              </tbody>
+            </table>
+          )}
         </div>
+      </div>
 
-        {/* preview pane */}
-        {preview && (
-          <div className="card phd-fade-in" style={{ padding: "1rem", position: "sticky", top: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: ".5rem", marginBottom: ".7rem" }}>
-              <NodeIcon n={preview.node} size={16} />
-              <strong style={{ flex: 1, fontSize: ".9rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{preview.node.name}</strong>
-              {isMd(preview.node) && editing === null && <button className="btn btn-ghost" style={{ padding: 3 }} onClick={() => setEditing(preview.content ?? "")}><Pencil size={14} /></button>}
-              <button className="btn btn-ghost" style={{ padding: 3 }} onClick={() => setPreview(null)}><X size={15} className="muted" /></button>
-            </div>
-            {isImg(preview.node) ? <img src={`/api/drive/${preview.node.id}/raw`} alt={preview.node.name} style={{ maxWidth: "100%", borderRadius: 8 }} />
-              : editing !== null ? (
-                <div style={{ display: "grid", gap: ".5rem" }}>
-                  <MarkdownEditor value={editing} onChange={setEditing} minHeight={300} />
-                  <div style={{ display: "flex", gap: ".4rem" }}><button className="btn btn-accent" onClick={() => saveDoc(preview.node, editing)}><Check size={14} /> Save</button><button className="btn" onClick={() => setEditing(null)}>Cancel</button></div>
-                </div>
-              ) : isMd(preview.node) || preview.content !== undefined ? <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(preview.content || "") }} />
-              : <div style={{ textAlign: "center", padding: "1rem" }}><a className="btn btn-accent" href={`/api/drive/${preview.node.id}/raw?download=1`}><Download size={14} /> Download {human(preview.node.size)}</a></div>}
-            <div className="muted" style={{ fontSize: ".7rem", marginTop: ".7rem", display: "flex", justifyContent: "space-between" }}>
-              <span>added {fmtTs(preview.node.createdAt)} · {preview.node.addedBy === "ai" ? "Claude" : "you"}</span><span>mod {fmtTs(preview.node.updatedAt)}</span>
-            </div>
+      <Dialog open={p !== null} onClose={() => setPreview(null)} title={p?.node.name ?? "File"} wide
+        footer={p && (
+          p.draft !== null ? (
+            <>
+              <button type="button" className="btn" onClick={() => setPreview({ ...p, draft: null })}>Cancel</button>
+              <button type="button" className="btn btn-primary" onClick={() => void saveDoc()}>Save</button>
+            </>
+          ) : (
+            <>
+              <a className="btn" href={`/api/drive/${p.node.id}/raw?download=1`}><Download size={14} aria-hidden /> Download</a>
+              {isMd(p.node) && <button type="button" className="btn btn-primary" onClick={() => setPreview({ ...p, draft: p.content ?? "" })}><Pencil size={14} aria-hidden /> Edit</button>}
+            </>
+          )
+        )}>
+        {p && (
+          <div className="stack">
+            {p.draft !== null ? <MarkdownEditor value={p.draft} onChange={(draft) => setPreview({ ...p, draft })} rows={18} />
+              : isImg(p.node) ? <img className="preview-img" src={`/api/drive/${p.node.id}/raw`} alt={p.node.name} />
+              : isMd(p.node) ? <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(p.content ?? "") }} />
+              : p.content !== undefined ? <pre className="pre">{p.content}</pre>
+              : <p className="muted">This kind of file has no preview. It is {humanBytes(p.node.size)}.</p>}
+            <p className="meta">Added <RelativeTime iso={p.node.createdAt} /> by {who(p.node)}, modified <RelativeTime iso={p.node.updatedAt} /></p>
           </div>
         )}
-      </div>
-    </div>
+      </Dialog>
+    </>
   );
 }

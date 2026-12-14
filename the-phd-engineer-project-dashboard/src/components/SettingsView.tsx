@@ -1,70 +1,234 @@
 "use client";
-import { useState } from "react";
-import { GitBranch, Info, Library } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
+import type { CloudStatus } from "@/lib/cloudStatus";
+import { plural } from "@/lib/fmt";
+import { AbbrManager } from "./AbbrManager";
 import { ForgeVault } from "./ForgeVault";
 import { ResourcesTab } from "./ResourcesTab";
+import { ThemeToggle } from "./ThemeToggle";
+import { toast } from "./Toaster";
+import { Field } from "./ui/Field";
+import { PageHeader } from "./ui/PageHeader";
+import { RelativeTime } from "./ui/RelativeTime";
+import { Spinner } from "./ui/Spinner";
+import { StatusDot } from "./ui/StatusDot";
+import { Tabs, useTabParam } from "./ui/Tabs";
+import { useFetched } from "./ui/useFetched";
 
 /*
-  Settings — topic-wise tabs, so a layman finds one thing at a time instead of a
-  wall of options. Each tab is a self-contained section with a plain-language
-  intro. New settings slot in as another tab (e.g. the storage wizard, Pass 12).
+  Settings — one tab per topic.
+
+  >>> API keys are not here: they are on the Access page, with the people and devices they belong
+  to. Backup, restore and switching the database are gone with the local mode they served.
+  >>> The Cloud tab is for admins. The status request answers 403 for everyone else, and the tab is
+  then left out rather than shown empty.
 */
 
 const TABS = [
-  { id: "accounts", label: "Git accounts", icon: GitBranch },
-  { id: "resources", label: "Resources", icon: Library },
-  { id: "about", label: "About", icon: Info },
+  { id: "general", label: "General" },
+  { id: "git", label: "Git credentials" },
+  { id: "files", label: "Files" },
+  { id: "cloud", label: "Cloud" },
+  { id: "resources", label: "Resources" },
+  { id: "abbreviations", label: "Abbreviations" },
 ] as const;
+type TabId = (typeof TABS)[number]["id"];
+/** `undefined` while asking, "hidden" for a 403, `null` when the request failed. */
+type Cloud = CloudStatus | "hidden" | null | undefined;
 
 export function SettingsView() {
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("accounts");
+  // The tabs read the URL (useSearchParams), which needs a Suspense boundary.
+  return <Suspense fallback={<PageHeader title="Settings" />}><Tabbed /></Suspense>;
+}
+
+function Tabbed() {
+  const [cloud, setCloud] = useState<Cloud>(undefined);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/cloud/status")
+      .then(async (r) => (r.status === 403 || r.status === 401 ? "hidden" : r.ok ? ((await r.json()) as CloudStatus) : null))
+      .then((next) => { if (alive) setCloud(next); })
+      .catch(() => { if (alive) setCloud(null); });
+    return () => { alive = false; };
+  }, []);
+
+  const tabs = TABS.filter((t) => t.id !== "cloud" || cloud !== "hidden");
+  const [tab, setTab] = useTabParam<TabId>("tab", tabs, "general");
   return (
-    <div>
-      <header style={{ marginBottom: "1rem" }}>
-        <h1 style={{ fontSize: "1.5rem", fontWeight: 700 }}>Settings</h1>
-        <p className="muted" style={{ fontSize: ".85rem" }}>Everything you can configure, grouped by topic. Pick a tab.</p>
-      </header>
-
-      <nav style={{ display: "flex", gap: ".2rem", flexWrap: "wrap", borderBottom: "1px solid var(--line)", marginBottom: "1.25rem" }}>
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button key={id} onClick={() => setTab(id)} className="btn btn-ghost"
-            style={{ borderRadius: 0, borderBottom: `2px solid ${tab === id ? "var(--accent)" : "transparent"}`, color: tab === id ? "var(--accent)" : "var(--muted)", fontWeight: tab === id ? 600 : 500 }}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </nav>
-
-      <Section show={tab === "accounts"} title="Git accounts" intro="Connect GitHub / GitLab once, then pick a default per project (its Git tab). Pushes and pull requests use it.">
-        <ForgeVault />
-      </Section>
-      <Section show={tab === "resources"} title="Resources — cloud product knowledge" intro="Every cloud product, with your own notes on what it is, when to use it and when not to. Claude reads these before proposing a deployment, and they're the plain-language introduction for anyone new to cloud.">
-        <ResourcesTab />
-      </Section>
-
-      <Section show={tab === "about"} title="About" intro="">
-        <AboutTab />
-      </Section>
-    </div>
+    <>
+      <PageHeader title="Settings">
+        <Tabs tabs={tabs} value={tab} onChange={(id) => setTab(id as TabId)} param="tab" idBase="settings" label="Settings sections" />
+      </PageHeader>
+      <div className="tab-panel" role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`}>
+        {tab === "general" && <General />}
+        {tab === "git" && <ForgeVault />}
+        {tab === "files" && <Retention />}
+        {tab === "cloud" && cloud !== "hidden" && <CloudPanel status={cloud} onStatus={setCloud} />}
+        {tab === "resources" && <ResourcesTab />}
+        {tab === "abbreviations" && <AbbrManager />}
+      </div>
+    </>
   );
 }
 
-function Section({ show, title, intro, children }: { show: boolean; title: string; intro: string; children: React.ReactNode }) {
-  if (!show) return null;
+function General() {
   return (
-    <section className="phd-fade-in">
-      <h2 style={{ fontSize: "1.1rem", fontWeight: 650, marginBottom: ".2rem" }}>{title}</h2>
-      {intro && <p className="muted" style={{ fontSize: ".82rem", marginBottom: ".9rem" }}>{intro}</p>}
-      {children}
+    <section className="panel form-narrow" aria-labelledby="settings-appearance">
+      <header className="panel-header"><h2 id="settings-appearance" className="section-title">Appearance</h2></header>
+      <Field label="Theme" hint="Kept in this browser.">
+        <div><ThemeToggle showLabel /></div>
+      </Field>
     </section>
   );
 }
 
-function AboutTab() {
+/* ── Files: how long things are kept ─────────────────────────────────────────────────────────── */
+
+interface FileSettings { attachmentRetentionDays: number; binRetentionDays: number }
+interface FilesAnswer {
+  settings: FileSettings;
+  lastRun: { at: string; attachments: { deleted: number }; bin: { purged: number } } | null;
+}
+
+function Retention() {
+  const { data, reload } = useFetched<FilesAnswer>("/api/files/settings");
+  const [draft, setDraft] = useState<{ attachments: string; bin: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (data === undefined) return <Spinner label="Loading file settings" />;
+  if (data === null) return <p className="error-text">The file settings could not be loaded. Reload the page to try again.</p>;
+  const shown = draft ?? { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays) };
+
+  async function save() {
+    setBusy(true);
+    const res = await fetch("/api/files/settings", {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ attachmentRetentionDays: Number(shown.attachments) || 0, binRetentionDays: Number(shown.bin) || 0 }),
+    }).catch(() => null);
+    setBusy(false);
+    if (res?.status === 403) { toast("Only an admin can change how long files are kept.", "error"); return; }
+    if (!res?.ok) { toast("The settings were not saved. Check the connection and try again.", "error"); return; }
+    setDraft(null);
+    reload();
+  }
+
   return (
-    <div className="card" style={{ padding: "1.2rem", maxWidth: 620, display: "grid", gap: ".5rem" }}>
-      <div style={{ fontSize: "1.05rem", fontWeight: 700 }}>The PhD Engineer</div>
-      <p className="muted" style={{ fontSize: ".85rem" }}>Your project&apos;s big-brain dashboard — boards, docs, notes, Drive, and Git — that Claude reads and builds through the <code>the-phd-engineer</code> skill.</p>
-      <p className="muted" style={{ fontSize: ".8rem" }}>Connect it to Claude from the <strong>API keys</strong> tab, then install the skill: <code>npm install -g the-phd-engineer</code>.</p>
+    <section className="panel form-narrow" aria-labelledby="settings-retention">
+      <header className="panel-header"><h2 id="settings-retention" className="section-title">Retention</h2></header>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <Field label="Unused attachments, days" hint="An attachment no card, note or doc refers to is removed after this long. 0 keeps them.">
+          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.attachments} onChange={(e) => setDraft({ ...shown, attachments: e.target.value })} />
+        </Field>
+        <Field label="Bin, days" hint="Deleted things stay restorable this long. 0 keeps them until you empty the bin.">
+          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.bin} onChange={(e) => setDraft({ ...shown, bin: e.target.value })} />
+        </Field>
+        <div className="cluster">
+          <button type="submit" className="btn btn-primary" disabled={busy || draft === null}>Save</button>
+          {data.lastRun && (
+            <span className="meta">
+              Last clean-up <RelativeTime iso={data.lastRun.at} />: {plural(data.lastRun.attachments?.deleted ?? 0, "attachment")} removed, {plural(data.lastRun.bin?.purged ?? 0, "bin item")} purged
+            </span>
+          )}
+        </div>
+      </form>
+    </section>
+  );
+}
+
+/* ── Cloud: is this deployment wired up ──────────────────────────────────────────────────────── */
+
+const TONE = { ok: "ok", warn: "warn", fail: "danger" } as const;
+const STATE = { ok: "Working", warn: "Needs attention", fail: "Failing" } as const;
+
+function CloudPanel({ status, onStatus }: { status: CloudStatus | null | undefined; onStatus: (s: CloudStatus) => void }) {
+  const [busy, setBusy] = useState(false);
+
+  async function setup() {
+    setBusy(true);
+    const res = await fetch("/api/cloud/setup", { method: "POST" }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) { toast("The folders were not created. Check the connection and try again.", "error"); return; }
+    onStatus((await res.json()) as CloudStatus);
+  }
+
+  if (status === undefined) return <Spinner label="Checking the cloud setup" />;
+  if (status === null) return <p className="error-text">The cloud setup could not be checked. Reload the page to try again.</p>;
+  const missingFolders = status.bucket.folders.filter((f) => !f.present).length;
+
+  return (
+    <div className="stack">
+      <section className="panel" aria-labelledby="cloud-checks">
+        <header className="panel-header">
+          <h2 id="cloud-checks" className="section-title">Checks</h2>
+          <span className="meta">{status.mode === "hosted" ? "Hosted" : "Local"}, checked <RelativeTime iso={status.at} /></span>
+        </header>
+        <ul className="list">
+          {status.checks.map((c) => (
+            <li key={c.id} className="row is-top">
+              <span className="row-main">
+                <span className="row-title">{c.label}</span>
+                <span className="row-meta">{c.detail}</span>
+                {c.fix && <span className="row-meta">{c.fix}</span>}
+              </span>
+              <span className="row-end"><StatusDot tone={TONE[c.state]} label={STATE[c.state]} /></span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="panel" aria-labelledby="cloud-bucket">
+        <header className="panel-header">
+          <h2 id="cloud-bucket" className="section-title">Bucket folders</h2>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void setup()}>{busy ? "Creating" : "Create folders"}</button>
+        </header>
+        <div className="stack">
+          <dl className="facts">
+            <dt>Storage</dt><dd>{status.bucket.backend}</dd>
+            <dt>Bucket</dt><dd className="mono">{status.bucket.name ?? "Not set"}</dd>
+            {status.bucket.prefix && <><dt>Prefix</dt><dd className="mono">{status.bucket.prefix}</dd></>}
+            <dt>Database</dt><dd>{status.database.backend}{status.database.emulator ? ", emulator" : ""}</dd>
+            {status.database.project && <><dt>Project</dt><dd className="mono">{status.database.project}</dd></>}
+            <dt>Database id</dt><dd className="mono">{status.database.databaseId}</dd>
+            {status.database.prefix && <><dt>Collection prefix</dt><dd className="mono">{status.database.prefix}</dd></>}
+          </dl>
+          {status.bucket.folders.length === 0 ? <p className="muted">This storage has no folder layout.</p> : (
+            <table className="table">
+              <thead><tr><th>Folder</th><th>Holds</th><th>State</th></tr></thead>
+              <tbody>
+                {status.bucket.folders.map((f) => (
+                  <tr key={f.prefix}>
+                    <td data-label="Folder" className="mono">{f.prefix}</td>
+                    <td data-label="Holds">{f.holds}</td>
+                    <td data-label="State"><StatusDot tone={f.present ? "ok" : "warn"} label={f.present ? "Present" : "Missing"} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {missingFolders > 0 && <p className="meta">{plural(missingFolders, "folder")} missing.</p>}
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="cloud-indexes">
+        <header className="panel-header">
+          <h2 id="cloud-indexes" className="section-title">Database indexes</h2>
+          <span className="meta">{status.indexes.declared.length} declared, {status.indexes.missing.length} missing</span>
+        </header>
+        <div className="stack">
+          {status.indexes.missing.length > 0 && (
+            <div className="note note-warn stack-sm">
+              <span>Missing. Run <code className="code">./deploy/deploy.sh</code> again; it creates only what is missing.</span>
+              <ul className="mono-list">{status.indexes.missing.map((i) => <li key={i}>{i}</li>)}</ul>
+            </div>
+          )}
+          {status.indexes.declared.length === 0 ? <p className="muted">This database declares no indexes.</p> : (
+            <details>
+              <summary className="link">Declared indexes ({status.indexes.declared.length})</summary>
+              <ul className="mono-list scroll-box">{status.indexes.declared.map((i) => <li key={i}>{i}</li>)}</ul>
+            </details>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

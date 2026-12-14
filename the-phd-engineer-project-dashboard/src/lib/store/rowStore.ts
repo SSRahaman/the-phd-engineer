@@ -3,8 +3,8 @@ import { nanoid } from "nanoid";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, Abbr,
-  ProjectIndex, MemoryEntry, RoadmapItem, LogEntry, HumanFeedback, SopStep, AssetFolder, Asset,
-  IconConfig, PaletteColor, Cheatsheet, Doc, DriveNode, ProjectGroup, GroupMember, Note, TrashEntry,
+  ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
+  IconConfig, PaletteColor, Cheatsheet, Doc, DriveNode, ProjectGroup, GroupMember, TrashEntry,
   NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";

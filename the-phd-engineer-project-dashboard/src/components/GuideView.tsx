@@ -1,61 +1,42 @@
 "use client";
-import { useState } from "react";
-import { BookOpen, Rocket, Plug, RefreshCcw, Terminal, KanbanSquare, HardDrive, Info, Wrench, FolderGit2 } from "lucide-react";
+import { Suspense } from "react";
 import { GUIDE } from "@/lib/guide";
 import { renderMarkdown } from "@/lib/markdown";
+import { PageHeader } from "./ui/PageHeader";
+import { useTabParam } from "./ui/Tabs";
 
 /*
-  Guide book — the in-app onboarding manual: set the app up (dev / non-dev),
-  create a project, connect Claude (CLI / Desktop / Chrome), the working loop that
-  keeps context, and a reference of every command + MCP tool. A left section rail +
-  the rendered markdown (tables and all). Same source is served to Claude via
-  /api/guide, so the AI can re-read it in any surface.
+  Guide — the manual: setting up, connecting Claude, the working loop, and the reference of
+  commands and tools. The same text is served to Claude at /api/guide.
+
+  >>> The section is in the URL (`?section=`), so a link to one section can be sent to someone.
+  >>> A rail of sections instead of a tab bar: there are too many, with names too long, for one row.
 */
 
-const ICONS: Record<string, React.ComponentType<{ size?: number; color?: string }>> = {
-  overview: Info, install: Wrench, "quick-start": Rocket, connect: Plug, sop: RefreshCcw,
-  commands: Terminal, boards: KanbanSquare, "claude-workspace": FolderGit2, backups: HardDrive,
-};
+const SECTIONS = GUIDE.map((s) => ({ id: s.id, label: s.title }));
 
 export function GuideView() {
-  const [active, setActive] = useState(GUIDE[0].id);
+  // The section is read from the URL (useSearchParams), which needs a Suspense boundary.
+  return <Suspense fallback={<PageHeader title="Guide" />}><Sections /></Suspense>;
+}
+
+function Sections() {
+  const [active, setActive] = useTabParam("section", SECTIONS, GUIDE[0].id);
   const section = GUIDE.find((s) => s.id === active) ?? GUIDE[0];
-  const Icon = ICONS[section.id] ?? BookOpen;
-
   return (
-    <div>
-      <header style={{ marginBottom: "1.1rem" }}>
-        <h1 style={{ fontSize: "1.5rem", fontWeight: 700, display: "flex", alignItems: "center", gap: ".5rem" }}>
-          <BookOpen size={22} color="var(--accent)" /> Guide
-        </h1>
-        <p className="muted" style={{ fontSize: ".85rem" }}>Set up the app, connect Claude, and work so context is never lost. Claude can read this too (it&apos;s at <code>/api/guide</code>).</p>
-      </header>
-
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(180px, 220px) 1fr", gap: "1.5rem", alignItems: "start" }}>
-        {/* section rail */}
-        <nav style={{ position: "sticky", top: 12, display: "grid", gap: 2 }}>
-          {GUIDE.map((s) => {
-            const I = ICONS[s.id] ?? BookOpen;
-            const on = s.id === active;
-            return (
-              <button key={s.id} onClick={() => setActive(s.id)} className="btn btn-ghost"
-                style={{ justifyContent: "flex-start", textAlign: "left", fontSize: ".82rem", padding: ".45rem .6rem",
-                  color: on ? "var(--accent)" : "var(--ink)", background: on ? "color-mix(in srgb, var(--accent) 12%, transparent)" : undefined, fontWeight: on ? 600 : 500 }}>
-                <I size={15} /> {s.title}
-              </button>
-            );
-          })}
+    <>
+      <PageHeader title="Guide" />
+      <div className="two-pane">
+        <nav className="doc-rail" aria-label="Guide sections">
+          {GUIDE.map((s) => (
+            <button key={s.id} type="button" className="nav-item" aria-current={s.id === section.id ? "true" : undefined} onClick={() => setActive(s.id)}>{s.title}</button>
+          ))}
         </nav>
-
-        {/* content */}
-        <article className="card phd-fade-in" key={section.id} style={{ padding: "1.4rem 1.6rem", maxWidth: 780 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: ".5rem", marginBottom: ".8rem" }}>
-            <Icon size={18} color="var(--accent)" />
-            <h2 style={{ fontSize: "1.2rem", fontWeight: 700 }}>{section.title}</h2>
-          </div>
+        <article className="panel" aria-labelledby="guide-section">
+          <header className="panel-header"><h2 id="guide-section" className="section-title">{section.title}</h2></header>
           <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(section.body) }} />
         </article>
       </div>
-    </div>
+    </>
   );
 }

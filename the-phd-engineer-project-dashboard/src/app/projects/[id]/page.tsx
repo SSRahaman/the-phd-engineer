@@ -1,33 +1,47 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ArrowLeft, KanbanSquare } from "lucide-react";
 import { getStore } from "@/lib/store";
-import { ProjectView } from "@/components/ProjectView";
+import { getBoardView } from "@/lib/boardWork";
+import { isOpen } from "@/lib/boardLanes";
+import { getIndexStamp, getRustFacet } from "@/lib/deviceData";
+import { ProjectPage } from "@/components/project/ProjectPage";
+import { LiveRefresh } from "@/components/ui/LiveRefresh";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProjectDetail({ params }: { params: Promise<{ id: string }> }) {
+type Props = { params: Promise<{ id: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const project = await (await getStore()).getProject((await params).id);
+  return { title: project?.name ?? "Project" };
+}
+
+/*
+  One project. The page reads what every tab needs to DECIDE what to show (the project, its board,
+  whether a device has indexed it, whether it has a Rust workspace); each tab then reads its own
+  list when it is opened, so opening the page costs the same however much a project holds.
+
+  >>> The server never reads the project's folder. Size, tech, the directory map and the feature
+  map are whatever a device last pushed (`phd index`); `stamp` says which device and when.
+*/
+export default async function ProjectDetail({ params }: Props) {
   const { id } = await params;
   const store = await getStore();
   const project = await store.getProject(id);
   if (!project) notFound();
-  const [memory, roadmap, boards, sop, log] = await Promise.all([
-    store.listMemory(id), store.listRoadmap(id), store.listBoards(id),
-    store.listSop(id), store.listLog(id),
-  ]);
+  const [boards, stamp, rust] = await Promise.all([store.listBoards(id), getIndexStamp(id), getRustFacet(id)]);
+  const board = boards[0] ? await getBoardView(store, boards[0].id) : null;
 
   return (
-    <div>
-      <header style={{ display: "flex", alignItems: "center", gap: ".75rem", marginBottom: "1.25rem" }}>
-        <Link href="/projects" className="btn btn-ghost"><ArrowLeft size={16} /></Link>
-        {project.logoAssetId && <img src={`/api/assets/${project.logoAssetId}`} alt="" style={{ width: 30, height: 30, borderRadius: 7, objectFit: "contain" }} />}
-        <h1 style={{ fontSize: "1.5rem", fontWeight: 700, display: "flex", alignItems: "baseline", gap: ".5rem", ...(project.brandColor ? { color: project.brandColor } : {}) }}>
-          {project.ref && <span className="muted" style={{ fontFamily: "ui-monospace, monospace", fontSize: "1rem" }}>#{project.ref}</span>}
-          {project.name}
-        </h1>
-        {boards[0] && <Link href={`/boards/${boards[0].id}`} className="btn" style={{ marginLeft: "auto" }}><KanbanSquare size={15} /> Board</Link>}
-      </header>
-      <ProjectView project={project} memory={memory} roadmap={roadmap} sop={sop} log={log} />
+    <div className="page">
+      <LiveRefresh areas={["projects", "index"]} projectId={id} />
+      <ProjectPage
+        project={project}
+        board={board && { id: board.id, projectId: board.projectId, title: board.title, createdAt: board.createdAt, updatedAt: board.updatedAt, columns: board.columns, cards: board.cards }}
+        openCards={board ? board.cards.filter((c) => isOpen(board.columns, c.columnId)).length : 0}
+        index={stamp && { deviceName: stamp.deviceName, at: stamp.at, fileCount: stamp.fileCount }}
+        hasRust={project.framework === "rust" || rust !== null}
+      />
     </div>
   );
 }
