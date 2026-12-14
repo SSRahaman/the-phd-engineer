@@ -4,7 +4,7 @@ const nextConfig: NextConfig = {
   /*
     >>> `standalone` is what makes the container small and the cold start short: Next traces the
     files the server actually needs into `.next/standalone`, and the image copies only that
-    (deploy/Dockerfile). Without it the image would carry all of node_modules.
+    (Dockerfile). Without it the image would carry all of node_modules.
   */
   output: "standalone",
 

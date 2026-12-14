@@ -31,15 +31,25 @@ When the script finishes it prints an address and a **setup code**.
 
 ## Connect Claude
 
-On any computer where you use Claude Code (the script printed these with your address filled in):
+On each computer where you use Claude Code, from a clone of this repository (the script printed
+these with your address filled in):
+
+```sh
+npm install -g ./the-phd-engineer          # the phd agent — the folder next to the dashboard
+phd login --url https://YOUR-ADDRESS       # shows a code; approve it in the browser
+phd setup                                  # the skill, the hooks and the MCP server
+cd ~/code/my-project && phd link           # once per project folder
+```
+
+`phd setup` gives Claude the dashboard's tools, keeps each project's SOP in front of Claude, and
+syncs your Claude Code sessions so you can read them from any device — and continue one on
+another computer with `phd pull`.
+
+To use only the tools from a client where nothing can be installed:
 
 ```sh
 claude mcp add --transport http phd https://YOUR-ADDRESS/api/mcp
-npx the-phd-engineer login https://YOUR-ADDRESS
 ```
-
-The first gives Claude the dashboard's tools. The second syncs your Claude Code sessions and
-keeps each project's SOP in front of Claude on that computer.
 
 ## Done
 

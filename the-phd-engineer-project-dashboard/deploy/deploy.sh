@@ -427,10 +427,13 @@ summary() {
   Setup code     ${code:-"(read it with: gcloud secrets versions access latest --secret=$SECRET_SETUP --project $PROJECT)"}
                  The first person to enter it becomes the owner. It is not needed again.
 
-  Connect Claude Code (any device):
+  On each computer where you use Claude Code (from a clone of this repository):
+      npm install -g ./the-phd-engineer        # the phd agent — the folder next to this dashboard
+      phd login --url $PUBLIC_URL
+      phd setup                                # the skill, the hooks and the MCP server
+      cd <a project> && phd link
+  Only the tools, nothing installed (any MCP client):
       claude mcp add --transport http phd $PUBLIC_URL/api/mcp
-  Sync sessions and keep the SOP in front of Claude (each computer):
-      npx the-phd-engineer login $PUBLIC_URL
 
   Update later:  git pull && ./deploy/deploy.sh --project $PROJECT --region $REGION --yes
   Logs:          gcloud run services logs read $SERVICE --region $REGION --project $PROJECT
