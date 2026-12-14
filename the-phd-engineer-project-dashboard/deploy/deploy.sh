@@ -64,6 +64,10 @@ MAX_INSTANCES="${PHD_MAX_INSTANCES:-3}"
 MIN_INSTANCES="${PHD_MIN_INSTANCES:-0}"
 ASSUME_YES="${PHD_YES:-}"
 STEP="all"
+# Seconds added to each wait for an API this run has just turned on (4: about a minute in all).
+# >>> RESTRICTION: for test/secDeploy*.test.ts only, one digit. It changes how long the deploy waits,
+# never whether a check runs: an API that still answers "off" after the last wait stops the deploy.
+WAIT="${PHD_TEST_WAIT_SECONDS:-4}"; [[ "$WAIT" =~ ^[0-9]$ ]] || WAIT=4
 
 usage() { sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 
@@ -85,8 +89,8 @@ Options:
   --max-instances N        (default 3)
   --memory SIZE            (default 1Gi)
   --concurrency N          requests one instance serves at a time (default 40). Each request
-                           with a large upload can hold up to 32 MiB of memory, so for many
-                           uploads at once the memory should cover N x 32 MiB (deploy/README.md)
+                           with a large upload can hold up to about 64 MiB of memory, so for many
+                           uploads at once the memory should cover N x 64 MiB (deploy/README.md)
   --yes                    do not ask for confirmation
 EOF
 }
@@ -160,25 +164,36 @@ retry() {
 
 exists() { "$@" >/dev/null 2>&1; }
 
+# Whether the gcloud error text in file $1 says that API $2 is off in the project.
+api_off() { grep -qE 'SERVICE_DISABLED|has not been used in project' "$1" && grep -qF "$2" "$1"; }
+APIS_ENABLED=""
+
 # Sets DB_KIND to the type of Firestore database $1 (FIRESTORE_NATIVE or DATASTORE_MODE), or to ""
 # when there is no such database. With "api-may-be-off" as $2 (only before step 1 has turned the
 # Firestore API on), an answer that the API is off also counts as "": the steps that use the
 # database read it again, without that allowance.
 # >>> RULE: fails closed. Any other failure stops the deploy: a permission or network error must
 # never read as "there is no database", which would skip the check of its security rules.
+# >>> WHY the waits: once step 1 has turned the API on, Google can take a minute to spread that,
+# and until then it still answers "off". Only in that case is the question asked again.
 db_kind() {
-  local err; err="$(mktemp)"
-  if DB_KIND="$("${G[@]}" firestore databases describe --database="$1" --format='value(type)' 2>"$err")"; then
-    rm -f "$err"; DB_KIND="${DB_KIND//[[:space:]]/}"; return 0
-  fi
-  DB_KIND=""
-  # gcloud prints a Google API error as "<status>: <message>", or "HTTPError <code>: …" when it has no status.
-  if grep -qE '(^|[^A-Z_])NOT_FOUND:|HTTPError 404' "$err" \
-    || { [ "${2:-}" = api-may-be-off ] && grep -qE 'SERVICE_DISABLED|has not been used in project' "$err" && grep -q 'firestore\.googleapis\.com' "$err"; }; then
-    rm -f "$err"; return 0
-  fi
-  local why; why="$(tr -s '[:space:]' ' ' <"$err" | sed 's/^ //; s/ $//' | cut -c1-300)"; rm -f "$err"
-  die "Could not tell whether Firestore database \"$1\" exists (${why:-gcloud gave no reason}). The deploy does not go on without knowing, because it must check the security rules of the database it uses. Check that you can see it: gcloud firestore databases describe --database=\"$1\" --project $PROJECT"
+  local err tries=0 why; err="$(mktemp)"
+  while ! DB_KIND="$("${G[@]}" firestore databases describe --database="$1" --format='value(type)' 2>"$err")"; do
+    DB_KIND=""
+    # gcloud prints a Google API error as "<status>: <message>", or "HTTPError <code>: …" when it has no status.
+    if grep -qE '(^|[^A-Z_])NOT_FOUND:|HTTPError 404' "$err"; then rm -f "$err"; return 0; fi
+    if api_off "$err" firestore.googleapis.com; then
+      if [ "${2:-}" = api-may-be-off ]; then rm -f "$err"; return 0; fi
+      if [ -n "$APIS_ENABLED" ] && [ "$tries" -lt 5 ]; then
+        tries=$((tries + 1))
+        note "the Firestore API was just turned on and does not answer yet; asking again in $((tries * WAIT))s"
+        sleep $((tries * WAIT)); continue
+      fi
+    fi
+    why="$(tr -s '[:space:]' ' ' <"$err" | sed 's/^ //; s/ $//' | cut -c1-300)"; rm -f "$err"
+    die "Could not tell whether Firestore database \"$1\" exists (${why:-gcloud gave no reason}). The deploy does not go on without knowing, because it must check the security rules of the database it uses. Check that you can see it: gcloud firestore databases describe --database=\"$1\" --project $PROJECT"
+  done
+  rm -f "$err"; DB_KIND="${DB_KIND//[[:space:]]/}"
 }
 
 # ── what we are deploying to ─────────────────────────────────────────────────────────────────
@@ -312,13 +327,29 @@ EOF
 # ── 1. APIs ──────────────────────────────────────────────────────────────────────────────────
 enable_apis() {
   say "1/7  Google Cloud APIs"
-  # firebaserules: only read, so that step 2 can always read the database's security rules.
   "${G[@]}" services enable \
     run.googleapis.com firestore.googleapis.com storage.googleapis.com secretmanager.googleapis.com \
     cloudbuild.googleapis.com artifactregistry.googleapis.com cloudscheduler.googleapis.com iam.googleapis.com \
-    firebaserules.googleapis.com \
-    || die "Could not enable the APIs. Is billing enabled on '$PROJECT'? https://console.cloud.google.com/billing/linkedaccount?project=$PROJECT"
+    || die "Could not turn on the APIs the app uses (gcloud's reason is above). Billing must be enabled on '$PROJECT' (https://console.cloud.google.com/billing/linkedaccount?project=$PROJECT), and no organization policy may keep these APIs off."
+  APIS_ENABLED=1
   ok "enabled"
+  if enable_rules_api; then
+    ok "Firebase Rules API on (only read, to check the database's security rules)"
+  else
+    warn "Could not turn on the Firebase Rules API ($RULES_API_STATE). The deploy reads it to check the database's security rules, so step 2 stops unless you pass --accept-existing-rules."
+  fi
+}
+
+# >>> WHY on its own: the Rules API is only read (step 2). An organization policy that keeps it off
+# must not stop the APIs the app needs; the rules check then decides (check_client_rules).
+RULES_API_STATE="" # "": not asked yet · on · the reason it could not be turned on
+enable_rules_api() {
+  case "$RULES_API_STATE" in on) return 0 ;; "") ;; *) return 1 ;; esac
+  local out
+  if out="$("${G[@]}" services enable firebaserules.googleapis.com 2>&1)"; then RULES_API_STATE=on; return 0; fi
+  RULES_API_STATE="$(printf '%s' "$out" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//' | cut -c1-300)"
+  RULES_API_STATE="${RULES_API_STATE:-gcloud gave no reason}"
+  return 1
 }
 
 # ── 2. Firestore: database, indexes, TTL ─────────────────────────────────────────────────────
@@ -328,13 +359,15 @@ enable_apis() {
 # mode, anyone — read the workspace or write themselves an owner account, past the app's sign-in.
 # So a database is used only when no rules are published for it, or the published rules allow
 # nothing. That is read for a database this run creates too: rules are published under the
-# database's id and outlive it, so a database deleted and made again gets the old one's rules.
-RULES_API="https://firebaserules.googleapis.com"
+# database's id, apart from the database, so a database deleted and made again can get the old one's rules.
+RULES_API_REAL="https://firebaserules.googleapis.com"
+RULES_API="$RULES_API_REAL"
 # >>> RESTRICTION: the request carries the operator's Google access token, so the address can only
 # be moved to this machine (test/secDeploy*.test.ts answers there), never to another host.
 if [[ "${PHD_TEST_RULES_API:-}" =~ ^http://127\.0\.0\.1:[0-9]+$ ]]; then RULES_API="$PHD_TEST_RULES_API"; fi
 DB_NEW=""
 RULES_CHECKED=""
+RULES_RELEASE=""
 
 # GET <API path> into <file>; prints the HTTP status (000: no answer). The token (check_client_rules'
 # local RULES_TOKEN) is handed to curl on its standard input by printf, a shell builtin, so it never
@@ -346,7 +379,8 @@ rules_get() {
 
 # release|ruleset <answer file> <HTTP status> → one line: "<verdict><TAB><detail>"
 #   none (no rules can apply) · ruleset <name> (fetch it next) · deny (every allow is "if false")
-#   open (a rule can let a client in; detail names it) · error (could not tell)
+#   open (a rule can let a client in; detail names it) · off (the Rules API is off in this project:
+#   turn it on and ask again) · error (could not tell)
 rules_verdict() {
   python3 - "$1" "$2" "$3" "$PROJECT_NUMBER" <<'PY'
 import json, re, sys
@@ -377,10 +411,11 @@ if mode == "release":
     err = d.get("error") if isinstance(d.get("error"), dict) else {}
     infos = [x for x in err.get("details", []) or [] if isinstance(x, dict) and x.get("reason") == "SERVICE_DISABLED"]
     # The Rules API being off in THIS project (not in some other consumer project, and not some other
-    # API) means nothing was ever published. An answer that does not say both is not taken as that.
+    # API). That is not "nothing published": rules published before it was turned off may still apply.
+    # An answer that does not name both is not taken as that either.
     ours = lambda m: isinstance(m, dict) and m.get("consumer") == f"projects/{number}" and m.get("service") == "firebaserules.googleapis.com"
     if code == "403" and infos and all(ours(x.get("metadata")) for x in infos):
-        print("none\tthe Firebase Rules API is not turned on in this project, so no rules are published")
+        print("off\tthe Firebase Rules API is off in this project")
     else:
         print(f"error\tthe Firebase Rules API answered {code}: {one(err.get('message') or raw or 'nothing')}")
     sys.exit()
@@ -392,6 +427,10 @@ files = (d.get("source") or {}).get("files") or []
 text = "\n".join(str(f.get("content", "")) for f in files if isinstance(f, dict))
 # Blank out comments and string literals (same length, newlines kept) so positions still point into
 # the original text and an "allow" inside either is not mistaken for a rule.
+# >>> RULE: a string must never be read as longer than it is, or a real rule after it is blanked
+# too. So triple-quoted strings ('''…''', """…""") end at their triple quote, and after an r or R
+# (a raw string, where a backslash escapes nothing) a backslash is taken as a plain character.
+# Reading a string as shorter than it is only shows more text as rules, which errs towards "open".
 out, i, n = [], 0, len(text)
 while i < n:
     if text.startswith("//", i):
@@ -399,10 +438,12 @@ while i < n:
     elif text.startswith("/*", i):
         j = text.find("*/", i + 2); j = n if j < 0 else j + 2
     elif text[i] in "'\"":
-        j = i + 1
-        while j < n and text[j] != text[i]:
-            j += 2 if text[j] == "\\" else 1
-        j = min(j + 1, n)
+        q = text[i] * 3 if text.startswith(text[i] * 3, i) else text[i]
+        raw = i > 0 and text[i - 1] in "rR"
+        j = i + len(q)
+        while j < n and not text.startswith(q, j):
+            j += 2 if text[j] == "\\" and not raw else 1
+        j = min(j + len(q), n)
     else:
         out.append(text[i]); i += 1; continue
     out.append("".join(c if c == "\n" else " " for c in text[i:j])); i = j
@@ -417,23 +458,33 @@ print("deny\tthe published rules allow nothing")
 PY
 }
 
-# <why> [open] → stops the deploy, before anything is written to the database, with the ways forward.
+# <why> [open|api] → stops the deploy, before anything is written to the database, with the ways forward.
 rules_stop() {
   local other="$SERVICE"; [ "$DATABASE" != "$SERVICE" ] || other="$SERVICE-data"
   local quota="" done_="This run has written nothing to database \"$DATABASE\"." more="" ways="Two"
+  local first="A separate database that only the app uses: run again with --database $other."
   [ "$DATABASE" != "(default)" ] || quota=" Only the (default) database is covered by Firestore's free daily quota, so a named one is billed from its first read."
+  if [ "${2:-}" = api ]; then
+    # Every database's rules are read through that API, so another database would stop the same way.
+    first="Turn the Firebase Rules API on (gcloud services enable firebaserules.googleapis.com --project $PROJECT), or ask someone who may, wait a minute, and run again."; quota=""
+  fi
   if [ -n "$DB_NEW" ]; then
-    done_="This run has not created database \"$DATABASE\": rules are kept under a database's id and outlive the database, so rules published for an earlier database \"$DATABASE\" would apply to the new one."
+    done_="This run has not created database \"$DATABASE\": security rules are kept under a database's id, apart from the database, so rules published for an earlier database \"$DATABASE\" can apply to the new one."
   fi
   if [ -n "$DB_NEW" ] && [ "${2:-}" = open ]; then
+    # >>> WHY not "replace them in the Firebase console": the console shows rules only for a
+    # database that exists. Deleting the release (the Rules API's name for published rules) leaves
+    # the id with no rules, which lets no web or mobile app in. The token goes to curl on its
+    # standard input (-H @-), never on a command line.
     ways="Three"
     more="
-    3. If no web or mobile app uses them, replace them with rules that allow nothing (Firebase console, Firestore, Rules: allow read, write: if false;) and run again."
+    3. If no web or mobile app uses them, delete them (the published rules named $RULES_RELEASE), then run again:
+         gcloud auth print-access-token | sed 's/^/Authorization: Bearer /' | curl -sS -X DELETE -H @- -H 'x-goog-user-project: $PROJECT' $RULES_API_REAL/v1/projects/$PROJECT/releases/$RULES_RELEASE"
   fi
   die "$1
   The app keeps everything in collections starting with \"${PREFIX}_\". If a published rule matches them, anyone it lets in could read the workspace, or make themselves its owner, without the app's sign-in. $done_
   $ways ways forward:
-    1. A separate database that only the app uses: run again with --database $other.$quota
+    1. $first$quota
     2. Once you have checked that none of the published rules match collections starting with \"${PREFIX}_\" (a rule on /{document=**} does), run again with --accept-existing-rules.$more"
 }
 
@@ -447,13 +498,33 @@ check_client_rules() {
   [ -z "$ACCEPT_EXISTING_RULES" ] || note "PHD_ACCEPT_EXISTING_RULES is \"$ACCEPT_EXISTING_RULES\", not 1, so the security rules are checked."
   local release="cloud.firestore" RULES_TOKEN
   [ "$DATABASE" = "(default)" ] || release="cloud.firestore/$DATABASE"
+  RULES_RELEASE="$release"
   RULES_TOKEN="$(gcloud auth print-access-token 2>/dev/null || true)"
   [[ "$RULES_TOKEN" =~ ^[A-Za-z0-9._~+/=-]+$ ]] \
     || rules_stop "Could not read the Firebase security rules of database \"$DATABASE\": gcloud gave no access token (sign in again with: gcloud auth login)."
-  local tmp code verdict detail
+  local tmp code verdict detail tries=0
   tmp="$(mktemp -d)"
   code="$(rules_get "projects/$PROJECT/releases/$release" "$tmp/release.json")"
   IFS=$'\t' read -r verdict detail < <(rules_verdict release "$tmp/release.json" "$code") || true
+  # >>> RULE: "the Rules API is off" is never read as "no rules": rules published before it was
+  # turned off may still apply. It is turned on (step 1 does that; a step run on its own does it
+  # here) and asked again while Google spreads the change. Still off after that: stop.
+  while [ "${verdict:-}" = off ]; do
+    [ -n "$RULES_API_STATE" ] || note "the Firebase Rules API is off in this project; turning it on (the deploy only reads it)"
+    if ! enable_rules_api; then
+      rm -rf "$tmp"
+      rules_stop "The Firebase Rules API is off in this project and could not be turned on ($RULES_API_STATE), so the security rules of database \"$DATABASE\" cannot be read. They decide whether web and mobile apps can reach it directly, so the deploy does not go on without knowing." api
+    fi
+    if [ "$tries" -ge 5 ]; then
+      rm -rf "$tmp"
+      rules_stop "The Firebase Rules API was turned on, but it still answers that it is off, so the security rules of database \"$DATABASE\" cannot be read yet. They decide whether web and mobile apps can reach it directly, so the deploy does not go on without knowing." api
+    fi
+    tries=$((tries + 1))
+    note "the Firebase Rules API was just turned on and does not answer yet; asking again in $((tries * WAIT))s"
+    sleep $((tries * WAIT))
+    code="$(rules_get "projects/$PROJECT/releases/$release" "$tmp/release.json")"
+    IFS=$'\t' read -r verdict detail < <(rules_verdict release "$tmp/release.json" "$code") || true
+  done
   if [ "${verdict:-}" = ruleset ]; then
     code="$(rules_get "$detail" "$tmp/ruleset.json")"
     IFS=$'\t' read -r verdict detail < <(rules_verdict ruleset "$tmp/ruleset.json" "$code") || true
@@ -577,14 +648,23 @@ if iam.get("publicAccessPrevention") != "enforced":
 PY
 }
 
-verify_bucket() {
+BUCKET_CHECKED=""
+verify_bucket() { # [what to say when it cannot be read]
   local json problems
   json="$("${G[@]}" storage buckets describe "gs://$BUCKET" --raw --format=json 2>/dev/null)" \
-    || die "Could not read the settings of gs://$BUCKET. Check that you can see it: gcloud storage buckets describe gs://$BUCKET --project $PROJECT"
+    || die "Could not read the settings of gs://$BUCKET. ${1:-}Check that you can see it: gcloud storage buckets describe gs://$BUCKET --project $PROJECT"
   problems="$(bucket_problems "$json")" || die "Could not check the settings of gs://$BUCKET."
   [ -z "$problems" ] || die "gs://$BUCKET cannot hold the app's files:
 $problems
   Nothing was stored in it, and no access to it was granted."
+  BUCKET_CHECKED=1
+}
+
+# Before the service is pointed at the bucket: a step run on its own (release, configure, finish)
+# gets the same check as step 3, so it never sends the app's files to a bucket nobody checked.
+guard_bucket() {
+  [ -z "$BUCKET_CHECKED" ] || return 0
+  verify_bucket "If it does not exist yet, run the whole deploy (./deploy/deploy.sh), or ./deploy/deploy.sh provision, first. Otherwise: "
 }
 
 provision_bucket() {
@@ -667,9 +747,11 @@ service_settings() {
   local env="PHD_MODE=hosted@@PHD_GCP_PROJECT=$PROJECT@@PHD_GCS_BUCKET=$BUCKET@@PHD_FIRESTORE_PREFIX=$PREFIX@@PHD_PUBLIC_URL=$PUBLIC_URL"
   local remove_env="" remove_secrets=""
   # >>> RULE: the database is never left to the merge. A PHD_FIRESTORE_DATABASE kept from an earlier
-  # run would point the app at a database whose rules and access this run did not check.
+  # run would point the app at a database whose rules and access this run did not check. It is
+  # removed both as a plain setting and as one read from Secret Manager (gcloud skips a name the
+  # service does not have). For a named database, a same-named secret makes gcloud refuse the update.
   if [ "$DATABASE" = "(default)" ]; then
-    remove_env="PHD_FIRESTORE_DATABASE"
+    remove_env="PHD_FIRESTORE_DATABASE"; remove_secrets="PHD_FIRESTORE_DATABASE"
   else
     env="$env@@PHD_FIRESTORE_DATABASE=$DATABASE"
   fi
@@ -695,8 +777,9 @@ service_settings() {
     --region "$REGION" --service-account "$SA"
     --update-env-vars "^@@^$env" --update-secrets "$secrets"
     # >>> WHY not Cloud Run's 80: Next holds each request's body in memory, up to 32 MiB, before the
-    # app's own checks run (next.config.ts). Memory should cover concurrency x 32 MiB for
-    # upload-heavy use; 40 at 1Gi halves what 80 allowed and keeps room for live-feed streams.
+    # app's own checks run (next.config.ts), and an upload route then reads the body into a second
+    # copy. Memory should cover concurrency x 64 MiB for upload-heavy use (deploy/README.md); 40 at
+    # 1Gi halves what 80 allowed and keeps room for live-feed streams.
     --memory "$MEMORY" --cpu 1 --concurrency "$CONCURRENCY" --min-instances "$MIN_INSTANCES" --max-instances "$MAX_INSTANCES"
     # One hour: the live feed is a long-lived stream; the browser reconnects when it ends.
     --timeout 3600 --cpu-boost --port 8080
@@ -708,6 +791,7 @@ service_settings() {
 release() {
   say "6/7  Build and deploy (the first build takes a few minutes)"
   guard_database
+  guard_bucket
   service_settings
   # --allow-unauthenticated: the APP signs people in. Cloud Run's own gate would lock out the
   # CLI, the MCP endpoint and the scheduler, none of which hold a Google identity token.
@@ -719,6 +803,7 @@ release() {
 configure() {
   say "Service settings"
   guard_database
+  guard_bucket
   service_settings
   "${G[@]}" run services update "$SERVICE" "${SETTINGS[@]}" >/dev/null || die "Could not update the service."
   ok "service points at the database, the bucket and the secrets"

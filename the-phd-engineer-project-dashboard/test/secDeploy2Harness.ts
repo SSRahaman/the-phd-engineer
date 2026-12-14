@@ -42,7 +42,10 @@ if (has("config get-value")) out("");
 if (has("projects describe")) out(state.projectNumber + "\\n");
 if (has("auth print-access-token")) out(state.token + "\\n");
 if (has("firestore databases describe")) {
-  if (state.firestoreApiOff) fail("(gcloud.firestore.databases.describe) PERMISSION_DENIED: Cloud Firestore API has not been used in project " + state.projectNumber + " before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/firestore.googleapis.com/overview?project=" + state.projectNumber + " then retry.\\n- '@type': type.googleapis.com/google.rpc.ErrorInfo\\n  domain: googleapis.com\\n  metadata:\\n    consumer: projects/" + state.projectNumber + "\\n    service: firestore.googleapis.com\\n  reason: SERVICE_DISABLED");
+  // firestoreApiLag: how many describes after the API is turned on still answer that it is off.
+  const lagging = !state.firestoreApiOff && state.firestoreApiLag > 0;
+  if (lagging) { state.firestoreApiLag--; save(); }
+  if (state.firestoreApiOff || lagging) fail("(gcloud.firestore.databases.describe) PERMISSION_DENIED: Cloud Firestore API has not been used in project " + state.projectNumber + " before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/firestore.googleapis.com/overview?project=" + state.projectNumber + " then retry.\\n- '@type': type.googleapis.com/google.rpc.ErrorInfo\\n  domain: googleapis.com\\n  metadata:\\n    consumer: projects/" + state.projectNumber + "\\n    service: firestore.googleapis.com\\n  reason: SERVICE_DISABLED");
   if (state.describeError) fail("(gcloud.firestore.databases.describe) " + state.describeError);
   const t = state.databases[flag("database")];
   t ? out(t + "\\n") : fail("(gcloud.firestore.databases.describe) NOT_FOUND: The database " + flag("database") + " does not exist for project " + state.projectNumber);
@@ -53,7 +56,14 @@ if (has("firestore databases create")) {
   state.rulesLookupsBeforeCreate = fs.readFileSync(process.env.STUB_CURL_LOG, "utf8").split("\\n").filter(Boolean).length;
   save(); out("");
 }
-if (has("services enable")) { if (rest.includes("firestore.googleapis.com")) { state.firestoreApiOff = false; save(); } out(""); }
+if (has("services enable")) {
+  if (rest.includes("firebaserules.googleapis.com")) {
+    if (state.rulesApiEnableFails) fail("(gcloud.services.enable) FAILED_PRECONDITION: Constraint constraints/gcp.restrictServiceUsage violated for projects/" + state.projectNumber + " attempting to enable service firebaserules.googleapis.com.");
+    state.rulesApiOff = false;
+  }
+  if (rest.includes("firestore.googleapis.com")) state.firestoreApiOff = false;
+  save(); out("");
+}
 if (has("storage buckets describe")) { if (!state.bucket) fail("gs://x not found: 404"); out(rest.includes("--raw") ? JSON.stringify(state.bucket) : "name: x\\n"); }
 if (has("storage buckets create")) { state.bucket = { name: rest[3], projectNumber: state.projectNumber, iamConfiguration: { uniformBucketLevelAccess: { enabled: true }, publicAccessPrevention: "enforced" } }; save(); out(""); }
 if (has("projects remove-iam-policy-binding")) { if (state.projectWideGrant) { state.projectWideGrant = false; save(); out(""); } fail("Policy binding with the specified principal, role, and condition not found!"); }
@@ -75,6 +85,21 @@ const rulesFor = new Map<string, Rules>();
 const seenFor = new Map<string, Seen[]>();
 let server: Server;
 let api = "";
+
+// The run's state says the Rules API is off (rulesApiOff), or was turned on a moment ago and still
+// answers that it is off for rulesApiLag more requests: answer the way Google does, naming this
+// project's number and the Rules API.
+function rulesApiOff(project: string): Answer | undefined {
+  const file = path.join(work, project, "state.json");
+  if (!/^acme-\d+$/.test(project) || !existsSync(file)) return undefined;
+  const st = JSON.parse(readFileSync(file, "utf8")) as State;
+  if (!st.rulesApiOff && !((st.rulesApiLag ?? 0) > 0)) return undefined;
+  if (!st.rulesApiOff) { st.rulesApiLag = (st.rulesApiLag ?? 0) - 1; writeFileSync(file, JSON.stringify(st)); }
+  return { status: 403, body: { error: { code: 403, status: "PERMISSION_DENIED",
+    message: `Firebase Rules API has not been used in project ${st.projectNumber} before or it is disabled.`,
+    details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "SERVICE_DISABLED", domain: "googleapis.com",
+      metadata: { consumer: `projects/${st.projectNumber}`, service: "firebaserules.googleapis.com" } }] } } };
+}
 
 const PATH = [bin, ...(process.env.PATH ?? "").split(path.delimiter).filter((d) => d && !existsSync(path.join(d, "gcloud")))].join(path.delimiter);
 
@@ -99,7 +124,7 @@ before(async () => {
     seenFor.set(project, seen);
     const rules = rulesFor.get(project) ?? {};
     const answer = !m ? undefined : m[2] === "releases" ? rules.releases?.[m[3]] : rules.rulesets?.[`projects/${project}/rulesets/${m[3]}`];
-    const a = answer ?? { status: 404, body: { error: { code: 404, status: "NOT_FOUND", message: "not found" } } };
+    const a = rulesApiOff(project) ?? answer ?? { status: 404, body: { error: { code: 404, status: "NOT_FOUND", message: "not found" } } };
     res.writeHead(a.status, { "content-type": "application/json" });
     res.end(JSON.stringify(a.body));
   });
@@ -115,8 +140,15 @@ export type State = {
   projectWideGrant: boolean; secrets: string[]; service: unknown;
   // gcloud cannot describe any database: the text after "(gcloud.firestore.databases.describe) ".
   describeError?: string;
-  // The Firestore API is off until `services enable` turns it on.
+  // The Firestore API is off until `services enable` turns it on, and then still answers "off" to
+  // the next firestoreApiLag describes (Google spreading the change).
   firestoreApiOff?: boolean;
+  firestoreApiLag?: number;
+  // The same for the Firebase Rules API (answered by the stand-in Rules API), and an organization
+  // policy that refuses to turn it on.
+  rulesApiOff?: boolean;
+  rulesApiLag?: number;
+  rulesApiEnableFails?: boolean;
   // Written by the stub when the run creates a database.
   rulesLookupsBeforeCreate?: number;
 };
@@ -138,7 +170,8 @@ export async function deploy(args: string[], opts: { state?: Partial<State>; rul
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: "test", PATH, HOME: dir, TMPDIR: dir, LANG: "C.UTF-8", NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1",
     STUB_STATE: path.join(dir, "state.json"), STUB_LOG: path.join(dir, "gcloud.log"), STUB_CURL_LOG: path.join(dir, "curl.log"),
-    PHD_TEST_RULES_API: api, ...opts.env,
+    // No real waiting for a just-enabled API: the stand-ins decide how many answers say "off".
+    PHD_TEST_RULES_API: api, PHD_TEST_WAIT_SECONDS: "0", ...opts.env,
   };
   const { code, out, err } = await new Promise<{ code: number; out: string; err: string }>((done) => {
     execFile("bash", [SCRIPT, ...args, "--project", project, "--region", "us-central1"], { env, timeout: 60_000 }, (e, stdout, stderr) => {
@@ -160,9 +193,14 @@ export const published = (source: string, release = "cloud.firestore") => (proje
 });
 export const releaseAnswer = (status: number, body: unknown, release = "cloud.firestore") => (): Rules => ({ releases: { [release]: { status, body } } });
 export const wrap = (body: string) => `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /{document=**} {\n      ${body}\n    }\n  }\n}\n`;
-export const EXISTING = { databases: { "(default)": "FIRESTORE_NATIVE" } };
+// A bucket the deploy may use: in this project, uniform access, public access prevented.
+export const OWN_BUCKET = { name: "b", projectNumber: NUMBER, iamConfiguration: { uniformBucketLevelAccess: { enabled: true }, publicAccessPrevention: "enforced" } };
+// What an earlier deploy left: the (default) database and the bucket.
+// >>> Changed in round three: the bucket is here because configure, release and finish check it too.
+export const EXISTING = { databases: { "(default)": "FIRESTORE_NATIVE" }, bucket: OWN_BUCKET };
 export const nothingWritten = (r: Run) => {
-  for (const w of ["firestore indexes", "firestore fields", "storage buckets", "projects add-iam-policy-binding", "secrets create", "run deploy", "run services update"]) {
+  for (const w of ["firestore databases create", "firestore indexes", "firestore fields", "storage buckets create", "storage buckets update", "storage buckets add-iam-policy-binding",
+    "projects add-iam-policy-binding", "secrets create", "run deploy", "run services update"]) {
     assert.equal(called(r, w).length, 0, `"${w}" ran before the deploy stopped`);
   }
 };

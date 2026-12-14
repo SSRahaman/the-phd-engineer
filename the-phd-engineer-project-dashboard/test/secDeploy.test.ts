@@ -39,19 +39,18 @@ test("an existing database whose published rules can let clients in stops the de
   assert.match(results[0].r.err, /line 5: allow read, write: if request\.time < timestamp\.date\(2027, 1, 1\);/);
 });
 
+// >>> Changed in round three: the Rules API being off no longer counts as "nothing published"
+// (rules published before it was turned off may still apply). The deploy turns it on and reads
+// the rules; test/secDeploy2.test.ts covers the waits and the stops.
 test("published rules that allow nothing, no published rules, or the Rules API off in this project let the deploy go on", async () => {
-  const cases: { why: string; rules: (project: string) => Rules; says: RegExp }[] = [
+  const cases: { why: string; rules: (project: string) => Rules; says: RegExp; state?: object }[] = [
     { why: "locked mode", rules: published(wrap("allow read, write: if false;")), says: /the published rules allow nothing/ },
     { why: "comments and strings are not rules", rules: published(`// allow read, write: if true;\n/* allow write: if true; */\nservice cloud.firestore {\n  function f() { return 'allow read: if true;'; }\n  match /databases/{database}/documents {\n    match /{document=**} { allow get, list: if (false); allow write: if false }\n  }\n}\n`), says: /the published rules allow nothing/ },
     { why: "no rules at all", rules: published("service cloud.firestore {}\n"), says: /the published rules allow nothing/ },
     { why: "nothing published (404)", rules: () => ({}), says: /no security rules are published for it/ },
-    {
-      why: "Rules API turned off in this project",
-      rules: releaseAnswer(403, { error: { code: 403, status: "PERMISSION_DENIED", message: "Firebase Rules API has not been used in project 123456789012 before or it is disabled.", details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "SERVICE_DISABLED", domain: "googleapis.com", metadata: { consumer: `projects/${NUMBER}`, service: "firebaserules.googleapis.com" } }] } }),
-      says: /the Firebase Rules API is not turned on in this project/,
-    },
+    { why: "Rules API off in this project until step 1 turns it on", rules: () => ({}), says: /no security rules are published for it/, state: { rulesApiOff: true } },
   ];
-  const results = await Promise.all(cases.map((c) => deploy(["provision"], { state: EXISTING, rules: c.rules })));
+  const results = await Promise.all(cases.map((c) => deploy(["provision"], { state: { ...EXISTING, ...c.state }, rules: c.rules })));
   results.forEach((r, i) => {
     assert.equal(r.code, 0, `${cases[i].why}\n${r.out}\n${r.err}`);
     assert.match(r.out, new RegExp(`web and mobile apps cannot reach database "\\(default\\)": ${cases[i].says.source}`), cases[i].why);
@@ -218,10 +217,11 @@ test("--remove-sign-in turns a provider off on the service", async () => {
   ]);
   assert.equal(google.code, 0, google.err);
   assert.equal(updateOf(google).removeEnv, `${DB},GOOGLE_OAUTH_CLIENT_ID`);
-  assert.equal(updateOf(google).removeSecrets, "GOOGLE_OAUTH_CLIENT_SECRET");
+  // >>> Changed in round three: PHD_FIRESTORE_DATABASE is also removed as a Secret Manager setting.
+  assert.equal(updateOf(google).removeSecrets, `${DB},GOOGLE_OAUTH_CLIENT_SECRET`);
   assert.equal(both.code, 0, both.err);
   assert.equal(updateOf(both).removeEnv, `${DB},PHD_ALLOWED_EMAILS,GOOGLE_OAUTH_CLIENT_ID,GITHUB_OAUTH_CLIENT_ID`);
-  assert.equal(updateOf(both).removeSecrets, "GOOGLE_OAUTH_CLIENT_SECRET,GITHUB_OAUTH_CLIENT_SECRET");
+  assert.equal(updateOf(both).removeSecrets, `${DB},GOOGLE_OAUTH_CLIENT_SECRET,GITHUB_OAUTH_CLIENT_SECRET`);
 
   const [contradiction, unknown] = await Promise.all([
     deploy(["configure", "--remove-sign-in", "google"], { env: { GOOGLE_OAUTH_CLIENT_ID: "1234-abc.apps.googleusercontent.com" } }),
