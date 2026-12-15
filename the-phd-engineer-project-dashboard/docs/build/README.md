@@ -3,7 +3,7 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-**Last updated: 2026-12-15, 20:51 UTC.** The owner chose to keep building while the weekly usage
+**Last updated: 2026-12-15, 20:53 UTC.** The owner chose to keep building while the weekly usage
 limit is nearly spent, so the session may stop at any point. Work now lands in small pushes, and this
 file changes in the same push. Nothing described as "on main" below is anywhere else.
 
@@ -35,7 +35,8 @@ Answers the owner has given:
 | `767802c` | Skills library, S2: `read.ts` (file list, one file, text by line with a byte offset to continue, search, diff, the .zip download) and 5 tests in `test/skillsRead.test.ts`. No route calls it yet. |
 | `2faf25f` | Skills library, S2: the 17 routes under `src/app/api/skills/**` (list, detail, file list with ETag, one file with Range, text by line, search, diff, .zip download, upload sessions, .zip import, text save, publish, publish-all, reject, restore, settings, delete), their shared helper `src/lib/skills/http.ts`, the two upload addresses in `policy.ts` + `server/bodyGuard.cjs`, the reserved names `APP_SKILL_NAMES` in the contract, and 9 end-to-end tests in `test/skillsRoutes.test.ts`. |
 | `d441100` | Skills library, S3 (tools): the five MCP tools in `src/app/api/mcp/tools.ts` (`phd_list_skills`, `phd_get_skill`, `phd_read_skill_file`, `phd_search_skill` read; `phd_publish_skill` write), the words they return (`src/lib/skills/forModel.ts`), one line in `MCP_INSTRUCTIONS`, the guide's tool list, and two narrowing flags on the routes: `?published=1` (`viewerFor`) and `?ai=1` (`whoFor`). 6 tests in `test/skillsMcp.test.ts`. The start-brief block is NOT built yet. |
-| this commit | Skills library, S5 (screens, first part): `/skills` (`src/app/skills/page.tsx`: list, search, tag and "waiting" filters, the banner with the one-click **Update all**, **Add skill** from a `.zip`, **Deleted** with Restore) and `/skills/[name]` (rendered `SKILL.md` without front matter or images, "Use it", files as downloads, versions with Publish / Reject / go back, devices, settings); the client parts and the shared wording in `src/components/skills/` (`skillView.ts`, `UpdatesBanner.tsx`, `AddSkill.tsx`, `SkillActions.tsx`, README); **Skills** in the navigation; `.notice-action` / `.notice-accent` in `globals.css`; `listSkills` answers `state=deleted` and `totals.deleted` for a person who may publish; `test/skillsView.test.ts` (11 tests) |
+| `01c0ffe` | Skills library, S5 (screens, first part): `/skills` (`src/app/skills/page.tsx`: list, search, tag and "waiting" filters, the banner with the one-click **Update all**, **Add skill** from a `.zip`, **Deleted** with Restore) and `/skills/[name]` (rendered `SKILL.md` without front matter or images, "Use it", files as downloads, versions with Publish / Reject / go back, devices, settings); the client parts and the shared wording in `src/components/skills/` (`skillView.ts`, `UpdatesBanner.tsx`, `AddSkill.tsx`, `SkillActions.tsx`, README); **Skills** in the navigation; `.notice-action` / `.notice-accent` in `globals.css`; `listSkills` answers `state=deleted` and `totals.deleted` for a person who may publish; `test/skillsView.test.ts` (11 tests) |
+| this commit | Skills library, S3 (brief): the session start brief ends with "Skills in the cloud library" — the published skills by name with the first 100 characters of each description, at most 1,200 characters and only in the room the brief has left (`skillsBriefBlock` in `src/lib/skills/forModel.ts`, called from `src/lib/agentBriefing.ts`); 3 tests in `test/skillsMcp.test.ts` |
 
 Checks at `c94b6b3` (before any change): dashboard `npm test` 436 tests — 410 pass, 0 fail, 26 skipped
 (they need emulators); agent `npm test` 170 pass; `npx tsc --noEmit` clean; `npx eslint` 0 errors,
@@ -73,6 +74,9 @@ the `.zip` download all answered as designed; an image in `SKILL.md` left no `<i
 in the page. **Nobody has LOOKED at these pages:** no browser can be installed on the build machine,
 so spacing, wrapping and the phone layout are unchecked by eye.
 
+Checks at the brief commit: 567 tests — 521 pass, 0 fail, 46 skipped; `tsc` clean; `eslint` clean on the
+touched files. (`next build` not re-run: no route or page changed.)
+
 ## What was in progress, and what was lost
 
 Twelve builders were started at about 18:35 UTC, each in its own git worktree on its own branch,
@@ -94,7 +98,7 @@ Roadmap "In progress" (each has a reviewed design in `docs/designs/`, with a bui
 |---|---|---|---|
 | Skills library: store seam (S1) | `skills-library.md` §2 | `briefs/skills-backend.md` | **built** (Cloud Storage half not run — see the checks above) |
 | Skills library: backend and routes (S2) | `skills-library.md` §3–§6, §9 | `briefs/skills-backend.md` | `zip.ts`, `zipNode.ts`, `content.ts`, `blobs.ts`, `service.ts`, `uploads.ts`, `ingest.ts`, `read.ts`, `http.ts` and all 17 routes under `src/app/api/skills/**` **built and tested** (the `skills` live area and the two upload paths too). Still to do: `POST /api/skills/sync` (design §7; build it with S4), and `gc.ts` + the housekeeping call in `src/lib/files.ts` (last: nothing breaks without it, unused files just stay). **Decided for `gc.ts`, do not redo:** a blob is deleted only when no version row of any skill row (soft-deleted ones included) names it AND it is older than 24 hours; and every writer that reuses an existing blob instead of storing it again must first make sure the blob is younger than 12 hours (refresh its age — this needs a small `touch(key)` on `ObjectStore`), so a blob can never be swept between "it is already there" and the version row that names it. Re-check the age just before each delete |
-| Skills library: MCP tools and brief block (S3) | `skills-library.md` §5.2 | `briefs/skills-backend.md` | the five tools **built and tested**. Still to do: the start-brief block "Skills in the cloud library" in `src/lib/agentBriefing.ts` (name + first 100 characters of each description, 1,200 characters at most, lowest priority) |
+| Skills library: MCP tools and brief block (S3) | `skills-library.md` §5.2 | `briefs/skills-backend.md` | **built and tested**: the five tools and the start-brief block. Nothing left in S3 |
 | Skills library: `phd skills` on a computer (S4) | `skills-library.md` §7 | `briefs/skills-agent.md` | not started. **RULE for it:** `install`, `update` and `fetch` send `?published=1` on every read, so a device never installs a version nobody approved (design §5.2) |
 | Skills library: screens (S5) | `skills-library.md` §8 | no | **first part built** (see the screens commit). Still to do: sending a folder, or a `.zip` over 32 MB, from the browser through the upload session (hash each file with `crypto.subtle`, parts ≤ 8 MB, progress per file); a file tree with a text preview (`GET /api/skills/{name}/text`); the line-by-line "what changed" view (`GET …/diff`); the `phd skills install <name>` line under "Use it" once S4 exists. Local API calls from a script need `Origin` and `sec-fetch-site: same-origin` headers on an open dashboard, or they are answered 401 |
 | Skills library: deploy and words (S6) | `skills-library.md` §10 | no | not started |

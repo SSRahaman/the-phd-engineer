@@ -30,7 +30,10 @@ const { POST } = await import("../src/app/api/mcp/route");
 const { buildTools, MCP_INSTRUCTIONS } = await import("../src/app/api/mcp/tools");
 const { mintToken } = await import("../src/lib/auth/tokens");
 const { MAX_RESULT_CHARS } = await import("../src/lib/mcp/rpc");
-const { MODEL_BUDGET, fileTextForModel, listForModel, skillForModel, binaryFileForModel } = await import("../src/lib/skills/forModel");
+const { MODEL_BUDGET, fileTextForModel, listForModel, skillForModel, binaryFileForModel, skillsBriefBlock } = await import("../src/lib/skills/forModel");
+const { agentBriefing, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
+const { getStore } = await import("../src/lib/store");
+const { SKILL_LIMITS } = await import("../src/lib/skills/contract");
 const { writeZip } = await import("../src/lib/skills/zip");
 const { deflateRaw } = await import("../src/lib/skills/zipNode");
 const importRoute = await import("../src/app/api/skills/import/route");
@@ -210,4 +213,58 @@ test("once a person publishes it, the next call gets the new version", async () 
   assert.match(got.text, /^Skill: demo \(v2, /);
   assert.match(got.text, /CHANGED by a model\./);
   assert.match(got.text, /reference\/guide\.md/, "a merge keeps the files the change did not name");
+});
+
+test("the start brief's skills block: names and a clipped line each, inside its budget, or nothing", () => {
+  assert.equal(skillsBriefBlock([]), "", "no skills, no block");
+  const one = skillsBriefBlock([{ name: "pdf-forms", description: "Use when a PDF form\n has to be filled.   " + "x".repeat(300) }]);
+  const lines = one.split("\n");
+  assert.equal(lines[0], "## Skills in the cloud library");
+  assert.match(lines[1], /phd_get_skill/);
+  assert.match(lines[2], /^- pdf-forms: Use when a PDF form has to be filled\. x+…$/, "one line, whitespace flattened, clipped");
+  assert.ok(lines[2].length <= "- pdf-forms: ".length + SKILL_LIMITS.briefDescriptionChars);
+
+  // More skills than fit: whole lines only, then how many are left and the tool that lists them.
+  const many = Array.from({ length: 80 }, (_, i) => ({ name: `skill-${String(i).padStart(2, "0")}`, description: "d".repeat(200) }));
+  const block = skillsBriefBlock(many);
+  assert.ok(block.length <= SKILL_LIMITS.briefChars, `${block.length} characters`);
+  const shown = block.split("\n").filter((l) => l.startsWith("- ")).length;
+  assert.ok(shown >= 5 && shown < 80);
+  assert.equal(block.split("\n").at(-1), `…and ${80 - shown} more: phd_list_skills`);
+
+  // Too little room for even one skill: nothing, never half a line.
+  assert.equal(skillsBriefBlock(many, 150), "");
+  assert.equal(skillsBriefBlock(many, 0), "");
+  for (const budget of [200, 260, 400, 777, 1200]) assert.ok(skillsBriefBlock(many, budget).length <= budget, `budget ${budget}`);
+});
+
+test("a new session is told which skills are published — and nothing about one that waits", async () => {
+  const store = await getStore();
+  const project = await store.createProject({ name: "Shop", slug: "shop" });
+  // a second skill, sent as Claude's: it waits, so the brief must not name it
+  const zip = writeZip([{ name: "waiting-skill/SKILL.md", data: Buffer.from(md("waiting-skill", "Not approved yet.")) }], deflateRaw);
+  const sent = await importRoute.POST(new Request(`${ORIGIN}/api/skills/import?ai=1`, { method: "POST", headers: PERSON, body: new Uint8Array(zip) }));
+  assert.equal((await sent.json()).published, false);
+
+  const brief = await agentBriefing(project.id, { event: "start" });
+  assert.ok(brief);
+  assert.match(brief.text, /## Skills in the cloud library\n/);
+  assert.match(brief.text, /\n- demo: /);
+  assert.doesNotMatch(brief.text, /waiting-skill/);
+  assert.ok(brief.text.trimEnd().split("\n## ").at(-1)!.startsWith("Skills in the cloud library"), "the last block of the brief");
+  assert.ok(brief.text.length <= TEXT_BUDGET);
+  assert.doesNotMatch(brief.digest, /Skills in the cloud library/, "never in the every-prompt digest");
+});
+
+test("a full brief keeps its SOP: the skills block only takes the room that is left", async () => {
+  const store = await getStore();
+  const project = await store.createProject({ name: "Big", slug: "big" });
+  for (let i = 0; i < 12; i++) await store.addMemory({ projectId: project.id, content: `Memory note ${i}: ${"m".repeat(230)}`, author: "test" });
+  for (let i = 0; i < 40; i++) await store.addSopStep({ projectId: project.id, text: `Step ${i}: ${"s".repeat(120)}` });
+  const brief = await agentBriefing(project.id, { event: "start" });
+  assert.ok(brief);
+  assert.ok(brief.text.length <= TEXT_BUDGET, `${brief.text.length} characters`);
+  assert.match(brief.text, /Step 39/, "every SOP step is still there");
+  const at = brief.text.indexOf("## Skills in the cloud library");
+  if (at >= 0) assert.ok(brief.text.slice(at).length <= SKILL_LIMITS.briefChars);
 });

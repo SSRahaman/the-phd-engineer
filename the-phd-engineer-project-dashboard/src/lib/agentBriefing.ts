@@ -1,5 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { SKILL_LIMITS } from "./skills/contract";
+import { skillsBriefBlock } from "./skills/forModel";
+import { listSkills } from "./skills/service";
 import { getDocStore, getStore } from "./store";
 import { AGENT_STATE } from "./store/collections";
 import { projectWork } from "./boardWork";
@@ -28,6 +31,7 @@ import type { HumanFeedback, Project, SopStep } from "./store/types";
  * >>> BUDGETS ARE HARD LIMITS. Claude Code caps what a hook may add (10,000 characters); a brief
  * over the cap is cut off wherever it happens to end. So the pieces are sized HERE, in priority
  * order — the SOP first and in full, then what the person is waiting on, then the rest.
+ * The names of the published skills come LAST and only fill what is left (`skillsBriefBlock`).
  *
  * >>> RESTRICTION: everything in the brief is text people and tools wrote into the dashboard.
  * It is flattened to plain text (no HTML) and each item is clamped, so one enormous card cannot
@@ -163,13 +167,15 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   const app = opts.app?.trim() || null;
   const event = opts.event ?? "start";
 
-  const [steps, memory, work, feedbackAll, refs, sessions] = await Promise.all([
+  const [steps, memory, work, feedbackAll, refs, sessions, skills] = await Promise.all([
     store.listSop(projectId, app).catch(() => [] as SopStep[]),
     store.listMemory(projectId, app).catch(() => []),
     projectWork(store, projectId, app).catch(() => null),
     store.listHumanFeedback(projectId, 20).catch(() => [] as HumanFeedback[]),
     connectedRefs(project, app).catch(() => []),
     listSessions({ projectId, limit: 6 }).catch(() => []),
+    // Published skills only — what a read-only caller sees. A skill that still waits for a person is never named to a model.
+    listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
   ]);
   const feedback = [...feedbackAll].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const fresh = await freshFeedback(projectId, opts.sessionId ?? null, opts.seenBy ?? null, feedback);
@@ -236,6 +242,11 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   }
 
   let text = parts.join("\n");
+  // LAST and lowest priority: the names of the published skills. It only ever takes room that is
+  // left over — it is sized to what remains, so it can never push anything above it out of the brief.
+  const skillsRoom = Math.min(SKILL_LIMITS.briefChars, TEXT_BUDGET - text.length - 2);
+  const skillsBlock = skillsRoom > 0 ? skillsBriefBlock(skills, skillsRoom) : "";
+  if (skillsBlock) text += `\n\n${skillsBlock}`;
   if (text.length > TEXT_BUDGET) text = `${text.slice(0, TEXT_BUDGET - 60).trimEnd()}\n… (cut to fit — phd_project_context has the rest)`;
 
   return {

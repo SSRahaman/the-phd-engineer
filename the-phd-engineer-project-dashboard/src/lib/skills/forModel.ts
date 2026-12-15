@@ -1,5 +1,5 @@
 import { humanBytes } from "../fmt";
-import { isTextPath, type SkillCommitResult, type SkillDetail, type SkillFile, type SkillsList, type SkillTextRead } from "./contract";
+import { SKILL_LIMITS, isTextPath, type SkillCommitResult, type SkillDetail, type SkillFile, type SkillsList, type SkillTextRead } from "./contract";
 
 /**
  * How a skill is shown to Claude over MCP: the words, the order and the size of each answer.
@@ -148,4 +148,39 @@ export function commitForModel(r: SkillCommitResult): Record<string, unknown> {
       ? "Published. Claude and every linked device get this version from now on."
       : "Saved, NOT published. Nothing uses this version until a person opens Skills on the dashboard and publishes it. Tell the user it is waiting for them; you cannot publish it yourself.",
   };
+}
+
+/**
+ * The block the session START brief ends with: which skills exist, so Claude can ask for one.
+ *
+ * >>> WHY names and a clipped description, never a skill's text: the brief is injected into every
+ * session whether or not a skill is needed. A hundred characters is enough to recognise "this task
+ * matches that skill"; the skill itself is loaded with `phd_get_skill` only when one does. That is
+ * what keeps a large library free until it is used.
+ * >>> RULE: published skills only (the caller passes them), in name order, and never more than
+ * `budget` characters — when the list does not fit, it ends with how many are left and the tool
+ * that lists them. Too little room for even one skill → no block at all, never half a line.
+ * >>> RESTRICTION: a description is text someone wrote into a SKILL.md. It is flattened to one
+ * line and clipped here, so no skill can push its own instructions into the brief.
+ */
+export function skillsBriefBlock(skills: readonly { name: string; description: string }[], budget: number = SKILL_LIMITS.briefChars): string {
+  if (!skills.length) return "";
+  const head = "## Skills in the cloud library\nLoad one only when the task matches it: phd_get_skill { name }.";
+  const lineOf = (s: { name: string; description: string }): string =>
+    `- ${s.name}: ${cut(s.description.replace(/\s+/g, " ").trim(), SKILL_LIMITS.briefDescriptionChars)}`;
+  const tailOf = (left: number): string => `…and ${left} more: phd_list_skills`;
+  const lines: string[] = [];
+  let used = head.length;
+  for (let i = 0; i < skills.length; i++) {
+    const line = lineOf(skills[i]);
+    const left = skills.length - i - 1;
+    // Room for this line AND, unless it is the last, for the "…and N more" line that may have to follow it.
+    const need = line.length + 1 + (left > 0 ? tailOf(left).length + 1 : 0);
+    if (used + need > budget) break;
+    lines.push(line);
+    used += line.length + 1;
+  }
+  if (!lines.length) return "";
+  const left = skills.length - lines.length;
+  return [head, ...lines, ...(left > 0 ? [tailOf(left)] : [])].join("\n");
 }

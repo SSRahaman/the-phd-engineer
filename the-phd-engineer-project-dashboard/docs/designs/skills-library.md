@@ -295,6 +295,9 @@ Write:
 `MCP_INSTRUCTIONS` gains one line on the library. The start brief (`/api/agent/briefing`) gains a
 last, lowest-priority block "Skills in the cloud library" — name and the first 100 characters of
 each description, 1,200 characters at most, then "…and N more: phd_list_skills".
+Built: `skillsBriefBlock` (`src/lib/skills/forModel.ts`). It is sized to the room the brief has left, so it
+can never push the SOP or the person's feedback out; with no room for one whole line it is left out. It is
+not in the every-prompt digest.
 
 Two request flags keep the promise "only a person publishes" true for a model, and both only
 ever narrow what a caller gets:
