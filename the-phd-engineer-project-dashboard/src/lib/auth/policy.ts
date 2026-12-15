@@ -100,7 +100,11 @@ export const MAX_UPLOAD_BODY = 32_000_000;
 // sent alone — which, escaped inside a JSON string (every quote doubles), passes 8 MB. It gets the
 // upload limit; the device agent never sends a sync request over 32,000,000 bytes.
 // (/api/projects/:id/logo is NOT here: it takes JSON `{ assetId }` naming an asset already uploaded.)
-const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/assets$/, /^\/api\/claude\/sync$/];
+const UPLOAD_PATHS = [
+  /^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/assets$/, /^\/api\/claude\/sync$/,
+  // The skills library: a .zip in one request, and one part of a file in an upload session.
+  /^\/api\/skills\/import$/, /^\/api\/skills\/uploads\/[^/]+\/blobs\/[^/]+$/,
+];
 /** The upload paths' patterns, for the guard's drift test (see PUBLIC_PATH_RULES). */
 export const UPLOAD_PATH_PATTERNS: readonly string[] = Object.freeze(UPLOAD_PATHS.map((re) => re.source));
 

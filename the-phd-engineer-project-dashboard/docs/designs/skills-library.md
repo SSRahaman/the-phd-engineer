@@ -214,6 +214,9 @@ Given a name, a checked file list whose blobs are all in `skills/blobs/`, a note
 
 - Skill name: `^[a-z0-9][a-z0-9-]{0,63}$`, the same rule as cloud docs. `the-phd-engineer` and
   `the-phd-engineer-cloud` are reserved (the agent installs those itself).
+  So are the app's own addresses directly under `/api/skills/` — `uploads`, `import`, `publish-all`,
+  `sync` (`APP_SKILL_NAMES` in the contract): a skill with one of those names would have a detail
+  address that the fixed route answers instead. A new fixed address there adds its name to that list.
 - A path is relative, `/`-separated, NFC (`checkSkillPath`). A segment is 1–120 characters, has
   no control or invisible character and none of `< > : " | ? * \`, does not start or end with a
   space, does not end with a dot, and is not `.`, `..`, or a Windows device name (`CON`, `NUL`,

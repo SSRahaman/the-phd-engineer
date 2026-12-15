@@ -51,7 +51,11 @@ const { AsyncLocalStorage } = require("node:async_hooks");
 const MAX_PUBLIC_BODY = 64_000;
 const MAX_JSON_BODY = 8_000_000;
 const MAX_UPLOAD_BODY = 32_000_000;
-const UPLOAD_PATHS = [/^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/assets$/, /^\/api\/claude\/sync$/];
+const UPLOAD_PATHS = [
+  /^\/api\/uploads$/, /^\/api\/drive\/upload$/, /^\/api\/projects\/[^/]+\/assets$/, /^\/api\/claude\/sync$/,
+  // The skills library: a .zip in one request, and one part of a file in an upload session.
+  /^\/api\/skills\/import$/, /^\/api\/skills\/uploads\/[^/]+\/blobs\/[^/]+$/,
+];
 // The public paths under /api/ (lib/auth/policy.ts isPublicPath). Every path outside /api/ gets the small limit anyway.
 const PUBLIC_API_EXACT = new Set(["/api/health"]);
 const PUBLIC_API_PREFIXES = ["/api/auth/", "/api/oauth/", "/api/cron/"];

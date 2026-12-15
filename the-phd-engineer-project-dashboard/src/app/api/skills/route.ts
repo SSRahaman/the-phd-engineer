@@ -1,0 +1,16 @@
+import { caller, json } from "@/lib/api";
+import { skillRoute, viewerOf } from "@/lib/skills/http";
+import { listSkills } from "@/lib/skills/service";
+
+/**
+ * GET /api/skills?q=&tag=&state= — the skills library.
+ * A caller with read permission sees published skills only; one who may write also sees what is waiting.
+ */
+export async function GET(req: Request) {
+  return skillRoute(async () => {
+    const p = await caller(req, "read");
+    if (p instanceof Response) return p;
+    const q = new URL(req.url).searchParams;
+    return json(await listSkills({ q: q.get("q") ?? undefined, tag: q.get("tag") ?? undefined, state: q.get("state") ?? undefined }, viewerOf(p)));
+  });
+}

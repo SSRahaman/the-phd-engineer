@@ -540,6 +540,13 @@ export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** Names the agent installs itself; the library never holds a skill under them. */
 export const RESERVED_SKILL_NAMES: readonly string[] = ["the-phd-engineer", "the-phd-engineer-cloud"];
 
+/**
+ * Names the app's own addresses use. `/api/skills/uploads` is the upload session, so a skill
+ * called "uploads" could never be opened at `/api/skills/{name}`.
+ * >>> RULE: a new fixed address directly under `/api/skills/` adds its name here, in the same change.
+ */
+export const APP_SKILL_NAMES: readonly string[] = ["uploads", "import", "publish-all", "sync"];
+
 export type SkillNameCheck = { ok: true; name: string } | { ok: false; code: "bad_name" | "reserved"; message: string };
 
 /** Check a skill name. Never trims and never lower-cases: the caller sends the name it means. */
@@ -554,6 +561,9 @@ export function checkSkillName(input: unknown): SkillNameCheck {
   }
   if (RESERVED_SKILL_NAMES.includes(input)) {
     return { ok: false, code: "reserved", message: SKILL_ERROR_TEXT.reserved };
+  }
+  if (APP_SKILL_NAMES.includes(input)) {
+    return { ok: false, code: "reserved", message: "That name is used by the app itself. Choose another." };
   }
   return { ok: true, name: input };
 }
