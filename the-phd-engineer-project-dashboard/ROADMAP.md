@@ -94,9 +94,11 @@ under **Built**.
   `phd_read_skill_file`, `phd_search_skill`, `phd_publish_skill`), and the screens: `/skills`
   (the list, search and tags, **Add skill** from a `.zip`, the one-click **Update all**, deleted
   skills to restore) and `/skills/<name>` (the rendered `SKILL.md`, files, versions with
-  Publish / Reject / go back, devices, settings). Not built yet: `phd skills` on a computer, the
-  device sync, sending a folder or a `.zip` over 32 MB from the browser, and the sweep of unused
-  files.
+  Publish / Reject / go back, devices, settings), and on a computer `phd skills list / install /
+  update / remove / status` (in `../the-phd-engineer`), which downloads only what changed, never
+  replaces a file you edited, and tells the dashboard which devices are behind. Not built yet:
+  the update at session start, `phd skills push` and `fetch`, sending a folder or a `.zip` over
+  32 MB from the browser, and the sweep of unused files.
   `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.
 

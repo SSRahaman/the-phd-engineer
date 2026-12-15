@@ -1,0 +1,446 @@
+/**
+ * Skills from the dashboard's library, on this machine: install, update, remove, and what is here.
+ *
+ * A skill lands in `~/.claude/skills/<name>/` (scope "user") or `<repo>/.claude/skills/<name>/`
+ * (scope "project") — the two places Claude Code looks. Beside its files the agent writes
+ * `.phd-skill.json`, the OWNERSHIP MARKER: `{ library, name, seq, label, digest, lite, files }`,
+ * where `files` maps every path the agent wrote to the SHA-256 it wrote.
+ *
+ * >>> RULE (whose folder is it): a folder WITHOUT the marker is the person's own skill and is never
+ * touched — not updated, not removed, not listed as installed. A file the marker lists whose bytes
+ * differ from the recorded SHA-256 is the person's edit: that skill is skipped and the paths are
+ * named, unless `--force`. A file in the folder that the marker does not list is theirs too.
+ *
+ * >>> RESTRICTION (the dashboard is not trusted with this disk): every path is checked by this
+ * package's own copy of the path rules (lib/skillPaths.mjs), the manifest's digest is recomputed
+ * here, every file is hashed while it downloads and must match the manifest's size and SHA-256,
+ * and nothing is ever written, replaced or deleted through a symbolic link — not at the skills
+ * folder of a project, not at the skill folder, not at any folder or file inside it.
+ * >>> The MARKER is not trusted either: in a project it is a file someone committed. Its paths go
+ * through the same check, and a file is deleted only when it is a regular file whose bytes are the
+ * ones the marker recorded.
+ *
+ * >>> RULE (all or nothing, as far as a file system allows): a version is downloaded and verified
+ * into a staging folder first. Only when every file is there and every target has been checked is
+ * anything in the skill folder changed; the marker is written last. A download that fails leaves
+ * the installed version exactly as it was.
+ *
+ * >>> RULE (published only): every read from the library sends `published=1`. A person who may
+ * write can also see a version that is waiting for review; a computer must never install one.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeSync } from "node:fs";
+import path from "node:path";
+import { ApiError } from "./api.mjs";
+import { sameDashboard, writeJsonFile } from "./config.mjs";
+import { printable } from "./log.mjs";
+import { claudeDir } from "./paths.mjs";
+import { readRegular } from "./safeFiles.mjs";
+import { checkManifest, checkSkillName, checkSkillPath, EMPTY_SHA256, isSha256, liteSkips, SKILL_LIMITS, SKILL_MARKER_FILE } from "./skillPaths.mjs";
+
+/** One file may be this large (the dashboard's own limit); a body that runs past its stated size is cut off. */
+const FILE_BYTES_MAX = 512_000_000;
+const SEQ_MAX = 999_999;
+const STAGING_PREFIX = ".phd-staging-";
+
+/** A skill that cannot be touched, with the reason in words for the person. Never a crash. */
+export class Refused extends Error {
+  constructor(why, paths = []) { super(why); this.name = "Refused"; this.paths = paths; }
+}
+
+const lstatOrNull = (p) => { try { return lstatSync(p); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`cannot be read (${e?.code ?? "error"})`); } };
+
+/**
+ * Walk `segments` down from `base`. Every level that exists must be a real folder — never a link.
+ * @returns {string | null} the folder, or null when a level is missing and `create` is off
+ */
+function walkDown(base, segments, { create = false } = {}) {
+  let cur = base;
+  for (const seg of segments) {
+    cur = path.join(cur, seg);
+    const st = lstatOrNull(cur);
+    if (!st) {
+      if (!create) return null;
+      mkdirSync(cur);
+      continue;
+    }
+    if (st.isSymbolicLink()) throw new Refused("holds a folder that is a symbolic link (phd never writes through a link)");
+    if (!st.isDirectory()) throw new Refused("holds a file where a folder is needed");
+  }
+  return cur;
+}
+
+/**
+ * The folder skills are installed into for a scope.
+ * >>> The person's own `~/.claude/skills` may be a link they made (stow, chezmoi, another disk): a
+ * repository cannot put anything there, so it is followed. A project's `.claude/skills` is checked
+ * level by level: a committed `.claude -> ~/somewhere` must not become a place this machine writes.
+ * @param {"user" | "project"} scope
+ * @param {{ env?: NodeJS.ProcessEnv, projectRoot?: string | null, create?: boolean }} o
+ * @returns {string | null} null when it does not exist (and `create` is off)
+ */
+export function skillsRoot(scope, { env = process.env, projectRoot = null, create = false } = {}) {
+  if (scope === "user") {
+    const dir = path.join(claudeDir(env), "skills");
+    if (create) mkdirSync(dir, { recursive: true });
+    try { return realpathSync(dir); } catch { return null; }
+  }
+  if (!projectRoot) throw new Refused("no project folder was given");
+  let base;
+  try { base = realpathSync(projectRoot); } catch { throw new Refused("the project folder does not exist"); }
+  try { return walkDown(base, [".claude", "skills"], { create }); }
+  catch (e) { throw e instanceof Refused ? new Refused(`this project's .claude/skills ${e.message}`) : e; }
+}
+
+/** SHA-256 of a regular file, read in pieces. Null when it is not a regular file (a link, a folder, gone). */
+export function hashFile(file) {
+  let fd;
+  try {
+    fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    if (!fstatSync(fd).isFile()) return null;
+    const hash = createHash("sha256");
+    const buf = Buffer.allocUnsafe(1 << 20);
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null);
+      if (n <= 0) break;
+      hash.update(n === buf.length ? buf : buf.subarray(0, n));
+    }
+    return hash.digest("hex");
+  } catch { return null; } finally {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* already closed */ }
+  }
+}
+
+/**
+ * The ownership marker of a skill folder, or null (no marker, or one that is not well-formed —
+ * either way the folder is treated as the person's own).
+ * @returns {{ library: string, name: string, seq: number, label: string, digest: string, lite: boolean, files: Record<string, string> } | null}
+ */
+export function readMarker(dir) {
+  const text = readRegular(path.join(dir, SKILL_MARKER_FILE));
+  if (text === null || text.length > 4_000_000) return null;
+  let m;
+  try { m = JSON.parse(text); } catch { return null; }
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  if (!checkSkillName(m.name).ok || !isSha256(m.digest) || typeof m.library !== "string") return null;
+  if (!Number.isSafeInteger(m.seq) || m.seq < 1 || m.seq > SEQ_MAX) return null;
+  if (!m.files || typeof m.files !== "object" || Array.isArray(m.files)) return null;
+  const files = {};
+  for (const [p, sha] of Object.entries(m.files)) {
+    const c = checkSkillPath(p);
+    if (!c.ok || c.path !== p || !isSha256(sha)) return null;
+    files[p] = sha;
+  }
+  return { library: m.library, name: m.name, seq: m.seq, label: typeof m.label === "string" ? printable(m.label).slice(0, 40) : `v${m.seq}`, digest: m.digest, lite: m.lite === true, files };
+}
+
+/**
+ * Skills the agent installed under `root` (folders that carry a marker naming themselves).
+ * @returns {{ name: string, dir: string, marker: NonNullable<ReturnType<typeof readMarker>> }[]}
+ */
+export function installedIn(root) {
+  if (!root) return [];
+  let entries;
+  try { entries = readdirSync(root, { withFileTypes: true }); } catch { return []; }
+  const out = [];
+  for (const e of entries) {
+    if (!e.isDirectory() || e.name.startsWith(STAGING_PREFIX)) continue;   // a link is not a directory entry here
+    const dir = path.join(root, e.name);
+    const marker = readMarker(dir);
+    if (marker && marker.name === e.name) out.push({ name: e.name, dir, marker });
+  }
+  return out.sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+/**
+ * How the files on disk differ from what the marker recorded.
+ * `changed`: bytes differ (the person's edit) · `missing`: not there any more.
+ */
+export function localState(dir, marker) {
+  const changed = [], missing = [];
+  for (const [p, sha] of Object.entries(marker.files)) {
+    const file = path.join(dir, ...p.split("/"));
+    let st;
+    try { st = lstatSync(file); } catch { missing.push(p); continue; }
+    if (!st.isFile() || hashFile(file) !== sha) changed.push(p);
+  }
+  return { changed, missing };
+}
+
+/** What a device reports to `POST /api/skills/sync`: one entry per installed skill and scope. */
+export function installedReport(roots) {
+  const out = [];
+  for (const [scope, root] of Object.entries(roots)) {
+    for (const s of installedIn(root)) out.push({ name: s.name, digest: s.marker.digest, seq: s.marker.seq, scope, lite: s.marker.lite });
+  }
+  return out;
+}
+
+const said = (e) => (e instanceof ApiError && typeof e.body?.error === "string" ? printable(e.body.error).slice(0, 200) : null);
+
+/** `GET /api/skills?published=1` — the library as a device may see it. */
+export async function fetchLibrary(api) {
+  const r = await api.get("/api/skills", { query: { published: 1 } });
+  const skills = Array.isArray(r?.skills) ? r.skills.filter((s) => s && checkSkillName(s.name).ok && s.published && isSha256(s.published.digest)) : [];
+  return { skills };
+}
+
+/**
+ * The published file list of a skill, checked. `known`: the digest this machine holds — the
+ * dashboard answers 304 when that is still the published one.
+ * @returns {Promise<{ notModified: true } | { gone: true, why: string } | { seq: number, label: string, digest: string, files: { path: string, size: number, sha256: string }[], bytes: number }>}
+ */
+export async function fetchManifest(api, name, { known = null } = {}) {
+  let res;
+  try {
+    res = await api.request("GET", `/api/skills/${name}/manifest`, { query: { published: 1 }, raw: true, timeoutMs: 30_000, headers: known ? { "if-none-match": `"${known}"` } : {} });
+  } catch (e) { throw e; }
+  if (res.status === 304 && known) return { notModified: true };
+  const text = await res.text().catch(() => "");
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (res.status === 404) return { gone: true, why: (typeof data?.error === "string" && printable(data.error).slice(0, 200)) || "it is not in the library" };
+  if (!res.ok) throw new ApiError(`GET /api/skills/${name}/manifest → ${res.status}${typeof data?.error === "string" ? `: ${printable(data.error).slice(0, 300)}` : ""}`, { status: res.status, body: data, code: typeof data?.code === "string" ? data.code : "http" });
+  if (!data || data.name !== name) throw new Refused("the dashboard answered for another skill");
+  if (!Number.isSafeInteger(data.seq) || data.seq < 1 || data.seq > SEQ_MAX) throw new Refused("the dashboard sent no valid version number");
+  const m = checkManifest(name, data.manifest?.files);
+  if (!m.ok) throw new Refused(m.message);
+  // >>> RESTRICTION: the digest is what the marker records and what `sync` reports. It is computed
+  // HERE from the file list; a digest that does not match is a list that was changed on the way.
+  if (m.digest !== data.digest) throw new Refused("the file list the dashboard sent does not match its own digest");
+  return { seq: data.seq, label: typeof data.label === "string" && data.label ? printable(data.label).slice(0, 40) : `v${data.seq}`, digest: m.digest, files: m.files, bytes: m.bytes };
+}
+
+/** Download one file into `dest` (a new file), hashing as it arrives. Throws unless size and SHA-256 match. */
+async function download(api, name, seq, file, dest) {
+  if (file.size > FILE_BYTES_MAX) throw new Refused("a file of this skill is larger than 512 MB");
+  const fd = openSync(dest, "wx", 0o644);
+  try {
+    if (file.size === 0 && file.sha256 === EMPTY_SHA256) return;
+    // the signed address a large file redirects to is another origin: fetch drops the bearer there
+    const res = await api.request("GET", `/api/skills/${name}/file`, { query: { path: file.path, seq, published: 1 }, raw: true, timeoutMs: 900_000, headers: { accept: "application/octet-stream" } });
+    if (!res.ok || !res.body) {
+      await res.body?.cancel().catch(() => {});
+      throw new Refused(`a file could not be downloaded (the dashboard answered ${res.status})`);
+    }
+    const hash = createHash("sha256");
+    let got = 0;
+    for await (const chunk of res.body) {
+      got += chunk.length;
+      if (got > file.size) { await res.body.cancel().catch(() => {}); throw new Refused("a file arrived larger than the dashboard said it is"); }
+      hash.update(chunk);
+      writeSync(fd, chunk);
+    }
+    if (got !== file.size) throw new Refused("a file arrived shorter than the dashboard said it is");
+    if (hash.digest("hex") !== file.sha256) throw new Refused("a file arrived with different bytes than its SHA-256 says");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Remove now-empty folders from the deepest up, never the folder `stop` itself unless `andStop`. */
+function pruneEmpty(dir, relPaths, { andStop = false } = {}) {
+  const folders = new Set();
+  for (const p of relPaths) {
+    const parts = p.split("/");
+    for (let i = parts.length - 1; i >= 1; i--) folders.add(parts.slice(0, i).join("/"));
+  }
+  for (const rel of [...folders].sort((a, b) => b.length - a.length)) {
+    try { rmdirSync(path.join(dir, ...rel.split("/"))); } catch { /* not empty, or not there: leave it */ }
+  }
+  if (andStop) { try { rmdirSync(dir); return true; } catch { return false; } }
+  return false;
+}
+
+/** Delete `rel` inside `dir` when it is a regular file reached through real folders only. → was it deleted? */
+function removeFile(dir, rel) {
+  const parts = rel.split("/");
+  let parent;
+  try { parent = walkDown(dir, parts.slice(0, -1)); } catch { return false; }
+  if (!parent) return false;
+  const file = path.join(parent, parts.at(-1));
+  try { if (!lstatSync(file).isFile()) return false; unlinkSync(file); return true; } catch { return false; }
+}
+
+/**
+ * Bring one skill in `root` to the library's published version (install it when it is not there).
+ *
+ * @param {object} o
+ * @param {ReturnType<import("./api.mjs").createApi>} o.api
+ * @param {string} o.root        the skills folder (`skillsRoot`), existing
+ * @param {string} o.name
+ * @param {"lite" | "full" | null} [o.mode]   null: keep what the install uses; a new install is full up to 50 MB
+ * @param {boolean} [o.force]    replace files the person changed
+ * @param {boolean} [o.check]    say what would happen; change nothing
+ * @param {boolean} [o.install]  false: only update a skill that is already installed
+ * @returns {Promise<{ name: string, outcome: "installed" | "updated" | "current" | "skipped" | "gone" | "absent", from?: string, to?: string, why?: string, paths?: string[], written?: number, removed?: number, cloud?: number, bytes?: number, lite?: boolean, pending?: boolean }>}
+ */
+export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true }) {
+  const n = checkSkillName(name);
+  if (!n.ok) return { name: printable(String(name)).slice(0, 64), outcome: "skipped", why: n.message };
+  try {
+    const dir = path.join(root, name);
+    const st = lstatOrNull(dir);
+    let marker = null;
+    if (st) {
+      if (st.isSymbolicLink()) throw new Refused("that folder is a symbolic link (phd never writes through a link)");
+      if (!st.isDirectory()) throw new Refused("a file with that name is in the way");
+      marker = readMarker(dir);
+      if (!marker || marker.name !== name) throw new Refused(`that folder is your own (it has no ${SKILL_MARKER_FILE}): phd leaves it alone`);
+      if (!sameDashboard(marker.library, api.url)) throw new Refused("it was installed from another dashboard");
+    } else if (!install) return { name, outcome: "absent" };
+
+    const local = marker ? localState(dir, marker) : { changed: [], missing: [] };
+    const wantLite = mode ? mode === "lite" : marker ? marker.lite : null;
+    // a 304 is only an answer when nothing here needs repair and the lite choice stays as it is
+    const canSkip = marker && !local.changed.length && !local.missing.length && (wantLite === null || wantLite === marker.lite);
+    let m = await fetchManifest(api, name, { known: canSkip ? marker.digest : null });
+    if (m.notModified) return { name, outcome: "current", to: marker.label, lite: marker.lite };
+    if (m.gone) return { name, outcome: "gone", why: m.why, from: marker?.label };
+
+    const lite = wantLite ?? m.bytes > SKILL_LIMITS.liteAboveBytes;
+    const wanted = m.files.filter((f) => !(lite && liteSkips(f)));
+    const cloud = m.files.length - wanted.length;
+    const wantedPaths = new Set(wanted.map((f) => f.path));
+
+    if (local.changed.length && !force) throw new Refused("you changed files in it", local.changed);
+
+    // what must be fetched: anything the marker does not record with these bytes, or that is missing here
+    const missing = new Set(local.missing), changed = new Set(local.changed);
+    const toWrite = wanted.filter((f) => !marker || marker.files[f.path] !== f.sha256 || missing.has(f.path) || changed.has(f.path));
+    const toRemove = marker ? Object.keys(marker.files).filter((p) => !wantedPaths.has(p)) : [];
+
+    // >>> PREFLIGHT — every target is looked at before one byte moves: a folder on the way that is
+    // a link, or a file of the person's own where a library file would land, refuses the skill whole.
+    const own = [];
+    for (const f of toWrite) {
+      const parts = f.path.split("/");
+      const parent = st ? walkDown(dir, parts.slice(0, -1)) : null;
+      if (!parent) continue;
+      const t = lstatOrNull(path.join(parent, parts.at(-1)));
+      if (!t) continue;
+      if (t.isSymbolicLink()) throw new Refused("it holds a file that is a symbolic link (phd never writes through a link)", [f.path]);
+      if (!t.isFile()) throw new Refused("it holds a folder where a file is needed", [f.path]);
+      if (!marker || !(f.path in marker.files)) own.push(f.path);     // a file there that phd did not write
+    }
+    if (own.length && !force) throw new Refused("it holds files of your own where library files would go", own);
+
+    const upToDate = marker && marker.digest === m.digest && !toWrite.length && !toRemove.length && marker.lite === lite;
+    if (upToDate) return { name, outcome: "current", to: marker.label, lite };
+    const outcome = marker ? "updated" : "installed";
+    const bytes = toWrite.reduce((sum, f) => sum + f.size, 0);
+    if (check) return { name, outcome, pending: true, from: marker?.label, to: m.label, written: toWrite.length, removed: toRemove.length, cloud, bytes, lite };
+
+    // 1 · download and verify everything into a staging folder beside the skills
+    const staging = path.join(root, STAGING_PREFIX + randomBytes(6).toString("hex"));
+    mkdirSync(staging, { mode: 0o700 });
+    try {
+      for (let i = 0; i < toWrite.length; i++) await download(api, name, m.seq, toWrite[i], path.join(staging, String(i)));
+
+      // 2 · only now touch the skill folder: files the new version dropped, then the new files, then the marker
+      walkDown(root, [name], { create: true });
+      let removed = 0;
+      for (const p of toRemove) {
+        const file = path.join(dir, ...p.split("/"));
+        // a dropped file the person edited stays where it is — it is theirs now, and the marker forgets it
+        if (force || hashFile(file) === marker.files[p]) removed += removeFile(dir, p) ? 1 : 0;
+      }
+      for (let i = 0; i < toWrite.length; i++) {
+        const parts = toWrite[i].path.split("/");
+        const parent = walkDown(dir, parts.slice(0, -1), { create: true });
+        const target = path.join(parent, parts.at(-1));
+        const t = lstatOrNull(target);
+        if (t && !t.isFile()) throw new Refused("it holds something that is not a regular file where a file is needed", [toWrite[i].path]);
+        renameSync(path.join(staging, String(i)), target);
+      }
+      pruneEmpty(dir, toRemove);
+      writeJsonFile(path.join(dir, SKILL_MARKER_FILE), {
+        library: api.url, name, seq: m.seq, label: m.label, digest: m.digest, lite,
+        files: Object.fromEntries(wanted.map((f) => [f.path, f.sha256])),
+      });
+      return { name, outcome, from: marker?.label, to: m.label, written: toWrite.length, removed, cloud, bytes, lite };
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
+  } catch (e) {
+    if (e instanceof Refused) return { name, outcome: "skipped", why: e.message, paths: e.paths };
+    if (e instanceof ApiError && (e.code === "network" || e.code === "timeout" || e.status === 401 || e.status === 403)) throw e;   // the same for every skill: say it once
+    if (e instanceof ApiError) return { name, outcome: "skipped", why: said(e) ?? e.message };
+    throw e;
+  }
+}
+
+/**
+ * Take an installed skill off this machine: the files the marker lists (only those whose bytes are
+ * still the ones phd wrote, unless `force`), then the marker, then folders left empty.
+ * @returns {{ name: string, outcome: "removed" | "skipped" | "absent", why?: string, kept?: string[], removed?: number, folderGone?: boolean }}
+ */
+export function removeSkill({ root, name, force = false }) {
+  const n = checkSkillName(name);
+  if (!n.ok) return { name: printable(String(name)).slice(0, 64), outcome: "skipped", why: n.message };
+  try {
+    const dir = path.join(root, name);
+    const st = lstatOrNull(dir);
+    if (!st) return { name, outcome: "absent" };
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Refused("that is not a folder phd installed (a link, or a file)");
+    const marker = readMarker(dir);
+    if (!marker || marker.name !== name) throw new Refused(`that folder is your own (it has no ${SKILL_MARKER_FILE}): phd leaves it alone`);
+    const { changed } = localState(dir, marker);
+    const keep = new Set(force ? [] : changed);
+    let removed = 0;
+    for (const p of Object.keys(marker.files)) if (!keep.has(p)) removed += removeFile(dir, p) ? 1 : 0;
+    try { unlinkSync(path.join(dir, SKILL_MARKER_FILE)); } catch { /* gone already */ }
+    const folderGone = pruneEmpty(dir, Object.keys(marker.files), { andStop: true });
+    return { name, outcome: "removed", removed, kept: [...keep], folderGone };
+  } catch (e) {
+    if (e instanceof Refused) return { name, outcome: "skipped", why: e.message };
+    throw e;
+  }
+}
+
+/** Fold staging folders a killed run left behind (older than an hour) out of a skills folder. */
+export function sweepStaging(root, { olderThanMs = 3_600_000 } = {}) {
+  if (!root) return 0;
+  let n = 0;
+  try {
+    for (const e of readdirSync(root, { withFileTypes: true })) {
+      if (!e.isDirectory() || !e.name.startsWith(STAGING_PREFIX)) continue;
+      const dir = path.join(root, e.name);
+      try { if (Date.now() - lstatSync(dir).mtimeMs > olderThanMs) { rmSync(dir, { recursive: true, force: true }); n++; } } catch { /* in use */ }
+    }
+  } catch { /* no folder */ }
+  return n;
+}
+
+/**
+ * Every skill phd installed on this machine, for the report: the person's own folder, plus the
+ * `.claude/skills` of each project folder given.
+ * >>> The dashboard keeps ONE row per skill and scope for a device, so a skill installed in two
+ * projects is reported once — as the OLDER of the two, so "behind" stays true until both are current.
+ * @param {{ env?: NodeJS.ProcessEnv, projectRoots?: string[] }} o
+ */
+export function everyInstall({ env = process.env, projectRoots = [] } = {}) {
+  const out = new Map();
+  const add = (scope, root) => {
+    for (const s of installedIn(root)) {
+      const key = `${s.name}.${scope}`, prev = out.get(key);
+      if (!prev || s.marker.seq < prev.seq) out.set(key, { name: s.name, digest: s.marker.digest, seq: s.marker.seq, scope, lite: s.marker.lite });
+    }
+  };
+  add("user", skillsRoot("user", { env }));
+  for (const projectRoot of new Set(projectRoots)) {
+    try { add("project", skillsRoot("project", { projectRoot })); } catch { /* a linked .claude: nothing of ours is in it */ }
+  }
+  return [...out.values()].slice(0, 500);
+}
+
+/**
+ * `POST /api/skills/sync` — tell the dashboard what is installed here; it answers what is behind,
+ * what is marked "on every device" and not here, and what was deleted from the library.
+ * @returns {Promise<{ updates: object[], autoInstall: object[], removed: string[] }>}
+ */
+export async function reportInstalls(api, { deviceId, installed, timeoutMs = 20_000 }) {
+  const r = await api.post("/api/skills/sync", { deviceId, installed }, { timeoutMs });
+  const items = (list) => (Array.isArray(list) ? list.filter((s) => s && checkSkillName(s.name).ok) : []);
+  return { updates: items(r?.updates), autoInstall: items(r?.autoInstall), removed: Array.isArray(r?.removed) ? r.removed.filter((n) => checkSkillName(n).ok) : [] };
+}

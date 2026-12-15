@@ -75,6 +75,15 @@ async function main() {
                                       continue a session from another machine here (then: claude --resume <id>);
                                       the paths inside the transcript stay that machine's   (alias: phd resume)
 
+  ${b("Skills library")}  ${dim("(skills kept in the dashboard's storage)")}
+    phd skills [list]                 the library, and what is installed on this machine
+    phd skills install <name>… | --all [--project] [--lite | --full]
+                                      put a skill where Claude Code loads it (--project: this repo's .claude/skills)
+    phd skills update [<name>…] [--check]
+                                      bring every installed skill to its published version
+    phd skills remove <name>…         take one off this machine (files you changed are kept)
+    phd skills status                 what is behind, what you changed locally
+
   ${b("Run by Claude Code")}
     phd hook <Event>                  SessionStart · UserPromptSubmit · PreCompact · Stop · SessionEnd
     phd mcp                           MCP server on stdio (a proxy to the dashboard + 3 local tools)
@@ -92,6 +101,7 @@ async function main() {
       case "git": return await (await import("../lib/commands/push.mjs")).git(rest, ctx);
       case "sync": return await (await import("../lib/commands/push.mjs")).sync(rest, ctx);
       case "pull": case "resume": return await (await import("../lib/commands/pull.mjs")).pull(rest, ctx);
+      case "skills": return await (await import("../lib/commands/skills.mjs")).skills(rest, ctx);
       case "setup": return await (await import("../lib/commands/setup.mjs")).setup(rest, ctx);
       case "mcp": return await (await import("../lib/mcp.mjs")).serveMcp(ctx);
       case "--version": case "-v": case "version": return say((await import("../lib/api.mjs")).agentVersion());

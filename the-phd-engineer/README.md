@@ -39,6 +39,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
 | `phd sync [--all] [--session <id>]` | upload Claude Code transcripts (incremental) + the `.claude` files report |
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
+| `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link |
 | `phd setup --remove` | take out exactly what `setup` added |
 | `phd logout` | forget and revoke this machine's token |
@@ -86,6 +87,47 @@ bytes must stay identical to the dashboard's copy for incremental upload to keep
 Claude to refer to folders that do not exist here until it has looked around. Sub-agent
 transcripts and anything else Claude Code keeps beside the `.jsonl` are not synced, so they do
 not come along.
+
+## Skills from the dashboard's library — `phd skills`
+
+The dashboard keeps skills of any size in its storage (a Cloud Storage bucket in the cloud, a
+folder on a local run). Claude can read one on demand through the dashboard's tools; `phd skills`
+puts a copy where Claude Code loads skills by itself.
+
+```
+phd skills                      # the library, and what is installed here (and what is behind)
+phd skills install <name>       # → ~/.claude/skills/<name>/        (--all: every published skill)
+phd skills install <name> --project   # → <this repo>/.claude/skills/<name>/  (commit it for the team)
+phd skills update               # every installed skill → its published version
+phd skills update --check       # say what is behind, change nothing (exit 1 when something is)
+phd skills status               # behind? changed by you? missing files?
+phd skills remove <name>
+```
+
+- **Only what changed is downloaded.** An update asks for the file list once (the dashboard answers
+  `304` when nothing was published since) and fetches only files whose SHA-256 differs.
+- **Your work is never replaced.** Beside the files, `phd` writes `.phd-skill.json` — the list of
+  what it wrote, with each file's SHA-256. A skill folder without that file is yours and is not
+  touched. A listed file whose bytes changed is your edit: that skill is skipped, the paths are
+  named and the exit code is 1; `--force` takes the library's files instead. A file you added
+  yourself inside the folder stays, also on `remove`.
+- **All or nothing.** A version is downloaded and verified into a staging folder first; the skill
+  folder changes only when every file arrived with the right size and SHA-256.
+- **Published only.** A version that is waiting for review on the dashboard is never installed.
+- **`--lite`** leaves files over 256 KB in the cloud (Claude reads those through the dashboard's
+  `phd_read_skill_file` tool); `--full` fetches everything. Without either, a skill up to 50 MB is
+  installed in full, and an update keeps the choice the install made.
+- **The dashboard is not trusted with your disk.** Every path it sends is checked by this
+  package's own rules (no `..`, no absolute path, no Windows device name, no hidden character, no
+  `.git` / `.env`), the file list's digest is recomputed here, and nothing is written or deleted
+  through a symbolic link — not at a project's `.claude/skills`, not at the skill folder, not
+  inside it.
+- After each change the dashboard is told what this machine holds (`POST /api/skills/sync`), so
+  its Skills page can say which devices are behind.
+
+Not built yet: `phd skills fetch` (one file a lite install left out), `phd skills push` (upload a
+folder from here) and the update at session start. Files are written without the executable bit —
+run a skill's script through its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
 
 ## What each hook does
 

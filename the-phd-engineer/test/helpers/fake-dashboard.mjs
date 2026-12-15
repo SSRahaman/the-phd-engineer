@@ -55,6 +55,14 @@ export async function startFakeDashboard(opts = {}) {
       { name: "phd_list_projects", description: "List projects.", inputSchema: { type: "object", properties: {} } },
       { name: "phd_add_card", description: "Add a card.", inputSchema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
     ],
+    /**
+     * The skills library: name → { description, seq, label, files: { path: Buffer|string }, deleted? }.
+     * Knobs: `skillTamper` (path → bytes served INSTEAD of the stored ones), `manifestPatch`
+     * (a function that may change the manifest answer before it is sent), `installs` (the last
+     * sync report per device), `syncAnswer` (what POST /api/skills/sync answers).
+     */
+    skills: new Map(), skillTamper: new Map(), manifestPatch: null, installs: new Map(),
+    syncAnswer: { updates: [], autoInstall: [], removed: [] },
     close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
     /** requests to one path, optionally one method */
     calls: (path, method) => fake.requests.filter((q) => q.path === path && (!method || q.method === method)),
@@ -286,6 +294,41 @@ export async function startFakeDashboard(opts = {}) {
     }
 
     /* ── MCP: JSON-RPC 2.0, single message or batch, JSON answers, 202 for notifications ── */
+    /* ── the skills library (dashboard: src/app/api/skills, docs/designs/skills-library.md) ── */
+    const skillFiles = (sk) => Object.entries(sk.files).map(([p, v]) => { const buf = Buffer.isBuffer(v) ? v : Buffer.from(v); return { path: p, size: buf.length, sha256: createHash("sha256").update(buf).digest("hex"), buf }; });
+    // the canonical manifest, written independently of the agent's lib: files ordered by their UTF-8 bytes
+    const skillDigest = (name, files) => createHash("sha256").update(`{"schema":"phd-skill-manifest/1","name":${JSON.stringify(name)},"files":[${[...files].sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path))).map((f) => `{"path":${JSON.stringify(f.path)},"size":${f.size},"sha256":"${f.sha256}"}`).join(",")}]}`).digest("hex");
+    if (path === "/api/skills" && req.method === "GET") {
+      const skills = [...fake.skills.entries()].filter(([, sk]) => !sk.deleted).map(([name, sk]) => {
+        const files = skillFiles(sk), bytes = files.reduce((n, f) => n + f.size, 0);
+        return { name, title: name, description: sk.description ?? "", tags: [], published: { seq: sk.seq, label: sk.label ?? `v${sk.seq}`, digest: skillDigest(name, files) }, pending: null, files: files.length, bytes, versions: sk.seq, autoInstall: !!sk.autoInstall, devices: { installed: 0, behind: 0 } };
+      });
+      return send(res, 200, { skills, totals: { skills: skills.length, bytes: 0, pending: 0, deleted: 0 }, canPublish: false, directUpload: false });
+    }
+    if (path === "/api/skills/sync" && req.method === "POST") {
+      if (typeof body?.deviceId !== "string" || !fake.devices.has(body.deviceId)) return fail(res, 404, "unknown device — run `phd login` on this machine");
+      if (!Array.isArray(body.installed)) return fail(res, 400, "installed is a list of { name, digest, seq, scope, lite }.");
+      fake.installs.set(body.deviceId, body.installed);
+      return send(res, 200, fake.syncAnswer);
+    }
+    const skillRoute = /^\/api\/skills\/([a-z0-9][a-z0-9-]{0,63})\/(manifest|file)$/.exec(path);
+    if (skillRoute && req.method === "GET") {
+      const sk = fake.skills.get(skillRoute[1]);
+      if (!sk || sk.deleted) return fail(res, 404, "No skill with that name is in the library.", { code: "not_found" });
+      const files = skillFiles(sk), digest = skillDigest(skillRoute[1], files);
+      if (skillRoute[2] === "manifest") {
+        if (req.headers["if-none-match"] === `"${digest}"`) { res.writeHead(304, { etag: `"${digest}"` }); return res.end(); }
+        let answer = { name: skillRoute[1], seq: sk.seq, label: sk.label ?? `v${sk.seq}`, digest, manifest: { schema: "phd-skill-manifest/1", name: skillRoute[1], files: files.map(({ buf: _b, ...f }) => f) } };
+        if (fake.manifestPatch) answer = fake.manifestPatch(answer) ?? answer;
+        return send(res, 200, answer, { etag: `"${digest}"` });
+      }
+      const f = files.find((x) => x.path === url.searchParams.get("path"));
+      if (!f) return fail(res, 404, "That file is not in this skill.", { code: "not_found" });
+      const bytes = fake.skillTamper.get(f.path) ?? f.buf;
+      res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(bytes.length), etag: `"${f.sha256}"` });
+      return res.end(bytes);
+    }
+
     if (path === "/api/mcp" && req.method === "POST") {
       const one = (m) => {
         if (!m || m.jsonrpc !== "2.0" || typeof m.method !== "string") return { jsonrpc: "2.0", id: m?.id ?? null, error: { code: -32600, message: "invalid request" } };

@@ -377,6 +377,15 @@ what was known about that device (rows are written only when they differ), so th
 the Skills page is true. A report with one bad entry is refused whole and changes nothing. A skill installed
 for the user and in a project is two rows and one entry in `updates`.
 
+Built in the agent (`../the-phd-engineer`: `lib/skillPaths.mjs`, `lib/skillsLibrary.mjs`,
+`lib/commands/skills.mjs`): `list`, `install`, `update [--check]`, `remove`, `status`, with `--project`,
+`--lite` / `--full` and `--force`. A version is downloaded and verified into a staging folder beside the
+skills and applied only when every file arrived; the digest of the file list is recomputed on the device;
+the marker's own paths go through the path rules too (in a project the marker is a committed file); a file
+the person added inside an installed skill is theirs and blocks a library file of the same name unless
+`--force`. After each change the device reports (`/api/skills/sync`). Not built yet: `fetch`, `push`,
+the session-start update and `auto off`. Files are written without the executable bit.
+
 ## 8. Screens (`/skills`, `/skills/[name]`)
 
 Nav: the Claude group becomes Sessions · Devices · Skills · Connect.
@@ -397,8 +406,8 @@ with **Restore**; the detail page with the rendered `SKILL.md` (no front matter,
 waiting version must be safe to open), "Use it", files as downloads, versions with Publish /
 Reject / go back, devices, settings. `?v=<seq>` shows one version; a version with a blocking flag
 is published only from its own view, under "Look at this before publishing". Not built yet: the
-folder drop and the upload session from the browser, the file tree with a text preview, the
-line-by-line diff, and the `phd skills install` line under "Use it" (it appears with the CLI).
+folder drop and the upload session from the browser, the file tree with a text preview and the
+line-by-line diff.
 
 A `.zip` larger than the one-request limit is unpacked in the browser (the same directory reader,
 `DecompressionStream`) and sent through the upload session.

@@ -11,6 +11,7 @@ dashboard on `node:http`.
 | `git.test.mjs` | git state on temp repos: clean, dirty, ahead/behind a local bare remote, detached, unborn; credential stripping |
 | `sync.test.mjs` | transcript upload: whole-line chunks, byte offsets, 409 resume, grown file, two runs at once, busy, diverged, a long line sent alone, a refused line (`blocked`); the `.claude` files report |
 | `pull.test.mjs` | `phd pull`: no local copy, identical, local is a prefix, local is ahead, diverged (`--force` + `.bak`), `--list`, not linked, 404 (the fake dashboard's sessions belong to `TEST_USER_ID`, the signed-in person) |
+| `skills-library.test.mjs` | `lib/skillPaths.mjs` against the dashboard's own vectors (names, paths, order, canonical manifest and digest); then `phd skills` end to end: install, update (304, only what differs, dropped files), the person's edits and own folders, symbolic links at every level, a dishonest dashboard (a path out of the folder, a list that does not match its digest, wrong bytes — all or nothing), lite / full, remove, `--project`, another dashboard's marker, list / status |
 | `hooks.test.mjs` | every hook event through the real CLI; server down; not linked; other dashboard; debug output without the token |
 | `setup.test.mjs` | `settings.json` merge / idempotence / `--remove` round trip; MCP registration with the token on stdin |
 | `mcp.test.mjs` | the stdio proxy: initialize, merged `tools/list`, forwarded `tools/call` with the bearer, local tools, offline |
