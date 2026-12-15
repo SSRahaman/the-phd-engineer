@@ -1,0 +1,398 @@
+# Skills library — big skills kept in the bucket, read by Claude on demand, updated in one click
+
+The owner's words (15 Dec 2026): "user can store big skills in google cloud buckets and claude can
+call as per required, one click update updated skills".
+
+This file is the design. The frozen names, limits and pure rules are in
+`src/lib/skills/contract.ts`; where this text and that file differ, the file wins.
+
+## 0. What is being built, in one page
+
+A **skill** is a folder with a `SKILL.md` (front matter `name` + `description`, then instructions)
+and any number of other files: references, scripts, data. Claude reads the description to decide
+whether the skill fits a task, then reads only the files it needs.
+
+Today a skill has to sit on each computer (`~/.claude/skills/<name>/`), or be uploaded to claude.ai
+by hand, and there is no shared copy. A skill that carries a large reference set is too big to
+keep in a repository or in Claude's context.
+
+The library is one shared place for the workspace's skills:
+
+1. **Store.** A person drops a folder or a `.zip` on the Skills page, or a computer runs
+   `phd skills push <folder>`. File bytes go to the bucket, addressed by their SHA-256. A file
+   larger than 8 MB goes from the browser or the CLI straight to the bucket (a signed URL), so the
+   32 MB request limit of Cloud Run does not cap a skill. One skill may hold 2 GB.
+2. **Call when required.** Over the dashboard's MCP endpoint Claude lists the skills, loads one
+   skill's `SKILL.md` and file list, reads a part of one file, or searches inside a skill. Nothing
+   is downloaded that was not asked for. The session brief names the published skills, so Claude
+   knows they exist without a tool call.
+3. **One-click update.** A new version that arrives from a token (the CLI, Claude itself) waits.
+   The Skills page says "3 skills have updates waiting" and one button publishes them. From that
+   moment Claude over MCP reads the new version, and every computer that installed the skill
+   picks it up at its next session start (`phd skills update` does the same on demand, for all
+   installed skills, in one command).
+
+### Why a person publishes (the security model)
+
+A skill is instructions Claude follows, on every device and in every session. A write-scope token
+is held by Claude itself and by every device. If a token could change what a skill says and have
+that reach every machine unseen, one prompt injection in one session would become a standing
+instruction everywhere.
+
+So there are two pointers per skill:
+
+- `pending` — the newest version nobody has approved yet;
+- `published` — the version Claude and the devices are given.
+
+**RULE:** only a person signed in at the dashboard moves `published` (`person()` in `lib/api.ts`,
+the same lock as minting a token). A token may propose; it cannot publish. Every publish, reject,
+delete and restore is written to the audit log.
+
+A person's own upload is published at once, unless the version carries a review flag (§4.3); then
+it waits for the same explicit click, with the flags shown.
+
+## 1. Where things live
+
+### 1.1 Bucket (three new prefixes in `BUCKET_LAYOUT`)
+
+| prefix | holds |
+|---|---|
+| `skills/blobs/` | skill file bytes, each named by its SHA-256: `skills/blobs/<first 2 hex>/<sha256>`. Immutable; shared by every version and every skill that has the same file |
+| `skills/manifests/` | one file list per skill version: `skills/manifests/<digest>.json`. Immutable |
+| `skills/staging/` | uploads in progress: `skills/staging/<uploadId>/…`. Removed on commit; swept after a day |
+
+A version's **manifest** is canonical JSON (contract `canonicalManifest`):
+
+```json
+{"schema":"phd-skill-manifest/1","name":"gcp-serverless","files":[{"path":"SKILL.md","size":4211,"sha256":"…"}]}
+```
+
+Files are sorted by path in Unicode code point order (`compareCodePoints` — the order the UTF-8
+bytes sort in, not JavaScript's default); there is no whitespace; nothing else is in it (no time,
+no author, no version label). Its **digest** is the SHA-256 of those bytes. So the same
+folder always gives the same digest, on the server, in the browser and in the CLI — a push of an
+unchanged skill is detected before a byte is sent.
+
+### 1.2 Documents (DocStore; names only in `collections.ts`)
+
+| collection | id | holds |
+|---|---|---|
+| `skills` | skill name | `SkillDoc`: title, description, tags, `published`, `pending`, counts, `autoInstall`, `deletedAt` |
+| `skillVersions/<name>` | 6-digit sequence number | `SkillVersionDoc`: digest, label, description, files, bytes, note, flags, state, who and when |
+| `skillUploads` | upload id | an upload session: name, digest, counts, who, `expiresAt` (+ `expireAt` TTL). Its file list is an object under `skills/staging/<id>/` — it can pass the 500 KB document bound |
+| `skillInstalls` | hash of device + skill + scope | which device has which version installed (`deviceId`, `skill`, `digest`, `seq`, `scope`, `lite`, `at`) |
+
+No composite index is needed: every query is one equality filter, or a walk in id order.
+
+### 1.3 Limits (contract `SKILL_LIMITS`; sizes are decimal, like `lib/auth/policy.ts`)
+
+| limit | value | error |
+|---|---|---|
+| one file | 512 MB | 413 `too_large` |
+| one version | 2,000 MB (`PHD_SKILLS_MAX_MB`) | 413 `too_large` |
+| files in one version | 5,000 | 413 `too_many` |
+| `SKILL.md` | 128 KB (Claude Code skips a larger one) | 413 `too_large` |
+| library total, current versions | 20,480 MB (`PHD_SKILLS_QUOTA_MB`) | 413 `quota` |
+| a `.zip` sent through the app | 32 MB request; 256 MB unpacked; 10,000 entries | 413 `too_large` / `too_many` |
+| a file sent through the app in one part | 8 MB | — (the client splits) |
+| versions kept per skill | 50 (the published one is never pruned) | — |
+| a path | 512 characters, 16 segments, 120 per segment | 400 `bad_path` |
+
+## 2. The object store grows (seam change)
+
+`ObjectStore` (`src/lib/store/types.ts`) holds an object in memory today (32 MB at most). The
+library needs objects it never holds whole. Both adapters and the lazy handle in `store/index.ts`
+implement the additions, and the conformance suite (`test/objects.test.ts`) runs the same
+assertions against both:
+
+```ts
+stat(key): Promise<{ size: number; updatedAt: string } | null>;
+/** Bytes start..end inclusive. null when the object does not exist. */
+getRange(key, start, end): Promise<Buffer | null>;
+/** The object as a stream (optionally a byte range). null when it does not exist. */
+openRead(key, range?: { start: number; end: number }): Promise<Readable | null>;
+/** Store a stream as one object of any size. Resolves the bytes written. */
+putStream(key, body: Readable, contentType?): Promise<{ size: number }>;
+/** Server-side copy. Throws when `from` does not exist. */
+copy(from, to): Promise<void>;
+/** Join `parts`, in order, into `to`, then delete the parts. */
+compose(parts: string[], to, contentType?): Promise<void>;
+/** A URL the CLIENT may PUT exactly `size` bytes to, or null when this backend cannot sign. */
+signedPutUrl(key, o: { size: number; contentType: string; expiresSec: number }): Promise<{ url: string; headers: Record<string, string> } | null>;
+/** A URL the CLIENT may GET the object from, or null when this backend cannot sign. */
+signedGetUrl(key, o: { expiresSec: number; filename?: string }): Promise<string | null>;
+```
+
+- Filesystem adapter: streams and `rename`; both `signed*` resolve null.
+- Cloud Storage adapter: `createReadStream` / `createWriteStream`, `file.copy`, `bucket.combine`
+  (32 sources a call, folded in rounds), V4 signed URLs. A signing failure (the service account
+  may not sign: no `iam.serviceAccounts.signBlob`) resolves null **once and is remembered for ten
+  minutes**; the caller falls back to sending the file through the app in parts. With
+  `STORAGE_EMULATOR_HOST` set, both resolve null (the emulator checks no signature).
+- **RESTRICTION:** a signed PUT URL is only ever made for a key under `skills/staging/<uploadId>/`.
+  It fixes the size (`x-goog-content-length-range: size,size`) and the content type
+  (`application/octet-stream`), and lasts 30 minutes. It cannot overwrite a blob or a manifest.
+- **RESTRICTION:** a signed GET URL is only ever made for a blob a published or pending manifest
+  of the named skill lists, lasts 5 minutes, and forces a download
+  (`response-content-disposition=attachment`, `response-content-type=application/octet-stream`).
+
+## 3. Putting a skill in
+
+All three ways end in the same function, `finalizeVersion` (§4).
+
+### 3.1 The upload session (browser folder drop, `phd skills push`, any size)
+
+```
+POST /api/skills/uploads            { name, note?, files: [{ path, size, sha256 }] }
+  → 200 { unchanged: true, skill }                        the newest version already has this digest
+  → 201 { unchanged: false, uploadId, digest, expiresAt, partBytes,
+          missing: [{ sha256, size, url?, headers? }] }   the blobs the bucket does not have yet
+
+PUT  /api/skills/uploads/{id}/blobs/{sha256}?part=N       raw bytes, ≤ partBytes; for a `missing`
+                                                          entry WITHOUT `url`
+PUT  <url> with <headers>                                 straight to the bucket; for an entry WITH `url`
+
+POST /api/skills/uploads/{id}/commit
+  → 200 { skill, version, published: boolean, flags }
+DELETE /api/skills/uploads/{id}                           give up; staging is removed
+```
+
+- The server checks the file list first (`checkManifestFiles`): names, paths, limits, a
+  `SKILL.md` at the top. Nothing is uploaded for a list that would be refused.
+- `missing` leaves out every blob the bucket already has (a file unchanged since the last
+  version, or shared with another skill) and the empty file. An update of a large skill sends
+  only what changed.
+- A `missing` entry carries `url` when the file is larger than `partBytes` (8 MB) **and** the
+  backend can sign. Everything else goes through the app, one request per part.
+- `commit` reads every staged blob as a stream, checks size and SHA-256, and only then copies it
+  to `skills/blobs/`. A mismatch is 400 `sha_mismatch` naming the path; nothing of that blob is
+  kept. `commit` may be called again after a timeout: blobs already moved are found present.
+- A commit that finds a blob missing answers 409 `incomplete` with the list, and the session
+  stays open: send those blobs, commit again.
+- A session lives 60 minutes (410 `expired` after that). One caller may hold 10 open sessions
+  (429 `rate_limited`).
+
+### 3.2 A `.zip` in one request (small skills, `curl`, the simplest client)
+
+```
+POST /api/skills/import?name=&note=     raw body = the .zip (≤ 32 MB; listed in UPLOAD_PATHS)
+  → 200 { skill, version, published, flags, unchanged }
+```
+
+The reader (`src/lib/skills/zip.ts`) has no dependency and trusts nothing: it reads the central
+directory, takes stored and deflated entries only, and refuses encryption, ZIP64, a symbolic
+link, an absolute or `..` path, a duplicate name, a CRC mismatch, and anything that unpacks past
+the limits (`inflateRaw` with `maxOutputLength`). A single top folder is dropped; `__MACOSX/`,
+`.DS_Store` and `Thumbs.db` are skipped and reported. With no `?name=` the name is the front
+matter's.
+
+### 3.3 Text from Claude (MCP `phd_publish_skill`)
+
+```
+PUT /api/skills/{name}/text    { files: [{ path, content }], remove?: [path], note?, mode: "replace" | "merge" }
+```
+
+`merge` starts from the newest version and replaces, adds or removes the named files, so Claude
+can correct one reference file of a large skill. Text only, 2 MB a file, 8 MB a request. It
+always lands as `pending` when a token sends it.
+
+## 4. One way in: `finalizeVersion`
+
+Given a name, a checked file list whose blobs are all in `skills/blobs/`, a note and the caller:
+
+1. Read `SKILL.md` and check it (`checkSkillMd`, §4.2). A refusal is 422 `skill_content` with
+   every reason.
+2. Compute the review flags (§4.3).
+3. Write `skills/manifests/<digest>.json` (skip when it exists).
+4. Create the version row with the next sequence number (`DocStore.create`, retried on a clash).
+5. Publish it now when the caller is a person and no blocking flag is set; otherwise leave it
+   `pending`.
+6. Prune version rows past 50 (never the published one, never the newest pending).
+7. Tell the live feed (`area: "skills"`) and, for a publish, the audit log.
+
+### 4.1 Names and paths
+
+- Skill name: `^[a-z0-9][a-z0-9-]{0,63}$`, the same rule as cloud docs. `the-phd-engineer` and
+  `the-phd-engineer-cloud` are reserved (the agent installs those itself).
+- A path is relative, `/`-separated, NFC (`checkSkillPath`). A segment is 1–120 characters, has
+  no control or invisible character and none of `< > : " | ? * \`, does not start or end with a
+  space, does not end with a dot, and is not `.`, `..`, or a Windows device name (`CON`, `NUL`,
+  `COM1`…).
+- Never part of a skill, anywhere in a path: `.git`, `node_modules`, `__pycache__`, `.venv`,
+  `.env` and `.env.*`, the install marker `.phd-skill.json`, and system files (`__MACOSX`,
+  `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*`). A client leaves these out before it sends
+  anything (`ingestSkip`) and says which; a file list that still names one is refused.
+- Two paths that differ only in letter case are refused (macOS and Windows would merge them), and
+  so is a file whose path is also a folder of another file.
+- A folder or a `.zip` that wraps the skill in one top folder has that folder dropped
+  (`wrapperFolder`).
+
+### 4.2 `SKILL.md` rules (`checkSkillMd`)
+
+- starts with a `---` front matter block; `name` equals the skill's name; `description` is 1 to
+  1,024 characters and holds no XML tag;
+- at most 128 KB; valid UTF-8.
+
+The front matter reader is the small one the agent already has (`lib/skillFormat.mjs`): plain,
+quoted and block scalars, one nested level. Anything it does not understand is an error, never
+a guess.
+
+### 4.3 Review flags
+
+Computed on every version and shown wherever a version is listed. They do not refuse a version;
+they make a person look.
+
+| flag | set when | blocks a person's auto-publish |
+|---|---|---|
+| `tools` | front matter has `allowed-tools` (the skill pre-approves tools) | yes |
+| `hooks` | front matter has `hooks` | yes |
+| `commands` | `SKILL.md` holds an inline shell injection (`` !`cmd` `` at a word start, or a `` ```! `` block) | yes |
+| `secret` | a text file ≤ 2 MB matches a credential pattern (the paths are listed, never the match) | yes |
+| `scripts` | the version holds script files (`.sh`, `.py`, `.js`, `.mjs`, `.ps1`, `.rb`, …) | no |
+
+## 5. Reading a skill
+
+### 5.1 Routes (all `read` scope; the published version unless `?seq=`)
+
+```
+GET /api/skills?q=&tag=&state=                  → { skills, totals: { skills, bytes, pending }, limits }
+GET /api/skills/{name}                          → { skill, versions, files, installs }
+GET /api/skills/{name}/manifest?seq=            → { name, seq, label, digest, manifest }   ETag = digest, 304 on If-None-Match
+GET /api/skills/{name}/file?path=&seq=          → the bytes. Range is honoured. In the cloud, a file over 8 MB is
+                                                  answered 307 to a signed GET URL when the backend can sign
+GET /api/skills/{name}/text?path=&seq=&startLine=&lines=&offset=
+                                                → { path, text, startLine, endLine, totalLines?, nextOffset?, bytes }
+GET /api/skills/{name}/search?q=&glob=          → { hits: [{ path, line, text }], scanned, skipped, truncated }
+GET /api/skills/{name}/diff?from=&to=           → { from, to, added, changed, removed, truncated }   paths only
+GET /api/skills/{name}/package.zip?seq=         → a .zip for claude.ai's "Upload skill" (≤ 100 MB; larger → 413 with the CLI command)
+```
+
+**RESTRICTION (bytes):** `file` serves like every other stored-byte route — `nosniff`, the
+sandbox CSP and an attachment disposition (`lib/contentType.ts`); a text file is
+`text/plain; charset=utf-8`. Nothing a skill holds is ever rendered as a page on this origin.
+
+A pending or older version is readable by `?seq=` only by a caller who may write (so a person can
+review it and Claude can check what it proposed). A read-only caller gets published versions only.
+
+### 5.2 MCP tools (the "call when required" surface)
+
+Read:
+- `phd_list_skills { query?, tag? }` — every published skill: name, when to use it, version, size.
+- `phd_get_skill { name }` — `SKILL.md` in full and the file list (path, size). The model's first
+  call for a skill.
+- `phd_read_skill_file { name, path, startLine?, lines?, offset? }` — part of one text file, with
+  line numbers; a binary file is described (size, type) with the command that fetches it.
+- `phd_search_skill { name, query, glob? }` — which files and lines mention something.
+
+Write:
+- `phd_publish_skill { name, files, remove?, note?, mode? }` — propose a new skill or a change.
+  Its description says the change waits for a person.
+
+`MCP_INSTRUCTIONS` gains one line on the library. The start brief (`/api/agent/briefing`) gains a
+last, lowest-priority block "Skills in the cloud library" — name and the first 100 characters of
+each description, 1,200 characters at most, then "…and N more: phd_list_skills".
+
+Bounds: a read returns at most 2,000 lines or 60,000 characters; a search scans text files up to
+2 MB each and 20 MB in all, and returns 50 hits.
+
+## 6. Publishing
+
+```
+POST /api/skills/{name}/publish   { seq }     person only. Also how an older version is restored
+POST /api/skills/{name}/reject    { seq }     person only
+POST /api/skills/publish-all                  person only → { published: [{ name, seq }] }   ("Update all")
+PATCH /api/skills/{name}          { tags?, autoInstall? }   person only
+DELETE /api/skills/{name}                     person only: soft delete (`deletedAt`); gone from every list and tool
+POST /api/skills/{name}/restore               person only, within 30 days
+```
+
+Publishing version N sets `published`, marks older pending versions `superseded`, and clears
+`pending` when N was the newest.
+
+## 7. On a computer (`phd skills`, in `../the-phd-engineer`)
+
+```
+phd skills [list]                      the library, and what is installed here
+phd skills install <name>… | --all     [--project] [--lite | --full]
+phd skills update [<name>…] [--check]  every installed skill → its published version
+phd skills remove <name>…              [--project]
+phd skills fetch <name> <path>         one file a lite install left in the cloud
+phd skills push <folder> [--name n] [--note "…"]
+phd skills push --bundled [--family devops|programming|databases|design]
+phd skills status                      what is behind, what changed locally
+```
+
+- Install target: `~/.claude/skills/<name>/`, or `<repo>/.claude/skills/<name>/` with `--project`.
+- Ownership marker: `.phd-skill.json` in the skill folder (`{ library, name, seq, label, digest,
+  lite, files: { path: sha256 } }`). **RULE:** a folder without the marker is the user's own and
+  is never touched. A file the marker lists but whose bytes changed locally is the user's edit:
+  the skill is skipped with the paths named, unless `--force`.
+- An update reads the manifest (`If-None-Match`), downloads only files whose SHA-256 differs,
+  verifies each, writes through a temp file and a rename, and deletes files the new version
+  dropped (only ones the marker lists).
+- Lite: files over 256 KB stay in the cloud. `phd skills fetch` or `phd_read_skill_file` gets one.
+  The default is full up to 50 MB and lite above it.
+- **RESTRICTION:** the agent re-checks every path with its own copy of the path rules
+  (`lib/skillPaths.mjs`, proven against `test/fixtures/skill-contract.json` in the dashboard) and
+  refuses to write through a symbolic link. The server is not trusted with the file system.
+- Session start: the hook sends the installed digests (`POST /api/skills/sync`, inside the hook's
+  time budget) and, when something is behind or marked "on every device", starts the detached
+  worker to update. `phd skills auto off` turns that off for a machine.
+
+```
+POST /api/skills/sync   { deviceId, installed: [{ name, digest, seq, scope, lite }] }
+  → { updates: [{ name, seq, label, digest }], autoInstall: [{ name, seq, label, digest }], removed: [name] }
+```
+
+## 8. Screens (`/skills`, `/skills/[name]`)
+
+Nav: the Claude group becomes Sessions · Devices · Skills · Connect.
+
+List: header "Skills" with the totals; "Add skill" (drop a folder or a `.zip`; progress per file;
+flags shown after the commit); a banner when updates wait — "3 skills have updates waiting"
+[Review] [Update all]; rows: name, title, description, version, size, "update waiting",
+"on every device", how many devices have it and how many are behind; search and a tag filter.
+
+Detail: Overview (the rendered `SKILL.md`; "Use it": over the connector, `phd skills install`,
+download for claude.ai), Files (tree, sizes, text preview), Versions (state, flags, what changed
+against the published one, Publish / Reject / Restore), Devices, Settings (tags, on every device,
+delete).
+
+A `.zip` larger than the one-request limit is unpacked in the browser (the same directory reader,
+`DecompressionStream`) and sent through the upload session.
+
+## 9. Housekeeping (`runHousekeeping`)
+
+- upload sessions past `expiresAt`: delete the staging objects and the row;
+- skills deleted more than 30 days ago: delete the rows;
+- then mark and sweep: every digest a version row names → its manifest → the set of live blobs;
+  a blob or manifest not in the set and older than 24 hours is deleted. The sweep lists
+  `skills/blobs/` shard by shard (256 two-hex folders).
+
+The deploy adds a bucket lifecycle rule (objects under `skills/staging/` older than one day) as a
+backstop, enables `iamcredentials.googleapis.com`, lets the service account sign as itself
+(`roles/iam.serviceAccountTokenCreator` on itself), and sets the bucket's CORS so a browser may
+PUT to a signed URL from the dashboard's own origin.
+
+## 10. Build groups
+
+Each group owns its files. A group never edits another group's file; shared files are edited at
+the named anchor only.
+
+| group | files | needs |
+|---|---|---|
+| S0 contract | `src/lib/skills/contract.ts`, `test/skillsContract.test.ts`, `test/fixtures/skill-contract.json`, this file | — |
+| S1 store | `src/lib/store/{types.ts,fsObjects.ts,gcsObjects.ts,index.ts,bucketLayout.ts,collections.ts}`, `test/objects.test.ts` | S0 |
+| S2 backend | `src/lib/skills/{zip.ts,content.ts,service.ts,uploads.ts,read.ts,gc.ts,README.md}`, `src/app/api/skills/**`, `lib/auth/policy.ts` + `server/bodyGuard.cjs` (upload paths), `lib/live.ts` (area), `lib/files.ts` (housekeeping call), `test/skills*.test.ts` | S1 |
+| S3 MCP + brief | `src/app/api/mcp/tools.ts` (five tools, one instruction line), `lib/agentBriefing.ts`, `test/mcp.test.ts` | S2 |
+| S4 agent | `../the-phd-engineer/lib/{skillPaths.mjs,skillsLibrary.mjs,commands/skills.mjs}`, `bin/cli.mjs` (dispatch + help), `lib/hooks.mjs` (sync call), `test/skills-library.test.mjs` | S0 |
+| S5 screens | `src/app/skills/**`, `src/components/skills/**`, `src/lib/skills/{sha256.ts,clientUpload.ts}`, `src/components/shell/nav.ts`, `globals.css` | S2 |
+| S6 deploy + words | `deploy/deploy.sh`, `deploy/README.md`, `ROADMAP.md`, `ARCHITECTURE.md` (ADR-016), `README.md`, `../GUIDE.md`, `../the-phd-engineer/README.md` | S2, S4 |
+
+## 11. What is not in this design
+
+- Importing a skill from a URL or a git repository (the server would fetch an address a caller
+  chose; that needs its own design).
+- Signing skills, or per-skill access lists. Every signed-in member reads every skill.
+- Pushing to a person's claude.ai account. Anthropic offers no way for a third party to do that;
+  the download button and the connector are the two supported paths.

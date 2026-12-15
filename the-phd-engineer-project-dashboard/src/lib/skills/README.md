@@ -1,0 +1,43 @@
+# `src/lib/skills/` — the skills library
+
+**What this folder is.** One shared place for the workspace's Claude skills. A skill is a folder
+with a `SKILL.md` and any number of other files; it may be large (2 GB). The bytes live in the
+bucket, named by their SHA-256. Claude reads a skill over the MCP endpoint only when a task needs
+it, one file or one part of a file at a time. A new version waits until a person publishes it, and
+one click publishes every waiting update.
+
+The full design is `docs/designs/skills-library.md`. This README is the map.
+
+**How it differs from `.claude/skills/` in cloud docs** (`src/lib/docs/`): those are small text
+skills that belong to ONE project and are mirrored into its repository. The library is for the
+whole workspace, takes any file type and any size, and is installed per computer or read on demand.
+
+## The one rule to know
+
+A skill is instructions Claude follows on every device. So a token (Claude itself, or a computer
+running `phd skills push`) may **propose** a version; only a person signed in at the dashboard
+**publishes** one (`publishesAtOnce` in the contract; `person()` in `lib/api.ts` on the routes).
+Claude and the devices are only ever given the published version.
+
+## Files
+
+| File | What it does | Who imports it |
+|------|--------------|----------------|
+| `contract.ts` | **The contract.** Every limit (`SKILL_LIMITS`), every stored and wire shape (`SkillDoc`, `SkillVersionDoc`, `SkillManifest`, `SkillSummary`, upload and sync bodies), every error code with its status and a plain message (`SkillError`), and the pure rules: `checkSkillName`, `checkSkillPath`, `ingestSkip`, `wrapperFolder`, `isTextPath`, `checkManifestFiles`, `canonicalManifest`, `diffFiles`, the bucket keys, `hasLoadCommand`, `publishesAtOnce`. Imports nothing. | everything in this folder; the routes; the UI (`src/components/skills/`); the tests |
+| `README.md` | this map | — |
+
+The rest is built on top of the contract (design §10): `zip.ts` (a dependency-free `.zip` reader
+and writer), `content.ts` (front matter, `SKILL.md` rules, review flags), `service.ts` (finalize,
+publish, reject, delete), `uploads.ts` (upload sessions), `read.ts` (file, text and search reads),
+`gc.ts` (the sweep of unused bytes). Add each to the table when it lands.
+
+## The shared test vectors
+
+`test/fixtures/skill-contract.json` holds the vectors for names, paths, what an import leaves out,
+text detection, sort order, canonical manifests with their digests, and load-time commands.
+`test/skillsContract.test.ts` runs them here; the agent's `test/skills-library.test.mjs` runs the
+same file against its hand copy of the rules (`the-phd-engineer/lib/skillPaths.mjs`).
+
+>>> WHY one file for both sides: a device and the server must compute the SAME digest for the same
+folder. If they differed, every `phd skills push` would upload a "new version" of an unchanged skill.
+Non-ASCII characters in the fixture are written as `\uXXXX`, so an editor cannot change them unseen.

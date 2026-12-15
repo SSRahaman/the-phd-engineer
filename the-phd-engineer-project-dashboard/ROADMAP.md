@@ -86,6 +86,9 @@ under **Built**.
   backup to Google Drive.
 - Running the dashboard on a Mac mini with one command (no Docker), on SQLite and local files,
   reachable on your own domain.
+- A skills library: Claude skills of any size kept in the storage bucket, read by Claude over
+  the connector only when a task needs them, and updated on every computer after one click.
+  The shared rules are built (`src/lib/skills/contract.ts`); the store, tools and screens are not.
 - A plain-language guide to all of it.
 
 ## Not done

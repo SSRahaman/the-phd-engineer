@@ -13,6 +13,7 @@ None of it is built yet. A build follows the design's "Build groups" section, an
 | `drive-backup.md` | The daily encrypted backup to Google Drive |
 | `local-data.md` | SQLite and PostgreSQL stores, and the S3 file store, for self-hosting |
 | `macmini.md` | The one-command Mac mini setup on your own domain, without Docker |
+| `skills-library.md` | The skills library: big skills kept in the bucket, read by Claude on demand, published by a person in one click. Its contract is built (`src/lib/skills/contract.ts`) |
 | `macmini-prototype/` | The prototype of `deploy/macmini/` (setup script, launchd jobs, Linux test harness). Not yet wired into the app |
 
 The strings that look like token prefixes in these files (for example `ghp_`) are the patterns the
