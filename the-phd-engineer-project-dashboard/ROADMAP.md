@@ -103,8 +103,10 @@ under **Built**.
   the library lacks travel; the version waits for a person's look).
   `phd skills fetch <name> <path>` brings one large file of a lite install onto a computer, where
   it then stays across updates.
-  Not built yet: sending a folder or a `.zip` over 32 MB from the browser, and the sweep of unused
-  files.
+  **Add skill** in the browser takes a dropped folder of any size: it is checked before anything is
+  sent, only the files the library lacks travel (a large one in parts), and it can be cancelled.
+  Not built yet: a `.zip` over 32 MB in the browser (drop the unzipped folder instead), and the
+  sweep of unused files.
   `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.
 

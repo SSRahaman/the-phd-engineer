@@ -433,16 +433,26 @@ against the published one, Publish / Reject / Restore), Devices, Settings (tags,
 delete).
 
 Built (`src/app/skills/`, `src/components/skills/`): the list with search, tag and "waiting"
-filters, the banner with **Update all**, **Add skill** from a `.zip` (one request), deleted skills
-with **Restore**; the detail page with the rendered `SKILL.md` (no front matter, no images — a
+filters, the banner with **Update all**, **Add skill** from a dropped or chosen folder (through
+the upload session of §3.1, with progress and a cancel) or from a `.zip` (one request), deleted
+skills with **Restore**; the detail page with the rendered `SKILL.md` (no front matter, no images — a
 waiting version must be safe to open), "Use it", files as downloads, versions with Publish /
 Reject / go back, devices, settings. `?v=<seq>` shows one version; a version with a blocking flag
 is published only from its own view, under "Look at this before publishing". Not built yet: the
-folder drop and the upload session from the browser, the file tree with a text preview and the
-line-by-line diff.
+file tree with a text preview and the line-by-line diff.
 
-A `.zip` larger than the one-request limit is unpacked in the browser (the same directory reader,
-`DecompressionStream`) and sent through the upload session.
+The folder upload in the browser (`src/lib/skills/clientUpload.ts`): the folder is checked first
+(`planFolder`: what is left out, the wrapper folder, `SKILL.md` and its reasons), each file is
+hashed in the browser piece by piece (`sha256.ts`; memory stays flat for a 512 MB file, and it
+works on a plain-http dashboard where `crypto.subtle` does not exist), three files travel at a
+time, a file above one part goes to the signed address when the server gives one and falls back
+to parts through the app when the bucket refuses the browser (no CORS rule yet, §9), and a failure
+or a cancel deletes the session. `test/skillsClientUpload.test.ts` runs that code against the real
+route handlers.
+
+Not built yet: a `.zip` larger than the one-request limit unpacked in the browser (the same
+directory reader, `DecompressionStream`) and sent through the upload session. Until then the
+dialog says to drop the unzipped folder, which has no such limit.
 
 ## 9. Housekeeping (`runHousekeeping`)
 
