@@ -1,0 +1,263 @@
+/**
+ * `phd skills push <folder>` — a skill folder on this machine becomes a version in the library.
+ *
+ * Run as a person runs it (`phd skills push …`), over real HTTP against the fake dashboard, whose
+ * upload routes are written from the dashboard's own `src/lib/skills/uploads.ts`. What is proven:
+ *
+ *  - what is SENT: only the files the library does not hold; large files in exact parts; nothing
+ *    behind a symbolic link; nothing a real disk carries that is not the skill (`.git`, `.env`, …);
+ *  - what is NEVER sent: this machine's token to a signed (bucket) address, a file the dashboard
+ *    asks for that is not part of the push, anything at all when the folder is not a skill;
+ *  - what the person is TOLD: published, or waiting for a person's look — never the wrong one.
+ */
+import test, { after, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { saveConfig } from "../lib/config.mjs";
+import { ingestSkip } from "../lib/skillPaths.mjs";
+import { cleanup, PACKAGE_ROOT, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+
+const vectors = JSON.parse(readFileSync(path.resolve(PACKAGE_ROOT, "..", "the-phd-engineer-project-dashboard", "test", "fixtures", "skill-contract.json"), "utf8"));
+const DEVICE = "dev_dddddddddddddddddddddddd";
+const SKILL_MD = "---\nname: field-notes\ndescription: Notes from the field.\n---\n# Field notes\n";
+const sha = (v) => createHash("sha256").update(v).digest("hex");
+
+let fake, box, folder;
+const push = (args = [], opts = {}) => runCli(["skills", "push", ...args], { env: box.env, cwd: box.root, ...opts });
+const puts = () => fake.requests.filter((q) => q.method === "PUT" && q.path.includes("/blobs/"));
+const starts = () => fake.calls("/api/skills/uploads", "POST");
+/** A folder that is a skill: SKILL.md, two small files, an empty one. */
+const BASE = { "SKILL.md": SKILL_MD, "references/guide.md": "the guide\n", "scripts/run.sh": "echo run\n", "empty.txt": "" };
+
+before(async () => { fake = await startFakeDashboard(); });
+after(async () => { await fake.close(); cleanup(); });
+beforeEach(() => {
+  box = sandbox();
+  fake.reset(); fake.devices.clear(); fake.skills.clear(); fake.pending.clear(); fake.uploads.clear(); fake.bucketPuts.length = 0; fake.failNext.length = 0;
+  fake.partBytes = 8_000_000; fake.directUpload = false; fake.signedUrl = null; fake.bucketFails = 0; fake.dropOnce.clear(); fake.extraMissing = []; fake.pushPublishes = false; fake.pushFlags = [];
+  fake.devices.set(DEVICE, { id: DEVICE, name: "desk", paths: {}, token: TEST_TOKEN });
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: DEVICE, deviceName: "desk" }, box.env);
+  folder = path.join(box.root, "work", "field-notes");
+  writeTree(folder, BASE);
+});
+
+test("what is left out of a folder: every vector the dashboard skips, this copy skips for the same reason", () => {
+  assert.ok(vectors.ingest.length >= 12);
+  for (const v of vectors.ingest) assert.equal(ingestSkip(v.in), v.skip, v.in);
+});
+
+test("push: the folder becomes a version that WAITS for a person; the name comes from SKILL.md; every byte arrives; the empty file is never sent", async () => {
+  const r = await push([folder, "--note", "first cut"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /field-notes/);
+  assert.match(r.stdout, /4 files/);
+  assert.match(r.stdout, /Sent v1/);
+  assert.match(r.stdout, /waits for a person's look/);
+  assert.doesNotMatch(r.stdout, /Published/, "a token's push is never called live");
+
+  const start = starts()[0].body;
+  assert.equal(start.name, "field-notes");
+  assert.equal(start.note, "first cut");
+  assert.deepEqual(start.files.map((f) => f.path).sort(), Object.keys(BASE).sort());
+  assert.equal(puts().length, 3, "three files with bytes; the empty one needs no request");
+  assert.ok(puts().every((q) => q.type === "application/octet-stream" && q.auth === `Bearer ${TEST_TOKEN}` && q.query.part === undefined));
+
+  const waiting = fake.pending.get("field-notes");
+  for (const [p, text] of Object.entries(BASE)) assert.equal(waiting.files[p].toString("utf8"), text, p);
+  assert.equal(fake.skills.has("field-notes"), false, "nothing is published by a push");
+});
+
+test("a second push sends only what changed; a push of exactly the published folder sends nothing at all", async () => {
+  fake.pushPublishes = true;                       // as when a person published the first version
+  assert.equal((await push([folder])).code, 0);
+  assert.equal(puts().length, 3);
+  fake.reset();
+
+  const same = await push([folder]);
+  assert.equal(same.code, 0, same.stderr);
+  assert.match(same.stdout, /already holds exactly this folder/);
+  assert.equal(puts().length, 0);
+  assert.equal(fake.requests.filter((q) => q.path.endsWith("/commit")).length, 0, "no session was opened for nothing");
+  fake.reset();
+
+  writeFileSync(path.join(folder, "references", "guide.md"), "the guide, second edition\n");
+  const changed = await push([folder]);
+  assert.equal(changed.code, 0, changed.stderr);
+  assert.equal(puts().length, 1, "one changed file → one file sent");
+  assert.ok(puts()[0].path.endsWith(sha("the guide, second edition\n")));
+  assert.match(changed.stdout, /Published v2/);
+  assert.match(changed.stdout, /1 file sent/);
+  assert.match(changed.stdout, /already in the library/);
+  assert.equal(fake.skills.get("field-notes").files["references/guide.md"].toString(), "the guide, second edition\n");
+});
+
+test("a large file goes in exact parts, numbered from 1, and arrives byte for byte", async () => {
+  fake.partBytes = 1_000_000;
+  const big = randomBytes(2_500_000);
+  writeFileSync(path.join(folder, "data.bin"), big);
+  const r = await push([folder]);
+  assert.equal(r.code, 0, r.stderr);
+  const parts = puts().filter((q) => q.path.endsWith(sha(big)));
+  assert.deepEqual(parts.map((q) => [q.query.part, q.size]), [["1", 1_000_000], ["2", 1_000_000], ["3", 500_000]]);
+  assert.ok(fake.pending.get("field-notes").files["data.bin"].equals(big));
+  assert.ok(puts().filter((q) => !q.path.endsWith(sha(big))).every((q) => q.query.part === undefined), "a file that fits one part is one plain request");
+});
+
+test("what a real disk carries is left out and named: git data, packages, .env, system files, the install marker — and a symbolic link is never followed", async () => {
+  const secretPieces = ["TOP", "SECRET", "42"];
+  const outside = path.join(box.root, "outside.txt");
+  writeFileSync(outside, secretPieces.join("-"));
+  writeTree(folder, {
+    ".git/HEAD": "ref: refs/heads/main\n", "node_modules/x/index.js": "module.exports = 1\n", ".env": "KEY=value\n", ".env.local": "KEY=value\n",
+    ".DS_Store": "x", "scripts/__pycache__/a.pyc": "x", ".phd-skill.json": "{}", ".gitignore": "node_modules\n",
+  });
+  symlinkSync(outside, path.join(folder, "linked.txt"));
+  mkdirSync(path.join(box.root, "elsewhere"));
+  writeFileSync(path.join(box.root, "elsewhere", "inner.md"), "inner\n");
+  symlinkSync(path.join(box.root, "elsewhere"), path.join(folder, "linked-dir"));
+
+  const r = await push([folder]);
+  assert.equal(r.code, 0, r.stderr);
+  const sent = starts()[0].body.files.map((f) => f.path).sort();
+  assert.deepEqual(sent, [".gitignore", ...Object.keys(BASE)].sort(), ".gitignore is an ordinary file; nothing else was added");
+  for (const why of ["git data", "installed packages", "environment file", "system file", "install marker", "symbolic link"]) assert.match(r.stdout, new RegExp(why), why);
+  assert.match(r.stdout, /linked\.txt/);
+  assert.match(r.stdout, /linked-dir/);
+  const wire = JSON.stringify(fake.requests.map((q) => q.body));
+  assert.equal(wire.includes(sha(secretPieces.join("-"))), false, "the link's target was not even hashed into the list");
+  assert.equal(Object.keys(fake.pending.get("field-notes").files).some((p) => p.startsWith("linked")), false);
+});
+
+test("a signed address gets the file and ONLY the file: no bearer, no cookie, the exact length, the headers the dashboard named", async () => {
+  fake.partBytes = 1_000_000; fake.directUpload = true;
+  const big = randomBytes(1_800_000);
+  writeFileSync(path.join(folder, "model.bin"), big);
+  const r = await push([folder]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fake.bucketPuts.length, 1);
+  const put = fake.bucketPuts[0];
+  assert.equal(put.auth, null, "this machine's token never leaves for another address");
+  assert.equal(put.cookie, null);
+  assert.equal(put.headers["content-length"], String(big.length));
+  assert.equal(put.headers["content-type"], "application/octet-stream");
+  assert.equal(put.headers["x-goog-content-length-range"], `${big.length},${big.length}`);
+  assert.equal(put.size, big.length);
+  assert.equal(puts().some((q) => q.path.endsWith(sha(big))), false, "it did not also go through the app");
+  assert.equal(puts().length, 3, "the small files went through the app");
+  assert.ok(fake.pending.get("field-notes").files["model.bin"].equals(big));
+});
+
+test("when the bucket refuses the signed address, the file goes through the app in parts and the push still lands", async () => {
+  fake.partBytes = 1_000_000; fake.directUpload = true; fake.bucketFails = 1;
+  const big = randomBytes(1_800_000);
+  writeFileSync(path.join(folder, "model.bin"), big);
+  const r = await push([folder]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fake.bucketPuts.length, 1);
+  assert.deepEqual(puts().filter((q) => q.path.endsWith(sha(big))).map((q) => q.query.part), ["1", "2"]);
+  assert.ok(fake.pending.get("field-notes").files["model.bin"].equals(big));
+});
+
+test("a dishonest answer: an address that is not http(s), or carries a login, is not used; a file that is not part of the push is never sent", async () => {
+  fake.partBytes = 1_000_000; fake.directUpload = true;
+  const big = randomBytes(1_200_000);
+  writeFileSync(path.join(folder, "model.bin"), big);
+  const outside = path.join(box.root, "id_key");
+  writeFileSync(outside, "private\n");
+  for (const bad of ["file:///etc/hosts", "ftp://127.0.0.1/x", `http://user:pw@127.0.0.1:${fake.port}/__bucket/aaaaaaaaaaaa/${sha(big)}`, "not a url"]) {
+    fake.reset(); fake.pending.clear(); fake.uploads.clear(); fake.bucketPuts.length = 0;
+    fake.signedUrl = () => bad;
+    fake.extraMissing = [{ sha256: sha("private\n"), size: 8 }, { sha256: "nope", size: 1 }, null];
+    const r = await push([folder]);
+    assert.equal(r.code, 0, `${bad}: ${r.stderr}`);
+    assert.equal(fake.bucketPuts.length, 0, bad);
+    assert.deepEqual(puts().filter((q) => q.path.endsWith(sha(big))).map((q) => q.query.part), ["1", "2"], bad);
+    assert.equal(puts().some((q) => q.path.endsWith(sha("private\n"))), false, "only files of this push are ever sent");
+    assert.equal(puts().length, 5, "three small files and two parts — nothing else");
+  }
+});
+
+test("a file that did not arrive: the dashboard names it, it is sent once more, and the second commit lands", async () => {
+  fake.dropOnce.add(sha("the guide\n"));
+  const r = await push([folder]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(puts().filter((q) => q.path.endsWith(sha("the guide\n"))).length, 2, "sent, lost, sent again");
+  assert.equal(fake.requests.filter((q) => q.path.endsWith("/commit")).length, 2);
+  assert.equal(fake.pending.get("field-notes").files["references/guide.md"].toString(), "the guide\n");
+});
+
+test("a hiccup on one file (503) is tried once more; a second one ends the push, gives the session up, and nothing is left waiting", async () => {
+  fake.failNext.push({ match: /^PUT \/api\/skills\/uploads\/.+\/blobs\//, status: 503, times: 1 });
+  const once = await push([folder]);
+  assert.equal(once.code, 0, once.stderr);
+  assert.ok(fake.pending.has("field-notes"));
+
+  fake.reset(); fake.pending.clear(); fake.uploads.clear();
+  fake.failNext.push({ match: /^PUT \/api\/skills\/uploads\/.+\/blobs\//, status: 503, times: 2 });
+  const twice = await push([folder]);
+  assert.equal(twice.code, 1);
+  assert.equal(fake.pending.has("field-notes"), false);
+  assert.equal(fake.requests.filter((q) => q.method === "DELETE" && /^\/api\/skills\/uploads\/[\w-]+$/.test(q.path)).length, 1, "the staged files are given up, not left behind");
+  assert.ok([...fake.uploads.values()].every((u) => u.givenUp));
+});
+
+test("the dashboard's refusal is shown in its own words, and a file that changed while it was sent says so", async () => {
+  fake.failNext.push({ match: /^POST \/api\/skills\/uploads\/.+\/commit$/, status: 422, body: { error: "SKILL.md needs a description of at most 1024 characters.", code: "bad_skill" }, times: 1 });
+  const refused = await push([folder]);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /SKILL\.md needs a description of at most 1024 characters\./);
+
+  fake.reset(); fake.uploads.clear();
+  fake.failNext.push({ match: /^PUT \/api\/skills\/uploads\/.+\/blobs\//, status: 400, body: { error: "A file arrived damaged.", code: "sha_mismatch", path: "scripts/run.sh" }, times: 1 });
+  const moved = await push([folder]);
+  assert.equal(moved.code, 1);
+  assert.match(moved.stderr, /changed while it was being sent/);
+});
+
+test("refused BEFORE anything is sent: no SKILL.md, a name the library will not take, two names that differ only in capitals, a bad --name, a missing folder, a file", async () => {
+  const none = path.join(box.root, "plain");
+  writeTree(none, { "README.md": "# not a skill\n" });
+  const odd = path.join(box.root, "odd");
+  writeTree(odd, { "SKILL.md": SKILL_MD, "notes\\draft.md": "x\n" });
+  const twins = path.join(box.root, "twins");
+  writeTree(twins, { "SKILL.md": SKILL_MD, "Guide.md": "a\n", "guide.md": "b\n" });
+
+  const cases = [
+    [[none], /no SKILL\.md at the top/],
+    [[odd], /does not take these file names[\s\S]*notes\\draft\.md/],
+    [[twins], /differ only in capital letters[\s\S]*Guide\.md[\s\S]*guide\.md/],
+    [[folder, "--name", "Field_Notes"], /--name is not a skill name/],
+    [[path.join(box.root, "nowhere")], /does not exist/],
+    [[path.join(folder, "SKILL.md")], /a file, not a folder/],
+    [[], /name ONE folder/],
+    [[folder, none], /name ONE folder/],
+    [[folder, "--note", "x".repeat(201)], /--note is one short line/],
+  ];
+  for (const [args, said] of cases) {
+    const r = await push(args);
+    assert.equal(r.code, 1, args.join(" "));
+    assert.match(r.stderr, said, args.join(" "));
+  }
+  assert.equal(fake.requests.length, 0, "not one request left this machine");
+});
+
+test("--check shows what would go and sends nothing, signed in or not; --name and the folder's own name are the fallbacks for a SKILL.md without one", async () => {
+  saveConfig({ token: null }, box.env);
+  const r = await push([folder, "--check"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /field-notes/);
+  assert.match(r.stdout, /Nothing was sent/);
+  assert.equal(fake.requests.length, 0);
+
+  const bare = path.join(box.root, "my-notes");
+  writeTree(bare, { "SKILL.md": "# no front matter\n" });
+  assert.match((await push([bare, "--check"])).stdout, /my-notes/);
+  assert.match((await push([bare, "--check", "--name", "other-name"])).stdout, /other-name/);
+
+  const signedOut = await push([folder]);
+  assert.equal(signedOut.code, 1, "sending needs a sign-in");
+  assert.equal(starts().length, 0);
+});

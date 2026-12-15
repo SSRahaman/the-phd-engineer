@@ -7,6 +7,7 @@
  *   phd skills remove <name>…                 [--project] [--force]
  *   phd skills status                         what is behind, what you changed locally
  *   phd skills auto [on | off]                the update a Claude Code session start runs by itself
+ *   phd skills push <folder>                  [--name n] [--note "…"] [--check]  send a skill folder to the library
  *
  * Thin: flags in, lib/skillsLibrary.mjs does the work, words out. Every name, label and
  * description printed here came from the dashboard and goes through `printable()`.
@@ -17,11 +18,13 @@
  */
 import { parseArgs } from "../args.mjs";
 import { loadConfig, saveConfig } from "../config.mjs";
+import { ApiError } from "../api.mjs";
 import { ago, b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { lockDir } from "../paths.mjs";
 import { detectRoot, knownLinks } from "../project.mjs";
 import { applySkill, everyInstall, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
 import { checkSkillName } from "../skillPaths.mjs";
+import { PushRefused, pushName, pushSkill, readFolder } from "../skillsPush.mjs";
 import { readState } from "../state.mjs";
 import { waitLock } from "../lock.mjs";
 import path from "node:path";
@@ -29,7 +32,7 @@ import { signedIn, withDevice } from "./context.mjs";
 
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const SCOPE_WORD = { user: "for you", project: "in this project" };
-const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | auto [on|off]";
+const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | auto [on|off] | push <folder>";
 
 /** The skills folders this command works in: `{ user, project }` (project: null when this folder has none). */
 async function rootsFor(ctx, { create = null } = {}) {
@@ -240,6 +243,66 @@ async function status(ctx) {
   tail();
 }
 
+/** What a refused push says, with the paths it is about (at most 12 printed). */
+function refusal(e) {
+  if (!(e instanceof PushRefused)) return e;
+  const shown = e.paths.slice(0, 12).map((p) => `\n         ${printable(p).slice(0, 200)}`).join("");
+  return new Fail(`${e.message}${shown}${e.paths.length > 12 ? `\n         and ${e.paths.length - 12} more` : ""}`);
+}
+
+/**
+ * `phd skills push <folder>` — a folder on this machine becomes a version in the library.
+ * >>> Only the files the library does not hold yet are sent (it knows files by their SHA-256), so a
+ * second push of a large skill with one changed file sends that one file.
+ * >>> A version sent with a token WAITS for a person's look on the dashboard; this says so.
+ */
+async function push(argv, ctx) {
+  const args = parseArgs(argv, { string: ["name", "note"], boolean: ["check"] });
+  const folder = args._[1];
+  if (!folder || args._.length > 2) throw new Fail("name ONE folder to send — the folder that holds SKILL.md", { fix: "phd skills push ./my-skill" });
+  const note = typeof args.note === "string" ? args.note.trim() : "";
+  if (note.length > 200 || /[\r\n]/.test(note)) throw new Fail("--note is one short line, 200 characters at most");
+  let read, name;
+  try {
+    read = readFolder(path.resolve(ctx.cwd, folder));
+    name = pushName({ given: typeof args.name === "string" ? args.name : null, skillMd: read.skillMd, root: read.root });
+  } catch (e) { throw refusal(e); }
+
+  say(`\n  ${b(printable(name))}  ${dim(`${plural(read.files.length, "file")}, ${bytes(read.bytes)}  ·  ${printable(read.root)}`)}`);
+  if (read.skipped.length) {
+    say(dim(`  left out (${read.skipped.length}):`));
+    for (const s of read.skipped.slice(0, 10)) say(dim(`      ${printable(s.path).slice(0, 160)}  — ${s.why}`));
+    if (read.skipped.length > 10) say(dim(`      and ${read.skipped.length - 10} more`));
+  }
+  if (args.check) return say(`\n  ${warn("○")} Nothing was sent ${dim("(--check)")}. Without it, these files become a new version of ${b(printable(name))}.\n`);
+
+  const { api } = signedIn(ctx);
+  // a line of progress for a person at a terminal; a script's output stays as it is
+  const live = !!process.stderr.isTTY;
+  let r;
+  try {
+    r = await pushSkill({ api, name, note, files: read.files, onProgress: live ? (p) => process.stderr.write(`\r  sending ${p.sent} of ${p.of}  ${bytes(p.bytes)} of ${bytes(p.ofBytes)}   `) : undefined });
+  } catch (e) {
+    if (live) process.stderr.write("\r\x1b[K");
+    if (e instanceof ApiError && e.code === "sha_mismatch") throw new Fail("a file changed while it was being sent — run the push again when nothing is writing to that folder");
+    // the dashboard's own words for a refusal (SKILL.md breaks a rule, the library is full, …)
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 403].includes(e.status) && typeof e.body?.error === "string") throw new Fail(printable(e.body.error).slice(0, 400));
+    throw refusal(e);
+  }
+  if (live) process.stderr.write("\r\x1b[K");
+
+  const label = r.label ? ` ${printable(r.label)}` : "";
+  const moved = r.sent ? `${plural(r.sent, "file")} sent (${bytes(r.sentBytes)})${r.reused ? `, ${r.reused} already in the library` : ""}` : "no file had to be sent: the library already holds every one";
+  if (r.unchanged) say(`\n  ${ok("✓")} The library already holds exactly this folder${label ? ` as${label}` : ""}. Nothing was sent.\n`);
+  else if (r.published) say(`\n  ${ok("✓")} Published${label}  ${dim(moved)}\n  ${dim("Claude loads it from now on; computers that installed it update at their next session start.")}\n`);
+  else {
+    say(`\n  ${ok("✓")} Sent${label}  ${dim(moved)}`);
+    say(`  ${warn("○")} It waits for a person's look: open ${b("Skills")} on the dashboard and publish it there.`);
+    if (r.flags.length) say(dim(`      it will point out: ${r.flags.map((f) => printable(f)).join(", ")}`));
+    say(dim("      Until then nothing changes for Claude or for any computer.\n"));
+  }
+}
+
 export async function skills(argv, ctx) {
   const sub = argv[0] ?? "list";
   switch (sub) {
@@ -249,6 +312,7 @@ export async function skills(argv, ctx) {
     case "remove": case "rm": case "uninstall": return remove(argv, ctx);
     case "status": parseArgs(argv.slice(1), {}); return status(ctx);
     case "auto": return auto(argv, ctx);
+    case "push": case "publish": return push(argv, ctx);
     default: throw new Fail(`unknown: phd skills ${printable(sub).slice(0, 40)}`, { fix: USAGE });
   }
 }

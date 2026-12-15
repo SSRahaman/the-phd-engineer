@@ -1,0 +1,260 @@
+/**
+ * `phd skills push <folder>` — send a skill folder from this machine to the dashboard's library.
+ *
+ * This is how a LARGE skill gets in: the browser's `.zip` import stops at 32 MB, the upload session
+ * used here takes any size (512 MB a file). Three steps, the dashboard's `docs/designs/skills-library.md` §3.1:
+ *
+ *   1. POST /api/skills/uploads { name, note?, files: [{ path, size, sha256 }] }
+ *        → { unchanged: true } — the newest version already is exactly this folder; nothing is sent
+ *        → { uploadId, partBytes, missing: [{ sha256, size, url?, headers? }] } — only the files the
+ *          bucket does not hold yet. A second push of a 2 GB skill with one changed file sends one file.
+ *   2. each missing file: straight to the bucket when the entry carries `url` (a signed address),
+ *      otherwise through the app, whole or in `partBytes` parts (`?part=1…N`).
+ *   3. POST …/commit → the dashboard hashes every file itself and creates the version.
+ *
+ * >>> RULE (what is sent): regular files reached through real folders. A symbolic link is never
+ * followed — a link in a skill folder can point at anything on this disk — it is left out and
+ * named. So are the things a folder on a real disk carries that are not the skill (`ingestSkip`:
+ * `.git`, `node_modules`, `.env*`, system files, the install marker). A path the library would
+ * refuse stops the push BEFORE anything is sent, with the path named: dropping it silently would
+ * publish a skill that is not the folder the person pointed at.
+ *
+ * >>> RESTRICTION (the bearer stays home): a signed address is another origin. It gets the file's
+ * bytes and the headers the dashboard named for it (content type, `x-goog-*`) — never this
+ * machine's token. It must be https, unless the dashboard itself is plain http (a local run).
+ *
+ * >>> A version pushed with a token WAITS for a person's look on the dashboard (one click there
+ * publishes it). The command says which of the two happened; it never calls a waiting version live.
+ */
+import { createHash } from "node:crypto";
+import { closeSync, constants, createReadStream, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import path from "node:path";
+import { ApiError } from "./api.mjs";
+import { skillDescriptor } from "./claudeFiles.mjs";
+import { checkSkillName, checkSkillPath, ingestSkip, isSha256, SKILL_LIMITS, skillPathKey } from "./skillPaths.mjs";
+
+const FILE_BYTES_MAX = 512_000_000;
+const PART_BYTES = 8_000_000;
+const NOFOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+const UPLOAD_ID = /^[A-Za-z0-9_-]{8,80}$/;
+/** The only headers a signed address may ask for. */
+const SIGNED_HEADER = /^(content-type|x-goog-[a-z0-9-]{1,60})$/i;
+
+/** A push that cannot go ahead, in words for the person. */
+export class PushRefused extends Error {
+  constructor(why, paths = []) { super(why); this.name = "PushRefused"; this.paths = paths; }
+}
+
+/** SHA-256 and size of one regular file, read through a descriptor that refuses a link. Null: not readable as one. */
+function fingerprint(file) {
+  let fd;
+  try { fd = openSync(file, NOFOLLOW); } catch { return null; }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return null;
+    const hash = createHash("sha256"), buf = Buffer.allocUnsafe(1 << 20);
+    let size = 0;
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null);
+      if (!n) break;
+      size += n;
+      hash.update(n === buf.length ? buf : buf.subarray(0, n));
+    }
+    return { size, sha256: hash.digest("hex") };
+  } catch { return null; } finally { closeSync(fd); }
+}
+
+/**
+ * Read a skill folder: every file that would be sent, and everything left out with the reason.
+ * Nothing is sent from here; `phd skills push --check` prints exactly this.
+ *
+ * @param {string} folder
+ * @returns {{ root: string, files: { path: string, size: number, sha256: string, abs: string }[], bytes: number, skipped: { path: string, why: string }[], skillMd: string | null }}
+ */
+export function readFolder(folder) {
+  let root;
+  try { root = realpathSync(folder); } catch { throw new PushRefused("that folder does not exist"); }
+  if (!lstatSync(root).isDirectory()) throw new PushRefused("that is a file, not a folder — point at the folder that holds SKILL.md");
+  const files = [], skipped = [], bad = [];
+  const walk = (dir, rel) => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { skipped.push({ path: rel || ".", why: "cannot be read" }); return; }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      const relPath = rel ? `${rel}/${e.name}` : e.name;
+      const abs = path.join(dir, e.name);
+      const why = ingestSkip(relPath);
+      if (why) { skipped.push({ path: relPath, why }); continue; }               // a skipped folder is not walked at all
+      if (e.isSymbolicLink()) { skipped.push({ path: relPath, why: "symbolic link (never followed)" }); continue; }
+      if (e.isDirectory()) { walk(abs, relPath); continue; }
+      if (!e.isFile()) { skipped.push({ path: relPath, why: "not a regular file" }); continue; }
+      const p = checkSkillPath(relPath);
+      if (!p.ok) { bad.push(relPath); continue; }
+      if (files.length >= SKILL_LIMITS.filesMax) throw new PushRefused(`that folder holds more than ${SKILL_LIMITS.filesMax} files — a skill takes at most that many`);
+      const f = fingerprint(abs);
+      if (!f) { skipped.push({ path: relPath, why: "cannot be read" }); continue; }
+      if (f.size > FILE_BYTES_MAX) throw new PushRefused("a file is larger than 512 MB — the library takes at most that for one file", [relPath]);
+      files.push({ path: p.path, size: f.size, sha256: f.sha256, abs });
+    }
+  };
+  walk(root, "");
+  if (bad.length) throw new PushRefused("the library does not take these file names (rename them, or move them out of the folder)", bad);
+  // >>> two names that differ only in capital letters are ONE file on macOS and Windows: the skill
+  // would install differently there than here. A real disk on Linux can hold both, so it is checked.
+  const keys = new Map();
+  for (const f of files) {
+    const key = skillPathKey(f.path);
+    if (keys.has(key)) throw new PushRefused("two files differ only in capital letters — on macOS and Windows they would be one file", [keys.get(key), f.path]);
+    keys.set(key, f.path);
+  }
+  for (const f of files) {
+    const parts = skillPathKey(f.path).split("/");
+    for (let i = 1; i < parts.length; i++) {
+      const clash = keys.get(parts.slice(0, i).join("/"));
+      if (clash) throw new PushRefused("one name is a file and, in other capital letters, a folder — on macOS and Windows that cannot exist", [clash, f.path]);
+    }
+  }
+  const top = files.find((f) => f.path === "SKILL.md");
+  if (!top) throw new PushRefused("there is no SKILL.md at the top of that folder — that file is what makes a folder a skill");
+  let skillMd = null;
+  if (top.size <= 1_000_000) {
+    const fd = openSync(top.abs, NOFOLLOW);
+    try { const buf = Buffer.alloc(top.size); readSync(fd, buf, 0, top.size, 0); skillMd = buf.toString("utf8"); } finally { closeSync(fd); }
+  }
+  return { root, files, bytes: files.reduce((n, f) => n + f.size, 0), skipped, skillMd };
+}
+
+/** The name a push uses: `--name`, else the front matter's `name`, else the folder's own name. */
+export function pushName({ given, skillMd, root }) {
+  const fromFile = skillMd ? skillDescriptor(skillMd).name : null;
+  const candidate = given ?? fromFile ?? path.basename(root);
+  const c = checkSkillName(candidate);
+  if (!c.ok) throw new PushRefused(`${given ? "--name" : fromFile ? "the name in SKILL.md" : "the folder's name"} is not a skill name. ${c.message}`);
+  return c.name;
+}
+
+/** Read `length` bytes at `position` of a regular file. Throws when the file is shorter now than it was. */
+function slice(file, position, length) {
+  const fd = openSync(file, NOFOLLOW);
+  try {
+    const buf = Buffer.allocUnsafe(length);
+    let got = 0;
+    while (got < length) {
+      const n = readSync(fd, buf, got, length - got, position + got);
+      if (!n) throw new PushRefused("a file changed while it was being sent — run the push again");
+      got += n;
+    }
+    return buf;
+  } finally { closeSync(fd); }
+}
+
+const transient = (e) => e instanceof ApiError && (e.code === "network" || e.code === "timeout" || [502, 503, 504].includes(e.status));
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** One file through the app: whole when it fits one part, else part 1…N. A hiccup is tried once more. */
+async function sendThroughApp(api, uploadId, file, partBytes) {
+  const parts = Math.max(1, Math.ceil(file.size / partBytes));
+  for (let part = 1; part <= parts; part++) {
+    const at = (part - 1) * partBytes;
+    const bytes = slice(file.abs, at, Math.min(partBytes, file.size - at));
+    const put = () => api.request("PUT", `/api/skills/uploads/${uploadId}/blobs/${file.sha256}`, { query: parts > 1 ? { part } : undefined, bytes, timeoutMs: 300_000 });
+    let r;
+    try { r = await put(); } catch (e) { if (!transient(e)) throw e; await pause(800); r = await put(); }
+    if (r?.already) return;                 // the bucket has it after all (another upload finished meanwhile)
+  }
+}
+
+/**
+ * One file straight to a signed address, streamed with its exact length.
+ * >>> No bearer, no cookie, no header the dashboard did not name — see the RESTRICTION above.
+ */
+function sendToBucket(url, headers, file) {
+  return new Promise((resolve, reject) => {
+    const h = { "content-length": String(file.size) };
+    for (const [k, v] of Object.entries(headers ?? {})) if (SIGNED_HEADER.test(k) && typeof v === "string" && !/[\r\n]/.test(v)) h[k.toLowerCase()] = v;
+    // exactly the bytes that were hashed: a file that grew meanwhile is cut at its old length (the
+    // dashboard's own hash check at commit then refuses it), one that shrank ends the request.
+    const body = createReadStream(file.abs, { flags: NOFOLLOW, start: 0, end: file.size - 1 });
+    const settle = (fn, v) => { body.destroy(); fn(v); };
+    const req = (url.protocol === "https:" ? https : http).request(url, { method: "PUT", headers: h }, (res) => {
+      res.resume();
+      res.on("end", () => (res.statusCode >= 200 && res.statusCode < 300 ? settle(resolve) : settle(reject, new Error(`the storage answered ${res.statusCode}`))));
+    });
+    req.setTimeout(120_000, () => req.destroy(new Error("the storage stopped answering")));
+    req.on("error", (e) => settle(reject, e));
+    body.on("error", (e) => req.destroy(e));
+    body.pipe(req);
+  });
+}
+
+/** A signed address the dashboard gave, as a URL this machine is willing to send a file to — or null. */
+function signedTarget(api, raw) {
+  if (typeof raw !== "string" || raw.length > 4000) return null;
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.username || url.password) return null;
+  if (url.protocol === "https:") return url;
+  return url.protocol === "http:" && api.url.startsWith("http://") ? url : null;
+}
+
+/**
+ * Send the folder `readFolder` described as a new version of `name`.
+ *
+ * @param {object} o
+ * @param {ReturnType<import("./api.mjs").createApi>} o.api
+ * @param {string} o.name
+ * @param {string | null} [o.note]
+ * @param {{ path: string, size: number, sha256: string, abs: string }[]} o.files
+ * @param {(e: { sent: number, of: number, bytes: number, ofBytes: number }) => void} [o.onProgress]
+ * @returns {Promise<{ unchanged: boolean, published: boolean, label: string | null, flags: string[], sent: number, sentBytes: number, reused: number }>}
+ */
+export async function pushSkill({ api, name, note = null, files, onProgress }) {
+  onProgress ??= () => {};
+  const list = files.map(({ path: p, size, sha256 }) => ({ path: p, size, sha256 }));
+  const start = await api.post("/api/skills/uploads", { name, ...(note ? { note } : {}), files: list }, { timeoutMs: 120_000 });
+  const labelOf = (v) => (typeof v?.label === "string" ? v.label.slice(0, 40) : null);
+  if (start?.unchanged) return { unchanged: true, published: !!start.skill?.published, label: labelOf(start.skill?.published ?? start.skill?.pending), flags: [], sent: 0, sentBytes: 0, reused: files.length };
+
+  const uploadId = start?.uploadId;
+  if (typeof uploadId !== "string" || !UPLOAD_ID.test(uploadId)) throw new PushRefused("the dashboard's answer could not be understood (no upload id) — is it up to date?");
+  const partBytes = Number.isInteger(start.partBytes) && start.partBytes >= 1_000_000 && start.partBytes <= 64_000_000 ? start.partBytes : PART_BYTES;
+  const byHash = new Map(files.map((f) => [f.sha256, f]));
+  // only files of THIS push are ever sent, whatever the answer lists
+  const wanted = (entries) => (Array.isArray(entries) ? entries : []).filter((m) => isSha256(m?.sha256) && byHash.has(m.sha256));
+  const missing = wanted(start.missing);
+  const ofBytes = missing.reduce((n, m) => n + byHash.get(m.sha256).size, 0);
+  let sent = 0, sentBytes = 0;
+
+  const sendOne = async (m) => {
+    const file = byHash.get(m.sha256);
+    const direct = file.size > partBytes ? signedTarget(api, m.url) : null;
+    let viaApp = !direct;
+    if (direct) { try { await sendToBucket(direct, m.headers, file); } catch { viaApp = true; } }   // the app takes it in parts instead
+    if (viaApp) await sendThroughApp(api, uploadId, file, partBytes);
+    sent++; sentBytes += file.size;
+    onProgress({ sent, of: missing.length, bytes: sentBytes, ofBytes });
+  };
+  const commit = () => api.post(`/api/skills/uploads/${uploadId}/commit`, undefined, { timeoutMs: 600_000 });
+
+  try {
+    for (const m of missing) await sendOne(m);
+    let done;
+    try { done = await commit(); }
+    catch (e) {
+      // 409 incomplete: a file did not (all) arrive. Send exactly those once more, then commit again.
+      const again = e instanceof ApiError && e.status === 409 ? wanted(e.body?.missing) : [];
+      if (!again.length) throw e;
+      for (const m of again) await sendThroughApp(api, uploadId, byHash.get(m.sha256), partBytes);
+      done = await commit();
+    }
+    // "already in the library": files WITH bytes that did not have to travel (an empty file is neither)
+    const asked = new Set(missing.map((m) => m.sha256));
+    const reused = files.filter((f) => f.size > 0 && !asked.has(f.sha256)).length;
+    return { unchanged: !!done?.unchanged, published: !!done?.published, label: labelOf(done?.version), flags: Array.isArray(done?.flags) ? done.flags.filter((f) => typeof f === "string").slice(0, 12) : [], sent, sentBytes, reused };
+  } catch (e) {
+    await api.del(`/api/skills/uploads/${uploadId}`, { timeoutMs: 10_000 }).catch(() => {});      // leave nothing staged behind
+    throw e;
+  }
+}

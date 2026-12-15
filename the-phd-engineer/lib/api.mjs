@@ -44,7 +44,7 @@ export class ApiError extends Error {
 export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 }) {
   const base = String(url || "").replace(/\/+$/, "");
 
-  async function request(method, endpoint, { body, form, query, timeoutMs: t, headers = {}, raw = false, auth = true } = {}) {
+  async function request(method, endpoint, { body, bytes, form, query, timeoutMs: t, headers = {}, raw = false, auth = true } = {}) {
     if (!base) throw new ApiError("no dashboard URL configured", { code: "config" });
     let budget = t ?? timeoutMs;
     if (deadline) budget = Math.min(budget, deadline - Date.now());
@@ -55,6 +55,7 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 })
     if (auth && token) h.authorization = `Bearer ${token}`;
     let payload;
     if (form) { h["content-type"] = "application/x-www-form-urlencoded"; payload = new URLSearchParams(form).toString(); }
+    else if (bytes !== undefined) { h["content-type"] = "application/octet-stream"; payload = bytes; }     // a Buffer, sent as it is
     else if (body !== undefined) { h["content-type"] = "application/json"; payload = JSON.stringify(body); }
 
     let res;

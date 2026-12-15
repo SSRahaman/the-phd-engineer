@@ -396,7 +396,18 @@ agent's config as `skillsDeclined`) is not installed again until they install it
 `phd skills auto off` (config `skillsAuto: false`) turns the question and the worker off for a machine.
 Two rules this made necessary: a new install is built whole in the staging folder and renamed into place
 once, and an update that was cut short between its first file and its marker finishes on the next run —
-a file that already holds the next version's bytes is not the person's edit. Not built yet: `fetch`, `push`.
+a file that already holds the next version's bytes is not the person's edit.
+
+Built in the agent, `phd skills push <folder> [--name n] [--note "…"] [--check]` (`lib/skillsPush.mjs`): the
+client of the upload session of §3.1. It reads the folder itself — regular files only, a symbolic link is
+never followed, `ingestSkip` (the agent's own copy, proven against the `ingest` vectors) leaves out what is
+not the skill and the command names each — and refuses, before any request, a folder without a top-level
+`SKILL.md`, a path `checkSkillPath` refuses, and two paths with one comparison key. It sends only the
+entries of `missing` that are files of this push; a file larger than `partBytes` goes to the signed `url`
+when one is given (never with the bearer, only `content-type` and `x-goog-*` headers, `https` unless the
+dashboard itself is `http`), else — and whenever that PUT fails — through the app in parts. `409 incomplete`
+is answered by sending the listed files once more and committing again; any other failure gives the session
+up with `DELETE`. Not built yet: `fetch`, `push --bundled`.
 
 ## 8. Screens (`/skills`, `/skills/[name]`)
 

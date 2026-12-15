@@ -84,6 +84,8 @@ async function main() {
     phd skills remove <name>…         take one off this machine (files you changed are kept)
     phd skills status                 what is behind, what you changed locally
     phd skills auto [on | off]        installed skills update when a Claude Code session starts (on unless you say off)
+    phd skills push <folder> [--name n] [--note "…"] [--check]
+                                      send a skill folder to the library, any size (--check: only show what would go)
 
   ${b("Run by Claude Code")}
     phd hook <Event>                  SessionStart · UserPromptSubmit · PreCompact · Stop · SessionEnd

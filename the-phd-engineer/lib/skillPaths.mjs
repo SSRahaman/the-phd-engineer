@@ -124,6 +124,22 @@ export function checkSkillPath(input) {
  * Order two strings by Unicode code point (the order their UTF-8 bytes sort in).
  * >>> WHY not `<`: JavaScript compares UTF-16 units, which puts an emoji before `～` (U+FF5E).
  */
+/**
+ * Should a push leave this path out? → the reason, or null to keep it. Run on the RAW relative
+ * path (with `/`), before `checkSkillPath`: the things a folder on a real disk carries that are not
+ * part of the skill. The dashboard's `ingestSkip`, proven the same by the shared vectors.
+ */
+export function ingestSkip(rawPath) {
+  for (const key of String(rawPath).normalize("NFC").toLowerCase().split("/")) {
+    if (key === "__macosx" || key === ".ds_store" || key === "thumbs.db" || key === "desktop.ini" || key.startsWith("._")) return "system file";
+    if (key === ".git") return "git data";
+    if (key === "node_modules" || key === "__pycache__" || key === ".venv") return "installed packages";
+    if (key === ".env" || key.startsWith(".env.")) return "environment file";
+    if (key === SKILL_MARKER_FILE) return "install marker";
+  }
+  return null;
+}
+
 export function compareCodePoints(a, b) {
   const ia = a[Symbol.iterator]();
   const ib = b[Symbol.iterator]();

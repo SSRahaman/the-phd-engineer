@@ -103,6 +103,7 @@ phd skills update --check       # say what is behind, change nothing (exit 1 whe
 phd skills status               # behind? changed by you? missing files? what the last automatic update did
 phd skills remove <name>
 phd skills auto off             # this machine updates nothing by itself (on again: phd skills auto on)
+phd skills push ./my-skill      # send a skill folder to the library, any size (--check: only show what would go)
 ```
 
 - **Installed skills keep themselves current.** When a Claude Code session starts in a linked
@@ -139,8 +140,30 @@ phd skills auto off             # this machine updates nothing by itself (on aga
 - After each change the dashboard is told what this machine holds (`POST /api/skills/sync`), so
   its Skills page can say which devices are behind.
 
-Not built yet: `phd skills fetch` (one file a lite install left out) and `phd skills push` (upload
-a folder from here). Files are written without the executable bit — run a skill's script through
+**Sending a skill up: `phd skills push <folder>`.** The folder that holds `SKILL.md` becomes a new
+version in the library. This is the way in for a large skill: the dashboard's `.zip` upload stops
+at 32 MB, a push takes 512 MB a file.
+
+- **Only what the library lacks is sent.** It knows files by their SHA-256, so the second push of
+  a 2 GB skill with one changed file sends that one file; a push of exactly the newest version
+  sends nothing. A large file goes in parts of 8 MB, or straight to the storage bucket when the
+  dashboard hands out a signed address for it.
+- **What is not the skill stays home**, and is named: `.git`, `node_modules`, `__pycache__`,
+  `.venv`, `.env` and `.env.*`, system files (`.DS_Store`, `Thumbs.db`), the install marker. A
+  symbolic link is never followed — it could point anywhere on this disk.
+- **A folder the library would refuse is refused here first**, before one byte leaves: no
+  `SKILL.md` at the top, a file name it does not take (the path is named), two names that differ
+  only in capital letters (one file on macOS and Windows).
+- **The name** is `--name`, else the `name:` in `SKILL.md`, else the folder's name. `--note "…"`
+  is the one line the version list shows. `--check` prints what would go and sends nothing.
+- **It waits for a person.** A version sent with a token is not live: someone opens **Skills** on
+  the dashboard, looks at it and publishes it with one click. The command says so.
+- **Your token goes to the dashboard only.** A signed storage address gets the file's bytes and
+  the headers the dashboard named for it, never the bearer; an address that is not `https` (or
+  `http` when the dashboard itself is a local `http` one) is not used at all.
+
+Not built yet: `phd skills fetch` (one file a lite install left out). Files are written without
+the executable bit — run a skill's script through
 its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
 
 ## What each hook does

@@ -66,6 +66,20 @@ export async function startFakeDashboard(opts = {}) {
      */
     skills: new Map(), skillTamper: new Map(), manifestPatch: null, installs: new Map(),
     syncAnswer: null,
+    /**
+     * Sending a skill up (POST /api/skills/uploads → PUT …/blobs/{sha256}[?part=N] → POST …/commit).
+     * `pending`: name → { seq, label, note, files } — what a token's push leaves waiting for a person.
+     * `uploads`: id → session. `bucketPuts`: what reached the stand-in for the bucket (a route with
+     * NO sign-in, like a signed address): { path, auth, cookie, headers, size }.
+     * Knobs: `partBytes`; `directUpload` (files larger than a part get a signed `url`);
+     * `signedUrl(id, sha256)` (what that `url` is — a test hands out a bad one); `bucketFails`
+     * (how many bucket PUTs answer 403); `dropOnce` (sha256s whose bytes the first commit "lost");
+     * `extraMissing` (entries added to `missing` that are not files of the push); `pushPublishes`
+     * (a commit publishes at once, as a signed-in person's does); `pushFlags`.
+     */
+    pending: new Map(), uploads: new Map(), bucketPuts: [],
+    partBytes: 8_000_000, directUpload: false, signedUrl: null, bucketFails: 0, dropOnce: new Set(), extraMissing: [],
+    pushPublishes: false, pushFlags: [],
     close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
     /** requests to one path, optionally one method */
     calls: (path, method) => fake.requests.filter((q) => q.path === path && (!method || q.method === method)),
@@ -104,10 +118,11 @@ export async function startFakeDashboard(opts = {}) {
     let body = null;
     if (rawBody) {
       if (type.includes("application/x-www-form-urlencoded")) body = Object.fromEntries(new URLSearchParams(rawBody));
+      else if (type.includes("application/octet-stream")) body = null;      // a file's bytes: kept in `size`, never parsed
       else { try { body = JSON.parse(rawBody); } catch { return fail(res, 400, "malformed JSON body — nothing was saved"); } }
     }
     const auth = req.headers.authorization ?? null;
-    const entry = { method: req.method, path, query: Object.fromEntries(url.searchParams), auth, body, type, accept: req.headers.accept ?? null, status: null };
+    const entry = { method: req.method, path, query: Object.fromEntries(url.searchParams), auth, body, type, size: rawBytes.length, accept: req.headers.accept ?? null, status: null };
     fake.requests.push(entry);
     res.on("finish", () => { entry.status = res.statusCode; });
     const late = fake.slowPaths.get(path);
@@ -145,6 +160,17 @@ export async function startFakeDashboard(opts = {}) {
     if (req.method === "GET" && path === "/api/health") return send(res, 200, { ok: true });
 
     /* ── everything else needs a valid bearer ── */
+    /* ── the stand-in for the bucket: a signed address needs no sign-in, and must never be sent one ── */
+    const bucket = /^\/__bucket\/([A-Za-z0-9_-]{8,80})\/([0-9a-f]{64})$/.exec(path);
+    if (bucket && req.method === "PUT") {
+      fake.bucketPuts.push({ path, auth, cookie: req.headers.cookie ?? null, headers: { ...req.headers }, size: rawBytes.length });
+      if (fake.bucketFails > 0) { fake.bucketFails--; res.writeHead(403); return res.end("SignatureDoesNotMatch"); }
+      const up = fake.uploads.get(bucket[1]);
+      if (!up || url.searchParams.get("sig") !== up.sig) { res.writeHead(403); return res.end("AccessDenied"); }
+      up.whole.set(bucket[2], rawBytes);
+      res.writeHead(200); return res.end();
+    }
+
     const token = /^Bearer\s+(.+)$/i.exec(auth ?? "")?.[1] ?? null;
     if (!token || !fake.tokens.has(token)) return send(res, 401, { error: "unauthorized — run `phd login`, or create a token in the dashboard (Access) and send it as 'Authorization: Bearer <token>'", code: "unauthorized" }, path === "/api/mcp" ? { "www-authenticate": `Bearer resource_metadata="${fake.url}/.well-known/oauth-protected-resource"` } : {});
 
@@ -325,6 +351,80 @@ export async function startFakeDashboard(opts = {}) {
         removed: [...have].filter((n) => !digests.has(n)),
       });
     }
+    /* sending a skill up — written from the dashboard's src/lib/skills/uploads.ts, not from the agent's lib */
+    const sha256Of = (buf) => createHash("sha256").update(buf).digest("hex");
+    const held = () => {
+      const have = new Set();
+      for (const sk of [...fake.skills.values(), ...fake.pending.values()]) for (const f of skillFiles(sk)) have.add(f.sha256);
+      return have;
+    };
+    if (path === "/api/skills/uploads" && req.method === "POST") {
+      const bad = (m) => fail(res, 400, m, { code: "bad_request" });
+      if (typeof body?.name !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(body.name)) return bad("A skill name is lower-case letters, digits and hyphens.");
+      if (body.note !== undefined && typeof body.note !== "string") return bad("note is a short line of text.");
+      if (!Array.isArray(body.files) || !body.files.length) return bad("files is a list of { path, size, sha256 }.");
+      for (const f of body.files) if (typeof f?.path !== "string" || !Number.isSafeInteger(f.size) || f.size < 0 || !/^[0-9a-f]{64}$/.test(f.sha256 ?? "")) return bad("files is a list of { path, size, sha256 }.");
+      if (!body.files.some((f) => f.path === "SKILL.md")) return bad("A skill needs a SKILL.md at its top.");
+      const now = fake.skills.get(body.name);
+      if (now && !now.deleted && skillDigest(body.name, skillFiles(now)) === skillDigest(body.name, body.files)) {
+        return send(res, 200, { unchanged: true, skill: { name: body.name, published: { seq: now.seq, label: now.label ?? `v${now.seq}` }, pending: null } });
+      }
+      const id = randomBytes(18).toString("base64url"), sig = randomBytes(8).toString("hex"), have = held();
+      fake.uploads.set(id, { name: body.name, note: body.note ?? "", files: body.files, parts: new Map(), whole: new Map(), sig, open: true, commits: 0 });
+      const missing = [], seen = new Set();
+      for (const f of body.files) {
+        if (!f.size || have.has(f.sha256) || seen.has(f.sha256)) continue;
+        seen.add(f.sha256);
+        const direct = fake.directUpload && f.size > fake.partBytes;
+        missing.push({ sha256: f.sha256, size: f.size, ...(direct ? { url: fake.signedUrl ? fake.signedUrl(id, f.sha256) : `${fake.url}/__bucket/${id}/${f.sha256}?sig=${sig}`, headers: { "content-type": "application/octet-stream", "x-goog-content-length-range": `${f.size},${f.size}` } } : {}) });
+      }
+      return send(res, 201, { unchanged: false, uploadId: id, digest: skillDigest(body.name, body.files), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), partBytes: fake.partBytes, missing: [...missing, ...fake.extraMissing] });
+    }
+    const upRoute = /^\/api\/skills\/uploads\/([A-Za-z0-9_-]{8,80})(?:\/(commit)|\/blobs\/([0-9a-f]{64}))?$/.exec(path);
+    if (upRoute) {
+      const up = fake.uploads.get(upRoute[1]);
+      if (!up || !up.open) return fail(res, 404, "No upload with that id is open.", { code: "not_found" });
+      if (req.method === "DELETE" && !upRoute[2] && !upRoute[3]) { up.open = false; up.givenUp = true; return send(res, 200, { ok: true }); }
+      if (req.method === "PUT" && upRoute[3]) {
+        const f = up.files.find((x) => x.sha256 === upRoute[3]);
+        if (!f) return fail(res, 400, "That file is not part of this upload.", { code: "bad_request" });
+        const parts = Math.max(1, Math.ceil(f.size / fake.partBytes));
+        const given = url.searchParams.get("part");
+        const part = given === null ? 1 : Number(given);
+        if (!Number.isInteger(part) || part < 1 || part > parts || (given === null && parts > 1)) return fail(res, 400, `This file goes in ${parts} parts: send ?part=1 to ?part=${parts}.`, { code: "bad_request" });
+        const want = part < parts ? fake.partBytes : f.size - (parts - 1) * fake.partBytes;
+        if (rawBytes.length !== want) return fail(res, 400, `Part ${part} is ${want} bytes, not ${rawBytes.length}.`, { code: "bad_request" });
+        if (parts === 1 && sha256Of(rawBytes) !== f.sha256) return fail(res, 400, "A file arrived damaged (its checksum did not match). Send it again.", { code: "sha_mismatch", path: f.path });
+        if (!up.parts.has(f.sha256)) up.parts.set(f.sha256, new Map());
+        up.parts.get(f.sha256).set(part, rawBytes);
+        return send(res, 200, { sha256: f.sha256, part, parts, already: false });
+      }
+      if (req.method === "POST" && upRoute[2] === "commit") {
+        up.commits++;
+        for (const lost of fake.dropOnce) { up.parts.delete(lost); up.whole.delete(lost); }
+        fake.dropOnce.clear();
+        const have = held(), bytesOf = new Map(), missing = [];
+        for (const f of up.files) {
+          if (!f.size) { bytesOf.set(f.path, Buffer.alloc(0)); continue; }
+          const parts = Math.max(1, Math.ceil(f.size / fake.partBytes)), got = up.parts.get(f.sha256);
+          const buf = up.whole.get(f.sha256) ?? (got && got.size === parts ? Buffer.concat([...got.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1])) : null);
+          if (buf) {
+            if (buf.length !== f.size || sha256Of(buf) !== f.sha256) { up.open = false; return fail(res, 400, "A file arrived damaged (its checksum did not match). Send it again.", { code: "sha_mismatch", path: f.path }); }
+            bytesOf.set(f.path, buf);
+          } else if (have.has(f.sha256)) {
+            // already in the library: the bytes come from the skill that holds them
+            for (const sk of [...fake.skills.values(), ...fake.pending.values()]) for (const x of skillFiles(sk)) if (x.sha256 === f.sha256) bytesOf.set(f.path, x.buf);
+          } else if (!missing.some((m) => m.sha256 === f.sha256)) missing.push({ sha256: f.sha256, size: f.size });
+        }
+        if (missing.length) return fail(res, 409, `${missing.length} file(s) have not arrived yet. Send them, then commit again.`, { code: "incomplete", missing });
+        up.open = false;
+        const now = fake.skills.get(up.name), seq = Math.max(now?.seq ?? 0, fake.pending.get(up.name)?.seq ?? 0) + 1;
+        const version = { seq, label: `v${seq}`, note: up.note, description: now?.description ?? "", files: Object.fromEntries(bytesOf) };
+        if (fake.pushPublishes) { fake.skills.set(up.name, { ...now, ...version }); fake.pending.delete(up.name); } else fake.pending.set(up.name, version);
+        return send(res, 200, { skill: { name: up.name }, version: { seq, label: version.label }, published: fake.pushPublishes, flags: fake.pushFlags, unchanged: false });
+      }
+    }
+
     const skillRoute = /^\/api\/skills\/([a-z0-9][a-z0-9-]{0,63})\/(manifest|file)$/.exec(path);
     if (skillRoute && req.method === "GET") {
       const sk = fake.skills.get(skillRoute[1]);

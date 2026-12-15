@@ -99,8 +99,10 @@ under **Built**.
   never replaces a file you edited, and tells the dashboard which devices are behind. Installed
   skills update by themselves when a Claude Code session starts, and a skill marked "install on
   every linked device" arrives the same way (`phd skills auto off` stops both on a machine).
-  Not built yet: `phd skills push` and `fetch`, sending a folder or a `.zip` over 32 MB from the
-  browser, and the sweep of unused files.
+  `phd skills push <folder>` sends a skill folder of any size up from a computer (only the files
+  the library lacks travel; the version waits for a person's look).
+  Not built yet: `phd skills fetch`, sending a folder or a `.zip` over 32 MB from the browser, and
+  the sweep of unused files.
   `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.
 
