@@ -121,7 +121,7 @@ export function hashFile(file) {
 /**
  * The ownership marker of a skill folder, or null (no marker, or one that is not well-formed —
  * either way the folder is treated as the person's own).
- * @returns {{ library: string, name: string, seq: number, label: string, digest: string, lite: boolean, files: Record<string, string> } | null}
+ * @returns {{ library: string, name: string, seq: number, label: string, digest: string, lite: boolean, files: Record<string, string>, kept: string[] } | null}
  */
 export function readMarker(dir) {
   const text = readRegular(path.join(dir, SKILL_MARKER_FILE));
@@ -138,7 +138,10 @@ export function readMarker(dir) {
     if (!c.ok || c.path !== p || !isSha256(sha)) return null;
     files[p] = sha;
   }
-  return { library: m.library, name: m.name, seq: m.seq, label: typeof m.label === "string" ? printable(m.label).slice(0, 40) : `v${m.seq}`, digest: m.digest, lite: m.lite === true, files };
+  // `kept`: large files of a lite install the person fetched by name (`phd skills fetch`) — an
+  // update keeps them here and current. An older marker has none; a bad entry is dropped, not fatal.
+  const kept = Array.isArray(m.kept) ? m.kept.filter((p) => typeof p === "string" && p in files).slice(0, SKILL_LIMITS.filesMax) : [];
+  return { library: m.library, name: m.name, seq: m.seq, label: typeof m.label === "string" ? printable(m.label).slice(0, 40) : `v${m.seq}`, digest: m.digest, lite: m.lite === true, files, kept };
 }
 
 /**
@@ -309,7 +312,9 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     if (m.gone) return { name, outcome: "gone", why: m.why, from: marker?.label };
 
     const lite = wantLite ?? m.bytes > SKILL_LIMITS.liteAboveBytes;
-    const wanted = m.files.filter((f) => !(lite && liteSkips(f)));
+    // a large file the person fetched by name stays wanted on a lite install: it is kept current, not removed
+    const keep = new Set(marker?.kept ?? []);
+    const wanted = m.files.filter((f) => !(lite && liteSkips(f)) || (lite && keep.has(f.path)));
     const cloud = m.files.length - wanted.length;
     const wantedPaths = new Set(wanted.map((f) => f.path));
     const target = new Map(m.files.map((f) => [f.path, f.sha256]));
@@ -350,7 +355,8 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     const bytes = toWrite.reduce((sum, f) => sum + f.size, 0);
     if (check) return { name, outcome, pending: true, from: marker?.label, to: m.label, written: toWrite.length, removed: toRemove.length, cloud, bytes, lite };
 
-    const record = { library: api.url, name, seq: m.seq, label: m.label, digest: m.digest, lite, files: Object.fromEntries(wanted.map((f) => [f.path, f.sha256])) };
+    const kept = lite ? wanted.filter((f) => liteSkips(f)).map((f) => f.path) : [];
+    const record = { library: api.url, name, seq: m.seq, label: m.label, digest: m.digest, lite, files: Object.fromEntries(wanted.map((f) => [f.path, f.sha256])), ...(kept.length ? { kept } : {}) };
 
     // 1 · download and verify everything into a staging folder beside the skills
     const staging = path.join(root, STAGING_PREFIX + randomBytes(6).toString("hex"));
@@ -402,6 +408,105 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
   } catch (e) {
     if (e instanceof Refused) return { name, outcome: "skipped", why: e.message, paths: e.paths };
     if (e instanceof ApiError && (e.code === "network" || e.code === "timeout" || e.status === 401 || e.status === 403)) throw e;   // the same for every skill: say it once
+    if (e instanceof ApiError) return { name, outcome: "skipped", why: said(e) ?? e.message };
+    throw e;
+  }
+}
+
+/**
+ * `phd skills fetch`: bring files a lite install left in the cloud onto this machine — and keep them.
+ * With no path it only says which files are in the cloud.
+ *
+ * >>> RULE: a file belongs to a version. Files are added only to a copy that IS the published
+ * version; when the library has moved on, the answer is "update first", never a folder that mixes
+ * two versions.
+ * >>> The same care as an install: verified in a staging folder first, never through a link, and a
+ * file of the person's own (or their edit) in that place is left alone unless `force`.
+ *
+ * @returns {Promise<{ name: string, outcome: "fetched" | "listed" | "absent" | "gone" | "skipped", why?: string, label?: string, cloud?: { path: string, size: number }[], files?: { path: string, outcome: "fetched" | "here" | "skipped", size?: number, why?: string }[] }>}
+ */
+export async function fetchFiles({ api, root, name, paths = [], force = false }) {
+  const n = checkSkillName(name);
+  if (!n.ok) return { name: printable(String(name)).slice(0, 64), outcome: "skipped", why: n.message };
+  try {
+    const dir = path.join(root, name);
+    const st = lstatOrNull(dir);
+    if (!st) return { name, outcome: "absent" };
+    if (st.isSymbolicLink()) throw new Refused("that folder is a symbolic link (phd never writes through a link)");
+    if (!st.isDirectory()) throw new Refused("a file with that name is in the way");
+    const marker = readMarker(dir);
+    if (!marker || marker.name !== name) throw new Refused(`that folder is your own (it has no ${SKILL_MARKER_FILE}): phd leaves it alone`);
+    if (!sameDashboard(marker.library, api.url)) throw new Refused("it was installed from another dashboard");
+    const m = await fetchManifest(api, name);
+    if (m.gone) return { name, outcome: "gone", why: m.why };
+    if (m.digest !== marker.digest) throw new Refused(`the library now publishes ${m.label} and this machine holds ${marker.label} — run \`phd skills update\` first`);
+    const cloud = m.files.filter((f) => !(f.path in marker.files)).map((f) => ({ path: f.path, size: f.size }));
+    if (!paths.length) return { name, outcome: "listed", label: marker.label, cloud };
+
+    const byPath = new Map(m.files.map((f) => [f.path, f]));
+    const files = [], todo = [], here = [];
+    const skip = (p, why) => files.push({ path: p, outcome: "skipped", why });
+    /** The place a file goes, looked at without creating anything. Throws Refused for a link on the way. */
+    const place = (f, create = false) => {
+      const parts = f.path.split("/");
+      const parent = walkDown(dir, parts.slice(0, -1), { create });
+      return parent ? path.join(parent, parts.at(-1)) : null;
+    };
+    for (const raw of [...new Set(paths)]) {
+      const c = checkSkillPath(raw);
+      const f = c.ok ? byPath.get(c.path) : undefined;
+      if (!f) { skip(printable(String(raw)).slice(0, 200), "is not a file of this skill"); continue; }
+      let file;
+      try { file = place(f); } catch (e) { if (!(e instanceof Refused)) throw e; skip(f.path, e.message); continue; }
+      const t = file ? lstatOrNull(file) : null;
+      if (t?.isSymbolicLink()) { skip(f.path, "a symbolic link is in its place (phd never writes through a link)"); continue; }
+      if (t && !t.isFile()) { skip(f.path, "a folder is in its place"); continue; }
+      if (t && hashFile(file) === f.sha256) { here.push(f); files.push({ path: f.path, outcome: "here", size: f.size }); continue; }
+      if (t && !force) { skip(f.path, f.path in marker.files ? "you changed it (--force takes the library's file)" : "a file of your own is in its place (--force replaces it)"); continue; }
+      todo.push(f);
+    }
+
+    const got = [];
+    /** The marker must list every file phd wrote — also when a later file failed. Written only when something is new. */
+    const record = () => {
+      const landed = [...got, ...here];
+      const isNew = (f) => marker.files[f.path] !== f.sha256 || (marker.lite && liteSkips(f) && !marker.kept.includes(f.path));
+      if (!landed.some(isNew)) return;
+      const now = { ...marker.files };
+      for (const f of landed) now[f.path] = f.sha256;
+      const kept = marker.lite ? [...new Set([...marker.kept, ...landed.filter((f) => liteSkips(f)).map((f) => f.path)])] : [];
+      writeJsonFile(path.join(dir, SKILL_MARKER_FILE), { library: marker.library, name, seq: marker.seq, label: marker.label, digest: marker.digest, lite: marker.lite, files: now, ...(kept.length ? { kept } : {}) });
+    };
+    if (!todo.length) record();
+    else {
+      const staging = path.join(root, STAGING_PREFIX + randomBytes(6).toString("hex"));
+      mkdirSync(staging, { mode: 0o700 });
+      try {
+        for (let i = 0; i < todo.length; i++) {
+          const f = todo[i];
+          try {
+            await download(api, name, m.seq, f, path.join(staging, String(i)));
+            const file = place(f, true);
+            const t = lstatOrNull(file);
+            if (t && !t.isFile()) throw new Refused("something that is not a regular file is in its place");
+            renameSync(path.join(staging, String(i)), file);
+            got.push(f);
+            files.push({ path: f.path, outcome: "fetched", size: f.size });
+          } catch (e) {
+            if (e instanceof Refused) { skip(f.path, e.message); continue; }
+            if (e instanceof ApiError && !(e.code === "network" || e.code === "timeout" || e.status === 401 || e.status === 403)) { skip(f.path, said(e) ?? e.message); continue; }
+            throw e;
+          }
+        }
+      } finally {
+        record();
+        rmSync(staging, { recursive: true, force: true });
+      }
+    }
+    return { name, outcome: "fetched", label: marker.label, files };
+  } catch (e) {
+    if (e instanceof Refused) return { name, outcome: "skipped", why: e.message, paths: e.paths };
+    if (e instanceof ApiError && (e.code === "network" || e.code === "timeout" || e.status === 401 || e.status === 403)) throw e;
     if (e instanceof ApiError) return { name, outcome: "skipped", why: said(e) ?? e.message };
     throw e;
   }

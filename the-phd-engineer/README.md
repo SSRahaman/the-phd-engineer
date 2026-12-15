@@ -104,6 +104,8 @@ phd skills status               # behind? changed by you? missing files? what th
 phd skills remove <name>
 phd skills auto off             # this machine updates nothing by itself (on again: phd skills auto on)
 phd skills push ./my-skill      # send a skill folder to the library, any size (--check: only show what would go)
+phd skills fetch <name>         # a lite install: which large files are still in the cloud
+phd skills fetch <name> data/table.bin   # bring one of them here — it then stays across updates
 ```
 
 - **Installed skills keep themselves current.** When a Claude Code session starts in a linked
@@ -132,6 +134,10 @@ phd skills push ./my-skill      # send a skill folder to the library, any size (
 - **`--lite`** leaves files over 256 KB in the cloud (Claude reads those through the dashboard's
   `phd_read_skill_file` tool); `--full` fetches everything. Without either, a skill up to 50 MB is
   installed in full, and an update keeps the choice the install made.
+  `phd skills fetch <name> <path>` brings one of those files here (with no path it lists them).
+  A fetched file is yours to rely on: an update keeps it on this machine and current, and it goes
+  only when a new version no longer has it. Files are added only to a copy that is the published
+  version — when the library has moved on, the command says "update first".
 - **The dashboard is not trusted with your disk.** Every path it sends is checked by this
   package's own rules (no `..`, no absolute path, no Windows device name, no hidden character, no
   `.git` / `.env`), the file list's digest is recomputed here, and nothing is written or deleted
@@ -162,8 +168,7 @@ at 32 MB, a push takes 512 MB a file.
   the headers the dashboard named for it, never the bearer; an address that is not `https` (or
   `http` when the dashboard itself is a local `http` one) is not used at all.
 
-Not built yet: `phd skills fetch` (one file a lite install left out). Files are written without
-the executable bit — run a skill's script through
+Files are written without the executable bit — run a skill's script through
 its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
 
 ## What each hook does

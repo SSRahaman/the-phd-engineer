@@ -8,7 +8,7 @@ Thin: parse flags, call the lib modules, print. No protocol logic lives here.
 | `link.mjs` | `phd link` |
 | `push.mjs` | `phd index`, `phd git`, `phd sync` |
 | `pull.mjs` | `phd pull` (alias `phd resume`) |
-| `skills.mjs` | `phd skills` (`list`, `install`, `update [--check]`, `remove`, `status`, `auto [on\|off]`, `push <folder> [--name] [--note] [--check]`; `--project`, `--lite` / `--full`, `--force`). `remove` remembers the name in the config (`skillsDeclined`) so the automatic install never brings it back; `install` forgets it. |
+| `skills.mjs` | `phd skills` (`list`, `install`, `update [--check]`, `remove`, `status`, `auto [on\|off]`, `push <folder> [--name] [--note] [--check]`, `fetch <name> [<path>…]`; `--project`, `--lite` / `--full`, `--force`). `remove` remembers the name in the config (`skillsDeclined`) so the automatic install never brings it back; `install` forgets it. |
 | `setup.mjs` | `phd setup` (`--remove`, `--stdio`, `--no-mcp`, `--no-skill`, `--no-design`, `--refresh-families`) |
 | `status.mjs` | `phd status`, `phd doctor` |
 | `context.mjs` | shared: signed-in client, the linked folder, a terminal question |

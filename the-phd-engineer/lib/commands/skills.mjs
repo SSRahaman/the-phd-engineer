@@ -8,6 +8,7 @@
  *   phd skills status                         what is behind, what you changed locally
  *   phd skills auto [on | off]                the update a Claude Code session start runs by itself
  *   phd skills push <folder>                  [--name n] [--note "…"] [--check]  send a skill folder to the library
+ *   phd skills fetch <name> [<path>…]         [--project] [--force]  a large file a lite install left in the cloud
  *
  * Thin: flags in, lib/skillsLibrary.mjs does the work, words out. Every name, label and
  * description printed here came from the dashboard and goes through `printable()`.
@@ -22,7 +23,7 @@ import { ApiError } from "../api.mjs";
 import { ago, b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { lockDir } from "../paths.mjs";
 import { detectRoot, knownLinks } from "../project.mjs";
-import { applySkill, everyInstall, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
+import { applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
 import { checkSkillName } from "../skillPaths.mjs";
 import { PushRefused, pushName, pushSkill, readFolder } from "../skillsPush.mjs";
 import { readState } from "../state.mjs";
@@ -32,7 +33,7 @@ import { signedIn, withDevice } from "./context.mjs";
 
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const SCOPE_WORD = { user: "for you", project: "in this project" };
-const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | auto [on|off] | push <folder>";
+const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | auto [on|off] | push <folder> | fetch <name> [<path>…]";
 
 /** The skills folders this command works in: `{ user, project }` (project: null when this folder has none). */
 async function rootsFor(ctx, { create = null } = {}) {
@@ -243,6 +244,43 @@ async function status(ctx) {
   tail();
 }
 
+/**
+ * `phd skills fetch <name> [<path>…]` — a lite install leaves large files in the cloud; this brings
+ * the named ones here and they STAY across updates. With no path: which files are in the cloud.
+ */
+async function fetchCmd(argv, ctx) {
+  const args = parseArgs(argv, { boolean: ["project", "force"] });
+  const [, name, ...paths] = args._;
+  if (!name) throw new Fail("name the skill", { fix: "phd skills fetch <name>            which of its files are in the cloud\n       phd skills fetch <name> <path>     bring one here" });
+  const c = checkSkillName(name);
+  if (!c.ok) throw new Fail(`${JSON.stringify(printable(name).slice(0, 80))} is not a skill name. ${c.message}`, { fix: "phd skills list" });
+  const { api } = signedIn(ctx);
+  const scope = args.project ? "project" : "user";
+  const roots = await rootsFor(ctx);
+  const r = roots[scope] ? await locked(ctx, () => { sweepStaging(roots[scope]); return fetchFiles({ api, root: roots[scope], name, paths, force: !!args.force }); }) : { name, outcome: "absent" };
+  const title = b(printable(name));
+  say("");
+  if (r.outcome === "absent") { say(`  ${dim("·")} ${title}  is not installed ${SCOPE_WORD[scope]}  ${dim(scope === "user" ? "(in this repository: add --project)" : "(for you: leave --project out)")}\n`); process.exitCode = 1; return; }
+  if (r.outcome === "gone") { say(`  ${warn("!")} ${title}  is not in the library any more ${dim("(your copy stays where it is)")}\n`); process.exitCode = 1; return; }
+  if (r.outcome === "skipped") { say(`  ${bad("✗")} ${title}  ${printable(r.why ?? "")}\n`); process.exitCode = 1; return; }
+  if (r.outcome === "listed") {
+    if (!r.cloud.length) return say(`  ${ok("✓")} ${title}  ${dim(printable(r.label))}  every file is on this machine\n`);
+    say(`  ${title}  ${dim(printable(r.label))}  ${plural(r.cloud.length, "file")} left in the cloud ${dim(`(${bytes(r.cloud.reduce((n, f) => n + f.size, 0))})`)}`);
+    for (const f of r.cloud.slice(0, 40)) say(`      ${printable(f.path)}  ${dim(bytes(f.size))}`);
+    if (r.cloud.length > 40) say(dim(`      and ${r.cloud.length - 40} more`));
+    return say(dim(`\n  bring one here: phd skills fetch ${printable(name)} <path>      all of them: phd skills install ${printable(name)} --full\n`));
+  }
+  let skipped = 0;
+  for (const f of r.files) {
+    if (f.outcome === "fetched") say(`  ${ok("✓")} ${title}  ${printable(f.path)}  ${dim(bytes(f.size))}`);
+    else if (f.outcome === "here") say(`  ${ok("✓")} ${title}  ${printable(f.path)}  ${dim("already here")}`);
+    else { skipped++; say(`  ${bad("✗")} ${title}  ${printable(f.path)}  ${printable(f.why ?? "")}`); }
+  }
+  if (r.files.some((f) => f.outcome !== "skipped")) say(dim("\n  It stays on this machine: an update keeps it current."));
+  say("");
+  if (skipped) process.exitCode = 1;
+}
+
 /** What a refused push says, with the paths it is about (at most 12 printed). */
 function refusal(e) {
   if (!(e instanceof PushRefused)) return e;
@@ -313,6 +351,7 @@ export async function skills(argv, ctx) {
     case "status": parseArgs(argv.slice(1), {}); return status(ctx);
     case "auto": return auto(argv, ctx);
     case "push": case "publish": return push(argv, ctx);
+    case "fetch": case "get": return fetchCmd(argv, ctx);
     default: throw new Fail(`unknown: phd skills ${printable(sub).slice(0, 40)}`, { fix: USAGE });
   }
 }

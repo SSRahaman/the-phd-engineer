@@ -351,7 +351,8 @@ phd skills status                      what is behind, what changed locally
 
 - Install target: `~/.claude/skills/<name>/`, or `<repo>/.claude/skills/<name>/` with `--project`.
 - Ownership marker: `.phd-skill.json` in the skill folder (`{ library, name, seq, label, digest,
-  lite, files: { path: sha256 } }`). **RULE:** a folder without the marker is the user's own and
+  lite, files: { path: sha256 }, kept?: [path] }` — `kept`: large files of a lite install the person
+  fetched by name, which an update keeps on the machine). **RULE:** a folder without the marker is the user's own and
   is never touched. A file the marker lists but whose bytes changed locally is the user's edit:
   the skill is skipped with the paths named, unless `--force`.
 - An update reads the manifest (`If-None-Match`), downloads only files whose SHA-256 differs,
@@ -407,7 +408,15 @@ entries of `missing` that are files of this push; a file larger than `partBytes`
 when one is given (never with the bearer, only `content-type` and `x-goog-*` headers, `https` unless the
 dashboard itself is `http`), else — and whenever that PUT fails — through the app in parts. `409 incomplete`
 is answered by sending the listed files once more and committing again; any other failure gives the session
-up with `DELETE`. Not built yet: `fetch`, `push --bundled`.
+up with `DELETE`.
+
+Built in the agent, `phd skills fetch <name> [<path>…] [--project] [--force]` (`fetchFiles` in
+`lib/skillsLibrary.mjs`): with no path it lists the files of the published version that the marker does not
+hold; with paths it downloads those into the staging folder, verifies size and SHA-256, moves them in and
+adds them to the marker's `files` and — on a lite install — to `kept`. `applySkill` treats a `kept` path as
+wanted even on a lite install, so an update keeps the file on the machine and current, and drops it from
+`kept` when the version no longer has it or it is no longer a large file. A file is added only to a copy
+whose digest is the published one (else: "update first"). Not built yet: `push --bundled`.
 
 ## 8. Screens (`/skills`, `/skills/[name]`)
 
