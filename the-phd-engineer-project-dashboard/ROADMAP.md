@@ -112,6 +112,10 @@ under **Built**.
   removes its records and frees its name. It then removes from the bucket the files no version
   uses any more, once they have gone unchanged for a day; it removes nothing when it cannot read
   every record first.
+  A skill's page shows its files as a folder tree with the chosen file's text beside it. A version
+  that is waiting is shown against the published one: every added, changed and removed file is
+  marked, and a changed file shows which lines changed. Characters a screen does not draw, or that
+  change the direction text is read in, are written out, so a reviewer reads what Claude would.
   Not built yet: a `.zip` over 32 MB in the browser (drop the unzipped folder instead).
   `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.

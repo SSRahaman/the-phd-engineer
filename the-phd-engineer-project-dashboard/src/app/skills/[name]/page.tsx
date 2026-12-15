@@ -6,9 +6,11 @@ import { Download } from "lucide-react";
 import { currentPrincipal } from "@/lib/auth/current";
 import { SKILL_FLAGS, SkillError } from "@/lib/skills/contract";
 import { viewerOf } from "@/lib/skills/http";
+import { skillDiff } from "@/lib/skills/read";
 import { skillDetail } from "@/lib/skills/service";
 import { humanBytes, plural } from "@/lib/fmt";
 import { AddSkill } from "@/components/skills/AddSkill";
+import { FileBrowser, type Compare } from "@/components/skills/FileBrowser";
 import { PublishButton, RejectButton, SkillSettings } from "@/components/skills/SkillActions";
 import { changesText, fileHref, needsReview, skillBadges, skillMdHtml, versionBadge } from "@/components/skills/skillView";
 import { Badge } from "@/components/ui/Badge";
@@ -36,7 +38,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   >>> A file is offered as a download and is never run by the page: the file route serves it as an
   attachment with `nosniff` and a sandbox policy (src/app/api/skills/[name]/file/route.ts).
 */
-const FILES_SHOWN = 200;
 
 export default async function SkillPage({ params, searchParams }: Params) {
   const { name } = await params;
@@ -55,6 +56,17 @@ export default async function SkillPage({ params, searchParams }: Params) {
   const zip = `/api/skills/${encodeURIComponent(skill.name)}/package.zip?seq=${shown.seq}`;
   const html = skillMdHtml(detail.skillMd);
   const blocking = (version?.flags ?? []).filter((f) => SKILL_FLAGS[f].blocks);
+  // A version that is not the published one is shown AGAINST the published one: what a reviewer
+  // needs is what would change for Claude and the devices. Same function as GET …/diff.
+  // >>> WHY a failed comparison does not fail the page: the files themselves can still be read,
+  // and the page says the comparison is missing instead of showing an unmarked tree as "no change".
+  const base = skill.published && skill.published.seq !== shown.seq ? skill.published : null;
+  const compare: Compare | null = base
+    ? await skillDiff(skill.name, base.seq, shown.seq, viewer).then(
+      (d) => ({ from: base.seq, fromLabel: base.label, changes: { added: d.added, changed: d.changed, removed: d.removed }, truncated: d.truncated }),
+      () => null,
+    )
+    : null;
 
   return (
     <div className="page">
@@ -127,17 +139,17 @@ export default async function SkillPage({ params, searchParams }: Params) {
         </dl>
       </section>
 
-      <section className="panel" aria-label="Files">
-        <div className="panel-header"><h2 className="section-title">Files</h2><span className="meta">{plural(files.length, "file")} in {shown.label}</span></div>
-        <ul className="list">
-          {files.slice(0, FILES_SHOWN).map((f) => (
-            <li key={f.path} className="row">
-              <span className="row-main"><a className="row-title row-link mono" href={fileHref(skill.name, f.path, shown.seq)}>{f.path}</a></span>
-              <span className="row-end">{humanBytes(f.size)}</span>
-            </li>
-          ))}
-        </ul>
-        {files.length > FILES_SHOWN && <p className="meta">The first {FILES_SHOWN} of {files.length} files are listed. The .zip holds all of them.</p>}
+      <section className="panel" id="files" aria-label="Files">
+        <div className="panel-header">
+          <h2 className="section-title">Files</h2>
+          <span className="meta">
+            {plural(files.length, "file")} in {shown.label}
+            {compare && `. Against ${compare.fromLabel}: ${changesText({ added: compare.changes.added.length, changed: compare.changes.changed.length, removed: compare.changes.removed.length })}`}
+          </span>
+        </div>
+        {base && !compare && <p className="notice">The comparison with {base.label} could not be made just now, so no file is marked as changed. Reload the page to try again.</p>}
+        <FileBrowser key={shown.seq} name={skill.name} seq={shown.seq} label={shown.label} compare={compare}
+          files={files.map((f) => ({ path: f.path, size: f.size }))} />
       </section>
 
       {viewer.canWrite && (

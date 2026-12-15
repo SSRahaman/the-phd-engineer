@@ -443,10 +443,16 @@ Built (`src/app/skills/`, `src/components/skills/`): the list with search, tag a
 filters, the banner with **Update all**, **Add skill** from a dropped or chosen folder (through
 the upload session of §3.1, with progress and a cancel) or from a `.zip` (one request), deleted
 skills with **Restore**; the detail page with the rendered `SKILL.md` (no front matter, no images — a
-waiting version must be safe to open), "Use it", files as downloads, versions with Publish /
-Reject / go back, devices, settings. `?v=<seq>` shows one version; a version with a blocking flag
-is published only from its own view, under "Look at this before publishing". Not built yet: the
-file tree with a text preview and the line-by-line diff.
+waiting version must be safe to open), "Use it", **Files** as a folder tree with the chosen file's text beside it (line numbers, read in
+parts; anything that is not text is a download), versions with Publish / Reject / go back, devices,
+settings. `?v=<seq>` shows one version; a version with a blocking flag
+is published only from its own view, under "Look at this before publishing". A version that is
+not the published one is shown against it: the tree marks added, changed and removed files and
+opens on the way to them, and a changed text file shows its **Changes** line by line
+(`lineDiff` in `src/components/skills/fileView.ts`). Characters a screen does not draw, or that
+change the direction text is read in, are written out (`<U+202E>`) in both views, so a reviewer
+reads what Claude would read. Limit: two versions of a file are compared only when each fits one
+answer of the text route (2,000 lines, 60,000 characters); a longer file is read, not compared.
 
 The folder upload in the browser (`src/lib/skills/clientUpload.ts`): the folder is checked first
 (`planFolder`: what is left out, the wrapper folder, `SKILL.md` and its reasons), each file is
