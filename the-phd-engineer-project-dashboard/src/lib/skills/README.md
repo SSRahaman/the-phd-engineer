@@ -29,10 +29,12 @@ Claude and the devices are only ever given the published version.
 | `content.ts` | Reads a `SKILL.md`: the front matter (`parseFrontMatter`), the rules of §4.2 with every reason at once (`checkSkillMd`), the review flags (`versionFlags`) and the credential check (`looksSecret` — answers yes or no, never the match). No `node:` import. | the service, later the browser |
 | `blobs.ts` | The bucket side: a file's bytes by SHA-256 (`hasBlob`, `readBlob` — the empty file is answered from memory, never stored) and a version's file list by digest (`putManifest`, `loadManifest`, `manifestDigest`). | the service, uploads, reads |
 | `service.ts` | **The rules.** `finalizeVersion` is the one way a version comes to exist (SKILL.md check, review flags, quota, next sequence number, publish now or wait, prune). `publishVersion`, `rejectVersion`, `publishAll` (skips versions with a blocking flag), `patchSkill`, `deleteSkill`, `restoreSkill` are a person's decisions and refuse a token. `resolveVersion` is the gate every read goes through: a read-only caller only ever gets the published version. `listSkills`, `skillDetail`. | the routes, the MCP tools |
+| `uploads.ts` | The upload session (design §3.1): `startUpload` answers with only the files the bucket lacks, `putPart` takes a file or one 8 MB part of one, `commitUpload` copies each staged file to a key nothing else can write, hashes THAT copy, and only then files it under its hash. `cancelUpload`, `sweepUploads` (housekeeping). A session belongs to the caller that opened it. | the upload routes, housekeeping |
+| `ingest.ts` | The two small ways in: `importZip` (two passes — hash and check everything, then store what is missing, so a refused .zip leaves nothing behind) and `putText` (text files from Claude or the editor; `merge` starts from the newest version). | the import and text routes, the MCP tool |
 | `README.md` | this map | — |
 
-Still to come (design §10): `uploads.ts` (upload sessions), `read.ts` (file, text and search
-reads), `gc.ts` (the sweep of unused bytes). Add each to the table when it lands.
+Still to come (design §10): `read.ts` (file, text and search reads), `gc.ts` (the sweep of
+unused bytes). Add each to the table when it lands.
 
 ## The shared test vectors
 

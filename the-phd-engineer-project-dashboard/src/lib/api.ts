@@ -150,6 +150,29 @@ export async function readText(req: Request, max = bodyLimit(req)): Promise<stri
   }
 }
 
+/**
+ * The request body as bytes, reading at most `max` of them. The same lock as `readText`, for a
+ * route whose body is a file (or one part of one): it counts what is READ, so a chunked request
+ * cannot pass a limit that a Content-Length check would have enforced.
+ */
+export async function readBytes(req: Request, max = bodyLimit(req)): Promise<Buffer> {
+  if (Number(req.headers.get("content-length") || 0) > max) throw tooLargeBody(max);
+  if (!req.body) return Buffer.alloc(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks, n);
+    n += value.byteLength;
+    if (n > max) {
+      void reader.cancel().catch(() => {});
+      throw tooLargeBody(max);
+    }
+    chunks.push(value);
+  }
+}
+
 function tooLargeBody(max: number): BodyError {
   return new BodyError(413, `body too large — the request was not saved (limit ${sizeLabel(max)})`);
 }

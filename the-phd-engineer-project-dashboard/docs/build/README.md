@@ -3,7 +3,7 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-**Last updated: 2026-12-15, 21:20 UTC.** The owner chose to keep building while the weekly usage
+**Last updated: 2026-12-15, 21:45 UTC.** The owner chose to keep building while the weekly usage
 limit is nearly spent, so the session may stop at any point. Work now lands in small pushes, and this
 file changes in the same push. Nothing described as "on main" below is anywhere else.
 
@@ -30,7 +30,8 @@ Answers the owner has given:
 | `5f6d199` | This folder and the root `CLAUDE.md`. Documentation only. |
 | `1e77c1b` | Skills library, first half of group S1: the object store can now handle files it never holds whole. Eight new methods on `ObjectStore` (`stat`, `getRange`, `openRead`, `putStream`, `copy`, `compose`, `signedPutUrl`, `signedGetUrl`) in both adapters, the three `skills/…` prefixes in `bucketLayout.ts`, the signed-URL prefix guard in `objectKey.ts`, and 31 more tests in `test/objects.test.ts`. |
 | `590f566` | Skills library: the rest of S1 (the four collections in `collections.ts`, `config.skills` from `PHD_SKILLS_MAX_MB` / `PHD_SKILLS_QUOTA_MB`, the TTL entry in `deploy/firestore.indexes.json`) and the first two files of S2: `src/lib/skills/zip.ts` + `zipNode.ts` (a .zip reader and writer with no dependency) and `content.ts` (the SKILL.md rules, review flags, credential check). 16 tests in `test/skillsZip.test.ts` and `test/skillsContent.test.ts`. The .zip code was also checked by hand against Python's `zipfile` and `unzip -t`, in both directions. |
-| this commit | Skills library, S2: `src/lib/skills/blobs.ts` (bytes by SHA-256, file lists by digest) and `service.ts` (the rules: one way a version comes to exist, only a person publishes, a read-only caller sees only published versions, "update all" skips versions that need a look, soft delete and restore, pruning past 50, the quota), the `skills` live area in `live.ts`, and 12 tests in `test/skillsService.test.ts`. |
+| `dbb6268` | Skills library, S2: `src/lib/skills/blobs.ts` (bytes by SHA-256, file lists by digest) and `service.ts` (the rules: one way a version comes to exist, only a person publishes, a read-only caller sees only published versions, "update all" skips versions that need a look, soft delete and restore, pruning past 50, the quota), the `skills` live area in `live.ts`, and 12 tests in `test/skillsService.test.ts`. |
+| this commit | Skills library, S2: `uploads.ts` (upload sessions: start, parts, commit with the server's own size and SHA-256 check, cancel, expiry, ten per caller) and `ingest.ts` (a .zip in one request; text files with merge or replace), `readBytes` in `src/lib/api.ts`, and 7 tests in `test/skillsUploads.test.ts`. No route calls them yet. |
 
 Checks at `c94b6b3` (before any change): dashboard `npm test` 436 tests — 410 pass, 0 fail, 26 skipped
 (they need emulators); agent `npm test` 170 pass; `npx tsc --noEmit` clean; `npx eslint` 0 errors,
@@ -47,6 +48,8 @@ errors, 14 warnings.
 Run `test/objects.test.ts` against fake-gcs-server, and try a signed upload against a real bucket,
 before trusting the cloud path.
 Checks at the service commit: 526 tests — 480 pass, 0 fail, 46 skipped; `tsc` clean; `eslint` 0 errors,
+14 warnings.
+Checks at the uploads commit: 533 tests — 487 pass, 0 fail, 46 skipped; `tsc` clean; `eslint` 0 errors,
 14 warnings.
 
 ## What was in progress, and what was lost
@@ -69,7 +72,7 @@ Roadmap "In progress" (each has a reviewed design in `docs/designs/`, with a bui
 | Work | Design | Brief ready | State |
 |---|---|---|---|
 | Skills library: store seam (S1) | `skills-library.md` §2 | `briefs/skills-backend.md` | **built** (Cloud Storage half not run — see the checks above) |
-| Skills library: backend and routes (S2) | `skills-library.md` §3–§6, §9 | `briefs/skills-backend.md` | `zip.ts`, `zipNode.ts`, `content.ts`, `blobs.ts`, `service.ts` **built** (the `skills` live area too). Still to do, in this order: `uploads.ts` (sessions, parts, commit), `read.ts` (manifest, file, text, search, diff, package), the routes under `src/app/api/skills/**`, the `skills` live area, the two upload paths in `policy.ts` + `bodyGuard.cjs`, `gc.ts` + the housekeeping call, `POST /api/skills/sync` |
+| Skills library: backend and routes (S2) | `skills-library.md` §3–§6, §9 | `briefs/skills-backend.md` | `zip.ts`, `zipNode.ts`, `content.ts`, `blobs.ts`, `service.ts`, `uploads.ts`, `ingest.ts` **built** (the `skills` live area too). Still to do, in this order: `read.ts` (manifest, file, text, search, diff, package), the routes under `src/app/api/skills/**`, the `skills` live area, the two upload paths in `policy.ts` + `bodyGuard.cjs`, `gc.ts` + the housekeeping call, `POST /api/skills/sync` |
 | Skills library: MCP tools and brief block (S3) | `skills-library.md` §5.2 | `briefs/skills-backend.md` | not started |
 | Skills library: `phd skills` on a computer (S4) | `skills-library.md` §7 | `briefs/skills-agent.md` | not started |
 | Skills library: screens (S5), deploy and words (S6) | `skills-library.md` §8, §10 | no | after S2 |

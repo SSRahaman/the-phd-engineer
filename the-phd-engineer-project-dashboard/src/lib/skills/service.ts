@@ -42,7 +42,7 @@ type StoredVersion = SkillVersionDoc & { title?: string };
 const nowIso = () => new Date().toISOString();
 const isDeleted = (s: StoredSkill | null): boolean => Boolean(s?.deletedAt);
 
-function requireName(name: unknown): string {
+export function requireName(name: unknown): string {
   const check = checkSkillName(name);
   if (!check.ok) throw skillError(check.code, check.message);
   return check.name;
@@ -122,6 +122,38 @@ async function secretPaths(files: readonly SkillFile[], base: { files: readonly 
   return out;
 }
 
+/**
+ * May a version of this size be added under this name? Asked BEFORE any byte is uploaded (an
+ * upload session, a .zip, text) and again when the version is stored.
+ * >>> RULE: a deleted skill's name is not free. Its rows and files are kept for 30 days so it can
+ * be restored; a new skill under the same name would be mixed into that history.
+ */
+export async function checkRoom(name: string, bytes: number): Promise<void> {
+  const all = await (await getDocStore()).query<StoredSkill>(SKILLS, { limit: 2000 });
+  if (isDeleted(all.find((s) => s.name === name) ?? null)) {
+    throw skillError("conflict", "A skill with this name was deleted. Restore it first, or choose another name.");
+  }
+  // The library's total size: every other skill's shown version, plus this one.
+  const others = all.filter((s) => s.name !== name && !isDeleted(s)).reduce((n, s) => n + (s.bytes || 0), 0);
+  if (others + bytes > loadConfig().skills.quotaBytes) throw skillError("quota");
+}
+
+/** The skill's summary when its newest version already has this digest — an upload that would change nothing. */
+export async function unchangedSkill(name: string, digest: string): Promise<SkillSummary | null> {
+  const skill = await skillRow(name);
+  if (!skill || isDeleted(skill)) return null;
+  const newest = (await versionRows(name)).at(-1);
+  return newest && newest.digest === digest ? summaryOf(skill, true) : null;
+}
+
+/** The files of the newest version (waiting or published) — what a text change starts from. */
+export async function newestFiles(name: string): Promise<SkillFile[] | null> {
+  const skill = await skillRow(name);
+  if (!skill || isDeleted(skill)) return null;
+  const newest = (await versionRows(name)).at(-1);
+  return newest ? (await loadManifest(newest.digest)).files : null;
+}
+
 export interface FinalizeInput {
   name: string;
   /** A checked, sorted file list (`checkManifestFiles`) whose blobs are ALL in `skills/blobs/`. */
@@ -163,10 +195,7 @@ export async function finalizeVersion(input: FinalizeInput): Promise<SkillCommit
     return { skill: summaryOf(existing, true), version: newest, published: newest.state === "published", flags: newest.flags, unchanged: true, ...(input.skipped?.length ? { skipped: input.skipped } : {}) };
   }
 
-  // The library's total size: every other skill's shown version, plus this one.
-  const all = await docs.query<StoredSkill>(SKILLS, { limit: 2000 });
-  const others = all.filter((s) => s.name !== name && !isDeleted(s)).reduce((n, s) => n + (s.bytes || 0), 0);
-  if (others + bytes > loadConfig().skills.quotaBytes) throw skillError("quota");
+  await checkRoom(name, bytes);
 
   const published = rows.findLast((r) => r.state === "published") ?? null;
   const publishedFiles = published ? (await loadManifest(published.digest)).files : [];
