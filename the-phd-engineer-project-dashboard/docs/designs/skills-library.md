@@ -300,7 +300,9 @@ Bounds: a read returns at most 2,000 lines or 60,000 characters; a search scans 
 ```
 POST /api/skills/{name}/publish   { seq }     person only. Also how an older version is restored
 POST /api/skills/{name}/reject    { seq }     person only
-POST /api/skills/publish-all                  person only → { published: [{ name, seq }] }   ("Update all")
+POST /api/skills/publish-all                  person only → { published: [{ name, seq, label }], needsReview: [{ name, seq, flags }] }   ("Update all")
+                                              a waiting version with a BLOCKING flag is not published here: it comes back in
+                                              needsReview and is published one by one, after a look
 PATCH /api/skills/{name}          { tags?, autoInstall? }   person only
 DELETE /api/skills/{name}                     person only: soft delete (`deletedAt`); gone from every list and tool
 POST /api/skills/{name}/restore               person only, within 30 days

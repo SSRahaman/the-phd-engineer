@@ -29,7 +29,7 @@ import { LIVE } from "./store/collections";
 
 export type LiveArea =
   | "projects" | "boards" | "cards" | "memory" | "roadmap" | "log" | "sop" | "notes" | "docs"
-  | "assets" | "drive" | "trash" | "claude" | "attachments" | "devices" | "access" | "git" | "index" | "settings";
+  | "assets" | "drive" | "trash" | "claude" | "attachments" | "devices" | "access" | "git" | "index" | "settings" | "skills";
 
 export interface LiveEvent {
   id: string;

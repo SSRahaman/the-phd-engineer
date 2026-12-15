@@ -27,12 +27,12 @@ Claude and the devices are only ever given the published version.
 | `zip.ts` | A .zip reader and writer with no dependency. The reader trusts only the central directory and refuses everything a skill does not need: a password, ZIP64, a symbolic link, an absolute or `..` path, a name listed twice, two files that share data, a checksum or size that does not match. No `node:` import (the inflate function is passed in). | the import route, the package download, later the browser |
 | `zipNode.ts` | The two `node:zlib` functions `zip.ts` is given on the server (inflate capped at the declared size). | server code that reads or writes a .zip |
 | `content.ts` | Reads a `SKILL.md`: the front matter (`parseFrontMatter`), the rules of §4.2 with every reason at once (`checkSkillMd`), the review flags (`versionFlags`) and the credential check (`looksSecret` — answers yes or no, never the match). No `node:` import. | the service, later the browser |
+| `blobs.ts` | The bucket side: a file's bytes by SHA-256 (`hasBlob`, `readBlob` — the empty file is answered from memory, never stored) and a version's file list by digest (`putManifest`, `loadManifest`, `manifestDigest`). | the service, uploads, reads |
+| `service.ts` | **The rules.** `finalizeVersion` is the one way a version comes to exist (SKILL.md check, review flags, quota, next sequence number, publish now or wait, prune). `publishVersion`, `rejectVersion`, `publishAll` (skips versions with a blocking flag), `patchSkill`, `deleteSkill`, `restoreSkill` are a person's decisions and refuse a token. `resolveVersion` is the gate every read goes through: a read-only caller only ever gets the published version. `listSkills`, `skillDetail`. | the routes, the MCP tools |
 | `README.md` | this map | — |
 
-The rest is built on top of the contract (design §10): `zip.ts` (a dependency-free `.zip` reader
-and writer), `content.ts` (front matter, `SKILL.md` rules, review flags), `service.ts` (finalize,
-publish, reject, delete), `uploads.ts` (upload sessions), `read.ts` (file, text and search reads),
-`gc.ts` (the sweep of unused bytes). Add each to the table when it lands.
+Still to come (design §10): `uploads.ts` (upload sessions), `read.ts` (file, text and search
+reads), `gc.ts` (the sweep of unused bytes). Add each to the table when it lands.
 
 ## The shared test vectors
 
