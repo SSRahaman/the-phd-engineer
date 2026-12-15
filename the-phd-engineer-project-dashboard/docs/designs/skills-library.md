@@ -526,6 +526,33 @@ backstop, enables `iamcredentials.googleapis.com`, lets the service account sign
 (`roles/iam.serviceAccountTokenCreator` on itself), and sets the bucket's CORS so a browser may
 PUT to a signed URL from the dashboard's own origin.
 
+**Built** (`deploy/deploy.sh`, `test/secDeployUploads.test.ts`), with four decisions the sentence
+above leaves open:
+
+- **Nothing here stops a deploy.** The app already falls back to parts through itself when it
+  cannot sign or the browser is refused, so the API, the grant and both bucket settings are each
+  a warning with the command to run later. The API is turned on in a call of its own for the
+  same reason.
+- **The grant is on the service account, to itself.** On the project the role would let the app
+  sign as, and get tokens for, every service account there.
+- **CORS is merged, lifecycle is not.** Both `--cors-file` and `--lifecycle-file` replace the
+  whole setting. A CORS entry deletes nothing and has four plain fields, so the bucket's entries
+  are sent back unchanged in front of ours (`PUT`, the dashboard's https origin, the two headers
+  a signed upload carries, an hour's cache). A lifecycle rule deletes files: a bucket that
+  already has rules is left alone and the rule is printed for the owner to add, because one
+  field dropped on the way through an older gcloud would widen a rule. Ours is added only to a
+  bucket with no rules, where the file holds that one rule and nothing else.
+- **The address is settled first.** In the whole deploy and in `finish` the step runs after the
+  self-check, which may switch to the address Cloud Run reports; `./deploy/deploy.sh uploads`
+  runs it alone (after a custom domain is mapped, or after a warning). The script reads the
+  bucket again and says "set" only when the setting is there. With `PHD_GCS_PREFIX` on the
+  service the rule names the staging folder under it, and when the prefix cannot be read (it
+  comes from a secret) no rule is added, since a rule for the bucket's root would clear a
+  folder of whoever shares the bucket.
+
+Not run against Google Cloud: the flags, the two file formats and the role are from Google's
+documentation; the tests run against a stand-in `gcloud` that refuses a file of the wrong shape.
+
 ## 10. Build groups
 
 Each group owns its files. A group never edits another group's file; shared files are edited at

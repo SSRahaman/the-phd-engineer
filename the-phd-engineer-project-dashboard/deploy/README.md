@@ -187,7 +187,47 @@ Secret Manager until you delete it).
 ## Your own domain
 
 Map the domain to the service in the Cloud Run console, then run the deploy once more with
-`--url https://your.domain` so sign-in links and the scheduler use it.
+`--url https://your.domain` so sign-in links and the scheduler use it. The same run tells the
+bucket that pages on the new address may send it files (see the next section).
+
+## Big skill files
+
+A skill can hold files of hundreds of megabytes. Those do not pass through the app: the app signs
+an address for one file, of one exact size, good for half an hour, and the browser (or
+`phd skills push`) sends the file straight to the bucket. The deploy sets up what that needs:
+
+| What | Where | Why |
+|---|---|---|
+| the IAM Credentials API | the project | Cloud Run holds no key file, so the app signs through this API |
+| `roles/iam.serviceAccountTokenCreator` | on the app's service account, granted to that same account | lets the app sign as itself. It is never granted on the project, where it would reach every service account the project has |
+| a CORS entry: `PUT` from the dashboard's address, with the headers `Content-Type` and `x-goog-content-length-range` | the bucket | a browser sends a file to another site only when that site says pages on this address may |
+| a lifecycle rule: delete what is older than one day under `skills/staging/` | the bucket | clears upload parts nobody finished, on a day the app's own daily clean-up cannot run |
+
+- **None of them opens the bucket.** CORS tells a browser which pages may try. The bucket still
+  refuses every upload that does not come to an address the app signed, and it stays private.
+- **None of them is required.** Without any one of them, big files pass through the app in parts
+  of 8 MB: slower, and nothing else. So a refusal (an organization policy, a missing permission)
+  is a warning with the command to run later, and the deploy goes on.
+- **Your own bucket settings are kept.** CORS entries the bucket already has stay as they are, in
+  front of the new one. If the bucket already has lifecycle rules, the script changes none of
+  them — setting a lifecycle replaces every rule a bucket has, and rules that delete files are
+  not something to send back and forth — and prints the one rule for you to add.
+- **The clean-up rule covers one folder.** An upload lives for an hour at most, so a day-old
+  object in `skills/staging/` belongs to nobody. With `PHD_GCS_PREFIX` set on the service the
+  rule names the folder under that prefix. Google applies a new rule within about a day.
+- **The settings are read back.** The script says "set" only after reading the bucket again and
+  finding the setting in it.
+
+To set only these two bucket settings — after mapping a domain, or after a warning — and to see
+what the bucket holds:
+
+```bash
+./deploy/deploy.sh uploads --project YOUR_PROJECT --region YOUR_REGION [--url https://your.domain]
+gcloud storage buckets describe gs://YOUR_BUCKET --raw --format="json(cors,lifecycle)"
+```
+
+An entry for an address you no longer use is never removed by the script. It can stay: by itself
+it lets nobody send anything.
 
 ## Checking a deployment
 
@@ -249,6 +289,12 @@ from there; the commands above protect against losing the database or the bucket
 - **Not checked against Google Cloud itself:** that rules left from a deleted database apply to a
   new one with the same id (the script assumes they can), and the exact wording of every gcloud
   error it reads (taken from the gcloud source).
+- **The settings for big skill files have not been run against Google Cloud either.** The flags
+  (`--cors-file`, `--lifecycle-file`), the two file formats, the header rule for CORS and the role
+  that lets a service account sign as itself are taken from Google's documentation (December
+  2026), and the tests run the script against a stand-in `gcloud` that refuses a file of the wrong
+  shape. A first real deploy shows the result in the step "Big skill files: the bucket's
+  settings"; if an upload still passes through the app, the dashboard keeps working.
 - **Many large uploads at once can use more memory than one instance has** with the defaults
   (`1Gi`, 40 at a time; see [Memory and requests at a time](#memory-and-requests-at-a-time)). Only
   signed-in people can send large uploads, and Cloud Run replaces an instance that runs out of
@@ -256,7 +302,8 @@ from there; the commands above protect against losing the database or the bucket
 
 ## Removing it
 
-The script never deletes data, buckets or secrets. To remove a deployment, delete the Cloud Run service, the
+The script never deletes data, buckets or secrets (the one rule it gives the bucket clears
+unfinished upload parts, a day old, in `skills/staging/`). To remove a deployment, delete the Cloud Run service, the
 scheduler job, the bucket, the secrets and the service account in the console — or delete the
 project. Deleting the bucket or the database deletes your data.
 

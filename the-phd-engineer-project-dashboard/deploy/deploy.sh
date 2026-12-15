@@ -15,6 +15,8 @@
 #   7. a Cloud Scheduler job for the daily clean-up
 # Then it asks the running service to create its folders in the bucket and to prove it can
 # reach its database and its bucket, and prints the address and the setup code.
+# Last it gives the bucket two settings for big skill files: a browser on the dashboard's own
+# address may send a file straight to it, and upload parts nobody finished are cleared after a day.
 # Nothing else may reach what the app uses: the database is used, or created, only when no Firebase
 # security rules open it, and a bucket only when it is private and belongs to this project.
 #
@@ -24,6 +26,7 @@
 #     ./deploy/deploy.sh configure     # point an already-deployed service at what `provision` made
 #     ./deploy/deploy.sh finish        # 7 + the self-check
 #     ./deploy/deploy.sh status        # the self-check only
+#     ./deploy/deploy.sh uploads       # only the bucket's two settings for big skill files
 #
 # >>> WHY a shell script and not Terraform: the whole deployment is one service, one database and
 # one bucket. A person should be able to read every command that will run against their project
@@ -69,7 +72,7 @@ STEP="all"
 # never whether a check runs: an API that still answers "off" after the last wait stops the deploy.
 WAIT="${PHD_TEST_WAIT_SECONDS:-4}"; [[ "$WAIT" =~ ^[0-9]$ ]] || WAIT=4
 
-usage() { sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
+usage() { sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 
 Options:
   --project ID             Google Cloud project (default: the gcloud configuration's)
@@ -119,7 +122,7 @@ while [ $# -gt 0 ]; do
     --concurrency) CONCURRENCY="$2"; shift 2 ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    provision|release|configure|finish|status|all) STEP="$1"; shift ;;
+    provision|release|configure|finish|status|uploads|all) STEP="$1"; shift ;;
     *) echo "Unknown option: $1" >&2; echo "Try: $0 --help" >&2; exit 2 ;;
   esac
 done
@@ -153,12 +156,13 @@ create() {
 }
 
 # A freshly created service account or secret can take a few seconds to be visible to IAM.
+# (With the tests' PHD_TEST_WAIT_SECONDS=0 it tries as often and waits no time in between.)
 retry() {
   local n=0
   until "$@"; do
     n=$((n + 1))
     [ "$n" -ge 6 ] && return 1
-    sleep $((n * 3))
+    [ "$WAIT" = 0 ] || sleep $((n * 3))
   done
 }
 
@@ -333,6 +337,15 @@ enable_apis() {
     || die "Could not turn on the APIs the app uses (gcloud's reason is above). Billing must be enabled on '$PROJECT' (https://console.cloud.google.com/billing/linkedaccount?project=$PROJECT), and no organization policy may keep these APIs off."
   APIS_ENABLED=1
   ok "enabled"
+  # >>> WHY its own call, and only a warning: the app signs the addresses big skill files are sent
+  # to and fetched from through this API (Cloud Run holds no key file to sign with). Without it the
+  # app still works — files pass through it in parts — so a project that may not turn this API on
+  # must still deploy.
+  if "${G[@]}" services enable iamcredentials.googleapis.com >/dev/null 2>&1; then
+    ok "IAM Credentials API on (the app signs the address a big skill file is sent to or fetched from)"
+  else
+    warn "Could not turn on the IAM Credentials API. Everything works, but big skill files pass through the app in parts instead of going straight to the bucket. Turn it on later: gcloud services enable iamcredentials.googleapis.com --project $PROJECT"
+  fi
   if enable_rules_api; then
     ok "Firebase Rules API on (only read, to check the database's security rules)"
   else
@@ -707,7 +720,22 @@ provision_identity() {
   fi
   retry "${G[@]}" storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount:$SA" --role=roles/storage.objectAdmin >/dev/null \
     || die "Could not grant bucket access to $SA."
-  ok "can use Firestore database \"$DATABASE\" and the files in gs://$BUCKET, and (next step) read its own secrets — the script grants it nothing else"
+  # >>> WHY: a big skill file goes from the browser, or from `phd skills push`, straight to the
+  # bucket, to an address the app signed for that one file. Cloud Run holds no key file, so the
+  # app signs by asking IAM to sign AS its own service account, and IAM allows that only with
+  # this role.
+  # >>> RULE: granted ON the service account itself, TO itself — never on the project, where it
+  # would let the app sign as, and get tokens for, every service account the project has. On
+  # itself it adds nothing but signing: the app already acts as this account.
+  # >>> RESTRICTION: a refusal is a warning, not a stop. The app notices that it cannot sign and
+  # takes the files through itself in parts.
+  local signs=""
+  if retry "${G[@]}" iam service-accounts add-iam-policy-binding "$SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountTokenCreator >/dev/null 2>&1; then
+    signs="sign addresses for single files in it as itself, "
+  else
+    warn "Could not let $SA sign as itself. Everything works, but big skill files pass through the app in parts instead of going straight to the bucket. Grant it later: gcloud iam service-accounts add-iam-policy-binding $SA --member=serviceAccount:$SA --role=roles/iam.serviceAccountTokenCreator --project $PROJECT"
+  fi
+  ok "can use Firestore database \"$DATABASE\" and the files in gs://$BUCKET, ${signs}and (next step) read its own secrets — the script grants it nothing else"
 }
 
 # ── 5. secrets ───────────────────────────────────────────────────────────────────────────────
@@ -812,6 +840,156 @@ configure() {
 # ── 7. the daily clean-up + the self-check ───────────────────────────────────────────────────
 read_secret() { "${G[@]}" secrets versions access latest --secret="$1"; }
 
+# ── big skill files: the bucket's two settings (docs/designs/skills-library.md §9) ───────────────
+# The key prefix the running service keeps its files under (PHD_GCS_PREFIX). Empty: none, or no
+# service yet. "?": it is set in a way this script cannot read (from a secret).
+service_object_prefix() {
+  local json; json="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format=json 2>/dev/null || true)"
+  SERVICE_JSON="$json" FALLBACK="${PHD_GCS_PREFIX:-}" python3 - <<'PY'
+import json, os
+value = os.environ.get("FALLBACK", "")
+try:
+    for c in json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]["spec"].get("containers", []):
+        for e in c.get("env", []) or []:
+            if e.get("name") == "PHD_GCS_PREFIX":
+                value = str(e["value"]) if "value" in e else "?"
+except Exception:
+    pass
+print(value if value == "?" else value.strip("/"))
+PY
+}
+
+# <describe --raw JSON> <folder for the files> <staging prefix> → three lines:
+#   lifecycle add|have|theirs|unknown      cors add|have|skip <origin>      the clean-up rule as JSON
+# "add" also writes the file to give gcloud: lifecycle.json, cors.json.
+bucket_plan() {
+  BUCKET_JSON="$1" python3 - "$2" "$PUBLIC_URL" "$3" <<'PY'
+import json, os, sys
+from urllib.parse import urlsplit
+out, url, staging = sys.argv[1:4]
+try:
+    d = json.loads(os.environ["BUCKET_JSON"])
+    if not isinstance(d, dict):
+        raise ValueError("not an object")
+except ValueError:
+    sys.exit(2)
+
+# The clean-up rule. >>> RULE: the prefix is the staging folder and nothing wider. Uploads in
+# progress live there for an hour at most (SKILL_LIMITS.uploadMinutes), so a day-old object in it
+# belongs to nobody. Every other folder holds files people keep.
+ours = {"action": {"type": "Delete"}, "condition": {"age": 1, "matchesPrefix": [staging]}}
+rules = (d.get("lifecycle") or {}).get("rule") or []
+def clears_staging(r):
+    return isinstance(r, dict) and (r.get("action") or {}).get("type") == "Delete" and (r.get("condition") or {}).get("matchesPrefix") == [staging]
+if staging == "?":
+    life = "unknown"
+elif any(clears_staging(r) for r in rules):
+    life = "have"
+elif rules:
+    # >>> RESTRICTION: setting a lifecycle REPLACES every rule the bucket has. Rules that delete
+    # the owner's files are never sent back through this script: one field an older gcloud does
+    # not know, dropped on the way, would widen a rule and delete more than its owner meant.
+    life = "theirs"
+else:
+    life = "add"
+    with open(os.path.join(out, "lifecycle.json"), "w") as f:
+        json.dump({"rule": [ours]}, f)
+print("lifecycle", life)
+
+# The browser rule. >>> WHY these two headers: the browser sends exactly them with the file
+# (Content-Type, and the size the address was signed for), and Cloud Storage answers the
+# browser's question-before-sending only when every header it names is listed here.
+HEADERS = ["Content-Type", "x-goog-content-length-range"]
+parts = urlsplit(url)
+host = parts.netloc.rsplit("@", 1)[-1].lower()
+if host.endswith(":443"):
+    host = host[:-4]
+origin = "https://" + host if parts.scheme == "https" and host else ""
+cors = d.get("cors") or []
+low = lambda xs: [str(x).lower().rstrip("/") for x in (xs if isinstance(xs, list) else [])]
+def allows(e):
+    if not isinstance(e, dict):
+        return False
+    o, m, h = low(e.get("origin")), low(e.get("method")), low(e.get("responseHeader"))
+    return (origin in o or "*" in o) and ("put" in m or "*" in m) and all(x.lower() in h for x in HEADERS)
+if not origin:
+    c = "skip"
+elif any(allows(e) for e in cors):
+    c = "have"
+else:
+    c = "add"
+    # Unlike lifecycle rules, an entry here deletes nothing and has four plain fields, so the
+    # bucket's own entries are sent back as they are, in front of the new one.
+    with open(os.path.join(out, "cors.json"), "w") as f:
+        json.dump(list(cors) + [{"origin": [origin], "method": ["PUT"], "responseHeader": HEADERS, "maxAgeSeconds": 3600}], f)
+print("cors", c, origin or "-")
+print(json.dumps({"rule": [ours]}))
+PY
+}
+
+# >>> WHY: a skill can hold files of hundreds of megabytes. The app signs an address for one file
+# and the browser sends the file straight to the bucket — but a browser only does that when the
+# bucket says pages on the dashboard's address may (CORS). And an upload someone walks away from
+# leaves its parts in skills/staging/; the app clears them once a day, and the bucket's own rule
+# clears them on a day the app cannot.
+# >>> RULE: neither setting opens the bucket. CORS tells a browser which pages may TRY; the bucket
+# still refuses every upload that does not come to an address the app signed, for that one file
+# and that exact size. The bucket stays private (step 3 checked it, and so does this step).
+# >>> RESTRICTION: nothing here stops a deploy. Without these settings files pass through the app
+# in parts, which is slower and nothing else.
+bucket_upload_settings() {
+  say "Big skill files: the bucket's settings"
+  guard_bucket
+  local still="Everything works without it: big skill files pass through the app in parts."
+  local json dir plan prefix staging life cors origin rule life2 cors2 rest did_life="" did_cors=""
+  json="$("${G[@]}" storage buckets describe "gs://$BUCKET" --raw --format=json 2>/dev/null)" \
+    || { warn "Could not read the settings of gs://$BUCKET, so they were left as they are. $still"; return 0; }
+  prefix="$(service_object_prefix)"
+  if [ "$prefix" = "?" ]; then staging="?"; else staging="${prefix:+$prefix/}skills/staging/"; fi
+  dir="$(mktemp -d)"
+  if ! plan="$(bucket_plan "$json" "$dir" "$staging")"; then
+    rm -rf "$dir"; warn "Could not understand the settings of gs://$BUCKET, so they were left as they are. $still"; return 0
+  fi
+  { read -r _ life; read -r _ cors origin; read -r rule; } <<<"$plan"
+
+  if [ "$life" = add ] && "${G[@]}" storage buckets update "gs://$BUCKET" --lifecycle-file="$dir/lifecycle.json" >/dev/null 2>&1; then did_life=1; fi
+  if [ "$cors" = add ] && "${G[@]}" storage buckets update "gs://$BUCKET" --cors-file="$dir/cors.json" >/dev/null 2>&1; then did_cors=1; fi
+  # >>> RULE: "set" is only said after reading the bucket again and finding the setting in it.
+  if [ -n "$did_life$did_cors" ]; then
+    json="$("${G[@]}" storage buckets describe "gs://$BUCKET" --raw --format=json 2>/dev/null || true)"
+    life2=""; cors2=""
+    if plan="$(bucket_plan "$json" "$dir" "$staging" 2>/dev/null)"; then { read -r _ life2; read -r _ cors2 rest; } <<<"$plan"; fi
+    [ "$life2" = have ] || did_life=""
+    [ "$cors2" = have ] || did_cors=""
+  fi
+  rm -rf "$dir"
+
+  case "$life" in
+    have)    ok "unfinished uploads: the bucket already clears $staging" ;;
+    add)
+      if [ -n "$did_life" ]; then
+        ok "unfinished uploads: the bucket clears what is older than a day under $staging (no other folder is touched)"
+      else
+        warn "Could not add the clean-up rule to gs://$BUCKET. Nothing is lost: the app clears unfinished uploads itself once a day. To add it yourself, save the line below as rule.json and run: gcloud storage buckets update gs://$BUCKET --lifecycle-file=rule.json --project $PROJECT"
+        printf '      %s\n' "$rule" >&2
+      fi ;;
+    theirs)
+      note "gs://$BUCKET has lifecycle rules of its own. Setting one replaces them all, so the script changed none. The app clears unfinished uploads itself once a day; to have the bucket do it too, add this rule to yours (Cloud Console → the bucket → Lifecycle):"
+      printf '      %s\n' "$rule" ;;
+    *)       note "the service keeps its files under a prefix this script cannot read, so no clean-up rule was added. The app clears unfinished uploads itself once a day." ;;
+  esac
+  case "$cors" in
+    have)    ok "uploads from the browser: the bucket already takes them from $origin" ;;
+    add)
+      if [ -n "$did_cors" ]; then
+        ok "uploads from the browser: a page on $origin may send a file straight to the bucket, to an address the app signed for it (the bucket stays private)"
+      else
+        warn "Could not let browsers on $origin send files straight to gs://$BUCKET. $still Run this step again later: ./deploy/deploy.sh uploads --project $PROJECT --region $REGION"
+      fi ;;
+    *)       note "$PUBLIC_URL is not an https address, so browsers send files through the app" ;;
+  esac
+}
+
 wait_until_up() {
   local i
   for i in $(seq 1 30); do
@@ -894,10 +1072,13 @@ EOF
 # ── go ───────────────────────────────────────────────────────────────────────────────────────
 resolve_settings
 case "$STEP" in
-  all)       confirm; enable_apis; provision_firestore; provision_bucket; provision_identity; provision_secrets; release; schedule_cleanup; self_check; summary ;;
+  all)       confirm; enable_apis; provision_firestore; provision_bucket; provision_identity; provision_secrets; release; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
   provision) enable_apis; provision_firestore; provision_bucket; provision_identity; provision_secrets ;;
   release)   release ;;
   configure) configure ;;
-  finish)    configure; schedule_cleanup; self_check; summary ;;
+  finish)    configure; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
   status)    self_check ;;
+  # >>> WHY after the self-check in "all" and "finish": the check settles the address people use
+  # (wait_until_up), and that address is the one the bucket is told about.
+  uploads)   bucket_upload_settings ;;
 esac

@@ -62,6 +62,7 @@ if (has("services enable")) {
     state.rulesApiOff = false;
   }
   if (rest.includes("firestore.googleapis.com")) state.firestoreApiOff = false;
+  if (rest.includes("iamcredentials.googleapis.com") && state.credsApiEnableFails) fail("(gcloud.services.enable) FAILED_PRECONDITION: Constraint constraints/gcp.restrictServiceUsage violated for projects/" + state.projectNumber + " attempting to enable service iamcredentials.googleapis.com.");
   save(); out("");
 }
 if (has("storage buckets describe")) { if (!state.bucket) fail("gs://x not found: 404"); out(rest.includes("--raw") ? JSON.stringify(state.bucket) : "name: x\\n"); }
@@ -71,6 +72,30 @@ if (has("secrets describe")) { state.secrets.includes(rest[2]) ? out("name: " + 
 if (has("secrets versions access")) out("stub-secret-value");
 if (has("secrets create")) { fs.readFileSync(0); state.secrets.push(rest[2]); save(); out(""); }
 if (has("run services describe")) { state.service ? out(JSON.stringify(state.service)) : fail("Cannot find service"); }
+if (has("iam service-accounts add-iam-policy-binding")) {
+  if (state.selfGrantFails) fail("(gcloud.iam.service-accounts.add-iam-policy-binding) PERMISSION_DENIED: Permission 'iam.serviceAccounts.setIamPolicy' denied on resource (or it may not exist).");
+  out("");
+}
+// Like gcloud, a settings file of the wrong shape is refused: a lifecycle file is {"rule": [...]},
+// a CORS file is a list of entries made of four known fields. What is accepted becomes the
+// bucket's setting — all of it, replacing what was there (bucketForgets: accepted, then not kept).
+if (has("storage buckets update")) {
+  if (state.bucketUpdateFails) fail("(gcloud.storage.buckets.update) HTTPError 403: the caller does not have storage.buckets.update access to the Google Cloud Storage bucket.");
+  if (!state.bucket) fail("gs://x not found: 404");
+  const read = (n) => { const f = flag(n); return f === undefined ? undefined : JSON.parse(fs.readFileSync(f, "utf8")); };
+  const life = read("lifecycle-file"), cors = read("cors-file");
+  if (life === undefined && cors === undefined) fail("the stub gcloud does not know: " + cmd);
+  if (life !== undefined) {
+    if (!life || Array.isArray(life) || !Array.isArray(life.rule) || Object.keys(life).length !== 1) fail("(gcloud.storage.buckets.update) Found invalid JSON/YAML for the lifecycle rule");
+    if (!state.bucketForgets) state.bucket.lifecycle = { rule: life.rule };
+  }
+  if (cors !== undefined) {
+    const known = ["origin", "method", "responseHeader", "maxAgeSeconds"];
+    if (!Array.isArray(cors) || cors.some((e) => !e || typeof e !== "object" || Object.keys(e).some((k) => !known.includes(k)))) fail("(gcloud.storage.buckets.update) Found invalid JSON/YAML for the CORS configuration");
+    if (!state.bucketForgets) state.bucket.cors = cors;
+  }
+  save(); out("");
+}
 const fine = ["firestore indexes", "firestore fields", "storage buckets add-iam-policy-binding", "iam service-accounts describe",
   "iam service-accounts create", "projects add-iam-policy-binding", "secrets add-iam-policy-binding", "run deploy", "run services update"];
 if (fine.some(has)) out("");
@@ -151,6 +176,13 @@ export type State = {
   rulesApiEnableFails?: boolean;
   // Written by the stub when the run creates a database.
   rulesLookupsBeforeCreate?: number;
+  // Big skill files: the project may not turn on the IAM Credentials API; the service account may
+  // not be given the right to sign as itself; the bucket's settings may not be changed; the bucket
+  // accepts a setting and does not keep it.
+  credsApiEnableFails?: boolean;
+  selfGrantFails?: boolean;
+  bucketUpdateFails?: boolean;
+  bucketForgets?: boolean;
 };
 export type Run = { project: string; code: number; out: string; err: string; calls: string[][]; curl: string; seen: Seen[]; state: State };
 

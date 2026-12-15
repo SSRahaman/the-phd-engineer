@@ -175,7 +175,7 @@ test("Firestore access is granted on the one database, and an earlier project-wi
   assert.ok(removes[0].includes("--condition=None") && removes[0].includes("--role=roles/datastore.user"));
   assert.ok(r.calls.indexOf(grants[0]) < r.calls.indexOf(removes[0]), "the narrow grant comes first, so the service never loses access");
   assert.match(r.out, /removed the earlier project-wide Firestore grant/);
-  assert.match(r.out, /can use Firestore database "\(default\)" and the files in gs:\/\/acme-\d+-phd-files, and \(next step\) read its own secrets — the script grants it nothing else/);
+  assert.match(r.out, /can use Firestore database "\(default\)" and the files in gs:\/\/acme-\d+-phd-files, sign addresses for single files in it as itself, and \(next step\) read its own secrets — the script grants it nothing else/);
   assert.doesNotMatch(r.out, /can use Firestore and gs:\/\/\S+ — nothing else/);
 
   // Nothing to take away: no warning, same narrow grant. A (default) database in Datastore mode

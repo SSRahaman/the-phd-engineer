@@ -116,6 +116,11 @@ under **Built**.
   that is waiting is shown against the published one: every added, changed and removed file is
   marked, and a changed file shows which lines changed. Characters a screen does not draw, or that
   change the direction text is read in, are written out, so a reviewer reads what Claude would.
+  The deploy script sets the bucket up for big files: the app may sign upload addresses as its
+  own service account (and no other), browsers on the dashboard's address may send a file
+  straight to the bucket, and the bucket clears upload parts nobody finished after a day. Each is
+  a warning when a project refuses it — files then pass through the app — and bucket settings
+  the owner made are kept. `./deploy/deploy.sh uploads` sets the two bucket settings alone.
   Not built yet: a `.zip` over 32 MB in the browser (drop the unzipped folder instead).
   `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.
