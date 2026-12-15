@@ -31,10 +31,10 @@ Claude and the devices are only ever given the published version.
 | `service.ts` | **The rules.** `finalizeVersion` is the one way a version comes to exist (SKILL.md check, review flags, quota, next sequence number, publish now or wait, prune). `publishVersion`, `rejectVersion`, `publishAll` (skips versions with a blocking flag), `patchSkill`, `deleteSkill`, `restoreSkill` are a person's decisions and refuse a token. `resolveVersion` is the gate every read goes through: a read-only caller only ever gets the published version. `listSkills`, `skillDetail`. | the routes, the MCP tools |
 | `uploads.ts` | The upload session (design §3.1): `startUpload` answers with only the files the bucket lacks, `putPart` takes a file or one 8 MB part of one, `commitUpload` copies each staged file to a key nothing else can write, hashes THAT copy, and only then files it under its hash. `cancelUpload`, `sweepUploads` (housekeeping). A session belongs to the caller that opened it. | the upload routes, housekeeping |
 | `ingest.ts` | The two small ways in: `importZip` (two passes — hash and check everything, then store what is missing, so a refused .zip leaves nothing behind) and `putText` (text files from Claude or the editor; `merge` starts from the newest version). | the import and text routes, the MCP tool |
+| `read.ts` | Reading (design §5), every function through `resolveVersion`: `skillManifest`, `findFile` + `parseRange` (for the bytes route), `readSkillText` (by line, at most 2,000 lines / 60,000 characters, continued by byte offset), `searchSkill` (plain text, 50 hits, 20 MB scanned), `skillDiff` (paths only), `skillPackage` (the .zip for claude.ai's "Upload skill"). | the read routes, the MCP tools |
 | `README.md` | this map | — |
 
-Still to come (design §10): `read.ts` (file, text and search reads), `gc.ts` (the sweep of
-unused bytes). Add each to the table when it lands.
+Still to come (design §10): `gc.ts` (the sweep of unused bytes). Add it to the table when it lands.
 
 ## The shared test vectors
 
