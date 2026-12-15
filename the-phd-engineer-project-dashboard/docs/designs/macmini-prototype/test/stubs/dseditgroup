@@ -1,0 +1,6 @@
+#!/bin/bash
+# dseditgroup -o checkmember -m USER admin → only the harness's admin is an admin
+. "$(dirname "$0")/_log.sh"
+user=""; while [ $# -gt 0 ]; do [ "$1" = -m ] && user="$2"; shift; done
+[ "$user" = "${PHD_TEST_ADMIN:-root}" ] && { echo "yes $user is a member of admin"; exit 0; }
+echo "no $user is NOT a member of admin"; exit 1

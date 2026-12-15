@@ -1,0 +1,35 @@
+# /opt/phd/etc/Caddyfile — written by deploy/macmini/setup.sh (the --proxy caddy alternative).
+# Caddy listens on 80 and 443 on every interface, gets and renews the certificate for @@PHD_DOMAIN@@
+# itself (the router must forward TCP 80 and 443 to this Mac), and passes requests to the app on loopback.
+{
+	# >>> No admin API: on by default at localhost:2019 with no authentication, so any local process
+	# could reconfigure the proxy. Changes are made by rewriting this file and restarting the job.
+	admin off
+	@@ACME_EMAIL_LINE@@
+	log {
+		output file @@PHD_HOME@@/logs/caddy/caddy.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}
+
+@@PHD_DOMAIN@@ {
+	reverse_proxy 127.0.0.1:@@PORT@@ {
+		# >>> The visitor's address, SET (not appended) by Caddy from the TCP connection. The app reads it
+		# because PHD_CLIENT_IP_HEADER=x-real-ip, and only from a loopback peer (src/lib/auth/http.ts).
+		header_up X-Real-IP {remote_host}
+		transport http {
+			# shorter than the app's KEEP_ALIVE_TIMEOUT (100 s): Caddy drops an idle connection first
+			keepalive 90s
+		}
+	}
+	request_body {
+		# A little above the app's own 32 MB upload limit; the app answers anything larger with a 413.
+		max_size 34MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

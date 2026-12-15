@@ -1,0 +1,13 @@
+#!/bin/bash
+. "$(dirname "$0")/_log.sh"
+F="$S/firewall"; mkdir -p "$F"
+case "$1" in
+  --getglobalstate) [ -f "$F/on" ] && echo "Firewall is enabled. (State = 1)" || echo "Firewall is disabled. (State = 0)" ;;
+  --setglobalstate) : > "$F/on" ;;
+  --getstealthmode) [ -f "$F/stealth" ] && echo "Firewall stealth mode is on" || echo "Firewall stealth mode is off" ;;
+  --setstealthmode) : > "$F/stealth" ;;
+  --listapps) cat "$F/apps" 2>/dev/null || true ;;
+  --add) echo "$2" >> "$F/apps" ;;
+  --unblockapp) : ;;
+  --remove) grep -vxF "$2" "$F/apps" > "$F/apps.n" 2>/dev/null; mv "$F/apps.n" "$F/apps" ;;
+esac

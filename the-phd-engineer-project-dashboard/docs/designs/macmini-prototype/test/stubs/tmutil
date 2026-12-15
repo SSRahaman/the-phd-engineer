@@ -1,0 +1,8 @@
+#!/bin/bash
+. "$(dirname "$0")/_log.sh"
+F="$S/tm-excluded"; touch "$F"
+case "$1" in
+  isexcluded) grep -qxF "$2" "$F" && echo "[Excluded]    $2" || echo "[Included]    $2" ;;
+  addexclusion) echo "$3" >> "$F" ;;
+  destinationinfo) echo "tmutil: No destinations configured."; exit 1 ;;
+esac

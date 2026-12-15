@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Caddy (the "proxy caddy" alternative of setup.sh): HTTPS on 443 with automatic certificates, to the app on loopback.
+     Caddy needs no secret from us, so launchd starts it as @@PROXY_USER@@ directly (UserName).
+     Its certificates and ACME account key live in its own storage (XDG_DATA_HOME), owned by @@PROXY_USER@@, 0700. -->
+<dict>
+  <key>Label</key><string>com.phdengineer.caddy</string>
+  <key>UserName</key><string>@@PROXY_USER@@</string>
+  <key>GroupName</key><string>@@PROXY_GROUP@@</string>
+  <key>InitGroups</key><false/>
+  <key>ProgramArguments</key>
+  <array><string>@@PHD_HOME@@/runtime/caddy/caddy</string><string>run</string><string>--config</string><string>@@PHD_HOME@@/etc/Caddyfile</string><string>--adapter</string><string>caddyfile</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>@@PHD_HOME@@/proxy</string>
+    <key>XDG_DATA_HOME</key><string>@@PHD_HOME@@/proxy/data</string>
+    <key>XDG_CONFIG_HOME</key><string>@@PHD_HOME@@/proxy/config</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>8192</integer></dict>
+  <key>HardResourceLimits</key><dict><key>NumberOfFiles</key><integer>8192</integer></dict>
+  <key>StandardOutPath</key><string>@@PHD_HOME@@/logs/caddy.launchd.log</string>
+  <key>StandardErrorPath</key><string>@@PHD_HOME@@/logs/caddy.launchd.log</string>
+</dict>
+</plist>

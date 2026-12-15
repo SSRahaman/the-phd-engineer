@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- The daily clean-up (what Cloud Scheduler calls on Google Cloud): POST /api/cron/housekeeping over loopback.
+     Root, because it reads the scheduler secret; curl itself runs as @@SERVICE_USER@@ (bin/phd-cron.sh). -->
+<dict>
+  <key>Label</key><string>com.phdengineer.housekeeping</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>@@PHD_HOME@@/bin/phd-cron.sh</string><string>housekeeping</string></array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>23</integer></dict>
+  <key>StandardOutPath</key><string>@@PHD_HOME@@/logs/cron.log</string>
+  <key>StandardErrorPath</key><string>@@PHD_HOME@@/logs/cron.log</string>
+</dict>
+</plist>

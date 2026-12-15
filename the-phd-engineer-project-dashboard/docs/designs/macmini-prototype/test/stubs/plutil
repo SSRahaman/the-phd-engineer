@@ -1,0 +1,5 @@
+#!/bin/bash
+# plutil -lint FILE → parse with Python's plistlib (the same XML plist format launchd reads)
+. "$(dirname "$0")/_log.sh"
+[ "$1" = -lint ] || exit 1
+python3 -I -c 'import plistlib,sys; plistlib.load(open(sys.argv[1],"rb")); print(sys.argv[1]+": OK")' "$2"

@@ -1,0 +1,15 @@
+# /opt/phd/etc/cloudflared.yml — written by deploy/macmini/setup.sh. No secret here: the tunnel token
+# is in the secret store and reaches cloudflared through its environment (bin/phd-tunnel.sh).
+# The hostname's DNS record was created by `cloudflared tunnel route dns` during setup.
+ingress:
+  - hostname: @@PHD_DOMAIN@@
+    service: http://127.0.0.1:@@PORT@@
+    originRequest:
+      # >>> Shorter than the app's KEEP_ALIVE_TIMEOUT (100 s), so cloudflared always drops an idle
+      # connection first and never sends a request on one the app is closing (a spurious 502).
+      keepAliveTimeout: 90s
+      connectTimeout: 10s
+      # The visitor's Host (the public name) is passed through unchanged; the app also knows it from
+      # PHD_PUBLIC_URL. No httpHostHeader rewrite.
+  # Anything else that reaches this tunnel gets a 404 — the tunnel serves one name only.
+  - service: http_status:404

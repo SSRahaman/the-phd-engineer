@@ -1,0 +1,9 @@
+#!/bin/bash
+. "$(dirname "$0")/_log.sh"
+F="$S/systemsetup"; [ -f "$F" ] || printf 'restartfreeze Off\nremotelogin On\n' > "$F"
+get() { awk -v k="$1" '$1==k{print $2}' "$F"; }
+case "$1" in
+  -getrestartfreeze) echo "Restart After Freeze: $(get restartfreeze)" ;;
+  -setrestartfreeze) sed -i "s/^restartfreeze .*/restartfreeze On/" "$F" ;;
+  -getremotelogin) echo "Remote Login: $(get remotelogin)" ;;
+esac

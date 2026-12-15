@@ -1,0 +1,26 @@
+#!/bin/bash
+# curl for the harness: release downloads come from $PHD_TEST_FIXTURES; the app's endpoints answer as a
+# healthy app would, except that /api/health on the live port fails while the CURRENT release is marked
+# BROKEN (to exercise the automatic rollback). `-K -` (config on stdin) is read and dropped — the
+# scheduler secret arrives that way, and it must never reach argv.
+. "$(dirname "$0")/_log.sh"
+out=""; fmt=""; url=""; stdin_cfg=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift;; -w) fmt="$2"; shift;; -K) [ "$2" = - ] && stdin_cfg=1; shift;; -m|--retry|--proto|-X|-H|--tlsv1.2) [ "$1" = --tlsv1.2 ] || shift;; http*) url="$1";; esac
+  shift
+done
+[ -z "$stdin_cfg" ] || { cat > /dev/null; echo "header-via-stdin $url" >> "$S/curl-stdin.log"; }
+code=200; body='{"ok":true}'
+case "$url" in
+  https://nodejs.org/*|https://github.com/*) cp "$PHD_TEST_FIXTURES/$(basename "$url")" "$out" || exit 22; exit 0 ;;
+  http://127.0.0.1:*/api/health)
+    port="${url#http://127.0.0.1:}"; port="${port%%/*}"
+    live="$(sed -n 's/^PORT=//p' "$PHD_MACMINI_ROOT/opt/phd/etc/phd.env" 2>/dev/null)"
+    if [ "$port" = "${live:-4319}" ] && [ -f "$PHD_MACMINI_ROOT/opt/phd/current/BROKEN" ]; then code=000; fi ;;
+  */api/cron/setup) body='{"ok":true,"mode":"hosted","checks":[]}' ;;
+  https://*/api/health) : ;;
+esac
+[ "$code" = 000 ] && { [ -n "$fmt" ] && printf '000'; exit 7; }
+if [ -n "$out" ]; then [ "$out" = /dev/null ] || printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
+[ -z "$fmt" ] || printf '%s' "$code"
+exit 0

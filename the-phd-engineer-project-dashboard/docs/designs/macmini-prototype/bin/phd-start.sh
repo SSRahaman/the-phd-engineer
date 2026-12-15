@@ -1,0 +1,96 @@
+#!/bin/bash
+# The PhD Engineer app, started by launchd (com.phdengineer.app). Runs as ROOT for one reason: to read
+# the secrets, which only root can. It then starts Node as the service user, never as root.
+#
+#   launchd ─▶ this script (root) ─▶ sudo -u _phd ─▶ node --require ./server/bodyGuard.cjs server.js
+#                     └─ appends Node's output to /opt/phd/logs/app.log, one line at a time
+#
+# >>> WHY not UserName in the plist: a job launchd starts as _phd could not read a root-only secret.
+#     The secrets stay in a root-only store (System keychain, or a root 0600 file) and exist in
+#     clear only in the environment of the Node process.
+# >>> WHY the body guard is REQUIRED: it bounds request-body memory (server/README.md) and it is the
+#     only code that knows a connection's TCP peer, which src/lib/auth/http.ts needs before it may
+#     trust PHD_CLIENT_IP_HEADER. Without it the app would count every visitor as 127.0.0.1.
+# >>> WHY the output goes through this script and not straight to StandardOutPath: launchd opens
+#     that file once, so after newsyslog rotates it Node would keep writing to the rotated file.
+#     Here each line reopens app.log, so rotation needs no signal and no restart.
+# >>> RULE: no `set -x`, ever: it would print the secrets as they are exported.
+set -euo pipefail
+set +x
+umask 077
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh
+. "$HERE/../lib/common.sh"
+# shellcheck source=../lib/secrets.sh
+. "$HERE/../lib/secrets.sh"
+
+[ "$(id -u)" = 0 ] || die "phd-start.sh runs as root (launchd starts it); it drops to $SERVICE_USER itself"
+ENV_FILE="$PHD_HOME/etc/phd.env"
+[ "$(file_meta "$ENV_FILE")" = "root:$(id -gn root):644" ] || die "$ENV_FILE must be root-owned, mode 644"
+
+# The environment Node gets: nothing inherited, only the allow-listed settings and the secrets.
+# >>> RULE: this list is the contract with the app. test/macmini.test.ts checks that every key here is
+# read somewhere in src/ (a key nobody reads is a typo that would silently do nothing).
+APP_KEYS="PHD_MODE PHD_PLATFORM PHD_PUBLIC_URL HOSTNAME PORT KEEP_ALIVE_TIMEOUT NODE_ENV NEXT_TELEMETRY_DISABLED
+PHD_DB_BACKEND PHD_SQLITE_FILE PHD_PG_SCHEMA PHD_OBJECTS_BACKEND PHD_OBJECTS_DIR PHD_DATA_DIR PHD_DISK_DURABLE PHD_BACKUP_DIR
+PHD_S3_ENDPOINT PHD_S3_BUCKET PHD_S3_PREFIX PHD_S3_REGION PHD_GCP_PROJECT PHD_FIRESTORE_DATABASE PHD_FIRESTORE_PREFIX
+PHD_GCS_BUCKET PHD_GCS_PREFIX PHD_CLIENT_IP_HEADER PHD_ALLOWED_EMAILS GOOGLE_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_ID PHD_APP_NAME TZ"
+REQUIRED_SECRETS="PHD_SECRET PHD_SETUP_CODE PHD_CRON_SECRET"
+OPTIONAL_SECRETS="GOOGLE_OAUTH_CLIENT_SECRET GITHUB_OAUTH_CLIENT_SECRET PHD_DATABASE_URL PHD_S3_ACCESS_KEY_ID PHD_S3_SECRET_ACCESS_KEY PHD_GCP_CREDENTIALS_B64"
+
+# Start from an empty environment (launchd's is small, but a hand-run must not leak the admin's).
+for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
+  case "$v" in PATH|HOME|ROOT|PHD_HOME|PHD_MACMINI_ROOT|PHD_MACMINI_TEST|PHD_MACMINI_STUBS|PHD_SERVICE_USER|PHD_PROXY_USER) ;; *) unset "$v" 2>/dev/null || true;; esac
+done
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin" HOME=/var/empty LANG=en_US.UTF-8
+
+for k in $APP_KEYS; do
+  v="$(read_kv "$ENV_FILE" "$k")"
+  [ -n "$v" ] && export "$k=$v"
+done
+# >>> RULE: the server listens on loopback only. The client-address rule in src/lib/auth/http.ts
+# trusts a proxy header only from a loopback peer; a server reachable from the network would hand
+# that trust to anyone who can reach the port.
+case "${HOSTNAME:-}" in 127.0.0.1|::1) ;; *) die "HOSTNAME in $ENV_FILE must be 127.0.0.1 (it is '${HOSTNAME:-unset}')";; esac
+[ "${PHD_MODE:-}" = hosted ] || die "PHD_MODE must be hosted on this machine (sign-in required, secrets required)"
+
+for k in $REQUIRED_SECRETS; do
+  v="$(secret_get "$k")" || true
+  [ -n "$v" ] || die "secret $k is missing from the $(secret_store) store — run deploy/macmini/setup.sh again"
+  export "$k=$v"
+done
+for k in $OPTIONAL_SECRETS; do
+  v="$(secret_get "$k" 2>/dev/null)" || true
+  [ -n "$v" ] && export "$k=$v"
+done
+v=""
+
+NODE="$PHD_HOME/runtime/node/bin/node"
+APP="$PHD_HOME/current"
+LOG="$PHD_HOME/logs/app.log"
+[ -x "$NODE" ] || die "Node is missing at $NODE — run deploy/macmini/setup.sh again"
+[ -f "$APP/server.js" ] && [ -f "$APP/server/bodyGuard.cjs" ] || die "no release at $APP — run deploy/macmini/setup.sh update"
+cd "$APP"
+
+
+printf '%s phd-start: release %s, node %s, listening on %s:%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$(cd "$APP" && pwd -P)")" "$("$NODE" --version)" "$HOSTNAME" "$PORT" >> "$LOG"
+
+# -E keeps the environment built above (root may), -H sets HOME to the service user's, -n never prompts.
+# >>> WHY the `sh -c 'umask 077; exec …'` step: sudo (and PAM) may hand the child umask 022, and the
+#     database and uploaded files must be readable by the service user only. `exec` keeps one process,
+#     so launchd's SIGTERM (relayed by sudo) reaches Node itself.
+# shellcheck disable=SC2024  # the redirect is meant to be root's: only root writes app.log
+sudo -n -E -H -u "$SERVICE_USER" -- /bin/sh -c 'umask 077; exec "$@"' phd-node \
+  "$NODE" --require ./server/bodyGuard.cjs server.js > >(append_lines "$LOG") 2>&1 &
+child=$!
+for k in $REQUIRED_SECRETS $OPTIONAL_SECRETS; do unset "$k"; done   # this root shell no longer needs them
+
+# launchd stops a job with SIGTERM to THIS process; pass it on, then wait for Node to finish.
+trap 'kill -TERM "$child" 2>/dev/null || true' TERM INT HUP
+status=0
+while kill -0 "$child" 2>/dev/null; do
+  set +e; wait "$child"; status=$?; set -e
+done
+printf '%s phd-start: node exited with status %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status" >> "$LOG"
+exit "$status"

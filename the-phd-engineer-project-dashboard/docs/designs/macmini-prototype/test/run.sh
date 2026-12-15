@@ -1,0 +1,275 @@
+#!/bin/bash
+# deploy/macmini/test/run.sh — runs deploy/macmini/setup.sh end to end on LINUX against a fake "/"
+# ($WORK/root) with stubs for the macOS commands (test/stubs/). It cannot prove macOS behaviour (see
+# deploy/macmini/README.md "Checked on a Mac"); it proves the script's logic: the plan, idempotency,
+# file modes, that no secret ever reaches argv, a log or a plist, update, automatic rollback, uninstall.
+#
+#   sudo bash deploy/macmini/test/run.sh [WORK]       needs root (it chowns to real users) and python3
+#
+# WORK must be a folder every user can traverse (the service users read the releases). Default: a new
+# folder from `mktemp -d`, made 0755. Linux users stand in for the Mac's: nobody (_phd), daemon
+# (_phdproxy), bin (_phdbuild).
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "run.sh needs root (sudo bash deploy/macmini/test/run.sh)"; exit 2; }
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"         # deploy/macmini
+WORK="${1:-$(mktemp -d)}"; mkdir -p "$WORK"; chmod 755 "$WORK"
+R="$WORK/root"; ST="$WORK/state"; FX="$WORK/fixtures"; REPO="$WORK/repo"; ORIGIN="$WORK/origin.git"
+rm -rf "${R:?}" "${ST:?}" "${FX:?}" "${REPO:?}" "${ORIGIN:?}" "${WORK:?}/home" "${WORK:?}/tmp" "${WORK:?}/stubs"
+mkdir -p "$R" "$ST" "$FX" "$WORK/home/.ssh" "$WORK/tmp"; chmod 777 "$ST"; : > "$ST/calls.log"; chmod 666 "$ST/calls.log"
+cp -R "$SRC/test/stubs" "$WORK/stubs"; chmod 755 "$WORK/stubs"/*; chmod 755 "$WORK/stubs"
+echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyOnly test@harness" > "$WORK/home/.ssh/authorized_keys"
+PASS=0; FAIL=0
+pass() { PASS=$((PASS + 1)); printf '  ok   %s\n' "$*"; }
+fail() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$*"; }
+check() { local what="$1"; shift; if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi; }
+meta() { stat -c '%U:%G:%a' "$1" 2>/dev/null || echo missing; }
+
+# ── fixtures: fake release archives with the checksums written into the repo's versions.env ─────────
+mk() { mkdir -p "$1"; cat > "$1/$2"; chmod 755 "$1/$2"; }
+mk "$FX/n/node-v24.24.0-darwin-arm64/bin" node <<'EOF'
+#!/bin/sh
+case "$1" in --version) echo v24.24.0; exit 0;; esac
+exec sleep 300
+EOF
+mk "$FX/n/node-v24.24.0-darwin-arm64/bin" npm <<'EOF'
+#!/bin/sh
+case "$1" in
+  ci) mkdir -p node_modules ;;
+  run) [ "$2" = build ] || exit 1
+       mkdir -p .next/standalone .next/static/chunks
+       echo "// standalone server" > .next/standalone/server.js; echo "/* css */" > .next/static/chunks/a.css
+       [ ! -f BROKEN ] || cp BROKEN .next/standalone/BROKEN ;;
+esac
+EOF
+mk "$FX/c" cloudflared <<'EOF'
+#!/bin/bash
+S="$(cd "$(dirname "$0")/../../../../.." && pwd)/state"; T="$S/tunnels"; mkdir -p "$T"
+printf 'cloudflared %s\n' "$*" >> "$S/calls.log"
+[ "${1:-}" = --version ] && { echo "cloudflared version 2026.12.0 (built 2026-12-01)"; exit 0; }
+[ "${1:-}" = tunnel ] && shift
+[ "${1:-}" = --origincert ] && shift 2
+case "${1:-}" in
+  login) mkdir -p "$HOME/.cloudflared"; echo "-----BEGIN ARGO TUNNEL TOKEN-----" > "$HOME/.cloudflared/cert.pem" ;;
+  info) [ -f "$T/$2" ] ;;
+  create) echo '{"TunnelSecret":"c2VjcmV0"}' > "$3"; : > "$T/$4"
+          head -c 120 /dev/urandom | base64 | tr -d '\n=' > "$T/$4.token" ;;
+  route) shift 2; [ "$1" = --overwrite-dns ] && shift; [ -f "$T/$1" ] && echo "$2" > "$T/$1.dns" ;;
+  token) cat "$T/$2.token"; echo ;;
+  delete) rm -f "$T/$3" "$T/$3.token" ;;
+  *) exit 1 ;;
+esac
+EOF
+mk "$FX/k" caddy <<'EOF'
+#!/bin/sh
+case "$1" in version) echo v2.11.9;; validate) exit 0;; *) exit 1;; esac
+EOF
+tar -C "$FX/n" -cJf "$FX/node-v24.24.0-darwin-arm64.tar.xz" node-v24.24.0-darwin-arm64
+tar -C "$FX/c" -czf "$FX/cloudflared-darwin-arm64.tgz" cloudflared
+tar -C "$FX/k" -czf "$FX/caddy_2.11.9_mac_arm64.tar.gz" caddy
+sum() { sha256sum "$1" | awk '{print $1}'; }
+
+# ── a clone with an origin, so `update` can pull ──────────────────────────────────────────────────────
+git init -q --bare "$ORIGIN"; git clone -q "$ORIGIN" "$REPO" 2>/dev/null
+APPD="$REPO/the-phd-engineer-project-dashboard"        # the app sits in a sub-folder, as in the real repository
+mkdir -p "$APPD/deploy" "$APPD/server"
+cp -R "$SRC" "$APPD/deploy/macmini"; rm -rf "$APPD/deploy/macmini/test"
+sed -i -e "s/^NODE_SHA256=.*/NODE_SHA256=$(sum "$FX/node-v24.24.0-darwin-arm64.tar.xz")/" \
+       -e "s/^CLOUDFLARED_SHA256=.*/CLOUDFLARED_SHA256=$(sum "$FX/cloudflared-darwin-arm64.tgz")/" \
+       -e "s/^CADDY_SHA256=.*/CADDY_SHA256=$(sum "$FX/caddy_2.11.9_mac_arm64.tar.gz")/" "$APPD/deploy/macmini/versions.env"
+echo '{"name":"the-phd-engineer","scripts":{"build":"next build"}}' > "$APPD/package.json"
+echo '{"lockfileVersion":3}' > "$APPD/package-lock.json"
+echo '"use strict"; // body guard' > "$APPD/server/bodyGuard.cjs"
+echo 'export default {}' > "$APPD/next.config.ts"
+commit() { git -C "$REPO" add -A && git -C "$REPO" -c user.name=t -c user.email=t@t commit -qm "$1" && git -C "$REPO" push -q origin HEAD 2>/dev/null; }
+commit "first"
+
+export PHD_MACMINI_TEST=1 PHD_MACMINI_STUBS="$WORK/stubs" PHD_MACMINI_ROOT="$R" HOME="$WORK/home" TMPDIR="$WORK/tmp"
+export PHD_SERVICE_USER=nobody PHD_SERVICE_GROUP=nogroup PHD_PROXY_USER=daemon PHD_PROXY_GROUP=daemon PHD_BUILD_USER=bin PHD_BUILD_GROUP=bin
+export PHD_SQLITE3="$WORK/stubs/sqlite3" PHD_TEST_ADMIN=root PHD_MACMINI_HEALTH_WAIT=3
+SETUP="$APPD/deploy/macmini/setup.sh"
+P="$R/opt/phd"
+run_setup() { # label args… → output in $WORK/out-<label>.txt, exit code in $RC
+  local label="$1"; shift
+  RC=0; /bin/bash "$SETUP" "$@" > "$WORK/out-$label.txt" 2>&1 < /dev/null || RC=$?
+  sleep 0.3   # let tee finish
+}
+secrets_now() { cat "$ST/keychain/"* 2>/dev/null; echo; cat "$ST/tunnels/"*.token 2>/dev/null; }
+no_secret_in() { # files… — none contains any stored secret value
+  local v f
+  while IFS= read -r v; do [ ${#v} -ge 8 ] || continue
+    for f in "$@"; do grep -rqF -- "$v" "$f" 2>/dev/null && { echo "secret found in $f"; return 1; }; done
+  done < <(secrets_now)
+  return 0
+}
+
+echo "== 1. lint: bash 3.2 (macOS /bin/bash), syntax, shellcheck if present"
+bad="$(grep -nE 'declare -[AnlU]|local -[AnlU]|mapfile|readarray|coproc|wait -n|&>>|;;&|\$\{[A-Za-z_]+(,,|\^\^)|\$EPOCH|printf .%\(|\[\[ -v ' \
+  "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)"
+[ -z "$bad" ] && pass "no bash-4+ constructs" || { fail "bash-4+ constructs:"; echo "$bad"; }
+for f in "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh; do bash -n "$f" || fail "bash -n $f"; done; pass "bash -n on every script"
+if command -v shellcheck >/dev/null 2>&1; then
+  check "shellcheck (warnings and errors)" shellcheck -S warning -s bash -x "$SRC/setup.sh" "$SRC"/bin/* "$SRC"/lib/*.sh
+fi
+
+python3 -I - "$SRC"/launchd/*.plist.in <<'EOF' && pass "plist templates: no '--' inside XML comments" || fail "a plist template comment contains '--'"
+import re, sys
+bad = [f for f in sys.argv[1:] if any("--" in m for m in re.findall(r"<!--(.*?)-->", open(f).read(), re.S))]
+print(*bad); sys.exit(1 if bad else 0)
+EOF
+
+echo "== 2. append_lines survives log rotation (newsyslog renames the file)"
+( . "$SRC/lib/common.sh"; L="$WORK/tmp/rot.log"; rm -f "$L" "$L.0"
+  { echo one; echo two; sleep 0.5; echo three; } | append_lines "$L" &
+  sleep 0.25; mv "$L" "$L.0"; wait
+  [ "$(cat "$L.0")" = "$(printf 'one\ntwo')" ] && [ "$(cat "$L")" = three ] ) && pass "lines after the rename go to a new file" || fail "append_lines rotation"
+
+echo "== 3. render() refuses values that would change a config file's meaning"
+( . "$SRC/lib/common.sh"; printf 'x=@@V@@\n' > "$WORK/tmp/t.in"; export V='a"b'; render "$WORK/tmp/t.in" V ) >/dev/null 2>&1 && fail "render accepted a quote" || pass "render refuses a quote"
+( . "$SRC/lib/common.sh"; printf 'x=@@V@@ @@W@@\n' > "$WORK/tmp/t.in"; export V=1; render "$WORK/tmp/t.in" V ) >/dev/null 2>&1 && fail "render left a placeholder" || pass "render refuses an unfilled placeholder"
+
+echo "== 4. --dry-run on a clean Mac changes nothing"
+run_setup dry --domain phd.example.test --dry-run --yes
+[ "$RC" = 0 ] && pass "dry run exits 0" || { fail "dry run exit $RC"; tail -20 "$WORK/out-dry.txt"; }
+check "no /opt/phd after a dry run" test ! -e "$P"
+# (critic: `launchctl enable|bootout|kickstart` and `pkill` added — the old code ran `launchctl enable` in a dry run)
+grep -Eq 'dscl \. -create|launchctl (bootstrap|enable|bootout|kickstart)|pkill|pmset -a|security -i|defaults write|socketfilterfw --set|tmutil addexclusion' "$ST/calls.log" \
+  && fail "the dry run called a changing command" || pass "the dry run called no changing command"
+grep -q "would create user nobody" "$WORK/out-dry.txt" && pass "the plan names the service user" || fail "plan lacks the user step"
+
+echo "== 4b. --dry-run with --db postgres and --proxy caddy renders and lints their plists"
+mkdir -p "$WORK/root-pg"
+PHD_MACMINI_ROOT="$WORK/root-pg" run_setup drypg --domain phd.example.test --db postgres --proxy caddy --acme-email ops@example.test --dry-run --yes
+[ "$RC" = 0 ] && pass "postgres + caddy dry run exits 0" || { fail "postgres dry run exit $RC"; tail -15 "$WORK/out-drypg.txt"; }
+grep -q "would install postgresql@17 with Homebrew" "$WORK/out-drypg.txt" && pass "the plan installs postgresql@17" || fail "no postgres step in the plan"
+grep -q "would write $WORK/root-pg/Library/LaunchDaemons/com.phdengineer.postgres.plist" "$WORK/out-drypg.txt" && pass "the postgres plist rendered and passed plutil -lint" || fail "postgres plist not rendered"
+check "nothing created by the postgres dry run" test ! -e "$WORK/root-pg/opt/phd"
+
+echo "== 5. install"
+: > "$ST/calls.log"
+run_setup install --domain phd.example.test --yes
+[ "$RC" = 0 ] && pass "install exits 0" || { fail "install exit $RC"; tail -30 "$WORK/out-install.txt"; }
+[ "$(meta "$P")" = "root:root:755" ] && pass "/opt/phd root 755" || fail "/opt/phd is $(meta "$P")"
+[ "$(meta "$P/data")" = "nobody:nogroup:700" ] && pass "data/ is the service user's, 700" || fail "data/ is $(meta "$P/data")"
+[ "$(meta "$P/etc/phd.env")" = "root:root:644" ] && pass "phd.env root 644" || fail "phd.env is $(meta "$P/etc/phd.env")"
+for kv in PHD_MODE=hosted HOSTNAME=127.0.0.1 PHD_CLIENT_IP_HEADER=cf-connecting-ip PHD_PUBLIC_URL=https://phd.example.test PHD_DB_BACKEND=sqlite PHD_DISK_DURABLE=1 PHD_SECRET_STORE=keychain; do
+  grep -qx "$kv" "$P/etc/phd.env" && pass "phd.env has $kv" || fail "phd.env lacks $kv"
+done
+REL1="$(readlink "$P/current")"
+[ -n "$REL1" ] && [ "$(meta "$P/$REL1")" = "root:root:755" ] && pass "current → $REL1 (root 755)" || fail "current is '$REL1'"
+check "the release has server.js and the body guard" test -f "$P/current/server.js" -a -f "$P/current/server/bodyGuard.cjs"
+sudo -n -u nobody touch "$P/current/x" 2>/dev/null && fail "the service user can write its code" || pass "the service user cannot write its code"
+for l in app tunnel housekeeping drive-backup store-backup; do check "launchd: com.phdengineer.$l loaded" test -f "$ST/launchd/com.phdengineer.$l"; done
+check "launchd: caddy not loaded" test ! -f "$ST/launchd/com.phdengineer.caddy"
+for f in "$R"/Library/LaunchDaemons/*.plist; do
+  python3 -I - "$f" <<'EOF' && pass "plist ok: $(basename "$f")" || fail "plist: $(basename "$f")"
+import plistlib, sys
+p = plistlib.load(open(sys.argv[1], "rb"))
+secret = {"PHD_SECRET","PHD_SETUP_CODE","PHD_CRON_SECRET","GOOGLE_OAUTH_CLIENT_SECRET","GITHUB_OAUTH_CLIENT_SECRET","CLOUDFLARE_TUNNEL_TOKEN","PHD_DATABASE_URL","PHD_S3_SECRET_ACCESS_KEY","PHD_GCP_CREDENTIALS_B64","TUNNEL_TOKEN"}
+assert p["Label"] == sys.argv[1].rsplit("/",1)[1][:-6], "label = file name"
+assert not (secret & set(p.get("EnvironmentVariables", {}))), "a secret name in EnvironmentVariables"
+assert p["ProgramArguments"][0].startswith("/"), "absolute program"
+if p["Label"] in ("com.phdengineer.app", "com.phdengineer.tunnel"):
+    assert p.get("RunAtLoad") is True and p.get("KeepAlive") and "UserName" not in p and p.get("ThrottleInterval", 0) >= 5
+if p["Label"] == "com.phdengineer.store-backup":
+    assert p.get("UserName") == "nobody"
+EOF
+done
+for s in PHD_SECRET PHD_SETUP_CODE PHD_CRON_SECRET CLOUDFLARE_TUNNEL_TOKEN; do check "keychain has $s" test -s "$ST/keychain/com.phdengineer.$s"; done
+[ "$(wc -c < "$ST/keychain/com.phdengineer.PHD_SECRET")" -ge 64 ] && pass "PHD_SECRET is 64+ characters" || fail "PHD_SECRET too short"
+grep -Eqx '[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}' "$ST/keychain/com.phdengineer.PHD_SETUP_CODE" && pass "setup code format XXXX-XXXX-XXXX-XXXX" || fail "setup code format"
+cmp -s <(tr -d '\n' < "$ST/tunnels/phd-phd-example-test.token") "$ST/keychain/com.phdengineer.CLOUDFLARE_TUNNEL_TOKEN" && pass "the tunnel token went straight into the keychain" || fail "tunnel token mismatch"
+no_secret_in "$ST/calls.log" && pass "no secret in any command's argv (calls.log)" || fail "a secret reached argv"
+no_secret_in "$WORK/out-install.txt" "$WORK/home/Library/Logs" && pass "no secret in the setup output or its logs" || fail "a secret reached a log"
+no_secret_in "$R" && pass "no secret anywhere under the fake / (plists, phd.env, logs)" || fail "a secret is in a file"
+[ "$(meta "$P/etc/cloudflared/cert.pem")" = "root:root:600" ] && pass "Cloudflare login cert root 600" || fail "cert.pem is $(meta "$P/etc/cloudflared/cert.pem")"
+check "no cert.pem left in the admin's home" test ! -e "$WORK/home/.cloudflared/cert.pem"
+check "no tunnel credentials file left" sh -c "! ls '$WORK/tmp'/phd-setup.*/tunnel.json 2>/dev/null"
+check "DNS routed to the tunnel" grep -qx phd.example.test "$ST/tunnels/phd-phd-example-test.dns"
+for kv in "sleep 0" "disksleep 0" "powernap 0" "womp 1" "autorestart 1" "tcpkeepalive 1"; do check "pmset $kv" grep -qx "$kv" "$ST/pmset"; done
+check "restart after freeze on" grep -qx "restartfreeze On" "$ST/systemsetup"
+check "firewall on + stealth" test -f "$ST/firewall/on" -a -f "$ST/firewall/stealth"
+check "SSH keys-only drop-in" grep -qx "PasswordAuthentication no" "$R/etc/ssh/sshd_config.d/010-phd-engineer.conf"
+check "Time Machine excludes the live data" grep -qx "$P/data" "$ST/tm-excluded"
+check "automatic security updates" grep -q "CriticalUpdateInstall 1" "$ST/defaults"
+check "newsyslog config installed" test -f "$R/etc/newsyslog.d/phd.conf"
+check "the scheduler secret went to curl on stdin" grep -q "header-via-stdin http://127.0.0.1:4319/api/cron/setup" "$ST/curl-stdin.log"
+grep -q "0 change" "$WORK/out-install.txt" && fail "install reported 0 changes" || pass "install reported its changes"
+
+echo "== 6. the same command again changes nothing"
+: > "$ST/calls.log"
+run_setup again --yes
+[ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-again.txt" && pass "re-run: 0 changes" || { fail "re-run (exit $RC)"; grep -E "✓|would|Done" "$WORK/out-again.txt" | head -20; }
+grep -Eq 'launchctl (bootstrap|bootout|kickstart)' "$ST/calls.log" && fail "re-run restarted a service" || pass "re-run restarted nothing"
+
+echo "== 7. update to a new commit (backup, switch, restart)"
+: > "$P/data/phd-store.sqlite"; chown nobody:nogroup "$P/data/phd-store.sqlite"   # what the app would have made
+echo "// v2" >> "$APPD/server/bodyGuard.cjs"; commit "second"
+git -C "$REPO" reset -q --hard HEAD~1    # the Mac's clone is one commit behind origin
+run_setup update update --yes
+REL2="$(readlink "$P/current")"
+[ "$RC" = 0 ] && [ "$REL2" != "$REL1" ] && pass "update switched to $REL2" || { fail "update (exit $RC)"; tail -20 "$WORK/out-update.txt"; }
+[ "$(readlink "$P/previous")" = "$REL1" ] && pass "previous → $REL1" || fail "previous is $(readlink "$P/previous")"
+ls "$P/backups"/20*Z/phd-store.sqlite >/dev/null 2>&1 && pass "a store backup was taken before the switch" || fail "no pre-update backup"
+grep -q "kick com.phdengineer.app" "$ST/kickstarts" && pass "the app was restarted" || fail "no restart"
+
+echo "== 8. an update whose release is unhealthy rolls itself back"
+echo broken > "$APPD/BROKEN"; commit "third (broken)"
+git -C "$REPO" reset -q --hard HEAD~1
+run_setup bad update --yes
+[ "$RC" != 0 ] && grep -q "rolling back" "$WORK/out-bad.txt" && pass "the failed update stopped and said so" || { fail "bad update (exit $RC)"; tail -20 "$WORK/out-bad.txt"; }
+[ "$(readlink "$P/current")" = "$REL2" ] && pass "current is back on $REL2" || fail "current is $(readlink "$P/current")"
+git -C "$REPO" reset -q --hard HEAD~1; git -C "$REPO" push -q -f origin HEAD 2>/dev/null   # drop the broken commit
+grep -q "pre-update backup.*$P/backups/20" "$WORK/out-bad.txt" && pass "the rollback names the pre-update backup" || fail "the rollback does not name the pre-update backup"
+
+echo "== 8b. a failed store backup leaves nothing that looks like a backup (critic addition)"
+cat > "$WORK/sqlite3-bad" <<'BAD'
+#!/bin/bash
+case "$2" in .backup*) d="${2#.backup \'}"; d="${d%\'}"; cp "$1" "$d" ;; *integrity_check*) echo "*** in database main: page 2 is never used" ;; esac
+BAD
+chmod 755 "$WORK/sqlite3-bad"
+nb() { find "$P/backups" -mindepth 1 -maxdepth 1 -name '20*' | sort; }
+before="$(nb)"
+if PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/sqlite3-bad" PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$P/backups" PHD_BACKUP_KEEP=1 \
+     PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > "$WORK/out-badbackup.txt" 2>&1; then
+  fail "a backup that failed integrity_check exited 0"
+else pass "a backup that failed integrity_check exits non-zero"; fi
+[ "$(nb)" = "$before" ] && pass "it left no folder (no dated one, no .partial) and rotated nothing out" || { fail "backups changed: $(nb | tr '\n' ' ')"; }
+PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/stubs/sqlite3" PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$P/backups" \
+  PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > "$WORK/out-goodbackup.txt" 2>&1 && [ -z "$(find "$P/backups" -name '*.partial')" ] \
+  && (cd "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")" && sha256sum -c --quiet SHA256SUMS) \
+  && pass "a good backup is renamed into place with a valid SHA256SUMS" || fail "good backup: $(cat "$WORK/out-goodbackup.txt")"
+
+echo "== 9. rollback command"
+run_setup rollback rollback --yes
+[ "$RC" = 0 ] && [ "$(readlink "$P/current")" = "$REL1" ] && pass "rollback → $REL1" || { fail "rollback (exit $RC)"; tail -10 "$WORK/out-rollback.txt"; }
+
+echo "== 10. switching the public address to Caddy"
+run_setup caddy --proxy caddy --acme-email ops@example.test --yes --no-pull
+[ "$RC" = 0 ] && pass "re-run with --proxy caddy" || { fail "caddy (exit $RC)"; tail -20 "$WORK/out-caddy.txt"; }
+check "caddy loaded" test -f "$ST/launchd/com.phdengineer.caddy"
+check "tunnel unloaded" test ! -f "$ST/launchd/com.phdengineer.tunnel"
+check "client address header follows the proxy" grep -qx "PHD_CLIENT_IP_HEADER=x-real-ip" "$P/etc/phd.env"
+check "Caddy allowed through the firewall" grep -q "caddy" "$ST/firewall/apps"
+check "Caddyfile sets X-Real-IP from the TCP peer" grep -q "header_up X-Real-IP {remote_host}" "$P/etc/Caddyfile"
+
+echo "== 11. a changed database flag is refused"
+run_setup db --db postgres --yes --no-pull
+[ "$RC" != 0 ] && grep -q "is a migration" "$WORK/out-db.txt" && pass "--db postgres on a sqlite Mac is refused" || fail "db switch (exit $RC)"
+
+echo "== 12. uninstall keeps the data; --purge-data removes everything"
+run_setup un uninstall --yes
+[ "$RC" = 0 ] && pass "uninstall exits 0" || { fail "uninstall (exit $RC)"; tail -10 "$WORK/out-un.txt"; }
+check "no services left" sh -c "! ls '$ST/launchd'/com.phdengineer.* 2>/dev/null"
+check "no plists left" sh -c "! ls '$R/Library/LaunchDaemons'/com.phdengineer.* 2>/dev/null"
+check "data kept" test -f "$P/data/phd-store.sqlite"
+check "secrets kept" test -s "$ST/keychain/com.phdengineer.PHD_SECRET"
+check "releases removed" test ! -e "$P/releases"
+run_setup purge uninstall --purge-data --yes
+[ "$RC" = 0 ] && pass "uninstall --purge-data exits 0" || { fail "purge (exit $RC)"; tail -10 "$WORK/out-purge.txt"; }
+check "/opt/phd gone" test ! -e "$P"
+check "keychain items gone" sh -c "! ls '$ST/keychain'/com.phdengineer.* 2>/dev/null"
+check "service users gone" test ! -e "$ST/dscl/Users/nobody"
+
+echo
+echo "macmini harness: $PASS passed, $FAIL failed  (work folder: $WORK)"
+[ "$FAIL" = 0 ]

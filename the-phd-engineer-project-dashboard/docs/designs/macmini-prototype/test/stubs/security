@@ -1,0 +1,21 @@
+#!/bin/bash
+# The System keychain as a folder: $S/keychain/SERVICE = value (0600). `security -i` reads its command
+# from stdin, like the real one; the harness checks that no value ever shows up in calls.log (argv).
+. "$(dirname "$0")/_log.sh"
+K="$S/keychain"; mkdir -p "$K"; chmod 700 "$K"
+run() { # one command line, split on spaces (values never contain spaces)
+  local cmd="$1"; shift; local svc="" val="" want_w=""
+  while [ $# -gt 0 ]; do
+    case "$1" in -s) svc="$2"; shift;; -a|-l) shift;; -U) ;; -w) if [ "$cmd" = add-generic-password ]; then val="$2"; shift; else want_w=1; fi;; esac
+    shift
+  done
+  case "$cmd" in
+    add-generic-password) ( umask 077; printf '%s' "$val" > "$K/$svc" ) ;;
+    find-generic-password) [ -f "$K/$svc" ] || { echo "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain." >&2; return 44; }
+                           [ -z "$want_w" ] || { cat "$K/$svc"; echo; } ;;
+    delete-generic-password) [ -f "$K/$svc" ] || return 44; rm -f "$K/$svc" ;;
+    *) return 1 ;;
+  esac
+}
+if [ "${1:-}" = -i ]; then while read -r line; do [ -n "$line" ] || continue; set -f; run $line || exit $?; set +f; done; exit 0; fi
+run "$@"

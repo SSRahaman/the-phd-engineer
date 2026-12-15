@@ -1,0 +1,17 @@
+#!/bin/bash
+# dscl . -list|-read|-create|-delete over a folder tree: $S/dscl/Users/NAME/KEY = value
+. "$(dirname "$0")/_log.sh"
+D="$S/dscl"; mkdir -p "$D/Users" "$D/Groups"
+[ "$1" = . ] && shift
+op="$1"; path="${2#/}"; key="${3:-}"; val="${4:-}"
+case "$op" in
+  -list)
+    printf 'root 0\n_www 70\n_postgres 216\n_seeded 300\n'      # 300 is taken: the setup must skip it
+    for f in "$D/$path"/*/"$key"; do [ -f "$f" ] && printf '%s %s\n' "$(basename "$(dirname "$f")")" "$(cat "$f")"; done; exit 0 ;;
+  -read)
+    [ -d "$D/$path" ] || { echo "<dscl_cmd> DS Error: -14136 (eDSRecordNotFound)" >&2; exit 56; }
+    [ -z "$key" ] || { [ -f "$D/$path/$key" ] && printf '%s: %s\n' "$key" "$(cat "$D/$path/$key")"; }; exit 0 ;;
+  -create) mkdir -p "$D/$path"; [ -z "$key" ] || printf '%s' "$val" > "$D/$path/$key"; exit 0 ;;
+  -delete) rm -rf "${D:?}/$path"; exit 0 ;;
+esac
+exit 1

@@ -1,0 +1,4 @@
+#!/bin/bash
+# pkill: recorded only — the harness must never signal real processes of the test users.
+. "$(dirname "$0")/_log.sh"
+exit 1

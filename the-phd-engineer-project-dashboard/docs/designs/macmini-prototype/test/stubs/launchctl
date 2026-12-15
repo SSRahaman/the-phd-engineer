@@ -1,0 +1,13 @@
+#!/bin/bash
+# launchctl print|bootstrap|bootout|enable|kickstart for the system domain: $S/launchd/LABEL = loaded
+. "$(dirname "$0")/_log.sh"
+D="$S/launchd"; mkdir -p "$D"
+case "$1" in
+  print) l="${2#system/}"; [ -f "$D/$l" ] || { echo "Could not find service \"$l\" in domain for system" >&2; exit 113; }; printf '%s = {\n\tpid = 4242\n}\n' "$l" ;;
+  bootstrap) l="$(basename "$3" .plist)"; [ -f "$3" ] || exit 5; [ -f "$D/$l" ] && { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }
+             python3 -I -c 'import plistlib,sys; plistlib.load(open(sys.argv[1],"rb"))' "$3" || exit 5; : > "$D/$l" ;;
+  bootout) l="${2#system/}"; [ -f "$D/$l" ] || exit 3; rm -f "$D/$l" ;;
+  enable) exit 0 ;;
+  kickstart) l="${3#system/}"; [ -f "$D/$l" ] || exit 113; echo "kick $l" >> "$S/kickstarts" ;;
+  *) exit 1 ;;
+esac

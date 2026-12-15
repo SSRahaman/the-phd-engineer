@@ -1,0 +1,943 @@
+#!/bin/bash
+# deploy/macmini/setup.sh — host The PhD Engineer on a Mac mini (Apple silicon), on your own domain,
+# with ONE command, no Docker:
+#
+#   bash deploy/macmini/setup.sh --domain phd.example.com          # first install, and any re-run
+#   bash deploy/macmini/setup.sh update                            # git pull + new release + switch (auto-rollback)
+#   bash deploy/macmini/setup.sh rollback | status | uninstall
+#
+# Run it from a clone of the repository, as your normal ADMIN user (not with sudo): it asks for your
+# password once. Safe to run again: every step checks first and changes only what differs; a second
+# run with the same flags reports "0 changes". Each run is logged to ~/Library/Logs/PhDEngineer/.
+#
+# What it sets up (deploy/macmini/README.md explains each step):
+#   /opt/phd            releases/ (root-owned, read-only to the app), data/, backups/, logs/, etc/, runtime/
+#   users               _phd (runs the app), _phdproxy (runs the tunnel or Caddy), _phdbuild (runs npm ci
+#                       and next build) — hidden, no login shell, not admins
+#   runtime             Node 24 LTS, cloudflared (or Caddy) — pinned and checksummed (versions.env)
+#   data                SQLite + files in a folder (default) | PostgreSQL (--db postgres) | Firestore + Cloud
+#                       Storage (--firestore)
+#   secrets             generated HERE, kept in the System keychain (default) or a root-only 0600 file
+#   public address      Cloudflare Tunnel (default: no open ports) | Caddy with automatic HTTPS (--proxy caddy)
+#   launchd             the app, the tunnel/Caddy, daily housekeeping, hourly Drive backup, nightly local backup
+#   this Mac            never sleeps, restarts after a power failure, firewall on, automatic security updates
+#
+# >>> RULE: macOS /bin/bash is 3.2 — see lib/common.sh for the constructs that are not allowed.
+# >>> RESTRICTION: no secret is ever typed on a command line, printed, logged, put in a plist or in the
+# repository. They are generated on this Mac (lib/secrets.sh) and only root can read them. The two you
+# may type (OAuth client secrets, a dashboard tunnel token) are read with echo off from the terminal.
+# >>> RULE: every change goes through act/install_content/ensure_dir (lib/common.sh), so --dry-run shows
+# the exact plan and the change counter proves a re-run is a no-op.
+set -euo pipefail
+set +x
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP="$(cd "$HERE/../.." && pwd)"                 # the dashboard: <app>/deploy/macmini/setup.sh
+# The git checkout may be the dashboard itself or a repository that holds it in a sub-folder.
+REPO="$(git -C "$APP" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$APP")"
+APP_REL="$(git -C "$APP" rev-parse --show-prefix 2>/dev/null || true)"; APP_REL="${APP_REL%/}"
+# shellcheck source=lib/common.sh
+. "$HERE/lib/common.sh"
+# shellcheck source=lib/secrets.sh
+. "$HERE/lib/secrets.sh"
+
+ROOT_GROUP="$(id -gn root)"                     # wheel on macOS (root in the Linux test harness)
+BUILD_USER="${PHD_BUILD_USER:-_phdbuild}"
+BUILD_GROUP="${PHD_BUILD_GROUP:-$BUILD_USER}"
+INSTALL_ENV="$PHD_HOME/etc/install.env"        # the flags of the last successful run (non-secret)
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+ADMIN_USER="$(id -un)"
+ADMIN_HOME="${HOME:?}"
+WARNINGS=0
+LEFT=""                                         # "what is left for you", printed at the end
+left() { LEFT="$LEFT
+  - $*"; }
+
+usage() {
+  cat <<'EOF'
+Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall] [options]
+
+  --domain NAME           public address, e.g. phd.example.com (required the first time)
+  --proxy tunnel|caddy    tunnel (default): Cloudflare Tunnel, no open ports, the domain is on Cloudflare
+                          caddy: Caddy on ports 80/443 with Let's Encrypt; you forward them on your router
+  --db sqlite|postgres    sqlite (default): one file in /opt/phd/data. postgres: Homebrew postgresql@17
+  --firestore             keep using Firestore + Cloud Storage (needs --gcp-project, --gcs-bucket and a
+                          service-account key; see README "Firestore on the Mac")
+  --gcp-project ID, --gcs-bucket NAME
+  --objects fs|s3         fs (default): files in /opt/phd/data/objects. s3: your S3-compatible server
+  --s3-endpoint URL, --s3-bucket NAME     (keys are asked for, never passed as flags)
+  --port N                the app's loopback port (default 4319)
+  --secrets keychain|file where secrets live (default keychain = System keychain)
+  --allowed-emails LIST   comma-separated emails that may sign in (optional)
+  --google-client-id ID, --github-client-id ID   turn on OAuth sign-in (the secret is asked for)
+  --acme-email ADDRESS    Let's Encrypt contact (with --proxy caddy)
+  --tunnel-token-stdin    use a tunnel created in the Cloudflare dashboard: paste its token when asked
+  --overwrite-dns         let cloudflared replace an existing DNS record for --domain
+  --forget-cloudflare-login   delete the Cloudflare login certificate after the tunnel exists
+  --no-power --no-firewall --no-updates --no-ssh-hardening --no-pull --rebuild
+  --dry-run               print the plan; change nothing
+  --yes                   do not stop for confirmations (person-steps that need you still ask)
+  --uninstall             same as the uninstall command; add --purge-data to delete data and secrets
+  -h, --help
+EOF
+}
+
+# ── arguments ────────────────────────────────────────────────────────────────────────────────────────
+CMD=install
+DOMAIN="" PROXY="" DB="" OBJECTS="" PORT="" SECRETS="" ALLOWED_EMAILS="" GOOGLE_CLIENT_ID="" GITHUB_CLIENT_ID=""
+ACME_EMAIL="" GCP_PROJECT="" GCS_BUCKET="" S3_ENDPOINT="" S3_BUCKET=""
+TUNNEL_TOKEN_STDIN="" OVERWRITE_DNS="" FORGET_CF_LOGIN="" NO_POWER="" NO_FIREWALL="" NO_UPDATES="" NO_SSH="" NO_PULL=""
+REBUILD="" YES="" PURGE="" UPDATE_RELEASE=""
+need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    install|update|rollback|status|uninstall) CMD="$1" ;;
+    --uninstall) CMD=uninstall ;;
+    --domain) need "$@"; DOMAIN="$2"; shift ;;
+    --proxy) need "$@"; PROXY="$2"; shift ;;
+    --db) need "$@"; DB="$2"; shift ;;
+    --firestore) DB=firestore; OBJECTS=gcs ;;
+    --gcp-project) need "$@"; GCP_PROJECT="$2"; shift ;;
+    --gcs-bucket) need "$@"; GCS_BUCKET="$2"; shift ;;
+    --objects) need "$@"; OBJECTS="$2"; shift ;;
+    --s3-endpoint) need "$@"; S3_ENDPOINT="$2"; shift ;;
+    --s3-bucket) need "$@"; S3_BUCKET="$2"; shift ;;
+    --port) need "$@"; PORT="$2"; shift ;;
+    --secrets) need "$@"; SECRETS="$2"; shift ;;
+    --allowed-emails) need "$@"; ALLOWED_EMAILS="$2"; shift ;;
+    --google-client-id) need "$@"; GOOGLE_CLIENT_ID="$2"; shift ;;
+    --github-client-id) need "$@"; GITHUB_CLIENT_ID="$2"; shift ;;
+    --acme-email) need "$@"; ACME_EMAIL="$2"; shift ;;
+    --tunnel-token-stdin) TUNNEL_TOKEN_STDIN=1 ;;
+    --overwrite-dns) OVERWRITE_DNS=1 ;;
+    --forget-cloudflare-login) FORGET_CF_LOGIN=1 ;;
+    --no-power) NO_POWER=1 ;; --no-firewall) NO_FIREWALL=1 ;; --no-updates) NO_UPDATES=1 ;;
+    --no-ssh-hardening) NO_SSH=1 ;; --no-pull) NO_PULL=1 ;; --rebuild) REBUILD=1 ;;
+    --update-release) UPDATE_RELEASE=1 ;;   # internal: set by `update` after its git pull
+    --dry-run) DRY_RUN=1 ;;
+    --yes|-y) YES=1 ;;
+    --purge-data) PURGE=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; die "unknown argument: $1" ;;
+  esac
+  shift
+done
+# >>> WHY a token flag but no secret flags: anything on a command line lands in shell history and in
+# `ps` for every user. Secrets are asked for with echo off, or generated here.
+
+# Settings from the last run fill what this run does not say (so `update` needs no flags).
+load_previous() {
+  local k v
+  for k in DOMAIN PROXY DB OBJECTS PORT SECRETS ALLOWED_EMAILS GOOGLE_CLIENT_ID GITHUB_CLIENT_ID ACME_EMAIL \
+           GCP_PROJECT GCS_BUCKET S3_ENDPOINT S3_BUCKET NO_POWER NO_FIREWALL NO_UPDATES NO_SSH; do
+    eval "v=\${$k-}"
+    [ -n "$v" ] && continue
+    v="$(read_kv "$INSTALL_ENV" "$k")"
+    [ -n "$v" ] && eval "$k=\$v"
+  done
+  return 0
+}
+TUNNEL_NAME=""
+load_previous
+PROXY="${PROXY:-tunnel}"; DB="${DB:-sqlite}"; PORT="${PORT:-4319}"; SECRETS="${SECRETS:-keychain}"
+case "$DB" in firestore) OBJECTS="${OBJECTS:-gcs}" ;; *) OBJECTS="${OBJECTS:-fs}" ;; esac
+
+validate_settings() {
+  local re='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+  [ -n "$DOMAIN" ] || die "--domain is required the first time (for example --domain phd.example.com)"
+  # shellcheck disable=SC2018,SC2019  # a host name is ASCII
+  DOMAIN="$(printf '%s' "$DOMAIN" | tr 'A-Z' 'a-z')"
+  [[ $DOMAIN =~ $re ]] || die "--domain '$DOMAIN' is not a host name like phd.example.com"
+  case "$PROXY" in tunnel|caddy) ;; *) die "--proxy must be tunnel or caddy";; esac
+  case "$DB" in sqlite|postgres|firestore) ;; *) die "--db must be sqlite or postgres (or use --firestore)";; esac
+  case "$OBJECTS" in fs|s3|gcs) ;; *) die "--objects must be fs or s3";; esac
+  case "$SECRETS" in keychain|file) ;; *) die "--secrets must be keychain or file";; esac
+  case "$PORT" in ''|*[!0-9]*) die "--port must be a number";; esac
+  [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65000 ] || die "--port must be between 1024 and 65000"
+  if [ "$DB" = firestore ] || [ "$OBJECTS" = gcs ]; then
+    [ -n "$GCP_PROJECT" ] || die "--firestore needs --gcp-project"
+    [ "$OBJECTS" != gcs ] || [ -n "$GCS_BUCKET" ] || die "--firestore needs --gcs-bucket"
+  fi
+  if [ "$OBJECTS" = s3 ]; then [ -n "$S3_ENDPOINT" ] && [ -n "$S3_BUCKET" ] || die "--objects s3 needs --s3-endpoint and --s3-bucket"; fi
+  [ "$PROXY" != caddy ] || [ -n "$ACME_EMAIL" ] || die "--proxy caddy needs --acme-email (Let's Encrypt writes there about expiring certificates)"
+  # A changed backend would start an EMPTY store next to the old one: refuse rather than surprise.
+  local was; was="$(read_kv "$INSTALL_ENV" DB)"
+  [ -z "$was" ] || [ "$was" = "$DB" ] || die "this Mac stores its data in $was; switching to $DB is a migration (README \"Move the data\"), not a setup flag"
+  # >>> RULE: the trusted client-address header matches the proxy that SETS it (src/lib/auth/http.ts).
+  # Cloudflare's edge overwrites CF-Connecting-IP; Caddy overwrites X-Real-IP (header_up below). A
+  # header the proxy merely passes through would let a visitor choose their own address.
+  case "$PROXY" in tunnel) CLIENT_IP_HEADER=cf-connecting-ip ;; caddy) CLIENT_IP_HEADER=x-real-ip ;; esac
+  TUNNEL_NAME="phd-$(printf '%s' "$DOMAIN" | tr '.' '-')"   # follows the domain
+}
+
+# ── logging, locking, sudo ───────────────────────────────────────────────────────────────────────────
+LOG_DIR="${PHD_MACMINI_LOG_DIR:-$ADMIN_HOME/Library/Logs/PhDEngineer}"
+LOCK=""
+SUDO_KEEPALIVE=""
+cleanup() {
+  [ -z "$SUDO_KEEPALIVE" ] || kill "$SUDO_KEEPALIVE" 2>/dev/null || true
+  [ -z "$LOCK" ] || rmdir "$LOCK" 2>/dev/null || true
+  [ -z "${SMOKE_PID:-}" ] || kill "$SMOKE_PID" 2>/dev/null || true
+  [ -z "${PRIVATE_TMP:-}" ] || as_root rm -rf "$PRIVATE_TMP" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'die "interrupted"' INT TERM
+
+start_logging() {
+  mkdir -p "$LOG_DIR"; chmod 700 "$LOG_DIR"
+  LOG="$LOG_DIR/setup-$STAMP.log"
+  ( umask 077; : > "$LOG" )
+  # Prompts go to /dev/tty, not through this pipe; nothing secret is ever written to stdout/stderr.
+  exec > >(tee -a "$LOG") 2>&1
+  printf 'PhD Engineer — Mac mini setup (%s) %s by %s, repository %s\n' "$CMD" "$STAMP" "$ADMIN_USER" "$REPO"
+  [ -z "$DRY_RUN" ] || printf 'DRY RUN: nothing will be changed.\n'
+  LOCK="${TMPDIR:-/tmp}/phd-macmini-setup.lock"
+  mkdir "$LOCK" 2>/dev/null || { LOCK=""; die "another setup.sh is running (remove ${TMPDIR:-/tmp}/phd-macmini-setup.lock if it is not)"; }
+}
+
+# "Does this command's output contain TEXT?" without `cmd | grep -q`, whose early exit makes the left side
+# die of SIGPIPE — a false "no" under `set -o pipefail`.
+out_has() { # text command…
+  local want="$1" o; shift
+  o="$("$@" 2>/dev/null || true)"
+  grep -qi -- "$want" <<<"$o"
+}
+ask_tty() { # prompt → answer on stdout (echo on). In --yes mode, or with no terminal: empty answer.
+  [ -z "$YES" ] && tty_ok || { printf ''; return 0; }
+  local a; printf '%s' "$1" > /dev/tty; IFS= read -r a < /dev/tty || a=""; printf '%s' "$a"
+}
+confirm() { # question → 0 yes / 1 no. --yes answers yes.
+  [ -z "$YES" ] || return 0
+  tty_ok || die "$1 — needs an answer; run in a terminal or pass --yes"
+  local a; printf '  %s [y/N] ' "$1" > /dev/tty; IFS= read -r a < /dev/tty || a=""
+  case "$a" in y|Y|yes|YES) return 0;; *) return 1;; esac
+}
+# A secret typed by the person: echo off, straight into the store through a pipe, never into a variable
+# that outlives this function, never into the log.
+secret_from_tty() { # NAME prompt
+  local name="$1" v
+  if [ -n "$DRY_RUN" ]; then note "[dry-run] would ask for $name (hidden input) and store it"; return 0; fi
+  tty_ok || { warn "$name not set: no terminal. Later: sudo /opt/phd/bin/phdctl secret-set $name  (paste, Enter, Ctrl-D)"; return 0; }
+  printf '  %s (input hidden): ' "$2" > /dev/tty
+  IFS= read -r -s v < /dev/tty || v=""; printf '\n' > /dev/tty
+  [ -n "$v" ] || { warn "$name left empty — set it later with: sudo /opt/phd/bin/phdctl secret-set $name"; return 0; }
+  printf '%s\n' "$v" | as_root "$PHD_HOME/bin/phdctl" secret-set "$name" >/dev/null || { v=""; die "could not store $name"; }
+  v=""; CHANGES=$((CHANGES + 1)); ok "stored $name in the $SECRETS store"
+}
+
+sudo_begin() {
+  [ "$(id -u)" != 0 ] || return 0           # the Linux test harness runs as root
+  say "Administrator password"
+  note "macOS asks for YOUR login password once (sudo). It is typed into sudo, not into this script."
+  sudo -v || die "sudo was refused — run setup.sh as an administrator of this Mac"
+  ( while kill -0 "$$" 2>/dev/null; do sudo -n -v 2>/dev/null; sleep 50; done ) &
+  SUDO_KEEPALIVE=$!
+}
+
+# ── preflight ────────────────────────────────────────────────────────────────────────────────────────
+preflight() {
+  say "1. Checking this Mac"
+  [ "$(uname -s)" = Darwin ] || die "this script sets up macOS. On Linux use deploy/README.md."
+  [ "$(uname -m)" = arm64 ] || die "this script expects Apple silicon (arm64); found $(uname -m)"
+  local v major minor; v="$(sw_vers -productVersion)"; major="${v%%.*}"; minor="$(printf '%s' "$v" | cut -d. -f2)"
+  # Node 24 needs macOS 13.5 or later.
+  if [ "$major" -lt 13 ] || { [ "$major" = 13 ] && [ "${minor:-0}" -lt 5 ]; }; then die "macOS $v is too old: Node 24 needs 13.5 or later"; fi
+  ok "macOS $v on $(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo arm64)"
+  if [ "$(id -u)" = 0 ] && [ "${PHD_MACMINI_TEST:-}" != 1 ]; then
+    die "run setup.sh as your admin user, without sudo (it asks for the password itself)"
+  fi
+  [ "$(id -u)" = 0 ] || dseditgroup -o checkmember -m "$ADMIN_USER" admin >/dev/null 2>&1 \
+    || die "$ADMIN_USER is not an administrator of this Mac"
+  [ -f "$APP/package.json" ] && [ -f "$APP/server/bodyGuard.cjs" ] && [ -f "$APP/next.config.ts" ] \
+    || die "run this from a clone of the repository (expected the app at $APP)"
+  git -C "$REPO" rev-parse --verify HEAD >/dev/null 2>&1 || die "$REPO is not a git checkout"
+  xcode-select -p >/dev/null 2>&1 || die "the Command Line Tools are missing: run  xcode-select --install  then this again"
+  local free_kb; free_kb="$(df -Pk "$ROOT/" | awk 'NR==2{print $4}')"
+  [ "${free_kb:-0}" -ge 10485760 ] || die "less than 10 GB free on the system disk"
+  ok "$(( free_kb / 1048576 )) GB free; repository at $(git -C "$REPO" rev-parse --short HEAD)"
+}
+
+# ── 2. runtimes: Node, cloudflared or Caddy — pinned and checksummed, root-owned ─────────────────────
+VERSIONS="$HERE/versions.env"
+ver() { read_kv "$VERSIONS" "$1"; }
+PRIVATE_TMP=""
+private_tmp() { # a root-only scratch folder for downloads and the tunnel's credentials file
+  [ -n "$PRIVATE_TMP" ] && return 0
+  PRIVATE_TMP="$(as_root mktemp -d "${TMPDIR:-/tmp}/phd-setup.XXXXXX")"; as_root chmod 700 "$PRIVATE_TMP"
+}
+install_runtime() { # name version url sha256 check-binary(relative) strip
+  local name="$1" version="$2" url="$3" sha="$4" bin="$5" dest="$PHD_HOME/runtime/$1-$2" link="$PHD_HOME/runtime/$1"
+  if as_root test -x "$dest/$bin"; then note "$name $version is installed"
+  elif [ -n "$DRY_RUN" ]; then note "[dry-run] would download $url, check SHA-256, unpack into $dest"
+  else
+    private_tmp
+    local f; f="$PRIVATE_TMP/$(basename "$url")"
+    as_root sh -c 'umask 022; exec "$@"' _ curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$f" "$url" || die "could not download $url"
+    local got; got="$(as_root shasum -a 256 "$f" | awk '{print $1}')"
+    [ "$got" = "$sha" ] || die "checksum mismatch for $url (expected $sha, got $got). Nothing was installed."
+    as_root mkdir -p "$dest.partial"
+    case "$url" in *.tar.xz) as_root tar -xJf "$f" -C "$dest.partial" --strip-components "$6" ;;
+                   *) as_root tar -xzf "$f" -C "$dest.partial" --strip-components "$6" ;; esac
+    as_root chown -R "root:$ROOT_GROUP" "$dest.partial"; as_root chmod -R go-w "$dest.partial"
+    as_root mv "$dest.partial" "$dest"
+    CHANGES=$((CHANGES + 1)); ok "installed $name $version (SHA-256 checked)"
+  fi
+  if [ "$(as_root readlink "$link" 2>/dev/null || true)" != "$1-$2" ]; then
+    act "point runtime/$name at $1-$2" as_root ln -sfn "$1-$2" "$link"
+  fi
+}
+step_runtimes() {
+  say "2. Runtimes (pinned in deploy/macmini/versions.env)"
+  ensure_dir "$PHD_HOME" root "$ROOT_GROUP" 755
+  ensure_dir "$PHD_HOME/runtime" root "$ROOT_GROUP" 755
+  install_runtime node "$(ver NODE_VERSION)" "$(ver NODE_URL)" "$(ver NODE_SHA256)" bin/node 1
+  case "$PROXY" in
+    tunnel) install_runtime cloudflared "$(ver CLOUDFLARED_VERSION)" "$(ver CLOUDFLARED_URL)" "$(ver CLOUDFLARED_SHA256)" cloudflared 0 ;;
+    caddy)  install_runtime caddy "$(ver CADDY_VERSION)" "$(ver CADDY_URL)" "$(ver CADDY_SHA256)" caddy 0 ;;
+  esac
+}
+
+# ── 3. service users ─────────────────────────────────────────────────────────────────────────────────
+free_id() { # first id in 300..499 unused as a UID and as a GID
+  local used id; used=" $(dscl . -list /Users UniqueID | awk '{print $2}' | tr '\n' ' ') $(dscl . -list /Groups PrimaryGroupID | awk '{print $2}' | tr '\n' ' ') "
+  id=300; while [ "$id" -lt 500 ]; do case "$used" in *" $id "*) id=$((id + 1));; *) printf '%s' "$id"; return 0;; esac; done
+  die "no free id between 300 and 499 for a service user"
+}
+ensure_user() { # name description
+  local u="$1" desc="$2" id
+  if dscl . -read "/Users/$u" UniqueID >/dev/null 2>&1; then
+    dseditgroup -o checkmember -m "$u" admin >/dev/null 2>&1 && die "$u is an administrator — remove it from the admin group first"
+    [ "$(dscl . -read "/Users/$u" UserShell 2>/dev/null | awk '{print $2}')" = /usr/bin/false ] \
+      || act "set $u's shell to /usr/bin/false" as_root dscl . -create "/Users/$u" UserShell /usr/bin/false
+    note "user $u exists"; return 0
+  fi
+  id="$(free_id)"
+  act "create group $u (gid $id)" as_root sh -c 'dscl . -create "/Groups/$1" && dscl . -create "/Groups/$1" PrimaryGroupID "$2" && dscl . -create "/Groups/$1" RealName "$3" && dscl . -create "/Groups/$1" Password "*"' _ "$u" "$id" "$desc"
+  act "create user $u (uid $id, no login, hidden)" as_root sh -c '
+    dscl . -create "/Users/$1" &&
+    dscl . -create "/Users/$1" UniqueID "$2" && dscl . -create "/Users/$1" PrimaryGroupID "$2" &&
+    dscl . -create "/Users/$1" UserShell /usr/bin/false && dscl . -create "/Users/$1" NFSHomeDirectory /var/empty &&
+    dscl . -create "/Users/$1" RealName "$3" && dscl . -create "/Users/$1" Password "*" &&
+    dscl . -create "/Users/$1" IsHidden 1' _ "$u" "$id" "$desc"
+}
+step_users() {
+  say "3. Service users (no password, no shell, not admins)"
+  ensure_user "$SERVICE_USER" "PhD Engineer app"
+  ensure_user "$PROXY_USER" "PhD Engineer tunnel and proxy"
+  ensure_user "$BUILD_USER" "PhD Engineer build"
+}
+
+# ── 4. folders and helper scripts ────────────────────────────────────────────────────────────────────
+# >>> RULE: everything the app RUNS is root-owned and not writable by _phd (releases, runtime, bin,
+# lib, etc). _phd writes only data/, backups/ and run/. A bug or a hostile request in the app cannot
+# change the code that runs next time.
+step_folders() {
+  say "4. Folders under /opt/phd"
+  local d
+  for d in releases bin lib etc logs; do ensure_dir "$PHD_HOME/$d" root "$ROOT_GROUP" 755; done
+  ensure_dir "$PHD_HOME/data" "$SERVICE_USER" "$SERVICE_GROUP" 700
+  ensure_dir "$PHD_HOME/backups" "$SERVICE_USER" "$SERVICE_GROUP" 700
+  ensure_dir "$PHD_HOME/run" "$SERVICE_USER" "$SERVICE_GROUP" 700
+  ensure_dir "$PHD_HOME/proxy" "$PROXY_USER" "$PROXY_GROUP" 700
+  ensure_dir "$PHD_HOME/build" "$BUILD_USER" "$BUILD_GROUP" 700
+  ensure_dir "$PHD_HOME/logs/$PROXY" "$PROXY_USER" "$PROXY_GROUP" 750
+  # launchd creates StandardOutPath files as root before dropping to UserName (check on a Mac): pre-create
+  # the ones written by jobs that run as a service user, so they can append.
+  for d in store-backup.log postgres.log; do
+    as_root test -f "$PHD_HOME/logs/$d" || act "create logs/$d" as_root sh -c ': >> "$1" && chown "$2" "$1" && chmod 640 "$1"' _ "$PHD_HOME/logs/$d" "$SERVICE_USER:$SERVICE_GROUP"
+  done
+  local f
+  # shellcheck disable=SC2094  # reads deploy/macmini/…, writes /opt/phd/… — never the same file
+  for f in "$HERE"/bin/*; do install_content "$PHD_HOME/bin/$(basename "$f")" root "$ROOT_GROUP" 755 < "$f" || true; done
+  # shellcheck disable=SC2094
+  for f in "$HERE"/lib/*.sh; do install_content "$PHD_HOME/lib/$(basename "$f")" root "$ROOT_GROUP" 644 < "$f" || true; done
+}
+
+# ── 5. the database ──────────────────────────────────────────────────────────────────────────────────
+PG_BIN=""
+brew_bin() { for b in /opt/homebrew/bin/brew "$ROOT/opt/homebrew/bin/brew"; do [ -x "$b" ] && { printf '%s' "$b"; return 0; }; done; return 1; }
+step_database() {
+  say "5. Database: $DB, files: $OBJECTS"
+  case "$DB" in
+    sqlite) note "SQLite needs no server: the app creates $PHD_HOME/data/phd-store.sqlite (mode 600) on first start" ;;
+    firestore) note "Firestore project $GCP_PROJECT (the service-account key is asked for in step 7)" ;;
+    postgres)
+      local brew; brew="$(brew_bin)" || {
+        [ -z "$DRY_RUN" ] || { note "[dry-run] would install Homebrew (Homebrew/install at $(ver HOMEBREW_INSTALL_COMMIT))"; brew=/opt/homebrew/bin/brew; }
+        if [ -z "$DRY_RUN" ]; then
+          note "Homebrew is needed for PostgreSQL. Installing it (it may ask for your password)."
+          private_tmp
+          as_root curl -fsSL --proto '=https' --tlsv1.2 -o "$PRIVATE_TMP/brew-install.sh" "https://raw.githubusercontent.com/Homebrew/install/$(ver HOMEBREW_INSTALL_COMMIT)/install.sh"
+          as_root chmod 644 "$PRIVATE_TMP/brew-install.sh"; as_root cp "$PRIVATE_TMP/brew-install.sh" "${TMPDIR:-/tmp}/phd-brew-install.sh"
+          NONINTERACTIVE=1 /bin/bash "${TMPDIR:-/tmp}/phd-brew-install.sh" || die "Homebrew did not install"
+          rm -f "${TMPDIR:-/tmp}/phd-brew-install.sh"; brew="$(brew_bin)" || die "Homebrew is not at /opt/homebrew"
+          CHANGES=$((CHANGES + 1))
+        fi
+      }
+      local formula; formula="$(ver POSTGRES_FORMULA)"
+      "$brew" list --versions "$formula" >/dev/null 2>&1 || act "install $formula with Homebrew" "$brew" install "$formula"
+      PG_BIN="$("$brew" --prefix "$formula" 2>/dev/null || printf '/opt/homebrew/opt/%s' "$formula")/bin"
+      ensure_dir "$PHD_HOME/pgdata" "$SERVICE_USER" "$SERVICE_GROUP" 700
+      ensure_dir "$PHD_HOME/logs/postgres" "$SERVICE_USER" "$SERVICE_GROUP" 750
+      if ! as_root test -f "$PHD_HOME/pgdata/PG_VERSION"; then
+        # >>> peer = the OS user is the database user; no password exists. host = reject: no TCP at all.
+        act "create the PostgreSQL cluster in $PHD_HOME/pgdata" as_root sudo -n -u "$SERVICE_USER" -- "$PG_BIN/initdb" \
+          -D "$PHD_HOME/pgdata" -U "$SERVICE_USER" --auth-local=peer --auth-host=reject -E UTF8 --locale=C
+      fi
+      local conf="$PHD_HOME/pgdata/postgresql.conf"
+      if ! as_root grep -q '^# phd-engineer settings' "$conf" 2>/dev/null; then
+        act "configure PostgreSQL (socket only, fsync_writethrough, own logs)" as_root sh -c 'cat >> "$1"' _ "$conf" <<EOF
+# phd-engineer settings (deploy/macmini/setup.sh)
+listen_addresses = ''
+unix_socket_directories = '$PHD_HOME/run'
+unix_socket_permissions = 0700
+wal_sync_method = fsync_writethrough
+logging_collector = on
+log_directory = '$PHD_HOME/logs/postgres'
+log_filename = 'postgres-%a.log'
+log_truncate_on_rotation = on
+log_rotation_age = 1d
+EOF
+      fi
+      PG_LABEL_WANTED=1
+      ;;
+  esac
+  case "$OBJECTS" in
+    fs) note "files go to $PHD_HOME/data/objects (escaped names: safe on case-insensitive APFS)" ;;
+    s3) note "files go to $S3_ENDPOINT, bucket $S3_BUCKET (keys asked for in step 7)" ;;
+    gcs) note "files go to Cloud Storage bucket $GCS_BUCKET" ;;
+  esac
+}
+
+# ── 6. build a release (as _phdbuild) and smoke-test it (as _phd) ─────────────────────────────────────
+# An install script may leave something running as the build user (a "postinstall" that forks).
+# Nothing should run as _phdbuild between builds, so end whatever is left. (Critic fix.)
+stop_build_user() { as_root pkill -KILL -u "$BUILD_USER" >/dev/null 2>&1 || true; }
+current_release() { as_root readlink "$PHD_HOME/current" 2>/dev/null | sed 's#^releases/##' || true; }
+NEW_RELEASE=""
+step_build() {
+  say "6. Building the app"
+  local sha short name; sha="$(git -C "$REPO" rev-parse HEAD)"; short="$(git -C "$REPO" rev-parse --short=7 HEAD)"
+  local cur; cur="$(current_release)"
+  # >>> RULE: a plain re-run never changes the release (it may follow a deliberate rollback); only the
+  # first install, `update` and --rebuild build one.
+  if [ -n "$cur" ] && [ -z "$REBUILD" ]; then
+    if [ -z "$UPDATE_RELEASE" ]; then note "release $cur is live (bash deploy/macmini/setup.sh update deploys a newer commit)"; return 0; fi
+    if [ "${cur##*-}" = "$short" ]; then note "release $cur is already commit $short — nothing to update"; return 0; fi
+  fi
+  [ -z "$(git -C "$APP" status --porcelain -- .)" ] || warn "uncommitted changes in $APP are NOT built (the release is the committed HEAD)"
+  name="$STAMP-$short"
+  if [ -n "$DRY_RUN" ]; then note "[dry-run] would build commit $short into $PHD_HOME/releases/$name"; NEW_RELEASE="$name"; return 0; fi
+  local B="$PHD_HOME/build/$name" NODEBIN="$PHD_HOME/runtime/node/bin"
+  # >>> WHY a separate build user: `npm ci` runs third-party install scripts. As _phdbuild they cannot
+  # read your home folder, your keychain, the secrets or the data, and cannot write the releases.
+  as_root sudo -n -u "$BUILD_USER" mkdir -p "$B/src" "$B/home"
+  # shellcheck disable=SC2086  # an empty APP_REL means the whole tree
+  git -C "$REPO" archive --format=tar HEAD ${APP_REL:+"$APP_REL"} | as_root sudo -n -u "$BUILD_USER" tar -x -C "$B/src" -f - \
+    || die "could not export commit $short"
+  note "npm ci + next build as $BUILD_USER with Node $("$NODEBIN/node" --version) (takes a few minutes)"
+  as_root sudo -n -u "$BUILD_USER" env -i PATH="$NODEBIN:/usr/bin:/bin" HOME="$B/home" npm_config_cache="$B/home/.npm" \
+    PHD_MODE=local NEXT_TELEMETRY_DISABLED=1 /bin/sh -c 'cd "$1" && npm ci --no-audit --no-fund && npm run build' _ "$B/src/$APP_REL" \
+    || { stop_build_user; die "the build failed — see the log above; nothing was switched"; }
+  stop_build_user
+  local S="$B/src/$APP_REL" R="$PHD_HOME/releases/$name"
+  as_root test -f "$S/.next/standalone/server.js" || die "the build has no .next/standalone/server.js (next.config.ts must keep output: \"standalone\")"
+  as_root sh -c '
+    set -e; S="$1"; R="$2"
+    mkdir -p "$R.partial/.next" "$R.partial/server"
+    cp -R "$S/.next/standalone/." "$R.partial/"
+    cp -R "$S/.next/static" "$R.partial/.next/static"
+    [ ! -d "$S/public" ] || cp -R "$S/public" "$R.partial/public"
+    cp "$S/server/bodyGuard.cjs" "$R.partial/server/bodyGuard.cjs"' _ "$S" "$R" || die "could not assemble the release"
+  printf 'commit=%s\nbuilt=%s\nnode=%s\n' "$sha" "$STAMP" "$("$NODEBIN/node" --version)" | as_root sh -c 'cat > "$1/RELEASE"' _ "$R.partial"
+  as_root chown -R "root:$ROOT_GROUP" "$R.partial"; as_root chmod -R go-w,a+rX "$R.partial"
+  as_root mv "$R.partial" "$R"
+  as_root rm -rf "$B"
+  CHANGES=$((CHANGES + 1)); ok "release $name assembled (root-owned, read-only to the app)"
+  smoke_test "$name"
+  NEW_RELEASE="$name"
+}
+# Start the new release on a spare loopback port with THROWAWAY secrets and an empty temporary store,
+# check /api/health, stop it. Proves the build runs on this Mac before anything is switched.
+SMOKE_PID=""
+smoke_test() { # release
+  local R="$PHD_HOME/releases/$1" port=$((PORT + 1)) dir code v
+  dir="$(sudo -n -u "$SERVICE_USER" mktemp -d "$PHD_HOME/run/smoke.XXXXXX")"
+  # >>> The throwaway secrets go into the ENVIRONMENT of a subshell that holds nothing else — never argv.
+  # Positional parameters carry what the subshell needs, because it unsets every variable first.
+  set -- "$R" "$PHD_HOME/runtime/node/bin/node" "$SERVICE_USER" "$port" "$dir" "$DOMAIN"
+  (
+    for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v" 2>/dev/null || true; done
+    export PATH=/usr/bin:/bin HOME=/var/empty PHD_MODE=hosted PHD_PLATFORM=macmini HOSTNAME=127.0.0.1 PORT="$4" \
+      PHD_PUBLIC_URL="https://$6" PHD_DB_BACKEND=sqlite PHD_OBJECTS_BACKEND=fs PHD_DATA_DIR="$5" PHD_DISK_DURABLE=1
+    PHD_SECRET="$(new_key)"; PHD_SETUP_CODE="$(new_code)"; PHD_CRON_SECRET="$(new_key)"
+    export PHD_SECRET PHD_SETUP_CODE PHD_CRON_SECRET
+    exec sudo -n -E -u "$3" -- /bin/sh -c 'cd "$1" && exec "$2" --require ./server/bodyGuard.cjs server.js' phd-smoke "$1" "$2"
+  ) > "$LOG_DIR/smoke-$STAMP.log" 2>&1 &
+  SMOKE_PID=$!
+  code=""
+  for _ in $(seq 1 60); do
+    code="$(curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/health" || true)"
+    [ "$code" = 200 ] && break; sleep 1
+  done
+  kill "$SMOKE_PID" 2>/dev/null || true; wait "$SMOKE_PID" 2>/dev/null || true; SMOKE_PID=""
+  as_root rm -rf "$dir"
+  [ "$code" = 200 ] || { as_root rm -rf "$R"; die "the new release did not answer /api/health on a test port (see $LOG_DIR/smoke-$STAMP.log); it was removed"; }
+  ok "smoke test: the new release answered /api/health on 127.0.0.1:$port"
+}
+
+# phdctl is the only door to the store (bin/phdctl). Before it is installed (a dry run), nothing exists.
+# The installed copy when there is one; the clone's copy before the first install and after an uninstall
+# removed bin/ (it is the same file, and it reads the same store).
+phdctl_bin() { if as_root test -x "$PHD_HOME/bin/phdctl"; then printf '%s' "$PHD_HOME/bin/phdctl"; else printf '%s' "$HERE/bin/phdctl"; fi; }
+has_secret() { as_root /bin/bash "$(phdctl_bin)" secret-has "$1" 2>/dev/null; }
+
+# ── 7. settings and secrets ──────────────────────────────────────────────────────────────────────────
+step_config() {
+  say "7. Settings and secrets ($SECRETS store)"
+  local before="$CHANGES"
+  # shellcheck disable=SC2034  # read by render() through their names
+  local EXTRA_ENV="# (no extra settings)" PHD_SECRET_STORE="$SECRETS" PHD_PUBLIC_URL="https://$DOMAIN" PHD_DB_BACKEND="$DB" \
+        PHD_OBJECTS_BACKEND="$OBJECTS" PHD_CLIENT_IP_HEADER="$CLIENT_IP_HEADER" PHD_ALLOWED_EMAILS="$ALLOWED_EMAILS" \
+        GOOGLE_OAUTH_CLIENT_ID="$GOOGLE_CLIENT_ID" GITHUB_OAUTH_CLIENT_ID="$GITHUB_CLIENT_ID"
+  case "$DB" in
+    firestore) EXTRA_ENV="PHD_GCP_PROJECT=$GCP_PROJECT" ;;
+    postgres)  EXTRA_ENV="PHD_PG_SCHEMA=phd" ;;
+  esac
+  [ "$OBJECTS" != gcs ] || EXTRA_ENV="$EXTRA_ENV
+PHD_GCS_BUCKET=$GCS_BUCKET"
+  [ "$OBJECTS" != s3 ] || EXTRA_ENV="$EXTRA_ENV
+PHD_S3_ENDPOINT=$S3_ENDPOINT
+PHD_S3_BUCKET=$S3_BUCKET"
+  local tmp line; tmp="$(mktemp)"
+  # EXTRA_ENV holds newlines, which render() rejects by design: it is put in first, from checked flags.
+  { while IFS= read -r line || [ -n "$line" ]; do
+      if [ "$line" = "@@EXTRA_ENV@@" ]; then printf '%s\n' "$EXTRA_ENV"; else printf '%s\n' "$line"; fi
+    done < "$HERE/etc/phd.env.in"; } > "$tmp.tpl"
+  render "$tmp.tpl" PHD_SECRET_STORE PHD_PUBLIC_URL PORT PHD_DB_BACKEND PHD_OBJECTS_BACKEND PHD_HOME PHD_CLIENT_IP_HEADER \
+    PHD_ALLOWED_EMAILS GOOGLE_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_ID > "$tmp"
+  rm -f "$tmp.tpl"
+  if install_content "$PHD_HOME/etc/phd.env" root "$ROOT_GROUP" 644 < "$tmp"; then APP_CONFIG_CHANGED=1; fi
+  rm -f "$tmp"
+
+  local s missing=""
+  for s in PHD_SECRET PHD_SETUP_CODE PHD_CRON_SECRET; do has_secret "$s" || missing="$missing $s"; done
+  if [ -n "$missing" ]; then act "generate the missing secrets ($missing ) on this Mac — never rotated once made" as_root "$PHD_HOME/bin/phdctl" secret-init
+  else note "PHD_SECRET, PHD_SETUP_CODE and PHD_CRON_SECRET exist (never rotated: rotating PHD_SECRET signs everyone out)"; fi
+  [ -z "$GOOGLE_CLIENT_ID" ] || has_secret GOOGLE_OAUTH_CLIENT_SECRET \
+    || secret_from_tty GOOGLE_OAUTH_CLIENT_SECRET "Google OAuth client secret for $GOOGLE_CLIENT_ID"
+  [ -z "$GITHUB_CLIENT_ID" ] || has_secret GITHUB_OAUTH_CLIENT_SECRET \
+    || secret_from_tty GITHUB_OAUTH_CLIENT_SECRET "GitHub OAuth client secret for $GITHUB_CLIENT_ID"
+  if [ "$OBJECTS" = s3 ]; then
+    has_secret PHD_S3_ACCESS_KEY_ID || secret_from_tty PHD_S3_ACCESS_KEY_ID "S3 access key id for bucket $S3_BUCKET"
+    has_secret PHD_S3_SECRET_ACCESS_KEY || secret_from_tty PHD_S3_SECRET_ACCESS_KEY "S3 secret access key"
+  fi
+  if [ "$DB" = postgres ] && ! has_secret PHD_DATABASE_URL; then
+    # No password in it (peer auth over the socket); kept in the store anyway so an external database
+    # with a password can replace it without changing any file.
+    if [ -n "$DRY_RUN" ]; then note "[dry-run] would store PHD_DATABASE_URL (socket, peer auth)"
+    else printf 'postgresql:///phd?host=%s\n' "$PHD_HOME/run" | as_root "$PHD_HOME/bin/phdctl" secret-set PHD_DATABASE_URL >/dev/null; ok "stored PHD_DATABASE_URL (socket, no password)"; fi
+  fi
+  if [ "$DB" = firestore ] && ! has_secret PHD_GCP_CREDENTIALS_B64; then
+    local key; key="$(ask_tty "  Path of the service-account key JSON for $GCP_PROJECT (it is read once, then you may delete the file): ")"
+    if [ -n "$key" ] && [ -f "$key" ] && [ -z "$DRY_RUN" ]; then
+      base64 < "$key" | tr -d '\n' | { cat; printf '\n'; } | as_root "$PHD_HOME/bin/phdctl" secret-set PHD_GCP_CREDENTIALS_B64 >/dev/null
+      ok "stored the service-account key in the $SECRETS store"; left "delete the key file $key (the Mac has its own copy in the store)"
+    else warn "no service-account key stored: the app cannot reach Firestore until  base64 < KEY.json | sudo /opt/phd/bin/phdctl secret-set PHD_GCP_CREDENTIALS_B64"; fi
+  fi
+  install_content "$INSTALL_ENV" root "$ROOT_GROUP" 644 <<EOF || true
+# deploy/macmini/setup.sh — the flags of the last run (non-secret). Re-runs and 'update' reuse them.
+DOMAIN=$DOMAIN
+PROXY=$PROXY
+DB=$DB
+OBJECTS=$OBJECTS
+PORT=$PORT
+SECRETS=$SECRETS
+ALLOWED_EMAILS=$ALLOWED_EMAILS
+GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID
+GITHUB_CLIENT_ID=$GITHUB_CLIENT_ID
+ACME_EMAIL=$ACME_EMAIL
+GCP_PROJECT=$GCP_PROJECT
+GCS_BUCKET=$GCS_BUCKET
+S3_ENDPOINT=$S3_ENDPOINT
+S3_BUCKET=$S3_BUCKET
+TUNNEL_NAME=$TUNNEL_NAME
+PG_BIN=$PG_BIN
+NO_POWER=$NO_POWER
+NO_FIREWALL=$NO_FIREWALL
+NO_UPDATES=$NO_UPDATES
+NO_SSH=$NO_SSH
+EOF
+  [ "$CHANGES" = "$before" ] || APP_CONFIG_CHANGED=1
+}
+
+# ── 8. the public address ────────────────────────────────────────────────────────────────────────────
+CFD() { as_root "$PHD_HOME/runtime/cloudflared/cloudflared" "$@"; }
+step_public() {
+  local before="$CHANGES"
+  say "8. Public address: https://$DOMAIN via $([ "$PROXY" = tunnel ] && echo 'Cloudflare Tunnel' || echo 'Caddy')"
+  local tmp; tmp="$(mktemp)"
+  if [ "$PROXY" = tunnel ]; then
+    # shellcheck disable=SC2034  # read by render()
+    local PHD_DOMAIN="$DOMAIN"
+    render "$HERE/etc/cloudflared.yml.in" PHD_DOMAIN PORT > "$tmp"
+    install_content "$PHD_HOME/etc/cloudflared.yml" root "$ROOT_GROUP" 644 < "$tmp" && PROXY_CONFIG_CHANGED=1 || true
+    rm -f "$tmp"
+    tunnel_credentials
+    [ "$CHANGES" = "$before" ] || PROXY_CONFIG_CHANGED=1
+  else
+    # shellcheck disable=SC2034  # read by render()
+    local PHD_DOMAIN="$DOMAIN" ACME_EMAIL_LINE="email $ACME_EMAIL"
+    render "$HERE/etc/Caddyfile.in" PHD_DOMAIN PORT ACME_EMAIL_LINE PHD_HOME > "$tmp"
+    install_content "$PHD_HOME/etc/Caddyfile" root "$ROOT_GROUP" 644 < "$tmp" && PROXY_CONFIG_CHANGED=1 || true
+    rm -f "$tmp"
+    if [ -z "$DRY_RUN" ]; then
+      as_root sudo -n -u "$PROXY_USER" env HOME="$PHD_HOME/proxy" XDG_DATA_HOME="$PHD_HOME/proxy/data" XDG_CONFIG_HOME="$PHD_HOME/proxy/config" \
+        "$PHD_HOME/runtime/caddy/caddy" validate --config "$PHD_HOME/etc/Caddyfile" --adapter caddyfile >/dev/null 2>&1 \
+        || die "Caddy rejected $PHD_HOME/etc/Caddyfile"
+      ok "Caddy accepts $PHD_HOME/etc/Caddyfile"
+    fi
+    left "on your router: forward TCP 80 and 443 (and UDP 443) to this Mac ($(ipconfig getifaddr en0 2>/dev/null || echo 'its LAN address')), and reserve that address for it (DHCP reservation)"
+    left "at your DNS provider: an A record (and AAAA if you have IPv6) for $DOMAIN pointing at your router's public address; if that address changes, use your provider's dynamic DNS"
+    left "if your provider uses CGNAT (the router's WAN address is 100.64.x.x–100.127.x.x), ports cannot be forwarded: use the default --proxy tunnel"
+  fi
+}
+tunnel_credentials() {
+  local CERT_DIR="$PHD_HOME/etc/cloudflared" CERT="$PHD_HOME/etc/cloudflared/cert.pem"
+  if has_secret CLOUDFLARE_TUNNEL_TOKEN; then note "the tunnel token is in the $SECRETS store"; return 0; fi
+  if [ -n "$TUNNEL_TOKEN_STDIN" ]; then
+    note "Tunnel created in the Cloudflare dashboard: its public hostname must be $DOMAIN → http://127.0.0.1:$PORT"
+    secret_from_tty CLOUDFLARE_TUNNEL_TOKEN "Paste the tunnel token (Zero Trust → Networks → Tunnels → your tunnel → install command)"
+    return 0
+  fi
+  if [ -n "$DRY_RUN" ]; then
+    note "[dry-run] would: cloudflared tunnel login (browser), create tunnel $TUNNEL_NAME, route $DOMAIN to it, store its token"; return 0
+  fi
+  ensure_dir "$CERT_DIR" root "$ROOT_GROUP" 700
+  if ! as_root test -f "$CERT"; then
+    say "   Person step: sign in to Cloudflare"
+    note "A browser window opens (or a link is printed — open it on any device). Sign in and choose the zone"
+    note "that holds $DOMAIN. The domain must already use Cloudflare's name servers."
+    [ -n "$YES" ] || { printf '  Press Enter to continue… ' > /dev/tty; read -r _ < /dev/tty || true; }
+    # As YOU (not root): cloudflared opens your browser and writes ~/.cloudflared/cert.pem.
+    local f="$ADMIN_HOME/.cloudflared/cert.pem"
+    [ -f "$f" ] || "$PHD_HOME/runtime/cloudflared/cloudflared" tunnel login || die "Cloudflare sign-in did not finish"
+    [ -f "$f" ] || die "cloudflared did not write $f"
+    # The login certificate can create and delete tunnels in your zone: move it to a root-only place.
+    as_root install -m 600 -o root -g "$ROOT_GROUP" "$f" "$CERT" && rm -f "$f"
+    CHANGES=$((CHANGES + 1)); ok "Cloudflare login certificate moved to $CERT (root, 0600)"
+  fi
+  if ! CFD tunnel --origincert "$CERT" info "$TUNNEL_NAME" >/dev/null 2>&1; then
+    private_tmp
+    # The credentials file is the tunnel's secret in another form; it lives in a root-only temp folder and
+    # is deleted right after — the Mac keeps only the token, in the store.
+    CFD tunnel --origincert "$CERT" create --credentials-file "$PRIVATE_TMP/tunnel.json" "$TUNNEL_NAME" >/dev/null \
+      || die "could not create tunnel $TUNNEL_NAME"
+    as_root rm -f "$PRIVATE_TMP/tunnel.json"
+    CHANGES=$((CHANGES + 1)); ok "created tunnel $TUNNEL_NAME"
+  else note "tunnel $TUNNEL_NAME exists"; fi
+  local ow=""; [ -z "$OVERWRITE_DNS" ] || ow="--overwrite-dns"
+  # shellcheck disable=SC2086
+  CFD tunnel --origincert "$CERT" route dns $ow "$TUNNEL_NAME" "$DOMAIN" >/dev/null 2>&1 \
+    || die "could not point $DOMAIN at the tunnel. If $DOMAIN already has a DNS record, remove it in the Cloudflare dashboard or re-run with --overwrite-dns"
+  ok "$DOMAIN → tunnel $TUNNEL_NAME (DNS record in Cloudflare)"
+  # Token: root process → pipe → root process. setup.sh never holds it.
+  CFD tunnel --origincert "$CERT" token "$TUNNEL_NAME" | as_root "$PHD_HOME/bin/phdctl" secret-set CLOUDFLARE_TUNNEL_TOKEN >/dev/null \
+    || die "could not store the tunnel token"
+  CHANGES=$((CHANGES + 1)); ok "stored the tunnel token in the $SECRETS store"
+  if [ -n "$FORGET_CF_LOGIN" ]; then act "delete the Cloudflare login certificate" as_root rm -f "$CERT"
+  else note "kept $CERT (root, 0600) for uninstall and DNS changes; --forget-cloudflare-login deletes it"; fi
+}
+
+# ── 9. launchd ───────────────────────────────────────────────────────────────────────────────────────
+PG_LABEL_WANTED=""; APP_CONFIG_CHANGED=""; PROXY_CONFIG_CHANGED=""; APP_RESTARTED=""
+plist() { # name → 0 if written/changed
+  local tmp rc=1; tmp="$(mktemp)"
+  render "$HERE/launchd/$LABEL_PREFIX.$1.plist.in" PHD_HOME SERVICE_USER SERVICE_GROUP PROXY_USER PROXY_GROUP PG_BIN DB > "$tmp"
+  if [ "${PHD_MACMINI_TEST:-}" = 1 ] || command -v plutil >/dev/null 2>&1; then plutil -lint "$tmp" >/dev/null || die "launchd/$1.plist is not a valid plist"; fi
+  install_content "$LAUNCHD_DIR/$LABEL_PREFIX.$1.plist" root "$ROOT_GROUP" 644 < "$tmp" && rc=0
+  rm -f "$tmp"; return $rc
+}
+step_launchd() {
+  say "9. Background services (launchd)"
+  local c t; t="$(mktemp)"
+  render "$HERE/etc/newsyslog-phd.conf.in" PHD_HOME SERVICE_USER > "$t"
+  install_content "$NEWSYSLOG_DIR/phd.conf" root "$ROOT_GROUP" 644 < "$t" || true; rm -f "$t"
+  if [ -n "$PG_LABEL_WANTED" ]; then
+    c=0; plist postgres && c=1; launchd_apply "$LABEL_PREFIX.postgres" "$c"
+    [ -n "$DRY_RUN" ] || pg_ready_and_db
+  fi
+  local loaded=""; label_loaded "$LABEL_PREFIX.app" && loaded=1
+  c=0; plist app && c=1; launchd_apply "$LABEL_PREFIX.app" "$c"
+  # Settings or secrets changed, plist did not, and the switch did not already restart it: restart.
+  if [ -n "$loaded" ] && [ "$c" = 0 ] && [ -n "$APP_CONFIG_CHANGED" ] && [ -z "$APP_RESTARTED" ]; then
+    act "restart the app (its settings changed)" as_root launchctl kickstart -k "system/$LABEL_PREFIX.app"
+  fi
+  local other; [ "$PROXY" = tunnel ] && other=caddy || other=tunnel
+  launchd_remove "$LABEL_PREFIX.$other"
+  loaded=""; label_loaded "$LABEL_PREFIX.$PROXY" && loaded=1
+  c=0; plist "$PROXY" && c=1; launchd_apply "$LABEL_PREFIX.$PROXY" "$c"
+  if [ -n "$loaded" ] && [ "$c" = 0 ] && [ -n "$PROXY_CONFIG_CHANGED" ]; then
+    act "restart the $PROXY (its settings changed)" as_root launchctl kickstart -k "system/$LABEL_PREFIX.$PROXY"
+  fi
+  c=0; plist housekeeping && c=1; launchd_apply "$LABEL_PREFIX.housekeeping" "$c"
+  c=0; plist drive-backup && c=1; launchd_apply "$LABEL_PREFIX.drive-backup" "$c"
+  if [ "$DB" != firestore ]; then c=0; plist store-backup && c=1; launchd_apply "$LABEL_PREFIX.store-backup" "$c"; fi
+}
+pg_ready_and_db() {
+  local _; for _ in $(seq 1 30); do as_root sudo -n -u "$SERVICE_USER" "$PG_BIN/pg_isready" -q -h "$PHD_HOME/run" && break; sleep 1; done
+  out_has 1 as_root sudo -n -u "$SERVICE_USER" "$PG_BIN/psql" -h "$PHD_HOME/run" -d postgres -Atc "select 1 from pg_database where datname='phd'" \
+    || act "create database phd" as_root sudo -n -u "$SERVICE_USER" "$PG_BIN/createdb" -h "$PHD_HOME/run" phd
+}
+
+# ── 10. switch to the new release (first install, or update with automatic rollback) ─────────────────
+HEALTH_WAIT="${PHD_MACMINI_HEALTH_WAIT:-90}"   # seconds; the test harness shortens it
+health_ok() { # seconds
+  local _; for _ in $(seq 1 "$1"); do
+    [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/health" || true)" = 200 ] && return 0; sleep 1
+  done; return 1
+}
+set_link() { as_root ln -sfn "releases/$2" "$PHD_HOME/$1"; }   # ln -sfn: same on BSD (macOS) and GNU
+step_switch() {
+  local cur; cur="$(current_release)"
+  [ -n "$NEW_RELEASE" ] || { [ -n "$cur" ] || [ -n "$DRY_RUN" ] || die "no release is installed"; return 0; }
+  say "10. Switching to release $NEW_RELEASE"
+  if [ -n "$DRY_RUN" ]; then note "[dry-run] would back up the store, point current at $NEW_RELEASE, restart, roll back on failure"; return 0; fi
+  if [ -z "$cur" ]; then set_link current "$NEW_RELEASE"; CHANGES=$((CHANGES + 1)); ok "current → $NEW_RELEASE"; return 0; fi
+  # >>> RULE: a store backup right before the switch — a release that migrates the schema can only be
+  # rolled back together with its data (README "Roll back").
+  local bk="(none: Firestore keeps its own)"
+  if [ "$DB" != firestore ]; then
+    as_root "$PHD_HOME/bin/phdctl" backup-now || die "the pre-update backup failed; nothing was switched"
+    bk="$(as_root find "$PHD_HOME/backups" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | tail -n 1)"
+    note "pre-update backup: $bk"
+  fi
+  local oldprev; oldprev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
+  set_link previous "$cur"; set_link current "$NEW_RELEASE"
+  as_root launchctl kickstart -k "system/$LABEL_PREFIX.app" >/dev/null 2>&1 || true
+  APP_RESTARTED=1
+  if health_ok "$HEALTH_WAIT"; then CHANGES=$((CHANGES + 1)); ok "release $NEW_RELEASE is live (previous: $cur)"; prune_releases; return 0; fi
+  warn "the new release did not become healthy — rolling back to $cur"
+  set_link current "$cur"
+  if [ -n "$oldprev" ]; then set_link previous "$oldprev"; else as_root rm -f "$PHD_HOME/previous"; fi
+  as_root launchctl kickstart -k "system/$LABEL_PREFIX.app" >/dev/null 2>&1 || true
+  # (Critic fix: say WHICH backup holds the data from before the update, in case the failed release
+  # already changed the store's schema — README "Roll back" / "Restore".)
+  health_ok "$HEALTH_WAIT" && die "rolled back to $cur (healthy). The failed release $NEW_RELEASE is kept for inspection; logs: sudo /opt/phd/bin/phdctl logs app. If it changed the store, restore the pre-update backup $bk"
+  die "rolled back to $cur but it is not healthy either — see sudo /opt/phd/bin/phdctl logs app; the pre-update backup is $bk"
+}
+prune_releases() { # keep current, previous and the newest other one
+  local keep1 keep2 n=0 r; keep1="$(current_release)"; keep2="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
+  for r in $(as_root ls -1 "$PHD_HOME/releases" | sort -r); do
+    case "$r" in "$keep1"|"$keep2"|*.partial) continue;; esac
+    n=$((n + 1)); [ "$n" -le 1 ] && continue
+    act "remove old release $r" as_root rm -rf "$PHD_HOME/releases/$r"
+  done
+}
+
+# ── 11. this Mac: power, firewall, SSH, updates, FileVault, Time Machine ─────────────────────────────
+pm_get() { pmset -g | awk -v k="$1" '$1==k{print $2; exit}'; }
+step_power() {
+  [ -z "$NO_POWER" ] || { note "power settings left as they are (--no-power)"; return 0; }
+  say "11. Power: never sleep, restart after a power failure"
+  as_root test -f "$PHD_HOME/etc/power-before.txt" || { [ -n "$DRY_RUN" ] || pmset -g | as_root sh -c 'cat > "$1"' _ "$PHD_HOME/etc/power-before.txt"; }
+  local pair k v
+  for pair in sleep=0 disksleep=0 powernap=0 womp=1 autorestart=1 tcpkeepalive=1; do
+    k="${pair%=*}"; v="${pair#*=}"
+    [ "$(pm_get "$k")" = "$v" ] || act "pmset $k $v" as_root pmset -a "$k" "$v"
+  done
+  out_has ': on' as_root systemsetup -getrestartfreeze || act "restart automatically if the system freezes" as_root systemsetup -setrestartfreeze on
+  note "the display may still sleep; that does not affect the server"
+}
+step_firewall() {
+  [ -z "$NO_FIREWALL" ] || { note "firewall left as it is (--no-firewall)"; return 0; }
+  say "12. Firewall"
+  local fw=socketfilterfw
+  out_has 'enabled' as_root "$fw" --getglobalstate || act "turn the application firewall on" as_root "$fw" --setglobalstate on
+  { out_has 'is on' as_root "$fw" --getstealthmode || out_has 'enabled' as_root "$fw" --getstealthmode; } || act "turn stealth mode on" as_root "$fw" --setstealthmode on
+  if [ "$PROXY" = caddy ]; then
+    # The firewall allows a binary by its real path (the versioned folder, not the runtime/caddy link).
+    local cb; cb="$(as_root sh -c 'cd "$1" && pwd -P' _ "$PHD_HOME/runtime/caddy" 2>/dev/null || printf '%s' "$PHD_HOME/runtime/caddy")/caddy"
+    out_has "$cb" as_root "$fw" --listapps || act "allow Caddy through the firewall" as_root sh -c '"$1" --add "$2" && "$1" --unblockapp "$2"' _ "$fw" "$cb"
+  else note "the tunnel needs no incoming connections: nothing is allowed in"; fi
+}
+step_ssh() {
+  [ -z "$NO_SSH" ] || return 0
+  say "13. Remote login (SSH)"
+  # >>> WHY "010-": sshd takes the FIRST value it reads, and macOS includes sshd_config.d/* in name order
+  # before its own settings; 100-macos.conf must not come first (check on a Mac).
+  local f="$ROOT/etc/ssh/sshd_config.d/010-phd-engineer.conf"
+  if ! out_has ': on' as_root systemsetup -getremotelogin; then
+    note "Remote Login is off. That is the safest choice; turn it on (keys only) if you want to unlock FileVault or fix things remotely"
+    return 0
+  fi
+  if [ -s "$ADMIN_HOME/.ssh/authorized_keys" ]; then
+    install_content "$f" root "$ROOT_GROUP" 644 <<'EOF' || true
+# deploy/macmini/setup.sh: keys only. Remove this file to allow passwords again.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+EOF
+    as_root sshd -t 2>/dev/null || { as_root rm -f "$f"; die "sshd rejected the keys-only settings; they were removed"; }
+  else
+    warn "Remote Login is on and accepts passwords. Add your public key to ~/.ssh/authorized_keys and run setup again to make it keys-only"
+  fi
+}
+step_updates() {
+  [ -z "$NO_UPDATES" ] || return 0
+  say "14. Automatic security updates"
+  local d=/Library/Preferences/com.apple.SoftwareUpdate k
+  for k in AutomaticCheckEnabled AutomaticDownload CriticalUpdateInstall ConfigDataInstall; do
+    [ "$(defaults read "$d" "$k" 2>/dev/null || true)" = 1 ] || act "softwareupdate: $k on" as_root defaults write "$d" "$k" -bool true
+  done
+  note "macOS updates that need a restart are NOT installed automatically: with FileVault on, the Mac would wait for"
+  note "a password after the restart. Install them yourself:  sudo softwareupdate -ia --restart  or with fdesetup authrestart"
+}
+step_filevault() {
+  say "15. Disk encryption (FileVault)"
+  local s; s="$(fdesetup status 2>/dev/null || true)"
+  case "$s" in
+    *"FileVault is On"*) ok "FileVault is on"
+      note "after a power cut the Mac waits at the unlock screen until someone types a password (on macOS 26 or later also over SSH)."
+      note "planned restarts:  sudo fdesetup authrestart  (unlocks once, automatically)" ;;
+    *) warn "FileVault is off: anyone who takes this Mac can read the data and the secrets file"
+       left "turn FileVault on (System Settings → Privacy & Security → FileVault), keep the recovery key off this Mac, and use a UPS" ;;
+  esac
+}
+step_timemachine() {
+  say "16. Time Machine"
+  local p
+  # The live database is copied by the nightly backup into backups/ — Time Machine keeps THOSE copies.
+  for p in data releases runtime run build proxy; do
+    as_root test -e "$PHD_HOME/$p" || continue
+    if out_has '\[Excluded\]' as_root tmutil isexcluded "$PHD_HOME/$p"; then continue; fi
+    if [ -n "$DRY_RUN" ]; then note "[dry-run] would exclude /opt/phd/$p from Time Machine"; continue; fi
+    # Not fatal: some macOS versions want Full Disk Access for the Terminal before tmutil may change this.
+    if as_root tmutil addexclusion -p "$PHD_HOME/$p"; then CHANGES=$((CHANGES + 1)); ok "excluded /opt/phd/$p from Time Machine"
+    else warn "could not exclude /opt/phd/$p from Time Machine (give Terminal Full Disk Access, then run setup again)"; fi
+  done
+  tmutil destinationinfo >/dev/null 2>&1 && ok "Time Machine has a destination" \
+    || left "set up Time Machine to an external disk: it keeps /opt/phd/backups (nightly store copies) and /opt/phd/etc"
+}
+
+# ── 17. self-check ───────────────────────────────────────────────────────────────────────────────────
+step_selfcheck() {
+  say "17. Self-check"
+  [ -z "$DRY_RUN" ] || { note "[dry-run] would wait for http://127.0.0.1:$PORT/api/health and https://$DOMAIN/api/health"; return 0; }
+  health_ok "$HEALTH_WAIT" || die "the app does not answer on 127.0.0.1:$PORT — see: sudo /opt/phd/bin/phdctl logs app"
+  ok "the app answers on 127.0.0.1:$PORT"
+  as_root "$PHD_HOME/bin/phd-cron.sh" setup > "$LOG_DIR/selfcheck-$STAMP.json" 2>&1 \
+    && ok "self-check passed (details: $LOG_DIR/selfcheck-$STAMP.json)" \
+    || warn "the app's self-check reported problems — sudo /opt/phd/bin/phdctl check"
+  local up=""
+  for _ in $(seq 1 24); do
+    [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "https://$DOMAIN/api/health" || true)" = 200 ] && { up=1; break; }; sleep 5
+  done
+  if [ -n "$up" ]; then
+    ok "https://$DOMAIN answers"
+    as_root "$PHD_HOME/bin/phd-cron.sh" setup public > "$LOG_DIR/selfcheck-public-$STAMP.json" 2>&1 \
+      && ok "self-check through the public address passed (client address taken from $CLIENT_IP_HEADER)" \
+      || warn "the self-check through https://$DOMAIN reported problems — sudo /opt/phd/bin/phdctl check --public"
+  else
+    warn "https://$DOMAIN does not answer yet (DNS can take a few minutes; with Caddy, check the router and DNS steps below)"
+    left "check later:  sudo /opt/phd/bin/phdctl check --public"
+  fi
+}
+
+summary() {
+  say "Done: $CHANGES change(s), $WARNINGS warning(s). Log: $LOG"
+  as_root sh -c 'cat "$1" > "$2" && chmod 640 "$2"' _ "$LOG" "$PHD_HOME/logs/setup-$STAMP.log" 2>/dev/null || true
+  printf '  App        https://%s  (loopback 127.0.0.1:%s, release %s)\n' "$DOMAIN" "$PORT" "$(current_release)"
+  printf '  Data       %s/data (%s, %s), nightly copies in %s/backups\n' "$PHD_HOME" "$DB" "$OBJECTS" "$PHD_HOME"
+  printf '  Commands   sudo /opt/phd/bin/phdctl status | check | logs | restart | backup-now\n'
+  printf '             bash deploy/macmini/setup.sh update | rollback | uninstall\n'
+  if [ -z "$DRY_RUN" ] && has_secret PHD_SETUP_CODE; then
+    left "claim the workspace: open https://$DOMAIN/setup and type the one-time setup code (sudo /opt/phd/bin/phdctl setup-code shows it)"
+  fi
+  left "Google Drive backup: follow deploy/README.md \"Backups\" — this Mac already calls it hourly"
+  [ -z "$LEFT" ] || { printf '\n%sWhat is left for you:%s%s\n' "$B" "$Z" "$LEFT"; }
+  if [ -z "$DRY_RUN" ] && [ -z "$YES" ] && tty_ok && has_secret PHD_SETUP_CODE; then
+    printf '\n  Press Enter to show the one-time setup code on this screen (it is not written to the log), or Ctrl-C. ' > /dev/tty
+    read -r _ < /dev/tty && as_root "$PHD_HOME/bin/phdctl" setup-code || true
+  fi
+}
+
+# ── commands ─────────────────────────────────────────────────────────────────────────────────────────
+cmd_install() {
+  validate_settings
+  start_logging; preflight; sudo_begin
+  step_runtimes; step_users; step_folders; step_database; step_build; step_config; step_public
+  step_switch; step_launchd; step_power; step_firewall; step_ssh; step_updates; step_filevault; step_timemachine
+  step_selfcheck; summary
+}
+cmd_update() {
+  [ -f "$INSTALL_ENV" ] || die "nothing is installed yet: run  bash deploy/macmini/setup.sh --domain YOUR.DOMAIN"
+  if [ -z "$NO_PULL" ]; then
+    [ -z "$(git -C "$REPO" status --porcelain)" ] || die "the clone has local changes; commit or stash them, or use --no-pull"
+    if [ -n "$DRY_RUN" ]; then note "[dry-run] would git pull --ff-only"; else git -C "$REPO" pull --ff-only || die "git pull failed (not a fast-forward?)"; fi
+  fi
+  # A newer setup.sh may have arrived with the pull: run THAT one for the rest.
+  exec /bin/bash "$HERE/setup.sh" install --no-pull --update-release ${DRY_RUN:+--dry-run} ${YES:+--yes} ${REBUILD:+--rebuild}
+}
+cmd_rollback() {
+  start_logging; sudo_begin
+  local cur prev; cur="$(current_release)"; prev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
+  [ -n "$prev" ] && as_root test -d "$PHD_HOME/releases/$prev" || die "there is no previous release to go back to"
+  say "Rolling back: $cur → $prev"
+  note "the data stays as it is. If $cur changed the store's schema, restore the backup taken before the update (README \"Roll back\")"
+  confirm "switch to $prev and restart the app?" || die "nothing changed"
+  if [ -n "$DRY_RUN" ]; then note "[dry-run] would switch"; return 0; fi
+  set_link previous "$cur"; set_link current "$prev"
+  as_root launchctl kickstart -k "system/$LABEL_PREFIX.app" >/dev/null 2>&1 || true
+  health_ok "$HEALTH_WAIT" && ok "release $prev is live" || die "release $prev does not answer — sudo /opt/phd/bin/phdctl logs app"
+}
+cmd_uninstall() {
+  start_logging; sudo_begin
+  say "Uninstall"
+  note "removes the services, the releases, the runtimes and the settings this script made."
+  if [ -n "$PURGE" ]; then note "--purge-data: ALSO deletes the data, the backups, the secrets, the service users and the tunnel"
+  else note "keeps $PHD_HOME/data, $PHD_HOME/backups, the secrets and the service users (add --purge-data to delete them)"; fi
+  confirm "continue?" || die "nothing changed"
+  if [ -n "$PURGE" ] && [ -z "$YES" ]; then
+    local d; d="$(read_kv "$INSTALL_ENV" DOMAIN)"
+    [ "$(ask_tty "  Type the domain ($d) to delete its data for good: ")" = "$d" ] || die "the domain did not match; nothing changed"
+  fi
+  local l
+  for l in app tunnel caddy housekeeping drive-backup store-backup postgres; do launchd_remove "$LABEL_PREFIX.$l"; done
+  if as_root test -f "$NEWSYSLOG_DIR/phd.conf"; then act "remove $NEWSYSLOG_DIR/phd.conf" as_root rm -f "$NEWSYSLOG_DIR/phd.conf"; fi
+  if as_root test -f "$ROOT/etc/ssh/sshd_config.d/010-phd-engineer.conf"; then act "remove the SSH keys-only file" as_root rm -f "$ROOT/etc/ssh/sshd_config.d/010-phd-engineer.conf"; fi
+  if as_root test -d "$PHD_HOME/runtime/caddy"; then
+    local cb; cb="$(as_root sh -c 'cd "$1" && pwd -P' _ "$PHD_HOME/runtime/caddy" || true)/caddy"
+    as_root socketfilterfw --remove "$cb" >/dev/null 2>&1 || true
+  fi
+  note "power, firewall and update settings are left on (they are good for any server); the values before setup are in $PHD_HOME/etc/power-before.txt"
+  if [ -n "$PURGE" ]; then
+    local tn; tn="$(read_kv "$INSTALL_ENV" TUNNEL_NAME)"
+    if [ -n "$tn" ] && as_root test -f "$PHD_HOME/etc/cloudflared/cert.pem" && as_root test -x "$PHD_HOME/runtime/cloudflared/cloudflared"; then
+      as_root "$PHD_HOME/runtime/cloudflared/cloudflared" tunnel --origincert "$PHD_HOME/etc/cloudflared/cert.pem" delete -f "$tn" >/dev/null 2>&1 \
+        && ok "deleted tunnel $tn" || warn "could not delete tunnel $tn — delete it in the Cloudflare dashboard"
+      left "delete the DNS record for $(read_kv "$INSTALL_ENV" DOMAIN) in the Cloudflare dashboard (cloudflared cannot)"
+    elif [ -n "$tn" ]; then left "delete tunnel $tn and the DNS record for $(read_kv "$INSTALL_ENV" DOMAIN) in the Cloudflare dashboard"
+    fi
+    for l in $SECRET_NAMES_KNOWN; do
+      if has_secret "$l"; then act "delete secret $l" as_root /bin/bash "$(phdctl_bin)" secret-delete "$l"; fi
+    done
+    act "delete $PHD_HOME" as_root rm -rf "$PHD_HOME"
+    for l in "$SERVICE_USER" "$PROXY_USER" "$BUILD_USER"; do
+      if dscl . -read "/Users/$l" >/dev/null 2>&1; then act "delete user $l" as_root sh -c 'dscl . -delete "/Users/$1"; dscl . -delete "/Groups/$1"' _ "$l"; fi
+    done
+  else
+    for l in releases runtime bin lib build current previous; do
+      if as_root test -e "$PHD_HOME/$l" -o -L "$PHD_HOME/$l"; then act "remove $PHD_HOME/$l" as_root rm -rf "$PHD_HOME/$l"; fi
+    done
+  fi
+  say "Uninstalled. $CHANGES change(s)."; [ -z "$LEFT" ] || printf '%s\n' "$LEFT"
+}
+
+case "$CMD" in
+  install) cmd_install ;;
+  update) cmd_update ;;
+  rollback) cmd_rollback ;;
+  status) exec sudo /opt/phd/bin/phdctl status ;;
+  uninstall) cmd_uninstall ;;
+esac

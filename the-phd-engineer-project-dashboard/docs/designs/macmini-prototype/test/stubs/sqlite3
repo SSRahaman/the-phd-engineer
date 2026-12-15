@@ -1,0 +1,6 @@
+#!/bin/bash
+# Just enough of sqlite3 for phd-store-backup.sh: ".backup 'dest'" and PRAGMA integrity_check.
+case "$2" in
+  .backup*) dest="${2#.backup \'}"; dest="${dest%\'}"; cp "$1" "$dest" ;;
+  *integrity_check*) echo ok ;;
+esac

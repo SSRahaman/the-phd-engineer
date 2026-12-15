@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- PostgreSQL (only with the postgres database option). Unix socket only (listen_addresses = ''), peer authentication:
+     the app connects as the OS user @@SERVICE_USER@@, so there is no database password at all. -->
+<dict>
+  <key>Label</key><string>com.phdengineer.postgres</string>
+  <key>UserName</key><string>@@SERVICE_USER@@</string>
+  <key>GroupName</key><string>@@SERVICE_GROUP@@</string>
+  <key>InitGroups</key><false/>
+  <key>ProgramArguments</key>
+  <array><string>@@PG_BIN@@/postgres</string><string>-D</string><string>@@PHD_HOME@@/pgdata</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>ExitTimeOut</key><integer>60</integer>
+  <key>StandardOutPath</key><string>@@PHD_HOME@@/logs/postgres.log</string>
+  <key>StandardErrorPath</key><string>@@PHD_HOME@@/logs/postgres.log</string>
+</dict>
+</plist>

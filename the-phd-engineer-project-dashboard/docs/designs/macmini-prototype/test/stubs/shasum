@@ -1,0 +1,5 @@
+#!/bin/bash
+# shasum -a 256 FILE… (Perl's shasum is not on every Linux image)
+. "$(dirname "$0")/_log.sh"
+[ "$1" = -a ] && shift 2
+exec sha256sum "$@"

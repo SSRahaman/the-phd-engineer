@@ -1,0 +1,77 @@
+#!/bin/bash
+# phdctl — day-to-day commands for the PhD Engineer on this Mac. Installed as /opt/phd/bin/phdctl.
+#
+#   sudo /opt/phd/bin/phdctl status            what runs, which release, disk, last backup
+#   sudo /opt/phd/bin/phdctl check [--public]  the app's own self-check (cloudStatus), over loopback or the domain
+#   sudo /opt/phd/bin/phdctl setup-code        show the one-time owner setup code ON THIS SCREEN (never logged)
+#   sudo /opt/phd/bin/phdctl restart           restart the app (kickstart)
+#   sudo /opt/phd/bin/phdctl logs [app|tunnel|cron|backup|setup]
+#   sudo /opt/phd/bin/phdctl backup-now        run the local store backup now
+#   sudo /opt/phd/bin/phdctl secret-init       create the core secrets that are missing (never rotates)
+#   sudo /opt/phd/bin/phdctl secret-set NAME   store a secret read from stdin (setup.sh uses this)
+#   sudo /opt/phd/bin/phdctl secret-has NAME   exit 0 when the secret exists (prints nothing)
+#
+# >>> RULE: this is the only door to the secret store for the admin user. setup.sh calls it through
+# sudo and never holds a secret in its own process except while piping a value straight in.
+set -euo pipefail
+set +x
+umask 077
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh
+. "$HERE/../lib/common.sh"
+# shellcheck source=../lib/secrets.sh
+. "$HERE/../lib/secrets.sh"
+[ "$(id -u)" = 0 ] || die "run it with sudo: sudo $0 ${1:-status}"
+LABELS="app tunnel caddy housekeeping drive-backup store-backup postgres"
+
+cmd="${1:-status}"; shift || true
+case "$cmd" in
+  status)
+    for l in $LABELS; do
+      if label_loaded "$LABEL_PREFIX.$l"; then
+        pid="$(launchctl print "system/$LABEL_PREFIX.$l" 2>/dev/null | awk '/^\tpid = /{print $3; exit}')"
+        printf '  %-14s loaded%s\n' "$l" "${pid:+, running (pid $pid)}"
+      fi
+    done
+    printf '  release        %s\n' "$(basename "$(cd "$PHD_HOME/current" 2>/dev/null && pwd -P)")"
+    printf '  previous       %s\n' "$(basename "$(cd "$PHD_HOME/previous" 2>/dev/null && pwd -P || echo none)")"
+    printf '  node           %s\n' "$("$PHD_HOME/runtime/node/bin/node" --version 2>/dev/null || echo missing)"
+    newest="$(find "$PHD_HOME/backups" -mindepth 1 -maxdepth 1 -type d -name '20*Z' 2>/dev/null | sort | tail -n 1)"
+    printf '  last backup    %s\n' "${newest:+$(basename "$newest")}"
+    df -h "$PHD_HOME" | awk 'NR==2{print "  disk free      " $4 " of " $2}'
+    port="$(read_kv "$PHD_HOME/etc/phd.env" PORT)"
+    curl -fsS -m 5 "http://127.0.0.1:${port:-4319}/api/health" >/dev/null 2>&1 && echo "  health         ok" || echo "  health         NOT ANSWERING"
+    ;;
+  check)
+    [ "${1:-}" = "--public" ] && exec "$HERE/phd-cron.sh" setup public
+    exec "$HERE/phd-cron.sh" setup
+    ;;
+  setup-code)
+    # >>> To the terminal only — not stdout, which a caller may be logging. The code is a one-time key
+    # to the workspace: it is shown to the person at this Mac and is never copied anywhere else.
+    tty_ok || die "setup-code needs a terminal (it is never written to a log or a pipe)"
+    secret_exists PHD_SETUP_CODE || die "no setup code is stored"
+    { printf '\n  One-time setup code:  '; secret_get PHD_SETUP_CODE; printf '\n\n  Type it on %s/setup. It stops working once the owner exists.\n\n' "$(read_kv "$PHD_HOME/etc/phd.env" PHD_PUBLIC_URL)"; } > /dev/tty
+    ;;
+  restart) launchctl kickstart -k "system/$LABEL_PREFIX.app" ;;
+  logs)
+    case "${1:-app}" in
+      app) f="$PHD_HOME/logs/app.log" ;; cron) f="$PHD_HOME/logs/cron.log" ;; backup) f="$PHD_HOME/logs/store-backup.log" ;;
+      tunnel) f="$(find "$PHD_HOME/logs/tunnel" -name '*.log' -maxdepth 1 | sort | tail -n 1)" ;;
+      setup) f="$(find "$PHD_HOME/logs" -name 'setup-*.log' -maxdepth 1 | sort | tail -n 1)" ;;
+      *) die "logs app|tunnel|cron|backup|setup" ;;
+    esac
+    exec tail -n 200 -F "$f"
+    ;;
+  backup-now)
+    exec sudo -n -u "$SERVICE_USER" env PHD_DATA_DIR="$PHD_HOME/data" PHD_BACKUP_DIR="$PHD_HOME/backups" PHD_BACKUP_KEEP=14 \
+      PHD_DB_BACKEND="$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" PHD_PG_BIN="$(read_kv "$PHD_HOME/etc/install.env" PG_BIN)" \
+      PHD_PG_SOCKET_DIR="$PHD_HOME/run" PHD_MACMINI_TEST="${PHD_MACMINI_TEST:-}" PHD_SQLITE3="${PHD_SQLITE3:-}" \
+      /bin/bash "$PHD_HOME/bin/phd-store-backup.sh"
+    ;;
+  secret-init) secrets_ensure_core ;;
+  secret-set) [ -n "${1:-}" ] || die "secret-set NAME  (value on stdin)"; secret_put "$1" --replace; ok "stored $1" ;;
+  secret-has) [ -n "${1:-}" ] || die "secret-has NAME"; secret_exists "$1" ;;
+  secret-delete) [ -n "${1:-}" ] || die "secret-delete NAME"; secret_delete "$1" ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

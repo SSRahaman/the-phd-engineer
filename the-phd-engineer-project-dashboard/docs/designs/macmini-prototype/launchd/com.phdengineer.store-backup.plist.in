@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- The nightly local copy of the database (online SQLite backup, never a file copy) and of the files folder.
+     No secret involved, so launchd runs it as @@SERVICE_USER@@ directly. -->
+<dict>
+  <key>Label</key><string>com.phdengineer.store-backup</string>
+  <key>UserName</key><string>@@SERVICE_USER@@</string>
+  <key>GroupName</key><string>@@SERVICE_GROUP@@</string>
+  <key>InitGroups</key><false/>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>@@PHD_HOME@@/bin/phd-store-backup.sh</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PHD_DATA_DIR</key><string>@@PHD_HOME@@/data</string>
+    <key>PHD_BACKUP_DIR</key><string>@@PHD_HOME@@/backups</string>
+    <key>PHD_BACKUP_KEEP</key><string>14</string>
+    <key>PHD_DB_BACKEND</key><string>@@DB@@</string>
+    <key>PHD_PG_BIN</key><string>@@PG_BIN@@</string>
+    <key>PHD_PG_SOCKET_DIR</key><string>@@PHD_HOME@@/run</string>
+  </dict>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>17</integer></dict>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>@@PHD_HOME@@/logs/store-backup.log</string>
+  <key>StandardErrorPath</key><string>@@PHD_HOME@@/logs/store-backup.log</string>
+</dict>
+</plist>

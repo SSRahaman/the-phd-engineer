@@ -1,0 +1,7 @@
+#!/bin/bash
+. "$(dirname "$0")/_log.sh"
+F="$S/pmset"; [ -f "$F" ] || printf 'sleep 1\ndisksleep 10\ndisplaysleep 10\npowernap 1\nwomp 0\nautorestart 0\ntcpkeepalive 1\n' > "$F"
+case "$1" in
+  -g) echo "System-wide power settings:"; echo "Currently in use:"; sed 's/^/ /' "$F" ;;
+  -a) shift; while [ $# -ge 2 ]; do grep -v "^$1 " "$F" > "$F.n"; echo "$1 $2" >> "$F.n"; mv "$F.n" "$F"; shift 2; done ;;
+esac
