@@ -57,6 +57,8 @@ while the app runs live in the DocStore collection `settings`.
 | `PHD_FIRESTORE_PREFIX` | collection-name prefix, default `phd` (tests use a random one for isolation) |
 | `PHD_GCS_BUCKET` | bucket name (required for gcs) |
 | `PHD_GCS_PREFIX` | optional key prefix inside the bucket |
+| `PHD_SKILLS_MAX_MB` | skills library: most megabytes one version of one skill may hold (default 2000) |
+| `PHD_SKILLS_QUOTA_MB` | skills library: most megabytes all skills together may hold (default 20480) |
 | `PHD_OBJECTS_DIR`, `PHD_DATA_DIR` | where the `fs` object store / scratch files go (hosted default `/tmp/phd-data`) |
 | `PHD_SECRET` | master secret: vault encryption key + HMAC key derivation. REQUIRED when hosted |
 | `PHD_PUBLIC_URL` | canonical origin, e.g. `https://phd-xyz.a.run.app` (falls back to the request's forwarded origin) |

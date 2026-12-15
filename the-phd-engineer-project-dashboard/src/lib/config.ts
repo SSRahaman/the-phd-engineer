@@ -2,6 +2,7 @@ import "server-only";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { runtimeMode } from "./mode";
+import { MB, SKILL_LIMITS, SKILLS_MAX_ENV, SKILLS_QUOTA_ENV } from "./skills/contract";
 
 /**
  * Where the data lives — read from the ENVIRONMENT, and nowhere else.
@@ -46,12 +47,20 @@ export interface ObjectConfig {
   /** fs: directory. Relative resolves under dataDir. */
   dir?: string;
 }
+/** The skills library's size limits, in bytes. */
+export interface SkillsConfig {
+  /** Most bytes ONE version of one skill may hold (`PHD_SKILLS_MAX_MB`). */
+  maxBytes: number;
+  /** Most bytes all skills together may hold (`PHD_SKILLS_QUOTA_MB`). */
+  quotaBytes: number;
+}
 export interface PhdConfig {
   app: { name: string; port: number };
   /** Scratch space (and the `fs` object folder). On Cloud Run only /tmp is writable — and it is memory. */
   dataDir: string;
   db: DbConfig;
   objects: ObjectConfig;
+  skills: SkillsConfig;
 }
 
 const DB_BACKENDS: readonly DbBackend[] = ["firestore", "memory"];
@@ -71,6 +80,18 @@ function pick<T extends string>(variable: string, allowed: readonly T[], fallbac
   if (!v) return fallback;
   if (!allowed.includes(v as T)) throw new Error(`${variable}="${v}" is not a known backend (${allowed.join(", ")})`);
   return v as T;
+}
+
+/**
+ * A size limit given in megabytes. Unset → the default.
+ * >>> RULE: a value that is not a whole number from 1 throws, like an unknown backend name does —
+ * a typo must not silently become "no limit" or "nothing fits".
+ */
+function megabytes(variable: string, fallbackMb: number): number {
+  const v = env(variable);
+  if (v === undefined) return fallbackMb * MB;
+  if (!/^\d{1,9}$/.test(v) || Number(v) < 1) throw new Error(`${variable}="${v}" is not a whole number of megabytes (1 or more)`);
+  return Number(v) * MB;
 }
 
 let cached: PhdConfig | null = null;
@@ -101,6 +122,10 @@ export function loadConfig(): PhdConfig {
       projectId: gcp,
       prefix: env("PHD_GCS_PREFIX")?.replace(/^\/+|\/+$/g, ""),
       dir: env("PHD_OBJECTS_DIR") || "objects",
+    },
+    skills: {
+      maxBytes: megabytes(SKILLS_MAX_ENV, SKILL_LIMITS.defaultSkillMb),
+      quotaBytes: megabytes(SKILLS_QUOTA_ENV, SKILL_LIMITS.defaultQuotaMb),
     },
   };
   return cached;

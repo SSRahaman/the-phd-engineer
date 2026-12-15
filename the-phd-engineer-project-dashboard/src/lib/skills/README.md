@@ -24,6 +24,9 @@ Claude and the devices are only ever given the published version.
 | File | What it does | Who imports it |
 |------|--------------|----------------|
 | `contract.ts` | **The contract.** Every limit (`SKILL_LIMITS`), every stored and wire shape (`SkillDoc`, `SkillVersionDoc`, `SkillManifest`, `SkillSummary`, upload and sync bodies), every error code with its status and a plain message (`SkillError`), and the pure rules: `checkSkillName`, `checkSkillPath`, `ingestSkip`, `wrapperFolder`, `isTextPath`, `checkManifestFiles`, `canonicalManifest`, `diffFiles`, the bucket keys, `hasLoadCommand`, `publishesAtOnce`. Imports nothing. | everything in this folder; the routes; the UI (`src/components/skills/`); the tests |
+| `zip.ts` | A .zip reader and writer with no dependency. The reader trusts only the central directory and refuses everything a skill does not need: a password, ZIP64, a symbolic link, an absolute or `..` path, a name listed twice, two files that share data, a checksum or size that does not match. No `node:` import (the inflate function is passed in). | the import route, the package download, later the browser |
+| `zipNode.ts` | The two `node:zlib` functions `zip.ts` is given on the server (inflate capped at the declared size). | server code that reads or writes a .zip |
+| `content.ts` | Reads a `SKILL.md`: the front matter (`parseFrontMatter`), the rules of §4.2 with every reason at once (`checkSkillMd`), the review flags (`versionFlags`) and the credential check (`looksSecret` — answers yes or no, never the match). No `node:` import. | the service, later the browser |
 | `README.md` | this map | — |
 
 The rest is built on top of the contract (design §10): `zip.ts` (a dependency-free `.zip` reader

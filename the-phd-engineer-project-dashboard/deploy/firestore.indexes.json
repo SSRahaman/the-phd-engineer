@@ -131,6 +131,12 @@
       "indexes": []
     },
     {
+      "collectionGroup": "phd_x_skillUploads",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "blobs",
       "fieldPath": "v",
       "indexes": []

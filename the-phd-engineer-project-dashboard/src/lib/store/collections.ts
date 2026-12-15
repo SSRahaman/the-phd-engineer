@@ -72,11 +72,26 @@ export const gitSnapshots = (projectId: string) => `gitSnapshots/${projectId}`;
 /** Device-computed facts about a project that have no column of their own (Rust workspace, index provenance). id = facet name. */
 export const projectFacets = (projectId: string) => `projectFacets/${projectId}`;
 
+/*
+  ── the skills library (lib/skills, docs/designs/skills-library.md) ──
+  The files of a skill live in the bucket (skills/blobs/, skills/manifests/); these documents say
+  which versions exist, which one is published, and who has what installed.
+*/
+/** One skill in the cloud library. id = the skill's name. Soft-deleted with `deletedAt`. */
+export const SKILLS = "skills";
+/** Every kept version of one skill. id = the sequence number, zero-padded (`seqId`), so id order is version order. */
+export const skillVersions = (name: string) => `skillVersions/${name}`;
+/** An upload in progress. id = the upload id. Carries `expiresAt` (checked on read, swept by housekeeping) and `expireAt`. */
+export const SKILL_UPLOADS = "skillUploads";
+/** What one device has installed. id = `<deviceId>.<skill name>.<scope>`; also carries `deviceId` and `name` to filter on. */
+export const SKILL_INSTALLS = "skillInstalls";
+
 /** Every un-partitioned collection — used by backup/export and by the cloud-setup self-check. */
 export const FLAT_COLLECTIONS = [
   USERS, SESSIONS, TOKENS, INVITES, OAUTH_CLIENTS, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT,
   SETTINGS, LIVE, DEVICES, CLAUDE_SESSIONS, CLAUDE_CLAIMS, ATTACHMENTS, AGENT_STATE,
+  SKILLS, SKILL_UPLOADS, SKILL_INSTALLS,
 ] as const;
 
 /** Collections whose documents carry `expireAt` and should have a Firestore TTL policy. */
-export const TTL_COLLECTIONS = [SESSIONS, TOKENS, INVITES, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT, LIVE, AGENT_STATE] as const;
+export const TTL_COLLECTIONS = [SESSIONS, TOKENS, INVITES, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT, LIVE, AGENT_STATE, SKILL_UPLOADS] as const;

@@ -1,0 +1,242 @@
+import {
+  hasLoadCommand, isScriptPath, SKILL_LIMITS, KB,
+  type SkillFile, type SkillFlag,
+} from "./contract";
+
+/**
+ * What a SKILL.md says, and what a person should look at before a version is published.
+ *
+ * >>> WHY the server reads SKILL.md at all: its front matter is what Claude sees of a skill before
+ * loading it (`name`, `description`), and it can also change what Claude is ALLOWED to do
+ * (`allowed-tools`, `hooks`, a command that runs on load). The library must know both: the first
+ * to list the skill, the second to stop it being published without a person looking.
+ *
+ * >>> RESTRICTION: no `node:` import — pure text in, plain data out, so it is easy to test and the
+ * browser can show the same reasons before anything is uploaded.
+ */
+
+export interface FrontMatter {
+  /** Every top-level key. A value this reader does not interpret is kept as `{ raw }`. */
+  fields: Record<string, unknown>;
+  /** The markdown after the closing `---`. */
+  body: string;
+}
+
+const lf = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+
+function scalar(raw: string, where: string): { value: string } | { error: string } {
+  const v = raw.trim();
+  if (v.startsWith('"')) {
+    if (!/^"(?:[^"\\]|\\.)*"$/.test(v)) return { error: `${where}: a double-quoted value must close on the same line` };
+    try { return { value: String(JSON.parse(v)) }; } catch { return { error: `${where}: an escape in this double-quoted value is not supported` }; }
+  }
+  if (v.startsWith("'")) {
+    if (!/^'(?:[^']|'')*'$/.test(v)) return { error: `${where}: a single-quoted value must close on the same line` };
+    return { value: v.slice(1, -1).replace(/''/g, "'") };
+  }
+  const hash = v.search(/\s#/);
+  return { value: hash < 0 ? v : v.slice(0, hash).trimEnd() };
+}
+
+function blockValue(lines: string[], style: string, chomp: string): string {
+  let trailing = 0;
+  while (trailing < lines.length && lines[lines.length - 1 - trailing] === "") trailing++;
+  const content = lines.slice(0, lines.length - trailing);
+  if (!content.length) return "";
+  let text = "";
+  if (style === "|") text = content.join("\n");
+  else {
+    for (let i = 0; i < content.length; i++) {
+      const line = content[i];
+      if (i === 0) { text = line; continue; }
+      if (line === "") text += "\n";
+      else text += (content[i - 1] === "" ? "" : " ") + line;
+    }
+  }
+  if (chomp === "-") return text;
+  if (chomp === "+") return text + "\n".repeat(trailing + 1);
+  return text + "\n";
+}
+
+/**
+ * The front matter of a SKILL.md — the same small reader the agent has (lib/skillFormat.mjs):
+ * plain, quoted and block scalars, and one nested level.
+ *
+ * >>> RULE: a top-level `key: value` line this reader cannot read is an ERROR, never a guess — a
+ * description that is silently cut short is what Claude would be shown.
+ * >>> The one deliberate difference from the agent's reader: a key whose nested lines are deeper
+ * than one level (`hooks:` is) is kept as `{ raw }` instead of refused. The library only needs to
+ * know that such a key is PRESENT (it raises a review flag); it never interprets its content.
+ */
+export function parseFrontMatter(input: string): FrontMatter | { error: string } {
+  const all = lf(input).split("\n");
+  if (all[0]?.trimEnd() !== "---") return { error: "line 1: SKILL.md must start with a `---` front matter line" };
+  const end = all.findIndex((l, i) => i > 0 && l.trimEnd() === "---");
+  if (end < 0) return { error: "the front matter has no closing `---` line" };
+  const lines = all.slice(1, end);
+  const fields: Record<string, unknown> = {};
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const where = `line ${i + 2}`;
+    if (line.trim() === "" || /^\s*#/.test(line)) continue;
+    if (/^[ ]*\t/.test(line)) return { error: `${where}: tabs are not allowed in front matter indentation` };
+    const m = /^([A-Za-z][A-Za-z0-9_-]*):(?:[ ]+(.*))?$/.exec(line);
+    if (!m) return { error: `${where}: expected \`key: value\`, found ${JSON.stringify(line.slice(0, 60))}` };
+    const key = m[1];
+    const rawValue = (m[2] ?? "").trim();
+    if (Object.hasOwn(fields, key)) return { error: `${where}: \`${key}\` appears twice` };
+    const sub: string[] = [];
+    while (i + 1 < lines.length && (lines[i + 1].trim() === "" || /^[ ]+\S/.test(lines[i + 1]))) sub.push(lines[++i]);
+    if (sub.some((l) => /^[ ]*\t/.test(l))) return { error: `${where}: tabs are not allowed in front matter indentation` };
+    const content = sub.filter((l) => l.trim());
+    let indent = content.length ? Infinity : 0;
+    for (const l of content) indent = Math.min(indent, l.length - l.trimStart().length);
+    const inner = sub.map((l) => (l.trim() ? l.slice(indent) : ""));
+    const block = /^([>|])([+-]?)$/.exec(rawValue);
+    if (block) { fields[key] = blockValue(inner, block[1], block[2]); continue; }
+    if (/^[>|]/.test(rawValue)) return { error: `${where}: block indicator ${JSON.stringify(rawValue)} is not supported (use >- or |)` };
+    if (rawValue === "") {
+      if (!content.length) { fields[key] = ""; continue; }
+      const filled = inner.filter(Boolean);
+      if (filled.every((l) => l.startsWith("- "))) {
+        const items: string[] = [];
+        let plain = true;
+        for (const l of filled) {
+          const s = scalar(l.slice(2), where);
+          if ("error" in s) { plain = false; break; }
+          items.push(s.value);
+        }
+        fields[key] = plain ? items : { raw: filled.join("\n") };
+        continue;
+      }
+      const map: Record<string, string> = {};
+      let flat = true;
+      for (const l of filled) {
+        const mm = /^([A-Za-z][A-Za-z0-9_-]*):(?:[ ]+(.*))?$/.exec(l);
+        const s = mm ? scalar(mm[2] ?? "", where) : null;
+        if (!mm || !s || "error" in s) { flat = false; break; }
+        map[mm[1]] = s.value;
+      }
+      fields[key] = flat ? map : { raw: filled.join("\n") };
+      continue;
+    }
+    const first = scalar(rawValue, where);
+    if ("error" in first) return { error: first.error };
+    if (content.length) {
+      if (/^["']/.test(rawValue)) return { error: `${where}: a quoted value must close on the same line` };
+      fields[key] = [first.value, ...inner.filter(Boolean).map((l) => l.trim())].join(" ");
+    } else fields[key] = first.value;
+  }
+  return { fields, body: all.slice(end + 1).join("\n") };
+}
+
+export type SkillMdCheck =
+  | {
+      ok: true;
+      /** The first `# heading` of the body, or the skill's name. */
+      title: string;
+      description: string;
+      /** The raw `version` (or `metadata.version`) the author wrote, if any — `versionLabel` cleans it. */
+      version: string | null;
+      /** Flags that come from SKILL.md alone. */
+      flags: SkillFlag[];
+    }
+  | { ok: false; reasons: string[] };
+
+/** Is there anything that looks like an XML or HTML tag? Claude's skill loader refuses a description with one. */
+const HAS_TAG = /<\/?[A-Za-z][^<>]*>/;
+
+/**
+ * Check a SKILL.md against the rules in docs/designs/skills-library.md §4.2 and read what the
+ * library shows of it. Every reason found is returned, not only the first — a person fixing a
+ * skill should not have to upload it once per mistake.
+ */
+export function checkSkillMd(name: string, bytes: Uint8Array): SkillMdCheck {
+  const reasons: string[] = [];
+  if (bytes.length > SKILL_LIMITS.skillMdBytes) {
+    return { ok: false, reasons: [`SKILL.md is ${Math.ceil(bytes.length / KB)} KB; it can be at most ${SKILL_LIMITS.skillMdBytes / KB} KB. Move detail into other files of the skill.`] };
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return { ok: false, reasons: ["SKILL.md is not valid UTF-8 text. Save it as UTF-8."] };
+  }
+  const fm = parseFrontMatter(text);
+  if ("error" in fm) return { ok: false, reasons: [`The front matter could not be read — ${fm.error}.`] };
+  const f = fm.fields;
+
+  if (typeof f.name !== "string" || f.name === "") reasons.push("The front matter needs a `name:`.");
+  else if (f.name !== name) reasons.push(`The front matter says \`name: ${f.name.slice(0, 80)}\`, but this skill is "${name}". They must be the same.`);
+
+  const description = typeof f.description === "string" ? f.description.trim() : "";
+  if (typeof f.description !== "string" || description === "") reasons.push("The front matter needs a `description:` that says what the skill does and when to use it.");
+  else {
+    if ([...description].length > SKILL_LIMITS.descriptionChars) {
+      reasons.push(`The description is ${[...description].length.toLocaleString("en-US")} characters; it can be at most ${SKILL_LIMITS.descriptionChars.toLocaleString("en-US")}.`);
+    }
+    if (HAS_TAG.test(description)) reasons.push("The description cannot contain XML or HTML tags (anything like <this>).");
+  }
+  if (reasons.length) return { ok: false, reasons };
+
+  const heading = /^#[ \t]+(.+?)[ \t]*#*[ \t]*$/m.exec(fm.body);
+  const title = (heading?.[1] ?? name).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120) || name;
+  const meta = f.metadata;
+  const rawVersion = typeof f.version === "string" ? f.version
+    : meta && typeof meta === "object" && typeof (meta as Record<string, unknown>).version === "string" ? String((meta as Record<string, unknown>).version)
+    : null;
+
+  const flags: SkillFlag[] = [];
+  if (Object.hasOwn(f, "allowed-tools")) flags.push("tools");
+  if (Object.hasOwn(f, "hooks")) flags.push("hooks");
+  if (hasLoadCommand(fm.body)) flags.push("commands");
+  return { ok: true, title, description, version: rawVersion, flags };
+}
+
+/*
+  ── the `secret` flag ──
+  >>> WHY: a skill is copied to every device that installs it, and may be shared further. A key
+  pasted into a reference file would travel with it. This does not REFUSE the version (a
+  placeholder can look like a key) — it stops the automatic publish so a person looks first.
+
+  >>> RESTRICTION: only the PATH of a matching file is ever returned or stored. The matched text
+  never leaves this function — not into a row, a log line or an error.
+*/
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/,          // a PEM or PGP private key
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,                                   // AWS access key id
+  /\bgh[pousr]_[A-Za-z0-9]{36,}\b/,                                  // GitHub token
+  /\bgithub_pat_[A-Za-z0-9_]{40,}\b/,                                // GitHub fine-grained token
+  /\bsk-ant-[A-Za-z0-9_-]{20,}/,                                     // Anthropic API key
+  /\bsk-(?:proj-)?[A-Za-z0-9_-]{40,}/,                               // OpenAI-style API key
+  /\bAIza[0-9A-Za-z_-]{35}\b/,                                       // Google API key
+  /\bya29\.[0-9A-Za-z_-]{30,}/,                                      // Google OAuth access token
+  /\bxox[abprs]-[0-9A-Za-z-]{20,}/,                                  // Slack token
+  /\b[rs]k_live_[0-9A-Za-z]{20,}\b/,                                 // Stripe live key
+  /\bnpm_[A-Za-z0-9]{36}\b/,                                         // npm token
+  /\bglpat-[A-Za-z0-9_-]{20,}/,                                      // GitLab token
+  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/,                    // SendGrid key
+  /\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}/,   // a signed JWT
+  /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]{1,64}:[^\s:/@]{8,}@[A-Za-z0-9.-]+/,     // a URL with a password in it
+];
+/** `password = "…"` and the like, with a value that is not an obvious placeholder. */
+const ASSIGNMENT = /\b(?:password|passwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|client[_-]?secret|private[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{16,})["']/gi;
+const PLACEHOLDER = /^(?:x+|\*+|\.+|<.*>|\$\{.*\}|\{\{.*\}\}|%.*%)$|your|example|change[-_ ]?me|placeholder|redacted|dummy|sample|insert|replace|todo|xxxx|\*\*\*\*|1234567/i;
+
+/** Does this text look like it holds a credential? Only the answer leaves — never the match. */
+export function looksSecret(text: string): boolean {
+  if (SECRET_PATTERNS.some((re) => re.test(text))) return true;
+  ASSIGNMENT.lastIndex = 0;
+  for (let m = ASSIGNMENT.exec(text); m; m = ASSIGNMENT.exec(text)) {
+    if (!PLACEHOLDER.test(m[1])) { ASSIGNMENT.lastIndex = 0; return true; }
+  }
+  return false;
+}
+
+/** The review flags of a version: what SKILL.md raised, plus `secret` and `scripts` from its files. */
+export function versionFlags(mdFlags: readonly SkillFlag[], files: readonly SkillFile[], secretPaths: readonly string[]): SkillFlag[] {
+  const set = new Set<SkillFlag>(mdFlags);
+  if (secretPaths.length) set.add("secret");
+  if (files.some((f) => isScriptPath(f.path))) set.add("scripts");
+  return (["tools", "hooks", "commands", "secret", "scripts"] as const).filter((f) => set.has(f));
+}

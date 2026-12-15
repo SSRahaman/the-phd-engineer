@@ -1,0 +1,114 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { checkSkillMd, looksSecret, parseFrontMatter, versionFlags } from "../src/lib/skills/content";
+import { EMPTY_SHA256, SKILL_LIMITS } from "../src/lib/skills/contract";
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const md = (front: string, body = "# Demo skill\n\nText.\n") => enc(`---\n${front}\n---\n${body}`);
+const reasons = (name: string, bytes: Uint8Array): string[] => {
+  const r = checkSkillMd(name, bytes);
+  assert.equal(r.ok, false, "expected a refusal");
+  return r.ok ? [] : r.reasons;
+};
+
+test("front matter: plain, quoted, block and one nested level; an unreadable line is an error", () => {
+  const fm = parseFrontMatter([
+    "---", "name: demo", 'description: "Does X: and Y"', "license: 'It''s MIT'   ", "note: plain # a comment",
+    "long: >-", "  folded", "  text", "", "  second", "lines: |", "  a", "  b", "metadata:", "  version: 1.2.0", "  author: someone",
+    "allowed-tools:", "  - Read", "  - Bash(git:*)", "wrapped: first", "  second", "empty:", "---", "# Body", "",
+  ].join("\n"));
+  assert.ok(!("error" in fm));
+  assert.deepEqual(fm.fields, {
+    name: "demo", description: "Does X: and Y", license: "It's MIT", note: "plain", long: "folded text\nsecond", lines: "a\nb\n",
+    metadata: { version: "1.2.0", author: "someone" }, "allowed-tools": ["Read", "Bash(git:*)"], wrapped: "first second", empty: "",
+  });
+  assert.equal(fm.body, "# Body\n");
+  for (const [bad, why] of [
+    ["name: demo\n", /must start with a `---`/],
+    ["---\nname: demo\n", /no closing `---`/],
+    ["---\nname demo\n---\n", /expected `key: value`/],
+    ["---\nname: a\nname: b\n---\n", /appears twice/],
+    ["---\n\tname: a\n---\n", /tabs are not allowed/],
+    ['---\nname: "open\n---\n', /must close on the same line/],
+    ["---\nname: |2\n  x\n---\n", /block indicator/],
+  ] as const) {
+    const r = parseFrontMatter(bad);
+    assert.ok("error" in r && why.test(r.error), `${JSON.stringify(bad)} → ${"error" in r ? r.error : "parsed"}`);
+  }
+});
+
+test("front matter: a key nested deeper than one level is kept raw, not refused and not guessed at", () => {
+  const fm = parseFrontMatter("---\nname: demo\nhooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n          command: ./check.sh\n---\n");
+  assert.ok(!("error" in fm));
+  assert.equal(fm.fields.name, "demo");
+  assert.equal(typeof (fm.fields.hooks as { raw: string }).raw, "string");
+  assert.ok(Object.hasOwn(fm.fields, "hooks"));
+});
+
+test("checkSkillMd: accepts a good file and reads its title, description, version and CRLF line ends", () => {
+  const ok = checkSkillMd("demo", md("name: demo\ndescription: Use when testing.\nmetadata:\n  version: 2.1.0"));
+  assert.deepEqual(ok, { ok: true, title: "Demo skill", description: "Use when testing.", version: "2.1.0", flags: [] });
+  const crlf = checkSkillMd("demo", enc("\uFEFF---\r\nname: demo\r\ndescription: With a BOM and CRLF.\r\nversion: 3\r\n---\r\nNo heading here.\r\n"));
+  assert.deepEqual(crlf, { ok: true, title: "demo", description: "With a BOM and CRLF.", version: "3", flags: [] });
+});
+
+test("checkSkillMd: every reason at once, in words a person can act on", () => {
+  assert.match(reasons("demo", enc("# no front matter"))[0], /must start with a `---`/);
+  assert.deepEqual(reasons("demo", md("title: x")).length, 2, "name and description both missing → two reasons");
+  assert.match(reasons("demo", md("name: other\ndescription: ok"))[0], /says `name: other`, but this skill is "demo"/);
+  assert.match(reasons("demo", md(`name: demo\ndescription: ${"d".repeat(1025)}`))[0], /1,025 characters; it can be at most 1,024/);
+  assert.equal(checkSkillMd("demo", md(`name: demo\ndescription: ${"d".repeat(1024)}`)).ok, true, "exactly 1,024 is allowed");
+  assert.match(reasons("demo", md("name: demo\ndescription: Use <b>this</b> skill"))[0], /cannot contain XML or HTML tags/);
+  assert.equal(checkSkillMd("demo", md("name: demo\ndescription: when a < b and c > d")).ok, true, "a bare < or > is not a tag");
+  assert.match(reasons("demo", md("name: demo\ndescription: \"\""))[0], /needs a `description:`/);
+  assert.match(reasons("demo", new Uint8Array([0x2d, 0x2d, 0x2d, 0x0a, 0xff, 0xfe]))[0], /not valid UTF-8/);
+  assert.match(reasons("demo", md("name: demo\ndescription: ok", "x".repeat(SKILL_LIMITS.skillMdBytes)))[0], /at most 128 KB/);
+});
+
+test("checkSkillMd: flags what changes what Claude may do — allowed-tools, hooks, a command that runs on load", () => {
+  const flags = (front: string, body?: string) => { const r = checkSkillMd("demo", md(`name: demo\ndescription: ok\n${front}`, body)); assert.ok(r.ok); return r.flags; };
+  assert.deepEqual(flags("allowed-tools: Read, Grep"), ["tools"]);
+  assert.deepEqual(flags("hooks:\n  PreToolUse:\n    - matcher: Bash"), ["hooks"]);
+  assert.deepEqual(flags("license: MIT", "# T\n\nBranch: !`git branch --show-current`\n"), ["commands"]);
+  assert.deepEqual(flags("license: MIT", "# T\n\n```!\nrm -rf build\n```\n"), ["commands"]);
+  assert.deepEqual(flags("license: MIT", "# T\n\nRun `npm test` and note the `!` character.\n```bash\necho hi\n```\n"), [], "ordinary code is not a load command");
+  assert.deepEqual(flags("allowed-tools: Bash\nhooks:\n  Stop: x", "!`date`\n"), ["tools", "hooks", "commands"]);
+});
+
+test("looksSecret: credential shapes are caught; placeholders and ordinary text are not", () => {
+  // >>> Every fake value is built from pieces, so no scanner (and no reader) mistakes this file for a leak.
+  const fakes = [
+    "-----BEGIN " + "RSA PRIVATE KEY-----",
+    "-----BEGIN " + "PRIVATE KEY-----",
+    "AK" + "IA" + "ABCDEFGHIJKLMNOP",
+    "gh" + "p_" + "a".repeat(36),
+    "github" + "_pat_" + "b".repeat(50),
+    "sk-" + "ant-" + "api03-" + "c".repeat(30),
+    "AI" + "za" + "d".repeat(35),
+    "xox" + "b-" + "1234567890-abcdefghijklmn",
+    "sk" + "_live_" + "e".repeat(24),
+    "np" + "m_" + "f".repeat(36),
+    "postgres://admin:" + "s3cretPassw0rd" + "@db.internal.example/app",
+    "api_key = \"" + "Zq8w".repeat(6) + "\"",
+    "client_secret: '" + "9fJk2mNp".repeat(3) + "'",
+  ];
+  for (const fake of fakes) assert.equal(looksSecret(`some text\nvalue ${fake} more\n`), true, fake.slice(0, 12));
+  const fine = [
+    "Set api_key = \"YOUR_API_KEY_GOES_HERE\" in the config.",
+    "password: \"<your-password-here>\"",
+    "secret = \"${SECRET_FROM_ENVIRONMENT}\"",
+    "token: 'xxxxxxxxxxxxxxxxxxxxxxxx'",
+    "Use an AWS access key id (it starts with AKIA) from the console.",
+    "The sha256 is " + EMPTY_SHA256 + " for an empty file.",
+    "See https://user@example.com/path and https://example.com:8443/x",
+    "sk-short and ghp_short are not keys.",
+  ];
+  for (const text of fine) assert.equal(looksSecret(text), false, text.slice(0, 30));
+});
+
+test("versionFlags: adds secret and scripts, in a fixed order", () => {
+  const f = (path: string) => ({ path, size: 1, sha256: "a".repeat(64) });
+  assert.deepEqual(versionFlags([], [f("SKILL.md"), f("ref/a.md")], []), []);
+  assert.deepEqual(versionFlags([], [f("SKILL.md"), f("scripts/run.sh")], []), ["scripts"]);
+  assert.deepEqual(versionFlags(["commands", "tools"], [f("SKILL.md"), f("x.py")], ["ref/keys.md"]), ["tools", "commands", "secret", "scripts"]);
+});
