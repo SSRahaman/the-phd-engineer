@@ -69,6 +69,25 @@ end to end; anything only written is listed under **Not verified**.
   The hook input and output follow the documented format and were run by hand.
 - Windows, for the agent.
 
+## In progress (designed and checked, not built yet)
+
+Each of these has a written, reviewed design. Each will be built and tested before it is listed
+under **Built**.
+
+- Cloud docs: documentation kept in the dashboard instead of the repository, with a `.claude`
+  folder (`memory/`, `skills/`, `CLAUDE.md`) for the project and for every sub-project. The
+  path rules are built (`src/lib/docs/`); the store, tools and screens are not.
+- Native stack guides for Frappe, Next.js, React Native, Vue, Angular, Svelte, Node, HTML, CSS,
+  Tailwind, JavaScript, Electron, Python, Django, FastAPI, PHP, Ruby, Flutter, Swift, Kotlin,
+  Java, C#, C++, Go, Rust and the Claude API. The stack registry is built
+  (`../the-phd-engineer/stacks/registry.json`); the guides are not written.
+- A code reference map, so Claude looks a symbol up and reads only the lines it needs.
+- Deploys to AWS, Utho and bare-metal servers, CI/CD pipelines, git authentication, and a daily
+  backup to Google Drive.
+- Running the dashboard on a Mac mini with one command (no Docker), on SQLite and local files,
+  reachable on your own domain.
+- A plain-language guide to all of it.
+
 ## Not done
 
 - A project token that can only see one project (tokens are workspace-wide, with a scope).
