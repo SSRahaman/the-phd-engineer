@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useEffect, useState } from "react";
 import type { CloudStatus } from "@/lib/cloudStatus";
-import { plural } from "@/lib/fmt";
+import { humanBytes, plural } from "@/lib/fmt";
 import { AbbrManager } from "./AbbrManager";
 import { ForgeVault } from "./ForgeVault";
 import { ResourcesTab } from "./ResourcesTab";
@@ -88,7 +88,7 @@ interface FileSettings { attachmentRetentionDays: number; binRetentionDays: numb
 interface FilesAnswer {
   settings: FileSettings;
   /** `skills` is absent on a run saved before the skills library had a clean-up of its own. */
-  lastRun: { at: string; attachments: { deleted: number }; bin: { purged: number }; skills?: { uploads: number; purged: number; error?: string } | null } | null;
+  lastRun: { at: string; attachments: { deleted: number }; bin: { purged: number }; skills?: { uploads: number; purged: number; files?: number; bytes?: number; error?: string } | null } | null;
 }
 
 function Retention() {
@@ -131,6 +131,8 @@ function Retention() {
               {/* Said only when it did something, so the line stays short on an ordinary day. */}
               {(data.lastRun.skills?.uploads ?? 0) > 0 && <>, {plural(data.lastRun.skills!.uploads, "unfinished skill upload")} cleared</>}
               {(data.lastRun.skills?.purged ?? 0) > 0 && <>, {plural(data.lastRun.skills!.purged, "deleted skill")} removed for good</>}
+              {/* `files` is absent on a run saved before the clean-up looked at the bucket. */}
+              {(data.lastRun.skills?.files ?? 0) > 0 && <>, {plural(data.lastRun.skills!.files!, "unused skill file")} removed ({humanBytes(data.lastRun.skills!.bytes ?? 0)})</>}
               {data.lastRun.skills?.error && <>. The skills clean-up did not finish and runs again tomorrow</>}
             </span>
           )}

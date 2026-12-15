@@ -199,7 +199,16 @@ export async function finalizeVersion(input: FinalizeInput): Promise<SkillCommit
 
   const published = rows.findLast((r) => r.state === "published") ?? null;
   const publishedFiles = published ? (await loadManifest(published.digest)).files : [];
-  const newestFiles = newest ? (newest === published ? publishedFiles : (await loadManifest(newest.digest)).files) : null;
+  /*
+    >>> WHY a missing file list is tolerated ONLY when the skill has no row: version rows under a
+    name with no skill row are what an interrupted first upload left behind (the version row is
+    created before the skill row). Nothing lists them, so the daily sweep (gc.ts) may have removed
+    their file list — and that must not make the name unusable for ever. With a skill row, a file
+    list that cannot be read is a real fault and is reported as one.
+  */
+  const newestFiles = !newest ? null
+    : newest === published ? publishedFiles
+    : await loadManifest(newest.digest).then((m) => m.files, (e: unknown) => { if (existing) throw e; return null; });
   const flagPaths = await secretPaths(files, newest && newestFiles ? { files: newestFiles, flagPaths: newest.flagPaths } : null);
   const flags = versionFlags(md.flags, files, flagPaths);
   const diff = diffFiles(publishedFiles, files);

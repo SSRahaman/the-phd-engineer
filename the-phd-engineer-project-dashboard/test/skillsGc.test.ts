@@ -25,8 +25,9 @@ delete process.env.PHD_GCS_BUCKET;
 delete process.env.PHD_SKILLS_QUOTA_MB;
 
 const { getObjectStore, getDocStore, resetStores } = await import("../src/lib/store");
-const { AUDIT, SKILLS, SKILL_INSTALLS, SKILL_UPLOADS, skillVersions } = await import("../src/lib/store/collections");
-const { checkManifestFiles, skillBlobKey, skillManifestKey, skillStagingPrefix, SkillError, SKILL_LIMITS } = await import("../src/lib/skills/contract");
+const { AUDIT, SETTINGS, SKILLS, SKILL_INSTALLS, SKILL_UPLOADS, skillVersions } = await import("../src/lib/store/collections");
+const { checkManifestFiles, seqId, skillBlobKey, skillManifestKey, skillStagingPrefix, SkillError, SKILL_LIMITS } = await import("../src/lib/skills/contract");
+const { eachLimit } = await import("../src/lib/skills/pool");
 const blobs = await import("../src/lib/skills/blobs");
 const svc = await import("../src/lib/skills/service");
 const up = await import("../src/lib/skills/uploads");
@@ -65,6 +66,8 @@ async function deletedAgo(name: string, ms: number) {
 
 const versionCount = async (name: string) => (await (await getDocStore()).query(skillVersions(name), { limit: 200 })).length;
 const installsOf = async (name: string) => (await (await getDocStore()).query(SKILL_INSTALLS, { where: [["name", "==", name]], limit: 200 })).length;
+/** The two row counts of a run. What the run did in the bucket has tests of its own further down. */
+const counts = (r: unknown) => { const s = r as { uploads: number; purged: number } | null | undefined; return s ? { uploads: s.uploads, purged: s.purged } : s; };
 const rowOf = async (name: string) => (await getDocStore()).get<{ deletedAt?: string | null }>(SKILLS, name);
 
 async function refuses(fn: () => Promise<unknown>, code: string) {
@@ -92,7 +95,7 @@ test("an upload session past its hour is closed with what it staged; one still o
   await docs.patch(SKILL_UPLOADS, stale, { expiresAt: new Date(Date.now() - 60_000).toISOString() });
 
   const report = await runHousekeeping();
-  assert.deepEqual(report.skills, { uploads: 1, purged: 0 });
+  assert.deepEqual(counts(report.skills), { uploads: 1, purged: 0 });
   assert.equal(await docs.get(SKILL_UPLOADS, stale), null);
   assert.deepEqual(await store.list(skillStagingPrefix(stale), 50), []);
   // The open one is untouched: its row and its staged file are still there, and it can still be finished.
@@ -102,7 +105,7 @@ test("an upload session past its hour is closed with what it staged; one still o
   assert.equal(done.version.seq, 1);
   // The report is saved for the Settings page.
   const saved = await docs.get<{ skills?: unknown }>("settings", "housekeeping");
-  assert.deepEqual(saved?.skills, { uploads: 1, purged: 0 });
+  assert.deepEqual(counts(saved?.skills), { uploads: 1, purged: 0 });
 });
 
 test("an upload session that cannot be closed is not counted, is reported, and is closed by the next run", async () => {
@@ -122,7 +125,7 @@ test("an upload session that cannot be closed is not counted, is reported, and i
   assert.equal(report.skills?.error, "an upload session could not be closed: the store is briefly down");
   assert.ok(!report.skills?.error?.includes(s.uploadId), "a session's id is never put in a report");
   assert.ok(await docs.get(SKILL_UPLOADS, s.uploadId));
-  assert.deepEqual((await runHousekeeping()).skills, { uploads: 1, purged: 0 });
+  assert.deepEqual(counts((await runHousekeeping()).skills), { uploads: 1, purged: 0 });
   assert.equal(await docs.get(SKILL_UPLOADS, s.uploadId), null);
 });
 
@@ -147,7 +150,7 @@ test("a skill deleted longer ago than it can be restored loses its rows and free
   await refuses(() => push("old-one", "A different skill."), "conflict");
 
   const report = await runHousekeeping();
-  assert.deepEqual(report.skills, { uploads: 0, purged: 1 });
+  assert.deepEqual(counts(report.skills), { uploads: 0, purged: 1 });
   assert.equal(await rowOf("old-one"), null);
   assert.equal(await versionCount("old-one"), 0);
   assert.equal(await installsOf("old-one"), 0);
@@ -238,7 +241,7 @@ test("a skill that cannot be removed keeps its name taken, is reported, and does
   assert.ok((await rowOf("stuck-one"))?.deletedAt);
   await refuses(() => push("stuck-one", "A different skill."), "conflict");
   // The next run finishes the job.
-  assert.deepEqual((await runHousekeeping()).skills, { uploads: 0, purged: 1 });
+  assert.deepEqual(counts((await runHousekeeping()).skills), { uploads: 0, purged: 1 });
   assert.equal(await rowOf("stuck-one"), null);
 });
 
@@ -263,7 +266,7 @@ test("the scheduler's route answers 500 when the skills half did not finish, 200
   assert.equal(good.status, 200);
   const goodBody = await good.json();
   assert.equal(goodBody.ok, true);
-  assert.deepEqual(goodBody.skills, { uploads: 0, purged: 1 });
+  assert.deepEqual(counts(goodBody.skills), { uploads: 0, purged: 1 });
   // Without the secret the route stays closed.
   assert.equal((await cron.POST(new Request("http://localhost/api/cron/housekeeping", { method: "POST" }))).status, 401);
 });
@@ -370,4 +373,305 @@ test("a version's file list that is stored but old is written again; a young one
   await blobs.putManifest("listed", files);
   assert.ok(Math.abs(ageOf(key) - HOUR) < 60_000, "a young list is not rewritten");
   assert.equal((await blobs.loadManifest(digest)).files.length, 1);
+});
+
+/* ── removing from the bucket what no version names any more (sweepSkillBytes) ───────────────── */
+
+const OCTET = "application/octet-stream";
+const keysNow = async () => (await getObjectStore().list("skills/", 100_000)).map((l) => l.key).sort();
+const gone = (before: string[], after: string[]) => before.filter((k) => !after.includes(k));
+const sizeOf = async (key: string) => (await getObjectStore().stat(key))!.size;
+
+/** An object at a key of the library's shape that no row names, last changed `ageMs` ago. */
+async function unused(kind: "blob" | "list", seed: string, ageMs = 25 * HOUR, shard?: string) {
+  const h = shard ? shard + sha(seed).slice(2) : sha(seed);
+  const key = kind === "blob" ? skillBlobKey(h) : skillManifestKey(h);
+  await getObjectStore().put(key, kind === "blob" ? seed : "{}", kind === "blob" ? OCTET : "application/json");
+  setAge(key, ageMs);
+  return key;
+}
+
+test("the numbers leave room: what a writer may lean on is never old enough to be removed", () => {
+  const ONE_REQUEST = HOUR;   // the deploy caps a request at one hour
+  assert.ok(blobs.REUSE_FRESH_MS + ONE_REQUEST + gc.SWEEP_MAX_MS < gc.SWEEP_GRACE_MS);
+  assert.equal(gc.SWEEP_GRACE_MS, SKILL_LIMITS.gcGraceHours * HOUR);
+});
+
+test("a purged skill's files leave the bucket once they are a day old; shared, live and restorable ones stay", async () => {
+  const shared = "bytes that two skills share";
+  const live = await svc.finalizeVersion({ name: "sw-live", who: YOU, files: await stage({ "SKILL.md": md("sw-live"), "shared.bin": shared }) });
+  const goner = await svc.finalizeVersion({ name: "sw-gone", who: YOU, files: await stage({ "SKILL.md": md("sw-gone"), "shared.bin": shared, "only.bin": "bytes only the purged skill had" }) });
+  const binned = await svc.finalizeVersion({ name: "sw-bin", who: YOU, files: await stage({ "SKILL.md": md("sw-bin"), "kept.bin": "bytes of a skill that can still be restored" }) });
+  await deletedAgo("sw-gone", 31 * DAY);
+  await deletedAgo("sw-bin", 5 * DAY);
+  const k = {
+    liveMd: skillBlobKey(sha(md("sw-live"))), shared: skillBlobKey(sha(shared)), liveList: skillManifestKey(live.version.digest),
+    goneMd: skillBlobKey(sha(md("sw-gone"))), only: skillBlobKey(sha("bytes only the purged skill had")), goneList: skillManifestKey(goner.version.digest),
+    binMd: skillBlobKey(sha(md("sw-bin"))), kept: skillBlobKey(sha("bytes of a skill that can still be restored")), binList: skillManifestKey(binned.version.digest),
+  };
+
+  // The run that purges the rows: the files are minutes old, so every one of them stays.
+  const before = await keysNow();
+  const first = await runHousekeeping();
+  assert.equal(await rowOf("sw-gone"), null);
+  assert.equal(first.skills?.error, undefined);
+  assert.deepEqual([first.skills?.files, first.skills?.bytes, first.skills?.sweep], [0, 0, "done"]);
+  assert.deepEqual(await keysNow(), before, "nothing leaves the bucket on the day it stopped being used");
+
+  // A day later. Every file of the three skills is old now, used or not.
+  for (const key of Object.values(k)) setAge(key, 25 * HOUR);
+  const weight = (await sizeOf(k.goneMd)) + (await sizeOf(k.only)) + (await sizeOf(k.goneList));
+  const r = await gc.sweepSkillBytes();
+  assert.deepEqual(r, { files: 3, bytes: weight, state: "done", errors: [] });
+  assert.deepEqual(gone(before, await keysNow()), [k.goneMd, k.only, k.goneList].sort(), "exactly the purged skill's own files, and nothing else");
+
+  // The skill in the bin comes back whole.
+  await svc.restoreSkill("sw-bin", YOU);
+  assert.equal((await blobs.loadManifest(binned.version.digest)).files.length, 2);
+  const keptText = "bytes of a skill that can still be restored";
+  assert.equal((await blobs.readBlob({ sha256: sha(keptText), size: Buffer.byteLength(keptText) })).toString("utf8"), keptText);
+  const audit = await (await getDocStore()).query<{ event: string; actor: string; detail: string }>(AUDIT, { where: [["event", "==", "skill.sweep"]], limit: 50 });
+  assert.deepEqual(audit.map((a) => [a.actor, a.detail]), [["housekeeping", `3 unused files, ${weight} bytes`]]);
+});
+
+test("a file that a writer touched after the listing is not removed", async () => {
+  const real = getObjectStore();
+  const victim = await unused("blob", "about to be reused by an upload");
+  let touched = false;
+  const between = {
+    list: async (prefix: string, limit?: number) => {
+      const page = await real.list(prefix, limit);
+      if (page.some((l) => l.key === victim)) { touched = await real.touch(victim); }   // a writer claims it right here
+      return page;
+    },
+    deleteIfOlder: (key: string, before: string) => real.deleteIfOlder(key, before),
+  };
+  const r = await gc.sweepSkillBytes({ store: between as never });
+  assert.ok(touched, "the listing saw it old");
+  assert.deepEqual(r, { files: 0, bytes: 0, state: "done", errors: [] });
+  assert.ok(await real.stat(victim), "it is still there for the version that is about to name it");
+  // Left alone for a day, it goes like any other unused file.
+  setAge(victim, 25 * HOUR);
+  assert.equal((await gc.sweepSkillBytes()).files, 1);
+  assert.equal(await real.stat(victim), null);
+});
+
+test("when a version's file list cannot be read, nothing at all is removed", async () => {
+  const store = getObjectStore();
+  const docs = await getDocStore();
+  const made = await svc.finalizeVersion({ name: "sw-broken", who: YOU, files: await stage({ "SKILL.md": md("sw-broken"), "data.bin": "a file only this version names" }) });
+  const listKey = skillManifestKey(made.version.digest);
+  const listText = (await store.get(listKey))!;
+  const dataKey = skillBlobKey(sha("a file only this version names"));
+  setAge(dataKey, 25 * HOUR);
+  const stray = await unused("blob", "nothing names this one");
+
+  // The list is gone from the bucket: which files that version uses can no longer be known.
+  await store.delete(listKey);
+  let r = await gc.sweepSkillBytes();
+  assert.deepEqual([r.files, r.state], [0, "skipped"]);
+  assert.match(r.errors[0], /^no unused file was removed: the file list of version 1 of "sw-broken" could not be read/);
+  assert.ok(await store.stat(dataKey), "the file that version may still use is kept");
+  assert.ok(await store.stat(stray), "and so is everything else");
+
+  // The same for a list that is there but is not a file list.
+  await store.put(listKey, "not json", "application/json");
+  r = await gc.sweepSkillBytes();
+  assert.deepEqual([r.files, r.state, r.errors.length], [0, "skipped", 1]);
+
+  // And for a version row that names no list.
+  await store.put(listKey, listText, "application/json");
+  await docs.patch(skillVersions("sw-broken"), seqId(1), { digest: "" });
+  r = await gc.sweepSkillBytes();
+  assert.deepEqual([r.files, r.state], [0, "skipped"]);
+  assert.match(r.errors[0], /version 1 of "sw-broken" does not say which file list it uses/);
+  // The whole run says so, and the scheduler's route answers 500 for it.
+  const report = await runHousekeeping();
+  assert.match(report.skills?.error ?? "", /^no unused file was removed/);
+  assert.equal(report.skills?.sweep, "skipped");
+
+  // Put right, the picture is whole again: the stray file goes, the used one stays.
+  await docs.patch(skillVersions("sw-broken"), seqId(1), { digest: made.version.digest });
+  r = await gc.sweepSkillBytes();
+  assert.deepEqual([r.files, r.state, r.errors], [1, "done", []]);
+  assert.equal(await store.stat(stray), null);
+  assert.ok(await store.stat(dataKey));
+});
+
+test("a database that fails halfway through the rows removes nothing", async () => {
+  const docs = await getDocStore();
+  const stray = await unused("list", "an unused list, a day old");
+  const query = docs.query;
+  let asked = 0;
+  docs.query = (async (coll: string, q?: Parameters<typeof query>[1]) => {
+    if (coll.startsWith("skillVersions/") && ++asked === 3) throw new Error("the store is briefly down");
+    return query.call(docs, coll, q);
+  }) as typeof docs.query;
+  try {
+    const r = await gc.sweepSkillBytes();
+    assert.deepEqual([r.files, r.state, r.errors], [0, "skipped", ["no unused file was removed: the store is briefly down"]]);
+  } finally {
+    docs.query = query;
+  }
+  assert.ok(await getObjectStore().stat(stray));
+  assert.equal((await gc.sweepSkillBytes()).files, 1);
+});
+
+test("with no version recorded at all, nothing is removed: an empty library is what a wrong database looks like", async () => {
+  const docs = await getDocStore();
+  const stray = await unused("blob", "every file looks unused to an empty database");
+  const query = docs.query;
+  docs.query = (async (coll: string, q?: Parameters<typeof query>[1]) => (coll === SKILLS ? [] : query.call(docs, coll, q))) as typeof docs.query;
+  try {
+    assert.deepEqual(await gc.sweepSkillBytes(), { files: 0, bytes: 0, state: "skipped", errors: [] });
+  } finally {
+    docs.query = query;
+  }
+  assert.ok(await getObjectStore().stat(stray));
+  assert.equal((await gc.sweepSkillBytes()).files, 1);
+});
+
+test("only keys of the library's own shape are ever removed", async () => {
+  const store = getObjectStore();
+  const h = sha("a name of the right length");
+  const notOurs = [
+    "skills/blobs/ab/README.txt",
+    `skills/blobs/ab/${h}`,                         // a hash filed in the wrong folder
+    `${skillBlobKey(h)}.part`,                      // what an adapter leaves while it writes
+    `skills/manifests/${h}.json.bak`,
+    `skills/manifests/${h}`,
+    `skills/staging/${"A".repeat(24)}/notes.txt`,
+    "skills/staging/short/files.json",
+  ];
+  for (const key of notOurs) { await store.put(key, "x", OCTET); setAge(key, 60 * DAY); }
+  assert.deepEqual(await gc.sweepSkillBytes(), { files: 0, bytes: 0, state: "done", errors: [] });
+  for (const key of notOurs) assert.ok(await store.stat(key), `${key} was left alone`);
+  for (const key of notOurs) await store.delete(key);
+});
+
+test("what an upload left behind when its row vanished is removed after a day; an upload that still has its row is not", async () => {
+  const store = getObjectStore();
+  const docs = await getDocStore();
+  const h = sha("a staged file");
+  const lost = "L".repeat(24), open = "O".repeat(24), fresh = "F".repeat(24);
+  const lostKeys = [`skills/staging/${lost}/${h}`, `skills/staging/${lost}/${h}.p0001`, `skills/staging/${lost}/${h}.ok`, `skills/staging/${lost}/files.json`];
+  const openKey = `skills/staging/${open}/${h}`;
+  const freshKey = `skills/staging/${fresh}/${h}`;
+  for (const key of [...lostKeys, openKey, freshKey]) await store.put(key, "staged", OCTET);
+  for (const key of [...lostKeys, openKey]) setAge(key, 26 * HOUR);
+  await docs.set(SKILL_UPLOADS, open, { owner: "t:tok_ci", name: "whatever", expiresAt: new Date(Date.now() + HOUR).toISOString() });
+  try {
+    const r = await gc.sweepSkillBytes();
+    assert.deepEqual([r.files, r.bytes, r.state, r.errors], [4, 24, "done", []]);
+    for (const key of lostKeys) assert.equal(await store.stat(key), null);
+    assert.ok(await store.stat(openKey), "its row exists: closing it is the upload sweep's job");
+    assert.ok(await store.stat(freshKey), "minutes old: an upload may be writing it right now");
+  } finally {
+    await docs.delete(SKILL_UPLOADS, open);
+    await store.delete(openKey);
+    await store.delete(freshKey);
+  }
+});
+
+test("a listing that comes back full is asked again in narrower pieces, so nothing is missed", async () => {
+  const store = getObjectStore();
+  const lists: string[] = [];
+  for (let i = 0; i < 12; i++) lists.push(await unused("list", `unused list ${i}`));
+  const crowd: string[] = [];
+  for (let i = 0; i < 9; i++) crowd.push(await unused("blob", `nine files in one folder ${i}`, 25 * HOUR, "ab"));
+  const before = await keysNow();
+  const asked: string[] = [];
+  const counting = {
+    list: (prefix: string, limit?: number) => { asked.push(prefix); return store.list(prefix, limit); },
+    deleteIfOlder: (key: string, b: string) => store.deleteIfOlder(key, b),
+  };
+  const r = await gc.sweepSkillBytes({ listLimit: 2, store: counting as never });
+  assert.deepEqual([r.files, r.state, r.errors], [21, "done", []]);
+  assert.deepEqual(gone(before, await keysNow()), [...lists, ...crowd].sort(), "every unused one, and only those");
+  assert.ok(asked.includes("skills/blobs/ab/ab"), "a folder is first asked for whole");
+  assert.ok(asked.some((p) => /^skills\/blobs\/ab\/ab[0-9a-f]$/.test(p)), "then in sixteen pieces");
+  assert.ok(asked.some((p) => /^skills\/manifests\/[0-9a-f]$/.test(p)));
+});
+
+test("a run that is out of time stops, and the next run carries on where it stopped", async () => {
+  const store = getObjectStore();
+  const docs = await getDocStore();
+  const cursor = async () => (await docs.get<{ next: number }>(SETTINGS, "skillsSweep"))?.next ?? 0;
+  assert.equal(await cursor(), 0);
+  const list = await unused("list", "an unused list for the budget test");
+  const blob = await unused("blob", "an unused file for the budget test", 25 * HOUR, "fe");
+
+  // No time at all: the first part (the file lists) is still looked at, so every run gets somewhere.
+  let r = await gc.sweepSkillBytes({ budgetMs: 0 });
+  assert.deepEqual([r.files, r.state, r.errors], [1, "partial", []]);
+  assert.equal(await store.stat(list), null);
+  assert.ok(await store.stat(blob));
+  assert.equal(await cursor(), 1);
+  // Again no time: the NEXT part this time (staging), not the first one again.
+  r = await gc.sweepSkillBytes({ budgetMs: 0 });
+  assert.deepEqual([r.files, r.state], [0, "partial"]);
+  assert.equal(await cursor(), 2);
+  // With time, the run goes all the way round from where it was.
+  r = await gc.sweepSkillBytes();
+  assert.deepEqual([r.files, r.state], [1, "done"]);
+  assert.equal(await store.stat(blob), null);
+  assert.equal(await cursor(), 0);
+});
+
+test("an hour after it read the rows, a run deletes nothing more", async () => {
+  const store = getObjectStore();
+  const list = await unused("list", "an unused list for the one-hour test");
+  const base = Date.now();
+  let calls = 0;
+  // The rows were read at `base`; by the time the first delete comes up, an hour has gone by.
+  const clock = () => (++calls <= 2 ? base : base + gc.SWEEP_MAX_MS);
+  const r = await gc.sweepSkillBytes({ clock });
+  assert.deepEqual([r.files, r.state, r.errors], [0, "partial", []]);
+  assert.ok(await store.stat(list), "the picture was an hour old, so it was not acted on");
+  assert.equal((await gc.sweepSkillBytes()).files, 1);
+});
+
+test("a name left with version rows but no skill can still be used after its file list was removed", async () => {
+  const docs = await getDocStore();
+  // What an interrupted first upload leaves: a version row, no skill row. Nothing lists it, so
+  // the sweep removed its file list long ago.
+  const lostDigest = sha("the file list of an upload that never finished");
+  await docs.create(skillVersions("half-made"), seqId(1), {
+    seq: 1, digest: lostDigest, label: "v1", title: "half-made", description: "x", files: 1, bytes: 1, note: "", state: "pending",
+    flags: [], flagPaths: [], changes: { added: 1, changed: 0, removed: 0 }, createdAt: new Date(Date.now() - 3 * DAY).toISOString(), createdBy: "Asha", by: "you",
+  });
+  const r = await push("half-made");
+  assert.equal(r.version.seq, 2, "the number the leftover took is not reused");
+  assert.equal(r.unchanged, false);
+
+  // With a skill row, a file list that cannot be read is a fault, and is reported as one.
+  await push("whole-one");
+  const waiting = await svc.finalizeVersion({
+    name: "whole-one", who: { by: "ai", name: "Claude", userId: null },
+    files: await stage({ "SKILL.md": md("whole-one", "A second version, proposed by Claude."), "reference/guide.md": "# Guide to whole-one\n" }),
+  });
+  assert.equal(waiting.published, false, "a version that arrives with a token waits for a person");
+  await getObjectStore().delete(skillManifestKey(waiting.version.digest));
+  await refuses(() => push("whole-one", "A third version."), "no_version");
+});
+
+test("the pool runs at most so many at once, and its first failure stops new starts", async () => {
+  let inFlight = 0, most = 0;
+  const done: number[] = [];
+  await eachLimit([1, 2, 3, 4, 5, 6, 7, 8, 9], 3, async (n) => {
+    most = Math.max(most, ++inFlight);
+    await new Promise((res) => setTimeout(res, 5));
+    inFlight--;
+    done.push(n);
+  });
+  assert.equal(most, 3);
+  assert.deepEqual(done.sort(), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  await eachLimit([], 4, async () => { throw new Error("never called"); });
+
+  const started: number[] = [];
+  await assert.rejects(
+    () => eachLimit([1, 2, 3, 4, 5, 6], 2, async (n) => { started.push(n); await new Promise((res) => setTimeout(res, 5)); if (n === 2) throw new Error("the second one failed"); }),
+    /the second one failed/,
+  );
+  assert.ok(started.length < 6, "nothing new was started after the failure");
 });

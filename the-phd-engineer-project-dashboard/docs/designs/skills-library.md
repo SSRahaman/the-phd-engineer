@@ -476,8 +476,7 @@ deleted more than 30 days **and one hour** ago. The hour is there because a rest
 the same date against two servers' clocks. The skill's own row goes last, so a run that stops halfway
 leaves the name taken and the next run finishes. The run's counts and any failure are in the saved
 housekeeping report (`skills: { uploads, purged, error? }`), and `POST /api/cron/housekeeping` answers
-500 when the skills half did not finish. Not built yet: the mark and sweep of bytes. Until then a
-purged skill's files stay in the bucket, unread.
+500 when the skills half did not finish.
 
 Built for the sweep, ahead of it (`src/lib/skills/blobs.ts`): **a writer refreshes what it reuses.**
 Bytes are stored once and reused, so between "this file is already in the bucket, do not send it" and
@@ -489,6 +488,32 @@ has not changed for 24 hours at the moment of removing (`deleteIfOlder`), the nu
 writer leans on an object at most 12 hours old, names it in a row within one request (capped at one
 hour by the deploy), and a sweep deletes for at most one hour after reading the rows, so an object
 named by a row the sweep did not see is at most 14 hours old at the sweep's last delete.
+
+Built (`sweepSkillBytes` in `src/lib/skills/gc.ts`): **the mark and sweep.** In order: note the time
+("old" means unchanged since a day before that moment); read every version row of every skill row,
+skills in the bin included, and each row's file list; then look through the bucket in 258 parts (the
+file lists, the staging area, 256 folders of file bytes) and remove what no row names and what is old,
+each through `deleteIfOlder`. What it will not do:
+
+- act on an incomplete picture: a query that fails, a version row without a digest, a file list that is
+  missing or unreadable — any one of them and nothing is removed, and the run reports which;
+- act on an empty one: with no version row at all nothing is removed, because that is what a wrong or
+  freshly restored database looks like, and every file would seem unused (the cost: after every skill is
+  deleted and purged, the last files stay until one skill exists again);
+- touch a key of another shape (`skills/blobs/<2 hex>/<64 hex>`, `skills/manifests/<64 hex>.json`, and in
+  staging `<upload id>/<64 hex>`, `….pNNNN`, `….ok`, `files.json` are the only ones);
+- remove staged files of an upload whose row still exists (closing that upload is `sweepUploads`' job);
+- delete later than one hour after it read the rows (`SWEEP_MAX_MS`).
+
+A listing that comes back full is asked again in narrower pieces (the prefix plus each next character),
+since `ObjectStore.list` has no continuation. One daily run spends two minutes in the bucket; the first
+part is always looked at, and a run that stops early saves where (`settings/skillsSweep`) so the next
+one carries on from there. The report gains `files`, `bytes` and `sweep` (`done`, `partial` or
+`skipped`), and removing anything writes one `skill.sweep` audit line.
+
+A consequence handled in `finalizeVersion`: version rows under a name that has no skill row (what an
+interrupted first upload leaves) are listed by nothing, so their file list is swept. A new upload under
+that name therefore tolerates a missing file list for those rows, and only for those.
 
 The deploy adds a bucket lifecycle rule (objects under `skills/staging/` older than one day) as a
 backstop, enables `iamcredentials.googleapis.com`, lets the service account sign as itself

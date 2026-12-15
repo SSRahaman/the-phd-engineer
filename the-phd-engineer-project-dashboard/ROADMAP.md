@@ -109,9 +109,10 @@ under **Built**.
   characters, no angle brackets) and is accepted by the library; 59 of the 69 were not, and the
   agent's skill sync now fits each one as it mirrors it.
   The daily clean-up closes uploads nobody finished and, thirty days after a skill was deleted,
-  removes its records and frees its name.
-  Not built yet: a `.zip` over 32 MB in the browser (drop the unzipped folder instead), and
-  removing from the bucket the file bytes no skill uses any more.
+  removes its records and frees its name. It then removes from the bucket the files no version
+  uses any more, once they have gone unchanged for a day; it removes nothing when it cannot read
+  every record first.
+  Not built yet: a `.zip` over 32 MB in the browser (drop the unzipped folder instead).
   `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.
 
