@@ -198,6 +198,20 @@ Filter by project, by kind, or to the ones **not used anywhere**; each row shows
 - **Automatic clean-up:** once a night, pasted files that nothing shows any more and that are older than the retention period are removed. Set the period (or turn it off) under **Settings → Files**. Assets and Drive files go to the **Bin** first, which empties on its own schedule.`,
   },
   {
+    id: "skills",
+    title: "Skills: kept in the cloud, updated in one click",
+    body: `A **skill** is a folder with a \`SKILL.md\` and any other files Claude needs for one kind of work: references, scripts, data. **Skills** keeps the workspace's skills in the bucket, so every computer and every Claude has the same ones, and a skill may be large (2 GB by default).
+
+- **Add one:** press **Add skill** and drop the skill's folder or a \`.zip\`. From a computer: \`phd skills push <folder>\`. Only the files the bucket does not have yet are sent, and a large file goes straight to the bucket.
+- **Claude reads it when a task needs it:** Claude lists the skills, opens one skill's \`SKILL.md\`, reads a part of one file or searches inside a skill. Nothing else is loaded. The session brief names the published skills.
+- **Updates wait for you:** a version sent by Claude or by a computer is saved and waits. **Update all** publishes everything waiting. A version that pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is not included: open it, look, and press **Publish this version**. A token can never publish; only a signed-in person can.
+- **On your computers:** \`phd skills install <name>\` puts a skill into Claude Code. Each computer brings its installed skills to the published version when a session starts (\`phd skills update\` does it now). Tick **Install on every linked device** on a skill to have every computer get it by itself.
+- **Versions:** every version is kept. Open an older one and publish it to go back.
+- **Deleting:** a deleted skill is gone from every list and tool at once, and can be restored for 30 days from **Deleted** on the Skills page.
+
+Whether big files can go straight to the bucket is shown under **Settings → Cloud** as **Big files**. When they cannot, they pass through the app in parts: slower, and nothing else changes.`,
+  },
+  {
     id: "code",
     title: "Code, Git, Rust and Frappe",
     body: `The dashboard cannot see your disk, so the project's **Code** tab shows what the agent last sent:

@@ -154,6 +154,28 @@ attachments, assets and Drive files together with where each is used. An attachm
 somewhere is not deleted unless the person insists; unreferenced ones are removed by the nightly
 job after the retention period set in Settings.
 
+**ADR-016 — Skills live in the bucket, by content; only a person publishes.**
+Context: a skill had to sit on every computer or be uploaded to claude.ai by hand; a skill with
+a large reference set fits neither a repository nor Claude's context; and a skill is
+instructions Claude follows everywhere, while Claude itself and every device hold a write token.
+Decision: (1) each file of a skill is stored once under `skills/blobs/`, named by its SHA-256,
+and a version is a small manifest of paths and hashes — the same file is shared by every version
+and every skill, and an upload sends only what the bucket lacks; (2) a file over 8 MB goes from
+the browser or `phd skills push` straight to the bucket, to an address the app signs for that
+one file and exact size, so Cloud Run's 32 MB request limit does not cap a skill (2 GB a skill
+by default); (3) Claude reads over MCP — the list, one skill's `SKILL.md` and file list, a part
+of one file, a search — so nothing is loaded that was not asked for; (4) a skill has two
+pointers, `pending` and `published`: a token may propose a version, only a person signed in at
+the dashboard moves `published`, and every publish, reject, delete and restore is audited.
+"Update all" is that click for everything waiting; a version with a blocking review flag
+(pre-approved tools, hooks, a command that runs on load, something that looks like a
+credential) is left out of it and published singly, after a look. Consequence: one prompt
+injection in one session cannot become a standing instruction on every machine; a computer
+brings its installed skills to the published version at session start and never past it; and
+signing is optional — when the app cannot sign, files pass through it in 8 MB parts and
+Settings → Cloud says so. Rejected: skills in a git repository (no large files, no review per
+version) and letting a token publish (the risk above). Design: `docs/designs/skills-library.md`.
+
 ## Where things live
 
 | Path | Role |
@@ -164,6 +186,8 @@ job after the retention period set in Settings.
 | `src/lib/agentBriefing.ts` | the standing brief and the per-prompt digest |
 | `src/lib/files.ts` · `src/lib/attachments.ts` | the Files list, usage, retention |
 | `src/lib/cloudStatus.ts` | the deployment self-check and repair |
+| `src/lib/skills/` | the skills library: the contract, the checks, uploads, reading, publishing, clean-up — [README](src/lib/skills/README.md) |
+| `src/app/skills/` · `src/components/skills/` | the Skills screens — [README](src/components/skills/README.md) |
 | `src/app/api/` | REST API — [README](src/app/api/README.md); `mcp/` is the MCP endpoint |
 | `src/app/` · `src/components/` | pages · components — [README](src/components/README.md); the design system is `docs/ui-spec.md` |
 | `deploy/` · `Dockerfile` | one-command Google Cloud deploy — [README](deploy/README.md) |

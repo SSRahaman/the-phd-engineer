@@ -37,6 +37,25 @@ cd ~/code/my-project && phd link             # once per project folder
 
 Tools only, nothing installed: `claude mcp add --transport http phd https://<your dashboard>/api/mcp`.
 
+## Skills library
+
+The workspace's Claude skills, kept in the bucket instead of on each computer.
+
+- **Add one.** Drop a skill's folder or a `.zip` on **Skills**, or run `phd skills push <folder>`
+  on a computer. A skill may hold large files (2 GB a skill by default); a file over 8 MB goes
+  straight to the bucket.
+- **Claude reads it when a task needs it.** Over MCP Claude lists the skills, opens one skill's
+  `SKILL.md`, reads a part of one file, or searches inside a skill. Nothing else is loaded.
+- **Updates wait for a person.** A version sent by Claude or by a computer is saved and waits.
+  **Update all** on the Skills page publishes everything waiting in one click; a version that
+  pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is
+  shown first and published by itself. A token can never publish.
+- **Computers follow.** `phd skills install <name>` puts a skill into Claude Code, and each
+  computer brings its installed skills to the published version when a session starts.
+
+Design and rules: [docs/designs/skills-library.md](docs/designs/skills-library.md). The commands:
+[`../the-phd-engineer/README.md`](../the-phd-engineer/README.md).
+
 ## Run it locally
 
 | Goal | Command |
@@ -72,6 +91,7 @@ npm run indexes     # regenerate deploy/firestore.indexes.json after changing a 
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the shape and the decisions (ADRs) |
 | [docs/cloud-contract.md](docs/cloud-contract.md) | the contract between server, agent and UI: routes, tokens, sync |
 | [docs/ui-spec.md](docs/ui-spec.md) | the design system: tokens, components, page patterns, what is banned |
+| [docs/designs/skills-library.md](docs/designs/skills-library.md) | the skills library: storage, review before publishing, Claude's tools, `phd skills` |
 | [deploy/README.md](deploy/README.md) | deploying, updating, removing, backups |
 | [ROADMAP.md](ROADMAP.md) | what is built, what was removed, what is not done |
 

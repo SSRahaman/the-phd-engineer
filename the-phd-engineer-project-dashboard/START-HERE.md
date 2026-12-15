@@ -72,6 +72,9 @@ Add it to your home screen from the browser's menu to open it like an app.
 - **Files** — every picture or file that was pasted or uploaded, by project. Delete what you do
   not need; pasted files nothing uses any more are removed automatically after 30 days (change
   that in **Settings → Files**).
+- **Skills** — Claude's skills, kept in one place for every computer. Drop a skill's folder on the
+  page to add it; when Claude or a computer sends a new version it waits until you press
+  **Update all**.
 - **Bin** — almost anything you delete can be put back from here.
 
 ## 6. Coming from the old version that ran on your computer?

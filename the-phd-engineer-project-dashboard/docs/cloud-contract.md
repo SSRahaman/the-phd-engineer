@@ -439,3 +439,32 @@ design system applied everywhere (a real type scale, spacing scale and component
 14 ad-hoc font sizes and inline styles), fewer and better-grouped screens, concrete copy (no
 slogans, no filler helper paragraphs), keyboard focus states, a responsive shell that works on a
 phone, no decorative motion. Every NEW screen is built to `ui-spec.md` from the start.
+
+## 12. Skills library
+
+The full design is `designs/skills-library.md`; the frozen names, limits and pure rules are in
+`src/lib/skills/contract.ts`, and where any text and that file differ, the file wins. What binds
+the server, the agent and the UI:
+
+- **Where a skill lives.** File bytes under `skills/blobs/<2 hex>/<sha256>`, immutable and shared;
+  one manifest per version under `skills/manifests/`; unfinished uploads under `skills/staging/`.
+  The skill, its versions and its upload sessions are documents (names in `collections.ts`).
+- **Two pointers.** `pending` is the newest version nobody has approved; `published` is the one
+  Claude and the devices are given. A person's own upload is published at once unless it carries a
+  blocking review flag; a version sent with a token, or with `?ai=1`, waits.
+- **Only a person publishes.** `publish`, `reject`, `restore`, `publish-all`, `PATCH` and `DELETE`
+  answer a token with 403 `person_required`. Each is written to the audit log.
+- **Reading.** `GET /api/skills`, `/api/skills/{name}` and under it `manifest`, `file` (with
+  `Range`), `text` (by line), `search`, `diff` and `package.zip`: scope `read`. `?published=1`
+  narrows a read to published versions; the MCP tools and the agent always send it.
+- **Sending.** `POST /api/skills/import` takes a `.zip` in one request. Anything larger opens an
+  upload session (`POST /api/skills/uploads`), which answers with the files the bucket lacks; each
+  goes either straight to the bucket at a signed address (one file, one exact size, 30 minutes) or
+  through the app in parts of 8 MB; `…/commit` checks every file and writes the version. A session
+  lasts one hour.
+- **Devices.** `POST /api/skills/sync` tells the dashboard what a computer holds and returns what
+  it should hold. A computer only ever moves to a published version.
+- **MCP.** `phd_list_skills`, `phd_get_skill`, `phd_read_skill_file`, `phd_search_skill`,
+  `phd_publish_skill` (saved as a waiting version).
+- **Limits.** `PHD_SKILLS_MAX_MB` (one version of one skill, default 2000) and
+  `PHD_SKILLS_QUOTA_MB` (all skills together, default 20480); the rest are `SKILL_LIMITS`.
