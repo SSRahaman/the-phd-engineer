@@ -6,6 +6,7 @@ import {
   canonicalManifest, EMPTY_SHA256, parseManifest, skillBlobKey, skillError, skillManifestKey,
   type SkillFile, type SkillManifest,
 } from "./contract";
+import { eachLimit } from "./pool";
 
 /**
  * The bucket side of the skills library: file bytes by their SHA-256, and one file list per version.
@@ -62,6 +63,41 @@ export async function claimObject(store: Pick<ObjectStore, "stat" | "touch">, ke
 export async function hasBlob(file: Pick<SkillFile, "sha256" | "size">): Promise<boolean> {
   if (file.size === 0 && file.sha256 === EMPTY_SHA256) return true;
   return claimObject(getObjectStore(), skillBlobKey(file.sha256), file.size);
+}
+
+/** Bucket look-ups in flight at once while a file list is checked. */
+export const CHECKS_AT_ONCE = 16;
+
+/**
+ * Which of these files are NOT in the bucket yet — each content once, in the order given.
+ *
+ * >>> WHY this exists: a skill can hold thousands of files and every check is a round trip to the
+ * bucket. One at a time, starting an upload, committing it and creating the version each took
+ * minutes for a large skill on Cloud Storage. A small fixed number in flight keeps the same answer
+ * and takes a fraction of the time.
+ *
+ * >>> RULE: every file that is NOT in the answer has been claimed (`claimObject`), exactly as a yes
+ * from `hasBlob`. The empty file is never looked up. If any look-up fails, this throws: a caller
+ * must never read "could not check" as "it is there".
+ */
+export async function missingBlobs<T extends Pick<SkillFile, "sha256" | "size">>(
+  files: readonly T[], store: Pick<ObjectStore, "stat" | "touch"> = getObjectStore(),
+): Promise<T[]> {
+  const unique: T[] = [];
+  const seen = new Set<string>();
+  for (const f of files) {
+    if (f.size === 0 && f.sha256 === EMPTY_SHA256) continue;
+    // The size is part of the question (`claimObject` compares it), so it is part of what makes two entries the same.
+    const id = `${f.sha256}:${f.size}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    unique.push(f);
+  }
+  const there = new Array<boolean>(unique.length).fill(false);
+  await eachLimit(unique.map((_, i) => i), CHECKS_AT_ONCE, async (i) => {
+    there[i] = await claimObject(store, skillBlobKey(unique[i].sha256), unique[i].size);
+  });
+  return unique.filter((_, i) => !there[i]);
 }
 
 /**

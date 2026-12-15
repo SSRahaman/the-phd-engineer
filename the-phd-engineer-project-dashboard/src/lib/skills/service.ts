@@ -4,7 +4,7 @@ import { loadConfig } from "../config";
 import { tell } from "../live";
 import { getDocStore } from "../store";
 import { DEVICES, SKILL_INSTALLS, SKILLS, skillVersions } from "../store/collections";
-import { hasBlob, loadManifest, manifestDigest, putManifest, readBlob } from "./blobs";
+import { loadManifest, manifestDigest, missingBlobs, putManifest, readBlob } from "./blobs";
 import { checkSkillMd, looksSecret, versionFlags } from "./content";
 import {
   checkSkillName, cleanTags, diffFiles, isTextPath, publishesAtOnce, seqId, SEQ_MAX, SKILL_FLAGS, SKILL_LIMITS, skillError, versionLabel,
@@ -181,9 +181,10 @@ export async function finalizeVersion(input: FinalizeInput): Promise<SkillCommit
 
   const mdFile = files.find((f) => f.path === "SKILL.md");
   if (!mdFile) throw skillError("bad_manifest", "A skill needs a SKILL.md at its top level.");
-  for (const f of files) {
-    if (!(await hasBlob(f))) throw skillError("incomplete", undefined, { missing: [{ sha256: f.sha256, size: f.size }] });
-  }
+  // Every file's bytes must be in the bucket before a row names them — checked a few at a time, and
+  // ALL that are missing are named, so a client sends them in one go instead of one per attempt.
+  const lacking = await missingBlobs(files);
+  if (lacking.length) throw skillError("incomplete", undefined, { missing: lacking.slice(0, 500).map((f) => ({ sha256: f.sha256, size: f.size })) });
   const md = checkSkillMd(name, await readBlob(mdFile));
   if (!md.ok) throw skillError("skill_content", undefined, { reasons: md.reasons });
 

@@ -4,11 +4,12 @@ import { loadConfig } from "../config";
 import { OCTET } from "../contentType";
 import { getDocStore, getObjectStore } from "../store";
 import { SKILL_UPLOADS } from "../store/collections";
-import { hasBlob, manifestDigest } from "./blobs";
+import { hasBlob, manifestDigest, missingBlobs } from "./blobs";
 import {
   checkManifestFiles, partsOf, SKILL_LIMITS, skillBlobKey, SkillError, skillError, skillStagingKey, skillStagingListKey,
   skillStagingPrefix, type SkillCommitResult, type SkillFile, type SkillUploadStart, type SkillUploadTarget,
 } from "./contract";
+import { eachLimit } from "./pool";
 import { checkRoom, finalizeVersion, requireName, unchangedSkill, type Who } from "./service";
 
 /**
@@ -82,9 +83,11 @@ export async function startUpload(body: unknown, owner: string): Promise<SkillUp
 
   const uploadId = randomBytes(18).toString("base64url");
   const store = getObjectStore();
+  // What the client has to send: each content once, in the order of its list (`missingBlobs` keeps
+  // that order whatever order the bucket answers in).
+  const lacking = await missingBlobs([...sizes].filter(([, size]) => size > 0).map(([sha256, size]) => ({ sha256, size })));
   const missing: SkillUploadTarget[] = [];
-  for (const [sha256, size] of sizes) {
-    if (size === 0 || (await hasBlob({ sha256, size }))) continue;
+  for (const { sha256, size } of lacking) {
     const target: SkillUploadTarget = { sha256, size };
     if (size > SKILL_LIMITS.partBytes) {
       // Straight to the bucket when it can sign; otherwise (local disk, an emulator) in parts through the app.
@@ -201,6 +204,9 @@ async function closeSession(uploadId: string): Promise<void> {
   await (await getDocStore()).delete(SKILL_UPLOADS, uploadId);
 }
 
+/** Staged files checked and moved into the library at once (each one is read whole). */
+const PROMOTES_AT_ONCE = 4;
+
 /**
  * Check everything that was sent and create the version.
  * 409 `incomplete` (with the list) leaves the session open: send those files, commit again.
@@ -209,14 +215,12 @@ async function closeSession(uploadId: string): Promise<void> {
 export async function commitUpload(uploadId: string, owner: string, who: Who): Promise<SkillCommitResult> {
   const row = await openSession(uploadId, owner);
   const files = await sessionFiles(uploadId);
-  const missing: { sha256: string; size: number }[] = [];
-  const seen = new Set<string>();
-  for (const f of files) {
-    if (f.size === 0 || seen.has(f.sha256)) continue;
-    seen.add(f.sha256);
-    if (await hasBlob(f)) continue;
-    if (!(await promote(uploadId, f))) missing.push({ sha256: f.sha256, size: f.size });
-  }
+  // What is not in the library yet is moved in from staging, a few files at a time: each move reads
+  // the whole file to check it against its hash, so fewer run at once than plain look-ups do.
+  const lacking = await missingBlobs(files.filter((f) => f.size > 0));
+  const arrived = new Array<boolean>(lacking.length).fill(false);
+  await eachLimit(lacking.map((_, i) => i), PROMOTES_AT_ONCE, async (i) => { arrived[i] = await promote(uploadId, lacking[i]); });
+  const missing = lacking.filter((_, i) => !arrived[i]).map((f) => ({ sha256: f.sha256, size: f.size }));
   if (missing.length) {
     throw skillError("incomplete", `${missing.length} file${missing.length === 1 ? " has" : "s have"} not arrived yet. Send ${missing.length === 1 ? "it" : "them"}, then commit again.`, { missing: missing.slice(0, 500) });
   }

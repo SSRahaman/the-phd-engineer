@@ -26,7 +26,7 @@ delete process.env.PHD_SKILLS_QUOTA_MB;
 
 const { getObjectStore, getDocStore, resetStores } = await import("../src/lib/store");
 const { AUDIT, SETTINGS, SKILLS, SKILL_INSTALLS, SKILL_UPLOADS, skillVersions } = await import("../src/lib/store/collections");
-const { checkManifestFiles, seqId, skillBlobKey, skillManifestKey, skillStagingPrefix, SkillError, SKILL_LIMITS } = await import("../src/lib/skills/contract");
+const { checkManifestFiles, EMPTY_SHA256, seqId, skillBlobKey, skillManifestKey, skillStagingPrefix, SkillError, SKILL_LIMITS } = await import("../src/lib/skills/contract");
 const { eachLimit } = await import("../src/lib/skills/pool");
 const blobs = await import("../src/lib/skills/blobs");
 const svc = await import("../src/lib/skills/service");
@@ -674,4 +674,85 @@ test("the pool runs at most so many at once, and its first failure stops new sta
     /the second one failed/,
   );
   assert.ok(started.length < 6, "nothing new was started after the failure");
+});
+
+/* ── checking many files at once (missingBlobs in lib/skills/blobs.ts) ───────────────────────── */
+
+/** The real store, counting its look-ups and how many are in flight together. */
+function watched(delayMs = 0) {
+  const real = getObjectStore();
+  const stats: string[] = [];
+  const touches: string[] = [];
+  let inFlight = 0, most = 0;
+  const store = {
+    stat: async (key: string) => {
+      stats.push(key);
+      most = Math.max(most, ++inFlight);
+      if (delayMs) await new Promise((res) => setTimeout(res, delayMs));
+      try { return await real.stat(key); } finally { inFlight--; }
+    },
+    touch: async (key: string) => { touches.push(key); return real.touch(key); },
+  };
+  return { store, stats, touches, most: () => most };
+}
+
+test("missingBlobs: each content once, in the order given; the empty file is never looked up; an old file is claimed", async () => {
+  const store = getObjectStore();
+  const f = (text: string, p = text) => ({ path: p, size: Buffer.byteLength(text), sha256: sha(text) });
+  for (const text of ["mb here", "mb here but old"]) await store.put(skillBlobKey(sha(text)), text, OCTET);
+  setAge(skillBlobKey(sha("mb here but old")), 48 * HOUR);
+  const empty = { path: "empty.txt", size: 0, sha256: EMPTY_SHA256 };
+  const files = [f("mb here"), f("mb not here"), empty, f("mb here but old"), f("mb not here", "a/second/path"), f("mb also not here")];
+
+  const w = watched();
+  const lacking = await blobs.missingBlobs(files, w.store);
+  assert.deepEqual(lacking.map((x) => x.path), ["mb not here", "mb also not here"], "what is missing, once each, in list order");
+  assert.equal(lacking[0], files[1], "the caller's own entries come back, not copies");
+  assert.deepEqual(w.stats.slice().sort(), ["mb here", "mb not here", "mb here but old", "mb also not here"].map((t) => skillBlobKey(sha(t))).sort(), "one look-up per content");
+  assert.ok(!w.stats.includes(skillBlobKey(EMPTY_SHA256)));
+  assert.deepEqual(w.touches, [skillBlobKey(sha("mb here but old"))], "the old file that will be reused was made young");
+  assert.ok(ageOf(skillBlobKey(sha("mb here but old"))) < 60_000);
+
+  // The same content at another size is another question, not a repeat.
+  const lied = await blobs.missingBlobs([f("mb here"), { path: "wrong-size", size: 999, sha256: sha("mb here") }]);
+  assert.deepEqual(lied.map((x) => x.path), ["wrong-size"]);
+});
+
+test("missingBlobs looks several files up at once, never more than its limit", async () => {
+  const files = Array.from({ length: 60 }, (_, i) => ({ path: `f${i}`, size: 9, sha256: sha(`mb many ${i}`) }));
+  const w = watched(4);
+  assert.equal((await blobs.missingBlobs(files, w.store)).length, 60);
+  assert.ok(w.most() > 1, "one at a time is what made a large skill slow");
+  assert.ok(w.most() <= blobs.CHECKS_AT_ONCE, `${w.most()} look-ups were in flight`);
+});
+
+test("a look-up that fails is an error, never a yes", async () => {
+  const files = Array.from({ length: 5 }, (_, i) => ({ path: `g${i}`, size: 9, sha256: sha(`mb failing ${i}`) }));
+  const failing = {
+    stat: async (key: string) => { if (key === skillBlobKey(files[3].sha256)) throw new Error("the bucket is briefly down"); return null; },
+    touch: async () => false,
+  };
+  await assert.rejects(() => blobs.missingBlobs(files, failing), /the bucket is briefly down/);
+});
+
+test("a version with several files missing names all of them at once; an upload is told what to send in list order", async () => {
+  const texts = ["SKILL.md", "one.bin", "two.bin", "three.bin"];
+  const list = texts.map((p) => ({ path: p, content: p === "SKILL.md" ? md("names-all") : `names-all ${p}` }))
+    .map(({ path: p, content }) => ({ path: p, size: Buffer.byteLength(content), sha256: sha(content), content }));
+  const store = getObjectStore();
+  for (const x of list.filter((x) => x.path === "SKILL.md" || x.path === "two.bin")) await store.put(skillBlobKey(x.sha256), x.content, OCTET);
+  const checked = checkManifestFiles(list.map(({ path: p, size, sha256 }) => ({ path: p, size, sha256 })));
+  if (!checked.ok) throw new Error(checked.message);
+  await assert.rejects(() => svc.finalizeVersion({ name: "names-all", files: checked.files, who: YOU }), (e: unknown) => {
+    assert.ok(e instanceof SkillError);
+    assert.equal(e.code, "incomplete");
+    const want = list.filter((x) => x.path === "one.bin" || x.path === "three.bin").map((x) => x.sha256).sort();
+    assert.deepEqual((e.extra.missing ?? []).map((m: { sha256: string }) => m.sha256).sort(), want);
+    return true;
+  });
+  const s = await up.startUpload({ name: "names-all", files: checked.files }, "t:tok_ci");
+  if (s.unchanged) throw new Error("unreachable");
+  const inListOrder = checked.files.filter((x) => x.path === "one.bin" || x.path === "three.bin").map((x) => x.sha256);
+  assert.deepEqual(s.missing.map((m) => m.sha256), inListOrder);
+  await up.cancelUpload(s.uploadId, "t:tok_ci");
 });
