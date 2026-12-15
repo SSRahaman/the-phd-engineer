@@ -780,6 +780,26 @@ export interface ObjectStore {
   /** Size and last change, without the bytes. null when the object does not exist. */
   stat(key: string): Promise<ObjectStat | null>;
   /**
+   * Make an object look just changed WITHOUT rewriting it: `stat().updatedAt` becomes now, the
+   * bytes stay as they are. Resolves false when the object does not exist.
+   * >>> WHY: content that is reused instead of stored again (a skill file already in the bucket,
+   * lib/skills) is about to be named by a new record. Touching it first tells the sweep of unused
+   * files "somebody needs this" before that record exists — see `deleteIfOlder`.
+   */
+  touch(key: string): Promise<boolean>;
+  /**
+   * Delete the object ONLY IF its last change is older than `before` (ISO-8601). Resolves true
+   * when it was deleted; false when it is younger, was changed while this ran, or does not exist.
+   * Throws on a `before` that is not a date.
+   * >>> RULE: looking and deleting are one step. A `touch` or a new `put` that lands while this
+   * runs always wins: either this sees the newer change and leaves the object, or the other call
+   * finds the object gone and its caller stores the bytes again. An object is never removed
+   * after a caller was told "it is there and fresh".
+   * >>> RESTRICTION: for keys whose content never changes (content-addressed). On the filesystem
+   * an object that had to be put back never replaces a newer one at the same key.
+   */
+  deleteIfOlder(key: string, before: string): Promise<boolean>;
+  /**
    * Bytes `start..end`, both inclusive; fewer when the object ends sooner, none when it ends
    * before `start`. null when the object does not exist. Throws on a range that is not one.
    */

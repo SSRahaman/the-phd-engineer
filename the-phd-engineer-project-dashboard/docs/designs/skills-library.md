@@ -121,9 +121,16 @@ compose(parts: string[], to, contentType?): Promise<void>;
 signedPutUrl(key, o: { size: number; contentType: string; expiresSec: number }): Promise<{ url: string; headers: Record<string, string> } | null>;
 /** A URL the CLIENT may GET the object from, or null when this backend cannot sign. */
 signedGetUrl(key, o: { expiresSec: number; filename?: string }): Promise<string | null>;
+/** The object looks just changed; its bytes are not rewritten. false when it does not exist. (Added for §9.) */
+touch(key): Promise<boolean>;
+/** Delete only if the last change is older than `before`; looking and deleting are one step. (Added for §9.) */
+deleteIfOlder(key, before: string): Promise<boolean>;
 ```
 
-- Filesystem adapter: streams and `rename`; both `signed*` resolve null.
+- Filesystem adapter: streams and `rename`; both `signed*` resolve null. `touch` is `utimes`.
+  `deleteIfOlder` moves the file aside first (an atomic rename that keeps its time), judges the
+  moved file, and puts it back with `link` (which never replaces a newer object) when it turns out
+  to have been touched.
 - Cloud Storage adapter: `createReadStream` / `createWriteStream`, `file.copy`, `bucket.combine`
   (32 sources a call, folded in rounds), V4 signed URLs. A signing failure (the service account
   may not sign: no `iam.serviceAccounts.signBlob`) resolves null **once and is remembered for ten

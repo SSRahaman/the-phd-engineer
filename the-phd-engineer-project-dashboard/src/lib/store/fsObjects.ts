@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream, type Dirent } from "node:fs";
-import { copyFile, open, readFile, rename, writeFile, unlink, mkdir, readdir, stat } from "node:fs/promises";
+import { copyFile, link, open, readFile, rename, writeFile, unlink, mkdir, readdir, stat, utimes } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -116,6 +116,57 @@ export class FsObjectStore implements ObjectStore {
     try { p = this.resolve(key); } catch { return null; }
     const st = await stat(p).catch(() => null);
     return st?.isFile() ? { size: st.size, updatedAt: st.mtime.toISOString() } : null;   // a folder is not an object
+  }
+
+  async touch(key: string): Promise<boolean> {
+    let p: string;
+    try { p = this.resolve(key); } catch { return false; }
+    if (!(await stat(p).catch(() => null))?.isFile()) return false;
+    const now = new Date();
+    try { await utimes(p, now, now); } catch (err) { if (errCode(err) === "ENOENT") return false; throw err; }
+    return true;
+  }
+
+  /** A file's last change in milliseconds, or null when there is no such file. Its own method so a test can stand between two looks. */
+  protected async changedAt(file: string): Promise<number | null> {
+    const st = await stat(file).catch(() => null);
+    return st?.isFile() ? st.mtimeMs : null;
+  }
+
+  /**
+   * >>> HOW "look and delete in one step" is done without a lock: the file is first MOVED ASIDE
+   * (a rename within one folder is atomic and keeps the file's time), and only the moved file is
+   * judged. From that moment nobody can touch it under its key: a `touch` that comes later finds
+   * nothing and answers false, so its caller stores the bytes again. A `touch` that came earlier
+   * is visible in the moved file's time, and the file is put back.
+   * >>> WHY the first look: almost every call is for a file that is plainly young; it then never
+   * leaves its place, and a reader never meets the short gap.
+   * >>> If the process dies between the move and the decision, a `<name>.<random>.gone` file is
+   * left behind. It is not an object any caller asks for by key; nothing reads it.
+   */
+  async deleteIfOlder(key: string, before: string): Promise<boolean> {
+    const cutoff = Date.parse(before);
+    if (!Number.isFinite(cutoff)) throw new Error(`deleteIfOlder: ${JSON.stringify(before)} is not a date`);
+    let p: string;
+    try { p = this.resolve(key); } catch { return false; }
+    const first = await this.changedAt(p);
+    if (first === null || first >= cutoff) return false;
+    const aside = `${p}.${randomBytes(6).toString("hex")}.gone`;
+    try { await rename(p, aside); } catch (err) { if (errCode(err) === "ENOENT") return false; throw err; }
+    const moved = await this.changedAt(aside);
+    if (moved !== null && moved < cutoff) {
+      await unlink(aside).catch(() => {});
+      return true;
+    }
+    // Touched between the first look and the move: it goes back. `link` never replaces a file, so
+    // if a new object was stored under the key meanwhile, that one stays and the old copy is dropped.
+    try {
+      await link(aside, p);
+    } catch (err) {
+      if (errCode(err) !== "EEXIST") { await rename(aside, p).catch(() => {}); return false; }   // a disk without hard links: move it back
+    }
+    await unlink(aside).catch(() => {});
+    return false;
   }
 
   async getRange(key: string, start: number, end: number): Promise<Buffer | null> {

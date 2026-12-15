@@ -230,6 +230,63 @@ export class GcsObjectStore implements ObjectStore {
     return null;
   }
 
+  /**
+   * >>> HOW: a metadata-only update. Cloud Storage sets `updated` (what `stat` and `list` report)
+   * whenever an object's metadata changes, and counts the change in `metageneration` — which is
+   * what `deleteIfOlder` makes its delete conditional on. The bytes are not sent again.
+   */
+  async touch(key: string): Promise<boolean> {
+    let name: string;
+    try { name = this.name(key); } catch { return false; }
+    try {
+      await this.bucket.file(name).setMetadata({ metadata: { touched: new Date().toISOString() } });
+      this.bucketSeenAt = Date.now();
+      return true;
+    } catch (err) {
+      if (httpStatus(err) !== 404) throw this.explain(`touch ${JSON.stringify(key)}`, err);
+    }
+    await this.assertBucketExists(`touch ${JSON.stringify(key)}`);
+    return false;
+  }
+
+  /**
+   * >>> HOW "look and delete in one step" is done: the delete carries the generation and the
+   * metageneration that were just read (`ifGenerationMatch`, `ifMetagenerationMatch`). A `put`
+   * changes the first and a `touch` the second, so if either landed after the look, Cloud Storage
+   * refuses the delete (412) and the object stays.
+   * >>> RESTRICTION: an answer without `updated`, `generation` or `metageneration` is an error,
+   * never "old" — a missing date must not read as 1970 here.
+   */
+  async deleteIfOlder(key: string, before: string): Promise<boolean> {
+    const cutoff = Date.parse(before);
+    if (!Number.isFinite(cutoff)) throw new Error(`deleteIfOlder: ${JSON.stringify(before)} is not a date`);
+    let name: string;
+    try { name = this.name(key); } catch { return false; }
+    const file = this.bucket.file(name);
+    let meta: { updated?: string; generation?: string | number; metageneration?: string | number };
+    try {
+      [meta] = await file.getMetadata();
+      this.bucketSeenAt = Date.now();
+    } catch (err) {
+      if (httpStatus(err) !== 404) throw this.explain(`look up ${JSON.stringify(key)}`, err);
+      await this.assertBucketExists(`look up ${JSON.stringify(key)}`);
+      return false;
+    }
+    const changed = meta.updated ? Date.parse(meta.updated) : NaN;
+    if (!Number.isFinite(changed) || meta.generation === undefined || meta.metageneration === undefined) {
+      throw new Error(`Cloud Storage did not say when ${JSON.stringify(key)} last changed, so it was not deleted.`);
+    }
+    if (changed >= cutoff) return false;
+    try {
+      await file.delete({ ifGenerationMatch: meta.generation, ifMetagenerationMatch: meta.metageneration });
+      return true;
+    } catch (err) {
+      const status = httpStatus(err);
+      if (status === 412 || status === 404) return false;   // changed, or removed, after the look: it is not ours to delete
+      throw this.explain(`delete ${JSON.stringify(key)}`, err);
+    }
+  }
+
   async getRange(key: string, start: number, end: number): Promise<Buffer | null> {
     const r = cleanByteRange(start, end);
     let name: string;

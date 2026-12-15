@@ -8,7 +8,7 @@ never on Firestore or Cloud Storage directly.
 | `DataStore` (`types.ts`) | the domain: projects, boards, cards, notes, log, SOP, bin… | `rowStore.ts` — one implementation, over a `RowDriver` |
 | `RowDriver` (`rows.ts`) | tables of rows: get, find, write (a batch), counters, and a whole-table walk by key (`readAfter`) | `firestore/rows.ts` · `memoryRows.ts` |
 | `DocStore` (`docs.ts`) | keyed JSON documents for everything cross-device: users, tokens, devices, Claude sessions, live feed | `firestore/docs.ts` · `docsMemory.ts` |
-| `ObjectStore` (`types.ts`) | file bytes by key — whole (`get`), only the first bytes (`getHead`), or never held whole: `stat`, `getRange`, `openRead`, `putStream`, `copy`, `compose`, and signed upload / download URLs (`signedPutUrl`, `signedGetUrl`; null where the backend cannot sign) | `gcsObjects.ts` · `fsObjects.ts` |
+| `ObjectStore` (`types.ts`) | file bytes by key — whole (`get`), only the first bytes (`getHead`), or never held whole: `stat`, `getRange`, `openRead`, `putStream`, `copy`, `compose`, signed upload / download URLs (`signedPutUrl`, `signedGetUrl`; null where the backend cannot sign), and the two the sweep of unused files rests on: `touch` (the object looks just changed, bytes untouched) and `deleteIfOlder` (look and delete in one step, so a `touch` or `put` that lands meanwhile always wins) | `gcsObjects.ts` · `fsObjects.ts` |
 
 | File | Role |
 |------|------|

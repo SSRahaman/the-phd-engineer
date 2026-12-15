@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -36,6 +36,7 @@ interface Harness { name: string; skip?: string; make(): Promise<Made> }
 
 const text = async (store: ObjectStore, key: string) => (await store.get(key))?.toString("utf8") ?? null;
 const keys = async (store: ObjectStore, prefix: string, limit?: number) => (await store.list(prefix, limit)).map((o) => o.key);
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Everything a stream holds, or null when there was no stream. */
 const drain = async (s: Readable | null): Promise<Buffer | null> => (s === null ? null : Buffer.concat(await s.toArray()));
 /** `bytes` as a stream of `chunk`-sized pieces — a body that arrives in parts, as an upload does. */
@@ -185,6 +186,54 @@ function objectConformance(h: Harness): void {
     assert.equal(await store.stat("big"), null, "a folder is not an object");
     assert.equal(await store.stat("big/"), null);
     assert.equal(await store.stat("../.."), null, "a key that names nothing names no object");
+  });
+
+  t("touch: the object looks just changed and its bytes are the same; a missing key is false", async ({ store }) => {
+    await store.put("skills/blobs/ab/touched", "the same bytes");
+    const before = (await store.stat("skills/blobs/ab/touched"))!;
+    await pause(40);
+    assert.equal(await store.touch("skills/blobs/ab/touched"), true);
+    const after = (await store.stat("skills/blobs/ab/touched"))!;
+    assert.ok(Date.parse(after.updatedAt) > Date.parse(before.updatedAt), `${after.updatedAt} is later than ${before.updatedAt}`);
+    assert.equal(after.size, before.size);
+    assert.equal(await text(store, "skills/blobs/ab/touched"), "the same bytes");
+    assert.equal(await store.touch("skills/blobs/ab/never-stored"), false);
+    assert.equal(await store.touch("skills/blobs/ab"), false, "a folder is not an object");
+    assert.equal(await store.stat("skills/blobs/ab/never-stored"), null, "touching a missing key creates nothing");
+  });
+
+  t("deleteIfOlder: removes only an object whose last change is before the given moment", async ({ store }) => {
+    const key = "skills/blobs/cd/aging";
+    const longAgo = new Date(Date.now() - 3_600_000).toISOString();
+    await store.put(key, "kept, then removed");
+    // Changed after the moment given: it stays, bytes and all.
+    assert.equal(await store.deleteIfOlder(key, longAgo), false);
+    assert.equal(await text(store, key), "kept, then removed");
+    // Changed before it: gone.
+    await pause(40);
+    assert.equal(await store.deleteIfOlder(key, new Date().toISOString()), true);
+    assert.equal(await store.get(key), null);
+    assert.equal(await store.stat(key), null);
+    // Nothing there: false, twice, and nothing appears.
+    assert.equal(await store.deleteIfOlder(key, new Date().toISOString()), false);
+    assert.equal(await store.deleteIfOlder("skills/blobs/cd/never-stored", new Date().toISOString()), false);
+    assert.deepEqual(await keys(store, "skills/"), []);
+    await assert.rejects(() => store.deleteIfOlder(key, "last week"), /not a date/);
+  });
+
+  t("deleteIfOlder: a touch, or a new put, after the given moment keeps the object", async ({ store }) => {
+    await store.put("skills/blobs/ef/reused", "needed again");
+    await store.put("skills/blobs/ef/replaced", "old");
+    await pause(40);
+    const moment = new Date().toISOString();
+    await pause(40);
+    assert.equal(await store.touch("skills/blobs/ef/reused"), true);
+    await store.put("skills/blobs/ef/replaced", "new");
+    assert.equal(await store.deleteIfOlder("skills/blobs/ef/reused", moment), false);
+    assert.equal(await store.deleteIfOlder("skills/blobs/ef/replaced", moment), false);
+    assert.equal(await text(store, "skills/blobs/ef/reused"), "needed again");
+    assert.equal(await text(store, "skills/blobs/ef/replaced"), "new");
+    assert.deepEqual(await keys(store, "skills/blobs/ef/"), ["skills/blobs/ef/replaced", "skills/blobs/ef/reused"], "nothing was left beside them");
   });
 
   t("getRange: inclusive bytes, clipped at the end, empty past the end, null when missing", async ({ store }) => {
@@ -406,6 +455,94 @@ objectConformance({
       },
     };
   },
+});
+
+/*
+  The filesystem's "look and delete in one step" (deleteIfOlder), at the moments a test cannot
+  reach from outside. `changedAt` is the adapter's look at a file's time; the classes below stand
+  between its two looks and do what another request could do in that gap.
+*/
+
+/** After the FIRST look has answered "old", the file is touched — as a writer reusing it would. */
+class TouchedAfterFirstLook extends FsObjectStore {
+  private looks = 0;
+  protected override async changedAt(file: string): Promise<number | null> {
+    const seen = await super.changedAt(file);
+    if (++this.looks === 1) { const now = new Date(); await utimes(file, now, now); }
+    return seen;
+  }
+}
+
+/** As above, and by the time the old copy is to go back, a new object already sits at the key. */
+class ReplacedWhileAside extends FsObjectStore {
+  private looks = 0;
+  constructor(dir: string, private keyPath: string) { super(dir); }
+  protected override async changedAt(file: string): Promise<number | null> {
+    const seen = await super.changedAt(file);
+    this.looks++;
+    if (this.looks === 1) { const now = new Date(); await utimes(file, now, now); }
+    if (this.looks === 2) await writeFile(this.keyPath, "stored meanwhile");
+    return seen;
+  }
+}
+
+const fsRoot = async () => {
+  const outer = await mkdtemp(path.join(os.tmpdir(), "phd-objects-race-"));
+  return { root: path.join(outer, "root"), done: () => rm(outer, { recursive: true, force: true }) };
+};
+const twoDaysAgo = () => new Date(Date.now() - 2 * 86_400_000);
+const dayAgo = () => new Date(Date.now() - 86_400_000).toISOString();
+
+test("fs deleteIfOlder: a file touched between the look and the delete is put back whole", async () => {
+  const { root, done } = await fsRoot();
+  try {
+    const key = "skills/blobs/ab/raced";
+    const file = path.join(root, key);
+    await new FsObjectStore(root).put(key, "a writer is about to name this");
+    await utimes(file, twoDaysAgo(), twoDaysAgo());
+    const store = new TouchedAfterFirstLook(root);
+    assert.equal(await store.deleteIfOlder(key, dayAgo()), false);
+    assert.equal((await store.get(key))?.toString("utf8"), "a writer is about to name this");
+    assert.deepEqual(await readdir(path.dirname(file)), ["raced"], "no moved-aside copy is left");
+    // Without anybody in between, the same old file goes.
+    await utimes(file, twoDaysAgo(), twoDaysAgo());
+    assert.equal(await new FsObjectStore(root).deleteIfOlder(key, dayAgo()), true);
+    assert.deepEqual(await readdir(path.dirname(file)), []);
+  } finally { await done(); }
+});
+
+test("fs deleteIfOlder: an old copy that has to go back never replaces a newer object at its key", async () => {
+  const { root, done } = await fsRoot();
+  try {
+    const key = "skills/blobs/ab/raced";
+    const file = path.join(root, key);
+    await new FsObjectStore(root).put(key, "the old copy");
+    await utimes(file, twoDaysAgo(), twoDaysAgo());
+    const store = new ReplacedWhileAside(root, file);
+    assert.equal(await store.deleteIfOlder(key, dayAgo()), false);
+    assert.equal((await store.get(key))?.toString("utf8"), "stored meanwhile");
+    assert.deepEqual(await readdir(path.dirname(file)), ["raced"]);
+  } finally { await done(); }
+});
+
+test("fs deleteIfOlder and touch at the same moment: an object that was touched is never gone", async () => {
+  const { root, done } = await fsRoot();
+  try {
+    const store = new FsObjectStore(root);
+    let deleted = 0, kept = 0;
+    for (let i = 0; i < 200; i++) {
+      const key = `skills/blobs/ab/both-${i}`;
+      await store.put(key, "x");
+      await utimes(path.join(root, key), twoDaysAgo(), twoDaysAgo());
+      const [gone, touched] = await Promise.all([store.deleteIfOlder(key, dayAgo()), store.touch(key)]);
+      const there = (await store.stat(key)) !== null;
+      assert.equal(there, !gone, `round ${i}: deleted and present never agree`);
+      if (touched) assert.equal(there, true, `round ${i}: touch said yes, so the object must be there`);
+      if (gone) deleted++; else kept++;
+    }
+    assert.equal(deleted + kept, 200);
+    assert.deepEqual((await readdir(path.join(root, "skills/blobs/ab"))).filter((n) => n.endsWith(".gone")), []);
+  } finally { await done(); }
 });
 
 /* ── the Cloud Storage adapter, on fake-gcs-server ── */
