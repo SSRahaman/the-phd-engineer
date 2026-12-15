@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import { caller } from "@/lib/api";
 import { fileHeaders, OCTET } from "@/lib/contentType";
 import { isTextPath, SKILL_LIMITS, skillError } from "@/lib/skills/contract";
-import { ETAG_HEADERS, intParam, notModified, skillRoute, viewerOf } from "@/lib/skills/http";
+import { ETAG_HEADERS, intParam, notModified, skillRoute, viewerFor } from "@/lib/skills/http";
 import { findFile, parseRange } from "@/lib/skills/read";
 import { getObjectStore } from "@/lib/store";
 
@@ -24,7 +24,7 @@ export async function GET(req: Request, ctx: Ctx) {
     const p = await caller(req, "read");
     if (p instanceof Response) return p;
     const url = new URL(req.url);
-    const { file, key } = await findFile((await ctx.params).name, url.searchParams.get("path"), intParam(url, "seq", 1), viewerOf(p));
+    const { file, key } = await findFile((await ctx.params).name, url.searchParams.get("path"), intParam(url, "seq", 1), viewerFor(p, req));
     const base = file.path.split("/").pop() || "file";
     const etag = `"${file.sha256}"`;
     const headers: Record<string, string> = {

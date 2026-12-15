@@ -1,5 +1,5 @@
 import { caller, json, readJson } from "@/lib/api";
-import { intParam, skillRoute, viewerOf, whoOf } from "@/lib/skills/http";
+import { intParam, skillRoute, viewerFor, whoFor } from "@/lib/skills/http";
 import { putText } from "@/lib/skills/ingest";
 import { readSkillText } from "@/lib/skills/read";
 
@@ -16,7 +16,7 @@ export async function GET(req: Request, ctx: Ctx) {
     const url = new URL(req.url);
     return json(await readSkillText((await ctx.params).name, url.searchParams.get("path"), {
       seq: intParam(url, "seq", 1), startLine: intParam(url, "startLine", 1), lines: intParam(url, "lines", 1), offset: intParam(url, "offset"),
-    }, viewerOf(p)));
+    }, viewerFor(p, req)));
   });
 }
 
@@ -28,6 +28,6 @@ export async function PUT(req: Request, ctx: Ctx) {
   return skillRoute(async () => {
     const p = await caller(req, "write");
     if (p instanceof Response) return p;
-    return json(await putText((await ctx.params).name, await readJson(req), whoOf(p)));
+    return json(await putText((await ctx.params).name, await readJson(req), whoFor(p, req)));
   });
 }

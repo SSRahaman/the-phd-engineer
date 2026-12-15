@@ -1,6 +1,6 @@
 import { caller } from "@/lib/api";
 import { fileHeaders, OCTET } from "@/lib/contentType";
-import { ETAG_HEADERS, intParam, notModified, skillRoute, viewerOf } from "@/lib/skills/http";
+import { ETAG_HEADERS, intParam, notModified, skillRoute, viewerFor } from "@/lib/skills/http";
 import { skillPackage } from "@/lib/skills/read";
 
 type Ctx = { params: Promise<{ name: string }> };
@@ -13,7 +13,7 @@ export async function GET(req: Request, ctx: Ctx) {
   return skillRoute(async () => {
     const p = await caller(req, "read");
     if (p instanceof Response) return p;
-    const pkg = await skillPackage((await ctx.params).name, intParam(new URL(req.url), "seq", 1), viewerOf(p));
+    const pkg = await skillPackage((await ctx.params).name, intParam(new URL(req.url), "seq", 1), viewerFor(p, req));
     const etag = `"${pkg.digest}"`;
     if (notModified(req, etag)) return new Response(null, { status: 304, headers: { etag, "cache-control": ETAG_HEADERS["cache-control"] } });
     return new Response(new Uint8Array(pkg.bytes), {

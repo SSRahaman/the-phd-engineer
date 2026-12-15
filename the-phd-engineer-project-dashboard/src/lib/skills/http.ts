@@ -1,5 +1,5 @@
 import "server-only";
-import { BodyError, caller, fail, json } from "../api";
+import { actorOf, BodyError, caller, fail, json } from "../api";
 import { hasScope, type Principal } from "../auth/principal";
 import { SkillError, skillError } from "./contract";
 import type { Viewer, Who } from "./service";
@@ -15,9 +15,39 @@ export function viewerOf(p: Principal): Viewer {
   return { canWrite, canPublish: canWrite && p.kind !== "token" };
 }
 
+/**
+ * What this caller may see ON THIS REQUEST. `?published=1` narrows any caller to what a read-only
+ * one sees: the published version, or nothing.
+ *
+ * >>> WHY: a caller who may write can also read a version that still waits for a person — that is
+ * how a change is reviewed. But a version nobody approved must never be FOLLOWED: it may have come
+ * from a leaked token. So everything that hands a skill to Claude as instructions (the MCP read
+ * tools, the CLI's install and update) asks with `published=1`, whatever its own permissions.
+ * >>> RULE: the flag only ever narrows. There is no flag that widens what a caller sees.
+ */
+export function viewerFor(p: Principal, req: Request): Viewer {
+  if (new URL(req.url).searchParams.get("published") === "1") return { canWrite: false, canPublish: false };
+  return viewerOf(p);
+}
+
 /** Who is acting, for the record: "ai" for anything that presents a token, "you" for a person. */
 export function whoOf(p: Principal): Who {
   return { by: p.kind === "token" ? "ai" : "you", name: p.name, userId: p.userId };
+}
+
+/**
+ * Who is SENDING a version on this request — the same as `whoOf`, except that two more things make
+ * it Claude's: a token presented to an open local dashboard (`actorOf`, the rule the card history
+ * already uses), and `?ai=1`, which the MCP tool always sends.
+ *
+ * >>> WHY `?ai=1`: on a local dashboard with no sign-in, a call from Claude over MCP arrives as
+ * the machine's owner. Without the flag, a skill Claude wrote would publish itself — the one thing
+ * this library promises never happens.
+ * >>> RULE: like `published=1`, the flag only narrows. Nothing a request says can make it a person's.
+ */
+export function whoFor(p: Principal, req: Request): Who {
+  const ai = p.kind === "token" || actorOf(req) === "ai" || new URL(req.url).searchParams.get("ai") === "1";
+  return { by: ai ? "ai" : "you", name: p.name, userId: p.userId };
 }
 
 /** The key an upload session is owned by: this token, this person, or the local owner. */
@@ -34,7 +64,7 @@ export function ownerKey(p: Principal): string {
 export async function personCaller(req: Request): Promise<Principal | Response> {
   const p = await caller(req, "write");
   if (p instanceof Response) return p;
-  if (p.kind === "token") {
+  if (p.kind === "token" || actorOf(req) === "ai") {
     return json({ error: "Only a person signed in at the dashboard can do this. A change sent with a token is saved and waits for them.", code: "person_required" }, 403);
   }
   return p;

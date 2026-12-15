@@ -1,5 +1,5 @@
 import { caller, json } from "@/lib/api";
-import { ownerKey, skillRoute, whoOf } from "@/lib/skills/http";
+import { ownerKey, skillRoute, whoFor } from "@/lib/skills/http";
 import { commitUpload } from "@/lib/skills/uploads";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -12,6 +12,6 @@ export async function POST(req: Request, ctx: Ctx) {
   return skillRoute(async () => {
     const p = await caller(req, "write");
     if (p instanceof Response) return p;
-    return json(await commitUpload((await ctx.params).id, ownerKey(p), whoOf(p)));
+    return json(await commitUpload((await ctx.params).id, ownerKey(p), whoFor(p, req)));
   });
 }

@@ -1,6 +1,6 @@
 import { caller, json, readBytes } from "@/lib/api";
 import { SKILL_LIMITS } from "@/lib/skills/contract";
-import { skillRoute, whoOf } from "@/lib/skills/http";
+import { skillRoute, whoFor } from "@/lib/skills/http";
 import { importZip } from "@/lib/skills/ingest";
 
 /**
@@ -13,6 +13,6 @@ export async function POST(req: Request) {
     if (p instanceof Response) return p;
     const q = new URL(req.url).searchParams;
     const bytes = await readBytes(req, SKILL_LIMITS.zipBytes);
-    return json(await importZip({ bytes, name: q.get("name"), note: q.get("note") ?? undefined, who: whoOf(p) }));
+    return json(await importZip({ bytes, name: q.get("name"), note: q.get("note") ?? undefined, who: whoFor(p, req) }));
   });
 }

@@ -5,7 +5,7 @@
  *
  * >>> RULE: keep this factual. Every command, page and tool named here must exist — the `phd`
  * commands are the ones in `the-phd-engineer/bin/cli.mjs`, the tools the ones in
- * `src/app/api/mcp/tools.ts` (29 read + 30 write) plus the agent's three local ones. No counts
+ * `src/app/api/mcp/tools.ts` (33 read + 31 write) plus the agent's three local ones. No counts
  * that will go stale, no invented commands; when a tool is added or renamed, change it here in
  * the same commit.
  */
@@ -220,6 +220,7 @@ Choose the framework when you create the project, or with \`phd link --create "N
 - **SOP, prompt, memory, log:** \`phd_list_sop\`, \`phd_add_sop\`, \`phd_update_sop\`, \`phd_work_prompt\`, \`phd_set_work_prompt\`, \`phd_list_memory\`, \`phd_add_memory\`, \`phd_delete_memory\`, \`phd_revive_memory\`, \`phd_list_log\`, \`phd_log\`, \`phd_add_roadmap\`.
 - **Docs and stack:** \`phd_list_docs\`, \`phd_add_doc\`, \`phd_set_feature_docs\`, \`phd_list_cheatsheets\`, \`phd_set_cheatsheet\`, \`phd_resources\`, \`phd_resource_doc\`, \`phd_add_resource\`, \`phd_set_resource_doc\`.
 - **Files, assets, Drive:** \`phd_list_files\`, \`phd_delete_files\`, \`phd_list_assets\`, \`phd_list_folders\`, \`phd_add_folder\`, \`phd_set_icon\`, \`phd_tag_asset\`, \`phd_set_palette\`, \`phd_list_drive\`, \`phd_search_drive\`, \`phd_drive_folder\`, \`phd_add_drive_doc\`.
+- **Skills library:** \`phd_list_skills\` (what each skill is for), \`phd_get_skill\` (its SKILL.md and file list), \`phd_read_skill_file\` (one file, a part at a time), \`phd_search_skill\`, \`phd_publish_skill\` (saved, then waits for a person to publish it). Only published versions are served.
 - **Sessions:** \`phd_list_sessions\`, \`phd_get_session\`.
 - **Git:** \`phd_git_status\`, \`phd_git_prs\`, \`phd_git_create_pr\`, \`phd_git_merge_pr\` (merging is your call).
 - **Local, from the agent on this computer:** \`phd_index_project\`, \`phd_git_sync\`, \`phd_sync_session\`.

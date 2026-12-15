@@ -19,7 +19,7 @@ end to end; anything only written is listed under **Not verified**.
   role, turn off, remove), password, audit.
 
 **Claude**
-- `/api/mcp`: the dashboard's own MCP endpoint (29 read + 30 write tools); read-only tokens see
+- `/api/mcp`: the dashboard's own MCP endpoint (33 read + 31 write tools); read-only tokens see
   only read tools.
 - The standing brief: SOP in full at session start, on resume and after compaction; a digest
   with every prompt; `.phd/SOP.md` imported by `CLAUDE.md`; card feedback delivered once.
@@ -88,7 +88,12 @@ under **Built**.
   reachable on your own domain.
 - A skills library: Claude skills of any size kept in the storage bucket, read by Claude over
   the connector only when a task needs them, and updated on every computer after one click.
-  The shared rules are built (`src/lib/skills/contract.ts`); the store, tools and screens are not.
+  Built and tested so far: the shared rules (`src/lib/skills/contract.ts`), storage by SHA-256,
+  versions that only a person publishes, upload sessions for large skills, bounded reads, the 17
+  routes under `/api/skills`, and the five MCP tools (`phd_list_skills`, `phd_get_skill`,
+  `phd_read_skill_file`, `phd_search_skill`, `phd_publish_skill`). Not built yet: the screens
+  (`/skills`), `phd skills` on a computer, the device sync, and the sweep of unused files.
+  `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.
 
 ## Not done

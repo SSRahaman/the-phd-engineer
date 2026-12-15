@@ -1,5 +1,5 @@
 import { caller, json } from "@/lib/api";
-import { ETAG_HEADERS, intParam, notModified, skillRoute, viewerOf } from "@/lib/skills/http";
+import { ETAG_HEADERS, intParam, notModified, skillRoute, viewerFor } from "@/lib/skills/http";
 import { skillManifest } from "@/lib/skills/read";
 
 type Ctx = { params: Promise<{ name: string }> };
@@ -12,7 +12,7 @@ export async function GET(req: Request, ctx: Ctx) {
   return skillRoute(async () => {
     const p = await caller(req, "read");
     if (p instanceof Response) return p;
-    const m = await skillManifest((await ctx.params).name, intParam(new URL(req.url), "seq", 1), viewerOf(p));
+    const m = await skillManifest((await ctx.params).name, intParam(new URL(req.url), "seq", 1), viewerFor(p, req));
     const etag = `"${m.digest}"`;
     if (notModified(req, etag)) return new Response(null, { status: 304, headers: { ...ETAG_HEADERS, etag } });
     const res = json(m);

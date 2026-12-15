@@ -295,6 +295,24 @@ Write:
 last, lowest-priority block "Skills in the cloud library" — name and the first 100 characters of
 each description, 1,200 characters at most, then "…and N more: phd_list_skills".
 
+Two request flags keep the promise "only a person publishes" true for a model, and both only
+ever narrow what a caller gets:
+
+- `?published=1` on any read route: the caller is treated as read-only, so it gets the published
+  version or nothing. **RULE:** everything that hands a skill to Claude as instructions — the four
+  read tools here, and `phd skills install` / `update` (§7) — always sends it. A caller who may
+  write can otherwise read a version that still waits (that is how it is reviewed), and a waiting
+  version may have come from a leaked token.
+- `?ai=1` on a route that sends a version: the version is recorded as Claude's and waits.
+  `phd_publish_skill` always sends it. **WHY:** on a local dashboard with no sign-in, a call from
+  Claude over MCP arrives as the machine's owner; without the flag its skill would publish itself.
+  A token presented to an open local dashboard counts as Claude too (`actorOf`), for sending and
+  for the person-only routes.
+
+What a model receives is shaped in `src/lib/skills/forModel.ts`: plain text for a skill and for
+part of a file (numbered lines), each answer under 56,000 characters, cut at a line, ending with
+the exact call that reads on. A file that is not text is described, never read into the context.
+
 Bounds: a read returns at most 2,000 lines or 60,000 characters; a search scans text files up to
 2 MB each and 20 MB in all, and returns 50 hits.
 

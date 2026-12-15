@@ -1,5 +1,5 @@
 import { caller, json, readJson } from "@/lib/api";
-import { intParam, personCaller, skillRoute, viewerOf, whoOf } from "@/lib/skills/http";
+import { intParam, personCaller, skillRoute, viewerFor, whoOf } from "@/lib/skills/http";
 import { deleteSkill, patchSkill, skillDetail } from "@/lib/skills/service";
 
 type Ctx = { params: Promise<{ name: string }> };
@@ -9,7 +9,7 @@ export async function GET(req: Request, ctx: Ctx) {
   return skillRoute(async () => {
     const p = await caller(req, "read");
     if (p instanceof Response) return p;
-    return json(await skillDetail((await ctx.params).name, intParam(new URL(req.url), "seq", 1), viewerOf(p)));
+    return json(await skillDetail((await ctx.params).name, intParam(new URL(req.url), "seq", 1), viewerFor(p, req)));
   });
 }
 

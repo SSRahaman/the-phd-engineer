@@ -1,5 +1,5 @@
 import { caller, json } from "@/lib/api";
-import { skillRoute, viewerOf } from "@/lib/skills/http";
+import { skillRoute, viewerFor } from "@/lib/skills/http";
 import { listSkills } from "@/lib/skills/service";
 
 /**
@@ -11,6 +11,6 @@ export async function GET(req: Request) {
     const p = await caller(req, "read");
     if (p instanceof Response) return p;
     const q = new URL(req.url).searchParams;
-    return json(await listSkills({ q: q.get("q") ?? undefined, tag: q.get("tag") ?? undefined, state: q.get("state") ?? undefined }, viewerOf(p)));
+    return json(await listSkills({ q: q.get("q") ?? undefined, tag: q.get("tag") ?? undefined, state: q.get("state") ?? undefined }, viewerFor(p, req)));
   });
 }

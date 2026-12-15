@@ -220,7 +220,7 @@ test("the working loop over MCP: project → SOP → card (a bug) → move with 
 });
 
 test("the remaining read tools answer on a fresh workspace instead of failing", async () => {
-  const skip = new Set(["phd_resolve_ref", "phd_get_card", "phd_card_history", "phd_get_session", "phd_resource_doc", "phd_search_drive", "phd_get_board"]);
+  const skip = new Set(["phd_resolve_ref", "phd_get_card", "phd_card_history", "phd_get_session", "phd_resource_doc", "phd_search_drive", "phd_get_board", "phd_get_skill", "phd_read_skill_file", "phd_search_skill"]); // the three skill tools need a skill: test/skillsMcp.test.ts
   const tools = buildTools({ origin: ORIGIN, headers: {} }).filter((t) => t.scope === "read" && !skip.has(t.name));
   for (const t of tools) {
     const needsProject = ((t.inputSchema as { required?: string[] }).required ?? []).includes("projectId");
