@@ -46,6 +46,7 @@ export async function startFakeDashboard(opts = {}) {
     interval: opts.interval ?? 5,
     /** behaviour knobs a test can turn */
     delayMs: 0,              // added to every answer
+    slowPaths: new Map(),    // path → ms: ONE route answers late while the others are quick
     down: false,             // answer nothing at all (socket left hanging) — "the server is unreachable"
     failNext: [],            // [{ match: RegExp, status, body, times, skip? }]
     busyOnce: new Set(),     // session ids whose next upload is answered `409 { busy: true }`
@@ -59,10 +60,12 @@ export async function startFakeDashboard(opts = {}) {
      * The skills library: name → { description, seq, label, files: { path: Buffer|string }, deleted? }.
      * Knobs: `skillTamper` (path → bytes served INSTEAD of the stored ones), `manifestPatch`
      * (a function that may change the manifest answer before it is sent), `installs` (the last
-     * sync report per device), `syncAnswer` (what POST /api/skills/sync answers).
+     * sync report per device), `syncAnswer` (what POST /api/skills/sync answers; null — the
+     * default — works it out from `skills` the way the dashboard does: behind → `updates`, marked
+     * `autoInstall` and not reported → `autoInstall`, not in the library → `removed`).
      */
     skills: new Map(), skillTamper: new Map(), manifestPatch: null, installs: new Map(),
-    syncAnswer: { updates: [], autoInstall: [], removed: [] },
+    syncAnswer: null,
     close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
     /** requests to one path, optionally one method */
     calls: (path, method) => fake.requests.filter((q) => q.path === path && (!method || q.method === method)),
@@ -107,6 +110,8 @@ export async function startFakeDashboard(opts = {}) {
     const entry = { method: req.method, path, query: Object.fromEntries(url.searchParams), auth, body, type, accept: req.headers.accept ?? null, status: null };
     fake.requests.push(entry);
     res.on("finish", () => { entry.status = res.statusCode; });
+    const late = fake.slowPaths.get(path);
+    if (late) await new Promise((r) => setTimeout(r, late));
 
     const planned = fake.failNext.find((f) => f.match.test(`${req.method} ${path}`) && f.times > 0);
     if (planned && planned.skip > 0) planned.skip--;      // `skip: n` lets the first n matching requests through
@@ -309,7 +314,16 @@ export async function startFakeDashboard(opts = {}) {
       if (typeof body?.deviceId !== "string" || !fake.devices.has(body.deviceId)) return fail(res, 404, "unknown device — run `phd login` on this machine");
       if (!Array.isArray(body.installed)) return fail(res, 400, "installed is a list of { name, digest, seq, scope, lite }.");
       fake.installs.set(body.deviceId, body.installed);
-      return send(res, 200, fake.syncAnswer);
+      if (fake.syncAnswer) return send(res, 200, fake.syncAnswer);
+      const live = [...fake.skills].filter(([, sk]) => !sk.deleted);
+      const item = ([name, sk]) => ({ name, seq: sk.seq ?? 1, label: sk.label ?? `v${sk.seq ?? 1}`, digest: skillDigest(name, skillFiles(sk)), bytes: 0 });
+      const digests = new Map(live.map((e) => [e[0], item(e).digest]));
+      const have = new Set(body.installed.map((i) => i?.name));
+      return send(res, 200, {
+        updates: live.filter(([name]) => body.installed.some((i) => i?.name === name && i.digest !== digests.get(name))).map(item),
+        autoInstall: live.filter(([name, sk]) => sk.autoInstall && !have.has(name)).map(item),
+        removed: [...have].filter((n) => !digests.has(n)),
+      });
     }
     const skillRoute = /^\/api\/skills\/([a-z0-9][a-z0-9-]{0,63})\/(manifest|file)$/.exec(path);
     if (skillRoute && req.method === "GET") {

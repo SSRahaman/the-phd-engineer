@@ -133,6 +133,10 @@ export function loadConfig({ env = process.env } = {}) {
     url, token: token.trim(),
     deviceId: typeof file.deviceId === "string" ? file.deviceId : "",
     deviceName: typeof file.deviceName === "string" && file.deviceName ? file.deviceName : hostname(),
+    // The person's choices about library skills on this machine (`phd skills auto off`, `phd skills
+    // remove`). They live HERE and not in state.json because state.json may be deleted at any time.
+    skillsAuto: file.skillsAuto !== false,
+    skillsDeclined: Array.isArray(file.skillsDeclined) ? file.skillsDeclined.filter((n) => typeof n === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(n)).slice(0, 200) : [],
     sources: { url: urlFrom, token: tokenFrom },
   };
 }

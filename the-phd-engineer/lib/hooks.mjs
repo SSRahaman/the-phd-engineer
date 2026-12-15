@@ -24,6 +24,13 @@
  *
  * >>> RESTRICTION: the token never enters the worker's argv or payload — the worker loads the
  * config file itself.
+ *
+ * Library skills (`phd skills …`) are kept current from here too: SessionStart tells the dashboard
+ * what this machine has installed — alongside the brief, never ahead of it — and starts the worker
+ * only when something is behind. The worker does the downloading; see `autoUpdate` in
+ * lib/skillsLibrary.mjs for what an unattended update may and may not touch. `phd skills auto off`
+ * turns all of it off for a machine. The skills code is imported only on these two paths: a
+ * UserPromptSubmit, which runs at every prompt, never loads it.
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -33,7 +40,8 @@ import { reportClaudeFiles } from "./claudeFiles.mjs";
 import { loadConfig } from "./config.mjs";
 import { isRegistered, registerDevice } from "./device.mjs";
 import { debug, debugOn, logTo } from "./log.mjs";
-import { claudeProjectsDir, debugLogFile } from "./paths.mjs";
+import { waitLock } from "./lock.mjs";
+import { claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
 import { activeLink, benchScope, knownLinks, rememberLink } from "./project.mjs";
 import { pushGit } from "./push.mjs";
 import { encodeCwd, SESSION_ID, syncSession } from "./sessions.mjs";
@@ -46,6 +54,9 @@ const DIGEST_CAP = 900;
 const GIT_GAP_MS = 60_000;         // Stop fires after every turn; one git snapshot a minute is plenty
 const FILES_GAP_MS = 10 * 60_000;
 const WORKER_CAP_MS = 5 * 60_000;
+const SKILLS_CAP_MS = 30 * 60_000; // a worker that downloads skills: large files over a slow line
+const SKILLS_GRACE_MS = 800;       // how long a finished brief waits for the skills answer before it is printed anyway
+const UNKNOWN_DEVICE = (e) => e instanceof ApiError && e.status === 404 && /unknown device/i.test(e.body?.error ?? "");
 
 /** SessionStart `source` → the briefing's `event`. `clear` starts over; anything unknown is a start. */
 const START_EVENT = { startup: "start", resume: "resume", compact: "compact", clear: "start", fork: "resume" };
@@ -69,6 +80,30 @@ function detach(payload, env) {
     child.unref();
   } catch (e) { debug("could not start the worker:", e?.message); }
 }
+
+/**
+ * Is a library skill on this machine behind, or one waiting to be installed? Also the moment the
+ * dashboard learns what is installed here. NEVER rejects: it runs beside the brief, un-awaited.
+ */
+async function skillsBehind(api, cfg, env, root, state) {
+  try {
+    const { everyInstall, reportInstalls } = await import("./skillsLibrary.mjs");
+    const projectRoots = [root, ...knownLinks(state, cfg).map((l) => l.root)];
+    const r = await reportInstalls(api, { deviceId: cfg.deviceId, installed: everyInstall({ env, projectRoots }) });
+    const declined = new Set(cfg.skillsDeclined);
+    return r.updates.length > 0 || r.autoInstall.some((s) => !declined.has(s.name));
+  } catch (e) {
+    debug("skills:", e?.message);
+    return UNKNOWN_DEVICE(e);          // the worker registers this machine, then asks again
+  }
+}
+
+/** `promise`'s value if it comes within `ms`, else false. The timer never outlives the answer. */
+const within = (promise, ms) => new Promise((resolve) => {
+  if (!(ms > 0)) return resolve(false);
+  const t = setTimeout(() => resolve(false), ms);
+  promise.then((v) => { clearTimeout(t); resolve(v); });
+});
 
 /** The transcript of this session: the path Claude Code gave, else where it would be. */
 function transcriptOf(input, env) {
@@ -107,9 +142,15 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     const { app } = await benchScope(root, cwd);
     const state = readState(env);
     // housekeeping that must not cost the hook anything: make sure the dashboard knows this device and this checkout
-    if (!isRegistered(state, cfg) || state.links?.[root]?.projectId !== projectId || !state.links[root].posted) detach({ ...job, kind: "start" }, env);
+    const unknown = !isRegistered(state, cfg) || state.links?.[root]?.projectId !== projectId || !state.links[root].posted;
+    if (unknown) detach({ ...job, kind: "start" }, env);      // that worker looks at the skills as well, once the device exists
+    // >>> The skills question travels WITH the brief request, not before it: the brief is what the
+    // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
+    // (the next session start asks again).
+    const skills = !unknown && cfg.skillsAuto ? skillsBehind(api, cfg, env, root, state) : null;
     const brief = await api.get("/api/agent/briefing", { query: { project: projectId, app, session: sessionId, event: START_EVENT[input?.source] ?? "start" } });
     applySop(root, projectId, brief, env);
+    if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills" }, env);
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     return text ? context("SessionStart", clamp(text, CONTEXT_CAP)) : "";
   }
@@ -148,11 +189,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * in `<config dir>/hook.log`.
  */
 export async function runWorker(env = process.env) {
-  const hardStop = setTimeout(() => process.exit(0), WORKER_CAP_MS);
-  hardStop.unref();
   const log = (...a) => { if (debugOn(env)) logTo(debugLogFile(env), "[worker]", ...a); };
   let job;
   try { job = JSON.parse(env.PHD_HOOK_PAYLOAD || ""); } catch { return; }
+  const forSkills = job?.kind === "start" || job?.kind === "skills";
+  const hardStop = setTimeout(() => process.exit(0), forSkills ? SKILLS_CAP_MS : WORKER_CAP_MS);
+  hardStop.unref();
   const done = { kind: job.kind, projectId: job.projectId, at: new Date().toISOString(), ok: true, did: [] };
   try {
     let cfg = loadConfig({ env, cwd: job.root });
@@ -171,7 +213,7 @@ export async function runWorker(env = process.env) {
       done.did.push("link");
     }
 
-    if (job.kind !== "start" && job.sessionId && job.transcript) {
+    if (!forSkills && job.sessionId && job.transcript) {
       if (job.kind === "stop") await sleep(400);       // the last line of the turn may still be on its way to disk
       const upload = () => syncSession({ api, env, deviceId: cfg.deviceId, sessionId: job.sessionId, file: job.transcript, cwd: job.cwd, projectId: job.projectId, event: job.kind === "end" ? "end" : null, lockWaitMs: 20_000 });
       let r;
@@ -185,11 +227,34 @@ export async function runWorker(env = process.env) {
       log("sync", job.sessionId, r.status, r.sent, r.reason ?? "");
     }
 
+    if (forSkills && cfg.skillsAuto) {
+      // one skills job at a time on a machine: a `phd skills update` typed by hand holds the same lock
+      const lock = await waitLock(path.join(lockDir(env), "skills.lock"), { staleMs: 15 * 60_000, waitMs: 5_000 });
+      if (lock) {
+        const beat = setInterval(() => lock.touch(), 60_000);     // one large file can take longer than the lock's stale time
+        try {
+          const { autoUpdate } = await import("./skillsLibrary.mjs");
+          const run = () => autoUpdate({ api, env, deviceId: cfg.deviceId, projectRoots: [job.root, ...knownLinks(readState(env), cfg).map((l) => l.root)], declined: cfg.skillsDeclined });
+          let r;
+          try { r = await run(); }
+          catch (e) { if (!UNKNOWN_DEVICE(e)) throw e; await register(); r = await run(); }
+          const changed = r.updated.length + r.installed.length;
+          if (changed || r.skipped.length || r.error) {
+            // what an unattended run did to files on this machine must be visible afterwards: `phd skills status`
+            updateState((s) => { s.skillsRun = { at: new Date().toISOString(), updated: r.updated, installed: r.installed, skipped: r.skipped.slice(0, 50), error: r.error }; }, env);
+            done.did.push(`skills:${changed}${r.skipped.length ? `:skipped ${r.skipped.length}` : ""}`);
+          }
+          log("skills", `updated ${r.updated.length}`, `installed ${r.installed.length}`, `skipped ${r.skipped.length}`, r.error ?? "");
+          if (r.error) throw new Error(`skills: ${r.error}`);
+        } finally { clearInterval(beat); lock.release(); }
+      } else log("skills: another phd is installing or updating right now");
+    }
+
     if ((job.kind === "stop" || job.kind === "end") && claimSlot(job.projectId, "gitAt", GIT_GAP_MS, env)) {
       const g = await pushGit({ api, cfg, env, root: job.root, projectId: job.projectId });
       done.did.push(`git:${g.repos.length}`);
     }
-    if (job.kind !== "start" && claimSlot("_device", "filesAt", FILES_GAP_MS, env)) {
+    if (!forSkills && claimSlot("_device", "filesAt", FILES_GAP_MS, env)) {
       const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });
       done.did.push(`files:${f.saved}`);
     }

@@ -83,6 +83,7 @@ async function main() {
                                       bring every installed skill to its published version
     phd skills remove <name>…         take one off this machine (files you changed are kept)
     phd skills status                 what is behind, what you changed locally
+    phd skills auto [on | off]        installed skills update when a Claude Code session starts (on unless you say off)
 
   ${b("Run by Claude Code")}
     phd hook <Event>                  SessionStart · UserPromptSubmit · PreCompact · Stop · SessionEnd

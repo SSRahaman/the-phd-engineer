@@ -100,9 +100,20 @@ phd skills install <name>       # → ~/.claude/skills/<name>/        (--all: ev
 phd skills install <name> --project   # → <this repo>/.claude/skills/<name>/  (commit it for the team)
 phd skills update               # every installed skill → its published version
 phd skills update --check       # say what is behind, change nothing (exit 1 when something is)
-phd skills status               # behind? changed by you? missing files?
+phd skills status               # behind? changed by you? missing files? what the last automatic update did
 phd skills remove <name>
+phd skills auto off             # this machine updates nothing by itself (on again: phd skills auto on)
 ```
+
+- **Installed skills keep themselves current.** When a Claude Code session starts in a linked
+  folder, the SessionStart hook tells the dashboard what this machine holds — beside the brief,
+  never ahead of it — and, only when something is behind, a background process brings it to the
+  published version. That run does less than the command you type: it never uses `--force`, so a
+  skill you edited is left alone (`phd skills status` names it and says why); it removes nothing;
+  and a skill you removed by hand is not installed again behind your back.
+- **Install on every computer.** A skill the library marks that way arrives in `~/.claude/skills`
+  at the next session start. `phd skills remove <name>` is a standing no for this machine;
+  `phd skills install <name>` takes it back.
 
 - **Only what changed is downloaded.** An update asks for the file list once (the dashboard answers
   `304` when nothing was published since) and fetches only files whose SHA-256 differs.
@@ -112,7 +123,10 @@ phd skills remove <name>
   named and the exit code is 1; `--force` takes the library's files instead. A file you added
   yourself inside the folder stays, also on `remove`.
 - **All or nothing.** A version is downloaded and verified into a staging folder first; the skill
-  folder changes only when every file arrived with the right size and SHA-256.
+  folder changes only when every file arrived with the right size and SHA-256. A new skill is
+  built whole in that staging folder and appears under its name with one rename. An update that
+  is cut short half way (a closed laptop) finishes at the next update: files that already hold the
+  new version's bytes are recognised and are not mistaken for your edits.
 - **Published only.** A version that is waiting for review on the dashboard is never installed.
 - **`--lite`** leaves files over 256 KB in the cloud (Claude reads those through the dashboard's
   `phd_read_skill_file` tool); `--full` fetches everything. Without either, a skill up to 50 MB is
@@ -125,9 +139,9 @@ phd skills remove <name>
 - After each change the dashboard is told what this machine holds (`POST /api/skills/sync`), so
   its Skills page can say which devices are behind.
 
-Not built yet: `phd skills fetch` (one file a lite install left out), `phd skills push` (upload a
-folder from here) and the update at session start. Files are written without the executable bit —
-run a skill's script through its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
+Not built yet: `phd skills fetch` (one file a lite install left out) and `phd skills push` (upload
+a folder from here). Files are written without the executable bit — run a skill's script through
+its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
 
 ## What each hook does
 
@@ -136,7 +150,7 @@ run a skill's script through its interpreter (`python scripts/x.py`, `bash scrip
 
 | event | what it does | prints |
 |---|---|---|
-| **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}` |
+| **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. Beside that request: `POST /api/skills/sync` — what library skills this machine holds; when one is behind, a detached process updates it (see `phd skills`). | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}` |
 | **UserPromptSubmit** | `POST /api/agent/prompt` — the dashboard logs what you asked; the reply is the SOP digest (≤ 900 chars) + anything new you wrote on a card. | same shape, `hookEventName: "UserPromptSubmit"` |
 | **PreCompact** | uploads the transcript before it is compacted | nothing (stdout would become compaction instructions) |
 | **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project); `.claude` files report (at most every 10 min) | nothing |

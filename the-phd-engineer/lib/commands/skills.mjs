@@ -6,6 +6,7 @@
  *   phd skills update [<name>…] [--check]     every installed skill → its published version
  *   phd skills remove <name>…                 [--project] [--force]
  *   phd skills status                         what is behind, what you changed locally
+ *   phd skills auto [on | off]                the update a Claude Code session start runs by itself
  *
  * Thin: flags in, lib/skillsLibrary.mjs does the work, words out. Every name, label and
  * description printed here came from the dashboard and goes through `printable()`.
@@ -15,7 +16,8 @@
  * nothing of the person's is ever replaced to make a command "succeed".
  */
 import { parseArgs } from "../args.mjs";
-import { b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
+import { loadConfig, saveConfig } from "../config.mjs";
+import { ago, b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { lockDir } from "../paths.mjs";
 import { detectRoot, knownLinks } from "../project.mjs";
 import { applySkill, everyInstall, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
@@ -27,7 +29,7 @@ import { signedIn, withDevice } from "./context.mjs";
 
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const SCOPE_WORD = { user: "for you", project: "in this project" };
-const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status";
+const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | auto [on|off]";
 
 /** The skills folders this command works in: `{ user, project }` (project: null when this folder has none). */
 async function rootsFor(ctx, { create = null } = {}) {
@@ -86,7 +88,19 @@ async function locked(ctx, fn) {
   // an update started by a session hook and one typed by hand must not write the same folder at once
   const lock = await waitLock(path.join(lockDir(ctx.env), "skills.lock"), { staleMs: 15 * 60_000, waitMs: 30_000 });
   if (!lock) throw new Fail("another phd is installing or updating skills right now", { fix: "try again in a moment" });
-  try { return await fn(lock); } finally { lock.release(); }
+  const beat = setInterval(() => lock.touch(), 60_000);      // one large file can take longer than the lock's stale time
+  try { return await fn(lock); } finally { clearInterval(beat); lock.release(); }
+}
+
+/**
+ * Skills the person removed here by hand. The update a session start runs never installs one of
+ * these again ("install on every computer" is the library owner's wish, not an order to this
+ * machine); installing it by hand takes the no back. Only commands typed by hand write this.
+ */
+function decline(ctx, cfg, { add = [], drop = [] }) {
+  const next = [...new Set([...cfg.skillsDeclined.filter((n) => !drop.includes(n)), ...add])].slice(-200);
+  if (next.length === cfg.skillsDeclined.length && next.every((n) => cfg.skillsDeclined.includes(n))) return;
+  saveConfig({ skillsDeclined: next.length ? next : null }, ctx.env);
 }
 
 async function list(ctx) {
@@ -127,6 +141,7 @@ async function install(argv, ctx) {
   });
   say("");
   const skipped = printResults(results);
+  if (scope === "user") decline(ctx, cfg, { drop: results.filter((r) => ["installed", "updated", "current"].includes(r.outcome)).map((r) => r.name) });
   await report(ctx, cfg, api, roots.projectRoot);
   if (results.some((r) => r.outcome === "installed" || r.outcome === "updated")) say(`\n  ${dim("Claude Code picks a new skill up in its next session.")}`);
   say("");
@@ -170,16 +185,44 @@ async function remove(argv, ctx) {
   const results = await locked(ctx, async () => wanted.map((name) => (roots[scope] ? { ...removeSkill({ root: roots[scope], name, force: !!args.force }), scope } : { name, outcome: "absent", scope })));
   say("");
   const skipped = printResults(results);
+  if (scope === "user") decline(ctx, cfg, { add: results.filter((r) => r.outcome === "removed").map((r) => r.name) });
   await report(ctx, cfg, api, roots.projectRoot);
   say("");
   if (skipped) process.exitCode = 1;
 }
 
+/** What the update at session start is set to here, and what its last run did. */
+function autoLines(ctx, cfg) {
+  const out = [`  ${dim("at session start:")} ${cfg.skillsAuto ? `${ok("on")} ${dim("— installed skills are updated when a Claude Code session starts")}` : `${warn("off")} ${dim("— nothing is updated by itself on this machine  (phd skills auto on)")}`}`];
+  const run = readState(ctx.env).skillsRun;
+  if (run && typeof run === "object") {
+    const list = (a) => (Array.isArray(a) ? a.filter((n) => typeof n === "string").slice(0, 12).map((n) => printable(n)).join(", ") : "");
+    const did = [list(run.updated) && `updated ${list(run.updated)}`, list(run.installed) && `installed ${list(run.installed)}`].filter(Boolean).join(" · ");
+    out.push(`  ${dim("last run by itself:")} ${ago(run.at)}${did ? ` — ${did}` : ""}`);
+    for (const k of Array.isArray(run.skipped) ? run.skipped.slice(0, 12) : []) if (k && typeof k.name === "string") out.push(`      ${warn("left alone:")} ${printable(k.name)} ${dim(`— ${printable(String(k.why ?? ""))}`)}`);
+    if (typeof run.error === "string" && run.error) out.push(`      ${bad("stopped:")} ${printable(run.error)}`);
+  }
+  if (cfg.skillsDeclined.length) out.push(`  ${dim(`not installed by itself here, because you removed ${cfg.skillsDeclined.length === 1 ? "it" : "them"}:`)} ${cfg.skillsDeclined.slice(0, 12).map((n) => printable(n)).join(", ")}`);
+  return out;
+}
+
+async function auto(argv, ctx) {
+  const args = parseArgs(argv, {});
+  const want = args._[1];
+  if (want !== undefined && want !== "on" && want !== "off") throw new Fail(`phd skills auto takes on or off, not ${JSON.stringify(printable(String(want)).slice(0, 40))}`, { fix: "phd skills auto off" });
+  if (want) saveConfig({ skillsAuto: want === "off" ? false : null }, ctx.env);
+  say("");
+  for (const line of autoLines(ctx, loadConfig({ env: ctx.env, cwd: ctx.cwd }))) say(line);
+  if (want === "off") say(dim("\n  Update by hand whenever you like: phd skills update"));
+  say("");
+}
+
 async function status(ctx) {
-  const { api } = signedIn(ctx);
+  const { cfg, api } = signedIn(ctx);
   const roots = await rootsFor(ctx);
   const installed = ["user", "project"].flatMap((scope) => installedIn(roots[scope]).map((s) => ({ ...s, scope })));
-  if (!installed.length) return say(`\n  No skill from the library is installed here yet.  ${dim("phd skills list")}\n`);
+  const tail = () => { for (const line of autoLines(ctx, cfg)) say(line); say(""); };
+  if (!installed.length) { say(`\n  No skill from the library is installed here yet.  ${dim("phd skills list")}\n`); return tail(); }
   const { skills } = await fetchLibrary(api);
   const lib = new Map(skills.map((s) => [s.name, s]));
   let behind = 0;
@@ -194,6 +237,7 @@ async function status(ctx) {
     if (missing.length) say(dim(`      missing here (the next update puts ${missing.length === 1 ? "it" : "them"} back): ${missing.slice(0, 8).map((p) => printable(p)).join(", ")}`));
   }
   say(behind ? `\n  ${plural(behind, "skill")} behind.  ${dim("update:")} phd skills update\n` : "");
+  tail();
 }
 
 export async function skills(argv, ctx) {
@@ -204,6 +248,7 @@ export async function skills(argv, ctx) {
     case "update": case "upgrade": return update(argv, ctx);
     case "remove": case "rm": case "uninstall": return remove(argv, ctx);
     case "status": parseArgs(argv.slice(1), {}); return status(ctx);
+    case "auto": return auto(argv, ctx);
     default: throw new Fail(`unknown: phd skills ${printable(sub).slice(0, 40)}`, { fix: USAGE });
   }
 }

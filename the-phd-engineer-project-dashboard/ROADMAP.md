@@ -95,10 +95,12 @@ under **Built**.
   (the list, search and tags, **Add skill** from a `.zip`, the one-click **Update all**, deleted
   skills to restore) and `/skills/<name>` (the rendered `SKILL.md`, files, versions with
   Publish / Reject / go back, devices, settings), and on a computer `phd skills list / install /
-  update / remove / status` (in `../the-phd-engineer`), which downloads only what changed, never
-  replaces a file you edited, and tells the dashboard which devices are behind. Not built yet:
-  the update at session start, `phd skills push` and `fetch`, sending a folder or a `.zip` over
-  32 MB from the browser, and the sweep of unused files.
+  update / remove / status / auto` (in `../the-phd-engineer`), which downloads only what changed,
+  never replaces a file you edited, and tells the dashboard which devices are behind. Installed
+  skills update by themselves when a Claude Code session starts, and a skill marked "install on
+  every linked device" arrives the same way (`phd skills auto off` stops both on a machine).
+  Not built yet: `phd skills push` and `fetch`, sending a folder or a `.zip` over 32 MB from the
+  browser, and the sweep of unused files.
   `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.
 

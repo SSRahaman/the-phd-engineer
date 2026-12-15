@@ -120,7 +120,7 @@ export default async function SkillPage({ params, searchParams }: Params) {
           <dd>Once Claude is connected to this dashboard, ask for the skill by name. Claude reads <span className="mono">SKILL.md</span> first and opens the other files only when the task needs them, so a large skill costs nothing until it is used.</dd>
           <dt>On a computer</dt>
           <dd>
-            <span className="mono">phd skills install {skill.name}</span> puts it where Claude Code loads skills, and <span className="mono">phd skills update</span> brings every installed skill to its published version. Files you changed yourself are never replaced.
+            <span className="mono">phd skills install {skill.name}</span> puts it where Claude Code loads skills. From then on that computer brings it to the published version by itself each time a Claude Code session starts; <span className="mono">phd skills update</span> does it at once. Files you changed yourself are never replaced.
           </dd>
           <dt>In claude.ai</dt>
           <dd>Download the .zip above and add it under Skills in Claude&apos;s settings.</dd>

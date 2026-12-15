@@ -383,8 +383,20 @@ Built in the agent (`../the-phd-engineer`: `lib/skillPaths.mjs`, `lib/skillsLibr
 skills and applied only when every file arrived; the digest of the file list is recomputed on the device;
 the marker's own paths go through the path rules too (in a project the marker is a committed file); a file
 the person added inside an installed skill is theirs and blocks a library file of the same name unless
-`--force`. After each change the device reports (`/api/skills/sync`). Not built yet: `fetch`, `push`,
-the session-start update and `auto off`. Files are written without the executable bit.
+`--force`. After each change the device reports (`/api/skills/sync`). Files are written without the
+executable bit.
+
+Built in the agent, the update at session start (`lib/hooks.mjs`, `autoUpdate` in `lib/skillsLibrary.mjs`):
+SessionStart posts the installed list to `/api/skills/sync` in the same moment as it asks for the brief and
+waits for that answer at most 0.8 s after the brief is in — the brief is never delayed by it. Only when
+`updates` or `autoInstall` is not empty does it start the detached worker, which holds the same lock as
+the command and runs the update with no `--force`: a skill with the person's edits is left alone and named
+in `phd skills status`; nothing is removed; an `autoInstall` skill the person took off by hand (kept in the
+agent's config as `skillsDeclined`) is not installed again until they install it themselves.
+`phd skills auto off` (config `skillsAuto: false`) turns the question and the worker off for a machine.
+Two rules this made necessary: a new install is built whole in the staging folder and renamed into place
+once, and an update that was cut short between its first file and its marker finishes on the next run —
+a file that already holds the next version's bytes is not the person's edit. Not built yet: `fetch`, `push`.
 
 ## 8. Screens (`/skills`, `/skills/[name]`)
 
