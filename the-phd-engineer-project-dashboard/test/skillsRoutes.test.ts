@@ -294,7 +294,15 @@ test("Claude changes one file as text; a person goes back a version, sets tags, 
   assert.equal((await R.one.DELETE(req("owner", "DELETE", "/api/skills/demo"), named("demo"))).status, 200);
   assert.equal((await R.one.GET(req("owner", "GET", "/api/skills/demo"), named("demo"))).status, 404);
   assert.equal((await R.file.GET(req("reader", "GET", "/api/skills/demo/file?path=SKILL.md"), named("demo"))).status, 404);
-  assert.deepEqual((await body(await R.list.GET(req("owner", "GET", "/api/skills")))).skills, []);
+  const emptied = await body(await R.list.GET(req("owner", "GET", "/api/skills")));
+  assert.deepEqual([emptied.skills, emptied.totals.skills, emptied.totals.deleted], [[], 0, 1], "gone from the library, counted as restorable");
+  // The Skills page lists what can still be restored — for a person who may publish, and only when asked.
+  const gone = await body(await R.list.GET(req("owner", "GET", "/api/skills?state=deleted")));
+  assert.deepEqual(gone.skills.map((x: { name: string; deletedAt?: string }) => [x.name, typeof x.deletedAt]), [["demo", "string"]]);
+  for (const who of ["token", "reader"] as const) {
+    const seen = await body(await R.list.GET(req(who, "GET", "/api/skills?state=deleted")));
+    assert.deepEqual([seen.skills, seen.totals.deleted], [[], 0], `${who}: a token is told nothing about deleted skills`);
+  }
   assert.equal((await R.restore.POST(req("owner", "POST", "/api/skills/demo/restore"), named("demo"))).status, 200);
   assert.equal((await R.one.GET(req("reader", "GET", "/api/skills/demo"), named("demo"))).status, 200);
 });

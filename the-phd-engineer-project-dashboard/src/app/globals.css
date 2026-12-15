@@ -1064,6 +1064,11 @@ button.pic { padding: 0; cursor: pointer; }
 .perm-list > li::marker { color: var(--line-strong); }
 /* A statement that is neither an error nor a control (this dashboard is open; a request was approved). */
 .notice { padding: var(--s-3) var(--s-4); background: var(--sunken); border-radius: var(--radius); font-size: var(--text-sm); color: var(--ink-2); }
+/* A notice that asks for something: the sentence takes the room, its buttons follow and wrap under it on a narrow screen. */
+.notice-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.notice-action > :first-child { flex: 1 1 280px; min-width: 0; }
+/* The one notice on a page that leads to its main action. Tinted, never a second accent colour. */
+.notice-accent { background: var(--accent-soft); color: var(--ink); }
 /* A secret shown once: mono, wraps anywhere, selected whole by one click. */
 .secret { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); background: var(--sunken); border-radius: var(--radius); }
 .secret > code { flex: 1 1 0%; min-width: 0; font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; user-select: all; }

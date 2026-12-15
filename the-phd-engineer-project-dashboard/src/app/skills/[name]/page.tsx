@@ -1,0 +1,197 @@
+import type { Metadata } from "next";
+import { Fragment } from "react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Download } from "lucide-react";
+import { currentPrincipal } from "@/lib/auth/current";
+import { SKILL_FLAGS, SkillError } from "@/lib/skills/contract";
+import { viewerOf } from "@/lib/skills/http";
+import { skillDetail } from "@/lib/skills/service";
+import { humanBytes, plural } from "@/lib/fmt";
+import { AddSkill } from "@/components/skills/AddSkill";
+import { PublishButton, RejectButton, SkillSettings } from "@/components/skills/SkillActions";
+import { changesText, fileHref, needsReview, skillBadges, skillMdHtml, versionBadge } from "@/components/skills/skillView";
+import { Badge } from "@/components/ui/Badge";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { LiveRefresh } from "@/components/ui/LiveRefresh";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { RelativeTime } from "@/components/ui/RelativeTime";
+
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ name: string }>; searchParams: Promise<{ v?: string }> };
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  return { title: (await params).name };
+}
+
+/*
+  One skill: what it says, what is in it, its versions, and who has it.
+
+  >>> RULE: the page shows ONE version at a time — the published one, or the one named by `?v=`.
+  A waiting version is read here BEFORE it is published: its SKILL.md, its files, its flags. That
+  is the whole point of "waiting": nothing follows a version until a person has seen it.
+  >>> RULE: same functions as the API (`skillDetail` with this viewer's rights). A read-only viewer
+  is shown the published version and nothing about what waits.
+  >>> A file is offered as a download and is never run by the page: the file route serves it as an
+  attachment with `nosniff` and a sandbox policy (src/app/api/skills/[name]/file/route.ts).
+*/
+const FILES_SHOWN = 200;
+
+export default async function SkillPage({ params, searchParams }: Params) {
+  const { name } = await params;
+  const wanted = Number((await searchParams).v);
+  const p = await currentPrincipal();
+  const viewer = p ? viewerOf(p) : { canWrite: false, canPublish: false };
+  const detail = await skillDetail(decodeURIComponent(name), Number.isInteger(wanted) && wanted > 0 ? wanted : undefined, viewer)
+    .catch((e: unknown) => { if (e instanceof SkillError && e.status === 404) return null; throw e; });
+  if (!detail || !detail.shown) notFound();
+
+  const { skill, shown, versions, files, installs } = detail;
+  const version = versions.find((v) => v.seq === shown.seq);
+  const pending = skill.pending ? versions.find((v) => v.seq === skill.pending!.seq) : undefined;
+  const live = skill.published?.seq === shown.seq;
+  const here = `/skills/${skill.name}`;
+  const zip = `/api/skills/${encodeURIComponent(skill.name)}/package.zip?seq=${shown.seq}`;
+  const html = skillMdHtml(detail.skillMd);
+  const blocking = (version?.flags ?? []).filter((f) => SKILL_FLAGS[f].blocks);
+
+  return (
+    <div className="page">
+      <LiveRefresh areas={["skills", "devices"]} />
+      <PageHeader title={skill.title || skill.name} back={{ href: "/skills", label: "Skills" }}
+        meta={<><span className="mono">{skill.name}</span> · {shown.label} · {plural(files.length, "file")} · {humanBytes(version?.bytes ?? skill.bytes)}</>}
+        actions={<>
+          <a className="btn" href={zip}><Download size={14} aria-hidden /> Download .zip</a>
+          {viewer.canWrite && <AddSkill into={skill.name} label="New version" className="btn" />}
+        </>}>
+        <div className="cluster">{skillBadges(skill).map((b) => <Badge key={b.text} tone={b.tone}>{b.text}</Badge>)}</div>
+      </PageHeader>
+
+      {pending && pending.seq !== shown.seq && (
+        <div className="notice notice-accent notice-action" role="status">
+          <span>
+            <strong>{pending.label} is waiting to be published.</strong>{" "}
+            Sent by {pending.createdBy} <RelativeTime iso={pending.createdAt} />: {changesText(pending.changes)}.
+            {needsReview(pending.flags) && " It needs a look first."}
+          </span>
+          <Link className="btn btn-sm" href={`${here}?v=${pending.seq}`}>Look at it</Link>
+          {detail.canPublish && !needsReview(pending.flags) && <PublishButton name={skill.name} seq={pending.seq} label={pending.label} primary />}
+        </div>
+      )}
+
+      {!live && version && (
+        <div className="notice notice-action" role="status">
+          <span>
+            <strong>This is {shown.label}, which is not published.</strong>{" "}
+            {version.state === "pending" ? "Claude and the devices do not get it until it is published." : `It was ${version.state === "rejected" ? "rejected" : "replaced by a later version"}.`}
+          </span>
+          {skill.published && <Link className="btn btn-sm" href={here}>Show {skill.published.label}</Link>}
+          {detail.canPublish && version.state === "pending" && <RejectButton name={skill.name} seq={version.seq} label={version.label} />}
+          {detail.canPublish && <PublishButton name={skill.name} seq={version.seq} label={version.label} back={version.state !== "pending"} primary={version.state === "pending"} />}
+        </div>
+      )}
+
+      {!live && blocking.length > 0 && (
+        <section className="panel" aria-label="What to look at before publishing">
+          <div className="panel-header"><h2 className="section-title">Look at this before publishing</h2></div>
+          <dl className="facts">
+            {blocking.map((f) => (
+              <Fragment key={f}>
+                <dt>{SKILL_FLAGS[f].label}</dt>
+                <dd>{SKILL_FLAGS[f].text}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          {version && version.flagPaths.length > 0 && <ul className="mono-list">{version.flagPaths.map((path) => <li key={path}>{path}</li>)}</ul>}
+        </section>
+      )}
+
+      <section className="panel" aria-label="SKILL.md">
+        <div className="panel-header"><h2 className="section-title">SKILL.md</h2><a href={fileHref(skill.name, "SKILL.md", shown.seq)}>Download</a></div>
+        {skill.description && <p className="muted">{version?.description || skill.description}</p>}
+        {html ? <div className="phd-rich" dangerouslySetInnerHTML={{ __html: html }} /> : <p className="meta">SKILL.md has no text below its header.</p>}
+      </section>
+
+      <section className="panel" aria-label="Use it">
+        <div className="panel-header"><h2 className="section-title">Use it</h2><Link href="/connect">Connect Claude</Link></div>
+        <dl className="facts">
+          <dt>In Claude</dt>
+          <dd>Once Claude is connected to this dashboard, ask for the skill by name. Claude reads <span className="mono">SKILL.md</span> first and opens the other files only when the task needs them, so a large skill costs nothing until it is used.</dd>
+          <dt>In claude.ai</dt>
+          <dd>Download the .zip above and add it under Skills in Claude&apos;s settings.</dd>
+        </dl>
+      </section>
+
+      <section className="panel" aria-label="Files">
+        <div className="panel-header"><h2 className="section-title">Files</h2><span className="meta">{plural(files.length, "file")} in {shown.label}</span></div>
+        <ul className="list">
+          {files.slice(0, FILES_SHOWN).map((f) => (
+            <li key={f.path} className="row">
+              <span className="row-main"><a className="row-title row-link mono" href={fileHref(skill.name, f.path, shown.seq)}>{f.path}</a></span>
+              <span className="row-end">{humanBytes(f.size)}</span>
+            </li>
+          ))}
+        </ul>
+        {files.length > FILES_SHOWN && <p className="meta">The first {FILES_SHOWN} of {files.length} files are listed. The .zip holds all of them.</p>}
+      </section>
+
+      {viewer.canWrite && (
+        <section className="panel" aria-label="Versions">
+          <div className="panel-header"><h2 className="section-title">Versions</h2><span className="meta">{plural(versions.length, "version")}</span></div>
+          <ul className="list">
+            {versions.map((v) => {
+              const b = versionBadge(v);
+              return (
+                <li key={v.seq} className="row row-top">
+                  <span className="row-main">
+                    <Link className="row-title row-link" href={v.seq === skill.published?.seq ? here : `${here}?v=${v.seq}`}>{v.label}</Link>
+                    <span className="row-meta">
+                      <span>{v.by === "ai" ? `${v.createdBy} (Claude)` : v.createdBy}</span>
+                      <span><RelativeTime iso={v.createdAt} /></span>
+                      <span>{changesText(v.changes)}</span>
+                      <span>{humanBytes(v.bytes)}</span>
+                    </span>
+                    {v.note && <span className="row-detail muted">{v.note}</span>}
+                    {v.flags.length > 0 && <span className="row-detail cluster">{v.flags.map((f) => <Badge key={f} tone={SKILL_FLAGS[f].blocks ? "danger" : "neutral"}>{SKILL_FLAGS[f].label}</Badge>)}</span>}
+                  </span>
+                  <span className="row-end">
+                    <Badge tone={b.tone}>{b.text}</Badge>
+                    {detail.canPublish && v.state === "pending" && <RejectButton name={skill.name} seq={v.seq} label={v.label} />}
+                    {detail.canPublish && v.state !== "published" && (!needsReview(v.flags) || v.seq === shown.seq) && <PublishButton name={skill.name} seq={v.seq} label={v.label} back={v.state !== "pending"} />}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      <section className="panel" aria-label="Devices">
+        <div className="panel-header"><h2 className="section-title">Devices</h2><Link href="/devices">All devices</Link></div>
+        {installs.length === 0 ? (
+          <EmptyState title="No device has installed it." body="Claude can still use it through the connector. Nothing has to be installed for that." />
+        ) : (
+          <ul className="list">
+            {installs.map((i) => (
+              <li key={`${i.deviceId}.${i.scope}`} className="row">
+                <span className="row-main">
+                  <Link className="row-title row-link" href="/devices">{i.deviceName}</Link>
+                  <span className="row-meta"><span>{i.label}</span><span>{i.scope === "user" ? "for every project" : "for one project"}</span>{i.lite && <span>small files only</span>}<span><RelativeTime iso={i.at} /></span></span>
+                </span>
+                <span className="row-end">{i.behind ? <Badge tone="warn">Behind</Badge> : <Badge tone="ok">Up to date</Badge>}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {detail.canPublish && (
+        <section className="panel" aria-label="Settings">
+          <div className="panel-header"><h2 className="section-title">Settings</h2></div>
+          <SkillSettings name={skill.name} tags={skill.tags} autoInstall={skill.autoInstall} />
+        </section>
+      )}
+    </div>
+  );
+}

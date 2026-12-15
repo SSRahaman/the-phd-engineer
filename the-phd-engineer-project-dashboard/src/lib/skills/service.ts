@@ -418,12 +418,18 @@ async function installCounts(): Promise<Map<string, { digests: string[] }>> {
 }
 
 export async function listSkills(opts: { q?: string; tag?: string; state?: string }, viewer: Viewer): Promise<SkillsList> {
-  const all = (await (await getDocStore()).query<StoredSkill>(SKILLS, { limit: 2000 })).filter((s) => !isDeleted(s));
+  const rows = await (await getDocStore()).query<StoredSkill>(SKILLS, { limit: 2000 });
+  const all = rows.filter((s) => !isDeleted(s));
+  // >>> WHY the deleted ones are listable at all: a deleted skill can be restored for 30 days, and
+  // "restore" that no screen can reach is not a feature. Only a person who may publish sees them,
+  // and only when they ask (`state=deleted`); nothing else in this answer counts them.
+  const cutoff = Date.now() - SKILL_LIMITS.deletedDays * 86_400_000;
+  const gone = viewer.canPublish ? rows.filter((s) => isDeleted(s) && Date.parse(s.deletedAt!) > cutoff) : [];
   const visible = viewer.canWrite ? all : all.filter((s) => s.published);
   const q = (opts.q ?? "").trim().toLowerCase().slice(0, 200);
   const tag = (opts.tag ?? "").trim().toLowerCase();
   const installs = await installCounts();
-  const skills = visible
+  const skills = (opts.state === "deleted" ? gone : visible)
     .filter((s) => !q || s.name.includes(q) || s.title.toLowerCase().includes(q) || s.description.toLowerCase().includes(q) || s.tags.some((t) => t.includes(q)))
     .filter((s) => !tag || s.tags.includes(tag))
     .filter((s) => opts.state === "pending" ? Boolean(s.pending) && viewer.canWrite : opts.state === "published" ? Boolean(s.published) : true)
@@ -435,7 +441,7 @@ export async function listSkills(opts: { q?: string; tag?: string; state?: strin
   const cfg = loadConfig().skills;
   return {
     skills,
-    totals: { skills: visible.length, bytes: visible.reduce((n, s) => n + (s.bytes || 0), 0), pending: viewer.canWrite ? visible.filter((s) => s.pending).length : 0 },
+    totals: { skills: visible.length, bytes: visible.reduce((n, s) => n + (s.bytes || 0), 0), pending: viewer.canWrite ? visible.filter((s) => s.pending).length : 0, deleted: gone.length },
     limits: { skillBytes: cfg.maxBytes, quotaBytes: cfg.quotaBytes, fileBytes: SKILL_LIMITS.fileBytes, filesPerSkill: SKILL_LIMITS.filesPerSkill },
     canPublish: viewer.canPublish,
     directUpload: false,

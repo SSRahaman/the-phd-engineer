@@ -3,7 +3,7 @@ import { skillRoute, viewerFor } from "@/lib/skills/http";
 import { listSkills } from "@/lib/skills/service";
 
 /**
- * GET /api/skills?q=&tag=&state= — the skills library.
+ * GET /api/skills?q=&tag=&state= — the skills library. `state`: pending | published | deleted (deleted: only for a person who may publish).
  * A caller with read permission sees published skills only; one who may write also sees what is waiting.
  */
 export async function GET(req: Request) {

@@ -1,0 +1,57 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { plural } from "@/lib/fmt";
+import { failure, send } from "@/components/board/api";
+import { toast } from "@/components/Toaster";
+import { publishAllMessage } from "./skillView";
+
+/*
+  "3 skills have updates waiting" — and the ONE click that publishes them.
+
+  >>> WHY one click and no "are you sure?": publishing is not destructive. The version before
+  stays in the list and "Publish this version" brings it back. What must not happen by accident is
+  publishing something that needs a look — and the server leaves those out of "update all"
+  (allowed-tools, hooks, a command that runs on load, a file that looks like a secret). The toast
+  names them.
+  >>> RULE: the button is shown only to a person who may publish. A token never can.
+*/
+export function UpdatesBanner({ waiting, review, canPublish, filtered }: {
+  /** skills with a version waiting */
+  waiting: number;
+  /** how many of those need a look first */
+  review: number;
+  canPublish: boolean;
+  /** the list below already shows only the waiting ones */
+  filtered: boolean;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const ready = waiting - review;
+
+  async function updateAll() {
+    setBusy(true);
+    const reply = await send<{ published: { name: string }[]; needsReview: { name: string }[] }>("POST", "/api/skills/publish-all");
+    setBusy(false);
+    if (!reply.ok || !reply.data) { toast(failure("The skills were not updated.", reply), "error"); return; }
+    const said = publishAllMessage(reply.data);
+    toast(said.text, said.type);
+    router.refresh();
+  }
+
+  return (
+    <div className="notice notice-accent notice-action" role="status">
+      <span>
+        <strong>{plural(waiting, "skill")} {waiting === 1 ? "has an update" : "have updates"} waiting.</strong>{" "}
+        {review > 0 ? `${review === waiting ? (review === 1 ? "It needs" : "They need") : `${review} of them ${review === 1 ? "needs" : "need"}`} a look before publishing.` : "Nothing uses them until they are published."}
+      </span>
+      {!filtered ? <Link className="btn btn-sm" href="/skills?show=waiting">Review</Link> : <Link className="btn btn-sm" href="/skills">Show all</Link>}
+      {canPublish && ready > 0 && (
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void updateAll()}>
+          {busy ? "Updating…" : ready === 1 ? "Update it" : `Update all ${ready}`}
+        </button>
+      )}
+    </div>
+  );
+}

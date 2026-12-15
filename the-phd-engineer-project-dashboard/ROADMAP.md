@@ -91,8 +91,12 @@ under **Built**.
   Built and tested so far: the shared rules (`src/lib/skills/contract.ts`), storage by SHA-256,
   versions that only a person publishes, upload sessions for large skills, bounded reads, the 17
   routes under `/api/skills`, and the five MCP tools (`phd_list_skills`, `phd_get_skill`,
-  `phd_read_skill_file`, `phd_search_skill`, `phd_publish_skill`). Not built yet: the screens
-  (`/skills`), `phd skills` on a computer, the device sync, and the sweep of unused files.
+  `phd_read_skill_file`, `phd_search_skill`, `phd_publish_skill`), and the screens: `/skills`
+  (the list, search and tags, **Add skill** from a `.zip`, the one-click **Update all**, deleted
+  skills to restore) and `/skills/<name>` (the rendered `SKILL.md`, files, versions with
+  Publish / Reject / go back, devices, settings). Not built yet: `phd skills` on a computer, the
+  device sync, sending a folder or a `.zip` over 32 MB from the browser, and the sweep of unused
+  files.
   `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.
 

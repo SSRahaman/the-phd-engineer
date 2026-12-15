@@ -279,7 +279,8 @@ export interface SkillSummary {
 /** GET /api/skills */
 export interface SkillsList {
   skills: SkillSummary[];
-  totals: { skills: number; bytes: number; pending: number };
+  /** `deleted`: how many deleted skills can still be restored — counted only for a person who may publish, else 0 */
+  totals: { skills: number; bytes: number; pending: number; deleted: number };
   limits: { skillBytes: number; quotaBytes: number; fileBytes: number; filesPerSkill: number };
   /** may THIS caller publish (a signed-in person, not a token)? The screen hides the buttons otherwise. */
   canPublish: boolean;

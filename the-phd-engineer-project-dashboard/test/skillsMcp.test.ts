@@ -103,7 +103,7 @@ test("a skill is shown as: what it is for, its files, then SKILL.md — however 
   assert.ok(m && m[1] === m[2], "the cut names the line to carry on from");
   assert.ok(shown.includes(`rule ${Number(m![1]) - 1}: `) && !shown.includes(`rule ${m![1]}: `), "cut exactly at that line");
 
-  const listed = listForModel({ skills: [summary, { ...summary, name: "draft", published: null }, { ...summary, name: "wordy", description: "w".repeat(900) }], totals: { skills: 3, bytes: 0, pending: 0 }, limits: { skillBytes: 0, quotaBytes: 0, fileBytes: 0, filesPerSkill: 0 }, canPublish: false, directUpload: false });
+  const listed = listForModel({ skills: [summary, { ...summary, name: "draft", published: null }, { ...summary, name: "wordy", description: "w".repeat(900) }], totals: { skills: 3, bytes: 0, pending: 0, deleted: 0 }, limits: { skillBytes: 0, quotaBytes: 0, fileBytes: 0, filesPerSkill: 0 }, canPublish: false, directUpload: false });
   assert.deepEqual(listed.skills.map((s) => s.name), ["big", "wordy"], "a skill with nothing published is never listed");
   assert.equal(listed.skills[1].whenToUse.length, 400);
   assert.match(binaryFileForModel("big", files[50]), /is not a text file \(1\.0 KB\).*\n.*phd skills install big/);

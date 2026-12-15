@@ -258,7 +258,8 @@ they make a person look.
 ### 5.1 Routes (all `read` scope; the published version unless `?seq=`)
 
 ```
-GET /api/skills?q=&tag=&state=                  → { skills, totals: { skills, bytes, pending }, limits }
+GET /api/skills?q=&tag=&state=                  → { skills, totals: { skills, bytes, pending, deleted }, limits }
+                                                  state: pending | published | deleted (deleted: only a person who may publish; the skills that can still be restored)
 GET /api/skills/{name}                          → { skill, versions, files, installs }
 GET /api/skills/{name}/manifest?seq=            → { name, seq, label, digest, manifest }   ETag = digest, 304 on If-None-Match
 GET /api/skills/{name}/file?path=&seq=          → the bytes. Range is honoured. In the cloud, a file over 8 MB is
@@ -380,6 +381,15 @@ Detail: Overview (the rendered `SKILL.md`; "Use it": over the connector, `phd sk
 download for claude.ai), Files (tree, sizes, text preview), Versions (state, flags, what changed
 against the published one, Publish / Reject / Restore), Devices, Settings (tags, on every device,
 delete).
+
+Built (`src/app/skills/`, `src/components/skills/`): the list with search, tag and "waiting"
+filters, the banner with **Update all**, **Add skill** from a `.zip` (one request), deleted skills
+with **Restore**; the detail page with the rendered `SKILL.md` (no front matter, no images — a
+waiting version must be safe to open), "Use it", files as downloads, versions with Publish /
+Reject / go back, devices, settings. `?v=<seq>` shows one version; a version with a blocking flag
+is published only from its own view, under "Look at this before publishing". Not built yet: the
+folder drop and the upload session from the browser, the file tree with a text preview, the
+line-by-line diff, and the `phd skills install` line under "Use it" (it appears with the CLI).
 
 A `.zip` larger than the one-request limit is unpacked in the browser (the same directory reader,
 `DecompressionStream`) and sent through the upload session.

@@ -1,7 +1,4 @@
-import {
-  BookOpen, Cable, Files, FolderGit2, HardDrive, House, KeyRound, Laptop, MessagesSquare, Settings, SquareKanban, Trash2,
-  type LucideIcon,
-} from "lucide-react";
+import { Blocks, BookOpen, Cable, Files, FolderGit2, HardDrive, House, KeyRound, Laptop, MessagesSquare, Settings, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
 
 /*
   The navigation — ONE definition, read by the sidebar, the icon rail, the phone drawer and the
@@ -30,6 +27,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { label: "Claude", items: [
     { href: "/sessions", label: "Sessions", icon: MessagesSquare },
     { href: "/devices", label: "Devices", icon: Laptop },
+    { href: "/skills", label: "Skills", icon: Blocks },
     { href: "/connect", label: "Connect", icon: Cable },
   ] },
   { label: "Library", items: [

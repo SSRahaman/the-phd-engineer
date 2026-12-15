@@ -33,6 +33,7 @@ data; these are the parts that need the browser.
 | `AssetsTab.tsx` | Project assets — folders (default + custom), **drag-and-drop upload**, **searchable + taggable** files, **drag-to-folder move**, set-logo, **icon configs** (module/section/option), and the project **colour palette** editor. | Bytes via the ObjectStore; SVG sanitized + served sandboxed. Uploads are **id-stable** (re-upload keeps id). Icon-assign uses the custom `Dropdown`. |
 | `NewProject.tsx` | Create-project control (POST); surfaces the unique-name 409. | Boards are AI/auto-created — no manual "new" control. |
 | `ThemeToggle.tsx` | Light-default theme toggle; stamps `[data-theme]`, persists to localStorage. | — |
+| `skills/` | The **Skills** screens (`/skills`, `/skills/[name]`): the one-click **Update all** banner, **Add skill** (.zip), publish / reject / restore, a skill's settings, and the shared wording (`skillView.ts`). | See `skills/README.md`. Only a person publishes; a waiting version is safe to read before it is published. |
 
 ## House rules
 

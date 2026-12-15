@@ -79,6 +79,9 @@ Layout: `.page` (max-width `--content-max`, centred, padding `--s-5 --s-6`; ≤ 
 
 Surfaces: `.card` (surface, 1px `--line`, `--radius`, NO shadow, no padding), `.panel` (= card + padding `--s-4`),
 `.panel-header` (spread, bottom hairline, padding `--s-3 --s-4`), `.divider`.
+`.notice` (a sentence on `--sunken`; says something the page needs you to know), `.notice-action` (the sentence
+takes the room, its buttons follow and wrap under it on a narrow screen), `.notice-accent` (`--accent-soft`: the
+ONE notice on a page that leads to its main action, e.g. "3 skills have updates waiting" → Update all).
 
 Text: `.page-title`, `.section-title`, `.muted`, `.meta` (xs + muted), `.mono`, `.truncate`, `.sr-only`,
 `.link` (accent, underline on hover).
