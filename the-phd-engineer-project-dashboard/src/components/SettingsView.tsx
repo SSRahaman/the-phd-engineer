@@ -87,7 +87,8 @@ function General() {
 interface FileSettings { attachmentRetentionDays: number; binRetentionDays: number }
 interface FilesAnswer {
   settings: FileSettings;
-  lastRun: { at: string; attachments: { deleted: number }; bin: { purged: number } } | null;
+  /** `skills` is absent on a run saved before the skills library had a clean-up of its own. */
+  lastRun: { at: string; attachments: { deleted: number }; bin: { purged: number }; skills?: { uploads: number; purged: number; error?: string } | null } | null;
 }
 
 function Retention() {
@@ -127,6 +128,10 @@ function Retention() {
           {data.lastRun && (
             <span className="meta">
               Last clean-up <RelativeTime iso={data.lastRun.at} />: {plural(data.lastRun.attachments?.deleted ?? 0, "attachment")} removed, {plural(data.lastRun.bin?.purged ?? 0, "bin item")} purged
+              {/* Said only when it did something, so the line stays short on an ordinary day. */}
+              {(data.lastRun.skills?.uploads ?? 0) > 0 && <>, {plural(data.lastRun.skills!.uploads, "unfinished skill upload")} cleared</>}
+              {(data.lastRun.skills?.purged ?? 0) > 0 && <>, {plural(data.lastRun.skills!.purged, "deleted skill")} removed for good</>}
+              {data.lastRun.skills?.error && <>. The skills clean-up did not finish and runs again tomorrow</>}
             </span>
           )}
         </div>

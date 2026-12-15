@@ -108,8 +108,10 @@ under **Built**.
   Every skill the agent package ships fits Claude's limits (a description of at most 1,024
   characters, no angle brackets) and is accepted by the library; 59 of the 69 were not, and the
   agent's skill sync now fits each one as it mirrors it.
-  Not built yet: a `.zip` over 32 MB in the browser (drop the unzipped folder instead), and the
-  sweep of unused files.
+  The daily clean-up closes uploads nobody finished and, thirty days after a skill was deleted,
+  removes its records and frees its name.
+  Not built yet: a `.zip` over 32 MB in the browser (drop the unzipped folder instead), and
+  removing from the bucket the file bytes no skill uses any more.
   `docs/build/README.md` has the exact state.
 - A plain-language guide to all of it.
 

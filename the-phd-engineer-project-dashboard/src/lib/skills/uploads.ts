@@ -242,14 +242,22 @@ export async function cancelUpload(uploadId: string, owner: string): Promise<voi
   await closeSession(uploadId);
 }
 
-/** Housekeeping: remove every session past its hour, with what it staged. Returns how many. */
-export async function sweepUploads(now: number = Date.now()): Promise<number> {
+/**
+ * Housekeeping: remove every session past its hour, with what it staged. Returns how many were
+ * removed. A session that could not be closed is not counted and stays for the next run; why goes
+ * into `failed` (never the session's id — the id is what lets its owner write to it).
+ */
+export async function sweepUploads(now: number = Date.now(), failed: string[] = []): Promise<number> {
   const rows = await (await getDocStore()).query<UploadRow>(SKILL_UPLOADS, { limit: 500 });
   let n = 0;
   for (const r of rows) {
     if (Date.parse(r.expiresAt) > now) continue;
-    await closeSession(r.id).catch(() => {});
-    n++;
+    try {
+      await closeSession(r.id);
+      n++;
+    } catch (e) {
+      failed.push(`an upload session could not be closed: ${(e as Error).message}`);
+    }
   }
   return n;
 }

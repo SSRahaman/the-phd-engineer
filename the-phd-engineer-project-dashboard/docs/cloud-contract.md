@@ -341,7 +341,7 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `PATCH /api/attachments/{id}` `{ projectId }` (file an unassigned upload under a project)
 - `POST /api/files/clean` `{ project?, olderThanDays? }` → deletes attachments that nothing references and that are older than the cut-off.
 - Workspace settings `attachmentRetentionDays` and `binRetentionDays` (default 30 each, 0 = never): `GET /api/files/settings` · `PUT /api/files/settings` (admin). Unreferenced attachments older than the first are removed by housekeeping; bin entries older than the second are purged.
-- `POST /api/cron/housekeeping` (bearer `PHD_CRON_SECRET`; Cloud Scheduler calls it daily) + an opportunistic once-a-day run on a request. Also expires bin entries older than the bin retention and purges their objects.
+- `POST /api/cron/housekeeping` (bearer `PHD_CRON_SECRET`; Cloud Scheduler calls it daily) + an opportunistic once-a-day run on a request. Also expires bin entries older than the bin retention and purges their objects, and runs the skills library's clean-up (upload sessions past their hour; skills deleted more than 30 days ago). The answer carries `skills: { uploads, purged, error? }` and is a 500 when that half did not finish.
 
 ## 7. Agent endpoints (what the device agent / hooks / MCP call)
 

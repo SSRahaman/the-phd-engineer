@@ -462,6 +462,16 @@ dialog says to drop the unzipped folder, which has no such limit.
   a blob or manifest not in the set and older than 24 hours is deleted. The sweep lists
   `skills/blobs/` shard by shard (256 two-hex folders).
 
+Built (`src/lib/skills/gc.ts`, called from `runHousekeeping` in `src/lib/files.ts`; `test/skillsGc.test.ts`):
+the first two. `sweepSkills` closes every upload session past `expiresAt` with what it staged, and
+`purgeDeletedSkills` removes a skill's version rows, its install rows and then its own row once it was
+deleted more than 30 days **and one hour** ago. The hour is there because a restore and the purge read
+the same date against two servers' clocks. The skill's own row goes last, so a run that stops halfway
+leaves the name taken and the next run finishes. The run's counts and any failure are in the saved
+housekeeping report (`skills: { uploads, purged, error? }`), and `POST /api/cron/housekeeping` answers
+500 when the skills half did not finish. Not built yet: the mark and sweep of bytes. Until then a
+purged skill's files stay in the bucket, unread.
+
 The deploy adds a bucket lifecycle rule (objects under `skills/staging/` older than one day) as a
 backstop, enables `iamcredentials.googleapis.com`, lets the service account sign as itself
 (`roles/iam.serviceAccountTokenCreator` on itself), and sets the bucket's CORS so a browser may

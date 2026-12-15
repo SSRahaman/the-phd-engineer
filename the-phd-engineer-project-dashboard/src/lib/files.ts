@@ -8,6 +8,7 @@ import {
   ATTACHMENT_ID, attachmentUrl, deleteAttachment, getAttachment, getFileSettings, listAttachments, reconcileAttachments, setAttachmentProject,
 } from "./attachments";
 import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } from "./claude/sync";
+import { sweepSkills, type SkillsSweepReport } from "./skills/gc";
 import type { DataStore, DriveNode, Project } from "./store/types";
 
 /**
@@ -580,7 +581,13 @@ export async function cleanAttachments(opts: { projectId?: string | null; olderT
 /* ── housekeeping ─────────────────────────────────────────────────────────────────────── */
 
 /** `attachments.error` — the clean-up was skipped (nothing deleted) because the workspace could not be read in full. */
-export interface HousekeepingReport { attachments: { deleted: number; bytes: number; error?: string }; bin: { purged: number; objects: number }; at: string }
+export interface HousekeepingReport {
+  attachments: { deleted: number; bytes: number; error?: string };
+  bin: { purged: number; objects: number };
+  /** The skills library's half (lib/skills/gc.ts). Absent on a report saved before it existed. */
+  skills?: SkillsSweepReport;
+  at: string;
+}
 
 /**
  * The daily tidy-up: unused attachments past their retention, and bin entries past theirs
@@ -615,7 +622,10 @@ export async function runHousekeeping(): Promise<HousekeepingReport> {
   }
   // Expired holds on Claude Code session ids (lib/claude/sync.ts) — they are checked on read; this only keeps the collection small.
   await sweepClaims().catch((e) => console.error("[housekeeping]", (e as Error).message));
-  const report: HousekeepingReport = { attachments, bin, at: new Date().toISOString() };
+  // The skills library: upload sessions nobody finished, and skills deleted longer ago than they can be restored.
+  // `sweepSkills` never throws — a failure is in its `error`, and the halves above have already run.
+  const skills = await sweepSkills();
+  const report: HousekeepingReport = { attachments, bin, skills, at: new Date().toISOString() };
   await (await getDocStore()).set(SETTINGS, "housekeeping", { ...report }).catch(() => {});
   return report;
 }

@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   const p = await caller(req, "read");
   if (p instanceof Response) return p;
   const last = await (await getDocStore()).get<Record<string, unknown>>(SETTINGS, "housekeeping");
-  return json({ settings: await getFileSettings(), lastRun: last ? { at: last.at, attachments: last.attachments, bin: last.bin } : null });
+  return json({ settings: await getFileSettings(), lastRun: last ? { at: last.at, attachments: last.attachments, bin: last.bin, skills: last.skills ?? null } : null });
 }
 
 export async function PUT(req: Request) {

@@ -11,12 +11,14 @@ import { runHousekeeping } from "@/lib/files";
  * closed — never open. It takes no parameters and only ever removes what the retention settings
  * already say may be removed.
  * >>> Answers 500 when the attachment clean-up was skipped because the workspace could not be read
- * in full (nothing was deleted): the scheduler then shows a failed run instead of a quiet success.
+ * in full (nothing was deleted), or when the skills library's half could not finish: the scheduler
+ * then shows a failed run instead of a quiet success. The report in the body says which.
  */
 export async function POST(req: Request) {
   const secret = (process.env.PHD_CRON_SECRET || "").trim();
   const given = bearerOf(req.headers.get("authorization"));
   if (!secret || !given || !safeEqual(given, secret)) return fail("unauthorized", 401);
   const report = await runHousekeeping();
-  return json({ ok: !report.attachments.error, ...report }, report.attachments.error ? 500 : 200);
+  const failed = Boolean(report.attachments.error || report.skills?.error);
+  return json({ ok: !failed, ...report }, failed ? 500 : 200);
 }
