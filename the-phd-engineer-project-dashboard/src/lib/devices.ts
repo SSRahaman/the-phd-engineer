@@ -1,5 +1,6 @@
 import "server-only";
 import { getDocStore, getStore } from "./store";
+import { forgetDeviceInstalls } from "./skills/sync";
 import type { DocRow } from "./store/docs";
 import { DEVICES, TOKENS } from "./store/collections";
 import { evictCredential } from "./auth/credentialCache";
@@ -189,6 +190,8 @@ export async function removeDevice(id: string): Promise<boolean> {
   const d = await getDevice(id);
   if (!d) return false;
   await revokeTokensWhere("deviceId", id);
+  // What it had installed from the skills library goes with it, or the Skills page would count a machine that no longer exists.
+  await forgetDeviceInstalls(id).catch(() => 0);
   await (await getDocStore()).delete(DEVICES, id);
   return true;
 }

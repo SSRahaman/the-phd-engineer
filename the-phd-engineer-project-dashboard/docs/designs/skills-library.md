@@ -368,8 +368,14 @@ phd skills status                      what is behind, what changed locally
 
 ```
 POST /api/skills/sync   { deviceId, installed: [{ name, digest, seq, scope, lite }] }
-  → { updates: [{ name, seq, label, digest }], autoInstall: [{ name, seq, label, digest }], removed: [name] }
+  → { updates: [{ name, seq, label, digest, bytes }], autoInstall: [{ … }], removed: [name] }
 ```
+
+Built (`src/lib/skills/sync.ts`, `src/app/api/skills/sync/route.ts`): `deviceId` comes from the device's own
+token; the body names it only for a caller that carries none, and `speaksFor` decides. The report REPLACES
+what was known about that device (rows are written only when they differ), so the "devices behind" count on
+the Skills page is true. A report with one bad entry is refused whole and changes nothing. A skill installed
+for the user and in a project is two rows and one entry in `updates`.
 
 ## 8. Screens (`/skills`, `/skills/[name]`)
 
