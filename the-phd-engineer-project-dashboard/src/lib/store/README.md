@@ -8,7 +8,7 @@ never on Firestore or Cloud Storage directly.
 | `DataStore` (`types.ts`) | the domain: projects, boards, cards, notes, log, SOP, bin… | `rowStore.ts` — one implementation, over a `RowDriver` |
 | `RowDriver` (`rows.ts`) | tables of rows: get, find, write (a batch), counters, and a whole-table walk by key (`readAfter`) | `firestore/rows.ts` · `memoryRows.ts` |
 | `DocStore` (`docs.ts`) | keyed JSON documents for everything cross-device: users, tokens, devices, Claude sessions, live feed | `firestore/docs.ts` · `docsMemory.ts` |
-| `ObjectStore` (`types.ts`) | file bytes by key — whole (`get`) or only the first bytes (`getHead`) | `gcsObjects.ts` · `fsObjects.ts` |
+| `ObjectStore` (`types.ts`) | file bytes by key — whole (`get`), only the first bytes (`getHead`), or never held whole: `stat`, `getRange`, `openRead`, `putStream`, `copy`, `compose`, and signed upload / download URLs (`signedPutUrl`, `signedGetUrl`; null where the backend cannot sign) | `gcsObjects.ts` · `fsObjects.ts` |
 
 | File | Role |
 |------|------|
@@ -17,7 +17,8 @@ never on Firestore or Cloud Storage directly.
 | `rows.ts` | the row contract, the table list (`TABLES`) and each table's key |
 | `collections.ts` | every DocStore collection name, and which ones expire (`TTL_COLLECTIONS`) |
 | `bucketLayout.ts` | every key prefix used in the bucket (the "folders") |
-| `objectKey.ts` | the path guard every object key passes through |
+| `objectKey.ts` | the path guard every object key passes through; the only two prefixes a signed URL may be made for (`assertSignable`); byte-range and expiry checks |
+| `byteCounter.ts` | a pass-through stream that counts bytes — shared by both adapters' `putStream` |
 | `rawRows.ts` | replaying rows captured under an older shape (a bin snapshot, an import) |
 | `liveWrap.ts` | wraps a DataStore so every successful change publishes one live event |
 | `firestore/` | the Firestore adapters and the index declarations — [README](firestore/README.md) |

@@ -23,6 +23,9 @@ export const BUCKET_LAYOUT: readonly { prefix: string; holds: string }[] = [
   { prefix: "feature-docs/", holds: "per-project (and per-app) feature prose (JSON)" },
   { prefix: "gcp-docs/", holds: "Google Cloud product notes (markdown), their index and user-defined products" },
   { prefix: "gcp-icons/", holds: "custom Google Cloud icon overrides (SVG)" },
+  { prefix: "skills/blobs/", holds: "skills library: every file of every skill version, stored once under its SHA-256" },
+  { prefix: "skills/manifests/", holds: "skills library: one file list (JSON) per skill version, named by its digest" },
+  { prefix: "skills/staging/", holds: "skills library: uploads in progress; emptied when an upload is committed, cancelled or expires" },
 ];
 
 /** The marker object that makes an otherwise empty prefix visible. Adapters never return it from `list`. */

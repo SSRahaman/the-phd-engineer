@@ -3,8 +3,9 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-**Last updated: 2026-12-15, 19:30 UTC.** Written just before the account's usage limit stopped the
-session. Nothing described as "on main" below is anywhere else, and nothing else exists.
+**Last updated: 2026-12-15, 20:25 UTC.** The owner chose to keep building while the weekly usage
+limit is nearly spent, so the session may stop at any point. Work now lands in small pushes, and this
+file changes in the same push. Nothing described as "on main" below is anywhere else.
 
 ## The owner's instructions (their words, 15 Dec 2026)
 
@@ -26,7 +27,8 @@ Answers the owner has given:
 |---|---|
 | `c94b6b3` | The state the build started from. |
 | `ab81280` | Skills library, group S0: the design (`docs/designs/skills-library.md`), the shared contract (`src/lib/skills/contract.ts`), its test vectors (`test/fixtures/skill-contract.json`), 31 tests (`test/skillsContract.test.ts`), the folder README, one ROADMAP line. |
-| this commit | This folder and the root `CLAUDE.md`. Documentation only. |
+| `5f6d199` | This folder and the root `CLAUDE.md`. Documentation only. |
+| this commit | Skills library, first half of group S1: the object store can now handle files it never holds whole. Eight new methods on `ObjectStore` (`stat`, `getRange`, `openRead`, `putStream`, `copy`, `compose`, `signedPutUrl`, `signedGetUrl`) in both adapters, the three `skills/…` prefixes in `bucketLayout.ts`, the signed-URL prefix guard in `objectKey.ts`, and 31 more tests in `test/objects.test.ts`. |
 
 Checks at `c94b6b3` (before any change): dashboard `npm test` 436 tests — 410 pass, 0 fail, 26 skipped
 (they need emulators); agent `npm test` 170 pass; `npx tsc --noEmit` clean; `npx eslint` 0 errors,
@@ -34,6 +36,12 @@ Checks at `c94b6b3` (before any change): dashboard `npm test` 436 tests — 410 
 Checks at `ab81280`: dashboard `npm test` 467 tests — 441 pass, 0 fail, 26 skipped; `tsc` clean;
 `eslint` 0 errors, 14 warnings. (`next build` and the agent tests were not re-run: no route, page or
 agent file changed.)
+Checks at the S1 store commit: dashboard `npm test` 498 tests — 452 pass, 0 fail, 46 skipped; `tsc`
+clean; `eslint` 0 errors, 14 warnings. **The Cloud Storage half of the new methods has not been run:**
+its tests need the storage emulator (`STORAGE_EMULATOR_HOST`), which is not on the build machine, so
+20 of the 46 skips are the new methods on Cloud Storage. The filesystem half passes all of them.
+Run `test/objects.test.ts` against fake-gcs-server, and try a signed upload against a real bucket,
+before trusting the cloud path.
 
 ## What was in progress, and what was lost
 
@@ -47,14 +55,15 @@ reading. No branch other than `main` exists on GitHub.
 whole five-hour allowance in minutes and produced nothing. Run two or three at a time, at the
 normal effort setting, smallest pieces first, and merge and push after each one finishes.
 
-## What is left (nothing below is built)
+## What is left (not built unless the State column says so)
 
 Roadmap "In progress" (each has a reviewed design in `docs/designs/`, with a build split and
 "Critic notes" or "Verifier notes" at its end that override its body):
 
 | Work | Design | Brief ready | State |
 |---|---|---|---|
-| Skills library: store seam, backend, routes, MCP tools (S1–S3) | `skills-library.md` | `briefs/skills-backend.md` | not started |
+| Skills library: store seam (S1) | `skills-library.md` §2 | `briefs/skills-backend.md` | object store methods and bucket prefixes **built**; still to do: the four collections in `collections.ts` (`skills`, `skillVersions/<name>`, `skillUploads` with TTL, `skillInstalls`) and `config.skills` (`PHD_SKILLS_MAX_MB`, `PHD_SKILLS_QUOTA_MB`) |
+| Skills library: backend and routes (S2), MCP tools and brief block (S3) | `skills-library.md` | `briefs/skills-backend.md` | not started |
 | Skills library: `phd skills` on a computer (S4) | `skills-library.md` §7 | `briefs/skills-agent.md` | not started |
 | Skills library: screens (S5), deploy and words (S6) | `skills-library.md` §8, §10 | no | after S2 |
 | Stack guides: agent foundation (K0, AG1, S1) | `stacks.md` §9 | `briefs/stacks-foundation.md` | not started (R0 is already built) |

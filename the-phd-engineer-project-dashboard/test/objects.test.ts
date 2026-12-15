@@ -4,13 +4,14 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { Storage } from "@google-cloud/storage";
 import { PassThroughClient } from "google-auth-library";
 import { resetConfigCache } from "../src/lib/config";
 import { BUCKET_LAYOUT, ensureBucketLayout } from "../src/lib/store/bucketLayout";
 import { FsObjectStore } from "../src/lib/store/fsObjects";
 import { GcsObjectStore, MAX_OBJECT_BYTES, makeGcsObjectStore } from "../src/lib/store/gcsObjects";
-import { cleanObjectKey, cleanObjectPrefix } from "../src/lib/store/objectKey";
+import { assertSignable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix, SIGNED_GET_PREFIX, SIGNED_PUT_PREFIX } from "../src/lib/store/objectKey";
 import type { ObjectStore } from "../src/lib/store/types";
 
 /*
@@ -35,6 +36,11 @@ interface Harness { name: string; skip?: string; make(): Promise<Made> }
 
 const text = async (store: ObjectStore, key: string) => (await store.get(key))?.toString("utf8") ?? null;
 const keys = async (store: ObjectStore, prefix: string, limit?: number) => (await store.list(prefix, limit)).map((o) => o.key);
+/** Everything a stream holds, or null when there was no stream. */
+const drain = async (s: Readable | null): Promise<Buffer | null> => (s === null ? null : Buffer.concat(await s.toArray()));
+/** `bytes` as a stream of `chunk`-sized pieces — a body that arrives in parts, as an upload does. */
+const inChunks = (bytes: Buffer, chunk: number): Readable =>
+  Readable.from((function* () { for (let at = 0; at < bytes.length; at += chunk) yield bytes.subarray(at, at + chunk); })());
 
 function objectConformance(h: Harness): void {
   const t = (name: string, fn: (m: Made) => Promise<void>) =>
@@ -166,6 +172,148 @@ function objectConformance(h: Harness): void {
     assert.deepEqual(await keys(store, "many", 2), ["many.txt", "many/k00"]);
   });
 
+  /* ── objects that are never held whole (the skills library's files) ── */
+
+  t("stat: size and time without the bytes; null for a missing key and for a folder", async ({ store }) => {
+    assert.equal(await store.stat("big/missing"), null);
+    await store.put("big/a.bin", Buffer.alloc(1234, 7));
+    await store.put("big/empty", "");
+    const st = await store.stat("big/a.bin");
+    assert.equal(st?.size, 1234);
+    assert.ok(Math.abs(Date.parse(st!.updatedAt) - Date.now()) < 60_000, "updatedAt is an ISO time, about now");
+    assert.equal((await store.stat("big/empty"))?.size, 0, "a zero-byte object exists");
+    assert.equal(await store.stat("big"), null, "a folder is not an object");
+    assert.equal(await store.stat("big/"), null);
+    assert.equal(await store.stat("../.."), null, "a key that names nothing names no object");
+  });
+
+  t("getRange: inclusive bytes, clipped at the end, empty past the end, null when missing", async ({ store }) => {
+    await store.put("big/digits", "0123456789");
+    await store.put("big/empty", "");
+    const range = async (key: string, a: number, b: number) => (await store.getRange(key, a, b))?.toString("latin1") ?? null;
+    assert.equal(await range("big/digits", 2, 5), "2345");
+    assert.equal(await range("big/digits", 0, 0), "0");
+    assert.equal(await range("big/digits", 9, 9), "9");
+    assert.equal(await range("big/digits", 0, 9), "0123456789");
+    assert.equal(await range("big/digits", 7, 1000), "789", "a range past the end is clipped");
+    assert.equal(await range("big/digits", 10, 20), "", "a range that starts past the end is empty — not null");
+    assert.equal(await range("big/empty", 0, 10), "", "an empty object has no bytes — it still exists");
+    assert.equal(await range("big/missing", 0, 10), null);
+    for (const [a, b] of [[5, 2], [-1, 3], [0.5, 3], [0, Number.NaN], [0, Number.POSITIVE_INFINITY]]) {
+      await assert.rejects(() => store.getRange("big/digits", a, b), RangeError, `${a}..${b} is not a range`);
+    }
+  });
+
+  t("openRead: the whole object or one range of it, as a stream; null when missing", async ({ store }) => {
+    const blob = randomBytes(200_000);
+    await store.put("big/blob", blob);
+    await store.put("big/empty", "");
+    assert.ok(blob.equals((await drain(await store.openRead("big/blob")))!));
+    assert.ok(blob.subarray(1000, 5001).equals((await drain(await store.openRead("big/blob", { start: 1000, end: 5000 })))!));
+    assert.ok(blob.subarray(199_990).equals((await drain(await store.openRead("big/blob", { start: 199_990, end: 999_999 })))!), "clipped at the end");
+    assert.equal((await drain(await store.openRead("big/blob", { start: 200_000, end: 200_010 })))?.length, 0, "past the end: an empty stream");
+    assert.equal((await drain(await store.openRead("big/empty")))?.length, 0);
+    assert.equal(await store.openRead("big/missing"), null);
+    assert.equal(await store.openRead("big/missing", { start: 0, end: 5 }), null);
+    await assert.rejects(() => store.openRead("big/blob", { start: 9, end: 2 }), RangeError);
+  });
+
+  t("putStream: stores a body that arrives in pieces, resolves its size, and overwrites", async ({ store, contentTypeOf }) => {
+    const blob = randomBytes(3 * 1024 * 1024 + 17);
+    assert.deepEqual(await store.putStream("up/blob", inChunks(blob, 64 * 1024), "application/zip"), { size: blob.length });
+    assert.ok(blob.equals((await store.get("up/blob"))!));
+    assert.equal((await store.stat("up/blob"))?.size, blob.length);
+    if (contentTypeOf) assert.equal(await contentTypeOf("up/blob"), "application/zip");
+    assert.deepEqual(await store.putStream("up/blob", Readable.from([Buffer.from("small")])), { size: 5 });
+    assert.equal(await text(store, "up/blob"), "small", "putStream overwrites");
+    if (contentTypeOf) assert.equal(await contentTypeOf("up/blob"), "application/octet-stream", "no type given — the generic one");
+    assert.deepEqual(await store.putStream("up/none", Readable.from([])), { size: 0 });
+    assert.equal((await store.get("up/none"))?.length, 0, "an empty stream is a zero-byte object");
+    assert.deepEqual(await store.putStream("up/deep/er/key.bin", Readable.from(["text ", "chunks"])), { size: 11 });
+    assert.equal(await text(store, "up/deep/er/key.bin"), "text chunks");
+    assert.deepEqual(await keys(store, "up/"), ["up/blob", "up/deep/er/key.bin", "up/none"]);
+  });
+
+  t("putStream: a body that fails stores nothing, leaves nothing behind, and rejects with the body's own error", async ({ store }) => {
+    await store.put("up/keep", "the old bytes");
+    const boom = new Error("this upload is larger than it said");
+    const failing = () => Readable.from((async function* () { yield Buffer.alloc(100_000, 1); yield Buffer.alloc(100_000, 2); throw boom; })());
+    await assert.rejects(() => store.putStream("up/new", failing()), (err) => err === boom);
+    await assert.rejects(() => store.putStream("up/keep", failing()), (err) => err === boom);
+    assert.equal(await store.get("up/new"), null, "nothing half-written under the key");
+    assert.equal(await text(store, "up/keep"), "the old bytes", "a failed overwrite leaves the old object whole");
+    assert.deepEqual(await keys(store, "up/"), ["up/keep"], "and no temporary file is left next to it");
+  });
+
+  t("copy: a second object with the same bytes; a missing source throws", async ({ store }) => {
+    const blob = randomBytes(50_000);
+    await store.put("cp/src", blob);
+    await store.put("cp/old", "to be replaced");
+    await store.copy("cp/src", "cp/dst/deep/copy");
+    await store.copy("cp/src", "cp/old");
+    assert.ok(blob.equals((await store.get("cp/dst/deep/copy"))!));
+    assert.ok(blob.equals((await store.get("cp/old"))!), "copy replaces the target");
+    assert.ok(blob.equals((await store.get("cp/src"))!), "the source stays");
+    await assert.rejects(() => store.copy("cp/missing", "cp/never"), /"cp\/missing" does not exist/);
+    assert.equal(await store.get("cp/never"), null);
+    assert.deepEqual(await keys(store, "cp/"), ["cp/dst/deep/copy", "cp/old", "cp/src"]);
+  });
+
+  t("compose: joins the parts in the order given, then deletes them", async ({ store, contentTypeOf }) => {
+    await store.put("st/u1/p2", "cc");
+    await store.put("st/u1/p0", "aaaa");
+    await store.put("st/u1/p1", "b");
+    await store.compose(["st/u1/p0", "st/u1/p1", "st/u1/p2"], "st/u1/whole", "application/zip");
+    assert.equal(await text(store, "st/u1/whole"), "aaaabcc");
+    assert.deepEqual(await keys(store, "st/"), ["st/u1/whole"], "the parts are gone");
+    if (contentTypeOf) assert.equal(await contentTypeOf("st/u1/whole"), "application/zip");
+    await store.put("st/u2/only", "one part");
+    await store.compose(["st/u2/only"], "st/u2/whole");
+    assert.equal(await text(store, "st/u2/whole"), "one part");
+    assert.deepEqual(await keys(store, "st/u2/"), ["st/u2/whole"]);
+    await assert.rejects(() => store.compose([], "st/u3/whole"), /at least one part/);
+  });
+
+  t("compose: 70 parts — more than one Cloud Storage call can join — come out in order", async ({ store }) => {
+    const parts: string[] = [];
+    const chunks: Buffer[] = [];
+    for (let i = 0; i < 70; i++) {
+      const key = `st/many/p${String(i).padStart(3, "0")}`;
+      const bytes = Buffer.concat([Buffer.from(`<${i}>`), randomBytes(i % 7)]);
+      await store.put(key, bytes);
+      parts.push(key);
+      chunks.push(bytes);
+    }
+    await store.compose(parts, "st/many/whole");
+    assert.ok(Buffer.concat(chunks).equals((await store.get("st/many/whole"))!));
+    assert.deepEqual(await keys(store, "st/many/"), ["st/many/whole"]);
+  });
+
+  t("compose: a missing part throws, joins nothing, and keeps the parts that exist", async ({ store }) => {
+    await store.put("st/u4/p0", "aaaa");
+    await store.put("st/u4/p2", "cc");
+    await assert.rejects(() => store.compose(["st/u4/p0", "st/u4/p1", "st/u4/p2"], "st/u4/whole"), /does not exist/);
+    assert.equal(await store.get("st/u4/whole"), null, "never half a file under the name of the whole one");
+    assert.deepEqual(await keys(store, "st/u4/"), ["st/u4/p0", "st/u4/p2"]);
+  });
+
+  t("signed URLs: null where nothing can sign, and never for a key outside the two allowed prefixes", async ({ store }) => {
+    // Neither the filesystem nor the emulator can sign — the caller falls back to sending bytes through the app.
+    const put = { size: 5, contentType: "application/octet-stream", expiresSec: 1800 };
+    assert.equal(await store.signedPutUrl("skills/staging/u1/p0", put), null);
+    assert.equal(await store.signedGetUrl(`skills/blobs/ab/${"ab".repeat(32)}`, { expiresSec: 300, filename: "SKILL.md" }), null);
+    for (const key of ["drive/report.pdf", "skills/blobs/ab/abcd", "skills/manifests/x.json", "skills/staging/", "skills/stagingx/u1/p0", "../skills/staging"]) {
+      await assert.rejects(() => store.signedPutUrl(key, put), /only made for a key under skills\/staging\//, key);
+    }
+    for (const key of ["drive/report.pdf", "skills/staging/u1/p0", "skills/manifests/x.json", "claude/files/x", "skills/blobs/"]) {
+      await assert.rejects(() => store.signedGetUrl(key, { expiresSec: 300 }), /only made for a key under skills\/blobs\//, key);
+    }
+    await assert.rejects(() => store.signedPutUrl("skills/staging/u1/p0", { ...put, size: -1 }), RangeError);
+    await assert.rejects(() => store.signedPutUrl("skills/staging/u1/p0", { ...put, size: 1.5 }), RangeError);
+    await assert.rejects(() => store.signedPutUrl("skills/staging/u1/p0", { ...put, expiresSec: 0 }), RangeError);
+    await assert.rejects(() => store.signedGetUrl("skills/blobs/ab/abcd", { expiresSec: 8 * 24 * 3600 }), RangeError, "longer than Cloud Storage allows");
+  });
+
   t("ensureBucketLayout is idempotent and its markers never show up in a listing", async ({ store }) => {
     const all = BUCKET_LAYOUT.map((l) => l.prefix);
     const first = await ensureBucketLayout(store);
@@ -196,6 +344,27 @@ test("objectKey: cleanObjectKey and cleanObjectPrefix", () => {
   assert.equal(cleanObjectPrefix("../../claude/sessions/abc"), "claude/sessions/abc");
 });
 
+test("objectKey: a byte range, a signed URL's lifetime, and the only keys a URL may be signed for", () => {
+  assert.deepEqual(cleanByteRange(0, 0), { start: 0, end: 0 });
+  assert.deepEqual(cleanByteRange(5, 2 ** 40), { start: 5, end: 2 ** 40 });
+  for (const [a, b] of [[1, 0], [-1, 0], [0, 1.5], [Number.NaN, 1], [0, Number.POSITIVE_INFINITY], [0, 2 ** 60]]) assert.throws(() => cleanByteRange(a, b), RangeError);
+  assert.equal(cleanExpiry(1), 1);
+  assert.equal(cleanExpiry(604_800), 604_800);
+  for (const bad of [0, -5, 1.5, 604_801, Number.NaN]) assert.throws(() => cleanExpiry(bad), RangeError);
+  assert.equal(SIGNED_PUT_PREFIX, "skills/staging/");
+  assert.equal(SIGNED_GET_PREFIX, "skills/blobs/");
+  assert.equal(assertSignable("put", "/skills/staging/u1/p0"), "skills/staging/u1/p0", "the CLEANED key is what gets signed");
+  // ".." segments are dropped by cleanObjectKey, so a key cannot climb out of the staging area…
+  assert.equal(assertSignable("put", "skills/staging/../../drive/x"), "skills/staging/drive/x");
+  // …and a key is judged by its cleaned form, which is also the only form that is ever signed.
+  assert.equal(assertSignable("put", "skills/../staging/u1"), "skills/staging/u1");
+  assert.throws(() => assertSignable("put", "skills/staging/.."), /only made for a key under/);
+  assert.throws(() => assertSignable("put", "skills/blobs/ab/cd"), /signed upload URL/);
+  assert.throws(() => assertSignable("get", "skills/staging/u1/p0"), /signed download URL/);
+  assert.throws(() => assertSignable("get", "skills/blobs"), /only made for a key under/);
+  assert.throws(() => assertSignable("get", ""), /empty object key/);
+});
+
 test("bucketLayout: every prefix is a clean, unique folder path", () => {
   const prefixes = BUCKET_LAYOUT.map((l) => l.prefix);
   assert.equal(new Set(prefixes).size, prefixes.length);
@@ -204,7 +373,7 @@ test("bucketLayout: every prefix is a clean, unique folder path", () => {
     assert.equal(cleanObjectPrefix(prefix), prefix);
     assert.ok(holds.length > 10, `${prefix} says what it holds`);
   }
-  for (const needed of ["rich/", "assets/", "drive/", "claude/sessions/", "claude/files/", "prompt-templates/", "feature-docs/"]) assert.ok(prefixes.includes(needed), needed);
+  for (const needed of ["rich/", "assets/", "drive/", "claude/sessions/", "claude/files/", "prompt-templates/", "feature-docs/", "skills/blobs/", "skills/manifests/", "skills/staging/"]) assert.ok(prefixes.includes(needed), needed);
 });
 
 test("gcs: a missing bucket name is a clear configuration error", () => {

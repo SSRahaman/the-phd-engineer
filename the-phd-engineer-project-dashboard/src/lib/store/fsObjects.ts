@@ -1,10 +1,17 @@
 import "server-only";
-import type { Dirent } from "node:fs";
-import { open, readFile, writeFile, unlink, mkdir, readdir, stat } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { createReadStream, createWriteStream, type Dirent } from "node:fs";
+import { copyFile, open, readFile, rename, writeFile, unlink, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { byteCounter } from "./byteCounter";
 import { compareStrings } from "./docs";
-import { cleanObjectKey, cleanObjectPrefix } from "./objectKey";
-import type { ObjectListing, ObjectStore } from "./types";
+import { assertSignable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix } from "./objectKey";
+import type { ByteRange, ObjectListing, ObjectStat, ObjectStore, SignedPut } from "./types";
+
+const errCode = (err: unknown): string | null =>
+  typeof err === "object" && err !== null && typeof (err as { code?: unknown }).code === "string" ? (err as { code: string }).code : null;
 
 /**
  * Local-filesystem object store — the portable default (the Cloud Storage adapter in
@@ -93,5 +100,120 @@ export class FsObjectStore implements ObjectStore {
     };
     await walk(root, dirPart);
     return out;
+  }
+
+  /**
+   * >>> WHY a temp file and a rename, in everything below that writes: a reader must never see half
+   * an object. The bytes go to `<file>.<random>.part` next to the target and are renamed over it
+   * only when complete (a rename within one folder is atomic). A failed write removes its temp file.
+   */
+  private tempFor(target: string): string {
+    return `${target}.${randomBytes(6).toString("hex")}.part`;
+  }
+
+  async stat(key: string): Promise<ObjectStat | null> {
+    let p: string;
+    try { p = this.resolve(key); } catch { return null; }
+    const st = await stat(p).catch(() => null);
+    return st?.isFile() ? { size: st.size, updatedAt: st.mtime.toISOString() } : null;   // a folder is not an object
+  }
+
+  async getRange(key: string, start: number, end: number): Promise<Buffer | null> {
+    const r = cleanByteRange(start, end);
+    let fh;
+    try { fh = await open(this.resolve(key), "r"); } catch { return null; }
+    try {
+      const st = await fh.stat();
+      if (!st.isFile()) return null;
+      const want = Math.max(0, Math.min(r.end, st.size - 1) - r.start + 1);
+      const buf = Buffer.alloc(want);
+      let got = 0;
+      while (got < want) {
+        const { bytesRead } = await fh.read(buf, got, want - got, r.start + got);
+        if (!bytesRead) break;
+        got += bytesRead;
+      }
+      return buf.subarray(0, got);
+    } finally {
+      await fh.close();
+    }
+  }
+
+  async openRead(key: string, range?: ByteRange): Promise<Readable | null> {
+    const r = range ? cleanByteRange(range.start, range.end) : null;
+    const st = await this.stat(key);
+    if (!st) return null;
+    if (st.size === 0 || (r && r.start >= st.size)) return Readable.from([]);
+    return createReadStream(this.resolve(key), r ? { start: r.start, end: Math.min(r.end, st.size - 1) } : {});
+  }
+
+  async putStream(key: string, body: Readable): Promise<{ size: number }> {
+    const p = this.resolve(key);
+    await mkdir(path.dirname(p), { recursive: true });
+    const tmp = this.tempFor(p);
+    const count = byteCounter();
+    try {
+      await pipeline(body, count.stream, createWriteStream(tmp, { flags: "wx" }));
+      await rename(tmp, p);
+    } catch (err) {
+      await unlink(tmp).catch(() => {});
+      throw err;   // the stream's own error, unchanged — see the RULE on `putStream` in types.ts
+    }
+    return { size: count.size() };
+  }
+
+  async copy(from: string, to: string): Promise<void> {
+    const src = this.resolve(from);
+    const dst = this.resolve(to);
+    if (!(await this.stat(from))) throw new Error(`object ${JSON.stringify(from)} does not exist`);
+    await mkdir(path.dirname(dst), { recursive: true });
+    const tmp = this.tempFor(dst);
+    try {
+      await copyFile(src, tmp);
+      await rename(tmp, dst);
+    } catch (err) {
+      await unlink(tmp).catch(() => {});
+      if (errCode(err) === "ENOENT") throw new Error(`object ${JSON.stringify(from)} does not exist`);
+      throw err;
+    }
+  }
+
+  async compose(parts: string[], to: string): Promise<void> {
+    if (!parts.length) throw new Error("compose needs at least one part");
+    const srcs = parts.map((k) => this.resolve(k));
+    const dst = this.resolve(to);
+    for (const [i, k] of parts.entries()) {
+      // checked before anything is written, so a missing part leaves `to` and every part untouched
+      if (!(await stat(srcs[i]).catch(() => null))?.isFile()) throw new Error(`part ${JSON.stringify(k)} of ${JSON.stringify(to)} does not exist`);
+    }
+    await mkdir(path.dirname(dst), { recursive: true });
+    const tmp = this.tempFor(dst);
+    try {
+      for (const [i, src] of srcs.entries()) {
+        await pipeline(createReadStream(src), createWriteStream(tmp, { flags: i ? "a" : "wx" }));
+      }
+      await rename(tmp, dst);
+    } catch (err) {
+      await unlink(tmp).catch(() => {});
+      throw err;
+    }
+    for (const src of srcs) if (src !== dst) await unlink(src).catch(() => {});
+  }
+
+  /*
+    >>> WHY both resolve null: there is nothing to sign with on a laptop — the app itself is the
+    only way to the files. The caller sends and serves the bytes through the app. The key and the
+    numbers are still checked, so a caller's mistake fails here exactly as it would in the cloud.
+  */
+  async signedPutUrl(key: string, o: { size: number; contentType: string; expiresSec: number }): Promise<SignedPut | null> {
+    assertSignable("put", key);
+    cleanExpiry(o.expiresSec);
+    if (!Number.isSafeInteger(o.size) || o.size < 0) throw new RangeError("a signed upload names its exact size in bytes");
+    return null;
+  }
+  async signedGetUrl(key: string, o: { expiresSec: number; filename?: string }): Promise<string | null> {
+    assertSignable("get", key);
+    cleanExpiry(o.expiresSec);
+    return null;
   }
 }

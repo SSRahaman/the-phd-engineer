@@ -38,3 +38,42 @@ export function cleanObjectPrefix(prefix: string): string {
   const cleaned = cleanSegments(prefix).join("/");
   return cleaned && /[\\/]$/.test(prefix.replace(/\0/g, "")) ? `${cleaned}/` : cleaned;
 }
+
+/**
+ * The only key prefixes a signed URL may ever be made for.
+ *
+ * >>> WHY the adapters check this themselves: a signed URL lets a CLIENT talk to the bucket with
+ * no further check by this app. A signed PUT that could name any key could overwrite a Drive file
+ * or a published skill; a signed GET that could name any key would hand out any stored byte. So
+ * the prefix is fixed here, below every caller: an upload can only land in the staging area
+ * (where every file is re-hashed before it counts), and a download can only be a content-addressed
+ * skill blob.
+ */
+export const SIGNED_PUT_PREFIX = "skills/staging/";
+export const SIGNED_GET_PREFIX = "skills/blobs/";
+
+/** The cleaned key, when a signed URL of this kind may be made for it. Throws otherwise. */
+export function assertSignable(kind: "put" | "get", key: string): string {
+  const cleaned = cleanObjectKey(key);
+  const prefix = kind === "put" ? SIGNED_PUT_PREFIX : SIGNED_GET_PREFIX;
+  if (!cleaned.startsWith(prefix) || cleaned.length === prefix.length) {
+    throw new Error(`a signed ${kind === "put" ? "upload" : "download"} URL is only made for a key under ${prefix}`);
+  }
+  return cleaned;
+}
+
+/** A byte range `start..end`, both inclusive, as whole non-negative numbers. Throws on anything else. */
+export function cleanByteRange(start: number, end: number): { start: number; end: number } {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) {
+    throw new RangeError("a byte range is start..end, whole numbers, with 0 <= start <= end");
+  }
+  return { start, end };
+}
+
+/** How long a signed URL may live, in whole seconds (Cloud Storage's V4 limit is seven days). Throws outside 1..604800. */
+export function cleanExpiry(expiresSec: number): number {
+  if (!Number.isSafeInteger(expiresSec) || expiresSec < 1 || expiresSec > 604_800) {
+    throw new RangeError("a signed URL lives between 1 second and 7 days");
+  }
+  return expiresSec;
+}

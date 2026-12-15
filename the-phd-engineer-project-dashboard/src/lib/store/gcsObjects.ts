@@ -1,9 +1,12 @@
 import "server-only";
 import { Storage, type Bucket, type GetFilesOptions, type GetFilesResponse } from "@google-cloud/storage";
 import { PassThroughClient } from "google-auth-library";
+import { PassThrough, Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { loadConfig } from "../config";
-import { cleanObjectKey, cleanObjectPrefix } from "./objectKey";
-import type { ObjectListing, ObjectStore } from "./types";
+import { byteCounter } from "./byteCounter";
+import { assertSignable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix } from "./objectKey";
+import type { ByteRange, ObjectListing, ObjectStat, ObjectStore, SignedPut } from "./types";
 
 /**
  * Cloud Storage object store — the hosted counterpart of fsObjects.ts.
@@ -33,6 +36,16 @@ export const MAX_OBJECT_BYTES = 32 * 1024 * 1024;
 /** How long a "the bucket exists" answer is trusted before a 404 is double-checked again. */
 const BUCKET_SEEN_TTL_MS = 5 * 60_000;
 const PAGE_SIZE = 1000;
+/** Cloud Storage joins at most this many objects in one compose call. */
+const COMPOSE_MAX_SOURCES = 32;
+/** After a failed signing, how long both `signed*` methods answer null without trying again. */
+const SIGN_OFF_MS = 10 * 60_000;
+
+/** A file name that is safe inside a Content-Disposition header: plain ASCII, no quotes, no path. */
+function downloadName(name: string | undefined): string {
+  const cleaned = (name ?? "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._]+/, "").slice(0, 100);
+  return cleaned || "download";
+}
 
 export interface GcsObjectStoreOptions {
   bucket: string;
@@ -55,6 +68,9 @@ export class GcsObjectStore implements ObjectStore {
   /** "" or "<prefix>/" — prepended to every object name. */
   private readonly root: string;
   private bucketSeenAt = 0;
+  /** True when STORAGE_EMULATOR_HOST is set: there is no key to sign with, so nothing is signed. */
+  private readonly emulator: boolean;
+  private signOffUntil = 0;
 
   constructor(opts: GcsObjectStoreOptions) {
     if (!opts.bucket) throw new Error("PHD_GCS_BUCKET is not set");
@@ -70,6 +86,7 @@ export class GcsObjectStore implements ObjectStore {
       variable is set, so a real bucket can never be reached unauthenticated by accident.
     */
     const emulator = Boolean(process.env.STORAGE_EMULATOR_HOST);
+    this.emulator = emulator;
     this.bucket = new Storage({
       ...(opts.projectId ? { projectId: opts.projectId } : emulator ? { projectId: "demo-local" } : {}),
       ...(emulator ? { authClient: new PassThroughClient() } : {}),
@@ -197,6 +214,184 @@ export class GcsObjectStore implements ObjectStore {
     }
     this.bucketSeenAt = Date.now();
     return out;
+  }
+
+  async stat(key: string): Promise<ObjectStat | null> {
+    let name: string;
+    try { name = this.name(key); } catch { return null; }
+    try {
+      const [meta] = await this.bucket.file(name).getMetadata();
+      this.bucketSeenAt = Date.now();
+      return { size: Number(meta.size ?? 0), updatedAt: new Date(meta.updated ?? 0).toISOString() };
+    } catch (err) {
+      if (httpStatus(err) !== 404) throw this.explain(`look up ${JSON.stringify(key)}`, err);
+    }
+    await this.assertBucketExists(`look up ${JSON.stringify(key)}`);
+    return null;
+  }
+
+  async getRange(key: string, start: number, end: number): Promise<Buffer | null> {
+    const r = cleanByteRange(start, end);
+    let name: string;
+    try { name = this.name(key); } catch { return null; }
+    try {
+      // >>> `decompress: false`: the bytes exactly as stored. Skill files are stored as they are and
+      // checked against a SHA-256, so the SDK must never unpack one on the way out.
+      const [bytes] = await this.bucket.file(name).download({ start: r.start, end: r.end, decompress: false });
+      this.bucketSeenAt = Date.now();
+      return bytes.subarray(0, r.end - r.start + 1);
+    } catch (err) {
+      // 416: the object ends before `start` (or is empty) — no bytes, which is not "no object".
+      if (httpStatus(err) === 416) return Buffer.alloc(0);
+      if (httpStatus(err) !== 404) throw this.explain(`read ${JSON.stringify(key)}`, err);
+    }
+    await this.assertBucketExists(`read ${JSON.stringify(key)}`);
+    return null;
+  }
+
+  async openRead(key: string, range?: ByteRange): Promise<Readable | null> {
+    const r = range ? cleanByteRange(range.start, range.end) : null;
+    // >>> WHY a lookup first: a stream reports "no such object" only once someone reads it, by which
+    // time a route has already sent its 200. Asking first lets the caller answer 404 properly.
+    const st = await this.stat(key);
+    if (!st) return null;
+    if (st.size === 0 || (r && r.start >= st.size)) return Readable.from([]);
+    const src = this.bucket.file(this.name(key)).createReadStream({
+      decompress: false,
+      ...(r ? { start: r.start, end: Math.min(r.end, st.size - 1) } : {}),
+    });
+    // >>> WHY the pass-through: an SDK stream error carries the request it failed on. Callers get
+    // the same plain, fix-it Error every other method throws, and closing early stops the download.
+    const out = new PassThrough();
+    src.on("error", (err) => out.destroy(this.explain(`read ${JSON.stringify(key)}`, err)));
+    out.on("close", () => src.destroy());
+    src.pipe(out);
+    return out;
+  }
+
+  async putStream(key: string, body: Readable, contentType?: string): Promise<{ size: number }> {
+    const name = this.name(key);
+    const count = byteCounter();
+    let sourceError: unknown = null;
+    body.once("error", (err) => { sourceError ??= err; });
+    try {
+      /*
+        >>> `resumable: true`: the size is unknown and may be hundreds of megabytes, so the upload
+        must survive a dropped connection. Cloud Storage creates the object only when a resumable
+        upload is finalised — a stream that fails part-way leaves nothing under the key.
+      */
+      await pipeline(body, count.stream, this.bucket.file(name).createWriteStream({ resumable: true, contentType: contentType || "application/octet-stream" }));
+    } catch (err) {
+      if (sourceError) throw sourceError;   // the caller's own error, unchanged — see the RULE in types.ts
+      throw this.explain(`write ${JSON.stringify(key)}`, err);
+    }
+    this.bucketSeenAt = Date.now();
+    return { size: count.size() };
+  }
+
+  async copy(from: string, to: string): Promise<void> {
+    const src = this.name(from);
+    const dst = this.name(to);
+    try {
+      await this.bucket.file(src).copy(this.bucket.file(dst));
+      this.bucketSeenAt = Date.now();
+      return;
+    } catch (err) {
+      if (httpStatus(err) !== 404) throw this.explain(`copy ${JSON.stringify(from)}`, err);
+    }
+    await this.assertBucketExists(`copy ${JSON.stringify(from)}`);
+    throw new Error(`object ${JSON.stringify(from)} does not exist`);
+  }
+
+  /**
+   * >>> WHY rounds: one compose call joins at most 32 objects. The first call joins the first 32
+   * parts into `to`; each later call joins `to` itself plus the next 31 (Cloud Storage allows the
+   * destination to be one of its own sources — that is how an object is appended to).
+   * >>> RULE: if a round fails after `to` was written, `to` is deleted — it must never be left
+   * holding the first half of a file under the name of the whole one.
+   */
+  async compose(parts: string[], to: string, contentType?: string): Promise<void> {
+    if (!parts.length) throw new Error("compose needs at least one part");
+    const names = parts.map((k) => this.name(k));
+    const dst = this.name(to);
+    const target = this.bucket.file(dst);
+    // The SDK sends `metadata.contentType` of the destination as the joined object's type.
+    target.metadata = { ...target.metadata, contentType: contentType || "application/octet-stream" };
+    let written = false;
+    try {
+      for (let at = 0; at < names.length; ) {
+        const take = written ? COMPOSE_MAX_SOURCES - 1 : COMPOSE_MAX_SOURCES;
+        const round = names.slice(at, at + take);
+        await this.bucket.combine(written ? [dst, ...round] : round, target);
+        written = true;
+        at += round.length;
+      }
+    } catch (err) {
+      if (written) await target.delete().catch(() => {});
+      if (httpStatus(err) !== 404) throw this.explain(`join the parts of ${JSON.stringify(to)}`, err);
+      await this.assertBucketExists(`join the parts of ${JSON.stringify(to)}`);
+      throw new Error(`a part of ${JSON.stringify(to)} does not exist`);
+    }
+    this.bucketSeenAt = Date.now();
+    for (const [i, k] of parts.entries()) if (names[i] !== dst) await this.delete(k);
+  }
+
+  /*
+    ── signed URLs ──
+    >>> WHY they exist: Cloud Run accepts at most 32 MiB in one request, and every byte that goes
+    through the app is paid for twice (memory in, egress out). A signed URL lets the browser or
+    the CLI talk to the bucket directly for the large part of an upload or download.
+
+    >>> WHY null instead of an error: signing needs the service account to be allowed to sign as
+    itself (roles/iam.serviceAccountTokenCreator on itself — the deploy script grants it). When
+    it is not, or on the emulator, the answer is null and the caller sends the bytes through the
+    app instead: slower, but it works. The failure is remembered for ten minutes so a bucket
+    that cannot sign costs one failed call, not one per file.
+
+    >>> RESTRICTION: `assertSignable` (objectKey.ts) fixes the only two prefixes a URL can be made
+    for; an upload URL also fixes the exact size and the content type, so it cannot be used to
+    store something else, or more of it.
+  */
+  async signedPutUrl(key: string, o: { size: number; contentType: string; expiresSec: number }): Promise<SignedPut | null> {
+    const cleaned = assertSignable("put", key);
+    const expiresSec = cleanExpiry(o.expiresSec);
+    if (!Number.isSafeInteger(o.size) || o.size < 0) throw new RangeError("a signed upload names its exact size in bytes");
+    if (this.emulator || Date.now() < this.signOffUntil) return null;
+    const range = `${o.size},${o.size}`;
+    try {
+      const [url] = await this.bucket.file(this.root + cleaned).getSignedUrl({
+        version: "v4",
+        action: "write",
+        expires: Date.now() + expiresSec * 1000,
+        contentType: o.contentType,
+        extensionHeaders: { "x-goog-content-length-range": range },
+      });
+      return { url, headers: { "content-type": o.contentType, "x-goog-content-length-range": range } };
+    } catch {
+      this.signOffUntil = Date.now() + SIGN_OFF_MS;
+      return null;
+    }
+  }
+
+  async signedGetUrl(key: string, o: { expiresSec: number; filename?: string }): Promise<string | null> {
+    const cleaned = assertSignable("get", key);
+    const expiresSec = cleanExpiry(o.expiresSec);
+    if (this.emulator || Date.now() < this.signOffUntil) return null;
+    try {
+      // >>> forced download, generic type: a stored file is never rendered by a browser from the
+      // bucket's own origin, whatever its bytes look like.
+      const [url] = await this.bucket.file(this.root + cleaned).getSignedUrl({
+        version: "v4",
+        action: "read",
+        expires: Date.now() + expiresSec * 1000,
+        responseDisposition: `attachment; filename="${downloadName(o.filename)}"`,
+        responseType: "application/octet-stream",
+      });
+      return url;
+    } catch {
+      this.signOffUntil = Date.now() + SIGN_OFF_MS;
+      return null;
+    }
   }
 }
 

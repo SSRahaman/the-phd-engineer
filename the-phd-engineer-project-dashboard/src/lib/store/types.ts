@@ -8,6 +8,7 @@
  * query. (See ARCHITECTURE.md ADR-001 and ADR-007.)
  */
 
+import type { Readable } from "node:stream";
 import type { NoteDoc } from "@/lib/noteDoc";
 
 // ─────────────────────────── domain entities ───────────────────────────
@@ -768,7 +769,60 @@ export interface ObjectStore {
    * never on a request's hot path.
    */
   list(prefix: string, limit?: number): Promise<ObjectListing[]>;
+
+  /*
+    ── objects that are never held whole ──
+    >>> WHY these exist: `put` and `get` hold an object in memory (32 MB at most). The skills
+    library stores files of up to 512 MB, so it needs to look at an object without its bytes,
+    read a slice of it, stream it in and out, and join parts the client sent one at a time.
+    Both adapters behave the same; test/objects.test.ts runs one set of assertions on each.
+  */
+  /** Size and last change, without the bytes. null when the object does not exist. */
+  stat(key: string): Promise<ObjectStat | null>;
+  /**
+   * Bytes `start..end`, both inclusive; fewer when the object ends sooner, none when it ends
+   * before `start`. null when the object does not exist. Throws on a range that is not one.
+   */
+  getRange(key: string, start: number, end: number): Promise<Buffer | null>;
+  /** The object as a stream, optionally one byte range of it (clipped like `getRange`). null when it does not exist. */
+  openRead(key: string, range?: ByteRange): Promise<Readable | null>;
+  /**
+   * Store a stream as ONE object of any size, and resolve the number of bytes written.
+   * >>> RULE: the object appears whole or not at all. When the stream fails, nothing is stored
+   * under `key` and the stream's own error is what rejects — a caller that aborts a stream
+   * because it is too large or its hash is wrong gets its own error back.
+   */
+  putStream(key: string, body: Readable, contentType?: string): Promise<{ size: number }>;
+  /** Server-side copy; `to` is replaced. Throws when `from` does not exist. */
+  copy(from: string, to: string): Promise<void>;
+  /**
+   * Join `parts`, in order, into `to`, then delete the parts. Throws when a part does not exist;
+   * `to` then never holds half a join (a new `to` does not appear) and the parts that exist are kept.
+   */
+  compose(parts: string[], to: string, contentType?: string): Promise<void>;
+  /**
+   * A URL the CLIENT may PUT exactly `size` bytes of `contentType` to, with the headers it must
+   * send, or null when this backend cannot sign (the filesystem; an emulator; a service account
+   * that may not sign). The caller then sends the bytes through the app instead.
+   * >>> RESTRICTION: only for a key under `SIGNED_PUT_PREFIX` (objectKey.ts); anything else throws.
+   */
+  signedPutUrl(key: string, o: { size: number; contentType: string; expiresSec: number }): Promise<SignedPut | null>;
+  /**
+   * A URL the CLIENT may GET the object from, served as a download, or null when this backend
+   * cannot sign. >>> RESTRICTION: only for a key under `SIGNED_GET_PREFIX`; anything else throws.
+   */
+  signedGetUrl(key: string, o: { expiresSec: number; filename?: string }): Promise<string | null>;
 }
+
+export interface ObjectStat {
+  size: number;
+  /** ISO-8601 */
+  updatedAt: string;
+}
+/** Bytes `start..end`, both inclusive. */
+export interface ByteRange { start: number; end: number }
+/** A signed upload: the URL and the exact headers the client must send with its PUT. */
+export interface SignedPut { url: string; headers: Record<string, string> }
 
 export interface ObjectListing {
   key: string;

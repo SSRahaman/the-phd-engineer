@@ -119,5 +119,13 @@ export function getObjectStore(): ObjectStore {
     getHead: async (key, maxBytes) => (await real()).getHead(key, maxBytes),
     delete: async (key) => (await real()).delete(key),
     list: async (prefix, limit) => (await real()).list(prefix, limit),
+    stat: async (key) => (await real()).stat(key),
+    getRange: async (key, start, end) => (await real()).getRange(key, start, end),
+    openRead: async (key, range) => (await real()).openRead(key, range),
+    putStream: async (key, body, contentType) => (await real()).putStream(key, body, contentType),
+    copy: async (from, to) => (await real()).copy(from, to),
+    compose: async (parts, to, contentType) => (await real()).compose(parts, to, contentType),
+    signedPutUrl: async (key, o) => (await real()).signedPutUrl(key, o),
+    signedGetUrl: async (key, o) => (await real()).signedGetUrl(key, o),
   };
 }
