@@ -549,6 +549,14 @@ above leaves open:
   service the rule names the staging folder under it, and when the prefix cannot be read (it
   comes from a secret) no rule is added, since a rule for the bucket's root would clear a
   folder of whoever shares the bucket.
+- **The owner can see it.** When the app cannot sign, nothing fails, so nothing would ever say
+  so. `signingCheck` in `src/lib/cloudStatus.ts` asks the store for one upload address (one
+  byte, under `skills/staging/selfcheck/`, good for a minute), throws it away, and adds a
+  **Big files** line to Settings → Cloud and to `deploy.sh status`: fine, or a warning with the
+  fix. It is a warning and never a failure, so it cannot stop a deploy's self-check; the
+  address is never returned or logged; nothing is written to the bucket; and it is not asked
+  at all for files on disk or on an emulator, where no address can be signed. It says nothing
+  about CORS, which the service cannot observe.
 
 Not run against Google Cloud: the flags, the two file formats and the role are from Google's
 documentation; the tests run against a stand-in `gcloud` that refuses a file of the wrong shape.

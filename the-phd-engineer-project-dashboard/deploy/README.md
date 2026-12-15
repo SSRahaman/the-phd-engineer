@@ -217,6 +217,10 @@ an address for one file, of one exact size, good for half an hour, and the brows
   rule names the folder under that prefix. Google applies a new rule within about a day.
 - **The settings are read back.** The script says "set" only after reading the bucket again and
   finding the setting in it.
+- **You can see whether the app can sign.** Settings → Cloud, and `./deploy/deploy.sh status`,
+  show a **Big files** line (see "Checking a deployment"). It covers the first two rows of the
+  table. It cannot see the bucket's CORS entry: only a browser's own upload shows that one, and
+  when a browser is refused the dashboard sends the file through the app instead.
 
 To set only these two bucket settings — after mapping a domain, or after a warning — and to see
 what the bucket holds:
@@ -237,7 +241,10 @@ it lets nobody send anything.
 
 or, signed in as the owner, **Settings → Cloud**. Both run the same check
 (`src/lib/cloudStatus.ts`): it writes and reads a document, writes and reads a file, runs each
-query that needs an index, and lists the bucket's folders.
+query that needs an index, and lists the bucket's folders. On Cloud Storage it also asks the app
+to sign one upload address, which it throws away, and shows the answer as **Big files**: fine
+when the app can sign, and a warning with the fix when it cannot. That line is never a failure,
+because without signing big skill files pass through the app in parts and everything works.
 
 The setup code is only needed until the first person has used it. To read it again before then:
 

@@ -19,7 +19,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `live.ts` · `useLive.ts` (client) | the live change feed: "something changed, re-read it", across instances and devices |
 | `secret.ts` | AES-256-GCM for secrets that must be recovered (stored git credentials); the key is `PHD_SECRET` |
 | `sanitize.ts` | allowlist HTML sanitizer for rich text; SVG scrubber for uploads |
-| `cloudStatus.ts` | "is this deployment wired up?" — answered by doing each thing; can repair |
+| `cloudStatus.ts` | "is this deployment wired up?" — answered by doing each thing; can repair. `signingCheck`: can the app sign an upload address for a big skill file — a warning, never a failure |
 
 ## Claude and devices
 

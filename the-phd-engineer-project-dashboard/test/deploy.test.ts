@@ -47,7 +47,7 @@ const { firestoreIndexes, describeIndex } = await import("../src/lib/store/fires
 const { TTL_COLLECTIONS, FLAT_COLLECTIONS } = await import("../src/lib/store/collections");
 const { BUCKET_LAYOUT } = await import("../src/lib/store/bucketLayout");
 const { resetStores } = await import("../src/lib/store");
-const { cloudStatus } = await import("../src/lib/cloudStatus");
+const { cloudStatus, signingCheck } = await import("../src/lib/cloudStatus");
 const { POST: cronSetup } = await import("../src/app/api/cron/setup/route");
 
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
@@ -161,4 +161,45 @@ test("the deploy's last call is closed without the scheduler secret, and answers
     assert.ok(body.checks.length >= 2);
     assert.doesNotMatch(JSON.stringify(body), /cron-secret-for-test/);
   } finally { delete process.env.PHD_CRON_SECRET; }
+});
+
+// ── big skill files: can the app sign an upload address? ────────────────────────────────────
+// >>> WHY: when the app cannot sign, nothing fails — uploads quietly take the slow way through the
+// app. This line in Settings → Cloud is the only place an owner learns it.
+test("the status says whether big files can go straight to the bucket, and never hands out the signed address", async () => {
+  type Asked = { key: string; size: number; contentType: string; expiresSec: number };
+  const asked: Asked[] = [];
+  const SECRET_PART = ["X-Goog-", "Signature=", "0123abcd"].join("");
+  const store = (backend: string, answer: () => Promise<{ url: string; headers: Record<string, string> } | null>) => ({
+    backend,
+    signedPutUrl: async (key: string, o: { size: number; contentType: string; expiresSec: number }) => { asked.push({ key, ...o }); return answer(); },
+  });
+  const signs = store("gcs", async () => ({ url: `https://storage.googleapis.com/b/skills/staging/selfcheck/probe?${SECRET_PART}`, headers: { "content-type": "application/octet-stream" } }));
+
+  const ok = await signingCheck(signs, false);
+  assert.equal(ok?.id, "signing");
+  assert.equal(ok?.state, "ok");
+  assert.match(ok!.detail, /goes straight to the bucket/);
+  assert.equal(ok!.fix, undefined);
+  assert.ok(!JSON.stringify(ok).includes("Signature") && !JSON.stringify(ok).includes("storage.googleapis.com"), "the signed address is in the answer");
+  // What was signed: one byte, for a minute, in the folder uploads are staged in — and nothing was written.
+  assert.deepEqual(asked, [{ key: "skills/staging/selfcheck/probe", size: 1, contentType: "application/octet-stream", expiresSec: 60 }]);
+
+  // Cannot sign: a warning with the way to fix it, never a failure (the app works without it).
+  const cannot = await signingCheck(store("gcs", async () => null), false);
+  assert.equal(cannot?.state, "warn");
+  assert.match(cannot!.detail, /cannot sign an upload address, so big skill files pass through the app in parts\. Everything works/);
+  assert.match(cannot!.fix ?? "", /deploy\.sh again .* IAM Credentials API .* sign as itself/);
+  const threw = await signingCheck(store("gcs", async () => { throw new Error("signBlob denied\nsecond line"); }), false);
+  assert.equal(threw?.state, "warn");
+  assert.match(threw!.detail, /cannot sign an upload address \(signBlob denied\), so/);
+
+  // Where the question does not arise, there is no line at all: files on disk, and an emulator.
+  asked.length = 0;
+  assert.equal(await signingCheck(store("fs", async () => null), false), null);
+  assert.equal(await signingCheck(signs, true), null);
+  assert.deepEqual(asked, [], "nothing is signed where there is nothing to sign with");
+  const local = await cloudStatus();
+  assert.equal(local.checks.find((c) => c.id === "signing"), undefined);
+  assert.equal(local.ok, true);
 });

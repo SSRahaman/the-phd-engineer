@@ -4,6 +4,8 @@ import { authRequired, isHosted, publicOrigin } from "./runtime";
 import { getDocStore, getObjectStore, getStore } from "./store";
 import { SETTINGS } from "./store/collections";
 import { BUCKET_LAYOUT, ensureBucketLayout } from "./store/bucketLayout";
+import { SIGNED_PUT_PREFIX } from "./store/objectKey";
+import type { ObjectStore } from "./store/types";
 import { describeIndex, firestoreIndexes } from "./store/firestore/indexes";
 import { collectionPrefix } from "./store/firestore/client";
 import { clearMissingRowIndexes, missingRowIndexes } from "./store/firestore/rows";
@@ -60,6 +62,40 @@ const timed = async <T>(fn: () => Promise<T>): Promise<{ ms: number; value?: T; 
 };
 
 const REDEPLOY = "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing.";
+
+/**
+ * Can a big skill file go straight to the bucket? Answered by signing one address, the way an
+ * upload does. Null where the question does not arise: files kept on disk, or an emulator (which
+ * never signs).
+ *
+ * >>> WHY a check of its own: signing needs two things outside the app (the IAM Credentials API,
+ * and the service account's right to sign as itself — deploy/deploy.sh sets up both), and when
+ * either is missing nothing fails: uploads quietly pass through the app in parts. Without this
+ * line an owner would never learn that big uploads are on the slow path.
+ * >>> RULE: a warning, never a failure. The app works without signing, so a deploy must not stop
+ * for it, and `ok` stays true.
+ * >>> RESTRICTION: the signed address is thrown away here and never put in the answer — it would
+ * let whoever reads the status send one byte to the staging folder for a minute. Nothing is
+ * written to the bucket: an address is made, not used.
+ * What this cannot see is the bucket's own rule that lets a browser send to it (CORS): the
+ * service is deliberately not allowed to read bucket settings. The deploy script sets that rule
+ * and reads it back.
+ */
+export async function signingCheck(
+  objects: Pick<ObjectStore, "backend" | "signedPutUrl">,
+  emulator = Boolean(process.env.STORAGE_EMULATOR_HOST),
+): Promise<CloudCheck | null> {
+  if (objects.backend !== "gcs" || emulator) return null;
+  const signed = await timed(async () =>
+    (await objects.signedPutUrl(`${SIGNED_PUT_PREFIX}selfcheck/probe`, { size: 1, contentType: "application/octet-stream", expiresSec: 60 })) !== null);
+  return signed.value
+    ? { id: "signing", label: "Big files", state: "ok", detail: "The app can sign an upload address, so a big skill file goes straight to the bucket instead of through the app." }
+    : {
+        id: "signing", label: "Big files", state: "warn",
+        detail: `The app cannot sign an upload address${signed.error ? ` (${signed.error})` : ""}, so big skill files pass through the app in parts. Everything works; large uploads are slower.`,
+        fix: `${REDEPLOY} It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.`,
+      };
+}
 
 export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}): Promise<CloudStatus> {
   const cfg = loadConfig();
@@ -151,6 +187,10 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     } else {
       add({ id: "folders", label: "Bucket folders", state: "warn", detail: `Could not check the folders: ${layout.error}` });
     }
+  }
+  if (!obj.error) {
+    const signing = await signingCheck(objects);
+    if (signing) add(signing);
   }
 
   /* ── configuration that only matters once other people can reach the app ──────────── */
