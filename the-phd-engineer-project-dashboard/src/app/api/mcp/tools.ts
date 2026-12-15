@@ -207,36 +207,42 @@ export function buildTools(via: Via): McpTool[] {
   const read: Omit<McpTool, "scope">[] = [
     {
       name: "phd_health",
+      title: "Check the dashboard",
       description: "Check the dashboard is reachable and which storage it runs on.",
       inputSchema: schema(),
       run: () => call(health, "GET", "/api/health"),
     },
     {
       name: "phd_guide",
+      title: "Read the guide",
       description: "Read the dashboard's guide: how work is tracked here, the working loop, and what every tool is for. Read it when you are unsure how to operate.",
       inputSchema: schema(),
       run: () => call(guide, "GET", "/api/guide", { query: { format: "md" } }),
     },
     {
       name: "phd_list_projects",
+      title: "List projects",
       description: "List the projects (codebases) in this workspace, each with its id, ref, framework and repository.",
       inputSchema: schema(),
       run: () => call(listProjects, "GET", "/api/projects"),
     },
     {
       name: "phd_get_project",
+      title: "Get a project",
       description: "One project's details: description, repository, framework, philosophies, and what its devices last reported about the code (stack, size, libraries).",
       inputSchema: schema({ projectId: PROJECT }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(getProject, "GET", `/api/projects/${id}`, { params: { id } }); },
     },
     {
       name: "phd_project_context",
+      title: "Project context",
       description: "EVERYTHING going on in a project in one call. Call it first when you start or resume work, and again after your context was compacted. Returns the project, its SOP (read it before touching code), the standing prompt, recent log, memory, the board with its open cards, roadmap, and any feedback a person left for you.",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(projectContext, "GET", `/api/projects/${id}/context`, { params: { id }, query: { app: opt(a, "app") } }); },
     },
     {
       name: "phd_briefing",
+      title: "Standing brief",
       description: "The standing brief for a project as plain text: the SOP in full, what a person is waiting on, the cards in progress, and where the last session stopped. The same text Claude Code is given when a session starts. Call it any time you are unsure what the rules here are.",
       inputSchema: schema({ projectId: PROJECT, app: APP, sessionId: s.str("your Claude session id; with a connection that may write, feedback you have already been shown is not repeated") }, ["projectId"]),
       run: async (a) => {
@@ -247,6 +253,7 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_resolve_ref",
+      title: "Look up a reference",
       description: "Look up a ref like #proj7 or #card12 and get the thing it names (a card comes with its project, board and lane).",
       inputSchema: schema({ ref: s.str("the ref, with or without the #") }, ["ref"]),
       run: async (a) => {
@@ -257,12 +264,14 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_list_boards",
+      title: "List boards",
       description: "List the boards, each with how many cards sit in each lane. Pass a project to get only its board.",
       inputSchema: schema({ projectId: PROJECT }),
       run: async (a) => call(listBoards, "GET", "/api/boards", { query: { projectId: opt(a, "projectId") ? await pid(a) : undefined } }),
     },
     {
       name: "phd_get_board",
+      title: "Get a board",
       description: "A board with its lanes and every card on it. Lanes run To do, Working on it, Testing, UAT, Done. Each card has an id, a ref, a kind (task, bug or none), tags and priority. Pass a board id, or a project to get that project's board.",
       inputSchema: schema({ boardId: s.str("the board id (from phd_list_boards)"), projectId: PROJECT }),
       run: async (a) => {
@@ -277,24 +286,28 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_get_card",
+      title: "Get a card",
       description: "One card in full: title, description, kind, tags, priority, the lane it is in, and the brief for the project it belongs to.",
       inputSchema: schema({ card: CARD }, ["card"]),
       run: async (a) => { const id = await cid(a); return leanBrief(await call(getCard, "GET", `/api/cards/${id}`, { params: { id } })); },
     },
     {
       name: "phd_card_history",
+      title: "Card history",
       description: "A card's trail, newest first: every move between lanes with the note that explained it, and every piece of feedback a person left. READ THIS before reworking a card. It is how a rework request reaches you.",
       inputSchema: schema({ card: CARD }, ["card"]),
       run: async (a) => { const id = await cid(a); return call(cardHistory, "GET", `/api/cards/${id}/history`, { params: { id } }); },
     },
     {
       name: "phd_list_sop",
+      title: "Read the SOP",
       description: "The project's SOP: the numbered steps to follow before touching its code. Each step may name the directory and the skill it concerns.",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listSop, "GET", `/api/projects/${id}/sop`, { params: { id }, query: { app: opt(a, "app") } }); },
     },
     {
       name: "phd_work_prompt",
+      title: "Work prompt",
       description: "The project's standing prompt wrapped around one piece of work: what to do before starting, the ask itself, and what \"done\" means here. Pass `card` to fill in the ask from a card, or `requirement` for free text. Call it when you pick work up, so a terse card still carries the project's full standard.",
       inputSchema: schema({ projectId: PROJECT, card: CARD, requirement: s.str("the ask, when it is not on a card"), app: APP }, ["projectId"]),
       run: async (a) => {
@@ -304,66 +317,78 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_list_memory",
+      title: "Read project memory",
       description: "The project's memory: durable notes about things that are not obvious from the code. Set removed=true to list notes that were removed and can be brought back.",
       inputSchema: schema({ projectId: PROJECT, removed: s.bool("list removed notes instead"), app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listMemory, "GET", `/api/projects/${id}/memory`, { params: { id }, query: { trash: a.removed === true, app: opt(a, "app") } }); },
     },
     {
       name: "phd_list_log",
+      title: "Read the working log",
       description: "The project's working log, newest first: what was changed and why, by Claude and by people, each entry stamped with the session that wrote it.",
       inputSchema: schema({ projectId: PROJECT }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listLog, "GET", `/api/projects/${id}/log`, { params: { id } }); },
     },
     {
       name: "phd_list_docs",
+      title: "List documentation pages",
       description: "The documentation pages written for a project in the dashboard. kind = dev (for developers) or user (for the people who use the product).",
       inputSchema: schema({ projectId: PROJECT, kind: s.oneOf("only this kind", ["dev", "user"]), app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listDocs, "GET", `/api/projects/${id}/docs`, { params: { id }, query: { kind: opt(a, "kind"), app: opt(a, "app") } }); },
     },
     {
       name: "phd_list_cheatsheets",
+      title: "List cheatsheets",
       description: "The project's library cheatsheets: key methods for the exact version of each library it uses.",
       inputSchema: schema({ projectId: PROJECT }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listCheatsheets, "GET", `/api/projects/${id}/cheatsheets`, { params: { id } }); },
     },
     {
       name: "phd_list_assets",
+      title: "List assets",
       description: "The project's uploaded assets (logo, icons, images, files), optionally one folder of them. Each has an id and a URL.",
       inputSchema: schema({ projectId: PROJECT, folder: s.str("only this folder") }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listAssets, "GET", `/api/projects/${id}/assets`, { params: { id }, query: { folder: opt(a, "folder") } }); },
     },
     {
       name: "phd_list_folders",
+      title: "List asset folders",
       description: "The project's asset folders.",
       inputSchema: schema({ projectId: PROJECT }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listFolders, "GET", `/api/projects/${id}/folders`, { params: { id } }); },
     },
     {
       name: "phd_connections",
+      title: "App connections",
       description: "Frappe bench projects: what each app of the bench works with, and who works with this project, each with the folder it lives in on the device that reported it. Read a connected project before changing anything that crosses the boundary (an API shape, a payload, a column, an event name).",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listConnections, "GET", `/api/projects/${id}/connections`, { params: { id }, query: { app: opt(a, "app") } }); },
     },
     {
       name: "phd_git_status",
+      title: "Git status",
       description: "The project's git state as its devices last reported it: branch, ahead and behind, changed files, latest commit, one entry per machine with how old it is. Not live. For the truth right now, run git in your terminal.",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(gitStatus, "GET", `/api/projects/${id}/git`, { params: { id }, query: { app: opt(a, "app") } }); },
     },
     {
       name: "phd_git_prs",
+      title: "List pull requests",
+      openWorld: true,
       description: "Open pull requests on the project's GitHub or GitLab repository. Needs a git credential chosen for the project in the dashboard; says so when there is none.",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(gitPrs, "GET", `/api/projects/${id}/git/prs`, { params: { id }, query: { app: opt(a, "app") } }); },
     },
     {
       name: "phd_list_drive",
+      title: "List Drive files",
       description: "The workspace Drive: the files and folders in one folder (leave `parent` out for the top). Address a folder or file by its id; names are labels and can repeat.",
       inputSchema: schema({ parent: s.str("the folder's id") }),
       run: (a) => call(listDrive, "GET", "/api/drive", { query: { parent: opt(a, "parent") } }),
     },
     {
       name: "phd_search_drive",
+      title: "Search the Drive",
       description: "Search the whole Drive by name.",
       inputSchema: schema({ q: s.str("part of the name") }, ["q"]),
       run: (a) => call(searchDrive, "GET", "/api/drive/search", { query: { q: need(a, "q") } }),
@@ -376,12 +401,14 @@ export function buildTools(via: Via): McpTool[] {
     */
     {
       name: "phd_list_skills",
+      title: "List skills",
       description: "The skills library: every published skill with what it is for (whenToUse), its version and size. Skills here are kept in the cloud, not on this computer. Call this when a task might have a skill, then load the one that matches with phd_get_skill.",
       inputSchema: schema({ query: s.str("words to look for in the name, description or tags"), tag: s.str("only skills with this tag") }),
       run: async (a) => listForModel(await call(listSkills, "GET", "/api/skills", { query: { q: opt(a, "query"), tag: opt(a, "tag"), state: "published", published: true } }) as SkillsList),
     },
     {
       name: "phd_get_skill",
+      title: "Load a skill",
       description: "Load one skill from the library: what it is for, its SKILL.md, and the list of its other files (path and size). This is the first call for a skill. Follow SKILL.md; read another file only when SKILL.md sends you to it.",
       inputSchema: schema({ name: SKILL }, ["name"]),
       run: async (a) => {
@@ -391,6 +418,7 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_read_skill_file",
+      title: "Read a skill file",
       description: "Read part of one text file of a skill, with line numbers: 400 lines by default, 2,000 at most. The answer ends with the exact call that reads on. A file that is not text is described, not read.",
       inputSchema: schema({
         name: SKILL,
@@ -415,6 +443,7 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_search_skill",
+      title: "Search inside a skill",
       description: "Find which files and lines of one skill mention something (plain text, not a pattern; up to 50 hits). Use it to find the right file in a large skill before reading it.",
       inputSchema: schema({ name: SKILL, query: s.str("the text to look for (2 to 200 characters)"), glob: s.str("only files whose path matches, like \"reference/*.md\"") }, ["name", "query"]),
       run: (a) => {
@@ -424,6 +453,7 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_resources",
+      title: "Cloud product notes",
       description: "The team's cloud product notes. With no arguments: one page of every product this team has documented, with when to use it and when NOT to. Read it before planning a deployment or an architecture. Pass `q` to search the whole catalog by name instead (returns codes for phd_resource_doc).",
       inputSchema: schema({ q: s.str("search the catalog by name"), documented: s.bool("with q: only products that have notes") }),
       run: (a) => opt(a, "q")
@@ -432,33 +462,42 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_resource_doc",
+      title: "One cloud product's notes",
       description: "One cloud product's notes: what it is, when to use it, when NOT to, and how this team uses it. Read it before recommending or deploying that product.",
       inputSchema: schema({ code: s.str("the product code, like \"gcp:cloud_run\"") }, ["code"]),
       run: (a) => { const code = need(a, "code"); return call(getResource, "GET", `/api/resources/${encodeURIComponent(code)}`, { params: { code }, query: { format: "md" } }); },
     },
     {
       name: "phd_list_sessions",
+      title: "List Claude Code sessions",
       description: "Claude Code sessions synced from every device, most recently active first: title, project, device, folder, branch, when it was last active. Use it to find the session that did some earlier work.",
       inputSchema: schema({ projectId: PROJECT, q: s.str("match the title, name, folder or branch"), limit: s.num("how many (default 30)") }),
       run: async (a) => call(listSessions, "GET", "/api/claude/sessions", { query: { project: opt(a, "projectId") ? await pid(a) : undefined, q: opt(a, "q"), limit: Number(a.limit) || 30 } }),
     },
     {
       name: "phd_get_session",
+      title: "Get a Claude Code session",
       description: "One Claude Code session with its most recent turns (what was asked, what was answered, which tools ran). Use it to pick up where another device or an earlier session stopped.",
       inputSchema: schema({ sessionId: s.str("the session id (from phd_list_sessions)"), turns: s.num("how many recent turns (default 20)") }, ["sessionId"]),
       run: (a) => { const id = need(a, "sessionId"); return call(getSession, "GET", `/api/claude/sessions/${encodeURIComponent(id)}`, { params: { id }, query: { turns: Number(a.turns) || 20 } }); },
     },
     {
       name: "phd_list_files",
+      title: "List uploaded files",
       description: "Every uploaded file in one list: images pasted into a Claude prompt or a card, project assets, Drive files. Each says which project it belongs to, its size, and whether anything still shows it. Pass unused=true to find what can be cleaned up.",
       inputSchema: schema({ projectId: PROJECT, kind: s.oneOf("only this kind", ["attachment", "asset", "drive"]), q: s.str("match the name"), unused: s.bool("only files nothing shows any more"), limit: s.num("how many (default 100)") }),
       run: async (a) => call(listFiles, "GET", "/api/files", { query: { project: opt(a, "projectId") ? await pid(a) : undefined, kind: opt(a, "kind"), q: opt(a, "q"), unused: a.unused === true, limit: Number(a.limit) || 100 } }),
     },
   ];
 
-  const write: Omit<McpTool, "scope">[] = [
+  // >>> RULE: a tool that changes data says here whether it only ADDS (`destructive: false`) or can
+  // replace or remove something that is then gone (`true`). The type makes that a decision nobody
+  // can forget: a client is told the cautious thing unless the tool says otherwise (lib/mcp/rpc.ts).
+  const write: (Omit<McpTool, "scope"> & { destructive: boolean })[] = [
     {
       name: "phd_create_project",
+      title: "Create a project",
+      destructive: false,
       description: "Create a project. It gets a board with the standard lanes. The name must be unique. Returns the project.",
       inputSchema: schema({
         name: s.str("the project's name"),
@@ -470,6 +509,8 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_update_project",
+      title: "Update a project",
+      destructive: true,
       description: "Change a project's details: description, repository URL, homepage, setup guide, framework, the AI philosophy (how Claude should work here), the UI philosophy (look and feel), brand colour. Only what you pass changes. Returns the project.",
       inputSchema: schema({
         projectId: PROJECT, name: s.str("new name"), description: s.str("what the codebase is"), repoUrl: s.str("git repository URL"),
@@ -486,12 +527,16 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_create_board",
+      title: "Create a board",
+      destructive: false,
       description: "Create a board with the standard lanes (To do, Working on it, Testing, UAT, Done). A project gets one automatically; use this for a board that belongs to no project, or a second one.",
       inputSchema: schema({ title: s.str("the board's name"), projectId: PROJECT }, ["title"]),
       run: async (a) => call(createBoard, "POST", "/api/boards", { body: { title: need(a, "title"), projectId: opt(a, "projectId") ? await pid(a) : undefined } }),
     },
     {
       name: "phd_add_card",
+      title: "Add a card",
+      destructive: false,
       description: "Add a card: the one way work is filed here. Set kind to \"bug\" or \"task\" to say what it is. It goes to the project's To do lane unless you name another lane. `body` is the description (markdown or simple HTML). Returns the card with its ref.",
       inputSchema: schema({
         projectId: PROJECT, title: s.str("one line saying what needs doing or what is wrong"), body: s.str("the detail: steps to reproduce, what is expected, links"),
@@ -503,6 +548,8 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_update_card",
+      title: "Update a card",
+      destructive: true,
       description: "Change a card: its title, description, kind (task, bug, or \"none\" to clear it), priority, tags, or the app it belongs to. Only what you pass changes. To move it between lanes use phd_move_card. Returns the card.",
       inputSchema: schema({
         card: CARD, title: s.str("new title"), body: s.str("new description (replaces the old one)"),
@@ -524,6 +571,8 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_move_card",
+      title: "Move a card",
+      destructive: false,
       description: "Move a card to another lane as the work advances: Working on it when you start, Testing when it is built, UAT when a person should check it. Always pass `note` saying why. It is recorded on the card. Returns the card and the project's brief (its SOP and standing prompt): READ IT, it is the mission for the work you just picked up. Do not move a card to Done; a person does that.",
       inputSchema: schema({ card: CARD, lane: s.str("the lane to move to, by title (\"Working on it\") or column id"), note: s.str("why it is moving: what was done, what is left"), position: s.num("place in the lane, 0 = top (default 0)") }, ["card", "lane"]),
       run: async (a) => {
@@ -537,24 +586,31 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_card_feedback",
+      title: "Note on a card",
+      destructive: false,
       description: "Leave a note on a card's history without moving it: a question for the person, a finding, what is blocking it. They see it on the card.",
       inputSchema: schema({ card: CARD, note: s.str("the note") }, ["card", "note"]),
       run: async (a) => { const id = await cid(a); return call(cardFeedback, "POST", `/api/cards/${id}/feedback`, { params: { id }, body: { note: need(a, "note") } }); },
     },
     {
       name: "phd_log",
+      title: "Add a log entry",
+      destructive: false,
       description: "Add an entry to the project's working log. Log EVERY change as you make it: what and why, in a sentence or two. This is how a person sees progress from another device and how a later session resumes. Always pass your Claude session id.",
       inputSchema: schema({ projectId: PROJECT, action: s.str("what changed and why (markdown)"), sessionId: s.str("your Claude session id") }, ["projectId", "action"]),
       run: async (a) => { const id = await pid(a); return call(addLog, "POST", `/api/projects/${id}/log`, { params: { id }, body: { action: need(a, "action"), actor: "ai", sessionId: opt(a, "sessionId") } }); },
     },
     {
       name: "phd_add_sop",
+      title: "Add an SOP step",
+      destructive: false,
       description: "Add a numbered step to the project's SOP: a rule to follow before touching its code. `text` is markdown. From then on every Claude session on this project is given it automatically.",
       inputSchema: schema({ projectId: PROJECT, text: s.str("the rule (markdown)"), dirRef: s.str("the directory it concerns"), skillRef: s.str("the skill it needs"), app: APP }, ["projectId", "text"]),
       run: async (a) => { const id = await pid(a); return call(addSop, "POST", `/api/projects/${id}/sop`, { params: { id }, body: { text: need(a, "text"), dirRef: opt(a, "dirRef"), skillRef: opt(a, "skillRef"), app: opt(a, "app") } }); },
     },
     {
       name: "phd_update_sop",
+      title: "Update an SOP step",
       description: "Reword an SOP step, or change the directory or skill it points at. Only what you pass changes. Get the step id from phd_list_sop.",
       destructive: true,
       inputSchema: schema({ stepId: s.str("the SOP step's id"), text: s.str("the new wording (markdown)"), dirRef: s.str("the directory it concerns; \"\" to clear"), skillRef: s.str("the skill it needs; \"\" to clear") }, ["stepId"]),
@@ -570,6 +626,7 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_set_work_prompt",
+      title: "Rewrite the work prompt",
       description: "Rewrite the project's standing prompt: `before` (what to do before starting any work) and/or `after` (what \"done\" means here). Keep them current as the stack and the rules change.",
       destructive: true,
       inputSchema: schema({ projectId: PROJECT, before: s.str("the before-work instructions (markdown)"), after: s.str("the definition of done (markdown)"), app: APP }, ["projectId"]),
@@ -581,12 +638,15 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_add_memory",
+      title: "Save a memory note",
+      destructive: false,
       description: "Save a durable note to the project's memory: a fact that is not obvious from the code and that a later session would otherwise have to rediscover. Do it as you learn it.",
       inputSchema: schema({ projectId: PROJECT, content: s.str("the note (markdown)"), app: APP }, ["projectId", "content"]),
       run: async (a) => { const id = await pid(a); return call(addMemory, "POST", `/api/projects/${id}/memory`, { params: { id }, body: { content: need(a, "content"), author: "ai", app: opt(a, "app") } }); },
     },
     {
       name: "phd_delete_memory",
+      title: "Remove a memory note",
       description: "Remove a memory note that is wrong or out of date. It can be brought back with phd_revive_memory.",
       destructive: true,
       inputSchema: schema({ id: s.str("the note's id (from phd_list_memory)") }, ["id"]),
@@ -594,24 +654,31 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_revive_memory",
+      title: "Restore a memory note",
+      destructive: false,
       description: "Bring back a removed memory note. Find its id with phd_list_memory and removed=true.",
       inputSchema: schema({ id: s.str("the note's id") }, ["id"]),
       run: (a) => { const id = need(a, "id"); return call(reviveMemory, "POST", `/api/memory/${id}/revive`, { params: { id } }); },
     },
     {
       name: "phd_add_roadmap",
+      title: "Add a roadmap item",
+      destructive: false,
       description: "Add an item to the project's roadmap: something planned that is not work yet. (Work to do now is a card.)",
       inputSchema: schema({ projectId: PROJECT, title: s.str("the feature or milestone"), detail: s.str("what it involves"), status: s.oneOf("where it stands (default planned)", ["planned", "in_progress", "done"]), app: APP }, ["projectId", "title"]),
       run: async (a) => { const id = await pid(a); return call(addRoadmap, "POST", `/api/projects/${id}/roadmap`, { params: { id }, body: { title: need(a, "title"), detail: opt(a, "detail"), status: opt(a, "status"), app: opt(a, "app") } }); },
     },
     {
       name: "phd_add_doc",
+      title: "Add a documentation page",
+      destructive: false,
       description: "Add a documentation page to the project. kind = dev (for developers) or user (for the people who use the product). Write user documentation as you build a feature.",
       inputSchema: schema({ projectId: PROJECT, kind: s.oneOf("who it is for", ["dev", "user"]), title: s.str("the page title"), content: s.str("the page (markdown)"), app: APP }, ["projectId", "kind", "title", "content"]),
       run: async (a) => { const id = await pid(a); return call(addDoc, "POST", `/api/projects/${id}/docs`, { params: { id }, body: { kind: need(a, "kind"), title: need(a, "title"), content: need(a, "content"), app: opt(a, "app") } }); },
     },
     {
       name: "phd_set_cheatsheet",
+      title: "Write a cheatsheet",
       description: "Write the project's cheatsheet for one library: the methods that matter, for the exact version in use. Replaces the cheatsheet for that library.",
       destructive: true,
       inputSchema: schema({ projectId: PROJECT, library: s.str("the library's name"), content: s.str("the cheatsheet (markdown)"), version: s.str("the version it is written for") }, ["projectId", "library", "content"]),
@@ -619,6 +686,7 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_set_feature_docs",
+      title: "Describe features",
       description: "Describe the project's features: for each feature tag, its purpose, its use cases and where to find it in the product. Replaces the descriptions for the tags you pass.",
       destructive: true,
       inputSchema: schema({
@@ -633,24 +701,31 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_add_folder",
+      title: "Create an asset folder",
+      destructive: false,
       description: "Create an asset folder in a project.",
       inputSchema: schema({ projectId: PROJECT, path: s.str("the folder path, like \"icons/social\"") }, ["projectId", "path"]),
       run: async (a) => { const id = await pid(a); return call(addFolder, "POST", `/api/projects/${id}/folders`, { params: { id }, body: { path: need(a, "path") } }); },
     },
     {
       name: "phd_set_icon",
+      title: "Set an icon",
+      destructive: true,
       description: "Use an uploaded asset as the icon for a module, a section or an option of the project.",
       inputSchema: schema({ projectId: PROJECT, scope: s.oneOf("what kind of thing gets the icon", ["module", "section", "option"]), key: s.str("its name, like \"billing\" or \"back\""), assetId: s.str("the asset's id (from phd_list_assets)") }, ["projectId", "scope", "key", "assetId"]),
       run: async (a) => { const id = await pid(a); return call(setIcon, "POST", `/api/projects/${id}/icons`, { params: { id }, body: { scope: need(a, "scope"), key: need(a, "key"), assetId: need(a, "assetId") } }); },
     },
     {
       name: "phd_tag_asset",
+      title: "Tag an asset",
+      destructive: true,
       description: "Set an asset's search tags. Replaces its list of tags.",
       inputSchema: schema({ assetId: s.str("the asset's id"), tags: s.list("the full list of tags") }, ["assetId", "tags"]),
       run: (a) => { const id = need(a, "assetId"); return call(patchAsset, "PATCH", `/api/assets/${id}`, { params: { id }, body: { tags: list(a, "tags") ?? [] } }); },
     },
     {
       name: "phd_set_palette",
+      title: "Replace the colour palette",
       description: "Replace the project's colour palette.",
       destructive: true,
       inputSchema: schema({ projectId: PROJECT, palette: s.list("the colours", { type: "object", properties: { name: { type: "string" }, color: { type: "string", description: "hex, like #2f6fed" } }, required: ["name", "color"] }) }, ["projectId", "palette"]),
@@ -662,12 +737,15 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_drive_folder",
+      title: "Create a Drive folder",
+      destructive: false,
       description: "Create a folder in the workspace Drive (leave parentId out for the top).",
       inputSchema: schema({ name: s.str("the folder's name"), parentId: s.str("the id of the folder to create it in") }, ["name"]),
       run: (a) => call(driveFolder, "POST", "/api/drive/folder", { body: { name: need(a, "name"), parentId: opt(a, "parentId") ?? null } }),
     },
     {
       name: "phd_add_drive_doc",
+      title: "Save a Drive document",
       description: "Save a markdown document to the Drive. A document with the same name in the same folder is overwritten.",
       destructive: true,
       inputSchema: schema({ name: s.str("the document's name"), content: s.str("the document (markdown)"), parentId: s.str("the id of the folder to save it in") }, ["name", "content"]),
@@ -675,6 +753,8 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_publish_skill",
+      title: "Propose a skill version",
+      destructive: false,
       description: "Propose a new skill, or a change to one, as text files (SKILL.md and any others). It is SAVED BUT NOT PUBLISHED: nothing uses it until a person publishes it on the dashboard's Skills page, so tell the user it is waiting. By default the files are merged into the skill's newest version; mode \"replace\" makes them the whole skill. Returns the version and whether it is published.",
       inputSchema: schema({
         name: s.str("the skill's name: lower-case letters, digits and hyphens"),
@@ -695,6 +775,8 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_connect_app",
+      title: "Record an app connection",
+      destructive: false,
       description: "Frappe bench projects only: record that one app of the bench works with another project (and, when that project is a bench too, which of its apps). `role` says what the other one is to this app; `note` says what they share. The connection then travels with every brief.",
       inputSchema: schema({
         projectId: PROJECT, app: s.str("the app of this bench"), connectedId: s.str("the other project's id or ref"),
@@ -709,6 +791,9 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_git_create_pr",
+      title: "Open a pull request",
+      openWorld: true,
+      destructive: false,
       description: "Open a pull request on the project's GitHub or GitLab repository, from `head` (default: the branch the latest device is on) into `base`. Push the branch from your terminal first. Uses the git credential chosen for the project in the dashboard.",
       inputSchema: schema({ projectId: PROJECT, title: s.str("the pull request title"), base: s.str("the branch to merge into, e.g. main"), head: s.str("the branch with the changes"), body: s.str("the description (markdown)"), app: APP }, ["projectId", "title", "base"]),
       run: async (a) => {
@@ -718,6 +803,8 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_git_merge_pr",
+      title: "Merge a pull request",
+      openWorld: true,
       description: "Merge a pull request by number. This changes the repository and cannot be undone from here. Only do it when a person asked for the merge.",
       destructive: true,
       inputSchema: schema({ projectId: PROJECT, number: s.num("the pull request number"), method: s.oneOf("how to merge (default squash)", ["squash", "merge", "rebase"]), app: APP }, ["projectId", "number"]),
@@ -730,12 +817,15 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_add_resource",
+      title: "Add a cloud product",
+      destructive: false,
       description: "Add a cloud product the catalog does not have, so it can be documented. Then write its notes with phd_set_resource_doc.",
       inputSchema: schema({ name: s.str("the product's name"), vendor: s.str("the vendor prefix (default gcp)") }, ["name"]),
       run: (a) => call(addResource, "POST", "/api/resources", { body: { name: need(a, "name"), vendor: opt(a, "vendor") } }),
     },
     {
       name: "phd_set_resource_doc",
+      title: "Write cloud product notes",
       description: "Write a cloud product's notes (markdown). Keep the headings: What it is (in plain language), When to use it, When NOT to use it, What we use it for here. Replaces the product's notes.",
       destructive: true,
       inputSchema: schema({ code: s.str("the product code, like \"gcp:cloud_run\""), markdown: s.str("the notes") }, ["code", "markdown"]),
@@ -743,6 +833,7 @@ export function buildTools(via: Via): McpTool[] {
     },
     {
       name: "phd_delete_files",
+      title: "Delete uploaded files",
       description: "Delete uploaded files by the kind and id phd_list_files gave. A pasted image that a card or note still shows is skipped unless force=true. Assets and Drive files go to the bin; pasted images are deleted for good. Returns how many were deleted and which were skipped, with the reason.",
       destructive: true,
       inputSchema: schema({

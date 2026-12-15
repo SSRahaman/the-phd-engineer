@@ -125,6 +125,14 @@ test("dashboard unreachable, token refused, not signed in: the proxy still start
   assert.equal(init.result.serverInfo.name, "phd");
   assert.match(init.result.instructions, /not reachable/);
   assert.deepEqual((await req("tools/list")).result.tools.map((t) => t.name), LOCAL_TOOLS.map((t) => t.name));
+  // each local tool says what it is in the dashboard's own terms: a title, and every hint written out
+  const hinted = Object.fromEntries(LOCAL_TOOLS.map((t) => [t.name, t.annotations]));
+  assert.deepEqual(hinted, {
+    phd_index_project: { title: "Index this checkout", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    phd_git_sync: { title: "Send git state", readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    phd_sync_session: { title: "Upload Claude Code sessions", readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  });
+  for (const t of LOCAL_TOOLS) assert.equal(t.title, t.annotations.title, t.name);
   assert.equal(await handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, ctx), null, "a notification never gets an answer");
 
   saveConfig({ token: null }, box.env);

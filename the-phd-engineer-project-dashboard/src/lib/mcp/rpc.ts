@@ -18,12 +18,49 @@ export type ToolScope = "read" | "write";
 
 export interface McpTool {
   name: string;
+  /** What a person sees in a client's tool list and permission prompt: a few plain words, no `phd_`. */
+  title: string;
   description: string;
   scope: ToolScope;
   inputSchema: Record<string, unknown>;
-  /** true for tools that delete or overwrite — surfaced to the client as a hint */
+  /** true for a tool that can replace or remove something that is then gone; false for one that only adds */
   destructive?: boolean;
+  /** true for a tool that reaches a system outside the dashboard (a git forge). Everything else works on the dashboard's own data. */
+  openWorld?: boolean;
   run(args: Record<string, unknown>): Promise<unknown>;
+}
+
+/**
+ * What a client is told about a tool besides its name and its schema.
+ *
+ * >>> WHY every hint is written out, even when it is false: the protocol's defaults are the
+ * cautious ones. A tool that says nothing is taken as one that may destroy data (`destructiveHint`
+ * defaults to true) and may reach anything on the internet (`openWorldHint` defaults to true).
+ * With the hints left out, "add a card" looked exactly as dangerous as "merge a pull request": a
+ * client that asks before a destructive call asked before all of them, and a person who is asked
+ * every time stops reading the question.
+ *
+ * >>> RULE: a hint may only ever be wrong in the cautious direction. `destructiveHint` is false
+ * only for a tool that adds. `idempotentHint` is claimed for no tool (a repeated call writes a
+ * second history entry, and that is an effect), so it stays at the protocol's default, false.
+ *
+ * >>> RESTRICTION: these are hints for a client's interface and nothing else. The lock is the
+ * route's own permission check; nothing here grants or refuses a call.
+ */
+export function toolAnnotations(t: McpTool): Record<string, unknown> {
+  const readOnly = t.scope === "read";
+  return {
+    title: t.title,
+    readOnlyHint: readOnly,
+    // "destructive" means something only for a tool that changes data
+    ...(readOnly ? {} : { destructiveHint: t.destructive !== false }),
+    openWorldHint: t.openWorld === true,
+  };
+}
+
+/** One row of `tools/list`. `title` is given twice: at the top level (2025-06-18 on) and in the annotations (older clients). */
+export function listedTool(t: McpTool): Record<string, unknown> {
+  return { name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: toolAnnotations(t) };
 }
 
 /** Thrown by a tool for a failure the MODEL should read (bad argument, not found, refused). */
@@ -89,12 +126,7 @@ export async function handleMessage(msg: unknown, deps: McpDeps): Promise<RpcRes
       return ok(id, {});
     case "tools/list":
       return ok(id, {
-        tools: visibleTools(deps).map((t) => ({
-          name: t.name,
-          description: t.description,
-          inputSchema: t.inputSchema,
-          annotations: { readOnlyHint: t.scope === "read", ...(t.destructive ? { destructiveHint: true } : {}) },
-        })),
+        tools: visibleTools(deps).map(listedTool),
       });
     case "tools/call": {
       const name = typeof params.name === "string" ? params.name : "";

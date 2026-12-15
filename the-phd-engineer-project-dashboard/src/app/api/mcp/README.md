@@ -32,6 +32,24 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
 - **Nothing that manages access is a tool.** Tokens, users, invitations, stored git credentials
   and settings are for a person at the dashboard. `test/mcp.test.ts` fails if a tool name
   suggests otherwise.
+- **Every tool says what it is.** A row in `tools.ts` carries a `title` (a few plain words, shown
+  to the person instead of `phd_move_card`) and `tools/list` writes out every hint for it:
+  `readOnlyHint`, `destructiveHint` (write tools only) and `openWorldHint`. They are written out
+  because the protocol's defaults are the cautious ones: a tool that says nothing is taken to be
+  one that may destroy data and may reach anything on the internet, and a careful client then
+  asks the person before every call. The words mean exactly this here:
+  - *read only* is the tool's scope, so it cannot drift from the lock;
+  - *destructive* is a write that can replace or remove something that is then gone (an SOP's
+    text, a card's fields, an uploaded file). A write that only adds, or that keeps what it
+    changed in the history (`phd_move_card`), is not. Every write tool must state which it is;
+    the type in `tools.ts` will not compile without it;
+  - *open world* is a tool that reaches a system the dashboard does not own. Only the three
+    that talk to the git host do.
+  - `idempotentHint` is claimed for no tool.
+  A hint may be wrong only in the cautious direction, and it grants nothing: the route decides.
+  `test/mcp.test.ts` lists the additive and the open-world tools by name, so changing one is a
+  decision someone reads in a diff. The agent's three local tools follow the same words
+  (`the-phd-engineer/lib/mcp.mjs`).
 - **A tool failing is a result, not a protocol error.** "No such card" comes back with
   `isError: true` so the model reads it and corrects itself.
 - **Results are capped** (60,000 characters) with a note saying how much was cut, so one large

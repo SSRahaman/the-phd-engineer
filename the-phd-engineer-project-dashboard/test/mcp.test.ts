@@ -29,7 +29,7 @@ delete process.env.PHD_AUTH;
 delete process.env.PHD_GCS_BUCKET;
 delete process.env.PHD_PUBLIC_URL;
 
-const { handleMessage, handlePayload, toolText, MAX_RESULT_CHARS, PROTOCOL_VERSIONS, ToolError, schema, s } = await import("../src/lib/mcp/rpc");
+const { handleMessage, handlePayload, toolText, toolAnnotations, MAX_RESULT_CHARS, PROTOCOL_VERSIONS, ToolError, schema, s } = await import("../src/lib/mcp/rpc");
 const { getStore, resetStores } = await import("../src/lib/store");
 const { POST, OPTIONS } = await import("../src/app/api/mcp/route");
 const { buildTools } = await import("../src/app/api/mcp/tools");
@@ -44,10 +44,10 @@ after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 const calls: string[] = [];
 const toy = {
   tools: [
-    { name: "look", description: "read something", scope: "read" as const, inputSchema: schema({ what: s.str("what") }), run: async (a: Record<string, unknown>) => { calls.push(`look:${a.what}`); return { saw: a.what }; } },
-    { name: "change", description: "change something", scope: "write" as const, inputSchema: schema(), run: async () => { calls.push("change"); return "changed"; } },
-    { name: "refuse", description: "always refuses", scope: "read" as const, inputSchema: schema(), run: async () => { throw new ToolError("no such card"); } },
-    { name: "crash", description: "always breaks", scope: "read" as const, inputSchema: schema(), run: async () => { throw new Error("secret internal detail"); } },
+    { name: "look", title: "Look", description: "read something", scope: "read" as const, inputSchema: schema({ what: s.str("what") }), run: async (a: Record<string, unknown>) => { calls.push(`look:${a.what}`); return { saw: a.what }; } },
+    { name: "change", title: "Change", description: "change something", scope: "write" as const, destructive: false, inputSchema: schema(), run: async () => { calls.push("change"); return "changed"; } },
+    { name: "refuse", title: "Refuse", description: "always refuses", scope: "read" as const, inputSchema: schema(), run: async () => { throw new ToolError("no such card"); } },
+    { name: "crash", title: "Crash", description: "always breaks", scope: "read" as const, inputSchema: schema(), run: async () => { throw new Error("secret internal detail"); } },
   ],
   canWrite: true,
   serverInfo: { name: "t", version: "1" },
@@ -127,6 +127,50 @@ async function tool(name: string, args: Record<string, unknown> = {}, headers?: 
   try { data = JSON.parse(text); } catch { /* plain text */ }
   return { isError: res.isError === true, text, data: data as Record<string, unknown> };
 }
+
+test("a client is told what each tool is: a title, and every hint written out instead of left to the cautious defaults", async () => {
+  const listed = ((await handleMessage(rpc("tools/list"), toy))!.result as { tools: { name: string; title: string; annotations: Record<string, unknown> }[] }).tools;
+  const of = (name: string) => listed.find((t) => t.name === name)!;
+  // the title is given at the top level (newer clients) and in the annotations (older ones)
+  assert.equal(of("look").title, "Look");
+  assert.equal(of("look").annotations.title, "Look");
+  // a tool that reads: read-only, closed world, and nothing said about destroying
+  assert.deepEqual(of("look").annotations, { title: "Look", readOnlyHint: true, openWorldHint: false });
+  // a tool that only adds says so in so many words: left out, a client reads "may destroy data"
+  assert.deepEqual(of("change").annotations, { title: "Change", readOnlyHint: false, destructiveHint: false, openWorldHint: false });
+
+  const tool = (extra: Record<string, unknown>) => ({ name: "x", title: "X", description: "d", scope: "write" as const, inputSchema: schema(), run: async () => "", ...extra });
+  // a write tool that forgot to say is taken as destructive, never as harmless
+  assert.equal(toolAnnotations(tool({})).destructiveHint, true);
+  assert.equal(toolAnnotations(tool({ destructive: true })).destructiveHint, true);
+  assert.equal(toolAnnotations(tool({ destructive: false })).destructiveHint, false);
+  // only a tool that says it reaches outside the dashboard is called open-world
+  assert.equal(toolAnnotations(tool({ openWorld: true })).openWorldHint, true);
+  assert.equal(toolAnnotations(tool({})).openWorldHint, false);
+  // nothing is claimed that was not checked: no tool says a repeated call is harmless
+  assert.equal("idempotentHint" in toolAnnotations(tool({})), false);
+  // "destructive" is meaningless for a tool that reads, so it is not sent even if someone set it
+  assert.equal("destructiveHint" in toolAnnotations({ ...tool({ destructive: true }), scope: "read" as const }), false);
+});
+
+test("the real tools: each has a short plain title, and the ones that replace, remove or reach outside are exactly these", () => {
+  const tools = buildTools({ origin: ORIGIN, headers: {} });
+  assert.equal(new Set(tools.map((t) => t.title)).size, tools.length, "two tools share a title");
+  for (const t of tools) {
+    assert.match(t.title, /^[A-Z][A-Za-z' ]{2,39}$/, `${t.name}: title "${t.title}"`);
+    assert.doesNotMatch(t.title, /phd|_/i, t.name);
+  }
+  const names = (keep: (t: (typeof tools)[number]) => boolean) => tools.filter(keep).map((t) => t.name).sort();
+  // >>> Changing either list is a decision about what a person is asked before Claude does it.
+  assert.deepEqual(names((t) => t.openWorld === true), ["phd_git_create_pr", "phd_git_merge_pr", "phd_git_prs"]);
+  assert.deepEqual(names((t) => t.scope === "write" && toolAnnotations(t).destructiveHint === false), [
+    "phd_add_card", "phd_add_doc", "phd_add_folder", "phd_add_memory", "phd_add_resource", "phd_add_roadmap", "phd_add_sop",
+    "phd_card_feedback", "phd_connect_app", "phd_create_board", "phd_create_project", "phd_drive_folder", "phd_git_create_pr",
+    "phd_log", "phd_move_card", "phd_publish_skill", "phd_revive_memory",
+  ]);
+  // every tool that reads says so, and none of them says anything about destroying
+  for (const t of tools.filter((x) => x.scope === "read")) assert.deepEqual(Object.keys(toolAnnotations(t)).sort(), ["openWorldHint", "readOnlyHint", "title"], t.name);
+});
 
 test("every tool is well formed: unique name, a description, an object schema whose required fields exist", () => {
   const tools = buildTools({ origin: ORIGIN, headers: {} });

@@ -3,7 +3,7 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-**Last updated: 2026-12-15, 23:39 UTC.** The owner chose to keep building while the weekly usage
+**Last updated: 2026-12-15, 23:52 UTC.** The owner chose to keep building while the weekly usage
 limit is nearly spent, so the session may stop at any point. Work now lands in small pushes, and this
 file changes in the same push. Nothing described as "on main" below is anywhere else.
 
@@ -52,7 +52,8 @@ Answers the owner has given:
 | `bce988e` | Skills library, S5 (screens, third part): **the file browser and the change view on a skill's page.** `src/components/skills/fileView.ts` (pure, tested: `buildTree`, `treeRows`, `openAtStart`, `firstFile`, `treeKey`, `textHref`, `joinText`, `lineDiff`, `revealHidden`) and `src/components/skills/FileBrowser.tsx` (draws it). `/skills/[name]` now shows **Files** as a folder tree with the chosen file's text beside it, read in parts with **Show more**; a version that is not the published one is compared with it (`skillDiff`, called by the page): added, changed and removed files are marked, the folders on the way to them are open, and a changed text file shows its lines changed. Characters a screen does not draw (zero-width, "tag", direction overrides) are written out like `<U+202E>` in both views. Styles: the `.files`, `.tree-*`, `.code-*`, `.diff-*` block in `src/app/globals.css`. Tests: `test/skillsFileView.test.ts` (41) |
 | `ce07f2d` | Skills library, S6 (deploy, first part): **the deploy script sets the bucket up for big skill files.** `deploy/deploy.sh`: step 1 turns on `iamcredentials.googleapis.com` in a call of its own; step 4 grants `roles/iam.serviceAccountTokenCreator` ON the service account TO itself (never on the project); new `bucket_upload_settings` (helpers `bucket_plan`, `service_object_prefix`) adds one lifecycle rule (Delete, age 1, `matchesPrefix` the staging folder, only to a bucket with no rules of its own — otherwise the rule is printed and nothing is changed) and one CORS entry (PUT, the https origin of the public address, headers `Content-Type` + `x-goog-content-length-range`, existing entries kept in front), reads the bucket back before saying "set", and is a warning — never a stop — when refused. It runs after `self_check` in `all` and `finish`, and alone as the new step `uploads`. `retry` no longer sleeps under the tests' `PHD_TEST_WAIT_SECONDS=0`. `test/secDeploy2Harness.ts`: the stand-in gcloud knows `iam service-accounts add-iam-policy-binding` and `storage buckets update` (refuses a settings file of the wrong shape; keeps what it accepts in its state), with four new failure switches. `test/secDeployUploads.test.ts` (12 tests). Words: `deploy/README.md` (new section "Big skill files"), design §9, `ROADMAP.md`. Flags and formats checked at Google's documentation on the day (CORS file = a list; lifecycle file = `{"rule": [...]}`; preflight headers must be listed in `responseHeader`; an attached service account must hold Token Creator to sign as itself). |
 | `72df8b8` | Skills library, S6 (deploy, second part): **Settings → Cloud says whether big files can go straight to the bucket.** `src/lib/cloudStatus.ts`: new `signingCheck(objects, emulator)` asks the store to sign one upload address (`skills/staging/selfcheck/probe`, 1 byte, 60 s), throws it away and returns a check with id `signing`, label "Big files": `ok`, or `warn` with the fix (run the deploy again; it turns on the IAM Credentials API and lets the service account sign as itself). Never `fail`, so `ok` of the whole status and the deploy's self-check are not affected; returns null (no line) for files on disk and on an emulator; `cloudStatus()` calls it only when the write-and-read of a file worked. No UI change: `SettingsView.tsx` draws checks from their label, detail and fix. Test added to `test/deploy.test.ts`. Docs: `deploy/README.md` (Checking a deployment; Big skill files), design §9, `src/lib/README.md`. |
-| this commit | Skills library, S6 (the words): the library is now written into every guide a person or a later session reads first. `ARCHITECTURE.md`: **ADR-016** (files by SHA-256 in the bucket; big files straight to the bucket at a signed address; Claude reads over MCP; two pointers and only a person publishes; what was rejected) and two rows in "Where things live". `README.md`: a "Skills library" section and a row in "Where to read". `../GUIDE.md`: "Skills kept in the cloud" under Everyday use (eight rows, plain language). `START-HERE.md`: one Day-to-day line. `docs/cloud-contract.md`: **§12** (where a skill lives, the two pointers, person-only routes, reading, sending, devices, MCP, limits). `src/lib/guide.ts`: a new in-app Guide section, id `skills`, between Files and Code (so `phd_guide` and the Guide page carry it). `../the-phd-engineer/README.md` needed nothing: its `phd skills` section was written with the commands. No behaviour changed. |
+| `8314901` | Skills library, S6 (the words): the library is now written into every guide a person or a later session reads first. `ARCHITECTURE.md`: **ADR-016** (files by SHA-256 in the bucket; big files straight to the bucket at a signed address; Claude reads over MCP; two pointers and only a person publishes; what was rejected) and two rows in "Where things live". `README.md`: a "Skills library" section and a row in "Where to read". `../GUIDE.md`: "Skills kept in the cloud" under Everyday use (eight rows, plain language). `START-HERE.md`: one Day-to-day line. `docs/cloud-contract.md`: **§12** (where a skill lives, the two pointers, person-only routes, reading, sending, devices, MCP, limits). `src/lib/guide.ts`: a new in-app Guide section, id `skills`, between Files and Code (so `phd_guide` and the Guide page carry it). `../the-phd-engineer/README.md` needed nothing: its `phd skills` section was written with the commands. No behaviour changed. |
+| this commit | Native Claude support, first part: **every tool says what it is.** `src/lib/mcp/rpc.ts`: a tool now needs a `title`; `toolAnnotations` and `listedTool` write out `readOnlyHint`, `destructiveHint` (write tools only) and `openWorldHint` for every tool in `tools/list`, because the protocol's defaults are "may destroy" and "may reach anything" and a careful client then asks before every call. `src/app/api/mcp/tools.ts`: 64 hand-written titles; every write tool must state `destructive` (the array's type will not compile without it): 17 only add, 14 can replace or remove (`phd_update_project`, `phd_update_card`, `phd_set_icon` and `phd_tag_asset` newly marked, since they overwrite without a trail); `openWorld` on the three git-host tools. `the-phd-engineer/lib/mcp.mjs`: the three local tools carry the same (`phd_index_project` and `phd_git_sync` replace what the dashboard held; `phd_git_sync` may reach the remote; `phd_sync_session` only appends). Rule written into `src/app/api/mcp/README.md`. `idempotentHint` is claimed for no tool. |
 
 Checks at `c94b6b3` (before any change): dashboard `npm test` 436 tests — 410 pass, 0 fail, 26 skipped
 (they need emulators); agent `npm test` 170 pass; `npx tsc --noEmit` clean; `npx eslint` 0 errors,
@@ -125,6 +126,8 @@ Checks at the signing-check commit: `test/deploy.test.ts` 7 pass (1 new). Eight 
 
 Checks at the words commit: every statement added to the guides was checked against the code it describes (the person-only routes in `src/lib/skills/http.ts` and `src/app/api/skills/[name]/route.ts`, the brief block in `agentBriefing.ts`, the limits in `contract.ts`, the labels in `src/components/skills/`). `npx tsc --noEmit` clean, eslint clean on `src/lib/guide.ts`, `npx next build` clean, dashboard `npm test` 686 tests — 634 pass, 0 fail, 52 skipped.
 
+Checks at the tool-hints commit: `test/mcp.test.ts` and `test/skillsMcp.test.ts` 23 pass (2 new). Ten rules were broken on purpose, one at a time, and each made a test fail (a forgotten `destructive` read as harmless; a `false` left to the protocol's default; open world unless said otherwise; no top-level title; no title in the annotations; `destructiveHint` sent for a read tool; `phd_update_card` called additive; `phd_git_prs` called closed-world; a title that is the tool's name; two tools with one title). Agent: `test/mcp.test.mjs` 3 pass, and four hints were broken once each and caught. Dashboard `npm test` 688 tests — 636 pass, 0 fail, 52 skipped; `npx tsc --noEmit` clean; eslint clean on the three changed files; `npx next build` clean. Agent `npm test` 225 tests — 225 pass, 0 fail. Not checked: how a real Claude client shows the titles and uses the hints.
+
 ## What was in progress, and what was lost
 
 Twelve builders were started at about 18:35 UTC, each in its own git worktree on its own branch,
@@ -168,9 +171,11 @@ Roadmap "Not done":
 - Publishing the agent to npm — can be prepared; the publish itself needs the owner's npm account.
 
 The owner's interface ask ("world class", "natively support claude") beyond the above — planned,
-no brief yet: an audit of every screen against `docs/ui-spec.md`; MCP upgrades (a `title` and
-annotations on every tool, the newest protocol version, skills as resources, prompts); a Connect
-page with steps per Claude client.
+no brief yet: an audit of every screen against `docs/ui-spec.md`; MCP upgrades, in this order:
+a `title` and annotations on every tool (**built**, see the table above); skills as MCP resources
+and prompts (not started); protocol revision `2025-11-25` (not started); the stateless revision
+`2026-07-28` (not started; read its exact shapes first, see Research leads); a Connect page with
+steps per Claude client (not started).
 
 Last pass, after everything: ROADMAP, GUIDE, README, ARCHITECTURE (an ADR for the skills library),
 the MCP tool counts in the docs.
@@ -226,8 +231,23 @@ Claude Code session; Windows and macOS; and, without a browser, how any screen l
 ## Research leads (from 15 Dec 2026; check each at its official source before relying on it)
 
 - Agent Skills: `name` and `description` front-matter rules; description at most 1,024 characters.
-- MCP: newer protocol revisions than the three this server lists; tool `title` and annotations;
-  a skills extension for servers was the least certain finding.
+- MCP, read at modelcontextprotocol.io on 15 Dec 2026 (the spec pages and the 2025-06-18 schema):
+  - Tool annotations are hints and their defaults are the cautious ones: `readOnlyHint` false,
+    `destructiveHint` true (it means something only when the tool is not read-only),
+    `idempotentHint` false, `openWorldHint` true. A tool also has a top-level `title`. Used: built.
+  - Revision `2025-11-25` adds icons on tools, resources and prompts, an optional `description`
+    on the server's identity, and says a Streamable HTTP server answers 403 to an `Origin` it
+    does not accept. Not built.
+  - Revision `2026-07-28` is stateless: no `initialize`, no session id, no `ping`. Each request
+    carries the protocol version and the client's capabilities in `_meta`; a server must answer
+    `server/discover`; every result carries `resultType`; list results carry `ttlMs` and
+    `cacheScope`; POSTs carry `Mcp-Method` and `Mcp-Name` headers. Only the changelog was read:
+    read the lifecycle, `server/discover` and Streamable HTTP pages for the exact shapes before
+    building. This server is already stateless, so it is an addition, not a rewrite.
+  - Resources (`resources/list`, `resources/templates/list`, `resources/read`) and prompts
+    (`prompts/list`, `prompts/get`) are the protocol's own way to offer a skill's files and a
+    ready-made request; this server answers the three list calls with empty lists today.
+  - A skills extension for servers was the least certain finding and was not confirmed.
 - Cloud Storage: V4 signed PUT with an exact `x-goog-content-length-range`; signing without a key
   file needs the service account to be allowed to sign as itself; compose takes 32 sources a call;
   only CRC32C and MD5 are kept, so SHA-256 is checked in the app.

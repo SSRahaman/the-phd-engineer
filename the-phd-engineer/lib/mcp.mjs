@@ -27,10 +27,21 @@ import { findTranscript, syncSession, transcriptsForRoot } from "./sessions.mjs"
 import { readState } from "./state.mjs";
 
 const PATH_ARG = { path: { type: "string", description: "A folder inside the project (default: the folder Claude Code was started in)." } };
+/**
+ * What a client is told about a local tool, in the same words the dashboard uses for its own
+ * (`lib/mcp/rpc.ts` there). Every hint is written out: left out, the protocol's defaults say "may
+ * destroy data" and "may reach anything on the internet".
+ *
+ * >>> RULE: cautious where unsure. A tool that REPLACES what the dashboard held (the last index,
+ * the last git state) says destructive; the transcript upload only appends, so it does not. Only
+ * `phd_git_sync` can leave this machine for somewhere other than the dashboard (`git fetch`).
+ */
+const hints = (title, destructive, openWorld) => ({ title, readOnlyHint: false, destructiveHint: destructive, openWorldHint: openWorld });
+
 export const LOCAL_TOOLS = [
-  { name: "phd_index_project", description: "Index THIS machine's checkout of the linked project (tree, tech stack, libraries, features, dependency graph; Rust crates and Frappe apps when present) and send it to the dashboard. Run after adding or moving folders.", inputSchema: { type: "object", properties: { ...PATH_ARG, app: { type: "string", description: "In a Frappe bench: the app to index." } } } },
-  { name: "phd_git_sync", description: "Send this checkout's git state (branch, ahead/behind, changed files, recent commits) to the dashboard. Reads only; fetches from the remote only when `fetch` is true.", inputSchema: { type: "object", properties: { ...PATH_ARG, fetch: { type: "boolean", description: "Run `git fetch` first so `behind` is current." } } } },
-  { name: "phd_sync_session", description: "Upload this machine's Claude Code transcript(s) for the linked project to the dashboard, so the session can be read on another device. Incremental and safe to repeat.", inputSchema: { type: "object", properties: { ...PATH_ARG, session: { type: "string", description: "One session id (default: every session of this project)." } } } },
+  { name: "phd_index_project", title: "Index this checkout", annotations: hints("Index this checkout", true, false), description: "Index THIS machine's checkout of the linked project (tree, tech stack, libraries, features, dependency graph; Rust crates and Frappe apps when present) and send it to the dashboard. Run after adding or moving folders.", inputSchema: { type: "object", properties: { ...PATH_ARG, app: { type: "string", description: "In a Frappe bench: the app to index." } } } },
+  { name: "phd_git_sync", title: "Send git state", annotations: hints("Send git state", true, true), description: "Send this checkout's git state (branch, ahead/behind, changed files, recent commits) to the dashboard. Reads only; fetches from the remote only when `fetch` is true.", inputSchema: { type: "object", properties: { ...PATH_ARG, fetch: { type: "boolean", description: "Run `git fetch` first so `behind` is current." } } } },
+  { name: "phd_sync_session", title: "Upload Claude Code sessions", annotations: hints("Upload Claude Code sessions", false, false), description: "Upload this machine's Claude Code transcript(s) for the linked project to the dashboard, so the session can be read on another device. Incremental and safe to repeat.", inputSchema: { type: "object", properties: { ...PATH_ARG, session: { type: "string", description: "One session id (default: every session of this project)." } } } },
 ];
 const LOCAL = new Set(LOCAL_TOOLS.map((t) => t.name));
 
