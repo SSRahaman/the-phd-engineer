@@ -1,0 +1,229 @@
+# The PhD Engineer: the plain-language guide
+
+This guide explains the whole system in everyday words: what it is, how to put it online,
+how to connect your computers, and how to use it every day. You do not need to be a
+programmer. Where you must type something, it is shown in a grey box. Copy it exactly and
+change only the words in CAPITALS.
+
+> **One rule above all:** never paste a password, key or token into a chat with Claude or
+> anyone else. Every step below keeps them out of chats.
+
+---
+
+## 1. What it is, in one minute
+
+Claude Code is very good at writing software, but each session forgets the last one. The
+PhD Engineer is a **shared notebook** that every Claude session and every one of your devices
+reads from and writes to. It remembers:
+
+| It keeps | What that means for you |
+|---|---|
+| **The SOP** (your rules) | Claude reads your house rules before it touches any code, every time. |
+| **Cards** (the to-do board) | Every piece of work is a card. Claude tags each one as a *bug* or a *task*. |
+| **The log** | What changed, when, and why, in one or two sentences per change. |
+| **Memory** | Lasting facts about a project, so nobody has to explain them twice. |
+| **Sessions** | Your Claude Code conversations, synced live to your phone, tablet and other computers. |
+| **Files** | Everything you attached, per project. You can see and delete each one. |
+| **Docs** | The project's documentation, kept in the dashboard's Drive (see section 7). |
+
+It has two parts:
+
+1. **The dashboard**, a website you own. It runs on your Google Cloud account.
+2. **`phd`**, a small helper you install on each computer. It connects that computer's
+   Claude Code to the dashboard.
+
+---
+
+## 2. Put the dashboard online (about ten minutes)
+
+You need a Google account and a Google Cloud project with billing turned on.
+
+1. Open [`the-phd-engineer-project-dashboard/deploy/README.md`](the-phd-engineer-project-dashboard/deploy/README.md)
+   and press **Open in Cloud Shell**. A terminal opens in your browser with everything
+   already in it. Nothing to install.
+2. Run this one line (put in your project name and a region such as `europe-west1`):
+
+   ```sh
+   ./deploy/deploy.sh --project YOUR-PROJECT --region YOUR-REGION
+   ```
+
+3. Wait for the word **Done**. It prints two things. Keep both:
+   - the **address** of your dashboard;
+   - a one-time **setup code**.
+
+The script creates everything for you: the database (Firestore) with its indexes, the file
+storage (a Cloud Storage bucket) with its folders, the passwords the app keeps for itself
+(in Secret Manager) and a nightly clean-up. Running the same line again later **updates**
+the app. It never deletes your data.
+
+---
+
+## 3. Make it yours
+
+1. Open the address in your browser.
+2. Type the setup code, your name, your email and a password. You are now the **owner**.
+   The code then stops working, so nobody else can use it.
+3. To let someone in: **Access → People → Invite**, then send them the link.
+
+**Optional: sign in with Google or GitHub.** Email and password works without this. If you
+want the Google or GitHub button, follow "Sign in with Google or GitHub" in the
+[deploy guide](the-phd-engineer-project-dashboard/deploy/README.md). The secret part is typed
+into Google's own secret store from your keyboard. It never goes into a file or a chat.
+
+**Optional: your own web address.** See "Your own domain" in the same guide.
+
+---
+
+## 4. Connect each computer you use
+
+Do this once on every computer where you use Claude Code. Open a terminal **inside your copy
+of this repository** and run:
+
+```sh
+npm install -g ./the-phd-engineer
+phd login --url https://YOUR-ADDRESS
+phd setup
+```
+
+- `npm install -g ./the-phd-engineer` installs the helper from this folder. (It is not on the
+  public npm store, so the `./` matters.)
+- `phd login` opens your browser and asks you to approve this computer. No password is typed
+  in the terminal, and the key it receives is stored only on this computer.
+- `phd setup` installs the Claude skill, the hooks that keep your SOP in front of Claude, and
+  the connection to the dashboard.
+
+Then, in **each project folder**:
+
+```sh
+phd link
+```
+
+This ties the folder to a project on the dashboard. It writes a small file, `.phd.json`,
+that you commit, so your other computers pick up the same link.
+
+**Something not working?** Run `phd doctor`. It checks each step and prints the exact fix.
+
+---
+
+## 5. Using Claude in the cloud or on your phone
+
+- **On your phone or tablet:** open the dashboard address. The board, sessions, files and
+  docs all work on small screens. Sessions update live while Claude works on a computer.
+- **Claude on the web, or any computer without `phd`:** connect the dashboard's own MCP
+  server (the way Claude talks to tools):
+
+  ```sh
+  claude mcp add --transport http phd https://YOUR-ADDRESS/api/mcp
+  ```
+
+  The dashboard's **Connect** page shows this line with your address already filled in.
+  Claude then calls `phd_project_context` first, which hands it the SOP, the open cards and
+  the recent log.
+- **Programs and scripts:** make an API key under **Access → Tokens**. Choose the smallest
+  permission that works: *read*, *write* or *admin*. Store the key in your password manager
+  or your server's secret settings, never in a chat or in the code.
+
+---
+
+## 6. Everyday use
+
+| You want to… | Do this |
+|---|---|
+| Start work on a project | Open Claude Code in the linked folder. The SOP is already in front of Claude. |
+| Give Claude a job | Add a card on the board, or ask Claude to add one. Claude tags it *bug* or *task*. |
+| Check what Claude did | Open the card. Its history and the project log say what changed and why. |
+| Correct Claude | Leave feedback on the card. Claude reads card feedback before anything else. |
+| Finish a card | Move it to **Done** yourself, after checking. Claude never marks its own work done. |
+| Change the rules | Edit the project's **SOP**. Every session picks up the change. |
+| Get the latest on another computer | Run `phd pull`. |
+| Remove a file | Open the project's **Files** and delete it. It goes to the **Bin** first. |
+| Undo a delete | Open the **Bin** and restore it. |
+| Tidy unused files | They are cleaned up automatically after 30 days. Change this in **Settings → Files**. |
+
+---
+
+## 7. Where documentation lives
+
+Documentation is kept **in the dashboard's Drive, not in your code repository**. Claude
+follows this layout:
+
+```text
+<project name>/
+  .claude/          rules and context for the whole project
+    CLAUDE.md
+    memory/
+    skills/
+  docs/             user and developer documentation
+  <sub-project>/
+    .claude/        the same, for that part only
+    docs/
+```
+
+Only two kinds of documents stay beside the code: a `README.md` in every folder, and a short
+`<name>.md` next to each component or important file. They let a new developer understand
+any single piece without reading everything.
+
+Claude also re-reads your SOP after it looks anything up on the web, so a web page can never
+push your rules out of its mind.
+
+---
+
+## 8. Keeping your data safe
+
+Inside the app, almost everything deleted goes to the **Bin** first and can be restored.
+
+To protect against losing the database or the storage itself, you can turn on Google
+Cloud's own backups. They cost a little extra, so the deploy does not switch them on for you.
+Run these in Cloud Shell (use your project's name):
+
+```sh
+# A daily copy of the database, kept for a week
+gcloud firestore backups schedules create --project YOUR-PROJECT --database='(default)' \
+  --recurrence=daily --retention=7d
+
+# Restore the database to any minute of the last 7 days
+gcloud firestore databases update --project YOUR-PROJECT --database='(default)' --enable-pitr
+
+# Keep earlier versions of uploaded files
+gcloud storage buckets update gs://YOUR-PROJECT-phd-files --versioning
+```
+
+---
+
+## 9. Updating and checking
+
+- **Update the app:** run the same deploy line from section 2 again.
+- **Check that everything works:** sign in as the owner and open **Settings → Cloud**, or run
+  `./deploy/deploy.sh status --project YOUR-PROJECT --region YOUR-REGION`. It tests the
+  database, the storage and the schedule, and says what is wrong.
+- **Update `phd` on a computer:** pull the latest copy of this repository, then run
+  `npm install -g ./the-phd-engineer` again.
+
+---
+
+## 10. Problems and fixes
+
+| What you see | What to do |
+|---|---|
+| Claude says "unauthorized" | Run `phd login` on that computer. |
+| Claude does not know the project | Run `phd link` in the project folder. |
+| Anything else on a computer | Run `phd doctor` and follow what it prints. |
+| The dashboard looks wrong | Open **Settings → Cloud**, which tests each part. |
+| Lost the setup code before using it | See "Checking a deployment" in the deploy guide. |
+
+---
+
+## 11. What is not finished yet
+
+Some features are designed and checked but **not built yet**. They are listed honestly in
+[`ROADMAP.md`](the-phd-engineer-project-dashboard/ROADMAP.md), and their full designs are in
+[`docs/designs/`](the-phd-engineer-project-dashboard/docs/designs/):
+
+- the code map (lets Claude find the right files without reading the whole codebase);
+- guides for every language and framework (Frappe, Rust, Flutter, Swift and others);
+- one-command setup on AWS, Utho and your own servers, with CI/CD, git sign-in and a daily
+  Google Drive backup;
+- running everything on a Mac mini at home, with a public web address and local databases;
+- a full automatic sync of the Drive docs folder layout.
+
+Until those land, use the Google Cloud setup in this guide. It is complete and tested.

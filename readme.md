@@ -7,6 +7,8 @@ Two packages that work as one:
 | [`the-phd-engineer-project-dashboard/`](the-phd-engineer-project-dashboard) | The dashboard — the single source of truth for your projects and your work with Claude. Next.js on Google Cloud Run, Firestore, Cloud Storage. Start with its [START-HERE](the-phd-engineer-project-dashboard/START-HERE.md). |
 | [`the-phd-engineer/`](the-phd-engineer) | The Claude skill, and `phd` — the small agent that connects each computer to the dashboard, keeps a project's SOP in front of Claude Code and syncs its sessions. See its [README](the-phd-engineer/README.md). |
 
+New here? Read the **[plain-language guide](GUIDE.md)** first. It covers everything from setup to daily use.
+
 ## In short
 
 ```sh

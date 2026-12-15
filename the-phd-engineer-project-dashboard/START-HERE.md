@@ -2,7 +2,8 @@
 
 One place that remembers everything about your projects — what is being worked on, what was
 decided, what Claude did — and shows it on any device. This page gets you from nothing to a
-working dashboard on Google Cloud. No programming needed; you copy a few lines.
+working dashboard on Google Cloud. No programming needed; you copy a few lines. For the full
+walk-through in everyday words, see the [plain-language guide](../GUIDE.md).
 
 ---
 
