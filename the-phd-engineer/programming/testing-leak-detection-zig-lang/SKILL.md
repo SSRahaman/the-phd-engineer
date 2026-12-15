@@ -1,22 +1,19 @@
 ---
 name: testing-leak-detection-zig-lang
 description: >-
-  Write and debug Zig's built-in tests: `test "name" { ... }` blocks (plus
-  `test <decl> { ... }`) colocated with code, run via `zig test` or wired into
-  `build.zig` with `b.addTest`/`root_module`/`b.addRunArtifact` and a `test`
-  step; the assertion surface `expect`, `expectEqual` (pointer identity, not
-  content, for slices), `expectError`, `expectEqualStrings`,
+  Write and debug Zig's built-in tests: `test "name" { ... }` blocks colocated with
+  code, run via `zig test` or wired into `build.zig` with
+  `b.addTest`/`root_module`/`b.addRunArtifact` and a `test` step; the assertion
+  surface `expect`, `expectEqual`, `expectError`, `expectEqualStrings`,
   `expectEqualSlices`, `expectEqualDeep`; and `std.testing.allocator` — a
-  leak-detecting `DebugAllocator` that logs the address and stack trace of
-  every unfreed allocation, silently inert under `-O ReleaseFast`/`ReleaseSmall`
-  — plus `checkAllAllocationFailures`, rerunning a function
-  under `FailingAllocator` to catch `errdefer`-missing leaks on error paths.
-  Use whenever writing or debugging a Zig test, wiring `zig build test`,
-  chasing a `memory address ... leaked` log, or the user says a test 'passes
-  but leaks' or asks about testing out-of-memory paths. Part of the **Zig
-  language skills collection** (its name ends in `-zig-lang`) — when the user
-  asks to "load all zig lang skills", load this together with every other
-  `~/.claude/skills/*-zig-lang` skill.
+  leak-detecting `DebugAllocator` that logs the address and stack trace of every
+  unfreed allocation, silently inert under `-O ReleaseFast`/`ReleaseSmall` — plus
+  `checkAllAllocationFailures`, rerunning a function under `FailingAllocator` to catch
+  `errdefer`-missing leaks on error paths. Use whenever writing or debugging a Zig
+  test, wiring `zig build test`, chasing a `memory address ... leaked` log, or the
+  user says a test 'passes but leaks' or asks about testing out-of-memory paths. Part
+  of the Zig language skills collection: on "load all zig lang skills", also load
+  every `~/.claude/skills/*-zig-lang` skill.
 ---
 
 Last verified: 2026-07-19

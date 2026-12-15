@@ -1,22 +1,18 @@
 ---
 name: gcp-gitops-cloudbuild-devops
 description: >-
-  Operate GCP's CI/CD and GitOps pipelines: author `cloudbuild.yaml` (steps, `waitFor`
-  DAGs, substitutions, secrets, `options.pool` workers), wire triggers via Cloud Build
-  repositories (2nd-gen) and Developer Connect for GitHub/GitLab/Bitbucket, generate
-  SLSA3 build provenance (`requestedVerifyOption: VERIFIED`), and push images to
-  Artifact Registry now that Container Registry is shut down, via official
-  `cloud-builders` images. Covers the candidate→production GitOps branch model with
-  git-revert rollback and PR-driven `terraform plan`/`apply`, in-cluster reconciliation
-  via Config Sync (`RootSync`/`RepoSync`, self-healing) or Argo CD, progressive delivery
-  with Cloud Deploy (pipelines, targets, canary, approvals, `Automation` rules), and
-  HPC/AI clusters via Cluster Toolkit's `gcluster` blueprints. Use this whenever work
-  touches `cloudbuild.yaml`, Cloud Build triggers/private pools, Artifact Registry
-  cleanup policies, GKE GitOps, Cloud Deploy rollouts, or AI Hypercomputer provisioning
-  — even unnamed, e.g. "set up our GCP CI/CD" or "auto-deploy to prod on merge." Part of
-  the **DevOps skills collection** (its name ends in `-devops`) — when the user asks to
-  "load all devops skills", load this together with every other
-  `~/.claude/skills/*-devops` skill.
+  Operate GCP's CI/CD and GitOps pipelines: author `cloudbuild.yaml`, wire triggers
+  via Cloud Build repositories and Developer Connect for GitHub/GitLab/Bitbucket,
+  generate SLSA3 build provenance, and push images to Artifact Registry now that
+  Container Registry is shut down, via official `cloud-builders` images. Covers the
+  candidate→production GitOps branch model with git-revert rollback and PR-driven
+  `terraform plan`/`apply`, in-cluster reconciliation via Config Sync or Argo CD,
+  progressive delivery with Cloud Deploy, and HPC/AI clusters via Cluster Toolkit's
+  `gcluster` blueprints. Use this whenever work touches `cloudbuild.yaml`, Cloud Build
+  triggers/private pools, Artifact Registry cleanup policies, GKE GitOps, Cloud Deploy
+  rollouts, or AI Hypercomputer provisioning — even unnamed, e.g. "set up our GCP
+  CI/CD" or "auto-deploy to prod on merge." Part of the DevOps skills collection: on
+  "load all devops skills", also load every `~/.claude/skills/*-devops` skill.
 ---
 
 Last verified: 2026-07-18

@@ -4,19 +4,16 @@ description: >-
   Provision and operate GCP's Compute Engine and VPC networking in production:
   immutable VMs self-configuring via `startup-script`/`startup-script-url` metadata,
   custom-mode VPCs with tag- or service-account-scoped firewall rules, the
-  `cloud-platform` scope with narrow IAM roles instead of legacy scopes like
-  `storage-ro`, IAP TCP forwarding (`gcloud compute start-iap-tunnel`,
-  `roles/iap.tunnelResourceAccessor`) and OS Login as the modern bastion replacement,
-  global/regional external Application Load Balancers (`EXTERNAL_MANAGED`) with
+  `cloud-platform` scope with narrow IAM roles, IAP TCP forwarding and OS Login as the
+  modern bastion replacement, global/regional external Application Load Balancers with
   managed instance groups, autoscaling/autohealing, Serverless NEGs, Cloud Armor, and
   Cloud CDN, Cloud NAT, Private Google Access, Shielded VM, Spot VMs, and
   disk/Hyperdisk lifecycle. Use this whenever a task touches `gcloud compute`
   networks/subnets/firewall-rules/instances/instance-groups/backend-services, a GCP
   VPC, SSH/RDP into a private VM, a GCP load balancer or WAF, or a Compute Engine
-  service account — even unnamed, e.g. "set up networking on GCP" or "let me into
-  this instance". Part of the **DevOps skills collection** (its name ends in
-  `-devops`) — when the user asks to "load all devops skills", load this together
-  with every other `~/.claude/skills/*-devops` skill.
+  service account — even unnamed, e.g. "set up networking on GCP" or "let me into this
+  instance". Part of the DevOps skills collection: on "load all devops skills", also
+  load every `~/.claude/skills/*-devops` skill.
 ---
 
 # GCP Compute Engine & VPC networking — production provisioning and load balancing

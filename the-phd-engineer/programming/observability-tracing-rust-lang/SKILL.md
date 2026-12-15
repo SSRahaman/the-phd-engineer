@@ -1,23 +1,19 @@
 ---
 name: observability-tracing-rust-lang
 description: >-
-  Instrument production Rust with the `tracing` ecosystem instead of unstructured
-  `println!`/`log` lines: structured, contextual spans and events that compose into real
-  distributed traces. Covers span-vs-event, `#[instrument]` (`skip`, `skip_all`,
-  `fields`, `err`, `ret`, `level`, `target`), structured fields via `%`/`?` sigils and
-  `field::Empty` + `Span::record`, and context inheritance via `tracing-subscriber`'s
-  `Registry`. Plus `tracing-subscriber`'s `Layer`/`Registry` composition, the `fmt`
+  Instrument production Rust with the `tracing` ecosystem instead of `println!`/`log`
+  lines: structured, contextual spans and events that compose into real distributed
+  traces. Covers span-vs-event, `#[instrument]`, structured fields via `%`/`?` sigils
+  and `field::Empty` + `Span::record`, and context inheritance via
+  `tracing-subscriber`'s `Registry`. Plus `Layer`/`Registry` composition, the `fmt`
   layer, `EnvFilter`/`RUST_LOG`, and JSON output; wiring `tracing-opentelemetry` +
-  `opentelemetry-otlp` (`SdkTracerProvider`, `Resource`, OTLP over gRPC/tonic or
-  HTTP+protobuf) to export distributed traces (e.g. GUI-render vs crypto-validation time
-  in one waterfall); `tracing` vs plain `log`; and performance via compile-time
-  `max_level_*`/`release_max_level_*` filtering. Use whenever instrumenting Rust with
-  spans/events, debugging subscriber/OTLP wiring, choosing `tracing` vs `log`, or
-  exporting traces to an OTel Collector, Jaeger, Tempo, or Datadog — even if the user
-  just says "add logging" or "add tracing."
-  Part of the **Rust language skills collection** (its name ends in
-  `-rust-lang`) — when the user asks to "load all rust lang skills", load this together
-  with every other `~/.claude/skills/*-rust-lang` skill.
+  `opentelemetry-otlp` to export distributed traces; `tracing` vs plain `log`; and
+  performance via compile-time `max_level_*`/`release_max_level_*` filtering. Use
+  whenever instrumenting Rust with spans/events, debugging subscriber/OTLP wiring,
+  choosing `tracing` vs `log`, or exporting traces to an OTel Collector, Jaeger,
+  Tempo, or Datadog — even if the user just says "add logging" or "add tracing." Part
+  of the Rust language skills collection: on "load all rust lang skills", also load
+  every `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

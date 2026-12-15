@@ -2,23 +2,18 @@
 name: the-phd-engineer
 description: >-
   The operating discipline of a perfectionist senior engineer, plus a page-cited
-  reference shelf. Two halves: (1) a Working Protocol — read context before
-  touching code (injected `>>> WHY/RESTRICTION/RULE` guidance, the project skill,
-  every connected component), and treat documentation (folder/component `.md`,
-  injected guidance, user & dev `.docx`, skills, memory) as part of the
-  deliverable when the work is done; (2) two canonical books bundled in `books/`
-  — Robert C. Martin's "Clean Code" and Hunt & Thomas's "The Pragmatic
-  Programmer" — to consult, by exact page, on any craft or design judgment call.
-  Use this WHENEVER you take on a real engineering task in a project (build a
-  feature, fix a bug, refactor, update or review a component) and want it done to
-  a principal-engineer standard; and specifically when naming things, shaping or
-  shrinking a function, deciding on comments, designing a class/module boundary,
-  choosing an error/exception/null strategy, writing or judging tests, hunting
-  code smells, handling concurrency, removing duplication or coupling (DRY,
-  orthogonality, Law of Demeter), or debugging something stubborn — above all when
-  you feel uncertain or are about to guess at a "best practice." Also triggers on
-  "the phd engineer", "Clean Code", or "Pragmatic Programmer". Pull the real pages
-  instead of reciting half-remembered advice.
+  reference shelf. Two halves: (1) a Working Protocol — read context before touching
+  code and treat documentation as part of the deliverable; (2) two books bundled in
+  `books/` — Robert C. Martin's "Clean Code" and Hunt & Thomas's "The Pragmatic
+  Programmer" — to consult, by exact page, on any craft or design judgment call. Use
+  this WHENEVER you take on a real engineering task in a project (build a feature, fix
+  a bug, refactor, update or review a component) and want it done to a
+  principal-engineer standard; and specifically when naming things, shaping a
+  function, commenting, designing a module boundary, choosing an error/null strategy,
+  writing or judging tests, hunting code smells, handling concurrency, removing
+  duplication or coupling, or debugging something stubborn — above all when you feel
+  uncertain or are about to guess at a "best practice." Also triggers on "the phd
+  engineer", "Clean Code", or "Pragmatic Programmer".
 ---
 
 # The PhD Engineer

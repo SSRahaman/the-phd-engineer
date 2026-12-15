@@ -1,21 +1,19 @@
 ---
 name: ai-model-gateway
 description: >-
-  Build a dynamic, multi-provider AI model gateway — auto-fetch the LIVE model
-  list from each provider (OpenAI, Anthropic/Claude, Google Gemini, DeepSeek,
-  Mistral, xAI/Grok, plus aggregators like OpenRouter, LiteLLM, Ollama), read
-  real capabilities from each provider's OWN metadata (never regex the model
-  id), normalize everything into one UnifiedModel shape, and pick the right auth
-  paradigm (subscription JWT/RBAC vs BYOK with local / client-encrypted /
-  server-vault key storage). Use this WHENEVER the task involves: fetching or
-  listing available AI models, a model picker/dropdown that must stay current,
-  connecting a user's own API key (BYOK), supporting multiple LLM providers
-  behind one interface, a third-party AI model SDK or "AI gateway/router",
-  capability metadata (context window, vision, reasoning, function-calling),
-  provider `/models` endpoints, or keeping model lists from going stale as
-  vendors ship and retire models. Model names churn constantly, so prefer a
-  live fetcher over any hard-coded list — reach for this skill even if the user
-  only says "let users choose a model" or "add support for <provider>".
+  Build a dynamic, multi-provider AI model gateway — auto-fetch the LIVE model list
+  from each provider, read real capabilities from each provider's OWN metadata (never
+  regex the model id), normalize everything into one UnifiedModel shape, and pick the
+  right auth paradigm (subscription JWT/RBAC vs BYOK with local / client-encrypted /
+  server-vault key storage). Use this WHENEVER the task involves: fetching or listing
+  available AI models, a model picker/dropdown that must stay current, connecting a
+  user's own API key (BYOK), supporting multiple LLM providers behind one interface, a
+  third-party AI model SDK or "AI gateway/router", capability metadata (context
+  window, vision, reasoning, function-calling), provider `/models` endpoints, or
+  keeping model lists from going stale as vendors ship and retire models. Model names
+  churn constantly, so prefer a live fetcher over any hard-coded list — reach for this
+  skill even if the user only says "let users choose a model" or "add support for
+  another provider".
 ---
 
 # AI Model Gateway — dynamic multi-provider model fetching & auth

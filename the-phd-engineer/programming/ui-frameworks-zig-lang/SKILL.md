@@ -1,19 +1,19 @@
 ---
 name: ui-frameworks-zig-lang
 description: >-
-  Choose and implement a Zig GUI stack by weighing immediate-mode against retained-mode
-  architecture and each contender's maintenance state: DVUI (david-vanderson/dvui,
-  immediate-mode, MIT, tracks current Zig), Capy (capy-ui/capy, native-OS-control abstraction,
-  MPL-2.0, pinned two Zig releases behind, not production-ready), Zylix (kotsutsumi/zylix, a
-  "central brain" wrapper compiling one Zig core to native SwiftUI, Jetpack Compose, GTK4, and
-  WinUI 3, solo-maintained), and Knots (shahwali/knots on Codeberg, GPU immediate-mode
-  compiling Zig shaders to SPIR-V for WebGPU/Vulkan, pre-alpha). Also covers zig-webui, zgui's
-  Dear ImGui bindings, zigistry.dev, and theming/font-loading. Use this whenever picking a Zig
-  UI library, scaffolding a DVUI/Capy/Zylix/Knots app, comparing immediate vs retained mode, or
-  checking whether a Zig GUI project is still maintained before depending on it — even if
-  the user only says "what GUI library should I use for Zig." Part of the **Zig language
-  skills collection** (its name ends in `-zig-lang`) — when the user asks to "load all zig
-  lang skills", load this together with every other `~/.claude/skills/*-zig-lang` skill.
+  Choose and implement a Zig GUI stack by weighing immediate-mode against
+  retained-mode architecture and each contender's maintenance state: DVUI
+  (david-vanderson/dvui, immediate-mode, MIT, tracks current Zig), Capy (capy-ui/capy,
+  native-OS-control abstraction, MPL-2.0, pinned two Zig releases behind, not
+  production-ready), Zylix, and Knots (shahwali/knots on Codeberg, GPU immediate-mode
+  compiling Zig shaders to SPIR-V for WebGPU/Vulkan, pre-alpha). Also covers
+  zig-webui, zgui's Dear ImGui bindings, zigistry.dev, and theming/font-loading. Use
+  this whenever picking a Zig UI library, scaffolding a DVUI/Capy/Zylix/Knots app,
+  comparing immediate vs retained mode, or checking whether a Zig GUI project is still
+  maintained before depending on it — even if the user only says "what GUI library
+  should I use for Zig." Part of the **Zig language skills collection** (its name ends
+  in `-zig-lang`) — when the user asks to "load all zig lang skills", load this
+  together with every other `~/.claude/skills/*-zig-lang` skill.
 ---
 
 Last verified: 2026-07-19

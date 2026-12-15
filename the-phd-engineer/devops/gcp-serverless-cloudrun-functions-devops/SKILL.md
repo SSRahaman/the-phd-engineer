@@ -1,24 +1,18 @@
 ---
 name: gcp-serverless-cloudrun-functions-devops
 description: >-
-  Build and operate portable serverless workloads on Google Cloud: the open
-  Functions Framework HTTP/CloudEvent contract
-  (`functions-framework-nodejs`/`-python`/`-go`,
-  `@google-cloud/functions-framework`) that runs one handler unchanged
-  locally, on Cloud Run functions, or on Knative; Cloud Native Buildpacks
-  (`pack build`, `gcr.io/buildpacks/builder`, `gcloud run deploy --source`) to
-  containerize without a Dockerfile; Cloud Run services, jobs, and the newly
-  GA Worker Pools (concurrency, min/max instances, gen1/gen2 execution
-  environments); Direct VPC egress vs VPC connectors, ingress, Secret
-  Manager, invoker IAM; and agent deploys via the OSS `cloud-run-mcp` server
-  and the first-party `run.googleapis.com/mcp` endpoint. Use this whenever a
-  task touches `gcloud run deploy`, `gcloud functions deploy`, a Cloud
-  Function, a Dockerfile-less build, Cloud Run cold starts, or an AI agent
-  deploying to Cloud Run — even phrased as "turn this into a cloud function"
-  or "let an agent deploy this." Part of the **DevOps skills collection**
-  (its name ends in `-devops`) — when the user asks to "load all devops
-  skills", load this together with every other `~/.claude/skills/*-devops`
-  skill.
+  Build and operate portable serverless workloads on Google Cloud: the open Functions
+  Framework HTTP/CloudEvent contract that runs one handler unchanged locally, on Cloud
+  Run functions, or on Knative; Cloud Native Buildpacks to containerize without a
+  Dockerfile; Cloud Run services, jobs, and the newly GA Worker Pools; Direct VPC
+  egress vs VPC connectors, ingress, Secret Manager, invoker IAM; and agent deploys
+  via the OSS `cloud-run-mcp` server and the first-party `run.googleapis.com/mcp`
+  endpoint. Use this whenever a task touches `gcloud run deploy`, `gcloud functions
+  deploy`, a Cloud Function, a Dockerfile-less build, Cloud Run cold starts, or an AI
+  agent deploying to Cloud Run — even phrased as "turn this into a cloud function" or
+  "let an agent deploy this." Part of the **DevOps skills collection** (its name ends
+  in `-devops`) — when the user asks to "load all devops skills", load this together
+  with every other `~/.claude/skills/*-devops` skill.
 ---
 
 **Last verified: 2026-07-18**

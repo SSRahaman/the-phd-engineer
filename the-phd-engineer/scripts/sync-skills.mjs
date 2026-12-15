@@ -13,12 +13,21 @@
  * the bundle a REGENERATABLE artifact — re-run after a refresh and the package catches
  * up. The index records when it was synced so drift is visible, never a surprise.
  *
+ * >>> WHY each bundled copy's description is rewritten on the way in: Claude allows at most
+ * 1,024 characters and no angle brackets in a skill description. The originals are written
+ * for one machine and run past that, and a skill that breaks it cannot be uploaded to
+ * claude.ai, the API or the dashboard's Skills library. `lib/skillDescription.mjs` fits the
+ * COPY (with the hand edits in `scripts/description-edits.mjs`); the original is never
+ * touched. The run ends by naming any description it could not fit.
+ *
  * Usage: node scripts/sync-skills.mjs
  */
 import { readdirSync, statSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { fitSkillMd } from "../lib/skillDescription.mjs";
+import { DESCRIPTION_EDITS } from "./description-edits.mjs";
 
 const SKILL_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = join(homedir(), ".claude", "skills");
@@ -38,6 +47,22 @@ const MAX_FILE = 512 * 1024;   // a single knowledge file is never this big
 const MAX_FILES_PER_DIR = 150; // a directory this crowded is a vendored repo, not a reference set
 
 let skipped = { files: 0, bytes: 0, trees: [] };
+
+/* >>> WHY the bundled copy's description is fitted right after the copy: Claude allows a skill
+   description of at most 1,024 characters with no angle brackets. Claude Code on one machine is
+   forgiving, so the originals drift past that, but claude.ai, the API and this project's Skills
+   library refuse such a skill. This bundle is deleted and copied again on every run, so the fit
+   has to happen here or it is lost at the next sync (lib/skillDescription.mjs says what it does).
+   >>> RULE: only the copy under this package is rewritten. Never the original in ~/.claude/skills. */
+const fitted = { changed: [], needsHand: [], stale: [] };
+function fitBundledDescription(file, name) {
+  let md;
+  try { md = readFileSync(file, "utf8"); } catch { return; }
+  const r = fitSkillMd(md, DESCRIPTION_EDITS[name] ?? []);
+  if (r.changed) { writeFileSync(file, r.md); fitted.changed.push(`${name} (${r.before} to ${r.after} characters)`); }
+  for (const old of r.stale) fitted.stale.push(`${name}: ${JSON.stringify(old.slice(0, 70))}`);
+  if (r.problems.length) fitted.needsHand.push(`${name}: ${r.problems.join(" ")}`);
+}
 
 /** Copy a directory tree, keeping only knowledge files. */
 function copyTree(from, to, depth = 0) {
@@ -236,6 +261,7 @@ for (const fam of FAMILIES) {
   const rows = [];
   for (const name of names) {
     copyTree(join(SRC, name), join(dest, name));
+    fitBundledDescription(join(dest, name, "SKILL.md"), name);
     const skillMd = join(SRC, name, "SKILL.md");
     const fm = existsSync(skillMd) ? frontmatter(readFileSync(skillMd, "utf8")) : {};
     const refDir = join(SRC, name, "references");
@@ -310,6 +336,17 @@ from \`~/.claude/skills\`. Re-run it (or reinstall the package) to refresh._
   grandTotal += rows.length;
 }
 console.log(`\n${grandTotal} skills bundled in total.`);
+if (fitted.changed.length) {
+  console.log(`\nfitted ${fitted.changed.length} descriptions to Claude's 1,024-character limit (bundled copies only; your originals are untouched).`);
+}
+if (fitted.stale.length) {
+  console.warn(`\n${fitted.stale.length} hand edits in scripts/description-edits.mjs no longer match (the original was rewritten). Read the new description, then fix or delete the entry:`);
+  for (const line of fitted.stale) console.warn(`  ${line}`);
+}
+if (fitted.needsHand.length) {
+  console.warn(`\n${fitted.needsHand.length} descriptions still break Claude's limits, and \`npm test\` will fail until they are fixed. Shorten the original, or add an entry to scripts/description-edits.mjs:`);
+  for (const line of fitted.needsHand) console.warn(`  ${line}`);
+}
 if (skipped.files || skipped.trees.length) {
   const mb = (skipped.bytes / 1024 / 1024).toFixed(1);
   console.log(`skipped ${skipped.files} non-knowledge files (${mb} MB) and ${skipped.trees.length} vendored/build trees.`);

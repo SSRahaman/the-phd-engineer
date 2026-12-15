@@ -1,25 +1,19 @@
 ---
 name: anti-debugging-zig-lang
 description: >-
-  Detect and repel a live debugger attached to your own compiled Zig binary,
-  per OS, via a single `switch (builtin.os.tag)` dispatcher, so crackers
-  can't step through license or decryption logic. Covers Linux
-  `ptrace(PTRACE_TRACEME)` self-trace (`std.posix.ptrace`/
-  `std.os.linux.PTRACE`) and `/proc/self/status` `TracerPid` polling on
-  0.16.0's `std.Io` file API; macOS `ptrace(PT_DENY_ATTACH)`
-  (`std.c.PT.DENY_ATTACH` = `0x1f`) and `sysctl` `KERN_PROC`/`P_TRACED`
-  (`0x800`) via `@cImport`; Windows `IsDebuggerPresent` (hand-declared,
-  unwrapped by std), PEB `BeingDebugged`/`NtGlobalFlag` via
-  `std.os.windows.peb()`, and `NtQueryInformationProcess`'s
-  `ProcessDebugPort`/`ProcessDebugObjectHandle`/`ProcessDebugFlags`; plus
-  folding a debug-signal byte into a Blake3-derived decryption key so a
-  bypassed check corrupts output, not crashes. Use whenever writing or
-  hardening anti-tamper/self-protection logic for commercial Zig software —
-  a license validator, DRM check, or "stop gdb/lldb/x64dbg attaching to my
-  release binary" — even when the user just says "stop people cracking my
-  Zig app." Part of the **Zig language skills collection** (its name ends
-  in `-zig-lang`) — when the user asks to "load all zig lang skills", load
-  this together with every other `~/.claude/skills/*-zig-lang` skill.
+  Detect and repel a live debugger attached to your own compiled Zig binary, per OS,
+  via one `switch (builtin.os.tag)` dispatcher, so crackers can't step through license
+  or decryption logic. Covers Linux `ptrace(PTRACE_TRACEME)` self-trace and
+  `/proc/self/status` `TracerPid` polling via 0.16.0's `std.Io`; macOS
+  `ptrace(PT_DENY_ATTACH)` and `sysctl` `KERN_PROC`/`P_TRACED` via `@cImport`; Windows
+  `IsDebuggerPresent`, PEB `BeingDebugged`/`NtGlobalFlag` via `std.os.windows.peb()`,
+  and `NtQueryInformationProcess`; plus folding a debug-signal byte into a
+  Blake3-derived decryption key so a bypassed check corrupts output, not crashes. Use
+  whenever writing or hardening anti-tamper/self-protection logic for commercial Zig
+  software — a license validator, DRM check, or "stop gdb/lldb/x64dbg attaching to my
+  release binary" — even when the user just says "stop people cracking my Zig app."
+  Part of the Zig language skills collection: on "load all zig lang skills", also load
+  every `~/.claude/skills/*-zig-lang` skill.
 ---
 
 Last verified: 2026-07-19

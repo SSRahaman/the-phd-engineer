@@ -1,23 +1,19 @@
 ---
 name: gcp-gke-kubernetes-devops
 description: >-
-  Run production Kubernetes workloads on Google Kubernetes Engine (GKE) —
-  choosing Autopilot vs Standard, authenticating pods to Google Cloud APIs
-  with Workload Identity Federation for GKE (never node service-account keys
-  or JSON), designing VPC-native networking with the Gateway API
-  (gke-l7-global-external-managed, gke-l7-rilb) and container-native NEG
-  load balancing vs GKE Ingress, layering HPA/VPA/cluster-autoscaler/
-  Node-Auto-Provisioning, adding managed Cloud Service Mesh (renamed from
-  Anthos Service Mesh/ASM) for strict mTLS and VirtualService/DestinationRule
-  canary splits, driving the Skaffold loop against Artifact Registry,
-  deploying Online Boutique and Bank of Anthos, and hardening with Binary
-  Authorization, Pod Security Admission, Dataplane V2 NetworkPolicy, and GKE
-  Sandbox (gVisor) — then debugging with KHI. Use whenever you provision,
-  secure, network, scale, mesh, or debug GKE — even phrased "my pods can't
-  reach a GCP API" — even when GKE isn't named but Google Cloud plus
-  Kubernetes is implied. Part of the **DevOps skills collection** (its name
-  ends in `-devops`) — when the user asks to "load all devops skills", load
-  this together with every other `~/.claude/skills/*-devops` skill.
+  Run production Kubernetes workloads on Google Kubernetes Engine — choosing Autopilot
+  vs Standard, authenticating pods to Google Cloud APIs with Workload Identity
+  Federation for GKE, designing VPC-native networking with the Gateway API and
+  container-native NEG load balancing vs GKE Ingress, layering
+  HPA/VPA/cluster-autoscaler/ Node-Auto-Provisioning, adding managed Cloud Service
+  Mesh for strict mTLS and VirtualService/DestinationRule canary splits, driving the
+  Skaffold loop against Artifact Registry, deploying Online Boutique and Bank of
+  Anthos, and hardening with Binary Authorization, Pod Security Admission, Dataplane
+  V2 NetworkPolicy, and GKE Sandbox — then debugging with KHI. Use whenever you
+  provision, secure, network, scale, mesh, or debug GKE — even phrased "my pods can't
+  reach a GCP API" — even when GKE isn't named but Google Cloud plus Kubernetes is
+  implied. Part of the DevOps skills collection: on "load all devops skills", also
+  load every `~/.claude/skills/*-devops` skill.
 ---
 
 # GKE in production — Autopilot, Workload Identity, service mesh, and the demo apps

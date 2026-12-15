@@ -1,20 +1,19 @@
 ---
 name: traits-generics-rust-lang
 description: >-
-  Write and debug Rust's trait/generic system: defining and implementing traits, default
-  methods, supertraits, and disambiguation; generics across functions, structs, enums, and
-  methods, trait bounds, `where` clauses, and const generics; associated types vs. generic
-  type parameters (`Iterator::Item`); static dispatch (monomorphized generics, `impl
-  Trait`) vs. dynamic dispatch (`dyn Trait`, vtables, dyn-compatibility a.k.a. object
-  safety, trait upcasting); blanket impls and `#[derive(...)]`; and the coherence/orphan
-  rule — why an impl needs a local trait or local type, `#[fundamental]` types like
-  `Box<T>`, and the newtype-pattern workaround — with real `E0117`/`E0210`/`E0038`/`E0119`
-  errors and fixes. Use whenever designing a trait-based API, choosing generics vs. trait
+  Write and debug Rust's trait/generic system: defining and implementing traits,
+  default methods, supertraits, and disambiguation; generics across functions,
+  structs, enums, and methods, trait bounds, `where` clauses, and const generics;
+  associated types vs. generic type parameters; static dispatch vs. dynamic dispatch;
+  blanket impls and `#[derive(...)]`; and the coherence/orphan rule — why an impl
+  needs a local trait or local type, `#[fundamental]` types like `Box`, and the
+  newtype-pattern workaround — with real `E0117`/`E0210`/`E0038`/`E0119` errors and
+  fixes. Use whenever designing a trait-based API, choosing generics vs. trait
   objects, hitting "trait bound not satisfied" or "not dyn compatible," or wrapping a
-  foreign type to add a foreign trait — even if the user just says "make this generic."
-  Part of the **Rust language skills collection** (its name ends in `-rust-lang`) — when
-  the user asks to "load all rust lang skills", load this together with every other
-  `~/.claude/skills/*-rust-lang` skill.
+  foreign type to add a foreign trait — even if the user just says "make this
+  generic." Part of the **Rust language skills collection** (its name ends in
+  `-rust-lang`) — when the user asks to "load all rust lang skills", load this
+  together with every other `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

@@ -1,22 +1,19 @@
 ---
 name: hardware-fingerprinting-rust-lang
 description: >-
-  Derive a stable, reproducible Hardware ID (HWID) in Rust and bind a signed software
-  license to one purchaser's machine, so a license can't be copied elsewhere. Covers
-  per-OS identifier sources — Windows registry `MachineGuid` and the SMBIOS/motherboard
-  UUID via WMI (`Win32_ComputerSystemProduct`, PowerShell, or the
-  `windows-registry`/`winreg` crates); Linux `/etc/machine-id` and
-  `/var/lib/dbus/machine-id` (systemd semantics, confidentiality guidance); and macOS
+  Derive a stable, reproducible Hardware ID in Rust and bind a signed software license
+  to one purchaser's machine, so a license can't be copied elsewhere. Covers per-OS
+  identifier sources — Windows registry `MachineGuid` and the SMBIOS/motherboard UUID
+  via WMI; Linux `/etc/machine-id` and `/var/lib/dbus/machine-id`; and macOS
   `IOPlatformUUID` via `gethostuuid(3)`/`ioreg`. Compares the `machine-uid`,
-  `hardware-id`, and `mid` crates by current version and maintenance status,
-  concatenating and hashing identifiers with `sha2`/SHA-256, why MAC addresses are a
-  spoofable anti-pattern, required privileges, container/sandbox gotchas, and embedding
-  plus runtime-asserting the HWID inside an Ed25519-signed license. Use this whenever
+  `hardware-id`, and `mid` crates by version and maintenance status, concatenating and
+  hashing identifiers with `sha2`/SHA-256, why MAC addresses are a spoofable
+  anti-pattern, required privileges, container/sandbox gotchas, and embedding plus
+  runtime-asserting the HWID inside an Ed25519-signed license. Use this whenever
   implementing hardware-locked licensing, device fingerprinting, or seat-locking for a
-  Rust desktop app — even if the user just says "tie this license to one computer." Part
-  of the **Rust language skills collection** (its name ends in `-rust-lang`) — when the
-  user asks to "load all rust lang skills", load this together with every other
-  `~/.claude/skills/*-rust-lang` skill.
+  Rust desktop app — even if the user just says "tie this license to one computer."
+  Part of the Rust language skills collection: on "load all rust lang skills", also
+  load every `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

@@ -1,22 +1,19 @@
 ---
 name: secret-zeroization-rust-lang
 description: >-
-  Give Rust code proper secret hygiene for passwords, API keys, license data,
-  and session tokens: why naive zeroing (`buf = [0u8; N]`) gets deleted by
-  LLVM dead-store elimination, `zeroize`'s `Zeroize`/`ZeroizeOnDrop` derives
-  and `Zeroizing<T>` (`core::ptr::write_volatile` plus an optimization-barrier
-  fence), `secrecy`'s `SecretBox`/`SecretString`/`ExposeSecret` (covers the
-  0.8→0.10 `Secret<T>`→`SecretBox<T>` redesign, redacted `Debug`, no
-  `Display`), constant-time comparison via `subtle`'s `ConstantTimeEq`/
-  `Choice` to kill timing leaks on MACs and license signatures, and the
-  cold-boot-attack/core-dump/swap threat model with its real limits (`mlock`,
-  prior allocator copies). Use this whenever Rust code stores, compares,
-  drops, logs, or serializes a secret, when reviewing a diff for accidental
-  secret leakage, or when the user asks to "zero this out," "keep this out of
-  logs," or "compare in constant time" — even without naming a crate. Part of
-  the **Rust language skills collection** (its name ends in `-rust-lang`) —
-  when the user asks to "load all rust lang skills", load this together with
-  every other `~/.claude/skills/*-rust-lang` skill.
+  Give Rust code proper secret hygiene for passwords, API keys, license data, and
+  session tokens: why naive zeroing (`buf = [0u8; N]`) gets deleted by LLVM dead-store
+  elimination, `zeroize`'s `Zeroize`/`ZeroizeOnDrop` derives and `Zeroizing`,
+  `secrecy`'s `SecretBox`/`SecretString`/`ExposeSecret`, constant-time comparison via
+  `subtle`'s `ConstantTimeEq`/ `Choice` to kill timing leaks on MACs and license
+  signatures, and the cold-boot-attack/core-dump/swap threat model with its real
+  limits (`mlock`, prior allocator copies). Use this whenever Rust code stores,
+  compares, drops, logs, or serializes a secret, when reviewing a diff for accidental
+  secret leakage, or when the user asks to "zero this out," "keep this out of logs,"
+  or "compare in constant time" — even without naming a crate. Part of the **Rust
+  language skills collection** (its name ends in `-rust-lang`) — when the user asks to
+  "load all rust lang skills", load this together with every other
+  `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

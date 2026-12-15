@@ -3,22 +3,17 @@ name: kubernetes-core-devops
 description: >-
   Run production Kubernetes the vendor-neutral way (distinct from the GKE-specific
   gcp-gke-kubernetes-devops): the core object model and how to operate it safely.
-  Covers workloads (Deployment/StatefulSet/DaemonSet/Job/CronJob, init + native
-  sidecar containers), scheduling (requests/limits + QoS, affinity/anti-affinity,
-  taints/tolerations, topologySpreadConstraints, PriorityClass, PodDisruptionBudgets),
-  networking (ClusterIP/NodePort/LoadBalancer, EndpointSlices, CoreDNS, Ingress vs the
-  Gateway API, NetworkPolicy default-deny, CNI), storage (PV/PVC/StorageClass, CSI,
-  access modes), config (ConfigMap/Secret, encryption-at-rest, external secrets),
-  autoscaling (HPA v2/VPA/Cluster Autoscaler/KEDA), rollouts (rolling/canary/blue-green,
-  probes, graceful termination), security (RBAC, ServiceAccount token projection, Pod
-  Security Admission after PSP removal, securityContext, ValidatingAdmissionPolicy/CEL,
-  OPA Gatekeeper/Kyverno), packaging (Helm, Kustomize, Argo CD/Flux), CRDs/operators,
-  and hands-on debugging (kubectl describe/logs/events, `kubectl debug` ephemeral
-  containers, CrashLoopBackOff/OOMKilled/ImagePullBackOff/Pending triage). Use whenever
-  you write or debug Kubernetes manifests, size or schedule pods, wire Services/Ingress/
-  NetworkPolicy, mount volumes, set RBAC, autoscale, or diagnose a broken pod on ANY
-  cluster (kind/k3s/EKS/AKS/on-prem) — even phrased "my pod won't start" or "expose this
-  deployment". Part of the **DevOps skills collection** (its name ends in `-devops`) — when the user asks to "load all devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  Covers workloads, scheduling, networking, storage (PV/PVC/StorageClass, CSI, access
+  modes), config (ConfigMap/Secret, encryption-at-rest, external secrets), autoscaling
+  (HPA v2/VPA/Cluster Autoscaler/KEDA), rollouts (rolling/canary/blue-green, probes,
+  graceful termination), security, packaging (Helm, Kustomize, Argo CD/Flux),
+  CRDs/operators, and hands-on debugging. Use whenever you write or debug Kubernetes
+  manifests, size or schedule pods, wire Services/Ingress/ NetworkPolicy, mount
+  volumes, set RBAC, autoscale, or diagnose a broken pod on ANY cluster
+  (kind/k3s/EKS/AKS/on-prem) — even phrased "my pod won't start" or "expose this
+  deployment". Part of the **DevOps skills collection** (its name ends in `-devops`) —
+  when the user asks to "load all devops skills", load this together with every other
+  `~/.claude/skills/*-devops` skill.
 ---
 
 Last verified: 2026-07-18

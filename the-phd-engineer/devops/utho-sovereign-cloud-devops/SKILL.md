@@ -1,23 +1,19 @@
 ---
 name: utho-sovereign-cloud-devops
 description: >-
-  Automate the Utho sovereign cloud — India-based, DPDP/CERT-In-aligned, ~60%
-  cheaper than hyperscalers, 99.99% SLA, NVIDIA H200/H100/A100/L40S GPUs and bare
-  metal — end-to-end. Covers the uthoctl CLI (PAT auth stored in
-  ~/.config/uthoctl.yaml; instance, loadbalancer, firewall, domain/dns, vpc,
-  kubernetes subcommands), the utho-go SDK and REST API at https://api.utho.com/v2/
-  using Authorization: Bearer, the terraform-provider-utho (registry
-  uthoplatforms/utho, token arg; utho_cloud_instance, utho_loadbalancer,
-  utho_firewall, utho_vpc, utho_dns_record) for declarative HCL, Utho managed
-  Kubernetes (UKC) with OpenEBS storage classes (openebs, openebs-hostpath,
-  openebs-nfs) plus PVCs, and native LoadBalancer/NGINX Ingress via the
-  utho-cloud-controller-manager UthoApplication CRD. Use this whenever provisioning
-  or scripting Utho, slotting it into a multi-cloud AWS/GCP/Utho pipeline as the
-  cost- or GPU/India-residency target, debugging uthoctl or PAT auth, writing Utho
-  Terraform, or deploying stateful/ingress workloads on UKC — even when the user
-  only says 'uthoctl', 'utho-go', or 'Utho Kubernetes'. Part of the **DevOps skills
-  collection** (its name ends in `-devops`) — when the user asks to "load all devops
-  skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  Automate the Utho sovereign cloud — India-based, DPDP/CERT-In-aligned, ~60% cheaper
+  than hyperscalers, 99.99% SLA, NVIDIA H200/H100/A100/L40S GPUs and bare metal —
+  end-to-end. Covers the uthoctl CLI, the utho-go SDK and REST API at
+  https://api.utho.com/v2/ using Authorization: Bearer, the terraform-provider-utho
+  for declarative HCL, Utho managed Kubernetes (UKC) with OpenEBS storage classes plus
+  PVCs, and native LoadBalancer/NGINX Ingress via the utho-cloud-controller-manager
+  UthoApplication CRD. Use this whenever provisioning or scripting Utho, slotting it
+  into a multi-cloud AWS/GCP/Utho pipeline as the cost- or GPU/India-residency target,
+  debugging uthoctl or PAT auth, writing Utho Terraform, or deploying stateful/ingress
+  workloads on UKC — even when the user only says 'uthoctl', 'utho-go', or 'Utho
+  Kubernetes'. Part of the **DevOps skills collection** (its name ends in `-devops`) —
+  when the user asks to "load all devops skills", load this together with every other
+  `~/.claude/skills/*-devops` skill.
 ---
 
 # Utho sovereign cloud — CLI/SDK, Terraform, managed Kubernetes (UKC), OpenEBS

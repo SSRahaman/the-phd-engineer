@@ -6,17 +6,13 @@ description: >-
   engine (document-level locking, MVCC, cache sizing, compression, journaling/
   checkpoints), data modeling (embed vs reference, $lookup, schema design patterns:
   bucket/outlier/subset/computed/polymorphic, schema validation via $jsonSchema),
-  indexing & query optimization (B-tree, the ESR rule, multikey/wildcard/TTL/
-  geospatial/hidden indexes, covered queries, explain plans, SBE + cost-based
-  ranker + plan cache), the aggregation framework (pipeline stages, optimizer,
-  100 MB limit + allowDiskUse, pipeline updates), high availability & scale
-  (replica sets + oplog + Raft elections + read preference, sharded clusters +
-  shard key strategy: ranged vs hashed, config servers, mongos), and production
-  security (RBAC, LDAP/OIDC, network isolation/private endpoints, TLS,
-  encryption-at-rest vs CSFLE vs Queryable Encryption, backups/PITR, auditing).
-  Use this whenever a task involves MongoDB, Mongo, Atlas, BSON, aggregation
-  pipelines, sharding, replica sets, or document schema design — even if the user
-  only says "Mongo".
+  indexing & query optimization, the aggregation framework (pipeline stages,
+  optimizer, 100 MB limit + allowDiskUse, pipeline updates), high availability &
+  scale, and production security (RBAC, LDAP/OIDC, network isolation/private
+  endpoints, TLS, encryption-at-rest vs CSFLE vs Queryable Encryption, backups/PITR,
+  auditing). Use this whenever a task involves MongoDB, Mongo, Atlas, BSON,
+  aggregation pipelines, sharding, replica sets, or document schema design — even if
+  the user only says "Mongo".
 ---
 
 # MongoDB — the document database

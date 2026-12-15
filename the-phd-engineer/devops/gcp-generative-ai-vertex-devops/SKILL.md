@@ -1,24 +1,18 @@
 ---
 name: gcp-generative-ai-vertex-devops
 description: >-
-  Ship production Gemini inference and MLOps on Vertex AI (rebranded **Gemini
-  Enterprise Agent Platform** at Cloud Next 2026): drive Gemini 3.x with
-  **thinking_level** (MINIMAL/LOW/MEDIUM/HIGH), **media_resolution**
-  (LOW/MEDIUM/HIGH/ULTRA_HIGH), and **Thought Signatures** for multi-turn and
-  parallel function calling, via the unified **google-genai** SDK (`from
-  google import genai`, `Client(vertexai=True, ...)`). Covers grounding/RAG
-  (Google Search, Vertex AI Search / Agent Search data stores, Vertex AI RAG
-  Engine), supervised fine-tuning on JSONL, KFP v2 Vertex Pipelines with
-  Cloud Build + Terraform CI/CD, Model Registry/Monitoring/Feature Store/Ray
-  on Vertex/batch prediction, and agent trace analytics via the BigQuery
-  Agent Analytics SDK plus Model Armor/DLP. Use this whenever you call Gemini
-  from Vertex AI, tune reasoning depth vs latency/cost, wire grounding or RAG
-  into an agent, fine-tune a Gemini model, build or CI/CD a Vertex Pipeline,
-  or need agent trace observability/safety — even when the user just says
-  "call Gemini from Vertex" or "reduce hallucinations" without naming an API.
-  Part of the **DevOps skills collection** (its name ends in `-devops`) —
-  when the user asks to "load all devops skills", load this together with
-  every other `~/.claude/skills/*-devops` skill.
+  Ship production Gemini inference and MLOps on Vertex AI: drive Gemini 3.x with
+  **thinking_level**, **media_resolution**, and **Thought Signatures** for multi-turn
+  and parallel function calling, via the unified **google-genai** SDK. Covers
+  grounding/RAG, supervised fine-tuning on JSONL, KFP v2 Vertex Pipelines with Cloud
+  Build + Terraform CI/CD, Model Registry/Monitoring/Feature Store/Ray on Vertex/batch
+  prediction, and agent trace analytics via the BigQuery Agent Analytics SDK plus
+  Model Armor/DLP. Use this whenever you call Gemini from Vertex AI, tune reasoning
+  depth vs latency/cost, wire grounding or RAG into an agent, fine-tune a Gemini
+  model, build or CI/CD a Vertex Pipeline, or need agent trace observability/safety —
+  even when the user just says "call Gemini from Vertex" or "reduce hallucinations"
+  without naming an API. Part of the DevOps skills collection: on "load all devops
+  skills", also load every `~/.claude/skills/*-devops` skill.
 ---
 
 # Generative AI & MLOps on Vertex AI — Gemini params, grounding/RAG, tuning, pipelines

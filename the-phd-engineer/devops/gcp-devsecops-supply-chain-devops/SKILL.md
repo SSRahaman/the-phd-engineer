@@ -1,20 +1,19 @@
 ---
 name: gcp-devsecops-supply-chain-devops
 description: >-
-  Secure the GCP build-to-deploy software supply chain: SLSA v1.0 build provenance from
-  Cloud Build, KMS-signed Binary Authorization attestations/attestors with policy gates
-  and continuous validation (simple-signing, Sigstore checks), Artifact Analysis scanning
-  (automatic and on-demand `gcloud artifacts docker images scan`), Assured OSS
-  dependencies, a secured inner loop (Cloud Workstations, Skaffold/Jib/Minikube), VPC
-  Service Controls perimeters (ingress/egress rules, dry-run mode), and PII redaction for
-  LLM prompts via Sensitive Data Protection (the Cloud DLP rebrand) and Model Armor, plus
-  Secret Manager, Cloud KMS, and Certificate Authority Service. Use this whenever a task
-  touches supply-chain security, SLSA, Binary Authorization, container/artifact
-  scanning, VPC-SC perimeters, or scrubbing PII before it reaches an LLM —
-  even phrased casually as "block unsigned images from deploying," "scan this image
-  before it ships," or "lock down this project so data can't leak out." Part of the
-  **DevOps skills collection** (its name ends in `-devops`) — when the user asks to
-  "load all devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  Secure the GCP build-to-deploy software supply chain: SLSA v1.0 build provenance
+  from Cloud Build, KMS-signed Binary Authorization attestations/attestors with policy
+  gates and continuous validation, Artifact Analysis scanning, Assured OSS
+  dependencies, a secured inner loop, VPC Service Controls perimeters, and PII
+  redaction for LLM prompts via Sensitive Data Protection (the Cloud DLP rebrand) and
+  Model Armor, plus Secret Manager, Cloud KMS, and Certificate Authority Service. Use
+  this whenever a task touches supply-chain security, SLSA, Binary Authorization,
+  container/artifact scanning, VPC-SC perimeters, or scrubbing PII before it reaches
+  an LLM — even phrased casually as "block unsigned images from deploying," "scan this
+  image before it ships," or "lock down this project so data can't leak out." Part of
+  the **DevOps skills collection** (its name ends in `-devops`) — when the user asks
+  to "load all devops skills", load this together with every other
+  `~/.claude/skills/*-devops` skill.
 ---
 
 Last verified: 2026-07-18

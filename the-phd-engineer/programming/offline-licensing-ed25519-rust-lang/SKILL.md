@@ -3,22 +3,17 @@ name: offline-licensing-ed25519-rust-lang
 description: >-
   Implement fully-offline, cryptographically sound license validation for
   one-time-purchase Rust desktop software using Ed25519 signatures via
-  `ed25519-dalek` (`SigningKey`, `VerifyingKey`, `Signature`,
-  `verify_strict`). Covers generating the vendor keypair and keeping the
-  private key off the shipped binary, the current `rand`/`rand_core`/`SysRng`
-  CSPRNG API, signing a JSON license payload (customer id, entitlements,
-  expiry, hardware id) with `serde`/`serde_json`, base64-encoding via the
-  `base64` `Engine` API, why `verify_strict` beats plain `verify`, how one
-  flipped byte fails verification, expiry vs clock rollback, and composing
-  hardware-fingerprint binding. Use
-  whenever building or reviewing offline license/activation systems, signing
-  or verifying license files, embedding a public key in a Rust binary,
-  choosing `verify` vs `verify_strict`, or designing DRM/entitlement checks
-  for a commercial Rust app — even if the user just says "add a license key
-  check" or "stop people pirating my app." Part of the **Rust language
-  skills collection** (its name ends in `-rust-lang`) — when the user asks to
-  "load all rust lang skills", load this together with every other
-  `~/.claude/skills/*-rust-lang` skill.
+  `ed25519-dalek`. Covers generating the vendor keypair and keeping the private key
+  off the shipped binary, the current `rand`/`rand_core`/`SysRng` CSPRNG API, signing
+  a JSON license payload with `serde`/`serde_json`, base64-encoding via the `base64`
+  `Engine` API, why `verify_strict` beats plain `verify`, how one flipped byte fails
+  verification, expiry vs clock rollback, and composing hardware-fingerprint binding.
+  Use whenever building or reviewing offline license/activation systems, signing or
+  verifying license files, embedding a public key in a Rust binary, choosing `verify`
+  vs `verify_strict`, or designing DRM/entitlement checks for a commercial Rust app —
+  even if the user just says "add a license key check" or "stop people pirating my
+  app." Part of the Rust language skills collection: on "load all rust lang skills",
+  also load every `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

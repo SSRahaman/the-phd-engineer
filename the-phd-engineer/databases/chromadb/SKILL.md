@@ -2,20 +2,17 @@
 name: chromadb
 description: >-
   Deep, production-grade ChromaDB (Chroma) expertise — the AI-native, Rust-engine
-  vector database for RAG/LLM memory. Covers architecture (push-based morsel-driven
-  execution engine; distributed Gateway/System-DB/WAL/Compactor/Query-Executor
-  topology; storage–compute disaggregation), the Tenant→Database→Collection data
-  model + dynamic index schema, indexing & retrieval (dense HNSW/SPANN, sparse
-  BM25/SPLADE, scalar inverted, full-text; distance metrics; hybrid search with
-  Reciprocal Rank Fusion), the where-filter DSL + the immutable Search API,
-  embeddings & multimodal (OpenCLIP/Gemini/Superlinked, data loaders + URI
-  references), deployment & security (thin vs full client, deprecated built-in auth
-  → zero-trust network security, Chroma Cloud x-chroma-token, S3 Sync, Docker/K8s/
-  Terraform), and performance/scaling (RAM sizing & "swap death", batch sizing,
-  warm-up queries, per-tenant sharding, payload minimization). Use this whenever a
-  task involves ChromaDB, Chroma, or "chromadb" — building or tuning a vector store
-  for RAG, semantic/hybrid search, embeddings, collections/schema, or deploying/
-  scaling/securing a Chroma cluster — even if the user only says "Chroma".
+  vector database for RAG/LLM memory. Covers architecture, the
+  Tenant→Database→Collection data model + dynamic index schema, indexing & retrieval
+  (dense HNSW/SPANN, sparse BM25/SPLADE, scalar inverted, full-text; distance metrics;
+  hybrid search with Reciprocal Rank Fusion), the where-filter DSL + the immutable
+  Search API, embeddings & multimodal (OpenCLIP/Gemini/Superlinked, data loaders + URI
+  references), deployment & security, and performance/scaling (RAM sizing & "swap
+  death", batch sizing, warm-up queries, per-tenant sharding, payload minimization).
+  Use this whenever a task involves ChromaDB, Chroma, or "chromadb" — building or
+  tuning a vector store for RAG, semantic/hybrid search, embeddings,
+  collections/schema, or deploying/ scaling/securing a Chroma cluster — even if the
+  user only says "Chroma".
 ---
 
 # ChromaDB — vector store for RAG & LLM memory

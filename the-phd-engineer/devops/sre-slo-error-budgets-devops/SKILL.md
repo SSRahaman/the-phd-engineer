@@ -3,17 +3,17 @@ name: sre-slo-error-budgets-devops
 description: >-
   Turn SRE theory into running practice — define good SLIs, set SLOs, compute and
   enforce error budgets, and defend them with multi-window multi-burn-rate alerts.
-  Covers the SLI menu per component (availability good/total, latency threshold and
-  Nth-percentile, freshness, correctness, coverage), request- vs windows-based SLOs
-  over rolling/calendar windows, error-budget math and release-gating policy, the
-  Google SRE Workbook burn-rate table (14.4x/1h, 6x/6h, 3x/24h, 1x/3d) with real
-  Prometheus/PromQL plus Sloth and Pyrra rulesets, OpenSLO (openslo/v1), Nobl9,
-  Grafana SLO, Datadog and Google Cloud Monitoring SLOs, toil budgeting (<50% cap),
-  on-call rotation design, incident command (IC/ops/comms leads), severity levels,
-  and blameless postmortems. Use this whenever work touches SLIs/SLOs, error budgets,
-  burn rate or "why does this page so much", SLO-as-code, on-call and paging load,
-  incident response, or postmortems — even if the user never says "SRE" or "reliability".
-  Part of the **DevOps skills collection** (its name ends in `-devops`) — when the user asks to "load all devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  Covers the SLI menu per component, request- vs windows-based SLOs over
+  rolling/calendar windows, error-budget math and release-gating policy, the Google
+  SRE Workbook burn-rate table with real Prometheus/PromQL plus Sloth and Pyrra
+  rulesets, OpenSLO (openslo/v1), Nobl9, Grafana SLO, Datadog and Google Cloud
+  Monitoring SLOs, toil budgeting (under 50% cap), on-call rotation design, incident
+  command, severity levels, and blameless postmortems. Use this whenever work touches
+  SLIs/SLOs, error budgets, burn rate or "why does this page so much", SLO-as-code,
+  on-call and paging load, incident response, or postmortems — even if the user never
+  says "SRE" or "reliability". Part of the **DevOps skills collection** (its name ends
+  in `-devops`) — when the user asks to "load all devops skills", load this together
+  with every other `~/.claude/skills/*-devops` skill.
 ---
 
 # SRE in production — SLIs/SLOs, error budgets, burn-rate alerting, toil & on-call

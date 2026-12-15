@@ -1,22 +1,18 @@
 ---
 name: build-modes-zig-lang
 description: >-
-  Choose and correctly wire Zig's four build (optimization) modes — Debug,
-  ReleaseSafe, ReleaseFast, ReleaseSmall — so safety checks stay on for
-  untrusted-input code while hot paths still get full LLVM optimization.
-  Covers `std.builtin.OptimizeMode`, the compiler's `-O [mode]` flag,
-  `build.zig`'s `b.standardOptimizeOption()`, `-Doptimize=<mode>` vs the newer
-  `--release=fast|safe|small` (and the gotcha where a hardcoded
-  `preferred_optimize_mode` breaks `-Doptimize` entirely), and per-scope
-  `@setRuntimeSafety(bool)` overrides. Explains exactly what safety-off strips
-  — bounds, overflow, null-unwrap, `unreachable`, division checks — as
-  verified, compiled-and-run behavior on Zig 0.16.0, not just theory. States
-  the production rule: default to ReleaseSafe, not ReleaseFast/ReleaseSmall,
-  for parsers, network payloads, or any code attacker-controlled bytes reach.
-  Use whenever picking a Zig `-O` mode, writing a `build.zig` optimize option,
-  or reviewing Zig code touching untrusted data. Part of the **Zig language
-  skills collection** (its name ends in `-zig-lang`) — when the user asks to
-  "load all zig lang skills", load this together with every other
+  Choose and correctly wire Zig's four build modes — Debug, ReleaseSafe, ReleaseFast,
+  ReleaseSmall — so safety checks stay on for untrusted-input code while hot paths
+  still get full LLVM optimization. Covers `std.builtin.OptimizeMode`, the compiler's
+  `-O [mode]` flag, `build.zig`'s `b.standardOptimizeOption()`, `-Doptimize=` vs the
+  newer `--release=fast|safe|small`, and per-scope `@setRuntimeSafety(bool)`
+  overrides. Explains exactly what safety-off strips — bounds, overflow, null-unwrap,
+  `unreachable`, division checks — as verified, compiled-and-run behavior on Zig
+  0.16.0, not just theory. States the production rule: default to ReleaseSafe, not
+  ReleaseFast/ReleaseSmall, for parsers, network payloads, or any code
+  attacker-controlled bytes reach. Use whenever picking a Zig `-O` mode, writing a
+  `build.zig` optimize option, or reviewing Zig code touching untrusted data. Part of
+  the Zig language skills collection: on "load all zig lang skills", also load every
   `~/.claude/skills/*-zig-lang` skill.
 ---
 

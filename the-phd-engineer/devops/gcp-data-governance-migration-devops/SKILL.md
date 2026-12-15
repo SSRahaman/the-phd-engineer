@@ -1,22 +1,19 @@
 ---
 name: gcp-data-governance-migration-devops
 description: >-
-  Govern and migrate analytics data on Google Cloud: Knowledge Catalog (the
-  April-2026 rename of Dataplex Universal Catalog, which absorbed Data Catalog
-  before its June-2026 shutdown) — lakes, zones, assets, entries/aspects,
-  glossaries, data-mesh domains, still driven by `gcloud dataplex`; Auto Data
-  Quality, profiling, and automatic lineage (OpenLineage); and the
-  legacy-warehouse-to-BigQuery pipeline — `dwh-migration-dumper` assessment,
-  BigQuery Migration Service SQL translation (batch/interactive/API — Teradata,
-  Hive, more), the Data Transfer Service Teradata agent (`mirroring-agent.jar`),
-  the Storage Transfer Service HDFS agent, and the Data Validation Tool
-  (`data-validation` CLI), orchestrated via Cloud Composer (rebranding to Managed
-  Service for Apache Airflow) DAGs and Cloud Run/Eventarc triggers. Use whenever
-  a task touches a GCP catalog, lake, or lineage graph; a Teradata/Hive-to-BigQuery
-  migration; SQL translation; DVT; or a Composer pipeline — even unnamed, e.g.
-  "migrate our warehouse to BigQuery." Part of the **DevOps skills collection**
-  (its name ends in `-devops`) — when the user asks to "load all devops skills",
-  load this together with every other `~/.claude/skills/*-devops` skill.
+  Govern and migrate analytics data on Google Cloud: Knowledge Catalog — lakes, zones,
+  assets, entries/aspects, glossaries, data-mesh domains, still driven by `gcloud
+  dataplex`; Auto Data Quality, profiling, and automatic lineage (OpenLineage); and
+  the legacy-warehouse-to-BigQuery pipeline — `dwh-migration-dumper` assessment,
+  BigQuery Migration Service SQL translation, the Data Transfer Service Teradata agent
+  (`mirroring-agent.jar`), the Storage Transfer Service HDFS agent, and the Data
+  Validation Tool (`data-validation` CLI), orchestrated via Cloud Composer DAGs and
+  Cloud Run/Eventarc triggers. Use whenever a task touches a GCP catalog, lake, or
+  lineage graph; a Teradata/Hive-to-BigQuery migration; SQL translation; DVT; or a
+  Composer pipeline — even unnamed, e.g. "migrate our warehouse to BigQuery." Part of
+  the **DevOps skills collection** (its name ends in `-devops`) — when the user asks
+  to "load all devops skills", load this together with every other
+  `~/.claude/skills/*-devops` skill.
 ---
 
 Last verified: 2026-07-18

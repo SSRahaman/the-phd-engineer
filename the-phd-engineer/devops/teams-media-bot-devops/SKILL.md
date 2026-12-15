@@ -3,20 +3,17 @@ name: teams-media-bot-devops
 description: >-
   Design, build, deploy, and cost-manage a Microsoft Teams application-hosted media
   bot that pulls raw audio/video frames from Teams calls using C#/.NET and the
-  Microsoft.Graph.Communications.Calls.Media SDK (Microsoft.Skype.Bots.Media,
-  MediaPlatformSettings). Covers Graph app registration and permissions
-  (Calls.AccessMedia.All, Calls.JoinGroupCall.All, Calls.InitiateGroupCall.All,
-  OnlineMeetings.ReadWrite.All), admin consent, and the TeamsComplianceRecordingPolicy
-  chain; the Windows-Server-on-Azure-only mandate across AKS Windows node pools,
-  VMSS, and retired Cloud Services (classic); VM-pinned media, instance-level public
-  IPs, and the TCP port 8445 MTLS media tunnel (not UDP); SILK/G.722/H.264 decode to
-  RGB24/NV12 with no GPU offload; per-core sizing and Internet routing preference;
-  the hybrid Linux-offload pattern; and the 2026 external-bot lobby-approval gate.
-  Use this whenever you build, register, size, or debug a Teams compliance-recording,
-  CVI, or contact-center bot needing raw call media — even phrased as "get audio out
-  of Teams calls." Part of the **DevOps skills collection** (its name ends in
-  `-devops`) — when the user asks to "load all devops skills", load this together
-  with every other `~/.claude/skills/*-devops` skill.
+  Microsoft.Graph.Communications.Calls.Media SDK. Covers Graph app registration and
+  permissions, admin consent, and the TeamsComplianceRecordingPolicy chain; the
+  Windows-Server-on-Azure-only mandate across AKS Windows node pools, VMSS, and
+  retired Cloud Services; VM-pinned media, instance-level public IPs, and the TCP port
+  8445 MTLS media tunnel; SILK/G.722/H.264 decode to RGB24/NV12 with no GPU offload;
+  per-core sizing and Internet routing preference; the hybrid Linux-offload pattern;
+  and the 2026 external-bot lobby-approval gate. Use this whenever you build,
+  register, size, or debug a Teams compliance-recording, CVI, or contact-center bot
+  needing raw call media — even phrased as "get audio out of Teams calls." Part of the
+  DevOps skills collection: on "load all devops skills", also load every
+  `~/.claude/skills/*-devops` skill.
 ---
 
 # Microsoft Teams application-hosted media bots — production build & ops

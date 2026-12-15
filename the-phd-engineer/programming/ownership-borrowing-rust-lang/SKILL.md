@@ -1,19 +1,19 @@
 ---
 name: ownership-borrowing-rust-lang
 description: >-
-  Teach and apply Rust's ownership model — move vs Copy semantics, the borrow checker's
-  shared `&` vs exclusive `&mut` rules and why they exist, non-lexical lifetimes,
-  two-phase borrows, lifetime parameters and elision, deterministic `Drop`/RAII with
-  exact drop-order rules, `&str`/`&[T]` slices and `split_at_mut`, the `Box`/`Rc`/`Arc`/
-  `Weak` smart-pointer family, and `Cell`/`RefCell` interior mutability plus the
-  `Rc<RefCell<T>>` pattern. Includes a lookup mapping compiler errors (E0382
-  use-after-move, E0499/E0502 aliasing, E0106/E0716 dangling refs) to idiomatic fixes —
-  clone, narrower scopes, split borrows, `Rc<RefCell<T>>`. Use whenever you write,
-  review, or debug Rust that won't compile over ownership/borrowing, explain `&` vs
-  `&mut` or lifetimes or smart pointers, or the user pastes a borrow-checker error and
-  asks why it won't compile. Part of the **Rust language skills collection** (its name
-  ends in `-rust-lang`) — when the user asks to "load all rust lang skills", load this
-  together with every other `~/.claude/skills/*-rust-lang` skill.
+  Teach and apply Rust's ownership model — move vs Copy semantics, the borrow
+  checker's shared `&` vs exclusive `&mut` rules and why they exist, non-lexical
+  lifetimes, two-phase borrows, lifetime parameters and elision, deterministic
+  `Drop`/RAII with exact drop-order rules, `&str`/`&[T]` slices and `split_at_mut`,
+  the `Box`/`Rc`/`Arc`/ `Weak` smart-pointer family, and `Cell`/`RefCell` interior
+  mutability plus the `Rc`-wrapped `RefCell` pattern. Includes a lookup mapping
+  compiler errors to idiomatic fixes — clone, narrower scopes, split borrows,
+  `Rc`-wrapped `RefCell`. Use whenever you write, review, or debug Rust that won't
+  compile over ownership/borrowing, explain `&` vs `&mut` or lifetimes or smart
+  pointers, or the user pastes a borrow-checker error and asks why it won't compile.
+  Part of the **Rust language skills collection** (its name ends in `-rust-lang`) —
+  when the user asks to "load all rust lang skills", load this together with every
+  other `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

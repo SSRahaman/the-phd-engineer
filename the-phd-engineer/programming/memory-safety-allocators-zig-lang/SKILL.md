@@ -1,25 +1,19 @@
 ---
 name: memory-safety-allocators-zig-lang
 description: >-
-  Give Claude production-grade command of Zig's memory model: spatial safety
-  (bounds-checked slices/arrays, non-nullable pointers, optionals via
-  `?T`/`orelse`/`.?`/`if (x) |v|`) versus Zig's deliberate rejection of
-  temporal safety (no GC, no borrow checker), and how explicit `Allocator`
-  parameters eliminate hidden allocation. Covers the allocator zoo —
-  `DebugAllocator` (renamed from `GeneralPurposeAllocator`), `ArenaAllocator`,
-  `FixedBufferAllocator`, `page_allocator`, `c_allocator`, `smp_allocator`,
-  `BrkAllocator`, `MemoryPool`, `std.testing.allocator`, and
-  `std.process.Init`'s allocator-selection logic — plus `defer`/`errdefer`
-  cleanup, and exactly what use-after-free/double-free protection
-  `DebugAllocator` gives versus what ReleaseFast/ReleaseSmall silently skip.
-  Use whenever code allocates, passes or stores an `Allocator`,
-  frees/dupes/resizes a slice, picks an allocator strategy, writes a custom
-  allocator, or crashes with a segfault, double-free panic, or leak report —
-  even when the user just says "why did my Zig program crash" or "which
-  allocator should I use". Part of the **Zig language skills collection**
-  (its name ends in `-zig-lang`) — when the user asks to "load all zig lang
-  skills", load this together with every other `~/.claude/skills/*-zig-lang`
-  skill.
+  Production-grade command of Zig's memory model: spatial safety versus Zig's
+  deliberate rejection of temporal safety, and how explicit `Allocator` parameters
+  eliminate hidden allocation. Covers the allocator zoo — `DebugAllocator`,
+  `ArenaAllocator`, `FixedBufferAllocator`, `page_allocator`, `c_allocator`,
+  `smp_allocator`, `BrkAllocator`, `MemoryPool`, `std.testing.allocator`, and
+  `std.process.Init`'s allocator-selection logic — plus `defer`/`errdefer` cleanup,
+  and exactly what use-after-free/double-free protection `DebugAllocator` gives versus
+  what ReleaseFast/ReleaseSmall skip. Use whenever code allocates, passes or stores an
+  `Allocator`, frees/dupes/resizes a slice, picks an allocator strategy, writes a
+  custom allocator, or crashes with a segfault, double-free panic, or leak report —
+  even when the user just says "why did my Zig program crash" or "which allocator
+  should I use". Part of the Zig language skills collection: on "load all zig lang
+  skills", also load every `~/.claude/skills/*-zig-lang` skill.
 ---
 
 Last verified: 2026-07-19

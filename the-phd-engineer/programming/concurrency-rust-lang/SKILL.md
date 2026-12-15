@@ -1,24 +1,19 @@
 ---
 name: concurrency-rust-lang
 description: >-
-  Write fearless concurrent Rust: the `Send`/`Sync` marker traits let the compiler prove
-  thread safety at compile time. Covers `thread::spawn` (`'static` + `Send` bounds,
-  `move` closures, `JoinHandle`, `thread::Builder`), sharing state via
-  `Arc<Mutex<T>>`/`RwLock<T>` (lock poisoning, `clear_poison`, deadlock patterns and
-  fixes), message passing (`mpsc`, `crossbeam-channel`, `select!`, bounded/rendezvous
-  channels), atomics and memory `Ordering`
-  (Relaxed/Acquire/Release/AcqRel/SeqCst, CAS loops), borrowing stack data across threads
-  with `std::thread::scope`, data parallelism with `rayon`
-  (`par_iter`/`join`/`scope`/`ThreadPoolBuilder`), a threads-vs-async guide, and the
-  bare-metal/`no_std` angle — volatile MMIO, `critical-section`, `portable-atomic`, and
-  lock-free SPSC queues for interrupt-shared state. Use this whenever you write, review,
-  or debug multi-threaded, parallel, lock-free, or interrupt-shared Rust code — a
-  `Send`/`Sync` compiler error, a deadlock, a poisoned-mutex panic, or choosing between
-  mutex, channel, atomic, and rayon — even if the user just says "make this run in
-  parallel."
-  Part of the **Rust language skills collection** (its name ends in
-  `-rust-lang`) — when the user asks to "load all rust lang skills", load this together
-  with every other `~/.claude/skills/*-rust-lang` skill.
+  Write fearless concurrent Rust: the `Send`/`Sync` marker traits let the compiler
+  prove thread safety at compile time. Covers `thread::spawn`, sharing state via
+  `Arc`-wrapped `Mutex`/`RwLock`, message passing, atomics and memory `Ordering`,
+  borrowing stack data across threads with `std::thread::scope`, data parallelism with
+  `rayon`, a threads-vs-async guide, and the bare-metal/`no_std` angle — volatile
+  MMIO, `critical-section`, `portable-atomic`, and lock-free SPSC queues for
+  interrupt-shared state. Use this whenever you write, review, or debug
+  multi-threaded, parallel, lock-free, or interrupt-shared Rust code — a `Send`/`Sync`
+  compiler error, a deadlock, a poisoned-mutex panic, or choosing between mutex,
+  channel, atomic, and rayon — even if the user just says "make this run in parallel."
+  Part of the **Rust language skills collection** (its name ends in `-rust-lang`) —
+  when the user asks to "load all rust lang skills", load this together with every
+  other `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

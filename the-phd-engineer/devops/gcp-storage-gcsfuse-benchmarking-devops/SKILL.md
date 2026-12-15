@@ -1,25 +1,18 @@
 ---
 name: gcp-storage-gcsfuse-benchmarking-devops
 description: >-
-  Mount Google Cloud Storage buckets as a filesystem for data-hungry AI/HPC
-  workloads with **GCSFuse** (v2 File Cache, v3 Streaming Writes and Parallel
-  Downloads, auto-tuning on A3/TPU machine types); wire it into GKE with the
-  **gcs-fuse-csi-driver** (ephemeral volumes, static PersistentVolumes,
-  `gke-gcsfuse-sidecar`, `fileCacheCapacity`/`metadataStatCacheCapacity`
-  attributes, Workload Identity, `gcsfusecsi-training`/`-checkpointing`/`-serving`
-  profiles); and benchmark infrastructure with **PerfKitBenchmarker**
-  (`pkb.py --benchmarks=fio,iperf,object_storage_service` across GCP, AWS,
-  Azure, Kubernetes). Covers mount flags (`--implicit-dirs`, `--file-cache-*`,
-  `--stat-cache-*`, `--enable-streaming-writes`), GCSFuse's non-POSIX semantics
-  (no concurrent-writer safety, non-atomic renames, close-to-open caching,
-  ESTALE), and when to reach for Hierarchical Namespace, Hyperdisk ML,
-  Parallelstore, Filestore, or Managed Lustre. Use whenever a task touches
-  `gcsfuse`, mounting or troubleshooting a GCS bucket in a Pod/VM, GKE storage
-  for ML training/checkpointing, `pkb.py`, or cross-cloud benchmarking — even
-  phrased as "make training data loading faster" or "my mounted bucket shows
-  stale files." Part of the **DevOps
-  skills collection** (its name ends in `-devops`) — when the user asks to
-  "load all devops skills", load this together with every other
+  Mount Google Cloud Storage buckets as a filesystem for data-hungry AI/HPC workloads
+  with **GCSFuse**; wire it into GKE with the **gcs-fuse-csi-driver**; and benchmark
+  infrastructure with **PerfKitBenchmarker**. Covers mount flags (`--implicit-dirs`,
+  `--file-cache-*`, `--stat-cache-*`, `--enable-streaming-writes`), GCSFuse's
+  non-POSIX semantics (no concurrent-writer safety, non-atomic renames, close-to-open
+  caching, ESTALE), and when to reach for Hierarchical Namespace, Hyperdisk ML,
+  Parallelstore, Filestore, or Managed Lustre. Use whenever a task touches `gcsfuse`,
+  mounting or troubleshooting a GCS bucket in a Pod/VM, GKE storage for ML
+  training/checkpointing, `pkb.py`, or cross-cloud benchmarking — even phrased as
+  "make training data loading faster" or "my mounted bucket shows stale files." Part
+  of the **DevOps skills collection** (its name ends in `-devops`) — when the user
+  asks to "load all devops skills", load this together with every other
   `~/.claude/skills/*-devops` skill.
 ---
 

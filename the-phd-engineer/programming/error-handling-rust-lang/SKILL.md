@@ -1,23 +1,19 @@
 ---
 name: error-handling-rust-lang
 description: >-
-  Idiomatic, production-grade Rust error handling: `Result<T, E>`/`Option<T>`,
-  the `?` operator's automatic `From` conversion, `panic!` vs recoverable
-  errors, when `unwrap`/`expect` are acceptable, and implementing
-  `std::error::Error` by hand (`Debug + Display`, `source()`,
-  `#[non_exhaustive]`). Covers the `thiserror` (typed, matchable variants —
-  libraries) versus `anyhow` (type-erased, `.context()`-chained —
-  applications) split and WHY, `From`/`?` conversions, downcasting, error
-  chains, `snafu`/`eyre` briefly, and workspace-wide error-type design.
-  Includes a full `thiserror` library plus `anyhow` CLI example with real
-  match-on-error-variant recovery logic. Use whenever writing or reviewing
-  Rust that returns `Result`, defining a custom error enum, choosing between
-  thiserror/anyhow/snafu/eyre, judging whether `unwrap`/`expect`/`panic!` is
-  safe, wiring `#[from]` conversions, or designing error types across a
-  workspace — even if the user just says "handle this error" or pastes an
-  unwrap panic. Part of the **Rust language skills collection** (its name
-  ends in `-rust-lang`) — when the user asks to "load all rust lang skills",
-  load this together with every other `~/.claude/skills/*-rust-lang` skill.
+  Idiomatic, production-grade Rust error handling: `Result`/`Option`, the `?`
+  operator's automatic `From` conversion, `panic!` vs recoverable errors, when
+  `unwrap`/`expect` are acceptable, and implementing `std::error::Error` by hand.
+  Covers the `thiserror` versus `anyhow` split and WHY, `From`/`?` conversions,
+  downcasting, error chains, `snafu`/`eyre` briefly, and workspace-wide error-type
+  design. Includes a full `thiserror` library plus `anyhow` CLI example with real
+  match-on-error-variant recovery logic. Use whenever writing or reviewing Rust that
+  returns `Result`, defining a custom error enum, choosing between
+  thiserror/anyhow/snafu/eyre, judging whether `unwrap`/`expect`/`panic!` is safe,
+  wiring `#[from]` conversions, or designing error types across a workspace — even if
+  the user just says "handle this error" or pastes an unwrap panic. Part of the Rust
+  language skills collection: on "load all rust lang skills", also load every
+  `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

@@ -4,19 +4,16 @@ description: >-
   Detect and repel a live debugger attached to your own compiled Rust binary, per OS,
   so a cracker can't step through your license or decryption logic. Covers Linux
   `ptrace(PTRACE_TRACEME)` self-trace plus `/proc/self/status` `TracerPid` polling via
-  `nix`; macOS `ptrace(PT_DENY_ATTACH)` (request `0x1f`), `sysctl` `KERN_PROC`/`P_TRACED`
-  (`0x800`) flag checks, and Mach exception-port inspection via `libc`/`mach2`; Windows
-  `IsDebuggerPresent`, the PEB `BeingDebugged`/`NtGlobalFlag` fields, and
-  `NtQueryInformationProcess` (`ProcessDebugPort`/`ProcessDebugObjectHandle`) via the
-  `windows` crate; the Linux-only `debugoff` crate's randomized ptrace-loop pattern; and
-  folding a debug-flag bit into a decryption key so detection corrupts output instead of
-  crashing. Use this whenever you write or harden anti-tamper/self-protection logic for
-  commercial Rust software — a license validator, DRM check, or "stop gdb/lldb/x64dbg
-  from attaching to my release binary" — even when the user just says "stop people
-  cracking my app."
-  Part of the **Rust language skills collection** (its name ends in
-  `-rust-lang`) — when the user asks to "load all rust lang skills", load this together
-  with every other `~/.claude/skills/*-rust-lang` skill.
+  `nix`; macOS `ptrace(PT_DENY_ATTACH)`, `sysctl` `KERN_PROC`/`P_TRACED`, and Mach
+  exception ports via `libc`/`mach2`; Windows `IsDebuggerPresent`, PEB
+  `BeingDebugged`/`NtGlobalFlag`, and `NtQueryInformationProcess` via the `windows`
+  crate; the Linux-only `debugoff` crate; and folding a debug-flag bit into a
+  decryption key so detection corrupts output instead of crashing. Use this whenever
+  you write or harden anti-tamper/self-protection logic for commercial Rust software —
+  a license validator, DRM check, or "stop gdb/lldb/x64dbg from attaching to my
+  release binary" — even when the user just says "stop people cracking my app." Part
+  of the Rust language skills collection: on "load all rust lang skills", also load
+  every `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

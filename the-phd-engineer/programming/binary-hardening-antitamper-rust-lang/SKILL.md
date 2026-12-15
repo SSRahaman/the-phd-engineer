@@ -1,21 +1,19 @@
 ---
 name: binary-hardening-antitamper-rust-lang
 description: >-
-  Harden a Rust release binary against reverse-engineering, patching, and piracy of your
-  own commercial software — legitimate defense-in-depth for a binary shipped to a
+  Harden a Rust release binary against reverse-engineering, patching, and piracy of
+  your own commercial software — legitimate defense-in-depth for a binary shipped to a
   hostile, fully-controlled machine, the same goal as Arxan/VMProtect for other
-  toolchains. Covers `[profile.release]` tuning (`strip`, `lto`, `codegen-units`,
-  `panic = "abort"`, `opt-level`) plus post-build `objcopy`/`strip` of `.eh_frame`/
-  symbols; compile-time string obfuscation with `obfstr` (`obfstr!`, `xref!`, `obfstmt!`,
-  the `OBFSTR_SEED` gotcha) so keys and endpoints never sit plaintext in `.rodata`;
-  build-to-runtime self-integrity hashing of `.text` with `object`/`sha2`; opaque
-  predicates and control-flow flattening (`std::hint::black_box`, `cryptify`, `obfuse`);
-  and how LLVM inlining/monomorphization/DCE degrade Ghidra/IDA decompiler output. Use
-  whenever shipping a one-time-purchase or license-gated Rust binary, hardening a release
-  build against disassembly or byte patching, or asked to "make this harder to crack" —
-  honest about limits, never sold as "uncrackable." Part of the **Rust language skills
-  collection** (its name ends in `-rust-lang`) — when the user asks to "load all rust
-  lang skills", load this together with every other `~/.claude/skills/*-rust-lang` skill.
+  toolchains. Covers `[profile.release]` tuning plus post-build `objcopy`/`strip` of
+  `.eh_frame`/ symbols; compile-time string obfuscation with `obfstr` so keys and
+  endpoints never sit plaintext in `.rodata`; build-to-runtime self-integrity hashing
+  of `.text` with `object`/`sha2`; opaque predicates and control-flow flattening; and
+  how LLVM inlining/monomorphization/DCE degrade Ghidra/IDA decompiler output. Use
+  whenever shipping a one-time-purchase or license-gated Rust binary, hardening a
+  release build against disassembly or byte patching, or asked to "make this harder to
+  crack" — honest about limits, never sold as "uncrackable." Part of the Rust language
+  skills collection: on "load all rust lang skills", also load every
+  `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

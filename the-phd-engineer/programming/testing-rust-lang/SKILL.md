@@ -1,23 +1,18 @@
 ---
 name: testing-rust-lang
 description: >-
-  Use the production Rust testing toolchain end to end: built-in `cargo
-  test` (`#[cfg(test)]` unit tests, `tests/` integration tests, `///` doc
-  tests, `#[should_panic]`, `Result`-returning tests); `cargo-nextest` for
-  per-test-process isolation, automatic retries, filterset (`-E`)
+  Use the production Rust testing toolchain end to end: built-in `cargo test`;
+  `cargo-nextest` for per-test-process isolation, automatic retries, filterset
   selection, CI `--partition` sharding, and JUnit output; `mockall`'s
-  `#[automock]`/`#[cfg_attr(test, automock)]`, which swaps a real
-  dependency for `MockFoo` under `cfg(test)` to exercise error paths;
-  `proptest` for property-based testing that fuzzes parsers, codecs, and
-  crypto invariants via `Strategy`, shrinking, and a regression corpus;
-  and `insta` snapshot testing of serialized state or UI output via
-  `cargo insta review`/`accept`. Use whenever writing, reviewing, or
-  debugging Rust tests, choosing unit vs integration vs doc tests,
-  de-flaking CI, mocking a trait, fuzzing a parser, or snapshotting a
-  struct — even if the user just says "this test is flaky." Part of the
-  **Rust language skills collection** (its name ends in `-rust-lang`) —
-  when the user asks to "load all rust lang skills", load this together
-  with every other `~/.claude/skills/*-rust-lang` skill.
+  `#[automock]`/`#[cfg_attr(test, automock)]`, which swaps a real dependency for
+  `MockFoo` under `cfg(test)` to exercise error paths; `proptest` for property-based
+  testing that fuzzes parsers, codecs, and crypto invariants via `Strategy`,
+  shrinking, and a regression corpus; and `insta` snapshot testing of serialized state
+  or UI output via `cargo insta review`/`accept`. Use whenever writing, reviewing, or
+  debugging Rust tests, choosing unit vs integration vs doc tests, de-flaking CI,
+  mocking a trait, fuzzing a parser, or snapshotting a struct — even if the user just
+  says "this test is flaky." Part of the Rust language skills collection: on "load all
+  rust lang skills", also load every `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

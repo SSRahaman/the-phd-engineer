@@ -1,23 +1,18 @@
 ---
 name: google-meet-media-bot-devops
 description: >-
-  Build programmatic Google Meet integrations two ways: the async Meet REST API
-  (create a space or Calendar event, poll conferenceRecords, pull the recording
-  MP4 and Google Docs transcript from the organizer's Drive — no bot in the call)
-  and the real-time Meet Media API, a WebRTC client that peers with Google's SFU
-  for sub-second audio and video. Covers OAuth scopes
-  (meetings.space.readonly/created/settings, meetings.conference.media.readonly,
-  drive.readonly), Developer Preview enrollment, the spaces.connectActiveConference
-  SDP offer/answer exchange, DTLS-SRTP and a=setup roles, mandatory codecs (Opus,
-  VP8/VP9/AV1), the exactly-3-audio and 1–3-video virtual-stream caps, the
-  session-control/participants/media-entries/video-assignment data channels, the
-  C++ and TypeScript reference clients, Workspace Events plus Pub/Sub push, and
-  fleet sizing versus Zoom/Teams headless bots. Use this whenever you need a Meet
+  Build programmatic Google Meet integrations two ways: the async Meet REST API and
+  the real-time Meet Media API, a WebRTC client that peers with Google's SFU for
+  sub-second audio and video. Covers OAuth scopes, Developer Preview enrollment, the
+  spaces.connectActiveConference SDP offer/answer exchange, DTLS-SRTP and a=setup
+  roles, mandatory codecs, the exactly-3-audio and 1–3-video virtual-stream caps, the
+  session-control/participants/media-entries/video-assignment data channels, the C++
+  and TypeScript reference clients, Workspace Events plus Pub/Sub push, and fleet
+  sizing versus Zoom/Teams headless bots. Use this whenever you need a Meet
   transcript, recording, notetaker, real-time meeting media, or a "Meet bot" — even
   phrased casually as "pull the transcript", "get the recording", or "join the call
   and capture audio", and even when Google Meet is not named as the API. Part of the
-  **DevOps skills collection** (its name ends in `-devops`) — when the user asks to
-  "load all devops skills", load this together with every other
+  DevOps skills collection: on "load all devops skills", also load every
   `~/.claude/skills/*-devops` skill.
 ---
 

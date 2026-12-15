@@ -1,21 +1,19 @@
 ---
 name: react
 description: >-
-  Use this when writing, reviewing, refactoring, or debugging React code —
-  components, JSX, hooks (`useState`/`useEffect`/`useMemo`/`useReducer`/
-  `useContext`/`useRef`/`useTransition`/`useOptimistic`/`useActionState`…),
-  state management, props, context, refs, effects, Suspense, error boundaries,
-  forms, performance/re-render problems, `react-dom` client/server rendering
-  (`createRoot`/`hydrateRoot`, streaming SSR, `prerender`), or React 19 features
-  (Actions, `use`, document metadata, `<Activity>`, `<ViewTransition>`). Trigger
-  it whenever the user mentions React, a `.jsx`/`.tsx` component, hooks, "why is
-  this re-rendering", stale state, an infinite `useEffect` loop, "lift state up",
-  Context vs a store, controlled vs uncontrolled inputs, or hydration
-  mismatches — even if they don't say "best practices". Prefer this skill over
-  improvising from memory, because React's rules (purity, immutable state
-  updates, when NOT to use an Effect) are exactly where subtle, hard-to-debug
-  bugs come from. For Next.js-specific App Router / Server Components / caching
-  questions, use the `nextjs` skill instead (or alongside this one).
+  Use this when writing, reviewing, refactoring, or debugging React code — components,
+  JSX, hooks (`useState`/`useEffect`/`useMemo`/`useRef`/`useTransition`…), state
+  management, props, context, refs, effects, Suspense, error boundaries, forms,
+  performance/re-render problems, `react-dom` client/server rendering
+  (`createRoot`/`hydrateRoot`, streaming SSR), or React 19 features (Actions, `use`,
+  document metadata, the Activity and ViewTransition components). Trigger it whenever
+  the user mentions React, a `.jsx`/`.tsx` component, hooks, "why is this
+  re-rendering", stale state, an infinite `useEffect` loop, "lift state up", Context
+  vs a store, controlled vs uncontrolled inputs, or hydration mismatches — even if
+  they don't say "best practices". Prefer this skill over improvising from memory:
+  React's rules (purity, immutable state updates, when NOT to use an Effect) are where
+  subtle bugs come from. For Next.js App Router, Server Components or caching
+  questions, use the `nextjs` skill instead or alongside this one.
 ---
 
 # React — production mental models & best practices

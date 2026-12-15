@@ -1,22 +1,18 @@
 ---
 name: error-handling-defer-zig-lang
 description: >-
-  Write and review Zig error handling as explicit, visible control flow,
-  not hidden exceptions: error sets (`error{Foo,Bar}`), error union types
-  (`E!T`, inferred `!T`), `try`, every `catch` form (`catch |err| {...}`,
-  `catch unreachable`, a default-value `catch`), `if (expr) |v| ... else
-  |err| ...`, `switch` on errors (including Zig 0.16.0's out-of-set
-  `comptime unreachable` prong rule), inferred vs. explicit error sets,
-  `defer` vs `errdefer` (both block-scoped and LIFO; `errdefer` fires only
-  on an error return out of its own block), error return traces
+  Write and review Zig error handling as explicit, visible control flow, not hidden
+  exceptions: error sets (`error{Foo,Bar}`), error union types (`E!T`, inferred `!T`),
+  `try`, every `catch` form (`catch |err| {...}`, `catch unreachable`, a default-value
+  `catch`), `if (expr) |v| ... else |err| ...`, `switch` on errors, inferred vs.
+  explicit error sets, `defer` vs `errdefer`, error return traces
   (`@errorReturnTrace`), and `@errorName`/`@errorCast`/`@errorFromInt`/
-  `@intFromError`. Use whenever writing or reviewing Zig that returns
-  `!T`, pairing a resource's acquisition with its cleanup, tracing an
-  error through nested `try` calls, deciding where `errdefer` belongs
-  versus `defer`, debugging a leak `std.testing.allocator` caught, or the
-  user pastes a Zig error-set compile error. Part of the **Zig language
-  skills collection** (its name ends in `-zig-lang`) — when the user asks
-  to "load all zig lang skills", load this together with every other
+  `@intFromError`. Use whenever writing or reviewing Zig that returns `!T`, pairing a
+  resource's acquisition with its cleanup, tracing an error through nested `try`
+  calls, deciding where `errdefer` belongs versus `defer`, debugging a leak
+  `std.testing.allocator` caught, or the user pastes a Zig error-set compile error.
+  Part of the **Zig language skills collection** (its name ends in `-zig-lang`) — when
+  the user asks to "load all zig lang skills", load this together with every other
   `~/.claude/skills/*-zig-lang` skill.
 ---
 

@@ -2,21 +2,17 @@
 name: devsecops-pipeline-security-devops
 description: >-
   Wire vendor-neutral, shift-left security scanning into CI/CD as pipeline gates:
-  SAST (Semgrep, CodeQL/GitHub Advanced Security, SonarQube, Bandit, gosec —
-  false-positive fatigue and baselining); DAST (OWASP ZAP, Nuclei); SCA (Trivy,
-  Grype, Snyk, OWASP Dependency-Check, Dependabot/Renovate) with transitive-dependency
-  reachability and VEX; secrets scanning (Gitleaks, TruffleHog, detect-secrets,
-  GitHub push protection) at pre-commit and full-history layers; IaC scanning
-  (Checkov, Trivy config, tfsec-to-Trivy migration, KICS, Kubescape); container/image
-  scanning (Trivy, Grype, Clair, distroless/Chainguard, layer CVEs); policy-as-code
-  (OPA/Conftest, Kyverno, admission vs CI-time gating); and supply-chain integrity
-  (SLSA v1.0 provenance, Sigstore/cosign, SBOM via syft in CycloneDX/SPDX, GitHub
-  Actions hardening, OIDC-federated CI, Vault). Use this whenever you add a scanner
-  to a pipeline, set warn-vs-block thresholds, triage scanner noise, sign or verify
-  an artifact, generate an SBOM, threat-model with STRIDE, or someone says "shift
-  security left" without naming a tool. Part of the **DevOps
-  skills collection** (its name ends in `-devops`) — when the user asks to "load all
-  devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  SAST; DAST (OWASP ZAP, Nuclei); SCA (Trivy, Grype, Snyk, OWASP Dependency-Check,
+  Dependabot/Renovate) with transitive-dependency reachability and VEX; secrets
+  scanning (Gitleaks, TruffleHog, detect-secrets, GitHub push protection) at
+  pre-commit and full-history layers; IaC scanning; container/image scanning (Trivy,
+  Grype, Clair, distroless/Chainguard, layer CVEs); policy-as-code (OPA/Conftest,
+  Kyverno, admission vs CI-time gating); and supply-chain integrity. Use this whenever
+  you add a scanner to a pipeline, set warn-vs-block thresholds, triage scanner noise,
+  sign or verify an artifact, generate an SBOM, threat-model with STRIDE, or someone
+  says "shift security left" without naming a tool. Part of the **DevOps skills
+  collection** (its name ends in `-devops`) — when the user asks to "load all devops
+  skills", load this together with every other `~/.claude/skills/*-devops` skill.
 ---
 
 Last verified: 2026-07-18

@@ -2,20 +2,18 @@
 name: gui-frameworks-rust-lang
 description: >-
   Choose the right Rust GUI framework by understanding the rendering architecture
-  underneath it: webview-hosted (Tauri), retained-mode via a compiled DSL (Slint),
-  retained Elm-style message-passing (Iced), and immediate-mode (egui, deep-dived
-  separately). Covers the decision matrix that separates them — binary size, memory
-  overhead, web-dev HTML/CSS/JS talent reuse, native look-and-feel, learning curve, and
-  mobile/web reach — plus Tauri 2's WRY/TAO core and capabilities-based IPC security,
-  Slint's `.slint` compiler and royalty-free/GPLv3/commercial licensing, Iced's
-  `Task`-based Elm architecture, and the newer contenders Dioxus (RSX, Dioxus Native),
-  GPUI, Xilem/Masonry, and Freya. Use this whenever picking a Rust GUI stack, comparing
-  Tauri vs Slint vs Iced vs egui vs Dioxus, or deciding between a webview, a DSL compiler,
-  and immediate-mode rendering — even if the user says "what Rust GUI library should I
-  use."
-  Part of the **Rust language skills collection** (its name ends in
-  `-rust-lang`) — when the user asks to "load all rust lang skills", load this together
-  with every other `~/.claude/skills/*-rust-lang` skill.
+  underneath it: webview-hosted, retained-mode via a compiled DSL, retained Elm-style
+  message-passing, and immediate-mode. Covers the decision matrix that separates them
+  — binary size, memory overhead, web-dev HTML/CSS/JS talent reuse, native
+  look-and-feel, learning curve, and mobile/web reach — plus Tauri 2's WRY/TAO core
+  and capabilities-based IPC security, Slint's `.slint` compiler and
+  royalty-free/GPLv3/commercial licensing, Iced's `Task`-based Elm architecture, and
+  the newer contenders Dioxus, GPUI, Xilem/Masonry, and Freya. Use this whenever
+  picking a Rust GUI stack, comparing Tauri vs Slint vs Iced vs egui vs Dioxus, or
+  deciding between a webview, a DSL compiler, and immediate-mode rendering — even if
+  the user says "what Rust GUI library should I use." Part of the Rust language skills
+  collection: on "load all rust lang skills", also load every
+  `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

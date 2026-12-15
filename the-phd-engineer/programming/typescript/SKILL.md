@@ -1,27 +1,18 @@
 ---
 name: typescript
 description: >-
-  Deep, production-grade TypeScript expertise — the typed superset of
-  JavaScript. Covers the type system (structural subtyping, any vs unknown vs
-  never, narrowing & control-flow analysis, generics & constraints, utility
-  types, discriminated unions, conditional/mapped/template-literal types,
-  satisfies, branded types), compiler configuration (tsconfig strict family,
-  the TypeScript 7.0 Go-native compiler "tsgo" with --checkers/--builders
-  parallel flags, the TS 6.0 bridge-release defaults & removals, deterministic
-  type ordering, the programmatic-API gap and side-by-side install strategy),
-  modules & Node interop (nodenext vs bundler resolution, ESM/CJS in TS,
-  verbatimModuleSyntax, Node's type-stripping of .ts files, publishing
-  declaration files), runtime-boundary validation (unknown + schema
-  validation), and production-grade scale (domain boundaries, feature-first
-  org, AI-native typing strategies). Use this whenever a task involves
-  TypeScript — writing or reviewing .ts/.tsx code, fixing type errors,
-  API, configuring or debugging tsconfig/tsc builds, migrating JS→TS or
-  TS 5→6→7, choosing versions, setting up the Go-native compiler, auditing
-  tooling compatibility (ts-morph, typescript-eslint, custom transformers),
-  tuning parallel type-checking, or publishing typed npm packages — even if the
-  user just says "TS", shows a type error message, or the project merely
-  contains a tsconfig.json. Pair with the `nodejs` skill for runtime questions,
-  `react`/`nextjs` for framework typing.
+  Deep, production-grade TypeScript expertise — the typed superset of JavaScript.
+  Covers the type system, compiler configuration, modules & Node interop,
+  runtime-boundary validation (unknown + schema validation), and production-grade
+  scale (domain boundaries, feature-first org, AI-native typing strategies). Use this
+  whenever a task involves TypeScript — writing or reviewing .ts/.tsx code, fixing
+  type errors, API, configuring or debugging tsconfig/tsc builds, migrating JS→TS or
+  TS 5→6→7, choosing versions, setting up the Go-native compiler, auditing tooling
+  compatibility (ts-morph, typescript-eslint, custom transformers), tuning parallel
+  type-checking, or publishing typed npm packages — even if the user just says "TS",
+  shows a type error message, or the project merely contains a tsconfig.json. Pair
+  with the `nodejs` skill for runtime questions, `react`/`nextjs` for framework
+  typing.
 ---
 
 # TypeScript — production language & compiler skill

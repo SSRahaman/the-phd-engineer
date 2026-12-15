@@ -2,24 +2,18 @@
 name: offline-licensing-zig-lang
 description: >-
   Implement fully-offline, cryptographically sound license validation for
-  one-time-purchase Zig desktop software using Ed25519 signatures via Zig's
-  own `std.crypto.sign.Ed25519` — no FFI to `ed25519-dalek` or libsodium
-  needed. Covers `KeyPair.generate`/`generateDeterministic`/`fromSecretKey`,
-  the 0.16.0 `std.Io`-threaded RNG (`generate(io)` replaces the removed
-  `std.crypto.random`), signing a JSON payload (customer id, entitlements,
-  expiry, hardware id) with `std.json.Stringify`, base64 via
-  `std.base64.standard`, client-side `Signature.verify`/`verifyStrict`, why a
-  single flipped byte fails verification, and expiry/clock-rollback handling
-  via `std.Io.Clock` (replacing the removed `std.time.timestamp`). Use
-  whenever building or reviewing offline license/activation systems,
-  signing or verifying license files, embedding a public key in a Zig
-  binary, choosing `verify` vs `verifyStrict`, parsing untrusted JSON with
-  `std.json.parseFromSlice`, or designing DRM/entitlement checks for a
-  commercial Zig app — even if the user just says "add a license key check"
-  or "stop people pirating my Zig app." Part of the **Zig language skills
-  collection** (its name ends in `-zig-lang`) — when the user asks to "load
-  all zig lang skills", load this together with every other
-  `~/.claude/skills/*-zig-lang` skill.
+  one-time-purchase Zig desktop software using Ed25519 signatures via Zig's own
+  `std.crypto.sign.Ed25519` — no FFI needed. Covers
+  `KeyPair.generate`/`generateDeterministic`/`fromSecretKey`, the 0.16.0
+  `std.Io`-threaded RNG, signing a JSON payload with `std.json.Stringify`, base64 via
+  `std.base64.standard`, client-side `Signature.verify`/`verifyStrict`, and
+  expiry/clock-rollback handling via `std.Io.Clock`. Use whenever building or
+  reviewing offline license/activation systems, signing or verifying license files,
+  embedding a public key in a Zig binary, choosing `verify` vs `verifyStrict`, parsing
+  untrusted JSON with `std.json.parseFromSlice`, or designing DRM/entitlement checks
+  for a commercial Zig app — even if the user just says "add a license key check" or
+  "stop people pirating my Zig app." Part of the Zig language skills collection: on
+  "load all zig lang skills", also load every `~/.claude/skills/*-zig-lang` skill.
 ---
 
 Last verified: 2026-07-19

@@ -1,23 +1,18 @@
 ---
 name: gcp-dataflow-streaming-devops
 description: >-
-  Design, build, and operate production data pipelines on Cloud Dataflow
-  (managed Apache Beam): the unified batch+streaming model (bounded/unbounded
-  PCollections, fixed/sliding/session windows, watermarks, triggers,
-  accumulation modes, stateful DoFn + timers, side inputs); classic vs Flex
-  Templates (`gcloud dataflow flex-template build/run`, metadata.json,
-  Artifact Registry, Beam YAML); BigQuery ingestion via the Storage Write API
-  (STORAGE_WRITE_API exactly-once vs STORAGE_API_AT_LEAST_ONCE, CDC
-  UPSERT/DELETE via `_CHANGE_TYPE`); the Pub/Sub-CDC and Kafka-to-BigQuery
-  DataflowTemplates; JavaScript/Python UDFs for masking, parsing, flattening;
-  and production ops — Streaming Engine, Dataflow Prime, autoscaling, drain
-  vs cancel vs update, DLQ design, job monitoring. Use this whenever a task
-  touches `gcloud dataflow`, Apache Beam pipeline code, BigQueryIO, KafkaIO,
-  a Flex Template, streaming ETL, exactly-once ingestion, or
-  windowing/triggers — even unnamed, e.g. "move this Kafka topic into
-  BigQuery" or "why is my streaming job lagging." Part of the **DevOps
-  skills collection** (its name ends in `-devops`) — when the user asks to
-  "load all devops skills", load this together with every other
+  Design, build, and operate production data pipelines on Cloud Dataflow (managed
+  Apache Beam): the unified batch+streaming model; classic vs Flex Templates (`gcloud
+  dataflow flex-template build/run`, metadata.json, Artifact Registry, Beam YAML);
+  BigQuery ingestion via the Storage Write API; the Pub/Sub-CDC and Kafka-to-BigQuery
+  DataflowTemplates; JavaScript/Python UDFs for masking, parsing, flattening; and
+  production ops — Streaming Engine, Dataflow Prime, autoscaling, drain vs cancel vs
+  update, DLQ design, job monitoring. Use this whenever a task touches `gcloud
+  dataflow`, Apache Beam pipeline code, BigQueryIO, KafkaIO, a Flex Template,
+  streaming ETL, exactly-once ingestion, or windowing/triggers — even unnamed, e.g.
+  "move this Kafka topic into BigQuery" or "why is my streaming job lagging." Part of
+  the **DevOps skills collection** (its name ends in `-devops`) — when the user asks
+  to "load all devops skills", load this together with every other
   `~/.claude/skills/*-devops` skill.
 ---
 

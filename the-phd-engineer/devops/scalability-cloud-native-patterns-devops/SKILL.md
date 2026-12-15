@@ -1,25 +1,19 @@
 ---
 name: scalability-cloud-native-patterns-devops
 description: >-
-  Design and review systems that serve millions of concurrent users — the
-  scalability and cloud-native patterns behind horizontal scaling, caching,
-  queues, sharding, and resilience. Covers the scale cube, statelessness and the
-  12-factor app, multi-layer caching (CDN, cache-aside vs read/write-through/
-  write-behind, TTL invalidation, Redis/Valkey/Memcached, stampede mitigation,
-  hot keys), async queues (Kafka, RabbitMQ, SQS, Pub/Sub, at-least-once vs
-  exactly-once, idempotency, transactional outbox, dead-letter, backpressure,
-  consumer groups, partitioning), database scaling (replicas, replication lag,
-  range/hash/directory sharding, partitioning, PgBouncer pooling, N+1), CQRS,
-  event sourcing, consistency (CAP/PACELC, eventual, sagas), resilience (circuit
-  breaker, bulkhead, retries with exponential backoff plus full jitter,
-  token-bucket rate limiting, timeouts, load shedding, graceful degradation),
-  and microservices decomposition (DDD bounded contexts, strangler fig, API
-  gateway, distributed-monolith pitfalls). Use this whenever you scale a
-  service, add a cache or queue, shard or pool a database, harden against
-  cascading failures, or split a monolith — even when the user only says "make
-  it scale" or "it falls over under traffic". Part of the **DevOps skills
-  collection** (its name ends in `-devops`) — when the user asks to "load all
-  devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  Design and review systems that serve millions of concurrent users — the scalability
+  and cloud-native patterns behind horizontal scaling, caching, queues, sharding, and
+  resilience. Covers the scale cube, statelessness and the 12-factor app, multi-layer
+  caching, async queues, database scaling (replicas, replication lag,
+  range/hash/directory sharding, partitioning, PgBouncer pooling, N+1), CQRS, event
+  sourcing, consistency (CAP/PACELC, eventual, sagas), resilience, and microservices
+  decomposition (DDD bounded contexts, strangler fig, API gateway,
+  distributed-monolith pitfalls). Use this whenever you scale a service, add a cache
+  or queue, shard or pool a database, harden against cascading failures, or split a
+  monolith — even when the user only says "make it scale" or "it falls over under
+  traffic". Part of the **DevOps skills collection** (its name ends in `-devops`) —
+  when the user asks to "load all devops skills", load this together with every other
+  `~/.claude/skills/*-devops` skill.
 ---
 
 # Scalability & cloud-native patterns — caching, queues, sharding, resilience, CQRS

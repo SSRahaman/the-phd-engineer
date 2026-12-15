@@ -3,17 +3,16 @@ name: devops-cli-toolbox-devops
 description: >-
   The senior operator's command-line toolbox for diagnosing live production fast — the
   "secret knowledge" of CLI power tools and one-liners. Covers modern CLI replacements
-  (ripgrep, fd, bat, fzf, eza, jq/yq, delta, btop, ncdu, dust), deep network debugging
-  (ss, dig, mtr, tcpdump with BPF filters, nmap, curl timing, openssl s_client, ip/
-  iproute2, nc/socat), performance and tracing (the USE method, strace/ltrace, perf +
-  flame graphs, eBPF via bcc/bpftrace — execsnoop/opensnoop/biolatency/tcplife, plus
-  sar/vmstat/iostat/pidstat), SSH and tmux mastery (ProxyJump, tunnels, ControlMaster,
-  mosh), and log analysis one-liners (journalctl, sort|uniq -c|sort -rn top-N, watch,
-  xargs -P). Anchored to trimstray/the-book-of-secret-knowledge. Use this whenever you
-  need to debug a slow/broken box, trace a process, inspect network or TLS, tail and
-  slice logs, or reach for a faster CLI tool — even phrased "the server is slow and I
-  don't know why", "what's eating CPU/disk/network", or "why can't this host connect".
-  Part of the **DevOps skills collection** (its name ends in `-devops`) — when the user asks to "load all devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  (ripgrep, fd, bat, fzf, eza, jq/yq, delta, btop, ncdu, dust), deep network
+  debugging, performance and tracing, SSH and tmux mastery (ProxyJump, tunnels,
+  ControlMaster, mosh), and log analysis one-liners (journalctl, sort|uniq -c|sort -rn
+  top-N, watch, xargs -P). Anchored to trimstray/the-book-of-secret-knowledge. Use
+  this whenever you need to debug a slow/broken box, trace a process, inspect network
+  or TLS, tail and slice logs, or reach for a faster CLI tool — even phrased "the
+  server is slow and I don't know why", "what's eating CPU/disk/network", or "why
+  can't this host connect". Part of the **DevOps skills collection** (its name ends in
+  `-devops`) — when the user asks to "load all devops skills", load this together with
+  every other `~/.claude/skills/*-devops` skill.
 ---
 
 Last verified: 2026-07-18

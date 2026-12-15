@@ -4,21 +4,16 @@ description: >-
   Deep, production-grade PostgreSQL expertise — architecture (process model, MVCC,
   WAL, TOAST, shared memory, AIO/io_uring), data types (JSONB, SQL/JSON functions,
   numeric, ranges, exclusion constraints, pgvector embeddings), indexing & the
-  cost-based query planner (B-Tree skip scan/Hash/GiST/GIN/HNSW, covering indexes,
-  EXPLAIN/auto_explain, ANALYZE stats, Memoize/incremental sort), operational tuning
-  (VACUUM/autovacuum/TidStore & bloat, connection pooling, memory & checkpoint
-  sizing, wal_compression lz4/zstd), replication & high availability (physical
-  streaming/hot standby, logical replication & failover slots, Patroni HA,
-  incremental backup/pg_combinebackup, PITR/pg_basebackup/pg_rewind), security
-  (pg_hba with includes, SCRAM-SHA-256, TLS/cert auth, Row-Level Security,
+  cost-based query planner, operational tuning, replication & high availability,
+  security (pg_hba with includes, SCRAM-SHA-256, TLS/cert auth, Row-Level Security,
   pgcrypto, zero-downtime DDL), auditing (pgAudit, trigger ledgers, structured
   logging, pg_stat_statements/pg_stat_io observability), and scaling (declarative
-  partitioning with data tiering, MERGE, Foreign Data Wrappers with async scans).
-  Use this whenever a task involves PostgreSQL or "Postgres" — designing a schema,
+  partitioning with data tiering, MERGE, Foreign Data Wrappers with async scans). Use
+  this whenever a task involves PostgreSQL or "Postgres" — designing a schema,
   choosing types/indexes, tuning or diagnosing slow queries/bloat/locks, setting up
-  replication/backups/HA, hardening access, auditing for compliance, or partitioning
-  a large table — even if the user only says "Postgres" and never names the
-  specific subtopic.
+  replication/backups/HA, hardening access, auditing for compliance, or partitioning a
+  large table — even if the user only says "Postgres" and never names the specific
+  subtopic.
 ---
 
 # PostgreSQL — architecture, performance, HA, and security

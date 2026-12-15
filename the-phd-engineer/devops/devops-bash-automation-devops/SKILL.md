@@ -2,18 +2,17 @@
 name: devops-bash-automation-devops
 description: >-
   Write Bash that is safe to run unattended in production CI/CD and on servers — the
-  universal glue that survives even in a declarative IaC world. Covers strict mode
-  (`set -euo pipefail`, `IFS=$'\n\t'`, and its real footguns), quoting and `[[ ]]` vs
-  `[ ]`, `trap ... EXIT/ERR` cleanup, `mktemp`, structured functions and `getopts`
-  argument parsing, portability (POSIX sh vs bashisms, GNU vs BSD/macOS coreutils),
-  text processing with grep/sed/awk and `jq`/`yq`, robustness (idempotency, retries with
-  backoff, `timeout`, `flock` locking, exit-code discipline, secret handling without
-  leaking to argv/`ps`), and testing/linting with ShellCheck, shfmt, and bats-core, plus
-  CI-glue patterns (wrapping aws/gcloud/kubectl, JSON-driven automation) in the style of
-  HariSekhon/DevOps-Bash-tools. Use this whenever you write, review, or debug a shell
-  script, a CI step, an entrypoint, a Dockerfile RUN, a Git hook, or a cron job — even
-  when the user just says "write a script to…", "this bash is flaky", or "parse this
-  output" and never mentions Bash by name. Part of the **DevOps skills collection** (its name ends in `-devops`) — when the user asks to "load all devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  universal glue that survives even in a declarative IaC world. Covers strict mode,
+  quoting and `[[ ]]` vs `[ ]`, `trap ... EXIT/ERR` cleanup, `mktemp`, structured
+  functions and `getopts` argument parsing, portability (POSIX sh vs bashisms, GNU vs
+  BSD/macOS coreutils), text processing with grep/sed/awk and `jq`/`yq`, robustness,
+  and testing/linting with ShellCheck, shfmt, and bats-core, plus CI-glue patterns in
+  the style of HariSekhon/DevOps-Bash-tools. Use this whenever you write, review, or
+  debug a shell script, a CI step, an entrypoint, a Dockerfile RUN, a Git hook, or a
+  cron job — even when the user just says "write a script to…", "this bash is flaky",
+  or "parse this output" and never mentions Bash by name. Part of the **DevOps skills
+  collection** (its name ends in `-devops`) — when the user asks to "load all devops
+  skills", load this together with every other `~/.claude/skills/*-devops` skill.
 ---
 
 Last verified: 2026-07-18

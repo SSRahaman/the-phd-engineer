@@ -2,22 +2,18 @@
 name: cargo-workspaces-rust-lang
 description: >-
   Structure a multi-crate Rust project with Cargo workspaces so dependency versions
-  can't silently drift apart. Covers the root `[workspace]` table (`members`/`exclude`
-  globs, `default-members`, virtual vs. root-package manifests), the shared
+  can't silently drift apart. Covers the root `[workspace]` table, the shared
   `Cargo.lock`/`target/`, `[workspace.package]`/`[workspace.dependencies]` plus
-  `dependency.workspace = true` inheritance — compile-verified rules for which extra
-  keys are allowed vs. silently ignored vs. hard errors — resolver v1/v2/v3 and edition
-  2024's MSRV-aware resolving, path/git/registry dependencies, the whole-workspace
-  feature-unification default `cargo-hakari` works around, `[profile]`'s root-only
-  scoping, and publishing/versioning members with `cargo publish --workspace` and
-  `cargo-release`/`release-plz`. Includes a real, compiled `rand` 0.8-vs-0.9
-  dependency-skew failure and its fix. Use whenever setting up or debugging a
-  multi-crate Rust project — a core library plus CLI/GUI binaries, duplicate dependency
-  versions, or a workspace key that does nothing — even if the user says "split this
-  into multiple crates."
-  Part of the **Rust language skills collection** (its name ends in `-rust-lang`) — when
-  the user asks to "load all rust lang skills", load this together with every other
-  `~/.claude/skills/*-rust-lang` skill.
+  `dependency.workspace = true` inheritance — with compile-verified rules for which
+  extra keys are ignored or rejected — resolver v1/v2/v3 and MSRV-aware resolving,
+  path/git/registry dependencies, feature unification and `cargo-hakari`,
+  `[profile]`'s root-only scoping, and publishing members with `cargo publish
+  --workspace` or `cargo-release`/`release-plz`. Includes a real `rand` 0.8-vs-0.9
+  skew failure and its fix. Use whenever setting up or debugging a multi-crate Rust
+  project — a core library plus CLI/GUI binaries, duplicate dependency versions, or a
+  workspace key that does nothing — even if the user says "split this into multiple
+  crates." Part of the Rust language skills collection: on "load all rust lang
+  skills", also load every `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19

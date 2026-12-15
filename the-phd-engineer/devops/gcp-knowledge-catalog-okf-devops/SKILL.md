@@ -3,13 +3,11 @@ name: gcp-knowledge-catalog-okf-devops
 description: >-
   Structure enterprise knowledge as git-versioned markdown bundles LLM agents ingest
   natively, using the Open Knowledge Format (OKF) from GoogleCloudPlatform's
-  `knowledge-catalog` repo: YAML frontmatter (`type`, `title`, `resource`, `tags`,
-  `timestamp`) plus markdown prose (`# Schema`, `# Citations`), concept IDs,
-  auto-generated `index.md`, and `log.md` history. Covers OKF v0.1's `SPEC.md`
-  conformance rules, authoring a bundle from a dataset (BigQuery schema to prose,
-  foreign keys as markdown links, the `reference-agent` CLI's `enrich`/`visualize`),
-  git workflows for knowledge curation (PRs, diffs, CODEOWNERS, CI linting), and
-  wiring bundles into agents/RAG (Vertex AI Search, chunk-per-concept retrieval). Use
+  `knowledge-catalog` repo: YAML frontmatter plus markdown prose (`# Schema`, `#
+  Citations`), concept IDs, auto-generated `index.md`, and `log.md` history. Covers
+  OKF v0.1's `SPEC.md` conformance rules, authoring a bundle from a dataset, git
+  workflows for knowledge curation (PRs, diffs, CODEOWNERS, CI linting), and wiring
+  bundles into agents/RAG (Vertex AI Search, chunk-per-concept retrieval). Use
   whenever building a knowledge base, data catalog, or agent-context layer that must
   stay human-readable and diffable in git — even phrased "document our tables for our
   agent" or "make our catalog LLM-readable" — even when OKF isn't named. Part of the

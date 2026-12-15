@@ -2,19 +2,18 @@
 name: cloudnative-cncf-devops
 description: >-
   Navigate and adopt the CNCF cloud-native ecosystem: read the landscape by maturity,
-  pick the right graduated/incubating project per problem, and lay out a team's adoption
-  and certification path. Covers the maturity ladder (Sandbox → Incubating → Graduated)
-  and how to bet on a project, plus the major categories — orchestration/runtime
-  (Kubernetes, containerd, etcd, Helm), GitOps/CD (Argo CD, Flux, Argo Rollouts,
-  Crossplane), observability (Prometheus, OpenTelemetry, Jaeger, Fluent Bit, Grafana
-  stack, Thanos/Mimir), service mesh & networking (Istio, Linkerd, Cilium/eBPF, Envoy,
-  Gateway API), security/policy (OPA, Kyverno, Falco, cert-manager, SPIFFE/SPIRE, Harbor),
-  serverless/eventing/scaling (Knative, KEDA, CloudEvents), and storage (Rook, Longhorn),
-  the cloud-native architecture principles, and the certification track (KCNA/KCSA/CKA/
-  CKAD/CKS/PCA). Use this whenever choosing between cloud-native tools, evaluating a
-  project's maturity, planning a platform/observability/mesh stack, or mapping a
-  team's CNCF learning path — even when the user just says "which service mesh should we
-  use" or "what should our observability stack be". Part of the **DevOps skills collection** (its name ends in `-devops`) — when the user asks to "load all devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  pick the right graduated/incubating project per problem, and lay out a team's
+  adoption and certification path. Covers the maturity ladder and how to bet on a
+  project, plus the major categories — orchestration/runtime, GitOps/CD,
+  observability, service mesh & networking, security/policy,
+  serverless/eventing/scaling (Knative, KEDA, CloudEvents), and storage (Rook,
+  Longhorn), the cloud-native architecture principles, and the certification track.
+  Use this whenever choosing between cloud-native tools, evaluating a project's
+  maturity, planning a platform/observability/mesh stack, or mapping a team's CNCF
+  learning path — even when the user just says "which service mesh should we use" or
+  "what should our observability stack be". Part of the **DevOps skills collection**
+  (its name ends in `-devops`) — when the user asks to "load all devops skills", load
+  this together with every other `~/.claude/skills/*-devops` skill.
 ---
 
 Last verified: 2026-07-18

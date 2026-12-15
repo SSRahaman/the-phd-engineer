@@ -1,23 +1,19 @@
 ---
 name: nodejs
 description: >-
-  Deep, production-grade Node.js expertise — the server-side JavaScript runtime
-  (V8 + libuv). Covers the event loop and async model (EventEmitter, timers,
+  Deep, production-grade Node.js expertise — the server-side JavaScript runtime (V8 +
+  libuv). Covers the event loop and async model (EventEmitter, timers,
   process.nextTick vs microtasks, graceful shutdown), modules (CommonJS vs ESM,
   resolution, package.json exports, top-level await), concurrency & multi-core
-  scaling (child_process spawn/exec/execFile/fork, cluster, worker_threads,
-  SharedArrayBuffer), networking (http server hardening, Agent pooling, fetch/
-  Undici, TLS/OpenSSL security levels, SNI/ALPN), crypto (timingSafeEqual, key
-  derivation), production security (Permission Model, why node:vm is NOT a
-  sandbox, prototype pollution, npm supply-chain defenses, inspector-port
-  risks), diagnostics (built-in test runner, V8 profiling, flame graphs), and
-  native Node-API addons. Use this whenever a task involves Node.js — writing
-  or reviewing server-side JS/TS, an npm project, package.json, a Node runtime
-  question (versions/LTS, flags, ESM errors, event-loop blocking), scaling or
-  securing a Node service, child processes/workers, or debugging crashes,
-  leaks, and performance — even if the user just says "Node" or the code is
-  simply a .js/.mjs/.cjs file that runs outside a browser. For Next.js-specific
-  questions defer to the `nextjs` skill; for React UI use `react`.
+  scaling, networking, crypto (timingSafeEqual, key derivation), production security,
+  diagnostics (built-in test runner, V8 profiling, flame graphs), and native Node-API
+  addons. Use this whenever a task involves Node.js — writing or reviewing server-side
+  JS/TS, an npm project, package.json, a Node runtime question (versions/LTS, flags,
+  ESM errors, event-loop blocking), scaling or securing a Node service, child
+  processes/workers, or debugging crashes, leaks, and performance — even if the user
+  just says "Node" or the code is simply a .js/.mjs/.cjs file that runs outside a
+  browser. For Next.js-specific questions defer to the `nextjs` skill; for React UI
+  use `react`.
 ---
 
 # Node.js — production runtime skill

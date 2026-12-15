@@ -1,22 +1,18 @@
 ---
 name: cross-compilation-zig-lang
 description: >-
-  Cross-compile Zig — and, via `zig cc`/`zig c++`, any C/C++/Go/Rust code —
-  to another OS/arch from one host, no sysroot needed, using Zig's
-  bundled glibc, musl, macOS SDK, and MinGW-w64. Covers `-target arch-os-abi`
-  triples (`x86_64-windows-gnu`, `aarch64-linux-musl`, `x86_64-macos`),
-  pinning a glibc floor or Android API level (`aarch64-linux-gnu.2.28`), the
-  `zig targets` inventory, static-by-default musl binaries, `-O ReleaseSmall
-  -fstrip -fsingle-threaded` tiny binaries, `build.zig`'s
-  `standardTargetOptions`/`resolveTargetQuery`/`root_module` APIs for a
-  multi-target release matrix, and `zig cc` as a CI cross compiler for Go's
-  cgo and Rust's `cargo-zigbuild`. Use whenever cross-compiling, writing or
-  fixing a `build.zig` cross-target section, choosing
-  musl vs glibc, shrinking a binary, or collapsing a per-OS CI runner matrix
-  into one host — even when the user just says "build this for Windows from
-  my Mac" or "make a static Linux binary." Part of the **Zig language
-  skills collection** (its name ends in `-zig-lang`) — when the user asks to
-  "load all zig lang skills", load this together with every other
+  Cross-compile Zig — and, via `zig cc`/`zig c++`, any C/C++/Go/Rust code — to another
+  OS/arch from one host, no sysroot needed, using Zig's bundled glibc, musl, macOS
+  SDK, and MinGW-w64. Covers `-target arch-os-abi` triples, pinning a glibc floor or
+  Android API level, the `zig targets` inventory, static-by-default musl binaries, `-O
+  ReleaseSmall -fstrip -fsingle-threaded` tiny binaries, `build.zig`'s
+  `standardTargetOptions`/`resolveTargetQuery`/`root_module` APIs for a multi-target
+  release matrix, and `zig cc` as a CI cross compiler for Go's cgo and Rust's
+  `cargo-zigbuild`. Use whenever cross-compiling, writing or fixing a `build.zig`
+  cross-target section, choosing musl vs glibc, shrinking a binary, or collapsing a
+  per-OS CI runner matrix into one host — even when the user just says "build this for
+  Windows from my Mac" or "make a static Linux binary." Part of the Zig language
+  skills collection: on "load all zig lang skills", also load every
   `~/.claude/skills/*-zig-lang` skill.
 ---
 

@@ -105,6 +105,9 @@ under **Built**.
   it then stays across updates.
   **Add skill** in the browser takes a dropped folder of any size: it is checked before anything is
   sent, only the files the library lacks travel (a large one in parts), and it can be cancelled.
+  Every skill the agent package ships fits Claude's limits (a description of at most 1,024
+  characters, no angle brackets) and is accepted by the library; 59 of the 69 were not, and the
+  agent's skill sync now fits each one as it mirrors it.
   Not built yet: a `.zip` over 32 MB in the browser (drop the unzipped folder instead), and the
   sweep of unused files.
   `docs/build/README.md` has the exact state.

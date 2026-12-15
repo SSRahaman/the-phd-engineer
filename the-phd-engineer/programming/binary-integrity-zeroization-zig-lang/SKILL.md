@@ -1,25 +1,19 @@
 ---
 name: binary-integrity-zeroization-zig-lang
 description: >-
-  Harden a commercial Zig binary against static byte-patching and
-  secret-scraping using only `std.crypto`. Covers runtime self-integrity
-  checks: opening the running executable via
-  `std.process.openExecutable`/`std.process.Init`, parsing its own
-  `.text`/`__text` code section with `std.elf.Header.iterateSectionHeadersBuffer`
-  (Linux) or `std.macho.LoadCommandIterator` (macOS), hashing it with
-  `std.crypto.hash.sha2.Sha256`/`Blake3`, and diffing against a
-  build-time-embedded hash — including the chicken-and-egg bootstrap problem
-  and a verified `build.zig` placeholder-patch pattern. Also covers why LLVM
-  deletes a naive `@memset` that zeroes a dying secret (verified against real
-  disassembly), the fix via `std.crypto.secureZero`'s `[]volatile T`
-  parameter, constant-time comparison with `std.crypto.timing_safe.eql`/
-  `compare`, and the cold-boot/core-dump/swap threat model plus
-  `std.process.lockMemory`. Use whenever writing anti-tamper, DRM, or
-  secret-wiping code for a Zig binary shipped to a hostile machine — even if
-  the user just says "stop people patching my Zig binary" or "zero this key
-  out." Part of the **Zig language skills collection** (its name ends in
-  `-zig-lang`) — when the user asks to "load all zig lang skills", load this
-  together with every other `~/.claude/skills/*-zig-lang` skill.
+  Harden a commercial Zig binary against static byte-patching and secret-scraping
+  using only `std.crypto`. Covers runtime self-integrity checks: opening the running
+  executable, parsing its own `.text`/`__text` code section with `std.elf` or
+  `std.macho`, hashing it with `std.crypto.hash.sha2.Sha256`/`Blake3`, and diffing
+  against a build-time-embedded hash — including a verified `build.zig`
+  placeholder-patch pattern for the bootstrap problem. Also covers why LLVM deletes a
+  naive `@memset` that zeroes a dying secret, the fix via `std.crypto.secureZero`'s
+  `[]volatile T` parameter, constant-time comparison with `std.crypto.timing_safe`,
+  and the cold-boot/core-dump/swap threat model. Use whenever writing anti-tamper,
+  DRM, or secret-wiping code for a Zig binary shipped to a hostile machine — even if
+  the user just says "stop people patching my Zig binary" or "zero this key out." Part
+  of the Zig language skills collection: on "load all zig lang skills", also load
+  every `~/.claude/skills/*-zig-lang` skill.
 ---
 
 Last verified: 2026-07-19

@@ -2,19 +2,17 @@
 name: devops-foundations-culture-devops
 description: >-
   Ground DevOps culture and delivery-performance questions in the canonical models:
-  CALMS (Culture, Automation, Lean, Measurement, Sharing); the Three Ways (Flow,
-  Feedback, Continual Learning and Experimentation); DORA's five delivery metrics
-  (lead time, deployment frequency, failed deployment recovery time, change fail
-  rate, rework rate), the reliability construct, and DORA Core Model capabilities;
-  value-stream mapping (Theory of Constraints, Little's Law); Team Topologies' four
-  team types and three interaction modes; platform engineering/internal developer
-  platforms; Conway's Law and blameless postmortems; and a
-  Linux/networking/Git/CI-CD/containers/IaC/cloud/observability fundamentals map
+  CALMS; the Three Ways; DORA's five delivery metrics, the reliability construct, and
+  DORA Core Model capabilities; value-stream mapping (Theory of Constraints, Little's
+  Law); Team Topologies' four team types and three interaction modes; platform
+  engineering/internal developer platforms; Conway's Law and blameless postmortems;
+  and a Linux/networking/Git/CI-CD/containers/IaC/cloud/observability fundamentals map
   from devops-exercises. Use this whenever someone asks what DevOps means, how to
-  measure DORA metrics, how to run value-stream mapping, how to structure teams,
-  which book fits their problem, or wants a fundamentals refresher — saying only
-  "we ship too slowly" or "how should our teams be organized."
-  Part of the **DevOps skills collection** (its name ends in `-devops`) — when the user asks to "load all devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  measure DORA metrics, how to run value-stream mapping, how to structure teams, which
+  book fits their problem, or wants a fundamentals refresher — saying only "we ship
+  too slowly" or "how should our teams be organized." Part of the **DevOps skills
+  collection** (its name ends in `-devops`) — when the user asks to "load all devops
+  skills", load this together with every other `~/.claude/skills/*-devops` skill.
 ---
 
 Last verified: 2026-07-18

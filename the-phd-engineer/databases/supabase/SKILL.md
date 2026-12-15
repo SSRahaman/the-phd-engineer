@@ -2,20 +2,18 @@
 name: supabase
 description: >-
   Deep, production-grade Supabase expertise — the open-source, PostgreSQL-native
-  backend platform. Covers the composable architecture (unabstracted Postgres +
-  PostgREST, GoTrue auth, Supavisor pooler, Realtime, Storage, Edge Functions),
-  connection pooling (Session vs Transaction mode + pool-leak pitfalls), the
-  extension ecosystem (pg_net, pg_cron, pgvector, pgmq, FDW), auth & identity (JWT
-  claims, OAuth 2.1/PKCE, SAML SSO, Auth Hooks, rate limits), Row-Level Security
-  (initPlan wrapping, SECURITY DEFINER, pgTAP tests), Storage (S3-compatible, RLS
-  on storage.objects, folder/prefix pitfalls), Edge Functions (Deno V8 isolates,
-  verify_jwt, webhook signatures), AI/vector (pgvector + async embedding pipelines),
-  Realtime (Broadcast/Presence/Postgres Changes + WAL, RLS-proxied channel auth),
-  backups/PITR, and network governance (restrictions, JIT access, pgAudit). Use
-  this whenever a task involves Supabase — schema + RLS design, auth flows, pooling,
-  Edge Functions, Realtime, Storage policies, vector/RAG, or deploying/securing a
-  Supabase project — even if the user only says "Supabase". For raw PostgreSQL
-  engine internals (VACUUM, WAL, planner, indexing) pair with the `postgresql` skill.
+  backend platform. Covers the composable architecture, connection pooling (Session vs
+  Transaction mode + pool-leak pitfalls), the extension ecosystem (pg_net, pg_cron,
+  pgvector, pgmq, FDW), auth & identity (JWT claims, OAuth 2.1/PKCE, SAML SSO, Auth
+  Hooks, rate limits), Row-Level Security (initPlan wrapping, SECURITY DEFINER, pgTAP
+  tests), Storage (S3-compatible, RLS on storage.objects, folder/prefix pitfalls),
+  Edge Functions (Deno V8 isolates, verify_jwt, webhook signatures), AI/vector
+  (pgvector + async embedding pipelines), Realtime, backups/PITR, and network
+  governance (restrictions, JIT access, pgAudit). Use this whenever a task involves
+  Supabase — schema + RLS design, auth flows, pooling, Edge Functions, Realtime,
+  Storage policies, vector/RAG, or deploying/securing a Supabase project — even if the
+  user only says "Supabase". For raw PostgreSQL engine internals (VACUUM, WAL,
+  planner, indexing) pair with the `postgresql` skill.
 ---
 
 # Supabase — Postgres-native backend platform

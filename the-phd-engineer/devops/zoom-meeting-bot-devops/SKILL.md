@@ -3,18 +3,17 @@ name: zoom-meeting-bot-devops
 description: >-
   Build and operate Zoom meeting bots that capture live audio/video two ways: the
   headless C++ Meeting SDK for Linux that joins as a participant and receives raw
-  PCM/I420 via onMixedAudioRawDataReceived / onOneWayAudioRawDataReceived, and RTMS
-  (Realtime Media Streams), the server-side WebSocket pipeline that needs no bot in
-  the call. Covers the mandatory OBF/ZAK OAuth lifecycle enforced from March 2 2026
-  (user:read:token scope, GET /v2/users/{id}/token?type=onbehalf, param.onBehalfToken /
-  param.userZAK), the multi-stage Ubuntu Dockerfile with PulseAudio null-sink, ALSA,
-  and Xvfb, StartRawRecording + local-recording privilege, FFmpeg padding/muxing of
-  unsynced per-participant streams, the RTMS handshake (SIGNALING_HAND_SHAKE_REQ /
-  DATA_HAND_SHAKE_REQ, KEEP_ALIVE, HMAC-SHA256 signature, base64 L16 PCM), and join
-  error codes (4011/4012/4017, MEETING_FAIL_AUTHORIZED_USER_NOT_INMEETING) with
-  eviction and reliability rules. Use this whenever you build a Zoom recorder,
-  note-taker, transcription, or AI meeting bot — even phrased as "record a Zoom call",
-  "get Zoom audio", or "my Zoom bot won't join". Part of the **DevOps skills collection** (its name ends in `-devops`) — when the user asks to "load all devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  PCM/I420 via onMixedAudioRawDataReceived / onOneWayAudioRawDataReceived, and RTMS,
+  the server-side WebSocket pipeline that needs no bot in the call. Covers the
+  mandatory OBF/ZAK OAuth lifecycle enforced from March 2 2026, the multi-stage Ubuntu
+  Dockerfile with PulseAudio null-sink, ALSA, and Xvfb, StartRawRecording +
+  local-recording privilege, FFmpeg padding/muxing of unsynced per-participant
+  streams, the RTMS handshake, and join error codes with eviction and reliability
+  rules. Use this whenever you build a Zoom recorder, note-taker, transcription, or AI
+  meeting bot — even phrased as "record a Zoom call", "get Zoom audio", or "my Zoom
+  bot won't join". Part of the **DevOps skills collection** (its name ends in
+  `-devops`) — when the user asks to "load all devops skills", load this together with
+  every other `~/.claude/skills/*-devops` skill.
 ---
 
 # Zoom meeting bots — headless Linux SDK, OBF/ZAK auth, and RTMS

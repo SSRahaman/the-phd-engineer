@@ -1,21 +1,18 @@
 ---
 name: gcp-security-iam-policy-devops
 description: >-
-  Harden Google Cloud's identity and policy control plane: enforce IAM least
-  privilege and Org Policy custom constraints, kill long-lived service account
-  JSON keys via Workload Identity Federation (GitHub Actions/GitLab/AWS, GKE,
-  and WWAuth for Windows/AD Kerberos), gate Terraform in CI with `gcloud beta
-  terraform vet` against `policy-library` bundles (Forseti's successor), run
-  Policy Controller (OPA Gatekeeper) for admission control, manage Cloud
-  KMS/HSM key hierarchies and PKCS#11/Windows CNG integrations, sync Cloud SQL
-  IAM database auth to Workspace groups, and add flask-talisman CSP/HSTS
-  headers. Use this whenever a task touches `gcloud iam`, `gcloud
-  org-policies`, `gcloud kms`, a workload identity pool, an org policy
-  constraint, a service account key, Policy Controller, Secret Manager, or
-  Flask security headers — even phrased as "get rid of our service account
-  keys" or "add security headers to our Flask app." Part of the
-  **DevOps skills collection** (its name ends in `-devops`) — when the user
-  asks to "load all devops skills", load this together with every other
+  Harden Google Cloud's identity and policy control plane: enforce IAM least privilege
+  and Org Policy custom constraints, kill long-lived service account JSON keys via
+  Workload Identity Federation, gate Terraform in CI with `gcloud beta terraform vet`
+  against `policy-library` bundles, run Policy Controller for admission control,
+  manage Cloud KMS/HSM key hierarchies and PKCS#11/Windows CNG integrations, sync
+  Cloud SQL IAM database auth to Workspace groups, and add flask-talisman CSP/HSTS
+  headers. Use this whenever a task touches `gcloud iam`, `gcloud org-policies`,
+  `gcloud kms`, a workload identity pool, an org policy constraint, a service account
+  key, Policy Controller, Secret Manager, or Flask security headers — even phrased as
+  "get rid of our service account keys" or "add security headers to our Flask app."
+  Part of the **DevOps skills collection** (its name ends in `-devops`) — when the
+  user asks to "load all devops skills", load this together with every other
   `~/.claude/skills/*-devops` skill.
 ---
 

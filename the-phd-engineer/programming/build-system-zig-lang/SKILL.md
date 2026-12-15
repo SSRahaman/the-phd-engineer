@@ -1,23 +1,19 @@
 ---
 name: build-system-zig-lang
 description: >-
-  Write, wire, and debug `build.zig` and `build.zig.zon` for real Zig 0.16.0
-  projects — Zig's build system is Zig code executed by the compiler to
-  construct an in-memory build graph, not a CMake/Make/Ninja DSL. Covers the
-  `std.Build` API (`addExecutable`, `addLibrary`/`.linkage`, `addModule` vs
-  `createModule`, `addTest`, `installArtifact`, `addRunArtifact`,
-  `b.step`/`dependOn` and the step DAG), `standardTargetOptions`/
-  `standardOptimizeOption`, `build.zig.zon` (enum-literal `name`,
-  `fingerprint`, `minimum_zig_version`, content-hashed `dependencies`,
-  `paths`), `b.dependency`/`lazyDependency`, `zig fetch --save`, and
-  multi-artifact `core`+`cli`+`gui` workspaces. Use whenever writing or fixing
-  a `build.zig`/`build.zig.zon`, adding an executable/library/test step,
-  wiring a dependency, debugging a `zig build` error, or splitting one
-  project into a shared library plus multiple front ends — even when the user
-  only says "set up my Zig project" or pastes a raw `zig build` failure. Part
-  of the **Zig language skills collection** (its name ends in `-zig-lang`) —
-  when the user asks to "load all zig lang skills", load this together with
-  every other `~/.claude/skills/*-zig-lang` skill.
+  Write, wire, and debug `build.zig` and `build.zig.zon` for real Zig 0.16.0 projects
+  — Zig's build system is Zig code executed by the compiler to construct an in-memory
+  build graph, not a CMake/Make/Ninja DSL. Covers the `std.Build` API,
+  `standardTargetOptions`/ `standardOptimizeOption`, `build.zig.zon`,
+  `b.dependency`/`lazyDependency`, `zig fetch --save`, and multi-artifact
+  `core`+`cli`+`gui` workspaces. Use whenever writing or fixing a
+  `build.zig`/`build.zig.zon`, adding an executable/library/test step, wiring a
+  dependency, debugging a `zig build` error, or splitting one project into a shared
+  library plus multiple front ends — even when the user only says "set up my Zig
+  project" or pastes a raw `zig build` failure. Part of the **Zig language skills
+  collection** (its name ends in `-zig-lang`) — when the user asks to "load all zig
+  lang skills", load this together with every other `~/.claude/skills/*-zig-lang`
+  skill.
 ---
 
 Last verified: 2026-07-19

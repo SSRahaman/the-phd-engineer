@@ -1,23 +1,19 @@
 ---
 name: meeting-bot-orchestration-devops
 description: >-
-  Operate and scale a fleet of real-time meeting bots (Google Meet, Zoom,
-  Microsoft Teams) as a control plane — the orchestration layer above
-  per-platform join logic. Covers the single-job-per-container execution model
-  (one Playwright/Chromium tab per worker, crash isolation, graceful drain,
-  idempotent jobs, dead-letter), a Redis reliable queue (LPUSH/RPUSH enqueue,
-  BLMOVE processing-list claim, visibility-timeout reclaimer), queue-depth
-  autoscaling via KEDA's Redis-lists scaler with scale-to-zero, the Chrome
-  sidecar + DevTools Protocol capture pattern (CDP on port 9222,
-  --auto-accept-this-tab-capture, --remote-allow-origins, Xvfb),
-  HMAC-SHA256-signed webhooks (X-Webhook-Signature, replay windows, timing-safe
-  verify), token-and-IP-allowlisted realtime WebSockets, and 12-factor
-  multi-cloud Terraform deploys to AWS/GCP/Utho with S3/Azure-Blob/GCS artifact
-  storage. Anchored to screenappai/meeting-bot, meetingbot/meetingbot, recallai
-  and dunkbing. Use this whenever you schedule, queue, autoscale, containerize,
-  secure, or deploy meeting-recorder/notetaker bots at fleet scale — even phrased
-  as "my recorder bots keep OOMing", "autoscale workers on queue depth", or
-  "deploy the bot fleet". Part of the **DevOps skills collection** (its name ends in `-devops`) — when the user asks to "load all devops skills", load this together with every other `~/.claude/skills/*-devops` skill.
+  Operate and scale a fleet of real-time meeting bots as a control plane — the
+  orchestration layer above per-platform join logic. Covers the
+  single-job-per-container execution model, a Redis reliable queue, queue-depth
+  autoscaling via KEDA's Redis-lists scaler with scale-to-zero, the Chrome sidecar +
+  DevTools Protocol capture pattern, HMAC-SHA256-signed webhooks,
+  token-and-IP-allowlisted realtime WebSockets, and 12-factor multi-cloud Terraform
+  deploys to AWS/GCP/Utho with S3/Azure-Blob/GCS artifact storage. Anchored to
+  screenappai/meeting-bot, meetingbot/meetingbot, recallai and dunkbing. Use this
+  whenever you schedule, queue, autoscale, containerize, secure, or deploy
+  meeting-recorder/notetaker bots at fleet scale — even phrased as "my recorder bots
+  keep OOMing", "autoscale workers on queue depth", or "deploy the bot fleet". Part of
+  the DevOps skills collection: on "load all devops skills", also load every
+  `~/.claude/skills/*-devops` skill.
 ---
 
 # Orchestrating meeting-bot fleets — single-job workers, queues, sidecars, webhooks

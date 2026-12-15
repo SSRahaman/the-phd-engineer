@@ -1,22 +1,19 @@
 ---
 name: hardware-fingerprinting-zig-lang
 description: >-
-  Derive a stable Hardware ID (HWID) in Zig and bind a signed software license to one
-  purchaser's machine, so a license can't be copied elsewhere. Covers per-OS identifier
-  sources — Windows registry `MachineGuid` and SMBIOS UUID via WMI, read through
-  hand-declared `advapi32`/COM externs since Zig 0.16.0 dropped
-  `std.os.windows.advapi32`; Linux `/etc/machine-id`/`/var/lib/dbus/machine-id` via
-  `std.fs`/`std.Io.Dir`; and macOS `IOPlatformUUID` via `gethostuuid(3)` or IOKit's
-  `IOPlatformExpertDevice` — composing/hashing identifiers with
-  `std.crypto.hash.sha2.Sha256`/`Blake3`, `@cImport` versus the now-current
-  `b.addTranslateC` C-interop path, hand-written `extern`/`callconv(.winapi)`
-  declarations, why MAC addresses are a spoofable anti-pattern, and cross-reboot
-  stability. Use this whenever binding a Zig license to one machine, seat-locking a
-  desktop app, or embedding a HWID in an Ed25519-signed license — even if the user says
-  "tie this license to one computer" or "stop people sharing my Zig app's license
-  key." Part of the **Zig language skills collection** (its name ends in `-zig-lang`) —
-  when the user asks to "load all zig lang skills", load this together with every other
-  `~/.claude/skills/*-zig-lang` skill.
+  Derive a stable Hardware ID in Zig and bind a signed software license to one
+  purchaser's machine, so a license can't be copied elsewhere. Covers per-OS
+  identifier sources — Windows registry `MachineGuid` and SMBIOS UUID via WMI, read
+  through hand-declared `advapi32`/COM externs; Linux
+  `/etc/machine-id`/`/var/lib/dbus/machine-id` via `std.fs`/`std.Io.Dir`; and macOS
+  `IOPlatformUUID` via `gethostuuid(3)` or IOKit — composing/hashing identifiers with
+  `std.crypto.hash.sha2.Sha256`/`Blake3`, `@cImport` versus `b.addTranslateC`,
+  hand-written `extern` declarations, why MAC addresses are a spoofable anti-pattern,
+  and cross-reboot stability. Use this whenever binding a Zig license to one machine,
+  seat-locking a desktop app, or embedding a HWID in an Ed25519-signed license — even
+  if the user says "tie this license to one computer" or "stop people sharing my Zig
+  app's license key." Part of the Zig language skills collection: on "load all zig
+  lang skills", also load every `~/.claude/skills/*-zig-lang` skill.
 ---
 
 Last verified: 2026-07-19

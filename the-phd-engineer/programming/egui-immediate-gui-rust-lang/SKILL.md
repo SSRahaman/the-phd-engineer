@@ -1,21 +1,19 @@
 ---
 name: egui-immediate-gui-rust-lang
 description: >-
-  Build native and web GUIs in Rust with egui and eframe's
-  immediate-mode paradigm: the whole UI is re-emitted as function calls every
-  frame, so the interface is always a direct function of your state, with no retained
-  widget tree to sync. Covers the `eframe::App` trait (`fn ui` plus optional `fn
-  logic`, which replaced the removed `update` method in eframe 0.34),
-  `egui::Context`/`Ui`, `CreationContext`, `NativeOptions`/`ViewportBuilder` and
-  `run_native`; widgets and layout through the unified `Panel::left`/`CentralPanel`
-  shown with `.show(ui, ...)`, now that `SidePanel`/`TopBottomPanel` are deleted;
-  fonts compiled in via `include_bytes!` and `FontDefinitions` fallback chains;
-  `Visuals`/`ThemePreference` theming; the glow vs wgpu
-  backends; and the `request_discard` multi-pass fix for first-frame layout
-  jitter. Use this whenever you write, review, or debug an egui/eframe GUI, theme it, wire up fonts, or hit a stale `App::update`/`SidePanel` compile error.
-  Part of the **Rust language skills collection** (its name ends in
-  `-rust-lang`) — when the user asks to "load all rust lang skills", load this together
-  with every other `~/.claude/skills/*-rust-lang` skill.
+  Build native and web GUIs in Rust with egui and eframe's immediate-mode paradigm:
+  the whole UI is re-emitted as function calls every frame, so the interface is always
+  a direct function of your state, with no retained widget tree to sync. Covers the
+  `eframe::App` trait, `egui::Context`/`Ui`, `CreationContext`,
+  `NativeOptions`/`ViewportBuilder` and `run_native`; widgets and layout through the
+  unified `Panel::left`/`CentralPanel` shown with `.show(ui, ...)`, now that
+  `SidePanel`/`TopBottomPanel` are deleted; fonts compiled in via `include_bytes!` and
+  `FontDefinitions` fallback chains; `Visuals`/`ThemePreference` theming; the glow vs
+  wgpu backends; and the `request_discard` multi-pass fix for first-frame layout
+  jitter. Use this whenever you write, review, or debug an egui/eframe GUI, theme it,
+  wire up fonts, or hit a stale `App::update`/`SidePanel` compile error. Part of the
+  Rust language skills collection: on "load all rust lang skills", also load every
+  `~/.claude/skills/*-rust-lang` skill.
 ---
 
 Last verified: 2026-07-19
