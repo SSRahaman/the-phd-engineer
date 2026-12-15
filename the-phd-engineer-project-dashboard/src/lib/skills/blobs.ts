@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getObjectStore } from "../store";
+import type { ObjectStore } from "../store/types";
 import {
   canonicalManifest, EMPTY_SHA256, parseManifest, skillBlobKey, skillError, skillManifestKey,
   type SkillFile, type SkillManifest,
@@ -21,11 +22,46 @@ import {
 
 export const sha256Hex = (data: Uint8Array | string): string => createHash("sha256").update(data).digest("hex");
 
-/** Is this file's content already in the bucket, at the size the list says? */
+/**
+ * How young an object must be for a writer to lean on it without saying so.
+ *
+ * >>> WHY this exists: bytes are stored once and reused, and the daily sweep (gc.ts) removes what
+ * no version names any more. Between "this file is already in the bucket, do not send it" and the
+ * version row that names it, the file is needed and nothing says so yet. So whoever decides to
+ * reuse an object first makes it young (`touch`), and the sweep removes only what is OLD at the
+ * very moment of removing (`deleteIfOlder`). The numbers, with room to spare:
+ *   - a writer leans on an object at most REUSE_FRESH_MS (12 h) old;
+ *   - it names it in a row within one request (the deploy caps a request at 1 h);
+ *   - a sweep reads the rows and then deletes within SWEEP_MAX_MS (1 h, gc.ts);
+ *   - the sweep removes only what has not changed for SWEEP_GRACE_MS (24 h, gc.ts).
+ * A row the sweep did not see was written after it read the rows, so the object it names was at
+ * most 12 h + 1 h old then, and is at most 14 h old when the sweep's last delete runs — never 24.
+ */
+export const REUSE_FRESH_MS = 12 * 3_600_000;
+
+/**
+ * Is `key` in the bucket at `size` bytes, and safe to NAME in a new record? An object older than
+ * REUSE_FRESH_MS is touched first; if it went in that instant (the sweep had it), the answer is no
+ * and the caller stores the bytes again. The store is a parameter so a test can stand in between.
+ */
+export async function claimObject(store: Pick<ObjectStore, "stat" | "touch">, key: string, size: number): Promise<boolean> {
+  const st = await store.stat(key);
+  if (!st || st.size !== size) return false;
+  // A date that cannot be read is not "young": NaN fails the comparison, and the object is touched.
+  if (Date.now() - Date.parse(st.updatedAt) < REUSE_FRESH_MS) return true;
+  return store.touch(key);
+}
+
+/**
+ * Is this file's content already in the bucket, at the size the list says — so that it need not
+ * be stored again?
+ * >>> RULE: every caller of this is about to REUSE the bytes (skip an upload, skip a write, name
+ * them in a version), so a yes is also a claim: an old blob is made young before the answer
+ * (`claimObject`). Never answer "it is there" from a bare `stat` on a path that writes.
+ */
 export async function hasBlob(file: Pick<SkillFile, "sha256" | "size">): Promise<boolean> {
   if (file.size === 0 && file.sha256 === EMPTY_SHA256) return true;
-  const st = await getObjectStore().stat(skillBlobKey(file.sha256));
-  return st !== null && st.size === file.size;
+  return claimObject(getObjectStore(), skillBlobKey(file.sha256), file.size);
 }
 
 /**
@@ -42,13 +78,19 @@ export async function readBlob(file: Pick<SkillFile, "sha256" | "size">): Promis
 /** The digest that names a version: the SHA-256 of its canonical file list. */
 export const manifestDigest = (name: string, files: readonly SkillFile[]): string => sha256Hex(canonicalManifest(name, files));
 
-/** Store a version's file list (skipped when it is already there) and resolve its digest. */
+/**
+ * Store a version's file list and resolve its digest. Skipped only when the list is already there
+ * AND young: an old one is written again (it is small), because a version row is about to name
+ * it and the sweep may be looking at it — the same reasoning as `REUSE_FRESH_MS` above. A new
+ * write always wins against the sweep's `deleteIfOlder`.
+ */
 export async function putManifest(name: string, files: readonly SkillFile[]): Promise<string> {
   const text = canonicalManifest(name, files);
   const digest = sha256Hex(text);
   const store = getObjectStore();
   const key = skillManifestKey(digest);
-  if (!(await store.stat(key))) await store.put(key, text, "application/json");
+  const st = await store.stat(key);
+  if (!st || !(Date.now() - Date.parse(st.updatedAt) < REUSE_FRESH_MS)) await store.put(key, text, "application/json");
   return digest;
 }
 

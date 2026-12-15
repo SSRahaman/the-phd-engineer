@@ -1,7 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -26,7 +26,8 @@ delete process.env.PHD_SKILLS_QUOTA_MB;
 
 const { getObjectStore, getDocStore, resetStores } = await import("../src/lib/store");
 const { AUDIT, SKILLS, SKILL_INSTALLS, SKILL_UPLOADS, skillVersions } = await import("../src/lib/store/collections");
-const { checkManifestFiles, skillBlobKey, skillStagingPrefix, SkillError, SKILL_LIMITS } = await import("../src/lib/skills/contract");
+const { checkManifestFiles, skillBlobKey, skillManifestKey, skillStagingPrefix, SkillError, SKILL_LIMITS } = await import("../src/lib/skills/contract");
+const blobs = await import("../src/lib/skills/blobs");
 const svc = await import("../src/lib/skills/service");
 const up = await import("../src/lib/skills/uploads");
 const { syncInstalls } = await import("../src/lib/skills/sync");
@@ -278,4 +279,95 @@ test("a library larger than one page is walked to its end", async () => {
   assert.equal(await versionCount("zz-last"), 0);
   assert.equal((await docs.query(SKILLS, { where: [["deletedAt", "==", null]], limit: 500 })).length >= 230, true);
   await docs.deleteWhere(SKILLS, {});
+});
+
+/* ── what a writer does so that removing unused files is safe (lib/skills/blobs.ts) ── */
+
+/** Where the on-disk object store keeps `key`, to set a file's age from outside. */
+const onDisk = (key: string) => path.join(dir, "objects", key);
+const setAge = (key: string, ms: number) => { const t = new Date(Date.now() - ms); utimesSync(onDisk(key), t, t); };
+const ageOf = (key: string) => Date.now() - statSync(onDisk(key)).mtimeMs;
+const HOUR = 3_600_000;
+
+/** Put files in the bucket by hash WITHOUT creating a version: the state just before a commit. */
+async function stage(files: Record<string, string>) {
+  const store = getObjectStore();
+  const list = [];
+  for (const [p, content] of Object.entries(files)) {
+    const bytes = Buffer.from(content, "utf8");
+    await store.put(skillBlobKey(sha(bytes)), bytes, "application/octet-stream");
+    list.push({ path: p, size: bytes.length, sha256: sha(bytes) });
+  }
+  const checked = checkManifestFiles(list);
+  assert.ok(checked.ok, checked.ok ? "" : checked.message);
+  return checked.files;
+}
+
+test("a stored file that a new version reuses is made young first; a young one is left as it is", async () => {
+  const files = await stage({ "SKILL.md": md("reuser"), "big/old.bin": "bytes stored long ago", "big/recent.bin": "bytes stored an hour ago" });
+  const oldKey = skillBlobKey(sha("bytes stored long ago"));
+  const recentKey = skillBlobKey(sha("bytes stored an hour ago"));
+  setAge(oldKey, 48 * HOUR);
+  setAge(recentKey, HOUR);
+  const r = await svc.finalizeVersion({ name: "reuser", files, who: YOU });
+  assert.equal(r.version.seq, 1);
+  // Two days old when it was reused: by the time a version names it, it reads as just changed.
+  assert.ok(ageOf(oldKey) < 60_000, `the old file is ${Math.round(ageOf(oldKey) / 1000)} s old now`);
+  // An hour old: young enough to lean on, so it was not written to.
+  assert.ok(Math.abs(ageOf(recentKey) - HOUR) < 60_000, "the recent file kept its time");
+  assert.equal((await getObjectStore().get(oldKey))?.toString("utf8"), "bytes stored long ago");
+});
+
+test("an upload is told a file is already there only after that file was made young", async () => {
+  const data = Buffer.from("shared by two skills, stored long ago", "utf8");
+  const key = skillBlobKey(sha(data));
+  await getObjectStore().put(key, data, "application/octet-stream");
+  setAge(key, 72 * HOUR);
+  const mdBytes = Buffer.from(md("second-user"), "utf8");
+  const s = await up.startUpload({ name: "second-user", files: [
+    { path: "SKILL.md", size: mdBytes.length, sha256: sha(mdBytes) },
+    { path: "shared.bin", size: data.length, sha256: sha(data) },
+  ] }, "t:tok_ci");
+  if (s.unchanged) throw new Error("unreachable");
+  assert.deepEqual(s.missing.map((m) => m.sha256), [sha(mdBytes)], "only SKILL.md is asked for");
+  assert.ok(ageOf(key) < 60_000, "the file the client was told not to send is young now");
+  await up.cancelUpload(s.uploadId, "t:tok_ci");
+});
+
+test("claimObject: yes only for an object that is there, the right size, and young or just touched", async () => {
+  const store = getObjectStore();
+  const key = "skills/blobs/zz/claimed";
+  let touches = 0;
+  const counting = { stat: store.stat, touch: async (k: string) => { touches++; return store.touch(k); } };
+  assert.equal(await blobs.claimObject(counting, key, 5), false, "nothing there");
+  await store.put(key, "12345", "application/octet-stream");
+  assert.equal(await blobs.claimObject(counting, key, 6), false, "another size is another file");
+  assert.equal(await blobs.claimObject(counting, key, 5), true);
+  assert.equal(touches, 0, "a young object is not written to");
+  setAge(key, blobs.REUSE_FRESH_MS + HOUR);
+  assert.equal(await blobs.claimObject(counting, key, 5), true);
+  assert.equal(touches, 1);
+  assert.ok(ageOf(key) < 60_000);
+  // A date that cannot be read is never taken for young.
+  const oddDate = { stat: async () => ({ size: 5, updatedAt: "some time ago" }), touch: counting.touch };
+  assert.equal(await blobs.claimObject(oddDate, key, 5), true);
+  assert.equal(touches, 2);
+  // The sweep takes it in the instant between the look and the touch: the answer is no.
+  setAge(key, 48 * HOUR);
+  const taken = { stat: store.stat, touch: async (k: string) => { await store.delete(k); return store.touch(k); } };
+  assert.equal(await blobs.claimObject(taken, key, 5), false);
+  assert.equal(await store.stat(key), null);
+});
+
+test("a version's file list that is stored but old is written again; a young one is left", async () => {
+  const files = await stage({ "SKILL.md": md("listed") });
+  const digest = await blobs.putManifest("listed", files);
+  const key = skillManifestKey(digest);
+  setAge(key, 48 * HOUR);
+  assert.equal(await blobs.putManifest("listed", files), digest);
+  assert.ok(ageOf(key) < 60_000, "an old list is fresh again before a version names it");
+  setAge(key, HOUR);
+  await blobs.putManifest("listed", files);
+  assert.ok(Math.abs(ageOf(key) - HOUR) < 60_000, "a young list is not rewritten");
+  assert.equal((await blobs.loadManifest(digest)).files.length, 1);
 });

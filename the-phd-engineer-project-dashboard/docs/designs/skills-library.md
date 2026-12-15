@@ -479,6 +479,17 @@ housekeeping report (`skills: { uploads, purged, error? }`), and `POST /api/cron
 500 when the skills half did not finish. Not built yet: the mark and sweep of bytes. Until then a
 purged skill's files stay in the bucket, unread.
 
+Built for the sweep, ahead of it (`src/lib/skills/blobs.ts`): **a writer refreshes what it reuses.**
+Bytes are stored once and reused, so between "this file is already in the bucket, do not send it" and
+the version row that names it, a file is needed and no row says so yet. `hasBlob` is therefore a claim
+as well as an answer: a stored file older than `REUSE_FRESH_MS` (12 hours) is touched before the yes
+(`claimObject`), and if it went in that instant the answer is no and the bytes are stored again.
+`putManifest` writes an old file list again instead of skipping it. With the sweep removing only what
+has not changed for 24 hours at the moment of removing (`deleteIfOlder`), the numbers leave room: a
+writer leans on an object at most 12 hours old, names it in a row within one request (capped at one
+hour by the deploy), and a sweep deletes for at most one hour after reading the rows, so an object
+named by a row the sweep did not see is at most 14 hours old at the sweep's last delete.
+
 The deploy adds a bucket lifecycle rule (objects under `skills/staging/` older than one day) as a
 backstop, enables `iamcredentials.googleapis.com`, lets the service account sign as itself
 (`roles/iam.serviceAccountTokenCreator` on itself), and sets the bucket's CORS so a browser may
