@@ -22,6 +22,7 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
 | `prompts.ts` | What a person can start like a command: `use_skill`, `start_work`. |
 | `../../../lib/mcp/uris.ts` | The `phd://` addresses, built and taken apart in one place. Pure. |
 | `../../../lib/mcp/rpc.ts` | The protocol itself. Pure — no I/O — so it is unit-tested without a server. |
+| `../../../lib/mcp/summary.ts` | The tools counted for a person, from the same hints `tools/list` sends. The Connect screen (`/connect`) shows it. |
 
 ## Rules
 
@@ -101,3 +102,19 @@ client's own business and was not checked from here.
 `git fetch/pull/push/checkout`, running a dev server, reading project files, killing ports: those
 act on a working tree, and the working tree is on the user's machine. Claude does them in its own
 terminal. The device agent (`phd`) reports the results here.
+
+## The Connect screen reads these tables
+
+`/connect` shows a person what Claude gets: the tools with their titles and what each does, the
+`phd://` addresses, the two prompts. It calls `buildTools`, `buildResources` and `buildPrompts`
+and only **describes** what they return — no `run`, `read` or `get` is ever invoked there, so it
+needs no identity.
+
+- **Rule:** never type a tool count, a tool name, an address or a prompt into a screen or a guide
+  page that can read the tables instead. `test/mcpSummary.test.ts` holds the screen's numbers to
+  the tables, and its count of the agent's own tools to the agent's `LOCAL_TOOLS`.
+- **Rule:** the screen counts by the hints a client is told (`toolAnnotations`), not by the table's
+  private fields, so the screen and `tools/list` cannot disagree about which tools can replace or
+  remove something.
+- **Not checked:** how any Claude app shows these to a person (its menus and words). The screen
+  therefore names no app's menu; it gives the address and says what is on offer.

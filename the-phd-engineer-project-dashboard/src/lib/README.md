@@ -28,6 +28,8 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `agentBriefing.ts` | the standing brief (session start, resume, after compaction), the per-prompt digest, `.phd/SOP.md`, feedback-seen state |
 | `briefing.ts` | the briefing attached to a card when Claude picks it up |
 | `mcp/rpc.ts` | the MCP protocol, pure (the tool table is `app/api/mcp/tools.ts`) |
+| `mcp/uris.ts` | the `phd://` addresses of what a person can attach, built and taken apart in one place |
+| `mcp/summary.ts` | the tools counted for a person (reads, adds, can replace or remove, reaches the git host), from the same hints `tools/list` sends; the Connect screen shows it |
 | `devices.ts` · `deviceData.ts` | registered computers; what each pushed: git state, framework facets (Rust, Frappe) |
 | `claude/` | session sync (`sync.ts`), transcript parsing (`transcript.ts`), the session list (`sessions.ts`) |
 | `projectIndex.ts` | accepting a code index pushed by the agent |
