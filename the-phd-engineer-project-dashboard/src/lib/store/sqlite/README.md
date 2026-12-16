@@ -9,12 +9,12 @@ It uses SQLite through `node:sqlite`, which is part of Node. No package is added
 | --- | --- | --- |
 | `db.ts` | Opens the file, refuses the two kinds of file it must not write to, sets the durability and file modes, creates the tables. One handle per file per process (`sharedSqlite`). | built |
 | `rows.ts` | `SqliteRows` — the `RowDriver` (`../rows.ts`). The whole `DataStore` runs on it. | built |
-| `docs.ts` | The `DocStore` (users, tokens, devices, Claude sessions) on the same file. | **not built yet** |
+| `docs.ts` | `SqliteDocStore` — the `DocStore` (`../docs.ts`): users, sign-ins, tokens, devices, synced Claude sessions, on the same file. | built |
 | `../sqlShared.ts` | Name checks, the key rule, the stored shape of a row, and the list of indexed columns. | built |
 
 **Not selectable yet.** `PHD_DB_BACKEND` still accepts only `firestore` and `memory`
-(`lib/config.ts`). The setting is added once the document store is in, so that nobody can start a
-dashboard whose projects are on disk while its sign-ins are in memory.
+(`lib/config.ts`). Both stores are built; the setting that selects them comes next, as one change,
+so that nobody can start a dashboard whose projects are on disk while its sign-ins are in memory.
 
 ## What is in the file
 
@@ -26,6 +26,26 @@ dashboard whose projects are on disk while its sign-ins are in memory.
 
 A filter is `json_extract(data,'$.column')`. The columns that are filtered on every page have an
 index on exactly that expression (`ROW_INDEXES`).
+
+## Documents
+
+- **A value is compared with values of its own kind only.** SQLite would call the number `1` and
+  `true` equal, and would put a number before every text. The contract does neither, so every
+  condition names the JSON type beside the value. `== null` matches a field that IS null, never
+  a missing one.
+- **Order:** null, then false and true, then numbers, then text by code point, then lists and
+  objects (those tie; the id decides). A document without the ordered field is left out. A tie
+  is broken by id in the same direction.
+- **Expiry.** A document of an expiring collection (`TTL_COLLECTIONS`, partitions included) with
+  an `expireAt` in the past is deleted by a sweep. The sweep runs with a call, at most once every
+  five minutes (`SWEEP_EVERY_MS`); there is no timer. Until then the document can still be read,
+  exactly as on Firestore, so callers must go on checking `expireAt` themselves. A bad `expireAt`
+  is refused in every collection, as on Firestore.
+- **The statement is tested alone** (`SqliteDocStore.sqlOnly`). The adapter also runs the
+  contract's own filter and sort over what the statement returned; the tests never rely on that
+  second pass, because a loose statement with a `limit` would cut the wrong documents first.
+- **No index on a document field yet.** A query reads its whole collection (the key is
+  `(coll, id)`). That is fine for one person's dashboard; it is not measured on a large one.
 
 ## Rules
 
@@ -56,5 +76,13 @@ In both cases the file is left byte for byte as it was.
 passes (`storeSuite.ts`); the driver side by side with the memory driver for 27 filters and 15
 order, limit and omit cases; file mode, restart, and the two refusals. Each protection was broken
 once on purpose (38 ways) and a test failed every time.
+
+`test/docstore.sqlite.test.ts` (always runs): the 20 scenarios every document adapter passes
+(`docstoreConformance.ts`); the adapter AND its statement alone beside the memory adapter for
+every kind of value against every operator, with and without a second filter and a limit (over
+500 questions), and for 18 order, limit and cursor queries; all-or-nothing writes; expiry with a
+clock the test controls; rows and documents in one file across a restart. Each protection was
+broken once on purpose (32 ways) and a test failed every time. Four of those were missed at first
+because the second pass repaired the answer; testing the statement alone is what catches them.
 
 Not measured here: behaviour on macOS (the tests ran on Linux), and speed on a large workspace.
