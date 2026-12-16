@@ -13,6 +13,7 @@
     "setup": "node bin/cli.mjs setup",
     "mcp": "node bin/cli.mjs mcp",
     "sync-skills": "node scripts/sync-skills.mjs",
+    "check-skills": "node scripts/sync-skills.mjs --check",
     "vendor-design-skills": "node scripts/vendor-design-skills.mjs"
   },
   "files": [

@@ -90,11 +90,18 @@ packages:
    The first command validates the registry, every skill folder, and `skills.manifest.json`
    against the folders.
 
-   The router for this family (`references/stack-skills.md`) is not generated yet.
-   `scripts/sync-skills.mjs` writes the routers of the mirrored families only, and it refuses
-   `--family stacks` (exit 2, nothing changed). Until it writes this one too, add the skill's row
-   to the router by hand. `test/skills-manifest.test.mjs` fails while this family has a skill and
-   no router.
+   Then write the family's router, `references/stack-skills.md`, and check the package:
+
+   ```sh
+   node scripts/sync-skills.mjs --from-package   # routers only: copies nothing from this machine
+   npm run check-skills                          # writes nothing; exit 1 names what is out of step
+   ```
+
+   The router is generated from the folders here and from `registry.json`. Never edit it by
+   hand: its "Which skill for which stack" table and its groups come from the registry, and
+   `--check` (which `npm test` also runs, on a copy of the script) fails when the committed
+   router differs from what the sync would write. `--from-package` also gives the programming
+   router its link to this one. To write only this family's router, use `--family stacks`.
 
 4. **In the dashboard:** run `npm run sync-stacks`. If the row names a new SOP key, add its steps
    to `src/lib/stacks/sops.ts`. Then run `npm test`.

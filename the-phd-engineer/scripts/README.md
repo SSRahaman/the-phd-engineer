@@ -4,7 +4,7 @@ Maintenance scripts for the package itself. None of them is part of the `phd` co
 
 | File | What it does |
 |---|---|
-| `sync-skills.mjs` | Copies the **mirrored** skill families (`devops/`, `programming/`, `databases/`) from `~/.claude/skills` into this package, fits each copy's description to Claude's limits, and writes one router per family under `references/`. |
+| `sync-skills.mjs` | Copies the **mirrored** skill families (`devops/`, `programming/`, `databases/`) from `~/.claude/skills` into this package, fits each copy's description to Claude's limits, and writes one router per family under `references/`. It also writes the routers of the families **written here** (`stacks/`, `frappe/`) from the package's own folders, and `--check` says whether the package agrees with itself. |
 | `description-edits.mjs` | Hand edits to the descriptions of mirrored skills, applied by the sync to the bundled copies only. |
 | `vendor-design-skills.mjs` | Copies the UI/UX Pro Max skill set from a checkout of its upstream repository into `design/`. |
 | `read_book.sh` | Pulls text from the two reference books by printed page number. |
@@ -15,9 +15,12 @@ Maintenance scripts for the package itself. None of them is part of the `phd` co
 npm run sync-skills                              # refresh every mirrored family from ~/.claude/skills
 node scripts/sync-skills.mjs --family devops     # only one family
 node scripts/sync-skills.mjs --from-package      # copy nothing: regenerate the routers from the bundled folders
+node scripts/sync-skills.mjs --family stacks     # only the router of one family written here (needs no ~/.claude/skills)
+npm run check-skills                             # write nothing: is every router and marker in step?
 ```
 
-Exit code: `0` done, `1` this machine has no `~/.claude/skills`, `2` refused and nothing changed.
+Exit code: `0` done, `1` this machine has no `~/.claude/skills` (or `--check` found a problem),
+`2` refused and nothing changed.
 
 The sync also runs unattended: `bin/postinstall.mjs` starts it on every `npm install` on a machine
 that has a skills folder, and so does `phd setup --refresh-families`. So its rules are strict.
@@ -42,9 +45,49 @@ that has a skills folder, and so does `phd setup --refresh-families`. So its rul
 - **An argument it does not know stops it.** A mistyped flag must not fall through to a real run.
 - **Your originals are only read.** Nothing under `~/.claude/skills` is ever changed.
 
-The routers of the mirrored families are generated. Do not edit them by hand:
+## Routers
+
+Every router under `references/` is generated, except the design one, which
+`vendor-design-skills.mjs` writes with the vendored copy. Do not edit a router by hand:
 `test/sync-skills.test.mjs` fails when a committed router differs from what the sync writes.
-Routers for the owned families are not generated yet.
+
+| Family | Its router is made from | Carries a date |
+|---|---|---|
+| mirrored (`devops`, `programming`, `databases`) | the bundled copies in the family's folder | yes, the day of the sync |
+| written here (`stacks`, `frappe`) | the family's own folders and `stacks/registry.json` | no |
+
+A router of a family written here:
+
+- opens with **"Which skill for which stack"** (the `stacks` family only): one row per stack of the
+  registry, its skills in reading order, and the nearest skills to use while its own are not
+  written. A skill that has no folder in the package yet is marked _not written yet_;
+- groups its skills as `stacks/registry.json` groups them. A skill the registry does not list comes
+  last, under "More";
+- says that this package is the source of truth, where a mirrored router says to prefer the copy
+  on the machine;
+- is **not written at all** while the family has no skill, or while the registry does not validate.
+  A broken registry stops the whole run before anything changes;
+- is written only to a real file. A link or a folder in its place stops the run.
+
+The programming router ends its introduction with links to the routers written here, and only to
+the ones that exist. So after the first guide of a family is written, run the sync once with
+`--from-package`: it writes the new router first and the link after it.
+
+## `--check`
+
+`node scripts/sync-skills.mjs --check` writes nothing and needs no `~/.claude/skills`. It exits `1`
+and names each problem when:
+
+- `skills.manifest.json` and the folders disagree (a skill written here with no `.authored` file,
+  a folder with no `SKILL.md`, a family with skills and no router, and the other rules of
+  `lib/skillsManifest.mjs`);
+- a router of a family written here differs from what the sync would write now, or is left behind
+  by a family that has no skill;
+- the design router is missing;
+- `stacks/registry.json` cannot be read while a family written here has a skill.
+
+It does not look at the mirrored routers: what they should say depends on the machine's skills
+folder. `test/sync-skills.test.mjs` compares the committed ones with a `--from-package` run instead.
 
 ## Testing it
 

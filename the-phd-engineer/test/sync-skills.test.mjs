@@ -11,12 +11,12 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
 import { MIRRORED_FAMILIES } from "../lib/stacksRegistry.mjs";
 import { cleanup, PACKAGE_ROOT, tempDir, writeTree } from "./helpers/fixtures.mjs";
-import { fixtureManifest, inChild, recordOf, runSync, skillMd, snapshot, syncPackage } from "./helpers/syncPkg.mjs";
+import { fixtureManifest, inChild, recordOf, registryText, runSync, skillMd, snapshot, syncPackage } from "./helpers/syncPkg.mjs";
 
 after(cleanup);
 
@@ -31,7 +31,7 @@ const OWNED = {
   "stacks/go/SKILL.md": skillMd("go"),
   "stacks/go/.authored": "",
   "stacks/go/references/errors.md": "# Errors\n\nErrors are values, and every one is handled where it is returned.\n",
-  "stacks/registry.json": "{}",
+  "stacks/registry.json": registryText(),
   "frappe/frappe-framework/SKILL.md": skillMd("frappe-framework"),
   "frappe/frappe-framework/.authored": "",
   "design/brand/SKILL.md": skillMd("brand"),
@@ -248,8 +248,8 @@ test("an argument the script does not know stops it: a mistyped flag never falls
   refused(syncPackage(files), ["--source", src, "--family"], /--family needs a value/);
   refused(syncPackage(files), ["--source", src, "--family", "--from-package"], /--family needs a value/);
   refused(syncPackage(files), ["--source"], /--source needs a value/);
-  refused(syncPackage(files), ["--source", src, "--family", "frappe"], /no mirrored family is called "frappe" \(there are: devops, programming, databases\)/);
-  refused(syncPackage(files), ["--source", src, "--family", "stacks"], /no mirrored family is called "stacks"/);
+  refused(syncPackage(files), ["--source", src, "--family", "frapppe"], /no family is called "frapppe" \(mirrored: devops, programming, databases; written here: stacks, frappe\)/);
+  refused(syncPackage(files), ["--source", src, "--family", "design"], /design is copied in by scripts\/vendor-design-skills\.mjs, which also writes its router/);
   const help = runSync(syncPackage(files), ["--help", "--source", src]);
   assert.equal(help.status, 0);
   assert.match(help.out, /Usage: node scripts\/sync-skills\.mjs/);
@@ -307,7 +307,7 @@ test("a transfer names one family: the same name installed for another family is
 test("a copy that phd setup itself installed into the skills folder is never mirrored back", () => {
   const manifest = fixtureManifest();
   manifest.installTopLevel.push({ family: "stacks", name: "typescript" });
-  const pkg = syncPackage({ "stacks/typescript/SKILL.md": skillMd("typescript", "Ours."), "stacks/typescript/.authored": "" }, { manifest });
+  const pkg = syncPackage({ "stacks/typescript/SKILL.md": skillMd("typescript", "Ours."), "stacks/typescript/.authored": "", "stacks/registry.json": registryText() }, { manifest });
   const src = source({
     "typescript/SKILL.md": skillMd("typescript", "Installed by setup, no marker left."),
     "react/SKILL.md": skillMd("react", "Carries the marker."),
@@ -477,6 +477,239 @@ test("an install refreshes the families, says in one line when the sync refused,
 });
 
 // ---------------------------------------------------------------- the package as committed
+
+// ---------------------------------------------------------------- routers of the families written here
+
+const REGISTRY = JSON.parse(registryText());
+/** A package whose written-here families and one mirrored family all hold a skill. */
+const WRITTEN = {
+  ...OWNED,
+  "stacks/zz-unlisted/SKILL.md": skillMd("zz-unlisted", "A guide the stack table does not list yet."),
+  "stacks/zz-unlisted/.authored": "",
+  "programming/.mirrored.json": recordOf("typescript"),
+  "programming/typescript/SKILL.md": skillMd("typescript"),
+  // what `--check` also looks for in a vendored family
+  "scripts/vendor-design-skills.mjs": "// stand-in for the vendoring script\n",
+  "references/design-skills.md": "# Design skills\n",
+};
+/** The stack table's row of one stack, as the router shows it. */
+const tableRow = (text, id) => text.split("\n").find((l) => l.startsWith("| ") && l.includes(`(\`${id}\`) |`)) ?? "";
+
+test("a family written here gets its router from the package's own folders and the stack table", () => {
+  const pkg = syncPackage({ ...WRITTEN, "stacks/not-a-skill/notes.md": "No SKILL.md here." });
+  const before = snapshot(path.join(pkg, "stacks"));
+  const r = runSync(pkg, ["--from-package"]);
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.out, /stacks: wrote router/);
+  assert.match(r.out, /frappe: wrote router/);
+  assert.deepEqual(snapshot(path.join(pkg, "stacks")), before, "a router is written beside the family, never into it");
+
+  const stacks = read(pkg, "references", "stack-skills.md");
+  assert.match(stacks, /^# Stack expertise — skills written in this package\n/);
+  assert.match(stacks, /\n2 skills live in \[`stacks\/`\]\(\.\.\/stacks\/\)\.\n/);
+  assert.match(stacks, /This package is the source of truth for these skills\. If a same-name copy exists in\n`~\/\.claude\/skills`, compare the `checked:` dates/);
+  assert.doesNotMatch(stacks, /prefer that copy/, "a mirrored router's advice would send the reader away from the source");
+  assert.doesNotMatch(stacks, /\d{4}-\d{2}-\d{2}/, "no date: the text depends on the package alone, so --check can compare it");
+  assert.match(stacks, /\n_Generated by `scripts\/sync-skills\.mjs` from this package's `stacks\/` folder\. Do not edit it by hand\._\n$/);
+
+  // the table: one row per stack of the registry, in its order
+  assert.match(stacks, /\n## Which skill for which stack\n/);
+  const ids = [...stacks.matchAll(/^\| .* \(`([a-z0-9-]+)`\) \| /gm)].map((m) => m[1]);
+  assert.deepEqual(ids, REGISTRY.stacks.map((x) => x.id));
+  assert.match(tableRow(stacks, "go"), /\| `stacks\/go` \| — \|$/, "written: shown by its path");
+  const next = tableRow(stacks, "nextjs");
+  assert.match(next, /`nextjs` _\(not written yet\)_/, "listed and not written: said so");
+  assert.match(next, /`programming\/typescript`/, "a mirrored skill that is in the package: shown by its path");
+  assert.match(next, /`react` _\(not written yet\)_/, "a mirrored skill that is not in the package");
+  const builtin = REGISTRY.stacks.find((x) => x.skills.includes("claude-api")).id;
+  assert.match(tableRow(stacks, builtin), /`claude-api` \(built into Claude Code\)/);
+  assert.match(tableRow(stacks, "astro"), /\| — \| `html`, `css`, /, "no skill of its own: the nearest ones are named");
+
+  // the skills, grouped as the registry groups them; one it does not list goes last
+  const group = REGISTRY.skills.go.group;
+  assert.ok(stacks.includes(`\n### ${group}\n\n#### \`go\`\n`), `go sits under "${group}"`);
+  assert.ok(stacks.indexOf("### More\n\n#### `zz-unlisted`") > stacks.indexOf("#### `go`"));
+  assert.match(stacks, /- `stacks\/go\/references\/errors\.md` — \*\*Errors\*\*/);
+  assert.match(stacks, /_Read:_ `stacks\/zz-unlisted\/SKILL\.md`/);
+  assert.doesNotMatch(stacks, /not-a-skill/, "a folder with no SKILL.md is not a skill");
+
+  // a family with no header of its own, and no title in the manifest
+  const frappe = read(pkg, "references", "frappe-skills.md");
+  assert.match(frappe, /^# frappe skills — skills written in this package\n/);
+  assert.match(frappe, /\n1 skill lives in \[`frappe\/`\]/);
+  assert.doesNotMatch(frappe, /Which skill for which stack/);
+  assert.ok(frappe.includes(`\n### ${REGISTRY.skills["frappe-framework"].group}\n\n#### \`frappe-framework\`\n`));
+
+  // one run is enough: a second run changes nothing at all
+  const after = state(pkg);
+  assert.equal(runSync(pkg, ["--from-package"]).status, 0);
+  assert.deepEqual(state(pkg), after);
+});
+
+test("the programming router links to the routers written here, and only to the ones that exist", () => {
+  const both = syncPackage(WRITTEN);
+  assert.equal(runSync(both, ["--from-package"]).status, 0);
+  assert.match(read(both, "references", "programming-skills.md"), /More stack guides, written in this package, are in \[`stack-skills\.md`\]\(stack-skills\.md\) and \[`frappe-skills\.md`\]\(frappe-skills\.md\)\./);
+
+  const one = syncPackage(WRITTEN);
+  rmSync(path.join(one, "frappe"), { recursive: true, force: true });
+  assert.equal(runSync(one, ["--from-package"]).status, 0);
+  const text = read(one, "references", "programming-skills.md");
+  assert.match(text, /are in \[`stack-skills\.md`\]\(stack-skills\.md\)\./);
+  assert.doesNotMatch(text, /frappe-skills\.md/, "a link to a router that is not written is a dead link");
+
+  const none = syncPackage({ "programming/.mirrored.json": recordOf("typescript"), "programming/typescript/SKILL.md": skillMd("typescript") });
+  assert.equal(runSync(none, ["--from-package"]).status, 0);
+  assert.doesNotMatch(read(none, "references", "programming-skills.md"), /More stack guides/);
+  // and no other mirrored router carries the link
+  const devops = syncPackage({ ...WRITTEN, "devops/.mirrored.json": recordOf("a-devops"), "devops/a-devops/SKILL.md": skillMd("a-devops") });
+  assert.equal(runSync(devops, ["--from-package"]).status, 0);
+  assert.doesNotMatch(read(devops, "references", "devops-skills.md"), /More stack guides/);
+});
+
+test("a family with no skill yet gets no router, and a router left behind is reported, never deleted", () => {
+  const pkg = syncPackage({ "stacks/registry.json": registryText(), "stacks/README.md": "# Stacks\n" });
+  const before = state(pkg);
+  let r = runSync(pkg, ["--family", "stacks"]);
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.out, /stacks: no skill written yet, so no router/);
+  assert.doesNotMatch(r.out, /skills bundled in total/, "no mirrored family was part of this run");
+  assert.deepEqual(state(pkg), before);
+
+  writeFileSync(path.join(pkg, "references", "stack-skills.md"), "# Left behind\n");
+  const stale = state(pkg);
+  assert.equal(runSync(pkg, ["--from-package"]).status, 0);
+  assert.deepEqual(state(pkg), stale, "the sync deletes only what it recorded as its own");
+  r = runSync(pkg, ["--check"]);
+  assert.equal(r.status, 1);
+  assert.match(r.err, /references\/stack-skills\.md exists, and stacks\/ has no skill: delete the router/);
+});
+
+test("--family for a family written here writes that one router, and needs no skills folder on the machine", () => {
+  const pkg = syncPackage({ ...WRITTEN, "devops/.mirrored.json": recordOf("old-devops"), "devops/old-devops/SKILL.md": skillMd("old-devops") });
+  const before = state(pkg);
+  const r = runSync(pkg, ["--family", "stacks"]);   // no --source: the made-up home has no ~/.claude/skills
+  assert.equal(r.status, 0, r.err);
+  const after = state(pkg);
+  assert.deepEqual(Object.keys(after).filter((k) => !(k in before)), ["references/stack-skills.md"]);
+  for (const k of Object.keys(before)) assert.equal(after[k], before[k], k);
+
+  // a run over every family still needs the machine's folder, and without it changes nothing, not even a router
+  const all = runSync(pkg, []);
+  assert.equal(all.status, 1);
+  assert.match(all.err, /no skills folder at /);
+  assert.deepEqual(state(pkg), after);
+});
+
+test("no router is written without a valid stack table: the run stops before it changes anything", () => {
+  const src = source({ "alpha-devops/SKILL.md": skillMd("alpha-devops") });
+  const mirrored = { "devops/.mirrored.json": recordOf("old-devops"), "devops/old-devops/SKILL.md": skillMd("old-devops") };
+  refused(syncPackage({ ...WRITTEN, ...mirrored, "stacks/registry.json": "{}" }), ["--source", src], /references\/stack-skills\.md cannot be written: .*registry\.json does not validate/);
+  refused(syncPackage({ ...WRITTEN, ...mirrored, "stacks/registry.json": "{ not json" }), ["--source", src], /cannot be written: .*is not valid JSON/);
+  const missing = syncPackage({ ...WRITTEN, ...mirrored });
+  rmSync(path.join(missing, "stacks", "registry.json"));
+  refused(missing, ["--source", src], /references\/frappe-skills\.md cannot be written: No stack registry at /);
+  refused(syncPackage({ ...WRITTEN, "stacks/registry.json": "{}" }), ["--family", "frappe"], /references\/frappe-skills\.md cannot be written/);
+  // a table that names a family the manifest does not own is not valid either
+  refused(syncPackage({ ...WRITTEN, "stacks/registry.json": registryText((j) => { j.skills.go.family = "nowhere"; }) }), ["--from-package"], /cannot be written/);
+
+  // with no skill written, the table is not needed: today's package syncs as it always did
+  const empty = syncPackage({ ...mirrored, "stacks/registry.json": "{}" });
+  assert.equal(runSync(empty, ["--source", src]).status, 0);
+  assert.ok(existsSync(path.join(empty, "devops", "alpha-devops", "SKILL.md")));
+});
+
+test("a router is written only to a real file in a real folder: a link or a folder in its place stops the run", () => {
+  const outside = writeTree(tempDir("phd-outside-"), { "target.md": "outside the package\n" });
+  const linked = syncPackage(WRITTEN);
+  symlinkSync(path.join(outside, "target.md"), path.join(linked, "references", "stack-skills.md"));
+  refused(linked, ["--from-package"], /references\/stack-skills\.md is a link, not a file/);
+  refused(linked, ["--family", "stacks"], /references\/stack-skills\.md is a link, not a file/);
+  assert.equal(read(outside, "target.md"), "outside the package\n");
+
+  const folder = syncPackage({ ...WRITTEN, "references/programming-skills.md/keep.md": "a folder where the router goes\n" });
+  refused(folder, ["--from-package"], /references\/programming-skills\.md is a folder, not a file/);
+
+  const elsewhere = writeTree(tempDir("phd-outside-"), { "keep.md": "x\n" });
+  const pkg = syncPackage(WRITTEN);
+  rmSync(path.join(pkg, "references"), { recursive: true, force: true });
+  symlinkSync(elsewhere, path.join(pkg, "references"));
+  refused(pkg, ["--family", "frappe"], /references is a link, not a folder/);
+  assert.deepEqual(Object.keys(snapshot(elsewhere)), ["keep.md"]);
+});
+
+test("--check writes nothing, and tells a package that agrees with itself from one that does not", () => {
+  const pkg = syncPackage(WRITTEN);
+  assert.equal(runSync(pkg, ["--from-package"]).status, 0);
+  /** Run --check: it may never change a byte, whatever it finds. */
+  const checked = () => { const before = state(pkg); const r = runSync(pkg, ["--check"]); assert.deepEqual(state(pkg), before); return r; };
+
+  let r = checked();   // the made-up home has no ~/.claude/skills: the check needs none
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.out, /agree\./);
+
+  // a guide changed and its router was not regenerated
+  const skill = path.join(pkg, "stacks", "go", "SKILL.md");
+  const was = read(skill);
+  writeFileSync(skill, skillMd("go", "Only the body changed, and the router does not quote the body."));
+  assert.equal(checked().status, 0);
+  writeFileSync(skill, was.replace("Does go things.", "Writes Go the way its standard library does."));
+  r = checked();
+  assert.equal(r.status, 1);
+  assert.match(r.err, /references\/stack-skills\.md is out of date: run `node scripts\/sync-skills\.mjs --family stacks`/);
+  assert.match(r.err, /1 problem\. Nothing was changed\./);
+  writeFileSync(skill, was);
+  assert.equal(checked().status, 0);
+
+  // a router edited by hand
+  const router = path.join(pkg, "references", "frappe-skills.md");
+  const text = read(router);
+  writeFileSync(router, `${text}\nA line added by hand.\n`);
+  assert.match(checked().err, /references\/frappe-skills\.md is out of date/);
+  // a router that is gone: said once, not twice
+  rmSync(router);
+  r = checked();
+  assert.equal(r.status, 1);
+  assert.equal(r.err.split("\n").filter((l) => l.includes("frappe-skills.md")).length, 1, r.err);
+  assert.match(r.err, /references\/frappe-skills\.md is missing: frappe\/ has skills and no router/);
+  writeFileSync(router, text);
+
+  // the manifest and the markers disagree
+  rmSync(path.join(pkg, "stacks", "go", ".authored"));
+  r = checked();
+  assert.equal(r.status, 1);
+  assert.match(r.err, /stacks\/go: no \.authored file/);
+  writeFileSync(path.join(pkg, "stacks", "go", ".authored"), "");
+
+  // a vendored family: its router is written elsewhere, the check only looks that it is there
+  rmSync(path.join(pkg, "references", "design-skills.md"));
+  r = checked();
+  assert.equal(r.status, 1);
+  assert.equal(r.err.split("\n").filter((l) => l.includes("design-skills.md")).length, 1, r.err);
+  // ... also while the vendored folder holds no skill, which the manifest's own check says nothing about
+  const brand = read(pkg, "design", "brand", "SKILL.md");
+  rmSync(path.join(pkg, "design", "brand"), { recursive: true });
+  r = checked();
+  assert.equal(r.err.split("\n").filter((l) => l.includes("design-skills.md")).length, 1, r.err);
+  assert.match(r.err, /references\/design-skills\.md is missing: it is written together with design\/ by scripts\/vendor-design-skills\.mjs/);
+  writeTree(pkg, { "design/brand/SKILL.md": brand, "references/design-skills.md": "# Design skills\n" });
+
+  // a stack table that no longer validates
+  writeFileSync(path.join(pkg, "stacks", "registry.json"), "{}");
+  r = checked();
+  assert.equal(r.status, 1);
+  assert.match(r.err, /references\/stack-skills\.md cannot be checked: /);
+  writeFileSync(path.join(pkg, "stacks", "registry.json"), registryText());
+  assert.equal(checked().status, 0, "every problem above was put right, and the check is green again");
+});
+
+test("the package as committed agrees with itself: the same check `--check` runs, on the real folders", () => {
+  // the COPY of the script reads the real package; the check writes nothing
+  const r = inChild(syncPackage(), `const root = ${JSON.stringify(PACKAGE_ROOT)};
+    console.log(JSON.stringify(sync.checkOwned(root, manifestLib.loadManifest(root))));`);
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(JSON.parse(r.out), [], "run `node scripts/sync-skills.mjs --check` and fix what it names");
+});
 
 test("the committed routers and records are what the sync writes from the bundled folders", () => {
   const pkg = syncPackage({}, { manifest: JSON.parse(read(PACKAGE_ROOT, "skills.manifest.json")) });

@@ -17,7 +17,7 @@ export const fixtureManifest = () => ({
   version: 1,
   ownedFamilies: [
     { id: "design", dir: "design", router: "references/design-skills.md", source: "vendor", by: "scripts/vendor-design-skills.mjs" },
-    { id: "stacks", dir: "stacks", router: "references/stack-skills.md", source: "repo" },
+    { id: "stacks", dir: "stacks", router: "references/stack-skills.md", source: "repo", title: "Stack expertise" },
     { id: "frappe", dir: "frappe", router: "references/frappe-skills.md", source: "repo" },
   ],
   authoredInMirrored: [],
@@ -42,6 +42,17 @@ export function syncPackage(files = {}, { manifest = fixtureManifest() } = {}) {
   if (manifest !== null) writeFileSync(path.join(pkg, "skills.manifest.json"), JSON.stringify(manifest));
   writeTree(pkg, files);
   return pkg;
+}
+
+/**
+ * The package's real stack table, as a fixture file: a router of a family written here is not
+ * written without a valid table, and a made-up one would have to repeat every legacy row.
+ * `edit` may change the parsed copy first.
+ */
+export function registryText(edit = null) {
+  const json = JSON.parse(readFileSync(path.join(PACKAGE_ROOT, "stacks", "registry.json"), "utf8"));
+  edit?.(json);
+  return JSON.stringify(json);
 }
 
 const env = (home) => ({ PATH: process.env.PATH, HOME: home, USERPROFILE: home });

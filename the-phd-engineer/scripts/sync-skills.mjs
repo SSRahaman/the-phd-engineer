@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Bundle the DevOps skill family into this skill.
+ * Bundle the mirrored skill families into this skill, and write every family's router.
  *
- * Copies every `~/.claude/skills/*-devops/` skill into `devops/<name>/` here, then
- * generates `references/devops-skills.md` — the router Claude reads to pick the right
- * one. Bundling (rather than linking) is deliberate: the-phd-engineer is installed via
+ * Copies every `~/.claude/skills/*-devops/` skill into `devops/<name>/` here (and the same for
+ * `programming/` and `databases/`), then generates `references/devops-skills.md` — the router
+ * Claude reads to pick the right one. Bundling (rather than linking) is deliberate: the-phd-engineer is installed via
  * npm on machines that may not have the family, and cloud/DevOps judgement is exactly
  * what this skill is asked for. The copy travels with the package.
  *
@@ -34,8 +34,14 @@
  *   - a skill that `phd setup` itself installed into `~/.claude/skills` (a `.phd-bundled` file) is
  *     never mirrored back.
  *
- * Usage: node scripts/sync-skills.mjs [--family <id>] [--from-package]
- * Exit: 0 done · 1 this machine has no ~/.claude/skills · 2 refused, nothing changed.
+ * >>> WHY it also writes the routers of the families WRITTEN here (`stacks/`, `frappe/`): a router
+ * kept by hand goes stale the day a guide is added. Those routers are made from the package's own
+ * folders and `stacks/registry.json`, never from the machine, and they hold no date, so the same
+ * folders always give the same bytes and `--check` can tell a stale router from a current one.
+ * The sync still never writes INTO such a family's folder: its router lives in `references/`.
+ *
+ * Usage: node scripts/sync-skills.mjs [--family <id>] [--from-package] [--check]
+ * Exit: 0 done · 1 this machine has no ~/.claude/skills, or --check found a problem · 2 refused, nothing changed.
  */
 import { readdirSync, statSync, lstatSync, mkdirSync, copyFileSync, readFileSync, realpathSync, writeFileSync, rmSync, unlinkSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
@@ -43,8 +49,8 @@ import { homedir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Fail, printable } from "../lib/log.mjs";
 import { fitSkillMd } from "../lib/skillDescription.mjs";
-import { AUTHORED_MARK, familyOf, isAuthoredInMirrored, isOwnedDir, loadManifest, topLevelNames, transferTaken } from "../lib/skillsManifest.mjs";
-import { MIRRORED_FAMILIES } from "../lib/stacksRegistry.mjs";
+import { AUTHORED_MARK, familyOf, isAuthoredInMirrored, isOwnedDir, loadManifest, manifestProblems, topLevelNames, transferTaken } from "../lib/skillsManifest.mjs";
+import { loadRegistry, MIRRORED_FAMILIES } from "../lib/stacksRegistry.mjs";
 import { DESCRIPTION_EDITS } from "./description-edits.mjs";
 
 const SKILL_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -384,17 +390,29 @@ function bundledRows(fam, dest) {
   return rows;
 }
 
-function writeRouter(root, fam, rows, fromPackage) {
-  // One entry per skill: what it's for, then its TOPICS — each a direct path so the
-  // reader opens a single file instead of the whole skill.
-  const renderSkill = (r) => {
-    const head = `#### \`${r.name}\`\n\n${r.description}`;
-    if (!r.refs.length) return `${head}\n\n_Read:_ \`${fam.dir}/${r.name}/SKILL.md\``;
-    const topics = r.refs
-      .map((t) => `  - \`${fam.dir}/${r.name}/references/${t.file}\` — **${t.title}**${t.blurb ? `: ${t.blurb}` : ""}`)
-      .join("\n");
-    return `${head}\n\n_Topics — open only what you need:_\n${topics}`;
-  };
+// One entry per skill: what it's for, then its TOPICS — each a direct path so the
+// reader opens a single file instead of the whole skill.
+function renderSkillRow(dir, r) {
+  const head = `#### \`${r.name}\`\n\n${r.description}`;
+  if (!r.refs.length) return `${head}\n\n_Read:_ \`${dir}/${r.name}/SKILL.md\``;
+  const topics = r.refs
+    .map((t) => `  - \`${dir}/${r.name}/references/${t.file}\` — **${t.title}**${t.blurb ? `: ${t.blurb}` : ""}`)
+    .join("\n");
+  return `${head}\n\n_Topics — open only what you need:_\n${topics}`;
+}
+
+/** The routers of the families written here that exist now, as links for another router's text. */
+function ownedRouterLinks(root, manifest) {
+  return manifest.ownedFamilies
+    .filter((f) => f.source === "repo" && kindOf(join(root, f.router)) === "file")
+    .map((f) => { const file = f.router.split("/").pop(); return `[\`${file}\`](${file})`; });
+}
+
+function writeRouter(root, fam, rows, fromPackage, manifest) {
+  const renderSkill = (r) => renderSkillRow(fam.dir, r);
+  // >>> WHY only when the file is there: a link to a router that is not written yet is a dead link.
+  const more = fam.id === "programming" ? ownedRouterLinks(root, manifest) : [];
+  const lead = more.length ? `${fam.lead}\n\nMore stack guides, written in this package, are in ${more.join(" and ")}.` : fam.lead;
 
   const used = new Set();
   const sections = fam.groups.map(([title, match]) => {
@@ -431,7 +449,7 @@ behind it stays unread until one file of it is actually needed.
 The PhD Engineer skill decides *how well* you build — these decide *what's idiomatic*
 for the stack.
 
-${fam.lead}
+${lead}
 
 If a skill of the same name is also installed on the machine (\`~/.claude/skills/<name>\`),
 prefer that copy: it is refreshed monthly and may be newer than this bundle.
@@ -448,11 +466,147 @@ ${fromPackage ? "from the folders bundled in this package (`--from-package`). Ru
   return indexPath;
 }
 
+// ---------------------------------------------------------------- routers of the families written here
+
+/** Where a skill of the stack table lives in this package (`stacks/go`); null for one built into Claude Code. */
+function homeOf(manifest, registry, name) {
+  const family = registry.skills[name]?.family;
+  if (!family || family === "builtin") return null;
+  const owned = manifest.ownedFamilies.find((f) => f.id === family);
+  return `${owned ? owned.dir : family}/${name}`;
+}
+
+/** "Which skill for which stack": one row per stack of the table, in the table's own order. */
+function stackTable(root, manifest, registry) {
+  const cell = (text) => String(text).replaceAll("|", "/");
+  const lines = [
+    "## Which skill for which stack",
+    "",
+    "The rows come from `stacks/registry.json`. Read a stack's skills in the order given. A skill marked",
+    "_not written yet_ has no folder in this package: use the nearest ones instead, and say so.",
+    "",
+    "| Stack | Skills, in reading order | Nearest, when its own are not written |",
+    "|---|---|---|",
+  ];
+  for (const st of registry.stacks) {
+    const skills = st.skills.map((n) => {
+      const home = homeOf(manifest, registry, n);
+      if (home === null) return `\`${n}\` (built into Claude Code)`;
+      return kindOf(join(root, home, "SKILL.md")) === "file" ? `\`${home}\`` : `\`${n}\` _(not written yet)_`;
+    });
+    const nearest = (st.nearest ?? []).map((n) => `\`${n}\``).join(", ");
+    lines.push(`| ${cell(st.label)} (\`${st.id}\`) | ${skills.join(", ") || "—"} | ${nearest || "—"} |`);
+  }
+  return lines.join("\n");
+}
+/** What a family's router says above its list of skills. Only `stacks` has something to say. */
+const OWNED_HEADERS = { stacks: stackTable };
+
 /**
- * Run the sync. → the exit code: 0 done, 1 this machine has no skills folder, 2 refused (nothing changed).
- * @param {{ root?: string, source?: string, family?: string|null, fromPackage?: boolean }} [opts]
+ * The router of a family whose skills are written in this repository.
+ * → its whole text, or null while the family has no skill.
+ *
+ * >>> RULE: no date and nothing from the machine goes into this text. It depends only on the
+ * package's own files, so `--check` can compare it byte for byte with the committed router.
+ * >>> WHY it does not say "prefer the copy in ~/.claude/skills", as a mirrored router does: for
+ * these skills this package IS the source. A same-name copy on the machine is somebody else's.
  */
-export function syncSkills({ root = SKILL_ROOT, source = SRC, family = null, fromPackage = false } = {}) {
+export function ownedRouterText(root, manifest, fam) {
+  const rows = bundledRows(fam, join(root, fam.dir));
+  if (!rows.length) return null;
+  // >>> RESTRICTION: no stack table, no router. loadRegistry throws a Fail on a missing or invalid
+  // table, and the caller stops before anything is written: a router without its table would send
+  // a reader to the wrong guide, and it would look finished.
+  const registry = loadRegistry(root);
+
+  // groups come from the stack table, in the order it first names them; a skill it does not list goes last
+  const groupOf = (name) => (registry.skills[name]?.family === fam.id ? registry.skills[name].group : null);
+  const order = [];
+  for (const name of Object.keys(registry.skills)) { const g = groupOf(name); if (g !== null && !order.includes(g)) order.push(g); }
+  const sections = order
+    .map((g) => ({ g, items: rows.filter((r) => groupOf(r.name) === g) }))
+    .filter((x) => x.items.length)
+    .map((x) => `### ${x.g}\n\n${x.items.map((r) => renderSkillRow(fam.dir, r)).join("\n\n")}`);
+  const rest = rows.filter((r) => groupOf(r.name) === null);
+  if (rest.length) sections.push(`### More\n\n${rest.map((r) => renderSkillRow(fam.dir, r)).join("\n\n")}`);
+
+  const header = OWNED_HEADERS[fam.id] ? `${OWNED_HEADERS[fam.id](root, manifest, registry)}\n\n` : "";
+  return `# ${fam.title ?? `${fam.id} skills`} — skills written in this package
+
+${rows.length} skill${rows.length === 1 ? "" : "s"} live${rows.length === 1 ? "s" : ""} in [\`${fam.dir}/\`](../${fam.dir}/).
+
+This package is the source of truth for these skills. If a same-name copy exists in
+\`~/.claude/skills\`, compare the \`checked:\` dates in both \`references/versions.md\` files and say
+which you used.
+
+## Read this file, then ONE topic
+
+This is a **router**. Find the skill, pick the **one topic file** whose line describes what you
+need, and open only that path. Open a skill's own \`SKILL.md\` for its overall conventions.
+
+${header}## The skills
+
+${sections.join("\n\n")}
+
+---
+
+_Generated by \`scripts/sync-skills.mjs\` from this package's \`${fam.dir}/\` folder. Do not edit it by hand._
+`;
+}
+
+/** One printable line of an error's text, for a message of this script. */
+const firstLine = (text) => printable(String(text).split("\n")[0]).slice(0, 300);
+
+/** The repo-written families a run covers: all of them, or the one asked for. */
+const repoFamilies = (manifest, only) => manifest.ownedFamilies.filter((f) => f.source === "repo" && (only === null || f.id === only));
+
+/** Write the routers of the families written here. A family with no skill yet gets none. */
+function writeOwnedRouters(root, manifest, only) {
+  for (const fam of repoFamilies(manifest, only)) {
+    const text = ownedRouterText(root, manifest, fam);
+    if (text === null) { console.log(`${fam.id}: no skill written yet, so no router`); continue; }
+    const file = join(root, fam.router);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    console.log(`${fam.id}: wrote router → ${file}`);
+  }
+}
+
+/**
+ * `--check`: does the package agree with itself? Writes nothing. → the problems found.
+ * It covers what depends only on this package: the manifest against the folders and their markers,
+ * and the routers of the families written here. A mirrored router is not checked here, because a
+ * refresh of it depends on the machine's `~/.claude/skills` (test/sync-skills.test.mjs compares the
+ * committed ones with what `--from-package` writes).
+ */
+export function checkOwned(root, manifest) {
+  const problems = [...manifestProblems(root, manifest)];
+  for (const fam of manifest.ownedFamilies) {
+    const file = join(root, fam.router);
+    const have = kindOf(file) === "file" ? readFileSync(file, "utf8") : null;
+    // manifestProblems has already named a router that is missing while its family holds a skill
+    const named = problems.some((x) => x.startsWith(`${fam.router} is missing`));
+    if (fam.source !== "repo") {
+      // a vendored family's router is written with the vendored copy; the sync only looks that it is there
+      if (have === null && !named) problems.push(`${fam.router} is missing: it is written together with ${fam.dir}/ by ${fam.by}`);
+      continue;
+    }
+    let want;
+    try { want = ownedRouterText(root, manifest, fam); }
+    catch (e) { if (!(e instanceof Fail)) throw e; problems.push(`${fam.router} cannot be checked: ${firstLine(e.message)}`); continue; }
+    if (want === null) { if (have !== null) problems.push(`${fam.router} exists, and ${fam.dir}/ has no skill: delete the router`); }
+    else if (have !== null && have !== want) problems.push(`${fam.router} is out of date: run \`node scripts/sync-skills.mjs --family ${fam.id}\``);
+    // have === null here: the family holds a skill, so manifestProblems named the missing router above
+  }
+  return problems;
+}
+
+/**
+ * Run the sync. → the exit code: 0 done, 1 this machine has no skills folder (or `--check` found a
+ * problem), 2 refused (nothing changed).
+ * @param {{ root?: string, source?: string, family?: string|null, fromPackage?: boolean, check?: boolean }} [opts]
+ */
+export function syncSkills({ root = SKILL_ROOT, source = SRC, family = null, fromPackage = false, check = false } = {}) {
   skipped = { files: 0, bytes: 0, trees: [] };
   fitted = { changed: [], needsHand: [], stale: [] };
   const refuse = (lines) => { for (const l of lines) console.error(l); console.error("Nothing was changed."); return 2; };
@@ -462,14 +616,38 @@ export function syncSkills({ root = SKILL_ROOT, source = SRC, family = null, fro
     if (!(e instanceof Fail)) throw e;
     return refuse([e.message, ...(e.fix ? [`fix: ${e.fix}`] : [])]);
   }
+  if (check) {
+    const problems = checkOwned(root, manifest);
+    for (const line of problems) console.error(line);
+    if (problems.length) { console.error(`${problems.length} problem${problems.length === 1 ? "" : "s"}. Nothing was changed.`); return 1; }
+    console.log("The skills manifest, the folders and the routers of the families written here agree.");
+    return 0;
+  }
   const families = FAMILIES.filter((f) => family === null || f.id === family);
-  if (!families.length) return refuse([`no mirrored family is called "${printable(String(family))}" (there are: ${FAMILIES.map((f) => f.id).join(", ")}).`]);
-  if (!fromPackage && kindOf(source) === null) { console.error(`no skills folder at ${source}`); return 1; }
+  const owned = repoFamilies(manifest, family);
+  if (family !== null && !families.length && !owned.length) {
+    const vendored = manifest.ownedFamilies.find((f) => f.id === family && f.source !== "repo");
+    if (vendored) return refuse([`${vendored.id} is copied in by ${vendored.by}, which also writes its router. The sync does not touch it.`]);
+    return refuse([`no family is called "${printable(String(family))}" (mirrored: ${FAMILIES.map((f) => f.id).join(", ")}; written here: ${repoFamilies(manifest, null).map((f) => f.id).join(", ")}).`]);
+  }
+  // only a mirrored family needs the machine's skills folder
+  if (!fromPackage && families.length && kindOf(source) === null) { console.error(`no skills folder at ${source}`); return 1; }
 
   const { stop, plans } = planSync({ root, source, manifest, families, fromPackage });
+  // a router is written with writeFileSync, which would follow a link: every router this run may write is looked at first
+  for (const rel of [...plans.map((x) => `references/${x.fam.index}`), ...owned.map((f) => f.router)]) {
+    const k = kindOf(join(root, rel));
+    if (k !== null && k !== "file") stop.push(`${rel} is a ${k === "link" ? "link" : "folder"}, not a file. The sync writes a router only to a real file.`);
+  }
+  for (const fam of owned) {
+    try { ownedRouterText(root, manifest, fam); }
+    catch (e) { if (!(e instanceof Fail)) throw e; stop.push(`${fam.router} cannot be written: ${firstLine(e.message)}`); }
+  }
+  if (kindOf(join(root, "references")) === "link") stop.push("references is a link, not a folder. The sync writes routers only into a real folder of this package.");
   if (stop.length) return refuse(stop);
 
   let grandTotal = 0;
+  const changed = [];   // the mirrored families whose router is written, once every folder is in its final state
   for (const plan of plans) {
     const { fam, dest } = plan;
     for (const line of plan.skipped) console.log(`${fam.id}: ${line}`);
@@ -500,13 +678,21 @@ export function syncSkills({ root = SKILL_ROOT, source = SRC, family = null, fro
       writeRecord(dest, names);
     }
 
+    changed.push(plan);
+  }
+  /* >>> WHY this order: a router of a family written here says which mirrored skills are in the
+     package, and the programming router links to the routers written here. So every folder is put
+     in its final state first, then the routers written here, then the mirrored ones. One run is
+     then enough: a second run changes nothing. */
+  writeOwnedRouters(root, manifest, family);
+  for (const { fam, dest } of changed) {
     const rows = bundledRows(fam, dest);
-    const indexPath = writeRouter(root, fam, rows, fromPackage);
+    const indexPath = writeRouter(root, fam, rows, fromPackage, manifest);
     console.log(`${fam.id}: bundled ${rows.length} skills → ${dest}`);
     console.log(`${fam.id}: wrote router → ${indexPath}`);
     grandTotal += rows.length;
   }
-  console.log(`\n${grandTotal} skills bundled in total.`);
+  if (plans.length) console.log(`\n${grandTotal} skills bundled in total.`);
   if (fitted.changed.length) {
     console.log(`\nfitted ${fitted.changed.length} descriptions to Claude's 1,024-character limit (bundled copies only; your originals are untouched).`);
   }
@@ -525,9 +711,10 @@ export function syncSkills({ root = SKILL_ROOT, source = SRC, family = null, fro
   return 0;
 }
 
-const USAGE = `Usage: node scripts/sync-skills.mjs [--family <id>] [--from-package]
-  --family <id>    only this mirrored family (${FAMILIES.map((f) => f.id).join(", ")})
+const USAGE = `Usage: node scripts/sync-skills.mjs [--family <id>] [--from-package] [--check]
+  --family <id>    only this family: a mirrored one (${FAMILIES.map((f) => f.id).join(", ")}), or one written here (its router only)
   --from-package   copy nothing: regenerate the routers from the folders already in the package
+  --check          write nothing: exit 1 if the manifest, the markers or a router of a family written here is out of step
   --root <dir>     (tests) the package tree to write into, in place of this one
   --source <dir>   (tests) the skills folder to read, in place of ~/.claude/skills`;
 
@@ -544,6 +731,7 @@ export function main(argv) {
     try {
       if (a === "--help" || a === "-h") { console.log(USAGE); return 0; }
       else if (a === "--from-package") opts.fromPackage = true;
+      else if (a === "--check") opts.check = true;
       else if (a === "--family") opts.family = value();
       else if (a === "--root") opts.root = resolve(value());
       else if (a === "--source") opts.source = resolve(value());
