@@ -154,7 +154,7 @@ Sidebar (`--sidebar-w`, surface, right hairline), top to bottom:
    command palette (§4c).
 2. Nav groups (labels are quiet, sentence case):
    - (no label) Home `/` · Projects `/projects` · Boards `/boards`
-   - Claude: Sessions `/sessions` · Devices `/devices` · Skills `/skills` · Connect `/connect`
+   - Claude: Sessions `/sessions` · Devices `/devices` · Machine `/machine` (only where the server has a machine view: `navVisible.ts`) · Skills `/skills` · Connect `/connect`
    - Library: Drive `/drive` · Files `/files` · Guide `/guide`
 3. Bottom: Access `/access` (shown when sign-in is on) · Settings `/settings` · Bin `/bin`, then a footer row:
    live indicator (`.dot` + "Live" / "Reconnecting"), theme toggle (icon button), user menu (name → Sign out).

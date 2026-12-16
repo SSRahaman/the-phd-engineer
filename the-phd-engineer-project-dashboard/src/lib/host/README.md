@@ -55,6 +55,25 @@ Three more rules follow from the same care:
 | `available.ts` | `hostViewAvailable()`: macOS or Linux, and not Cloud Run. A file of its own so that `lib/runtime.ts` can ask without pulling in the reader. | `collect.ts` (re-exported), `service.ts`, `lib/runtime.ts` |
 | `link.ts` | `linkSessions(claude, sessions, here)`: pure. For each running Claude program, the latest synced session **from this machine** whose folder is the program's folder. The title is put on one line and cut at 120 characters. | `service.ts` |
 | `service.ts` | **What the route answers** (server only). `hostAnswer()`: refuses where the platform has nothing true to show or sign-in is not required, otherwise starts the history sampler, takes a reading through `readHost()` and adds the session links. Never throws for a missing session list: the reading is still shown. | `src/app/api/host/route.ts` |
+| `view.ts` | **The Machine screen's rules**, pure and safe in the browser: when a figure is high (`levelOf`, `loadLevel`, `worst`), time and chart helpers (`duration`, `sparkPoints`, `historySpan`), `networkPorts`, `claudeRows`, `isHostAnswer` (is this body really the route's answer?), and what the screen holds between two requests (`arrive`, `keepsAsking`). | `src/components/host/MachineView.tsx` |
+
+## The screen
+
+`/machine` (`src/app/machine/page.tsx`, `src/components/host/MachineView.tsx`) is laid out for a
+phone first. It asks `GET /api/host` every 5 seconds while the tab is in view, one request at a
+time. The component only draws; its rules are functions in `view.ts`:
+
+- **A refusal clears the reading.** If the person signed out in another tab, or lost the admin
+  permission, the figures leave the screen and the reason is said in words. The timer stops; the
+  screen asks once more when the tab comes back into view.
+- **A failed request keeps the reading** and says the figures are old, with the time they were
+  read. A body that is not the route's answer (a tunnel's own error page sent with a 200) counts
+  as a failed request and is never drawn as an empty machine.
+- **A warning is a word, not only a colour**: "High" from 75%, "Very high" from 90%. The
+  processor is judged by its share in use and by its load per core, whichever is worse.
+- **A port another device can reach is flagged**, with a count above the list.
+- **The navigation offers the entry only where it leads somewhere** (`navVisible.ts`, read by
+  the sidebar and the command palette). Hiding it protects nothing; the route does.
 
 ## Many viewers, one reading
 
@@ -111,6 +130,23 @@ slow part, and a history point does not use them.
   nowhere in the answer, nor is the data folder's path. Each of these protections was removed
   once on purpose, 17 ways, and a test failed every time. **Not run:** a real sign-in through a
   browser against a hosted start; the tests sign the caller the way the proxy does.
+- **A real start with a real sign-in** (Linux, the built app, bound to 127.0.0.1, hosted mode,
+  SQLite file, files on disk, as the Mac kit will start it). Nobody: `/api/host` 401, `/machine`
+  sent to the sign-in page. After creating the owner with the setup code: `/api/host` 200,
+  `no-store`, about 2 KB, 12 of 98 programs; `/machine` 200 with the navigation entry in the
+  page. An admin API token made by that owner: 403 `person_required` on `/api/host`, 200 on
+  `/api/projects`. 33 seconds later the history had two points and a processor figure. After
+  signing out, the old cookie got 401. A second start without sign-in: `/api/host` answered
+  `available: false, reason: "sign-in"` with no reading, and no page offered the entry.
+- **Found by that run, not fixed yet: on Linux `lsof` (4.95) leaves out any program whose name
+  holds an opening bracket without its closing one.** Next.js names its server
+  `next-server (v16…)`, which the system cuts to 15 characters, so the dashboard's own port was
+  missing from the list. Five stand-in programs confirmed the cause (a plain name, a space and a
+  closed bracket are listed; an open bracket is not). The port is in `/proc/net/tcp`, so the fix
+  is to read that file on Linux. macOS `lsof` does not read `/proc`; whether it has the same gap
+  was not checked.
+- **Not seen in a browser.** No test browser can be installed on the build machine. The page was
+  built, served and fetched, and its rules are tested, but nobody has looked at it.
 - **Known limits.** Without administrator rights `lsof` lists only the ports of programs run by
   the same account, so a database started by the system may be missing from the port list. In a
   container the list is the container's. How Claude Code is installed changes what its program is

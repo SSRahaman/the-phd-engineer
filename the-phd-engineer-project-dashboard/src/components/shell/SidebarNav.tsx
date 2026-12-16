@@ -10,6 +10,7 @@ import { useMac } from "./CommandPalette";
 import { LiveIndicator } from "./LiveIndicator";
 import { UserMenu } from "./UserMenu";
 import { NAV_BOTTOM, NAV_GROUPS, isActive, type NavItem } from "./nav";
+import { navVisible } from "./navVisible";
 import { shortcutLabel } from "./paletteModel";
 
 /**
@@ -20,8 +21,10 @@ import { shortcutLabel } from "./paletteModel";
  * the button is the first thing in the navigation, so search is one Tab away from "Skip to content".
  */
 export function SidebarNav({ pathname, onNavigate, onSearch, brand = true }: { pathname: string; onNavigate?: () => void; onSearch?: () => void; brand?: boolean }) {
-  const { authRequired, user } = useRuntime();
+  const runtime = useRuntime();
+  const { authRequired, user } = runtime;
   const mac = useMac();
+  const offered = (item: NavItem) => navVisible(item, runtime);
 
   const link = (item: NavItem) => {
     const active = isActive(pathname, item.href);
@@ -57,12 +60,12 @@ export function SidebarNav({ pathname, onNavigate, onSearch, brand = true }: { p
         {NAV_GROUPS.map((g) => (
           <div key={g.label ?? "main"} className="sidenav-group" role="group" aria-label={g.label ?? undefined}>
             {g.label && <div className="nav-group-label" aria-hidden>{g.label}</div>}
-            {g.items.map(link)}
+            {g.items.filter(offered).map(link)}
           </div>
         ))}
       </nav>
       <nav className="sidenav-bottom" aria-label="Workspace">
-        {NAV_BOTTOM.filter((i) => !i.authOnly || authRequired).map(link)}
+        {NAV_BOTTOM.filter(offered).map(link)}
       </nav>
       <div className="sidenav-foot">
         <LiveIndicator />

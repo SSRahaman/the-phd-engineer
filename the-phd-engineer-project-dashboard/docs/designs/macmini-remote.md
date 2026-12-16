@@ -93,7 +93,12 @@ Small pushes, each tested and read back. The state of each is in `docs/build/REA
    exists **only where sign-in is required**; without sign-in the dashboard answers other devices
    on the network on the strength of a header any program can send, which is not enough for a
    list of programs and open ports. Each running Claude program is linked to the latest session
-   synced from this machine in the same folder. The screen is the second half.
+   synced from this machine in the same folder.
+   **Second half built:** the Machine screen at `/machine`, phone first (`MachineView.tsx`, rules
+   in `src/lib/host/view.ts`), and a navigation entry shown only where the server has a machine
+   view. Checked by a real start and a real sign-in on Linux; not seen in a browser, not run on
+   a Mac. That run found that Linux `lsof` leaves the dashboard's own port out of the list (a
+   bracket in the program's name); see `src/lib/host/README.md`.
 6. `deploy/macmini/` from the prototype, and the guide: start at boot, sign-in, the private
    network, the public name.
 

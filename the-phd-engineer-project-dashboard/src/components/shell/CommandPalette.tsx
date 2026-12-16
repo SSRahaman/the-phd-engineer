@@ -16,6 +16,7 @@ import { Spinner } from "../ui/Spinner";
 import { useHydrated } from "../ui/useHydrated";
 import { useModal } from "../ui/useModal";
 import { NAV_BOTTOM, NAV_GROUPS, type NavItem } from "./nav";
+import { navVisible } from "./navVisible";
 import {
   RECENT_KEY, announce, buildRows, groupsOf, hasWords, isMacPlatform, isOpenShortcut, listKey, move, opensNow, pushRecent,
   readAnswer, readRecents, segments, type Excerpt, type PaletteAnswer, type PaletteRow, type Recent,
@@ -105,7 +106,7 @@ const NOTHING: Answered = { for: "", failed: false, hits: [], total: 0, partial:
 
 function Palette({ mac, onClose }: { mac: boolean; onClose: () => void }) {
   const router = useRouter();
-  const { authRequired } = useRuntime();
+  const { authRequired, machine } = useRuntime();
   const ref = useRef<HTMLDivElement>(null);
   const byKeyboard = useRef(false);
   const listId = useId();
@@ -135,7 +136,7 @@ function Palette({ mac, onClose }: { mac: boolean; onClose: () => void }) {
     return () => { window.clearTimeout(timer); ctl.abort(); };
   }, [asked]);
 
-  const pages = useMemo<NavItem[]>(() => [...NAV_GROUPS.flatMap((g) => g.items), ...NAV_BOTTOM].filter((i) => !i.authOnly || authRequired), [authRequired]);
+  const pages = useMemo<NavItem[]>(() => [...NAV_GROUPS.flatMap((g) => g.items), ...NAV_BOTTOM].filter((i) => navVisible(i, { authRequired, machine })), [authRequired, machine]);
   const rows = useMemo(() => buildRows({ query: asked, hits: answer.hits, nav: pages, recents }), [asked, answer.hits, pages, recents]);
   const groups = useMemo(() => groupsOf(rows), [rows]);
   const at = rows.length === 0 ? -1 : Math.min(active, rows.length - 1);

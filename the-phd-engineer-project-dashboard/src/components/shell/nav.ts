@@ -1,4 +1,4 @@
-import { Blocks, BookOpen, Cable, Files, FolderGit2, HardDrive, House, KeyRound, Laptop, MessagesSquare, Settings, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
+import { Blocks, BookOpen, Cable, Files, FolderGit2, HardDrive, House, KeyRound, Laptop, MessagesSquare, Server, Settings, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
 
 /*
   The navigation — ONE definition, read by the sidebar, the icon rail, the phone drawer and the
@@ -15,6 +15,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Only shown when sign-in is on (there is nobody to manage otherwise). */
   authOnly?: boolean;
+  /** Only shown where this server has a machine view (`machineViewOn()` in lib/runtime.ts). */
+  machineOnly?: boolean;
 }
 export interface NavGroup { label: string | null; items: NavItem[] }
 
@@ -27,6 +29,9 @@ export const NAV_GROUPS: NavGroup[] = [
   { label: "Claude", items: [
     { href: "/sessions", label: "Sessions", icon: MessagesSquare },
     { href: "/devices", label: "Devices", icon: Laptop },
+    // The machine this dashboard runs on, beside the devices that sync to it. Whether an entry
+    // is offered is decided in ONE place: navVisible.ts.
+    { href: "/machine", label: "Machine", icon: Server, machineOnly: true },
     { href: "/skills", label: "Skills", icon: Blocks },
     { href: "/connect", label: "Connect", icon: Cable },
   ] },

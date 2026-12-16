@@ -33,6 +33,7 @@ What you will find here:
 | **Boards** | Every board; each card is a task or a bug |
 | **Sessions** | Claude Code sessions from all your computers, live |
 | **Devices** | The computers that are signed in, and what each last sent |
+| **Machine** | Only when the dashboard runs on your own machine with sign-in on: its processor, memory, disk, open ports and the Claude Code programs running on it. Admins only |
 | **Connect** | The exact commands to connect a new computer |
 | **Files** | Everything that was ever uploaded, per project, with delete |
 | **Drive** | Shared documents and folders |

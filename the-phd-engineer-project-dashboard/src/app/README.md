@@ -13,6 +13,7 @@ client components in `src/components`.
 | `/sessions` | Claude Code sessions synced from every computer (`SessionList`): name, star, search. | client fetches |
 | `/sessions/[id]` | One session: its facts and the conversation, newest turns first, live. | session + turns |
 | `/devices` | Every computer that runs the agent, most recently seen first. | devices, projects, newest sessions (three reads) |
+| `/machine` | The machine this dashboard runs on: processor, memory, disks, a two-hour history, running Claude Code programs with their folder and latest session, listening ports, busiest programs. Laid out for a phone. Offered in the navigation only where sign-in is required and the system is macOS or Linux (not Cloud Run). | nothing on the server: the view asks `GET /api/host` every 5 seconds while the tab is in view (a signed-in admin only) |
 | `/skills` | The skills library: search, tags, **Add skill** (a `.zip` or a folder), **Update all**, what waits for a person (`?show=waiting`), deleted skills to restore (`?show=deleted`). | see [`../lib/skills/README.md`](../lib/skills/README.md) |
 | `/skills/[name]` | One skill: the rendered `SKILL.md`, the files as a tree, versions with Publish / Reject / go back, a waiting version shown against the published one, devices, settings. | the same |
 | `/files` | One list over pasted images, assets and Drive files, with where each is used; single and bulk delete. | client fetches; the retention line on the server |
