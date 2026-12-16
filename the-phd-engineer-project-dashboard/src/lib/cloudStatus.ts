@@ -1,10 +1,12 @@
 import "server-only";
 import { loadConfig } from "./config";
-import { authRequired, isHosted, publicOrigin } from "./runtime";
+import path from "node:path";
+import { authRequired, diskIsDurable, isHosted, publicOrigin, redeployHint } from "./runtime";
 import { getDocStore, getObjectStore, getStore } from "./store";
 import { SETTINGS } from "./store/collections";
 import { BUCKET_LAYOUT, ensureBucketLayout } from "./store/bucketLayout";
 import { SIGNED_PUT_PREFIX } from "./store/objectKey";
+import { DEFAULT_SQLITE_FILE } from "./store/sqlite/db";
 import type { ObjectStore } from "./store/types";
 import { describeIndex, firestoreIndexes } from "./store/firestore/indexes";
 import { collectionPrefix } from "./store/firestore/client";
@@ -30,6 +32,10 @@ import { providerConfigured } from "./auth/providers";
  * rights the running service is deliberately not given. For those it says exactly what is
  * missing and the command that creates it.
  *
+ * >>> A dashboard on a machine of the owner's own (SQLite, files in a folder; ADR-018) is a
+ * healthy deployment, and this must say so: no "run deploy.sh", no Firestore index list, and a
+ * files folder on a durable disk is not a failure.
+ *
  * >>> RESTRICTION: nothing here returns a secret, a key or a token — only whether one is set.
  */
 
@@ -48,7 +54,8 @@ export interface CloudStatus {
   ok: boolean;
   at: string;
   mode: "local" | "hosted";
-  database: { backend: string; project: string | null; databaseId: string; prefix: string; emulator: boolean };
+  /** `file` is the SQLite file's NAME (never its folder); null for every other database. */
+  database: { backend: string; project: string | null; databaseId: string; prefix: string; emulator: boolean; file: string | null };
   bucket: { backend: string; name: string | null; prefix: string | null; folders: { prefix: string; holds: string; present: boolean }[] };
   indexes: { declared: string[]; missing: string[] };
   checks: CloudCheck[];
@@ -60,8 +67,6 @@ const timed = async <T>(fn: () => Promise<T>): Promise<{ ms: number; value?: T; 
   try { const value = await fn(); return { ms: Date.now() - t0, value }; }
   catch (e) { return { ms: Date.now() - t0, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 300) : String(e) }; }
 };
-
-const REDEPLOY = "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing.";
 
 /**
  * Can a big skill file go straight to the bucket? Answered by signing one address, the way an
@@ -99,7 +104,7 @@ export async function signingCheck(
         detail: `The app cannot sign an upload address${signed.error ? ` (${signed.error})` : ""}, so big skill files pass through the app in parts. Everything works; large uploads are slower.`,
         fix: s3
           ? "Give the app the access key of the bucket (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY): it signs upload addresses with the same key it reads and writes with."
-          : `${REDEPLOY} It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.`,
+          : "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing. It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.",
       };
 }
 
@@ -107,16 +112,27 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   const cfg = loadConfig();
   const hosted = isHosted();
   const firestore = cfg.db.backend === "firestore";
+  const sqlite = cfg.db.backend === "sqlite";
+  // The file's name only: where the data folder is on the server is not the browser's business.
+  const sqliteName = sqlite ? (cfg.db.file === ":memory:" ? ":memory:" : path.basename(cfg.db.file || DEFAULT_SQLITE_FILE)) : null;
+  const durable = diskIsDurable();
+  const REDEPLOY = redeployHint();
+  const LOCAL_DISK_FIX = "Check that the data folder (PHD_DATA_DIR) exists, that the user the dashboard runs as may write to it, and that the disk is not full.";
   const checks: CloudCheck[] = [];
   const add = (c: CloudCheck) => { checks.push(c); };
 
   /* ── database ─────────────────────────────────────────────────────────────────────── */
   const ping = await timed(async () => (await getStore()).ping());
   add(ping.error
-    ? { id: "db", label: "Database", state: "fail", detail: `Could not reach ${firestore ? "Firestore" : "the database"}: ${ping.error}`, fix: firestore ? "Check that the Firestore database exists and the service account has the Cloud Datastore User role. " + REDEPLOY : undefined }
+    ? { id: "db", label: "Database", state: "fail", detail: `Could not reach ${firestore ? "Firestore" : sqlite ? `the SQLite file ${sqliteName}` : "the database"}: ${ping.error}`, fix: firestore ? "Check that the Firestore database exists and the service account has the Cloud Datastore User role. " + REDEPLOY : sqlite ? LOCAL_DISK_FIX : undefined }
     : firestore
       ? { id: "db", label: "Database", state: "ok", detail: `Firestore answered in ${ping.ms} ms (project ${cfg.db.projectId ?? "from credentials"}, database ${cfg.db.databaseId || "(default)"}).` }
-      : { id: "db", label: "Database", state: hosted ? "fail" : "warn", detail: "Running on the in-memory database: nothing is saved when the process stops.", fix: "Set PHD_DB_BACKEND=firestore." });
+      : sqlite
+        // An in-memory SQLite file keeps nothing either, and is judged exactly as `memory` is.
+        ? sqliteName === ":memory:"
+          ? { id: "db", label: "Database", state: hosted ? "fail" : "warn", detail: "Running on an in-memory SQLite database: nothing is saved when the process stops.", fix: "Leave PHD_SQLITE_FILE unset to keep the database in a file under PHD_DATA_DIR." }
+          : { id: "db", label: "Database", state: "ok", detail: `SQLite answered in ${ping.ms} ms (the file ${sqliteName}, on this machine's disk).` }
+        : { id: "db", label: "Database", state: hosted ? "fail" : "warn", detail: "Running on the in-memory database: nothing is saved when the process stops.", fix: "Set PHD_DB_BACKEND=firestore (Google Cloud) or PHD_DB_BACKEND=sqlite (a machine of your own)." });
 
   if (!ping.error) {
     const stamp = new Date().toISOString();
@@ -126,12 +142,13 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       return (await docs.get<{ at: string }>(SETTINGS, "selfcheck"))?.at === stamp;
     });
     add(rt.error || !rt.value
-      ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `A write was refused: ${rt.error}` : "A document was written but did not read back.", fix: "The service account needs the Cloud Datastore User role on this project." }
+      ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `A write was refused: ${rt.error}` : "A document was written but did not read back.", fix: sqlite ? LOCAL_DISK_FIX : "The service account needs the Cloud Datastore User role on this project." }
       : { id: "db-write", label: "Database write", state: "ok", detail: `Wrote and read back a document in ${rt.ms} ms.` });
   }
 
   /* ── indexes ──────────────────────────────────────────────────────────────────────── */
-  const declared = firestoreIndexes(collectionPrefix());
+  // Composite indexes are a Firestore matter: the SQLite file declares none and misses none.
+  const declared = sqlite ? { indexes: [] as ReturnType<typeof firestoreIndexes>["indexes"] } : firestoreIndexes(collectionPrefix());
   let missing: string[] = [];
   if (firestore && !ping.error) {
     // Run each query that needs a composite index once; the adapters record the ones Firestore refuses.
@@ -173,12 +190,15 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     return back === "ok";
   });
   add(obj.error || !obj.value
-    ? { id: "bucket", label: "File storage", state: "fail", detail: obj.error ? `Could not write to ${bucketed ? `the bucket ${cfg.objects.bucket ?? ""}` : "the files folder"}: ${obj.error}` : "A file was written but did not read back.", fix: gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : bucketed ? S3_FIX : undefined }
+    ? { id: "bucket", label: "File storage", state: "fail", detail: obj.error ? `Could not write to ${bucketed ? `the bucket ${cfg.objects.bucket ?? ""}` : "the files folder"}: ${obj.error}` : "A file was written but did not read back.", fix: gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : bucketed ? S3_FIX : LOCAL_DISK_FIX }
     : gcs
       ? { id: "bucket", label: "File storage", state: "ok", detail: `Wrote, read and deleted a file in gs://${cfg.objects.bucket} in ${obj.ms} ms.` }
       : bucketed
       ? { id: "bucket", label: "File storage", state: "ok", detail: `Wrote, read and deleted a file in the S3 bucket ${cfg.objects.bucket}${cfg.objects.endpoint ? ` at ${cfg.objects.endpoint}` : ` in ${cfg.objects.region}`} in ${obj.ms} ms.` }
-      : { id: "bucket", label: "File storage", state: hosted ? "fail" : "ok", detail: hosted ? "Files are stored on the container's own disk, which is erased whenever an instance stops." : "Files are stored in a folder on this machine.", fix: hosted ? "Set PHD_GCS_BUCKET (Google Cloud Storage) or PHD_S3_BUCKET (Amazon S3, Utho and other services that speak its protocol)." : undefined });
+      // A folder on this machine: a failure only where the disk is gone with the instance.
+      : hosted && !durable
+        ? { id: "bucket", label: "File storage", state: "fail", detail: "Files are stored on the container's own disk, which is erased whenever an instance stops.", fix: "Set PHD_GCS_BUCKET (Google Cloud Storage) or PHD_S3_BUCKET (Amazon S3, Utho and other services that speak its protocol). On a machine of your own whose disk outlives the dashboard, set PHD_DISK_DURABLE=1 instead." }
+        : { id: "bucket", label: "File storage", state: "ok", detail: hosted ? "Files are stored in a folder on this machine's disk (PHD_DISK_DURABLE=1 says the disk outlives the dashboard)." : "Files are stored in a folder on this machine." });
 
   let folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: !bucketed }));
   if (bucketed && !obj.error) {
@@ -222,7 +242,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     const claimed = await isClaimed().catch(() => false);
     add(claimed
       ? { id: "owner", label: "Owner", state: "ok", detail: "The workspace has an owner." }
-      : { id: "owner", label: "Owner", state: "warn", detail: "Nobody has claimed this workspace yet.", fix: `Open ${publicOrigin(opts.req)}/setup and enter the setup code the deploy script printed.` });
+      : { id: "owner", label: "Owner", state: "warn", detail: "Nobody has claimed this workspace yet.", fix: `Open ${publicOrigin(opts.req)}/setup and enter the setup code ${process.env.K_SERVICE ? "the deploy script printed" : "you set as PHD_SETUP_CODE"}.` });
     const providers = (["google", "github"] as const).filter(providerConfigured);
     add({ id: "providers", label: "Sign-in", state: "ok", detail: providers.length ? `Email and password, plus ${providers.map((p) => (p === "google" ? "Google" : "GitHub")).join(" and ")}.` : "Email and password. (Google and GitHub sign-in are optional; add their client id and secret to turn them on.)" });
   }
@@ -231,7 +251,9 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     ok: !checks.some((c) => c.state === "fail"),
     at: new Date().toISOString(),
     mode: hosted ? "hosted" : "local",
-    database: { backend: cfg.db.backend, project: cfg.db.projectId ?? null, databaseId: cfg.db.databaseId || "(default)", prefix: collectionPrefix(), emulator: Boolean(process.env.FIRESTORE_EMULATOR_HOST) },
+    database: sqlite
+      ? { backend: cfg.db.backend, project: null, databaseId: "", prefix: "", emulator: false, file: sqliteName }
+      : { backend: cfg.db.backend, project: cfg.db.projectId ?? null, databaseId: cfg.db.databaseId || "(default)", prefix: collectionPrefix(), emulator: Boolean(process.env.FIRESTORE_EMULATOR_HOST), file: null },
     bucket: { backend: objects.backend, name: cfg.objects.bucket ?? null, prefix: cfg.objects.prefix ?? null, folders },
     indexes: { declared: declared.indexes.map(describeIndex), missing },
     checks,

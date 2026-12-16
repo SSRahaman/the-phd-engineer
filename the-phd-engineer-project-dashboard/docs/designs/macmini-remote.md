@@ -77,7 +77,8 @@ Small pushes, each tested and read back. The state of each is in `docs/build/REA
 1. SQLite row driver (`src/lib/store/sqlite/`). **Built.**
 2. SQLite document store on the same file (`src/lib/store/sqlite/docs.ts`). **Built.**
 3. The setting: `PHD_DB_BACKEND=sqlite`, `PHD_SQLITE_FILE`, and the rule that a hosted dashboard
-   on SQLite must be given a data folder.
+   on SQLite must be given a data folder and told the disk lasts (`PHD_DISK_DURABLE=1`). **Built.**
+   A real start of the built app on the file kept a project across a restart (on Linux).
 4. `src/lib/host/`: the machine's figures from `node:os`, `fs.statfs` and the system's own
    commands (`ps`, `vm_stat` on macOS, `lsof`), parsed by pure functions tested on recorded
    output for macOS and Linux. No package.

@@ -6,8 +6,8 @@ never on Firestore or Cloud Storage directly.
 | Contract | Holds | Implementations |
 |----------|-------|-----------------|
 | `DataStore` (`types.ts`) | the domain: projects, boards, cards, notes, log, SOP, bin… | `rowStore.ts` — one implementation, over a `RowDriver` |
-| `RowDriver` (`rows.ts`) | tables of rows: get, find, write (a batch), counters, and a whole-table walk by key (`readAfter`) | `firestore/rows.ts` · `memoryRows.ts` · `sqlite/rows.ts` (built, not selectable yet) |
-| `DocStore` (`docs.ts`) | keyed JSON documents for everything cross-device: users, tokens, devices, Claude sessions, live feed | `firestore/docs.ts` · `docsMemory.ts` · `sqlite/docs.ts` (built, not selectable yet) |
+| `RowDriver` (`rows.ts`) | tables of rows: get, find, write (a batch), counters, and a whole-table walk by key (`readAfter`) | `firestore/rows.ts` · `memoryRows.ts` · `sqlite/rows.ts` |
+| `DocStore` (`docs.ts`) | keyed JSON documents for everything cross-device: users, tokens, devices, Claude sessions, live feed | `firestore/docs.ts` · `docsMemory.ts` · `sqlite/docs.ts` |
 | `ObjectStore` (`types.ts`) | file bytes by key — whole (`get`), only the first bytes (`getHead`), or never held whole: `stat`, `getRange`, `openRead`, `putStream`, `copy`, `compose`, signed upload / download URLs (`signedPutUrl`, `signedGetUrl`; null where the backend cannot sign), and the two the sweep of unused files rests on: `touch` (the object looks just changed, bytes untouched) and `deleteIfOlder` (look and delete in one step, so a `touch` or `put` that lands meanwhile always wins; only for keys in the swept folders, `SWEPT_PREFIXES` in `objectKey.ts`) | `gcsObjects.ts` · `s3Objects.ts` · `fsObjects.ts` |
 
 | File | Role |
@@ -24,7 +24,7 @@ never on Firestore or Cloud Storage directly.
 | `rawRows.ts` | replaying rows captured under an older shape (a bin snapshot, an import) |
 | `liveWrap.ts` | wraps a DataStore so every successful change publishes one live event |
 | `firestore/` | the Firestore adapters and the index declarations — [README](firestore/README.md) |
-| `sqlite/` · `sqlShared.ts` | the database for a dashboard on a machine of your own (a Mac mini): SQLite through `node:sqlite`, no package. The row driver and the document store are built; the setting that selects them is not — [README](sqlite/README.md) |
+| `sqlite/` · `sqlShared.ts` | the database for a dashboard on a machine of your own (a Mac mini): SQLite through `node:sqlite`, no package. Selected with `PHD_DB_BACKEND=sqlite`; rows and documents share one file and one handle — [README](sqlite/README.md) |
 
 ## Which backend
 
@@ -35,11 +35,14 @@ Chosen by the environment (`lib/config.ts`), nothing else:
 | Hosted (Cloud Run) | Firestore | Cloud Storage bucket |
 | Local, real project | Firestore (your credentials via `gcloud auth application-default login`) | bucket, or a folder |
 | Local, emulator | `FIRESTORE_EMULATOR_HOST` set | a folder under `data/` |
+| A machine of your own (a Mac mini, a server with a real disk) | `PHD_DB_BACKEND=sqlite` — one file under `PHD_DATA_DIR` | a folder, or a bucket |
 | Quick look / tests | `PHD_DB_BACKEND=memory` — nothing is saved | a folder |
 
-There is no SQL backend you can select yet. One for self-hosting is being built in `sqlite/`
-(its README says what is in and what is not); both of its stores are built, and until the
-setting that selects them lands the choice is Firestore or memory. An old SQLite workspace is imported once: `npm run import-sqlite`
+On Google Cloud there is no SQL. The SQLite backend is for a dashboard that keeps its data on
+its own machine (ADR-018; `sqlite/README.md` has the rules). When hosted it is refused unless
+`PHD_DISK_DURABLE=1` and `PHD_DATA_DIR` are set, so a Cloud Run instance can never be started
+on a file that lives in its memory. The whole suite also runs on it: `npm run test:sqlite`.
+A workspace from the dashboard's OLD local version (a different layout) is imported once: `npm run import-sqlite`
 (`scripts/import-sqlite.mjs`, which copies whole tables through `rawWrite` and then runs
 `RowStore.afterImport()`).
 

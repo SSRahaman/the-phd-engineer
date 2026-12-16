@@ -52,8 +52,10 @@ while the app runs live in the DocStore collection `settings`.
 | env | meaning |
 |---|---|
 | `PHD_MODE` | `local` \| `hosted` (default: hosted iff `K_SERVICE` is set) |
-| `PHD_DB_BACKEND` | `firestore` (default) \| `memory` (tests / a throw-away trial: data dies with the process) |
-| `PHD_OBJECTS_BACKEND` | `gcs` \| `s3` \| `fs` (default: `s3` when `PHD_S3_BUCKET` is set, else `gcs` when hosted or `PHD_GCS_BUCKET` is set, else `fs`). Required when both bucket variables are set: the app refuses to guess |
+| `PHD_DB_BACKEND` | `firestore` (default) \| `memory` (tests / a throw-away trial: data dies with the process) \| `sqlite` (a dashboard on a machine of your own: one file on its disk through Node's own `node:sqlite`, ADR-018. When hosted it also needs `PHD_DISK_DURABLE=1` and `PHD_DATA_DIR`) |
+| `PHD_SQLITE_FILE` | sqlite: the database file. Default `phd-store.sqlite`. A bare name goes under `PHD_DATA_DIR`; a full path is used as it is |
+| `PHD_DISK_DURABLE` | `1` \| `0` (default `0`). `1` says this machine's disk outlives the process (a Mac mini, a server with a real disk). Only then may a hosted dashboard keep its database in a SQLite file, and `fs` becomes the hosted default for files when no bucket is set. Any other spelling is refused at start. Never set it on Cloud Run, where the disk is memory |
+| `PHD_OBJECTS_BACKEND` | `gcs` \| `s3` \| `fs` (default: `s3` when `PHD_S3_BUCKET` is set, else `gcs` when `PHD_GCS_BUCKET` is set or when hosted without `PHD_DISK_DURABLE=1`, else `fs`). Required when both bucket variables are set: the app refuses to guess |
 | `PHD_GCP_PROJECT` (fallback `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT`) | GCP project id |
 | `PHD_FIRESTORE_DATABASE` | Firestore database id, default `(default)` |
 | `PHD_FIRESTORE_PREFIX` | collection-name prefix, default `phd` (tests use a random one for isolation) |
@@ -67,7 +69,7 @@ while the app runs live in the DocStore collection `settings`.
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (/ `AWS_SESSION_TOKEN`) | the access key for the S3 bucket. Read at each request and never stored. It needs `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on the bucket's objects and `s3:ListBucket` on the bucket |
 | `PHD_SKILLS_MAX_MB` | skills library: most megabytes one version of one skill may hold (default 2000) |
 | `PHD_SKILLS_QUOTA_MB` | skills library: most megabytes all skills together may hold (default 20480) |
-| `PHD_OBJECTS_DIR`, `PHD_DATA_DIR` | where the `fs` object store / scratch files go (hosted default `/tmp/phd-data`) |
+| `PHD_OBJECTS_DIR`, `PHD_DATA_DIR` | where the `fs` object store, the SQLite file and scratch files go (hosted default `/tmp/phd-data`). `PHD_DATA_DIR` is REQUIRED when a hosted dashboard keeps its database or its files on this machine: a Mac empties `/tmp` at every start |
 | `PHD_SECRET` | master secret: vault encryption key + HMAC key derivation. REQUIRED when hosted |
 | `PHD_PUBLIC_URL` | canonical origin, e.g. `https://phd-xyz.a.run.app` (falls back to the request's forwarded origin) |
 | `PHD_SETUP_CODE` | one-time owner-claim code (printed by the deploy script) |
@@ -89,7 +91,9 @@ key-file setting of the app's own.
 ### 2.1 `DataStore` (domain-shaped) — one implementation over a row-driver seam
 `RowStore` (`rowStore.ts`) implements all of `DataStore` once, on top of `RowDriver` (`rows.ts`):
 `get / find / write / bump / counter` plus whole-table copy. Drivers: `FirestoreRows`
-(`firestore/rows.ts`, production) and `MemoryRows` (`memoryRows.ts`, tests). **There is no SQL.**
+(`firestore/rows.ts`, production) and `MemoryRows` (`memoryRows.ts`, tests). **On Google Cloud there is no SQL.** A third
+driver, `SqliteRows` (`sqlite/rows.ts`), is for a dashboard on a machine of the owner's own
+(`PHD_DB_BACKEND=sqlite`, ADR-018); the document store has the same third adapter, on the same file.
 
 A "table" is a Firestore collection `<prefix>_<table>`; a "row" is a flat document whose fields
 are snake_case columns; the document id is the row's primary key; JSON columns stay JSON

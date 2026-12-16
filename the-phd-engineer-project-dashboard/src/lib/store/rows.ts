@@ -1,8 +1,9 @@
 /**
  * The ROW seam — the few primitives the database has to offer for the whole DataStore to run on it.
  *
- * >>> The database is Firestore (owner directive: no SQL anywhere). This seam still exists, for
- * two reasons:
+ * >>> The database is Firestore on Google Cloud (ADR-007). A dashboard on a machine of the
+ * owner's own may run on one SQLite file instead (`sqlite/rows.ts`, ADR-018), which this seam is
+ * what made a small job. The seam exists for two reasons:
  * 1. Everything that is PECULIAR to Firestore — a 1 MiB document limit, no "IS NULL" for a field
  *    that was never written, 30 values per `in`, an index a query may be missing, 500-ish writes
  *    per commit — is handled in ONE small driver (`firestore/rows.ts`) instead of leaking into

@@ -1,7 +1,7 @@
 import "server-only";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { runtimeMode } from "./mode";
+import { diskIsDurable, runtimeMode } from "./mode";
 import { MB, SKILL_LIMITS, SKILLS_MAX_ENV, SKILLS_QUOTA_ENV } from "./skills/contract";
 
 /**
@@ -13,8 +13,12 @@ import { MB, SKILL_LIMITS, SKILLS_MAX_ENV, SKILLS_QUOTA_ENV } from "./skills/con
  * Settings a PERSON changes at runtime (retention, workspace name) live in the database
  * (DocStore `settings`), which every instance shares.
  *
- * >>> The database is Firestore (owner directive — no SQL). File bytes go to a bucket, and the
- * operator chooses whose:
+ * >>> The database is Firestore on Google Cloud, and that is the default everywhere. For a
+ * dashboard on a machine of the owner's own (a Mac mini, a rented server) there is one more:
+ *   PHD_DB_BACKEND=sqlite      one file on that machine's disk, through Node's own `node:sqlite`
+ *                              (ADR-018). The file is PHD_SQLITE_FILE, by default
+ *                              `phd-store.sqlite` under PHD_DATA_DIR.
+ * File bytes go to a bucket, and the operator chooses whose:
  *   PHD_GCS_BUCKET=<name>      Google Cloud Storage (PHD_OBJECTS_BACKEND=gcs)
  *   PHD_S3_BUCKET=<name>       Amazon S3, or any store that speaks its protocol, such as Utho
  *                              object storage (PHD_OBJECTS_BACKEND=s3). With it: PHD_S3_REGION,
@@ -30,7 +34,7 @@ import { MB, SKILL_LIMITS, SKILLS_MAX_ENV, SKILLS_QUOTA_ENV } from "./skills/con
  * and never copied into this object, so they can never ride out in a config dump.
  */
 
-export type DbBackend = "firestore" | "memory";
+export type DbBackend = "firestore" | "memory" | "sqlite";
 export type ObjectBackend = "gcs" | "s3" | "fs";
 
 export interface DbConfig {
@@ -41,6 +45,13 @@ export interface DbConfig {
   databaseId?: string;
   /** Collection-name prefix (default "phd") — lets two workspaces share one database. */
   prefix?: string;
+  /**
+   * sqlite: the database file (PHD_SQLITE_FILE). Unset means the default name
+   * (`DEFAULT_SQLITE_FILE` in store/sqlite/db.ts). Relative resolves under dataDir.
+   * `:memory:` is for tests: like PHD_DB_BACKEND=memory it keeps nothing, and the self-check
+   * (lib/cloudStatus.ts) fails a hosted dashboard that runs on it.
+   */
+  file?: string;
 }
 export interface ObjectConfig {
   backend: ObjectBackend;
@@ -75,7 +86,7 @@ export interface PhdConfig {
   skills: SkillsConfig;
 }
 
-const DB_BACKENDS: readonly DbBackend[] = ["firestore", "memory"];
+const DB_BACKENDS: readonly DbBackend[] = ["firestore", "memory", "sqlite"];
 const OBJECT_BACKENDS: readonly ObjectBackend[] = ["gcs", "s3", "fs"];
 
 function env(name: string): string | undefined {
@@ -121,9 +132,37 @@ export function loadConfig(): PhdConfig {
   if (gcsBucket && s3Bucket && !env("PHD_OBJECTS_BACKEND")) {
     throw new Error("both PHD_GCS_BUCKET and PHD_S3_BUCKET are set: say which bucket holds the files with PHD_OBJECTS_BACKEND=gcs or PHD_OBJECTS_BACKEND=s3");
   }
+  /*
+    >>> RULE: PHD_DISK_DURABLE is `1` or `0` (or unset, which is `0`). Another spelling throws:
+    read as "no" it would send a Mac mini looking for a Google bucket, read as "yes" it would let
+    a Cloud Run instance keep its only copy of the data in memory.
+  */
+  const durableSaid = env("PHD_DISK_DURABLE");
+  if (durableSaid !== undefined && durableSaid !== "1" && durableSaid !== "0") {
+    throw new Error(`PHD_DISK_DURABLE="${durableSaid}" is not 1 or 0: set it to 1 only on a machine whose disk outlives the dashboard (a Mac mini, a server with a real disk)`);
+  }
+  const durable = diskIsDurable();
   // A bucket name is the tell: with one, files go to that kind of bucket; without, to a local
-  // folder (never when hosted — an instance's disk is memory and is gone with the instance).
-  const objectBackend = pick("PHD_OBJECTS_BACKEND", OBJECT_BACKENDS, s3Bucket ? "s3" : hosted || gcsBucket ? "gcs" : "fs");
+  // folder — when hosted only if the owner has said this machine's disk outlives the process
+  // (an ordinary hosted instance's disk is memory and is gone with the instance).
+  const objectBackend = pick("PHD_OBJECTS_BACKEND", OBJECT_BACKENDS, s3Bucket ? "s3" : gcsBucket || (hosted && !durable) ? "gcs" : "fs");
+  const dbBackend = pick("PHD_DB_BACKEND", DB_BACKENDS, "firestore");
+  const dataDirSaid = env("PHD_DATA_DIR");
+  /*
+    >>> RULE: a hosted dashboard keeps its ONLY copy of data on local disk in two cases — the
+    SQLite database, and the files folder on a durable disk — and both must be told where.
+    The hosted default folder is under /tmp, which a Mac empties at every start.
+    >>> RULE: hosted + sqlite also needs PHD_DISK_DURABLE=1. On Cloud Run the file would be in
+    memory: every project would vanish with the instance, and two instances would each have
+    their own. Saying so is one line for the owner of a real machine and a wall for a mistake.
+  */
+  if (hosted && dbBackend === "sqlite" && !durable) {
+    throw new Error("PHD_DB_BACKEND=sqlite keeps the database in a file on this machine. On a hosted dashboard that is only safe when the machine's disk outlives the process: set PHD_DISK_DURABLE=1 (a Mac mini, a server with a real disk) and PHD_DATA_DIR to a folder on that disk. On Cloud Run use firestore");
+  }
+  if (hosted && !dataDirSaid && (dbBackend === "sqlite" || (objectBackend === "fs" && durable))) {
+    throw new Error("PHD_DATA_DIR is not set: a hosted dashboard that keeps its data on this machine must be told which folder to keep it in (the default is under /tmp, which is emptied when the machine restarts)");
+  }
+  const sqliteFile = env("PHD_SQLITE_FILE");
   const s3Endpoint = env("PHD_S3_ENDPOINT");
   const s3Addressing = env("PHD_S3_ADDRESSING")?.toLowerCase();
   if (s3Addressing !== undefined && s3Addressing !== "path" && s3Addressing !== "virtual") {
@@ -136,13 +175,15 @@ export function loadConfig(): PhdConfig {
        output — the image would ship its own source. The data dir is a runtime location, not a
        file the build needs to find. */
     app: { name: env("PHD_APP_NAME") || "The PhD Engineer", port: Number(process.env.PORT) || 4319 },
-    dataDir: env("PHD_DATA_DIR") || (hosted ? "/tmp/phd-data" : path.join(/* turbopackIgnore: true */ process.cwd(), "data")),
-    db: {
-      backend: pick("PHD_DB_BACKEND", DB_BACKENDS, "firestore"),
-      projectId: gcp,
-      databaseId: env("PHD_FIRESTORE_DATABASE"),
-      prefix: env("PHD_FIRESTORE_PREFIX"),
-    },
+    dataDir: dataDirSaid || (hosted ? "/tmp/phd-data" : path.join(/* turbopackIgnore: true */ process.cwd(), "data")),
+    db: dbBackend === "sqlite"
+      ? { backend: dbBackend, file: sqliteFile }
+      : {
+          backend: dbBackend,
+          projectId: gcp,
+          databaseId: env("PHD_FIRESTORE_DATABASE"),
+          prefix: env("PHD_FIRESTORE_PREFIX"),
+        },
     objects: objectBackend === "s3"
       ? {
           backend: objectBackend,

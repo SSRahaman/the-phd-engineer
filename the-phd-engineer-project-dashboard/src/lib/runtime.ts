@@ -1,6 +1,6 @@
 import "server-only";
 import { loadConfig } from "./config";
-import { runtimeMode, type RuntimeMode } from "./mode";
+import { diskIsDurable, runtimeMode, type RuntimeMode } from "./mode";
 import { hostnameOf } from "./auth/policy";
 
 /**
@@ -18,7 +18,7 @@ import { hostnameOf } from "./auth/policy";
  * Never add a secret, a path on the server, or a project id of the cloud account to it.
  */
 
-export { runtimeMode, type RuntimeMode } from "./mode";
+export { diskIsDurable, runtimeMode, type RuntimeMode } from "./mode";
 
 export function isHosted(): boolean {
   return runtimeMode() === "hosted";
@@ -53,6 +53,20 @@ export function allowedLocalHosts(): string[] {
     } catch { /* not a URL: nothing to add */ }
   }
   return [...out];
+}
+
+/**
+ * What to tell the owner when a setting of the deployment itself is wrong.
+ *
+ * >>> WHY it depends on where the app runs: on Cloud Run the answer is one script that is safe
+ * to repeat. On a machine of the owner's own (a Mac mini, a rented server) there is no such
+ * script to name, and "run deploy.sh" would send them to Google Cloud for a dashboard that
+ * never used it.
+ */
+export function redeployHint(): string {
+  if (process.env.K_SERVICE) return "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing.";
+  if (diskIsDurable()) return "Correct the setting where this machine keeps the dashboard's environment, then restart the dashboard.";
+  return "Check this server's environment settings, then restart it.";
 }
 
 export interface PublicRuntime {

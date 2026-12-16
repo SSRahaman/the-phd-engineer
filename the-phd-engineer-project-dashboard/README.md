@@ -64,6 +64,7 @@ Design and rules: [docs/designs/skills-library.md](docs/designs/skills-library.m
 | Goal | Command |
 |------|---------|
 | A quick look — nothing is saved | `PHD_DB_BACKEND=memory npm run dev` |
+| On your own machine, kept on its disk, no cloud at all | `PHD_DB_BACKEND=sqlite npm run dev` — the database is one file, `data/phd-store.sqlite`, and uploads go to `data/objects`. Set `PHD_DATA_DIR` to keep them somewhere else |
 | The real database engine, locally | `npm run emulators` (downloads the Firebase CLI; needs Java), then `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 PHD_GCP_PROJECT=demo-phd npm run dev` — data lasts until the emulator stops |
 | Against your real project | `gcloud auth application-default login`, then `PHD_GCP_PROJECT=… PHD_GCS_BUCKET=… npm run dev` |
 | Files in an S3 bucket instead (Amazon S3, Utho object storage) | add `PHD_S3_BUCKET=… PHD_S3_REGION=… AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…` in place of `PHD_GCS_BUCKET`, and `PHD_S3_ENDPOINT=https://…` for a service other than Amazon. The database stays Firestore. Every setting is in [`docs/cloud-contract.md`](docs/cloud-contract.md) |
@@ -75,7 +76,8 @@ list it in `PHD_ALLOWED_HOSTS` — or, better, turn sign-in on. With a dev serve
 fills it with a sample project.
 
 All configuration is environment variables — see the header of `src/lib/config.ts` and the table
-in `deploy/README.md`. There is no config file and no SQL database.
+in `deploy/README.md`. There is no config file. On Google Cloud there is no SQL database; a dashboard on a
+machine of your own can keep everything in one SQLite file (`PHD_DB_BACKEND=sqlite`).
 
 **Coming from the old local version:** `npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects --dry-run`,
 then again without `--dry-run`, with the environment pointing at the target project.

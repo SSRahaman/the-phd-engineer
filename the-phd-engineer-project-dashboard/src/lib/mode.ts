@@ -18,3 +18,17 @@ export function runtimeMode(): RuntimeMode {
   // K_SERVICE is set by Cloud Run on every revision — the one signal that needs no configuration.
   return process.env.K_SERVICE ? "hosted" : "local";
 }
+
+/**
+ * Does this machine's disk outlive the process? (`PHD_DISK_DURABLE=1`)
+ *
+ * >>> WHY anyone has to say so: a hosted dashboard normally runs on Cloud Run, where the disk is
+ * memory and is gone with the instance — so hosted mode refuses to keep its only copy of
+ * anything on local disk. A Mac mini or a rented server with a real disk is the opposite case,
+ * and nothing the process can measure tells the two apart. The owner states it once.
+ * >>> RULE: only the exact value `1` means yes. `loadConfig()` refuses any other spelling
+ * (`true`, `yes`) loudly, so a typo is never read as "no" and never as "yes".
+ */
+export function diskIsDurable(): boolean {
+  return (process.env.PHD_DISK_DURABLE || "").trim() === "1";
+}

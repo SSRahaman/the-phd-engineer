@@ -78,7 +78,7 @@ and any column the live table lacks (`src/lib/store/rawRows.ts`) — and a binne
 mind-map, which has nowhere to return to, refuses to restore and says why. The old
 icon address `/api/flow/icon/{code}` redirects, because saved notes still carry it.
 
-**ADR-007 — Hosted on Cloud Run; Firestore and Cloud Storage; no SQL.**
+**ADR-007 — Hosted on Cloud Run; Firestore and Cloud Storage; no SQL.** *(Amended by ADR-018 for self-hosting; unchanged on Google Cloud.)*
 Context: the dashboard only ran on one machine; the owner wants it online and chose Firebase
 (owner directive: no SQL). Decision: one container on Cloud Run; rows in Firestore, file bytes in
 a bucket. `DataStore` is still the domain-shaped seam of ADR-001, implemented once (`RowStore`)
@@ -194,6 +194,31 @@ check one in this posture — found on a real run, not by review). Consequence: 
 address and LAN names work exactly as before; a tunnel or a public name in front of a
 sign-in-free dashboard now gets a 403 that says what to set — and for that case the right
 setting is `PHD_AUTH=required`.
+
+**ADR-018 — A local SQL database for a dashboard on a machine of the owner's own.**
+Context: ADR-007 put everything on Google Cloud and removed SQL. The owner then asked
+(16 Dec 2026) for the dashboard to run on their own Mac mini, watched from a phone, with the
+cloud bill kept small. Firestore from a Mac mini would still need a Google project, a
+service-account key on that disk and a network round trip for every read. Decision: one more
+backend below the same two seams, `PHD_DB_BACKEND=sqlite`: `SqliteRows` (a `RowDriver`) and
+`SqliteDocStore` (a `DocStore`) on ONE file, through Node's own `node:sqlite` — no package is
+added. Both are built on one shared handle (`sharedSqlite`). Firestore stays the default, and
+nothing changes on Google Cloud. A hosted dashboard may use the file only when its owner states
+that the disk outlives the process (`PHD_DISK_DURABLE=1`) and names the folder
+(`PHD_DATA_DIR`); the same statement lets uploaded files live in a folder. The self-check
+(`lib/cloudStatus.ts`) reports that as a healthy deployment and no longer names the Google
+deploy script outside Cloud Run. Rejected: PostgreSQL (a package and a server to run; designed
+in `docs/designs/local-data.md`, not planned); a second file for documents (two handles in one
+process wait on each other's write lock); working out durability from the platform (nothing the
+process can measure tells a Cloud Run instance's memory disk from a real one); refusing an
+in-memory SQLite file in the config when hosted (the self-check fails it instead, exactly as it
+fails the `memory` backend, which is what lets every hosted test also run on SQLite).
+Consequence: one Node process per file and no `watch()` — the live feed is the in-process one,
+which is right for one process. Keys follow Firestore's rule, so a workspace can move in either
+direction. The whole test suite runs on both databases (`npm test`, `npm run test:sqlite`).
+On Node 22 `node:sqlite` prints an "experimental" warning once at start. A copy of the file
+alone is not a backup while the app runs (the newest rows are in the `-wal` file beside it);
+there is no backup script yet.
 
 ## Where things live
 

@@ -12,9 +12,17 @@ It uses SQLite through `node:sqlite`, which is part of Node. No package is added
 | `docs.ts` | `SqliteDocStore` — the `DocStore` (`../docs.ts`): users, sign-ins, tokens, devices, synced Claude sessions, on the same file. | built |
 | `../sqlShared.ts` | Name checks, the key rule, the stored shape of a row, and the list of indexed columns. | built |
 
-**Not selectable yet.** `PHD_DB_BACKEND` still accepts only `firestore` and `memory`
-(`lib/config.ts`). Both stores are built; the setting that selects them comes next, as one change,
-so that nobody can start a dashboard whose projects are on disk while its sign-ins are in memory.
+## Selecting it
+
+| Setting | Meaning |
+| --- | --- |
+| `PHD_DB_BACKEND=sqlite` | use this database. Rows and documents always go to the same file, on one handle (`../index.ts`): there is no way to put projects on disk and sign-ins in memory |
+| `PHD_SQLITE_FILE` | the file. Default `phd-store.sqlite` under `PHD_DATA_DIR`. A bare name goes under that folder; a full path is used as it is |
+| `PHD_DATA_DIR` | the folder. On your own computer the default is `data/` beside the app. A hosted dashboard MUST set it (its default is under `/tmp`, which a Mac empties at every start) |
+| `PHD_DISK_DURABLE=1` | required when hosted: you state that this machine's disk outlives the dashboard. Without it the app refuses to start on SQLite, because on Cloud Run the file would be in memory and gone with the instance. Any spelling other than `1` or `0` is refused |
+
+On your own computer: `PHD_DB_BACKEND=sqlite npm run dev`. Settings → Cloud then shows
+"SQLite, a file on this machine" and the file's name (never its folder).
 
 ## What is in the file
 
@@ -50,6 +58,8 @@ index on exactly that expression (`ROW_INDEXES`).
 ## Rules
 
 - **One Node process per file.** There is no `watch()`; the live feed is the in-process one.
+- **Node 22 prints one warning at start** ("SQLite is an experimental feature"). It comes from
+  Node, once per process, and is expected.
 - **Never copy the file while the app runs.** The newest rows are in the `-wal` file beside it.
   Stop the app, or use SQLite's own `VACUUM INTO`.
 - **The file is private.** Mode 0600, in a folder created 0700. It holds sign-in records and
@@ -85,4 +95,18 @@ clock the test controls; rows and documents in one file across a restart. Each p
 broken once on purpose (32 ways) and a test failed every time. Four of those were missed at first
 because the second pass repaired the answer; testing the statement alone is what catches them.
 
-Not measured here: behaviour on macOS (the tests ran on Linux), and speed on a large workspace.
+`test/selfHosted.test.ts` (always runs): the setting. What the config accepts and refuses, both
+stores on one file and one handle across a restart, where a bare name and a full path land, and
+what the self-check says on your own computer, on a hosted machine with a durable disk, and on
+an in-memory file. Each rule was broken once on purpose (24 ways) and a test failed every time.
+
+`npm run test:sqlite` runs the WHOLE suite with every test that asks for the in-memory database
+given an in-memory SQLite file instead (`test/backend-override.mjs`): 1,005 tests, none failing,
+the same count as on the memory database.
+
+A real start of the built app (`next start`) on a file: a project was created over HTTP, the
+process was stopped, started again, and the project was still there; the self-check answered
+ok for the database, a write, and the files folder.
+
+Not measured here: behaviour on macOS (every run above was on Linux), and speed on a large
+workspace.

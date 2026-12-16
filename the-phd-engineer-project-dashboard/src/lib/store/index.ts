@@ -4,6 +4,7 @@ import { loadConfig, dataPath } from "../config";
 import type { DataStore, ObjectStore } from "./types";
 import type { DocStore } from "./docs";
 import { FsObjectStore } from "./fsObjects";
+import { closeSharedSqlite, DEFAULT_SQLITE_FILE, sharedSqlite } from "./sqlite/db";
 import { withLive } from "./liveWrap";
 import { attachLiveRelay, detachLiveRelay } from "../live";
 
@@ -17,7 +18,8 @@ import { attachLiveRelay, detachLiveRelay } from "../live";
  *   getDocStore()     keyed JSON documents for every cross-device entity (see docs.ts)
  *   getObjectStore()  file bytes
  *
- * >>> The database is Firestore; `memory` is the no-setup stand-in (nothing is saved).
+ * >>> The database is Firestore; `memory` is the no-setup stand-in (nothing is saved); `sqlite`
+ * is one file on a machine of the owner's own (ADR-018).
  * >>> WHY memoized: init() must run once per process, and a Firestore client owns a
  * connection pool and live listeners — one instance is reused.
  * >>> WHY on globalThis and not in module variables: the request proxy and the route handlers
@@ -25,6 +27,8 @@ import { attachLiveRelay, detachLiveRelay } from "../live";
  * each graph its own client, its own listeners and its own caches.
  * >>> WHY the Google SDKs are loaded with `import()`: the memory backend (tests, a quick look)
  * must never pay their start-up cost, or fail for want of credentials.
+ * >>> RULE (sqlite): the rows and the documents are built on the SAME handle (`sharedSqlite`).
+ * Two handles on one file in one process would make each wait on the other's write lock.
  */
 
 interface Held {
@@ -38,6 +42,12 @@ function held(): Held {
   return (g.__phdStores ??= { data: null, dataInit: null, docs: null, objects: null });
 }
 
+/** Where the SQLite file is: as given when absolute (or `:memory:`), else under the data dir. */
+function sqliteFile(): string {
+  const file = loadConfig().db.file || DEFAULT_SQLITE_FILE;
+  return file === ":memory:" || path.isAbsolute(file) ? file : dataPath(file);
+}
+
 async function buildData(): Promise<DataStore> {
   const cfg = loadConfig();
   switch (cfg.db.backend) {
@@ -47,6 +57,11 @@ async function buildData(): Promise<DataStore> {
       console.warn("[store] PHD_DB_BACKEND=memory — NOTHING IS SAVED. Every project, card and note is gone when this process stops.");
       const [{ RowStore }, { MemoryRows }] = await Promise.all([import("./rowStore"), import("./memoryRows")]);
       return new RowStore(new MemoryRows());
+    }
+    case "sqlite": {
+      const file = sqliteFile();
+      const [{ RowStore }, { SqliteRows }] = await Promise.all([import("./rowStore"), import("./sqlite/rows")]);
+      return new RowStore(new SqliteRows(() => sharedSqlite(file)));
     }
     default:
       throw new Error(`unknown db backend: ${cfg.db.backend}`);
@@ -69,6 +84,10 @@ async function buildDocs(): Promise<DocStore> {
   const cfg = loadConfig();
   if (cfg.db.backend === "firestore") return (await import("./firestore/docs")).makeFirestoreDocStore();
   if (cfg.db.backend === "memory") return new (await import("./docsMemory")).MemoryDocStore();
+  if (cfg.db.backend === "sqlite") {
+    const file = sqliteFile();
+    return new (await import("./sqlite/docs")).SqliteDocStore(() => sharedSqlite(file));
+  }
   throw new Error(`unknown db backend: ${cfg.db.backend}`);
 }
 
@@ -87,6 +106,7 @@ export function resetStores(): void {
   const h = held();
   detachLiveRelay();
   try { h.data?.close?.(); } catch { /* best effort */ }
+  closeSharedSqlite(); // the stores above never own the shared handle; this is what lets the file go
   g.__phdStores = undefined;
 }
 
