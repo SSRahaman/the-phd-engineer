@@ -65,7 +65,7 @@ _Topics — open only what you need:_
 
 #### `cargo-workspaces-rust-lang`
 
-Structure a multi-crate Rust project with Cargo workspaces so dependency versions can't silently drift apart. Covers the root [workspace] table (members/exclude globs, default-members, virtual vs. root-package manifests), the shared…
+Structure a multi-crate Rust project with Cargo workspaces so dependency versions can't silently drift apart. Covers the root [workspace] table, the shared Cargo.lock/target/, [workspace.package]/[workspace.dependencies] plus…
 
 _Topics — open only what you need:_
   - `programming/cargo-workspaces-rust-lang/references/build-performance-and-target-directory.md` — **Build performance: the shared `target/`, profiles, and workspace-hack**: Profile scoping verified against
@@ -77,7 +77,7 @@ _Topics — open only what you need:_
 
 #### `concurrency-rust-lang`
 
-Write fearless concurrent Rust: the Send/Sync marker traits let the compiler prove thread safety at compile time. Covers thread::spawn ('static + Send bounds, move closures, JoinHandle, thread::Builder), sharing state via…
+Write fearless concurrent Rust: the Send/Sync marker traits let the compiler prove thread safety at compile time. Covers thread::spawn, sharing state via Arc-wrapped Mutex/RwLock, message passing, atomics and memory Ordering, borrowing…
 
 _Topics — open only what you need:_
   - `programming/concurrency-rust-lang/references/arc-mutex-rwlock-poisoning.md` — **`Arc<Mutex<T>>` / `RwLock<T>`: shared state, poisoning, and deadlocks**: Contents: [The happy path](#the-happy-path-a-shared-counter) ·
@@ -89,7 +89,7 @@ _Topics — open only what you need:_
 
 #### `egui-immediate-gui-rust-lang`
 
-Build native, high-performance GUI applications in Rust with egui and eframe's immediate-mode paradigm, where the whole UI is re-emitted as plain function calls every frame so the interface is always a direct function of your state and…
+Build native and web GUIs in Rust with egui and eframe's immediate-mode paradigm: the whole UI is re-emitted as function calls every frame, so the interface is always a direct function of your state, with no retained widget tree to sync.…
 
 _Topics — open only what you need:_
   - `programming/egui-immediate-gui-rust-lang/references/app-skeleton-and-lifecycle.md` — **App skeleton and lifecycle — `eframe::App`, `CreationContext`, `run_native`, persistence**: Contents: [Verified against](#verified-against) ·
@@ -101,7 +101,7 @@ _Topics — open only what you need:_
 
 #### `error-handling-rust-lang`
 
-Idiomatic, production-grade Rust error handling: Result<T, E>/Option<T>, the ? operator's automatic From conversion, panic! vs recoverable errors, when unwrap/expect are acceptable, and implementing std::error::Error by hand (Debug +…
+Idiomatic, production-grade Rust error handling: Result/Option, the ? operator's automatic From conversion, panic! vs recoverable errors, when unwrap/expect are acceptable, and implementing std::error::Error by hand. Covers the thiserror…
 
 _Topics — open only what you need:_
   - `programming/error-handling-rust-lang/references/anyhow-for-applications.md` — **`anyhow` — type-erased, contextual errors for application crates**: Version 1.0.103, MSRV 1.68 (verified via crates.io/docs.rs,
@@ -113,7 +113,7 @@ _Topics — open only what you need:_
 
 #### `gui-frameworks-rust-lang`
 
-Choose the right Rust GUI framework by understanding the rendering architecture underneath it: webview-hosted (Tauri), retained-mode via a compiled DSL (Slint), retained Elm-style message-passing (Iced), and immediate-mode (egui, deep-dived…
+Choose the right Rust GUI framework by understanding the rendering architecture underneath it: webview-hosted, retained-mode via a compiled DSL, retained Elm-style message-passing, and immediate-mode. Covers the decision matrix that…
 
 _Topics — open only what you need:_
   - `programming/gui-frameworks-rust-lang/references/emerging-contenders-dioxus-gpui-xilem-freya.md` — **Emerging contenders — Dioxus, GPUI, Xilem/Masonry, and Freya**: Contents: [Why these are grouped together](#why-these-are-grouped-together) ·
@@ -124,7 +124,7 @@ _Topics — open only what you need:_
 
 #### `hardware-fingerprinting-rust-lang`
 
-Derive a stable, reproducible Hardware ID (HWID) in Rust and bind a signed software license to one purchaser's machine, so a license can't be copied elsewhere. Covers per-OS identifier sources — Windows registry MachineGuid and the…
+Derive a stable, reproducible Hardware ID in Rust and bind a signed software license to one purchaser's machine, so a license can't be copied elsewhere. Covers per-OS identifier sources — Windows registry MachineGuid and the…
 
 _Topics — open only what you need:_
   - `programming/hardware-fingerprinting-rust-lang/references/binding-hwid-to-license-runtime-assertion.md` — **Binding the HWID into a license and asserting it at runtime**: Contents: [Where this fits](#where-this-fits) ·
@@ -136,7 +136,7 @@ _Topics — open only what you need:_
 
 #### `observability-tracing-rust-lang`
 
-Instrument production Rust with the tracing ecosystem instead of unstructured println!/log lines: structured, contextual spans and events that compose into real distributed traces. Covers span-vs-event, #[instrument] (skip, skip_all,…
+Instrument production Rust with the tracing ecosystem instead of println!/log lines: structured, contextual spans and events that compose into real distributed traces. Covers span-vs-event, #[instrument], structured fields via %/? sigils…
 
 _Topics — open only what you need:_
   - `programming/observability-tracing-rust-lang/references/opentelemetry-otlp-distributed-tracing.md` — **`tracing-opentelemetry` + OTLP: exporting real distributed traces**: Contents: [The pieces and how they fit](#the-pieces-and-how-they-fit) ·
@@ -148,7 +148,7 @@ _Topics — open only what you need:_
 
 #### `offline-licensing-ed25519-rust-lang`
 
-Implement fully-offline, cryptographically sound license validation for one-time-purchase Rust desktop software using Ed25519 signatures via ed25519-dalek (SigningKey, VerifyingKey, Signature, verify_strict). Covers generating the vendor…
+Implement fully-offline, cryptographically sound license validation for one-time-purchase Rust desktop software using Ed25519 signatures via ed25519-dalek. Covers generating the vendor keypair and keeping the private key off the shipped…
 
 _Topics — open only what you need:_
   - `programming/offline-licensing-ed25519-rust-lang/references/client-verification-and-tamper-resistance.md` — **Client-side verification: verify vs verify_strict, and why one flipped byte fails**: This is the reference for what actually runs inside the shipped product
@@ -172,7 +172,7 @@ _Topics — open only what you need:_
 
 #### `secret-zeroization-rust-lang`
 
-Give Rust code proper secret hygiene for passwords, API keys, license data, and session tokens: why naive zeroing (buf = [0u8; N]) gets deleted by LLVM dead-store elimination, zeroize's Zeroize/ZeroizeOnDrop derives and Zeroizing<T>…
+Give Rust code proper secret hygiene for passwords, API keys, license data, and session tokens: why naive zeroing (buf = [0u8; N]) gets deleted by LLVM dead-store elimination, zeroize's Zeroize/ZeroizeOnDrop derives and Zeroizing, secrecy's…
 
 _Topics — open only what you need:_
   - `programming/secret-zeroization-rust-lang/references/constant-time-subtle.md` — **Constant-time comparison with `subtle`**: Verified against subtle 2.6.1 (confirmed current — 29 published versions
@@ -184,7 +184,7 @@ _Topics — open only what you need:_
 
 #### `testing-rust-lang`
 
-Use the production Rust testing toolchain end to end: built-in cargo test (#[cfg(test)] unit tests, tests/ integration tests, /// doc tests, #[should_panic], Result-returning tests); cargo-nextest for per-test-process isolation, automatic…
+Use the production Rust testing toolchain end to end: built-in cargo test; cargo-nextest for per-test-process isolation, automatic retries, filterset selection, CI --partition sharding, and JUnit output; mockall's…
 
 _Topics — open only what you need:_
   - `programming/testing-rust-lang/references/cargo-nextest-runner.md` — **`cargo-nextest` — a faster, process-isolated, retry-capable test runner**: Version 0.9.140 (released 2026-07-05), verified via crates.io and a
@@ -209,7 +209,7 @@ _Topics — open only what you need:_
 
 #### `anti-debugging-zig-lang`
 
-Detect and repel a live debugger attached to your own compiled Zig binary, per OS, via a single switch (builtin.os.tag) dispatcher, so crackers can't step through license or decryption logic. Covers Linux ptrace(PTRACE_TRACEME) self-trace…
+Detect and repel a live debugger attached to your own compiled Zig binary, per OS, via one switch (builtin.os.tag) dispatcher, so crackers can't step through license or decryption logic. Covers Linux ptrace(PTRACE_TRACEME) self-trace and…
 
 _Topics — open only what you need:_
   - `programming/anti-debugging-zig-lang/references/bypass-techniques-and-honest-limits.md` — **Setting expectations honestly — MITRE/OWASP framing and what a real attacker does next**: Every technique in this skill is a value living in your own process's address space, or a
@@ -221,7 +221,7 @@ _Topics — open only what you need:_
 
 #### `binary-integrity-zeroization-zig-lang`
 
-Harden a commercial Zig binary against static byte-patching and secret-scraping using only std.crypto. Covers runtime self-integrity checks: opening the running executable via std.process.openExecutable/std.process.Init, parsing its own…
+Harden a commercial Zig binary against static byte-patching and secret-scraping using only std.crypto. Covers runtime self-integrity checks: opening the running executable, parsing its own .text/__text code section with std.elf or…
 
 _Topics — open only what you need:_
   - `programming/binary-integrity-zeroization-zig-lang/references/build-time-hash-embedding.md` — **The bootstrap problem: embedding a build-time hash in the binary it hashes**: Everything on this page was compiled and run through a real zig build
@@ -232,7 +232,7 @@ _Topics — open only what you need:_
 
 #### `build-modes-zig-lang`
 
-Choose and correctly wire Zig's four build (optimization) modes — Debug, ReleaseSafe, ReleaseFast, ReleaseSmall — so safety checks stay on for untrusted-input code while hot paths still get full LLVM optimization. Covers…
+Choose and correctly wire Zig's four build modes — Debug, ReleaseSafe, ReleaseFast, ReleaseSmall — so safety checks stay on for untrusted-input code while hot paths still get full LLVM optimization. Covers std.builtin.OptimizeMode, the…
 
 _Topics — open only what you need:_
   - `programming/build-modes-zig-lang/references/releasesmall-embedded-and-firmware.md` — **`ReleaseSmall` for embedded and firmware**: payload-size-constrained targets (microcontroller flash, bootloaders, WASM shipped
@@ -243,7 +243,7 @@ _Topics — open only what you need:_
 
 #### `build-system-zig-lang`
 
-Write, wire, and debug build.zig and build.zig.zon for real Zig 0.16.0 projects — Zig's build system is Zig code executed by the compiler to construct an in-memory build graph, not a CMake/Make/Ninja DSL. Covers the std.Build API…
+Write, wire, and debug build.zig and build.zig.zon for real Zig 0.16.0 projects — Zig's build system is Zig code executed by the compiler to construct an in-memory build graph, not a CMake/Make/Ninja DSL. Covers the std.Build API,…
 
 _Topics — open only what you need:_
   - `programming/build-system-zig-lang/references/build-graph-and-custom-steps.md` — **The build graph and custom steps — DAG mechanics, wiring, and codegen**: call your function once per step or re-invoke it as work progresses. Concretely:
@@ -254,7 +254,7 @@ _Topics — open only what you need:_
 
 #### `cross-compilation-zig-lang`
 
-Cross-compile Zig — and, via zig cc/zig c++, any C/C++/Go/Rust code — to another OS/arch from one host, no sysroot needed, using Zig's bundled glibc, musl, macOS SDK, and MinGW-w64. Covers -target arch-os-abi triples (x86_64-windows-gnu,…
+Cross-compile Zig — and, via zig cc/zig c++, any C/C++/Go/Rust code — to another OS/arch from one host, no sysroot needed, using Zig's bundled glibc, musl, macOS SDK, and MinGW-w64. Covers -target arch-os-abi triples, pinning a glibc floor…
 
 _Topics — open only what you need:_
   - `programming/cross-compilation-zig-lang/references/build-zig-cross-target-setup.md` — **`build.zig` cross-target setup**: Contents: [The mandatory root_module shape](#the-mandatory-root_module-shape) ·
@@ -277,7 +277,7 @@ _Topics — open only what you need:_
 
 #### `hardware-fingerprinting-zig-lang`
 
-Derive a stable Hardware ID (HWID) in Zig and bind a signed software license to one purchaser's machine, so a license can't be copied elsewhere. Covers per-OS identifier sources — Windows registry MachineGuid and SMBIOS UUID via WMI, read…
+Derive a stable Hardware ID in Zig and bind a signed software license to one purchaser's machine, so a license can't be copied elsewhere. Covers per-OS identifier sources — Windows registry MachineGuid and SMBIOS UUID via WMI, read through…
 
 _Topics — open only what you need:_
   - `programming/hardware-fingerprinting-zig-lang/references/cimport-and-c-interop-patterns.md` — **C interop in Zig 0.16.0 — `@cImport` vs `b.addTranslateC` vs hand-written `extern`**: Zig has always had three ways to call a C/OS API, and 0.16.0 changed which one is
@@ -289,7 +289,7 @@ _Topics — open only what you need:_
 
 #### `memory-safety-allocators-zig-lang`
 
-Give Claude production-grade command of Zig's memory model: spatial safety (bounds-checked slices/arrays, non-nullable pointers, optionals via ?T/orelse/.?/if (x) |v|) versus Zig's deliberate rejection of temporal safety (no GC, no borrow…
+Production-grade command of Zig's memory model: spatial safety versus Zig's deliberate rejection of temporal safety, and how explicit Allocator parameters eliminate hidden allocation. Covers the allocator zoo — DebugAllocator,…
 
 _Topics — open only what you need:_
   - `programming/memory-safety-allocators-zig-lang/references/allocator-interface-and-philosophy.md` — **The `Allocator` interface and the "explicit, not hidden" philosophy**: Verified against Zig 0.16.0 (lib/std/mem/Allocator.zig, lib/std/heap.zig, doc/langref/test_allocator.zig).
@@ -300,7 +300,7 @@ _Topics — open only what you need:_
 
 #### `offline-licensing-zig-lang`
 
-Implement fully-offline, cryptographically sound license validation for one-time-purchase Zig desktop software using Ed25519 signatures via Zig's own std.crypto.sign.Ed25519 — no FFI to ed25519-dalek or libsodium needed. Covers…
+Implement fully-offline, cryptographically sound license validation for one-time-purchase Zig desktop software using Ed25519 signatures via Zig's own std.crypto.sign.Ed25519 — no FFI needed. Covers…
 
 _Topics — open only what you need:_
   - `programming/offline-licensing-zig-lang/references/client-verification-and-tamper-resistance.md` — **Client-side verification and tamper resistance**: Everything in this file runs on the customer's machine, on a file you do not
@@ -312,7 +312,7 @@ _Topics — open only what you need:_
 
 #### `testing-leak-detection-zig-lang`
 
-Write and debug Zig's built-in tests: test "name" { ... } blocks (plus test <decl> { ... }) colocated with code, run via zig test or wired into build.zig with b.addTest/root_module/b.addRunArtifact and a test step; the assertion surface…
+Write and debug Zig's built-in tests: test "name" { ... } blocks colocated with code, run via zig test or wired into build.zig with b.addTest/root_module/b.addRunArtifact and a test step; the assertion surface expect, expectEqual,…
 
 _Topics — open only what you need:_
   - `programming/testing-leak-detection-zig-lang/references/assertions-and-comparisons.md` — **Assertions — `expect`, `expectEqual`, `expectError`, and the comparison family**: Contents: [Quick reference](#quick-reference) · [expect](#expect) ·
@@ -372,7 +372,7 @@ _Topics — open only what you need:_
 
 #### `react`
 
-Use this when writing, reviewing, refactoring, or debugging React code — components, JSX, hooks (useState/useEffect/useMemo/useReducer/ useContext/useRef/useTransition/useOptimistic/useActionState…), state management, props, context, refs,…
+Use this when writing, reviewing, refactoring, or debugging React code — components, JSX, hooks (useState/useEffect/useMemo/useRef/useTransition…), state management, props, context, refs, effects, Suspense, error boundaries, forms,…
 
 _Topics — open only what you need:_
   - `programming/react/references/describing-ui.md` — **Describing the UI: components, JSX, purity, lists & keys**: React UIs are built from components — reusable functions that return JSX
@@ -384,7 +384,7 @@ _Topics — open only what you need:_
 
 #### `typescript`
 
-Deep, production-grade TypeScript expertise — the typed superset of JavaScript. Covers the type system (structural subtyping, any vs unknown vs never, narrowing & control-flow analysis, generics & constraints, utility types, discriminated…
+Deep, production-grade TypeScript expertise — the typed superset of JavaScript. Covers the type system, compiler configuration, modules & Node interop, runtime-boundary validation (unknown + schema validation), and production-grade scale…
 
 _Topics — open only what you need:_
   - `programming/typescript/references/advanced-types-and-patterns.md` — **Advanced types & patterns: unions, conditional/mapped types, satisfies, branding, runtime boundaries**: In production, never model complex state with optional boolean flags (isLoading, isError). Always use discriminated unions to make illegal states…
@@ -398,7 +398,7 @@ _Topics — open only what you need:_
 
 #### `ai-model-gateway`
 
-Build a dynamic, multi-provider AI model gateway — auto-fetch the LIVE model list from each provider (OpenAI, Anthropic/Claude, Google Gemini, DeepSeek, Mistral, xAI/Grok, plus aggregators like OpenRouter, LiteLLM, Ollama), read real…
+Build a dynamic, multi-provider AI model gateway — auto-fetch the LIVE model list from each provider, read real capabilities from each provider's OWN metadata (never regex the model id), normalize everything into one UnifiedModel shape, and…
 
 _Topics — open only what you need:_
   - `programming/ai-model-gateway/references/auth-and-byok.md` — **Authentication & BYOK**: Two questions decide the whole auth design: who is allowed to use a model,
@@ -408,5 +408,5 @@ _Topics — open only what you need:_
 
 ---
 
-_Generated by `scripts/sync-skills.mjs` on 2026-07-24,
-from `~/.claude/skills`. Re-run it (or reinstall the package) to refresh._
+_Generated by `scripts/sync-skills.mjs` on 2026-12-16,
+from the folders bundled in this package (`--from-package`). Run it without the flag on a machine that has the skills to refresh them._

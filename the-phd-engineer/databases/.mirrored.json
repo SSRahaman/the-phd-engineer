@@ -1,0 +1,11 @@
+{
+  "$comment": "Written by scripts/sync-skills.mjs: the folders here that the sync copied in from ~/.claude/skills. It removes or replaces only these. A folder that holds an .authored file is never touched.",
+  "version": 1,
+  "names": [
+    "chromadb",
+    "mariadb-best-practices",
+    "mongodb",
+    "postgresql",
+    "supabase"
+  ]
+}

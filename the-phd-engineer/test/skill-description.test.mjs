@@ -8,14 +8,14 @@
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DESCRIPTION_MAX, descriptionProblems, fitDescription, fitSkillMd, wrapFolded } from "../lib/skillDescription.mjs";
 import { parseSkillFrontMatter } from "../lib/skillFormat.mjs";
 import { MIRRORED_FAMILIES } from "../lib/stacksRegistry.mjs";
 import { DESCRIPTION_EDITS } from "../scripts/description-edits.mjs";
 import { cleanup, PACKAGE_ROOT, tempDir, writeTree } from "./helpers/fixtures.mjs";
+import { runSync as runSyncCopy, syncPackage } from "./helpers/syncPkg.mjs";
 
 after(() => cleanup());
 
@@ -185,20 +185,15 @@ test("every hand edit names a skill this package mirrors, and is a list of [old,
 /**
  * Run a COPY of the sync script against a made-up home folder.
  * >>> WHY a copy: the real script writes into its own package and reads the real ~/.claude/skills,
- * and a test may do neither (test/helpers/fixtures.mjs RULE).
+ * and a test may do neither (test/helpers/syncPkg.mjs RULE).
  */
 function runSync(originals) {
-  const pkg = tempDir("phd-sync-");
+  const pkg = syncPackage();
   const home = tempDir("phd-home-");
-  for (const f of ["scripts/sync-skills.mjs", "scripts/description-edits.mjs", "lib/skillDescription.mjs", "lib/skillFormat.mjs"]) {
-    mkdirSync(path.dirname(path.join(pkg, f)), { recursive: true });
-    cpSync(path.join(PACKAGE_ROOT, f), path.join(pkg, f));
-  }
-  mkdirSync(path.join(pkg, "references"), { recursive: true });
   writeTree(path.join(home, ".claude", "skills"), originals);
-  const r = spawnSync(process.execPath, [path.join(pkg, "scripts", "sync-skills.mjs")], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
-  return { pkg, skills: path.join(home, ".claude", "skills"), out: r.stdout, err: r.stderr };
+  const r = runSyncCopy(pkg, [], { home });
+  assert.equal(r.status, 0, r.err);
+  return { pkg, skills: path.join(home, ".claude", "skills"), out: r.out, err: r.err };
 }
 const named = (md, name) => md.replace("name: widget", `name: ${name}`);
 

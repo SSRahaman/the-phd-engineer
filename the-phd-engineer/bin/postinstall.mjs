@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 /*
-  Refresh the bundled DevOps + Frappe skill families on install.
+  Refresh the mirrored skill families (devops, programming, databases) on install.
 
   >>> WHY on install: the package SHIPS a copy of those families so the expertise is
   there on a machine that has never seen them. But on a machine that DOES have them,
@@ -22,12 +22,19 @@ const here = path.dirname(fileURLToPath(import.meta.url));
   published. Silent and best-effort by design: no local skills folder (the common
   case for a new user) simply leaves the shipped bundle in place, and a sync failure
   must never fail an install.
+
+  >>> WHY one line when the sync REFUSES (exit 2): it refuses a whole run, and changes nothing,
+  when a copy would land on a skill written in this package (a name collision). Staying silent
+  would leave the bundle quietly out of date with no hint of which skill to rename.
 */
 if (existsSync(path.join(homedir(), ".claude", "skills"))) {
   const sync = spawnSync(process.execPath, [path.join(here, "..", "scripts", "sync-skills.mjs")], { encoding: "utf8" });
   if (sync.status === 0) {
     const line = (sync.stdout || "").trim().split("\n").pop();
     if (line) console.log(`  ${line}`);
+  } else if (sync.status === 2) {
+    const why = String(sync.stderr || "").split("\n").map((l) => l.replace(/[^\x20-\x7e]/g, "?").trim()).find(Boolean);
+    console.log(`  skill families not refreshed, the shipped copies stay${why ? `: ${why.slice(0, 300)}` : ""}`);
   }
 }
 

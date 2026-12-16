@@ -20,19 +20,35 @@
  * COPY (with the hand edits in `scripts/description-edits.mjs`); the original is never
  * touched. The run ends by naming any description it could not fit.
  *
- * Usage: node scripts/sync-skills.mjs
+ * >>> WHY it no longer deletes a family's folder and copies it again: the package now also holds
+ * skills WRITTEN in this repository (`stacks/`, `frappe/`, and any folder with an `.authored` file).
+ * They exist nowhere else, and this script runs unattended (postinstall, `phd setup
+ * --refresh-families`). So:
+ *   - it writes only into a mirrored family's own folder (`skills.manifest.json` names the owned ones);
+ *   - inside it, it removes or replaces only folders it copied in itself: the ones about to be copied
+ *     again, and the ones its own record (`<family>/.mirrored.json`) names. A folder nobody recorded
+ *     is left alone and reported;
+ *   - a folder with an `.authored` file is never touched, and an installed skill of the same name
+ *     stops the whole run (exit 2) before anything is changed;
+ *   - a name the manifest transfers to an owned family is not mirrored once its replacement is written;
+ *   - a skill that `phd setup` itself installed into `~/.claude/skills` (a `.phd-bundled` file) is
+ *     never mirrored back.
+ *
+ * Usage: node scripts/sync-skills.mjs [--family <id>] [--from-package]
+ * Exit: 0 done · 1 this machine has no ~/.claude/skills · 2 refused, nothing changed.
  */
-import { readdirSync, statSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { readdirSync, statSync, lstatSync, mkdirSync, copyFileSync, readFileSync, realpathSync, writeFileSync, rmSync, unlinkSync } from "node:fs";
+import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Fail, printable } from "../lib/log.mjs";
 import { fitSkillMd } from "../lib/skillDescription.mjs";
+import { AUTHORED_MARK, familyOf, isAuthoredInMirrored, isOwnedDir, loadManifest, topLevelNames, transferTaken } from "../lib/skillsManifest.mjs";
+import { MIRRORED_FAMILIES } from "../lib/stacksRegistry.mjs";
 import { DESCRIPTION_EDITS } from "./description-edits.mjs";
 
 const SKILL_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = join(homedir(), ".claude", "skills");
-const DEST = join(SKILL_ROOT, "devops");
-const INDEX = join(SKILL_ROOT, "references", "devops-skills.md");
 
 /* What actually belongs in the bundle.
    >>> WHY filter at all: some skills VENDOR a whole upstream repo under references/
@@ -45,6 +61,9 @@ const SKIP_DIRS = new Set([".git", "node_modules", "__pycache__", ".venv", "venv
 const KEEP_EXT = new Set([".md", ".mdx", ".txt", ".rst", ".json", ".yaml", ".yml", ".toml", ".sh", ".mjs", ".py"]);
 const MAX_FILE = 512 * 1024;   // a single knowledge file is never this big
 const MAX_FILES_PER_DIR = 150; // a directory this crowded is a vendored repo, not a reference set
+/* >>> RESTRICTION: a copy never brings in a file that says whose a folder is. An `.authored` entry
+   copied from the source would make the next run treat a mirror as hand-written and refuse to run. */
+const OWNERSHIP_FILES = new Set([".authored", ".phd-bundled", ".mirrored.json"]);
 
 let skipped = { files: 0, bytes: 0, trees: [] };
 
@@ -54,7 +73,7 @@ let skipped = { files: 0, bytes: 0, trees: [] };
    library refuse such a skill. This bundle is deleted and copied again on every run, so the fit
    has to happen here or it is lost at the next sync (lib/skillDescription.mjs says what it does).
    >>> RULE: only the copy under this package is rewritten. Never the original in ~/.claude/skills. */
-const fitted = { changed: [], needsHand: [], stale: [] };
+let fitted = { changed: [], needsHand: [], stale: [] };
 function fitBundledDescription(file, name) {
   let md;
   try { md = readFileSync(file, "utf8"); } catch { return; }
@@ -71,7 +90,7 @@ function copyTree(from, to, depth = 0) {
   if (depth > 0 && entries.length > MAX_FILES_PER_DIR) { skipped.trees.push(from); return; }
   mkdirSync(to, { recursive: true });
   for (const entry of entries) {
-    if (entry === ".DS_Store" || entry.startsWith("._")) continue;
+    if (entry === ".DS_Store" || entry.startsWith("._") || OWNERSHIP_FILES.has(entry)) continue;
     const s = join(from, entry), d = join(to, entry);
     let st; try { st = statSync(s); } catch { continue; }
     if (st.isDirectory()) {
@@ -143,7 +162,7 @@ function topicOf(file) {
 /* The families this package carries. A family = how to spot its skills on disk, where
    they land here, the router file, and how to group them so the index reads like a map
    rather than an alphabetical dump. Adding a family is one entry — nothing else. */
-const FAMILIES = [
+export const FAMILIES = [
   {
     id: "devops",
     title: "DevOps & cloud expertise",
@@ -217,61 +236,155 @@ the matching skill rather than whatever the other engine happened to allow.`,
       ["Vector / embeddings", (n) => n === "chromadb"],
     ],
   },
-  /* Frappe is EXCLUDED for now (user decision, 2026-07-24): even with the
-     knowledge-only filter the family is ~12 MB — more than twice everything else
-     combined — because several skills carry large vendored reference sets. The
-     definition stays so it can be switched back on by setting `enabled: true`; the
-     skills remain available on any machine that has them installed locally. */
-  {
-    id: "frappe",
-    enabled: false,
-    title: "Frappe / ERPNext expertise",
-    dir: "frappe",
-    index: "frappe-skills.md",
-    match: (n) => n.startsWith("frappe-"),
-    lead: `Frappe has strong conventions and a lot of framework surface: DocTypes, hooks,
-permissions, workflows, background jobs, reports, client scripts. Guessing produces
-code that works once and breaks on upgrade. Read the matching skill BEFORE writing
-Frappe code, and prefer the framework's own primitive over a hand-rolled one.
-
-The repo's own skill (if it has one) still outranks these — a project's house rules beat
-generic framework advice.`,
-    groups: [
-      ["Building the app", (n) => /^frappe-(app-dev|app-development|doctype|workflow|state-machine|web-form)/.test(n)],
-      ["APIs & integration", (n) => /^frappe-(api|external-api|webhook|client-script|integration)/.test(n)],
-      ["Data & migration", (n) => /^frappe-(data-migration|fixture|report)/.test(n)],
-      ["Testing & quality", (n) => /^frappe-(unit-test|integration-test|performance)/.test(n)],
-      ["Docs & conventions", (n) => /^frappe-(documentation|alert)/.test(n)],
-    ],
-  },
+  /* No `frappe` entry any more. Until 2026-12 a disabled one stood here, to be switched on by
+     `enabled: true`. `frappe/` is now an OWNED family (skills.manifest.json): its guides are written
+     in this repository, and a mirrored entry for the same folder would have replaced them. */
 ];
 
-if (!existsSync(SRC)) { console.error(`no skills folder at ${SRC}`); process.exit(1); }
-const all = readdirSync(SRC).filter((n) => { try { return statSync(join(SRC, n)).isDirectory(); } catch { return false; } });
+// ---------------------------------------------------------------- what the sync may touch
 
-let grandTotal = 0;
-for (const fam of FAMILIES) {
-  if (fam.enabled === false) { console.log(`${fam.id}: skipped (disabled in FAMILIES)`); continue; }
-  const names = all.filter(fam.match).sort();
-  const dest = join(SKILL_ROOT, fam.dir);
-  const indexPath = join(SKILL_ROOT, "references", fam.index);
-  if (!names.length) { console.warn(`(no ${fam.id} skills found — leaving the existing bundle alone)`); continue; }
+/** The file in a mirrored family's folder that names the folders the sync itself copied in. */
+export const RECORD = ".mirrored.json";
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]{1,63}$/;
+const BUNDLED_MARK = ".phd-bundled";
 
-  rmSync(dest, { recursive: true, force: true }); // clean bundle — removed skills disappear
+/** What is at this path, WITHOUT following a link: "dir" | "file" | "link" | "other" | null. */
+function kindOf(p) {
+  try {
+    const st = lstatSync(p);
+    return st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
+  } catch { return null; }
+}
+
+/** The names the previous sync wrote into this folder; null when there is no record it can trust. */
+export function readRecord(dest) {
+  try {
+    const st = lstatSync(join(dest, RECORD));
+    if (!st.isFile() || st.size > 256 * 1024) return null;
+    const json = JSON.parse(readFileSync(join(dest, RECORD), "utf8"));
+    if (json?.version !== 1 || !Array.isArray(json.names)) return null;
+    return new Set(json.names.filter((n) => typeof n === "string" && SKILL_NAME.test(n)));
+  } catch { return null; }
+}
+function writeRecord(dest, names) {
+  writeFileSync(join(dest, RECORD), `${JSON.stringify({
+    $comment: "Written by scripts/sync-skills.mjs: the folders here that the sync copied in from ~/.claude/skills. It removes or replaces only these. A folder that holds an .authored file is never touched.",
+    version: 1,
+    names: [...names].sort(),
+  }, null, 2)}\n`);
+}
+
+/** The folders and links directly inside `dir` (never a dot name): `[{ name, kind }]`, by name. */
+function childrenOf(dir) {
+  let entries;
+  try { entries = readdirSync(dir); } catch { return []; }
+  return entries.filter((n) => !n.startsWith(".")).sort()
+    .map((name) => ({ name, kind: kindOf(join(dir, name)) }))
+    .filter((c) => c.kind === "dir" || c.kind === "link");
+}
+
+/**
+ * Every skill name this package wrote itself → where it is. A name here is never mirrored over.
+ * >>> RULE: generous on purpose. Any folder inside an owned family counts, marker or not, and any
+ * `.authored` entry counts, file or not: when it is unclear whose a folder is, the sync must not be
+ * the one that decides by deleting it.
+ */
+function authoredNames(root, manifest) {
+  const where = new Map();
+  for (const f of manifest.ownedFamilies) for (const c of childrenOf(join(root, f.dir))) where.set(c.name, `${f.dir}/${c.name}`);
+  for (const fam of MIRRORED_FAMILIES) {
+    for (const c of childrenOf(join(root, fam))) if (c.kind === "dir" && kindOf(join(root, fam, c.name, AUTHORED_MARK)) !== null) where.set(c.name, `${fam}/${c.name}`);
+  }
+  for (const e of manifest.authoredInMirrored) where.set(e.name, `${e.family}/${e.name}`);
+  return where;
+}
+
+/**
+ * Decide, WITHOUT changing anything, what a run would do.
+ *
+ * >>> WHY a plan before any change: the old script deleted a family's whole folder and copied it
+ * again. That was right while every folder here was a mirror. It is wrong now that the package also
+ * holds skills written in this repository, which exist nowhere else. So every reason to refuse is
+ * found first, across all families, and a run that has one changes nothing at all.
+ *
+ * @returns {{ stop: string[], plans: object[] }} `stop`: reasons to refuse the whole run.
+ */
+export function planSync({ root, source, manifest, families = FAMILIES, fromPackage = false }) {
+  const stop = [];
+  const plans = [];
+  const authored = authoredNames(root, manifest);
+  const ours = new Set(topLevelNames(manifest));
+  let installed = [];
+  if (!fromPackage) {
+    try { installed = readdirSync(source).filter((n) => { try { return statSync(join(source, n)).isDirectory(); } catch { return false; } }); } catch { /* no source: main() has said so */ }
+  }
+  for (const fam of families) {
+    const dest = join(root, fam.dir);
+    // >>> RESTRICTION: the sync writes into a mirrored family's own folder and nowhere else.
+    if (!MIRRORED_FAMILIES.includes(fam.id) || fam.dir !== fam.id || isOwnedDir(manifest, fam.dir)) {
+      stop.push(`${fam.dir}/ is not a mirrored family's folder (skills.manifest.json says which folders this package owns). The sync never replaces one: remove "${fam.id}" from FAMILIES.`);
+      continue;
+    }
+    const k = kindOf(dest);
+    if (k !== null && k !== "dir") {
+      stop.push(`${fam.dir} is a ${k === "link" ? "link" : "file"}, not a folder. The sync writes only into a real folder of this package.`);
+      continue;
+    }
+    const plan = { fam, dest, matched: 0, mirror: [], skipped: [], kept: [], remove: [], left: [], record: readRecord(dest) };
+    for (const name of installed.filter(fam.match).sort()) {
+      plan.matched++;
+      const taken = manifest.transferred.find((t) => t.from === fam.id && t.name === name);
+      if (!SKILL_NAME.test(name)) plan.skipped.push(`skipped (not a skill name): ${printable(name)}`);
+      else if (taken && transferTaken(root, manifest, fam.id, name)) plan.skipped.push(`skipped (transferred to ${familyOf(manifest, taken.to).dir}/): ${name}`);
+      else if (ours.has(name) || kindOf(join(source, name, BUNDLED_MARK)) !== null) plan.skipped.push(`skipped (this package's own copy, installed by phd setup): ${name}`);
+      else if (authored.has(name)) stop.push(`name collision: ${name} is authored in this package (${authored.get(name)}) and also installed in ${source}. Rename one.`);
+      else plan.mirror.push(name);
+    }
+    const next = new Set(plan.mirror);
+    for (const c of childrenOf(dest)) {
+      const inRecord = plan.record?.has(c.name) === true;
+      const isAuthored = (c.kind === "dir" && kindOf(join(dest, c.name, AUTHORED_MARK)) !== null) || isAuthoredInMirrored(manifest, fam.id, c.name);
+      if (isAuthored) {
+        plan.kept.push(c.name);
+        // the same question asked a second time, of the folder itself: a copy must never land on a kept folder
+        if (next.has(c.name)) stop.push(`name collision: ${c.name} is authored in this package (${fam.dir}/${c.name}) and also installed in ${source}. Rename one.`);
+      }
+      else if (next.has(c.name)) plan.remove.push({ name: c.name, why: "replaced" });
+      else if (inRecord && transferTaken(root, manifest, fam.id, c.name)) plan.remove.push({ name: c.name, why: "transferred" });
+      // "no longer installed" is only known when this machine has the family at all
+      else if (inRecord && plan.matched > 0) plan.remove.push({ name: c.name, why: "gone" });
+      else if (!inRecord) plan.left.push(c.name);
+    }
+    plans.push(plan);
+  }
+  return { stop, plans };
+}
+
+/** Remove one child of a family folder. A link is unlinked, never followed. */
+function removeChild(p) {
+  const k = kindOf(p);
+  if (k === "dir") rmSync(p, { recursive: true, force: true });
+  else if (k !== null) unlinkSync(p);
+}
+
+/** One router row per skill folder that is in the package now. */
+function bundledRows(fam, dest) {
   const rows = [];
-  for (const name of names) {
-    copyTree(join(SRC, name), join(dest, name));
-    fitBundledDescription(join(dest, name, "SKILL.md"), name);
-    const skillMd = join(SRC, name, "SKILL.md");
-    const fm = existsSync(skillMd) ? frontmatter(readFileSync(skillMd, "utf8")) : {};
-    const refDir = join(SRC, name, "references");
-    const refs = existsSync(refDir)
+  for (const c of childrenOf(dest)) {
+    const skillMd = join(dest, c.name, "SKILL.md");
+    if (c.kind !== "dir" || kindOf(skillMd) !== "file") continue;
+    const fm = frontmatter(readFileSync(skillMd, "utf8"));
+    const refDir = join(dest, c.name, "references");
+    const refs = kindOf(refDir) === "dir"
       ? readdirSync(refDir).filter((f) => f.endsWith(".md")).sort()
         .map((f) => ({ file: f, ...(topicOf(join(refDir, f)) || { title: f, blurb: "" }) }))
       : [];
-    rows.push({ name, description: gist(fm.description || "_(no description in its frontmatter)_"), refs });
+    rows.push({ name: c.name, description: gist(fm.description || "_(no description in its frontmatter)_"), refs });
   }
+  return rows;
+}
 
+function writeRouter(root, fam, rows, fromPackage) {
   // One entry per skill: what it's for, then its TOPICS — each a direct path so the
   // reader opens a single file instead of the whole skill.
   const renderSkill = (r) => {
@@ -292,6 +405,8 @@ for (const fam of FAMILIES) {
   const rest = rows.filter((r) => !used.has(r.name));
   if (rest.length) sections.push(`### More\n\n${rest.map(renderSkill).join("\n\n")}`);
 
+  const indexPath = join(root, "references", fam.index);
+  mkdirSync(dirname(indexPath), { recursive: true });
   writeFileSync(indexPath, `# ${fam.title} — the bundled skill family
 
 ${rows.length} skills ship inside this package under [\`${fam.dir}/\`](../${fam.dir}/).
@@ -328,26 +443,121 @@ ${sections.join("\n\n")}
 ---
 
 _Generated by \`scripts/sync-skills.mjs\` on ${new Date().toISOString().slice(0, 10)},
-from \`~/.claude/skills\`. Re-run it (or reinstall the package) to refresh._
+${fromPackage ? "from the folders bundled in this package (`--from-package`). Run it without the flag on a machine that has the skills to refresh them." : "from `~/.claude/skills`. Re-run it (or reinstall the package) to refresh."}_
 `);
+  return indexPath;
+}
 
-  console.log(`${fam.id}: bundled ${rows.length} skills → ${dest}`);
-  console.log(`${fam.id}: wrote router → ${indexPath}`);
-  grandTotal += rows.length;
+/**
+ * Run the sync. → the exit code: 0 done, 1 this machine has no skills folder, 2 refused (nothing changed).
+ * @param {{ root?: string, source?: string, family?: string|null, fromPackage?: boolean }} [opts]
+ */
+export function syncSkills({ root = SKILL_ROOT, source = SRC, family = null, fromPackage = false } = {}) {
+  skipped = { files: 0, bytes: 0, trees: [] };
+  fitted = { changed: [], needsHand: [], stale: [] };
+  const refuse = (lines) => { for (const l of lines) console.error(l); console.error("Nothing was changed."); return 2; };
+
+  let manifest;
+  try { manifest = loadManifest(root); } catch (e) {
+    if (!(e instanceof Fail)) throw e;
+    return refuse([e.message, ...(e.fix ? [`fix: ${e.fix}`] : [])]);
+  }
+  const families = FAMILIES.filter((f) => family === null || f.id === family);
+  if (!families.length) return refuse([`no mirrored family is called "${printable(String(family))}" (there are: ${FAMILIES.map((f) => f.id).join(", ")}).`]);
+  if (!fromPackage && kindOf(source) === null) { console.error(`no skills folder at ${source}`); return 1; }
+
+  const { stop, plans } = planSync({ root, source, manifest, families, fromPackage });
+  if (stop.length) return refuse(stop);
+
+  let grandTotal = 0;
+  for (const plan of plans) {
+    const { fam, dest } = plan;
+    for (const line of plan.skipped) console.log(`${fam.id}: ${line}`);
+    for (const name of plan.kept) console.log(`${fam.id}: kept (authored): ${fam.dir}/${name}`);
+    // --from-package regenerates from what is bundled: a family with no folder has nothing to regenerate
+    if (fromPackage && kindOf(dest) === null) { console.log(`${fam.id}: nothing bundled, skipped`); continue; }
+    if (plan.left.length) console.warn(`${fam.id}: left alone (not written by the sync, and no ${AUTHORED_MARK} file): ${plan.left.map((n) => `${fam.dir}/${n}`).join(", ")}. Add an ${AUTHORED_MARK} file to a skill written here, or delete a stale copy by hand.`);
+    if (!fromPackage && plan.mirror.length === 0 && plan.remove.length === 0) {
+      console.warn(`(no ${fam.id} skills to copy from ${source} — leaving the existing bundle alone)`);
+      continue;
+    }
+
+    for (const r of plan.remove) {
+      removeChild(join(dest, r.name));
+      if (r.why === "gone") console.log(`${fam.id}: removed (no longer in ${source}): ${fam.dir}/${r.name}`);
+      if (r.why === "transferred") console.log(`${fam.id}: removed (transferred, its replacement is written): ${fam.dir}/${r.name}`);
+    }
+    mkdirSync(dest, { recursive: true });
+    for (const name of plan.mirror) {
+      copyTree(join(source, name), join(dest, name));
+      fitBundledDescription(join(dest, name, "SKILL.md"), name);
+    }
+    // the record names what the sync wrote and is still here; a folder nobody recorded is never the sync's to delete
+    if (plan.record !== null || plan.mirror.length) {
+      const names = new Set([...(plan.record ?? []), ...plan.mirror]);
+      // an authored folder is never the sync's, whether its marker file or the manifest says so
+      for (const n of [...names]) if (kindOf(join(dest, n)) !== "dir" || kindOf(join(dest, n, AUTHORED_MARK)) !== null || isAuthoredInMirrored(manifest, fam.id, n)) names.delete(n);
+      writeRecord(dest, names);
+    }
+
+    const rows = bundledRows(fam, dest);
+    const indexPath = writeRouter(root, fam, rows, fromPackage);
+    console.log(`${fam.id}: bundled ${rows.length} skills → ${dest}`);
+    console.log(`${fam.id}: wrote router → ${indexPath}`);
+    grandTotal += rows.length;
+  }
+  console.log(`\n${grandTotal} skills bundled in total.`);
+  if (fitted.changed.length) {
+    console.log(`\nfitted ${fitted.changed.length} descriptions to Claude's 1,024-character limit (bundled copies only; your originals are untouched).`);
+  }
+  if (fitted.stale.length) {
+    console.warn(`\n${fitted.stale.length} hand edits in scripts/description-edits.mjs no longer match (the original was rewritten). Read the new description, then fix or delete the entry:`);
+    for (const line of fitted.stale) console.warn(`  ${line}`);
+  }
+  if (fitted.needsHand.length) {
+    console.warn(`\n${fitted.needsHand.length} descriptions still break Claude's limits, and \`npm test\` will fail until they are fixed. Shorten the original, or add an entry to scripts/description-edits.mjs:`);
+    for (const line of fitted.needsHand) console.warn(`  ${line}`);
+  }
+  if (skipped.files || skipped.trees.length) {
+    const mb = (skipped.bytes / 1024 / 1024).toFixed(1);
+    console.log(`skipped ${skipped.files} non-knowledge files (${mb} MB) and ${skipped.trees.length} vendored/build trees.`);
+  }
+  return 0;
 }
-console.log(`\n${grandTotal} skills bundled in total.`);
-if (fitted.changed.length) {
-  console.log(`\nfitted ${fitted.changed.length} descriptions to Claude's 1,024-character limit (bundled copies only; your originals are untouched).`);
+
+const USAGE = `Usage: node scripts/sync-skills.mjs [--family <id>] [--from-package]
+  --family <id>    only this mirrored family (${FAMILIES.map((f) => f.id).join(", ")})
+  --from-package   copy nothing: regenerate the routers from the folders already in the package
+  --root <dir>     (tests) the package tree to write into, in place of this one
+  --source <dir>   (tests) the skills folder to read, in place of ~/.claude/skills`;
+
+/**
+ * The command line. → the exit code.
+ * >>> RULE: an argument this script does not know stops it (exit 2). A mistyped flag must never
+ * fall through to the default, which is a run that replaces folders.
+ */
+export function main(argv) {
+  const opts = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const value = () => { const v = argv[++i]; if (typeof v !== "string" || v === "" || v.startsWith("--")) throw new Error(`${a} needs a value`); return v; };
+    try {
+      if (a === "--help" || a === "-h") { console.log(USAGE); return 0; }
+      else if (a === "--from-package") opts.fromPackage = true;
+      else if (a === "--family") opts.family = value();
+      else if (a === "--root") opts.root = resolve(value());
+      else if (a === "--source") opts.source = resolve(value());
+      else throw new Error(`unknown argument ${JSON.stringify(printable(a))}`);
+    } catch (e) {
+      console.error(`${e.message}\n${USAGE}\nNothing was changed.`);
+      return 2;
+    }
+  }
+  return syncSkills(opts);
 }
-if (fitted.stale.length) {
-  console.warn(`\n${fitted.stale.length} hand edits in scripts/description-edits.mjs no longer match (the original was rewritten). Read the new description, then fix or delete the entry:`);
-  for (const line of fitted.stale) console.warn(`  ${line}`);
-}
-if (fitted.needsHand.length) {
-  console.warn(`\n${fitted.needsHand.length} descriptions still break Claude's limits, and \`npm test\` will fail until they are fixed. Shorten the original, or add an entry to scripts/description-edits.mjs:`);
-  for (const line of fitted.needsHand) console.warn(`  ${line}`);
-}
-if (skipped.files || skipped.trees.length) {
-  const mb = (skipped.bytes / 1024 / 1024).toFixed(1);
-  console.log(`skipped ${skipped.files} non-knowledge files (${mb} MB) and ${skipped.trees.length} vendored/build trees.`);
-}
+
+/* >>> WHY a guard: this file used to do its work the moment it was loaded. A test that imported it
+   to read FAMILIES would have run a real sync against the real ~/.claude/skills. Now it runs only
+   when it is the program node was started with. */
+const startedAs = (() => { try { return pathToFileURL(realpathSync(process.argv[1] ?? "")).href; } catch { return ""; } })();
+if (startedAs === pathToFileURL(realpathSync(fileURLToPath(import.meta.url))).href) process.exitCode = main(process.argv.slice(2));

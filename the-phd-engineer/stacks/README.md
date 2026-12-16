@@ -83,19 +83,18 @@ packages:
 3. **Check it.** From `the-phd-engineer/`:
 
    ```sh
-   node --test test/stacks-registry.test.mjs test/skills-catalogue.test.mjs
-   node scripts/sync-skills.mjs --family stacks
+   node --test test/stacks-registry.test.mjs test/skills-catalogue.test.mjs test/skills-manifest.test.mjs
    npm test
    ```
 
-   The first command validates the registry and every skill folder. The second regenerates the
-   router (`references/stack-skills.md`).
+   The first command validates the registry, every skill folder, and `skills.manifest.json`
+   against the folders.
 
-   Run the second command only when `skills.manifest.json` exists next to this folder. That file
-   comes with the sync that knows which families this package owns. The older sync script ignores
-   `--family`, mirrors every family from `~/.claude/skills`, and deletes and rewrites `devops/`,
-   `programming/` and `databases/` while it does so. Without the manifest, skip that step and say
-   so in the log.
+   The router for this family (`references/stack-skills.md`) is not generated yet.
+   `scripts/sync-skills.mjs` writes the routers of the mirrored families only, and it refuses
+   `--family stacks` (exit 2, nothing changed). Until it writes this one too, add the skill's row
+   to the router by hand. `test/skills-manifest.test.mjs` fails while this family has a skill and
+   no router.
 
 4. **In the dashboard:** run `npm run sync-stacks`. If the row names a new SOP key, add its steps
    to `src/lib/stacks/sops.ts`. Then run `npm test`.

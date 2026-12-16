@@ -141,3 +141,15 @@ test("MCP registration: the token reaches `claude` on STDIN, never in argv; with
   assert.ok(!r.stdout.includes(TEST_TOKEN));
   assert.ok(!manualMcpSteps({ cfg: { url: fake.url, token: TEST_TOKEN }, cli: "/x/cli.mjs" }).join("\n").includes(TEST_TOKEN));
 });
+
+test("setup --refresh-families on a machine with no skills folder says the shipped copies stay, and goes on", async () => {
+  const box = sandbox();
+  // >>> RULE: this runs the REAL sync script, which writes into this package. It may only ever take
+  // the branch that changes nothing, so the made-up home must have no skills folder when it starts.
+  assert.ok(!existsSync(path.join(box.claudeDir, "skills")), "the sandbox must start without a skills folder");
+  const r = await runCli(["setup", "--refresh-families", "--no-mcp", "--no-skill"], { env: box.env, cwd: box.root });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /companion skill families: this machine has no ~\/\.claude\/skills folder, so the copies shipped in the package stay/);
+  assert.ok(!/companion skill families refreshed/.test(r.stdout));
+  assert.ok(!existsSync(path.join(box.claudeDir, "skills")), "--no-skill: nothing was installed either");
+});

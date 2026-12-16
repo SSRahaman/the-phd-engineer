@@ -8,7 +8,7 @@ import path from "node:path";
 import { parseArgs } from "../args.mjs";
 import { loadConfig } from "../config.mjs";
 import { installBundledSkills, installSkill, manualMcpSteps, registerMcp, unregisterMcp } from "../install.mjs";
-import { b, bad, dim, err, Fail, ok, say, warn } from "../log.mjs";
+import { b, bad, dim, err, Fail, ok, printable, say, warn } from "../log.mjs";
 import { CLI_PATH, PACKAGE_ROOT } from "../paths.mjs";
 import { HOOK_EVENTS, installHooks, uninstallHooks } from "../settings.mjs";
 
@@ -35,8 +35,15 @@ export async function setup(argv, { env, cwd }) {
   let cli = CLI_PATH;
   if (args.refreshFamilies) {
     // re-bundle the companion skill families from ~/.claude/skills before copying (what postinstall does)
+    // >>> WHY the reason is printed: the sync refuses a whole run (exit 2) when a copy would land on a
+    // skill written in this package. "could not refresh" alone left the owner guessing which name to rename.
     const r = spawnSync(process.execPath, [path.join(PACKAGE_ROOT, "scripts", "sync-skills.mjs")], { encoding: "utf8" });
-    say(r.status === 0 ? `  ${ok("✓")} companion skill families refreshed` : warn("  ! could not refresh the companion skill families (continuing)"));
+    if (r.status === 0) say(`  ${ok("✓")} companion skill families refreshed`);
+    else if (r.status === 1) say(dim("  companion skill families: this machine has no ~/.claude/skills folder, so the copies shipped in the package stay"));
+    else {
+      say(warn("  ! the companion skill families were not refreshed (continuing):"));
+      for (const line of String(r.stderr || "").split("\n").map((l) => printable(l).trim()).filter(Boolean).slice(0, 8)) say(warn(`      ${line.slice(0, 400)}`));
+    }
   }
   if (!args.noSkill) {
     const s = installSkill(env);

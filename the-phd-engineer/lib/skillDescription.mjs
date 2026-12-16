@@ -8,7 +8,7 @@
  * 58 of the 68 skills mirrored into this package did.
  *
  * >>> WHY this is code and not a one-off edit: the mirrored families are REGENERATED from
- * `~/.claude/skills` by scripts/sync-skills.mjs, which deletes the bundle and copies it again. An edit
+ * `~/.claude/skills` by scripts/sync-skills.mjs, which replaces each mirrored copy with the installed one. An edit
  * made by hand to a bundled copy is gone at the next sync. So the sync calls `fitSkillMd` on every
  * copy it makes, and test/skill-description.test.mjs fails if a bundled description breaks a limit.
  *

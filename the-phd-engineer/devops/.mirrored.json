@@ -1,0 +1,31 @@
+{
+  "$comment": "Written by scripts/sync-skills.mjs: the folders here that the sync copied in from ~/.claude/skills. It removes or replaces only these. A folder that holds an .authored file is never touched.",
+  "version": 1,
+  "names": [
+    "cloudnative-cncf-devops",
+    "devops-bash-automation-devops",
+    "devops-cli-toolbox-devops",
+    "devops-foundations-culture-devops",
+    "devsecops-pipeline-security-devops",
+    "gcp-compute-networking-devops",
+    "gcp-data-governance-migration-devops",
+    "gcp-dataflow-streaming-devops",
+    "gcp-devsecops-supply-chain-devops",
+    "gcp-generative-ai-vertex-devops",
+    "gcp-gitops-cloudbuild-devops",
+    "gcp-gke-kubernetes-devops",
+    "gcp-iac-terraform-config-connector-devops",
+    "gcp-knowledge-catalog-okf-devops",
+    "gcp-security-iam-policy-devops",
+    "gcp-serverless-cloudrun-functions-devops",
+    "gcp-storage-gcsfuse-benchmarking-devops",
+    "google-meet-media-bot-devops",
+    "kubernetes-core-devops",
+    "meeting-bot-orchestration-devops",
+    "scalability-cloud-native-patterns-devops",
+    "sre-slo-error-budgets-devops",
+    "teams-media-bot-devops",
+    "utho-sovereign-cloud-devops",
+    "zoom-meeting-bot-devops"
+  ]
+}
