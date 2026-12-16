@@ -68,8 +68,66 @@ export class ToolError extends Error {
   constructor(message: string) { super(message); this.name = "ToolError"; }
 }
 
-/** Newest first. The server speaks whichever of these the client asked for, else the newest. */
-export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
+/**
+ * Newest first. The server speaks whichever of these the client asked for, else the newest.
+ *
+ * >>> RULE: a revision is added here only after its pages were read at modelcontextprotocol.io and
+ * each thing it asks of a server like this one is either built or written down as not offered
+ * (app/api/mcp/README.md, "Revisions"). The list is a promise to the client, not a wish.
+ */
+export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
+
+/** The first revision whose `serverInfo` has a description, icons and a website. */
+const SERVER_CARD_SINCE = "2025-11-25";
+
+/** One picture of the server for a client to draw: where it is, what kind, how large. */
+export interface ServerIcon { src: string; mimeType?: string; sizes?: string[] }
+
+export interface ServerInfo {
+  name: string;
+  title?: string;
+  version: string;
+  /** these three: revision 2025-11-25 on (see serverInfoFor) */
+  description?: string;
+  icons?: ServerIcon[];
+  websiteUrl?: string;
+}
+
+/**
+ * `serverInfo` as the agreed revision defines it.
+ * >>> WHY not send everything to everyone: a client that asked for an older revision validates
+ * against that revision. Most ignore a field they do not know; one that does not would refuse to
+ * connect, and the person would see "failed" with nothing to act on. Revisions are dates, so
+ * comparing them as text is comparing them in time.
+ */
+export function serverInfoFor(version: string, info: ServerInfo): ServerInfo {
+  if (version >= SERVER_CARD_SINCE) return info;
+  return { name: info.name, ...(info.title ? { title: info.title } : {}), version: info.version };
+}
+
+/**
+ * The `MCP-Protocol-Version` header of an HTTP request, held to the list above. Null when the
+ * request may go on; otherwise the body of the 400 to answer with.
+ *
+ * >>> RULE (the transport, 2025-11-25): an invalid or unsupported value is answered 400 Bad
+ * Request. No header at all is fine: an older client sends none.
+ * >>> WHY `initialize` goes through whatever the header says: the header carries the revision
+ * that was AGREED, and at initialize nothing is agreed yet. The revision is settled in the body,
+ * and the answer names one this server speaks. A client that puts its own newest revision in the
+ * header of that first request must get the negotiation, not a refusal it cannot recover from.
+ * >>> RESTRICTION: the answer lists what is supported and repeats nothing the client sent.
+ */
+export function protocolHeaderProblem(header: string | null, payload: unknown): RpcResponse | null {
+  const value = header?.trim() ?? "";
+  if (!value || (PROTOCOL_VERSIONS as readonly string[]).includes(value)) return null;
+  const single = payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as { method?: unknown }) : null;
+  if (single?.method === "initialize") return null;
+  return {
+    jsonrpc: "2.0",
+    id: null,
+    error: { code: -32600, message: "Unsupported MCP-Protocol-Version", data: { supported: [...PROTOCOL_VERSIONS] } },
+  };
+}
 
 /* ── resources and prompts ────────────────────────────────────────────────────────────── */
 
@@ -108,14 +166,14 @@ export interface McpPrompt {
 /** A URI or a prompt argument longer than this is refused before anything looks at it. */
 export const MAX_URI_CHARS = 2000;
 export const MAX_PROMPT_ARG_CHARS = 4000;
-/** JSON-RPC error codes the protocol gives a meaning to (revisions up to 2025-06-18). */
+/** JSON-RPC error codes the protocol gives a meaning to (the same in every revision listed above). */
 const RESOURCE_NOT_FOUND = -32002;
 
 export interface McpDeps {
   tools: McpTool[];
   /** does the caller hold the write permission? */
   canWrite: boolean;
-  serverInfo: { name: string; title?: string; version: string };
+  serverInfo: ServerInfo;
   /** told to the model once, at initialize: how to use this server */
   instructions: string;
   /** what a person can attach; left out = this server offers none and says so at initialize */
@@ -168,7 +226,7 @@ export async function handleMessage(msg: unknown, deps: McpDeps): Promise<RpcRes
           ...(deps.resources ? { resources: { subscribe: false, listChanged: false } } : {}),
           ...(deps.prompts?.length ? { prompts: { listChanged: false } } : {}),
         },
-        serverInfo: deps.serverInfo,
+        serverInfo: serverInfoFor(version, deps.serverInfo),
         instructions: deps.instructions,
       });
     }

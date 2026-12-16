@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { THEME_COLOR } from "@/components/ui/tokens";
+import { APP_DESCRIPTION } from "@/lib/appInfo";
 
 /**
  * The web app manifest — what lets the dashboard be added to a phone's home screen and open
@@ -13,7 +14,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "The PhD Engineer",
     short_name: "PhD",
-    description: "Projects, boards and Claude Code sessions, kept in one place across your devices.",
+    description: APP_DESCRIPTION,
     start_url: "/",
     scope: "/",
     display: "standalone",

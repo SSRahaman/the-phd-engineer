@@ -17,7 +17,7 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
 | File | What it is |
 |---|---|
 | `route.ts` | The HTTP side: authorise, parse, hand over to the protocol, answer. |
-| `tools.ts` | The tool table. Each tool is a thin call into an existing route handler. |
+| `tools.ts` | The tool table. Each tool is a thin call into an existing route handler. Also what is said once, at `initialize`: the instructions, and the server's card (`serverCard`). |
 | `resources.ts` | What a person can attach: the guide, a project's brief, a published skill, a skill's file. |
 | `prompts.ts` | What a person can start like a command: `use_skill`, `start_work`. |
 | `../../../lib/mcp/uris.ts` | The `phd://` addresses, built and taken apart in one place. Pure. |
@@ -66,6 +66,53 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
   board cannot flood a context window.
 - **Stateless.** No session id, no server-sent stream. Cloud Run may answer consecutive requests
   from different instances; every request carries all that is needed to answer it.
+
+## Revisions
+
+The server speaks four revisions of the protocol, newest first: `2025-11-25`, `2025-06-18`,
+`2025-03-26`, `2024-11-05` (`PROTOCOL_VERSIONS` in `lib/mcp/rpc.ts`). At `initialize` it answers
+in the revision the client asked for, or in the newest when it does not know the one asked for.
+
+- **Rule:** a revision goes on that list only after its pages were read at modelcontextprotocol.io
+  and each thing it asks of a server like this one is either built or written below as not
+  offered. The list is a promise to a client nobody here will ever see fail.
+- **Rule:** an older client is sent only what its revision defines. The server's description,
+  pictures and link are new in `2025-11-25`, so `serverInfoFor` leaves them out for the three
+  older revisions.
+
+What `2025-11-25` asks, and where it is answered (each row is pinned in `test/mcpProtocol.test.ts`):
+
+| The revision says | Here |
+|---|---|
+| Answer in the revision asked for; otherwise name one the server speaks | `initialize` in `rpc.ts` |
+| An invalid or unsupported `MCP-Protocol-Version` header gets `400 Bad Request` | `protocolHeaderProblem` in `rpc.ts`, called by `route.ts` before anything runs. No header is fine. The body lists the supported revisions and repeats nothing the client sent |
+| An `Origin` that is not accepted gets `403` | the proxy; see "An invalid `Origin` gets 403" above |
+| `serverInfo` may carry a `description`, `icons` and a `websiteUrl` | `serverCard` in `tools.ts`: the app's one sentence (`lib/appInfo.ts`), the app's own icon files on this origin, and this dashboard's address |
+| A tool name is 1 to 128 characters of `A-Z a-z 0-9 _ - .` | every name here is `phd_` and lower-case words |
+| A tool with no parameters says `{ "type": "object", "additionalProperties": false }` | `schema()` writes `additionalProperties: false` on every tool |
+| JSON Schema 2020-12 is the dialect when a schema names none | the schemas name none and use seven keywords that read the same in every dialect: `type`, `description`, `properties`, `required`, `additionalProperties`, `items`, `enum` |
+| Wrong or missing arguments are a tool result with `isError: true`, not a protocol error | `need()` throws `ToolError`; the test calls every tool that has a required argument with nothing, and with the wrong kind of value |
+
+- **Why `initialize` is let through whatever the header says:** the header carries the revision
+  that was agreed, and at `initialize` nothing is agreed yet. A client that puts its own newest
+  revision in the header of that first request gets the negotiation, not a refusal. Only a lone
+  `initialize` is let through: a batch, a notification or any other method is held to the header.
+- **Why the pictures are this origin's own files:** a client draws them next to the server's
+  name, sometimes before anyone has signed in. They are public paths in the proxy, the same files
+  the home-screen manifest names, and never a third party's address.
+- **Not offered, on purpose:** a picture on each tool, resource and prompt (one for the server
+  says whose they are; sixty-four copies would only make `tools/list` longer); tasks (every tool
+  here answers inside its request); elicitation and sampling (this server never asks the client
+  for anything).
+- **Not changed, and not checked:** the revision's additions to sign-in (OpenID Connect
+  discovery, client id metadata documents, asking for more scope later). The sign-in server here
+  is as it was: discovery by `/.well-known/oauth-authorization-server`, dynamic client
+  registration, PKCE. Whether a client that insists on one of the new ways can sign in was not
+  tested from here.
+- **Not checked:** how any Claude app shows the description, the picture or the link.
+
+The stateless revision `2026-07-28` is not on the list. Only its changelog was read; see
+`docs/build/README.md`, "Research leads", before starting it.
 
 ## Resources and prompts
 

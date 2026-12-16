@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { publicRuntime } from "@/lib/runtime";
+import { APP_DESCRIPTION } from "@/lib/appInfo";
 import { currentUser } from "@/lib/auth/current";
 import { RuntimeProvider } from "@/components/RuntimeProvider";
 import { AppShell } from "@/components/AppShell";
@@ -10,7 +11,7 @@ import { THEME_COLOR, THEME_KEY } from "@/components/ui/tokens";
 
 export const metadata: Metadata = {
   title: { default: "PhD Engineer", template: "%s · PhD Engineer" },
-  description: "Projects, boards and Claude Code sessions, kept in one place across your devices.",
+  description: APP_DESCRIPTION,
   applicationName: "PhD Engineer",
   appleWebApp: { capable: true, title: "PhD", statusBarStyle: "default" },
 };

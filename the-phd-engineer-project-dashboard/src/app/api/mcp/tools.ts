@@ -1,6 +1,7 @@
 import "server-only";
 import { getStore } from "@/lib/store";
-import { ToolError, need, opt, s, schema, type McpTool } from "@/lib/mcp/rpc";
+import { ToolError, need, opt, s, schema, type McpTool, type ServerInfo } from "@/lib/mcp/rpc";
+import { APP_DESCRIPTION } from "@/lib/appInfo";
 
 import { GET as health } from "@/app/api/health/route";
 import { GET as guide } from "@/app/api/guide/route";
@@ -215,6 +216,33 @@ const CARD = s.str("the card — its id, or its ref like \"#card12\"");
 const APP = s.str("Frappe bench projects only: the app of the bench this is about");
 const KIND = s.oneOf("what the card is: a task or a bug. Leave out for a plain card.", ["task", "bug"]);
 const PRIORITY = s.oneOf("how urgent", ["high", "medium", "low"]);
+
+/**
+ * How this server introduces itself. A client that speaks revision 2025-11-25 can show the
+ * sentence, the picture and the link in its list of servers; an older one is sent only the
+ * first three fields (serverInfoFor in lib/mcp/rpc.ts).
+ *
+ * >>> The icons are the app's own files (app/icon1.png, icon2.png, icon.svg), the same ones the
+ * home-screen manifest names. They are served from this origin without sign-in (public paths in
+ * the proxy), so a client can draw them before anyone has signed in and never fetches a picture
+ * from a third party on this server's word.
+ * >>> K_REVISION is the Cloud Run revision serving this request: the most useful "version" to
+ * see in a client's log.
+ */
+export function serverCard(origin: string): ServerInfo {
+  return {
+    name: "phd-engineer",
+    title: "PhD Engineer",
+    version: process.env.K_REVISION || "local",
+    description: APP_DESCRIPTION,
+    icons: [
+      { src: `${origin}/icon1.png`, mimeType: "image/png", sizes: ["192x192"] },
+      { src: `${origin}/icon2.png`, mimeType: "image/png", sizes: ["512x512"] },
+      { src: `${origin}/icon.svg`, mimeType: "image/svg+xml", sizes: ["any"] },
+    ],
+    websiteUrl: origin,
+  };
+}
 
 export const MCP_INSTRUCTIONS = [
   "This is the PhD Engineer dashboard: the one record of a codebase's rules, work and history, shared by every device and every Claude session.",

@@ -378,6 +378,10 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
   `POST /api/cron/setup` (bearer `PHD_CRON_SECRET`; the deploy script calls it) → 200, or 503 when a check fails.
 - `POST /api/mcp` — Streamable-HTTP MCP (JSON-RPC 2.0, stateless). `initialize`, `tools/list`, `tools/call`, `ping`,
   `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`, `prompts/get`.
+  Revisions `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`; `initialize` answers in the one asked for, else the newest.
+  A `MCP-Protocol-Version` header naming any other revision → `400` with `error.data.supported` (no header is fine; a lone
+  `initialize` is always negotiated). To a `2025-11-25` client `serverInfo` also carries `description`, `icons` (this origin's
+  `/icon1.png`, `/icon2.png`, `/icon.svg`, open without sign-in) and `websiteUrl`.
   Every tool carries a `title` and its `readOnlyHint` / `destructiveHint` / `openWorldHint`. Resources are
   `phd://guide`, `phd://projects/{id}/brief`, `phd://skills/{name}`, `phd://skills/{name}/{+path}`; an unknown
   one is error `-32002` with `data.uri`. Prompts are `use_skill` and `start_work`. Both only read.
