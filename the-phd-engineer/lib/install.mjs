@@ -15,8 +15,9 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readJsonFile } from "./config.mjs";
+import { Fail } from "./log.mjs";
 import { claudeJsonFile, installedSkillDir, PACKAGE_ROOT } from "./paths.mjs";
-import { loadManifest, topLevelEntries } from "./skillsManifest.mjs";
+import { loadManifest, topLevelEntries, transferTaken } from "./skillsManifest.mjs";
 
 /* Not part of the installed skill: version control, dependencies, the test-suite, editor droppings. */
 const SKIP = new Set([".git", "node_modules", "test", ".DS_Store", ".next", "coverage"]);
@@ -37,12 +38,51 @@ function copyTree(from, to) {
   return copied;
 }
 
-/** Copy this package to the skills folder. → `{ dest, copied, inPlace }` */
-export function installSkill(env) {
+/** What is at this path, WITHOUT following a link. */
+const kindOf = (p) => { try { const st = lstatSync(p); return st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : st.isFile() ? "file" : "other"; } catch { return null; } };
+
+/**
+ * After the copy: take out the old copy of each skill this package took over from a mirrored family.
+ * → the folders removed, as `family/name`.
+ *
+ * >>> WHY: the copy only adds and overwrites. After an upgrade the installed copy would keep
+ * `programming/nextjs` next to the new `stacks/nextjs`; the catalogue would list the skill twice
+ * and Claude could read the stale one first.
+ *
+ * >>> RESTRICTION: this is the one place setup deletes inside the installed copy, so it is narrow.
+ * Only `<dest>/<from>/<name>`, both parts from the manifest (which holds them to the naming rule).
+ * Only once the replacement is installed (`transferTaken`), so a transfer that is listed before its
+ * guide is written removes nothing. And never through a link: if `<dest>`, the family folder or the
+ * old copy is a link, that is the owner's arrangement and it is left alone.
+ */
+function removeTransferred(dest, manifest) {
+  const removed = [];
+  if (kindOf(dest) !== "dir") return removed;
+  for (const t of manifest.transferred) {
+    if (!transferTaken(dest, manifest, t.from, t.name)) continue;
+    const family = path.join(dest, t.from);   // a mirrored family's folder is named after the family
+    const old = path.join(family, t.name);
+    if (kindOf(family) !== "dir" || kindOf(old) !== "dir") continue;
+    rmSync(old, { recursive: true, force: true });
+    removed.push(`${t.from}/${t.name}`);
+  }
+  return removed;
+}
+
+/**
+ * Copy this package to the skills folder. → `{ dest, copied, inPlace, removed }`
+ * @param {{ root?: string, manifest?: object }} [opts] `root`: the package tree to copy (tests hand
+ *   in a made-up one). `manifest`: that tree's own, unless handed in.
+ */
+export function installSkill(env, { root = PACKAGE_ROOT, manifest } = {}) {
   const dest = installedSkillDir(env);
   const real = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
-  if (real(dest) === real(PACKAGE_ROOT)) return { dest, copied: 0, inPlace: true };   // already running from there (a git clone into skills/)
-  return { dest, copied: copyTree(PACKAGE_ROOT, dest), inPlace: false };
+  if (real(dest) === real(root)) return { dest, copied: 0, inPlace: true, removed: [] };   // already running from there (a git clone into skills/)
+  const copied = copyTree(root, dest);
+  let removed = [];
+  // a manifest that cannot be read must not undo an install that has just succeeded: nothing is removed
+  try { removed = removeTransferred(dest, manifest ?? loadManifest(root)); } catch (e) { if (!(e instanceof Fail)) throw e; }
+  return { dest, copied, inPlace: false, removed };
 }
 
 const BUNDLED_MARK = ".phd-bundled";

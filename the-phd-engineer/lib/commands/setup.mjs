@@ -49,6 +49,7 @@ export async function setup(argv, { env, cwd }) {
     const s = installSkill(env);
     cli = path.join(s.dest, "bin", "cli.mjs");
     say(`  ${ok("✓")} skill: ${s.inPlace ? `already running from ${s.dest}` : `${s.copied} file${s.copied === 1 ? "" : "s"} copied to ${s.dest}`}`);
+    if (s.removed.length) say(dim(`  removed the old copy of ${s.removed.join(", ")}: this package now holds its own guide for it`));
   }
   // 1b. the bundled design skills (UI/UX Pro Max), each as a skill of its own
   if (!args.noSkill && !args.noDesign) {

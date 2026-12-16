@@ -1,12 +1,12 @@
 /** `phd setup`: settings.json merge + `--remove` round trip, the skill copy, and MCP registration without the token in argv. */
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
-import { manualMcpSteps } from "../lib/install.mjs";
+import { installSkill, manualMcpSteps } from "../lib/install.mjs";
 import { HOOK_EVENTS, hookCommand, hooksStatus, MARK, mergeHooks, removeHooks } from "../lib/settings.mjs";
-import { cleanup, runCli, sandbox } from "./helpers/fixtures.mjs";
+import { cleanup, runCli, sandbox, tempDir, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 
 let fake, box;
@@ -152,4 +152,96 @@ test("setup --refresh-families on a machine with no skills folder says the shipp
   assert.match(r.stdout, /companion skill families: this machine has no ~\/\.claude\/skills folder, so the copies shipped in the package stay/);
   assert.ok(!/companion skill families refreshed/.test(r.stdout));
   assert.ok(!existsSync(path.join(box.claudeDir, "skills")), "--no-skill: nothing was installed either");
+});
+
+// ---------------------------------------------------------------- a skill this package took over
+
+/** A made-up package: `programming/nextjs` is the old mirrored copy, `stacks/nextjs` its replacement. */
+function takeoverPackage(files) {
+  const root = tempDir("phd-pkg-");
+  writeTree(root, { "SKILL.md": "# the skill\n", "programming/react/SKILL.md": "# react\n", ...files });
+  return root;
+}
+const TAKEOVER = {
+  version: 1,
+  ownedFamilies: [{ id: "stacks", dir: "stacks", router: "references/stack-skills.md", source: "repo" }],
+  authoredInMirrored: [],
+  transferred: [{ name: "nextjs", from: "programming", to: "stacks", on: "2026-12-16", why: "Written in this repository now." }],
+  installTopLevel: [],
+  installOnRequest: [],
+};
+const installed = (b, ...parts) => path.join(b.claudeDir, "skills", "the-phd-engineer", ...parts);
+
+test("an upgrade removes the old copy of a skill the package took over, and nothing else", () => {
+  const b = sandbox();
+  // the machine has the previous version installed: the mirrored copy, and a file of the owner's beside it
+  writeTree(installed(b), { "programming/nextjs/SKILL.md": "# the old mirrored copy\n", "programming/nextjs/references/a.md": "old", "programming/react/notes.md": "the owner's own file", "my-notes.md": "mine" });
+  const root = takeoverPackage({ "stacks/nextjs/SKILL.md": "# written here\n", "stacks/nextjs/.authored": "" });
+  const r = installSkill(b.env, { root, manifest: TAKEOVER });
+  assert.deepEqual(r.removed, ["programming/nextjs"]);
+  assert.ok(!existsSync(installed(b, "programming", "nextjs")));
+  assert.equal(readFileSync(installed(b, "stacks", "nextjs", "SKILL.md"), "utf8"), "# written here\n");
+  assert.equal(readFileSync(installed(b, "programming", "react", "notes.md"), "utf8"), "the owner's own file");
+  assert.equal(readFileSync(installed(b, "my-notes.md"), "utf8"), "mine");
+  assert.deepEqual(installSkill(b.env, { root, manifest: TAKEOVER }).removed, [], "a second run has nothing left to remove");
+});
+
+test("a transfer that is only listed removes nothing: the old copy stays until its replacement is installed", () => {
+  const b = sandbox();
+  writeTree(installed(b), { "programming/nextjs/SKILL.md": "# the old mirrored copy\n" });
+  // the package still ships the mirrored copy and has no stacks/nextjs yet
+  const root = takeoverPackage({ "programming/nextjs/SKILL.md": "# the mirrored copy, refreshed\n", "stacks/registry.json": "{}" });
+  const r = installSkill(b.env, { root, manifest: TAKEOVER });
+  assert.deepEqual(r.removed, []);
+  assert.equal(readFileSync(installed(b, "programming", "nextjs", "SKILL.md"), "utf8"), "# the mirrored copy, refreshed\n");
+  // a folder named like the replacement, with no SKILL.md in it, is not a replacement
+  const half = takeoverPackage({ "stacks/nextjs/notes.md": "half written" });
+  assert.deepEqual(installSkill(b.env, { root: half, manifest: TAKEOVER }).removed, []);
+  assert.ok(existsSync(installed(b, "programming", "nextjs", "SKILL.md")));
+});
+
+test("the removal never goes through a link, and a manifest that cannot be read removes nothing", () => {
+  const root = takeoverPackage({ "stacks/nextjs/SKILL.md": "# written here\n" });
+
+  // the old copy is a link to a folder of the owner's
+  const a = sandbox();
+  const precious = writeTree(tempDir("phd-own-"), { "SKILL.md": "# the owner's own nextjs\n" });
+  mkdirSync(installed(a, "programming"), { recursive: true });
+  symlinkSync(precious, installed(a, "programming", "nextjs"));
+  assert.deepEqual(installSkill(a.env, { root, manifest: TAKEOVER }).removed, []);
+  assert.equal(readFileSync(path.join(precious, "SKILL.md"), "utf8"), "# the owner's own nextjs\n");
+  assert.ok(lstatSync(installed(a, "programming", "nextjs")).isSymbolicLink(), "the link itself is left as it is");
+
+  // the family folder is a link
+  const c = sandbox();
+  const elsewhere = writeTree(tempDir("phd-own-"), { "nextjs/SKILL.md": "# kept elsewhere\n" });
+  mkdirSync(installed(c), { recursive: true });
+  symlinkSync(elsewhere, installed(c, "programming"));
+  const noReact = takeoverPackage({ "stacks/nextjs/SKILL.md": "# written here\n" });
+  rmSync(path.join(noReact, "programming"), { recursive: true });   // so the copy itself writes nothing through the link
+  assert.deepEqual(installSkill(c.env, { root: noReact, manifest: TAKEOVER }).removed, []);
+  assert.equal(readFileSync(path.join(elsewhere, "nextjs", "SKILL.md"), "utf8"), "# kept elsewhere\n");
+
+  // the installed folder itself is a link (say, to the owner's own checkout)
+  const f = sandbox();
+  const checkout = writeTree(tempDir("phd-own-"), { "programming/nextjs/SKILL.md": "# in the owner's checkout\n" });
+  mkdirSync(path.join(f.claudeDir, "skills"), { recursive: true });
+  symlinkSync(checkout, installed(f));
+  assert.deepEqual(installSkill(f.env, { root, manifest: TAKEOVER }).removed, []);
+  assert.equal(readFileSync(path.join(checkout, "programming", "nextjs", "SKILL.md"), "utf8"), "# in the owner's checkout\n");
+
+  // no manifest in the package: the copy succeeds, nothing is removed, nothing is thrown
+  const d = sandbox();
+  writeTree(installed(d), { "programming/nextjs/SKILL.md": "# the old mirrored copy\n" });
+  const r = installSkill(d.env, { root });
+  assert.equal(r.inPlace, false);
+  assert.ok(r.copied > 0);
+  assert.deepEqual(r.removed, []);
+  assert.ok(existsSync(installed(d, "programming", "nextjs", "SKILL.md")));
+
+  // the manifest names the transfer itself, read from the package: same result as a handed-in one
+  const e = sandbox();
+  writeTree(installed(e), { "programming/nextjs/SKILL.md": "# the old mirrored copy\n" });
+  const withManifest = takeoverPackage({ "stacks/nextjs/SKILL.md": "# written here\n", "skills.manifest.json": JSON.stringify(TAKEOVER) });
+  assert.deepEqual(installSkill(e.env, { root: withManifest }).removed, ["programming/nextjs"]);
 });
