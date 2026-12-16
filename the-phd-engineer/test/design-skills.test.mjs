@@ -3,9 +3,10 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { BUNDLED_SKILLS, installBundledSkills } from "../lib/install.mjs";
+import { installBundledSkills } from "../lib/install.mjs";
+import { loadManifest, topLevelNames } from "../lib/skillsManifest.mjs";
 import { SKILLS, vendor } from "../scripts/vendor-design-skills.mjs";
-import { cleanup, runCli, sandbox, tempDir } from "./helpers/fixtures.mjs";
+import { cleanup, PACKAGE_ROOT, runCli, sandbox, tempDir } from "./helpers/fixtures.mjs";
 
 after(() => cleanup());
 
@@ -31,7 +32,11 @@ function fakeUpstream() {
   return root;
 }
 
-test("SKILLS in the vendoring script and BUNDLED_SKILLS in setup name the same seven skills", () => {
+/** The design skills setup installs as skills of their own: the manifest's list (lib/skillsManifest.mjs). */
+const BUNDLED_SKILLS = topLevelNames(loadManifest(PACKAGE_ROOT), ["design"]);
+
+test("SKILLS in the vendoring script and the manifest's design entries name the same seven skills", () => {
+  assert.equal(BUNDLED_SKILLS.length, 7);
   assert.deepEqual([...SKILLS].sort(), [...BUNDLED_SKILLS].sort());
 });
 

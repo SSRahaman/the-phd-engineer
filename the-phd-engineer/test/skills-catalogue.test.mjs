@@ -59,7 +59,7 @@ const CREDENTIALS = [
 /** Model identifiers (design §6.4 #31; the house rule extends it to every authored file): model choice is routed to /claude-api. */
 const MODEL_IDS = [/claude-(?:opus|sonnet|haiku|instant)-[0-9]/i, /\bclaude-[0-9]/i];
 
-/** Names moved from a mirrored family into an owned one (skills.manifest.json `transferred`; design §3.4 until K0 writes it). */
+/** Names moved from a mirrored family into an owned one (skills.manifest.json `transferred`; the fallback is for a fixture root with no manifest). */
 function transferredNames(root) {
   try {
     const m = JSON.parse(readFileSync(path.join(root, "skills.manifest.json"), "utf8"));

@@ -31,6 +31,9 @@
     "programming/",
     "databases/",
     "design/",
+    "stacks/",
+    "frappe/",
+    "skills.manifest.json",
     "the-phd-engineer-project-dashboard endpoints.md"
   ],
   "keywords": ["claude", "skill", "mcp", "project-dashboard", "architecture", "code-review", "clean-code", "pragmatic-programmer", "claude-code", "hooks", "rust", "cli"],

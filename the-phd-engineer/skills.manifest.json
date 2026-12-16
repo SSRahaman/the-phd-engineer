@@ -1,0 +1,23 @@
+{
+  "$comment": "Which skill folders this package OWNS. scripts/sync-skills.mjs never deletes or overwrites them; phd setup installs the installTopLevel ones as skills of their own. Mirrored families (devops, programming, databases) are listed in FAMILIES in scripts/sync-skills.mjs. Read by lib/skillsManifest.mjs; checked against the folders by test/skills-manifest.test.mjs.",
+  "version": 1,
+  "ownedFamilies": [
+    { "id": "design", "dir": "design", "router": "references/design-skills.md", "source": "vendor", "by": "scripts/vendor-design-skills.mjs" },
+    { "id": "stacks", "dir": "stacks", "router": "references/stack-skills.md", "source": "repo", "title": "Stack expertise: languages, frameworks and platforms" },
+    { "id": "frappe", "dir": "frappe", "router": "references/frappe-skills.md", "source": "repo", "title": "Frappe / ERPNext expertise" }
+  ],
+  "authoredInMirrored": [],
+  "transferred": [
+    { "name": "nextjs", "from": "programming", "to": "stacks", "on": "2026-12-16", "why": "The Next.js guide is written and versioned in this repository with the other stack guides. Until stacks/nextjs exists, the mirrored copy in programming/ keeps being synced." }
+  ],
+  "installTopLevel": [
+    { "family": "design", "name": "ui-ux-pro-max" },
+    { "family": "design", "name": "design-system" },
+    { "family": "design", "name": "ui-styling" },
+    { "family": "design", "name": "design" },
+    { "family": "design", "name": "brand" },
+    { "family": "design", "name": "banner-design" },
+    { "family": "design", "name": "slides" }
+  ],
+  "installOnRequest": ["stacks", "frappe"]
+}

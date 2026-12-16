@@ -16,6 +16,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSy
 import path from "node:path";
 import { readJsonFile } from "./config.mjs";
 import { claudeJsonFile, installedSkillDir, PACKAGE_ROOT } from "./paths.mjs";
+import { loadManifest, topLevelEntries } from "./skillsManifest.mjs";
 
 /* Not part of the installed skill: version control, dependencies, the test-suite, editor droppings. */
 const SKIP = new Set([".git", "node_modules", "test", ".DS_Store", ".next", "coverage"]);
@@ -44,13 +45,17 @@ export function installSkill(env) {
   return { dest, copied: copyTree(PACKAGE_ROOT, dest), inPlace: false };
 }
 
-/** The design skills under `design/` that setup also installs as skills of their own. */
-export const BUNDLED_SKILLS = ["ui-ux-pro-max", "design-system", "ui-styling", "design", "brand", "banner-design", "slides"];
 const BUNDLED_MARK = ".phd-bundled";
 
 /**
- * Install each bundled design skill as `~/.claude/skills/<name>`. → `[{ name, action }]`,
+ * Install each bundled skill as `~/.claude/skills/<name>`. → `[{ name, action }]`,
  * action ∈ installed | refreshed | kept-yours | missing.
+ *
+ * Which skills: the `installTopLevel` entries of `skills.manifest.json` for the families asked for
+ * (the design skills, unless told otherwise). The list lives in the manifest so that this file, the
+ * sync script and the tests cannot disagree about which folders are the package's own.
+ * @param {{ root?: string, families?: string[], manifest?: object }} [opts] `root`: the package
+ *   tree to copy from. `manifest`: this package's own, unless a test hands one in.
  *
  * >>> WHY top-level copies: Claude Code discovers a skill only at `skills/<name>/SKILL.md`. Inside
  * `skills/the-phd-engineer/design/` the router can point at them, but Claude cannot invoke them
@@ -62,11 +67,11 @@ const BUNDLED_MARK = ".phd-bundled";
  * the marker is ours, and a refresh replaces it whole so a file removed upstream goes too. A
  * symbolic link in place of the folder is the user's arrangement and is left alone as well.
  */
-export function installBundledSkills(env, { root = PACKAGE_ROOT } = {}) {
+export function installBundledSkills(env, { root = PACKAGE_ROOT, families = ["design"], manifest = loadManifest(PACKAGE_ROOT) } = {}) {
   const skills = path.dirname(installedSkillDir(env));
   const out = [];
-  for (const name of BUNDLED_SKILLS) {
-    const from = path.join(root, "design", name);
+  for (const { dir, name } of topLevelEntries(manifest, families)) {
+    const from = path.join(root, dir, name);
     if (!existsSync(path.join(from, "SKILL.md"))) { out.push({ name, action: "missing" }); continue; }
     const dest = path.join(skills, name);
     let st = null;
@@ -79,7 +84,7 @@ export function installBundledSkills(env, { root = PACKAGE_ROOT } = {}) {
       rmSync(dest, { recursive: true, force: true });
     }
     copyTree(from, dest);
-    writeFileSync(path.join(dest, BUNDLED_MARK), "Installed by `phd setup` from the-phd-engineer/design/. Delete this file to keep your own changes here: setup then leaves the folder alone.\n");
+    writeFileSync(path.join(dest, BUNDLED_MARK), `Installed by \`phd setup\` from the-phd-engineer/${dir}/. Delete this file to keep your own changes here: setup then leaves the folder alone.\n`);
     out.push({ name, action: st ? "refreshed" : "installed" });
   }
   return out;
