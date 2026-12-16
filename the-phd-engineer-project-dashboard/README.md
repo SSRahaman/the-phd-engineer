@@ -96,6 +96,7 @@ npm run indexes     # regenerate deploy/firestore.indexes.json after changing a 
 | [docs/cloud-contract.md](docs/cloud-contract.md) | the contract between server, agent and UI: routes, tokens, sync |
 | [docs/ui-spec.md](docs/ui-spec.md) | the design system: tokens, components, page patterns, what is banned |
 | [docs/designs/skills-library.md](docs/designs/skills-library.md) | the skills library: storage, review before publishing, Claude's tools, `phd skills` |
+| [docs/designs/search.md](docs/designs/search.md) | search across everything: what is searched, the ranking, `GET /api/search`, `phd_search`, the Ctrl K palette |
 | [deploy/README.md](deploy/README.md) | deploying, updating, removing, backups |
 | [ROADMAP.md](ROADMAP.md) | what is built, what was removed, what is not done |
 

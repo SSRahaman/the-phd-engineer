@@ -130,6 +130,7 @@ that you commit, so your other computers pick up the same link.
 | You want to… | Do this |
 |---|---|
 | Start work on a project | Open Claude Code in the linked folder. The SOP is already in front of Claude. |
+| Find anything | Press **Ctrl K** (**Cmd K** on a Mac) on any page, or **Search** in the sidebar. Type a few words; open the result with Enter. Claude has the same search. |
 | Give Claude a job | Add a card on the board, or ask Claude to add one. Claude tags it *bug* or *task*. |
 | Check what Claude did | Open the card. Its history and the project log say what changed and why. |
 | Correct Claude | Leave feedback on the card. Claude reads card feedback before anything else. |

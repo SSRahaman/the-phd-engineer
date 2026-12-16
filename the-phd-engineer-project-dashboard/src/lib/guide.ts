@@ -198,6 +198,19 @@ Filter by project, by kind, or to the ones **not used anywhere**; each row shows
 - **Automatic clean-up:** once a night, pasted files that nothing shows any more and that are older than the retention period are removed. Set the period (or turn it off) under **Settings → Files**. Assets and Drive files go to the **Bin** first, which empties on its own schedule.`,
   },
   {
+    id: "search",
+    title: "Search: find anything from any page",
+    body: `Press **Ctrl K** (**Cmd K** on a Mac) on any page, or **Search** on top of the sidebar (the magnifier in the top bar on a phone). One box searches the whole workspace: projects, boards, cards, notes, documents, memory, roadmap items, SOP steps, cheat sheets, abbreviations, Drive file names, sessions, devices and skills.
+
+- **Type a few words.** Every word has to be found, so more words narrow the list. A title match comes before a match in the text, and a ref such as \`#task34\` goes straight to that card. Capitals and accents do not matter; spelling does.
+- **Move with Up and Down, open with Enter.** Ctrl or Cmd with Enter opens in a new tab. Esc closes.
+- **With nothing typed** the box shows what you opened lately and every page of the app, so it is also the quickest way to move around. The list of what you opened is kept in this browser only and is cleared when you sign out.
+- **What it does not look in:** the Bin, the text inside a session's transcript, the contents of files, and the log. A session is found by its name, the first thing asked in it, its folder, branch and device; a file by its name.
+- **When part of the workspace could not be read,** the box says which part was left out, so an empty answer is never mistaken for "it does not exist".
+
+Claude has the same search as the tool \`phd_search\`, and uses it before asking you where something is.`,
+  },
+  {
     id: "skills",
     title: "Skills: kept in the cloud, updated in one click",
     body: `A **skill** is a folder with a \`SKILL.md\` and any other files Claude needs for one kind of work: references, scripts, data. **Skills** keeps the workspace's skills in the bucket, so every computer and every Claude has the same ones, and a skill may be large (2 GB by default).

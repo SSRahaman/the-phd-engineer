@@ -288,7 +288,7 @@ What was decided while building it:
 | Q2 | The store read (`listForSearch`), `sources.ts`, the held text (`corpus.ts`), `answer.ts`, `GET /api/search`; `test/searchSources.test.ts`, `test/searchApi.test.ts` (bin, caps, deadline, refusals) | built |
 | Q3 | `phd_search`, `forModel.ts`, its line in the instructions and the guide; `test/searchMcp.test.ts` | built |
 | Q4 | The palette (`shell/paletteModel.ts`, `shell/CommandPalette.tsx`), the Search buttons in the shell, `docs/ui-spec.md` §4c; `test/paletteModel.test.ts` | built |
-| Q5 | Guides and the roadmap line | |
+| Q5 | The in-app guide (`src/lib/guide.ts`, section "search"), `GUIDE.md`, the README's reading list, the roadmap (Built, Not verified) | built |
 
 ## 10. Not verified
 
@@ -298,4 +298,4 @@ nobody has looked at the palette in a browser: this machine has neither. For the
 means its rules are tested (`test/paletteModel.test.ts`) and it compiles, lints and builds, but
 its look, its focus handling, the Tab trap, the browser's own Ctrl K being held back, and how a
 screen reader speaks it have not been seen or heard by anyone. Both are listed under "Not
-verified" in the roadmap when the groups that need them land.
+verified" in the roadmap.

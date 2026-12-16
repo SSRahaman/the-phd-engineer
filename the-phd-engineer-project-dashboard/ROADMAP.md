@@ -73,6 +73,20 @@ end to end; anything only written is listed under **Not verified**.
 - Every skill the agent package ships fits Claude's limits (a description of at most 1,024
   characters, no angle brackets); the agent's skill sync fits each one as it mirrors it.
 
+**Search**
+- One search over the whole workspace: projects, boards, cards, notes, documents, memory,
+  roadmap items, SOP steps, cheat sheets, abbreviations, Drive file names, sessions, devices and
+  published skills (`GET /api/search`, design in `docs/designs/search.md`). Every word must be
+  found; a title outranks a body; an exact ref wins; ties go to the newest. The Bin is never
+  searched, and neither are transcripts, file contents or the log.
+- The command palette: Ctrl K (Cmd K on a Mac) on any page, or the Search button in the sidebar
+  and the phone's top bar. Hits grouped by kind with the match marked, every page of the app
+  under "Go to", what you opened lately, all by keyboard.
+- `phd_search` for Claude: the same answer as text, each hit with its ref or id, a link, and the
+  tool that reads it.
+- An answer that is not whole says so: which kinds could not be read, and which were only
+  searched in part.
+
 **Files**
 - One Files list over pasted images, images pasted into Claude Code, assets and Drive files —
   per project, with where each is used, single and bulk delete.
@@ -114,6 +128,11 @@ end to end; anything only written is listed under **Not verified**.
   built: they were type-checked, built and fetched as HTML, and their rules are tested.
 - A DNS-rebinding attack from a real browser on a dashboard run without sign-in. The requests
   such a page sends were replayed over HTTP and refused.
+- Search against real Firestore: how long the first search after a start takes, and its ordered
+  reads. The tests use the in-memory store, which is held to the same behaviour.
+- The command palette in a browser: how it looks, where focus goes, that Tab stays inside it,
+  that the browser's own Ctrl K is held back, and how a screen reader speaks it. Its rules are
+  tested without a browser (`test/paletteModel.test.ts`) and it was built and fetched as HTML.
 
 ## In progress (designed and checked, not built yet)
 
@@ -138,6 +157,5 @@ under **Built**.
 
 - A project token that can only see one project (tokens are workspace-wide, with a scope).
 - Publishing the agent to npm — it installs from a clone.
-- Search across everything (each list has its own search).
 - Adding a `.zip` over 32 MB in the browser. Drop the unzipped folder, or use `phd skills push`.
 - MCP: the stateless revision `2026-07-28`, and the sign-in additions of `2025-11-25`.
