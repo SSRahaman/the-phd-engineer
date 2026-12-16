@@ -46,6 +46,24 @@ function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v
  */
 export const printable = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu, "");
 
+/**
+ * JSON for a terminal or a pipe: the same value as `JSON.stringify(value, null, 2)`, with every
+ * character `printable()` would strip written as a JSON escape instead.
+ *
+ * >>> WHY: `JSON.stringify` escapes the ASCII control characters and nothing else. A dependency
+ * name from a cloned repository can hold a bidi override or a zero-width character, and `--json`
+ * output is read in a terminal as often as it is piped. Escaped, the text shows what is really
+ * there, and a program that parses it gets exactly the same string back.
+ */
+export function terminalJson(value) {
+  let out = "";
+  for (const ch of JSON.stringify(value, null, 2)) {
+    if (ch === "\n" || printable(ch) === ch) { out += ch; continue; }
+    for (let i = 0; i < ch.length; i++) out += String.fromCharCode(92) + "u" + ch.charCodeAt(i).toString(16).padStart(4, "0");
+  }
+  return out;
+}
+
 export const say = (...a) => { process.stdout.write(a.join(" ") + "\n"); };
 export const err = (...a) => { process.stderr.write(a.map(redact).join(" ") + "\n"); };
 

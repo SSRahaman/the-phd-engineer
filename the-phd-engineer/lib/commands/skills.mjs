@@ -9,6 +9,7 @@
  *   phd skills auto [on | off]                the update a Claude Code session start runs by itself
  *   phd skills push <folder>                  [--name n] [--note "…"] [--check]  send a skill folder to the library
  *   phd skills fetch <name> [<path>…]         [--project] [--force]  a large file a lite install left in the cloud
+ *   phd skills which [--json]                 the stack this folder is built on, and the guides to read (no dashboard needed)
  *
  * Thin: flags in, lib/skillsLibrary.mjs does the work, words out. Every name, label and
  * description printed here came from the dashboard and goes through `printable()`.
@@ -20,9 +21,12 @@
 import { parseArgs } from "../args.mjs";
 import { loadConfig, saveConfig } from "../config.mjs";
 import { ApiError } from "../api.mjs";
-import { ago, b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
-import { lockDir } from "../paths.mjs";
-import { detectRoot, knownLinks } from "../project.mjs";
+import { existsSync, statSync } from "node:fs";
+import { ago, b, bad, bytes, dim, Fail, ok, printable, say, terminalJson, warn } from "../log.mjs";
+import { installedSkillDir, lockDir, PACKAGE_ROOT } from "../paths.mjs";
+import { detectProjectStacks, detectRoot, knownLinks } from "../project.mjs";
+import { skillPaths } from "../stacks.mjs";
+import { loadRegistry } from "../stacksRegistry.mjs";
 import { applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
 import { checkSkillName } from "../skillPaths.mjs";
 import { PushRefused, pushName, pushSkill, readFolder } from "../skillsPush.mjs";
@@ -33,7 +37,7 @@ import { signedIn, withDevice } from "./context.mjs";
 
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const SCOPE_WORD = { user: "for you", project: "in this project" };
-const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | auto [on|off] | push <folder> | fetch <name> [<path>…]";
+const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | auto [on|off] | push <folder> | fetch <name> [<path>…] | which [--json]";
 
 /** The skills folders this command works in: `{ user, project }` (project: null when this folder has none). */
 async function rootsFor(ctx, { create = null } = {}) {
@@ -341,6 +345,84 @@ async function push(argv, ctx) {
   }
 }
 
+// ---------------------------------------------------------------- which stack, which guides
+
+/**
+ * Where the PhD Engineer skill's own folders are read from: the copy `phd setup` installed when
+ * there is one (that is the copy Claude Code reads), and this package otherwise.
+ */
+function skillHome(env) {
+  const installed = installedSkillDir(env);
+  try { if (existsSync(path.join(installed, "SKILL.md")) && statSync(path.join(installed, "SKILL.md")).isFile()) return installed; } catch { /* not installed */ }
+  return PACKAGE_ROOT;
+}
+
+/**
+ * `phd skills which [--json]` — what is this folder built on, and which guides should be read
+ * before writing code in it?
+ *
+ * >>> WHY it needs no dashboard and no sign-in: it is the answer Claude needs in a folder that is
+ * not linked to anything. It reads the folder (lib/stacks.mjs, at most two levels down) and the
+ * package's own stack table, and sends nothing anywhere.
+ * >>> RULE: every string that came from the project (a dependency name, a version, a file path)
+ * is printed through `printable()`, and `--json` goes through `terminalJson()`. A cloned repository
+ * chooses those strings; it must not get to move the cursor or hide text in this terminal.
+ *
+ * → the result it printed (the tests read it).
+ */
+async function which(argv, ctx) {
+  const args = parseArgs(argv.slice(1), { boolean: ["json"] });
+  if (args._.length) throw new Fail("phd skills which reads the folder you are in; it takes no name.", { fix: "phd skills which [--json]" });
+  const root = await detectRoot(ctx.cwd);
+  const found = await detectProjectStacks(root);
+  const registry = loadRegistry();
+  const home = skillHome(ctx.env);
+  const paths = skillPaths(found.skills, home, { env: ctx.env, registry });
+  const guides = found.skills.map((name) => {
+    const family = Object.hasOwn(registry.skills, name) ? registry.skills[name].family : null;
+    return { name, family, builtin: family === "builtin", path: paths.get(name) ?? null };
+  });
+  const result = {
+    root,
+    framework: found.framework,
+    stacks: found.stacks,
+    skills: guides,
+    unsupported: found.unsupported,
+    cautions: found.cautions,
+    skillFolder: home,
+    scanned: found.scanned,
+  };
+  if (args.json) { say(terminalJson(result)); return result; }
+
+  say(`\n  ${b(printable(root))}`);
+  if (!found.stacks.length) {
+    say(`  ${dim(`No stack recognised here (${plural(found.scanned.read, "file")} read). Nothing was sent anywhere.`)}\n`);
+    return result;
+  }
+  const row = registry.stacks.find((x) => x.id === found.framework);
+  say(`  Built on:  ${b(row ? row.label : found.framework)} ${dim(`(${found.framework})`)}`);
+  say(`  Detected:  ${found.stacks.map((s) => `${printable(s.label)}${s.evidence.length ? dim(` (${printable(s.evidence[0])})`) : ""}`).join(" · ")}`);
+
+  const ready = guides.filter((g) => g.path !== null || g.builtin);
+  const missing = guides.filter((g) => g.path === null && !g.builtin);
+  const width = Math.max(0, ...guides.map((g) => g.name.length)) + 2;
+  if (ready.length) {
+    say(`\n  ${b("Read before writing code here:")}`);
+    for (const g of ready) say(`    ${g.name.padEnd(width)}${g.builtin ? dim(`built into Claude Code: /${g.name}`) : printable(g.path)}`);
+  }
+  if (missing.length) {
+    say(`\n  ${warn("No guide file yet")} ${dim("(named for this stack and not written, or not in this copy: check versions against the official docs yourself)")}`);
+    say(`    ${missing.map((g) => g.name).join(", ")}`);
+  }
+  if (found.unsupported.length) {
+    say(`\n  ${b("No guide of its own:")}`);
+    for (const u of found.unsupported) say(`    ${printable(u.label)}${u.nearest.length ? dim(`  nearest: ${u.nearest.join(", ")}`) : ""}`);
+  }
+  for (const c of found.cautions) say(`\n  ${warn("Caution:")} ${printable(c)}`);
+  say("");
+  return result;
+}
+
 export async function skills(argv, ctx) {
   const sub = argv[0] ?? "list";
   switch (sub) {
@@ -352,6 +434,7 @@ export async function skills(argv, ctx) {
     case "auto": return auto(argv, ctx);
     case "push": case "publish": return push(argv, ctx);
     case "fetch": case "get": return fetchCmd(argv, ctx);
+    case "which": return which(argv, ctx);
     default: throw new Fail(`unknown: phd skills ${printable(sub).slice(0, 40)}`, { fix: USAGE });
   }
 }

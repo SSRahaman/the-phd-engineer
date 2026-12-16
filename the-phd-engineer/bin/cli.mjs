@@ -87,6 +87,7 @@ async function main() {
     phd skills push <folder> [--name n] [--note "…"] [--check]
                                       send a skill folder to the library, any size (--check: only show what would go)
     phd skills fetch <name> [<path>…] bring a large file a lite install left in the cloud (no path: list them)
+    phd skills which [--json]         the stack this folder is built on and the guides to read first (needs no dashboard)
 
   ${b("Run by Claude Code")}
     phd hook <Event>                  SessionStart · UserPromptSubmit · PreCompact · Stop · SessionEnd

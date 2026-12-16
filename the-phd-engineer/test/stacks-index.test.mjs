@@ -191,8 +191,11 @@ test("detectFramework: the most specific stack wins, and a stack new to the regi
 test("project.mjs keeps no list of its own: detectFramework is one call into lib/stacks.mjs", () => {
   const source = readFileSync(path.join(PACKAGE_ROOT, "lib", "project.mjs"), "utf8");
   const fn = /export async function detectFramework[\s\S]*?\n}\n/.exec(source)?.[0] ?? "";
-  assert.match(fn, /frameworkOf\(await detectStacks\(root, \{ special: \{ frappe: isBenchOrApp \} \}\)\)/);
-  assert.deepEqual([...fn.matchAll(/return "([a-z-]+)"/g)], [], "no framework id is spelled in project.mjs");
+  assert.match(fn, /return frameworkOf\(await detectProjectStacks\(root\)\);/);
+  // ... and the one call both `phd link --create` and `phd skills which` go through
+  const all = /export async function detectProjectStacks[\s\S]*?\n}\n/.exec(source)?.[0] ?? "";
+  assert.match(all, /return detectStacks\(root, \{ special: \{ frappe: isBenchOrApp \} \}\);/);
+  assert.deepEqual([...(fn + all).matchAll(/return "([a-z-]+)"/g)], [], "no framework id is spelled in project.mjs");
 });
 
 /* ---------- the index's tech and library lists ---------- */

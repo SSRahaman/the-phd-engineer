@@ -106,7 +106,16 @@ export async function detectRoot(cwd) {
  * anything inside it), and a row added to the registry is recognised here with no code change.
  */
 export async function detectFramework(root) {
-  return frameworkOf(await detectStacks(root, { special: { frappe: isBenchOrApp } }));
+  return frameworkOf(await detectProjectStacks(root));
+}
+
+/**
+ * Everything lib/stacks.mjs can say about a folder: its stacks, the skills to read, the cautions.
+ * One place hands it the Frappe check, so `phd link --create` and `phd skills which` can never
+ * disagree about what a folder is.
+ */
+export async function detectProjectStacks(root) {
+  return detectStacks(root, { special: { frappe: isBenchOrApp } });
 }
 
 /**

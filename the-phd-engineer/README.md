@@ -106,7 +106,19 @@ phd skills auto off             # this machine updates nothing by itself (on aga
 phd skills push ./my-skill      # send a skill folder to the library, any size (--check: only show what would go)
 phd skills fetch <name>         # a lite install: which large files are still in the cloud
 phd skills fetch <name> data/table.bin   # bring one of them here — it then stays across updates
+phd skills which                # what this folder is built on, and the guides to read first (--json for a program)
 ```
+
+- **`phd skills which` needs no dashboard.** It reads the folder you are in (the whole repository
+  when you stand in a sub-folder, two levels down) against the stack table shipped with the
+  package, and sends nothing anywhere. It prints the stack the folder is built on, every guide
+  to read with its full path on this machine, the guides that are named for the stack and not
+  written yet, the stacks that have no guide of their own with the nearest ones, and a caution
+  when a declared version is below a floor in the table. Paths come from the copy `phd setup`
+  installed when there is one, because that is the copy Claude Code reads. Every string the
+  project chose (a folder name, a dependency, a version) is stripped of terminal control and
+  hidden characters before it is printed; in `--json` they are written as JSON escapes, so a
+  program still gets the exact text.
 
 - **Installed skills keep themselves current.** When a Claude Code session starts in a linked
   folder, the SessionStart hook tells the dashboard what this machine holds — beside the brief,
