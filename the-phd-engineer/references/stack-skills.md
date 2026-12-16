@@ -1,6 +1,6 @@
 # Stack expertise: languages, frameworks and platforms — skills written in this package
 
-3 skills live in [`stacks/`](../stacks/).
+4 skills live in [`stacks/`](../stacks/).
 
 This package is the source of truth for these skills. If a same-name copy exists in
 `~/.claude/skills`, compare the `checked:` dates in both `references/versions.md` files and say
@@ -46,7 +46,7 @@ _not written yet_ has no folder in this package: use the nearest ones instead, a
 | Ruby (`ruby`) | `ruby-rails` _(not written yet)_ | — |
 | Python (`python`) | `python` _(not written yet)_ | — |
 | JavaScript (`javascript`) | `javascript` _(not written yet)_, `programming/nodejs` | — |
-| HTML / CSS / JS (`vanilla`) | `html` _(not written yet)_, `stacks/css`, `javascript` _(not written yet)_, `design/ui-ux-pro-max` | — |
+| HTML / CSS / JS (`vanilla`) | `stacks/html`, `stacks/css`, `javascript` _(not written yet)_, `design/ui-ux-pro-max` | — |
 | Other (`other`) | — | — |
 | TypeScript (`typescript`) | `programming/typescript` | — |
 | Tailwind CSS (`tailwind`) | `stacks/tailwindcss`, `stacks/css`, `design/ui-ux-pro-max` | — |
@@ -100,6 +100,20 @@ _Topics — open only what you need:_
   - `stacks/css/references/selectors-nesting-and-scope.md` — **CSS — selectors, specificity, nesting and `@scope`**: This page explains how selector weight is counted, how :is(), :where(), :not() and :has() behave, how native nesting works and where it differs from…
   - `stacks/css/references/typography-and-fluid-sizing.md` — **CSS — typography and fluid sizing**: This page explains which units to size text in, how to make a size fluid with clamp() without breaking zoom, how text-wrap improves headings and…
   - `stacks/css/references/versions.md` — **CSS — current tool versions, the Baseline timeline, and how to check again**: This page lists the tool versions read from the official registry on the check date, which CSS features reached every major browser in each year since…
+
+#### `html`
+
+Covers HTML as it is written today: semantic elements and landmarks, heading order, forms that work (label, autocomplete, inputmode, constraint validation, error messages), native interactive elements (button versus link, dialog, the…
+
+_Topics — open only what you need:_
+  - `stacks/html/references/accessibility-wcag-22.md` — **HTML — accessibility to WCAG 2.2 AA**: This page explains what WCAG 2.2 asks of markup, what it added in 2023, how names and roles work, when ARIA is the right tool, and where WCAG 3…
+  - `stacks/html/references/forms-and-validation.md` — **HTML — forms, input types and validation**: This page explains how to label and describe form controls, which type, autocomplete and inputmode to set, how the browser's own validation works, and…
+  - `stacks/html/references/head-meta-and-seo.md` — **HTML — the head, metadata, canonical URLs and script loading**: This page covers what belongs in a document's head and in what order, what search engines and link previews read from it, how to name one canonical…
+  - `stacks/html/references/images-media-and-performance.md` — **HTML — images, media and loading performance**: This page explains how to write alt text, serve the right image file to each screen, reserve space so the page does not jump, and load video and…
+  - `stacks/html/references/native-dialog-popover-details.md` — **HTML — native dialog, popover, details and inert**: This page explains the four built-in ways to show, hide and block content, which one fits which job, and what each gives you without script.
+  - `stacks/html/references/security-in-markup.md` — **HTML — security in the markup**: This page covers the part of web security that is decided in templates and markup: how untrusted text reaches a page safely, what raw-HTML switches…
+  - `stacks/html/references/semantics-and-landmarks.md` — **HTML — semantic elements, headings and landmarks**: This page explains how to choose an element, how headings and landmarks give a page its structure, and when a link, a button, a list or a table is the…
+  - `stacks/html/references/versions.md` — **HTML — the standards in force, current tool versions, and when each newer feature arrived**: This page lists the accessibility standard and tool versions read on the check date, the support status of the HTML features that arrived since 2022,…
 
 #### `tailwindcss`
 
