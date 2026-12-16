@@ -1,6 +1,6 @@
 # Designs for the work in progress
 
-Each file is a reviewed design for something in `../../ROADMAP.md`. Two are being built or are
+Each file is a reviewed design for something in `../../ROADMAP.md`. Some are built or being
 built (the State column); the rest are not built yet. A build follows the design's "Build groups"
 section, and each design's "Critic notes" or "Verifier notes" at the end override its body.
 
@@ -11,7 +11,8 @@ section, and each design's "Critic notes" or "Verifier notes" at the end overrid
 | `code-map.md`, `code-map-spike.md` | The code reference map: parsing, ranking, the six lookup tools, and the test run on this code | Not built |
 | `deploy-ci-git.md` | Deploys to Google Cloud, AWS, Utho and bare metal; CI/CD; git authentication | Not built |
 | `drive-backup.md` | The daily encrypted backup to Google Drive | Not built |
-| `local-data.md` | SQLite and PostgreSQL stores, and the S3 file store, for self-hosting | Not built |
+| `local-data.md` | SQLite and PostgreSQL stores, and the S3 file store, for self-hosting | The S3 file store and the SQLite row driver are built; the rest is not |
+| `macmini-remote.md` | The dashboard hosted on a Mac mini and watched from a phone: what public projects do, private network or public name, the machine view, the build plan | Step 1 of 6 is built |
 | `macmini.md` | The one-command Mac mini setup on your own domain, without Docker | Not built |
 | `skills-library.md` | The skills library: big skills kept in the bucket, read by Claude on demand, published by a person in one click | Built (see ROADMAP, "Skills library") |
 | `search.md` | One search across the workspace: the command palette on Ctrl K, `GET /api/search`, and Claude's `phd_search` | In progress: the matching and ranking rules are built (`src/lib/search/`) |

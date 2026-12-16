@@ -1,0 +1,92 @@
+# The dashboard on a Mac mini, watched from a phone
+
+Research and build plan, 16 December 2026. It adds to `macmini.md` and `local-data.md`; it does
+not replace them.
+
+## What the owner asked for
+
+Install the dashboard on a Mac mini and host it there, not in the cloud. From a phone, while
+travelling, see what the Mac is doing (system activity) and what Claude is doing on it. Their
+example: a local Frappe setup that Claude is working on. Keep the cloud bill as small as it can be.
+
+## What that needs
+
+| Need | Today | Gap |
+| --- | --- | --- |
+| Data on the Mac's own disk | The database is Firestore, or `memory` (nothing saved) | A local database. `local-data.md` chose SQLite through `node:sqlite` |
+| Files on the Mac's own disk | The `fs` object store | None (a setting says the disk is durable) |
+| Claude activity | Sessions, turns and tool calls arrive from `phd` hooks | None. The agent on the Mac posts to the dashboard on the same Mac |
+| System activity | Nothing | New: load, memory, disk, the busiest programs, the ports that are listening |
+| Reach from a phone | `macmini.md` designs a public name through Cloudflare Tunnel | Add a private option that puts nothing on the public internet |
+| Start by itself after a restart | `macmini-prototype/` has the launchd jobs | Move the kit into `deploy/macmini/` |
+
+## What public projects do
+
+Read on 16 December 2026: each project's README on GitHub, and the star count and licence from
+GitHub's search API. Nothing was installed or run. A licence that is AGPL, GPL or LGPL means the
+ideas were read and no code was taken.
+
+| Project | Licence | What it is | What was taken from it |
+| --- | --- | --- | --- |
+| [hoangsonww/Claude-Code-Agent-Monitor](https://github.com/hoangsonww/Claude-Code-Agent-Monitor) | MIT | A dashboard for coding-agent sessions, fed by hooks and by reading transcripts. Keeps its data in a local SQLite file. Listens on 127.0.0.1 unless told otherwise, and uses tokens when it is opened up | The same shape as this dashboard's Claude side. Confirms SQLite and loopback-first. Its README does not describe CPU, memory or process figures |
+| [henrygd/beszel](https://github.com/henrygd/beszel) | MIT | A small monitoring hub with an agent on each machine: CPU, memory, disk, network, load, temperature, alerts | The list of figures worth showing, and that a small history is enough |
+| [nicolargo/glances](https://github.com/nicolargo/glances) | LGPL-3.0 | A system monitor with a web mode. Its README says the web server listens on 127.0.0.1 by default and that its API is not protected by default | Which figures matter. A warning: a monitor's API must sit behind the app's sign-in |
+| [y49/tlive](https://github.com/y49/tlive) | MIT | Remote approvals and live monitoring of agent sessions through chat apps or a web terminal. Its README warns that its tunnel exposes full terminal access | A view that only reads is far safer to expose than a terminal. This plan adds no remote terminal |
+| [siteboon/claudecodeui](https://github.com/siteboon/claudecodeui) | AGPL-3.0-or-later | A phone-friendly web UI that finds every session in the `~/.claude` folder | The phone layout matters as much as the data |
+| [anderspitman/awesome-tunneling](https://github.com/anderspitman/awesome-tunneling) | list | A maintained list of ways to reach a machine behind a home router | The two candidates below |
+
+Found by the same searches, not read, so nothing here rests on them: netdata, exelban/stats,
+sebhildebrandt/systeminformation, louislam/uptime-kuma, ccusage,
+Claude-Code-Usage-Monitor, cloudflared, tailscale.
+
+None of the projects read puts a project dashboard, Claude activity and the machine's own
+figures in one self-hosted app. That combination is what is built here.
+
+## Reaching it from a phone
+
+| | Private network (Tailscale Serve) | Public name (Cloudflare Tunnel) |
+| --- | --- | --- |
+| Who can open the address | Only devices signed in to your own Tailscale network | Anyone on the internet; the app's sign-in is the lock |
+| On the phone | The Tailscale app, signed in once | Nothing but a browser |
+| Needs | A Tailscale account; HTTPS certificates switched on for the network | A Cloudflare account and a domain name on it |
+| Opens a port on the router | No | No |
+| Cost named by the pages read | Not read | Not read; the tunnelling list calls the tunnel free |
+
+Read on the day: Tailscale's "Serve" page says that `tailscale serve 3000` puts the local port on
+an `https://<device>.<tailnet>.ts.net` address that only the network can open, and that the
+service should listen on localhost only. Cloudflare's page on running `cloudflared` as a macOS
+service says that installing it with `sudo` makes it start at boot, before anyone logs in.
+
+**Recommendation: the private network.** It is the smallest exposure, it costs nothing in cloud
+services, and the Mac stays invisible to the rest of the internet. The public name stays an
+option for sharing with people who are not on your network.
+
+Either way the app listens on 127.0.0.1 only, sign-in is required, and the machine view shows
+program names and figures, never a program's command-line arguments (they can hold passwords).
+
+## Cloud cost
+
+On the Mac with SQLite and the `fs` store, the dashboard uses no cloud service at all. The only
+optional cloud piece is a bucket for copies of skills and Claude sessions when several computers
+share them; on one Mac the local folder does the same job.
+
+## Build plan
+
+Small pushes, each tested and read back. The state of each is in `docs/build/README.md`.
+
+1. SQLite row driver (`src/lib/store/sqlite/`). **Built.**
+2. SQLite document store on the same file.
+3. The setting: `PHD_DB_BACKEND=sqlite`, `PHD_SQLITE_FILE`, and the rule that a hosted dashboard
+   on SQLite must be given a data folder.
+4. `src/lib/host/`: the machine's figures from `node:os`, `fs.statfs` and the system's own
+   commands (`ps`, `vm_stat` on macOS, `lsof`), parsed by pure functions tested on recorded
+   output for macOS and Linux. No package.
+5. A guarded API route and a "Machine" screen laid out for a phone, beside the Claude sessions.
+6. `deploy/macmini/` from the prototype, and the guide: start at boot, sign-in, the private
+   network, the public name.
+
+## What cannot be shown from the build machine
+
+Nothing here was run on a Mac: the build machine is Linux. The macOS command output used in tests
+is recorded text, not a live run. Tailscale and Cloudflare were read about, not used. The first
+real run is the owner's, on the Mac mini.
