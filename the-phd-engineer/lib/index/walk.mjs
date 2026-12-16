@@ -21,6 +21,10 @@ export const IGNORE = new Set([
   "node_modules", ".git", ".next", ".turbo", ".parcel-cache", "dist", "build", "out",
   "coverage", ".cache", "vendor", ".venv", "venv", "__pycache__", ".idea", ".vscode",
   "target", ".gradle", ".pytest_cache", ".mypy_cache", "bower_components", ".svn",
+  // build output and caches of the stacks in stacks/registry.json (Xcode, Flutter, Expo, SvelteKit,
+  // Nuxt, Angular, .NET, SwiftPM, Kotlin, the Android NDK, CMake): generated, never a project's own code
+  "Pods", "DerivedData", ".dart_tool", ".expo", ".svelte-kit", ".nuxt", ".output", ".angular",
+  "obj", ".build", ".kotlin", ".cxx", "cmake-build-debug", "cmake-build-release",
 ]);
 const MAX_FILES = 200_000;
 const MAX_DEPTH = 12;

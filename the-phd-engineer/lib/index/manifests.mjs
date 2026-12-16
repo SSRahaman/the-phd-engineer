@@ -32,8 +32,8 @@ import { tryParseToml } from "./toml.mjs";
 
 /** A manifest larger than this is not a manifest a person wrote. The caller checks the size before reading. */
 export const MAX_MANIFEST_BYTES = 512 * 1024;
-/** No real manifest declares more; a generated one that does is cut here. */
-export const MAX_DEPS = 2000;
+/** Dependencies kept from one manifest (the design's cap table, stacks.md §3.7); a generated file that declares more is cut here. */
+export const MAX_DEPS = 400;
 const LINE_CAP = 2000;
 const WINDOW = 4096;
 

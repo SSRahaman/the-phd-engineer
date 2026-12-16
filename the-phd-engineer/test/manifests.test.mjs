@@ -466,7 +466,7 @@ test("a text over the size cap is not read at all", () => {
 });
 
 test("at most MAX_DEPS dependencies leave one manifest", () => {
-  assert.equal(M.MAX_DEPS, 2000);
+  assert.equal(M.MAX_DEPS, 400);
   const many = Array.from({ length: M.MAX_DEPS + 500 }, (_, i) => `pkg${i}`);
   assert.equal(M.readRequirements(many.join("\n")).deps.length, M.MAX_DEPS);
   assert.equal(M.readPackageJson(JSON.stringify({ dependencies: Object.fromEntries(many.map((n) => [n, "1.0.0"])) })).deps.length, M.MAX_DEPS);
