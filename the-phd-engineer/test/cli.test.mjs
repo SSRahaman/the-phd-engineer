@@ -159,7 +159,7 @@ test("login → link → index → git → sync → status → doctor → logout
   r = await run(["doctor"], { env: { ...box.env, PATH: `/usr/bin${path.delimiter}/bin` } });
   assert.match(r.stdout, /✓ the dashboard answers \(HTTP 200\)/);
   assert.match(r.stdout, /✓ the token is valid \(device token; person@example\.invalid; read \+ write\)/);
-  assert.match(r.stdout, /✗ hooks missing in .*settings\.json: SessionStart, UserPromptSubmit, PreCompact, Stop, SessionEnd\n\s+fix: phd setup/);
+  assert.match(r.stdout, /✗ hooks missing in .*settings\.json: SessionStart, UserPromptSubmit, PostToolUse, PreCompact, Stop, SessionEnd\n\s+fix: phd setup/);
   assert.match(r.stdout, /✓ this folder is linked to project Acme Engine/);
   assert.equal(r.code, 1, "problems → exit 1");
   assert.ok(!r.stdout.includes(cfg.token));

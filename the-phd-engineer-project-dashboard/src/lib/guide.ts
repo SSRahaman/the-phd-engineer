@@ -111,7 +111,7 @@ phd index           # send the code index
 | \`phd doctor\` | checks address, token, hooks, MCP — and prints the fix for each problem |
 | \`phd index\` | walk the code → features, stack, directory, Rust crates, Frappe apps |
 | \`phd git\` | send the git state (add \`--fetch\` to refresh "behind") |
-| \`phd sync\` | upload Claude Code sessions (the hooks do this after every turn) |
+| \`phd sync\` | upload Claude Code sessions (the hooks do this during and after every turn) |
 | \`phd pull\` | bring this project's latest session from another computer, to continue it here |
 | \`phd setup --remove\` | take out exactly what setup added |
 | \`phd logout\` | forget and revoke this machine's token |
@@ -164,7 +164,7 @@ On a phone the lanes sit side by side and you swipe between them; open a card to
   {
     id: "sessions",
     title: "Claude sessions on every device",
-    body: `After each turn the agent uploads what is new in the Claude Code transcript, so **Sessions** shows every conversation from every computer — live, and readable from a phone. Open one to read it turn by turn; a session belongs to the project its folder is linked to.
+    body: `While Claude works — after a tool call, at most every 20 seconds — and again when it has answered, the agent uploads what is new in the Claude Code transcript, so **Sessions** shows every conversation from every computer — live, and readable from a phone. (A computer set up before December 16, 2026 uploads at the end of each turn until \`phd setup\` is run on it once more; \`phd doctor\` says so.) Open one to read it turn by turn; a session belongs to the project its folder is linked to.
 
 - **Name** a session so you can find it again, and **star** the ones you return to. Search matches the name, the title, the folder and the device.
 - **Continue on another computer:** in the same project folder there, run

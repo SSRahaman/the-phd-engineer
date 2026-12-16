@@ -1,7 +1,8 @@
 /**
- * `phd hook <Event>` — what Claude Code runs at SessionStart, UserPromptSubmit, PreCompact, Stop
- * and SessionEnd. This is how the SOP reaches the model without the model having to remember it,
- * and how a session's transcript reaches the dashboard without anyone running a command.
+ * `phd hook <Event>` — what Claude Code runs at SessionStart, UserPromptSubmit, PostToolUse,
+ * PreCompact, Stop and SessionEnd. This is how the SOP reaches the model without the model having
+ * to remember it, and how a session's transcript reaches the dashboard without anyone running a
+ * command.
  *
  * >>> RULE: A HOOK MUST NEVER BLOCK OR BREAK CLAUDE CODE.
  *   · total budget ~4 s (`BUDGET_MS`), enforced by a hard timer in bin/cli.mjs as well as by the
@@ -18,9 +19,22 @@
  *   stdout SessionStart / UserPromptSubmit: one JSON object
  *            { "hookSpecificOutput": { "hookEventName": "<Event>", "additionalContext": "<text>" } }
  *          (capped by Claude Code at 10,000 characters — clamped here to stay under it).
- *          PreCompact / Stop / SessionEnd: NOTHING. PreCompact's stdout would be read as extra
- *          compaction instructions; the other two ignore it.
- *   exit   always 0. (Exit 2 would block the prompt / the stop / the compaction.)
+ *          PreCompact / Stop / SessionEnd / PostToolUse: NOTHING. PreCompact's stdout would be
+ *          read as extra compaction instructions; PostToolUse's JSON could block the tool result or
+ *          add context; the other two ignore it.
+ *   exit   always 0. (Exit 2 would block the prompt / the stop / the compaction, and after a tool
+ *          call it would show stderr to the model.)
+ *
+ * >>> WHY PostToolUse (the upload DURING a turn): Stop fires when Claude has finished answering.
+ * A long turn — an hour of tool calls — therefore reached the dashboard only when it was over.
+ * PostToolUse starts the same detached upload while the turn runs, at most once every
+ * LIVE_GAP_MS per session (lib/liveTick.mjs). It runs after every tool call, so most runs never
+ * get here: bin/cli.mjs asks liveTick first and leaves without loading this module. The slot is
+ * taken HERE, before the sign-in and link checks — a machine that is not signed in, or a folder
+ * that is not linked, then pays for those checks once per gap as well, not on every tool call.
+ * The settings entry is a plain command hook. Claude Code documents an `async` flag that would
+ * run it in the background; it is not used, because how an older Claude Code treats a key it
+ * does not know was not tested, and the entry has to work on every version the other five do.
  *
  * >>> RESTRICTION: the token never enters the worker's argv or payload — the worker loads the
  * config file itself.
@@ -45,8 +59,11 @@ import { claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
 import { activeLink, benchScope, knownLinks, rememberLink } from "./project.mjs";
 import { pushGit } from "./push.mjs";
 import { encodeCwd, SESSION_ID, syncSession } from "./sessions.mjs";
+import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop } from "./sop.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
+
+export { readStdin } from "./stdin.mjs";
 
 export const BUDGET_MS = 4000;
 const CONTEXT_CAP = 9900;          // Claude Code cuts additionalContext at 10,000 characters
@@ -121,6 +138,8 @@ function transcriptOf(input, env) {
  */
 export async function handleHook(eventArg, input, { env = process.env, started = Date.now() } = {}) {
   const event = typeof input?.hook_event_name === "string" ? input.hook_event_name : eventArg;
+  // After a tool call: nothing at all unless this session's slot is free — and it is taken first.
+  if (event === "PostToolUse" && !liveClaim(env, input?.session_id)) return "";
   const cwd = typeof input?.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   const cfg = loadConfig({ env, cwd });
   if (!cfg.url || !cfg.token) { debug("not signed in — nothing to do"); return ""; }
@@ -174,8 +193,9 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (!done) detach({ ...job, kind: "compact" }, env);
     return "";
   }
+  if (event === "PostToolUse") { detach({ ...job, kind: "live" }, env); return ""; }
   if (event === "Stop") { detach({ ...job, kind: "stop" }, env); return ""; }
-  if (event === "SessionEnd") { detach({ ...job, kind: "end" }, env); return ""; }
+  if (event === "SessionEnd") { liveForget(env, sessionId); detach({ ...job, kind: "end" }, env); return ""; }
   return "";
 }
 
@@ -214,8 +234,12 @@ export async function runWorker(env = process.env) {
     }
 
     if (!forSkills && job.sessionId && job.transcript) {
-      if (job.kind === "stop") await sleep(400);       // the last line of the turn may still be on its way to disk
-      const upload = () => syncSession({ api, env, deviceId: cfg.deviceId, sessionId: job.sessionId, file: job.transcript, cwd: job.cwd, projectId: job.projectId, event: job.kind === "end" ? "end" : null, lockWaitMs: 20_000 });
+      if (job.kind === "stop" || job.kind === "live") await sleep(400);       // the last line (of the turn, of the tool result) may still be on its way to disk
+      // >>> WHY a "live" upload does not wait for the lock: another process is uploading this session
+      // right now, so what is on disk is on its way already — and a Stop that follows must find the
+      // lock free, not held by a queue of mid-turn uploads. Stop and SessionEnd do wait: they are the
+      // last chance for the end of a turn.
+      const upload = () => syncSession({ api, env, deviceId: cfg.deviceId, sessionId: job.sessionId, file: job.transcript, cwd: job.cwd, projectId: job.projectId, event: job.kind === "end" ? "end" : null, lockWaitMs: job.kind === "live" ? 0 : 20_000 });
       let r;
       try { r = await upload(); }
       catch (e) {
@@ -266,18 +290,4 @@ export async function runWorker(env = process.env) {
     try { updateState((s) => { s.lastWorker = done; }, env); } catch { /* nothing left to tell */ }
     clearTimeout(hardStop);
   }
-}
-
-/** Read all of stdin, but never wait on a terminal or a pipe nobody closes. */
-export function readStdin(maxMs = 1000) {
-  return new Promise((resolve) => {
-    if (process.stdin.isTTY) return resolve("");
-    let data = "";
-    const finish = () => { clearTimeout(timer); resolve(data); };
-    const timer = setTimeout(finish, maxMs);
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (d) => { data += d; });
-    process.stdin.on("end", finish);
-    process.stdin.on("error", finish);
-  });
 }

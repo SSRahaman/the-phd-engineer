@@ -30,8 +30,14 @@ export const MARK = "--phd-managed";
 /**
  * SessionStart has NO matcher on purpose: it must fire for startup, resume, clear AND compact —
  * the brief has to come back after a compaction, which is exactly when the SOP gets forgotten.
+ * PostToolUse has no matcher either: the upload during a turn does not depend on WHICH tool ran.
+ * It is listed after UserPromptSubmit because that is where it falls in a turn; the order is also
+ * the order `phd setup` and `phd doctor` print.
+ *
+ * >>> RULE: hooks/hooks.json (the plugin's copy) names the same events — test/setup.test.mjs
+ * compares the two, so an event added here and forgotten there fails a test.
  */
-export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PreCompact", "Stop", "SessionEnd"];
+export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "Stop", "SessionEnd"];
 /** Seconds Claude Code waits before giving up on the hook. The agent's own budget (~4 s) is far inside it. */
 const TIMEOUT_S = 10;
 

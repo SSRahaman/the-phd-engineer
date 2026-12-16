@@ -20,6 +20,20 @@ if (command === "hook") {
   process.on("uncaughtException", bail);
   process.on("unhandledRejection", bail);
   const started = Date.now();
+  // >>> WHY (PostToolUse is answered first, and apart): it runs after EVERY tool call, and nearly
+  // every time the answer is "this session was uploaded a moment ago". That answer needs one
+  // file's time (lib/liveTick.mjs), not the hook module and everything it imports — so it is
+  // given before they are loaded. Measured on the machine this was written on (median of 21
+  // runs): about 34 ms for this path against about 55 ms for a hook that loads lib/hooks.mjs and
+  // then has nothing to do — a bare `node` start is about 24 ms of both.
+  let raw = null;
+  if (argv[1] === "PostToolUse") {
+    const [{ readStdin }, { liveDue }] = await Promise.all([import("../lib/stdin.mjs"), import("../lib/liveTick.mjs")]).catch(bail);
+    raw = await readStdin();
+    let sessionId = null;
+    try { sessionId = JSON.parse(raw)?.session_id; } catch { /* not JSON: no session id, nothing to upload */ }
+    if (!liveDue(process.env, sessionId)) process.exit(0);
+  }
   const hooks = await import("../lib/hooks.mjs").catch(bail);
   if (argv[1] === "--worker") {
     await hooks.runWorker(process.env).catch(() => {});
@@ -35,7 +49,7 @@ if (command === "hook") {
       const { hooksStatus } = await import("../lib/settings.mjs");
       if (hooksStatus(process.env).installed.includes(argv[1])) process.exit(0);
     }
-    const raw = await hooks.readStdin();
+    raw ??= await hooks.readStdin();
     let input = {};
     try { input = raw.trim() ? JSON.parse(raw) : {}; } catch { input = {}; }
     out = await hooks.handleHook(argv[1] ?? "", input, { env: process.env, started });
@@ -90,7 +104,7 @@ async function main() {
     phd skills which [--json]         the stack this folder is built on and the guides to read first (needs no dashboard)
 
   ${b("Run by Claude Code")}
-    phd hook <Event>                  SessionStart · UserPromptSubmit · PreCompact · Stop · SessionEnd
+    phd hook <Event>                  SessionStart · UserPromptSubmit · PostToolUse · PreCompact · Stop · SessionEnd
     phd mcp                           MCP server on stdio (a proxy to the dashboard + 3 local tools)
 
   ${dim("State: ~/.config/phd/{config.json,state.json}   Env: PHD_URL, PHD_TOKEN, PHD_DEBUG=1")}

@@ -5,15 +5,17 @@
  */
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
+import { LIVE_GAP_MS } from "../lib/liveTick.mjs";
+import { tryLock } from "../lib/lock.mjs";
 import { installHooks } from "../lib/settings.mjs";
 import { ensureImport, removeImport } from "../lib/sop.mjs";
 import { readState } from "../lib/state.mjs";
-import { cleanup, makeRepo, runCli, sandbox, until, writeTree } from "./helpers/fixtures.mjs";
+import { cleanup, makeRepo, runCli, sandbox, sleep, until, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
-import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
+import { appendLines, SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
 
 const DEVICE = "dev_0123456789abcdef01234567";
 let fake, box, repo, transcript;
@@ -34,6 +36,12 @@ const hook = (event, extra = {}, opts = {}) => runCli(["hook", event], {
   input: JSON.stringify({ session_id: SESSION_A, transcript_path: transcript.file, cwd: opts.cwd ?? repo, permission_mode: "default", hook_event_name: event, ...extra }),
 });
 const workerDone = (kind) => until(() => { const w = readState(box.env).lastWorker; return w && w.kind === kind ? w : null; });
+/** What Claude Code sends after a tool call, beside the common fields. */
+const TOOL = { tool_name: "Bash", tool_input: { command: "npm test" }, tool_response: { stdout: "ok" }, tool_use_id: "toolu_test_0001" };
+/** The file whose time says when this session's upload was last started from PostToolUse. */
+const stamp = (sessionId = SESSION_A) => path.join(box.configDir, "live", `s-${sessionId}`);
+/** Make the stamp as old as the gap, so the next PostToolUse is due — the tests' clock. */
+const ageStamp = (ms = LIVE_GAP_MS + 1000) => { const t = (Date.now() - ms) / 1000; utimesSync(stamp(), t, t); };
 
 test("SessionStart (startup): prints the brief as additionalContext, writes .phd/SOP.md, imports it from CLAUDE.md", async () => {
   const r = await hook("SessionStart", { source: "startup" });
@@ -174,9 +182,124 @@ test("SessionEnd: the final sync marks the session ended", async () => {
   assert.deepEqual([posts.at(-1).body.event, posts.at(-1).body.chunk], ["end", ""]);
 });
 
+test("PostToolUse: returns at once and prints nothing; the detached worker uploads the turn SO FAR — no end mark, no git snapshot", async () => {
+  // the turn is still running: one more line is being written and is not complete yet
+  appendFileSync(transcript.file, '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"half a li');
+  const r = await hook("PostToolUse", TOOL);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+  assert.ok(r.ms < 1500, `the hook itself does not wait for the upload (${r.ms} ms)`);
+
+  const w = await workerDone("live");
+  assert.equal(w.ok, true, w.error);
+  const s = fake.sessions.get(SESSION_A);
+  assert.equal(s.raw, transcript.text, "every complete line, and not the half-written one");
+  assert.notEqual(s.status, "ended");
+  assert.ok(fake.calls("/api/claude/sync").every((c) => c.body.event == null), "a mid-turn upload never says the session ended");
+  assert.equal(fake.git.get("p_shop"), undefined, "the git snapshot belongs to the end of a turn");
+  assert.deepEqual(w.did.map((d) => d.split(":")[0]), ["device", "link", "sync", "files"]);
+  assert.ok(existsSync(stamp()), "the slot was taken");
+});
+
+test("PostToolUse is throttled per session: a second tool call inside the gap sends nothing, the first one after it sends what is new", async () => {
+  await hook("PostToolUse", TOOL);
+  await workerDone("live");
+  await until(() => fake.sessions.get(SESSION_A)?.raw === transcript.text);
+  const sent = fake.calls("/api/claude/sync").length;
+  const first = readState(box.env).lastWorker.at;
+
+  const more = appendLines(transcript.file, { count: 3, from: 50, cwd: repo });
+  for (let i = 0; i < 3; i++) {
+    const r = await hook("PostToolUse", TOOL, { env: { PHD_DEBUG: "1" } });
+    assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""], "inside the gap the hook leaves before it has anything to say, even with PHD_DEBUG=1");
+  }
+  await sleep(1200);                                  // longer than a worker would need (it waits 400 ms, then uploads)
+  assert.equal(fake.calls("/api/claude/sync").length, sent, "no request inside the gap");
+  assert.equal(readState(box.env).lastWorker.at, first, "no worker inside the gap");
+  assert.equal(fake.sessions.get(SESSION_A).raw, transcript.text);
+
+  ageStamp();                                          // …the gap has passed
+  const r = await hook("PostToolUse", TOOL);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+  await until(() => fake.sessions.get(SESSION_A).raw === transcript.text + more);
+  assert.equal(fake.sessions.get(SESSION_A).raw, transcript.text + more, "only the new lines went up, appended at the right offset");
+  assert.equal(fake.calls("/api/claude/sync").at(-1).body.offset, Buffer.byteLength(transcript.text));
+  await until(() => readState(box.env).lastWorker.at !== first);      // let that worker finish before the next test starts
+});
+
+test("PostToolUse takes the slot BEFORE it looks at the sign-in or the link: a machine with nothing to upload pays for that look once per gap", async () => {
+  // not linked
+  const elsewhere = makeRepo(path.join(box.root, "unlinked"), box.env);
+  let r = await hook("PostToolUse", TOOL, { cwd: elsewhere, projectDir: elsewhere, env: { PHD_DEBUG: "1" } });
+  assert.deepEqual([r.code, r.stdout], [0, ""]);
+  assert.match(r.stderr, /not linked/, "the first call looked");
+  assert.ok(existsSync(stamp()), "and took the slot although there was nothing to upload");
+  r = await hook("PostToolUse", TOOL, { cwd: elsewhere, projectDir: elsewhere, env: { PHD_DEBUG: "1" } });
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""], "the next call does not look again");
+
+  // not signed in
+  saveConfig({ token: null }, box.env);
+  ageStamp();
+  r = await hook("PostToolUse", TOOL, { env: { PHD_DEBUG: "1" } });
+  assert.match(r.stderr, /not signed in/);
+  r = await hook("PostToolUse", TOOL, { env: { PHD_DEBUG: "1" } });
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+  assert.equal(fake.requests.length, 0, "nothing left the machine");
+});
+
+test("PostToolUse without a usable session id, or with garbage on stdin, does nothing and leaves no file behind", async () => {
+  for (const session_id of ["", "short", "../../etc/passwd", "a".repeat(121), 42, null]) {
+    const r = await hook("PostToolUse", { ...TOOL, session_id }, { env: { PHD_DEBUG: "1" } });
+    assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""], JSON.stringify(session_id));
+  }
+  const garbage = await runCli(["hook", "PostToolUse"], { env: { ...box.env, PHD_DEBUG: "1" }, cwd: repo, input: "{not json" });
+  assert.deepEqual([garbage.code, garbage.stdout, garbage.stderr], [0, "", ""]);
+  assert.equal(existsSync(path.join(box.configDir, "live")), false);
+  assert.equal(fake.requests.length, 0);
+});
+
+test("PostToolUse while another upload of this session is running: the worker leaves at once — it does not queue behind it", async () => {
+  // >>> WHY: Stop waits up to 20 s for this lock, because it carries the end of a turn. A mid-turn
+  // upload that waited as well would stand in line in front of it, once per gap, for nothing:
+  // what is on disk is already on its way.
+  const lock = tryLock(path.join(box.configDir, "locks", `session-${SESSION_A}.lock`));
+  assert.ok(lock, "this test holds the session's upload lock");
+  try {
+    const t0 = Date.now();
+    await hook("PostToolUse", TOOL);
+    const w = await workerDone("live");
+    assert.ok(w, "the worker finished well inside the 20 s a Stop would wait");
+    assert.ok(w.did.includes("sync:busy:0"), w.did.join(", "));
+    assert.ok(Date.now() - t0 < 6000, `${Date.now() - t0} ms`);
+    assert.equal(fake.calls("/api/claude/sync").length, 0);
+  } finally { lock.release(); }
+});
+
+test("SessionEnd forgets the stamp, so a resumed session uploads at its first tool call", async () => {
+  await hook("PostToolUse", TOOL);
+  await workerDone("live");
+  assert.ok(existsSync(stamp()));
+  await hook("SessionEnd", { reason: "prompt_input_exit" });
+  assert.equal(existsSync(stamp()), false);
+  await workerDone("end");
+});
+
+test("plugin + `phd setup` together, after a tool call: the unmarked hook stands down WITHOUT taking the slot, the marked one uploads", async () => {
+  installHooks(box.env, { cli: "/anywhere/cli.mjs" });
+  const input = JSON.stringify({ session_id: SESSION_A, transcript_path: transcript.file, cwd: repo, hook_event_name: "PostToolUse", ...TOOL });
+  const env = { ...box.env, CLAUDE_PROJECT_DIR: repo };
+  const plugin = await runCli(["hook", "PostToolUse"], { env, cwd: repo, input });
+  assert.deepEqual([plugin.code, plugin.stdout, plugin.stderr], [0, "", ""]);
+  assert.equal(existsSync(stamp()), false, "a hook that stands down must not use up the slot of the one that works");
+  const managed = await runCli(["hook", "PostToolUse", "--phd-managed"], { env, cwd: repo, input });
+  assert.deepEqual([managed.code, managed.stdout, managed.stderr], [0, "", ""]);
+  const w = await workerDone("live");
+  assert.equal(w.ok, true, w.error);
+  assert.equal(fake.sessions.get(SESSION_A).raw, transcript.text);
+});
+
 test("not linked: every event is a silent no-op — no output, no request, exit 0", async () => {
   const elsewhere = makeRepo(path.join(box.root, "unlinked"), box.env);
-  for (const [event, extra] of [["SessionStart", { source: "startup" }], ["UserPromptSubmit", { prompt: "hi" }], ["PreCompact", {}], ["Stop", {}], ["SessionEnd", {}]]) {
+  for (const [event, extra] of [["SessionStart", { source: "startup" }], ["UserPromptSubmit", { prompt: "hi" }], ["PostToolUse", TOOL], ["PreCompact", {}], ["Stop", {}], ["SessionEnd", {}]]) {
     const r = await hook(event, extra, { cwd: elsewhere, projectDir: elsewhere });
     assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""], event);
     assert.ok(r.ms < 1500, `${event} is quick (${r.ms} ms)`);
@@ -189,7 +312,7 @@ test("a repo whose .phd.json names ANOTHER dashboard gets nothing — the token 
   const other = await startFakeDashboard();
   try {
     writeFileSync(path.join(repo, ".phd.json"), JSON.stringify({ project: "p_shop", url: other.url }));
-    for (const event of ["SessionStart", "UserPromptSubmit", "Stop"]) {
+    for (const event of ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"]) {
       const r = await hook(event, { source: "startup", prompt: "x" });
       assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
     }
@@ -200,7 +323,7 @@ test("a repo whose .phd.json names ANOTHER dashboard gets nothing — the token 
 
 test("server down: every event exits 0 inside the budget with nothing on stdout or stderr", async () => {
   fake.down = true;   // accepts the connection and never answers
-  for (const [event, extra] of [["SessionStart", { source: "compact" }], ["UserPromptSubmit", { prompt: "hi" }], ["PreCompact", {}], ["Stop", {}], ["SessionEnd", {}]]) {
+  for (const [event, extra] of [["SessionStart", { source: "compact" }], ["UserPromptSubmit", { prompt: "hi" }], ["PostToolUse", TOOL], ["PreCompact", {}], ["Stop", {}], ["SessionEnd", {}]]) {
     const r = await hook(event, extra, { env: { PHD_HOOK_BUDGET_MS: "1200" } });
     assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""], event);
     assert.ok(r.ms < 2500, `${event} gave up in time (${r.ms} ms)`);

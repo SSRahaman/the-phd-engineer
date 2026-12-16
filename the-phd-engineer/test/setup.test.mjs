@@ -42,6 +42,22 @@ test("merge adds one marked entry per event, with no matcher, and leaves every o
   assert.equal(hookCommand("Stop", { node: "/a b/node", cli: '/p/we"ird$/cli.mjs' }), `"/a b/node" "/p/we\\"ird\\$/cli.mjs" hook Stop --phd-managed`);
 });
 
+test("the six events: the same list in settings and in the plugin's hooks.json, each a plain command hook and nothing more", () => {
+  assert.deepEqual(HOOK_EVENTS, ["SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "Stop", "SessionEnd"]);
+  const plugin = JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(plugin.hooks), HOOK_EVENTS, "an event added in one place and forgotten in the other");
+  for (const event of HOOK_EVENTS) {
+    assert.deepEqual(plugin.hooks[event], [{ hooks: [{ type: "command", command: `node "\${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs" hook ${event}`, timeout: 10 }] }], event);
+  }
+  // >>> WHY the exact keys: an entry has to be read by every Claude Code version that knows the
+  // event. `async` (run in the background) is documented, but which versions know it was not
+  // established — so no entry carries a key beyond these three.
+  const mine = mergeHooks({}, { cli: "/x/cli.mjs", node: "/usr/bin/node" });
+  for (const event of HOOK_EVENTS) {
+    assert.deepEqual(mine.hooks[event], [{ hooks: [{ type: "command", command: `"/usr/bin/node" "/x/cli.mjs" hook ${event} --phd-managed`, timeout: 10 }] }], event);
+  }
+});
+
 test("merge is idempotent, and remove restores the user's settings exactly", () => {
   const once = mergeHooks(USERS(), { cli: "/x/cli.mjs" });
   const twice = mergeHooks(structuredClone(once), { cli: "/x/cli.mjs" });
@@ -70,7 +86,7 @@ test("phd setup → phd setup → phd setup --remove on a real settings.json", a
 
   let r = await runCli(["setup", "--no-mcp"], { env: box.env, cwd: box.root });
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /hooks: SessionStart, UserPromptSubmit, PreCompact, Stop, SessionEnd installed in/);
+  assert.match(r.stdout, /hooks: SessionStart, UserPromptSubmit, PostToolUse, PreCompact, Stop, SessionEnd installed in/);
   const installedCli = path.join(box.claudeDir, "skills", "the-phd-engineer", "bin", "cli.mjs");
   for (const f of ["SKILL.md", "bin/cli.mjs", "lib/hooks.mjs", "package.json"]) assert.ok(existsSync(path.join(box.claudeDir, "skills", "the-phd-engineer", f)), `${f} installed`);
   assert.equal(existsSync(path.join(box.claudeDir, "skills", "the-phd-engineer", "test")), false, "the test-suite is not part of the installed skill");
@@ -93,7 +109,7 @@ test("phd setup → phd setup → phd setup --remove on a real settings.json", a
 
   r = await runCli(["setup", "--remove", "--no-mcp"], { env: box.env, cwd: box.root });
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /removed 5 entries/);
+  assert.match(r.stdout, /removed 6 entries/);
   assert.deepEqual(read(), USERS(), "the user's hooks and settings are exactly as before");
 });
 

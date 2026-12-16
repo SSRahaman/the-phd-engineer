@@ -56,6 +56,9 @@ another account → the agent mints a new one.
 - `409 { expectedOffset, busy? }` — continue from `expectedOffset`; `busy: true` (or the same offset
   back) means another upload of that piece is in flight: stop, the next run picks it up.
 - An empty `chunk` with `event: "end"` at the current offset marks the session ended (SessionEnd).
+- Who calls it: the PostToolUse hook during a turn (at most once every 20 s per session, never with
+  `event`), PreCompact, Stop, SessionEnd, and `phd sync` by hand. All of them send from the offset
+  the last one reached; none of them sends a line that is not complete yet.
 - `404` unknown device · `400` not whole lines · `400` "chunk too large (… a longer single line
   must be sent alone)" · `400` "line too large (…)" · `413` body over 32,000,000 bytes · `403 { error }`
   the session is refused (another person's, or this sign-in may not write). A `400`/`413` is

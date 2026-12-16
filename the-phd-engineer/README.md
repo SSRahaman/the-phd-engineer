@@ -185,13 +185,14 @@ its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
 
 ## What each hook does
 
-`phd setup` adds five hooks to `~/.claude/settings.json` (marked `--phd-managed`). Each runs
+`phd setup` adds six hooks to `~/.claude/settings.json` (marked `--phd-managed`). Each runs
 `phd hook <Event>` with Claude Code's JSON on stdin.
 
 | event | what it does | prints |
 |---|---|---|
 | **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. Beside that request: `POST /api/skills/sync` — what library skills this machine holds; when one is behind, a detached process updates it (see `phd skills`). | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}` |
 | **UserPromptSubmit** | `POST /api/agent/prompt` — the dashboard logs what you asked; the reply is the SOP digest (≤ 900 chars) + anything new you wrote on a card. | same shape, `hookEventName: "UserPromptSubmit"` |
+| **PostToolUse** (after every tool call, no matcher) | detached, **at most once every 20 s per session**: upload the transcript so far — whole lines only, so a session is on the dashboard *while* a long turn runs, not only when it ends. No end mark, no git snapshot. If another upload of the session is running it leaves at once. | nothing |
 | **PreCompact** | uploads the transcript before it is compacted | nothing (stdout would become compaction instructions) |
 | **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project); `.claude` files report (at most every 10 min) | nothing |
 | **SessionEnd** | detached: final upload with `event: "end"` | nothing |
@@ -200,10 +201,34 @@ its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
 failure is swallowed (exit 0, silent unless `PHD_DEBUG=1`), slow work runs in a detached process,
 and a folder that is not linked is a no-op.
 
+**What the hook after every tool call costs.** It runs far more often than the others, so it is
+answered before the hook code is loaded: the CLI reads one file's time (`<config dir>/live/s-<session id>`,
+written when an upload was last started — `lib/liveTick.mjs`) and leaves when that was under 20 s
+ago. Measured on the machine this was written on (the real command, median of 21 runs, a 2 KB
+tool result on stdin): about 34 ms inside the 20 s, against about 55 ms for a hook that loads
+everything and then finds nothing to do; a bare `node` start was about 24 ms of both.
+The slot is taken before the sign-in and the link are looked at, so a machine that is not signed
+in, or a folder that is not linked, pays for that look once per 20 s as well. Two tool calls that
+finish at the same instant can both start an upload; the second finds the session's lock held, or
+the server refuses its offset — nothing is stored twice. Stop, PreCompact and SessionEnd do not go
+through this throttle: they always upload.
+
+**A computer set up before this hook existed** has five hooks. `phd doctor` says
+`hooks missing … PostToolUse`, and `phd setup` adds it; nothing else changes. Until then that
+computer uploads at the end of each turn, as before.
+
+Claude Code's hooks reference also describes an `async` flag that runs a command hook in the
+background. The entries here do not carry it: which Claude Code versions know the key, and what an
+older one does with a key it does not know, was not established, and each entry has to be read by
+every version that knows its event. The hook is a plain command that returns at once instead.
+
 Hook input/output was checked against Claude Code 2.1 **on paper** (the hooks reference at
 code.claude.com/docs/en/hooks and the strings in the installed binary): stdin carries `session_id`,
 `transcript_path`, `cwd`, `hook_event_name` plus `source` (SessionStart) / `prompt`
 (UserPromptSubmit); `additionalContext` is capped at 10,000 characters by Claude Code.
+PostToolUse was read in the same reference on 2026-12-16 (it adds `tool_name`, `tool_input` and
+`tool_use_id`; exit 0 with nothing printed changes nothing) and is tested here with that JSON on
+stdin — it has not been run under a live Claude Code from this repository's tests.
 
 **As a plugin instead:** this folder is also a Claude Code plugin (`.claude-plugin/plugin.json`,
 `hooks/hooks.json`, `.mcp.json`). Use the plugin *or* `phd setup`; if both are present the

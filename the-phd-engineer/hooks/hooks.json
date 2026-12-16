@@ -1,8 +1,9 @@
 {
-  "description": "The PhD Engineer: keep the project's SOP in context (session start, after compaction, every prompt) and sync the session to the dashboard.",
+  "description": "The PhD Engineer: keep the project's SOP in context (session start, after compaction, every prompt) and sync the session to the dashboard, during a turn as well as after it.",
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook SessionStart", "timeout": 10 }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook UserPromptSubmit", "timeout": 10 }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook PostToolUse", "timeout": 10 }] }],
     "PreCompact": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook PreCompact", "timeout": 10 }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook Stop", "timeout": 10 }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook SessionEnd", "timeout": 10 }] }]
