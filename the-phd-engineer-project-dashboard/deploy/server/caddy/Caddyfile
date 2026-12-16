@@ -1,0 +1,6 @@
+# HTTPS for the dashboard. PHD_DOMAIN comes from phd.env through compose.yaml.
+# A host name as the site address is what turns Caddy's automatic HTTPS on: the name's DNS record
+# must point at this server, and ports 80 and 443 must be open to the internet.
+{$PHD_DOMAIN}
+
+reverse_proxy app:8080

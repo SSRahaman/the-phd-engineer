@@ -13,7 +13,9 @@ import { loadConfig } from "../../config";
  *
  * >>> CREDENTIALS: none in code, none in config. On Cloud Run the client uses the service's own
  * identity (Application Default Credentials); on a laptop `gcloud auth application-default login`;
- * in tests `FIRESTORE_EMULATOR_HOST` (the SDK then needs no credentials at all).
+ * on a host outside Google Cloud the file that Google's variable GOOGLE_APPLICATION_CREDENTIALS names
+ * (deploy/CLOUDS.md, section 2); in tests `FIRESTORE_EMULATOR_HOST` (the SDK then needs no
+ * credentials at all).
  *
  * >>> `ignoreUndefinedProperties`: rows are built from optional fields; an `undefined` must be
  * dropped (JSON semantics, same as every other backend) instead of throwing mid-write.

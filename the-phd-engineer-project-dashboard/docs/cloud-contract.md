@@ -80,7 +80,9 @@ while the app runs live in the DocStore collection `settings`.
 | `FIRESTORE_EMULATOR_HOST`, `STORAGE_EMULATOR_HOST` | honoured by the Google SDKs (dev + tests) |
 
 Credentials are Application Default Credentials only (the Cloud Run service account; `gcloud auth
-application-default login` on a laptop). There is no key-file setting.
+application-default login` on a laptop; on a host outside Google Cloud the file that Google's own
+variable `GOOGLE_APPLICATION_CREDENTIALS` names, see `deploy/CLOUDS.md`, section 2). There is no
+key-file setting of the app's own.
 
 ## 2. Storage seams (`src/lib/store/`)
 

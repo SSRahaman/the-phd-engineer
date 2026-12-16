@@ -1,0 +1,68 @@
+# The dashboard on ONE server you rent: a Compute Engine VM, an Amazon EC2 instance or a Utho
+# cloud server. Two containers: the app, and Caddy in front of it for HTTPS.
+#
+#   cp phd.env.example phd.env      # then fill it in (deploy/CLOUDS.md says what each line is)
+#   docker compose --env-file phd.env up -d --build
+#
+# >>> WHY `--env-file phd.env` on the command AND `env_file` below: they do different jobs. The
+# flag lets THIS file read PHD_DOMAIN (Compose only fills `${...}` from the shell or from the file
+# the flag names). `env_file` hands the settings to the app's container. One file, read twice.
+#
+# >>> WHY Caddy: the app sets `Secure` cookies when hosted, so it must be reached over HTTPS, and a
+# bare server has no certificate. Caddy gets one for PHD_DOMAIN by itself and renews it.
+#
+# >>> RESTRICTION: the app's port is NOT published. Only Caddy listens on the internet (80, 443).
+# Docker publishes ports past ufw and firewalld, so a published 8080 would be open to the world
+# whatever the firewall says.
+
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: phd-engineer
+    restart: unless-stopped
+    env_file: phd.env
+    environment:
+      PHD_MODE: hosted
+      # >>> RULE: one place says the address. Sign-in links, OAuth redirects and the links the CLI
+      # prints are all built from PHD_PUBLIC_URL, so it is derived from the name Caddy serves.
+      PHD_PUBLIC_URL: https://${PHD_DOMAIN:?Set PHD_DOMAIN in phd.env and pass --env-file phd.env}
+    volumes:
+      # A Google credential FILE for Firestore, when the server is not on Google Cloud. The folder
+      # may stay empty (a Compute Engine VM uses its attached service account instead). It is
+      # mounted as a folder because Docker would create a directory in place of a missing file.
+      - ./secrets:/run/phd:ro
+    expose:
+      - "8080"
+    healthcheck:
+      # The image has no curl; Node is there. /api/health answers without sign-in and pings the database.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      PHD_DOMAIN: ${PHD_DOMAIN:?Set PHD_DOMAIN in phd.env and pass --env-file phd.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # >>> RULE (from the image's own page): mount the FOLDER at /etc/caddy, never the Caddyfile
+      # itself, or an edited file is not seen by the running container.
+      - ./caddy:/etc/caddy:ro
+      # Certificates and their private keys live in /data. Losing it means asking for new
+      # certificates on every restart, which the certificate authority rate-limits.
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

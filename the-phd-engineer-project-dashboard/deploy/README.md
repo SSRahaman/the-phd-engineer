@@ -21,6 +21,10 @@ It asks which project and region, shows what it will create, and then:
 Its last step calls the running service, which creates its folders in the bucket and proves it
 can reach its database and its bucket. The script stops with the reason if it cannot.
 
+Not on Google Cloud, or files in Amazon S3 or Utho object storage? **[CLOUDS.md](CLOUDS.md)** is the
+guide to choosing Google Cloud, AWS or Utho for the files, for serverless hosting and for a
+server you rent.
+
 At the end it prints the address and the **setup code**. Open the address, enter the code, and
 choose your email and password: you are the owner. The code is not needed again.
 
@@ -321,5 +325,7 @@ project. Deleting the bucket or the database deletes your data.
 | `deploy.sh` | the deploy |
 | `firestore.indexes.json` | indexes and TTL policies. Generated — edit `src/lib/store/firestore/indexes.ts`, then `npm run indexes`. Also valid for `firebase deploy --only firestore:indexes`. |
 | `TUTORIAL.md` | the Cloud Shell walkthrough |
+| `CLOUDS.md` | the other clouds: files in Cloud Storage, Amazon S3 or Utho; Cloud Run or Amazon ECS; a server on Compute Engine, EC2 or Utho; Firestore credentials on each |
+| `server/` | the kit for a rented server: Docker Compose with the app and Caddy for HTTPS (`server/README.md`) |
 | `../Dockerfile`, `../.dockerignore`, `../.gcloudignore` | the container |
 | `../app.json` | the Cloud Run button's settings |
