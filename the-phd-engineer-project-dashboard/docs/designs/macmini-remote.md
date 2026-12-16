@@ -80,8 +80,11 @@ Small pushes, each tested and read back. The state of each is in `docs/build/REA
    on SQLite must be given a data folder and told the disk lasts (`PHD_DISK_DURABLE=1`). **Built.**
    A real start of the built app on the file kept a project across a restart (on Linux).
 4. `src/lib/host/`: the machine's figures from `node:os`, `fs.statfs` and the system's own
-   commands (`ps`, `vm_stat` on macOS, `lsof`), parsed by pure functions tested on recorded
-   output for macOS and Linux. No package.
+   commands (`ps`, `vm_stat` on macOS, `/proc/meminfo` on Linux, `lsof`), parsed by pure
+   functions. No package. **Built.** A program is shown by its file name and a label from a
+   fixed list, never by its arguments; a test starts a real program with a made-up password on
+   its command line and checks the password is nowhere in the answer. Nothing serves it yet:
+   that is step 5. See `src/lib/host/README.md`.
 5. A guarded API route and a "Machine" screen laid out for a phone, beside the Claude sessions.
 6. `deploy/macmini/` from the prototype, and the guide: start at boot, sign-in, the private
    network, the public name.
@@ -89,5 +92,7 @@ Small pushes, each tested and read back. The state of each is in `docs/build/REA
 ## What cannot be shown from the build machine
 
 Nothing here was run on a Mac: the build machine is Linux. The macOS command output used in tests
-is recorded text, not a live run. Tailscale and Cloudflare were read about, not used. The first
+was written by hand in the format the macOS manual pages document; it was not captured on a Mac.
+Three tests run the real commands on whatever machine runs the suite, so `npm test` on the Mac
+mini is the first true check of the macOS side. Tailscale and Cloudflare were read about, not used. The first
 real run is the owner's, on the Mac mini.
