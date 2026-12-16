@@ -101,6 +101,8 @@ docs:
 ---
 # «Label» — current versions and what changed
 
+«One sentence saying what this page holds, because the router quotes the first plain sentence.»
+
 > **Checked «date».** Before you rely on a version, default or API below, check the official
 > registry and the changelog linked at the end. Past «review-days» days, or when the project pins
 > another major, treat this file as a lead, not a fact.

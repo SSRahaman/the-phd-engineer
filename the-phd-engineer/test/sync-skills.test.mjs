@@ -714,9 +714,25 @@ test("the package as committed agrees with itself: the same check `--check` runs
 test("the committed routers and records are what the sync writes from the bundled folders", () => {
   const pkg = syncPackage({}, { manifest: JSON.parse(read(PACKAGE_ROOT, "skills.manifest.json")) });
   for (const fam of MIRRORED_FAMILIES) cpSync(path.join(PACKAGE_ROOT, fam), path.join(pkg, fam), { recursive: true });
+  // >>> WHY the families written here are copied too: they are bundled folders like the others, and
+  // what they hold changes the routers (the programming router links the stack router once a stack
+  // skill exists). With an empty stacks/ this test compared the commit with a package nobody ships.
+  const manifest = JSON.parse(read(PACKAGE_ROOT, "skills.manifest.json"));
+  const written = manifest.ownedFamilies.filter((f) => f.source === "repo");
+  // every owned family, the vendored one too: a stack row names `design/ui-ux-pro-max` only where that folder exists
+  for (const fam of manifest.ownedFamilies) {
+    if (existsSync(path.join(PACKAGE_ROOT, fam.dir))) cpSync(path.join(PACKAGE_ROOT, fam.dir), path.join(pkg, fam.dir), { recursive: true });
+  }
   mkdirSync(path.join(pkg, "stacks"), { recursive: true });
   const r = runSync(pkg, ["--from-package"]);
   assert.equal(r.status, 0, r.err);
+  // a router of a family written here carries no date: the whole file must match, and it must exist
+  // exactly when the sync writes one
+  for (const fam of written) {
+    const has = (root) => existsSync(path.join(root, fam.router));
+    assert.equal(has(PACKAGE_ROOT), has(pkg), `${fam.router}: ${has(pkg) ? "the sync writes it, so commit it" : "the sync writes none, so it must not be committed"} (run \`node scripts/sync-skills.mjs --from-package\`)`);
+    if (has(pkg)) assert.equal(read(PACKAGE_ROOT, ...fam.router.split("/")), read(pkg, ...fam.router.split("/")), `${fam.router} was edited by hand or is out of date: run \`node scripts/sync-skills.mjs --from-package\``);
+  }
   // the footer's two lines hold the day and where the copy came from; everything above them must match
   const body = (text) => text.split("\n").slice(0, -3).join("\n");
   for (const router of ["devops-skills.md", "programming-skills.md", "database-skills.md"]) {

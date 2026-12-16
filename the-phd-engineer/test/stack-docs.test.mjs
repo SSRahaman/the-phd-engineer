@@ -98,3 +98,22 @@ test("every test file has a row in test/README.md", () => {
     assert.ok(index.includes(`| \`${f}\` |`), `test/README.md has no row for ${f}`);
   }
 });
+
+test("a family written in this package that has a skill is reachable: its router exists and SKILL.md links it", () => {
+  // >>> WHY: a skill nobody can find is not installed in any useful sense. The router is generated,
+  // but the row that points at it in SKILL.md is written by hand, once, when the family gets its
+  // first skill. This is the test that fails if that row is forgotten or later removed.
+  const skill = read("SKILL.md");
+  const manifest = loadManifest(PACKAGE_ROOT);
+  let withSkills = 0;
+  for (const fam of manifest.ownedFamilies.filter((f) => f.source === "repo")) {
+    const written = skillFolders(PACKAGE_ROOT, fam.dir).filter((s) => s.skillMd);
+    if (!written.length) continue;
+    withSkills++;
+    assert.ok(existsSync(path.join(PACKAGE_ROOT, fam.router)), `${fam.dir}/ has ${written.length} skill(s) but ${fam.router} is missing: run node scripts/sync-skills.mjs --from-package`);
+    assert.ok(skill.includes(`](${fam.router})`), `${fam.dir}/ has skills, so SKILL.md must link ${fam.router} in its router table`);
+    const router = read(...fam.router.split("/"));
+    for (const s of written) assert.ok(router.includes(`\`${fam.dir}/${s.name}/references/`), `${fam.router} lists the topic files of ${fam.dir}/${s.name}`);
+  }
+  assert.ok(withSkills >= 1, "at least one family written here has a skill (stacks/tailwindcss)");
+});

@@ -32,6 +32,8 @@ They complement the reference shelf rather than replace it: *Clean Code* and *Pr
 say what good structure is in general, these say what good looks like **in this
 language**. When they conflict on a language specific, the language skill wins.
 
+More stack guides, written in this package, are in [`stack-skills.md`](stack-skills.md).
+
 If a skill of the same name is also installed on the machine (`~/.claude/skills/<name>`),
 prefer that copy: it is refreshed monthly and may be newer than this bundle.
 

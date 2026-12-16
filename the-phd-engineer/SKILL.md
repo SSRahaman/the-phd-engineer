@@ -250,9 +250,9 @@ Those three `phd_*` tools are *local* — they run on this machine through the `
 
 This skill is the *working discipline*; it doesn't replace deep, stack-specific expertise. When a project uses a stack you have a dedicated skill for, **invoke that skill for the framework-specific decisions** and keep using this one for the craft/process. The dashboard does the matching for you: a project's **`recommendedSkills`** (in `phd_project_context` / the Stack tab) lists exactly which installed skills fit its detected tech. Reach for them:
 
-**68 of those skills ship INSIDE this package**, so the expertise is present even on a
-machine that has never installed them. Four routers index them — and they index down
-to the individual topic file:
+**68 of those skills, and the stack guides written in this package, ship INSIDE it**, so the
+expertise is present even on a machine that has never installed them. Five routers index them —
+and they index down to the individual topic file:
 
 | If the work touches… | Open this router |
 |---|---|
@@ -260,6 +260,7 @@ to the individual topic file:
 | A language or framework — Rust, Zig, TypeScript, Node, React, Next.js (31 skills) | [`references/programming-skills.md`](references/programming-skills.md) |
 | A database — MariaDB/MySQL, PostgreSQL, MongoDB, Supabase, Chroma (5 skills) | [`references/database-skills.md`](references/database-skills.md) |
 | Anything a person sees or touches — pages, components, layout, accessibility, colour, type, motion, charts, design systems, brand (7 skills, UI/UX Pro Max) | [`references/design-skills.md`](references/design-skills.md) |
+| A stack that has a guide written in this package, each checked against the official docs on a stated date (the router lists which stacks have one, and which do not yet) | [`references/stack-skills.md`](references/stack-skills.md) |
 
 ### Stacks: find the skill, then check it is current
 
