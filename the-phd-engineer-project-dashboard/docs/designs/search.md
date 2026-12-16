@@ -1,0 +1,213 @@
+# Search across everything, and the command palette
+
+Roadmap, "Not done": "Search across everything (each list has its own search)". The owner's words
+for the interface (15 Dec 2026): "ui should world class with best in class and nativly support
+claude".
+
+This file is the design. The frozen rules for matching and ranking are in `src/lib/search/`
+(`text.ts`, `rank.ts`, `snippet.ts`); where this text and those files differ, the files win.
+
+## 0. What is being built, in one page
+
+Today every list filters itself: a board searches its own cards, the drive its own files, and
+notes, sessions and skills each their own list. To find a card you must first know which board
+it is on. Claude has the same problem over the connector: it has a tool per list and no way to
+ask "where is the thing called X".
+
+One search finds anything in the workspace, from anywhere:
+
+1. **For a person**: a command palette on Ctrl K (Cmd K on a Mac) and a search button in the
+   shell. Type, see results grouped by kind, press Enter to open one.
+2. **For Claude**: one read tool, `phd_search`, over the dashboard's MCP endpoint. The server's
+   instructions tell Claude to search before it asks the person where something is.
+3. **For anything else**: `GET /api/search`, which both of the above call.
+
+There is no search engine behind it. The workspace's text is read from the store, held in the
+instance's memory for a short time, and matched there (§5 says what that costs and why it is
+the right size for this app).
+
+## 1. What is searched
+
+| Kind | Title | Body | Opens at |
+|---|---|---|---|
+| `project` | name | ref, slug, description, repository address, framework | `/projects/<id>` |
+| `board` | title | | `/boards/<id>` |
+| `card` | title | ref, body, tags | `/boards/<boardId>?card=<id>` |
+| `note` | title | content, tags | `/projects/<id>?tab=knowledge&sub=notes` |
+| `doc` | title | content | `/projects/<id>?tab=knowledge&sub=docs` |
+| `memory` | first line | the entry | `/projects/<id>?tab=knowledge&sub=memory` |
+| `roadmap` | title | detail, status | `/projects/<id>?tab=knowledge&sub=roadmap` |
+| `sop` | the step | | `/projects/<id>?tab=sop` |
+| `cheatsheet` | library | content | the project's cheat sheets |
+| `abbreviation` | key | value | `/abbreviations` |
+| `file` | name | | `/drive` |
+| `session` | name, or the first thing asked | folder, branch, device | `/sessions/<id>` |
+| `device` | name | host name, platform | `/devices` |
+| `skill` | name | description, tags | `/skills/<name>` |
+
+All text is searched as plain text (`plain()` in `text.ts`): tags removed, entities decoded once,
+control characters and direction overrides removed, white space collapsed. The first 4,000
+characters of a body are searched; a title is searched whole.
+
+**Deliberately not searched** (each has a reason, none is an oversight):
+
+- **What is in the bin.** A deleted thing is not in its table any more (memory entries carry a
+  deletion time and are filtered). The bin is its own screen. A test holds this.
+- **The words of a Claude session.** Transcripts are large, live in the bucket, and are read a
+  page at a time. Searching them needs an index this design does not build.
+- **The bytes of files**: drive files, attachments, assets, the files inside a skill. Names are
+  searched. Inside a skill, Claude already has `phd_skill_search`.
+- **The activity log.** It is a record of what happened, not a thing to open.
+- **People, tokens, settings, the audit trail.** Not content; some of it is secret.
+- **Typing mistakes.** `chekclist` does not find "checklist". Prefix and inside-a-word matching
+  cover what people type while they are still typing; fuzzy matching makes ranking hard to
+  explain and is left out until someone misses it.
+
+## 2. The query
+
+`parseQuery()` in `text.ts`. The query is folded (case and accents removed, §3), split into words
+on anything that is not a letter or a digit, and bounded: 200 characters are read, 8 words are
+kept, a word is cut at 64 characters. A query with no letter or digit is no query (the route
+answers with an empty list, not an error: the palette sends what is in the box).
+
+A query that is one ref (`#task34`, `task34`, `PROJ7`) is recognised as such.
+
+## 3. Matching and ranking
+
+`rank.ts`. Five rules, each held by a test in `test/searchRank.test.ts`:
+
+1. **Every word must be found**, in the title, the ref or the body. More words narrow.
+2. **A title outranks a body.** The weakest title match is worth more than the strongest body
+   match, for any number of words.
+3. **Whole word, then start of a word, then inside a word.** `card` finds "Card", then
+   "Cardboard", then "Discard".
+4. **The exact ref wins outright.** `#task34` answers with that card first, then with whatever
+   mentions it.
+5. **Ties go to the most recently changed**, then to the title, the kind and the id. The order
+   is total: the same text and the same query give the same list, so a second page continues
+   the first.
+
+| Where a word is found | Worth |
+|---|---|
+| Title: whole word / start of a word / inside a word | 12 / 8 / 4 |
+| Ref: the whole ref / the start of it | 20 / 6 |
+| Body: whole word / start of a word / inside a word | 3 / 2 / 1, times 0.25 |
+| The title IS the query / starts with it / contains it as a phrase | +40 / +20 / +10 |
+| The body contains the query as a phrase | +2 |
+| The query is this item's ref | +1000 |
+
+**Folding.** Matching is done on a folded copy of the text: compatibility-decomposed (NFKD),
+lower-cased, accents removed, both Greek sigmas made one. `cafe` finds "Café" and `café` finds
+"CAFE". Folding is defined per character, so the place of a match in the folded text can be
+mapped back to the original characters (the highlight), including through a ligature, an accent
+typed after its letter, and a character that is two units long.
+
+No language-specific stemming and no stop words: the workspace holds code names, refs and
+several languages at once, and a rule that helps one harms another.
+
+## 4. The answer
+
+```
+GET /api/search?q=<text>&kinds=<a,b>&project=<id>&limit=<1..50>&cursor=<opaque>
+```
+
+`guard(req, "read")`. Bad `kinds`, `limit` or `cursor` is a 400 that names the parameter and
+echoes nothing. An empty or wordless `q` is a 200 with no hits.
+
+```
+{ "query": "deploy checklist",
+  "hits": [ { "kind": "card", "id": "...", "ref": "task34",
+              "title":   { "text": "Deploy checklist", "ranges": [[0,6],[7,16]] },
+              "snippet": { "text": "...before the deploy, run...", "ranges": [[14,20]] },
+              "projectId": "...", "projectName": "Shop", "url": "/boards/b1?card=c9",
+              "updatedAt": "2026-12-01T10:00:00.000Z" } ],
+  "counts": { "card": 12, "note": 3 },
+  "total": 15, "nextCursor": "20",
+  "partial": false, "missing": [] }
+```
+
+- **An excerpt is text plus ranges, never markup.** `ranges` are offsets into that `text`. The
+  screen wraps each range in `<mark>`; the MCP tool sends the text alone. Nothing a note
+  contains can become a tag or reorder the row it is shown in.
+- **`url` is a path into the app**, built by the server from ids. It never comes from content.
+- **`partial`** is true when a kind could not be read in time; `missing` names those kinds. The
+  hits that are there are still right.
+- **`cursor`** continues the same ranked list. At most 200 hits can be reached for one query;
+  a person who needs the 201st needs another word.
+
+## 5. Where the text comes from, and what it costs
+
+The store is Firestore in production. It has no full-text search, and a text index elsewhere
+(a search service, an extension, a second database) would be a new moving part, a new cost and a
+new place the workspace's text is copied to. This app is one team's workspace, not a public
+site: its whole searchable text is a few megabytes.
+
+So the text is read into the instance's memory and matched there.
+
+- **One bounded read per kind**, newest first, through one new read on the store. Not one read
+  per project per kind: that is (projects x kinds) queries, and it misses what is filed under a
+  sub-project.
+- **Caps per kind**: 2,000 cards, memory entries and files; 1,000 notes, roadmap items and SOP
+  steps; 500 projects, boards, docs and abbreviations; 300 cheat sheets and sessions; 200
+  skills; 100 devices. A workspace over a cap is searched in its newest part, and the answer
+  says so (`partial`).
+- **Held for two minutes**, and dropped at once for a kind when the live feed says that kind
+  changed (the feed already crosses instances). Typing a query costs no reads while the text is
+  held; a fresh instance pays once.
+- **The cost, stated**: a cold search reads every row under the caps once. A typical workspace
+  (10 projects, 300 cards, 100 notes) is about 600 document reads; the worst case under every
+  cap is about 13,000. Firestore's free allowance is 50,000 reads a day. After that the text is
+  held, and each change re-reads one kind.
+- **A deadline.** A cold search waits at most 2.5 seconds; kinds that have not arrived are named
+  in `missing` and keep loading for the next keystroke.
+- **Memory.** Bodies are cut at 4,000 characters and the whole held text at 6 million
+  characters (about 25 MB with the folded copy). Past that, older items keep their titles only.
+
+The store also runs in memory (tests, and a local run with nothing saved). The same code runs
+there; the cap and the order are applied by the same `find` options.
+
+## 6. Who may search, and what they may see
+
+Search needs the `read` scope, the same as every list it draws from. Every kind in §1 is
+readable by any caller with `read` today, so the held text is the same for every caller and is
+held once.
+
+> RULE: the day a kind gets a narrower rule (a token for one project is on the roadmap), the
+> filter goes AFTER the held text, per caller, before ranking. The held text is never keyed by
+> the query or by who asked; what a caller may see is decided on the way out.
+
+Tests hold: a deleted card, note, memory entry and project are not found; a skill version that
+is waiting for review is not found by its new text; the route refuses a caller without `read`.
+
+## 7. Claude
+
+`phd_search` (read-only): `query`, and optional `kinds`, `projectId`, `limit`. The answer is
+Markdown, one line per hit: `#ref kind: title (project) url`. It is bounded by the same result
+cap as every other tool. One line in the server's instructions: search before asking the person
+where something is.
+
+## 8. The palette
+
+Ctrl K / Cmd K from anywhere; a search button in the shell; a full-height sheet on a phone.
+One input (`role="combobox"`), a list (`role="listbox"`) grouped by kind, the active option
+announced, counts in a polite live region. Up, Down, Home, End, Enter opens, Ctrl/Cmd Enter
+opens in a new tab, Esc closes. With nothing typed: recent items and "Go to" entries from
+`shell/nav.ts`. The fetch is debounced and aborted when the query changes. The shortcut does
+not fire while a rich-text editor that uses it has focus. Pure logic (`paletteModel.ts`: the
+keyboard reducer and the grouping) is unit-tested; the look is from the house components.
+
+## 9. Build groups
+
+| Group | What | State |
+|---|---|---|
+| Q1 | This note; `text.ts`, `rank.ts`, `snippet.ts`; `test/searchRank.test.ts` | built |
+| Q2 | The store read, `sources.ts`, the held text, `GET /api/search`, tests (bin, caps, deadline, refusals) | |
+| Q3 | `phd_search` and its line in the instructions | |
+| Q4 | The palette, the shell button, `docs/ui-spec.md` | |
+| Q5 | Guides and the roadmap line | |
+
+## 10. Not verified
+
+Nobody has timed a cold search against real Firestore, and nobody has looked at the palette in a
+browser: this machine has neither. Both are listed under "Not verified" in the roadmap when the
+groups that need them land.
