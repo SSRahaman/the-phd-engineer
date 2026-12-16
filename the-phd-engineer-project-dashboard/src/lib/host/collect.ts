@@ -67,6 +67,10 @@ export interface HostState {
   prevCpu: CpuTimes[] | null;
   history: HostPoint[];
   timer: ReturnType<typeof setInterval> | null;
+  /** A full reading under way (`readHost`): whoever asks meanwhile waits for the same one. */
+  inflight?: Promise<HostSnapshot> | null;
+  /** The newest full reading and when it was made (`readHost`). */
+  last?: { at: number; snap: HostSnapshot } | null;
 }
 
 /*
@@ -118,17 +122,7 @@ export function realSources(): Sources {
   };
 }
 
-/**
- * Can this dashboard show a machine at all?
- *
- * >>> WHY not on Cloud Run: there the "machine" is a container that lives for minutes and holds
- * one process. Showing it would look like information and be none. On Windows the commands this
- * reads do not exist.
- */
-export function hostViewAvailable(platform: string = os.platform()): boolean {
-  if (process.env.K_SERVICE) return false;
-  return platform === "darwin" || platform === "linux";
-}
+export { hostViewAvailable } from "./available";
 
 /** The helper programs this file itself starts; they are not part of the machine's activity. */
 const OWN_TOOLS = new Set(["ps", "lsof", "vm_stat"]);
@@ -275,4 +269,26 @@ export function startHostSampler(everyMs: number = SAMPLE_EVERY_MS, src: () => S
 export function stopHostSampler(state: HostState = hostState()): void {
   if (state.timer) clearInterval(state.timer);
   state.timer = null;
+}
+
+/** A full reading younger than this is handed out again instead of reading the machine once more. */
+export const REUSE_MS = 2000;
+
+/**
+ * The reading the screen asks for: one at a time, and not more often than every two seconds.
+ *
+ * >>> WHY: the screen asks every few seconds, from every tab and phone that has it open, and a
+ * full reading starts four system commands. Without this, five open tabs would start twenty
+ * commands every few seconds on the very machine being watched. With it the cost is the same for
+ * one viewer or ten.
+ */
+export function readHost(src: Sources = realSources(), state: HostState = hostState()): Promise<HostSnapshot> {
+  const now = src.now();
+  if (state.last && now - state.last.at >= 0 && now - state.last.at < REUSE_MS) return Promise.resolve(state.last.snap);
+  if (state.inflight) return state.inflight;
+  const reading = collectHost(src, { state })
+    .then((snap) => { state.last = { at: src.now(), snap }; return snap; })
+    .finally(() => { state.inflight = null; });
+  state.inflight = reading;
+  return reading;
 }

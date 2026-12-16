@@ -34,7 +34,8 @@ export type RuntimeMode = "local" | "hosted";
 export function runtimeMode(): RuntimeMode;   // "hosted" when PHD_MODE=hosted or K_SERVICE is set; PHD_MODE=local forces local
 export function isHosted(): boolean;
 export function authRequired(): boolean;      // hosted → true; local → only when PHD_AUTH=required
-export function publicRuntime(): PublicRuntime; // the ONLY runtime shape allowed to reach the browser
+export function machineViewOn(): boolean;     // is there a Machine screen here? macOS or Linux, not Cloud Run, AND authRequired()
+export function publicRuntime(): PublicRuntime; // the ONLY runtime shape allowed to reach the browser; carries `machine: machineViewOn()`
 ```
 Client side: `src/components/RuntimeProvider.tsx` exports `<RuntimeProvider value>` and
 `useRuntime(): PublicRuntime`. The root layout feeds it from `publicRuntime()`.
@@ -393,6 +394,10 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` ·
   `POST /api/cloud/setup` (admin) → the same after repairing what it can (bucket folders) ·
   `POST /api/cron/setup` (bearer `PHD_CRON_SECRET`; the deploy script calls it) → 200, or 503 when a check fails.
+- `GET /api/host` (a signed-in person with admin; a token gets 403 `person_required`) → the machine the dashboard runs on:
+  `{ available: true, snapshot: HostSnapshot, sessions: { [pid]: { id, title, status, lastActivityAt } } }`, or
+  `{ available: false, reason: "platform" | "sign-in", message }` on Cloud Run, on Windows, and wherever sign-in is not required.
+  Never cached (`cache-control: no-store`). Shapes: `src/lib/host/types.ts`. It is not part of the cloud product: on Cloud Run it always answers `available: false`.
 - `POST /api/mcp` — Streamable-HTTP MCP (JSON-RPC 2.0, stateless). `initialize`, `tools/list`, `tools/call`, `ping`,
   `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`, `prompts/get`.
   Revisions `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`; `initialize` answers in the one asked for, else the newest.

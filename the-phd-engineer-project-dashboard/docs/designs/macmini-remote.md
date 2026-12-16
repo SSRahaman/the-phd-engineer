@@ -86,6 +86,14 @@ Small pushes, each tested and read back. The state of each is in `docs/build/REA
    its command line and checks the password is nowhere in the answer. Nothing serves it yet:
    that is step 5. See `src/lib/host/README.md`.
 5. A guarded API route and a "Machine" screen laid out for a phone, beside the Claude sessions.
+   **First half built:** `GET /api/host` (`src/app/api/host/route.ts`, `src/lib/host/service.ts`).
+   Two rules were added while building it, both stricter than this plan first said. (a) Only a
+   signed-in **person** with the admin permission may read the machine; an API token may not,
+   even an admin one, because a leaked token must not be able to map the machine. (b) The view
+   exists **only where sign-in is required**; without sign-in the dashboard answers other devices
+   on the network on the strength of a header any program can send, which is not enough for a
+   list of programs and open ports. Each running Claude program is linked to the latest session
+   synced from this machine in the same folder. The screen is the second half.
 6. `deploy/macmini/` from the prototype, and the guide: start at boot, sign-in, the private
    network, the public name.
 

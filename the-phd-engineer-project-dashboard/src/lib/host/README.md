@@ -30,8 +30,20 @@ Three more rules follow from the same care:
   system itself reported, as digits.
 - **A name is cleaned before it is shown.** A program can name itself anything; control
   characters are removed and the name is cut at 64 characters.
-- **Whoever calls this must have checked who is asking.** This folder has no idea who the caller
-  is. The route that serves it must require a signed-in admin (`guard(req, "admin")`).
+- **A person, never a token.** The reader has no idea who the caller is, so the one route that
+  serves it (`src/app/api/host/route.ts`) asks `person(req, "admin")`: a signed-in person with
+  the admin permission. An API token is refused even when it carries that permission. A token
+  lives in a file on some computer and in an agent's settings; if it leaks, it must not be able
+  to draw a map of this machine.
+- **Only where sign-in is required.** `hostAnswer()` in `service.ts` reads nothing unless
+  `authRequired()` is true (a hosted start, or `PHD_AUTH=required`). Without sign-in the
+  dashboard trusts a browser header that any program can send, and it answers other devices on
+  the same network by the machine's address. That is acceptable for a list of tasks. It is not
+  acceptable for a list of what runs on the machine and which ports are open. The answer then is
+  `{ available: false, reason: "sign-in" }` with a sentence saying how to turn sign-in on, and
+  the navigation shows no Machine entry (`machineViewOn()` in `lib/runtime.ts`).
+- **The answer is never cached** (`cache-control: no-store`): a tunnel or a proxy in front of the
+  machine must not keep a reading and hand it to the next caller.
 
 ## Files
 
@@ -40,6 +52,26 @@ Three more rules follow from the same care:
 | `parse.ts` | **The parsers and the label list.** Pure functions, no process started, and none of them throws: `parsePs` and `parsePsArgs` (the two `ps` readings), `programName`, `cleanName`, `parseEtime`, `labelFor` + `LABELS`, `parseVmStat` + `macMemory` (macOS memory), `parseMeminfo` (Linux memory), `parseLsofListen` (listening ports and who can reach each), `parseLsofCwd` (a program's working folder), `isLoopback`, `cpuPercent`, `shortFolder`. | `collect.ts`, the tests; its types by `types.ts` |
 | `types.ts` | The shape of one answer (`HostSnapshot` and its parts). Types only, so a client component may import it. | `collect.ts`, the route and the screen |
 | `collect.ts` | **The reader** (server only). `collectHost(src, opts)` makes one reading and never throws: what could not be read is named in `unavailable`. `Sources` is everything it asks the machine, as an interface, so a test can stand in for a Mac. `startHostSampler` / `stopHostSampler` keep a short history going (one light reading every 30 seconds, at most 240 points, about two hours, in memory only). `hostViewAvailable()` says whether there is a machine to show. | the route under `src/app/api/` (next build step) |
+| `available.ts` | `hostViewAvailable()`: macOS or Linux, and not Cloud Run. A file of its own so that `lib/runtime.ts` can ask without pulling in the reader. | `collect.ts` (re-exported), `service.ts`, `lib/runtime.ts` |
+| `link.ts` | `linkSessions(claude, sessions, here)`: pure. For each running Claude program, the latest synced session **from this machine** whose folder is the program's folder. The title is put on one line and cut at 120 characters. | `service.ts` |
+| `service.ts` | **What the route answers** (server only). `hostAnswer()`: refuses where the platform has nothing true to show or sign-in is not required, otherwise starts the history sampler, takes a reading through `readHost()` and adds the session links. Never throws for a missing session list: the reading is still shown. | `src/app/api/host/route.ts` |
+
+## Many viewers, one reading
+
+`readHost()` in `collect.ts` is what a request calls, not `collectHost()`. People who ask at the
+same moment share one reading, and a reading younger than two seconds (`REUSE_MS`) is handed out
+again. A phone, a laptop and a second tab that all refresh every few seconds then cost the
+machine one `ps` and one `lsof`, not three. If the clock is set back, the kept reading is dropped
+instead of being served for hours.
+
+## A Claude program and its session
+
+The link is by **folder**, and the screen must say so: it is "the latest session synced from this
+machine in this folder", not "this program's session". The system does not tell us which session
+file a program has open in a way that is safe to read, and two Claude programs in one folder get
+the same link. "This machine" means the devices whose registered host name equals `os.hostname()`
+(letter case ignored), so a session synced from a laptop that happens to use the same folder path
+is not shown as running here.
 
 ## What a reading holds
 
@@ -73,6 +105,12 @@ slow part, and a history point does not use them.
   hand in the format the macOS manual pages document (`vm_stat(1)`'s field names; `ps` printing
   the program's full path), not captured from a real Mac. On the owner's Mac, `npm test` runs the
   three live tests for real: that is the first true check of the macOS side.
+- **The route** (`test/hostApi.test.ts`, 7 tests, two against the real machine): nobody gets 401,
+  a member 403, an admin token 403; without sign-in and on Cloud Run nothing is read; a signed-in
+  admin gets the reading with `no-store`, and a made-up token on a real program's command line is
+  nowhere in the answer, nor is the data folder's path. Each of these protections was removed
+  once on purpose, 17 ways, and a test failed every time. **Not run:** a real sign-in through a
+  browser against a hosted start; the tests sign the caller the way the proxy does.
 - **Known limits.** Without administrator rights `lsof` lists only the ports of programs run by
   the same account, so a database started by the system may be missing from the port list. In a
   container the list is the container's. How Claude Code is installed changes what its program is

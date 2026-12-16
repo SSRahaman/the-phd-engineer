@@ -41,6 +41,7 @@ lock-step with these routes whenever one changes.
 | `cards/[id]/history` · `cards/[id]/feedback` | GET the lifecycle trail · POST UAT feedback / rework (**the one human board write**) |
 | `uploads/` · `uploads/[key]` | rich-text inline images: POST image bytes → `{ url }` · GET the bytes (SVG sandboxed). Embedded as `<img src>` in any rich-text body; refs survive AI fetch. |
 | `keys/` · `keys/[id]/` | list · mint (raw shown once) · revoke |
+| `host/` | GET — the machine this dashboard runs on: load, memory, disks, the busiest programs, listening ports, running Claude programs and the latest synced session in each one's folder. **A signed-in person with the admin permission only, never a token** (`person(req, "admin")`), and only where sign-in is required; elsewhere it answers `{ available: false, reason, message }` and reads nothing. `cache-control: no-store`. See `src/lib/host/README.md`. |
 | `settings/storage/` · `settings/backup/` | the setup wizard: status + one-click local setup + relocate (SSD) + DB probe · list/create/restore(+**external**)/delete snapshots · **reset app** (typed-confirm, backup-first) |
 | `settings/forge/` · `settings/forge/[id]` | Git-account vault: list (masked) + env status · add (validated then AES-256-GCM encrypted) · delete. Token never returned. |
 

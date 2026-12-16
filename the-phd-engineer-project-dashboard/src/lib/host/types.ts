@@ -90,3 +90,16 @@ export interface HostSnapshot {
   /** Which parts could not be read on this machine, in plain words. Empty when all were. */
   unavailable: string[];
 }
+
+/** The latest stored session in the folder a running Claude Code program works in (`link.ts`). */
+export interface HostSessionLink {
+  id: string;
+  title: string;
+  status: "active" | "idle" | "ended";
+  lastActivityAt: string;
+}
+
+/** What `GET /api/host` answers. */
+export type HostAnswer =
+  | { available: false; reason: "platform" | "sign-in"; message: string }
+  | { available: true; snapshot: HostSnapshot; /** by process id */ sessions: Record<string, HostSessionLink> };

@@ -2,6 +2,7 @@ import "server-only";
 import { loadConfig } from "./config";
 import { diskIsDurable, runtimeMode, type RuntimeMode } from "./mode";
 import { hostnameOf } from "./auth/policy";
+import { hostViewAvailable } from "./host/available";
 
 /**
  * Where is this server running — hosted (Cloud Run), or a developer's own `npm run dev`?
@@ -69,12 +70,26 @@ export function redeployHint(): string {
   return "Check this server's environment settings, then restart it.";
 }
 
+/**
+ * Is there a Machine screen on this server? Only on a machine of the owner's own (macOS or
+ * Linux, never Cloud Run) AND only with sign-in required. The reason for the second half is
+ * written where the reading is made: lib/host/service.ts.
+ */
+export function machineViewOn(): boolean {
+  return hostViewAvailable() && authRequired();
+}
+
 export interface PublicRuntime {
   mode: RuntimeMode;
   authRequired: boolean;
   /** backend NAMES only — never a connection detail */
   db: string;
   objects: string;
+  /**
+   * Does the Machine screen exist here? (`machineViewOn` below.) The navigation reads it, so the
+   * entry shows only where it leads somewhere.
+   */
+  machine: boolean;
 }
 
 export function publicRuntime(): PublicRuntime {
@@ -85,6 +100,7 @@ export function publicRuntime(): PublicRuntime {
     authRequired: authRequired(),
     db: cfg.db.backend,
     objects: cfg.objects.backend,
+    machine: machineViewOn(),
   };
 }
 

@@ -11,10 +11,12 @@ export interface ClientRuntime {
   authRequired: boolean;
   db: string;
   objects: string;
+  /** Is there a Machine screen on this server? (`machineViewOn` in lib/runtime.ts) */
+  machine: boolean;
   user: { id: string | null; name: string; email: string | null; role: "owner" | "member" | null } | null;
 }
 
-const fallback: ClientRuntime = { mode: "local", authRequired: false, db: "firestore", objects: "gcs", user: null };
+const fallback: ClientRuntime = { mode: "local", authRequired: false, db: "firestore", objects: "gcs", machine: false, user: null };
 const Ctx = createContext<ClientRuntime>(fallback);
 
 export function RuntimeProvider({ value, children }: { value: ClientRuntime; children: React.ReactNode }) {
