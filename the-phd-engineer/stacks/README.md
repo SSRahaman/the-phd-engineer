@@ -39,8 +39,10 @@ packages:
 - `checked` is the day someone read each version from the official registry.
 - Past `review-days`, or when the project uses another major version, treat the skill as a lead,
   not a fact: check the live registry and the official changelog first. The live docs win.
-- `phd skills check` lists stale skills; `phd skills check --online` compares the versions with
-  the registries.
+- `phd skills which`, run in a project folder, names the stack the folder is built on and the
+  skills to read. `references/stacks.md` says what to do with each line it prints, and what to do
+  when a stack has no skill. (A command that lists stale skills and compares their versions with
+  the registries is planned and not built yet; until it is, the date in `checked` is read by eye.)
 
 ## Add a stack in one row
 

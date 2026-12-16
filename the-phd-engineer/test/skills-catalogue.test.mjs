@@ -56,6 +56,13 @@ const CREDENTIALS = [
   ["an npm token", /\bnpm_[A-Za-z0-9]{36}\b/],
   ["a PhD Engineer token", /\bphd_(?:dev_|at_|rt_)?(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{20,}/],
 ];
+/**
+ * The fill-in marks of references/stack-skill-template.md.
+ * >>> WHY these two characters: no programming language uses them, so a guide never needs one for
+ * an example (the usual double braces are real Vue, Django, Go and Angular syntax, and a rule
+ * against those would refuse honest code). One left in a skill is always an unfilled blank.
+ */
+const PLACEHOLDER = /[\u00AB\u00BB]/;
 /** Model identifiers (design §6.4 #31; the house rule extends it to every authored file): model choice is routed to /claude-api. */
 const MODEL_IDS = [/claude-(?:opus|sonnet|haiku|instant)-[0-9]/i, /\bclaude-[0-9]/i];
 
@@ -174,6 +181,7 @@ function checkSkill({ root, family, name, registry, today = todayAnywhere() }) {
     const hidden = HIDDEN_CHAR.exec(text);
     if (hidden) p(`${f}: contains an invisible or direction-changing character (U+${hidden[0].codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}); skill text must read the same to people and to Claude`);
     for (const re of MODEL_IDS) if (re.test(text)) { p(`${f}: contains a model identifier; route model choice to /claude-api and the live docs`); break; }
+    if (PLACEHOLDER.test(text)) p(`${f}: still holds a fill-in mark from the template; write the real text in its place`);
   }
 
   // ---- SKILL.md
@@ -401,6 +409,7 @@ test("checker: each format rule fires", () => {
     ["SKILL.md over 32 KB", edit(g, "SKILL.md", "Fixture only.", "x".repeat(33 * 1024)), /SKILL\.md is \d+ bytes \(at most 32768\)/],
     ["a reference over 56 KB", edit(g, "references/idioms.md", "Return early.", "y".repeat(57 * 1024)), /references\/idioms\.md is \d+ bytes \(at most 57344\)/],
     ["the folder over 400 KB", Object.assign({ ...g }, ...Array.from({ length: 9 }, (_, i) => ({ [`references/big-${i}.md`]: `# Big ${i}\n\nA large reference file used only to fill the folder.\n\n${"z".repeat(50 * 1024)}\n\n## Sources\n\n- https://go.dev\n` }))), /the folder holds \d+ bytes \(at most 409600\)/],
+    ["a fill-in mark left from the template", edit(g, "references/idioms.md", "Return early.", `Return ${String.fromCodePoint(0xab)}when${String.fromCodePoint(0xbb)}.`), /references\/idioms\.md: still holds a fill-in mark from the template/],
     ["no .authored", { ...g, ".authored": null }, /has no \.authored marker/],
     ["no SKILL.md", { ...g, "SKILL.md": null }, /has no SKILL\.md/],
   ];
@@ -408,6 +417,47 @@ test("checker: each format rule fires", () => {
     const got = problemsOf(fixture("go", files), "go");
     assert.ok(got.some((x) => want.test(x)), `${label}: expected ${want}, got:\n  - ${got.join("\n  - ") || "(no problems)"}`);
   }
+});
+
+// ---------------------------------------------------------------- the template a new skill starts from
+
+/** The three ````markdown blocks of references/stack-skill-template.md, in order: SKILL.md, versions.md, any other reference. */
+function templateBlocks() {
+  const text = lf(readFileSync(path.join(PACKAGE_ROOT, "references", "stack-skill-template.md"), "utf8"));
+  return [...text.matchAll(/^````markdown\n([\s\S]*?)\n````$/gm)].map((m) => `${m[1]}\n`);
+}
+const OPEN = String.fromCodePoint(0xab), CLOSE = String.fromCodePoint(0xbb);
+/** Fill every blank: the ones in `values` with their value, every other one with its own words (the marks removed). */
+function fillTemplate(block, values) {
+  return block.replace(new RegExp(`${OPEN}([^${CLOSE}]*)${CLOSE}`, "g"), (_, inner) => (Object.hasOwn(values, inner) ? values[inner] : inner.replace(/\s+/g, " ")));
+}
+
+test("template: filled in, it is a skill the checker accepts; left unfilled, every file is refused", () => {
+  const blocks = templateBlocks();
+  assert.equal(blocks.length, 3, "the template holds three ````markdown blocks: SKILL.md, references/versions.md, another reference");
+  const values = {
+    name: "go", Label: "Go", date: "2026-12-01", "review-days": String(DEFAULT_REVIEW_DAYS), topic: "idioms",
+    ecosystem: "go", package: "golang.org/x/vuln", version: "v1.11.0", runtime: "go", "version, or verify": "verify",
+    "https link to the official release notes": "https://go.dev/doc/devel/release", "https link to the official page": "https://go.dev/blog/go1.13-errors",
+  };
+  const files = (fill) => ({ ".authored": "", "SKILL.md": fill(blocks[0]), "references/versions.md": fill(blocks[1]), "references/idioms.md": fill(blocks[2]) });
+
+  assert.deepEqual(problemsOf(fixture("go", files((b) => fillTemplate(b, values))), "go"), [], "a writer who fills every blank starts from a skill that passes");
+
+  // >>> WHY the half-filled case: the mechanical blanks (name, date) are the ones a writer fills first;
+  // the prose blanks are the ones that get forgotten. Each file must still be named.
+  const half = problemsOf(fixture("go", files((b) => b.replace(new RegExp(`${OPEN}(name|Label|date|review-days|topic|ecosystem|package|version|runtime)${CLOSE}`, "g"), (_, k) => values[k]))), "go");
+  for (const f of ["SKILL.md", "references/versions.md", "references/idioms.md"]) {
+    assert.ok(half.some((x) => x.startsWith(`${f}: still holds a fill-in mark`)), `${f} with prose blanks left must be refused, got:\n  - ${half.join("\n  - ")}`);
+  }
+});
+
+test("template: its own page names every blank that repeats, and says what the checker enforces", () => {
+  const text = readFileSync(path.join(PACKAGE_ROOT, "references", "stack-skill-template.md"), "utf8");
+  for (const k of ["name", "Label", "date", "review-days"]) assert.ok(text.includes(`| \`${OPEN}${k}${CLOSE}\` |`), `the table of repeating blanks lists ${k}`);
+  assert.match(text, new RegExp(`${DESCRIPTION.min}\\D+1,024 characters`), "the description limits in the template are the checker's");
+  assert.ok(text.includes(String(DEFAULT_REVIEW_DAYS)), "the default review window in the template is the checker's");
+  assert.ok(VERSION_ECOSYSTEMS.every((e) => text.includes(`\`${e}\``)), "the template lists every ecosystem the versions reader accepts");
 });
 
 test("checker: another skill's reference file named in SKILL.md is not this skill's link", () => {
