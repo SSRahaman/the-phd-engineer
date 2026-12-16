@@ -1,6 +1,6 @@
 # Stack expertise: languages, frameworks and platforms — skills written in this package
 
-2 skills live in [`stacks/`](../stacks/).
+3 skills live in [`stacks/`](../stacks/).
 
 This package is the source of truth for these skills. If a same-name copy exists in
 `~/.claude/skills`, compare the `checked:` dates in both `references/versions.md` files and say
@@ -46,10 +46,10 @@ _not written yet_ has no folder in this package: use the nearest ones instead, a
 | Ruby (`ruby`) | `ruby-rails` _(not written yet)_ | — |
 | Python (`python`) | `python` _(not written yet)_ | — |
 | JavaScript (`javascript`) | `javascript` _(not written yet)_, `programming/nodejs` | — |
-| HTML / CSS / JS (`vanilla`) | `html` _(not written yet)_, `css` _(not written yet)_, `javascript` _(not written yet)_, `design/ui-ux-pro-max` | — |
+| HTML / CSS / JS (`vanilla`) | `html` _(not written yet)_, `stacks/css`, `javascript` _(not written yet)_, `design/ui-ux-pro-max` | — |
 | Other (`other`) | — | — |
 | TypeScript (`typescript`) | `programming/typescript` | — |
-| Tailwind CSS (`tailwind`) | `stacks/tailwindcss`, `css` _(not written yet)_, `design/ui-ux-pro-max` | — |
+| Tailwind CSS (`tailwind`) | `stacks/tailwindcss`, `stacks/css`, `design/ui-ux-pro-max` | — |
 | Claude API (`claude-api`) | `llm-api-integration` _(not written yet)_, `claude-api` (built into Claude Code) | — |
 | Other LLM providers (`ai-gateway`) | `programming/ai-model-gateway` | — |
 | Tauri (`tauri`) | `rust` _(not written yet)_, `programming/gui-frameworks-rust-lang` | `html`, `css`, `javascript` |
@@ -85,6 +85,21 @@ _Topics — open only what you need:_
   - `stacks/nextjs/references/versions.md` — **Next.js — current versions, patched releases and what changed**: This page lists the versions read from the official registry on the check date, which releases carry the security fixes, what changed in each release…
 
 ### Web platform
+
+#### `css`
+
+Covers CSS as it is written today: the cascade and @layer, specificity control with :is, :where and :has, native nesting, @scope, custom properties and @property, Grid with subgrid, Flexbox, container queries and their units, logical…
+
+_Topics — open only what you need:_
+  - `stacks/css/references/baseline-and-browser-support.md` — **CSS — Baseline and browser support**: This page explains what a Baseline status means, gives the status of each newer CSS feature as read on the check date, and shows how to set a…
+  - `stacks/css/references/cascade-layers-and-architecture.md` — **CSS — the cascade, layers and stylesheet architecture**: This page explains the order in which the cascade picks a winner, how @layer works in full, how custom properties and @property behave, and how to…
+  - `stacks/css/references/color-theming-and-tokens.md` — **CSS — colour, theming and design tokens**: This page explains how to write colours in oklch(), derive variants with color-mix() and relative colour syntax, build light and dark themes with…
+  - `stacks/css/references/layout-grid-flex-container-queries.md` — **CSS — layout: Grid, Flexbox, container queries, logical properties and anchor positioning**: This page explains when to use Grid and when Flexbox, how subgrid and container queries work, why to write logical properties, and how to tether one…
+  - `stacks/css/references/motion-view-transitions-scroll.md` — **CSS — motion: entry transitions, view transitions and scroll-driven animations**: This page explains how to animate an element's first appearance with @starting-style, how to honour the reduced-motion preference, how view…
+  - `stacks/css/references/performance.md` — **CSS — rendering performance**: This page explains how containment and content-visibility cut rendering work, which selectors and properties are costly, and how to check whether a…
+  - `stacks/css/references/selectors-nesting-and-scope.md` — **CSS — selectors, specificity, nesting and `@scope`**: This page explains how selector weight is counted, how :is(), :where(), :not() and :has() behave, how native nesting works and where it differs from…
+  - `stacks/css/references/typography-and-fluid-sizing.md` — **CSS — typography and fluid sizing**: This page explains which units to size text in, how to make a size fluid with clamp() without breaking zoom, how text-wrap improves headings and…
+  - `stacks/css/references/versions.md` — **CSS — current tool versions, the Baseline timeline, and how to check again**: This page lists the tool versions read from the official registry on the check date, which CSS features reached every major browser in each year since…
 
 #### `tailwindcss`
 
