@@ -77,3 +77,34 @@ export function cleanExpiry(expiresSec: number): number {
   }
   return expiresSec;
 }
+
+/**
+ * The folders the sweep of unused files works in — the ONLY keys `deleteIfOlder` accepts.
+ *
+ * >>> WHY the adapters check this themselves: `deleteIfOlder` promises that a write landing while
+ * it runs always wins. Cloud Storage and a disk can keep that promise for any key. An S3-style
+ * store cannot do it alone (it has no "delete only if unchanged since"), so there every WRITER
+ * under these folders checks for a running sweep after its write (s3Objects.ts). A key outside
+ * them has no writer that checks, so sweeping it would be unsafe on that backend. Refusing it on
+ * every backend keeps the three adapters the same: code tried on a laptop cannot start deleting
+ * unprotected keys in a bucket.
+ */
+export const SWEPT_PREFIXES: readonly string[] = ["skills/blobs/", "skills/manifests/", "skills/staging/"];
+
+/** Is this CLEANED key inside one of the swept folders? */
+export function isSweptKey(cleaned: string): boolean {
+  return SWEPT_PREFIXES.some((p) => cleaned.startsWith(p) && cleaned.length > p.length);
+}
+
+/** Throws unless the cleaned key may be given to `deleteIfOlder`. */
+export function assertSweepable(cleaned: string): void {
+  if (!isSweptKey(cleaned)) {
+    throw new Error(`deleteIfOlder only removes keys under ${SWEPT_PREFIXES.join(", ")}; ${JSON.stringify(cleaned)} is not one of them`);
+  }
+}
+
+/**
+ * Reserved: where the S3 adapter keeps the short-lived markers of a running sweep
+ * (`.sweeps/<key>/<random>`). Never listed, never a caller's key.
+ */
+export const SWEEP_MARKER_PREFIX = ".sweeps/";

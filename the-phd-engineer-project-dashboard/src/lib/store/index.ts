@@ -99,6 +99,8 @@ async function buildObjects(): Promise<ObjectStore> {
     }
     case "gcs":
       return (await import("./gcsObjects")).makeGcsObjectStore();
+    case "s3":
+      return (await import("./s3Objects")).makeS3ObjectStore();
     default:
       throw new Error(`unknown object backend: ${cfg.objects.backend}`);
   }

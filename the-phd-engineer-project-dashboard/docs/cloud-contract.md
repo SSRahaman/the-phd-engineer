@@ -53,12 +53,18 @@ while the app runs live in the DocStore collection `settings`.
 |---|---|
 | `PHD_MODE` | `local` \| `hosted` (default: hosted iff `K_SERVICE` is set) |
 | `PHD_DB_BACKEND` | `firestore` (default) \| `memory` (tests / a throw-away trial: data dies with the process) |
-| `PHD_OBJECTS_BACKEND` | `gcs` \| `fs` (default: `gcs` when hosted or a bucket is set, else `fs`) |
+| `PHD_OBJECTS_BACKEND` | `gcs` \| `s3` \| `fs` (default: `s3` when `PHD_S3_BUCKET` is set, else `gcs` when hosted or `PHD_GCS_BUCKET` is set, else `fs`). Required when both bucket variables are set: the app refuses to guess |
 | `PHD_GCP_PROJECT` (fallback `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT`) | GCP project id |
 | `PHD_FIRESTORE_DATABASE` | Firestore database id, default `(default)` |
 | `PHD_FIRESTORE_PREFIX` | collection-name prefix, default `phd` (tests use a random one for isolation) |
 | `PHD_GCS_BUCKET` | bucket name (required for gcs) |
 | `PHD_GCS_PREFIX` | optional key prefix inside the bucket |
+| `PHD_S3_BUCKET` | name of an S3 bucket: Amazon S3, or a service that speaks its protocol (Utho object storage, MinIO). Setting it chooses `s3` |
+| `PHD_S3_REGION` (fallback `AWS_REGION`, `AWS_DEFAULT_REGION`) | the bucket's region. Required for Amazon; with `PHD_S3_ENDPOINT` it defaults to `us-east-1`, which is only the name the signature carries |
+| `PHD_S3_ENDPOINT` | for a service other than Amazon: its address, `https://host` only (no path). Plain `http://` is accepted for localhost alone |
+| `PHD_S3_ADDRESSING` | `path` \| `virtual`: where the bucket's name goes in the address. Default: `virtual` for Amazon (`path` when the name has a dot), `path` with `PHD_S3_ENDPOINT` |
+| `PHD_S3_PREFIX` | optional key prefix inside the bucket |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (/ `AWS_SESSION_TOKEN`) | the access key for the S3 bucket. Read at each request and never stored. It needs `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on the bucket's objects and `s3:ListBucket` on the bucket |
 | `PHD_SKILLS_MAX_MB` | skills library: most megabytes one version of one skill may hold (default 2000) |
 | `PHD_SKILLS_QUOTA_MB` | skills library: most megabytes all skills together may hold (default 20480) |
 | `PHD_OBJECTS_DIR`, `PHD_DATA_DIR` | where the `fs` object store / scratch files go (hosted default `/tmp/phd-data`) |

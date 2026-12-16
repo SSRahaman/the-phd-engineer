@@ -80,12 +80,16 @@ const REDEPLOY = "Run ./deploy/deploy.sh again — it is safe to repeat and crea
  * What this cannot see is the bucket's own rule that lets a browser send to it (CORS): the
  * service is deliberately not allowed to read bucket settings. The deploy script sets that rule
  * and reads it back.
+ * An S3 bucket (Amazon, Utho, MinIO) signs with the very access key it reads and writes with,
+ * so there the answer is "ok" whenever the bucket check before it passed; its CORS rule is set
+ * by the owner (deploy/CLOUDS.md).
  */
 export async function signingCheck(
   objects: Pick<ObjectStore, "backend" | "signedPutUrl">,
   emulator = Boolean(process.env.STORAGE_EMULATOR_HOST),
 ): Promise<CloudCheck | null> {
-  if (objects.backend !== "gcs" || emulator) return null;
+  const s3 = objects.backend === "s3";
+  if (objects.backend === "fs" || (!s3 && emulator)) return null;
   const signed = await timed(async () =>
     (await objects.signedPutUrl(`${SIGNED_PUT_PREFIX}selfcheck/probe`, { size: 1, contentType: "application/octet-stream", expiresSec: 60 })) !== null);
   return signed.value
@@ -93,7 +97,9 @@ export async function signingCheck(
     : {
         id: "signing", label: "Big files", state: "warn",
         detail: `The app cannot sign an upload address${signed.error ? ` (${signed.error})` : ""}, so big skill files pass through the app in parts. Everything works; large uploads are slower.`,
-        fix: `${REDEPLOY} It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.`,
+        fix: s3
+          ? "Give the app the access key of the bucket (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY): it signs upload addresses with the same key it reads and writes with."
+          : `${REDEPLOY} It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.`,
       };
 }
 
@@ -154,6 +160,9 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   /* ── bucket ───────────────────────────────────────────────────────────────────────── */
   const objects = getObjectStore();
   const gcs = objects.backend === "gcs";
+  // Google Cloud Storage or an S3 bucket: anything but the folder on this machine's own disk.
+  const bucketed = objects.backend !== "fs";
+  const S3_FIX = "Check the bucket's name and region (PHD_S3_BUCKET, PHD_S3_REGION, and PHD_S3_ENDPOINT for a service other than Amazon), and that the access key may read, write, delete and list in it. deploy/CLOUDS.md lists the permissions.";
   // At the root, outside every folder in BUCKET_LAYOUT: a probe left behind by a crash must not
   // show up as a stray file in a feature's folder (the Files view lists `rich/`, for one).
   const probeKey = `.selfcheck-${Date.now().toString(36)}`;
@@ -164,13 +173,15 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     return back === "ok";
   });
   add(obj.error || !obj.value
-    ? { id: "bucket", label: "File storage", state: "fail", detail: obj.error ? `Could not write to ${gcs ? `the bucket ${cfg.objects.bucket ?? ""}` : "the files folder"}: ${obj.error}` : "A file was written but did not read back.", fix: gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : undefined }
+    ? { id: "bucket", label: "File storage", state: "fail", detail: obj.error ? `Could not write to ${bucketed ? `the bucket ${cfg.objects.bucket ?? ""}` : "the files folder"}: ${obj.error}` : "A file was written but did not read back.", fix: gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : bucketed ? S3_FIX : undefined }
     : gcs
       ? { id: "bucket", label: "File storage", state: "ok", detail: `Wrote, read and deleted a file in gs://${cfg.objects.bucket} in ${obj.ms} ms.` }
-      : { id: "bucket", label: "File storage", state: hosted ? "fail" : "ok", detail: hosted ? "Files are stored on the container's own disk, which is erased whenever an instance stops." : "Files are stored in a folder on this machine.", fix: hosted ? "Set PHD_OBJECTS_BACKEND=gcs and PHD_GCS_BUCKET." : undefined });
+      : bucketed
+      ? { id: "bucket", label: "File storage", state: "ok", detail: `Wrote, read and deleted a file in the S3 bucket ${cfg.objects.bucket}${cfg.objects.endpoint ? ` at ${cfg.objects.endpoint}` : ` in ${cfg.objects.region}`} in ${obj.ms} ms.` }
+      : { id: "bucket", label: "File storage", state: hosted ? "fail" : "ok", detail: hosted ? "Files are stored on the container's own disk, which is erased whenever an instance stops." : "Files are stored in a folder on this machine.", fix: hosted ? "Set PHD_GCS_BUCKET (Google Cloud Storage) or PHD_S3_BUCKET (Amazon S3, Utho and other services that speak its protocol)." : undefined });
 
-  let folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: !gcs }));
-  if (gcs && !obj.error) {
+  let folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: !bucketed }));
+  if (bucketed && !obj.error) {
     const layout = await timed(async () => {
       if (opts.repair) return ensureBucketLayout(objects);
       const present: string[] = [];

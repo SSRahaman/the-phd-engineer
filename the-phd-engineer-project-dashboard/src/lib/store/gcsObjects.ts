@@ -5,7 +5,7 @@ import { PassThrough, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { loadConfig } from "../config";
 import { byteCounter } from "./byteCounter";
-import { assertSignable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix } from "./objectKey";
+import { assertSignable, assertSweepable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix } from "./objectKey";
 import type { ByteRange, ObjectListing, ObjectStat, ObjectStore, SignedPut } from "./types";
 
 /**
@@ -262,6 +262,7 @@ export class GcsObjectStore implements ObjectStore {
     if (!Number.isFinite(cutoff)) throw new Error(`deleteIfOlder: ${JSON.stringify(before)} is not a date`);
     let name: string;
     try { name = this.name(key); } catch { return false; }
+    assertSweepable(cleanObjectKey(key));   // the same refusal on every backend — see SWEPT_PREFIXES (objectKey.ts)
     const file = this.bucket.file(name);
     let meta: { updated?: string; generation?: string | number; metageneration?: string | number };
     try {

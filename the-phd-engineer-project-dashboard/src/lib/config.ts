@@ -13,8 +13,14 @@ import { MB, SKILL_LIMITS, SKILLS_MAX_ENV, SKILLS_QUOTA_ENV } from "./skills/con
  * Settings a PERSON changes at runtime (retention, workspace name) live in the database
  * (DocStore `settings`), which every instance shares.
  *
- * >>> The database is Firestore (owner directive — no SQL). File bytes go to a Cloud Storage
- * bucket. Two stand-ins exist for working without a Google project:
+ * >>> The database is Firestore (owner directive — no SQL). File bytes go to a bucket, and the
+ * operator chooses whose:
+ *   PHD_GCS_BUCKET=<name>      Google Cloud Storage (PHD_OBJECTS_BACKEND=gcs)
+ *   PHD_S3_BUCKET=<name>       Amazon S3, or any store that speaks its protocol, such as Utho
+ *                              object storage (PHD_OBJECTS_BACKEND=s3). With it: PHD_S3_REGION,
+ *                              and for a service other than Amazon PHD_S3_ENDPOINT=https://host.
+ *                              Optional: PHD_S3_PREFIX, PHD_S3_ADDRESSING=path|virtual.
+ * Two stand-ins exist for working without any cloud account:
  *   PHD_DB_BACKEND=memory      nothing is saved; for a quick look and for the tests
  *   PHD_OBJECTS_BACKEND=fs     files in a folder under the data dir; the local default
  * Against the Firestore EMULATOR nothing changes but one variable (FIRESTORE_EMULATOR_HOST).
@@ -25,7 +31,7 @@ import { MB, SKILL_LIMITS, SKILLS_MAX_ENV, SKILLS_QUOTA_ENV } from "./skills/con
  */
 
 export type DbBackend = "firestore" | "memory";
-export type ObjectBackend = "gcs" | "fs";
+export type ObjectBackend = "gcs" | "s3" | "fs";
 
 export interface DbConfig {
   backend: DbBackend;
@@ -38,12 +44,18 @@ export interface DbConfig {
 }
 export interface ObjectConfig {
   backend: ObjectBackend;
-  /** gcs: bucket name. */
+  /** gcs, s3: bucket name. */
   bucket?: string;
   /** gcs: GCP project id (omit to let Application Default Credentials decide). */
   projectId?: string;
-  /** gcs: key prefix inside the bucket (no leading/trailing slash) — lets a bucket be shared. */
+  /** gcs, s3: key prefix inside the bucket (no leading/trailing slash) — lets a bucket be shared. */
   prefix?: string;
+  /** s3: the region requests are signed for. */
+  region?: string;
+  /** s3: the address of a service other than Amazon S3 (`https://host`). Unset means Amazon. */
+  endpoint?: string;
+  /** s3: `path` (`host/bucket/key`) or `virtual` (`bucket.host/key`). Unset lets the adapter choose. */
+  addressing?: "path" | "virtual";
   /** fs: directory. Relative resolves under dataDir. */
   dir?: string;
 }
@@ -64,7 +76,7 @@ export interface PhdConfig {
 }
 
 const DB_BACKENDS: readonly DbBackend[] = ["firestore", "memory"];
-const OBJECT_BACKENDS: readonly ObjectBackend[] = ["gcs", "fs"];
+const OBJECT_BACKENDS: readonly ObjectBackend[] = ["gcs", "s3", "fs"];
 
 function env(name: string): string | undefined {
   const v = process.env[name];
@@ -100,7 +112,24 @@ export function loadConfig(): PhdConfig {
   if (cached) return cached;
   const hosted = runtimeMode() === "hosted";
   const gcp = env("PHD_GCP_PROJECT") || env("GOOGLE_CLOUD_PROJECT") || env("GCLOUD_PROJECT");
-  const bucket = env("PHD_GCS_BUCKET");
+  const gcsBucket = env("PHD_GCS_BUCKET");
+  const s3Bucket = env("PHD_S3_BUCKET");
+  /*
+    >>> RULE: two bucket names and no stated choice is an operator mistake, and guessing would
+    send every new file to one bucket while the old files sit in the other. It throws.
+  */
+  if (gcsBucket && s3Bucket && !env("PHD_OBJECTS_BACKEND")) {
+    throw new Error("both PHD_GCS_BUCKET and PHD_S3_BUCKET are set: say which bucket holds the files with PHD_OBJECTS_BACKEND=gcs or PHD_OBJECTS_BACKEND=s3");
+  }
+  // A bucket name is the tell: with one, files go to that kind of bucket; without, to a local
+  // folder (never when hosted — an instance's disk is memory and is gone with the instance).
+  const objectBackend = pick("PHD_OBJECTS_BACKEND", OBJECT_BACKENDS, s3Bucket ? "s3" : hosted || gcsBucket ? "gcs" : "fs");
+  const s3Endpoint = env("PHD_S3_ENDPOINT");
+  const s3Addressing = env("PHD_S3_ADDRESSING")?.toLowerCase();
+  if (s3Addressing !== undefined && s3Addressing !== "path" && s3Addressing !== "virtual") {
+    throw new Error(`PHD_S3_ADDRESSING="${s3Addressing}" is not "path" or "virtual"`);
+  }
+  const slashless = (v: string | undefined) => v?.replace(/^\/+|\/+$/g, "");
   cached = {
     /* >>> WHY `turbopackIgnore` on process.cwd(): this module is reached from the request proxy, and
        an open-ended path join there makes the build trace the WHOLE project into the standalone
@@ -114,15 +143,26 @@ export function loadConfig(): PhdConfig {
       databaseId: env("PHD_FIRESTORE_DATABASE"),
       prefix: env("PHD_FIRESTORE_PREFIX"),
     },
-    objects: {
-      // A bucket name is the tell: with one, files go to Cloud Storage; without, to a local folder
-      // (never when hosted — an instance's disk is memory and is gone with the instance).
-      backend: pick("PHD_OBJECTS_BACKEND", OBJECT_BACKENDS, hosted || bucket ? "gcs" : "fs"),
-      bucket,
-      projectId: gcp,
-      prefix: env("PHD_GCS_PREFIX")?.replace(/^\/+|\/+$/g, ""),
-      dir: env("PHD_OBJECTS_DIR") || "objects",
-    },
+    objects: objectBackend === "s3"
+      ? {
+          backend: objectBackend,
+          bucket: s3Bucket,
+          prefix: slashless(env("PHD_S3_PREFIX")),
+          /* >>> WHY the fallbacks: AWS_REGION is what Amazon's own hosts set for a container, so on
+             AWS the region usually needs no variable of ours. A named endpoint (Utho, MinIO) has
+             no real regions; "us-east-1" is the name such services sign with by default. */
+          region: env("PHD_S3_REGION") || env("AWS_REGION") || env("AWS_DEFAULT_REGION") || (s3Endpoint ? "us-east-1" : undefined),
+          endpoint: s3Endpoint,
+          addressing: s3Addressing,
+          dir: env("PHD_OBJECTS_DIR") || "objects",
+        }
+      : {
+          backend: objectBackend,
+          bucket: gcsBucket,
+          projectId: gcp,
+          prefix: slashless(env("PHD_GCS_PREFIX")),
+          dir: env("PHD_OBJECTS_DIR") || "objects",
+        },
     skills: {
       maxBytes: megabytes(SKILLS_MAX_ENV, SKILL_LIMITS.defaultSkillMb),
       quotaBytes: megabytes(SKILLS_QUOTA_ENV, SKILL_LIMITS.defaultQuotaMb),

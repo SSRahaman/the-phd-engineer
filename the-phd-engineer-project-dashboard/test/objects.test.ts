@@ -12,11 +12,14 @@ import { BUCKET_LAYOUT, ensureBucketLayout } from "../src/lib/store/bucketLayout
 import { FsObjectStore } from "../src/lib/store/fsObjects";
 import { GcsObjectStore, MAX_OBJECT_BYTES, makeGcsObjectStore } from "../src/lib/store/gcsObjects";
 import { assertSignable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix, SIGNED_GET_PREFIX, SIGNED_PUT_PREFIX } from "../src/lib/store/objectKey";
+import { makeS3ObjectStore, S3ObjectStore } from "../src/lib/store/s3Objects";
 import type { ObjectStore } from "../src/lib/store/types";
+import { startFakeS3 } from "./fakeS3";
 
 /*
   The ObjectStore CONFORMANCE suite — one set of assertions for the filesystem adapter (a temp
-  folder) and the Cloud Storage adapter (fake-gcs-server, with and without a key prefix).
+  folder), the Cloud Storage adapter (fake-gcs-server, with and without a key prefix) and the S3
+  adapter (the in-process stand-in in test/fakeS3.ts, with and without a key prefix).
 
   >>> WHY one suite: a key must name the same object on a laptop and in the cloud, a listing must
   come back in the same order, and a hostile key ("../../etc/passwd") must be neutralised the
@@ -24,6 +27,7 @@ import type { ObjectStore } from "../src/lib/store/types";
 
   Run it:   STORAGE_EMULATOR_HOST=http://127.0.0.1:4443 node … --test test/objects.test.ts
   Without the variable the Cloud Storage half is SKIPPED — `npm test` needs no emulator.
+  The S3 half always runs: its stand-in is a file of this repository, not a download.
 */
 
 interface Made {
@@ -32,7 +36,15 @@ interface Made {
   contentTypeOf: ((key: string) => Promise<string | undefined>) | null;
   close(): Promise<void>;
 }
-interface Harness { name: string; skip?: string; make(): Promise<Made> }
+interface Harness {
+  name: string;
+  skip?: string;
+  /** How long to wait so that "later" is visible in the backend's timestamps. S3 reports whole seconds. Default 40 ms. */
+  tickMs?: number;
+  /** True when the backend can make signed URLs here (the test then uses them, instead of expecting null). */
+  signs?: boolean;
+  make(): Promise<Made>;
+}
 
 const text = async (store: ObjectStore, key: string) => (await store.get(key))?.toString("utf8") ?? null;
 const keys = async (store: ObjectStore, prefix: string, limit?: number) => (await store.list(prefix, limit)).map((o) => o.key);
@@ -191,7 +203,7 @@ function objectConformance(h: Harness): void {
   t("touch: the object looks just changed and its bytes are the same; a missing key is false", async ({ store }) => {
     await store.put("skills/blobs/ab/touched", "the same bytes");
     const before = (await store.stat("skills/blobs/ab/touched"))!;
-    await pause(40);
+    await pause(h.tickMs ?? 40);
     assert.equal(await store.touch("skills/blobs/ab/touched"), true);
     const after = (await store.stat("skills/blobs/ab/touched"))!;
     assert.ok(Date.parse(after.updatedAt) > Date.parse(before.updatedAt), `${after.updatedAt} is later than ${before.updatedAt}`);
@@ -210,7 +222,7 @@ function objectConformance(h: Harness): void {
     assert.equal(await store.deleteIfOlder(key, longAgo), false);
     assert.equal(await text(store, key), "kept, then removed");
     // Changed before it: gone.
-    await pause(40);
+    await pause(h.tickMs ?? 40);
     assert.equal(await store.deleteIfOlder(key, new Date().toISOString()), true);
     assert.equal(await store.get(key), null);
     assert.equal(await store.stat(key), null);
@@ -224,9 +236,9 @@ function objectConformance(h: Harness): void {
   t("deleteIfOlder: a touch, or a new put, after the given moment keeps the object", async ({ store }) => {
     await store.put("skills/blobs/ef/reused", "needed again");
     await store.put("skills/blobs/ef/replaced", "old");
-    await pause(40);
+    await pause(h.tickMs ?? 40);
     const moment = new Date().toISOString();
-    await pause(40);
+    await pause(h.tickMs ?? 40);
     assert.equal(await store.touch("skills/blobs/ef/reused"), true);
     await store.put("skills/blobs/ef/replaced", "new");
     assert.equal(await store.deleteIfOlder("skills/blobs/ef/reused", moment), false);
@@ -346,11 +358,29 @@ function objectConformance(h: Harness): void {
     assert.deepEqual(await keys(store, "st/u4/"), ["st/u4/p0", "st/u4/p2"]);
   });
 
-  t("signed URLs: null where nothing can sign, and never for a key outside the two allowed prefixes", async ({ store }) => {
-    // Neither the filesystem nor the emulator can sign — the caller falls back to sending bytes through the app.
+  t("signed URLs: null where nothing can sign, working where something can, and never for a key outside the two allowed prefixes", async ({ store }) => {
     const put = { size: 5, contentType: "application/octet-stream", expiresSec: 1800 };
-    assert.equal(await store.signedPutUrl("skills/staging/u1/p0", put), null);
-    assert.equal(await store.signedGetUrl(`skills/blobs/ab/${"ab".repeat(32)}`, { expiresSec: 300, filename: "SKILL.md" }), null);
+    const blobKey = `skills/blobs/ab/${"ab".repeat(32)}`;
+    if (h.signs) {
+      // The URL is used by something that has no access key at all — here a bare fetch, in life a browser.
+      const up = await store.signedPutUrl("skills/staging/u1/p0", put);
+      assert.ok(up, "a store that can sign hands out an upload URL");
+      assert.equal((await fetch(up.url, { method: "PUT", headers: up.headers, body: "12345" })).status, 200);
+      assert.equal(await text(store, "skills/staging/u1/p0"), "12345");
+      await store.put(blobKey, "# a skill");
+      const down = await store.signedGetUrl(blobKey, { expiresSec: 300, filename: "SKILL.md" });
+      assert.ok(down, "and a download URL");
+      const res = await fetch(down);
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), "# a skill");
+      assert.equal(res.headers.get("content-disposition"), 'attachment; filename="SKILL.md"', "a stored file is downloaded, never shown");
+      await store.delete("skills/staging/u1/p0");
+      await store.delete(blobKey);
+    } else {
+      // Neither the filesystem nor the Cloud Storage emulator can sign — the caller falls back to sending bytes through the app.
+      assert.equal(await store.signedPutUrl("skills/staging/u1/p0", put), null);
+      assert.equal(await store.signedGetUrl(blobKey, { expiresSec: 300, filename: "SKILL.md" }), null);
+    }
     for (const key of ["drive/report.pdf", "skills/blobs/ab/abcd", "skills/manifests/x.json", "skills/staging/", "skills/stagingx/u1/p0", "../skills/staging"]) {
       await assert.rejects(() => store.signedPutUrl(key, put), /only made for a key under skills\/staging\//, key);
     }
@@ -456,6 +486,69 @@ objectConformance({
     };
   },
 });
+
+/* ── the S3 adapter (Amazon S3, Utho object storage, anything that speaks the protocol) ── */
+
+/*
+  >>> WHY no skip: the service on the other end is test/fakeS3.ts, in this process. It checks the
+  signature of every request, so these tests also prove that the adapter signs correctly.
+  >>> WHY tickMs 1100: S3 reports the time of a change in whole seconds, so "later" needs more
+  than one second to be visible. The adapter's own races are tested without waiting, in
+  test/s3Objects.test.ts.
+*/
+const s3TestKey = () => ({ accessKeyId: `TEST${randomBytes(8).toString("hex").toUpperCase()}`, secretAccessKey: randomBytes(30).toString("base64") });
+
+/**
+ * `prefix: null` builds the adapter exactly as the app does: from PHD_S3_BUCKET, PHD_S3_ENDPOINT
+ * and the access key in the environment. With a prefix it is built with small upload parts, so
+ * the same suite also drives the multipart path (a 3 MB body becomes 25 parts).
+ */
+const s3Harness = (name: string, prefix: string | null): Harness => ({
+  name,
+  tickMs: 1100,
+  signs: true,
+  async make() {
+    const bucket = `phd-test-${randomBytes(6).toString("hex")}`;
+    const key = s3TestKey();
+    const fake = await startFakeS3({ buckets: [bucket], ...key, minPartBytes: prefix ? 64 * 1024 : undefined });
+    const env = ["PHD_S3_BUCKET", "PHD_S3_ENDPOINT", "PHD_S3_REGION", "PHD_S3_PREFIX", "PHD_OBJECTS_BACKEND", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"] as const;
+    const saved = env.map((n) => process.env[n]);
+    let store: ObjectStore;
+    if (prefix) {
+      store = new S3ObjectStore({
+        bucket, region: fake.region, endpoint: fake.endpoint, prefix, credentials: async () => key,
+        partBytes: 128 * 1024, minPartBytes: 64 * 1024, pollMs: 10, retries: 0,
+      });
+    } else {
+      for (const n of env) delete process.env[n];
+      process.env.PHD_S3_BUCKET = bucket;
+      process.env.PHD_S3_ENDPOINT = fake.endpoint;
+      process.env.AWS_ACCESS_KEY_ID = key.accessKeyId;
+      process.env.AWS_SECRET_ACCESS_KEY = key.secretAccessKey;
+      resetConfigCache();
+      store = makeS3ObjectStore();
+    }
+    const root = prefix ? `${prefix.replace(/^\/+|\/+$/g, "")}/` : "";
+    return {
+      store,
+      contentTypeOf: async (k) => fake.objects(bucket).get(root + cleanObjectKey(k))?.contentType,
+      async close() {
+        const names = [...fake.objects(bucket).keys()];
+        const unfinished = fake.openUploads();
+        await fake.close();
+        if (!prefix) {
+          for (const [i, n] of env.entries()) { if (saved[i] === undefined) delete process.env[n]; else process.env[n] = saved[i]; }
+          resetConfigCache();
+        }
+        assert.ok(names.every((n) => n.startsWith(root)), "every object lives under the configured prefix");
+        assert.deepEqual(names.filter((n) => n.startsWith(`${root}.sweeps/`)), [], "no sweep marker is left behind");
+        assert.equal(unfinished, 0, "no multipart upload is left unfinished");
+      },
+    };
+  },
+});
+objectConformance(s3Harness("s3", null));
+objectConformance(s3Harness("s3 (prefix, small parts)", "/workspaces/ws-1/"));
 
 /*
   The filesystem's "look and delete in one step" (deleteIfOlder), at the moments a test cannot

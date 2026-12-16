@@ -834,6 +834,9 @@ export interface ObjectStore {
    * after a caller was told "it is there and fresh".
    * >>> RESTRICTION: for keys whose content never changes (content-addressed). On the filesystem
    * an object that had to be put back never replaces a newer one at the same key.
+   * >>> RESTRICTION: only for keys in the swept folders (`SWEPT_PREFIXES`, objectKey.ts). Any other
+   * key throws on every backend, because an S3-style store can keep the rule above only where
+   * every writer checks for a running sweep.
    */
   deleteIfOlder(key: string, before: string): Promise<boolean>;
   /**

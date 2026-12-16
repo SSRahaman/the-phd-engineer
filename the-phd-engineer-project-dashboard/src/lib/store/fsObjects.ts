@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { byteCounter } from "./byteCounter";
 import { compareStrings } from "./docs";
-import { assertSignable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix } from "./objectKey";
+import { assertSignable, assertSweepable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix } from "./objectKey";
 import type { ByteRange, ObjectListing, ObjectStat, ObjectStore, SignedPut } from "./types";
 
 const errCode = (err: unknown): string | null =>
@@ -149,6 +149,7 @@ export class FsObjectStore implements ObjectStore {
     if (!Number.isFinite(cutoff)) throw new Error(`deleteIfOlder: ${JSON.stringify(before)} is not a date`);
     let p: string;
     try { p = this.resolve(key); } catch { return false; }
+    assertSweepable(cleanObjectKey(key));   // the same refusal on every backend — see SWEPT_PREFIXES (objectKey.ts)
     const first = await this.changedAt(p);
     if (first === null || first >= cutoff) return false;
     const aside = `${p}.${randomBytes(6).toString("hex")}.gone`;

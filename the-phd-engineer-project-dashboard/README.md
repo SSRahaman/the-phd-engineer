@@ -65,6 +65,7 @@ Design and rules: [docs/designs/skills-library.md](docs/designs/skills-library.m
 | A quick look — nothing is saved | `PHD_DB_BACKEND=memory npm run dev` |
 | The real database engine, locally | `npm run emulators` (downloads the Firebase CLI; needs Java), then `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 PHD_GCP_PROJECT=demo-phd npm run dev` — data lasts until the emulator stops |
 | Against your real project | `gcloud auth application-default login`, then `PHD_GCP_PROJECT=… PHD_GCS_BUCKET=… npm run dev` |
+| Files in an S3 bucket instead (Amazon S3, Utho object storage) | add `PHD_S3_BUCKET=… PHD_S3_REGION=… AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…` in place of `PHD_GCS_BUCKET`, and `PHD_S3_ENDPOINT=https://…` for a service other than Amazon. The database stays Firestore. Every setting is in [`docs/cloud-contract.md`](docs/cloud-contract.md) |
 
 It serves on `http://127.0.0.1:4319`. Locally the dashboard is open (no sign-in) unless
 `PHD_AUTH=required`. While it is open it answers only on localhost, an IP address or a name on
