@@ -42,3 +42,18 @@ data; these are the parts that need the browser.
 - **Never the native `<select>`** — use `Dropdown` so every control matches the UI philosophy.
 - **No native dialogs** — never `window.alert/confirm/prompt` (they show the "127.0.0.1 says…" chrome). Use `Toaster` for alerts, `ConfirmButton` for confirms, `PromptButton` for a single-value prompt, and inline editors/panels for anything richer.
 - Respect `prefers-reduced-motion`.
+
+## `shell/` — the frame around every page
+
+| File | What it does |
+|------|--------------|
+| `../AppShell.tsx` | The sidebar, the icon rail, the phone's top bar and drawer. Owns whether the drawer and the command palette are open. |
+| `shell/nav.ts` | The navigation, defined once: read by the sidebar, the top bar's title and the palette's "Go to" rows. |
+| `shell/SidebarNav.tsx` | The navigation's markup, with the Search button on top. |
+| `shell/CommandPalette.tsx` | The command palette (Ctrl K, Cmd K on a Mac): draws the box and the rows, asks `GET /api/search`, keeps the recent list in this browser. Also `useMac()` and `clearRecents()`. |
+| `shell/paletteModel.ts` | Every decision of the palette, pure: rows and their order, key moves, the opening key, what may be a link, how a match is marked, how the server's answer is read, what a screen reader is told. Held by `test/paletteModel.test.ts`. |
+| `shell/UserMenu.tsx`, `LiveIndicator.tsx`, `BrandMark.tsx` | Who is signed in and the way out (which also clears the palette's recent list); the live dot; the mark. |
+
+`>>> RULE:` a rule of the palette goes in `paletteModel.ts` with a test, never in
+`CommandPalette.tsx`. Nobody can look at the palette on a machine without a browser, so what is
+not in the model is not checked by anything. Look and behaviour: `docs/ui-spec.md` §4c.

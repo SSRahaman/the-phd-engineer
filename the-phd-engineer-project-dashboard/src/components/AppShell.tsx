@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { Menu } from "lucide-react";
+import { Menu, Search } from "lucide-react";
 import { useLive } from "@/lib/useLive";
 import { useRuntime } from "./RuntimeProvider";
 import { toast } from "./Toaster";
 import { Drawer } from "./ui/Drawer";
 import { BrandMark } from "./shell/BrandMark";
+import { CommandPalette } from "./shell/CommandPalette";
 import { LiveIndicator } from "./shell/LiveIndicator";
 import { SidebarNav } from "./shell/SidebarNav";
 import { titleFor } from "./shell/nav";
@@ -20,7 +21,11 @@ import { titleFor } from "./shell/nav";
                  opens the navigation as a drawer from the left
 
   The widths live in globals.css; this component renders one sidebar and one top bar and lets the
-  media queries choose. The drawer is the only part driven from here.
+  media queries choose. The drawer and the command palette are the only parts driven from here.
+
+  >>> WHY the palette's `open` lives here and not inside the palette: three things open it (the key,
+  the Search button in the sidebar, the Search button in the top bar) and they sit in different
+  places of this tree.
 
   >>> WHY the pages before sign-in get no shell: a sidebar of links that all bounce to /login is
   a lie about what the visitor can reach. /login and /setup — and any page rendered while sign-in
@@ -39,6 +44,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function Shell({ pathname, children }: { pathname: string; children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  // >>> Opening search from the phone's drawer closes the drawer in the same step: two overlays on
+  // a phone is one too many, and the row you pick must land on a page you can see.
+  const openSearch = () => { setMenuOpen(false); setSearchOpen(true); };
 
   /*
     >>> The shell keeps the live feed open on EVERY page, for two reasons: the indicator must tell
@@ -63,18 +72,22 @@ function Shell({ pathname, children }: { pathname: string; children: ReactNode }
     <div className="shell">
       <a href="#main" className="btn skip-link">Skip to content</a>
       <aside className="sidebar">
-        <SidebarNav pathname={pathname} />
+        <SidebarNav pathname={pathname} onSearch={openSearch} />
       </aside>
       <header className="topbar">
         <button type="button" className="icon-btn" aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
           <Menu size={18} aria-hidden />
         </button>
         <span className="topbar-title truncate">{titleFor(pathname)}</span>
+        <button type="button" className="icon-btn" aria-label="Search" aria-haspopup="dialog" onClick={openSearch}>
+          <Search size={18} aria-hidden />
+        </button>
         <LiveIndicator compact />
       </header>
       <Drawer open={menuOpen} onClose={() => setMenuOpen(false)} side="left" title={<span className="row"><BrandMark /> PhD Engineer</span>}>
-        <SidebarNav pathname={pathname} brand={false} onNavigate={() => setMenuOpen(false)} />
+        <SidebarNav pathname={pathname} brand={false} onNavigate={() => setMenuOpen(false)} onSearch={openSearch} />
       </Drawer>
+      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
       <main id="main" className="shell-main" tabIndex={-1}>{children}</main>
     </div>
   );

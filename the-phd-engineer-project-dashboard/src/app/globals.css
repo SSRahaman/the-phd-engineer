@@ -1179,3 +1179,85 @@ fieldset.stack-sm { margin: 0; padding: 0; border: 0; min-width: 0; }
 /* A link that ends in an "opens in a new tab" mark: the mark never wraps onto a line of its own. */
 .link > svg { display: inline; vertical-align: -1px; margin-left: 2px; }
 .facts .link { overflow-wrap: anywhere; }
+
+/* ───────────────────────────── 22. command palette (Ctrl K) ───────────────────────────── */
+
+/*
+  One search box over the whole workspace (docs/ui-spec.md §4c, docs/designs/search.md §8).
+  It is a `.dialog` (so it shares the scrim, the shadow, the animation and the reduced-motion
+  rule), pinned near the TOP of the screen: the list under it grows and shrinks as you type, and
+  a box that stays where it is does not make the text you are typing jump.
+*/
+.palette-backdrop { place-items: start center; padding-top: min(12vh, 6rem); }
+.palette { width: min(640px, 100%); max-height: min(34rem, calc(100dvh - min(12vh, 6rem) - 2rem)); overflow: hidden; }
+.palette-head {
+  display: flex; align-items: center; gap: var(--s-2); flex: none;
+  min-height: 48px; padding: 0 var(--s-3) 0 var(--s-4); border-bottom: 1px solid var(--line);
+}
+.palette-head > svg { flex: none; color: var(--muted); }
+/* >>> The field has no box of its own: the whole head row is the field. Its focus ring is drawn
+   on the row, so the ring is not cut off by the row's edges. */
+.palette-input {
+  flex: 1 1 0%; min-width: 0; height: 46px; padding: 0; border: 0; outline: none;
+  background: transparent; color: var(--ink); font: inherit; font-size: var(--text-lg);
+}
+.palette-input::placeholder { color: var(--muted); }
+.palette-head:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
+.palette-close { display: none; }
+
+.palette-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-1) var(--s-2) var(--s-2); scroll-padding-block: var(--s-6) var(--s-2); }
+.palette-group { padding: var(--s-3) var(--s-2) var(--s-1); font-size: var(--text-xs); color: var(--muted); }
+.palette-row {
+  display: flex; align-items: center; gap: var(--s-3);
+  min-height: 36px; padding: var(--s-1) var(--s-2); border-radius: var(--radius);
+  color: var(--ink-2); font-size: var(--text-md); cursor: pointer;
+}
+.palette-row > svg { flex: none; color: var(--muted); }
+/* >>> ONE highlight: the selected row. Hover only MOVES the selection (the pointer and the arrow
+   keys never show two different rows as "the one Enter opens"). */
+.palette-row[aria-selected="true"] { background: var(--hover); color: var(--ink); }
+.palette-row[aria-selected="true"] > svg { color: var(--ink-2); }
+.palette-main { display: flex; flex-direction: column; flex: 1 1 0%; min-width: 0; }
+.palette-title, .palette-snippet, .palette-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.palette-snippet { font-size: var(--text-sm); color: var(--muted); }
+.palette-detail { flex: 0 1 auto; max-width: 40%; font-size: var(--text-xs); color: var(--muted); }
+.palette-enter { display: none; flex: none; color: var(--muted); }
+.palette-row[aria-selected="true"] > .palette-enter { display: block; }
+/* A match is marked by weight and a soft ground, never by colour alone. */
+.palette mark { background: var(--accent-soft); color: var(--ink); font-weight: 600; border-radius: 2px; padding: 0 1px; }
+.palette-empty { padding: var(--s-5) var(--s-3); text-align: center; color: var(--muted); font-size: var(--text-md); overflow-wrap: anywhere; }
+.palette-empty > strong { color: var(--ink); font-weight: 500; }
+.palette-note { padding: var(--s-2); font-size: var(--text-sm); color: var(--muted); }
+.palette-foot {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-4); flex: none;
+  min-height: 36px; padding: var(--s-2) var(--s-4); border-top: 1px solid var(--line);
+  font-size: var(--text-xs); color: var(--muted);
+}
+.palette-hint { display: inline-flex; align-items: center; gap: var(--s-1); }
+.palette-count { margin-left: auto; }
+
+/* The button that opens it: it looks like the field it opens, so nobody has to learn a key first. */
+.nav-search {
+  width: 100%; margin-bottom: var(--s-2); border: 1px solid var(--line); background: var(--surface);
+  color: var(--muted); font-family: inherit; text-align: left; cursor: pointer;
+}
+.nav-search:hover { border-color: var(--line-strong); }
+.nav-search > .nav-label { flex: 1 1 0%; min-width: 0; }
+.nav-kbd { display: none; }
+/* The key is only named where a keyboard is likely and the label has room: the full sidebar. */
+@media (min-width: 1025px) and (pointer: fine) { .sidebar .nav-kbd { display: inline-flex; } }
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .palette-row { min-height: 44px; }
+}
+/* ≤ 640px the palette is the full-screen sheet every `.dialog` becomes; the field stays on top
+   and gets a Close button, because a phone has no Esc. */
+@media (max-width: 640px) {
+  .palette-backdrop { padding-top: 0; }
+  .palette { max-height: none; }
+  .palette-head { min-height: 52px; padding-top: env(safe-area-inset-top); padding-right: var(--s-2); }
+  .palette-close { display: inline-flex; }
+  .palette-list { padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom)); }
+  .palette-foot { padding-bottom: calc(var(--s-2) + env(safe-area-inset-bottom)); }
+  .palette-detail { max-width: 34%; }
+}

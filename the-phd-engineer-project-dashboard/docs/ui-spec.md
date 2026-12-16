@@ -135,15 +135,18 @@ Rich text (`.phd-rich`, `.phd-doc`) keeps its typography; align its sizes to the
 
 Sidebar (`--sidebar-w`, surface, right hairline), top to bottom:
 1. Brand: mark + "PhD Engineer" (`--text-md`/600).
+1b. Search: a button that looks like a field (`.nav-search`), with the key beside it. It opens the
+   command palette (§4c).
 2. Nav groups (labels are quiet, sentence case):
    - (no label) Home `/` · Projects `/projects` · Boards `/boards`
-   - Claude: Sessions `/sessions` · Devices `/devices` · Connect `/connect`
+   - Claude: Sessions `/sessions` · Devices `/devices` · Skills `/skills` · Connect `/connect`
    - Library: Drive `/drive` · Files `/files` · Guide `/guide`
 3. Bottom: Access `/access` (shown when sign-in is on) · Settings `/settings` · Bin `/bin`, then a footer row:
    live indicator (`.dot` + "Live" / "Reconnecting"), theme toggle (icon button), user menu (name → Sign out).
 Active item via `usePathname()`. Abbreviations move INTO Settings. `/claude` becomes `/sessions`.
 
-≤ 880px: the sidebar is off-canvas; a 48px top bar shows a menu button, the page title and the live dot.
+≤ 880px: the sidebar is off-canvas; a 48px top bar shows a menu button, the page title, a Search
+button and the live dot.
 The menu button opens the sidebar as a `.drawer` from the left. See §4b for the full phone/tablet rules.
 
 Theme: `data-theme` is set by a tiny inline script in `<head>` BEFORE paint (localStorage `phd-theme`,
@@ -177,6 +180,37 @@ Also:
   its own scroller.
 - Every screen is checked at 390×844 (phone), 820×1180 (tablet portrait), 1180×820 (tablet landscape)
   and 1440×900 (desktop), in light and dark.
+
+## 4c. Search (the command palette: `shell/CommandPalette.tsx` + `shell/paletteModel.ts`, globals.css §22)
+
+One box that finds anything in the workspace and jumps to any page. Design: `docs/designs/search.md`.
+
+- **Opening.** Ctrl K (Cmd K on a Mac: exactly one of the two, because Ctrl K on a Mac deletes to the
+  end of a line in a text field), the Search button in the sidebar, the Search button in the top bar.
+  The same key closes it. A key that something under the cursor already used is left alone.
+- **Shape.** A `.dialog` pinned near the top (`.palette`), 640px wide; ≤ 640px it is the full-screen
+  sheet with a Close button beside the field. The field has no box of its own: the head row is the field.
+- **Rows.** Nothing typed: "Recent" (what this person opened from the palette, kept in this browser,
+  six at most, cleared on sign-out), then "Go to" with every page of the navigation. Typed: up to three
+  matching pages, then the hits grouped by kind, the group of the best hit first. A row is one line
+  (icon, title, ref and project at the end) plus the excerpt on a second, quieter line when there is one.
+- **One highlight.** The selected row is the only row with a ground (`--hover`). The pointer MOVES the
+  selection; it never shows a second "hovered" row beside the selected one.
+- **Keys.** Up and Down move and wrap; Page Up and Page Down move by eight; Home and End go to the
+  first and last row only while the field is empty (with words in it they are the caret's). Enter opens;
+  Ctrl or Cmd with Enter opens in a new tab; Esc closes. Focus never leaves the field.
+- **A row is a link** (`<a role="option">`): middle click and "open in a new tab" work as on any link.
+- **Matches** are marked with `<mark>`: weight plus `--accent-soft`, never colour alone. Titles and
+  excerpts are drawn as text; nothing stored in the workspace is ever turned into markup.
+- **Honesty.** While the answer for the typed words is on its way, the old hits stay (no flicker), a
+  `Spinner` shows in the head, and Enter does not open an old hit. An answer that is not whole says so
+  under the list ("Not searched just now: …", "Only the newest part was searched: …"). A failure says
+  "Search is not available right now." and the page rows still work.
+- **Screen readers.** The field is a `combobox` that controls a `listbox` of `option`s in labelled
+  `group`s; the selected option is announced through `aria-activedescendant`; the count is spoken from
+  a polite live region once the answer is in, and never while typing. The button names its key with
+  `aria-keyshortcuts`.
+- **Copy.** Keys are written in words (`Kbd`): "Up", "Down", "Enter", "Esc", "Ctrl K".
 
 ## 5. Page patterns
 
@@ -244,7 +278,8 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - Colour is never the only signal (a Bug badge says "Bug"; a status dot has a text label).
 - Contrast ≥ 4.5:1 for text (the tokens above satisfy this in both themes).
 - Targets ≥ 32px (≥ 40px on touch widths).
-- Overlays trap focus and restore it on close; Esc closes.
+- Overlays trap focus and restore it on close; Esc closes. An element with `tabindex="-1"` (a listbox
+  option, an unselected tab) is not a Tab stop and is not counted as one by the trap.
 - Loading: keep the previous content and show a small `Spinner` in the header; skeletons only for
   first paint of a long list. Never a full-page spinner.
 - A live update must not steal focus, move the scroll position, or clobber a field being edited.

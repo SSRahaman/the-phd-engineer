@@ -246,13 +246,39 @@ before listing boards or projects one by one.
 
 ## 8. The palette
 
-Ctrl K / Cmd K from anywhere; a search button in the shell; a full-height sheet on a phone.
-One input (`role="combobox"`), a list (`role="listbox"`) grouped by kind, the active option
-announced, counts in a polite live region. Up, Down, Home, End, Enter opens, Ctrl/Cmd Enter
-opens in a new tab, Esc closes. With nothing typed: recent items and "Go to" entries from
-`shell/nav.ts`. The fetch is debounced and aborted when the query changes. The shortcut does
-not fire while a rich-text editor that uses it has focus. Pure logic (`paletteModel.ts`: the
-keyboard reducer and the grouping) is unit-tested; the look is from the house components.
+Ctrl K / Cmd K from anywhere; a search button in the sidebar and in the phone's top bar; a
+full-height sheet on a phone. One input (`role="combobox"`), a list (`role="listbox"`) grouped
+by kind, the active option announced, counts in a polite live region. Up, Down, Page Up, Page
+Down, Enter opens, Ctrl/Cmd Enter opens in a new tab, Esc closes. With nothing typed: recent
+items and "Go to" entries from `shell/nav.ts`. The look and the full behaviour are written down
+in `docs/ui-spec.md` §4c.
+
+What was decided while building it:
+
+- **Two files.** `shell/paletteModel.ts` decides (pure, no React); `shell/CommandPalette.tsx`
+  draws. This machine has no browser, so everything that can be proven without one is in the
+  model: `test/paletteModel.test.ts` holds it.
+- **Exactly one key per platform.** Cmd K on a Mac, Ctrl K elsewhere, never both: Ctrl K on a
+  Mac deletes to the end of the line in a text field. The key is ignored when something under
+  the cursor already handled it (`defaultPrevented`).
+- **Home and End** move the selection only while the field is empty. With words typed they
+  belong to the caret.
+- **Old hits are not opened.** The request waits 120 ms after the last keystroke and the one in
+  flight is aborted on the next. Until the answer for the words in the field arrives, the
+  previous hits stay on screen and Enter does not open them. Page rows are matched in the
+  browser and open at once.
+- **A row's link is checked twice.** The server builds a hit's `url` from encoded ids; the
+  palette still only draws a row whose link is a path inside the app (`isAppPath`), because the
+  recent list is read back from the browser's storage, which is not ours alone.
+- **The answer is read field by field** (`readAnswer`): a hit that is not shaped like a hit is
+  dropped, never drawn half and never thrown on.
+- **The recent list** (six rows) lives in `localStorage` under `phd.palette.recent`: href, title,
+  ref and project, kind. It never leaves the browser and is cleared on sign-out.
+- **An answer that is not whole says which part**: the kinds that could not be read, and the
+  kinds only searched in part, by the names on the group headings.
+- **No new package.** The dialog behaviour is the house `useModal`. One fix came with it: the
+  Tab trap no longer counts an element with `tabindex="-1"` as a Tab stop (the options are
+  links with `tabindex="-1"`, and a trap that counted them let Tab leave the overlay).
 
 ## 9. Build groups
 
@@ -261,12 +287,15 @@ keyboard reducer and the grouping) is unit-tested; the look is from the house co
 | Q1 | This note; `text.ts`, `rank.ts`, `snippet.ts`; `test/searchRank.test.ts` | built |
 | Q2 | The store read (`listForSearch`), `sources.ts`, the held text (`corpus.ts`), `answer.ts`, `GET /api/search`; `test/searchSources.test.ts`, `test/searchApi.test.ts` (bin, caps, deadline, refusals) | built |
 | Q3 | `phd_search`, `forModel.ts`, its line in the instructions and the guide; `test/searchMcp.test.ts` | built |
-| Q4 | The palette, the shell button, `docs/ui-spec.md` | |
+| Q4 | The palette (`shell/paletteModel.ts`, `shell/CommandPalette.tsx`), the Search buttons in the shell, `docs/ui-spec.md` §4c; `test/paletteModel.test.ts` | built |
 | Q5 | Guides and the roadmap line | |
 
 ## 10. Not verified
 
 Nobody has timed a cold search against real Firestore, or run its ordered reads there (the
 tests use the in-memory driver, which is held to the same behaviour by the driver suite), and
-nobody has looked at the palette in a browser: this machine has neither. Both are listed under "Not verified" in the roadmap when the
-groups that need them land.
+nobody has looked at the palette in a browser: this machine has neither. For the palette that
+means its rules are tested (`test/paletteModel.test.ts`) and it compiles, lints and builds, but
+its look, its focus handling, the Tab trap, the browser's own Ctrl K being held back, and how a
+screen reader speaks it have not been seen or heard by anyone. Both are listed under "Not
+verified" in the roadmap when the groups that need them land.

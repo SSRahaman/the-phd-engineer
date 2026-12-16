@@ -58,4 +58,8 @@ Claude's tool and the palette go through the same three calls.
   against the real tool table: the tool exists, it only reads, and it has that argument. Rename a
   tool or an argument and that test says so.
 
-**Not here yet** (design §9): the palette.
+**The palette** (Ctrl K) is not in this folder: it is part of the shell, in
+`src/components/shell/` (`paletteModel.ts` decides, `CommandPalette.tsx` draws). It asks
+`GET /api/search` and reads the answer with `readAnswer()`. It imports three things from here:
+`isSearchKind`, `KIND_LABEL` and `fold`. Keep those three free of anything that cannot run in a
+browser.

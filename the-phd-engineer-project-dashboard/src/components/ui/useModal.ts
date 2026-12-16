@@ -46,7 +46,10 @@ export function useModal(ref: RefObject<HTMLElement | null>, open: boolean, onCl
         return;
       }
       if (e.key !== "Tab") return;
-      const items = [...node.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+      // >>> `tabindex="-1"` means "focusable by script, NOT a Tab stop" (the options of a listbox, the
+      // unselected tabs of a tab row). Counting one as the last Tab stop would mean the real last
+      // stop is never recognised, and Tab would walk out of the overlay into the page behind it.
+      const items = [...node.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getAttribute("tabindex") !== "-1" && el.getClientRects().length > 0);
       if (items.length === 0) { e.preventDefault(); node.focus({ preventScroll: true }); return; }
       const first = items[0], last = items[items.length - 1];
       const outside = !node.contains(active);
