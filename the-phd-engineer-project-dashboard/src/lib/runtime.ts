@@ -1,6 +1,7 @@
 import "server-only";
 import { loadConfig } from "./config";
 import { runtimeMode, type RuntimeMode } from "./mode";
+import { hostnameOf } from "./auth/policy";
 
 /**
  * Where is this server running — hosted (Cloud Run), or a developer's own `npm run dev`?
@@ -31,6 +32,27 @@ export function isHosted(): boolean {
 export function authRequired(): boolean {
   if (isHosted()) return true;
   return (process.env.PHD_AUTH || "").trim().toLowerCase() === "required";
+}
+
+/**
+ * Extra names the sign-in-free dashboard answers to, beyond the private ones (see
+ * `localRequestOk` in lib/auth/policy.ts): `PHD_ALLOWED_HOSTS` (comma list of host names) and the
+ * host of `PHD_PUBLIC_URL`. Lower case, no port.
+ */
+export function allowedLocalHosts(): string[] {
+  const out = new Set<string>();
+  for (const raw of (process.env.PHD_ALLOWED_HOSTS || "").split(",")) {
+    const name = hostnameOf(raw);
+    if (name) out.add(name);
+  }
+  const fixed = (process.env.PHD_PUBLIC_URL || "").trim();
+  if (fixed) {
+    try {
+      const name = hostnameOf(new URL(fixed).host);
+      if (name) out.add(name);
+    } catch { /* not a URL: nothing to add */ }
+  }
+  return [...out];
 }
 
 export interface PublicRuntime {

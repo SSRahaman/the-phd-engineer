@@ -32,6 +32,17 @@ per request (when sign-in is required), and hands the route handlers a signed an
 - **Modes.** `PHD_MODE=hosted` (set in the container) or `PHD_AUTH=required` → sign-in required.
   Otherwise the dashboard is open on localhost: same-origin browser requests and any bearer token
   the workspace issued are accepted.
+- **RULE: without sign-in, the dashboard answers only to private names.** "Same origin" proves
+  nothing by itself: a website the owner visits can re-point its own name at 127.0.0.1 (DNS
+  rebinding) and its requests arrive same-origin, with no credential to forge. So in the open
+  posture the proxy refuses (403) any request whose `Host` — or `X-Forwarded-Host`, or `Origin` —
+  is a name someone on the internet could own. Private: an IP address, a one-word name, and names
+  under `.localhost`, `.local`, `.test`, `.internal`, `.home.arpa`. The owner adds others with
+  `PHD_ALLOWED_HOSTS` (or `PHD_PUBLIC_URL`). The rule is `localRequestOk` in `policy.ts`;
+  `test/localHost.test.ts` runs it through the real proxy.
+- **RESTRICTION: in the open posture a token is checked by the proxy, not left to the route.**
+  Most GET routes never call `guard()` there. Letting a request through because it merely
+  CARRIES an `Authorization` header would let a rebound page read everything.
 - Secrets (`PHD_SECRET`, OAuth client secrets, `PHD_CRON_SECRET`) are read from the environment at
   their one point of use and never returned by any route.
 - **RULE: a throttle reserves before it checks.** `reserveAttempts` (audit.ts) increments first and

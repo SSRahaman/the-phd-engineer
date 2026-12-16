@@ -67,7 +67,9 @@ Design and rules: [docs/designs/skills-library.md](docs/designs/skills-library.m
 | Against your real project | `gcloud auth application-default login`, then `PHD_GCP_PROJECT=… PHD_GCS_BUCKET=… npm run dev` |
 
 It serves on `http://127.0.0.1:4319`. Locally the dashboard is open (no sign-in) unless
-`PHD_AUTH=required`. With a dev server running, `node scripts/seed-dev.mjs --url http://127.0.0.1:4319`
+`PHD_AUTH=required`. While it is open it answers only on localhost, an IP address or a name on
+your own network (`mac-mini`, `mac-mini.local`); a public name or a tunnel gets a 403 until you
+list it in `PHD_ALLOWED_HOSTS` — or, better, turn sign-in on. With a dev server running, `node scripts/seed-dev.mjs --url http://127.0.0.1:4319`
 fills it with a sample project.
 
 All configuration is environment variables — see the header of `src/lib/config.ts` and the table

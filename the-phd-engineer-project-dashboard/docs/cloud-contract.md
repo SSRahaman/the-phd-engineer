@@ -68,6 +68,7 @@ while the app runs live in the DocStore collection `settings`.
 | `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` | optional "Continue with GitHub" |
 | `PHD_CRON_SECRET` | bearer the scheduler presents to `/api/cron/*` |
 | `PHD_AUTH` | `required` forces sign-in even in local mode |
+| `PHD_ALLOWED_HOSTS` | local mode WITHOUT sign-in only: comma list of extra host names the dashboard answers to (it always answers to localhost, an IP address, a one-word name, and names ending `.local`, `.test`, `.internal`, `.home.arpa`; the host of `PHD_PUBLIC_URL` is added too). Any other name gets 403 |
 | `FIRESTORE_EMULATOR_HOST`, `STORAGE_EMULATOR_HOST` | honoured by the Google SDKs (dev + tests) |
 
 Credentials are Application Default Credentials only (the Cloud Run service account; `gcloud auth
@@ -188,6 +189,14 @@ Layers:
 2. `guard(req, need = "write")` in `lib/api.ts` — in auth mode reads + verifies the signed
    principal header and checks the scope; in open local mode behaves exactly as today.
    Admin-only routes call `guard(req, "admin")`.
+   **Open local mode, the name rule (`src/proxy.ts`, job 4):** with no sign-in the dashboard
+   trusts a same-origin browser request, so it must be sure "same origin" is its own page. A
+   request is answered only when `Host` (and `X-Forwarded-Host` and `Origin`, when present) is a
+   name nobody on the public internet can point at this computer — see `localRequestOk` in
+   `lib/auth/policy.ts` and `PHD_ALLOWED_HOSTS` above. Otherwise: 403 (`code: "host_not_allowed"`;
+   a JSON-RPC error on `/api/mcp`; plain text for a page). An API call with a VALID bearer token
+   is answered by any name — the proxy checks the token itself, because most GET routes do not
+   call `guard()` in this mode. Public paths and the MCP preflight are not held to the rule.
 3. Page/server components may call `currentPrincipal()` (`lib/auth/principal.ts`).
 
 ```ts

@@ -176,6 +176,25 @@ signing is optional — when the app cannot sign, files pass through it in 8 MB 
 Settings → Cloud says so. Rejected: skills in a git repository (no large files, no review per
 version) and letting a token publish (the risk above). Design: `docs/designs/skills-library.md`.
 
+**ADR-017 — Without sign-in, the dashboard answers only to names that are private.**
+Context: ADR-003 trusts the same-origin browser when no sign-in is asked for, and ADR-009 says
+that is sound only on localhost. It was not enforced. A website the owner merely visits can be
+served from its own name and then re-point that name at 127.0.0.1 (DNS rebinding); the browser
+still calls its requests same-origin, and the open dashboard treated them as the owner's — every
+project readable and every MCP write tool callable. The MCP transport names the same attack and
+requires a 403 for an invalid `Origin` (revision 2025-11-25). Decision: in the sign-in-free
+posture `src/proxy.ts` answers a request only when `Host` (and `X-Forwarded-Host` and `Origin`,
+when present) is a name nobody on the public internet can own: an IP address, a one-word name,
+or a name under `.localhost`, `.local`, `.test`, `.internal`, `.home.arpa`. The owner can list
+more (`PHD_ALLOWED_HOSTS`, or the host of `PHD_PUBLIC_URL`). An API call carrying a valid token
+is answered by any name, and the proxy checks that token itself. Rejected: checking `Origin`
+only (a same-origin GET carries none); trusting `X-Forwarded-Host` (page script can set it);
+letting any request with an `Authorization` header through to the route (most GET routes do not
+check one in this posture — found on a real run, not by review). Consequence: localhost, an IP
+address and LAN names work exactly as before; a tunnel or a public name in front of a
+sign-in-free dashboard now gets a 403 that says what to set — and for that case the right
+setting is `PHD_AUTH=required`.
+
 ## Where things live
 
 | Path | Role |

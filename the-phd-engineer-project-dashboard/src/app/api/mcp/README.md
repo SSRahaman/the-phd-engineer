@@ -33,6 +33,12 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
 - **The route is the lock; the table is a courtesy.** A read-only token is not shown write tools,
   and is refused if it names one anyway — but the real check is the handler's own `guard()`,
   which runs on every call.
+- **An invalid `Origin` gets 403.** With sign-in, a cookie-authenticated cross-site POST is refused
+  by the proxy's CSRF check, and a bearer token is the proof whatever the origin (which is why
+  CORS is `*` here). Without sign-in, the proxy refuses any request whose `Host` or `Origin` is a
+  name someone on the internet could own — the DNS-rebinding case the transport's security
+  warning is about. The refusal on this path is a JSON-RPC error with `id: null`
+  (`test/localHost.test.ts`).
 - **Nothing that manages access is a tool.** Tokens, users, invitations, stored git credentials
   and settings are for a person at the dashboard. `test/mcp.test.ts` fails if a tool name
   suggests otherwise.

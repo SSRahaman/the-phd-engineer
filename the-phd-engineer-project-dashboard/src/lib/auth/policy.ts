@@ -140,3 +140,92 @@ export function csrfOk(headers: { get(name: string): string | null }, ownOrigins
   }
   return headers.get("sec-fetch-site") === "same-origin";
 }
+
+/* ── the sign-in-free local dashboard: which names it answers to ─────────────────────────────
+
+  With no sign-in, the dashboard trusts a browser request that says `Sec-Fetch-Site: same-origin`
+  (lib/api.ts `guard`). That is sound only while "same origin" means "a page this dashboard
+  served to its owner".
+
+  >>> WHY it is not always so (DNS rebinding): a website the owner merely VISITS can be served from
+  `evil.example:3000`, then have that name re-point to 127.0.0.1. The browser still calls the page
+  and its requests "same origin" — they now reach this dashboard, with no credential to forge
+  because none is asked for. The page could read every project and call every write tool.
+
+  >>> WHAT stops it: the `Host` header. Page script cannot set it, and under rebinding it carries
+  the attacker's name. So the sign-in-free dashboard answers only to names that CANNOT be pointed
+  at this computer from the public internet. (The MCP transport asks for the same thing: an
+  invalid `Origin` must get 403 — 2025-11-25, Streamable HTTP, Security Warning.)
+
+  >>> RESTRICTION: this is for the sign-in-free posture only. With sign-in, the credential is the
+  proof and the name is free (a Cloud Run address, a custom domain).
+*/
+
+/** Suffixes nobody can register in public DNS (RFC 6761, 6762, 8375; ICANN reserved `.internal`). */
+const PRIVATE_SUFFIXES = ["localhost", "local", "test", "internal", "home.arpa"];
+const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const IPV6 = /^\[[0-9a-f:.]{2,45}\]$/;
+const DNS_NAME = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/;
+
+/** The name in a `Host` header (or a URL's host): lower case, no port, no final dot. Null when it is not a host at all. */
+export function hostnameOf(hostHeader: string): string | null {
+  const h = hostHeader.trim().toLowerCase();
+  if (!h || h.length > 300) return null;
+  if (h.startsWith("[")) {
+    const end = h.indexOf("]");
+    if (end < 0) return null;
+    const rest = h.slice(end + 1);
+    if (rest && !/^:\d{1,5}$/.test(rest)) return null;
+    const name = h.slice(0, end + 1);
+    return IPV6.test(name) ? name : null;
+  }
+  const m = /^([a-z0-9._-]*[a-z0-9_-])\.?(?::\d{1,5})?$/.exec(h);
+  return m && DNS_NAME.test(m[1]) ? m[1] : null;
+}
+
+/**
+ * Can this name be pointed at this computer by someone on the public internet? False = private.
+ *
+ * Private: an IP address written out (a rebinding attack needs a NAME to re-point); a one-word
+ * name (`mac-mini` — resolved by this network, never by public DNS); a name under a suffix
+ * nobody can register (`.localhost`, `.local`, `.test`, `.internal`, `.home.arpa`).
+ */
+export function isPrivateHostname(name: string): boolean {
+  if (IPV4.test(name) || IPV6.test(name)) return true;
+  if (!DNS_NAME.test(name)) return false;
+  if (!name.includes(".")) return true;
+  return PRIVATE_SUFFIXES.some((s) => name.endsWith(`.${s}`));
+}
+
+/**
+ * May the sign-in-free dashboard answer this request? `allowed` are extra names the owner listed
+ * (`PHD_ALLOWED_HOSTS`, and the host of `PHD_PUBLIC_URL`).
+ *
+ * Every name the request states must pass: `Host`; `X-Forwarded-Host` when present (a local
+ * reverse proxy may have rewritten `Host`); and `Origin` when the browser sent one.
+ * >>> RULE: `X-Forwarded-Host` can only make this stricter. Page script CAN set that header, so it
+ * is never accepted in place of `Host`.
+ */
+export function localRequestOk(headers: { get(name: string): string | null }, allowed: readonly string[]): boolean {
+  const ok = (raw: string | null | undefined): boolean => {
+    const name = raw ? hostnameOf(raw) : null;
+    return !!name && (isPrivateHostname(name) || allowed.includes(name));
+  };
+  if (!ok(headers.get("host"))) return false;
+  const forwarded = headers.get("x-forwarded-host");
+  if (forwarded && !forwarded.split(",").every((part) => ok(part))) return false;
+  const origin = headers.get("origin");
+  if (origin && origin !== "null") {
+    let url: URL;
+    try { url = new URL(origin); } catch { return false; }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    if (!ok(url.host)) return false;
+  }
+  return true;
+}
+
+/** What a refused request is told. No part of the request is echoed back. */
+export const HOST_REFUSED =
+  "This dashboard is running without sign-in, so it answers only on localhost, an IP address, a one-word computer name, " +
+  "or a name ending in .local, .test, .internal or .home.arpa. To use another name, list it in PHD_ALLOWED_HOSTS. " +
+  "If the dashboard can be reached from outside this computer, turn sign-in on with PHD_AUTH=required.";

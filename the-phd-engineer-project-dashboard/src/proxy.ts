@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { authRequired, publicOrigin } from "@/lib/runtime";
-import { authenticateRequest } from "@/lib/auth/authenticate";
+import { allowedLocalHosts, authRequired, publicOrigin } from "@/lib/runtime";
+import { authenticateRequest, bearerOf, principalForToken } from "@/lib/auth/authenticate";
 import { PRINCIPAL_HEADER, hasScope, signPrincipal } from "@/lib/auth/principal";
-import { csrfOk, isOpenPreflight, isPublicPath, isSafeMethod, maxBodyFor, requiredScope, sizeLabel } from "@/lib/auth/policy";
+import { csrfOk, HOST_REFUSED, isOpenPreflight, isPublicPath, isSafeMethod, localRequestOk, maxBodyFor, requiredScope, sizeLabel } from "@/lib/auth/policy";
 
 /**
  * The one gate in front of EVERY request (pages and API).
@@ -10,7 +10,7 @@ import { csrfOk, isOpenPreflight, isPublicPath, isSafeMethod, maxBodyFor, requir
  * >>> Next 16 renamed this file convention from `middleware` to `proxy` — same position in the
  * request path, same `config.matcher`. It runs on the Node.js runtime, so it may use the store.
  *
- * It does three jobs:
+ * It does four jobs:
  *
  * 1. BODY SIZE. An oversized body is refused HERE with a real 413. readJson() used to answer an
  *    over-limit body with `{}`, so the route applied no fields, replied 200, and the client said
@@ -32,13 +32,21 @@ import { csrfOk, isOpenPreflight, isPublicPath, isSafeMethod, maxBodyFor, requir
  *    (safe method → read, anything else → write, a few areas → admin). The verified principal is
  *    signed and handed to the handler.
  *
+ * 4. THE NAME IT WAS CALLED BY (only when sign-in is NOT required). The sign-in-free dashboard
+ *    trusts its own browser pages. A website the owner visits can pass for one of those pages by
+ *    re-pointing its own name at 127.0.0.1 (DNS rebinding) — so a request that came for a name
+ *    someone on the internet could own is refused with 403. See `localRequestOk` in
+ *    lib/auth/policy.ts. A request to the API that carries a VALID token is let through by any
+ *    name: the token is checked here, and a hostile page has none.
+ *
  * >>> WHY authentication lives here and not in each route: there are 150+ route files and most
  * GET routes never called guard() (the local dashboard trusted its own browser). Enforcing
  * sign-in per route would mean one forgotten line = one public endpoint. Here, a NEW route is
  * private the moment it exists. See lib/auth/policy.ts for the rules themselves.
  *
- * >>> RESTRICTION: in the open local posture this function must stay a no-op beyond jobs 1 and 2 —
- * local mode keeps the original behaviour exactly.
+ * >>> RESTRICTION: in the open local posture this function must stay a no-op beyond jobs 1, 2 and
+ * 4 — local mode keeps the original behaviour exactly, for every name that can only be this
+ * computer or this network (localhost, an IP address, `mac-mini`, `mac-mini.local`).
  */
 
 function isApi(pathname: string): boolean {
@@ -131,8 +139,17 @@ export default async function proxy(req: NextRequest) {
   return NextResponse.next({ request: { headers: verdict } });
 }
 
+/** The 403 for job 4, in the shape the caller reads: JSON-RPC for the MCP endpoint, JSON for the API, text for a page. */
+function hostRefused(pathname: string): Response {
+  if (pathname === "/api/mcp") {
+    return NextResponse.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: HOST_REFUSED } }, { status: 403 });
+  }
+  if (isApi(pathname)) return NextResponse.json({ error: HOST_REFUSED, code: "host_not_allowed" }, { status: 403 });
+  return new Response(HOST_REFUSED, { status: 403, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+}
+
 /**
- * Jobs 2 and 3: who is calling, and may they. Returns the request headers to pass on (the
+ * Jobs 2, 3 and 4: who is calling, and may they. Returns the request headers to pass on (the
  * client's principal header removed, ours added), or the refusal to send.
  */
 async function admit(req: NextRequest): Promise<Headers | Response> {
@@ -141,7 +158,24 @@ async function admit(req: NextRequest): Promise<Headers | Response> {
   const headers = new Headers(req.headers);
   headers.delete(PRINCIPAL_HEADER);
 
-  if (!authRequired() || isPublicPath(pathname) || isOpenPreflight(pathname, req.method)) return headers;
+  if (isPublicPath(pathname) || isOpenPreflight(pathname, req.method)) return headers;
+
+  if (!authRequired()) {
+    // Job 4.
+    if (localRequestOk(req.headers, allowedLocalHosts())) return headers;
+    // A name the rule refuses is still fine for a caller that PROVES itself: the agent on another
+    // computer, or an MCP client, reaching this dashboard by a public name with a token this
+    // workspace issued. A hostile page has no such token.
+    // >>> RULE: the token is checked HERE, not left to the route. Most GET routes never call
+    // guard() in this posture (they trusted the local browser), so "an Authorization header is
+    // present" would have let a rebound page read everything by sending any header at all.
+    // >>> Pages take no token, so a page request is always held to the name rule.
+    if (isApi(pathname)) {
+      const raw = bearerOf(req.headers.get("authorization"));
+      if (raw && (await principalForToken(raw))) return headers;
+    }
+    return hostRefused(pathname);
+  }
 
   const origin = publicOrigin(req);
   const auth = await authenticateRequest(req);
