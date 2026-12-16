@@ -185,7 +185,7 @@ test("many viewers cost one reading: asked together they share it, asked again w
   let psRuns = 0;
   const clock = { t: 5_000_000 };
   const src: Sources = {
-    platform: "linux", pid: 1, dataDir: "/data", home: "/home/o",
+    platform: "linux", pid: 1, uid: 1000, littleEndian: true, dataDir: "/data", home: "/home/o",
     now: () => clock.t,
     run: async (cmd, args) => {
       if (cmd === "ps" && args[1].startsWith("pid=,ppid")) { psRuns++; await sleep(20); return "  7 1 0.0 0.0 100 00:01 node\n"; }
@@ -193,6 +193,7 @@ test("many viewers cost one reading: asked together they share it, asked again w
     },
     readText: async () => "MemTotal: 100 kB\nMemAvailable: 50 kB\n",
     readLink: async () => null,
+    listDir: async () => null,
     disk: async () => ({ totalBytes: 10, freeBytes: 5, dev: 1 }),
     hostname: () => "h", release: () => "r", arch: () => "a",
     cpus: () => [{ user: 1, nice: 0, sys: 0, idle: 1, irq: 0 }],

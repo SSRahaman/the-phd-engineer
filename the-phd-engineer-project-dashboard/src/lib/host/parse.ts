@@ -300,6 +300,66 @@ export function parseLsofListen(text: string): ListenRow[] {
   return [...byKey.values()].sort((a, b) => a.port - b.port || a.pid - b.pid);
 }
 
+/** A listening socket as the Linux kernel lists it in `/proc/net/tcp` and `/proc/net/tcp6`. */
+export interface ProcListen {
+  port: number;
+  reach: ListenRow["reach"];
+  /** The socket's number: a link under `/proc/<pid>/fd` reads `socket:[<inode>]`. 0: not given. */
+  inode: number;
+  /** The account that owns the socket. Null: the column was not a number. */
+  uid: number | null;
+}
+
+/** 8 hex digits are one 32-bit word, printed as the machine's own integer: put its bytes back in network order. */
+function addressBytes(hex: string, littleEndian: boolean): number[] {
+  const out: number[] = [];
+  for (let w = 0; w < hex.length; w += 8) {
+    const word = [0, 2, 4, 6].map((i) => parseInt(hex.slice(w + i, w + i + 2), 16));
+    out.push(...(littleEndian ? word.reverse() : word));
+  }
+  return out;
+}
+
+function loopbackBytes(b: number[]): boolean {
+  if (b.length === 4) return b[0] === 127;
+  if (b.length !== 16) return false;
+  const zero = (from: number, to: number) => b.slice(from, to).every((x) => x === 0);
+  if (zero(0, 15) && b[15] === 1) return true; // ::1
+  return zero(0, 10) && b[10] === 0xff && b[11] === 0xff && b[12] === 127; // ::ffff:127.x.x.x
+}
+
+/**
+ * `/proc/net/tcp` and `/proc/net/tcp6`: one line per TCP socket. Column 2 is the local address
+ * and port in hex, column 4 the state (`0A` is listening), column 8 the owner's account number,
+ * column 10 the socket's inode.
+ *
+ * >>> WHY this exists beside `lsof`: on Linux, `lsof` (4.95) finds a program's name between the
+ * brackets of `/proc/<pid>/stat` and SKIPS a program whose own name holds an opening bracket with
+ * no closing one. Next.js names its server "next-server (v16...)", which the kernel cuts to 15
+ * characters, so the dashboard's own port was missing from its own list. `lsof` also sees only
+ * the programs of the account it runs as. The kernel's table has every listening socket.
+ * >>> RULE: an address this cannot read as "this machine only" is `network`. Calling an open
+ * port closed is the dangerous mistake; calling a closed one open is only a question to answer.
+ */
+export function parseProcNetTcp(text: string, littleEndian = true): ProcListen[] {
+  const out: ProcListen[] = [];
+  for (const line of text.split("\n")) {
+    const f = line.trim().split(/\s+/);
+    if (f.length < 10 || f[3] !== "0A") continue;
+    const m = /^((?:[0-9A-Fa-f]{8}){1,4}):([0-9A-Fa-f]{4})$/.exec(f[1]);
+    if (!m) continue;
+    const port = parseInt(m[2], 16);
+    if (!(port > 0 && port < 65536)) continue;
+    out.push({
+      port,
+      reach: loopbackBytes(addressBytes(m[1], littleEndian)) ? "machine" : "network",
+      inode: /^\d{1,15}$/.test(f[9]) ? Number(f[9]) : 0,
+      uid: /^\d{1,10}$/.test(f[7]) ? Number(f[7]) : null,
+    });
+  }
+  return out;
+}
+
 /** `lsof -a -d cwd -p <pids> -F pn` → the folder each program is working in, by pid. */
 export function parseLsofCwd(text: string): Map<number, string> {
   const out = new Map<number, string>();

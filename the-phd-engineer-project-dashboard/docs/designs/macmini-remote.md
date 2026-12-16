@@ -80,7 +80,7 @@ Small pushes, each tested and read back. The state of each is in `docs/build/REA
    on SQLite must be given a data folder and told the disk lasts (`PHD_DISK_DURABLE=1`). **Built.**
    A real start of the built app on the file kept a project across a restart (on Linux).
 4. `src/lib/host/`: the machine's figures from `node:os`, `fs.statfs` and the system's own
-   commands (`ps`, `vm_stat` on macOS, `/proc/meminfo` on Linux, `lsof`), parsed by pure
+   commands (`ps`, `vm_stat` on macOS, `/proc/meminfo` and `/proc/net/tcp` on Linux, `lsof`), parsed by pure
    functions. No package. **Built.** A program is shown by its file name and a label from a
    fixed list, never by its arguments; a test starts a real program with a made-up password on
    its command line and checks the password is nowhere in the answer. Nothing serves it yet:
@@ -98,7 +98,8 @@ Small pushes, each tested and read back. The state of each is in `docs/build/REA
    in `src/lib/host/view.ts`), and a navigation entry shown only where the server has a machine
    view. Checked by a real start and a real sign-in on Linux; not seen in a browser, not run on
    a Mac. That run found that Linux `lsof` leaves the dashboard's own port out of the list (a
-   bracket in the program's name); see `src/lib/host/README.md`.
+   bracket in the program's name). **Fixed:** on Linux the reader also reads the kernel's socket
+   table, so every listening port is shown, named or not; see `src/lib/host/README.md`.
 6. `deploy/macmini/` from the prototype, and the guide: start at boot, sign-in, the private
    network, the public name.
 

@@ -9,8 +9,8 @@ phone, while travelling, what the Mac mini and Claude are doing.
 The full design is `docs/designs/macmini-remote.md`. This README is the map.
 
 It uses **no package**. Everything comes from `node:os`, `fs.statfs`, and commands the system
-already has: `ps` and `lsof` on both systems, `vm_stat` on macOS, the file `/proc/meminfo` on
-Linux. On Windows, and on Cloud Run (where "the machine" is a borrowed container), there is
+already has: `ps` and `lsof` on both systems, `vm_stat` on macOS, and on Linux the files
+`/proc/meminfo`, `/proc/net/tcp` and `/proc/net/tcp6`. On Windows, and on Cloud Run (where "the machine" is a borrowed container), there is
 nothing true to show, and `hostViewAvailable()` says so.
 
 ## The one rule to know
@@ -112,6 +112,34 @@ is not shown as running here.
 A light reading (the sampler's) skips ports, disks and folders: those need `lsof`, which is the
 slow part, and a history point does not use them.
 
+## Listening ports: two sources on Linux
+
+`lsof` names the program behind each port and is the only source on a Mac. On Linux it is not
+enough, for two reasons found by running the built app:
+
+- `lsof` (4.95) finds a program's name between the brackets of `/proc/<pid>/stat` and **skips a
+  program whose own name holds an opening bracket with no closing one**. Next.js names its
+  server `next-server (v16…)`, which the system cuts to 15 characters, so the dashboard's own
+  port was missing from its own list.
+- Without administrator rights it lists only the programs of its own account.
+
+So on Linux `portsOf()` in `collect.ts` also reads the kernel's own table (`parseProcNetTcp` in
+`parse.ts`), which has every listening socket of every account, and adds what `lsof` left out:
+
+- **A port the kernel lists is shown even when its program cannot be named.** It reads
+  "Another account's program" or "Program not identified". A list of open ports that hid the
+  ones it could not explain would be the wrong way round.
+- **An address that cannot be read as "this machine only" is shown as open to the network.**
+  Calling an open port closed is the dangerous mistake.
+- **Naming the owner means reading other programs' open-file links** (`/proc/<pid>/fd`, the
+  link's name only, never a file). The dashboard's own process is asked first, so its own port
+  costs one folder. Another account's programs are not looked at unless the dashboard runs as
+  root. The search stops when every socket has an owner, after 400 programs, and after 1,024
+  open files in one program.
+- **Where the kernel says open and `lsof` says this machine only, both rows are shown.**
+- If `lsof` is not installed (common on a small Linux server), the ports still come from the
+  kernel's table.
+
 ## What was run, and what was not
 
 - **Run on Linux** (the build machine): every test in `test/host.test.ts`, three of them against
@@ -138,17 +166,21 @@ slow part, and a history point does not use them.
   `/api/projects`. 33 seconds later the history had two points and a processor figure. After
   signing out, the old cookie got 401. A second start without sign-in: `/api/host` answered
   `available: false, reason: "sign-in"` with no reading, and no page offered the entry.
-- **Found by that run, not fixed yet: on Linux `lsof` (4.95) leaves out any program whose name
-  holds an opening bracket without its closing one.** Next.js names its server
-  `next-server (v16…)`, which the system cuts to 15 characters, so the dashboard's own port was
-  missing from the list. Five stand-in programs confirmed the cause (a plain name, a space and a
-  closed bracket are listed; an open bracket is not). The port is in `/proc/net/tcp`, so the fix
-  is to read that file on Linux. macOS `lsof` does not read `/proc`; whether it has the same gap
-  was not checked.
+- **Found by that run, and fixed in the commit after it: on Linux `lsof` (4.95) leaves out any
+  program whose name holds an opening bracket without its closing one**, the dashboard's own
+  server among them. Five stand-in programs confirmed the cause (a plain name, a space and a
+  closed bracket are listed; an open bracket is not). See "Listening ports: two sources on
+  Linux" above. `test/hostPorts.test.ts` (13 tests) holds the rules; its live test starts a real
+  program called `odd (v1` and finds its port, and fails on this machine when the kernel's table
+  is switched off. The real start, repeated: 5 ports where there were 3, the server's own among
+  them as "This dashboard", this machine only. **macOS has no `/proc`; whether its `lsof` has
+  the same gap was not checked.** On a Mac the list is `lsof`'s alone.
 - **Not seen in a browser.** No test browser can be installed on the build machine. The page was
   built, served and fetched, and its rules are tested, but nobody has looked at it.
-- **Known limits.** Without administrator rights `lsof` lists only the ports of programs run by
-  the same account, so a database started by the system may be missing from the port list. In a
-  container the list is the container's. How Claude Code is installed changes what its program is
+- **Known limits.** On a Mac, without administrator rights `lsof` lists only the ports of
+  programs run by the same account, so a database started by the system may be missing from the
+  port list. On Linux such a port is listed, without its program's name. The IPv6 sample lines
+  in the tests are written by hand (the build machine had none to copy), and so are the
+  big-endian ones. In a container the list is the container's. How Claude Code is installed changes what its program is
   called; the labels cover a program named `claude`, a runtime started on a file named `claude`
   or on the `@anthropic-ai/claude-code` package, and a program file under `claude/versions/`.

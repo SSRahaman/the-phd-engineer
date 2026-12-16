@@ -121,7 +121,7 @@ function fake(over: Partial<Sources> & { outputs?: Record<string, string | null>
     ...(over.outputs ?? {}),
   };
   return {
-    platform: "darwin", pid: 4242, dataDir: "/opt/phd/data", home: "/Users/owner",
+    platform: "darwin", pid: 4242, uid: 501, littleEndian: true, dataDir: "/opt/phd/data", home: "/Users/owner",
     now: () => clock.t,
     run: async (cmd, args) => {
       const key = cmd === "ps" ? `ps ${args[1]}` : cmd === "lsof" ? `lsof ${args[0]}` : cmd;
@@ -129,6 +129,7 @@ function fake(over: Partial<Sources> & { outputs?: Record<string, string | null>
     },
     readText: async () => null,
     readLink: async () => null,
+    listDir: async () => null,
     disk: async (folder) => (folder === "/opt/phd/data" ? { totalBytes: 500e9, freeBytes: 200e9, dev: 1 } : { totalBytes: 500e9, freeBytes: 200e9, dev: 1 }),
     hostname: () => "mac-mini", release: () => "25.1.0", arch: () => "arm64",
     cpus: () => cpuSeq[Math.min(cpuSeq.length - 1, 0)],

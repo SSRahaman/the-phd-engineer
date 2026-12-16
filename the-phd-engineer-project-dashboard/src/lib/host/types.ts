@@ -24,7 +24,8 @@ export interface HostPort {
   port: number;
   /** `machine`: only programs on this machine can connect. `network`: other devices can. */
   reach: "machine" | "network";
-  pid: number;
+  /** The program that listens. Null: the port is open but its program could not be read (another account's). */
+  pid: number | null;
   name: string;
   label: ProcLabel | null;
 }

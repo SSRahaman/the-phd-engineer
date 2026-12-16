@@ -267,7 +267,7 @@ function PortsPanel({ ports, open }: { ports: HostPort[]; open: number }) {
         <span className="meta">{ports.length === 0 ? "none found" : plural(ports.length, "port")}</span>
       </header>
       {ports.length === 0 ? (
-        <EmptyState title="No listening port was found." body="Ports of programs started by another account are not visible to the dashboard." />
+        <EmptyState title="No listening port was found." body="On a Mac, ports of programs started by another account may not be visible to the dashboard." />
       ) : (
         <>
           {open > 0 && (
