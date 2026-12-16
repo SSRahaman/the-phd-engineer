@@ -22,7 +22,7 @@ end to end; anything only written is listed under **Not verified**.
   role, turn off, remove), password, audit.
 
 **Claude**
-- `/api/mcp`: the dashboard's own MCP endpoint (33 read + 31 write tools); read-only tokens see
+- `/api/mcp`: the dashboard's own MCP endpoint (34 read + 31 write tools); read-only tokens see
   only read tools.
 - Every tool tells the client what it is: a short title, and whether it only reads, adds, or can
   replace or remove. Three reach your git host and say so.

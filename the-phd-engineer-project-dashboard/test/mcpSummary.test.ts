@@ -46,7 +46,7 @@ test("summary: the real endpoint's tools add up, and every row has a title a per
   const s = summarizeTools(tools);
   assert.equal(s.total, tools.length);
   assert.equal(s.reads + s.adds + s.replaces, s.total);
-  assert.deepEqual([s.total, s.reads, s.adds, s.replaces, s.outside], [64, 33, 17, 14, 3]);
+  assert.deepEqual([s.total, s.reads, s.adds, s.replaces, s.outside], [65, 34, 17, 14, 3]);
   // the screen's "a read token gets the N that read" is true only if reads == tools with read scope
   assert.equal(s.reads, tools.filter((t) => t.scope === "read").length);
   for (const r of s.rows) {

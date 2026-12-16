@@ -12,12 +12,13 @@ is `docs/designs/search.md`; this README is the map.
 | `sources.ts` | One function per kind: stored rows in, searchable items out (title, body, ref, the path it opens at). `fitBodies()` bounds one kind's memory |
 | `corpus.ts` | The held text (server only): one bounded read per kind, kept two minutes, dropped when the live feed says that kind changed. `SEARCH_CAPS`, `sourcesDroppedBy()`, `searchCorpus()` |
 | `answer.ts` | `readParams()` (the route's parameters, refused by NAME, never echoed) and `answer()` (rank, page, excerpts, counts) |
+| `forModel.ts` | `searchForModel()`: the answer as Claude reads it from the `phd_search` tool. One line per hit with its ref or id and a link on this server, then which tool reads each kind |
 
-`text.ts`, `rank.ts`, `snippet.ts`, `sources.ts` and `answer.ts` are pure: no store, no network,
+`text.ts`, `rank.ts`, `snippet.ts`, `sources.ts`, `answer.ts` and `forModel.ts` are pure: no store, no network,
 no clock. `test/searchRank.test.ts` holds every ranking rule, and each was broken once on
 purpose to see a test fail (57 of 57). `test/searchSources.test.ts` (pure) and
 `test/searchApi.test.ts` (the real route over the in-memory store) hold the rest, the same way
-(51 of 51).
+(51 of 51). `test/searchMcp.test.ts` holds the tool, through the real MCP endpoint (29 of 29).
 
 **How a search runs.** `GET /api/search` (`src/app/api/search/route.ts`): `guard(read)` →
 `readParams` (a 400 before anything is read) → `searchCorpus({ only: kinds })` → `answer()`.
@@ -53,4 +54,8 @@ Claude's tool and the palette go through the same three calls.
   waiting version, a skill that was never published: none of them enters the held text.
 - **Nothing a failing source says is logged or sent.** Its name and the error's class, once.
 
-**Not here yet** (design §9): Claude's tool (`phd_search`) and the palette.
+- **`forModel.ts` names every reader it promises.** Its "To read one" lines are checked by a test
+  against the real tool table: the tool exists, it only reads, and it has that argument. Rename a
+  tool or an argument and that test says so.
+
+**Not here yet** (design §9): the palette.

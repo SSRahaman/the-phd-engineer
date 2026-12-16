@@ -5,7 +5,7 @@
  *
  * >>> RULE: keep this factual. Every command, page and tool named here must exist — the `phd`
  * commands are the ones in `the-phd-engineer/bin/cli.mjs`, the tools the ones in
- * `src/app/api/mcp/tools.ts` (33 read + 31 write) plus the agent's three local ones. No counts
+ * `src/app/api/mcp/tools.ts` (34 read + 31 write) plus the agent's three local ones. No counts
  * that will go stale, no invented commands; when a tool is added or renamed, change it here in
  * the same commit.
  */
@@ -229,6 +229,7 @@ Choose the framework when you create the project, or with \`phd link --create "N
     body: `A token with **read** scope sees only the read tools. Nothing that manages access (tokens, people, settings) is a tool.
 
 - **Start here:** \`phd_briefing\` (the standing brief for a project), \`phd_project_context\`, \`phd_guide\`, \`phd_health\`, \`phd_resolve_ref\`.
+- **Find anything:** \`phd_search\` (one search over projects, boards, cards, notes, docs, memory, roadmap, SOP, cheat sheets, abbreviations, Drive file names, sessions, devices and skills; best match first, with the ref or id the next tool takes). Use it before asking a person where something is.
 - **Projects:** \`phd_list_projects\`, \`phd_get_project\`, \`phd_create_project\`, \`phd_update_project\`, \`phd_connections\`, \`phd_connect_app\`.
 - **Board:** \`phd_list_boards\`, \`phd_get_board\`, \`phd_get_card\`, \`phd_card_history\`, \`phd_create_board\`, \`phd_add_card\`, \`phd_update_card\`, \`phd_move_card\`, \`phd_card_feedback\`.
 - **SOP, prompt, memory, log:** \`phd_list_sop\`, \`phd_add_sop\`, \`phd_update_sop\`, \`phd_work_prompt\`, \`phd_set_work_prompt\`, \`phd_list_memory\`, \`phd_add_memory\`, \`phd_delete_memory\`, \`phd_revive_memory\`, \`phd_list_log\`, \`phd_log\`, \`phd_add_roadmap\`.

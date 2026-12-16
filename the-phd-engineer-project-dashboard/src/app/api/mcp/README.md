@@ -101,7 +101,7 @@ What `2025-11-25` asks, and where it is answered (each row is pinned in `test/mc
   name, sometimes before anyone has signed in. They are public paths in the proxy, the same files
   the home-screen manifest names, and never a third party's address.
 - **Not offered, on purpose:** a picture on each tool, resource and prompt (one for the server
-  says whose they are; sixty-four copies would only make `tools/list` longer); tasks (every tool
+  says whose they are; sixty-five copies would only make `tools/list` longer); tasks (every tool
   here answers inside its request); elicitation and sampling (this server never asks the client
   for anything).
 - **Not changed, and not checked:** the revision's additions to sign-in (OpenID Connect
