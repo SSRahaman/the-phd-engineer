@@ -19,7 +19,6 @@
     "hardware-fingerprinting-rust-lang",
     "hardware-fingerprinting-zig-lang",
     "memory-safety-allocators-zig-lang",
-    "nextjs",
     "nodejs",
     "nodejs-expert",
     "observability-tracing-rust-lang",

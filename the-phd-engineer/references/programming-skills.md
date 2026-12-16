@@ -1,6 +1,6 @@
 # Programming & data-stack expertise — the bundled skill family
 
-31 skills ship inside this package under [`programming/`](../programming/).
+30 skills ship inside this package under [`programming/`](../programming/).
 
 ## Read this file, then ONE topic — not the family
 
@@ -336,17 +336,6 @@ _Topics — open only what you need:_
   - `programming/ui-frameworks-zig-lang/references/zylix-central-brain-wrapper.md` — **Zylix — the "central brain" native wrapper**: Repo: [kotsutsumi/zylix](https://github.com/kotsutsumi/zylix) · License: Apache-2.0 · Verified
 
 ### TypeScript · Node · React · Next.js
-
-#### `nextjs`
-
-Use this when building, reviewing, or debugging a Next.js application — especially anything on the modern App Router (the app/ directory, React Server Components, 'use client'/'use server', layouts/pages, route handlers, Server Actions, use…
-
-_Topics — open only what you need:_
-  - `programming/nextjs/references/app-router-and-routing.md` — **App Router: file conventions, routing topologies & navigation**: The App Router is file-system-based: nested directories in app/ define the
-  - `programming/nextjs/references/config-turbopack-and-security.md` — **Configuration, Turbopack, data security & debugging**: headers. The options you'll reach for most:
-  - `programming/nextjs/references/optimization-metadata-and-seo.md` — **Asset optimization, CSS, metadata & SEO**: Next ships built-in primitives that protect the Core Web Vitals — Largest
-  - `programming/nextjs/references/pages-router-and-migration.md` — **Pages Router (legacy), static exports & migration**: The App Router is the modern default, but the Pages Router (pages/) is fully
-  - `programming/nextjs/references/rendering-data-and-caching.md` — **Rendering, data fetching, mutations & the caching architecture**: This is where App Router differs most from a React SPA and from the old
 
 #### `nodejs`
 

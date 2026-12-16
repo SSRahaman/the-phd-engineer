@@ -1,6 +1,6 @@
 # Stack expertise: languages, frameworks and platforms — skills written in this package
 
-1 skill lives in [`stacks/`](../stacks/).
+2 skills live in [`stacks/`](../stacks/).
 
 This package is the source of truth for these skills. If a same-name copy exists in
 `~/.claude/skills`, compare the `checked:` dates in both `references/versions.md` files and say
@@ -27,7 +27,7 @@ _not written yet_ has no folder in this package: use the nearest ones instead, a
 | Rust (`rust`) | `rust` _(not written yet)_ | — |
 | Electron (`electron`) | `electron` _(not written yet)_, `javascript` _(not written yet)_, `programming/typescript`, `design/ui-ux-pro-max` | — |
 | React Native (`react-native`) | `react-native-expo` _(not written yet)_, `programming/react`, `programming/typescript`, `design/ui-ux-pro-max` | — |
-| Next.js (`nextjs`) | `nextjs` _(not written yet)_, `programming/react`, `programming/typescript`, `design/ui-ux-pro-max` | — |
+| Next.js (`nextjs`) | `stacks/nextjs`, `programming/react`, `programming/typescript`, `design/ui-ux-pro-max` | — |
 | Nuxt (`nuxt`) | `vue-nuxt` _(not written yet)_, `programming/typescript`, `design/ui-ux-pro-max` | — |
 | Angular (`angular`) | `angular` _(not written yet)_, `programming/typescript`, `design/ui-ux-pro-max` | — |
 | Svelte / SvelteKit (`svelte`) | `svelte-sveltekit` _(not written yet)_, `programming/typescript`, `design/ui-ux-pro-max` | — |
@@ -65,6 +65,24 @@ _not written yet_ has no folder in this package: use the nearest ones instead, a
 | Terraform / IaC (`terraform`) | `devops/gcp-iac-terraform-config-connector-devops` | — |
 
 ## The skills
+
+### Web frameworks
+
+#### `nextjs`
+
+Use this when building, reviewing, upgrading or securing a Next.js application: the App Router (the app/ directory, React Server Components, 'use client' and 'use server', layouts, pages, Route Handlers, Server Actions), Cache Components…
+
+_Topics — open only what you need:_
+  - `stacks/nextjs/references/app-router-and-routing.md` — **Next.js — App Router file conventions, routing and navigation**: This page lists the special files of the app/ directory, the folder syntax for every routing shape, how params reach a component in version 16, and…
+  - `stacks/nextjs/references/config-turbopack-and-security.md` — **Next.js — configuration, Turbopack, environment variables, security headers and debugging**: This page covers the next.config options you reach for most, what the move to Turbopack means for a build, the line between server and browser…
+  - `stacks/nextjs/references/optimization-metadata-and-seo.md` — **Next.js — images, fonts, scripts, CSS, metadata and SEO**: This page covers the built-in components that protect loading speed and layout stability, what version 16 changed in next/image, and the file…
+  - `stacks/nextjs/references/pages-router-and-migration.md` — **Next.js — the Pages Router, static exports and moving to the App Router**: This page is for keeping a pages/ application healthy, for deciding whether a static export fits, and for moving routes to the App Router one at a…
+  - `stacks/nextjs/references/proxy-and-request-boundary.md` — **Next.js — proxy.ts and where the request boundary really is**: This page says what proxy.ts (the file that was middleware.ts) is for, what it must not be trusted to do, how its matcher works, and where…
+  - `stacks/nextjs/references/rendering-data-and-caching.md` — **Next.js — rendering, data fetching and the caching model**: This page covers where code runs, how to fetch without waterfalls, how Cache Components cache and invalidate, the older caching model, Route Handlers,…
+  - `stacks/nextjs/references/security-advisories.md` — **Next.js — security advisories and how to stay patched**: This page says which Next.js releases carry the security fixes, what the December 2026 advisories are and how to work around each one that can be…
+  - `stacks/nextjs/references/server-actions-security.md` — **Next.js — Server Actions and Route Handlers are public endpoints**: This page says why every Server Action and Route Handler must authenticate, authorize and validate for itself, what the framework protects and what it…
+  - `stacks/nextjs/references/upgrading-to-16.md` — **Next.js — upgrading to version 16**: This page lists what version 16 requires, the codemods that do the mechanical part, every breaking change from the official upgrade guide, and the…
+  - `stacks/nextjs/references/versions.md` — **Next.js — current versions, patched releases and what changed**: This page lists the versions read from the official registry on the check date, which releases carry the security fixes, what changed in each release…
 
 ### Web platform
 
