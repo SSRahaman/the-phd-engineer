@@ -5,7 +5,7 @@ import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
   IconConfig, PaletteColor, Cheatsheet, Doc, DriveNode, ProjectGroup, GroupMember, TrashEntry,
-  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind,
+  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
 import {
@@ -53,6 +53,36 @@ const str = (v: unknown): string | null => (v == null ? null : String(v));
 
 /** Columns a project LIST leaves behind — the per-project index blobs can run to megabytes. */
 const PROJECT_HEAVY = ["tree_json", "dep_json", "docs_json"] as const;
+
+/*
+  What search reads, per kind: the table, the column that says "newest", what to leave behind and
+  how a row becomes its domain shape. See `listForSearch`.
+  >>> WHY `order` is one plain column and never comes with a filter: an order on a single column
+  needs no composite index in Firestore, so this read works on a fresh database. A filter beside
+  it would need an index per table, and without one the driver falls back to reading the whole
+  table. (That is why deleted memory entries are dropped here, in code.)
+  >>> `columns` has no time column and is small (a handful per board): it is read without an order.
+*/
+type SearchRead<K extends keyof SearchRows> = {
+  table: string; order: string | null; omit?: readonly string[];
+  keep?: (r: Row) => boolean; map: (r: Row) => SearchRows[K];
+};
+const SEARCH_READS: { [K in keyof SearchRows]: SearchRead<K> } = {
+  projects: { table: "projects", order: "updated_at", omit: [...PROJECT_HEAVY, "features_json", "libraries_json", "tech_json", "palette_json", "setup_guide", "ai_philosophy", "ui_philosophy"], map: toProject },
+  boards: { table: "boards", order: "updated_at", map: toBoard },
+  columns: { table: "board_columns", order: null, map: toColumn },
+  cards: { table: "cards", order: "updated_at", map: toCard },
+  notes: { table: "project_notes", order: "updated_at", omit: ["doc_json", "header", "footer"], map: toNote },
+  docs: { table: "project_docs", order: "updated_at", map: toDoc },
+  memory: { table: "project_memory", order: "created_at", keep: (r) => r.deleted_at == null, map: toMemory },
+  roadmap: { table: "project_roadmap", order: "created_at", map: toRoadmap },
+  sop: { table: "project_sop", order: "created_at", map: toSop },
+  cheatsheets: { table: "project_cheatsheets", order: "updated_at", map: toCheatsheet },
+  abbreviations: { table: "abbreviations", order: "created_at", map: toAbbr },
+  drive: { table: "drive_nodes", order: "updated_at", map: toDrive },
+};
+/** The most rows one search read may ask for, whatever the caller passes. */
+const SEARCH_READ_MAX = 5000;
 
 /** `Project` field → `projects` column, for the fields a patch may touch. */
 const PROJECT_COLUMNS: Record<string, string> = {
@@ -1146,6 +1176,19 @@ export class RowStore implements DataStore {
 
   // ── abbreviations ────────────────────────────────────────────────────────────
   async listAbbreviations() { return sortRows(await this.d.find("abbreviations"), ["key", "asc"]).map(toAbbr); }
+
+  // ── search ───────────────────────────────────────────────────────────────────
+  async listForSearch<K extends keyof SearchRows>(kind: K, limit: number): Promise<SearchPage<SearchRows[K]>> {
+    const read: SearchRead<K> | undefined = Object.hasOwn(SEARCH_READS, kind) ? SEARCH_READS[kind] : undefined;
+    if (!read) throw new Error("listForSearch: unknown kind");
+    const max = Math.min(Math.max(Math.floor(Number(limit)) || 0, 1), SEARCH_READ_MAX);
+    // One row more than asked for: the only way to know the table held more, without counting it.
+    const found = await this.d.find(read.table, undefined, {
+      ...(read.order ? { orderBy: [read.order, "desc"] as [string, "desc"] } : {}), limit: max + 1, omit: read.omit,
+    });
+    const rows = found.slice(0, max);
+    return { rows: (read.keep ? rows.filter(read.keep) : rows).map(read.map), capped: found.length > max };
+  }
   async createAbbreviation(input: { key: string; value: string }): Promise<Abbr> {
     // Upsert on key, so re-defining an existing shortcut just updates it.
     const have = (await this.d.find("abbreviations", { key: input.key }, { limit: 1 }))[0];

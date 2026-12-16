@@ -32,18 +32,18 @@ the right size for this app).
 |---|---|---|---|
 | `project` | name | ref, slug, description, repository address, framework | `/projects/<id>` |
 | `board` | title | | `/boards/<id>` |
-| `card` | title | ref, body, tags | `/boards/<boardId>?card=<id>` |
+| `card` | title | ref, body, tags, the column it is in | `/boards/<boardId>?card=<id>` |
 | `note` | title | content, tags | `/projects/<id>?tab=knowledge&sub=notes` |
 | `doc` | title | content | `/projects/<id>?tab=knowledge&sub=docs` |
 | `memory` | first line | the entry | `/projects/<id>?tab=knowledge&sub=memory` |
 | `roadmap` | title | detail, status | `/projects/<id>?tab=knowledge&sub=roadmap` |
 | `sop` | the step | | `/projects/<id>?tab=sop` |
-| `cheatsheet` | library | content | the project's cheat sheets |
+| `cheatsheet` | library | content, version | `/projects/<id>?tab=code&sub=stack` |
 | `abbreviation` | key | value | `/abbreviations` |
-| `file` | name | | `/drive` |
-| `session` | name, or the first thing asked | folder, branch, device | `/sessions/<id>` |
+| `file` | name | (a folder says "Folder") | `/drive` (the drive has no link to one folder yet) |
+| `session` | name, or the first thing asked | the first thing asked (when named), folder, branch, device | `/sessions/<id>` |
 | `device` | name | host name, platform | `/devices` |
-| `skill` | name | description, tags | `/skills/<name>` |
+| `skill` | name | description, display title, tags, all of the PUBLISHED version | `/skills/<name>` |
 
 All text is searched as plain text (`plain()` in `text.ts`): tags removed, entities decoded once,
 control characters and direction overrides removed, white space collapsed. The first 4,000
@@ -111,8 +111,9 @@ several languages at once, and a rule that helps one harms another.
 GET /api/search?q=<text>&kinds=<a,b>&project=<id>&limit=<1..50>&cursor=<opaque>
 ```
 
-`guard(req, "read")`. Bad `kinds`, `limit` or `cursor` is a 400 that names the parameter and
-echoes nothing. An empty or wordless `q` is a 200 with no hits.
+`guard(req, "read")`. A bad `q` (over 2,000 characters), `kinds`, `project`, `limit` or `cursor`
+is a 400 that names the parameter and echoes nothing, decided before anything is read. An empty
+or wordless `q` is a 200 with no hits.
 
 ```
 { "query": "deploy checklist",
@@ -123,15 +124,17 @@ echoes nothing. An empty or wordless `q` is a 200 with no hits.
               "updatedAt": "2026-12-01T10:00:00.000Z" } ],
   "counts": { "card": 12, "note": 3 },
   "total": 15, "nextCursor": "20",
-  "partial": false, "missing": [] }
+  "partial": false, "missing": [], "capped": [] }
 ```
 
 - **An excerpt is text plus ranges, never markup.** `ranges` are offsets into that `text`. The
   screen wraps each range in `<mark>`; the MCP tool sends the text alone. Nothing a note
   contains can become a tag or reorder the row it is shown in.
 - **`url` is a path into the app**, built by the server from ids. It never comes from content.
-- **`partial`** is true when a kind could not be read in time; `missing` names those kinds. The
-  hits that are there are still right.
+- **`partial`** is true when the answer may be incomplete. `missing` names the kinds that could
+  not be read (in time, or at all); `capped` names the kinds whose newest part only was read
+  (§5). Both are narrowed to the kinds that were asked for. The hits that are there are still
+  right.
 - **`cursor`** continues the same ranked list. At most 200 hits can be reached for one query;
   a person who needs the 201st needs another word.
 
@@ -147,21 +150,45 @@ So the text is read into the instance's memory and matched there.
 - **One bounded read per kind**, newest first, through one new read on the store. Not one read
   per project per kind: that is (projects x kinds) queries, and it misses what is filed under a
   sub-project.
-- **Caps per kind**: 2,000 cards, memory entries and files; 1,000 notes, roadmap items and SOP
-  steps; 500 projects, boards, docs and abbreviations; 300 cheat sheets and sessions; 200
-  skills; 100 devices. A workspace over a cap is searched in its newest part, and the answer
-  says so (`partial`).
+- **Caps per kind** (`SEARCH_CAPS` in `corpus.ts`): 2,000 cards, memory entries and files; 1,000
+  notes, roadmap items and SOP steps; 500 projects, boards, docs and abbreviations; 300 cheat
+  sheets and sessions; 200 skills; 100 devices. Two helper reads have their own: 5,000 board
+  columns (a card's link and its column title) and 5,000 session names. A workspace over a cap
+  is searched in its newest part, and the answer says so (`capped`, `partial`). The store
+  never reads more than 5,000 rows in one such read, whatever it is asked.
+- **Each read orders by ONE plain column and filters nothing**, so Firestore needs no composite
+  index for it. Deleted memory entries are therefore dropped in code after the read and count
+  against that kind's cap. Board columns are read without an order.
+- **Heavy columns are not read**: a project's file tree and dependency graph, a note's editor
+  document (its flattened text is in `content`), headers and footers. On Firestore a large
+  column is stored in parts, and an omitted column's parts are not fetched.
 - **Held for two minutes**, and dropped at once for a kind when the live feed says that kind
   changed (the feed already crosses instances). Typing a query costs no reads while the text is
-  held; a fresh instance pays once.
+  held; a fresh instance pays once. `sourcesDroppedBy()` is the whole table of "which event
+  drops what", and a test pins it.
+  - A read that was already in flight when the change arrived is NOT kept: its text may predate
+    the change. The next search reads again.
+  - Three busy events drop nothing, on purpose: a Claude session's sync, every device event
+    but a delete (a heartbeat is one), and the skills sync from a device. They arrive many
+    times a minute and would make the held text useless. What they change (a new session, a
+    session's folder or branch, a device's name or platform) is seen within the two minutes. A
+    session's name or star, a skill's publish, reject or delete, a removed device: at once.
+  - Rows written under the store (an import, a bin replay through `rawWrite`) publish no event
+    and are seen within the two minutes.
 - **The cost, stated**: a cold search reads every row under the caps once. A typical workspace
   (10 projects, 300 cards, 100 notes) is about 600 document reads; the worst case under every
   cap is about 13,000. Firestore's free allowance is 50,000 reads a day. After that the text is
   held, and each change re-reads one kind.
 - **A deadline.** A cold search waits at most 2.5 seconds; kinds that have not arrived are named
-  in `missing` and keep loading for the next keystroke.
-- **Memory.** Bodies are cut at 4,000 characters and the whole held text at 6 million
-  characters (about 25 MB with the folded copy). Past that, older items keep their titles only.
+  in `missing` and keep loading for the next keystroke. When held text has only aged out (two
+  minutes) and its fresh read is slow, the old text answers instead of nothing. After a CHANGE
+  the old text is never the fallback: a deleted thing must not come back.
+- **A source that fails** is named in `missing`, and logged once by its name and the error's
+  class. The error's text is never logged or sent: it can hold a row.
+- **Memory.** A body is cut at 4,000 characters. One kind's bodies together are cut at 1,000,000
+  characters: past that every body of that kind is cut to the same shorter length, never under
+  200 characters, and titles are kept whole. Fourteen kinds at their caps stay under about
+  30 MB with the folded copy.
 
 The store also runs in memory (tests, and a local run with nothing saved). The same code runs
 there; the cap and the order are applied by the same `find` options.
@@ -176,8 +203,10 @@ held once.
 > filter goes AFTER the held text, per caller, before ranking. The held text is never keyed by
 > the query or by who asked; what a caller may see is decided on the way out.
 
-Tests hold: a deleted card, note, memory entry and project are not found; a skill version that
-is waiting for review is not found by its new text; the route refuses a caller without `read`.
+Tests hold (`test/searchApi.test.ts`): a deleted card, note, memory entry, file and project are
+not found, and a restored project is found again; a skill version that is waiting for review is
+not found by its new text, a skill that was never published is not found at all, a deleted
+skill is not found; the route refuses a caller without `read` and reads nothing for them.
 
 ## 7. Claude
 
@@ -201,13 +230,14 @@ keyboard reducer and the grouping) is unit-tested; the look is from the house co
 | Group | What | State |
 |---|---|---|
 | Q1 | This note; `text.ts`, `rank.ts`, `snippet.ts`; `test/searchRank.test.ts` | built |
-| Q2 | The store read, `sources.ts`, the held text, `GET /api/search`, tests (bin, caps, deadline, refusals) | |
+| Q2 | The store read (`listForSearch`), `sources.ts`, the held text (`corpus.ts`), `answer.ts`, `GET /api/search`; `test/searchSources.test.ts`, `test/searchApi.test.ts` (bin, caps, deadline, refusals) | built |
 | Q3 | `phd_search` and its line in the instructions | |
 | Q4 | The palette, the shell button, `docs/ui-spec.md` | |
 | Q5 | Guides and the roadmap line | |
 
 ## 10. Not verified
 
-Nobody has timed a cold search against real Firestore, and nobody has looked at the palette in a
-browser: this machine has neither. Both are listed under "Not verified" in the roadmap when the
+Nobody has timed a cold search against real Firestore, or run its ordered reads there (the
+tests use the in-memory driver, which is held to the same behaviour by the driver suite), and
+nobody has looked at the palette in a browser: this machine has neither. Both are listed under "Not verified" in the roadmap when the
 groups that need them land.

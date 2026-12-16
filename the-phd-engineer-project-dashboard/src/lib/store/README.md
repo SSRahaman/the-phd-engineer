@@ -52,6 +52,12 @@ There is no SQL backend. An old SQLite workspace is imported once: `npm run impo
 - **RULE: the drivers are held to one behaviour.** `test/storeSuite.ts` and
   `test/docstoreConformance.ts` run the same assertions against memory and against the Firestore
   emulator. A new driver passes those before anything else.
+- **RULE: `listForSearch(kind, limit)` is the one whole-table read for the workspace search**
+  (`SEARCH_READS` in `rowStore.ts`). Each entry orders by ONE plain column and filters nothing,
+  so it needs no composite index; it omits the heavy columns; it reads `limit + 1` rows to say
+  whether the table was longer (`capped`); it never reads more than 5,000. Its name starts with
+  `list`, so the live wrapper treats it as a read. A new searchable table is one new entry
+  there, not a new method.
 - **Removing a feature never strands the bin or an import.** Take its table out of `TABLES` and
   list it in `rawRows.ts` `RETIRED_TABLES` in the same change; a snapshot that still mentions it is
   replayed without it.

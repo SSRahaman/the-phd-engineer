@@ -725,6 +725,23 @@ export interface DataStore {
   createAbbreviation(input: { key: string; value: string }): Promise<Abbr>;
   deleteAbbreviation(id: string): Promise<void>;
 
+  // search across everything (docs/designs/search.md, section 5)
+  /**
+   * The newest `limit` rows of ONE kind, across the whole workspace — what search reads.
+   *
+   * >>> WHY search has a read of its own: every other list is scoped (a project's notes, a
+   * board's cards) and most filter on `app_ref`, so walking them would cost a query per project
+   * and still miss what belongs to a sub-project. One bounded read per kind is both cheaper and
+   * complete.
+   * >>> RULE: a READ — it changes nothing and announces nothing (its name starts with `list`, which
+   * is how the live wrapper tells a read from a change).
+   * >>> RULE: bounded. `capped` is true when the table held more than `limit` rows, so the caller
+   * can say "older ones were not searched" instead of pretending the answer is whole.
+   * >>> RESTRICTION: heavy columns are left behind (a project's file tree, a document note's
+   * pages, its header and footer). The rows are for matching titles and text, not for showing.
+   */
+  listForSearch<K extends keyof SearchRows>(kind: K, limit: number): Promise<SearchPage<SearchRows[K]>>;
+
   // api keys (the token the CLI / skill presents). Hash-only, show-once, revocable.
   listApiKeys(): Promise<ApiKey[]>;
   countApiKeys(): Promise<number>;
@@ -741,6 +758,26 @@ export interface DataStore {
   touchForgeCredential(id: string): Promise<void>;
   deleteForgeCredential(id: string): Promise<void>;
 }
+
+/**
+ * What `listForSearch` can read, by name. `columns` is here only so a card can be traced to its
+ * board (card → column → board); a column is not a search result itself.
+ */
+export interface SearchRows {
+  projects: Project;
+  boards: Board;
+  columns: BoardColumn;
+  cards: Card;
+  notes: Note;
+  docs: Doc;
+  memory: MemoryEntry;
+  roadmap: RoadmapItem;
+  sop: SopStep;
+  cheatsheets: Cheatsheet;
+  abbreviations: Abbr;
+  drive: DriveNode;
+}
+export interface SearchPage<T> { rows: T[]; capped: boolean }
 
 // ─────────────────────────── the object store ───────────────────────────
 

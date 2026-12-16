@@ -458,6 +458,26 @@ export async function listSkills(opts: { q?: string; tag?: string; state?: strin
   };
 }
 
+/**
+ * What the workspace search reads (lib/search): the newest `limit` PUBLISHED skills.
+ * >>> RULE: published only, and nothing else of the row. The row's title and description are those
+ * of the published version (`refreshSkill`), so a change that is still waiting for a person never
+ * reaches search — search is open to every caller with read permission, and such a caller is
+ * never told that a change is waiting.
+ * >>> WHY not `listSkills`: it also counts installs on every device (thousands of reads), which a
+ * search has no use for.
+ */
+export async function publishedSkillsForSearch(limit: number): Promise<{ rows: Pick<SkillDoc, "name" | "title" | "description" | "tags" | "updatedAt">[]; capped: boolean }> {
+  const max = Math.min(Math.max(Math.floor(Number(limit)) || 0, 1), 2000);
+  const rows = await (await getDocStore()).query<StoredSkill>(SKILLS, { limit: 2000 });
+  const live = rows.filter((s) => !isDeleted(s) && Boolean(s.published))
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.name < b.name ? -1 : 1));
+  return {
+    rows: live.slice(0, max).map((s) => ({ name: s.name, title: s.title, description: s.description, tags: s.tags, updatedAt: s.updatedAt })),
+    capped: live.length > max,
+  };
+}
+
 export async function skillDetail(name: unknown, seq: number | undefined, viewer: Viewer): Promise<SkillDetail> {
   const { skill, version } = await resolveVersion(name, seq, viewer);
   const docs = await getDocStore();

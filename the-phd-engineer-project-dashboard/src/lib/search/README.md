@@ -9,9 +9,19 @@ is `docs/designs/search.md`; this README is the map.
 | `text.ts` | `fold()` (case and accents removed, per character), `foldWithMap()` (the way back from a match to the original characters), `plain()` (stored content as safe plain text), `parseQuery()` (a bounded query) |
 | `rank.ts` | The kinds, `prepare()` (fold once, when the text is read), `score()` and `rank()`: the five ranking rules and their weights |
 | `snippet.ts` | `snippet()` (the text around the first match) and `highlight()` (a title with its matches): text plus ranges, never markup |
+| `sources.ts` | One function per kind: stored rows in, searchable items out (title, body, ref, the path it opens at). `fitBodies()` bounds one kind's memory |
+| `corpus.ts` | The held text (server only): one bounded read per kind, kept two minutes, dropped when the live feed says that kind changed. `SEARCH_CAPS`, `sourcesDroppedBy()`, `searchCorpus()` |
+| `answer.ts` | `readParams()` (the route's parameters, refused by NAME, never echoed) and `answer()` (rank, page, excerpts, counts) |
 
-All three are pure: no store, no network, no clock. `test/searchRank.test.ts` holds every rule,
-and each was broken once on purpose to see a test fail (57 of 57).
+`text.ts`, `rank.ts`, `snippet.ts`, `sources.ts` and `answer.ts` are pure: no store, no network,
+no clock. `test/searchRank.test.ts` holds every ranking rule, and each was broken once on
+purpose to see a test fail (57 of 57). `test/searchSources.test.ts` (pure) and
+`test/searchApi.test.ts` (the real route over the in-memory store) hold the rest, the same way
+(51 of 51).
+
+**How a search runs.** `GET /api/search` (`src/app/api/search/route.ts`): `guard(read)` →
+`readParams` (a 400 before anything is read) → `searchCorpus({ only: kinds })` → `answer()`.
+Claude's tool and the palette go through the same three calls.
 
 **Rules to keep.**
 
@@ -27,5 +37,20 @@ and each was broken once on purpose to see a test fail (57 of 57).
 - **The order is total.** Score, then newest, then title, kind, id. A new tie-break goes at the
   end, or paging reshuffles.
 
-**Not here yet** (design §9): reading the workspace's text from the store, the route, Claude's
-tool, the palette.
+- **A link is built from ids, never from content.** `sources.ts` encodes every id it puts in a
+  path. A repository address or a URL inside a note is searchable text and nothing more.
+- **A new kind**: add it to `rank.ts` (the kinds), write its function in `sources.ts`, give it a
+  cap and a source in `corpus.ts`, and say in `sourcesDroppedBy()` which live event drops it.
+  If it is a table, add its read to `SEARCH_READS` in `store/rowStore.ts` with ONE order column
+  and no filter.
+- **The held text is never keyed by the query or by who asked.** Today every kind is readable
+  by anyone with `read`. The day one is not, filter per caller AFTER the held text and before
+  ranking (design §6).
+- **A change drops; it never patches.** The held text for a kind is thrown away and read again.
+  A read in flight when the change arrives is not kept, and text from before a change is never
+  the fallback for a slow read. Both have a test; both were a real bug once in the draft.
+- **Only what is published and not deleted.** Memory entries with a deletion time, a skill's
+  waiting version, a skill that was never published: none of them enters the held text.
+- **Nothing a failing source says is logged or sent.** Its name and the error's class, once.
+
+**Not here yet** (design §9): Claude's tool (`phd_search`) and the palette.
