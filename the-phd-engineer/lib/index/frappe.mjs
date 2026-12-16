@@ -127,6 +127,12 @@ export async function isFrappeAppDir(root) {
 }
 
 /**
+ * Is this folder a bench, or a Frappe app? The one thing `stacks/registry.json` cannot spell as a
+ * file name, so stack detection is handed this check (`detectStacks(root, { special: { frappe } })`).
+ */
+export const isBenchOrApp = async (dir) => Boolean(await benchContext(dir)) || await isFrappeAppDir(dir);
+
+/**
  * Scan a bench into the FrappeFacet payload: `{ bench, apps: [{ name, version, branch, core, remoteUrl, modules }], sites }`.
  * Returns null when `root` is not a bench.
  */

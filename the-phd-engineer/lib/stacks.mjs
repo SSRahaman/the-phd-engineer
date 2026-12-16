@@ -298,8 +298,15 @@ const older = (a, b) => (a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[
  * @returns {Promise<{ framework: string, stacks: { id: string, label: string, where: string[], evidence: string[] }[],
  *   tech: { name: string, kind: string, url: string }[], skills: string[],
  *   unsupported: { id: string, label: string, nearest: string[] }[], cautions: string[],
- *   deps: Map<string, { version: string, source: string, dev: boolean }>, scanned: { files: number, read: number, skipped: number } }>}
+ *   deps: Map<string, { version: string, source: string, dev: boolean }>,
+ *   declared: { ecosystem: string, name: string, version: string, dev: boolean, source: string }[],
+ *   scanned: { files: number, read: number, skipped: number } }>}
  *   `where` holds folders relative to the project, "." for the project folder itself.
+ *   `deps` is keyed `ecosystem:name` with the name in its matching form, one entry per package (the
+ *   project folder's manifests win). `declared` is every dependency as its manifest spells it, one
+ *   entry per manifest that names it, the project folder's manifests first (lib/index/tech.mjs lists
+ *   these as the project's libraries). Names in `declared` are the project's own text: a caller
+ *   that prints one passes it through `printable()`.
  */
 export async function detectStacks(rootAbs, opts = {}) {
   const reg = opts.registry ?? loadRegistry();
@@ -396,15 +403,17 @@ export async function detectStacks(rootAbs, opts = {}) {
   }
 
   /* what the project declares, the project folder's manifests first */
-  const deps = new Map();
+  const deps = new Map(), declared = [];
   for (const m of [...parsed].sort((a, b) => depthOf(a.folder) - depthOf(b.folder) || byText(a.rel, b.rel))) for (const d of m.deps) {
     const name = normaliseDep(d.ecosystem, d.name);
-    if (name === null || deps.size >= MAX_DEPS_TOTAL) continue;
+    if (name === null) continue;
+    if (declared.length < MAX_DEPS_TOTAL) declared.push({ ecosystem: d.ecosystem, name: d.name, version: typeof d.version === "string" ? d.version : "", dev: d.dev === true, source: m.rel });
+    if (deps.size >= MAX_DEPS_TOTAL) continue;
     const key = `${d.ecosystem}:${name}`;
     if (!deps.has(key)) deps.set(key, { version: d.version, source: m.rel, dev: d.dev === true });
   }
 
-  return { framework, stacks, tech, skills, unsupported, cautions, deps, scanned: { files: cands.length, read: parsed.length, skipped } };
+  return { framework, stacks, tech, skills, unsupported, cautions, deps, declared, scanned: { files: cands.length, read: parsed.length, skipped } };
 }
 
 /** The value for a project's "Built on": a registry id, `vanilla` or `other`. */

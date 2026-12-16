@@ -8,7 +8,8 @@
  * cache it is handed lives in the agent's own cache dir.
  */
 import { walkProject } from "./walk.mjs";
-import { detectLibraries, detectTech } from "./tech.mjs";
+import { detectLibraries, detectTech, readStacks } from "./tech.mjs";
+import { manifestWanted } from "../stacks.mjs";
 import { deriveFeatures } from "./features.mjs";
 import { buildDepGraph } from "./depgraph.mjs";
 import { rustContext, rustFeatures, scanRust } from "./rust.mjs";
@@ -19,12 +20,14 @@ import { rustContext, rustFeatures, scanRust } from "./rust.mjs";
  */
 export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], onPhase = () => {} } = {}) {
   onPhase("walking files");
-  const { dirTree, fullTree, sourceFiles, docs, cargoManifests, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs });
+  const { dirTree, fullTree, sourceFiles, docs, cargoManifests, manifests, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs, wantManifest: manifestWanted() });
 
   onPhase("reading manifests");
   const rust = scanRust(rootAbs, cargoManifests);
-  const techStack = await detectTech(rootAbs, rust?.tech ?? []);
-  const libraries = await detectLibraries(rootAbs, rust?.libraries ?? []);
+  /* one reading of the manifests the walk found (lib/stacks.mjs) feeds both lists */
+  const stacks = await readStacks(rootAbs, manifests);
+  const techStack = await detectTech(rootAbs, rust?.tech ?? [], manifests, stacks);
+  const libraries = await detectLibraries(rootAbs, rust?.libraries ?? [], manifests, stacks);
   const features = await deriveFeatures(rootAbs, fullTree, rust ? rustFeatures(rust.crates, sourceFiles) : []);
 
   onPhase("parsing dependencies");

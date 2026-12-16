@@ -19,7 +19,7 @@ import { lstatSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sameDashboard } from "./config.mjs";
 import { repoRoot } from "./git.mjs";
-import { benchContext, isFrappeAppDir } from "./index/frappe.mjs";
+import { benchContext, isBenchOrApp } from "./index/frappe.mjs";
 import { detectStacks, frameworkOf } from "./stacks.mjs";
 import { Fail } from "./log.mjs";
 import { fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
@@ -95,9 +95,6 @@ export async function detectRoot(cwd) {
   if (bench && bench.app === null) return dir;
   return (await repoRoot(dir)) ?? dir;
 }
-
-/** Is this folder a bench, or a Frappe app? The one check `stacks/registry.json` cannot spell as a file name. */
-const isBenchOrApp = async (dir) => Boolean(await benchContext(dir)) || await isFrappeAppDir(dir);
 
 /**
  * Best guess at the framework, for `phd link --create` (values: the rows of `stacks/registry.json`
