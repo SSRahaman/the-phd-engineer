@@ -239,6 +239,13 @@ Choose the framework when you create the project, or with \`phd link --create "N
 - **Git:** \`phd_git_status\`, \`phd_git_prs\`, \`phd_git_create_pr\`, \`phd_git_merge_pr\` (merging is your call).
 - **Local, from the agent on this computer:** \`phd_index_project\`, \`phd_git_sync\`, \`phd_sync_session\`.
 
+Tools are for Claude to call. Two more things are for **you**:
+
+- **Attach** something to the conversation as a resource: the guide (\`phd://guide\`), a project's standing brief (\`phd://projects/<id>/brief\`), a published skill (\`phd://skills/<name>\`) or one of its files (\`phd://skills/<name>/<path>\`). Your Claude client lists them where it lists things to attach.
+- **Start** a prompt from your client's command list: \`use_skill\` (a skill's name, and optionally the task) loads that skill and tells Claude to work by it; \`start_work\` (a project) loads the project's standing brief first.
+
+Both only read, and both show only published skills.
+
 A project is named by its id or its reference (\`#proj3\`); a card by its id or \`#card12\`; a lane by its title.`,
   },
   {

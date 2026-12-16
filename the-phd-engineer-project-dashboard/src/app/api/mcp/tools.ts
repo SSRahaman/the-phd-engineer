@@ -86,7 +86,10 @@ interface CallOptions {
   body?: unknown;
 }
 
-function caller(via: Via) {
+/** One way in for tools, resources and prompts: the route handler, in-process, as the caller. */
+export type Call = ReturnType<typeof caller>;
+
+export function caller(via: Via) {
   return async function call(handler: Handler, method: string, path: string, o: CallOptions = {}): Promise<unknown> {
     const url = new URL(path, via.origin);
     for (const [k, v] of Object.entries(o.query ?? {})) {
@@ -114,7 +117,7 @@ function caller(via: Via) {
 /* ── arguments the model may give loosely ─────────────────────────────────────────────── */
 
 /** A project by id or by its ref (`#proj7`). A card's ref resolves to the project it belongs to. */
-async function projectIdOf(value: string): Promise<string> {
+export async function projectIdOf(value: string): Promise<string> {
   const store = await getStore();
   if (!value.startsWith("#")) {
     const p = await store.getProject(value);
@@ -124,6 +127,34 @@ async function projectIdOf(value: string): Promise<string> {
   if (hit?.type === "project") return hit.entity.id;
   if (hit?.type === "card" && hit.projectId) return hit.projectId;
   throw new ToolError(`No project "${value}". Call phd_list_projects for the ids and refs.`);
+}
+
+/**
+ * Part of one file of a published skill, as words for a model. Shared by the tool
+ * (`phd_read_skill_file`) and the resource (`phd://skills/{name}/{path}`), so the two cannot
+ * answer the same question differently.
+ */
+export async function skillFileForModel(call: Call, name: string, path: string, part: { startLine?: number; lines?: number; offset?: number } = {}): Promise<string> {
+  if (!isTextPath(path)) {
+    const m = await call(skillManifest, "GET", `/api/skills/${encodeURIComponent(name)}/manifest`, { params: { name }, query: { published: true } }) as SkillManifestResponse;
+    const file = m.manifest.files.find((f) => f.path === path);
+    if (!file) throw new ToolError(`The skill "${name}" has no file "${path}". phd_get_skill lists its files.`);
+    return binaryFileForModel(name, file);
+  }
+  return fileTextForModel(name, await call(readSkillText, "GET", `/api/skills/${encodeURIComponent(name)}/text`, {
+    params: { name }, query: { path, startLine: part.startLine, lines: part.lines, offset: part.offset, published: true },
+  }) as SkillTextRead);
+}
+
+/** A published skill as a model first meets it: what it is for, its files, then SKILL.md. */
+export async function skillTextForModel(call: Call, name: string): Promise<string> {
+  return skillForModel(await call(getSkill, "GET", `/api/skills/${encodeURIComponent(name)}`, { params: { name }, query: { published: true } }) as SkillDetail);
+}
+
+/** A project's standing brief as plain text, recording nothing unless a session id is given. */
+export async function briefText(call: Call, projectId: string, o: { app?: string; sessionId?: string } = {}): Promise<string> {
+  const b = (await call(agentBrief, "GET", "/api/agent/briefing", { query: { project: projectId, app: o.app, session: o.sessionId, event: "start" } })) as { text: string };
+  return b.text;
 }
 
 /** A card by id or by its ref (`#card12`). */
@@ -245,11 +276,7 @@ export function buildTools(via: Via): McpTool[] {
       title: "Standing brief",
       description: "The standing brief for a project as plain text: the SOP in full, what a person is waiting on, the cards in progress, and where the last session stopped. The same text Claude Code is given when a session starts. Call it any time you are unsure what the rules here are.",
       inputSchema: schema({ projectId: PROJECT, app: APP, sessionId: s.str("your Claude session id; with a connection that may write, feedback you have already been shown is not repeated") }, ["projectId"]),
-      run: async (a) => {
-        const id = await pid(a);
-        const b = (await call(agentBrief, "GET", "/api/agent/briefing", { query: { project: id, app: opt(a, "app"), session: opt(a, "sessionId"), event: "start" } })) as { text: string };
-        return b.text;
-      },
+      run: async (a) => briefText(call, await pid(a), { app: opt(a, "app"), sessionId: opt(a, "sessionId") }),
     },
     {
       name: "phd_resolve_ref",
@@ -411,10 +438,7 @@ export function buildTools(via: Via): McpTool[] {
       title: "Load a skill",
       description: "Load one skill from the library: what it is for, its SKILL.md, and the list of its other files (path and size). This is the first call for a skill. Follow SKILL.md; read another file only when SKILL.md sends you to it.",
       inputSchema: schema({ name: SKILL }, ["name"]),
-      run: async (a) => {
-        const name = need(a, "name");
-        return skillForModel(await call(getSkill, "GET", `/api/skills/${encodeURIComponent(name)}`, { params: { name }, query: { published: true } }) as SkillDetail);
-      },
+      run: (a) => skillTextForModel(call, need(a, "name")),
     },
     {
       name: "phd_read_skill_file",
@@ -427,19 +451,7 @@ export function buildTools(via: Via): McpTool[] {
         lines: s.num("how many lines (default 400, at most 2000)"),
         offset: s.num("only as given by the previous answer: where to carry on in a long file"),
       }, ["name", "path"]),
-      run: async (a) => {
-        const name = need(a, "name");
-        const path = need(a, "path");
-        if (!isTextPath(path)) {
-          const m = await call(skillManifest, "GET", `/api/skills/${encodeURIComponent(name)}/manifest`, { params: { name }, query: { published: true } }) as SkillManifestResponse;
-          const file = m.manifest.files.find((f) => f.path === path);
-          if (!file) throw new ToolError(`The skill "${name}" has no file "${path}". phd_get_skill lists its files.`);
-          return binaryFileForModel(name, file);
-        }
-        return fileTextForModel(name, await call(readSkillText, "GET", `/api/skills/${encodeURIComponent(name)}/text`, {
-          params: { name }, query: { path, startLine: whole(a, "startLine"), lines: whole(a, "lines"), offset: whole(a, "offset"), published: true },
-        }) as SkillTextRead);
-      },
+      run: (a) => skillFileForModel(call, need(a, "name"), need(a, "path"), { startLine: whole(a, "startLine"), lines: whole(a, "lines"), offset: whole(a, "offset") }),
     },
     {
       name: "phd_search_skill",

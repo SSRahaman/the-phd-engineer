@@ -71,6 +71,46 @@ export class ToolError extends Error {
 /** Newest first. The server speaks whichever of these the client asked for, else the newest. */
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 
+/* ── resources and prompts ────────────────────────────────────────────────────────────── */
+
+/**
+ * Three ways to reach the same data, told apart by WHO decides:
+ *   · a tool     — the MODEL calls it, when it judges it needs to;
+ *   · a resource — a PERSON attaches it to the conversation (a skill, a project's brief);
+ *   · a prompt   — a PERSON starts it, like a command ("work by this skill").
+ *
+ * >>> RULE: reading a resource or getting a prompt changes nothing. A client may list and read
+ * them on its own, to fill a menu or show a preview, with no person asking. Anything that changes
+ * data stays a tool, where the read/write split and the route's own check apply.
+ *
+ * >>> RESTRICTION: text only. A file that is not text is described, never sent as bytes: a
+ * model cannot use the bytes, and a context is not a disk.
+ */
+export interface McpResource { uri: string; name: string; title?: string; description?: string; mimeType?: string }
+export interface McpResourceTemplate { uriTemplate: string; name: string; title?: string; description?: string; mimeType?: string }
+export interface McpResourceText { uri: string; mimeType?: string; text: string }
+export interface McpResources {
+  list(): Promise<McpResource[]>;
+  templates: McpResourceTemplate[];
+  /** null = there is no such resource. A `ToolError` says, in words for the reader, why it could not be read. */
+  read(uri: string): Promise<McpResourceText[] | null>;
+}
+export interface McpPromptArgument { name: string; title?: string; description: string; required?: boolean }
+export interface McpPrompt {
+  name: string;
+  title: string;
+  description: string;
+  arguments: McpPromptArgument[];
+  /** → the words put into the conversation as the person's own message. Only declared arguments arrive. */
+  get(args: Record<string, string>): Promise<string>;
+}
+
+/** A URI or a prompt argument longer than this is refused before anything looks at it. */
+export const MAX_URI_CHARS = 2000;
+export const MAX_PROMPT_ARG_CHARS = 4000;
+/** JSON-RPC error codes the protocol gives a meaning to (revisions up to 2025-06-18). */
+const RESOURCE_NOT_FOUND = -32002;
+
 export interface McpDeps {
   tools: McpTool[];
   /** does the caller hold the write permission? */
@@ -78,6 +118,10 @@ export interface McpDeps {
   serverInfo: { name: string; title?: string; version: string };
   /** told to the model once, at initialize: how to use this server */
   instructions: string;
+  /** what a person can attach; left out = this server offers none and says so at initialize */
+  resources?: McpResources;
+  /** what a person can start; left out or empty = none */
+  prompts?: McpPrompt[];
 }
 
 interface RpcRequest { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown }
@@ -117,7 +161,13 @@ export async function handleMessage(msg: unknown, deps: McpDeps): Promise<RpcRes
       const version = (PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
       return ok(id, {
         protocolVersion: version,
-        capabilities: { tools: { listChanged: false } },
+        // Only what this server really has. A capability named here is a promise: a client that
+        // sees `resources` will call resources/list and show the person what came back.
+        capabilities: {
+          tools: { listChanged: false },
+          ...(deps.resources ? { resources: { subscribe: false, listChanged: false } } : {}),
+          ...(deps.prompts?.length ? { prompts: { listChanged: false } } : {}),
+        },
         serverInfo: deps.serverInfo,
         instructions: deps.instructions,
       });
@@ -144,11 +194,63 @@ export async function handleMessage(msg: unknown, deps: McpDeps): Promise<RpcRes
         return fail(`${name} failed on the server. Nothing was changed by this call unless a previous message said so.`);
       }
     }
-    // Capabilities this server does not have, asked for anyway by some clients at start-up: an
-    // empty list is a friendlier answer than an error that aborts their connection.
-    case "resources/list": return ok(id, { resources: [] });
-    case "resources/templates/list": return ok(id, { resourceTemplates: [] });
-    case "prompts/list": return ok(id, { prompts: [] });
+    // Asked for by some clients at start-up even when the capability was not offered: an empty
+    // list is a friendlier answer than an error that aborts their connection.
+    case "resources/list": {
+      if (!deps.resources) return ok(id, { resources: [] });
+      try {
+        return ok(id, { resources: await deps.resources.list() });
+      } catch (e) {
+        console.error("[mcp] resources/list failed:", e);
+        return err(id, -32603, "The list of resources could not be read on the server.");
+      }
+    }
+    case "resources/templates/list": return ok(id, { resourceTemplates: deps.resources?.templates ?? [] });
+    case "resources/read": {
+      const uri = typeof params.uri === "string" ? params.uri : "";
+      if (!uri) return err(id, -32602, "resources/read needs a `uri`.");
+      if (uri.length > MAX_URI_CHARS) return err(id, -32602, "That `uri` is too long to be one of this server's resources.");
+      const notFound = (message: string): RpcResponse => ({ jsonrpc: "2.0", id, error: { code: RESOURCE_NOT_FOUND, message, data: { uri } } });
+      try {
+        const contents = deps.resources ? await deps.resources.read(uri) : null;
+        if (!contents) return notFound("Resource not found. resources/list and resources/templates/list say what there is.");
+        return ok(id, { contents: contents.map((c) => ({ ...c, text: toolText(c.text) })) });
+      } catch (e) {
+        if (e instanceof ToolError) return notFound(e.message);
+        console.error("[mcp] resources/read failed:", e);
+        return err(id, -32603, "That resource could not be read on the server.");
+      }
+    }
+    case "prompts/list":
+      // `get` is how this server answers; a client is sent only what describes the prompt
+      return ok(id, { prompts: (deps.prompts ?? []).map((p) => ({ name: p.name, title: p.title, description: p.description, arguments: p.arguments })) });
+    case "prompts/get": {
+      const name = typeof params.name === "string" ? params.name : "";
+      const prompt = (deps.prompts ?? []).find((p) => p.name === name);
+      if (!prompt) return err(id, -32602, `Unknown prompt: ${name || "(none)"}`);
+      const given = (params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {}) as Record<string, unknown>;
+      const args: Record<string, string> = {};
+      // Only the arguments the prompt declares are read: a stray key cannot reach `get`.
+      for (const a of prompt.arguments) {
+        const v = given[a.name];
+        if (v === undefined || v === null || (typeof v === "string" && !v.trim())) {
+          if (a.required) return err(id, -32602, `The prompt "${name}" needs \`${a.name}\`: ${a.description}.`);
+          continue;
+        }
+        if (typeof v !== "string") return err(id, -32602, `\`${a.name}\` must be text.`);
+        if (v.length > MAX_PROMPT_ARG_CHARS) return err(id, -32602, `\`${a.name}\` is too long (at most ${MAX_PROMPT_ARG_CHARS} characters).`);
+        args[a.name] = v.trim();
+      }
+      try {
+        const text = await prompt.get(args);
+        return ok(id, { description: prompt.description, messages: [{ role: "user", content: { type: "text", text: toolText(text) } }] });
+      } catch (e) {
+        // a wrong argument ("no such skill") is the person's to fix: say it; anything else stays in the log
+        if (e instanceof ToolError) return err(id, -32602, e.message);
+        console.error(`[mcp] prompt ${name} failed:`, e);
+        return err(id, -32603, `The prompt "${name}" could not be prepared on the server.`);
+      }
+    }
     default:
       return err(id, -32601, `Method not found: ${m.method}`);
   }

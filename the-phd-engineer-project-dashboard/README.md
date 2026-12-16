@@ -46,6 +46,8 @@ The workspace's Claude skills, kept in the bucket instead of on each computer.
   straight to the bucket.
 - **Claude reads it when a task needs it.** Over MCP Claude lists the skills, opens one skill's
   `SKILL.md`, reads a part of one file, or searches inside a skill. Nothing else is loaded.
+- **Or you hand it over.** A published skill is also something you can attach to a conversation
+  (`phd://skills/<name>`), and the `use_skill` prompt loads one and tells Claude to work by it.
 - **Updates wait for a person.** A version sent by Claude or by a computer is saved and waits.
   **Update all** on the Skills page publishes everything waiting in one click; a version that
   pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is

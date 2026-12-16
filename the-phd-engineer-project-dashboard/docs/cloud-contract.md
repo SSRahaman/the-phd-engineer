@@ -367,7 +367,11 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` ·
   `POST /api/cloud/setup` (admin) → the same after repairing what it can (bucket folders) ·
   `POST /api/cron/setup` (bearer `PHD_CRON_SECRET`; the deploy script calls it) → 200, or 503 when a check fails.
-- `POST /api/mcp` — Streamable-HTTP MCP (JSON-RPC 2.0, stateless). `initialize`, `tools/list`, `tools/call`, `ping`.
+- `POST /api/mcp` — Streamable-HTTP MCP (JSON-RPC 2.0, stateless). `initialize`, `tools/list`, `tools/call`, `ping`,
+  `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`, `prompts/get`.
+  Every tool carries a `title` and its `readOnlyHint` / `destructiveHint` / `openWorldHint`. Resources are
+  `phd://guide`, `phd://projects/{id}/brief`, `phd://skills/{name}`, `phd://skills/{name}/{+path}`; an unknown
+  one is error `-32002` with `data.uri`. Prompts are `use_skill` and `start_work`. Both only read.
   Unauthenticated → `401` + `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
 
 ## 8. Removed for good (product decisions — do not re-introduce, do not leave stubs)
@@ -465,6 +469,8 @@ the server, the agent and the UI:
 - **Devices.** `POST /api/skills/sync` tells the dashboard what a computer holds and returns what
   it should hold. A computer only ever moves to a published version.
 - **MCP.** `phd_list_skills`, `phd_get_skill`, `phd_read_skill_file`, `phd_search_skill`,
-  `phd_publish_skill` (saved as a waiting version).
+  `phd_publish_skill` (saved as a waiting version). A person can also attach a published skill
+  (`phd://skills/{name}`) or one of its files, and start the `use_skill` prompt; these serve the
+  same published version in the same words as the tools.
 - **Limits.** `PHD_SKILLS_MAX_MB` (one version of one skill, default 2000) and
   `PHD_SKILLS_QUOTA_MB` (all skills together, default 20480); the rest are `SKILL_LIMITS`.

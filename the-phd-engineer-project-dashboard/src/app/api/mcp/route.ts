@@ -3,6 +3,8 @@ import { hasScope, PRINCIPAL_HEADER, signPrincipal } from "@/lib/auth/principal"
 import { handlePayload } from "@/lib/mcp/rpc";
 import { authRequired, publicOrigin } from "@/lib/runtime";
 import { buildTools, MCP_INSTRUCTIONS, type Via } from "./tools";
+import { buildResources } from "./resources";
+import { buildPrompts } from "./prompts";
 
 /**
  * The dashboard as an MCP server — `POST /api/mcp`, JSON-RPC over HTTP (see README.md here and
@@ -67,9 +69,12 @@ export async function POST(req: Request) {
     return reply({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
 
-  const tools = buildTools(viaFor(req, authRequired() ? signPrincipal(who) : null));
+  const via = viaFor(req, authRequired() ? signPrincipal(who) : null);
   const { status, body } = await handlePayload(payload, {
-    tools,
+    tools: buildTools(via),
+    // what a person attaches and starts; both only read, through the same routes as the tools
+    resources: buildResources(via),
+    prompts: buildPrompts(via),
     canWrite: hasScope(who, "write"),
     // K_REVISION is the Cloud Run revision serving this request — the most useful "version" to see in a client log.
     serverInfo: { name: "phd-engineer", title: "PhD Engineer", version: process.env.K_REVISION || "local" },

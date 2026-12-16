@@ -18,6 +18,9 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
 |---|---|
 | `route.ts` | The HTTP side: authorise, parse, hand over to the protocol, answer. |
 | `tools.ts` | The tool table. Each tool is a thin call into an existing route handler. |
+| `resources.ts` | What a person can attach: the guide, a project's brief, a published skill, a skill's file. |
+| `prompts.ts` | What a person can start like a command: `use_skill`, `start_work`. |
+| `../../../lib/mcp/uris.ts` | The `phd://` addresses, built and taken apart in one place. Pure. |
 | `../../../lib/mcp/rpc.ts` | The protocol itself. Pure — no I/O — so it is unit-tested without a server. |
 
 ## Rules
@@ -56,6 +59,42 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
   board cannot flood a context window.
 - **Stateless.** No session id, no server-sent stream. Cloud Run may answer consecutive requests
   from different instances; every request carries all that is needed to answer it.
+
+## Resources and prompts
+
+A tool is the **model's** to call. A resource is what a **person** attaches to the conversation,
+and a prompt is what a person starts like a command. All three go through the same route
+handlers, so there is still one implementation and one permission check.
+
+| Address | What is attached |
+|---|---|
+| `phd://guide` | the guide to this dashboard |
+| `phd://projects/{id}/brief` | a project's standing brief (what `phd_briefing` returns) |
+| `phd://skills/{name}` | a published skill: what it is for, its files, its `SKILL.md` (what `phd_get_skill` returns) |
+| `phd://skills/{name}/{path}` | one file of a published skill, up to 2,000 lines; the text ends with the call that reads on |
+
+| Prompt | Arguments | What it puts into the conversation |
+|---|---|---|
+| `use_skill` | `name`, `task` (optional) | "work by this skill", followed by the skill as `phd_get_skill` gives it |
+| `start_work` | `project` (id or `#ref`), `app` (optional) | "start work on this project", followed by its standing brief |
+
+- **Reading changes nothing.** A client may list and read resources on its own, to fill a menu.
+  A brief is asked for without a session id, so the record of which feedback a session has
+  been shown is not touched.
+- **Only what is published.** A skill version that waits for a person is not listed and not
+  read, for any caller.
+- **An address is taken apart strictly.** A query, a fragment, `..`, an empty part, a control
+  character or a `/` hidden as `%2F` is answered "no such resource" (`-32002`, with the address
+  in `data.uri`) and nothing is looked up. The routes check names and paths again.
+- **Text only, and bounded.** A file that is not text is described. Anything longer than a tool
+  result may be is cut with a note. The menu holds at most 200 projects and 200 skills, in a
+  fixed order (the guide, projects by name, skills by name); the rest are reached by address.
+- **A failure says what the person can fix.** "No such skill" is passed on; anything else is
+  logged on the server and answered without detail.
+- The capability is named at `initialize` only when it exists.
+
+How each Claude client shows resources and prompts (its attach menu, its command list) is the
+client's own business and was not checked from here.
 
 ## What is deliberately not here
 
