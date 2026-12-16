@@ -17,6 +17,7 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { readOwnFile } from "../safeFiles.mjs";
+import { cleanVer, depVersion } from "./manifests.mjs";
 
 const TECH = {
   "React": { url: "https://github.com/facebook/react", kind: "framework" },
@@ -88,23 +89,12 @@ export async function detectTech(root, extra = []) {
 
 const KNOWN_FRAMEWORK = new Set(["react", "next", "vue", "svelte", "@angular/core", "express", "fastify", "koa", "@nestjs/core", "tailwindcss", "astro", "solid-js", "preact", "@remix-run/react"]);
 const KNOWN_TOOL = new Set(["typescript", "eslint", "prettier", "vite", "webpack", "rollup", "esbuild", "jest", "vitest", "playwright", "tsx", "@types/node"]);
-export const cleanVer = (v) => String(v).replace(/^[\^~>=<\s]+/, "").split(" ")[0].trim();
-
-/**
- * An npm dependency spec → the version to report: `^1.2.3` → `1.2.3`, a dist-tag as it is, and a
- * kind word for anything that is a location (see the RESTRICTION above).
+/*
+ * `cleanVer` and `depVersion` live with the other manifest readers now (lib/index/manifests.mjs),
+ * so every ecosystem reports a version by one rule. They are re-exported here because this is
+ * where their callers and tests have always imported them from.
  */
-export function depVersion(spec) {
-  const raw = String(spec ?? "").trim();
-  const alias = /^npm:(?:@[^@/\s]+\/)?[^@/\s]+@(.+)$/i.exec(raw);         // npm:other-name@^1.2
-  const s = alias ? alias[1].trim() : raw;
-  const v = cleanVer(s);
-  if (/^[\w.*+-]*$/.test(v)) return v;                                    // 1.2.3, 2.0.0-rc.1, 1.x, *, latest
-  if (/^(?:file|link|portal):|^(?:\.{0,2}|~)\//i.test(s)) return "path";              // before the `user/repo` shorthand: ../x is a path
-  if (/^(?:git[+:@]|github:|gitlab:|bitbucket:|gist:)|\.git(?:#|$)/i.test(s) || /^[\w.-]+\/[\w.-]+(?:#\S*)?$/.test(s)) return "git";
-  if (/^workspace:/i.test(s)) return "workspace";
-  return "url";
-}
+export { cleanVer, depVersion };
 const libKind = (name) => (KNOWN_FRAMEWORK.has(name) ? "framework" : KNOWN_TOOL.has(name) ? "tool" : "library");
 
 /**

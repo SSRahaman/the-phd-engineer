@@ -7,6 +7,7 @@ hosted dashboard cannot), keeping its ignore rules and caps, plus Rust.
 |---|---|
 | `walk.mjs` | one bounded walk: tree (pruned for storage), source files, `.md` files, `Cargo.toml` paths. Ignores `node_modules`, `.git`, `target`, build output… |
 | `tech.mjs` | tech stack and libraries from manifests (`package.json`, `Cargo.toml`, `requirements.txt`, `go.mod`). A version is a version: a spec that is a URL or a path is reported as `git` / `url` / `path` / `workspace` |
+| `manifests.mjs` | pure readers, text in and dependencies out, for every manifest the stack registry (`../../stacks/registry.json`) detects by: npm, PyPI, Composer, RubyGems, pub, NuGet, Maven, Gradle (and its version catalog), SwiftPM, Go, Cargo, vcpkg, Conan, CMake. Holds the one rule for what a version may be (`depVersion`, `rangeFloor`). Imports no `node:` module: it cannot open a file. Nothing calls it yet except `tech.mjs` for the two version helpers; stack detection (`../stacks.mjs`) is next. |
 | `features.mjs` | features = top folders (or `.phd-features.json`); Rust crates/modules take precedence |
 | `depgraph.mjs` | imports → feature-level dependency edges (JS/TS, Python, Go, Rust), with an mtime cache |
 | `toml.mjs` | a small TOML reader — enough for Cargo manifests, tested |
