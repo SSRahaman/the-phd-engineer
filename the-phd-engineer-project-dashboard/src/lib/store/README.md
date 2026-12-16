@@ -19,6 +19,7 @@ never on Firestore or Cloud Storage directly.
 | `bucketLayout.ts` | every key prefix used in the bucket (the "folders") |
 | `objectKey.ts` | the path guard every object key passes through; the only two prefixes a signed URL may be made for (`assertSignable`); byte-range and expiry checks |
 | `byteCounter.ts` | a pass-through stream that counts bytes — shared by both adapters' `putStream` |
+| `sigv4.ts` | request signing for the S3 protocol (AWS Signature Version 4): header signing and signed URLs, pure functions on `node:crypto`, no package. Checked in `test/sigv4.test.ts` against the five signatures Amazon publishes. The S3 driver that will use it (AWS S3 and Utho object storage) is not built yet |
 | `rawRows.ts` | replaying rows captured under an older shape (a bin snapshot, an import) |
 | `liveWrap.ts` | wraps a DataStore so every successful change publishes one live event |
 | `firestore/` | the Firestore adapters and the index declarations — [README](firestore/README.md) |
