@@ -1,4 +1,24 @@
+import path from "node:path";
 import type { NextConfig } from "next";
+
+/**
+ * The folder the build is written to: `.next`, or PHD_BUILD_DIR for a verification build.
+ *
+ * >>> RULE: never a folder inside `public/`. The build folder holds private output, the key that
+ * encrypts what a Server Action closes over included, and everything under `public/` is served
+ * to anyone who asks. Next.js up to 16.5.1 served such a build folder as it stood
+ * (GHSA-rq6j-fh97-5944, December 2026); the advisory's workaround is to never point the build
+ * there. The variable is ours, so the mistake is refused here by name, on any Next.js version.
+ */
+function buildDir(): string {
+  const dir = process.env.PHD_BUILD_DIR || ".next";
+  const served = path.resolve(process.cwd(), "public");
+  const abs = path.resolve(process.cwd(), dir);
+  if (abs === served || abs.startsWith(served + path.sep)) {
+    throw new Error(`PHD_BUILD_DIR "${dir}" is inside public/, which is served to everyone. Build output is private: choose a folder beside .next, such as .next-verify.`);
+  }
+  return dir;
+}
 
 const nextConfig: NextConfig = {
   /*
@@ -73,7 +93,7 @@ const nextConfig: NextConfig = {
 
         PHD_BUILD_DIR=.next-verify npx next build
   */
-  distDir: process.env.PHD_BUILD_DIR || ".next",
+  distDir: buildDir(),
 
   /*
     >>> An icon inserted into a note, doc or card is SAVED as markup carrying its URL. The

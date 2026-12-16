@@ -22,6 +22,8 @@ House rules that are NOT optional (they are this project's own SOP):
 - TypeScript must pass `npx tsc --noEmit`; tests `npm test`; do not weaken either.
 - A verification build must not use `.next` if a dev server may be running: use
   `PHD_BUILD_DIR=.next-verify-<yourname> npx next build` and delete the folder afterwards.
+  The folder is never inside `public/`: everything there is served to everyone, and build output
+  holds the keys that protect Server Actions. `next.config.ts` stops the build if it is.
 
 ---------------------------------------------------------------------------------------------
 
@@ -298,6 +300,9 @@ export function subscribe(fn: (ev: LiveEvent) => void): () => void;
   and each instance holds one `watch` listener, so a change on instance A reaches SSE clients on B.
 - `GET /api/live` — SSE (`event: change`, JSON data; heartbeat comment every 25 s; server closes
   after ~10 min; the client reconnects, and disconnects while the tab is hidden).
+  `HEAD /api/live` answers with the feed's headers and no body, and subscribes to nothing. It is
+  written out on purpose: a route that streams from a push source exports its own HEAD, or each
+  HEAD would hold a stream open that nobody reads (`test/streamingHead.test.ts`).
 - Client: `src/lib/useLive.ts` → `useLive({ areas?, projectId? }, cb)`; one shared EventSource per tab.
 
 ## 5. Devices + Claude Code session sync

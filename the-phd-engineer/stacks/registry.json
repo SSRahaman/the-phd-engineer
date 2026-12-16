@@ -142,22 +142,22 @@
         {
           "dep": "npm:next",
           "major": 16,
-          "min": "16.4.5",
-          "checked": "2026-12-14",
-          "why": "Every 16.x release before 16.4.5 has published advisories, critical ones included; 16.4.5 and later have none (npm advisory database)."
+          "min": "16.5.2",
+          "checked": "2026-12-16",
+          "why": "The security release of 15 December 2026 fixed eight advisories, six of them high, that affect every 16.x release up to 16.5.1; 16.5.2 is the first patched 16.x release (nextjs.org, December 2026 Security Release)."
         },
         {
           "dep": "npm:next",
           "major": 15,
-          "min": "15.5.29",
-          "checked": "2026-12-14",
-          "why": "Every 15.x release before 15.5.29 has published advisories; 15.5.29 is the patched 15.x line (npm dist-tag backport)."
+          "min": "15.5.31",
+          "checked": "2026-12-16",
+          "why": "The security release of 15 December 2026 fixed advisories that affect every 15.x release up to 15.5.29; 15.5.31 is the patched 15.x release (npm dist-tag backport). Security releases for 15 end on 31 January 2027 (nextjs.org support policy)."
         },
         {
           "dep": "npm:next",
           "below": 15,
-          "min": "15.5.29",
-          "checked": "2026-12-14",
+          "min": "15.5.31",
+          "checked": "2026-12-16",
           "why": "Every major below 15 has published advisories and no patched release on its own line (next 14.2.35: 26, next 13.5.11: 34; npm advisory database)."
         }
       ]

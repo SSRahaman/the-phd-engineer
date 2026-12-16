@@ -47,7 +47,7 @@ test("Next.js with Tailwind is Next.js, and Tailwind adds its skills", async () 
   for (const s of ["nextjs", "react", "typescript", "ui-ux-pro-max", "tailwindcss", "css"]) assert.ok(r.skills.includes(s), s);
   assert.equal(new Set(r.skills).size, r.skills.length, "no skill is listed twice");
   assert.deepEqual(r.tech.slice(0, 2).map((t) => t.name), ["Next.js", "React"]);
-  assert.deepEqual(r.deps.get("npm:next"), { version: "16.5.1", source: "package.json", dev: false });
+  assert.deepEqual(r.deps.get("npm:next"), { version: "16.5.2", source: "package.json", dev: false });
   assert.equal(r.deps.get("npm:tailwindcss").dev, true);
   assert.deepEqual(r.unsupported, []);
 });
@@ -79,7 +79,7 @@ test("a monorepo with nothing at the root is 'other', and both sub-projects are 
 
 test("the root is reported before a sub-folder, and only a framework row can be 'Built on'", async () => {
   const r = await detect({
-    "package.json": pkg({ next: "16.5.1", react: "19.2.0" }), "tsconfig.json": "{}\n",
+    "package.json": pkg({ next: "16.5.2", react: "19.2.0" }), "tsconfig.json": "{}\n",
     "api/artisan": "#!/usr/bin/env php\n", "zzz/package.json": pkg({ next: "14.0.0" }),
   });
   assert.deepEqual(ids(r), ["nextjs", "react", "nodejs", "typescript", "laravel"], "Laravel is the registry's second row, but it is in a sub-folder");
@@ -183,7 +183,7 @@ test("a new registry row is detected with no code change", async () => {
     detect: { files: ["bunfig.toml"], filesDepth: 0, deps: { npm: ["bun-types"] }, requires: null, special: null },
     aliases: [], skills: ["nodejs"], nearest: [], skillsIf: [], sop: [], floors: [], ownsDirs: [],
   });
-  const root = tree({ "bunfig.toml": "", "package.json": pkg({ next: "16.5.1" }) });
+  const root = tree({ "bunfig.toml": "", "package.json": pkg({ next: "16.5.2" }) });
   const withRow = await detectStacks(root, { registry: reg });
   assert.equal(withRow.framework, "bun");
   assert.equal(ids(withRow)[0], "bun", "the framework is first even when its row is the registry's last");
@@ -212,14 +212,14 @@ test("the Frappe check is injected; an app list adds the ERPNext skill; a failin
 test("an advisory floor: old majors and unpatched minors get a caution, patched lines do not", async () => {
   const nextAt = async (range) => (await detect({ "package.json": pkg({ next: range, react: "19.2.0" }) })).cautions;
   const [v14] = await nextAt("^14.2.0");
-  assert.match(v14, /^Next\.js 14\.2\.0 is declared in package\.json\. That is older than 15\.5\.29\./);
+  assert.match(v14, /^Next\.js 14\.2\.0 is declared in package\.json\. That is older than 15\.5\.31\./);
   const [v16] = await nextAt("^16.2.0");
-  assert.match(v16, /^Next\.js 16\.2\.0 is declared in package\.json\. That is older than 16\.4\.5\./);
-  assert.match(v16, /Move to 16\.4\.5 or later\. \(Checked \d{4}-\d{2}-\d{2}\.\)$/);
+  assert.match(v16, /^Next\.js 16\.2\.0 is declared in package\.json\. That is older than 16\.5\.2\./);
+  assert.match(v16, /Move to 16\.5\.2 or later\. \(Checked \d{4}-\d{2}-\d{2}\.\)$/);
   assert.equal((await nextAt("15.4.0")).length, 1);
-  assert.equal((await nextAt("16.4.4")).length, 1, "one patch below the floor");
-  assert.equal((await nextAt("15.5.28")).length, 1);
-  for (const fine of ["^16.5.1", "16.4.5", "15.5.29", "^17.0.0"]) assert.deepEqual(await nextAt(fine), [], fine);
+  assert.equal((await nextAt("16.5.1")).length, 1, "one patch below the floor");
+  assert.equal((await nextAt("15.5.29")).length, 1, "the release before the patched 15.x one");
+  for (const fine of ["^16.5.2", "16.5.2", "15.5.31", "^17.0.0"]) assert.deepEqual(await nextAt(fine), [], fine);
   /* a location is not a version: nothing to compare, so nothing is claimed */
   for (const kind of ["workspace:*", "github:vercel/next.js", "file:../next", "latest"]) assert.deepEqual(await nextAt(kind), [], kind);
 });
@@ -231,7 +231,7 @@ test("an Anthropic SDK in a client app gets the key caution; beside a server fra
   assert.ok(expo.skills.includes("llm-api-integration") && expo.skills.includes("claude-api"));
 
   /* Next.js depends on react too, and the React row is tagged client-app — but the app is built on Next.js */
-  const next = await detect({ "package.json": pkg({ next: "16.5.1", react: "19.2.0", "@anthropic-ai/sdk": "^0.70.0" }) });
+  const next = await detect({ "package.json": pkg({ next: "16.5.2", react: "19.2.0", "@anthropic-ai/sdk": "^0.70.0" }) });
   assert.deepEqual(next.cautions, []);
 
   /* the SDK in a server folder and a client app in another folder are two different programs */
@@ -246,7 +246,7 @@ test("an Anthropic SDK in a client app gets the key caution; beside a server fra
 test("ignored folders are not walked, by the scan or from a handed-in list", async () => {
   for (const name of ["node_modules", "Pods", ".dart_tool", "DerivedData", ".build", "obj", "cmake-build-debug"]) assert.ok(IGNORE.has(name), name);
   const files = {
-    "node_modules/next/package.json": pkg({ next: "16.5.1" }), "Pods/Alamofire/Package.swift": "// swift-tools-version:6.0\n",
+    "node_modules/next/package.json": pkg({ next: "16.5.2" }), "Pods/Alamofire/Package.swift": "// swift-tools-version:6.0\n",
     ".dart_tool/flutter_build/pubspec.yaml": pubspec({ flutter: true }), "target/debug/Cargo.toml": cargo({ tauri: "2" }), "obj/project.csproj": "<Project/>\n",
   };
   const scanned = await detect(files);
@@ -258,7 +258,7 @@ test("ignored folders are not walked, by the scan or from a handed-in list", asy
 test("a handed-in path that climbs out, is absolute or is too deep is dropped before anything is read", async () => {
   const outside = tempDir("phd-outside-");
   writeTree(outside, { "package.json": pkg({ next: "14.0.0" }) });
-  const root = tree({ "README.md": "# fixture\n", "a/b/c/d/package.json": pkg({ vue: "^3.5.0" }), "a/b/c/d/e/package.json": pkg({ next: "16.5.1" }) });
+  const root = tree({ "README.md": "# fixture\n", "a/b/c/d/package.json": pkg({ vue: "^3.5.0" }), "a/b/c/d/e/package.json": pkg({ next: "16.5.2" }) });
   const reads = [];
   const read = (abs) => { reads.push(abs); return readFileSync(abs, "utf8"); };
   const r = await detectStacks(root, {
@@ -274,7 +274,7 @@ test("a handed-in path that climbs out, is absolute or is too deep is dropped be
 
 test("the scan this module does for itself stops two folders down", async () => {
   assert.equal(SCAN_DEPTH, 2);
-  const r = await detect({ "a/b/package.json": pkg({ vue: "^3.5.0" }), "a/b/c/package.json": pkg({ next: "16.5.1" }) });
+  const r = await detect({ "a/b/package.json": pkg({ vue: "^3.5.0" }), "a/b/c/package.json": pkg({ next: "16.5.2" }) });
   assert.deepEqual(ids(r).filter((id) => id === "vue" || id === "nextjs"), ["vue"]);
 });
 
@@ -308,7 +308,7 @@ test("a manifest that is a link is read only when it points at a file the reposi
   assert.equal((await detectStacks(untracked)).deps.size, 0);
   /* a link to a tracked file is the project's own text */
   const box = sandbox();
-  const repo = makeRepo(path.join(box.root, "repo"), box.env, { "config/real.json": pkg({ next: "16.5.1" }) });
+  const repo = makeRepo(path.join(box.root, "repo"), box.env, { "config/real.json": pkg({ next: "16.5.2" }) });
   symlinkSync(path.join("config", "real.json"), path.join(repo, "package.json"));
   const c = await detectStacks(repo);
   assert.equal(c.framework, "nextjs");
@@ -320,7 +320,7 @@ test("a manifest that is a link is read only when it points at a file the reposi
 
 test("at most MAX_STACK_MANIFESTS files are looked at, the project folder's own first", async () => {
   assert.equal(MAX_STACK_MANIFESTS, 400);
-  const files = { "package.json": pkg({ next: "16.5.1" }) };
+  const files = { "package.json": pkg({ next: "16.5.2" }) };
   for (let i = 0; i < 450; i++) files[`p${String(i).padStart(3, "0")}/package.json`] = pkg({ vue: "3.5.0" });
   const root = tree(files);
   const scanned = await detectStacks(root);

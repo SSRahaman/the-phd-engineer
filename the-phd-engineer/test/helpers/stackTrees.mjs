@@ -41,7 +41,7 @@ export const TREES = {
     "manage.py": "#!/usr/bin/env python\n", "requirements.txt": requirements("Django==5.2.1", "psycopg[binary]>=3.2"), "package.json": pkg({}, { esbuild: "^0.25.0" }),
   },
   nextTailwind: {
-    "next.config.ts": "export default {};\n", "tsconfig.json": "{}\n", "package.json": pkg({ next: "^16.5.1", react: "^19.2.0", "react-dom": "^19.2.0" }, { tailwindcss: "^4.1.0", typescript: "^5.9.0" }),
+    "next.config.ts": "export default {};\n", "tsconfig.json": "{}\n", "package.json": pkg({ next: "^16.5.2", react: "^19.2.0", "react-dom": "^19.2.0" }, { tailwindcss: "^4.1.0", typescript: "^5.9.0" }),
   },
   electronReact: {
     "package.json": pkg({ react: "^19.2.0" }, { electron: "^39.0.0", "electron-builder": "^26.0.0" }), "electron-builder.yml": "appId: com.example.fixture\n",
@@ -54,7 +54,7 @@ export const TREES = {
     "src-tauri/Cargo.toml": cargo({ tauri: "2.8.5", serde: "1" }), "src-tauri/tauri.conf.json": "{}\n",
   },
   pythonAndNext: {
-    "pyproject.toml": pyproject("httpx>=0.28"), "package.json": pkg({ next: "16.5.1", react: "19.2.0" }),
+    "pyproject.toml": pyproject("httpx>=0.28"), "package.json": pkg({ next: "16.5.2", react: "19.2.0" }),
   },
   flutter: {
     "pubspec.yaml": pubspec({ flutter: true, deps: { http: "^1.5.0" } }), "lib/main.dart": "void main() {}\n",
@@ -73,7 +73,7 @@ export const TREES = {
   },
   monorepo: {
     "README.md": "# fixture\n",
-    "frontend/package.json": pkg({ next: "16.5.1", react: "19.2.0" }), "frontend/next.config.mjs": "export default {};\n",
+    "frontend/package.json": pkg({ next: "16.5.2", react: "19.2.0" }), "frontend/next.config.mjs": "export default {};\n",
     "backend/manage.py": "#!/usr/bin/env python\n", "backend/requirements.txt": requirements("django>=5.2"),
   },
   pureDart: { "pubspec.yaml": pubspec({ deps: { args: "^2.7.0" } }), "bin/tool.dart": "void main() {}\n" },

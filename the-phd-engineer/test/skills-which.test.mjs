@@ -142,7 +142,7 @@ test("from a sub-folder of a repository it reads the whole repository", async ()
 test("what the project chose is never printed raw: a folder name with control and bidi characters", async () => {
   const box = sandbox();
   const root = path.join(tree({}), `shop${RLO}${ZWSP}evil`);
-  writeTree(root, { ...TREES.nextTailwind, "package.json": pkg({ next: "^16.5.1", [`left-pad${ZWSP}`]: `1.0.0${ESC}[2J` }) });
+  writeTree(root, { ...TREES.nextTailwind, "package.json": pkg({ next: "^16.5.2", [`left-pad${ZWSP}`]: `1.0.0${ESC}[2J` }) });
 
   const r = await which(root, box.env);
   assert.equal(r.code, 0, r.stderr);

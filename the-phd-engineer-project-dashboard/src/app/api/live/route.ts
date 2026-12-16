@@ -23,6 +23,21 @@ const HEARTBEAT_MS = 25_000;
  * >>> An event carries WHAT changed, never the data. The client re-reads through the normal API,
  * so the feed cannot leak anything the reader could not have fetched.
  */
+/**
+ * A HEAD on the feed answers with the feed's headers and no body, and subscribes to nothing.
+ *
+ * >>> WHY this is written out: without it Next answers a HEAD by running GET and throwing the
+ * body away. This GET's producer never waits for a reader (events and the heartbeat are pushed),
+ * so each HEAD kept a stream filling memory until the nine-minute cut, and nobody had to sign in
+ * to send one. That is the denial of service patched in Next.js 16.5.2 (GHSA-88fg-wmqf-r2vf); the
+ * advisory's own workaround is this handler, so the route is safe on either side of the patch.
+ * RULE: a Route Handler that streams from a push source exports its own HEAD
+ * (test/streamingHead.test.ts holds every route to it).
+ */
+export function HEAD() {
+  return new Response(null, { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform" } });
+}
+
 export async function GET(req: Request) {
   const project = new URL(req.url).searchParams.get("project");
   await getDocStore().catch(() => null);     // building the doc store is what attaches the cross-instance relay

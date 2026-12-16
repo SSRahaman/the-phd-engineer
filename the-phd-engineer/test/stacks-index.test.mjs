@@ -32,7 +32,7 @@ const registryRule = () => stacks.manifestWanted();
 
 test("the walk hands on manifests and marker files, the shallowest first, and never one from an ignored folder", async () => {
   const files = {
-    "package.json": pkg({ next: "16.5.1" }), "next.config.ts": "export default {};\n", "README.md": "# x\n", "src/index.ts": "export {};\n",
+    "package.json": pkg({ next: "16.5.2" }), "next.config.ts": "export default {};\n", "README.md": "# x\n", "src/index.ts": "export {};\n",
     "api/requirements.txt": requirements("django==5.2"), "api/requirements-dev.txt": requirements("pytest==8.0"), "api/manage.py": "",
     "ios/App.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n",
     "gradle/libs.versions.toml": "[versions]\nagp = \"8.7.0\"\n",
@@ -149,7 +149,7 @@ test("the ignored folders: the old set, and the build output of the registry's s
 test("detectFramework answers from the registry: every value it gave before, on the same evidence", async () => {
   const cases = [
     ["rust", { "Cargo.toml": cargo({ serde: "1.0" }) }],
-    ["nextjs", { "package.json": pkg({ next: "16.5.1", react: "19.2.0" }) }],
+    ["nextjs", { "package.json": pkg({ next: "16.5.2", react: "19.2.0" }) }],
     ["react-native", { "package.json": pkg({ "react-native": "0.82.0", react: "19.2.0" }) }],
     ["react-native", { "package.json": pkg({ expo: "54.0.0", react: "19.2.0" }) }],
     ["react", { "package.json": pkg({ react: "19.2.0" }) }],
@@ -184,7 +184,7 @@ test("detectFramework: the most specific stack wins, and a stack new to the regi
   assert.equal(await detectFramework(tree({ "hooks.py": "app_name = 'shop'\n", "pyproject.toml": pyproject() })), "frappe");
   assert.equal(await detectFramework(tree({ "pyproject.toml": pyproject() })), "python");
   // a bench is Frappe whatever else lies in it
-  const bench = { "Procfile": "web: bench serve\n", "sites/apps.txt": "shop\n", "apps/shop/shop/hooks.py": "", "package.json": pkg({ next: "16.5.1" }) };
+  const bench = { "Procfile": "web: bench serve\n", "sites/apps.txt": "shop\n", "apps/shop/shop/hooks.py": "", "package.json": pkg({ next: "16.5.2" }) };
   assert.equal(await detectFramework(tree(bench)), "frappe");
 });
 
@@ -205,7 +205,7 @@ const MIXED = {
   "package.json": pkg({ express: "^5.1.0", react: "19.2.0", "@scope/pkg": "3.1.0", "private-lib": "git+https://git.example/acme/private-lib.git#v1" }, { typescript: "5.9.2", vitest: "3.2.4" }),
   "Dockerfile": "FROM node:22\n",
   "api/requirements.txt": requirements("django==5.2", "requests", "Flask>=3.0"),
-  "web/package.json": pkg({ next: "16.5.1", hono: "4.9.0", "solid-js": "1.9.9" }, { tailwindcss: "4.1.0" }), "web/next.config.ts": "export default {};\n",
+  "web/package.json": pkg({ next: "16.5.2", hono: "4.9.0", "solid-js": "1.9.9" }, { tailwindcss: "4.1.0" }), "web/next.config.ts": "export default {};\n",
   "mobile/pubspec.yaml": pubspec({ flutter: true, deps: { http: "^1.2.0" } }),
   "svc/go.mod": "module example.test/svc\n\ngo 1.25\n\nrequire (\n\tgithub.com/gin-gonic/gin v1.10.1\n\tgolang.org/x/sync v0.16.0 // indirect\n)\n",
   "php/composer.json": composer({ "laravel/framework": "^12.0", php: "^8.3" }),
@@ -240,7 +240,7 @@ test("the index lists the libraries of every manifest the walk found: name, vers
     ["hono", "4.9.0", "framework", "https://www.npmjs.com/package/hono", "web/package.json", false],
     ["http", "1.2.0", "library", "https://pub.dev/packages/http", "mobile/pubspec.yaml", false],
     ["laravel/framework", "12.0", "framework", "https://packagist.org/packages/laravel/framework", "php/composer.json", false],
-    ["next", "16.5.1", "framework", "https://www.npmjs.com/package/next", "web/package.json", false],
+    ["next", "16.5.2", "framework", "https://www.npmjs.com/package/next", "web/package.json", false],
     ["rails", "8.0", "framework", "https://rubygems.org/gems/rails", "ruby/Gemfile", false],
     ["requests", "", "library", "https://pypi.org/project/requests/", "api/requirements.txt", false],
     ["solid-js", "1.9.9", "framework", "https://www.npmjs.com/package/solid-js", "web/package.json", false],

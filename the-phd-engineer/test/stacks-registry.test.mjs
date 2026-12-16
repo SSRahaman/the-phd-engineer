@@ -11,7 +11,7 @@ import { cleanup, PACKAGE_ROOT, tempDir, writeTree } from "./helpers/fixtures.mj
 
 after(() => cleanup());
 
-const TODAY = "2026-12-14";
+const TODAY = "2026-12-16";
 const RAW = readFileSync(path.join(PACKAGE_ROOT, "stacks", "registry.json"), "utf8");
 const fresh = () => JSON.parse(RAW);
 const manifestFamilies = () => {
@@ -127,7 +127,7 @@ test("the skills map: the 31 authored skills with their groups, claude-api as bu
 test("the Next.js advisory floors and the client-app caution", () => {
   const reg = loadRegistry(PACKAGE_ROOT);
   const floors = row(reg, "nextjs").floors;
-  assert.deepEqual(floors.map((f) => [f.dep, f.major ?? `<${f.below}`, f.min]), [["npm:next", 16, "16.4.5"], ["npm:next", 15, "15.5.29"], ["npm:next", "<15", "15.5.29"]]);
+  assert.deepEqual(floors.map((f) => [f.dep, f.major ?? `<${f.below}`, f.min]), [["npm:next", 16, "16.5.2"], ["npm:next", 15, "15.5.31"], ["npm:next", "<15", "15.5.31"]]);
   for (const f of floors) assert.ok(f.checked <= TODAY && f.why.length > 20);
   const c = reg.cautions.find((x) => x.id === "anthropic-in-client");
   assert.deepEqual(c.when, { all: ["claude-api"], anyTag: ["client-app"] });
