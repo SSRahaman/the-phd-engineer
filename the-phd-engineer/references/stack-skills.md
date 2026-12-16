@@ -1,6 +1,6 @@
 # Stack expertise: languages, frameworks and platforms — skills written in this package
 
-4 skills live in [`stacks/`](../stacks/).
+5 skills live in [`stacks/`](../stacks/).
 
 This package is the source of truth for these skills. If a same-name copy exists in
 `~/.claude/skills`, compare the `checked:` dates in both `references/versions.md` files and say
@@ -41,7 +41,7 @@ _not written yet_ has no folder in this package: use the nearest ones instead, a
 | C++ (`cpp`) | `cpp` _(not written yet)_ | — |
 | Zig (`zig`) | `programming/build-system-zig-lang` | — |
 | React (`react`) | `programming/react`, `programming/typescript`, `design/ui-ux-pro-max` | — |
-| Node.js (`nodejs`) | `programming/nodejs`, `node-backend` _(not written yet)_, `programming/typescript` | — |
+| Node.js (`nodejs`) | `programming/nodejs`, `stacks/node-backend`, `programming/typescript` | — |
 | PHP (`php`) | `php-laravel` _(not written yet)_ | — |
 | Ruby (`ruby`) | `ruby-rails` _(not written yet)_ | — |
 | Python (`python`) | `python` _(not written yet)_ | — |
@@ -126,6 +126,22 @@ _Topics — open only what you need:_
   - `stacks/tailwindcss/references/theme-and-design-tokens.md` — **Tailwind CSS — theme variables, design tokens and dark mode**: This page explains how @theme works, which variable name creates which utility, how to replace or extend the default theme, and how to build dark mode…
   - `stacks/tailwindcss/references/upgrading-from-v3.md` — **Tailwind CSS — upgrading a project from version 3 to version 4**: This page covers the decision to upgrade, the official upgrade tool, every utility that was renamed or removed, and the behaviour changes that only a…
   - `stacks/tailwindcss/references/versions.md` — **Tailwind CSS — current versions and what changed**: This page lists the versions read from the official registry on the check date, what changed in each release line, and how to check again.
+
+### Server
+
+#### `node-backend`
+
+Covers Node.js back-ends built on Express 5, Fastify 5, NestJS 12 or Hono 5: how a request travels through each framework, validating every input at the edge, one error handler that never leaks internals, authentication and authorisation…
+
+_Topics — open only what you need:_
+  - `stacks/node-backend/references/express.md` — **Express 5 — what changed from 4, and the settings a production service needs**: This page covers Express 5: the changes from version 4 that break remembered code, how errors travel, where the error middleware goes, and the…
+  - `stacks/node-backend/references/fastify.md` — **Fastify 5 — plugins, the request lifecycle, schemas, errors and server options**: This page covers Fastify 5: how encapsulation scopes everything you register, the fixed order of hooks, JSON-schema validation and serialisation, type…
+  - `stacks/node-backend/references/hono-and-edge-runtimes.md` — **Hono 5 — middleware order, validators, the Node adapter and other runtimes**: This page covers Hono 5: how middleware and handlers run, validating input, the handler helpers its guide now recommends, running on Node.js with…
+  - `stacks/node-backend/references/nestjs.md` — **NestJS 12 — the request lifecycle, guards, pipes, filters and what version 12 changed**: This page covers NestJS 12: the order a request passes through middleware, guards, interceptors, pipes and filters, how each is bound, validation with…
+  - `stacks/node-backend/references/security-hardening.md` — **Security hardening — limits, headers, origins, proxies, logs and shutdown**: This page lists the settings a Node.js HTTP service needs before it faces the internet, with where each one lives in Express 5, Fastify 5, NestJS 12…
+  - `stacks/node-backend/references/testing.md` — **Testing a Node.js back-end — requests in memory, real dependencies swapped, every refusal covered**: This page shows how to test routes in Express 5, Fastify 5, NestJS 12 and Hono 5 without opening a port where the framework allows it, how to replace…
+  - `stacks/node-backend/references/validation-errors-and-auth.md` — **Validation, error shape and authentication — one approach across four frameworks**: This page shows where input validation, the error response and the identity check go in Express 5, Fastify 5, NestJS 12 and Hono 5, so the same three…
+  - `stacks/node-backend/references/versions.md` — **Node.js back-ends — current versions, supported lines and what each major changed**: This page lists the versions read from the npm registry on the check date, which Node.js lines each framework runs on, what the newest major of each…
 
 ---
 
