@@ -330,11 +330,10 @@ test("normaliseDep and matchDep follow the matching table of design §3.1", () =
 
 test("the registry agrees with today's code: detectFramework's values and the dashboard's lists", () => {
   const reg = loadRegistry(PACKAGE_ROOT);
-  const project = readFileSync(path.join(PACKAGE_ROOT, "lib", "project.mjs"), "utf8");
-  const fn = /export async function detectFramework[\s\S]*?\n}\n/.exec(project)?.[0] ?? "";
-  const returned = [...fn.matchAll(/return "([a-z-]+)"/g)].map((m) => m[1]);
-  assert.ok(returned.length >= 8, "detectFramework is where the test expects it");
-  for (const v of returned) assert.ok(LEGACY_IDS.includes(v) && row(reg, v)?.framework, `detectFramework's "${v}" is a legacy framework row`);
+  // detectFramework (lib/project.mjs) answers from the registry itself now (test/stacks-index.test.mjs pins
+  // its values). What has to stay true here: every id a project may already store is still a framework row.
+  assert.ok(LEGACY_IDS.length >= 13);
+  for (const v of LEGACY_IDS) assert.ok(row(reg, v)?.framework, `"${v}" is a legacy framework row`);
 
   // Dashboard sources, when this package sits next to the dashboard (the repository layout).
   // D1 later generates these files from the registry; then the literals below may be gone, and the check has nothing to compare.

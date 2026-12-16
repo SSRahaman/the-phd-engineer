@@ -8,6 +8,10 @@ dashboard on `node:http`.
 | `toml.test.mjs` | the TOML reader |
 | `rust-index.test.mjs` | Rust workspace: member globs, inheritance, features, binaries, `use` edges, `target/` ignored |
 | `js-py-index.test.mjs` | JS/TS + Python index; `.phd-features.json`; a Frappe bench scan |
+| `stacks-registry.test.mjs` | `stacks/registry.json` and its loader: every rule of the validator broken once, the dependency-name rule per ecosystem, hostile input, and that the table still agrees with the dashboard's lists |
+| `manifests.test.mjs` | the manifest readers (`lib/index/manifests.mjs`), one ecosystem at a time: what each declares, with versions; credentials in a spec never returned; size and count caps; input that would make a pattern slow |
+| `stacks-detect.test.mjs` | which stack a project is built on (`lib/stacks.mjs`): the design's precedence examples, `requires` / `ownsDirs`, cautions, and the limits (ignored folders, links, 512 KB, 400 files, hostile names) |
+| `stacks-index.test.mjs` | stack detection wired in: the walk's `manifests` list (depth, its own counter next to Cargo's, the shallowest kept first, a rule that throws) and `detectFramework` answering from the registry (every old value on the same evidence; the two cases that changed on purpose) |
 | `git.test.mjs` | git state on temp repos: clean, dirty, ahead/behind a local bare remote, detached, unborn; credential stripping |
 | `sync.test.mjs` | transcript upload: whole-line chunks, byte offsets, 409 resume, grown file, two runs at once, busy, diverged, a long line sent alone, a refused line (`blocked`); the `.claude` files report |
 | `pull.test.mjs` | `phd pull`: no local copy, identical, local is a prefix, local is ahead, diverged (`--force` + `.bak`), `--list`, not linked, 404 (the fake dashboard's sessions belong to `TEST_USER_ID`, the signed-in person) |

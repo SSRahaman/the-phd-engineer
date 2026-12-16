@@ -27,16 +27,18 @@ import { existsSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { MAX_MANIFEST_BYTES, readerFor, readManifest, resolveCatalog } from "./index/manifests.mjs";
-import { IGNORE } from "./index/walk.mjs";
+import { IGNORE, MANIFEST_DEPTH, MAX_STACK_MANIFESTS } from "./index/walk.mjs";
 import { printable } from "./log.mjs";
 import { claudeDir, PACKAGE_ROOT } from "./paths.mjs";
 import { readOwnFile } from "./safeFiles.mjs";
 import { loadRegistry, matchDep, normaliseDep } from "./stacksRegistry.mjs";
 
-/** Manifests and marker files looked at in one detection. Its own counter: Cargo's is separate. */
-export const MAX_STACK_MANIFESTS = 400;
-/** The deepest folder a manifest handed in by the index walk may sit in (`a/b/c/d/package.json`). */
-export const MANIFEST_DEPTH = 4;
+/*
+ * MAX_STACK_MANIFESTS: manifests and marker files looked at in one detection. MANIFEST_DEPTH: the
+ * deepest folder one handed in by the index walk may sit in. Both belong to the walk, which
+ * collects that list (lib/index/walk.mjs); they are passed on here for this module's callers.
+ */
+export { MANIFEST_DEPTH, MAX_STACK_MANIFESTS };
 /** How deep the scan goes when no walk was handed in (`phd link`, `phd skills which`). */
 export const SCAN_DEPTH = 2;
 const MAX_SCAN_DIRS = 2000;
@@ -96,6 +98,18 @@ function markerIndex(reg) {
   return idx;
 }
 const globbed = (idx, name) => idx.globs.some((g) => name.length > g.length && name.endsWith(g));
+/** Is this entry one a row could ask for? A `*.ext` marker may be a folder (`App.xcodeproj`); every other one is a file. */
+const wanted = (idx, name, rel, isDir) => globbed(idx, name) || (!isDir && (idx.exact.has(name) || readerFor(rel) !== null));
+
+/**
+ * The rule the index walk keeps manifests by (`walkProject(root, { wantManifest })`): the same
+ * names this module's own scan looks for, so `phd index` and `phd link` see one set of markers.
+ * @returns {(name: string, rel: string, isDir: boolean) => boolean}
+ */
+export function manifestWanted(registry = loadRegistry()) {
+  const idx = markerIndex(registry);
+  return (name, rel, isDir) => typeof name === "string" && typeof rel === "string" && rel.length <= MAX_REL && wanted(idx, name, rel, isDir === true);
+}
 
 /**
  * The scan this module does for itself: folders to SCAN_DEPTH, breadth first, links never followed
@@ -116,10 +130,8 @@ async function scan(rootAbs, idx) {
       const rel = join(at.rel, e.name);
       if (rel.length > MAX_REL) continue;
       const isDir = e.isDirectory();
-      const wanted = at.depth > SCAN_DEPTH
-        ? !isDir && idx.deep.has(e.name)
-        : globbed(idx, e.name) || (!isDir && (idx.exact.has(e.name) || readerFor(rel) !== null));
-      if (wanted && found.length < MAX_STACK_MANIFESTS) found.push(rel);
+      const keep = at.depth > SCAN_DEPTH ? !isDir && idx.deep.has(e.name) : wanted(idx, e.name, rel, isDir);
+      if (keep && found.length < MAX_STACK_MANIFESTS) found.push(rel);
       if (isDir && at.depth < limit && !IGNORE.has(e.name)) queue.push({ abs: path.join(at.abs, e.name), rel, depth: at.depth + 1 });
     }
   }
@@ -131,7 +143,7 @@ async function rootNames(rootAbs, idx) {
   let entries;
   try { entries = await readdir(rootAbs, { withFileTypes: true }); } catch { return []; }
   return entries
-    .filter((e) => e.name.length <= MAX_REL && (globbed(idx, e.name) || (!e.isDirectory() && (idx.exact.has(e.name) || readerFor(e.name) !== null))))
+    .filter((e) => e.name.length <= MAX_REL && wanted(idx, e.name, e.name, e.isDirectory()))
     .map((e) => e.name)
     .sort(byText);
 }

@@ -1,6 +1,7 @@
 /**
  * The filesystem walk — one pass over the project that yields the directory tree, the source
- * files the dependency parser will read, the project's own docs, and the Cargo manifests.
+ * files the dependency parser will read, the project's own docs, the Cargo manifests, and the
+ * manifests and marker files stack detection reads (lib/stacks.mjs).
  *
  * Ported from the dashboard's old server-side `indexer.ts`. It runs HERE now because the server
  * is hosted and cannot see this disk (cloud-contract §10); the result is PUT to
@@ -16,6 +17,7 @@
  */
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { readerFor } from "./manifests.mjs";
 
 export const IGNORE = new Set([
   "node_modules", ".git", ".next", ".turbo", ".parcel-cache", "dist", "build", "out",
@@ -34,7 +36,17 @@ const MAX_PARSE_FILES = 30_000;    // cap on source files fed to the dep parser
 const MAX_PARSE_SIZE = 1_500_000;  // skip huge generated source files
 const MAX_DOC_FILES = 500;
 const MAX_UNDOCUMENTED = 200;
-const MAX_MANIFESTS = 400;
+const MAX_MANIFESTS = 400;         // Cargo.toml files, at any depth of the walk
+/**
+ * Manifests and marker files kept for stack detection (`package.json`, `pubspec.yaml`,
+ * `App.xcodeproj`), and the deepest folder one may sit in (`a/b/c/d/package.json`).
+ * >>> WHY a counter of its own: Cargo.toml keeps MAX_MANIFESTS to itself. A monorepo with hundreds
+ * of `package.json` files must never use up the room the Rust workspace scan needs.
+ */
+export const MAX_STACK_MANIFESTS = 400;
+export const MANIFEST_DEPTH = 4;
+/** With no rule handed in, the walk keeps every file a manifest reader exists for. */
+const anyManifest = (name, rel, isDir) => !isDir && readerFor(rel) !== null;
 
 /** Which import grammar a file is read with. `rs` is the cloud edition's addition. */
 export const LANG_EXT = {
@@ -43,16 +55,43 @@ export const LANG_EXT = {
 };
 
 /**
- * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, cargoManifests: string[], sizeBytes: number, fileCount: number }>}
+ * @param {string} rootAbs
+ * @param {{ skipDirs?: string[], wantManifest?: (name: string, rel: string, isDir: boolean) => boolean }} [opts]
+ *   `wantManifest` says which entries stack detection wants to hear about; the index hands in the
+ *   registry's rule (`manifestWanted()` in lib/stacks.mjs), so a marker a new row asks for is kept
+ *   with no change here.
+ * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, cargoManifests: string[], manifests: string[], sizeBytes: number, fileCount: number }>}
  *   `dirTree` is pruned for storage; `fullTree` is the complete one (feature derivation needs
  *   the real children, not the 60 biggest). Paths are repo-relative with forward slashes.
+ *   `manifests` holds at most MAX_STACK_MANIFESTS paths, the shallowest first.
  */
-export async function walkProject(rootAbs, { skipDirs = [] } = {}) {
-  const ctx = { files: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs) };
+export async function walkProject(rootAbs, { skipDirs = [], wantManifest = anyManifest } = {}) {
+  const ctx = {
+    files: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs),
+    want: typeof wantManifest === "function" ? wantManifest : anyManifest,
+    /*
+      >>> WHY one list per depth: the walk goes depth first, so a single list would be filled by
+      whichever sub-tree happens to be read first, and a manifest in the next top-level folder
+      would be dropped. Kept per depth and joined shallowest first, the folders nearest the
+      project root always win the 400 places.
+    */
+    stack: Array.from({ length: MANIFEST_DEPTH + 1 }, () => []),
+  };
   const root = await walk(rootAbs, path.basename(rootAbs) || rootAbs, "", 0, ctx);
   ctx.docs.files = ctx.docs.files.slice(0, MAX_DOC_FILES).sort();
   ctx.docs.undocumentedDirs = ctx.docs.undocumentedDirs.slice(0, MAX_UNDOCUMENTED);
-  return { dirTree: prune(root, 0), fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, cargoManifests: ctx.cargo, sizeBytes: root.size, fileCount: root.files };
+  const manifests = ctx.stack.flat().slice(0, MAX_STACK_MANIFESTS);
+  return { dirTree: prune(root, 0), fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, cargoManifests: ctx.cargo, manifests, sizeBytes: root.size, fileCount: root.files };
+}
+
+/** Keep `rel` for stack detection when the rule wants it and its depth still has room. */
+function noteManifest(ctx, name, rel, isDir, depth) {
+  if (depth > MANIFEST_DEPTH) return;
+  const kept = ctx.stack[depth];
+  if (kept.length >= MAX_STACK_MANIFESTS) return;
+  let wanted = false;
+  try { wanted = ctx.want(name, rel, isDir) === true; } catch { /* a rule that throws wants nothing */ }
+  if (wanted) kept.push(rel);
 }
 
 async function walk(abs, name, rel, depth, ctx) {
@@ -67,6 +106,7 @@ async function walk(abs, name, rel, depth, ctx) {
       if (IGNORE.has(e.name)) continue;
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       if (ctx.skip.has(childRel)) continue;
+      noteManifest(ctx, e.name, childRel, true, depth);   // a folder can be a marker: `App.xcodeproj`
       const child = await walk(path.join(abs, e.name), e.name, childRel, depth + 1, ctx);
       node.size += child.size; node.files += child.files;
       node.children.push(child);
@@ -77,6 +117,7 @@ async function walk(abs, name, rel, depth, ctx) {
       if (lower === "readme.md") hasReadme = true;
       if (lower.endsWith(".md") && ctx.docs.files.length < MAX_DOC_FILES) ctx.docs.files.push(fileRel);
       if (e.name === "Cargo.toml" && ctx.cargo.length < MAX_MANIFESTS) ctx.cargo.push(fileRel);
+      noteManifest(ctx, e.name, fileRel, false, depth);
       const fileAbs = path.join(abs, e.name);
       let sz = 0, mtimeMs = 0;
       try { const s = await stat(fileAbs); sz = s.size; mtimeMs = s.mtimeMs; } catch { continue; }

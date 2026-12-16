@@ -16,11 +16,11 @@
  * a linked `.phd.json` already names the project and dashboard, `phd link` has nothing to write.
  */
 import { lstatSync, unlinkSync, writeFileSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { sameDashboard } from "./config.mjs";
 import { repoRoot } from "./git.mjs";
 import { benchContext, isFrappeAppDir } from "./index/frappe.mjs";
+import { detectStacks, frameworkOf } from "./stacks.mjs";
 import { Fail } from "./log.mjs";
 import { fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
 import { updateState } from "./state.mjs";
@@ -96,34 +96,20 @@ export async function detectRoot(cwd) {
   return (await repoRoot(dir)) ?? dir;
 }
 
-const exists = async (p) => { try { await stat(p); return true; } catch { return false; } };
-const readJson = async (p) => { try { return JSON.parse(await readFile(p, "utf8")); } catch { return null; } };
+/** Is this folder a bench, or a Frappe app? The one check `stacks/registry.json` cannot spell as a file name. */
+const isBenchOrApp = async (dir) => Boolean(await benchContext(dir)) || await isFrappeAppDir(dir);
 
 /**
- * Best guess at the framework, for `phd link --create` (values: dashboard `src/lib/frameworks.ts`).
- * The most specific signal wins: a Cargo manifest, then a bench, then package.json dependencies.
+ * Best guess at the framework, for `phd link --create` (values: the rows of `stacks/registry.json`
+ * marked `framework`, which the dashboard's `src/lib/frameworks.ts` lists; `other` when none fits).
+ *
+ * >>> WHY it only asks lib/stacks.mjs: this function used to hold its own list of signals, and it
+ * disagreed with the index and the dashboard about what a project is. Now the registry's rank
+ * decides: the most specific stack wins (Django over a `package.json` next to it, a bench over
+ * anything inside it), and a row added to the registry is recognised here with no code change.
  */
 export async function detectFramework(root) {
-  if (await exists(path.join(root, "Cargo.toml"))) return "rust";
-  const bench = await benchContext(root);
-  if (bench || await isFrappeAppDir(root)) return "frappe";
-  const pkg = await readJson(path.join(root, "package.json"));
-  if (pkg) {
-    const deps = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies };
-    if (deps.next) return "nextjs";
-    if (deps["react-native"] || deps.expo) return "react-native";
-    if (deps.react) return "react";
-    return "nodejs";
-  }
-  if (await exists(path.join(root, "manage.py"))) return "django";
-  for (const f of ["requirements.txt", "pyproject.toml"]) {
-    try { if (/\bdjango\b/i.test(await readFile(path.join(root, f), "utf8"))) return "django"; } catch { /* next */ }
-  }
-  if (await exists(path.join(root, "pyproject.toml")) || await exists(path.join(root, "requirements.txt")) || await exists(path.join(root, "setup.py"))) return "python";
-  if (await exists(path.join(root, "go.mod"))) return "go";
-  if (await exists(path.join(root, "build.zig"))) return "zig";
-  if (await exists(path.join(root, "index.html"))) return "vanilla";
-  return "other";
+  return frameworkOf(await detectStacks(root, { special: { frappe: isBenchOrApp } }));
 }
 
 /**
