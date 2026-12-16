@@ -5,6 +5,21 @@ definition of how the dashboard looks and reads. Every screen — existing and n
 If a screen needs something this file does not provide, ADD IT TO THE SYSTEM (globals.css +
 `src/components/ui/`), never as a one-off inline style.
 
+**Held by a test.** Five of this file's rules can be checked by reading the source, and
+`test/uiRules.test.ts` checks them over every `.tsx` under `src/` on each `npm test`: no inline
+`style={{ }}`, no native `<select>`, no native `alert` / `confirm` / `prompt`, no hex colour, no
+key drawn as a glyph. The check and its two short lists of exceptions live in
+`src/lib/ui/rules.ts`. An exception is allowed for one of two reasons only:
+
+- **A value known only while the page runs:** where a menu opens (the pointer or the caret), the
+  offset of a card being dragged, a width or size the caller passes in, a tree row's depth handed
+  to the stylesheet as a custom property.
+- **A colour that is the user's content, not the app's chrome:** the colours a writer can give
+  text in a document, and the starting value of the browser's colour well.
+
+A list entry for a file that no longer needs it fails the same test, so the lists cannot rot. The
+test reads text; it does not open a page, so it says nothing about how a screen looks.
+
 ## 0. What "AI slop" means here (the things being removed)
 
 Seen in the current UI and banned from now on:

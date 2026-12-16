@@ -53,11 +53,11 @@ export function GcpGlyph({ code, size = 40, title }: { code: string; size?: numb
   if (overridden) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={`/api/gcp-icons/${encodeURIComponent(code)}?v=${tick}`} alt={label} title={label}
-      width={size} height={size} style={{ width: size, height: size, objectFit: "contain", display: "block" }} />;
+      width={size} height={size} className="gcp-glyph" style={{ width: size, height: size }} />;
   }
   if (!icon) return null;
   return (
-    <svg viewBox={icon.viewBox} width={size} height={size} role="img" aria-label={label} style={{ display: "block" }}
+    <svg viewBox={icon.viewBox} width={size} height={size} role="img" aria-label={label} className="gcp-glyph"
       dangerouslySetInnerHTML={{ __html: icon.body }} />
   );
 }

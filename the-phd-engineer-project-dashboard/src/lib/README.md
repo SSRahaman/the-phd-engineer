@@ -18,6 +18,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `store/` | the storage seam — [README](store/README.md) |
 | `live.ts` · `useLive.ts` (client) | the live change feed: "something changed, re-read it", across instances and devices |
 | `secret.ts` | AES-256-GCM for secrets that must be recovered (stored git credentials); the key is `PHD_SECRET` |
+| `ui/rules.ts` (pure) | the UI spec's five mechanical rules as a check (inline style, native select, native dialog, hex colour, key glyph) and its two lists of exceptions; `test/uiRules.test.ts` runs it over every screen |
 | `sanitize.ts` | allowlist HTML sanitizer for rich text; SVG scrubber for uploads |
 | `cloudStatus.ts` | "is this deployment wired up?" — answered by doing each thing; can repair. `signingCheck`: can the app sign an upload address for a big skill file — a warning, never a failure |
 

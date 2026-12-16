@@ -3,7 +3,7 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-**Last updated: 2026-12-16, 02:17 UTC.** The owner chose to keep building while the weekly usage
+**Last updated: 2026-12-16, 02:24 UTC.** The owner chose to keep building while the weekly usage
 limit is nearly spent, so the session may stop at any point. Work now lands in small pushes, and this
 file changes in the same push. Nothing described as "on main" below is anywhere else.
 
@@ -63,7 +63,8 @@ Answers the owner has given:
 | `d6c07b7` | **Search across everything, second part (design §9, group Q2): the text and the route.** One new store read, `listForSearch(kind, limit)` (`SEARCH_READS` in `src/lib/store/rowStore.ts`: one bounded read per table, newest first, ONE order column and no filter so Firestore needs no composite index, heavy columns omitted, says whether the table was longer). `src/lib/search/sources.ts` (rows to searchable items; links built from encoded ids only), `corpus.ts` (the held text: caps per kind, two minutes, dropped by the live feed per kind, a 2.5 s deadline, a failing source named and not fatal), `answer.ts` (parameters refused by name without echo; rank, page, excerpts, counts), and `GET /api/search` (`src/app/api/search/route.ts`, needs `read`). `publishedSkillsForSearch` in `src/lib/skills/service.ts` (published, not deleted, only). Tests: `test/searchSources.test.ts` (16) and `test/searchApi.test.ts` (18). Docs: the design reconciled with what was built (§1, §4, §5, §6, §9, §10), `src/lib/search/README.md`, `src/app/api/README.md`, `src/lib/store/README.md`. No screen and no Claude tool call it yet. |
 | `2605d38` | **Search across everything, third part (design §9, group Q3): Claude's tool.** `phd_search` is the last row of the read table in `src/app/api/mcp/tools.ts` (65 tools now: 34 read, 17 add, 14 replace). It calls `GET /api/search`; `src/lib/search/forModel.ts` turns the answer into text: one line per hit with its ref (or its id), its project and a link on this server, the excerpt under it, then which tool reads each kind found. One new line in `MCP_INSTRUCTIONS` and one in the guide (`src/lib/guide.ts`). Tests: `test/searchMcp.test.ts` (11), the pinned counts in `test/mcpSummary.test.ts`, the skip list in `test/mcp.test.ts`. Docs: design §7 and §9, `src/lib/search/README.md`, the tool counts in `ROADMAP.md`, `src/app/api/mcp/README.md` and the guide's header. |
 | `6bf5806` | **Search across everything, fourth part (design §9, group Q4): the command palette.** Ctrl K (Cmd K on a Mac) from any page, a Search button on top of the sidebar and one in the phone's top bar. `src/components/shell/paletteModel.ts` decides everything without React (rows and their order, key moves, the opening key, what may be a link, how a match is marked, how the answer of `GET /api/search` is read, what a screen reader is told, the recent list); `src/components/shell/CommandPalette.tsx` only draws it and is mounted once in `AppShell.tsx`. Styles are globals.css §22, tokens only; the look and behaviour are written down in `docs/ui-spec.md` §4c. No new package: the dialog behaviour is the house `useModal`, which got one fix (an element with `tabindex="-1"` is no longer counted as a Tab stop by the focus trap). The recent list (six rows) is kept in the browser only and cleared on sign-out (`UserMenu.tsx`). |
-| this commit | **Search across everything, last part (design §9, group Q5): the words.** A "Search" section in the in-app guide (`src/lib/guide.ts`, also what `phd_guide` gives Claude), a row in `GUIDE.md` §6, the design in the README's reading list, and the roadmap: search is listed under **Built**, its two unverified parts under **Not verified**, and its line is gone from **Not done**. Every statement was checked against `rank.ts`, `sources.ts` and `paletteModel.ts` before it was written. Search is finished: Q1 to Q5 are built. |
+| `66780b8` | **Search across everything, last part (design §9, group Q5): the words.** A "Search" section in the in-app guide (`src/lib/guide.ts`, also what `phd_guide` gives Claude), a row in `GUIDE.md` §6, the design in the README's reading list, and the roadmap: search is listed under **Built**, its two unverified parts under **Not verified**, and its line is gone from **Not done**. Every statement was checked against `rank.ts`, `sources.ts` and `paletteModel.ts` before it was written. Search is finished: Q1 to Q5 are built. |
+| this commit | **The UI spec's mechanical rules, held by a test.** `src/lib/ui/rules.ts` (pure) turns five rules of `docs/ui-spec.md` into a check: no inline `style={{ }}`, no native `<select>`, no native `alert` / `confirm` / `prompt`, no hex colour, no key drawn as a glyph. `test/uiRules.test.ts` runs it over every `.tsx` under `src/` on each `npm test`. The two lists of exceptions (9 files with an inline style, 3 with a hex colour) sit in `rules.ts`, each with its reason; an entry for a file that stopped needing it fails the test. The audit that led to it found every screen already within the rules except one: `GcpGlyph.tsx` carried fixed styles inline, now the class `.gcp-glyph` in `globals.css` (the size stays inline because the caller passes it). Every text field, icon button and image was also checked for a name a screen reader can say; none was missing. `docs/ui-spec.md` says what the test holds and what an exception may be. |
 
 Checks at `c94b6b3` (before any change): dashboard `npm test` 436 tests — 410 pass, 0 fail, 26 skipped
 (they need emulators); agent `npm test` 170 pass; `npx tsc --noEmit` clean; `npx eslint` 0 errors,
@@ -158,6 +159,8 @@ Checks at the palette commit: `test/paletteModel.test.ts` 16 pass (new). Each ru
 
 Checks at the search-words commit: the guide section was read back through `guideMarkdown` as the app serves it; the whole dashboard suite was run again (see the commit); `tsc --noEmit` 0. No code path changed.
 
+Checks at the UI-rules commit: `test/uiRules.test.ts` 10 pass (new). Each part of the check was broken once on purpose, 21 ways, and a test failed for every one; one was not caught at first and got a check (a colour pattern that took any length from three to eight digits). Whole dashboard suite: 828 tests — 776 pass, 0 fail, 52 skipped; `tsc --noEmit` 0; `eslint` clean on the changed files; `npx next build` succeeded. **Not checked: how any screen looks.** The test reads source text; no browser is available on the build machine.
+
 ## What was in progress, and what was lost
 
 Twelve builders were started at about 18:35 UTC, each in its own git worktree on its own branch,
@@ -201,7 +204,8 @@ Roadmap "Not done":
 - Publishing the agent to npm — can be prepared; the publish itself needs the owner's npm account.
 
 The owner's interface ask ("world class", "natively support claude") beyond the above — planned,
-no brief yet: an audit of every screen against `docs/ui-spec.md`; MCP upgrades, in this order:
+no brief yet: an audit of every screen against `docs/ui-spec.md` (**done for what a search of the
+source can hold**, see the table above; a look at each screen in a browser is still owed); MCP upgrades, in this order:
 a `title` and annotations on every tool (**built**, see the table above); skills, briefs and the
 guide as MCP resources, and two prompts (**built**, see the table above); protocol revision
 `2025-11-25` (**built**, see the table above; its sign-in additions are not, and are listed in
