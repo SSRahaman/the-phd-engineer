@@ -11,6 +11,7 @@ import { Dialog } from "../ui/Dialog";
 import { Field } from "../ui/Field";
 import { RelativeTime } from "../ui/RelativeTime";
 import { explain, request } from "../auth/api";
+import { PersonSignIns } from "./PersonSignIns";
 import { Section } from "./Section";
 import type { Invitation, Person, Role } from "./types";
 import { useAccessList } from "./useAccessList";
@@ -35,6 +36,7 @@ const signInWith = (p: Person): string => {
  * >>> The last owner cannot be demoted or removed. The server decides that — it is the only place
  * that can count owners without a race — and its sentence is shown as it is.
  * >>> The app sends no email: an invitation is a LINK, shown once, that the owner passes on.
+ * >>> Sign-ins opens one person's browsers and devices, to sign them out of one or all.
  */
 export function PeopleTab({ meId }: { meId: string | null }) {
   const people = useAccessList<{ users: Person[] }>("/api/access/users");
@@ -43,6 +45,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
   const [failure, setFailure] = useState("");
   const [inviteFailure, setInviteFailure] = useState("");
   const [busy, setBusy] = useState("");
+  const [viewing, setViewing] = useState<Person | null>(null);
   const users = people.data?.users ?? [];
   const pending = invites.data?.invites ?? [];
 
@@ -110,6 +113,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
                 </span>
               </span>
               <span className="row-end">
+                <button type="button" className="btn btn-sm" onClick={() => setViewing(u)}>Sign-ins</button>
                 <Dropdown size="sm" width={112} align="right" ariaLabel={`Role of ${u.name}`} value={u.role} options={ROLES} disabled={busy === u.id} onChange={(role) => void setRole(u, role)} />
                 {u.id !== meId && (u.disabled
                   ? <button type="button" className="btn btn-sm" disabled={busy === u.id} onClick={() => void setDisabled(u, false)}>Turn on</button>
@@ -142,6 +146,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
         </ul>
       </Section>
 
+      <PersonSignIns person={viewing} self={viewing?.id === meId} onClose={() => setViewing(null)} />
       <Invite open={inviting} onClose={() => setInviting(false)} onInvited={invites.reload} />
     </div>
   );

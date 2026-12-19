@@ -36,3 +36,25 @@ export interface Person {
 export interface Invitation { id: string; email: string; role: Role; invitedBy: string; createdAt: string; expiresAt: string }
 
 export interface AuditEntry { id: string; at: string; event: string; actor: string | null; userId: string | null; detail: string | null; ip: string | null }
+
+export interface SignInMethodRow {
+  id: "password" | "google" | "github";
+  label: string;
+  /** the owner's switch */
+  switchedOn: boolean;
+  configured: boolean;
+  /** a way in right now: set up and switched on */
+  on: boolean;
+  /** the person looking could sign in this way */
+  yours: boolean;
+  redirectUri: string | null;
+  /** how to set it up, when it is not */
+  setUp: string | null;
+}
+
+export interface SignInAnswer {
+  settings: { methods: Record<string, boolean>; multipleSessions: boolean; maxSessions: number | null; sessionDays: number };
+  fallback: boolean;
+  methods: SignInMethodRow[];
+  bounds: { sessionDays: { min: number; max: number }; maxSessions: { min: number; max: number } };
+}

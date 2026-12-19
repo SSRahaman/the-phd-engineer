@@ -8,6 +8,7 @@ import { DevicesTab } from "./DevicesTab";
 import { PasswordTab } from "./PasswordTab";
 import { PeopleTab } from "./PeopleTab";
 import { SessionsTab } from "./SessionsTab";
+import { SignInTab } from "./SignInTab";
 import { TokensTab } from "./TokensTab";
 
 export interface AccessProps {
@@ -24,7 +25,7 @@ export interface AccessProps {
 /**
  * Access — who and what may reach this workspace.
  *
- * >>> Only the tabs this viewer can use are offered: People and Audit need an owner, and an open
+ * >>> Only the tabs this viewer can use are offered: People, Sign-in and Audit need an owner, and an open
  * local dashboard has no accounts, so it has no sessions, people or password — but it still has
  * tokens, devices and connected apps (they belong to "the workspace" there).
  * >>> The selected tab is in the URL (`?tab=`), and the server passes the URL's tab in, so a
@@ -36,7 +37,7 @@ export function AccessView({ required, canAdmin, me, initialTab, minPassword, pr
     { id: "devices", label: "Devices" },
     { id: "apps", label: "Connected apps" },
     ...(required ? [{ id: "sessions", label: "Browser sessions" }] : []),
-    ...(required && canAdmin ? [{ id: "people", label: "People" }] : []),
+    ...(required && canAdmin ? [{ id: "people", label: "People" }, { id: "sign-in", label: "Sign-in" }] : []),
     ...(required ? [{ id: "password", label: "Password" }] : []),
     ...(required && canAdmin ? [{ id: "audit", label: "Audit" }] : []),
   ];
@@ -60,6 +61,7 @@ export function AccessView({ required, canAdmin, me, initialTab, minPassword, pr
           {tab === "apps" && <AppsTab />}
           {tab === "sessions" && <SessionsTab />}
           {tab === "people" && <PeopleTab meId={me.id} />}
+          {tab === "sign-in" && <SignInTab />}
           {tab === "password" && <PasswordTab email={me.email} minPassword={minPassword} providers={providers} />}
           {tab === "audit" && <AuditTab />}
         </div>
