@@ -55,8 +55,8 @@ const AGENT = "phd";
  * @property {string} root absolute scope root
  * @property {string} [projectId] "local" when unlinked (§9.1)
  * @property {Array<{ key: string, path: string }>} [parts] clouddocs parts (§9.3)
- * @property {Array<{ scope: string, root: string, label: string }>} [core] Frappe core apps whose
- *   definitions this scope's map borrows (§9.2)
+ * @property {Array<{ scope: string, root: string, label: string }>} [coreApps] Frappe core apps
+ *   whose definitions this scope's map borrows (§9.2)
  */
 
 /** The signature of a file list outside git (§8.2 step 1): every listed (rel, size, mtime). */
@@ -334,7 +334,7 @@ function finish(rel, entry, { resolver, docs, parts, stats, defsOnly }) {
 function coreRecords(scope, env, own) {
   const records = [];
   const paths = new Set();
-  for (const c of scope.core || []) {
+  for (const c of Array.isArray(scope.coreApps) ? scope.coreApps : []) {
     const store = openStore({ env, projectId: scope.projectId || "local", root: c.root });
     const state = store.readState();
     if (!state) continue;
@@ -422,6 +422,6 @@ export function loadLocal({ store, root }) {
 export async function refreshAll({ scopes, core = [] }, o = {}) {
   const out = [];
   for (const c of core) out.push(await refresh({ ...c, projectId: o.projectId }, { ...o, defsOnly: true, upload: undefined }));
-  for (const s of scopes) out.push(await refresh({ ...s, projectId: o.projectId, core, parts: o.parts }, o));
+  for (const s of scopes) out.push(await refresh({ ...s, projectId: o.projectId, coreApps: core, parts: o.parts }, o));
   return out;
 }
