@@ -98,6 +98,8 @@ export default async function SkillPage({ params, searchParams }: Params) {
           <span>
             <strong>This is {shown.label}, which is not published.</strong>{" "}
             {version.state === "pending" ? "Claude and the devices do not get it until it is published." : `It was ${version.state === "rejected" ? "rejected" : "replaced by a later version"}.`}
+            {version.state === "pending" && version.by === "ai" && ` Proposed by Claude (${version.createdBy}).`}
+            {version.state === "pending" && version.note && ` What changed: ${version.note}`}
           </span>
           {skill.published && <Link className="btn btn-sm" href={here}>Show {skill.published.label}</Link>}
           {detail.canPublish && version.state === "pending" && <RejectButton name={skill.name} seq={version.seq} label={version.label} />}
