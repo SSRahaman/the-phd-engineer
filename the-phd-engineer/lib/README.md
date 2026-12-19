@@ -31,6 +31,7 @@ One module, one job. `bin/cli.mjs` only dispatches into here.
 | `mcp.mjs` | `phd mcp`: stdio proxy to `POST /api/mcp` + three local tools |
 | `commands/` | what each `phd <command>` prints and in what order it calls the above |
 | `codemap/engine/` | the code map's pure engine (contract, canonical JSON, cleaner, ranking, lexical search, tool answers, hook texts); no I/O, and the dashboard runs a generated copy of it. See its `README.md` |
+| `codemap/` | the code map's builder on this machine: the file list, the regular-expression extractor (`extract/`), import resolution, the worker pool, the local store under the cache folder and the refresh (`build.mjs`). See its `README.md` |
 
 Rules that hold everywhere: no dependencies; every network call has a timeout; a token is never
 printed, logged or passed as an argument, and a stored token is sent only to the dashboard it
