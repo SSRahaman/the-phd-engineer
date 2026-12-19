@@ -71,7 +71,7 @@ export default async function SkillPage({ params, searchParams }: Params) {
   return (
     <div className="page">
       <LiveRefresh areas={["skills", "devices"]} />
-      <PageHeader title={skill.title || skill.name} back={{ href: "/skills", label: "Skills" }}
+      <PageHeader title={skill.title || skill.name} back={{ href: "/skills", label: "App global skills" }}
         meta={<><span className="mono">{skill.name}</span> · {shown.label} · {plural(files.length, "file")} · {humanBytes(version?.bytes ?? skill.bytes)}</>}
         actions={<>
           <a className="btn" href={zip}><Download size={14} aria-hidden /> Download .zip</a>
@@ -84,8 +84,9 @@ export default async function SkillPage({ params, searchParams }: Params) {
         <div className="notice notice-accent notice-action" role="status">
           <span>
             <strong>{pending.label} is waiting to be published.</strong>{" "}
-            Sent by {pending.createdBy} <RelativeTime iso={pending.createdAt} />: {changesText(pending.changes)}.
+            {pending.by === "ai" ? "Proposed by Claude" : "Sent"} ({pending.createdBy}) <RelativeTime iso={pending.createdAt} />: {changesText(pending.changes)}.
             {needsReview(pending.flags) && " It needs a look first."}
+            {pending.note && ` What changed: ${pending.note}`}
           </span>
           <Link className="btn btn-sm" href={`${here}?v=${pending.seq}`}>Look at it</Link>
           {detail.canPublish && !needsReview(pending.flags) && <PublishButton name={skill.name} seq={pending.seq} label={pending.label} primary />}

@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkSkillMd, lacksIndex } from "../src/lib/skills/content";
-import { checkManifestFiles, checkSkillPath } from "../src/lib/skills/contract";
+import { checkManifestFiles, checkSkillPath, wrapperFolder } from "../src/lib/skills/contract";
+import { listZip, readZipEntry, writeZip } from "../src/lib/skills/zip";
+import { inflateRaw } from "../src/lib/skills/zipNode";
 import { SKILL_LAYOUT_TEXT, skillTemplate, TEMPLATE_NAME } from "../src/lib/skills/layout";
 
 /*
@@ -62,4 +64,15 @@ test("template: index.md names every topic and every part of the guide, and each
 test("the layout as Claude is told it names the four parts", () => {
   for (const part of ["SKILL.md", "index.md", "topics/", "learn/"]) assert.ok(SKILL_LAYOUT_TEXT.includes(part), part);
   assert.ok(SKILL_LAYOUT_TEXT.length < 1_000, "short enough to repeat in a tool's answer");
+});
+
+test("the template download: the .zip the browser builds is one the library's own reader opens, as the folder my-skill/", () => {
+  // The same call SkillTemplate.tsx makes (no deflate: the browser has none to give the writer).
+  const files = skillTemplate();
+  const zip = writeZip(files.map((f) => ({ name: `${TEMPLATE_NAME}/${f.path}`, data: enc(f.content) })));
+  const entries = listZip(zip, { maxEntries: 100 });
+  const names = entries.map((e) => e.name);
+  assert.equal(wrapperFolder(names), TEMPLATE_NAME, "one top folder, dropped on import");
+  const md = entries.find((e) => e.name === `${TEMPLATE_NAME}/SKILL.md`)!;
+  assert.equal(new TextDecoder().decode(readZipEntry(zip, md, inflateRaw)), files[0].content);
 });
