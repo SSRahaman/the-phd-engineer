@@ -6,6 +6,8 @@
 #   bash deploy/macmini/setup.sh --proxy tunnel --domain phd.example.com   # public: Cloudflare Tunnel
 #   bash deploy/macmini/setup.sh update                            # git pull + new release + switch (auto-rollback)
 #   bash deploy/macmini/setup.sh rollback | status | uninstall
+#   bash deploy/macmini/setup.sh wizard                            # the same choices in your browser
+#                                                                  # (what "Setup PhD Engineer.command" runs)
 #
 # Run it from a clone of the repository, as your normal ADMIN user (not with sudo): it asks for your
 # password once. Safe to run again: every step checks first and changes only what differs; a second
@@ -64,7 +66,10 @@ left() { LEFT="$LEFT
 
 usage() {
   cat <<'EOF'
-Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall] [options]
+Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall|wizard] [options]
+
+  wizard                  ask the questions in your browser instead (README "The easy way"); it installs
+                          Node first, then runs this script with the flags you chose
 
   --proxy tailscale|tunnel|caddy
                           tailscale (default): Tailscale Serve, https://<this-mac>.<tailnet>.ts.net, reachable
@@ -90,6 +95,13 @@ Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall] [
   --tunnel-token-stdin    use a tunnel created in the Cloudflare dashboard: paste its token when asked
   --overwrite-dns         let cloudflared replace an existing DNS record for --domain
   --forget-cloudflare-login   delete the Cloudflare login certificate after the tunnel exists
+  --remote-login on|off   macOS Remote Login (SSH), keys only. On needs a key in ~/.ssh/authorized_keys and
+                          Tailscale; absent: left as it is
+  --authorized-key "ssh-ed25519 AAAA… name"   add this PUBLIC key to ~/.ssh/authorized_keys
+  --screen-sharing on|off macOS Screen Sharing, reached over Tailscale. macOS lets only a person turn it on
+                          or off (System Settings opens with the steps); absent: left as it is
+  --secrets-on-stdin      read each secret the run needs from stdin, one line, when it asks for it by name
+                          on its output (the setup wizard uses this; a person at a terminal is asked instead)
   --no-power --no-firewall --no-updates --no-ssh-hardening --no-pull --rebuild
   --dry-run               print the plan; change nothing
   --yes                   do not stop for confirmations (person-steps that need you still ask)
@@ -103,11 +115,12 @@ CMD=install
 DOMAIN="" PROXY="" DB="" OBJECTS="" PORT="" SECRETS="" ALLOWED_EMAILS="" GOOGLE_CLIENT_ID="" GITHUB_CLIENT_ID=""
 ACME_EMAIL="" S3_ENDPOINT="" S3_BUCKET="" S3_REGION="" TAILSCALE_CLI="" DB_DISK="" FILES_DISK="" BACKUPS_DISK=""
 TUNNEL_TOKEN_STDIN="" OVERWRITE_DNS="" FORGET_CF_LOGIN="" NO_POWER="" NO_FIREWALL="" NO_UPDATES="" NO_SSH="" NO_PULL=""
-REBUILD="" YES="" PURGE="" UPDATE_RELEASE=""
+REBUILD="" YES="" PURGE="" UPDATE_RELEASE="" REMOTE_LOGIN="" SCREEN_SHARING="" AUTHORIZED_KEY="" SECRETS_ON_STDIN=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    install|update|rollback|status|uninstall) CMD="$1" ;;
+    install|update|rollback|status|uninstall|wizard) CMD="$1" ;;
+    facts) CMD=facts ;;                     # internal: what the setup wizard shows (cmd_facts)
     --uninstall) CMD=uninstall ;;
     --domain) need "$@"; DOMAIN="$2"; shift ;;
     --proxy) need "$@"; PROXY="$2"; shift ;;
@@ -128,6 +141,10 @@ while [ $# -gt 0 ]; do
     --github-client-id) need "$@"; GITHUB_CLIENT_ID="$2"; shift ;;
     --acme-email) need "$@"; ACME_EMAIL="$2"; shift ;;
     --tunnel-token-stdin) TUNNEL_TOKEN_STDIN=1 ;;
+    --remote-login) need "$@"; REMOTE_LOGIN="$2"; shift ;;
+    --screen-sharing) need "$@"; SCREEN_SHARING="$2"; shift ;;
+    --authorized-key) need "$@"; AUTHORIZED_KEY="$2"; shift ;;
+    --secrets-on-stdin) SECRETS_ON_STDIN=1 ;;
     --overwrite-dns) OVERWRITE_DNS=1 ;;
     --forget-cloudflare-login) FORGET_CF_LOGIN=1 ;;
     --no-power) NO_POWER=1 ;; --no-firewall) NO_FIREWALL=1 ;; --no-updates) NO_UPDATES=1 ;;
@@ -142,7 +159,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 # >>> WHY a token flag but no secret flags: anything on a command line lands in shell history and in
-# `ps` for every user. Secrets are asked for with echo off, or generated here.
+# `ps` for every user. Secrets are asked for with echo off, or generated here, or (--secrets-on-stdin)
+# read from the pipe of the program that started this one. --authorized-key is a PUBLIC key.
+# >>> WHY the remote-control flags are not kept in install.env: they describe the Mac, not the app. A
+# later `update` must not turn Screen Sharing or SSH back on after you turned it off in System Settings.
 
 # Settings from the last run fill what this run does not say (so `update` needs no flags).
 load_previous() {
@@ -212,6 +232,14 @@ validate_settings() {
   local token; for token in "$S3_BUCKET" "$S3_REGION" "$ALLOWED_EMAILS" "$GOOGLE_CLIENT_ID" "$GITHUB_CLIENT_ID" "$ACME_EMAIL"; do
     case "$token" in *[!A-Za-z0-9._@,:/+-]*) die "a setting holds a character it may not: $token";; esac
   done
+  case "$REMOTE_LOGIN" in ''|on|off) ;; *) die "--remote-login must be on or off";; esac
+  case "$SCREEN_SHARING" in ''|on|off) ;; *) die "--screen-sharing must be on or off";; esac
+  if [ -n "$AUTHORIZED_KEY" ]; then
+    # One public key, one line: a known type, base64, an optional plain name. Nothing that could add an
+    # option (command=, from=) in front of the key, which authorized_keys would obey.
+    local kre='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}( [A-Za-z0-9._@+-]{1,100})?$'
+    [[ $AUTHORIZED_KEY =~ $kre ]] || die "--authorized-key must be one public key, such as \"ssh-ed25519 AAAA… phone\" (the .pub file's line)"
+  fi
   [ "$PROXY" != caddy ] || [ -n "$ACME_EMAIL" ] || die "--proxy caddy needs --acme-email (Let's Encrypt writes there about expiring certificates)"
   # Where each kind of data lives. Asked later (step_disks) when still unknown.
   local role d was
@@ -286,12 +314,23 @@ confirm() { # question → 0 yes / 1 no. --yes answers yes.
 }
 # A secret typed by the person: echo off, straight into the store through a pipe, never into a variable
 # that outlives this function, never into the log.
+# With --secrets-on-stdin (the setup wizard, wizard/server.mjs) the same secret comes from stdin instead:
+# this prints ONE line naming it, and the program that started us writes the value, one line, to our stdin.
+# >>> WHY asked for by name, when needed: the wizard holds each value in memory until this line asks for
+# it, so a value is never written ahead into a pipe some other command could read, and a secret the store
+# already has is never sent at all. An empty line means "not given": the same warning as at a terminal.
+# >>> RULE: the line below is the wizard's protocol (SECRET_REQUEST in wizard/server.mjs); change both.
 secret_from_tty() { # NAME prompt
   local name="$1" v
   if [ -n "$DRY_RUN" ]; then note "[dry-run] would ask for $name (hidden input) and store it"; return 0; fi
-  tty_ok || { warn "$name not set: no terminal. Later: sudo /opt/phd/bin/phdctl secret-set $name  (paste, Enter, Ctrl-D)"; return 0; }
-  printf '  %s (input hidden): ' "$2" > /dev/tty
-  IFS= read -r -s v < /dev/tty || v=""; printf '\n' > /dev/tty
+  if [ -n "$SECRETS_ON_STDIN" ]; then
+    printf 'secret wanted: %s (from the setup wizard)\n' "$name"
+    IFS= read -r -t 600 v || v=""
+  else
+    tty_ok || { warn "$name not set: no terminal. Later: sudo /opt/phd/bin/phdctl secret-set $name  (paste, Enter, Ctrl-D)"; return 0; }
+    printf '  %s (input hidden): ' "$2" > /dev/tty
+    IFS= read -r -s v < /dev/tty || v=""; printf '\n' > /dev/tty
+  fi
   [ -n "$v" ] || { warn "$name left empty — set it later with: sudo /opt/phd/bin/phdctl secret-set $name"; return 0; }
   printf '%s\n' "$v" | as_root "$PHD_HOME/bin/phdctl" secret-set "$name" >/dev/null || { v=""; die "could not store $name"; }
   v=""; CHANGES=$((CHANGES + 1)); ok "stored $name in the $SECRETS store"
@@ -349,7 +388,7 @@ ask_disk() { # ROLE — sets it from the person's answer; Enter (or --yes, or no
 step_disks() {
   say "1b. Where the data lives"
   DISKS="$(list_disks)"
-  local role d fs
+  local role d problem
   if [ -n "$DISKS" ]; then
     note "external disks connected: $(while IFS= read -r d; do printf '%s; ' "$(disk_label "$d")"; done <<<"$DISKS")"
     for role in DB_DISK FILES_DISK BACKUPS_DISK; do
@@ -364,10 +403,9 @@ step_disks() {
     eval "d=\$$role"
     if [ "$d" = mac ]; then ok "$(disk_what "$role"): this Mac"; continue; fi
     [ -d "$d" ] || die "$d is not connected. Connect the disk, or choose this Mac (--$(disk_flag "$role") mac)"
-    # >>> WHY APFS or Mac OS Extended only: exFAT and FAT keep no owner or mode, so the database and
-    # the files could not be kept private to the app's own user.
-    fs="$(disk_fs "$d")"
-    case "$fs" in apfs|hfs) ;; *) die "$(basename "$d") is formatted as ${fs:-an unknown format}. The $(disk_what "$role") need APFS or Mac OS Extended (to keep them private to the app); reformat it in Disk Utility (this erases it) or choose another disk";; esac
+    # APFS or Mac OS Extended only (lib/disks.sh disk_format_problem says why).
+    problem="$(disk_format_problem "$d" "The $(disk_what "$role")")"
+    [ -z "$problem" ] || die "$problem"
     # macOS mounts an external disk with owners ignored unless told otherwise; then every file on it
     # belongs to whoever looks, and the app's 700 folders would mean nothing.
     out_has 'Owners:[[:space:]]*Enabled' diskutil info "$d" || act "keep file owners on $(basename "$d") (diskutil enableOwnership)" as_root diskutil enableOwnership "$d"
@@ -868,27 +906,119 @@ step_firewall() {
   elif [ "$PROXY" = tunnel ]; then note "the tunnel needs no incoming connections: nothing is allowed in"
   else note "Tailscale manages its own connections; nothing else is allowed in"; fi
 }
-step_ssh() {
-  [ -z "$NO_SSH" ] || return 0
-  say "13. Remote login (SSH)"
+# ── 13. remote control of this Mac: Remote Login (SSH) and Screen Sharing, over Tailscale only ────────
+# >>> RULE (the owner's ask of 19 Dec 2026, "full control … even from a mobile or another macbook"):
+# both are left as they are unless asked for, turning either on needs Tailscale, and nothing here opens a
+# port on the router or puts the Mac on the public internet. On the home network they answer other
+# devices there too, as on any Mac with them on; Tailscale is how you reach them from outside.
+# >>> Read at support.apple.com on 19 Dec 2026:
+#   "Use the systemsetup command-line utility on macOS Catalina 10.15" (101653): -setremotelogin needs
+#     Full Disk Access for the parent process (here: Terminal). Without it macOS refuses, and this step
+#     says so and opens System Settings instead of pretending.
+#   "Enable remote management for Remote Desktop" (apd8b1c65bd): "In macOS 12.1 or later, Screen Sharing
+#     can't be enabled by the kickstart command-line tool." So Screen Sharing is a person step, always.
+#   "Turn Mac screen sharing on or off" (mh11848): System Settings → General → Sharing; Remote Management
+#     must be off; "VNC viewers may control screen with password" adds a separate VNC password.
+remote_login_on() { out_has ': on' as_root systemsetup -getremotelogin; }
+# The Screen Sharing service is loaded in the system domain only while it is on (check on a Mac).
+screen_sharing_on() { as_root launchctl print system/com.apple.screensharing >/dev/null 2>&1; }
+# System Settings, opened as YOU (a window root opens is not on your screen). Apple documents no address
+# for a single pane, so the app opens and the line printed names the pane.
+open_system_settings() { # pane-description
+  if [ -n "$DRY_RUN" ]; then note "[dry-run] would open System Settings ($1)"; return 0; fi
+  if [ "$(id -u)" != 0 ] || [ "${PHD_MACMINI_TEST:-}" = 1 ]; then open -a "System Settings" >/dev/null 2>&1 || true; fi
+  note "System Settings: $1"
+}
+# What to type on the other device. With Tailscale as the way in we know this Mac's name already.
+mac_ts_name() { if [ "$PROXY" = tailscale ] && [ -n "$DOMAIN" ]; then printf '%s' "$DOMAIN"; else printf '%s' "<this Mac's name in the Tailscale app>"; fi; }
+ts_for_remote() { # what — 0 when Tailscale is installed; otherwise says why the step stays as it is
+  tailscale_cli >/dev/null && return 0
+  warn "$1 stays as it is: Tailscale is not installed, and remote control is offered over Tailscale only"
+  left "install Tailscale (tailscale.com/download/mac), sign in, then run setup again for $1"
+  return 1
+}
+set_remote_login() { # on|off — systemsetup, checked afterwards (it can refuse without failing)
+  local want="$1" f=""; [ "$want" = on ] || f="-f"   # -f: no "are you sure" when turning it off (man systemsetup; check on a Mac)
+  if [ -n "$DRY_RUN" ]; then printf '  %s[dry-run]%s would turn Remote Login %s (systemsetup -setremotelogin)\n' "$YLW" "$Z" "$want"; return 0; fi
+  # shellcheck disable=SC2086  # $f is empty or one word
+  as_root systemsetup $f -setremotelogin "$want" < /dev/null >/dev/null 2>&1 || true
+  if { [ "$want" = on ] && remote_login_on; } || { [ "$want" = off ] && ! remote_login_on; }; then
+    CHANGES=$((CHANGES + 1)); ok "Remote Login is $want"; return 0
+  fi
+  warn "macOS did not turn Remote Login $want (systemsetup needs Full Disk Access for Terminal: Apple, support.apple.com/101653)"
+  left "turn Remote Login $want yourself: System Settings → General → Sharing → Remote Login"
+  open_system_settings "General → Sharing → Remote Login"
+}
+ensure_authorized_key() { # --authorized-key: a PUBLIC key into YOUR ~/.ssh/authorized_keys (as you, not root)
+  local d="$ADMIN_HOME/.ssh" f="$ADMIN_HOME/.ssh/authorized_keys"
+  if [ -f "$f" ] && grep -qxF -- "$AUTHORIZED_KEY" "$f"; then note "the public key is already in ~/.ssh/authorized_keys"; return 0; fi
+  act "add the public key ${AUTHORIZED_KEY##* } to ~/.ssh/authorized_keys" \
+    sh -c 'umask 077; mkdir -p "$1" && chmod 700 "$1" && printf "%s\n" "$3" >> "$2" && chmod 600 "$2"' _ "$d" "$f" "$AUTHORIZED_KEY"
+}
+ssh_keys_only_file() { # the keys-only drop-in, checked by sshd
   # >>> WHY "010-": sshd takes the FIRST value it reads, and macOS includes sshd_config.d/* in name order
   # before its own settings; 100-macos.conf must not come first (check on a Mac).
   local f="$ROOT/etc/ssh/sshd_config.d/010-phd-engineer.conf"
-  if ! out_has ': on' as_root systemsetup -getremotelogin; then
-    note "Remote Login is off. That is the safest choice; turn it on (keys only) if you want to unlock FileVault or fix things remotely"
-    return 0
-  fi
-  if [ -s "$ADMIN_HOME/.ssh/authorized_keys" ]; then
-    install_content "$f" root "$ROOT_GROUP" 644 <<'EOF' || true
+  install_content "$f" root "$ROOT_GROUP" 644 <<'CONF' || true
 # deploy/macmini/setup.sh: keys only. Remove this file to allow passwords again.
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
-EOF
-    as_root sshd -t 2>/dev/null || { as_root rm -f "$f"; die "sshd rejected the keys-only settings; they were removed"; }
-  else
-    warn "Remote Login is on and accepts passwords. Add your public key to ~/.ssh/authorized_keys and run setup again to make it keys-only"
+CONF
+  [ -z "$DRY_RUN" ] || return 0
+  as_root sshd -t 2>/dev/null || { as_root rm -f "$f"; die "sshd rejected the keys-only settings; they were removed"; }
+}
+step_ssh() {
+  [ -n "$REMOTE_LOGIN$AUTHORIZED_KEY" ] || [ -z "$NO_SSH" ] || return 0
+  say "13. Remote login (SSH)"
+  [ -z "$AUTHORIZED_KEY" ] || ensure_authorized_key
+  local on="" keys=""; remote_login_on && on=1
+  [ -s "$ADMIN_HOME/.ssh/authorized_keys" ] && keys=1
+  if [ "$REMOTE_LOGIN" = off ]; then
+    if [ -n "$on" ]; then set_remote_login off; else note "Remote Login is off"; fi
+    return 0
   fi
+  if [ -z "$on" ] && [ "$REMOTE_LOGIN" != on ]; then
+    note "Remote Login is off. That is the safest choice; turn it on (keys only, over Tailscale) with --remote-login on"
+    return 0
+  fi
+  if [ -z "$on" ]; then
+    # Asked to turn it on. >>> RULE: never with passwords: the keys-only file goes in BEFORE sshd answers.
+    if [ -z "$keys" ]; then
+      warn "Remote Login stays off: there is no public key in ~/.ssh/authorized_keys, and it is offered with keys only"
+      left "add the public key of your phone or other Mac (--authorized-key \"ssh-ed25519 AAAA… name\"), then run setup again with --remote-login on"
+      return 0
+    fi
+    [ -z "$NO_SSH" ] || { warn "Remote Login stays off: with --no-ssh-hardening it would accept passwords"; return 0; }
+    ts_for_remote "Remote Login" || return 0
+  fi
+  if [ -z "$NO_SSH" ]; then
+    if [ -n "$keys" ]; then ssh_keys_only_file
+    else warn "Remote Login is on and accepts passwords. Add your public key to ~/.ssh/authorized_keys and run setup again to make it keys only"; fi
+  fi
+  [ -n "$on" ] || set_remote_login on
+  [ "$REMOTE_LOGIN" != on ] || note "from a device signed in to your Tailscale network:  ssh $ADMIN_USER@$(mac_ts_name)"
+}
+step_screen_sharing() {
+  [ -n "$SCREEN_SHARING" ] || return 0
+  say "13b. Screen Sharing"
+  local on=""; screen_sharing_on && on=1
+  if [ "$SCREEN_SHARING" = off ]; then
+    if [ -z "$on" ]; then ok "Screen Sharing is off"; return 0; fi
+    left "turn Screen Sharing off: System Settings → General → Sharing → Screen Sharing"
+    open_system_settings "General → Sharing → Screen Sharing (turn it off)"
+    return 0
+  fi
+  ts_for_remote "Screen Sharing" || return 0
+  if [ -n "$on" ]; then ok "Screen Sharing is on"
+  else
+    note "macOS lets only a person turn Screen Sharing on (Apple: kickstart cannot, since macOS 12.1)"
+    left "turn Screen Sharing on: System Settings → General → Sharing; turn Remote Management off if it is on; ⓘ next to Screen Sharing → turn it on; Allow access for: Only these users (you); leave \"VNC viewers may control screen with password\" off"
+    open_system_settings "General → Sharing → Screen Sharing"
+  fi
+  note "from another Mac on your Tailscale network: Finder → Go → Connect to Server → vnc://$(mac_ts_name), and sign in as $ADMIN_USER"
+  note "from a phone: a VNC app that signs in with a macOS account, pointed at $(mac_ts_name) while Tailscale is on"
+  note "never forward port 5900 or 22 on your router: Tailscale is the way in"
 }
 step_updates() {
   [ -z "$NO_UPDATES" ] || return 0
@@ -979,12 +1109,69 @@ summary() {
   fi
 }
 
+# ── the setup wizard (README "The easy way") ─────────────────────────────────────────────────────────
+# `Setup PhD Engineer.command` runs `setup.sh wizard`: the checks of step 1, your password ONCE in this
+# Terminal window (sudo), the pinned Node of step 2, then wizard/server.mjs, which asks the questions in
+# your browser and runs `setup.sh install --yes --secrets-on-stdin` with the flags you chose.
+# >>> WHY Node and not a server in bash: bash has no listening socket, and the macOS tools that do (nc)
+# cannot read an HTTP request reliably. Python is not on every Mac (it comes with the Command Line Tools
+# only as a stub that installs them). Node is the runtime step 2 installs anyway, pinned and checksummed,
+# so the wizard adds no download and no dependency (zero packages: node: built-ins only).
+# >>> WHY the password is asked here and not in the browser: sudo reads it from this terminal; a page
+# never sees it. The keep-alive below holds sudo's timestamp while the wizard runs, and the install it
+# starts shares this terminal, so macOS does not ask again (if it does, it asks HERE).
+cmd_wizard() {
+  [ -z "$DRY_RUN" ] || die "the wizard has its own Preview button (a dry run); start it without --dry-run"
+  start_logging; preflight; sudo_begin
+  say "2. Node for the setup wizard (pinned in deploy/macmini/versions.env)"
+  ensure_dir "$PHD_HOME" root "$ROOT_GROUP" 755
+  ensure_dir "$PHD_HOME/runtime" root "$ROOT_GROUP" 755
+  install_runtime node "$(ver NODE_VERSION)" "$(ver NODE_URL)" "$(ver NODE_SHA256)" bin/node 1
+  # The install the wizard starts takes the lock itself.
+  rmdir "$LOCK" 2>/dev/null || true; LOCK=""
+  local node="$PHD_HOME/runtime/node/bin/node"
+  # The harness installs a stand-in Node from its fixtures; it runs the real server with its own Node.
+  if [ "${PHD_MACMINI_TEST:-}" = 1 ] && [ -n "${PHD_WIZARD_NODE:-}" ]; then node="$PHD_WIZARD_NODE"; fi
+  say "The setup wizard"
+  note "it opens in your browser, on this Mac only (127.0.0.1, with a one-time key in the address)."
+  note "Keep this window open: the install shows here too, and macOS asks for your password here if it needs it again."
+  note "It closes when the setup has finished, or after 30 minutes with nothing to do. Ctrl-C stops it."
+  # >>> RULE: nothing the server prints holds the one-time key; it goes into a private file that
+  # `open` hands to the browser (wizard/server.mjs openInBrowser).
+  local out=/dev/stdout; tty_ok && out=/dev/tty
+  "$node" "$HERE/wizard/server.mjs" --setup "$HERE/setup.sh" --open > "$out" 2>&1 < /dev/null || die "the setup wizard stopped with an error (see above)"
+  ok "the setup wizard has closed"
+}
+
+# What the wizard shows before you choose. Never stops, never changes anything, never prints a secret.
+# One fact per line, TAB-separated: disk <mount> <label> <problem> | tailscale <name> | ssh-keys yes|no |
+# remote-login on|off|unknown | screen-sharing on|off | previous <KEY> <value> (from install.env).
+cmd_facts() {
+  local d k v t
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    printf 'disk\t%s\t%s\t%s\n' "$d" "$(disk_label "$d")" "$(disk_format_problem "$d" "The data")"
+  done <<DISKLIST
+$(list_disks)
+DISKLIST
+  t="$( (tailscale_domain) 2>/dev/null || true)"; printf 'tailscale\t%s\n' "$t"
+  if [ -s "$ADMIN_HOME/.ssh/authorized_keys" ]; then printf 'ssh-keys\tyes\n'; else printf 'ssh-keys\tno\n'; fi
+  v="$(as_root systemsetup -getremotelogin 2>/dev/null || true)"
+  case "$v" in *": On"*|*": on"*) v=on;; *": Off"*|*": off"*) v=off;; *) v=unknown;; esac
+  printf 'remote-login\t%s\n' "$v"
+  if screen_sharing_on; then printf 'screen-sharing\ton\n'; else printf 'screen-sharing\toff\n'; fi
+  for k in PROXY DOMAIN OBJECTS S3_BUCKET S3_REGION S3_ENDPOINT DB_DISK FILES_DISK BACKUPS_DISK GOOGLE_CLIENT_ID \
+           GITHUB_CLIENT_ID ALLOWED_EMAILS ACME_EMAIL PORT SECRETS; do
+    v="$(read_kv "$INSTALL_ENV" "$k")"; [ -z "$v" ] || printf 'previous\t%s\t%s\n' "$k" "$v"
+  done
+}
+
 # ── commands ─────────────────────────────────────────────────────────────────────────────────────────
 cmd_install() {
   validate_settings
   start_logging; preflight; sudo_begin; step_disks
   step_runtimes; step_users; step_folders; step_database; step_build; step_config; step_public
-  step_switch; step_launchd; step_power; step_firewall; step_ssh; step_updates; step_filevault; step_timemachine
+  step_switch; step_launchd; step_power; step_firewall; step_ssh; step_screen_sharing; step_updates; step_filevault; step_timemachine
   step_selfcheck; summary
 }
 cmd_update() {
@@ -1068,4 +1255,6 @@ case "$CMD" in
   rollback) cmd_rollback ;;
   status) exec sudo /opt/phd/bin/phdctl status ;;
   uninstall) cmd_uninstall ;;
+  wizard) cmd_wizard ;;
+  facts) cmd_facts ;;
 esac

@@ -16,7 +16,9 @@ end to end; anything only written is listed under **Not verified**.
   Mac and kept in the System keychain, launchd jobs, nightly local backups, update with automatic
   roll-back. Reached over your Tailscale network by default; Cloudflare Tunnel or Caddy for a
   public name. The database, the files and the nightly copies may each live on an external
-  SSD; the app waits for an unplugged disk instead of starting empty. The Machine screen shows the Mac's load, memory, disk, busy programs and open ports
+  SSD; the app waits for an unplugged disk instead of starting empty. Or double-click
+  `Setup PhD Engineer.command` for the same choices in a browser wizard; optional remote control of
+  the Mac (SSH with keys only, Screen Sharing) over Tailscale only. The Machine screen shows the Mac's load, memory, disk, busy programs and open ports
   to a signed-in admin.
 - Behind a proxy on the same machine, the sign-in limits count each visitor by the address that
   proxy sets (`PHD_CLIENT_IP_HEADER`, believed only from the machine itself).
@@ -140,7 +142,8 @@ end to end; anything only written is listed under **Not verified**.
 - Search against real Firestore: how long the first search after a start takes, and its ordered
   reads. The tests use the in-memory store, which is held to the same behaviour.
 - The Mac mini kit on a Mac. `deploy/macmini/test/run.sh` runs it end to end on Linux against
-  stand-ins for the macOS commands (134 checks); launchd, the keychain, `tailscale serve`, Caddy,
+  stand-ins for the macOS commands (192 checks, the setup wizard driven with curl included; the
+  wizard's page has never been rendered in a browser); launchd, the keychain, `tailscale serve`, Caddy,
   cloudflared and the power and firewall settings have not been run on macOS
   (`deploy/macmini/README.md`, "Checked on a Mac").
 - The command palette in a browser: how it looks, where focus goes, that Tab stays inside it,

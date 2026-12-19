@@ -15,7 +15,10 @@ import { spawnSync } from "node:child_process";
   - the client-address header the kit trusts for each proxy is one the app accepts, and Caddy is
     told to overwrite it;
   - the pinned downloads are https with a SHA-256 each, and Node is the line the kit is built for;
-  - the launchd templates hold no secret and no "--" inside a comment (launchd refuses the file).
+  - the launchd templates hold no secret and no "--" inside a comment (launchd refuses the file);
+  - the setup wizard (wizard/): its answers become flags with no secret in them, the line setup.sh
+    prints to ask for a secret is the one the server listens for, the page's fields are the ones
+    flags.mjs reads, and the .command file Finder runs is executable and valid bash.
 */
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -108,7 +111,7 @@ test("launchd templates: no secret, no '--' inside a comment, the app job starts
 });
 
 test("the kit's scripts are valid bash", () => {
-  const scripts = ["setup.sh", "update.sh", ...fs.readdirSync(path.join(KIT, "bin")).map((f) => `bin/${f}`), ...fs.readdirSync(path.join(KIT, "lib")).map((f) => `lib/${f}`)];
+  const scripts = ["setup.sh", "update.sh", "Setup PhD Engineer.command", ...fs.readdirSync(path.join(KIT, "bin")).map((f) => `bin/${f}`), ...fs.readdirSync(path.join(KIT, "lib")).map((f) => `lib/${f}`)];
   for (const s of scripts) {
     const r = spawnSync("bash", ["-n", path.join(KIT, s)], { encoding: "utf8" });
     assert.equal(r.status, 0, `${s}: ${r.stderr}`);
@@ -119,4 +122,76 @@ test("the Linux harness (needs root): PHD_TEST_MACMINI=1 npm test", { skip: proc
   const r = spawnSync("bash", [path.join(KIT, "test/run.sh")], { encoding: "utf8", timeout: 15 * 60_000 });
   assert.equal(r.status, 0, r.stdout.split("\n").filter((l) => l.includes("FAIL")).join("\n") || r.stderr);
   assert.match(r.stdout, /macmini harness: \d+ passed, 0 failed/);
+});
+
+// ── the setup wizard ──────────────────────────────────────────────────────────────────────────────────
+type Plan = { args: string[]; secrets: Record<string, string>; errors: { field: string; message: string }[] };
+type Flags = { buildPlan: (form: Record<string, unknown>, facts: { disks: string[]; previous?: Record<string, string> }) => Plan; commandLine: (a: string[]) => string; TYPED_SECRETS: string[] };
+// A path in a variable: the module is plain JavaScript run by the Mac's pinned Node, not part of the app.
+const flagsPath = path.join(KIT, "wizard/flags.mjs");
+const flags = () => import(flagsPath) as Promise<Flags>;
+
+test("wizard: every typed secret goes to `secrets`, never into the command", async () => {
+  const { buildPlan, commandLine, TYPED_SECRETS } = await flags();
+  const form = {
+    google_on: "on", google_client_id: "id-1.apps.googleusercontent.com", google_client_secret: "g-SECRET-1",
+    github_on: "on", github_client_id: "Iv1.abc", github_client_secret: "gh-SECRET-2",
+    objects: "s3", s3_bucket: "b", s3_region: "eu-west-1", s3_access_key_id: "AKIA-SECRET-3", s3_secret_access_key: "s3-SECRET-4",
+    proxy: "tunnel", domain: "phd.example.com", tunnel_token: "tunnel-SECRET-5",
+  };
+  const p = buildPlan(form, { disks: [] });
+  assert.deepEqual(p.errors, []);
+  assert.deepEqual(Object.keys(p.secrets).sort(), [...TYPED_SECRETS].sort());
+  const cmd = commandLine(p.args);
+  for (const v of Object.values(p.secrets)) assert.ok(!p.args.includes(v) && !cmd.includes(v), "a secret reached the command line");
+  assert.ok(p.args.includes("--tunnel-token-stdin"));
+  const known = shellList(read("lib/secrets.sh"), "SECRET_NAMES_KNOWN");
+  for (const n of TYPED_SECRETS) assert.ok(known.includes(n), `${n} is not a name the store knows`);
+});
+
+test("wizard: PostgreSQL, an unlisted disk, a moved disk and a key with options are refused", async () => {
+  const { buildPlan } = await flags();
+  const fields = (form: Record<string, unknown>, previous: Record<string, string> = {}) =>
+    buildPlan(form, { disks: ["/Volumes/T7"], previous }).errors.map((e) => e.field);
+  assert.deepEqual(fields({ db: "postgres" }), ["db"]);
+  assert.deepEqual(fields({ files_disk: "/Volumes/ELSEWHERE" }), ["files_disk"]);
+  assert.deepEqual(fields({ db_disk: "/Volumes/T7" }, { DB_DISK: "mac" }), ["db_disk"]);
+  assert.deepEqual(fields({ secrets: "file" }, { SECRETS: "keychain" }), ["secrets"]);
+  assert.deepEqual(fields({ remote_login: "on", authorized_key: 'command="sh" ssh-ed25519 AAAA x' }), ["authorized_key"]);
+  assert.deepEqual(fields({ google_client_secret: "has space", google_on: "on", google_client_id: "x" }), ["google_client_secret"]);
+  const ok = buildPlan({ remote_login: "on", authorized_key: "ssh-ed25519 AAAAC3Nza phone", screen_sharing: "on" }, { disks: [] });
+  assert.deepEqual(ok.errors, []);
+  for (const f of ["--remote-login", "--authorized-key", "--screen-sharing"]) assert.ok(ok.args.includes(f), f);
+  assert.ok(!buildPlan({}, { disks: [] }).args.includes("--remote-login"), "remote control is left alone unless chosen");
+});
+
+test("wizard: setup.sh's request for a secret is the line the server answers", () => {
+  const setup = read("setup.sh");
+  const fmt = /printf '(secret wanted: %s \(from the setup wizard\))\\n' "\$name"/.exec(setup);
+  assert.ok(fmt, "setup.sh no longer prints the secret request line");
+  const server = read("wizard/server.mjs");
+  const re = /const SECRET_REQUEST = (\/.+\/);/.exec(server);
+  assert.ok(re, "server.mjs has no SECRET_REQUEST");
+  const regex = new Function(`return ${re[1]}`)() as RegExp;
+  const m = regex.exec(fmt[1].replace("%s", "GOOGLE_OAUTH_CLIENT_SECRET"));
+  assert.equal(m?.[1], "GOOGLE_OAUTH_CLIENT_SECRET");
+});
+
+test("wizard: the page's fields are exactly the ones flags.mjs reads", () => {
+  const page = read("wizard/page.html");
+  const onPage = new Set([...page.matchAll(/<(?:input|textarea)\b[^>]*\bname="([a-z0-9_]+)"/g)].map((m) => m[1]));
+  const src = read("wizard/flags.mjs");
+  const read_ = new Set([...src.matchAll(/\bf\(`?"?([a-z0-9_]+)"?`?\)/g)].map((m) => m[1]));
+  for (const p of ["google", "github"]) for (const k of ["on", "client_id", "client_secret"]) read_.add(`${p}_${k}`);
+  for (const k of ["db_disk", "files_disk", "backups_disk"]) read_.add(k);           // read in a loop
+  for (const k of ["s3_access_key_id", "s3_secret_access_key", "tunnel_token"]) read_.add(k); // read by secret()
+  read_.delete("field"); // f(field): the loop and secret() above
+  for (const k of onPage) assert.ok(read_.has(k), `the page has a field ${k} that flags.mjs never reads`);
+  for (const k of read_) if (!["db_disk", "files_disk", "backups_disk"].includes(k)) assert.ok(onPage.has(k), `flags.mjs reads ${k}, which the page does not have`);
+});
+
+test("wizard: the .command file is executable in git, and runs setup.sh wizard", () => {
+  const r = spawnSync("git", ["ls-files", "-s", "--", "deploy/macmini/Setup PhD Engineer.command"], { cwd: ROOT, encoding: "utf8" });
+  if (r.stdout.trim()) assert.match(r.stdout, /^100755 /, "git must keep the .command file executable, or Finder will not run it");
+  assert.match(read("Setup PhD Engineer.command"), /\/bin\/bash \.\/setup\.sh wizard/);
 });
