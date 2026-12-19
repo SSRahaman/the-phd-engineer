@@ -49,6 +49,7 @@ const { listAudit } = await import("../src/lib/auth/audit");
 const { mintToken, findTokenByTid } = await import("../src/lib/auth/tokens");
 const { evictAllCredentials } = await import("../src/lib/auth/credentialCache");
 const { authenticateRequest } = await import("../src/lib/auth/authenticate");
+const { describeSignIn } = await import("../src/lib/auth/signInCheck");
 const { withEndedNotice, readEndedNotice, withoutEndedNotice, endedNoticeText } = await import("../src/lib/auth/endedNotice");
 const login = await import("../src/app/api/auth/login/route");
 const setup = await import("../src/app/api/auth/setup/route");
@@ -172,6 +173,22 @@ test("the sign-in notice: added to the landing address, read once, taken off, ne
   for (const q of ["", "?signed_out=0", "?signed_out=-1", "?signed_out=abc", "?signed_out=99999"]) assert.equal(readEndedNotice(q), null, q);
   assert.equal(withoutEndedNotice("https://phd.example.com/projects?tab=board&signed_out=2#c-1"), "/projects?tab=board#c-1");
   assert.match(endedNoticeText(1), /signed out of 1 other browser,/);
+});
+
+test("Settings → Cloud names the ways in that are on, those switched off and those not set up", async () => {
+  const configured = (m: string) => m !== "github";
+  const one = describeSignIn({ ...DEFAULT_SIGN_IN, methods: { password: true, google: false, github: true }, multipleSessions: false, sessionDays: 7 }, configured);
+  assert.equal(one.state, "ok");
+  assert.equal(one.detail, "On: Email and password. Switched off in Access → Sign-in: Google. Not set up: GitHub (optional; Access → Sign-in says how). One browser per person at a time; a sign-in lasts 7 days.");
+  const lost = describeSignIn({ ...DEFAULT_SIGN_IN, methods: { password: false, google: false, github: true } }, configured);
+  assert.equal(lost.state, "warn", "no switched-on way in is set up: email and password is on, and the owner is told");
+  assert.match(lost.detail, /On: Email and password\./);
+  assert.ok(lost.fix);
+  // The real self-check carries the line.
+  const { cloudStatus } = await import("../src/lib/cloudStatus");
+  const status = await cloudStatus({ req: new Request(`${SITE}/api/cloud/status`) });
+  const line = status.checks.find((c) => c.id === "providers")!;
+  assert.match(line.detail, /^On: Email and password, Google\. Not set up: GitHub/);
 });
 
 /* ── a switched-off way in is refused where people come in ───────────────────────────────── */
