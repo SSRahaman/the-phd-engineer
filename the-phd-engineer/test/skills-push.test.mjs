@@ -13,7 +13,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { ingestSkip } from "../lib/skillPaths.mjs";
@@ -224,11 +224,14 @@ test("refused BEFORE anything is sent: no SKILL.md, a name the library will not 
   writeTree(odd, { "SKILL.md": SKILL_MD, "notes\\draft.md": "x\n" });
   const twins = path.join(box.root, "twins");
   writeTree(twins, { "SKILL.md": SKILL_MD, "Guide.md": "a\n", "guide.md": "b\n" });
+  // >>> A Mac's disk keeps ONE of the two (it ignores letter case), so there a folder can never hold
+  // twins and the case below cannot be made. The refusal is for a folder from a disk that keeps both.
+  const diskKeepsTwins = readdirSync(twins).length === 3;
 
   const cases = [
     [[none], /no SKILL\.md at the top/],
     [[odd], /does not take these file names[\s\S]*notes\\draft\.md/],
-    [[twins], /differ only in capital letters[\s\S]*Guide\.md[\s\S]*guide\.md/],
+    ...(diskKeepsTwins ? [[[twins], /differ only in capital letters[\s\S]*Guide\.md[\s\S]*guide\.md/]] : []),
     [[folder, "--name", "Field_Notes"], /--name is not a skill name/],
     [[path.join(box.root, "nowhere")], /does not exist/],
     [[path.join(folder, "SKILL.md")], /a file, not a folder/],

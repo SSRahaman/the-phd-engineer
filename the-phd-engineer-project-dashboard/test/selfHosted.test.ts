@@ -40,7 +40,9 @@ const { SETTINGS } = await import("../src/lib/store/collections");
 const { cloudStatus } = await import("../src/lib/cloudStatus");
 const { diskIsDurable, redeployHint } = await import("../src/lib/runtime");
 
-const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `phd-self-${name}-`));
+// Every folder a test makes is removed when the file is done (it used to leave about ten per run in the temp folder).
+const made: string[] = [];
+const tmp = (name: string) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), `phd-self-${name}-`)); made.push(d); return d; };
 
 /** Run `fn` with exactly these settings (every other one named above is unset), on fresh stores. */
 async function withEnv<T>(vars: Record<string, string>, fn: () => T | Promise<T>): Promise<T> {
@@ -61,6 +63,7 @@ const refused = (vars: Record<string, string>, why: RegExp, message: string) =>
 test.after(() => {
   resetStores();
   for (const [n, v] of saved) { if (v === undefined) delete process.env[n]; else process.env[n] = v; }
+  for (const d of made) fs.rmSync(d, { recursive: true, force: true });
 });
 
 // ── 1. the setting ───────────────────────────────────────────────────────────

@@ -22,6 +22,10 @@ process.env.PHD_DATA_DIR = dir;
 process.env.PHD_SECRET = "test-secret-for-secdata-hk";
 process.env.PHD_AUTH = "required";
 delete process.env.PHD_GCS_BUCKET;
+// The Files listing starts the daily housekeeping in the background; this file runs it itself. A run
+// still going after the last test made the data folder again once it was removed (an empty folder
+// left in the temp folder on every run).
+(globalThis as unknown as { __phdHousekeptDay?: string }).__phdHousekeptDay = new Date().toISOString().slice(0, 10);
 
 const { getStore, getDocStore, getObjectStore, resetStores } = await import("../src/lib/store");
 const { CLAUDE_SESSIONS, claudeParts } = await import("../src/lib/store/collections");

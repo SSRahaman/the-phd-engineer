@@ -172,3 +172,17 @@ test("OAuth consent: at most 20 approvals per person per hour; declines and inva
   const approvals = tally((await Promise.all(Array.from({ length: 20 }, () => ask(sam, true)))).map((r) => r.status));
   assert.deepEqual(approvals, { 200: 20 }, "declines and invalid requests left the allowance whole");
 });
+
+test("audit lines written in the same millisecond are listed newest first, in the order they happened", async () => {
+  const { audit } = await import("../src/lib/auth/audit");
+  const realNow = Date.now;
+  Date.now = () => 1_800_000_000_000;   // one instant for all five: their `at` is equal, only the id can order them
+  try {
+    for (let i = 1; i <= 5; i++) audit("test.same-ms", { detail: `line ${i}` });
+  } finally {
+    Date.now = realNow;
+  }
+  await settle();
+  const lines = (await listAudit(500)).filter((e) => e.event === "test.same-ms").map((e) => e.detail);
+  assert.deepEqual(lines, ["line 5", "line 4", "line 3", "line 2", "line 1"]);
+});

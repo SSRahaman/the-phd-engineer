@@ -33,7 +33,9 @@ const { SETTINGS } = await import("../src/lib/store/collections");
 const { cloudStatus, pgDurableCheck } = await import("../src/lib/cloudStatus");
 const { freshSchema } = await import("./pgHarness");
 
-const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `phd-selfpg-${name}-`));
+// Every folder a test makes is removed when the file is done.
+const made: string[] = [];
+const tmp = (name: string) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), `phd-selfpg-${name}-`)); made.push(d); return d; };
 
 async function withEnv<T>(vars: Record<string, string>, fn: () => T | Promise<T>): Promise<T> {
   for (const n of NAMES) delete process.env[n];
@@ -60,6 +62,7 @@ async function dropSchema(schema: string) {
 test.after(() => {
   resetStores();
   for (const [n, v] of saved) { if (v === undefined) delete process.env[n]; else process.env[n] = v; }
+  for (const d of made) fs.rmSync(d, { recursive: true, force: true });
 });
 
 // ── the setting ──────────────────────────────────────────────────────────────

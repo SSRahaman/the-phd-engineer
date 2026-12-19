@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startFakeS3 } from "./fakeS3";
@@ -18,7 +18,8 @@ const BUCKET = `phd-status-${randomBytes(5).toString("hex")}`;
 const fake = await startFakeS3({ buckets: [BUCKET], ...key });
 
 process.env.PHD_DB_BACKEND = "memory";
-process.env.PHD_DATA_DIR = mkdtempSync(path.join(os.tmpdir(), "phd-status-s3-"));
+const dataDir = mkdtempSync(path.join(os.tmpdir(), "phd-status-s3-"));
+process.env.PHD_DATA_DIR = dataDir;
 process.env.PHD_SECRET = "test-secret-for-status";
 process.env.PHD_MODE = "local";
 process.env.PHD_S3_BUCKET = BUCKET;
@@ -85,4 +86,4 @@ test("signing on S3: asked even where a Cloud Storage emulator is set, and its f
   assert.doesNotMatch(cannot!.fix ?? "", /deploy\.sh|IAM Credentials/);
 });
 
-test.after(() => fake.close());
+test.after(async () => { await fake.close(); rmSync(dataDir, { recursive: true, force: true }); });

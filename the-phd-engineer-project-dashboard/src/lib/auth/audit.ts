@@ -8,6 +8,8 @@ import { publicId, sha256hex } from "./crypto";
  */
 
 const AUDIT_DAYS = 180;
+let lastMs = 0;
+let seq = 0;
 
 export interface AuditEntry {
   id: string;
@@ -30,7 +32,12 @@ export interface AuditEntry {
 export function audit(event: string, e: { actor?: string | null; userId?: string | null; detail?: string | null; ip?: string | null } = {}): void {
   const now = Date.now();
   // The id starts with the time, zero-padded, so document-id order is chronological.
-  const id = `${now.toString(36).padStart(10, "0")}-${publicId("", 6)}`;
+  // >>> WHY the counter after it: two events in the same millisecond share `at`, and the list breaks
+  // that tie on the id. A random tail put them in a random order (a fast machine writes several a
+  // millisecond); the counter keeps the order they happened in, on this instance.
+  seq = now === lastMs ? seq + 1 : 0;
+  lastMs = now;
+  const id = `${now.toString(36).padStart(10, "0")}-${seq.toString(36).padStart(3, "0")}-${publicId("", 6)}`;
   void (async () => {
     try {
       await (await getDocStore()).set(AUDIT, id, {

@@ -464,5 +464,6 @@ test("LIVE: a running program called claude is found, with the folder it works i
     assert.ok(found!.elapsedSec !== null && found!.elapsedSec < 60);
   } finally {
     stop(child);
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
