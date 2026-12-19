@@ -1,9 +1,9 @@
-import { BodyError, fail, readJson } from "@/lib/api";
+import { BodyError, fail, json, readJson } from "@/lib/api";
 import { authRequired } from "@/lib/runtime";
 import { audit, firstInWindow, reserveAttempts, tooMany } from "@/lib/auth/audit";
 import { clientIp, fromOurPages, jsonWithCookies, knownBrowser, knownBrowserCookie, throttleAddress } from "@/lib/auth/http";
-import { providerConfigured } from "@/lib/auth/providers";
 import { signedInFrom, startSession } from "@/lib/auth/sessions";
+import { activeMethods, getSignInSettings } from "@/lib/auth/signInSettings";
 import { SIGN_IN_MESSAGE, signInWithPassword } from "@/lib/auth/signIn";
 import { findUserByEmail, normalizeEmail, publicUser, userIdFor } from "@/lib/auth/users";
 
@@ -35,13 +35,18 @@ import { findUserByEmail, normalizeEmail, publicUser, userIdFor } from "@/lib/au
  * >>> Per-address keys count an IPv6 caller by its /64 (`throttleAddress`).
  * >>> The attempt is RESERVED before the password is checked (`reserveAttempts`), so a parallel
  * burst cannot slip more guesses past the limits than they allow; a sign-in that succeeds gives it back.
+ * >>> Password sign-in switched off by the owner (Access → Sign-in) is refused first, with 403
+ * `method_off`, before any attempt is counted or any account looked up: no password is checked, so
+ * there is nothing to guess, and the answer is the same for every email.
+ * >>> When the workspace limits how many browsers one person may be signed in on, this sign-in may
+ * end their least recently used ones; the answer says how many (`ended`) and the page tells them.
  */
 const WINDOW = 15 * 60;
 const ACCOUNT_LIMIT = 30;
 
 /** The refusal when the account-wide ceiling is what stopped this attempt: what still works, then how long to wait. */
-function pausedMessage(minutes: number): string {
-  const providers = [providerConfigured("google") && "Google", providerConfigured("github") && "GitHub"].filter(Boolean).join(" or ");
+function pausedMessage(minutes: number, on: { google: boolean; github: boolean }): string {
+  const providers = [on.google && "Google", on.github && "GitHub"].filter(Boolean).join(" or ");
   return "Password sign-in to this account is paused because of too many wrong passwords from other places. "
     + "You can still sign in from a browser you have used for this account before, "
     + `from a network where you signed in on another device that is still signed in${providers ? `, or with ${providers}` : ""}`
@@ -52,6 +57,9 @@ function pausedMessage(minutes: number): string {
 export async function POST(req: Request) {
   if (!authRequired()) return fail("sign-in is not turned on for this dashboard", 409);
   if (!fromOurPages(req)) return fail("cross-site request refused", 403);
+  // Read for every request, whatever the email, so it adds the same work to each (see the RULE below).
+  const { on } = activeMethods(await getSignInSettings());
+  if (!on.password) return json({ error: SIGN_IN_MESSAGE.method_off, code: "method_off" }, 403);
   let body: { email?: unknown; password?: unknown };
   try {
     body = await readJson<{ email?: unknown; password?: unknown }>(req);
@@ -87,17 +95,18 @@ export async function POST(req: Request) {
     if (await firstInWindow(accountKey, WINDOW).catch(() => false)) {
       audit("login.paused", { userId: user?.id ?? null, detail: `sign-in paused for ${email}: ${ACCOUNT_LIMIT} wrong passwords in 15 min`, ip: clientIp(req) });
     }
-    return tooMany(WINDOW, pausedMessage, "sign_in_paused");
+    return tooMany(WINDOW, (minutes) => pausedMessage(minutes, on), "sign_in_paused");
   }
   try {
     const r = await signInWithPassword(req, body);
     if (!r.ok) {
       if (r.error !== "bad_credentials") await hold.release();
+      if (r.error === "method_off") return json({ error: SIGN_IN_MESSAGE.method_off, code: "method_off" }, 403);
       return fail(SIGN_IN_MESSAGE[r.error], r.error === "disabled" ? 403 : 401);
     }
     await hold.release();
     const s = await startSession(r.user.id, req);
-    return jsonWithCookies({ ok: true, user: publicUser(r.user) }, [s.setCookie, knownBrowserCookie(req, r.user.email)]);
+    return jsonWithCookies({ ok: true, user: publicUser(r.user), ended: s.ended }, [s.setCookie, knownBrowserCookie(req, r.user.email)]);
   } catch (e) {
     await hold.release(); // an outage is not a guess
     throw e;

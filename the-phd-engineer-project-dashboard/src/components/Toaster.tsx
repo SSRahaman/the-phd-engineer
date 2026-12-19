@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CircleCheck, CircleX, Info, TriangleAlert, X } from "lucide-react";
+import { endedNoticeText, readEndedNotice, withoutEndedNotice } from "@/lib/auth/endedNotice";
 
 /*
   Toasts — the house replacement for the browser's native `alert()` (house rule: never a native
@@ -34,6 +35,13 @@ export function Toaster() {
       setTimeout(() => setItems((p) => p.filter((x) => x.id !== t.id)), LIFE_MS[t.type]);
     }
     window.addEventListener("phd-toast", on);
+    // A sign-in that ended older sessions (the workspace's limit) lands with `?signed_out=N`: say so
+    // once, and take it off the address so a reload or a copied link does not say it again.
+    const ended = readEndedNotice(window.location.search);
+    if (ended) {
+      window.history.replaceState(window.history.state, "", withoutEndedNotice(window.location.href));
+      on(new CustomEvent("phd-toast", { detail: { id: ++counter, msg: endedNoticeText(ended), type: "info" } }));
+    }
     return () => window.removeEventListener("phd-toast", on);
   }, []);
 

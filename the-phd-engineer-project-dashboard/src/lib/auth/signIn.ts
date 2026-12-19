@@ -5,6 +5,7 @@ import { MAX_PASSWORD, MIN_PASSWORD, hashPassword, safeEqual, verifyPassword } f
 import { clientIp } from "./http";
 import { deleteInvite, findInviteByCode, findInviteByEmail } from "./invites";
 import type { ProviderIdentity } from "./providers";
+import { methodSwitchedOff } from "./signInSettings";
 import {
   claimWorkspace, cleanName, createUser, emailAllowed, findUserByEmail, findUserByProvider, isClaimed, normalizeEmail, patchUser,
   type User,
@@ -24,11 +25,14 @@ import {
  * session only after getting a User back, so there is no path that signs someone in "by accident".
  * >>> RULE: every refusal that depends on whether an account exists answers the same way
  * (`bad_credentials`) — the login form must not be a tool for finding out who has an account.
+ * >>> RULE: a way in the owner switched off (Access → Sign-in, lib/auth/signInSettings.ts) is
+ * refused here, first, whoever is asking (`method_off`). The routes refuse it earlier too, so no
+ * provider is contacted and no attempt is counted; this is the second lock.
  */
 
 export type SignInError =
   | "bad_credentials" | "disabled" | "not_invited" | "email_unverified" | "already_claimed" | "setup_code"
-  | "weak_password" | "invalid_email" | "invite_invalid" | "exists";
+  | "weak_password" | "invalid_email" | "invite_invalid" | "exists" | "method_off";
 
 export type SignInResult = { ok: true; user: User; created: boolean } | { ok: false; error: SignInError };
 
@@ -66,6 +70,7 @@ async function stampLogin(user: User, req: Request, how: string): Promise<void> 
 /** 1 — claim a fresh workspace with a password. */
 export async function claimWithPassword(req: Request, input: { setupCode?: unknown; name?: unknown; email?: unknown; password?: unknown }): Promise<SignInResult> {
   if (await isClaimed()) return refuse("already_claimed");
+  if (await methodSwitchedOff("password")) return refuse("method_off");
   if (!setupCodeOk(input.setupCode)) return refuse("setup_code");
   const email = normalizeEmail(input.email);
   if (!email) return refuse("invalid_email");
@@ -85,6 +90,7 @@ export async function claimWithPassword(req: Request, input: { setupCode?: unkno
 
 /** 2 — email + password. */
 export async function signInWithPassword(req: Request, input: { email?: unknown; password?: unknown }): Promise<SignInResult> {
+  if (await methodSwitchedOff("password")) return refuse("method_off");
   const email = normalizeEmail(input.email);
   const user = email ? await findUserByEmail(email) : null;
   // Always run the (slow) verification — against a decoy when there is no such account — so the
@@ -101,6 +107,7 @@ export async function signInWithPassword(req: Request, input: { email?: unknown;
 
 /** 3, 4, 5 (and 1 when `claim`) — a Google/GitHub identity arrives. */
 export async function signInWithProvider(req: Request, who: ProviderIdentity, opts: { claim: boolean }): Promise<SignInResult> {
+  if (await methodSwitchedOff(who.provider)) return refuse("method_off");
   const field = who.provider === "google" ? "googleSub" : "githubId";
   const how = who.provider;
 
@@ -153,6 +160,9 @@ export async function signInWithProvider(req: Request, who: ProviderIdentity, op
 
 /** 4 — an invitation link + a chosen password. */
 export async function joinWithInvite(req: Request, input: { code?: unknown; name?: unknown; password?: unknown }): Promise<SignInResult> {
+  // A password made here could not be used to sign in again; an invited address can still come in
+  // through a provider that is on.
+  if (await methodSwitchedOff("password")) return refuse("method_off");
   const invite = typeof input.code === "string" ? await findInviteByCode(input.code) : null;
   if (!invite) return refuse("invite_invalid");
   if (passwordProblem(input.password)) return refuse("weak_password");
@@ -178,6 +188,7 @@ export const SIGN_IN_MESSAGE: Record<SignInError | string, string> = {
   invite_invalid: "That invitation link is not valid any more. Ask for a new one.",
   exists: "An account with that email already exists. Sign in instead.",
   provider_off: "That sign-in method is not set up.",
+  method_off: "That way of signing in is turned off for this workspace. Use another one, or ask the workspace owner.",
   provider_state: "The sign-in took too long or was started in another browser. Try again.",
   provider_exchange: "The provider did not confirm the sign-in. Try again.",
   provider_profile: "The provider did not return a profile. Try again.",
