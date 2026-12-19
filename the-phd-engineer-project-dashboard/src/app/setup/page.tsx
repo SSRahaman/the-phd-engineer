@@ -4,6 +4,7 @@ import { authRequired } from "@/lib/runtime";
 import { MIN_PASSWORD } from "@/lib/auth/crypto";
 import { providerConfigured } from "@/lib/auth/providers";
 import { setupCodeRequired } from "@/lib/auth/signIn";
+import { activeMethods, getSignInSettings } from "@/lib/auth/signInSettings";
 import { isClaimed } from "@/lib/auth/users";
 import { AuthFrame } from "@/components/auth/AuthFrame";
 import { JoinForm } from "@/components/auth/JoinForm";
@@ -32,11 +33,14 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
 
   const invite = one(q.invite);
   if (invite) {
+    // Only the ways in the owner left on (Access → Sign-in). With password sign-in off, the
+    // invited address comes in through a provider that has verified it, and nothing else.
+    const { on } = activeMethods(await getSignInSettings());
     return (
-      <AuthFrame title="Join this workspace">
-        <JoinForm code={invite} minPassword={MIN_PASSWORD} />
+      <AuthFrame title="Join this workspace" meta={on.password ? undefined : "Sign in with the provider account that uses the invited address."}>
+        {on.password && <JoinForm code={invite} minPassword={MIN_PASSWORD} />}
         {/* An invited address can also come in through a provider that has verified it. */}
-        <ProviderLinks next="/" google={google} github={github} />
+        <ProviderLinks next="/" google={on.google} github={on.github} alone={!on.password} />
       </AuthFrame>
     );
   }

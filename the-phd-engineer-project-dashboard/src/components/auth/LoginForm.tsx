@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import { withEndedNotice } from "@/lib/auth/endedNotice";
 import { Field } from "../ui/Field";
 import { explain, request } from "./api";
 
@@ -23,13 +24,14 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
     if (busy) return;
     if (!email.trim() || !password) { setError("Enter your email and your password."); return; }
     setBusy(true); setError("");
-    const r = await request("POST", "/api/auth/login", { email: email.trim(), password });
+    const r = await request<{ ended?: number }>("POST", "/api/auth/login", { email: email.trim(), password });
     if (!r.ok) {
       setBusy(false);
       setError(explain(r, "You were not signed in."));
       return;
     }
-    window.location.assign(next);
+    // When this sign-in ended older ones (the workspace's limit), the next page says so once.
+    window.location.assign(withEndedNotice(next, r.data?.ended ?? 0));
   }
 
   return (

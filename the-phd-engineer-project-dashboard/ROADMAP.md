@@ -32,7 +32,11 @@ end to end; anything only written is listed under **Not verified**.
   this network, so a website open in the same browser cannot reach it (ADR-017).
   `PHD_ALLOWED_HOSTS` adds names you own.
 - The Access portal: tokens, devices, connected apps, browser sessions, people (invite, change
-  role, turn off, remove), password, audit.
+  role, turn off, remove, see and end one person's browsers and devices), password, audit.
+- Sign-in controls for the owner (Access → Sign-in): email and password, Google and GitHub each
+  switched on or off (a provider only once set up; never the last way in the owner uses),
+  several browsers per person at once or one, an optional limit (a new sign-in ends the least
+  recently used), and how many days a sign-in lasts (1 to 90). Settings → Cloud names what is on.
 
 **Claude**
 - `/api/mcp`: the dashboard's own MCP endpoint (34 read + 31 write tools); read-only tokens see
@@ -127,7 +131,11 @@ end to end; anything only written is listed under **Not verified**.
   every command and flag was checked against the installed SDK; the app was run against the
   Firestore emulator and a Cloud Storage emulator.
 - The Cloud Shell and Cloud Run buttons, and the Cloud Shell tutorial.
-- Google and GitHub sign-in (no provider was configured in testing).
+- Google and GitHub sign-in (no provider was configured in testing; the callback was driven with
+  Google's two answers made up in the test).
+- How the Access → Sign-in tab and the People → Sign-ins drawer look, and the "signed out of N
+  other browsers" notice after a sign-in. They were type-checked, linted and built; their rules
+  are tested at the routes (`test/signInControls.test.ts`).
 - The agent's hooks inside a live Claude Code session, and `claude --resume` after `phd pull`.
   The hook input and output follow the documented format and were run by hand.
 - Windows, for the agent.

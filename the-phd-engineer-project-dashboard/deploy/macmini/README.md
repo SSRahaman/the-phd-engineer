@@ -19,7 +19,7 @@ folder of files on the Mac.
 
 | Page | You choose |
 |---|---|
-| Sign-in | Email and password is always on. Add Google and GitHub sign-in with a client ID and secret; the page shows the redirect address to register with each. Optionally, only these emails may sign in |
+| Sign-in | Email and password is on at first. Add Google and GitHub sign-in with a client ID and secret; the page shows the redirect address to register with each. Optionally, only these emails may sign in. Once the dashboard runs, the owner switches each way in on or off in **Access → Sign-in** |
 | Database | SQLite (one file, no server; the default) or PostgreSQL (a database server on this Mac, from Homebrew). One line on each; [which to choose](#postgresql). Chosen once |
 | Where data lives | the database, the files and the nightly copies: this Mac or an external disk. A disk that is not APFS or Mac OS Extended is shown with the reason it cannot be used |
 | File storage | a folder on the Mac (or the disk), or an S3 bucket with its keys |

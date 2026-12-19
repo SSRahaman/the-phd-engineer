@@ -16,7 +16,7 @@ import { clearMissingFirestoreIndexes, missingFirestoreIndexes } from "./store/f
 import { listSessions } from "./claude/sessions";
 import { listSessions as listSignInSessions } from "./auth/sessions";
 import { isClaimed } from "./auth/users";
-import { providerConfigured } from "./auth/providers";
+import { signInCheck } from "./auth/signInCheck";
 import { clientAddress, clientIpHeaderSetting, CLIENT_IP_HEADERS, isLoopback } from "./auth/clientAddress";
 
 /**
@@ -350,8 +350,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     add(claimed
       ? { id: "owner", label: "Owner", state: "ok", detail: "The workspace has an owner." }
       : { id: "owner", label: "Owner", state: "warn", detail: "Nobody has claimed this workspace yet.", fix: `Open ${publicOrigin(opts.req)}/setup and enter the setup code ${process.env.K_SERVICE ? "the deploy script printed" : "you set as PHD_SETUP_CODE"}.` });
-    const providers = (["google", "github"] as const).filter(providerConfigured);
-    add({ id: "providers", label: "Sign-in", state: "ok", detail: providers.length ? `Email and password, plus ${providers.map((p) => (p === "google" ? "Google" : "GitHub")).join(" and ")}.` : "Email and password. (Google and GitHub sign-in are optional; add their client id and secret to turn them on.)" });
+    add(await signInCheck().catch((e: unknown) => ({ id: "providers", label: "Sign-in", state: "warn" as const, detail: `The sign-in settings could not be read: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : String(e)}` })));
   }
 
   return {

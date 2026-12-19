@@ -11,10 +11,13 @@ per request (when sign-in is required), and hands the route handlers a signed an
 | `current.ts` | the same answer for Server Components |
 | `signIn.ts` | every way a person gets in: owner claim (setup code), password, Google/GitHub, an invitation |
 | `users.ts` · `invites.ts` | people, roles, invitations |
-| `sessions.ts` | browser sessions (the cookie holds random bytes; the database only their hash) |
+| `sessions.ts` | browser sessions (the cookie holds random bytes; the database only their hash); the lifetime and the per-person limit the owner set (`trimSessions`) |
+| `signInSettings.ts` | the owner's sign-in choices (Access → Sign-in): which ways in are on, browsers per person, how long a sign-in lasts; the lock-out rule (unit-tested in `test/signInControls.test.ts`) |
+| `signInCheck.ts` | the "Sign-in" line of the self-check (Settings → Cloud) |
+| `endedNotice.ts` | the "you were signed out of N other browsers" notice a sign-in lands with (pure; the page shows it once) |
 | `tokens.ts` | API tokens, device tokens, OAuth access/refresh tokens — stored as hashes, listed with last use |
 | `oauthServer.ts` · `oauthHttp.ts` | the OAuth 2.1 authorization server: client registration, PKCE code flow, device flow |
-| `providers.ts` | "Continue with Google / GitHub" — on only when their client id + secret are set |
+| `providers.ts` | "Continue with Google / GitHub" — set up when their client id + secret are in the environment; on unless the owner switched it off |
 | `audit.ts` | the audit trail and the attempt counters that throttle guessing |
 | `credentialCache.ts` | a 30-second memory of a credential's principal, so a page load is not a dozen lookups |
 | `crypto.ts` · `http.ts` | hashing, signing, cookies, the caller's address |
@@ -85,7 +88,7 @@ per request (when sign-in is required), and hands the route handlers a signed an
   hour per grant. The hour's slot is reserved first; a key or an approval keeps it, and so does
   the 409 at 100 (it reads all the person's tokens of that kind, so asking again must not be free).
 - **RULE: ending sessions reaches every row.** `endAllSessions` (sign out everywhere, a password
-  change, turning a person off) loops until a page comes back short; successful sign-ins are not
+  change, turning a person off, an owner signing a person out of every browser) loops until a page comes back short; successful sign-ins are not
   throttled, so one capped read could be outnumbered. The Sessions list shows live sessions only,
   most recently used first, and says when there are more than it shows.
 - **RULE: a single-use credential is checked again after it is spent.** When the same refresh
@@ -100,6 +103,31 @@ per request (when sign-in is required), and hands the route handlers a signed an
   (`not_invited`); only the setup code (password or Google/GitHub) makes the first owner.
 - **`safeNext` resolves, it does not pattern-match:** control characters and `\` are refused, the
   rest is parsed the way a browser will parse it, and the result must be a path on this site.
+
+- **RULE: the owner chooses the ways in, and cannot lock themself out.** Access → Sign-in switches
+  email and password, Google and GitHub on and off (`settings/signIn`, read through a 15-second
+  cache shared by the proxy and the routes). A provider is a way in only when it is set up (client
+  id and secret in the environment or the deploy's secret store — never in the database) AND
+  switched on; it can be switched on only once set up. `PUT /api/access/sign-in` refuses (409
+  `lockout`) a change that leaves no way in that is set up, or none the owner making it can use —
+  a password they have, or a provider their account is linked to. If a redeploy later removes the
+  last switched-on provider, email and password counts as on again and the self-check warns.
+- **RULE: a switched-off way in is refused where people come in** — the login route (403
+  `method_off`, before any attempt is counted or anything is read), the provider's start, its
+  callback (before the code is traded), and joining by invitation with a password — and again in
+  `signIn.ts`. It ends nobody's sign-in: the owner does that under People → Sign-ins.
+- **RULE: browsers per person.** "Several at once" is on by default, with no limit. One at a time,
+  or a limit of 2 to 50: a new sign-in ends the person's LEAST RECENTLY USED live sessions after
+  the new one is written (`trimSessions` reads every row first), and the sign-in says how many
+  (`ended`; the landing page shows it once). Device tokens, API tokens and OAuth grants are never
+  ended by it.
+- **RULE: a sign-in lasts the owner's number of days (1 to 90, 30 to start) from when it was
+  made.** The cookie's Max-Age and `expiresAt` are that instant; using a session stamps
+  `lastSeenAt` and does not move it (the cookie would not move either). A SHORTER setting ends
+  older sessions at once (`findSession` checks `createdAt`); a longer one does not lengthen them.
+- **RULE: a person sees and ends only their own sign-ins.** `/api/access/sessions?user=<id>` and
+  `/api/access/sessions/{sid}?user=<id>` need the admin permission (403 otherwise, whether the id
+  exists or not); without `user`, a session is looked up by the caller's own id.
 
 ## Known limits
 
@@ -125,6 +153,13 @@ per request (when sign-in is required), and hands the route handlers a signed an
   network where you signed in".
 - **Expired sessions can hide a live one** from `signedInFrom` only past 500 rows from one network
   that the TTL sweep has not removed yet (it removes them within about a day).
+- **Two sign-ins at the same moment can end one session too many** under a browser limit: each
+  sees the other. Over-ending is the safe side; the person signs in again.
+- **A change to the sign-in settings reaches other server instances within 15 seconds**, and a
+  browser they already authenticated within 30 more (the credential cache).
+- **`signedInFrom` (the password pause's "familiar network") does not apply a shortened
+  lifetime**: a session the owner's shorter setting has ended still counts until its stored expiry.
+  It changes only which bucket a failed guess is counted in.
 - **Each 100 is passed by at most one burst.** 100 working API keys or device tokens is checked
   before the new one is made, so parallel requests at 99 can each pass it, at most 20 an hour.
 

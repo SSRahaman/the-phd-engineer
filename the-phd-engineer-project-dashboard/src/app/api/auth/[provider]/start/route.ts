@@ -5,6 +5,7 @@ import { pkceChallenge, randomHex } from "@/lib/auth/crypto";
 import { clientIp, cookieHeader, fromOurPages, redirectWithCookies, safeNext, sealEnvelope, throttleAddress } from "@/lib/auth/http";
 import { authorizeUrl, isProvider, type Provider } from "@/lib/auth/providers";
 import { SIGN_IN_MESSAGE, setupCodeOk } from "@/lib/auth/signIn";
+import { methodSwitchedOff } from "@/lib/auth/signInSettings";
 import { isClaimed } from "@/lib/auth/users";
 
 /**
@@ -18,6 +19,8 @@ import { isClaimed } from "@/lib/auth/users";
  * >>> The `state` and the PKCE verifier ride in a short-lived, signed, HttpOnly cookie scoped to
  * /api/auth. The callback only accepts a response whose `state` matches the cookie of the SAME
  * browser — that is what stops someone being signed in to an attacker's account by a forged link.
+ * >>> A provider the owner switched off (Access → Sign-in) is refused here, before the person is
+ * sent anywhere (`method_off`), and again at the callback for a sign-in that was already under way.
  */
 const OAUTH_COOKIE = "phd_oauth";
 const TEN_MIN = 600;
@@ -35,6 +38,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   const { provider } = await ctx.params;
   const origin = publicOrigin(req);
   if (!authRequired() || !isProvider(provider)) return Response.redirect(`${origin}/login?error=provider_off`, 302);
+  if (await methodSwitchedOff(provider)) return Response.redirect(`${origin}/login?error=method_off`, 302);
   const started = begin(req, provider, safeNext(new URL(req.url).searchParams.get("next")), false);
   if (!started) return Response.redirect(`${origin}/login?error=provider_off`, 302);
   return redirectWithCookies(started.url, [started.cookie]);
@@ -44,6 +48,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ provider: stri
   const { provider } = await ctx.params;
   if (!authRequired() || !isProvider(provider)) return fail(SIGN_IN_MESSAGE.provider_off, 404);
   if (!fromOurPages(req)) return fail("cross-site request refused", 403);
+  if (await methodSwitchedOff(provider)) return fail(SIGN_IN_MESSAGE.method_off, 403);
   const WINDOW = 15 * 60;
   // Same budget as the password setup form (one key per address), reserved before the code is checked.
   const hold = await reserveAttempts(WINDOW, [[`setup:${throttleAddress(clientIp(req))}`, 10]]);

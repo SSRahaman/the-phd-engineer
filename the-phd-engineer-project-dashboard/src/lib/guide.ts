@@ -71,6 +71,7 @@ Afterwards **Settings → Cloud** shows the same self-check (database, indexes, 
     body: `1. Open the address the deploy printed and enter the **setup code**, your name, email and a password. The first person to do this becomes the **owner**; the code is not needed again.
 2. **Access → People** invites others with a link. Each person signs in with their own account.
 3. Sign-in with **Google** or **GitHub** appears on the sign-in page once their client id and secret are set at deploy time (see \`deploy/README.md\`).
+4. **Access → Sign-in** (owners) chooses which ways in are on — email and password, Google, GitHub — whether a person may be signed in on several browsers at once (and at most how many), and how many days a sign-in lasts (1 to 90; 30 to start). You cannot switch off the last way in that you use yourself. Switching a way off stops new sign-ins with it; browsers already signed in stay until you sign them out.
 
 **Access** is where everything that can reach the workspace is listed, and can be cut off:
 
@@ -80,8 +81,11 @@ Afterwards **Settings → Cloud** shows the same self-check (database, indexes, 
 | **Devices** | Computers signed in with \`phd login\`. Removing one revokes its token |
 | **Connected apps** | MCP clients that signed in through the browser (OAuth) |
 | **Browser sessions** | Where you are signed in; sign any of them out |
-| **People** | Members, roles, invitations; turn someone off (signs them out, stops their tokens) or remove them |
-| **Audit** | Sign-ins, token use, refusals |
+| **People** | Members, roles, invitations; **Sign-ins** shows a person's browsers and devices and signs them out of one or all; turn someone off (signs them out, stops their tokens) or remove them |
+| **Sign-in** | Owners: the ways in, browsers per person, how long a sign-in lasts |
+| **Audit** | Sign-ins, token use, refusals, changes to the sign-in settings |
+
+When a workspace allows one browser at a time (or a set number), signing in on a new browser signs that person out of the one they used least recently, and the page tells them. Computers signed in with \`phd login\` and API tokens are never signed out by this.
 
 A token is a secret: paste it only into the tool that needs it — never into a chat, a card or a commit.`,
   },

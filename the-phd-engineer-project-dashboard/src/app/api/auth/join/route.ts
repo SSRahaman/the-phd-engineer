@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     const r = await joinWithInvite(req, body);
     if (!r.ok) {
       if (r.error !== "invite_invalid") await hold.release();
-      return fail(SIGN_IN_MESSAGE[r.error], r.error === "exists" ? 409 : 400);
+      return fail(SIGN_IN_MESSAGE[r.error], r.error === "exists" ? 409 : r.error === "method_off" ? 403 : 400);
     }
     await hold.release();
     const s = await startSession(r.user.id, req);
