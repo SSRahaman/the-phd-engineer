@@ -1,0 +1,211 @@
+{
+  "about": "Canonical JSON vectors for the code map (§10.2). Each input's canonical text and the lowercase hex SHA-256 of its UTF-8 bytes. The dashboard keeps a byte-identical copy; `refused` inputs have no canonical form.",
+  "v": 1,
+  "vectors": [
+    {
+      "name": "empty object",
+      "input": {},
+      "canonical": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "empty array",
+      "input": [],
+      "canonical": "[]",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "name": "null",
+      "input": null,
+      "canonical": "null",
+      "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "name": "booleans",
+      "input": [
+        true,
+        false
+      ],
+      "canonical": "[true,false]",
+      "sha256": "153c9dbcc7025ecd7e50ce6d83f1995233dfc636bc869098e3a8d84288fd938a"
+    },
+    {
+      "name": "integers, negative one and the largest safe integer",
+      "input": [
+        0,
+        -1,
+        42,
+        9007199254740991,
+        -9007199254740991
+      ],
+      "canonical": "[0,-1,42,9007199254740991,-9007199254740991]",
+      "sha256": "4817afe8a2030d41925db08abb474e5defec15139e046f0086f53357ba4c6eb7"
+    },
+    {
+      "name": "keys sorted, recursively",
+      "input": {
+        "b": 1,
+        "a": {
+          "d": [
+            3,
+            2,
+            1
+          ],
+          "c": null
+        }
+      },
+      "canonical": "{\"a\":{\"c\":null,\"d\":[3,2,1]},\"b\":1}",
+      "sha256": "99292fc65b1416433c73754bd2133c24f100c4da791e825377abb6756eeb69ae"
+    },
+    {
+      "name": "arrays keep their order",
+      "input": [
+        [
+          3,
+          1
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "canonical": "[[3,1],[2],[]]",
+      "sha256": "bbccb1bf7cda6d13593ca0be15e113bf1e436812664809ca49b47c5a2b7567d6"
+    },
+    {
+      "name": "capitals sort before lower case",
+      "input": {
+        "0": 0,
+        "b": 0,
+        "B": 0,
+        "a": 0,
+        "A": 0,
+        "_": 0
+      },
+      "canonical": "{\"0\":0,\"A\":0,\"B\":0,\"_\":0,\"a\":0,\"b\":0}",
+      "sha256": "4d6caff7507bce070ee3aaf4f84ba8c385b717a67210dcf2b1d8f5374002cb1f"
+    },
+    {
+      "name": "keys sort by UTF-16 code unit, not by code point",
+      "input": {
+        "｡": 1,
+        "😀": 2,
+        "z": 3,
+        "é": 4
+      },
+      "canonical": "{\"z\":3,\"é\":4,\"😀\":2,\"｡\":1}",
+      "sha256": "1fc7d34b9a8ea14f5693a3a4a744db3047ae43ca462902cefdf20a947d47fc72"
+    },
+    {
+      "name": "strings as JSON.stringify writes them",
+      "input": [
+        "quote \" backslash \\ slash /",
+        "tab\tnewline\nnull\u0000",
+        "  ",
+        "é and 😀 stay as they are",
+        ""
+      ],
+      "canonical": "[\"quote \\\" backslash \\\\ slash /\",\"tab\\tnewline\\nnull\\u0000\",\"  \",\"é and 😀 stay as they are\",\"\"]",
+      "sha256": "52b6c3be70a8c49edb67be9dea313620751a9574d762444091f19cc36dec8b57"
+    },
+    {
+      "name": "a lone surrogate is escaped",
+      "input": [
+        "\ud800",
+        "a\udfffb"
+      ],
+      "canonical": "[\"\\ud800\",\"a\\udfffb\"]",
+      "sha256": "3b7c8b2360c4395eed8928235e205b365dbe14cfe8a07dffdcf64016abf7b706"
+    },
+    {
+      "name": "a defs chunk",
+      "input": {
+        "kind": "defs",
+        "v": 1,
+        "part": 0,
+        "rows": [
+          [
+            2,
+            "withBody",
+            "function",
+            30,
+            45,
+            "withBody(req, max, fn)",
+            -1,
+            1,
+            12
+          ]
+        ]
+      },
+      "canonical": "{\"kind\":\"defs\",\"part\":0,\"rows\":[[2,\"withBody\",\"function\",30,45,\"withBody(req, max, fn)\",-1,1,12]],\"v\":1}",
+      "sha256": "ba0e077ba9568b228bbbc8c66138e33d91392ac94111042ae2198a3870ae397b"
+    },
+    {
+      "name": "an edges chunk",
+      "input": {
+        "kind": "edges",
+        "v": 1,
+        "part": 0,
+        "rows": [
+          [
+            0,
+            2,
+            3818,
+            [
+              7,
+              8
+            ],
+            "import"
+          ]
+        ]
+      },
+      "canonical": "{\"kind\":\"edges\",\"part\":0,\"rows\":[[0,2,3818,[7,8],\"import\"]],\"v\":1}",
+      "sha256": "3127a2f81492207530ebe90deef4717bad0be391652af9e3e3aca3296595a99d"
+    },
+    {
+      "name": "a names with spaces row",
+      "input": {
+        "kind": "defs",
+        "v": 1,
+        "part": 0,
+        "rows": [
+          [
+            0,
+            "GET /api/projects",
+            "route",
+            6,
+            12,
+            "GET /api/projects",
+            -1,
+            5,
+            0
+          ]
+        ]
+      },
+      "canonical": "{\"kind\":\"defs\",\"part\":0,\"rows\":[[0,\"GET /api/projects\",\"route\",6,12,\"GET /api/projects\",-1,5,0]],\"v\":1}",
+      "sha256": "285f33247d9adce42b1f2edd746805ce8a751102a5486cfc17c88b92ea9471e9"
+    }
+  ],
+  "refused": [
+    {
+      "name": "a float",
+      "json": "1.5"
+    },
+    {
+      "name": "a float inside an object",
+      "json": "{\"w\":0.25}"
+    },
+    {
+      "name": "an exponent that is not an integer",
+      "json": "1e-7"
+    },
+    {
+      "name": "an integer beyond 2^53",
+      "json": "9007199254740993"
+    },
+    {
+      "name": "infinity",
+      "json": "1e400"
+    }
+  ]
+}

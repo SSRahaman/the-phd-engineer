@@ -1,0 +1,859 @@
+{
+ "about": "A hand-written five-file snapshot (§19.3 item 5): the records, references and docs are written by hand; edge weights, ranks and object keys were computed by the engine and are checked by test/codemap-engine.test.mjs. The dashboard keeps a byte-identical copy.",
+ "v": 1,
+ "project": "fixture",
+ "manifest": "1b0a06b5f61fbe39fcb9a5fdc8d44e5e4f86b22138de540d134525df45beb29e",
+ "objects": {
+  "1b0a06b5f61fbe39fcb9a5fdc8d44e5e4f86b22138de540d134525df45beb29e": {
+   "kind": "manifest",
+   "v": 1,
+   "scope": "repo",
+   "commit": "3f2a9c1d5e7b8a6c4d0e1f2a3b4c5d6e7f8091a2",
+   "branch": "main",
+   "dirty": 1,
+   "dirtyPaths": [
+    "src/components/PeopleTab.tsx"
+   ],
+   "builtAt": "2026-12-14T09:30:00.000Z",
+   "agent": "phd 0.3.0",
+   "tiers": {
+    "ts": 4,
+    "rx": 1,
+    "json": 0,
+    "scip": 0
+   },
+   "langs": {
+    "tsx": 1,
+    "typescript": 4
+   },
+   "counts": {
+    "files": 5,
+    "defs": 12,
+    "refs": 15,
+    "edges": 5,
+    "docs": 2,
+    "styles": 0
+   },
+   "stats": {
+    "skipped": 0,
+    "dropped": 0,
+    "trimmed": 0
+   },
+   "engine": 1,
+   "graph": "c653c57dd38ca1c0ce9c88c2f3903f31ac33de0ab615d10f9ee3d5ec9fa2dabd",
+   "docs": [
+    "1fce5e1c251490cda9372009cf406d56d0ea8f5b162cfe9e55de5f452dbfb44c"
+   ],
+   "defs": [
+    "31f82994d0350dffdce35532e76abfd91282ba02588e085e12ff65f52cc5f7dd"
+   ],
+   "edges": [
+    "95bf1fc6f37f0aa59507f0ba36c257cfb716fe2fcc85bd718b9b8ff23262b5e4"
+   ],
+   "files": {
+    "n": 1,
+    "keys": [
+     "1132d159ab9454e13c6da42ad53f4ee3242289803225d4b2436b74e3995af3e7"
+    ]
+   },
+   "refs": {
+    "n": 1,
+    "keys": [
+     "6db8a2c4dc4b72af28713d3d9af65cd81b660ff01a5c46eb12e72bbc838c4e11"
+    ]
+   }
+  },
+  "c653c57dd38ca1c0ce9c88c2f3903f31ac33de0ab615d10f9ee3d5ec9fa2dabd": {
+   "kind": "graph",
+   "v": 1,
+   "files": [
+    [
+     "src/app/api/projects/route.ts",
+     "typescript",
+     null,
+     24,
+     2,
+     96665855,
+     "6fc9efaa18900d6b4db2d5f35ec05d7b9bca4efe",
+     -1,
+     0
+    ],
+    [
+     "src/components/PeopleTab.tsx",
+     "tsx",
+     null,
+     40,
+     2,
+     96665855,
+     "31185ae65d8336f2fcad01017c08624616975211",
+     0,
+     0
+    ],
+    [
+     "src/lib/api.ts",
+     "typescript",
+     null,
+     60,
+     5,
+     317849968,
+     "fd4d3f7e09026586f940b9b4c80f1b60144c6d25",
+     1,
+     0
+    ],
+    [
+     "src/lib/auth/policy.ts",
+     "typescript",
+     null,
+     22,
+     2,
+     392152467,
+     "00d6257aa143f9e4b23d10a238e07112039a973d",
+     1,
+     0
+    ],
+    [
+     "test/api.test.ts",
+     "typescript",
+     null,
+     30,
+     1,
+     96665855,
+     "05c6e5260cda550d57b65ade6059adf163737dc7",
+     -1,
+     0
+    ]
+   ],
+   "parts": [],
+   "docPaths": [
+    "src/components/PeopleTab.md",
+    "src/lib/README.md"
+   ],
+   "recent": [
+    [
+     2,
+     0
+    ],
+    [
+     3,
+     1
+    ]
+   ]
+  },
+  "1fce5e1c251490cda9372009cf406d56d0ea8f5b162cfe9e55de5f452dbfb44c": {
+   "kind": "docs",
+   "v": 1,
+   "part": 0,
+   "docs": [
+    [
+     0,
+     [
+      [
+       1,
+       1,
+       "PeopleTab"
+      ],
+      [
+       8,
+       2,
+       "Data"
+      ]
+     ]
+    ],
+    [
+     1,
+     [
+      [
+       1,
+       1,
+       "lib"
+      ],
+      [
+       12,
+       2,
+       "Request bodies"
+      ],
+      [
+       20,
+       2,
+       "Auth policy"
+      ]
+     ]
+    ]
+   ]
+  },
+  "31f82994d0350dffdce35532e76abfd91282ba02588e085e12ff65f52cc5f7dd": {
+   "kind": "defs",
+   "v": 1,
+   "part": 0,
+   "rows": [
+    [
+     0,
+     "GET /api/projects",
+     "route",
+     6,
+     12,
+     "GET /api/projects",
+     -1,
+     5,
+     0
+    ],
+    [
+     0,
+     "POST /api/projects",
+     "route",
+     14,
+     24,
+     "POST /api/projects",
+     -1,
+     5,
+     0
+    ],
+    [
+     1,
+     "PeopleTab",
+     "component",
+     8,
+     36,
+     "PeopleTab(projectId)",
+     -1,
+     5,
+     1
+    ],
+    [
+     1,
+     "usePeople",
+     "hook",
+     38,
+     40,
+     "usePeople(projectId)",
+     -1,
+     5,
+     10
+    ],
+    [
+     2,
+     "BodyError",
+     "class",
+     10,
+     20,
+     "BodyError",
+     -1,
+     1,
+     0
+    ],
+    [
+     2,
+     "status",
+     "field",
+     11,
+     11,
+     "status",
+     4,
+     2,
+     0
+    ],
+    [
+     2,
+     "constructor",
+     "constructor",
+     12,
+     15,
+     "constructor(status, message)",
+     4,
+     2,
+     0
+    ],
+    [
+     2,
+     "withBody",
+     "function",
+     30,
+     45,
+     "withBody(req, max, fn)",
+     -1,
+     1,
+     12
+    ],
+    [
+     2,
+     "json",
+     "function",
+     47,
+     50,
+     "json(data, status)",
+     -1,
+     1,
+     0
+    ],
+    [
+     3,
+     "MAX_JSON_BODY",
+     "constant",
+     5,
+     5,
+     "MAX_JSON_BODY",
+     -1,
+     1,
+     0
+    ],
+    [
+     3,
+     "maxBodyFor",
+     "function",
+     8,
+     20,
+     "maxBodyFor(pathname, method)",
+     -1,
+     1,
+     0
+    ],
+    [
+     4,
+     "sendsBody",
+     "function",
+     6,
+     14,
+     "sendsBody()",
+     -1,
+     0,
+     0
+    ]
+   ]
+  },
+  "95bf1fc6f37f0aa59507f0ba36c257cfb716fe2fcc85bd718b9b8ff23262b5e4": {
+   "kind": "edges",
+   "v": 1,
+   "part": 0,
+   "rows": [
+    [
+     0,
+     2,
+     3818,
+     [
+      7,
+      8
+     ],
+     "import"
+    ],
+    [
+     0,
+     3,
+     1700,
+     [
+      10
+     ],
+     "import"
+    ],
+    [
+     1,
+     2,
+     500,
+     [
+      8
+     ],
+     "unique"
+    ],
+    [
+     2,
+     3,
+     3400,
+     [
+      9,
+      10
+     ],
+     "import"
+    ],
+    [
+     4,
+     2,
+     4104,
+     [
+      4,
+      7
+     ],
+     "import"
+    ]
+   ]
+  },
+  "1132d159ab9454e13c6da42ad53f4ee3242289803225d4b2436b74e3995af3e7": {
+   "kind": "files",
+   "v": 1,
+   "shard": 0,
+   "of": 1,
+   "records": {
+    "src/app/api/projects/route.ts": {
+     "p": "src/app/api/projects/route.ts",
+     "l": "typescript",
+     "t": "ts",
+     "n": 24,
+     "b": "6fc9efaa18900d6b4db2d5f35ec05d7b9bca4efe",
+     "pt": null,
+     "err": 0,
+     "doc": null,
+     "imp": [
+      "src/lib/api.ts",
+      "src/lib/auth/policy.ts"
+     ],
+     "ext": [
+      "next"
+     ],
+     "d": [
+      [
+       "GET /api/projects",
+       "route",
+       6,
+       12,
+       "export async function GET(req: Request)",
+       "List the projects of the workspace.",
+       -1,
+       5,
+       0
+      ],
+      [
+       "POST /api/projects",
+       "route",
+       14,
+       24,
+       "export async function POST(req: Request)",
+       null,
+       -1,
+       5,
+       0
+      ]
+     ],
+     "s": []
+    },
+    "src/components/PeopleTab.tsx": {
+     "p": "src/components/PeopleTab.tsx",
+     "l": "tsx",
+     "t": "rx",
+     "n": 40,
+     "b": "31185ae65d8336f2fcad01017c08624616975211",
+     "pt": null,
+     "err": 0,
+     "doc": {
+      "p": "src/components/PeopleTab.md",
+      "ln": 1,
+      "h": "PeopleTab"
+     },
+     "imp": [],
+     "ext": [
+      "react"
+     ],
+     "d": [
+      [
+       "PeopleTab",
+       "component",
+       8,
+       36,
+       "export function PeopleTab({ projectId }: { projectId: string })",
+       "The People tab of a project.",
+       -1,
+       5,
+       1
+      ],
+      [
+       "usePeople",
+       "hook",
+       38,
+       40,
+       "export function usePeople(projectId: string)",
+       null,
+       -1,
+       5,
+       10
+      ]
+     ],
+     "s": []
+    },
+    "src/lib/api.ts": {
+     "p": "src/lib/api.ts",
+     "l": "typescript",
+     "t": "ts",
+     "n": 60,
+     "b": "fd4d3f7e09026586f940b9b4c80f1b60144c6d25",
+     "pt": null,
+     "err": 0,
+     "doc": {
+      "p": "src/lib/README.md",
+      "ln": 12,
+      "h": "Request bodies"
+     },
+     "imp": [
+      "src/lib/auth/policy.ts"
+     ],
+     "ext": [],
+     "d": [
+      [
+       "BodyError",
+       "class",
+       10,
+       20,
+       "export class BodyError extends Error",
+       "A request body that could not be read.",
+       -1,
+       1,
+       0
+      ],
+      [
+       "status",
+       "field",
+       11,
+       11,
+       "readonly status: number",
+       null,
+       0,
+       2,
+       0
+      ],
+      [
+       "constructor",
+       "constructor",
+       12,
+       15,
+       "constructor(status: number, message: string)",
+       null,
+       0,
+       2,
+       0
+      ],
+      [
+       "withBody",
+       "function",
+       30,
+       45,
+       "export async function withBody<T>(req: Request, max: number, fn: (b: T) => Promise<Response>)",
+       "Read a JSON body under the cap, then call fn.",
+       -1,
+       1,
+       12
+      ],
+      [
+       "json",
+       "function",
+       47,
+       50,
+       "export function json(data: unknown, status = 200)",
+       "A JSON response.",
+       -1,
+       1,
+       0
+      ]
+     ],
+     "s": []
+    },
+    "src/lib/auth/policy.ts": {
+     "p": "src/lib/auth/policy.ts",
+     "l": "typescript",
+     "t": "ts",
+     "n": 22,
+     "b": "00d6257aa143f9e4b23d10a238e07112039a973d",
+     "pt": null,
+     "err": 0,
+     "doc": {
+      "p": "src/lib/README.md",
+      "ln": 1,
+      "h": "lib"
+     },
+     "imp": [],
+     "ext": [],
+     "d": [
+      [
+       "MAX_JSON_BODY",
+       "constant",
+       5,
+       5,
+       "export const MAX_JSON_BODY",
+       "The largest JSON body any route accepts.",
+       -1,
+       1,
+       0
+      ],
+      [
+       "maxBodyFor",
+       "function",
+       8,
+       20,
+       "export function maxBodyFor(pathname: string, method: string): number",
+       "The body cap for one route.",
+       -1,
+       1,
+       0
+      ]
+     ],
+     "s": []
+    },
+    "test/api.test.ts": {
+     "p": "test/api.test.ts",
+     "l": "typescript",
+     "t": "ts",
+     "n": 30,
+     "b": "05c6e5260cda550d57b65ade6059adf163737dc7",
+     "pt": null,
+     "err": 0,
+     "doc": null,
+     "imp": [
+      "src/lib/api.ts"
+     ],
+     "ext": [],
+     "d": [
+      [
+       "sendsBody",
+       "function",
+       6,
+       14,
+       "async function sendsBody()",
+       null,
+       -1,
+       0,
+       0
+      ]
+     ],
+     "s": []
+    }
+   }
+  },
+  "6db8a2c4dc4b72af28713d3d9af65cd81b660ff01a5c46eb12e72bbc838c4e11": {
+   "kind": "refs",
+   "v": 1,
+   "shard": 0,
+   "of": 1,
+   "names": {
+    "withBody": [
+     4,
+     [
+      [
+       "src/app/api/projects/route.ts",
+       7,
+       "GET /api/projects",
+       "import",
+       "src/lib/api.ts"
+      ],
+      [
+       "src/app/api/projects/route.ts",
+       15,
+       "POST /api/projects",
+       "import",
+       "src/lib/api.ts"
+      ],
+      [
+       "test/api.test.ts",
+       8,
+       "sendsBody",
+       "import",
+       "src/lib/api.ts"
+      ],
+      [
+       "test/api.test.ts",
+       10,
+       "sendsBody",
+       "import",
+       "src/lib/api.ts"
+      ]
+     ]
+    ],
+    "json": [
+     3,
+     [
+      [
+       "src/app/api/projects/route.ts",
+       10,
+       "GET /api/projects",
+       "import",
+       "src/lib/api.ts"
+      ],
+      [
+       "src/app/api/projects/route.ts",
+       22,
+       "POST /api/projects",
+       "import",
+       "src/lib/api.ts"
+      ],
+      [
+       "src/components/PeopleTab.tsx",
+       20,
+       "PeopleTab",
+       "unique",
+       "src/lib/api.ts"
+      ]
+     ]
+    ],
+    "maxBodyFor": [
+     2,
+     [
+      [
+       "src/app/api/projects/route.ts",
+       16,
+       "POST /api/projects",
+       "import",
+       "src/lib/auth/policy.ts"
+      ],
+      [
+       "src/lib/api.ts",
+       33,
+       "withBody",
+       "import",
+       "src/lib/auth/policy.ts"
+      ]
+     ]
+    ],
+    "usePeople": [
+     1,
+     [
+      [
+       "src/components/PeopleTab.tsx",
+       12,
+       "PeopleTab",
+       "local",
+       "src/components/PeopleTab.tsx"
+      ]
+     ]
+    ],
+    "MAX_JSON_BODY": [
+     1,
+     [
+      [
+       "src/lib/api.ts",
+       34,
+       "withBody",
+       "import",
+       "src/lib/auth/policy.ts"
+      ]
+     ]
+    ],
+    "BodyError": [
+     3,
+     [
+      [
+       "src/lib/api.ts",
+       36,
+       "withBody",
+       "local",
+       "src/lib/api.ts"
+      ],
+      [
+       "src/lib/api.ts",
+       40,
+       "withBody",
+       "local",
+       "src/lib/api.ts"
+      ],
+      [
+       "test/api.test.ts",
+       12,
+       "sendsBody",
+       "import",
+       "src/lib/api.ts"
+      ]
+     ]
+    ],
+    "sendsBody": [
+     1,
+     [
+      [
+       "test/api.test.ts",
+       20,
+       null,
+       "local",
+       "test/api.test.ts"
+      ]
+     ]
+    ]
+   }
+  }
+ },
+ "local": {
+  "records": {
+   "src/app/api/projects/route.ts": {
+    "withBody": [
+     2,
+     [
+      7,
+      15
+     ],
+     0
+    ],
+    "json": [
+     2,
+     [
+      10,
+      22
+     ],
+     0
+    ],
+    "maxBodyFor": [
+     1,
+     [
+      16
+     ],
+     0
+    ]
+   },
+   "src/components/PeopleTab.tsx": {
+    "json": [
+     1,
+     [
+      20
+     ],
+     0
+    ],
+    "usePeople": [
+     1,
+     [
+      12
+     ],
+     0
+    ]
+   },
+   "src/lib/api.ts": {
+    "maxBodyFor": [
+     1,
+     [
+      33
+     ],
+     0
+    ],
+    "MAX_JSON_BODY": [
+     1,
+     [
+      34
+     ],
+     0
+    ],
+    "BodyError": [
+     2,
+     [
+      36,
+      40
+     ],
+     0
+    ]
+   },
+   "src/lib/auth/policy.ts": {},
+   "test/api.test.ts": {
+    "withBody": [
+     2,
+     [
+      8,
+      10
+     ],
+     0
+    ],
+    "BodyError": [
+     1,
+     [
+      12
+     ],
+     0
+    ],
+    "sendsBody": [
+     1,
+     [
+      20
+     ],
+     0
+    ]
+   }
+  }
+ }
+}
