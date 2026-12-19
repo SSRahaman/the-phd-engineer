@@ -26,7 +26,7 @@ export const metadata: Metadata = { title: "App global skills" };
   one place every project's Claude reads skills from, in the object store whether the dashboard
   runs in the cloud or on a Mac. The PAGE says that name; the navigation keeps the short "Skills",
   and nothing stored is renamed (the `skills/…` prefixes, the collections, the routes and the tool
-  names stay), because stored data and Claude's tools depend on those. Design §10.
+  names stay), because stored data and Claude's tools depend on those. Design §12.
 
   >>> WHY the filters are plain links and a GET form, not client state: the page is a server
   component that reads the library once per request. A filter in the address can be bookmarked,

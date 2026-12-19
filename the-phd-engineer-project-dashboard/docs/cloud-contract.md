@@ -409,7 +409,7 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
   `/icon1.png`, `/icon2.png`, `/icon.svg`, open without sign-in) and `websiteUrl`.
   Every tool carries a `title` and its `readOnlyHint` / `destructiveHint` / `openWorldHint`. Resources are
   `phd://guide`, `phd://projects/{id}/brief`, `phd://skills/{name}`, `phd://skills/{name}/{+path}`; an unknown
-  one is error `-32002` with `data.uri`. Prompts are `use_skill` and `start_work`. Both only read.
+  one is error `-32002` with `data.uri`. Prompts are `use_skill`, `start_work` and `write_skill`. All three only read (`write_skill` gives the method and the template; the skill is then proposed with `phd_publish_skill` and waits for a person).
   Unauthenticated → `401` + `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
 
 ## 8. Removed for good (product decisions — do not re-introduce, do not leave stubs)

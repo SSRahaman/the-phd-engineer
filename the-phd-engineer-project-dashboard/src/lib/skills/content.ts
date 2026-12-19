@@ -242,7 +242,7 @@ export function indexPath(files: readonly Pick<SkillFile, "path">[]): string | n
  * Is this a LARGE skill with no top-level `index.md`? (the `noindex` flag)
  *
  * >>> WHY a flag and never a refusal: an index is how a large skill stays cheap — Claude reads
- * one table and then only the topic it needs (docs/designs/skills-library.md §10). A skill without
+ * one table and then only the topic it needs (docs/designs/skills-library.md §12). A skill without
  * one still works, only less well, and many good skills are small enough to need none. So the
  * reviewer is told, and nothing is held back.
  * >>> RULE: only TEXT files other than SKILL.md count (a dataset or an image is never read whole
