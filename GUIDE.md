@@ -241,7 +241,10 @@ Some features are designed and checked but **not built yet**. They are listed ho
 - guides for every language and framework (Frappe, Rust, Flutter, Swift and others);
 - one-command setup on AWS, Utho and your own servers, with CI/CD, git sign-in and a daily
   Google Drive backup;
-- running everything on a Mac mini at home, with a public web address and local databases;
 - a full automatic sync of the Drive docs folder layout.
 
 Until those land, use the Google Cloud setup in this guide. It is complete and tested.
+
+To run it on a Mac mini at home instead, with no cloud bill, and open it from your phone over
+Tailscale: [`deploy/macmini/README.md`](the-phd-engineer-project-dashboard/deploy/macmini/README.md).
+It is built and tested on Linux; nobody has run it on a real Mac yet.

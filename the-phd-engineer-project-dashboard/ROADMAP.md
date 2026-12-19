@@ -11,6 +11,14 @@ end to end; anything only written is listed under **Not verified**.
   service account, secrets, service, nightly job, self-check (`deploy/deploy.sh`).
 - A self-check and repair inside the app (Settings → Cloud, `/api/cloud/*`).
 - One-time import of an old local SQLite workspace (`npm run import-sqlite`).
+- Your own Mac mini, with one command and no Docker (`deploy/macmini/setup.sh`): SQLite and a
+  files folder on the Mac, the app on 127.0.0.1 as an unprivileged user, secrets generated on the
+  Mac and kept in the System keychain, launchd jobs, nightly local backups, update with automatic
+  roll-back. Reached over your Tailscale network by default; Cloudflare Tunnel or Caddy for a
+  public name. The Machine screen shows the Mac's load, memory, disk, busy programs and open ports
+  to a signed-in admin.
+- Behind a proxy on the same machine, the sign-in limits count each visitor by the address that
+  proxy sets (`PHD_CLIENT_IP_HEADER`, believed only from the machine itself).
 
 **Access**
 - Owner claim with a one-time setup code; invitations; password, Google and GitHub sign-in.
@@ -130,6 +138,10 @@ end to end; anything only written is listed under **Not verified**.
   such a page sends were replayed over HTTP and refused.
 - Search against real Firestore: how long the first search after a start takes, and its ordered
   reads. The tests use the in-memory store, which is held to the same behaviour.
+- The Mac mini kit on a Mac. `deploy/macmini/test/run.sh` runs it end to end on Linux against
+  stand-ins for the macOS commands (111 checks); launchd, the keychain, `tailscale serve`, Caddy,
+  cloudflared and the power and firewall settings have not been run on macOS
+  (`deploy/macmini/README.md`, "Checked on a Mac").
 - The command palette in a browser: how it looks, where focus goes, that Tab stays inside it,
   that the browser's own Ctrl K is held back, and how a screen reader speaks it. Its rules are
   tested without a browser (`test/paletteModel.test.ts`) and it was built and fetched as HTML.
@@ -144,13 +156,12 @@ under **Built**.
   path rules are built (`src/lib/docs/`); the store, tools and screens are not.
 - Native stack guides for Frappe, Next.js, React Native, Vue, Angular, Svelte, Node, HTML, CSS,
   Tailwind, JavaScript, Electron, Python, Django, FastAPI, PHP, Ruby, Flutter, Swift, Kotlin,
-  Java, C#, C++, Go, Rust and the Claude API. The stack registry is built
-  (`../the-phd-engineer/stacks/registry.json`); the guides are not written.
+  Java, C#, C++, Go, Rust and the Claude API. The stack registry, detection and
+  `phd skills which` are built; 5 guides are written (Tailwind CSS, Next.js, CSS, HTML, Node.js
+  back ends), the rest are not.
 - A code reference map, so Claude looks a symbol up and reads only the lines it needs.
 - Deploys to AWS, Utho and bare-metal servers, CI/CD pipelines, git authentication, and a daily
   backup to Google Drive.
-- Running the dashboard on a Mac mini with one command (no Docker), on SQLite and local files,
-  reachable on your own domain.
 - A plain-language guide to all of it.
 
 ## Not done

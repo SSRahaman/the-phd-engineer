@@ -1,7 +1,6 @@
 #!/bin/bash
 # Nightly local backup of the PhD Engineer store on the Mac mini: the SQLite file (online copy,
-# never `cp` — the newest writes live in the -wal file) or a `pg_dump -Fc` of the Postgres schema,
-# plus the object folder. Runs as the service user (launchd UserName), so it can read the data and
+# never `cp` — the newest writes live in the -wal file), plus the object folder. Runs as the service user (launchd UserName), so it can read the data and
 # nothing else. Restore steps: deploy/macmini/README.md "Restore".
 # >>> RESTRICTION: no secret is read or printed here; the SQLite store has no password.
 set -euo pipefail
@@ -30,12 +29,7 @@ case "${PHD_DB_BACKEND:-sqlite}" in
     "$SQLITE3" "$DB" ".backup '$out/phd-store.sqlite'"
     check="$("$SQLITE3" "$out/phd-store.sqlite" 'PRAGMA integrity_check')"
     [ "$check" = "ok" ] || { echo "backup failed integrity_check: $check" >&2; exit 1; } ;;
-  postgres)
-    # Peer auth over the socket in $PHD_PG_SOCKET_DIR: no password exists to leak.
-    mkdir "$out"; trap 'rm -rf -- "$out"' EXIT   # only a folder THIS run made is cleaned up
-    "${PHD_PG_BIN:?PHD_PG_BIN is not set}/pg_dump" -h "${PHD_PG_SOCKET_DIR:?}" -d phd -n "${PHD_PG_SCHEMA:-phd}" -Fc -f "$out/phd.dump"
-    "$PHD_PG_BIN/pg_restore" -l "$out/phd.dump" > /dev/null || { echo "pg_dump archive is unreadable" >&2; exit 1; } ;;
-  *) echo "store backup: PHD_DB_BACKEND=${PHD_DB_BACKEND} is backed up by its own service (Firestore: deploy/README.md)"; exit 0 ;;
+  *) echo "store backup: PHD_DB_BACKEND=${PHD_DB_BACKEND} is not kept on this Mac; nothing to back up here"; exit 0 ;;
 esac
 if [ -d "$DATA/$OBJ" ]; then
   tar -C "$DATA" --exclude '.tmp-*' -czf "$out/objects.tar.gz" "$OBJ"

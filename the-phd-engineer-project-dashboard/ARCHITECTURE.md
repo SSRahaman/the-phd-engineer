@@ -220,6 +220,24 @@ On Node 22 `node:sqlite` prints an "experimental" warning once at start. A copy 
 alone is not a backup while the app runs (the newest rows are in the `-wal` file beside it);
 there is no backup script yet.
 
+**ADR-019 — One script owns a Mac mini's setup; the way in is private by default.**
+Context: the owner asked (16 Dec 2026) to host the dashboard on their Mac mini, not in the cloud,
+and watch it from a phone while travelling. Decision: `deploy/macmini/setup.sh` owns that Mac's
+state as `deploy/deploy.sh` owns a Google project's: idempotent, every change through one helper so
+a dry run shows the whole plan, an update that backs up, switches and rolls itself back. Hosted mode
+with a durable disk (ADR-018): SQLite and a files folder under `/opt/phd/data`. Node listens on
+127.0.0.1 only, as a hidden user that cannot write its own code; secrets are generated on the Mac,
+kept in the System keychain and handed to the process's environment by a root wrapper. The way in
+is **Tailscale Serve** by default (only the owner's devices; nothing public; Tailscale sets
+`X-Forwarded-For` to the visitor), with Cloudflare Tunnel or Caddy for a public name; behind those
+two the visitor's address comes from the header that proxy overwrites (`PHD_CLIENT_IP_HEADER`),
+believed only from a loopback connection, which only the body guard can see. Consequences: one
+machine is one failure domain (UPS, nightly copies, Time Machine, a restore drill); FileVault trades
+unattended restarts for encryption; the Tailscale app does not run before someone logs in.
+Rejected: Docker (a VM layer and a second update path on a Mac); Homebrew's own Node for a daemon
+(an admin-writable prefix could change what root starts); PostgreSQL and Firestore on the Mac (a
+package nobody approved; a key the app cannot read yet).
+
 ## Where things live
 
 | Path | Role |

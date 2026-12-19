@@ -1,0 +1,35 @@
+#!/bin/bash
+# Stand-in for the Tailscale CLI. State: $S/tailscale-state (Running unless the harness writes
+# another word) and $S/ts-serve.json (what `tailscale serve` was told). Output follows the shape of
+# `tailscale status --json` (Self before Peer) as far as setup.sh reads it.
+. "$(dirname "$0")/_log.sh"
+state="$(cat "$S/tailscale-state" 2>/dev/null || echo Running)"
+case "$1 ${2:-}" in
+  "status --json")
+    cat <<JSON
+{
+  "Version": "1.92.0",
+  "BackendState": "$state",
+  "Self": {
+    "HostName": "mini",
+    "DNSName": "Mini.tail-test.ts.net.",
+    "TailscaleIPs": ["100.101.102.103"]
+  },
+  "CertDomains": ["mini.tail-test.ts.net"],
+  "Peer": {
+    "nodekey:1": { "HostName": "phone", "DNSName": "phone.tail-test.ts.net." }
+  }
+}
+JSON
+    ;;
+  "serve status")
+    [ -s "$S/ts-serve.json" ] && cat "$S/ts-serve.json" || echo '{}' ;;
+  "serve --bg")
+    [ "$state" = Running ] || { echo "not running" >&2; exit 1; }
+    target="${*: -1}"
+    case "$target" in http://127.0.0.1:*) ;; *) echo "only http://127.0.0.1 targets are proxied" >&2; exit 1;; esac
+    printf '{\n  "Web": {\n    "mini.tail-test.ts.net:443": {\n      "Handlers": { "/": { "Proxy": "%s" } }\n    }\n  }\n}\n' "$target" > "$S/ts-serve.json" ;;
+  "serve --https=443")
+    [ "${3:-}" = off ] && rm -f "$S/ts-serve.json" ;;
+  *) exit 1 ;;
+esac

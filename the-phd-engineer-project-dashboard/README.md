@@ -23,7 +23,8 @@ Cloud Run service and the nightly job — then asks the running app to check its
 address and a one-time setup code. Details, options, the Cloud Shell button, sign-in providers
 and backups: **[deploy/README.md](deploy/README.md)**. Plain-language walkthrough:
 **[START-HERE.md](START-HERE.md)**. Other clouds (AWS, Utho, a server you rent):
-**[deploy/CLOUDS.md](deploy/CLOUDS.md)**.
+**[deploy/CLOUDS.md](deploy/CLOUDS.md)**. Your own Mac mini, reached from your phone over Tailscale
+(no cloud bill): **[deploy/macmini/README.md](deploy/macmini/README.md)**.
 
 ## Connect a computer
 

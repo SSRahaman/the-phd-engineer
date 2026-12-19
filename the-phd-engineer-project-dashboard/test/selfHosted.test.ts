@@ -23,7 +23,7 @@ const NAMES = [
   "PHD_MODE", "K_SERVICE", "PHD_DB_BACKEND", "PHD_SQLITE_FILE", "PHD_DATA_DIR", "PHD_DISK_DURABLE",
   "PHD_OBJECTS_BACKEND", "PHD_OBJECTS_DIR", "PHD_GCS_BUCKET", "PHD_S3_BUCKET", "PHD_S3_ENDPOINT", "PHD_S3_REGION",
   "AWS_REGION", "AWS_DEFAULT_REGION", "PHD_AUTH", "PHD_SECRET", "PHD_PUBLIC_URL", "PHD_CRON_SECRET", "PHD_SETUP_CODE",
-  "FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST", "PHD_GCP_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT",
+  "FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST", "PHD_GCP_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "PHD_PLATFORM", "PHD_BACKUP_DIR",
 ];
 // This file is about the choice of database itself, so `npm run test:sqlite` must not rewrite
 // the choices it makes (test/backend-override.mjs).
@@ -115,6 +115,27 @@ test("what to do about a wrong setting names the Google script only on Google Cl
   await withEnv({ K_SERVICE: "phd" }, () => { assert.match(redeployHint(), /deploy\/deploy\.sh/); });
   await withEnv({ PHD_MODE: "hosted", PHD_DISK_DURABLE: "1" }, () => { assert.doesNotMatch(redeployHint(), /deploy\.sh/); assert.match(redeployHint(), /restart the dashboard/); });
   await withEnv({ PHD_MODE: "hosted" }, () => { assert.doesNotMatch(redeployHint(), /deploy\.sh/); });
+  await withEnv({ PHD_MODE: "hosted", PHD_DISK_DURABLE: "1", PHD_PLATFORM: "macmini" }, () => {
+    assert.match(redeployHint(), /deploy\/macmini\/setup\.sh/, "a Mac set up by the kit is told to run the kit again");
+    assert.doesNotMatch(redeployHint(), /deploy\/deploy\.sh/);
+  });
+});
+
+test("the nightly backup: none yet, fresh, stale; only finished folders count, and a bad folder is a warning", async () => {
+  const { backupCheck, BACKUP_STALE_MS } = await import("../src/lib/cloudStatus");
+  const dir = tmp("backups");
+  const now = Date.UTC(2026, 11, 19, 12, 0, 0);
+  assert.equal((await backupCheck(dir, now)).state, "warn");
+  fs.mkdirSync(path.join(dir, "20261219T031700Z.partial"));   // a night that failed half way
+  fs.mkdirSync(path.join(dir, "not-a-backup"));
+  fs.writeFileSync(path.join(dir, "20261219T031700Z"), "a file, not a folder");
+  assert.match((await backupCheck(dir, now)).detail, /No finished backup/);
+  fs.mkdirSync(path.join(dir, "20261218T031700Z"));
+  const fresh = await backupCheck(dir, now);
+  assert.equal(fresh.state, "ok"); assert.match(fresh.detail, /33 hours old \(1 kept\)/);
+  const stale = await backupCheck(dir, now + BACKUP_STALE_MS);
+  assert.equal(stale.state, "warn"); assert.match(stale.detail, /has stopped being made/);
+  assert.equal((await backupCheck(path.join(dir, "missing"), now)).state, "warn");
 });
 
 // ── 2. the factory ───────────────────────────────────────────────────────────

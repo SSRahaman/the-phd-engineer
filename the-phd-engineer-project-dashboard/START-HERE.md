@@ -25,6 +25,9 @@ Everything it needs is created for you: the database, the file storage, the pass
 keeps for itself, and a nightly clean-up. Running the same line again later updates the app; it
 never deletes your data.
 
+**Or on your own Mac mini**, with no cloud bill, opened from your phone over Tailscale:
+`bash deploy/macmini/setup.sh` — the steps are in **[deploy/macmini/README.md](deploy/macmini/README.md)**.
+
 ## 2. Make it yours
 
 1. Open the address.

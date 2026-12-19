@@ -136,17 +136,30 @@ grep -Eq 'dscl \. -create|launchctl (bootstrap|enable|bootout|kickstart)|pkill|p
   && fail "the dry run called a changing command" || pass "the dry run called no changing command"
 grep -q "would create user nobody" "$WORK/out-dry.txt" && pass "the plan names the service user" || fail "plan lacks the user step"
 
-echo "== 4b. --dry-run with --db postgres and --proxy caddy renders and lints their plists"
-mkdir -p "$WORK/root-pg"
-PHD_MACMINI_ROOT="$WORK/root-pg" run_setup drypg --domain phd.example.test --db postgres --proxy caddy --acme-email ops@example.test --dry-run --yes
-[ "$RC" = 0 ] && pass "postgres + caddy dry run exits 0" || { fail "postgres dry run exit $RC"; tail -15 "$WORK/out-drypg.txt"; }
-grep -q "would install postgresql@17 with Homebrew" "$WORK/out-drypg.txt" && pass "the plan installs postgresql@17" || fail "no postgres step in the plan"
-grep -q "would write $WORK/root-pg/Library/LaunchDaemons/com.phdengineer.postgres.plist" "$WORK/out-drypg.txt" && pass "the postgres plist rendered and passed plutil -lint" || fail "postgres plist not rendered"
-check "nothing created by the postgres dry run" test ! -e "$WORK/root-pg/opt/phd"
+echo "== 4b. --dry-run with --proxy caddy renders and lints its plist"
+mkdir -p "$WORK/root-cd"
+PHD_MACMINI_ROOT="$WORK/root-cd" run_setup drycd --domain phd.example.test --proxy caddy --acme-email ops@example.test --dry-run --yes
+[ "$RC" = 0 ] && pass "caddy dry run exits 0" || { fail "caddy dry run exit $RC"; tail -15 "$WORK/out-drycd.txt"; }
+grep -q "would write $WORK/root-cd/Library/LaunchDaemons/com.phdengineer.caddy.plist" "$WORK/out-drycd.txt" && pass "the caddy plist rendered and passed plutil -lint" || fail "caddy plist not rendered"
+check "nothing created by the caddy dry run" test ! -e "$WORK/root-cd/opt/phd"
+
+echo "== 4c. with no flags at all: the address comes from Tailscale, and nothing else is needed"
+mkdir -p "$WORK/root-ts"
+PHD_MACMINI_ROOT="$WORK/root-ts" run_setup dryts --dry-run --yes
+[ "$RC" = 0 ] && pass "a dry run with no flags exits 0" || { fail "no-flag dry run exit $RC"; tail -15 "$WORK/out-dryts.txt"; }
+grep -q "https://mini.tail-test.ts.net on your Tailscale network" "$WORK/out-dryts.txt" && pass "the address is this Mac's Tailscale name, in lower case" || fail "no Tailscale address in the plan"
+grep -q "would serve http://127.0.0.1:4319" "$WORK/out-dryts.txt" && pass "the plan serves the loopback port with Tailscale" || fail "no serve step in the plan"
+grep -q "cloudflared\|caddy_" "$WORK/out-dryts.txt" && fail "the Tailscale plan downloads a proxy" || pass "the Tailscale plan downloads no proxy"
+echo Stopped > "$ST/tailscale-state"
+PHD_MACMINI_ROOT="$WORK/root-ts" run_setup dryts2 --dry-run --yes
+[ "$RC" != 0 ] && grep -q "Tailscale is not connected" "$WORK/out-dryts2.txt" && pass "Tailscale signed out: a clear stop before anything" || fail "signed-out Tailscale (exit $RC)"
+rm -f "$ST/tailscale-state"
+run_setup drypg --db postgres --dry-run --yes
+[ "$RC" != 0 ] && grep -q "PostgreSQL is not offered yet" "$WORK/out-drypg.txt" && pass "--db postgres is refused with the reason" || fail "postgres (exit $RC)"
 
 echo "== 5. install"
 : > "$ST/calls.log"
-run_setup install --domain phd.example.test --yes
+run_setup install --proxy tunnel --domain phd.example.test --yes
 [ "$RC" = 0 ] && pass "install exits 0" || { fail "install exit $RC"; tail -30 "$WORK/out-install.txt"; }
 [ "$(meta "$P")" = "root:root:755" ] && pass "/opt/phd root 755" || fail "/opt/phd is $(meta "$P")"
 [ "$(meta "$P/data")" = "nobody:nogroup:700" ] && pass "data/ is the service user's, 700" || fail "data/ is $(meta "$P/data")"
@@ -164,7 +177,7 @@ for f in "$R"/Library/LaunchDaemons/*.plist; do
   python3 -I - "$f" <<'EOF' && pass "plist ok: $(basename "$f")" || fail "plist: $(basename "$f")"
 import plistlib, sys
 p = plistlib.load(open(sys.argv[1], "rb"))
-secret = {"PHD_SECRET","PHD_SETUP_CODE","PHD_CRON_SECRET","GOOGLE_OAUTH_CLIENT_SECRET","GITHUB_OAUTH_CLIENT_SECRET","CLOUDFLARE_TUNNEL_TOKEN","PHD_DATABASE_URL","PHD_S3_SECRET_ACCESS_KEY","PHD_GCP_CREDENTIALS_B64","TUNNEL_TOKEN"}
+secret = {"PHD_SECRET","PHD_SETUP_CODE","PHD_CRON_SECRET","GOOGLE_OAUTH_CLIENT_SECRET","GITHUB_OAUTH_CLIENT_SECRET","CLOUDFLARE_TUNNEL_TOKEN","AWS_ACCESS_KEY_ID","AWS_SECRET_ACCESS_KEY","TUNNEL_TOKEN"}
 assert p["Label"] == sys.argv[1].rsplit("/",1)[1][:-6], "label = file name"
 assert not (secret & set(p.get("EnvironmentVariables", {}))), "a secret name in EnvironmentVariables"
 assert p["ProgramArguments"][0].startswith("/"), "absolute program"
@@ -252,9 +265,19 @@ check "client address header follows the proxy" grep -qx "PHD_CLIENT_IP_HEADER=x
 check "Caddy allowed through the firewall" grep -q "caddy" "$ST/firewall/apps"
 check "Caddyfile sets X-Real-IP from the TCP peer" grep -q "header_up X-Real-IP {remote_host}" "$P/etc/Caddyfile"
 
-echo "== 11. a changed database flag is refused"
-run_setup db --db postgres --yes --no-pull
-[ "$RC" != 0 ] && grep -q "is a migration" "$WORK/out-db.txt" && pass "--db postgres on a sqlite Mac is refused" || fail "db switch (exit $RC)"
+echo "== 11. switching to Tailscale (the private network): no proxy job of ours, Tailscale serves the port"
+run_setup ts --proxy tailscale --yes --no-pull
+[ "$RC" = 0 ] && pass "re-run with --proxy tailscale" || { fail "tailscale (exit $RC)"; tail -20 "$WORK/out-ts.txt"; }
+check "caddy unloaded" test ! -f "$ST/launchd/com.phdengineer.caddy"
+check "tunnel still unloaded" test ! -f "$ST/launchd/com.phdengineer.tunnel"
+check "the address is the Tailscale name (not the old --domain)" grep -qx "PHD_PUBLIC_URL=https://mini.tail-test.ts.net" "$P/etc/phd.env"
+check "no client-address header is trusted (Tailscale sets X-Forwarded-For itself)" grep -qx "PHD_CLIENT_IP_HEADER=" "$P/etc/phd.env"
+check "Tailscale serves the loopback port" grep -q '"Proxy": "http://127.0.0.1:4319"' "$ST/ts-serve.json"
+check "never Funnel" sh -c "! grep -q funnel '$ST/calls.log'"
+: > "$ST/calls.log"
+run_setup ts2 --yes --no-pull
+[ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-ts2.txt" && pass "Tailscale re-run: 0 changes" || { fail "Tailscale re-run (exit $RC)"; grep -E "✓|would|Done" "$WORK/out-ts2.txt" | head; }
+check "the re-run did not serve again" sh -c "! grep -q 'tailscale serve --bg' '$ST/calls.log'"
 
 echo "== 12. uninstall keeps the data; --purge-data removes everything"
 run_setup un uninstall --yes
@@ -263,6 +286,7 @@ check "no services left" sh -c "! ls '$ST/launchd'/com.phdengineer.* 2>/dev/null
 check "no plists left" sh -c "! ls '$R/Library/LaunchDaemons'/com.phdengineer.* 2>/dev/null"
 check "data kept" test -f "$P/data/phd-store.sqlite"
 check "secrets kept" test -s "$ST/keychain/com.phdengineer.PHD_SECRET"
+check "Tailscale no longer serves the dashboard" test ! -s "$ST/ts-serve.json"
 check "releases removed" test ! -e "$P/releases"
 run_setup purge uninstall --purge-data --yes
 [ "$RC" = 0 ] && pass "uninstall --purge-data exits 0" || { fail "purge (exit $RC)"; tail -10 "$WORK/out-purge.txt"; }

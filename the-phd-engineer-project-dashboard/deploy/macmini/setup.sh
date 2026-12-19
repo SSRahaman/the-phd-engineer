@@ -1,8 +1,9 @@
 #!/bin/bash
-# deploy/macmini/setup.sh — host The PhD Engineer on a Mac mini (Apple silicon), on your own domain,
-# with ONE command, no Docker:
+# deploy/macmini/setup.sh — host The PhD Engineer on a Mac mini (Apple silicon) with ONE command,
+# no Docker, no cloud bill:
 #
-#   bash deploy/macmini/setup.sh --domain phd.example.com          # first install, and any re-run
+#   bash deploy/macmini/setup.sh                                   # private: your Tailscale network (default)
+#   bash deploy/macmini/setup.sh --proxy tunnel --domain phd.example.com   # public: Cloudflare Tunnel
 #   bash deploy/macmini/setup.sh update                            # git pull + new release + switch (auto-rollback)
 #   bash deploy/macmini/setup.sh rollback | status | uninstall
 #
@@ -14,18 +15,24 @@
 #   /opt/phd            releases/ (root-owned, read-only to the app), data/, backups/, logs/, etc/, runtime/
 #   users               _phd (runs the app), _phdproxy (runs the tunnel or Caddy), _phdbuild (runs npm ci
 #                       and next build) — hidden, no login shell, not admins
-#   runtime             Node 24 LTS, cloudflared (or Caddy) — pinned and checksummed (versions.env)
-#   data                SQLite + files in a folder (default) | PostgreSQL (--db postgres) | Firestore + Cloud
-#                       Storage (--firestore)
+#   runtime             Node 24 LTS, and cloudflared or Caddy when chosen — pinned and checksummed (versions.env)
+#   data                SQLite + files in a folder on this Mac (files may go to an S3 bucket: --objects s3)
 #   secrets             generated HERE, kept in the System keychain (default) or a root-only 0600 file
-#   public address      Cloudflare Tunnel (default: no open ports) | Caddy with automatic HTTPS (--proxy caddy)
-#   launchd             the app, the tunnel/Caddy, daily housekeeping, hourly Drive backup, nightly local backup
+#   address             Tailscale Serve (default: only your own devices, nothing on the public internet) |
+#                       Cloudflare Tunnel (--proxy tunnel: a public name, no open ports) |
+#                       Caddy with automatic HTTPS (--proxy caddy: you forward ports on your router)
+#   launchd             the app, the tunnel or Caddy (Tailscale runs itself), daily housekeeping, hourly Drive backup, nightly local backup
 #   this Mac            never sleeps, restarts after a power failure, firewall on, automatic security updates
 #
 # >>> RULE: macOS /bin/bash is 3.2 — see lib/common.sh for the constructs that are not allowed.
 # >>> RESTRICTION: no secret is ever typed on a command line, printed, logged, put in a plist or in the
-# repository. They are generated on this Mac (lib/secrets.sh) and only root can read them. The two you
-# may type (OAuth client secrets, a dashboard tunnel token) are read with echo off from the terminal.
+# repository. They are generated on this Mac (lib/secrets.sh) and only root can read them. The ones you
+# may type (OAuth client secrets, S3 keys, a dashboard tunnel token) are read with echo off from the terminal.
+# >>> WHY Tailscale is the default (docs/designs/macmini-remote.md "Reaching it from a phone"): the
+# owner wants to watch the Mac from a phone while travelling. A private network puts nothing on the
+# public internet and costs nothing; the public name stays an option for sharing with other people.
+# >>> NOT OFFERED: PostgreSQL (it needs the `pg` package, which is not in package.json) and Firestore
+# from a Mac (it needs a service-account key the app cannot read yet). The design has both.
 # >>> RULE: every change goes through act/install_content/ensure_dir (lib/common.sh), so --dry-run shows
 # the exact plan and the change counter proves a re-run is a no-op.
 set -euo pipefail
@@ -57,15 +64,17 @@ usage() {
   cat <<'EOF'
 Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall] [options]
 
-  --domain NAME           public address, e.g. phd.example.com (required the first time)
-  --proxy tunnel|caddy    tunnel (default): Cloudflare Tunnel, no open ports, the domain is on Cloudflare
+  --proxy tailscale|tunnel|caddy
+                          tailscale (default): Tailscale Serve, https://<this-mac>.<tailnet>.ts.net, reachable
+                          only from devices signed in to your Tailscale network. Install and sign in to
+                          Tailscale first, and turn on HTTPS certificates for your network
+                          tunnel: Cloudflare Tunnel, a public name, no open ports; the domain is on Cloudflare
                           caddy: Caddy on ports 80/443 with Let's Encrypt; you forward them on your router
-  --db sqlite|postgres    sqlite (default): one file in /opt/phd/data. postgres: Homebrew postgresql@17
-  --firestore             keep using Firestore + Cloud Storage (needs --gcp-project, --gcs-bucket and a
-                          service-account key; see README "Firestore on the Mac")
-  --gcp-project ID, --gcs-bucket NAME
-  --objects fs|s3         fs (default): files in /opt/phd/data/objects. s3: your S3-compatible server
-  --s3-endpoint URL, --s3-bucket NAME     (keys are asked for, never passed as flags)
+  --domain NAME           the address, e.g. phd.example.com (required for tunnel and caddy; with tailscale
+                          it is read from Tailscale)
+  --tailscale-cli PATH    where the tailscale command is, when it is not in a usual place
+  --objects fs|s3         fs (default): files in /opt/phd/data/objects. s3: an S3 bucket (AWS, Utho, MinIO…)
+  --s3-bucket NAME, --s3-endpoint URL, --s3-region NAME   (keys are asked for, never passed as flags)
   --port N                the app's loopback port (default 4319)
   --secrets keychain|file where secrets live (default keychain = System keychain)
   --allowed-emails LIST   comma-separated emails that may sign in (optional)
@@ -85,7 +94,7 @@ EOF
 # ── arguments ────────────────────────────────────────────────────────────────────────────────────────
 CMD=install
 DOMAIN="" PROXY="" DB="" OBJECTS="" PORT="" SECRETS="" ALLOWED_EMAILS="" GOOGLE_CLIENT_ID="" GITHUB_CLIENT_ID=""
-ACME_EMAIL="" GCP_PROJECT="" GCS_BUCKET="" S3_ENDPOINT="" S3_BUCKET=""
+ACME_EMAIL="" S3_ENDPOINT="" S3_BUCKET="" S3_REGION="" TAILSCALE_CLI=""
 TUNNEL_TOKEN_STDIN="" OVERWRITE_DNS="" FORGET_CF_LOGIN="" NO_POWER="" NO_FIREWALL="" NO_UPDATES="" NO_SSH="" NO_PULL=""
 REBUILD="" YES="" PURGE="" UPDATE_RELEASE=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
@@ -96,9 +105,9 @@ while [ $# -gt 0 ]; do
     --domain) need "$@"; DOMAIN="$2"; shift ;;
     --proxy) need "$@"; PROXY="$2"; shift ;;
     --db) need "$@"; DB="$2"; shift ;;
-    --firestore) DB=firestore; OBJECTS=gcs ;;
-    --gcp-project) need "$@"; GCP_PROJECT="$2"; shift ;;
-    --gcs-bucket) need "$@"; GCS_BUCKET="$2"; shift ;;
+    --firestore) die "Firestore from a Mac is not offered yet (README \"Options\"); keep the dashboard on Cloud Run for that" ;;
+    --tailscale-cli) need "$@"; TAILSCALE_CLI="$2"; shift ;;
+    --s3-region) need "$@"; S3_REGION="$2"; shift ;;
     --objects) need "$@"; OBJECTS="$2"; shift ;;
     --s3-endpoint) need "$@"; S3_ENDPOINT="$2"; shift ;;
     --s3-bucket) need "$@"; S3_BUCKET="$2"; shift ;;
@@ -129,7 +138,7 @@ done
 load_previous() {
   local k v
   for k in DOMAIN PROXY DB OBJECTS PORT SECRETS ALLOWED_EMAILS GOOGLE_CLIENT_ID GITHUB_CLIENT_ID ACME_EMAIL \
-           GCP_PROJECT GCS_BUCKET S3_ENDPOINT S3_BUCKET NO_POWER NO_FIREWALL NO_UPDATES NO_SSH; do
+           S3_ENDPOINT S3_BUCKET S3_REGION TAILSCALE_CLI NO_POWER NO_FIREWALL NO_UPDATES NO_SSH; do
     eval "v=\${$k-}"
     [ -n "$v" ] && continue
     v="$(read_kv "$INSTALL_ENV" "$k")"
@@ -138,35 +147,71 @@ load_previous() {
   return 0
 }
 TUNNEL_NAME=""
+DOMAIN_ARG="$DOMAIN"                            # what THIS run was told; with tailscale an old --domain is not reused
 load_previous
-PROXY="${PROXY:-tunnel}"; DB="${DB:-sqlite}"; PORT="${PORT:-4319}"; SECRETS="${SECRETS:-keychain}"
-case "$DB" in firestore) OBJECTS="${OBJECTS:-gcs}" ;; *) OBJECTS="${OBJECTS:-fs}" ;; esac
+PROXY="${PROXY:-tailscale}"; DB="${DB:-sqlite}"; PORT="${PORT:-4319}"; SECRETS="${SECRETS:-keychain}"; OBJECTS="${OBJECTS:-fs}"
+
+# ── Tailscale: the command, and this Mac's name on the network ───────────────────────────────────────
+# >>> Read 19 Dec 2026 at tailscale.com: the Standalone app installs a launcher at /usr/local/bin/tailscale;
+# the App Store app keeps the CLI inside its bundle; the open-source tailscaled build is usually on PATH
+# (Homebrew puts it in /opt/homebrew/bin). `tailscale status --json` is marked "format subject to change",
+# so only two fields are read, each by the first match, and a missing one is a clear stop.
+tailscale_cli() {
+  local c
+  for c in "$TAILSCALE_CLI" /usr/local/bin/tailscale /opt/homebrew/bin/tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale; do
+    [ -n "$c" ] && [ -x "$c" ] && { printf '%s' "$c"; return 0; }
+  done
+  if [ "${PHD_MACMINI_TEST:-}" = 1 ] && command -v tailscale >/dev/null 2>&1; then command -v tailscale; return 0; fi
+  return 1
+}
+TS() { # tailscale as the admin user first (the Standalone and App Store apps), then as root (the
+       # open-source tailscaled, whose socket only root may use)
+  local cli; cli="$(tailscale_cli)" || die "the tailscale command was not found. Install Tailscale (tailscale.com/download/mac), sign in, then run this again — or pass --tailscale-cli PATH"
+  "$cli" "$@" 2>/dev/null || as_root "$cli" "$@"
+}
+json_first() { # key  < json → the first string value of "key" (Self comes before Peer in Tailscale's status)
+  sed -n 's/^[[:space:]]*"'"$1"'":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+}
+tailscale_domain() {
+  local st state name
+  st="$(TS status --json)" || die "Tailscale is not answering. Open the Tailscale app (or start tailscaled) and sign in, then run this again"
+  state="$(printf '%s\n' "$st" | json_first BackendState)"
+  [ "$state" = Running ] || die "Tailscale is not connected (state: ${state:-unknown}). Sign in to Tailscale on this Mac, then run this again"
+  name="$(printf '%s\n' "$st" | json_first DNSName)"; name="${name%.}"
+  [ -n "$name" ] || die "Tailscale did not say this Mac's name. Turn on MagicDNS for your network (Tailscale admin console → DNS), then run this again"
+  # shellcheck disable=SC2018,SC2019
+  printf '%s' "$name" | tr 'A-Z' 'a-z'
+}
 
 validate_settings() {
   local re='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
-  [ -n "$DOMAIN" ] || die "--domain is required the first time (for example --domain phd.example.com)"
+  case "$PROXY" in tailscale|tunnel|caddy) ;; *) die "--proxy must be tailscale, tunnel or caddy";; esac
+  if [ "$PROXY" = tailscale ] && [ -z "$DOMAIN_ARG" ]; then DOMAIN="$(tailscale_domain)"; fi
+  [ -n "$DOMAIN" ] || die "--domain is required with --proxy $PROXY (for example --domain phd.example.com)"
   # shellcheck disable=SC2018,SC2019  # a host name is ASCII
   DOMAIN="$(printf '%s' "$DOMAIN" | tr 'A-Z' 'a-z')"
   [[ $DOMAIN =~ $re ]] || die "--domain '$DOMAIN' is not a host name like phd.example.com"
-  case "$PROXY" in tunnel|caddy) ;; *) die "--proxy must be tunnel or caddy";; esac
-  case "$DB" in sqlite|postgres|firestore) ;; *) die "--db must be sqlite or postgres (or use --firestore)";; esac
-  case "$OBJECTS" in fs|s3|gcs) ;; *) die "--objects must be fs or s3";; esac
+  case "$DB" in sqlite) ;; postgres) die "PostgreSQL is not offered yet: it needs a package the dashboard does not list (README \"Options\")";;
+    *) die "--db must be sqlite";; esac
+  case "$OBJECTS" in fs|s3) ;; *) die "--objects must be fs or s3";; esac
   case "$SECRETS" in keychain|file) ;; *) die "--secrets must be keychain or file";; esac
   case "$PORT" in ''|*[!0-9]*) die "--port must be a number";; esac
   [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65000 ] || die "--port must be between 1024 and 65000"
-  if [ "$DB" = firestore ] || [ "$OBJECTS" = gcs ]; then
-    [ -n "$GCP_PROJECT" ] || die "--firestore needs --gcp-project"
-    [ "$OBJECTS" != gcs ] || [ -n "$GCS_BUCKET" ] || die "--firestore needs --gcs-bucket"
-  fi
-  if [ "$OBJECTS" = s3 ]; then [ -n "$S3_ENDPOINT" ] && [ -n "$S3_BUCKET" ] || die "--objects s3 needs --s3-endpoint and --s3-bucket"; fi
+  if [ "$OBJECTS" = s3 ]; then [ -n "$S3_BUCKET" ] && { [ -n "$S3_ENDPOINT" ] || [ -n "$S3_REGION" ]; } || die "--objects s3 needs --s3-bucket and --s3-region (AWS) or --s3-endpoint (another service)"; fi
+  case "$S3_ENDPOINT" in ''|https://*) ;; *) die "--s3-endpoint must start with https://";; esac
+  local token; for token in "$S3_BUCKET" "$S3_REGION" "$ALLOWED_EMAILS" "$GOOGLE_CLIENT_ID" "$GITHUB_CLIENT_ID" "$ACME_EMAIL"; do
+    case "$token" in *[!A-Za-z0-9._@,:/+-]*) die "a setting holds a character it may not: $token";; esac
+  done
   [ "$PROXY" != caddy ] || [ -n "$ACME_EMAIL" ] || die "--proxy caddy needs --acme-email (Let's Encrypt writes there about expiring certificates)"
   # A changed backend would start an EMPTY store next to the old one: refuse rather than surprise.
   local was; was="$(read_kv "$INSTALL_ENV" DB)"
   [ -z "$was" ] || [ "$was" = "$DB" ] || die "this Mac stores its data in $was; switching to $DB is a migration (README \"Move the data\"), not a setup flag"
-  # >>> RULE: the trusted client-address header matches the proxy that SETS it (src/lib/auth/http.ts).
+  # >>> RULE: the trusted client-address header matches the proxy that SETS it (src/lib/auth/clientAddress.ts).
   # Cloudflare's edge overwrites CF-Connecting-IP; Caddy overwrites X-Real-IP (header_up below). A
   # header the proxy merely passes through would let a visitor choose their own address.
-  case "$PROXY" in tunnel) CLIENT_IP_HEADER=cf-connecting-ip ;; caddy) CLIENT_IP_HEADER=x-real-ip ;; esac
+  # Tailscale Serve needs none: it SETS X-Forwarded-For to the visitor's tailnet address (its source,
+  # ipn/ipnlocal/serve.go), which is what the app reads when no header is named.
+  case "$PROXY" in tunnel) CLIENT_IP_HEADER=cf-connecting-ip ;; caddy) CLIENT_IP_HEADER=x-real-ip ;; tailscale) CLIENT_IP_HEADER="" ;; esac
   TUNNEL_NAME="phd-$(printf '%s' "$DOMAIN" | tr '.' '-')"   # follows the domain
 }
 
@@ -294,6 +339,7 @@ step_runtimes() {
   case "$PROXY" in
     tunnel) install_runtime cloudflared "$(ver CLOUDFLARED_VERSION)" "$(ver CLOUDFLARED_URL)" "$(ver CLOUDFLARED_SHA256)" cloudflared 0 ;;
     caddy)  install_runtime caddy "$(ver CADDY_VERSION)" "$(ver CADDY_URL)" "$(ver CADDY_SHA256)" caddy 0 ;;
+    tailscale) note "Tailscale is yours to install and keep up to date (it updates itself); nothing to download here" ;;
   esac
 }
 
@@ -340,10 +386,10 @@ step_folders() {
   ensure_dir "$PHD_HOME/run" "$SERVICE_USER" "$SERVICE_GROUP" 700
   ensure_dir "$PHD_HOME/proxy" "$PROXY_USER" "$PROXY_GROUP" 700
   ensure_dir "$PHD_HOME/build" "$BUILD_USER" "$BUILD_GROUP" 700
-  ensure_dir "$PHD_HOME/logs/$PROXY" "$PROXY_USER" "$PROXY_GROUP" 750
+  [ "$PROXY" = tailscale ] || ensure_dir "$PHD_HOME/logs/$PROXY" "$PROXY_USER" "$PROXY_GROUP" 750
   # launchd creates StandardOutPath files as root before dropping to UserName (check on a Mac): pre-create
   # the ones written by jobs that run as a service user, so they can append.
-  for d in store-backup.log postgres.log; do
+  for d in store-backup.log; do
     as_root test -f "$PHD_HOME/logs/$d" || act "create logs/$d" as_root sh -c ': >> "$1" && chown "$2" "$1" && chmod 640 "$1"' _ "$PHD_HOME/logs/$d" "$SERVICE_USER:$SERVICE_GROUP"
   done
   local f
@@ -354,58 +400,12 @@ step_folders() {
 }
 
 # ── 5. the database ──────────────────────────────────────────────────────────────────────────────────
-PG_BIN=""
-brew_bin() { for b in /opt/homebrew/bin/brew "$ROOT/opt/homebrew/bin/brew"; do [ -x "$b" ] && { printf '%s' "$b"; return 0; }; done; return 1; }
 step_database() {
-  say "5. Database: $DB, files: $OBJECTS"
-  case "$DB" in
-    sqlite) note "SQLite needs no server: the app creates $PHD_HOME/data/phd-store.sqlite (mode 600) on first start" ;;
-    firestore) note "Firestore project $GCP_PROJECT (the service-account key is asked for in step 7)" ;;
-    postgres)
-      local brew; brew="$(brew_bin)" || {
-        [ -z "$DRY_RUN" ] || { note "[dry-run] would install Homebrew (Homebrew/install at $(ver HOMEBREW_INSTALL_COMMIT))"; brew=/opt/homebrew/bin/brew; }
-        if [ -z "$DRY_RUN" ]; then
-          note "Homebrew is needed for PostgreSQL. Installing it (it may ask for your password)."
-          private_tmp
-          as_root curl -fsSL --proto '=https' --tlsv1.2 -o "$PRIVATE_TMP/brew-install.sh" "https://raw.githubusercontent.com/Homebrew/install/$(ver HOMEBREW_INSTALL_COMMIT)/install.sh"
-          as_root chmod 644 "$PRIVATE_TMP/brew-install.sh"; as_root cp "$PRIVATE_TMP/brew-install.sh" "${TMPDIR:-/tmp}/phd-brew-install.sh"
-          NONINTERACTIVE=1 /bin/bash "${TMPDIR:-/tmp}/phd-brew-install.sh" || die "Homebrew did not install"
-          rm -f "${TMPDIR:-/tmp}/phd-brew-install.sh"; brew="$(brew_bin)" || die "Homebrew is not at /opt/homebrew"
-          CHANGES=$((CHANGES + 1))
-        fi
-      }
-      local formula; formula="$(ver POSTGRES_FORMULA)"
-      "$brew" list --versions "$formula" >/dev/null 2>&1 || act "install $formula with Homebrew" "$brew" install "$formula"
-      PG_BIN="$("$brew" --prefix "$formula" 2>/dev/null || printf '/opt/homebrew/opt/%s' "$formula")/bin"
-      ensure_dir "$PHD_HOME/pgdata" "$SERVICE_USER" "$SERVICE_GROUP" 700
-      ensure_dir "$PHD_HOME/logs/postgres" "$SERVICE_USER" "$SERVICE_GROUP" 750
-      if ! as_root test -f "$PHD_HOME/pgdata/PG_VERSION"; then
-        # >>> peer = the OS user is the database user; no password exists. host = reject: no TCP at all.
-        act "create the PostgreSQL cluster in $PHD_HOME/pgdata" as_root sudo -n -u "$SERVICE_USER" -- "$PG_BIN/initdb" \
-          -D "$PHD_HOME/pgdata" -U "$SERVICE_USER" --auth-local=peer --auth-host=reject -E UTF8 --locale=C
-      fi
-      local conf="$PHD_HOME/pgdata/postgresql.conf"
-      if ! as_root grep -q '^# phd-engineer settings' "$conf" 2>/dev/null; then
-        act "configure PostgreSQL (socket only, fsync_writethrough, own logs)" as_root sh -c 'cat >> "$1"' _ "$conf" <<EOF
-# phd-engineer settings (deploy/macmini/setup.sh)
-listen_addresses = ''
-unix_socket_directories = '$PHD_HOME/run'
-unix_socket_permissions = 0700
-wal_sync_method = fsync_writethrough
-logging_collector = on
-log_directory = '$PHD_HOME/logs/postgres'
-log_filename = 'postgres-%a.log'
-log_truncate_on_rotation = on
-log_rotation_age = 1d
-EOF
-      fi
-      PG_LABEL_WANTED=1
-      ;;
-  esac
+  say "5. Database: SQLite, files: $OBJECTS"
+  note "SQLite needs no server: the app creates $PHD_HOME/data/phd-store.sqlite (mode 600) on first start"
   case "$OBJECTS" in
-    fs) note "files go to $PHD_HOME/data/objects (escaped names: safe on case-insensitive APFS)" ;;
-    s3) note "files go to $S3_ENDPOINT, bucket $S3_BUCKET (keys asked for in step 7)" ;;
-    gcs) note "files go to Cloud Storage bucket $GCS_BUCKET" ;;
+    fs) note "files go to $PHD_HOME/data/objects" ;;
+    s3) note "files go to the S3 bucket $S3_BUCKET${S3_ENDPOINT:+ at $S3_ENDPOINT}${S3_REGION:+ in $S3_REGION} (keys asked for in step 7)" ;;
   esac
 }
 
@@ -500,15 +500,13 @@ step_config() {
   local EXTRA_ENV="# (no extra settings)" PHD_SECRET_STORE="$SECRETS" PHD_PUBLIC_URL="https://$DOMAIN" PHD_DB_BACKEND="$DB" \
         PHD_OBJECTS_BACKEND="$OBJECTS" PHD_CLIENT_IP_HEADER="$CLIENT_IP_HEADER" PHD_ALLOWED_EMAILS="$ALLOWED_EMAILS" \
         GOOGLE_OAUTH_CLIENT_ID="$GOOGLE_CLIENT_ID" GITHUB_OAUTH_CLIENT_ID="$GITHUB_CLIENT_ID"
-  case "$DB" in
-    firestore) EXTRA_ENV="PHD_GCP_PROJECT=$GCP_PROJECT" ;;
-    postgres)  EXTRA_ENV="PHD_PG_SCHEMA=phd" ;;
-  esac
-  [ "$OBJECTS" != gcs ] || EXTRA_ENV="$EXTRA_ENV
-PHD_GCS_BUCKET=$GCS_BUCKET"
-  [ "$OBJECTS" != s3 ] || EXTRA_ENV="$EXTRA_ENV
-PHD_S3_ENDPOINT=$S3_ENDPOINT
-PHD_S3_BUCKET=$S3_BUCKET"
+  if [ "$OBJECTS" = s3 ]; then
+    EXTRA_ENV="PHD_S3_BUCKET=$S3_BUCKET"
+    [ -z "$S3_ENDPOINT" ] || EXTRA_ENV="$EXTRA_ENV
+PHD_S3_ENDPOINT=$S3_ENDPOINT"
+    [ -z "$S3_REGION" ] || EXTRA_ENV="$EXTRA_ENV
+PHD_S3_REGION=$S3_REGION"
+  fi
   local tmp line; tmp="$(mktemp)"
   # EXTRA_ENV holds newlines, which render() rejects by design: it is put in first, from checked flags.
   { while IFS= read -r line || [ -n "$line" ]; do
@@ -529,21 +527,9 @@ PHD_S3_BUCKET=$S3_BUCKET"
   [ -z "$GITHUB_CLIENT_ID" ] || has_secret GITHUB_OAUTH_CLIENT_SECRET \
     || secret_from_tty GITHUB_OAUTH_CLIENT_SECRET "GitHub OAuth client secret for $GITHUB_CLIENT_ID"
   if [ "$OBJECTS" = s3 ]; then
-    has_secret PHD_S3_ACCESS_KEY_ID || secret_from_tty PHD_S3_ACCESS_KEY_ID "S3 access key id for bucket $S3_BUCKET"
-    has_secret PHD_S3_SECRET_ACCESS_KEY || secret_from_tty PHD_S3_SECRET_ACCESS_KEY "S3 secret access key"
-  fi
-  if [ "$DB" = postgres ] && ! has_secret PHD_DATABASE_URL; then
-    # No password in it (peer auth over the socket); kept in the store anyway so an external database
-    # with a password can replace it without changing any file.
-    if [ -n "$DRY_RUN" ]; then note "[dry-run] would store PHD_DATABASE_URL (socket, peer auth)"
-    else printf 'postgresql:///phd?host=%s\n' "$PHD_HOME/run" | as_root "$PHD_HOME/bin/phdctl" secret-set PHD_DATABASE_URL >/dev/null; ok "stored PHD_DATABASE_URL (socket, no password)"; fi
-  fi
-  if [ "$DB" = firestore ] && ! has_secret PHD_GCP_CREDENTIALS_B64; then
-    local key; key="$(ask_tty "  Path of the service-account key JSON for $GCP_PROJECT (it is read once, then you may delete the file): ")"
-    if [ -n "$key" ] && [ -f "$key" ] && [ -z "$DRY_RUN" ]; then
-      base64 < "$key" | tr -d '\n' | { cat; printf '\n'; } | as_root "$PHD_HOME/bin/phdctl" secret-set PHD_GCP_CREDENTIALS_B64 >/dev/null
-      ok "stored the service-account key in the $SECRETS store"; left "delete the key file $key (the Mac has its own copy in the store)"
-    else warn "no service-account key stored: the app cannot reach Firestore until  base64 < KEY.json | sudo /opt/phd/bin/phdctl secret-set PHD_GCP_CREDENTIALS_B64"; fi
+    # The names the S3 driver reads (src/lib/store/s3Objects.ts), the same as every AWS tool.
+    has_secret AWS_ACCESS_KEY_ID || secret_from_tty AWS_ACCESS_KEY_ID "S3 access key id for bucket $S3_BUCKET"
+    has_secret AWS_SECRET_ACCESS_KEY || secret_from_tty AWS_SECRET_ACCESS_KEY "S3 secret access key"
   fi
   install_content "$INSTALL_ENV" root "$ROOT_GROUP" 644 <<EOF || true
 # deploy/macmini/setup.sh — the flags of the last run (non-secret). Re-runs and 'update' reuse them.
@@ -557,12 +543,11 @@ ALLOWED_EMAILS=$ALLOWED_EMAILS
 GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID
 GITHUB_CLIENT_ID=$GITHUB_CLIENT_ID
 ACME_EMAIL=$ACME_EMAIL
-GCP_PROJECT=$GCP_PROJECT
-GCS_BUCKET=$GCS_BUCKET
 S3_ENDPOINT=$S3_ENDPOINT
 S3_BUCKET=$S3_BUCKET
+S3_REGION=$S3_REGION
+TAILSCALE_CLI=$TAILSCALE_CLI
 TUNNEL_NAME=$TUNNEL_NAME
-PG_BIN=$PG_BIN
 NO_POWER=$NO_POWER
 NO_FIREWALL=$NO_FIREWALL
 NO_UPDATES=$NO_UPDATES
@@ -575,7 +560,11 @@ EOF
 CFD() { as_root "$PHD_HOME/runtime/cloudflared/cloudflared" "$@"; }
 step_public() {
   local before="$CHANGES"
-  say "8. Public address: https://$DOMAIN via $([ "$PROXY" = tunnel ] && echo 'Cloudflare Tunnel' || echo 'Caddy')"
+  case "$PROXY" in
+    tailscale) say "8. Address: https://$DOMAIN on your Tailscale network (Tailscale Serve)"; tailscale_serve; return 0 ;;
+    tunnel) say "8. Public address: https://$DOMAIN via Cloudflare Tunnel" ;;
+    caddy) say "8. Public address: https://$DOMAIN via Caddy" ;;
+  esac
   local tmp; tmp="$(mktemp)"
   if [ "$PROXY" = tunnel ]; then
     # shellcheck disable=SC2034  # read by render()
@@ -601,6 +590,22 @@ step_public() {
     left "at your DNS provider: an A record (and AAAA if you have IPv6) for $DOMAIN pointing at your router's public address; if that address changes, use your provider's dynamic DNS"
     left "if your provider uses CGNAT (the router's WAN address is 100.64.x.x–100.127.x.x), ports cannot be forwarded: use the default --proxy tunnel"
   fi
+}
+# >>> Tailscale keeps the serve setting itself and brings it back after a restart: nothing of ours runs
+# for it. Read at tailscale.com on 19 Dec 2026: `tailscale serve --bg --https=443 <target>` (only
+# http://127.0.0.1 targets are proxied), `--yes` skips prompts, `tailscale serve status --json`,
+# `tailscale serve --https=443 off`; Serve needs HTTPS certificates turned on for the tailnet.
+tailscale_serve() {
+  local want="http://127.0.0.1:$PORT" st
+  st="$(TS serve status --json 2>/dev/null || true)"
+  if grep -q "\"$want\"" <<<"$st" || grep -q "\"$want/\"" <<<"$st"; then
+    note "Tailscale already serves $want at https://$DOMAIN"
+  else
+    act "serve $want at https://$DOMAIN with Tailscale (your network only)" TS serve --bg --yes --https=443 "$want"
+  fi
+  note "nobody outside your Tailscale network can open it; Tailscale Funnel would make it public, and this script never turns that on"
+  left "on each phone or laptop that should reach it: install Tailscale and sign in to the same network, then open https://$DOMAIN"
+  left "if Tailscale is the Standalone or App Store app, it starts only once someone logs in to this Mac: turn on automatic login (System Settings → Users & Groups), or use the open-source tailscaled, which starts at boot (README \"Tailscale\")"
 }
 tunnel_credentials() {
   local CERT_DIR="$PHD_HOME/etc/cloudflared" CERT="$PHD_HOME/etc/cloudflared/cert.pem"
@@ -650,10 +655,10 @@ tunnel_credentials() {
 }
 
 # ── 9. launchd ───────────────────────────────────────────────────────────────────────────────────────
-PG_LABEL_WANTED=""; APP_CONFIG_CHANGED=""; PROXY_CONFIG_CHANGED=""; APP_RESTARTED=""
+APP_CONFIG_CHANGED=""; PROXY_CONFIG_CHANGED=""; APP_RESTARTED=""
 plist() { # name → 0 if written/changed
   local tmp rc=1; tmp="$(mktemp)"
-  render "$HERE/launchd/$LABEL_PREFIX.$1.plist.in" PHD_HOME SERVICE_USER SERVICE_GROUP PROXY_USER PROXY_GROUP PG_BIN DB > "$tmp"
+  render "$HERE/launchd/$LABEL_PREFIX.$1.plist.in" PHD_HOME SERVICE_USER SERVICE_GROUP PROXY_USER PROXY_GROUP > "$tmp"
   if [ "${PHD_MACMINI_TEST:-}" = 1 ] || command -v plutil >/dev/null 2>&1; then plutil -lint "$tmp" >/dev/null || die "launchd/$1.plist is not a valid plist"; fi
   install_content "$LAUNCHD_DIR/$LABEL_PREFIX.$1.plist" root "$ROOT_GROUP" 644 < "$tmp" && rc=0
   rm -f "$tmp"; return $rc
@@ -663,31 +668,26 @@ step_launchd() {
   local c t; t="$(mktemp)"
   render "$HERE/etc/newsyslog-phd.conf.in" PHD_HOME SERVICE_USER > "$t"
   install_content "$NEWSYSLOG_DIR/phd.conf" root "$ROOT_GROUP" 644 < "$t" || true; rm -f "$t"
-  if [ -n "$PG_LABEL_WANTED" ]; then
-    c=0; plist postgres && c=1; launchd_apply "$LABEL_PREFIX.postgres" "$c"
-    [ -n "$DRY_RUN" ] || pg_ready_and_db
-  fi
   local loaded=""; label_loaded "$LABEL_PREFIX.app" && loaded=1
   c=0; plist app && c=1; launchd_apply "$LABEL_PREFIX.app" "$c"
   # Settings or secrets changed, plist did not, and the switch did not already restart it: restart.
   if [ -n "$loaded" ] && [ "$c" = 0 ] && [ -n "$APP_CONFIG_CHANGED" ] && [ -z "$APP_RESTARTED" ]; then
     act "restart the app (its settings changed)" as_root launchctl kickstart -k "system/$LABEL_PREFIX.app"
   fi
-  local other; [ "$PROXY" = tunnel ] && other=caddy || other=tunnel
-  launchd_remove "$LABEL_PREFIX.$other"
-  loaded=""; label_loaded "$LABEL_PREFIX.$PROXY" && loaded=1
-  c=0; plist "$PROXY" && c=1; launchd_apply "$LABEL_PREFIX.$PROXY" "$c"
-  if [ -n "$loaded" ] && [ "$c" = 0 ] && [ -n "$PROXY_CONFIG_CHANGED" ]; then
-    act "restart the $PROXY (its settings changed)" as_root launchctl kickstart -k "system/$LABEL_PREFIX.$PROXY"
+  # Only the chosen proxy's job exists; a switch removes the other. Tailscale runs itself, so with it
+  # neither job is ours.
+  local p
+  for p in tunnel caddy; do [ "$p" = "$PROXY" ] || launchd_remove "$LABEL_PREFIX.$p"; done
+  if [ "$PROXY" != tailscale ]; then
+    loaded=""; label_loaded "$LABEL_PREFIX.$PROXY" && loaded=1
+    c=0; plist "$PROXY" && c=1; launchd_apply "$LABEL_PREFIX.$PROXY" "$c"
+    if [ -n "$loaded" ] && [ "$c" = 0 ] && [ -n "$PROXY_CONFIG_CHANGED" ]; then
+      act "restart the $PROXY (its settings changed)" as_root launchctl kickstart -k "system/$LABEL_PREFIX.$PROXY"
+    fi
   fi
   c=0; plist housekeeping && c=1; launchd_apply "$LABEL_PREFIX.housekeeping" "$c"
   c=0; plist drive-backup && c=1; launchd_apply "$LABEL_PREFIX.drive-backup" "$c"
-  if [ "$DB" != firestore ]; then c=0; plist store-backup && c=1; launchd_apply "$LABEL_PREFIX.store-backup" "$c"; fi
-}
-pg_ready_and_db() {
-  local _; for _ in $(seq 1 30); do as_root sudo -n -u "$SERVICE_USER" "$PG_BIN/pg_isready" -q -h "$PHD_HOME/run" && break; sleep 1; done
-  out_has 1 as_root sudo -n -u "$SERVICE_USER" "$PG_BIN/psql" -h "$PHD_HOME/run" -d postgres -Atc "select 1 from pg_database where datname='phd'" \
-    || act "create database phd" as_root sudo -n -u "$SERVICE_USER" "$PG_BIN/createdb" -h "$PHD_HOME/run" phd
+  c=0; plist store-backup && c=1; launchd_apply "$LABEL_PREFIX.store-backup" "$c"
 }
 
 # ── 10. switch to the new release (first install, or update with automatic rollback) ─────────────────
@@ -706,12 +706,10 @@ step_switch() {
   if [ -z "$cur" ]; then set_link current "$NEW_RELEASE"; CHANGES=$((CHANGES + 1)); ok "current → $NEW_RELEASE"; return 0; fi
   # >>> RULE: a store backup right before the switch — a release that migrates the schema can only be
   # rolled back together with its data (README "Roll back").
-  local bk="(none: Firestore keeps its own)"
-  if [ "$DB" != firestore ]; then
-    as_root "$PHD_HOME/bin/phdctl" backup-now || die "the pre-update backup failed; nothing was switched"
-    bk="$(as_root find "$PHD_HOME/backups" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | tail -n 1)"
-    note "pre-update backup: $bk"
-  fi
+  local bk
+  as_root "$PHD_HOME/bin/phdctl" backup-now || die "the pre-update backup failed; nothing was switched"
+  bk="$(as_root find "$PHD_HOME/backups" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | tail -n 1)"
+  note "pre-update backup: $bk"
   local oldprev; oldprev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
   set_link previous "$cur"; set_link current "$NEW_RELEASE"
   as_root launchctl kickstart -k "system/$LABEL_PREFIX.app" >/dev/null 2>&1 || true
@@ -759,7 +757,8 @@ step_firewall() {
     # The firewall allows a binary by its real path (the versioned folder, not the runtime/caddy link).
     local cb; cb="$(as_root sh -c 'cd "$1" && pwd -P' _ "$PHD_HOME/runtime/caddy" 2>/dev/null || printf '%s' "$PHD_HOME/runtime/caddy")/caddy"
     out_has "$cb" as_root "$fw" --listapps || act "allow Caddy through the firewall" as_root sh -c '"$1" --add "$2" && "$1" --unblockapp "$2"' _ "$fw" "$cb"
-  else note "the tunnel needs no incoming connections: nothing is allowed in"; fi
+  elif [ "$PROXY" = tunnel ]; then note "the tunnel needs no incoming connections: nothing is allowed in"
+  else note "Tailscale manages its own connections; nothing else is allowed in"; fi
 }
 step_ssh() {
   [ -z "$NO_SSH" ] || return 0
@@ -836,10 +835,10 @@ step_selfcheck() {
   if [ -n "$up" ]; then
     ok "https://$DOMAIN answers"
     as_root "$PHD_HOME/bin/phd-cron.sh" setup public > "$LOG_DIR/selfcheck-public-$STAMP.json" 2>&1 \
-      && ok "self-check through the public address passed (client address taken from $CLIENT_IP_HEADER)" \
+      && ok "self-check through https://$DOMAIN passed (visitor address from ${CLIENT_IP_HEADER:-X-Forwarded-For})" \
       || warn "the self-check through https://$DOMAIN reported problems — sudo /opt/phd/bin/phdctl check --public"
   else
-    warn "https://$DOMAIN does not answer yet (DNS can take a few minutes; with Caddy, check the router and DNS steps below)"
+    warn "https://$DOMAIN does not answer yet (DNS and the first certificate can take a few minutes; with Caddy, check the router and DNS steps below)"
     left "check later:  sudo /opt/phd/bin/phdctl check --public"
   fi
 }
@@ -848,7 +847,7 @@ summary() {
   say "Done: $CHANGES change(s), $WARNINGS warning(s). Log: $LOG"
   as_root sh -c 'cat "$1" > "$2" && chmod 640 "$2"' _ "$LOG" "$PHD_HOME/logs/setup-$STAMP.log" 2>/dev/null || true
   printf '  App        https://%s  (loopback 127.0.0.1:%s, release %s)\n' "$DOMAIN" "$PORT" "$(current_release)"
-  printf '  Data       %s/data (%s, %s), nightly copies in %s/backups\n' "$PHD_HOME" "$DB" "$OBJECTS" "$PHD_HOME"
+  printf '  Data       %s/data (SQLite, files: %s), nightly copies in %s/backups\n' "$PHD_HOME" "$OBJECTS" "$PHD_HOME"
   printf '  Commands   sudo /opt/phd/bin/phdctl status | check | logs | restart | backup-now\n'
   printf '             bash deploy/macmini/setup.sh update | rollback | uninstall\n'
   if [ -z "$DRY_RUN" ] && has_secret PHD_SETUP_CODE; then
@@ -903,7 +902,11 @@ cmd_uninstall() {
     [ "$(ask_tty "  Type the domain ($d) to delete its data for good: ")" = "$d" ] || die "the domain did not match; nothing changed"
   fi
   local l
-  for l in app tunnel caddy housekeeping drive-backup store-backup postgres; do launchd_remove "$LABEL_PREFIX.$l"; done
+  for l in app tunnel caddy housekeeping drive-backup store-backup; do launchd_remove "$LABEL_PREFIX.$l"; done
+  TAILSCALE_CLI="${TAILSCALE_CLI:-$(read_kv "$INSTALL_ENV" TAILSCALE_CLI)}"
+  if [ "$(read_kv "$INSTALL_ENV" PROXY)" = tailscale ] && tailscale_cli >/dev/null; then
+    act "stop serving the dashboard on your Tailscale network" TS serve --https=443 off
+  fi
   if as_root test -f "$NEWSYSLOG_DIR/phd.conf"; then act "remove $NEWSYSLOG_DIR/phd.conf" as_root rm -f "$NEWSYSLOG_DIR/phd.conf"; fi
   if as_root test -f "$ROOT/etc/ssh/sshd_config.d/010-phd-engineer.conf"; then act "remove the SSH keys-only file" as_root rm -f "$ROOT/etc/ssh/sshd_config.d/010-phd-engineer.conf"; fi
   if as_root test -d "$PHD_HOME/runtime/caddy"; then

@@ -1,6 +1,7 @@
 import "server-only";
 import { loadConfig } from "./config";
 import path from "node:path";
+import fs from "node:fs/promises";
 import { authRequired, diskIsDurable, isHosted, publicOrigin, redeployHint } from "./runtime";
 import { getDocStore, getObjectStore, getStore } from "./store";
 import { SETTINGS } from "./store/collections";
@@ -107,6 +108,39 @@ export async function signingCheck(
           ? "Give the app the access key of the bucket (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY): it signs upload addresses with the same key it reads and writes with."
           : "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing. It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.",
       };
+}
+
+/** A finished backup folder's name: the time it was started, in UTC (deploy/macmini/bin/phd-store-backup.sh). */
+const BACKUP_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
+/** After this long without a new copy the nightly backup has missed a night and a half. */
+export const BACKUP_STALE_MS = 36 * 3600_000;
+
+/**
+ * "Is the nightly copy of the data being made?" — only where the owner keeps backups on this
+ * machine (`PHD_BACKUP_DIR`, set by the Mac mini kit). A database in a file has no cloud provider
+ * keeping copies of it, so a backup job that stopped quietly is the one failure that loses data.
+ * >>> It reads folder NAMES only, never what is in them, and counts only finished copies: the job
+ * builds each one in `<stamp>.partial` and renames it when every check passed.
+ */
+export async function backupCheck(dir: string, now = Date.now()): Promise<CloudCheck> {
+  const label = "Nightly backup";
+  let names: string[];
+  try {
+    names = (await fs.readdir(dir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
+  } catch (e) {
+    return { id: "backup", label, state: "warn", detail: `Could not read the backup folder: ${(e as NodeJS.ErrnoException).code ?? "error"}.`, fix: "Check that PHD_BACKUP_DIR names a folder the dashboard's user can read." };
+  }
+  const times = names.map((n) => BACKUP_NAME.exec(n)).filter((m): m is RegExpExecArray => Boolean(m))
+    .map((m) => Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])).filter((t) => Number.isFinite(t));
+  if (!times.length) {
+    return { id: "backup", label, state: "warn", detail: "No finished backup is in the backup folder yet. The first one is made at night.", fix: "To make one now on a Mac mini: sudo /opt/phd/bin/phdctl backup-now" };
+  }
+  const newest = Math.max(...times);
+  const hours = Math.max(0, Math.round((now - newest) / 3600_000));
+  if (now - newest > BACKUP_STALE_MS) {
+    return { id: "backup", label, state: "warn", detail: `The newest backup is ${hours} hours old: the nightly copy has stopped being made.`, fix: "On a Mac mini, read the backup log (sudo /opt/phd/bin/phdctl logs backup) and make one now (sudo /opt/phd/bin/phdctl backup-now)." };
+  }
+  return { id: "backup", label, state: "ok", detail: `The newest backup is ${hours === 0 ? "less than an hour" : hours === 1 ? "1 hour" : `${hours} hours`} old (${times.length} kept).` };
 }
 
 /**
@@ -277,6 +311,8 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       : { id: "cron", label: "Daily clean-up", state: "warn", detail: "No scheduler secret is set, so the scheduled clean-up cannot call in. The app still tidies up once a day when someone uses it.", fix: REDEPLOY });
     if (opts.req) add(clientIpCheck(opts.req));
   }
+  const backupDir = process.env.PHD_BACKUP_DIR?.trim();
+  if (backupDir) add(await backupCheck(backupDir));
   if (authRequired()) {
     const claimed = await isClaimed().catch(() => false);
     add(claimed

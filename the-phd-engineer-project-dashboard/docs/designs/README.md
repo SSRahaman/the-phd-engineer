@@ -16,7 +16,7 @@ section, and each design's "Critic notes" or "Verifier notes" at the end overrid
 | `macmini.md` | The one-command Mac mini setup on your own domain, without Docker | Not built |
 | `skills-library.md` | The skills library: big skills kept in the bucket, read by Claude on demand, published by a person in one click | Built (see ROADMAP, "Skills library") |
 | `search.md` | One search across the workspace: the command palette on Ctrl K, `GET /api/search`, and Claude's `phd_search` | In progress: the matching and ranking rules are built (`src/lib/search/`) |
-| `macmini-prototype/` | The prototype of `deploy/macmini/` (setup script, launchd jobs, Linux test harness). Not yet wired into the app | Not built |
+| `macmini-prototype/` | Removed on 19 Dec 2026: it became `deploy/macmini/` (see that folder's README) | Built |
 
 The strings that look like token prefixes in these files (for example `ghp_`) are the patterns the
 designs teach the code to block. The AWS key in `deploy-ci-git.md` is AWS's own published example.

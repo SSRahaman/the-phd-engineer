@@ -9,7 +9,7 @@
 #     The secrets stay in a root-only store (System keychain, or a root 0600 file) and exist in
 #     clear only in the environment of the Node process.
 # >>> WHY the body guard is REQUIRED: it bounds request-body memory (server/README.md) and it is the
-#     only code that knows a connection's TCP peer, which src/lib/auth/http.ts needs before it may
+#     only code that knows a connection's TCP peer, which src/lib/auth/clientAddress.ts needs before it may
 #     trust PHD_CLIENT_IP_HEADER. Without it the app would count every visitor as 127.0.0.1.
 # >>> WHY the output goes through this script and not straight to StandardOutPath: launchd opens
 #     that file once, so after newsyslog rotates it Node would keep writing to the rotated file.
@@ -33,11 +33,11 @@ ENV_FILE="$PHD_HOME/etc/phd.env"
 # >>> RULE: this list is the contract with the app. test/macmini.test.ts checks that every key here is
 # read somewhere in src/ (a key nobody reads is a typo that would silently do nothing).
 APP_KEYS="PHD_MODE PHD_PLATFORM PHD_PUBLIC_URL HOSTNAME PORT KEEP_ALIVE_TIMEOUT NODE_ENV NEXT_TELEMETRY_DISABLED
-PHD_DB_BACKEND PHD_SQLITE_FILE PHD_PG_SCHEMA PHD_OBJECTS_BACKEND PHD_OBJECTS_DIR PHD_DATA_DIR PHD_DISK_DURABLE PHD_BACKUP_DIR
-PHD_S3_ENDPOINT PHD_S3_BUCKET PHD_S3_PREFIX PHD_S3_REGION PHD_GCP_PROJECT PHD_FIRESTORE_DATABASE PHD_FIRESTORE_PREFIX
-PHD_GCS_BUCKET PHD_GCS_PREFIX PHD_CLIENT_IP_HEADER PHD_ALLOWED_EMAILS GOOGLE_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_ID PHD_APP_NAME TZ"
+PHD_DB_BACKEND PHD_SQLITE_FILE PHD_OBJECTS_BACKEND PHD_OBJECTS_DIR PHD_DATA_DIR PHD_DISK_DURABLE PHD_BACKUP_DIR
+PHD_S3_ENDPOINT PHD_S3_BUCKET PHD_S3_PREFIX PHD_S3_REGION PHD_S3_ADDRESSING
+PHD_CLIENT_IP_HEADER PHD_ALLOWED_EMAILS GOOGLE_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_ID PHD_APP_NAME TZ"
 REQUIRED_SECRETS="PHD_SECRET PHD_SETUP_CODE PHD_CRON_SECRET"
-OPTIONAL_SECRETS="GOOGLE_OAUTH_CLIENT_SECRET GITHUB_OAUTH_CLIENT_SECRET PHD_DATABASE_URL PHD_S3_ACCESS_KEY_ID PHD_S3_SECRET_ACCESS_KEY PHD_GCP_CREDENTIALS_B64"
+OPTIONAL_SECRETS="GOOGLE_OAUTH_CLIENT_SECRET GITHUB_OAUTH_CLIENT_SECRET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY"
 
 # Start from an empty environment (launchd's is small, but a hand-run must not leak the admin's).
 for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
@@ -49,7 +49,7 @@ for k in $APP_KEYS; do
   v="$(read_kv "$ENV_FILE" "$k")"
   [ -n "$v" ] && export "$k=$v"
 done
-# >>> RULE: the server listens on loopback only. The client-address rule in src/lib/auth/http.ts
+# >>> RULE: the server listens on loopback only. The client-address rule in src/lib/auth/clientAddress.ts
 # trusts a proxy header only from a loopback peer; a server reachable from the network would hand
 # that trust to anyone who can reach the port.
 case "${HOSTNAME:-}" in 127.0.0.1|::1) ;; *) die "HOSTNAME in $ENV_FILE must be 127.0.0.1 (it is '${HOSTNAME:-unset}')";; esac

@@ -66,6 +66,9 @@ export function allowedLocalHosts(): string[] {
  */
 export function redeployHint(): string {
   if (process.env.K_SERVICE) return "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing.";
+  // PHD_PLATFORM=macmini is written by deploy/macmini/setup.sh, which owns that Mac's settings: a hand
+  // edit of its settings file would be undone by the next run, so the fix is the script again.
+  if (process.env.PHD_PLATFORM?.trim() === "macmini") return "On the Mac, run bash deploy/macmini/setup.sh again from your clone (it is safe to repeat and changes only what differs), then check with: sudo /opt/phd/bin/phdctl check";
   if (diskIsDurable()) return "Correct the setting where this machine keeps the dashboard's environment, then restart the dashboard.";
   return "Check this server's environment settings, then restart it.";
 }

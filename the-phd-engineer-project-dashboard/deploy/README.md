@@ -23,7 +23,7 @@ can reach its database and its bucket. The script stops with the reason if it ca
 
 Not on Google Cloud, or files in Amazon S3 or Utho object storage? **[CLOUDS.md](CLOUDS.md)** is the
 guide to choosing Google Cloud, AWS or Utho for the files, for serverless hosting and for a
-server you rent.
+server you rent. On your own Mac mini, with no cloud at all: **[macmini/README.md](macmini/README.md)**.
 
 At the end it prints the address and the **setup code**. Open the address, enter the code, and
 choose your email and password: you are the owner. The code is not needed again.

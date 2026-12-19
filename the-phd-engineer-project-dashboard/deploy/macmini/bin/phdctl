@@ -22,7 +22,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/secrets.sh
 . "$HERE/../lib/secrets.sh"
 [ "$(id -u)" = 0 ] || die "run it with sudo: sudo $0 ${1:-status}"
-LABELS="app tunnel caddy housekeeping drive-backup store-backup postgres"
+LABELS="app tunnel caddy housekeeping drive-backup store-backup"
 
 cmd="${1:-status}"; shift || true
 case "$cmd" in
@@ -65,8 +65,8 @@ case "$cmd" in
     ;;
   backup-now)
     exec sudo -n -u "$SERVICE_USER" env PHD_DATA_DIR="$PHD_HOME/data" PHD_BACKUP_DIR="$PHD_HOME/backups" PHD_BACKUP_KEEP=14 \
-      PHD_DB_BACKEND="$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" PHD_PG_BIN="$(read_kv "$PHD_HOME/etc/install.env" PG_BIN)" \
-      PHD_PG_SOCKET_DIR="$PHD_HOME/run" PHD_MACMINI_TEST="${PHD_MACMINI_TEST:-}" PHD_SQLITE3="${PHD_SQLITE3:-}" \
+      PHD_DB_BACKEND="$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" \
+      PHD_MACMINI_TEST="${PHD_MACMINI_TEST:-}" PHD_SQLITE3="${PHD_SQLITE3:-}" \
       /bin/bash "$PHD_HOME/bin/phd-store-backup.sh"
     ;;
   secret-init) secrets_ensure_core ;;

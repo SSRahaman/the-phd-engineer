@@ -18,7 +18,7 @@ example: a local Frappe setup that Claude is working on. Keep the cloud bill as 
 | Claude activity | Sessions, turns and tool calls arrive from `phd` hooks | None. The agent on the Mac posts to the dashboard on the same Mac |
 | System activity | Nothing | New: load, memory, disk, the busiest programs, the ports that are listening |
 | Reach from a phone | `macmini.md` designs a public name through Cloudflare Tunnel | Add a private option that puts nothing on the public internet |
-| Start by itself after a restart | `macmini-prototype/` has the launchd jobs | Move the kit into `deploy/macmini/` |
+| Start by itself after a restart | The prototype had the launchd jobs | **Done:** the kit is `deploy/macmini/` |
 
 ## What public projects do
 
@@ -101,7 +101,15 @@ Small pushes, each tested and read back. The state of each is in `docs/build/REA
    bracket in the program's name). **Fixed:** on Linux the reader also reads the kernel's socket
    table, so every listening port is shown, named or not; see `src/lib/host/README.md`.
 6. `deploy/macmini/` from the prototype, and the guide: start at boot, sign-in, the private
-   network, the public name.
+   network, the public name. **Built** (19 Dec 2026): first the visitor's address behind a local
+   proxy (`src/lib/auth/clientAddress.ts`), then the kit with **Tailscale Serve as the default way
+   in** (`--proxy tailscale`; Cloudflare Tunnel and Caddy stay as options), then the guide
+   `deploy/macmini/README.md`. Changed from the prototype: PostgreSQL and Firestore-from-a-Mac are
+   not offered (the first needs a package nobody approved, the second a credential the app cannot
+   read yet); the S3 keys use the names the S3 driver reads (`AWS_ACCESS_KEY_ID`,
+   `AWS_SECRET_ACCESS_KEY`); Settings → Cloud gained the nightly backup's age (`PHD_BACKUP_DIR`).
+   Tailscale Serve needs no client-address setting: its source sets `X-Forwarded-For` to the
+   visitor's tailnet address.
 
 ## What cannot be shown from the build machine
 

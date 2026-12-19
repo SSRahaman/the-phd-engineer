@@ -15,9 +15,7 @@
     <key>PHD_DATA_DIR</key><string>@@PHD_HOME@@/data</string>
     <key>PHD_BACKUP_DIR</key><string>@@PHD_HOME@@/backups</string>
     <key>PHD_BACKUP_KEEP</key><string>14</string>
-    <key>PHD_DB_BACKEND</key><string>@@DB@@</string>
-    <key>PHD_PG_BIN</key><string>@@PG_BIN@@</string>
-    <key>PHD_PG_SOCKET_DIR</key><string>@@PHD_HOME@@/run</string>
+    <key>PHD_DB_BACKEND</key><string>sqlite</string>
   </dict>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>17</integer></dict>
   <key>LowPriorityIO</key><true/>
