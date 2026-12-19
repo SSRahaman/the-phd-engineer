@@ -20,11 +20,39 @@ silicon, macOS, APFS) for the first time, which found four faults that Linux nev
 | Five test files left a folder in the temporary folder on every run (about 16 per `npm test`); none now | **on `main`** |
 | The agent's push test assumed a disk that keeps `Guide.md` and `guide.md` apart | **on `main`** |
 | `clean-mac.sh` at the repository root, tested (`test/cleanMac.test.ts`), in the guide | **on `main`** |
-| Google Cloud + Utho + Firebase Authentication architecture | next (below) |
+| Google Cloud + Utho, part 1: `deploy.sh --objects s3` (the files in a Utho bucket, its key in Secret Manager, an update keeps the store, `--files-copied` to move), `deploy/GOOGLE-UTHO.md` | **on `main`** |
+| An S3 bucket's privacy checked by the app (three requests with no key; a public bucket fails the self-check) | **on `main`** |
+| Google Cloud + Utho, part 2: sign-in with Firebase Authentication | next (the design decisions are below) |
+| Best-in-class interface for skills, projects, the feature records tree and update requests (asked 20 Dec) | after part 2; not designed yet |
 
-**Checks on the owner's Mac (20 Dec 2026):** dashboard `npm test` 1,153 tests, 1,091 pass, 0 fail, 62
-skipped; `npx tsc --noEmit` clean; `npx eslint` 0 errors, 14 warnings (all older); `npx next build`
-succeeded; agent `npm test` 607, 601 pass, 6 skipped.
+### Firebase Authentication: what was decided on 20 Dec 2026, and why
+
+Facts read on Google's own pages that day (the list is in the session's research; the pages are
+`firebase.google.com/docs/auth/admin/verify-id-tokens`, `/docs/reference/rest/auth`, and
+`cloud.google.com/identity-platform/docs/reference/rest/v2/Config`):
+
+- **Firebase proves who someone is; the app still decides who comes in.** Sessions, invitations,
+  roles, API tokens and the MCP sign-in stay the app's own (`src/lib/auth/`). Firebase replaces one
+  thing: where an email's password is kept and checked. `signIn.ts` gets one more way in.
+- **No package is added.** The server calls the Identity Toolkit REST API
+  (`accounts:signInWithPassword`, `accounts:signUp`, `accounts:sendOobCode`) and checks the ID token
+  itself: RS256, the key ids at `googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com`,
+  `aud` = the project id, `iss` = `https://securetoken.google.com/<project>`.
+- **An account is matched by its Firebase uid, then by a VERIFIED email only.** A Firebase project
+  can be shared with other apps, where anyone may sign up with any address.
+- **The deploy only READS the project's sign-in settings** (`GET …/admin/v2/projects/P/config`).
+  Turning email sign-in on for a project that is not set up needs `identityPlatform:initializeAuth`,
+  which upgrades the project for good and needs the Blaze plan. A person does that in the console.
+- **There is no gcloud command** for these settings; it is REST with the caller's access token.
+
+**Checks on the owner's Mac (20 Dec 2026, after the Google Cloud + Utho piece):** dashboard
+`npm test` 1,170 tests, 1,108 pass, 0 fail, 62 skipped, and the temporary folder holds the same
+number of `phd-*` folders after the run as before it; `npx tsc --noEmit` clean; `npx eslint` 0 errors,
+14 warnings (all older); `npx next build` succeeded; agent `npm test` 607, 601 pass, 6 skipped.
+
+**Not pushed from this Mac.** `git push` over HTTPS found no stored GitHub sign-in here (no
+credential helper, no `gh`, no SSH key), and none was set up: that is the owner's to do. The commits
+are on the local `main`. The owner runs `git push origin main` once, signing in when git asks.
 
 **What a restore onto a Mac must check (found here, for item 1 below):** a cloud bucket can hold
 `Logo.png` and `logo.png` side by side; a Mac's disk cannot. A restore into the files folder must list

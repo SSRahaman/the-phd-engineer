@@ -4,13 +4,18 @@
 #
 #     ./deploy/deploy.sh                         # asks for the project and region, then does everything
 #     ./deploy/deploy.sh --project my-proj --region asia-south1 --yes
+#     ./deploy/deploy.sh --objects s3 --s3-bucket my-files --s3-endpoint https://innoida.utho.io
+#                                                # the same, with the files in Utho object storage
+#                                                # (deploy/GOOGLE-UTHO.md)
 #
 # What it creates (only what is missing — no data, bucket or secret is ever deleted or overwritten):
 #   1. the Google Cloud APIs the app uses
 #   2. a Firestore database, its composite indexes and its TTL policies   (deploy/firestore.indexes.json)
-#   3. a Cloud Storage bucket, private, for every uploaded file
+#   3. a Cloud Storage bucket, private, for every uploaded file — or, with --objects s3, nothing: the
+#      bucket is made in the other cloud's panel (Utho, Amazon) and the app is pointed at it
 #   4. a service account that can reach exactly that database and that bucket
 #   5. three secrets in Secret Manager: the encryption secret, the one-time setup code, the scheduler's secret
+#      (with --objects s3 also the bucket's access key, asked for on the terminal: never a flag)
 #   6. the Cloud Run service, built from this folder
 #   7. a Cloud Scheduler job for the daily clean-up
 # Then it asks the running service to create its folders in the bucket and to prove it can
@@ -46,6 +51,17 @@ PROJECT="${PHD_GCP_PROJECT:-${GOOGLE_CLOUD_PROJECT:-}}"
 REGION="${PHD_REGION:-${GOOGLE_CLOUD_REGION:-}}"
 SERVICE="${PHD_SERVICE:-${K_SERVICE:-phd-engineer}}"
 BUCKET="${PHD_GCS_BUCKET:-}"
+# Where the files live: gcs (a Cloud Storage bucket this script makes) or s3 (a bucket in another
+# cloud that speaks the S3 protocol: Utho object storage, Amazon S3). Left empty: whatever the running
+# service uses, and gcs for a new one — settings are merged, so an update never moves the files.
+OBJECTS="${PHD_OBJECTS_BACKEND:-}"
+S3_BUCKET="${PHD_S3_BUCKET:-}"
+S3_ENDPOINT="${PHD_S3_ENDPOINT:-}"
+S3_REGION="${PHD_S3_REGION:-}"
+S3_ADDRESSING="${PHD_S3_ADDRESSING:-}"
+# >>> RESTRICTION: only the flag says the files were copied (guard_files_store). There is no
+# environment variable for it: a value left in a shell must never move a service off its files.
+FILES_COPIED=""
 DATABASE="${PHD_FIRESTORE_DATABASE:-(default)}"
 FIRESTORE_LOCATION="${PHD_FIRESTORE_LOCATION:-}"
 PREFIX="${PHD_FIRESTORE_PREFIX:-phd}"
@@ -72,13 +88,26 @@ STEP="all"
 # never whether a check runs: an API that still answers "off" after the last wait stops the deploy.
 WAIT="${PHD_TEST_WAIT_SECONDS:-4}"; [[ "$WAIT" =~ ^[0-9]$ ]] || WAIT=4
 
-usage() { sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
+usage() { sed -n '2,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 
 Options:
   --project ID             Google Cloud project (default: the gcloud configuration's)
   --region REGION          Cloud Run region, e.g. asia-south1, us-central1, europe-west1
   --service NAME           Cloud Run service name (default: phd-engineer)
-  --bucket NAME            bucket name (default: <project>-phd-files)
+  --bucket NAME            Cloud Storage bucket name (default: the service's, or <project>-phd-files)
+  --objects gcs|s3         where the files live (default: where the running service keeps them;
+                           gcs for a new service). s3: a bucket in Utho object storage, Amazon S3
+                           or another service that speaks the S3 protocol (deploy/GOOGLE-UTHO.md)
+  --s3-bucket NAME         with --objects s3: the bucket's name
+  --s3-endpoint URL        with --objects s3: the storage's address, for a service other than Amazon,
+                           e.g. https://innoida.utho.io (Utho's panel shows the one for your bucket)
+  --s3-region NAME         with --objects s3 on Amazon: the bucket's region, e.g. ap-south-1
+  --s3-addressing path|virtual   only if the storage refuses the default (deploy/CLOUDS.md)
+                           The bucket's access key is asked for on the terminal when Secret Manager
+                           does not hold it yet — never as a flag.
+  --files-copied           the files are now in the store this run names: point the running
+                           service at it. Without this flag the deploy refuses to move a service
+                           to another bucket, where its files are not.
   --database ID            Firestore database id (default: (default))
   --firestore-location L   where the database lives, if not the region (e.g. nam5, eur3)
   --url https://…          the address people will use, if you map a custom domain
@@ -104,6 +133,12 @@ while [ $# -gt 0 ]; do
     --region) REGION="$2"; shift 2 ;;
     --service) SERVICE="$2"; shift 2 ;;
     --bucket) BUCKET="$2"; shift 2 ;;
+    --objects) OBJECTS="$2"; shift 2 ;;
+    --s3-bucket) S3_BUCKET="$2"; shift 2 ;;
+    --s3-endpoint) S3_ENDPOINT="${2%/}"; shift 2 ;;
+    --s3-region) S3_REGION="$2"; shift 2 ;;
+    --s3-addressing) S3_ADDRESSING="$2"; shift 2 ;;
+    --files-copied) FILES_COPIED=1; shift ;;
     --database) DATABASE="$2"; shift 2 ;;
     --firestore-location) FIRESTORE_LOCATION="$2"; shift 2 ;;
     --url) PUBLIC_URL="${2%/}"; shift 2 ;;
@@ -134,6 +169,22 @@ if [ -n "$REMOVE_GITHUB" ] && [ -n "$GITHUB_CLIENT_ID" ]; then
 fi
 if ! [[ "$CONCURRENCY" =~ ^[1-9][0-9]{0,3}$ ]] || [ "$CONCURRENCY" -gt 1000 ]; then
   echo "--concurrency takes a whole number from 1 to 1000, not '$CONCURRENCY'." >&2; exit 2
+fi
+# >>> RULE: every value below is written into the service's settings, whose list is split on "@@",
+# and into commands. Each is checked for the one shape it may have, here, before anything runs.
+case "$OBJECTS" in ""|gcs|s3) ;; *) echo "--objects takes gcs or s3, not '$OBJECTS'." >&2; exit 2 ;; esac
+if [ -n "$S3_BUCKET" ] && ! [[ "$S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
+  echo "--s3-bucket takes a bucket name: 3 to 63 lower-case letters, digits, dots and hyphens, not '$S3_BUCKET'." >&2; exit 2
+fi
+if [ -n "$S3_ENDPOINT" ] && ! [[ "$S3_ENDPOINT" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
+  echo "--s3-endpoint takes the storage's address with https:// and no path, such as https://innoida.utho.io, not '$S3_ENDPOINT'." >&2; exit 2
+fi
+if [ -n "$S3_REGION" ] && ! [[ "$S3_REGION" =~ ^[a-z0-9-]{2,40}$ ]]; then
+  echo "--s3-region takes a region name such as ap-south-1, not '$S3_REGION'." >&2; exit 2
+fi
+case "$S3_ADDRESSING" in ""|path|virtual) ;; *) echo "--s3-addressing takes path or virtual, not '$S3_ADDRESSING'." >&2; exit 2 ;; esac
+if [ "$OBJECTS" = gcs ] && [ -n "$S3_BUCKET$S3_ENDPOINT$S3_REGION$S3_ADDRESSING" ]; then
+  echo "--s3-bucket and the other S3 settings are for --objects s3, and this run says --objects gcs. Leave one of them out." >&2; exit 2
 fi
 
 # ── small helpers ────────────────────────────────────────────────────────────────────────────
@@ -223,7 +274,6 @@ resolve_settings() {
     REGION="${REGION:-us-central1}"
   fi
   FIRESTORE_LOCATION="${FIRESTORE_LOCATION:-$REGION}"
-  BUCKET="${BUCKET:-${PROJECT//[:.]/-}-phd-files}"
   SA_NAME="$SERVICE"
   SA="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
   SECRET_MAIN="${SERVICE}-secret"
@@ -231,6 +281,9 @@ resolve_settings() {
   SECRET_CRON="${SERVICE}-cron-secret"
   SECRET_GOOGLE="${SERVICE}-google-oauth-secret"
   SECRET_GITHUB="${SERVICE}-github-oauth-secret"
+  # An S3 bucket's access key (--objects s3): both halves are kept as secrets, as on the Mac mini.
+  SECRET_S3_ID="${SERVICE}-s3-access-key-id"
+  SECRET_S3_KEY="${SERVICE}-s3-secret-access-key"
   JOB="${SERVICE}-housekeeping"
 
   gcloud projects describe "$PROJECT" --format='value(projectNumber)' >/dev/null 2>&1 \
@@ -240,6 +293,7 @@ resolve_settings() {
   # sign-in links be right from the first request.
   [ -n "$PUBLIC_URL" ] || PUBLIC_URL="https://${SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
   G=(gcloud --project "$PROJECT" --quiet)
+  resolve_files
 
   # The default database of an older project can be in Datastore mode, which this app cannot use
   # and which cannot be converted once it holds data. A named database sits beside it instead.
@@ -269,6 +323,103 @@ except Exception:
 for name in ("PHD_ALLOWED_EMAILS", "GOOGLE_OAUTH_CLIENT_ID", "GITHUB_OAUTH_CLIENT_ID"):
     print(env.get(name, ""))
 PY
+}
+
+# Where the running service keeps its files, one per line: the store (gcs, s3 or empty), the Cloud
+# Storage bucket, then the S3 bucket, endpoint, region and addressing. Empty: not set, or no service
+# yet. "?": read from a secret, which this script cannot see.
+# >>> WHY the store is worked out as the app does (lib/config.ts): a service an older version of this
+# script deployed names no store, only a bucket.
+service_files() {
+  local json; json="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format=json 2>/dev/null || true)"
+  SERVICE_JSON="$json" python3 - <<'PY'
+import json, os
+env = {}
+try:
+    for c in json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]["spec"].get("containers", []):
+        for e in c.get("env", []) or []:
+            env[e.get("name")] = " ".join(str(e["value"]).split()) if "value" in e else "?"
+except Exception:
+    pass
+names = ("PHD_GCS_BUCKET", "PHD_S3_BUCKET", "PHD_S3_ENDPOINT", "PHD_S3_REGION", "PHD_S3_ADDRESSING")
+store = env.get("PHD_OBJECTS_BACKEND", "").lower()
+if not store:
+    store = "s3" if env.get("PHD_S3_BUCKET") else "gcs" if env.get("PHD_GCS_BUCKET") else ""
+print(store)
+for name in names:
+    print(env.get(name, "").rstrip("/") if name == "PHD_S3_ENDPOINT" else env.get(name, ""))
+PY
+}
+
+# Settles OBJECTS and the bucket settings of this run. Left out: the running service's, field by
+# field (the merge rule above); for a new service, a Cloud Storage bucket.
+resolve_files() {
+  CUR_OBJECTS="" CUR_GCS="" CUR_S3_BUCKET="" CUR_S3_ENDPOINT="" CUR_S3_REGION="" CUR_S3_ADDRESSING=""
+  # `status` only asks the running service how it is: it names no store and must answer even for a
+  # service whose settings this script could not interpret.
+  if [ "$STEP" != status ]; then
+    { read -r CUR_OBJECTS; read -r CUR_GCS; read -r CUR_S3_BUCKET; read -r CUR_S3_ENDPOINT; read -r CUR_S3_REGION; read -r CUR_S3_ADDRESSING; } \
+      < <(service_files || true) || true
+  fi
+  # Another store than the two this script manages (a folder on a disk), or one whose name is read
+  # from a secret ("?"): the person says where the files are to live, and the guard below then asks
+  # for --files-copied.
+  case "$CUR_OBJECTS" in
+    ""|gcs|s3) ;;
+    "?") [ -n "$OBJECTS" ] || die "The running service reads the name of its file store (PHD_OBJECTS_BACKEND) from a secret, which this script cannot see. Say where the files are to live: --objects gcs or --objects s3." ;;
+    *) [ -n "$OBJECTS" ] || die "The running service names \"$CUR_OBJECTS\" as its file store (PHD_OBJECTS_BACKEND), which this script does not manage. Say where the files are to live: --objects gcs or --objects s3." ;;
+  esac
+  [ -n "$OBJECTS" ] || OBJECTS="${CUR_OBJECTS:-gcs}"
+  if [ "$OBJECTS" = s3 ]; then
+    [ -z "$BUCKET" ] || die "--bucket (or PHD_GCS_BUCKET) names a Cloud Storage bucket, and this run keeps the files in S3. Leave it out; the S3 bucket is --s3-bucket."
+    if [ "$CUR_OBJECTS" = s3 ]; then
+      S3_BUCKET="${S3_BUCKET:-$CUR_S3_BUCKET}"; S3_ENDPOINT="${S3_ENDPOINT:-$CUR_S3_ENDPOINT}"
+      S3_REGION="${S3_REGION:-$CUR_S3_REGION}"; S3_ADDRESSING="${S3_ADDRESSING:-$CUR_S3_ADDRESSING}"
+    fi
+    case "$S3_BUCKET$S3_ENDPOINT$S3_REGION$S3_ADDRESSING" in *"?"*)
+      die "The running service reads its S3 settings from a secret, which this script cannot see. Pass them: --s3-bucket, and --s3-endpoint (Utho) or --s3-region (Amazon)." ;;
+    esac
+    [ -n "$S3_BUCKET" ] && { [ -n "$S3_ENDPOINT" ] || [ -n "$S3_REGION" ]; } \
+      || die "--objects s3 needs --s3-bucket, and --s3-endpoint (Utho and other services) or --s3-region (Amazon S3). deploy/GOOGLE-UTHO.md shows where Utho's panel lists them."
+  else
+    if [ -n "$S3_BUCKET$S3_ENDPOINT$S3_REGION$S3_ADDRESSING" ]; then
+      [ "$CUR_OBJECTS" != gcs ] || die "--s3-bucket and the other S3 settings are for --objects s3, and the running service keeps its files in Cloud Storage. Add --objects s3 to move it (see --files-copied)."
+      die "--s3-bucket and the other S3 settings (as flags, or as PHD_S3_… in this shell) need --objects s3 with them. Without it this run keeps the files in Cloud Storage."
+    fi
+    BUCKET="${BUCKET:-${CUR_GCS:-${PROJECT//[:.]/-}-phd-files}}"
+    [ "$BUCKET" != "?" ] || die "The running service reads its bucket's name from a secret, which this script cannot see. Pass it: --bucket NAME."
+  fi
+}
+
+# One line naming a file store: "gs://NAME", "s3://NAME at https://HOST" or "s3://NAME in REGION".
+store_name() { # store gcs-bucket s3-bucket s3-endpoint s3-region
+  case "$1" in
+    gcs) printf 'gs://%s' "$2" ;;
+    s3) if [ -n "$4" ]; then printf 's3://%s at %s' "$3" "$(printf '%s' "$4" | tr '[:upper:]' '[:lower:]')"; else printf 's3://%s in %s' "$3" "$5"; fi ;;
+    "?") printf 'a store whose name is read from a secret' ;;
+    *) printf 'the store "%s"' "$1" ;;
+  esac
+}
+
+# >>> RULE: a deploy never points a running service at another file store than the one it uses —
+# another cloud, another bucket, another endpoint — unless --files-copied says the files are there.
+# The app finds a file by its name in ONE store: pointed elsewhere, every upload, attachment and
+# skill file it has would show as missing, and nothing would say why. Checked before anything is
+# created or changed, and again by each step that points the service somewhere (release, configure).
+FILES_CHECKED=""
+guard_files_store() {
+  [ -z "$FILES_CHECKED" ] || return 0
+  [ -n "$CUR_OBJECTS" ] || { FILES_CHECKED=1; return 0; }   # no service yet, or it names no store: nothing to leave behind
+  local now want
+  now="$(store_name "$CUR_OBJECTS" "$CUR_GCS" "$CUR_S3_BUCKET" "$CUR_S3_ENDPOINT" "$CUR_S3_REGION")"
+  want="$(store_name "$OBJECTS" "$BUCKET" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION")"
+  if [ "$now" != "$want" ] && [ -z "$FILES_COPIED" ]; then
+    die "The running service keeps its files in $now. This run would point it at $want, where those files are not: every upload, attachment and skill file would show as missing. Nothing was changed.
+  To keep the files where they are: run again without the new store settings. An update keeps the service's store by itself.
+  To move them: copy every file from $now to $want under the same names, then run again with --files-copied."
+  fi
+  [ "$now" = "$want" ] || warn "the service moves from $now to $want (--files-copied): a file that was not copied there will show as missing"
+  FILES_CHECKED=1
 }
 
 # Who can sign in once this run is done. Settings are merged into the service, so what is already
@@ -306,20 +457,27 @@ sign_in_plan() {
 }
 
 confirm() {
+  # Before the question: a run that would leave the service's files behind stops here, unasked.
+  guard_files_store
+  local files="gs://$BUCKET" bills="Firestore and Cloud Storage bill for what is stored and read"
+  if [ "$OBJECTS" = s3 ]; then
+    files="$(store_name s3 "" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION")   (its access key: Secret Manager)"
+    bills="Firestore bills for what is stored and read; the S3 bucket is billed by its own cloud"
+  fi
   say "PhD Engineer → Google Cloud"
   cat <<EOF
   Project      $PROJECT
   Region       $REGION
   Service      $SERVICE  →  $PUBLIC_URL
   Database     Firestore "$DATABASE" in $FIRESTORE_LOCATION   (collections start with "${PREFIX}_")
-  Files        gs://$BUCKET
+  Files        $files
   Scale        $MIN_INSTANCES to $MAX_INSTANCES instances, $MEMORY each, at most $CONCURRENCY requests at a time on each
 EOF
   sign_in_plan
   cat <<EOF
 
   Costs: with no traffic this is within Google Cloud's free tier (Cloud Run scales to zero;
-  Firestore and Cloud Storage bill for what is stored and read). The project needs billing enabled.
+  $bills). The project needs billing enabled.
 EOF
   [ "$DATABASE" = "(default)" ] || note "Only the (default) database is covered by Firestore's free daily quota: \"$DATABASE\" is billed from its first read."
   [ -n "$ASSUME_YES" ] && return 0
@@ -341,7 +499,10 @@ enable_apis() {
   # to and fetched from through this API (Cloud Run holds no key file to sign with). Without it the
   # app still works — files pass through it in parts — so a project that may not turn this API on
   # must still deploy.
-  if "${G[@]}" services enable iamcredentials.googleapis.com >/dev/null 2>&1; then
+  # An S3 bucket signs with its own access key, so with --objects s3 the API is not needed.
+  if [ "$OBJECTS" = s3 ]; then
+    note "IAM Credentials API not needed: the S3 bucket's own access key signs the addresses for big files"
+  elif "${G[@]}" services enable iamcredentials.googleapis.com >/dev/null 2>&1; then
     ok "IAM Credentials API on (the app signs the address a big skill file is sent to or fetched from)"
   else
     warn "Could not turn on the IAM Credentials API. Everything works, but big skill files pass through the app in parts instead of going straight to the bucket. Turn it on later: gcloud services enable iamcredentials.googleapis.com --project $PROJECT"
@@ -681,6 +842,16 @@ guard_bucket() {
 }
 
 provision_bucket() {
+  if [ "$OBJECTS" = s3 ]; then
+    # >>> WHY nothing is created or read here: the bucket lives in another cloud, made in its panel,
+    # and this script holds no tool that reads an S3 bucket's settings. What matters is proved by the
+    # running service in the last step: that it can write, read and delete there, and that someone
+    # with no key cannot (the app's "File privacy" check).
+    say "3/7  Files: $(store_name s3 "" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION")"
+    ok "the files go to this bucket; the database stays in Firestore"
+    note "keep the bucket Private in its panel: the app serves files only to people who signed in (deploy/GOOGLE-UTHO.md)"
+    return 0
+  fi
   say "3/7  Cloud Storage"
   if exists "${G[@]}" storage buckets describe "gs://$BUCKET"; then
     verify_bucket
@@ -718,6 +889,11 @@ provision_identity() {
   elif ! printf '%s' "$out" | grep -qi 'not found'; then
     warn "Could not remove the earlier project-wide Firestore grant of $SA. Remove it yourself: gcloud projects remove-iam-policy-binding $PROJECT --member=serviceAccount:$SA --role=roles/datastore.user --condition=None"
   fi
+  if [ "$OBJECTS" = s3 ]; then
+    # The S3 bucket is reached with its own access key, not with a Google identity.
+    ok "can use Firestore database \"$DATABASE\" and (next step) read its own secrets, the S3 bucket's key among them — the script grants it nothing else"
+    return 0
+  fi
   retry "${G[@]}" storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount:$SA" --role=roles/storage.objectAdmin >/dev/null \
     || die "Could not grant bucket access to $SA."
   # >>> WHY: a big skill file goes from the browser, or from `phd skills push`, straight to the
@@ -750,6 +926,47 @@ ensure_secret() { # name, generator command…
   retry "${G[@]}" secrets add-iam-policy-binding "$name" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor >/dev/null \
     || die "Could not let the service read $name."
 }
+# A secret only the operator holds (one half of an S3 bucket's access key): kept when Secret Manager
+# has it, otherwise asked for on the terminal, hidden, and handed to gcloud on its standard input.
+# >>> RESTRICTION: never a flag or an environment variable — those end up in the shell's history and
+# in the list of running processes. printf is a builtin, so the value is on no command line.
+typed_secret() { # name, what to ask for
+  local name="$1" v=""
+  if exists "${G[@]}" secrets describe "$name"; then note "$name is in Secret Manager: kept as it is"; return 0; fi
+  { [ -t 0 ] && [ -r /dev/tty ]; } || die "Secret Manager has no secret $name yet ($2), and there is no terminal to ask for it on. Nothing else was created. Create it (paste, then Enter), then run this again:
+    read -rs V && printf '%s' \"\$V\" | gcloud secrets create $name --data-file=- --project $PROJECT && unset V"
+  printf '  %s (input hidden): ' "$2" > /dev/tty
+  IFS= read -r -s v < /dev/tty || v=""
+  printf '\n' > /dev/tty
+  [ -n "$v" ] || die "Nothing was typed for $2. Run this again and paste it when asked."
+  printf '%s' "$v" | "${G[@]}" secrets create "$name" --replication-policy=automatic --data-file=- >/dev/null \
+    || { v=""; die "Could not create the secret $name."; }
+  v=""
+  ok "$name stored in Secret Manager"
+}
+
+# >>> WHY right after step 1 and not in step 5: the key is the one thing only the person has. Asked
+# for here, every question comes before the minutes the deploy runs unattended, and a run with no
+# terminal and no key stops before it has made a database or a service account. (Step 1 first: the
+# Secret Manager API must be on to see what it holds.) Step 5 then lets the service read both.
+ask_s3_keys() {
+  [ "$OBJECTS" = s3 ] || return 0
+  say "The S3 bucket's access key"
+  # The two halves of the key the bucket's cloud issued for it: an access key and a secret key.
+  typed_secret "$SECRET_S3_ID" "Access key of the bucket $S3_BUCKET"
+  typed_secret "$SECRET_S3_KEY" "Secret key of the bucket $S3_BUCKET"
+}
+
+# A step run on its own (release, configure, finish) needs the S3 key that `provision` stores.
+guard_s3_keys() {
+  [ "$OBJECTS" = s3 ] || return 0
+  local s
+  for s in "$SECRET_S3_ID" "$SECRET_S3_KEY"; do
+    exists "${G[@]}" secrets describe "$s" \
+      || die "Secret Manager has no secret $s, the S3 bucket's access key. Run ./deploy/deploy.sh provision (it asks for the key), or the whole deploy, first."
+  done
+}
+
 new_key() { python3 -c 'import secrets,sys; sys.stdout.write(secrets.token_urlsafe(48))'; }
 new_code() { python3 -c 'import secrets,sys; a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; sys.stdout.write("-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(4)))'; }
 
@@ -760,6 +977,14 @@ provision_secrets() {
   ensure_secret "$SECRET_MAIN" new_key
   ensure_secret "$SECRET_SETUP" new_code
   ensure_secret "$SECRET_CRON" new_key
+  if [ "$OBJECTS" = s3 ]; then
+    guard_s3_keys   # stored by ask_s3_keys, right after step 1
+    for s in "$SECRET_S3_ID" "$SECRET_S3_KEY"; do
+      retry "${G[@]}" secrets add-iam-policy-binding "$s" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor >/dev/null \
+        || die "Could not let the service read $s."
+    done
+    ok "the service may read the S3 bucket's access key ($SECRET_S3_ID, $SECRET_S3_KEY)"
+  fi
   # Optional sign-in providers: create these secrets yourself to turn them on (deploy/README.md).
   for s in "$SECRET_GOOGLE" "$SECRET_GITHUB"; do
     if exists "${G[@]}" secrets describe "$s"; then
@@ -772,14 +997,29 @@ provision_secrets() {
 # Settings are MERGED into the service (--update-…), so anything you set by hand in the console survives a re-deploy.
 # Removing one is explicit: --allowed-emails "" and --remove-sign-in (gcloud applies removals first).
 service_settings() {
-  local env="PHD_MODE=hosted@@PHD_GCP_PROJECT=$PROJECT@@PHD_GCS_BUCKET=$BUCKET@@PHD_FIRESTORE_PREFIX=$PREFIX@@PHD_PUBLIC_URL=$PUBLIC_URL"
+  local files="PHD_OBJECTS_BACKEND=gcs@@PHD_GCS_BUCKET=$BUCKET"
+  if [ "$OBJECTS" = s3 ]; then
+    files="PHD_OBJECTS_BACKEND=s3@@PHD_S3_BUCKET=$S3_BUCKET"
+    [ -z "$S3_ENDPOINT" ] || files="$files@@PHD_S3_ENDPOINT=$S3_ENDPOINT"
+    [ -z "$S3_REGION" ] || files="$files@@PHD_S3_REGION=$S3_REGION"
+    [ -z "$S3_ADDRESSING" ] || files="$files@@PHD_S3_ADDRESSING=$S3_ADDRESSING"
+  fi
+  local env="PHD_MODE=hosted@@PHD_GCP_PROJECT=$PROJECT@@$files@@PHD_FIRESTORE_PREFIX=$PREFIX@@PHD_PUBLIC_URL=$PUBLIC_URL"
   local remove_env="" remove_secrets=""
+  # >>> RULE: moving to the other kind of store (guard_files_store let it through: --files-copied)
+  # takes the old kind's settings off, so the service cannot be left naming two buckets.
+  if [ "$OBJECTS" = s3 ] && [ "$CUR_OBJECTS" = gcs ]; then
+    remove_env="PHD_GCS_BUCKET"
+  elif [ "$OBJECTS" = gcs ] && [ "$CUR_OBJECTS" = s3 ]; then
+    remove_env="PHD_S3_BUCKET,PHD_S3_ENDPOINT,PHD_S3_REGION,PHD_S3_ADDRESSING"
+    remove_secrets="AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY"
+  fi
   # >>> RULE: the database is never left to the merge. A PHD_FIRESTORE_DATABASE kept from an earlier
   # run would point the app at a database whose rules and access this run did not check. It is
   # removed both as a plain setting and as one read from Secret Manager (gcloud skips a name the
   # service does not have). For a named database, a same-named secret makes gcloud refuse the update.
   if [ "$DATABASE" = "(default)" ]; then
-    remove_env="PHD_FIRESTORE_DATABASE"; remove_secrets="PHD_FIRESTORE_DATABASE"
+    remove_env="PHD_FIRESTORE_DATABASE${remove_env:+,$remove_env}"; remove_secrets="PHD_FIRESTORE_DATABASE${remove_secrets:+,$remove_secrets}"
   else
     env="$env@@PHD_FIRESTORE_DATABASE=$DATABASE"
   fi
@@ -789,6 +1029,7 @@ service_settings() {
     remove_env="${remove_env:+$remove_env,}PHD_ALLOWED_EMAILS"
   fi
   local secrets="PHD_SECRET=$SECRET_MAIN:latest,PHD_SETUP_CODE=$SECRET_SETUP:latest,PHD_CRON_SECRET=$SECRET_CRON:latest"
+  [ "$OBJECTS" != s3 ] || secrets="$secrets,AWS_ACCESS_KEY_ID=$SECRET_S3_ID:latest,AWS_SECRET_ACCESS_KEY=$SECRET_S3_KEY:latest"
   if [ -n "$GOOGLE_CLIENT_ID" ] && exists "${G[@]}" secrets describe "$SECRET_GOOGLE"; then
     env="$env@@GOOGLE_OAUTH_CLIENT_ID=$GOOGLE_CLIENT_ID"; secrets="$secrets,GOOGLE_OAUTH_CLIENT_SECRET=$SECRET_GOOGLE:latest"
   fi
@@ -816,10 +1057,16 @@ service_settings() {
   [ -z "$remove_secrets" ] || SETTINGS+=(--remove-secrets "$remove_secrets")
 }
 
+# Everything a step that points the service somewhere checks first, whichever step it is.
+guard_targets() {
+  guard_files_store
+  guard_database
+  if [ "$OBJECTS" = s3 ]; then guard_s3_keys; else guard_bucket; fi
+}
+
 release() {
   say "6/7  Build and deploy (the first build takes a few minutes)"
-  guard_database
-  guard_bucket
+  guard_targets
   service_settings
   # --allow-unauthenticated: the APP signs people in. Cloud Run's own gate would lock out the
   # CLI, the MCP endpoint and the scheduler, none of which hold a Google identity token.
@@ -830,8 +1077,7 @@ release() {
 
 configure() {
   say "Service settings"
-  guard_database
-  guard_bucket
+  guard_targets
   service_settings
   "${G[@]}" run services update "$SERVICE" "${SETTINGS[@]}" >/dev/null || die "Could not update the service."
   ok "service points at the database, the bucket and the secrets"
@@ -939,6 +1185,11 @@ PY
 # in parts, which is slower and nothing else.
 bucket_upload_settings() {
   say "Big skill files: the bucket's settings"
+  if [ "$OBJECTS" = s3 ]; then
+    # An S3 bucket's settings are changed with its own key, in its own cloud: this script holds neither.
+    note "an S3 bucket's rule for browser uploads (CORS) is set in its own panel, not by this script: deploy/GOOGLE-UTHO.md shows it. Until then big skill files pass through the app in parts, which works, more slowly."
+    return 0
+  fi
   guard_bucket
   local still="Everything works without it: big skill files pass through the app in parts."
   local json dir plan prefix staging life cors origin rule life2 cors2 rest did_life="" did_cors=""
@@ -1072,8 +1323,8 @@ EOF
 # ── go ───────────────────────────────────────────────────────────────────────────────────────
 resolve_settings
 case "$STEP" in
-  all)       confirm; enable_apis; provision_firestore; provision_bucket; provision_identity; provision_secrets; release; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
-  provision) enable_apis; provision_firestore; provision_bucket; provision_identity; provision_secrets ;;
+  all)       confirm; enable_apis; ask_s3_keys; provision_firestore; provision_bucket; provision_identity; provision_secrets; release; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
+  provision) guard_files_store; enable_apis; ask_s3_keys; provision_firestore; provision_bucket; provision_identity; provision_secrets ;;
   release)   release ;;
   configure) configure ;;
   finish)    configure; schedule_cleanup; self_check; bucket_upload_settings; summary ;;

@@ -10,6 +10,12 @@ end to end; anything only written is listed under **Not verified**.
 - One idempotent deploy command: APIs, database, indexes and expiry rules, bucket and folders,
   service account, secrets, service, nightly job, self-check (`deploy/deploy.sh`).
 - A self-check and repair inside the app (Settings → Cloud, `/api/cloud/*`).
+- Google Cloud + Utho: the app on Cloud Run, the database in Firestore, the files in a Utho object
+  storage bucket (`deploy/deploy.sh --objects s3`, `deploy/GOOGLE-UTHO.md`). The bucket's key is
+  asked for on the terminal and kept in Secret Manager; an update keeps the store; the deploy
+  refuses to move a running service's files without `--files-copied`.
+- An S3 bucket's privacy is checked by the app itself: a file, a listing and a write are asked for
+  with no key, and the self-check fails if one is answered (Settings → Cloud, "File privacy").
 - One-time import of an old local SQLite workspace (`npm run import-sqlite`), into whichever
   database the dashboard is set to (Firestore, SQLite or PostgreSQL).
 - Your own Mac mini, with one command and no Docker (`deploy/macmini/setup.sh`): SQLite, or
@@ -182,10 +188,15 @@ under **Built**.
   backup to Google Drive.
 - A plain-language guide to all of it.
 
-## Asked for on 19 Dec 2026, not built yet
+## Asked for on 19 and 20 Dec 2026, not built yet
 
-Paused by the owner the same evening; the order and the plan for each are in
-`docs/build/README.md`, "Paused on 19 Dec 2026".
+Paused by the owner on 19 Dec and resumed on 20 Dec; the order and the plan for each are in
+`docs/build/README.md`.
+
+- Sign-in with Firebase Authentication (email and password kept by Firebase, with "forgot
+  password" emails), for the Google Cloud + Utho architecture.
+- A best-in-class interface for skill management, project management, the project's feature
+  records tree and update requests, with the whole life of a project tracked.
 
 - Download everything (database, files, and the credentials in a separate encrypted file) and
   restore it on a Mac mini.

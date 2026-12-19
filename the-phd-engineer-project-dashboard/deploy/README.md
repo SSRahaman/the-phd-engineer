@@ -21,7 +21,10 @@ It asks which project and region, shows what it will create, and then:
 Its last step calls the running service, which creates its folders in the bucket and proves it
 can reach its database and its bucket. The script stops with the reason if it cannot.
 
-Not on Google Cloud, or files in Amazon S3 or Utho object storage? **[CLOUDS.md](CLOUDS.md)** is the
+**The app on Google Cloud and the files in Utho object storage:** the same command with three
+more flags. **[GOOGLE-UTHO.md](GOOGLE-UTHO.md)** is that architecture's page.
+
+Not on Google Cloud at all, or files in Amazon S3? **[CLOUDS.md](CLOUDS.md)** is the
 guide to choosing Google Cloud, AWS or Utho for the files, for serverless hosting and for a
 server you rent. On your own Mac mini, with no cloud at all: **[macmini/README.md](macmini/README.md)**.
 
@@ -107,7 +110,16 @@ Never publish Firebase security rules that open the dashboard's database to web 
 --project ID             the project (default: the one gcloud is set to)
 --region REGION          Cloud Run region: asia-south1, us-central1, europe-west1 …
 --firestore-location L   where the database lives, when it is not the region (nam5, eur3 …)
---bucket NAME            bucket name (default <project>-phd-files; names are global)
+--bucket NAME            Cloud Storage bucket name (default: the service's own, or
+                         <project>-phd-files for a new service; names are global)
+--objects gcs|s3         where the files live (default: where the running service keeps them,
+                         gcs for a new one). s3: Utho object storage, Amazon S3 (GOOGLE-UTHO.md)
+--s3-bucket NAME         with --objects s3: the bucket's name
+--s3-endpoint URL        with --objects s3: the storage's address (Utho: https://innoida.utho.io)
+--s3-region NAME         with --objects s3 on Amazon: the bucket's region
+--s3-addressing path|virtual   only if the storage refuses the default
+--files-copied           the files are in the store this run names: point the service at it.
+                         Without it the deploy refuses to move a running service's files
 --database ID            Firestore database id (default "(default)")
 --service NAME           Cloud Run service name (default phd-engineer)
 --url https://…          the address people use, when you map your own domain
@@ -125,7 +137,8 @@ Never publish Firebase security rules that open the dashboard's database to web 
 
 Each can also be given as an environment variable (see the top of `deploy.sh`). For
 `--accept-existing-rules` that is `PHD_ACCEPT_EXISTING_RULES=1`: only the value `1` turns the
-rules check off.
+rules check off. Two things have no environment variable on purpose: `--files-copied`, and an S3
+bucket's access key, which the deploy asks for on the terminal and keeps in Secret Manager.
 
 ### Memory and requests at a time
 
@@ -325,6 +338,7 @@ project. Deleting the bucket or the database deletes your data.
 | `deploy.sh` | the deploy |
 | `firestore.indexes.json` | indexes and TTL policies. Generated — edit `src/lib/store/firestore/indexes.ts`, then `npm run indexes`. Also valid for `firebase deploy --only firestore:indexes`. |
 | `TUTORIAL.md` | the Cloud Shell walkthrough |
+| `GOOGLE-UTHO.md` | Google Cloud + Utho: the app on Cloud Run, the database in Firestore, the files in a Utho bucket (`--objects s3`) |
 | `CLOUDS.md` | the other clouds: files in Cloud Storage, Amazon S3 or Utho; Cloud Run or Amazon ECS; a server on Compute Engine, EC2 or Utho; Firestore credentials on each |
 | `server/` | the kit for a rented server: Docker Compose with the app and Caddy for HTTPS (`server/README.md`) |
 | `../Dockerfile`, `../.dockerignore`, `../.gcloudignore` | the container |

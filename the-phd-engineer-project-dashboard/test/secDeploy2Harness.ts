@@ -70,7 +70,7 @@ if (has("storage buckets create")) { state.bucket = { name: rest[3], projectNumb
 if (has("projects remove-iam-policy-binding")) { if (state.projectWideGrant) { state.projectWideGrant = false; save(); out(""); } fail("Policy binding with the specified principal, role, and condition not found!"); }
 if (has("secrets describe")) { state.secrets.includes(rest[2]) ? out("name: " + rest[2] + "\\n") : fail("NOT_FOUND: secret"); }
 if (has("secrets versions access")) out("stub-secret-value");
-if (has("secrets create")) { fs.readFileSync(0); state.secrets.push(rest[2]); save(); out(""); }
+if (has("secrets create")) { state.secretData = { ...state.secretData, [rest[2]]: fs.readFileSync(0, "utf8") }; state.secrets.push(rest[2]); save(); out(""); }
 if (has("run services describe")) { state.service ? out(JSON.stringify(state.service)) : fail("Cannot find service"); }
 if (has("iam service-accounts add-iam-policy-binding")) {
   if (state.selfGrantFails) fail("(gcloud.iam.service-accounts.add-iam-policy-binding) PERMISSION_DENIED: Permission 'iam.serviceAccounts.setIamPolicy' denied on resource (or it may not exist).");
@@ -100,6 +100,55 @@ const fine = ["firestore indexes", "firestore fields", "storage buckets add-iam-
   "iam service-accounts create", "projects add-iam-policy-binding", "secrets add-iam-policy-binding", "run deploy", "run services update"];
 if (fine.some(has)) out("");
 fail("the stub gcloud does not know: " + cmd);
+`;
+
+// ── a person at a terminal ───────────────────────────────────────────────────────────────────
+// Runs a command on a pseudo-terminal and types one answer each time it prints "(input hidden): ".
+// >>> WHY: deploy.sh asks for a bucket's access key on the terminal and never takes it as a flag.
+// That one path only runs when there IS a terminal, so a test that pipes its input never reaches it.
+// Python is already something deploy.sh needs; its pty module gives the child a real terminal
+// (/dev/tty included), which a pipe from Node cannot.
+// Usage: python3 typed_run.py "<answers joined by \x1f>" command args…   (prints the terminal's
+// output; exits with the command's code, or 124 when it did not finish).
+const TYPED_RUN = path.join(work, "typed_run.py");
+const TYPED_RUN_PY = String.raw`import os, pty, select, sys, time
+answers = sys.argv[1].split("\x1f") if sys.argv[1] else []
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[2], sys.argv[2:])
+out = b""; buf = b""; i = 0; status = None
+deadline = time.time() + 55
+while time.time() < deadline:
+    r, _, _ = select.select([fd], [], [], 0.2)
+    if fd in r:
+        try:
+            data = os.read(fd, 65536)
+        except OSError:
+            data = b""
+        if not data:
+            break
+        out += data; buf += data
+        while i < len(answers) and b"(input hidden): " in buf:
+            buf = buf.split(b"(input hidden): ", 1)[1]
+            time.sleep(0.15)
+            os.write(fd, answers[i].encode() + b"\n"); i += 1
+    else:
+        done, st = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = st
+            break
+if status is None:
+    end = time.time() + 5
+    while time.time() < end:
+        done, st = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = st
+            break
+        time.sleep(0.05)
+    if status is None:
+        os.kill(pid, 9); os.waitpid(pid, 0)
+sys.stdout.buffer.write(out)
+sys.exit(os.WEXITSTATUS(status) if status is not None and os.WIFEXITED(status) else 124)
 `;
 
 // ── the stand-in Firebase Rules API, keyed by project so runs can go in parallel ─────────────
@@ -141,6 +190,7 @@ before(async () => {
     "printf 000; exit 7", "",
   ].join("\n"));
   chmodSync(path.join(bin, "curl"), 0o755);
+  writeFileSync(TYPED_RUN, TYPED_RUN_PY);
   server = createServer((req, res) => {
     const m = /^\/v1\/projects\/([^/]+)\/(releases|rulesets)\/(.+)$/.exec(req.url ?? "");
     const project = m?.[1] ?? "";
@@ -183,11 +233,17 @@ export type State = {
   selfGrantFails?: boolean;
   bucketUpdateFails?: boolean;
   bucketForgets?: boolean;
+  // Written by the stub: what each secret this run created was created with (gcloud's standard input).
+  secretData?: Record<string, string>;
 };
 export type Run = { project: string; code: number; out: string; err: string; calls: string[][]; curl: string; seen: Seen[]; state: State };
 
 let runs = 0;
-export async function deploy(args: string[], opts: { state?: Partial<State>; rules?: (project: string) => Rules; env?: Record<string, string> } = {}): Promise<Run> {
+/**
+ * One run of deploy.sh. With `typed`, it runs at a terminal and each entry answers one hidden
+ * question; everything the terminal showed is then in `out` (a terminal has no separate `err`).
+ */
+export async function deploy(args: string[], opts: { state?: Partial<State>; rules?: (project: string) => Rules; env?: Record<string, string>; typed?: string[] } = {}): Promise<Run> {
   const project = `acme-${++runs}`;
   const dir = path.join(work, project);
   mkdirSync(dir);
@@ -206,7 +262,9 @@ export async function deploy(args: string[], opts: { state?: Partial<State>; rul
     PHD_TEST_RULES_API: api, PHD_TEST_WAIT_SECONDS: "0", ...opts.env,
   };
   const { code, out, err } = await new Promise<{ code: number; out: string; err: string }>((done) => {
-    execFile("bash", [SCRIPT, ...args, "--project", project, "--region", "us-central1"], { env, timeout: 60_000 }, (e, stdout, stderr) => {
+    const run = [SCRIPT, ...args, "--project", project, "--region", "us-central1"];
+    const [cmd, argv] = opts.typed ? ["python3", [TYPED_RUN, opts.typed.join("\x1f"), "bash", ...run]] : ["bash", run];
+    execFile(cmd, argv, { env, timeout: 60_000 }, (e, stdout, stderr) => {
       done({ code: e ? (typeof e.code === "number" ? e.code : -1) : 0, out: String(stdout), err: String(stderr) });
     });
   });

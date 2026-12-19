@@ -32,6 +32,8 @@ All three servers use the same kit: [`server/`](server/).
 | Files in Cloud Storage, in S3, or in a service that speaks S3's protocol | **Built and tested** (`src/lib/store/`). The S3 half is tested against a stand-in S3 server, not a real bucket |
 | The app's own check of its bucket, whichever kind | **Built**: Settings → Cloud, and `POST /api/cron/setup` |
 | Cloud Run | **Built**: [`deploy.sh`](deploy.sh) creates everything ([README.md](README.md)) |
+| Cloud Run with the files in Utho object storage or Amazon S3 | **Built**: the same script with `--objects s3` ([GOOGLE-UTHO.md](GOOGLE-UTHO.md)). Tested against a stand-in `gcloud`, not a real project |
+| An S3 bucket's privacy | **Built**: the app asks its bucket for a file, a listing and a write with no key, and fails its self-check if one is answered (Settings → Cloud, "File privacy") |
 | A server on any of the three clouds | **Kit built**: [`server/compose.yaml`](server/compose.yaml). Docker Compose accepts the file; it has not been started on a real server |
 | ECS Express Mode | **Steps only**: commands from Amazon's pages, for you to run. No script |
 | Bucket settings on S3 (CORS, clean-up rules) | **Steps only**: the JSON is below, you apply it |
@@ -189,7 +191,13 @@ the same driver as Amazon S3 with one more setting.
    | `PHD_S3_REGION` | leave unset. With an endpoint it defaults to `us-east-1`, which is only a name the signature carries |
    | `PHD_S3_ADDRESSING` | leave unset first (`path`: the bucket's name goes in the path). If Utho refuses that form, set `virtual`: the name then goes in front of the host, the form Utho's own `s3cmd` example uses |
 
-3. Check it the same way: **Settings → Cloud**.
+3. Check it the same way: **Settings → Cloud**. The line **File privacy** must be green: the app
+   asks the bucket for a file, a listing and a write with no key at all, and all three must be
+   refused. If it is red, set the bucket's access to Private.
+
+**On Cloud Run** none of this is set by hand: `./deploy/deploy.sh --objects s3 --s3-bucket NAME
+--s3-endpoint https://HOST` asks for the access key and writes the settings
+([GOOGLE-UTHO.md](GOOGLE-UTHO.md)).
 
 What the pages read do not say: whether Utho's storage accepts a CORS rule or a lifecycle rule.
 Without CORS, big files go through the app in parts, by themselves. Without a lifecycle rule,

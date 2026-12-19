@@ -158,18 +158,59 @@ test("the deploy script still has the step the guide tells an AWS or Utho host t
   assert.match(read("deploy/deploy.sh"), /^\s*provision\|/m);
 });
 
-test("links and anchors in the guide and in the kit's README resolve", () => {
+test("links and anchors in the guides and in the kit's README resolve, into other pages too", () => {
   const slug = (heading: string) => heading.toLowerCase().replace(/`/g, "").replace(/[^a-z0-9 -]/g, "").trim().replace(/ /g, "-");
-  for (const rel of ["deploy/CLOUDS.md", "deploy/server/README.md"]) {
+  const anchorsOf = (text: string) => new Set([...text.matchAll(/^#{1,4} (.+)$/gm)].map((m) => slug(m[1])));
+  for (const rel of ["deploy/CLOUDS.md", "deploy/server/README.md", "deploy/GOOGLE-UTHO.md"]) {
     const text = read(rel);
-    const anchors = new Set([...text.matchAll(/^#{1,4} (.+)$/gm)].map((m) => slug(m[1])));
+    const anchors = anchorsOf(text);
     for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
       const target = m[1];
       if (/^https?:\/\//.test(target)) continue;
       if (target.startsWith("#")) { assert.ok(anchors.has(target.slice(1)), `${rel}: ${target}`); continue; }
-      assert.ok(existsSync(path.join(root, path.dirname(rel), target.split("#")[0])), `${rel}: ${target}`);
+      const [file, anchor] = target.split("#");
+      const full = path.join(root, path.dirname(rel), file);
+      assert.ok(existsSync(full), `${rel}: ${target}`);
+      // A heading renamed in ANOTHER page breaks the link just as silently as one renamed here.
+      if (anchor && file.endsWith(".md")) assert.ok(anchorsOf(readFileSync(full, "utf8")).has(anchor), `${rel}: ${target} (no such heading in ${file})`);
     }
   }
+});
+
+/*
+  deploy/GOOGLE-UTHO.md: the app on Cloud Run, the files in Utho. The page a person follows with
+  their own Google Cloud project and their own bucket, held to the script and the app it describes.
+*/
+test("the Google Cloud + Utho page names only flags the deploy script takes, settings the app reads, and checks the app really shows", () => {
+  const page = read("deploy/GOOGLE-UTHO.md");
+  const script = read("deploy/deploy.sh");
+  const flags = new Set(page.match(/(?<![\w-])--[a-z0-9][a-z0-9-]*/g));
+  // Flags of other programs the page shows in its commands (gcloud, the AWS command line).
+  const OTHERS = new Set(["--data-file", "--endpoint-url", "--bucket", "--cors-configuration"]);
+  assert.ok(flags.has("--objects") && flags.has("--s3-bucket") && flags.has("--s3-endpoint") && flags.has("--files-copied"));
+  for (const f of flags) {
+    if (OTHERS.has(f)) continue;
+    assert.ok(new RegExp(`^\\s*${f}(\\|[a-z-]+)*\\)`, "m").test(script), `deploy.sh does not take ${f}`);
+  }
+  for (const name of new Set(page.match(/\b(?:PHD|AWS|GOOGLE)_[A-Z0-9_]+\b/g))) assert.ok(appReads(name), `${name} is read by nothing`);
+  // The secrets' names are the script's own, for the default service name.
+  for (const secret of ["phd-engineer-s3-access-key-id", "phd-engineer-s3-secret-access-key"]) {
+    assert.ok(page.includes(secret));
+    assert.ok(script.includes(`"\${SERVICE}-${secret.slice("phd-engineer-".length)}"`), `deploy.sh names the secret ${secret} differently`);
+  }
+  assert.match(script, /^SERVICE="\$\{PHD_SERVICE:-\$\{K_SERVICE:-phd-engineer\}\}"$/m);
+  // Every line of the "Checking it" table is a label Settings → Cloud shows.
+  const status = read("src/lib/cloudStatus.ts");
+  const table = page.slice(page.indexOf("\n## Checking it\n"), page.indexOf("\n### If \"File privacy\" is red\n"));
+  const labels = [...table.matchAll(/^\| \*\*([^*]+)\*\* \|/gm)].map((m) => m[1]);
+  assert.deepEqual(labels, ["File storage", "File privacy", "Bucket folders", "Big files"]);
+  for (const label of labels) assert.ok(status.includes(`"${label}"`), `Settings → Cloud has no line "${label}"`);
+  // What the script tells a person to read is there, and the page is honest about what was not run.
+  assert.ok(script.includes("deploy/GOOGLE-UTHO.md"));
+  assert.match(page, /^## What was not run$/m);
+  // The refusal the page quotes is the script's own sentence.
+  assert.ok(script.includes("The running service keeps its files in $now. This run would point it at $want, where those files are not"));
+  assert.match(page, /The running service keeps its files in gs:\/\/\S+\. This run would point it at\ns3:\/\/\S+ at https:\/\/\S+, where those files are not/);
 });
 
 test("the guide says what was not run, and lists its sources once each", () => {
