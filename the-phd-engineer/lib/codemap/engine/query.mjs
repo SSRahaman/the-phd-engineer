@@ -640,12 +640,10 @@ export function answerPrompt(snap, opts = {}, ctx = {}) {
   const shown = opts.shown || (() => false);
   const rows = [];
   const editFiles = new Set();
-  const editName = new Map();
   for (const h of nameHits) {
     for (const r of h.rows.slice(0, 3)) {
       const d = snap.defs[r];
       editFiles.add(d.file);
-      if (!editName.has(d.file)) editName.set(d.file, d.name);
       rows.push({ type: "EDIT", path: snap.files[d.file].path, line: d.line, text: `EDIT ${snap.files[d.file].path}:${d.line}-${d.end} ${d.kind} ${d.short}` });
     }
   }
@@ -654,22 +652,23 @@ export function answerPrompt(snap, opts = {}, ctx = {}) {
     editFiles.add(fi);
     const at = line ? snap.defAt(fi, line) : null;
     if (at && !at.stale) {
-      if (!editName.has(fi)) editName.set(fi, at.name);
       rows.push({ type: "EDIT", path: f.path, line: at.line, text: `EDIT ${f.path}:${at.line}-${at.end} ${at.kind} ${at.short}` });
       continue;
     }
     const best = snap.defsByFile[fi].map((r) => snap.defs[r]).sort((a, b) => (snap.usersOf(b.row).length - snap.usersOf(a.row).length) || (b.flags & 1) - (a.flags & 1) || a.line - b.line).slice(0, 2);
-    if (best[0] && !editName.has(fi)) editName.set(fi, best[0].name);
     rows.push({ type: "EDIT", path: f.path, line: 0, text: `EDIT ${f.path} — ${f.lines} lines${best.length ? `; top: ${best.map((d) => `${d.line}-${d.end} ${d.name}`).join(", ")}` : ""}` });
   }
   const seedPaths = pathHits.map((p) => p.fi);
   const { scores } = rankWith(snap, { paths: seedPaths, names: nameHits.map((h) => h.name), dirty: idxs(snap, opts.dirty), touched: idxs(snap, opts.touched) }, new Set(seedPaths));
   const read = rankedItems(snap, scores, { skipFiles: editFiles }).slice(0, 4);
   for (const it of read) {
+    // "used by" names the definition in an EDIT file whose body references this one, read from the
+    // refs shard; when that is not known the suffix is left out rather than guessed
+    const entries = snap.refsOf(it.name)?.[1] || [];
     let by = null;
-    for (const fi of editFiles) {
-      const e = snap.outBy[fi].map((i) => snap.edges[i]).find((x) => x.to === it.file && x.targets.includes(it.row));
-      if (e) { by = editName.get(fi) || null; break; }
+    for (const fi of editFiles) { // in the order of the EDIT rows
+      const use = entries.find((e) => e[0] === snap.files[fi].path && e[2] && (e[4] === it.path || e[4] === null));
+      if (use) { by = use[2]; break; }
     }
     rows.push({ type: "READ", path: it.path, line: it.line, text: `READ ${it.path}:${it.line}-${it.end} ${it.kind} ${it.short}${by ? ` — used by ${by}` : ""}` });
   }
@@ -717,12 +716,11 @@ export function answerImpact(snap, def) {
   const fi = snap.byPath.get(def.path);
   const users = new Map();
   const d = fi === undefined ? null : (snap.byName.get(def.name) || []).map((r) => snap.defs[r]).find((x) => x && x.file === fi);
+  // the refs shard keeps at most 200 occurrences per name, so the count comes from the edges too;
+  // the lines come from the shard where it has them
   const got = d ? refsTo(snap, d) : null;
-  if (got) {
-    for (const e of got.entries) if (e[0] !== def.path && !users.has(e[0])) users.set(e[0], e[1]);
-  } else if (d) {
-    for (const u of snap.usersOf(d.row)) users.set(snap.files[u].path, 0);
-  }
+  for (const e of got?.entries || []) if (e[0] !== def.path && !users.has(e[0])) users.set(e[0], e[1]);
+  if (d) for (const u of snap.usersOf(d.row)) if (!users.has(snap.files[u].path)) users.set(snap.files[u].path, 0);
   if (!users.size) return "";
   const rankOf = (p) => snap.files[snap.byPath.get(p)]?.rank ?? -1;
   const order = [...users.keys()].sort((a, b) => rankOf(b) - rankOf(a) || cmp(a, b));
