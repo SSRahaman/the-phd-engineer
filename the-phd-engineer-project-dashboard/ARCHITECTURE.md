@@ -213,15 +213,25 @@ nothing changes on Google Cloud. A hosted dashboard may use the file only when i
 that the disk outlives the process (`PHD_DISK_DURABLE=1`) and names the folder
 (`PHD_DATA_DIR`); the same statement lets uploaded files live in a folder. The self-check
 (`lib/cloudStatus.ts`) reports that as a healthy deployment and no longer names the Google
-deploy script outside Cloud Run. Rejected: PostgreSQL (a package and a server to run; designed
-in `docs/designs/local-data.md`, not planned); a second file for documents (two handles in one
+deploy script outside Cloud Run. Rejected at first: PostgreSQL (a package and a server to run;
+designed in `docs/designs/local-data.md`). *(Amended 19 Dec 2026: PostgreSQL is now built, on the
+owner's ask — "For macmini use posgressql. Or give user to choose posgressql or sqllite" — and their
+yes to the one package it needs, "Add pg". `PHD_DB_BACKEND=postgres` puts `PgRows` and `PgDocStore`
+(`store/postgres/`) in one schema, through one pool, on the layout SQLite uses (`sqlShared.ts`).
+SQLite stays the default: no server, no password. The address is a secret (`PHD_DATABASE_URL`),
+read only where the pool opens; a hosted dashboard on it needs no `PHD_DISK_DURABLE`, because the
+server keeps the data. The schema is created and migrated on start, in one transaction under an
+advisory lock. The Mac mini kit installs Homebrew's `postgresql@17` with `--db postgres`, on a
+socket with peer authentication and no password (ADR-019). Still one process per schema: no
+`watch()`, `LISTEN/NOTIFY` not built.)* Also rejected: a second file for documents (two handles in one
 process wait on each other's write lock); working out durability from the platform (nothing the
 process can measure tells a Cloud Run instance's memory disk from a real one); refusing an
 in-memory SQLite file in the config when hosted (the self-check fails it instead, exactly as it
 fails the `memory` backend, which is what lets every hosted test also run on SQLite).
 Consequence: one Node process per file and no `watch()` — the live feed is the in-process one,
 which is right for one process. Keys follow Firestore's rule, so a workspace can move in either
-direction. The whole test suite runs on both databases (`npm test`, `npm run test:sqlite`).
+direction. The whole test suite runs on every database (`npm test`, `npm run test:sqlite`, and
+`npm run test:postgres` against a throwaway server).
 On Node 22 `node:sqlite` prints an "experimental" warning once at start. A copy of the file
 alone is not a backup while the app runs (the newest rows are in the `-wal` file beside it);
 there is no backup script yet.
@@ -231,7 +241,8 @@ Context: the owner asked (16 Dec 2026) to host the dashboard on their Mac mini, 
 and watch it from a phone while travelling. Decision: `deploy/macmini/setup.sh` owns that Mac's
 state as `deploy/deploy.sh` owns a Google project's: idempotent, every change through one helper so
 a dry run shows the whole plan, an update that backs up, switches and rolls itself back. Hosted mode
-with a durable disk (ADR-018): SQLite and a files folder under `/opt/phd/data`. Node listens on
+with a durable disk (ADR-018): SQLite (or, with `--db postgres`, Homebrew's PostgreSQL 17 on a cluster
+of its own) and a files folder under `/opt/phd/data`. Node listens on
 127.0.0.1 only, as a hidden user that cannot write its own code; secrets are generated on the Mac,
 kept in the System keychain and handed to the process's environment by a root wrapper. The way in
 is **Tailscale Serve** by default (only the owner's devices; nothing public; Tailscale sets
@@ -241,8 +252,16 @@ believed only from a loopback connection, which only the body guard can see. Con
 machine is one failure domain (UPS, nightly copies, Time Machine, a restore drill); FileVault trades
 unattended restarts for encryption; the Tailscale app does not run before someone logs in.
 Rejected: Docker (a VM layer and a second update path on a Mac); Homebrew's own Node for a daemon
-(an admin-writable prefix could change what root starts); PostgreSQL and Firestore on the Mac (a
-package nobody approved; a key the app cannot read yet).
+(an admin-writable prefix could change what root starts); Firestore on the Mac (a key the app
+cannot read yet). PostgreSQL was refused at first (a package nobody had approved); *(amended
+19 Dec 2026, on the owner's yes to `pg`)* it is offered with `--db postgres`: Homebrew's
+`postgresql@17`, installed by the admin from Homebrew's installer at a pinned commit and SHA-256,
+running as `_phd` on a cluster in `/opt/phd/pgdata` (or on the database's disk), a Unix socket in
+`/opt/phd/run` only `_phd` may open, peer authentication and no TCP, so no database password exists;
+`wal_sync_method = fsync_writethrough`; a nightly `pg_dump -Fc` read back with `pg_restore -l`.
+The one exception to the rule above: the server runs Homebrew's binary from the admin-writable
+`/opt/homebrew`. It is not copied into `/opt/phd/runtime`, because its libraries load from
+`/opt/homebrew` anyway and a copy would break when Homebrew upgrades them; the kit's README says so.
 
 ## Where things live
 

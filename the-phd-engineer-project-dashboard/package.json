@@ -10,6 +10,7 @@
     "lint": "eslint",
     "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/*.test.ts",
     "test:sqlite": "PHD_TEST_DB_BACKEND=sqlite node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --import ./test/backend-override.mjs --test test/*.test.ts",
+    "test:postgres": "PHD_TEST_DB_BACKEND=postgres node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --import ./test/backend-override.mjs --test test/*.test.ts",
     "emulators": "npx --yes firebase-tools emulators:start --only firestore --project demo-phd",
     "indexes": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/gen-indexes.mjs",
     "deploy": "./deploy/deploy.sh",

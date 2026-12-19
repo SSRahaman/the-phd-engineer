@@ -114,14 +114,16 @@ test("the self-check does each thing for real, creates the bucket's folders, and
   assert.equal(before.ok, true, JSON.stringify(before.checks.filter((c) => c.state === "fail")));
   const byId = Object.fromEntries(before.checks.map((c) => [c.id, c]));
   assert.equal(byId.bucket.state, "ok", byId.bucket.detail);
-  // `npm run test:sqlite` runs this file on SQLite, which declares no composite index.
-  assert.equal(before.indexes.declared.length, before.database.backend === "sqlite" ? 0 : firestoreIndexes().indexes.length, "the self-check lists every declared index");
+  // `npm run test:sqlite` and `test:postgres` run this file on SQL, which declares no composite index.
+  const sql = before.database.backend === "sqlite" || before.database.backend === "postgres";
+  assert.equal(before.indexes.declared.length, sql ? 0 : firestoreIndexes().indexes.length, "the self-check lists every declared index");
   if (emulated) {
     assert.equal(byId.db.state, "ok", byId.db.detail);
     assert.equal(byId["db-write"].state, "ok", byId["db-write"].detail);
     assert.equal(byId.indexes.state, "ok", byId.indexes.detail);
   } else {
-    assert.equal(byId.db.state, "warn", "the in-memory database is a warning locally");
+    // A PostgreSQL server keeps what it is given; the in-memory stand-ins (memory, an in-memory SQLite file) do not.
+    assert.equal(byId.db.state, before.database.backend === "postgres" ? "ok" : "warn", "the in-memory database is a warning locally");
   }
   if (gcsEmulated) {
     assert.equal(byId.folders.state, "warn", "nothing has been created yet");

@@ -18,6 +18,9 @@ import { MB, SKILL_LIMITS, SKILLS_MAX_ENV, SKILLS_QUOTA_ENV } from "./skills/con
  *   PHD_DB_BACKEND=sqlite      one file on that machine's disk, through Node's own `node:sqlite`
  *                              (ADR-018). The file is PHD_SQLITE_FILE, by default
  *                              `phd-store.sqlite` under PHD_DATA_DIR.
+ *   PHD_DB_BACKEND=postgres    a PostgreSQL server (ADR-018, amended): the address is the secret
+ *                              PHD_DATABASE_URL, read where the connection is opened; the tables live
+ *                              in the schema PHD_PG_SCHEMA (default `phd`).
  * File bytes go to a bucket, and the operator chooses whose:
  *   PHD_GCS_BUCKET=<name>      Google Cloud Storage (PHD_OBJECTS_BACKEND=gcs)
  *   PHD_S3_BUCKET=<name>       Amazon S3, or any store that speaks its protocol, such as Utho
@@ -34,7 +37,7 @@ import { MB, SKILL_LIMITS, SKILLS_MAX_ENV, SKILLS_QUOTA_ENV } from "./skills/con
  * and never copied into this object, so they can never ride out in a config dump.
  */
 
-export type DbBackend = "firestore" | "memory" | "sqlite";
+export type DbBackend = "firestore" | "memory" | "sqlite" | "postgres";
 export type ObjectBackend = "gcs" | "s3" | "fs";
 
 export interface DbConfig {
@@ -52,6 +55,12 @@ export interface DbConfig {
    * (lib/cloudStatus.ts) fails a hosted dashboard that runs on it.
    */
   file?: string;
+  /**
+   * postgres: the schema the tables live in (PHD_PG_SCHEMA, default `phd`). Checked here so a bad
+   * name stops the app at start; the store reads it again where it opens the connection
+   * (`pgTarget()` in store/index.ts), beside the URL.
+   */
+  schema?: string;
 }
 export interface ObjectConfig {
   backend: ObjectBackend;
@@ -86,7 +95,7 @@ export interface PhdConfig {
   skills: SkillsConfig;
 }
 
-const DB_BACKENDS: readonly DbBackend[] = ["firestore", "memory", "sqlite"];
+const DB_BACKENDS: readonly DbBackend[] = ["firestore", "memory", "sqlite", "postgres"];
 const OBJECT_BACKENDS: readonly ObjectBackend[] = ["gcs", "s3", "fs"];
 
 function env(name: string): string | undefined {
@@ -162,7 +171,14 @@ export function loadConfig(): PhdConfig {
   if (hosted && !dataDirSaid && (dbBackend === "sqlite" || (objectBackend === "fs" && durable))) {
     throw new Error("PHD_DATA_DIR is not set: a hosted dashboard that keeps its data on this machine must be told which folder to keep it in (the default is under /tmp, which is emptied when the machine restarts)");
   }
+  /*
+    >>> RULE: hosted + postgres needs neither PHD_DISK_DURABLE nor PHD_DATA_DIR for the database:
+    the server keeps the data, wherever it runs. (A files folder on this machine still follows the
+    rule above.) The URL is a secret and is not read here; without it the first use fails and
+    Settings → Cloud says so.
+  */
   const sqliteFile = env("PHD_SQLITE_FILE");
+  const pgSchema = dbBackend === "postgres" ? pgSchemaSetting() : undefined;
   const s3Endpoint = env("PHD_S3_ENDPOINT");
   const s3Addressing = env("PHD_S3_ADDRESSING")?.toLowerCase();
   if (s3Addressing !== undefined && s3Addressing !== "path" && s3Addressing !== "virtual") {
@@ -178,6 +194,8 @@ export function loadConfig(): PhdConfig {
     dataDir: dataDirSaid || (hosted ? "/tmp/phd-data" : path.join(/* turbopackIgnore: true */ process.cwd(), "data")),
     db: dbBackend === "sqlite"
       ? { backend: dbBackend, file: sqliteFile }
+      : dbBackend === "postgres"
+      ? { backend: dbBackend, schema: pgSchema }
       : {
           backend: dbBackend,
           projectId: gcp,
@@ -210,6 +228,21 @@ export function loadConfig(): PhdConfig {
     },
   };
   return cached;
+}
+
+/**
+ * The PostgreSQL schema (`PHD_PG_SCHEMA`, default `phd`), read from the environment at each call.
+ * >>> RULE: lower case letters, digits and _ only, starting with a letter, at most 41 characters —
+ * the name is written into every statement (store/postgres/pool.ts `schemaName` refuses anything
+ * else too). A wrong name throws here, like an unknown backend name, instead of making a new
+ * empty schema beside the real one.
+ */
+export function pgSchemaSetting(): string {
+  const v = env("PHD_PG_SCHEMA") ?? "phd";
+  if (!/^[a-z][a-z0-9_]{0,40}$/.test(v)) {
+    throw new Error(`PHD_PG_SCHEMA="${v.slice(0, 60)}" is not a schema name this dashboard accepts (a lower-case letter, then up to 40 lower-case letters, digits or _)`);
+  }
+  return v;
 }
 
 /** Forget the memoized config so the next loadConfig() re-reads the environment. Tests only. */

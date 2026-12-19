@@ -1,9 +1,9 @@
 import "server-only";
-import { loadConfig } from "./config";
+import { loadConfig, pgSchemaSetting } from "./config";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { authRequired, diskIsDurable, isHosted, publicOrigin, redeployHint } from "./runtime";
-import { getDocStore, getObjectStore, getStore } from "./store";
+import { getDocStore, getObjectStore, getStore, postgresFacts } from "./store";
 import { SETTINGS } from "./store/collections";
 import { BUCKET_LAYOUT, ensureBucketLayout } from "./store/bucketLayout";
 import { SIGNED_PUT_PREFIX } from "./store/objectKey";
@@ -34,9 +34,9 @@ import { clientAddress, clientIpHeaderSetting, CLIENT_IP_HEADERS, isLoopback } f
  * rights the running service is deliberately not given. For those it says exactly what is
  * missing and the command that creates it.
  *
- * >>> A dashboard on a machine of the owner's own (SQLite, files in a folder; ADR-018) is a
- * healthy deployment, and this must say so: no "run deploy.sh", no Firestore index list, and a
- * files folder on a durable disk is not a failure.
+ * >>> A dashboard on a machine of the owner's own (SQLite or PostgreSQL, files in a folder; ADR-018)
+ * is a healthy deployment, and this must say so: no "run deploy.sh", no Firestore index list, and
+ * a files folder on a durable disk is not a failure.
  *
  * >>> RESTRICTION: nothing here returns a secret, a key or a token — only whether one is set.
  */
@@ -56,8 +56,11 @@ export interface CloudStatus {
   ok: boolean;
   at: string;
   mode: "local" | "hosted";
-  /** `file` is the SQLite file's NAME (never its folder); null for every other database. */
-  database: { backend: string; project: string | null; databaseId: string; prefix: string; emulator: boolean; file: string | null };
+  /**
+   * `file` is the SQLite file's NAME (never its folder); `schema` the PostgreSQL schema; each null
+   * for every other database. The PostgreSQL address is never here: it may hold a password.
+   */
+  database: { backend: string; project: string | null; databaseId: string; prefix: string; emulator: boolean; file: string | null; schema: string | null };
   bucket: { backend: string; name: string | null; prefix: string | null; folders: { prefix: string; holds: string; present: boolean }[] };
   indexes: { declared: string[]; missing: string[] };
   checks: CloudCheck[];
@@ -107,6 +110,26 @@ export async function signingCheck(
         fix: s3
           ? "Give the app the access key of the bucket (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY): it signs upload addresses with the same key it reads and writes with."
           : "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing. It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.",
+      };
+}
+
+/**
+ * "Does a commit reach the disk?" — for PostgreSQL on a Mac. macOS's plain fsync leaves the data in
+ * the drive's own cache, where a power cut loses it; `wal_sync_method = fsync_writethrough` asks for
+ * the real flush (F_FULLFSYNC). deploy/macmini/setup.sh sets it; this notices when it is not.
+ * A warning, not a failure: the app works, only a power cut can cost the last commits.
+ */
+export async function pgDurableCheck(read: () => Promise<{ walSyncMethod: string }> = postgresFacts): Promise<CloudCheck> {
+  const label = "Database durability";
+  const facts = await timed(read);
+  if (facts.error) return { id: "db-durable", label, state: "warn", detail: `Could not read the server's settings: ${facts.error}` };
+  const method = facts.value?.walSyncMethod ?? "unknown";
+  return method === "fsync_writethrough"
+    ? { id: "db-durable", label, state: "ok", detail: "PostgreSQL flushes every commit to the disk itself (wal_sync_method = fsync_writethrough)." }
+    : {
+        id: "db-durable", label, state: "warn",
+        detail: `PostgreSQL's wal_sync_method is ${method}. On a Mac that can leave the last commits in the drive's cache, where a power cut loses them.`,
+        fix: "On the Mac, run bash deploy/macmini/setup.sh again from your clone: it sets wal_sync_method = fsync_writethrough in the cluster's settings and restarts the database.",
       };
 }
 
@@ -185,18 +208,25 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   const hosted = isHosted();
   const firestore = cfg.db.backend === "firestore";
   const sqlite = cfg.db.backend === "sqlite";
+  const postgres = cfg.db.backend === "postgres";
+  const pgSchema = postgres ? pgSchemaSetting() : null;
+  const macmini = process.env.PHD_PLATFORM?.trim() === "macmini";
   // The file's name only: where the data folder is on the server is not the browser's business.
   const sqliteName = sqlite ? (cfg.db.file === ":memory:" ? ":memory:" : path.basename(cfg.db.file || DEFAULT_SQLITE_FILE)) : null;
   const durable = diskIsDurable();
   const REDEPLOY = redeployHint();
   const LOCAL_DISK_FIX = "Check that the data folder (PHD_DATA_DIR) exists, that the user the dashboard runs as may write to it, and that the disk is not full.";
+  // >>> No Google deploy hint for PostgreSQL: the server is the owner's, wherever it runs.
+  const PG_FIX = "Check that the PostgreSQL server is running and that PHD_DATABASE_URL points at it." + (macmini ? " On the Mac mini: sudo /opt/phd/bin/phdctl status, then sudo /opt/phd/bin/phdctl logs postgres." : "");
   const checks: CloudCheck[] = [];
   const add = (c: CloudCheck) => { checks.push(c); };
 
   /* ── database ─────────────────────────────────────────────────────────────────────── */
   const ping = await timed(async () => (await getStore()).ping());
   add(ping.error
-    ? { id: "db", label: "Database", state: "fail", detail: `Could not reach ${firestore ? "Firestore" : sqlite ? `the SQLite file ${sqliteName}` : "the database"}: ${ping.error}`, fix: firestore ? "Check that the Firestore database exists and the service account has the Cloud Datastore User role. " + REDEPLOY : sqlite ? LOCAL_DISK_FIX : undefined }
+    ? { id: "db", label: "Database", state: "fail", detail: `Could not reach ${firestore ? "Firestore" : sqlite ? `the SQLite file ${sqliteName}` : postgres ? "PostgreSQL" : "the database"}: ${ping.error}`, fix: firestore ? "Check that the Firestore database exists and the service account has the Cloud Datastore User role. " + REDEPLOY : sqlite ? LOCAL_DISK_FIX : postgres ? PG_FIX : undefined }
+    : postgres
+      ? { id: "db", label: "Database", state: "ok", detail: `PostgreSQL answered in ${ping.ms} ms (schema ${pgSchema}).` }
     : firestore
       ? { id: "db", label: "Database", state: "ok", detail: `Firestore answered in ${ping.ms} ms (project ${cfg.db.projectId ?? "from credentials"}, database ${cfg.db.databaseId || "(default)"}).` }
       : sqlite
@@ -204,7 +234,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
         ? sqliteName === ":memory:"
           ? { id: "db", label: "Database", state: hosted ? "fail" : "warn", detail: "Running on an in-memory SQLite database: nothing is saved when the process stops.", fix: "Leave PHD_SQLITE_FILE unset to keep the database in a file under PHD_DATA_DIR." }
           : { id: "db", label: "Database", state: "ok", detail: `SQLite answered in ${ping.ms} ms (the file ${sqliteName}, on this machine's disk).` }
-        : { id: "db", label: "Database", state: hosted ? "fail" : "warn", detail: "Running on the in-memory database: nothing is saved when the process stops.", fix: "Set PHD_DB_BACKEND=firestore (Google Cloud) or PHD_DB_BACKEND=sqlite (a machine of your own)." });
+        : { id: "db", label: "Database", state: hosted ? "fail" : "warn", detail: "Running on the in-memory database: nothing is saved when the process stops.", fix: "Set PHD_DB_BACKEND=firestore (Google Cloud), or PHD_DB_BACKEND=sqlite or postgres (a machine of your own)." });
 
   if (!ping.error) {
     const stamp = new Date().toISOString();
@@ -214,13 +244,15 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       return (await docs.get<{ at: string }>(SETTINGS, "selfcheck"))?.at === stamp;
     });
     add(rt.error || !rt.value
-      ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `A write was refused: ${rt.error}` : "A document was written but did not read back.", fix: sqlite ? LOCAL_DISK_FIX : "The service account needs the Cloud Datastore User role on this project." }
+      ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `A write was refused: ${rt.error}` : "A document was written but did not read back.", fix: sqlite ? LOCAL_DISK_FIX : postgres ? "The database user needs to own the schema, or at least to write to its tables. " + PG_FIX : "The service account needs the Cloud Datastore User role on this project." }
       : { id: "db-write", label: "Database write", state: "ok", detail: `Wrote and read back a document in ${rt.ms} ms.` });
+    // On the Mac mini the server runs on this Mac: a commit must reach the disk, not its cache.
+    if (postgres && macmini) add(await pgDurableCheck());
   }
 
   /* ── indexes ──────────────────────────────────────────────────────────────────────── */
-  // Composite indexes are a Firestore matter: the SQLite file declares none and misses none.
-  const declared = sqlite ? { indexes: [] as ReturnType<typeof firestoreIndexes>["indexes"] } : firestoreIndexes(collectionPrefix());
+  // Composite indexes are a Firestore matter: a SQL database declares none and misses none.
+  const declared = sqlite || postgres ? { indexes: [] as ReturnType<typeof firestoreIndexes>["indexes"] } : firestoreIndexes(collectionPrefix());
   let missing: string[] = [];
   if (firestore && !ping.error) {
     // Run each query that needs a composite index once; the adapters record the ones Firestore refuses.
@@ -326,9 +358,9 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     ok: !checks.some((c) => c.state === "fail"),
     at: new Date().toISOString(),
     mode: hosted ? "hosted" : "local",
-    database: sqlite
-      ? { backend: cfg.db.backend, project: null, databaseId: "", prefix: "", emulator: false, file: sqliteName }
-      : { backend: cfg.db.backend, project: cfg.db.projectId ?? null, databaseId: cfg.db.databaseId || "(default)", prefix: collectionPrefix(), emulator: Boolean(process.env.FIRESTORE_EMULATOR_HOST), file: null },
+    database: sqlite || postgres
+      ? { backend: cfg.db.backend, project: null, databaseId: "", prefix: "", emulator: false, file: sqliteName, schema: pgSchema }
+      : { backend: cfg.db.backend, project: cfg.db.projectId ?? null, databaseId: cfg.db.databaseId || "(default)", prefix: collectionPrefix(), emulator: Boolean(process.env.FIRESTORE_EMULATOR_HOST), file: null, schema: null },
     bucket: { backend: objects.backend, name: cfg.objects.bucket ?? null, prefix: cfg.objects.prefix ?? null, folders },
     indexes: { declared: declared.indexes.map(describeIndex), missing },
     checks,

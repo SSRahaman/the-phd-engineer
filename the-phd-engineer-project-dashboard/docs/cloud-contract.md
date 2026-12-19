@@ -53,8 +53,10 @@ while the app runs live in the DocStore collection `settings`.
 | env | meaning |
 |---|---|
 | `PHD_MODE` | `local` \| `hosted` (default: hosted iff `K_SERVICE` is set) |
-| `PHD_DB_BACKEND` | `firestore` (default) \| `memory` (tests / a throw-away trial: data dies with the process) \| `sqlite` (a dashboard on a machine of your own: one file on its disk through Node's own `node:sqlite`, ADR-018. When hosted it also needs `PHD_DISK_DURABLE=1` and `PHD_DATA_DIR`) |
+| `PHD_DB_BACKEND` | `firestore` (default) \| `memory` (tests / a throw-away trial: data dies with the process) \| `sqlite` (a dashboard on a machine of your own: one file on its disk through Node's own `node:sqlite`, ADR-018. When hosted it also needs `PHD_DISK_DURABLE=1` and `PHD_DATA_DIR`) \| `postgres` (a PostgreSQL server, through `pg`, ADR-018 amended: rows and documents in one schema. Needs `PHD_DATABASE_URL`; when hosted it needs neither `PHD_DISK_DURABLE` nor `PHD_DATA_DIR` for the database, because the server keeps the data) |
 | `PHD_SQLITE_FILE` | sqlite: the database file. Default `phd-store.sqlite`. A bare name goes under `PHD_DATA_DIR`; a full path is used as it is |
+| `PHD_DATABASE_URL` | postgres: **secret**: the server's address, which may hold a password. Read only where the pool is opened (`pgTarget()` in `store/index.ts`); never in the config object, a log, an error or the self-check (a connection error naming the address is reworded). With no user name in it, the system user the app runs as (as for `psql`). The Mac mini kit stores `postgresql://_phd@/phd?host=/opt/phd/run` in the keychain: a Unix socket and peer authentication, no password |
+| `PHD_PG_SCHEMA` | postgres: the schema the tables live in. Default `phd`. A lower-case letter, then up to 40 lower-case letters, digits or `_`; anything else is refused at start. Created on first use, with its number in `meta`; migrated on start (`store/postgres/pool.ts`); a schema written by a newer build, or holding someone else's tables, is refused |
 | `PHD_DISK_DURABLE` | `1` \| `0` (default `0`). `1` says this machine's disk outlives the process (a Mac mini, a server with a real disk). Only then may a hosted dashboard keep its database in a SQLite file, and `fs` becomes the hosted default for files when no bucket is set. Any other spelling is refused at start. Never set it on Cloud Run, where the disk is memory |
 | `PHD_PLATFORM` | `macmini` when the Mac mini kit (`deploy/macmini/setup.sh`) wrote the settings. Only changes what a self-check tells the owner to do: run that script again, not the Google deploy script |
 | `PHD_BACKUP_DIR` | a folder of nightly copies on this machine (the Mac mini kit sets `/opt/phd/backups`). Settings → Cloud then shows the newest finished copy's age (folder names `YYYYMMDDTHHMMSSZ`; a `.partial` folder never counts) and warns after 36 hours. The app only reads folder names |
@@ -98,6 +100,9 @@ key-file setting of the app's own.
 (`firestore/rows.ts`, production) and `MemoryRows` (`memoryRows.ts`, tests). **On Google Cloud there is no SQL.** A third
 driver, `SqliteRows` (`sqlite/rows.ts`), is for a dashboard on a machine of the owner's own
 (`PHD_DB_BACKEND=sqlite`, ADR-018); the document store has the same third adapter, on the same file.
+A fourth, `PgRows` (`postgres/rows.ts`), is the same on a PostgreSQL server
+(`PHD_DB_BACKEND=postgres`, ADR-018 amended), with `PgDocStore` beside it in the same schema. The
+two SQL drivers share one layout (`sqlShared.ts`), so a workspace moves between them row for row.
 
 A "table" is a Firestore collection `<prefix>_<table>`; a "row" is a flat document whose fields
 are snake_case columns; the document id is the row's primary key; JSON columns stay JSON

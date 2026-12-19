@@ -15,11 +15,18 @@ import { closeFirestore, firestore } from "../src/lib/store/firestore/client";
 import { FirestoreDocStore } from "../src/lib/store/firestore/docs";
 import { FirestoreRows } from "../src/lib/store/firestore/rows";
 import type { DocStore } from "../src/lib/store/docs";
+import { openSqlite } from "../src/lib/store/sqlite/db";
+import { SqliteDocStore } from "../src/lib/store/sqlite/docs";
+import { SqliteRows } from "../src/lib/store/sqlite/rows";
+import { PgDocStore } from "../src/lib/store/postgres/docs";
+import { PgRows } from "../src/lib/store/postgres/rows";
+import { PG_SKIP, PG_URL, freshPg } from "./pgHarness";
 import type { Row, RowDriver } from "../src/lib/store/rows";
 import type { ObjectStore } from "../src/lib/store/types";
 
 /*
-  Cursor walks and bounded reads in the store — on every backend.
+  Cursor walks and bounded reads in the store — on every backend (memory, SQLite, and PostgreSQL
+  when PHD_TEST_DATABASE_URL names a throwaway database).
 
   >>> WHY (security review, round two): the Files usage scan read whole tables by OFFSET (Firestore
   bills every skipped row: ~N²/(2·page) reads per table) and paged Claude sessions by their start
@@ -56,6 +63,14 @@ const docBackends: Array<{ name: string; skip?: string; make(): Promise<{ docs: 
   {
     name: "firestore", skip: FIRESTORE ? undefined : "FIRESTORE_EMULATOR_HOST is not set",
     make: async () => ({ docs: new FirestoreDocStore(), close: await freshPrefix() }),
+  },
+  {
+    name: "sqlite",
+    make: async () => { const db = await openSqlite(":memory:"); return { docs: new SqliteDocStore(() => Promise.resolve(db)), close: async () => db.close() }; },
+  },
+  {
+    name: "postgres", skip: PG_URL ? undefined : PG_SKIP,
+    make: async () => { const h = await freshPg("walk"); return { docs: new PgDocStore(() => Promise.resolve(h.db)), close: h.close }; },
   },
 ];
 
@@ -99,6 +114,14 @@ const rowBackends: Array<{ name: string; skip?: string; make(): Promise<{ d: Row
       await d.init();
       return { d, close };
     },
+  },
+  {
+    name: "sqlite",
+    make: async () => { const db = await openSqlite(":memory:"); return { d: new SqliteRows(() => Promise.resolve(db)), close: async () => db.close() }; },
+  },
+  {
+    name: "postgres", skip: PG_URL ? undefined : PG_SKIP,
+    make: async () => { const h = await freshPg("walk"); return { d: new PgRows(() => Promise.resolve(h.db)), close: h.close }; },
   },
 ];
 

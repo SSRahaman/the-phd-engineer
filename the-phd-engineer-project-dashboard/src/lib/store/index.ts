@@ -1,10 +1,11 @@
 import "server-only";
 import path from "node:path";
-import { loadConfig, dataPath } from "../config";
+import { loadConfig, dataPath, pgSchemaSetting } from "../config";
 import type { DataStore, ObjectStore } from "./types";
 import type { DocStore } from "./docs";
 import { FsObjectStore } from "./fsObjects";
 import { closeSharedSqlite, DEFAULT_SQLITE_FILE, sharedSqlite } from "./sqlite/db";
+import { closeSharedPg, sharedPg } from "./postgres/pool";
 import { withLive } from "./liveWrap";
 import { attachLiveRelay, detachLiveRelay } from "../live";
 
@@ -19,7 +20,8 @@ import { attachLiveRelay, detachLiveRelay } from "../live";
  *   getObjectStore()  file bytes
  *
  * >>> The database is Firestore; `memory` is the no-setup stand-in (nothing is saved); `sqlite`
- * is one file on a machine of the owner's own (ADR-018).
+ * is one file on a machine of the owner's own (ADR-018); `postgres` is a PostgreSQL server for
+ * that machine when the owner wants one (ADR-018, amended).
  * >>> WHY memoized: init() must run once per process, and a Firestore client owns a
  * connection pool and live listeners — one instance is reused.
  * >>> WHY on globalThis and not in module variables: the request proxy and the route handlers
@@ -29,6 +31,8 @@ import { attachLiveRelay, detachLiveRelay } from "../live";
  * must never pay their start-up cost, or fail for want of credentials.
  * >>> RULE (sqlite): the rows and the documents are built on the SAME handle (`sharedSqlite`).
  * Two handles on one file in one process would make each wait on the other's write lock.
+ * >>> RULE (postgres): the same — one pool per process (`sharedPg`), so the schema is checked once
+ * and the process never holds more connections than one pool's.
  */
 
 interface Held {
@@ -48,6 +52,15 @@ function sqliteFile(): string {
   return file === ":memory:" || path.isAbsolute(file) ? file : dataPath(file);
 }
 
+/**
+ * Where the PostgreSQL database is. Read HERE, where the connection is opened, and nowhere else:
+ * the URL may hold a password, so it is never copied into the config object (config.ts keeps
+ * secrets out of it), never logged and never returned.
+ */
+function pgTarget(): { url: string; schema: string } {
+  return { url: (process.env.PHD_DATABASE_URL || "").trim(), schema: pgSchemaSetting() };
+}
+
 async function buildData(): Promise<DataStore> {
   const cfg = loadConfig();
   switch (cfg.db.backend) {
@@ -62,6 +75,11 @@ async function buildData(): Promise<DataStore> {
       const file = sqliteFile();
       const [{ RowStore }, { SqliteRows }] = await Promise.all([import("./rowStore"), import("./sqlite/rows")]);
       return new RowStore(new SqliteRows(() => sharedSqlite(file)));
+    }
+    case "postgres": {
+      const target = pgTarget();
+      const [{ RowStore }, { PgRows }] = await Promise.all([import("./rowStore"), import("./postgres/rows")]);
+      return new RowStore(new PgRows(() => sharedPg(target)));
     }
     default:
       throw new Error(`unknown db backend: ${cfg.db.backend}`);
@@ -88,6 +106,10 @@ async function buildDocs(): Promise<DocStore> {
     const file = sqliteFile();
     return new (await import("./sqlite/docs")).SqliteDocStore(() => sharedSqlite(file));
   }
+  if (cfg.db.backend === "postgres") {
+    const target = pgTarget();
+    return new (await import("./postgres/docs")).PgDocStore(() => sharedPg(target));
+  }
   throw new Error(`unknown db backend: ${cfg.db.backend}`);
 }
 
@@ -101,12 +123,24 @@ export async function getDocStore(): Promise<DocStore> {
   return h.docs;
 }
 
+/**
+ * What the self-check reads from a PostgreSQL server: its version and how it flushes a commit.
+ * Through the same pool the stores use, so it asks the database the app really writes to.
+ */
+export async function postgresFacts(): Promise<{ version: string; walSyncMethod: string }> {
+  const db = await sharedPg(pgTarget());
+  const v = await db.get<{ server_version: string }>("SHOW server_version");
+  const w = await db.get<{ wal_sync_method: string }>("SHOW wal_sync_method");
+  return { version: v?.server_version ?? "unknown", walSyncMethod: w?.wal_sync_method ?? "unknown" };
+}
+
 /** Drop the memoized stores so the NEXT call rebuilds from the current environment. Tests only. */
 export function resetStores(): void {
   const h = held();
   detachLiveRelay();
   try { h.data?.close?.(); } catch { /* best effort */ }
   closeSharedSqlite(); // the stores above never own the shared handle; this is what lets the file go
+  closeSharedPg();     // the same for the PostgreSQL pool
   g.__phdStores = undefined;
 }
 

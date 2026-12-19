@@ -193,7 +193,8 @@ function CloudPanel({ status, onStatus }: { status: CloudStatus | null | undefin
             <dt>Storage</dt><dd>{status.bucket.backend}</dd>
             <dt>Bucket</dt><dd className="mono">{status.bucket.name ?? "Not set"}</dd>
             {status.bucket.prefix && <><dt>Prefix</dt><dd className="mono">{status.bucket.prefix}</dd></>}
-            <dt>Database</dt><dd>{status.database.backend === "sqlite" ? "SQLite, a file on this machine" : status.database.backend}{status.database.emulator ? ", emulator" : ""}</dd>
+            <dt>Database</dt><dd>{status.database.backend === "sqlite" ? "SQLite, a file on this machine" : status.database.backend === "postgres" ? "PostgreSQL" : status.database.backend}{status.database.emulator ? ", emulator" : ""}</dd>
+            {status.database.schema && <><dt>Schema</dt><dd className="mono">{status.database.schema}</dd></>}
             {status.database.file && <><dt>Database file</dt><dd className="mono">{status.database.file}</dd></>}
             {status.database.project && <><dt>Project</dt><dd className="mono">{status.database.project}</dd></>}
             {status.database.databaseId && <><dt>Database id</dt><dd className="mono">{status.database.databaseId}</dd></>}

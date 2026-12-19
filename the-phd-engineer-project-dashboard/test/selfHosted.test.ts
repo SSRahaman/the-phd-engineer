@@ -24,6 +24,7 @@ const NAMES = [
   "PHD_OBJECTS_BACKEND", "PHD_OBJECTS_DIR", "PHD_GCS_BUCKET", "PHD_S3_BUCKET", "PHD_S3_ENDPOINT", "PHD_S3_REGION",
   "AWS_REGION", "AWS_DEFAULT_REGION", "PHD_AUTH", "PHD_SECRET", "PHD_PUBLIC_URL", "PHD_CRON_SECRET", "PHD_SETUP_CODE",
   "FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST", "PHD_GCP_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "PHD_PLATFORM", "PHD_BACKUP_DIR",
+  "PHD_DATABASE_URL", "PHD_PG_SCHEMA",
 ];
 // This file is about the choice of database itself, so `npm run test:sqlite` must not rewrite
 // the choices it makes (test/backend-override.mjs).
@@ -72,7 +73,7 @@ test("sqlite is a database you can choose; on your own computer it needs nothing
   assert.equal((await configOf({ PHD_MODE: "local", PHD_DB_BACKEND: "SQLite" })).db.backend, "sqlite", "the name is not case-sensitive, like the others");
   // Nothing changed for anyone who did not ask: Firestore is still the default.
   assert.equal((await configOf({ PHD_MODE: "local" })).db.backend, "firestore");
-  await refused({ PHD_MODE: "local", PHD_DB_BACKEND: "sqlite3" }, /PHD_DB_BACKEND="sqlite3" is not a known backend \(firestore, memory, sqlite\)/, "a typo is refused and the three names are listed");
+  await refused({ PHD_MODE: "local", PHD_DB_BACKEND: "sqlite3" }, /PHD_DB_BACKEND="sqlite3" is not a known backend \(firestore, memory, sqlite, postgres\)/, "a typo is refused and the four names are listed");
 });
 
 test("a hosted dashboard on sqlite must be told the disk lasts, and where the data goes", async () => {
@@ -200,7 +201,7 @@ test("the self-check on your own computer: SQLite and a folder are healthy, and 
     assert.equal(checks.indexes, undefined, "composite indexes are a Firestore matter");
     assert.deepEqual(status.indexes, { declared: [], missing: [] });
     assert.equal(checks.bucket.state, "ok");
-    assert.deepEqual(status.database, { backend: "sqlite", project: null, databaseId: "", prefix: "", emulator: false, file: "phd-store.sqlite" });
+    assert.deepEqual(status.database, { backend: "sqlite", project: null, databaseId: "", prefix: "", emulator: false, file: "phd-store.sqlite", schema: null });
     assert.ok(!JSON.stringify(status).includes(dir), "the data folder's place on the server is not in the answer");
     assert.ok(!JSON.stringify(status).includes("deploy.sh"));
   });

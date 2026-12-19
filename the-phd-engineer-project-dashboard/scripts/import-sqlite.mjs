@@ -138,15 +138,18 @@ if (isMain) {
   const value = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
   const dbPath = value("db");
   if (!dbPath || flag("help")) {
-    console.log("Usage: npm run import-sqlite -- --db <path/to/phd.db> [--objects <path/to/objects>] [--dry-run] [--merge]\n\nThe target is the database and bucket the environment points at (PHD_GCP_PROJECT, PHD_GCS_BUCKET, …).");
+    console.log("Usage: npm run import-sqlite -- --db <path/to/phd.db> [--objects <path/to/objects>] [--dry-run] [--merge]\n\nThe target is the database and bucket the environment points at: Firestore (PHD_GCP_PROJECT, PHD_GCS_BUCKET, …), or on a machine of your own PHD_DB_BACKEND=sqlite or PHD_DB_BACKEND=postgres (with PHD_DATABASE_URL). Stop the dashboard while importing.");
     process.exit(dbPath ? 0 : 2);
   }
   const { publicConfig } = await import("../src/lib/config.ts");
   const cfg = publicConfig();
   const dry = flag("dry-run");
   console.log(`${dry ? "Dry run — nothing is written.\n" : ""}From  ${path.resolve(dbPath)}${value("objects") ? `\n      ${path.resolve(value("objects"))}` : ""}`);
-  console.log(`To    ${cfg.db.backend}${cfg.db.emulator ? " (emulator)" : ""} · files: ${cfg.objects.backend}\n`);
-  if (cfg.db.backend === "memory") console.log("Note: PHD_DB_BACKEND=memory keeps nothing after this process ends. Set PHD_GCP_PROJECT to import into Firestore.\n");
+  // The PostgreSQL address is a secret: only the schema is named.
+  const { loadConfig } = await import("../src/lib/config.ts");
+  const where = cfg.db.backend === "postgres" ? ` (schema ${loadConfig().db.schema})` : cfg.db.emulator ? " (emulator)" : "";
+  console.log(`To    ${cfg.db.backend}${where} · files: ${cfg.objects.backend}\n`);
+  if (cfg.db.backend === "memory") console.log("Note: PHD_DB_BACKEND=memory keeps nothing after this process ends. Set PHD_GCP_PROJECT to import into Firestore, or PHD_DB_BACKEND=sqlite or postgres to import into a database on a machine of your own.\n");
   try {
     const r = await importWorkspace({ db: dbPath, objects: value("objects"), dryRun: dry, merge: flag("merge"), log: (l) => console.log(l) });
     if (r.cardsFromItems) console.log(`\n${r.cardsFromItems} old tasks and issues ${dry ? "would become" : "became"} cards.`);
