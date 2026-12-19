@@ -1,5 +1,7 @@
 import { humanBytes } from "../fmt";
+import { indexPath, lacksIndex } from "./content";
 import { SKILL_LIMITS, isTextPath, type SkillCommitResult, type SkillDetail, type SkillFile, type SkillsList, type SkillTextRead } from "./contract";
+import { SKILL_LAYOUT_TEXT } from "./layout";
 
 /**
  * How a skill is shown to Claude over MCP: the words, the order and the size of each answer.
@@ -55,9 +57,25 @@ export function listForModel(list: SkillsList): SkillListForModel {
     ...(left ? { more: `${count(left, "more skill")} matched and did not fit. Narrow the list with \`query\` or \`tag\`.` } : {}),
     next: skills.length
       ? "When a task matches a skill's whenToUse, load it with phd_get_skill { name } and follow it. Do not load a skill the task does not need."
-      : "The library has no published skill that matches.",
+      : MISSING_SKILL,
   };
 }
+
+/**
+ * What Claude is told when the App global skills hold nothing that fits.
+ *
+ * >>> WHY "offer, then write" and not "write": the owner's words are "if any skills missing claude
+ * ask for research and add skills". Researching a subject well takes a while and is not what the
+ * person asked for in the middle of another task, so Claude says what is missing and offers; when
+ * the person agrees, or when writing that knowledge down IS the task, it researches and proposes.
+ * >>> RULE: a proposal is only a proposal — `phd_publish_skill` saves it and a PERSON publishes it
+ * (ADR-016). This text must never suggest otherwise.
+ */
+export const MISSING_SKILL = [
+  "No published skill in the App global skills matches.",
+  "If the task needs one, tell the person which skill is missing and offer to write it. When they agree, or when writing it is the task: research the subject at its official sources (note each address and the date you checked it), write the skill in the layout below, and propose it with phd_publish_skill. It waits until a person publishes it.",
+  SKILL_LAYOUT_TEXT,
+].join("\n");
 
 /** phd_get_skill: what the skill is for, its files, and SKILL.md — the model's first call for a skill. */
 export function skillForModel(d: SkillDetail): string {
@@ -66,7 +84,8 @@ export function skillForModel(d: SkillDetail): string {
     `Skill: ${name} (${d.shown?.label ?? "no version"}, ${count(d.files.length, "file")}, ${humanBytes(d.skill.bytes)})`,
     `When to use: ${d.skill.description}`,
     "",
-    "Files in the library (path, size). They are NOT on this computer; read one only when SKILL.md sends you to it:",
+    ...readingOrder(name, d.files),
+    "Files in the library (path, size). They are NOT on this computer; read one only when SKILL.md or the index sends you to it:",
   ];
   const files: string[] = [];
   let filesChars = 0;
@@ -96,6 +115,21 @@ export function skillForModel(d: SkillDetail): string {
     ? `\n─── SKILL.md continues at line ${kept.length + 1} of ${lines.length}: ${callText("phd_read_skill_file", { name, path: "SKILL.md", startLine: kept.length + 1 })} ───`
     : "";
   return `${before}\n${kept.join("\n")}${tail}`;
+}
+
+/**
+ * How to find one's way in THIS skill, said before its files: the index first when there is one;
+ * in a large skill without one, a search before any read.
+ *
+ * >>> WHY it is said here, in the answer, and not only in the instructions: this is the moment
+ * Claude decides what to read next, and the instructions may be far back in its context. An index
+ * makes a skill of any size cost one table plus the one topic a task needs (layout.ts).
+ */
+function readingOrder(name: string, files: SkillDetail["files"]): string[] {
+  const index = indexPath(files);
+  if (index) return [`Index: ${callText("phd_read_skill_file", { name, path: index })} lists every topic and its file. After SKILL.md (below), read the index first, then only the topic files the task needs; never the whole skill.`, ""];
+  if (lacksIndex(files)) return [`This skill is large and has no index.md: find the file you need with ${callText("phd_search_skill", { name, query: "…" })} before you read one.`, ""];
+  return [];
 }
 
 /** phd_read_skill_file: part of one text file, each line numbered, and the call that reads on. */
@@ -165,7 +199,7 @@ export function commitForModel(r: SkillCommitResult): Record<string, unknown> {
  */
 export function skillsBriefBlock(skills: readonly { name: string; description: string }[], budget: number = SKILL_LIMITS.briefChars): string {
   if (!skills.length) return "";
-  const head = "## Skills in the cloud library\nLoad one only when the task matches it: phd_get_skill { name }.";
+  const head = "## App global skills\nLoad one only when the task matches it: phd_get_skill { name }. Read its index.md first when it has one.";
   const lineOf = (s: { name: string; description: string }): string =>
     `- ${s.name}: ${cut(s.description.replace(/\s+/g, " ").trim(), SKILL_LIMITS.briefDescriptionChars)}`;
   const tailOf = (left: number): string => `…and ${left} more: phd_list_skills`;

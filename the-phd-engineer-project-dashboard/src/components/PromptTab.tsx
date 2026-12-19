@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Pencil, RotateCcw } from "lucide-react";
 import { renderMarkdown } from "@/lib/markdown";
+import { skillsToLoad } from "@/lib/skills/refs";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
 import { MarkdownEditor } from "./MarkdownEditor";
@@ -75,7 +76,9 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
 
   const conn = t.connected ? `\n${t.connected}\n` : "";
   const path = t.path ?? t.project.rootPath;
-  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${t.after}\n${conn}`;
+  // The skills the prompt names (`skill:<name>`, inserted with //) are listed once, so Claude loads them.
+  const load = skillsToLoad(`${t.before}\n${request}\n${t.after}`);
+  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${t.after}\n${conn}`;
 
   const part = (which: Part, title: string, text: string, copyText: string) => (
     <section className="panel" aria-label={title}>

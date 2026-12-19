@@ -219,7 +219,7 @@ test("the start brief's skills block: names and a clipped line each, inside its 
   assert.equal(skillsBriefBlock([]), "", "no skills, no block");
   const one = skillsBriefBlock([{ name: "pdf-forms", description: "Use when a PDF form\n has to be filled.   " + "x".repeat(300) }]);
   const lines = one.split("\n");
-  assert.equal(lines[0], "## Skills in the cloud library");
+  assert.equal(lines[0], "## App global skills");
   assert.match(lines[1], /phd_get_skill/);
   assert.match(lines[2], /^- pdf-forms: Use when a PDF form has to be filled\. x+…$/, "one line, whitespace flattened, clipped");
   assert.ok(lines[2].length <= "- pdf-forms: ".length + SKILL_LIMITS.briefDescriptionChars);
@@ -248,12 +248,12 @@ test("a new session is told which skills are published — and nothing about one
 
   const brief = await agentBriefing(project.id, { event: "start" });
   assert.ok(brief);
-  assert.match(brief.text, /## Skills in the cloud library\n/);
+  assert.match(brief.text, /## App global skills\n/);
   assert.match(brief.text, /\n- demo: /);
   assert.doesNotMatch(brief.text, /waiting-skill/);
-  assert.ok(brief.text.trimEnd().split("\n## ").at(-1)!.startsWith("Skills in the cloud library"), "the last block of the brief");
+  assert.ok(brief.text.trimEnd().split("\n## ").at(-1)!.startsWith("App global skills"), "the last block of the brief");
   assert.ok(brief.text.length <= TEXT_BUDGET);
-  assert.doesNotMatch(brief.digest, /Skills in the cloud library/, "never in the every-prompt digest");
+  assert.doesNotMatch(brief.digest, /App global skills/, "never in the every-prompt digest");
 });
 
 test("a full brief keeps its SOP: the skills block only takes the room that is left", async () => {
@@ -265,6 +265,6 @@ test("a full brief keeps its SOP: the skills block only takes the room that is l
   assert.ok(brief);
   assert.ok(brief.text.length <= TEXT_BUDGET, `${brief.text.length} characters`);
   assert.match(brief.text, /Step 39/, "every SOP step is still there");
-  const at = brief.text.indexOf("## Skills in the cloud library");
+  const at = brief.text.indexOf("## App global skills");
   if (at >= 0) assert.ok(brief.text.slice(at).length <= SKILL_LIMITS.briefChars);
 });
