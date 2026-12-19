@@ -81,10 +81,14 @@ export const sha256 = (s) => createHash("sha256").update(String(s), "utf8").dige
  */
 export function encodeObject(value) {
   const text = canonical(value);
-  return { text, key: sha256(text), bytes: Buffer.byteLength(text, "utf8") };
+  return { text, key: sha256(text), bytes: utf8Length(text) };
 }
 
 export const objectKey = (value) => sha256(canonical(value));
+
+const encoder = new TextEncoder();
+/** The length of a string in UTF-8 bytes. */
+export const utf8Length = (s) => encoder.encode(s).length;
 
 /** The smallest power of two ≥ n (n ≥ 1). */
 export function pow2ceil(n) {
@@ -112,12 +116,12 @@ export const shardOf = (s, n) => parseInt(sha256(s).slice(0, 8), 16) % n;
  */
 export function chunkRows(rows, make, { maxRows = LIMITS.MAX_CHUNK_ROWS, maxBytes = LIMITS.MAX_CHUNK_BYTES } = {}) {
   // the empty object's own text; the chunk index is written with room for six digits
-  const shell = Buffer.byteLength(canonical(make([], 999_999)), "utf8");
+  const shell = utf8Length(canonical(make([], 999_999)));
   const chunks = [];
   let cur = [];
   let size = shell;
   for (const row of rows) {
-    const len = Buffer.byteLength(canonical(row), "utf8");
+    const len = utf8Length(canonical(row));
     if (cur.length && (cur.length >= maxRows || size + 1 + len > maxBytes)) {
       chunks.push(cur);
       cur = [];
