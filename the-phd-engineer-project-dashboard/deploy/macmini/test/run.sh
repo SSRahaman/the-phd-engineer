@@ -106,10 +106,15 @@ no_secret_in() { # files… — none contains any stored secret value
 mkdir -p "$R/Volumes/T7" "$R/Volumes/STICK_EXFAT"; ln -s / "$R/Volumes/Macintosh HD"; chmod 755 "$R/Volumes" "$R/Volumes/T7"
 
 echo "== 1. lint: bash 3.2 (macOS /bin/bash), syntax, shellcheck if present"
+CMDFILE="$SRC/Setup PhD Engineer.command"
 bad="$(grep -nE 'declare -[AnlU]|local -[AnlU]|mapfile|readarray|coproc|wait -n|&>>|;;&|\$\{[A-Za-z_]+(,,|\^\^)|\$EPOCH|printf .%\(|\[\[ -v ' \
-  "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)"
+  "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh "$CMDFILE" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)"
 [ -z "$bad" ] && pass "no bash-4+ constructs" || { fail "bash-4+ constructs:"; echo "$bad"; }
-for f in "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh; do bash -n "$f" || fail "bash -n $f"; done; pass "bash -n on every script"
+for f in "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh "$CMDFILE"; do bash -n "$f" || fail "bash -n $f"; done; pass "bash -n on every script"
+[ -x "$CMDFILE" ] && pass "Setup PhD Engineer.command is executable (Finder runs it on a double-click only then)" || fail "the .command file is not executable"
+if command -v node >/dev/null 2>&1; then
+  check "the wizard's JavaScript parses (node --check)" sh -c 'for f in "$1"/wizard/*.mjs "$1"/wizard/page.js; do node --check "$f" || exit 1; done' _ "$SRC"
+fi
 if command -v shellcheck >/dev/null 2>&1; then
   check "shellcheck (warnings and errors)" shellcheck -S warning -s bash -x "$SRC/setup.sh" "$SRC"/bin/* "$SRC"/lib/*.sh
 fi
@@ -390,6 +395,154 @@ check "the data folder on the external disk is gone too" test ! -e "$T7"
 check "the rest of the external disk is untouched" test -d "$R/Volumes/T7"
 check "keychain items gone" sh -c "! ls '$ST/keychain'/com.phdengineer.* 2>/dev/null"
 check "service users gone" test ! -e "$ST/dscl/Users/nobody"
+
+echo "== 13. the setup wizard: Setup PhD Engineer.command → setup.sh wizard → wizard/server.mjs, driven with curl"
+NODE="$(command -v node || true)"
+if [ -z "$NODE" ]; then fail "node is needed for the wizard checks (any recent Node; the Mac uses the pinned one)"; else
+W="$WORK/root-wiz"; rm -rf "$W"; mkdir -p "$W/Volumes/T7" "$W/Volumes/STICK_EXFAT"; chmod 755 "$W" "$W/Volumes" "$W/Volumes/T7"
+CMDF="$APPD/deploy/macmini/Setup PhD Engineer.command"
+sed -i 's/^remotelogin .*/remotelogin Off/' "$ST/systemsetup"
+PHD_MACMINI_ROOT="$W" /bin/bash "$SETUP" facts > "$WORK/out-facts.txt" 2>&1 || true
+grep -q "^disk	$W/Volumes/T7	T7 (apfs, [0-9]* GB free)	\$" "$WORK/out-facts.txt" && pass "facts: the APFS disk, with nothing against it" || fail "facts T7: $(cat "$WORK/out-facts.txt")"
+grep -q "^disk	$W/Volumes/STICK_EXFAT	.*	STICK_EXFAT is formatted as exfat" "$WORK/out-facts.txt" && pass "facts: the exFAT disk, with the format check's message" || fail "facts exFAT"
+grep -qx "tailscale	mini.tail-test.ts.net" "$WORK/out-facts.txt" && grep -qx "ssh-keys	yes" "$WORK/out-facts.txt" && grep -qx "remote-login	off" "$WORK/out-facts.txt" \
+  && pass "facts: this Mac's Tailscale name, its SSH keys, Remote Login" || fail "facts: $(tr '\n' '|' < "$WORK/out-facts.txt")"
+
+: > "$ST/opened"; rm -rf "$ST/opened-files"; : > "$ST/calls.log"
+( export PHD_MACMINI_ROOT="$W" PHD_WIZARD_NODE="$NODE" PHD_WIZARD_IDLE_SECONDS=900; exec /bin/bash "$CMDF" ) > "$WORK/out-wizard.txt" 2>&1 < /dev/null &
+WPID=$!
+for _ in $(seq 1 150); do [ -s "$ST/opened" ] && break; sleep 0.2; done
+OPENER="$(ls "$ST/opened-files"/*.html 2>/dev/null | head -n 1 || true)"
+URL="$(sed -n 's/.*url=\([^"]*\)".*/\1/p' "$OPENER" 2>/dev/null | sed 's/&amp;/\&/g')"
+WPORT="$(printf '%s' "$URL" | sed -n 's#^http://127.0.0.1:\([0-9]*\)/.*#\1#p')"; WKEYT="${URL##*t=}"
+[ -n "$WPORT" ] && [ ${#WKEYT} -ge 40 ] && pass "the .command started the wizard on 127.0.0.1, and open got a file holding the address" || { fail "wizard did not start: $(tail -20 "$WORK/out-wizard.txt")"; }
+check "the node runtime came through the checked download first" test -x "$W/opt/phd/runtime/node/bin/node"
+check "the setup log names the wizard" grep -rq "The setup wizard" "$WORK/home/Library/Logs/PhDEngineer"
+grep -qF "$WKEYT" "$ST/calls.log" "$WORK/out-wizard.txt" "$WORK/home/Library/Logs/PhDEngineer"/* 2>/dev/null && fail "the one-time key reached argv, the terminal or a log" || pass "the one-time key is in no command line, terminal output or log"
+OPF="$(ls -d "$WORK/tmp"/phd-wizard-*/*.html 2>/dev/null | head -n 1 || true)"
+[ -n "$OPF" ] && [ "$(meta "$OPF" | cut -d: -f3)" = 600 ] && [ "$(meta "$(dirname "$OPF")" | cut -d: -f3)" = 700 ] && pass "the file that carries the key is 600 in a 700 folder" || fail "opener file: $OPF $(meta "$OPF")"
+
+hit() { curl --noproxy '*' -s -o "$WORK/wiz-body" -D "$WORK/wiz-head" -w '%{http_code}' "$@" || true; }
+WB="http://127.0.0.1:$WPORT"; KH="x-phd-wizard-key: $WKEYT"
+[ "$(hit "$WB/")" = 403 ] && pass "no key: refused" || fail "no key was accepted"
+[ "$(hit "$WB/?t=not-the-key")" = 403 ] && pass "a wrong key: refused" || fail "a wrong key was accepted"
+[ "$(hit -H "Host: evil.example:$WPORT" "$WB/?t=$WKEYT")" = 403 ] && pass "a foreign Host (DNS rebinding): refused, even with the key" || fail "foreign Host accepted"
+[ "$(hit -H "Host: localhost:$WPORT" "$WB/?t=$WKEYT")" = 403 ] && pass "only the exact name 127.0.0.1:<port> is answered" || fail "localhost accepted"
+[ "$(hit -H "$KH" -H "Origin: http://evil.example" "$WB/api/state")" = 403 ] && pass "a foreign Origin: refused" || fail "foreign Origin accepted"
+[ "$(hit -H "$KH" -H "Sec-Fetch-Site: cross-site" "$WB/api/state")" = 403 ] && pass "an API call from another site: refused" || fail "cross-site API call accepted"
+[ "$(hit "$WB/?t=$WKEYT")" = 200 ] && grep -q "PostgreSQL" "$WORK/wiz-body" && grep -q "Not available yet" "$WORK/wiz-body" && grep -q "Remote control" "$WORK/wiz-body" \
+  && ! grep -q "@@" "$WORK/wiz-body" && pass "the page is served, with every step and PostgreSQL shown as not available" || fail "page: $(head -c 300 "$WORK/wiz-body")"
+grep -qi "^content-security-policy: default-src 'none'; script-src 'nonce-" "$WORK/wiz-head" && grep -qi "^referrer-policy: no-referrer" "$WORK/wiz-head" \
+  && pass "the page has a nonce-only CSP and sends no referrer" || fail "page headers: $(cat "$WORK/wiz-head")"
+for n in google_client_id google_client_secret github_client_id allowed_emails objects s3_bucket s3_access_key_id s3_secret_access_key proxy tunnel_token acme_email remote_login authorized_key screen_sharing port secrets; do
+  grep -q "name=\"$n\"" "$WORK/wiz-body" || { fail "the page has no field $n"; continue; }
+done; pass "every field flags.mjs reads is on the page"
+[ "$(hit -H "$KH" "$WB/api/state")" = 200 ] && python3 -I - "$WORK/wiz-body" "$W" <<'PY' && pass "the state lists the disks (the exFAT one with its problem) and the Tailscale name" || fail "state: $(cat "$WORK/wiz-body")"
+import json, sys
+s = json.load(open(sys.argv[1])); w = sys.argv[2]
+d = {x["path"]: x for x in s["disks"]}
+assert d[w + "/Volumes/T7"]["problem"] == "", d
+assert "formatted as exfat" in d[w + "/Volumes/STICK_EXFAT"]["problem"], d
+assert s["tailscale"] == "mini.tail-test.ts.net" and s["sshKeys"] is True and s["remoteLogin"] == "off", s
+PY
+
+# The answers, as the page posts them. Secrets are made here and kept in a 600 file (never in an argv).
+umask 077
+GSEC="WizGoogleSecret-$(head -c 18 /dev/urandom | base64 | tr -dc A-Za-z0-9)"
+AKEY="AKIAWIZ$(head -c 12 /dev/urandom | base64 | tr -dc A-Z0-9)"; ASEC="WizS3Secret/$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9)"
+printf '%s\n' "$GSEC" "$AKEY" "$ASEC" > "$WORK/wiz-secrets"
+PKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIWizardPhoneKey phone"
+python3 -I - "$W" "$GSEC" "$AKEY" "$ASEC" "$PKEY" "$WORK" <<'PY'
+import json, sys
+w, gsec, akey, asec, pkey, work = sys.argv[1:7]
+base = {"google_on": "on", "google_client_id": "123-abc.apps.googleusercontent.com", "google_client_secret": gsec, "db": "sqlite",
+        "db_disk": "mac", "files_disk": w + "/Volumes/T7", "backups_disk": "mac", "objects": "fs", "proxy": "tailscale",
+        "remote_login": "on", "authorized_key": pkey, "screen_sharing": "on", "secrets": "keychain"}
+json.dump({"form": base}, open(work + "/wiz-plan.json", "w"))
+bad = dict(base, db="postgres", files_disk=w + "/Volumes/STICK_EXFAT", proxy="tunnel", domain="not a host", authorized_key="command=x ssh-ed25519 AAAA")
+json.dump({"form": bad}, open(work + "/wiz-bad.json", "w"))
+s3 = dict(base, objects="s3", s3_bucket="phd-files", s3_region="eu-west-1", s3_access_key_id=akey, s3_secret_access_key=asec)
+json.dump({"form": s3, "dryRun": True}, open(work + "/wiz-dry.json", "w"))
+json.dump({"form": s3}, open(work + "/wiz-run.json", "w"))
+PY
+umask 022
+post() { hit -H "$KH" -H "Origin: $WB" -H "content-type: application/json" --data-binary "@$1" "$WB$2"; }
+[ "$(post "$WORK/wiz-plan.json" /api/plan)" = 200 ] && python3 -I - "$WORK/wiz-body" "$W" "$GSEC" "$PKEY" <<'PY' && pass "the answers become exactly these flags, and the secret stays out of the command" || fail "plan: $(cat "$WORK/wiz-body")"
+import json, sys
+p = json.load(open(sys.argv[1])); w, gsec, pkey = sys.argv[2:5]
+want = ["--google-client-id", "123-abc.apps.googleusercontent.com", "--db-disk", "mac", "--files-disk", w + "/Volumes/T7",
+        "--backups-disk", "mac", "--objects", "fs", "--proxy", "tailscale", "--remote-login", "on", "--authorized-key", pkey,
+        "--screen-sharing", "on", "--secrets", "keychain"]
+assert p["args"] == want, p["args"]
+assert p["errors"] == [] and p["secretNames"] == ["GOOGLE_OAUTH_CLIENT_SECRET"], p
+assert gsec not in json.dumps(p) and p["command"].startswith("bash deploy/macmini/setup.sh --google-client-id"), p
+PY
+[ "$(post "$WORK/wiz-bad.json" /api/plan)" = 200 ] && python3 -I - "$WORK/wiz-body" <<'PY' && pass "wrong answers come back by field: PostgreSQL, an exFAT disk, a bad address, a key with options" || fail "plan errors: $(cat "$WORK/wiz-body")"
+import json, sys
+p = json.load(open(sys.argv[1])); fields = {e["field"] for e in p["errors"]}
+assert {"db", "files_disk", "domain", "authorized_key"} <= fields, fields
+PY
+[ "$(post "$WORK/wiz-bad.json" /api/run)" = 422 ] && pass "a run with wrong answers does not start" || fail "a bad run started"
+
+cat > "$WORK/wiz-poll.py" <<'PY'
+# Reads the run's output as the page does, and meanwhile looks at every process's argv and environment
+# for the typed secrets: they must be in neither, at any moment of the run.
+import json, os, sys, time, urllib.request
+base, key, outfile, secfile = sys.argv[1:5]
+secrets = [l.strip() for l in open(secfile) if l.strip()]
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+seen, text, frm, o = set(), "", 0, {}
+end = time.time() + 900
+while time.time() < end:
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit() or int(pid) == os.getpid():
+            continue
+        for what in ("cmdline", "environ"):
+            try:
+                data = open(f"/proc/{pid}/{what}", "rb").read().decode("latin1")
+            except OSError:
+                continue
+            if any(s in data for s in secrets):
+                seen.add(f"{what} of {open(f'/proc/{pid}/cmdline','rb').read()[:80]!r}")
+    req = urllib.request.Request(f"{base}/api/output?from={frm}", headers={"x-phd-wizard-key": key})
+    o = json.load(opener.open(req, timeout=40))
+    text += o["text"]; frm = o["next"]
+    if o["done"]:
+        break
+open(outfile, "w").write(text)
+print(json.dumps({"code": o.get("code"), "seen": sorted(seen)}))
+PY
+[ "$(post "$WORK/wiz-dry.json" /api/run)" = 202 ] && pass "Preview starts a dry run" || fail "dry run did not start: $(cat "$WORK/wiz-body")"
+r="$(python3 -I "$WORK/wiz-poll.py" "$WB" "$WKEYT" "$WORK/wiz-dry.txt" "$WORK/wiz-secrets")"
+case "$r" in *'"code": 0'*) pass "the dry run finished with 0";; *) fail "dry run: $r $(tail -15 "$WORK/wiz-dry.txt")";; esac
+grep -q "DRY RUN: nothing will be changed" "$WORK/wiz-dry.txt" && grep -q "would ask for GOOGLE_OAUTH_CLIENT_SECRET" "$WORK/wiz-dry.txt" \
+  && ! grep -q "secret wanted" "$WORK/wiz-dry.txt" && pass "the dry run shows the plan and asks for no secret" || fail "dry run output"
+check "the dry run built nothing" test ! -e "$W/opt/phd/releases"
+check "the dry run stored no secret" test ! -e "$ST/keychain/com.phdengineer.GOOGLE_OAUTH_CLIENT_SECRET"
+
+[ "$(post "$WORK/wiz-run.json" /api/run)" = 202 ] && pass "Install starts the run" || fail "install did not start: $(cat "$WORK/wiz-body")"
+r="$(python3 -I "$WORK/wiz-poll.py" "$WB" "$WKEYT" "$WORK/wiz-run.txt" "$WORK/wiz-secrets")"
+case "$r" in *'"code": 0'*) pass "the wizard's install finished with 0";; *) fail "wizard install: $r"; tail -25 "$WORK/wiz-run.txt";; esac
+case "$r" in *'"seen": []'*) pass "no typed secret was in any process's argv or environment during the run";; *) fail "a secret was seen: $r";; esac
+cmp -s <(printf '%s' "$GSEC") "$ST/keychain/com.phdengineer.GOOGLE_OAUTH_CLIENT_SECRET" && cmp -s <(printf '%s' "$AKEY") "$ST/keychain/com.phdengineer.AWS_ACCESS_KEY_ID" \
+  && cmp -s <(printf '%s' "$ASEC") "$ST/keychain/com.phdengineer.AWS_SECRET_ACCESS_KEY" && pass "each typed secret reached the store, unchanged" || fail "secrets in the store"
+grep -q "secret wanted: GOOGLE_OAUTH_CLIENT_SECRET (from the setup wizard): sent" "$WORK/wiz-run.txt" && grep -q "stored GOOGLE_OAUTH_CLIENT_SECRET" "$WORK/wiz-run.txt" \
+  && pass "setup.sh asked for each secret by name, and the wizard answered on its stdin" || fail "no secret request in the output"
+no_secret_in "$ST/calls.log" "$WORK/out-wizard.txt" "$WORK/wiz-run.txt" "$WORK/home/Library/Logs" "$W" "$WORK/tmp" "$ST/opened-files" \
+  && pass "no secret in argv, the terminal, the page's output, the logs, any file under the fake / or the temp folder" || fail "a secret leaked to a file"
+check "phd.env: Google sign-in and the S3 bucket" sh -c "grep -qx 'GOOGLE_OAUTH_CLIENT_ID=123-abc.apps.googleusercontent.com' '$W/opt/phd/etc/phd.env' && grep -qx 'PHD_S3_BUCKET=phd-files' '$W/opt/phd/etc/phd.env'"
+grep -qxF "$PKEY" "$WORK/home/.ssh/authorized_keys" && grep -qx "remotelogin On" "$ST/systemsetup" && pass "Remote Login on, with the key from the page" || fail "remote login via the wizard"
+grep -q -- "-a System Settings" "$ST/opened" && pass "Screen Sharing: System Settings opened for the person step" || fail "System Settings not opened"
+for _ in $(seq 1 120); do kill -0 "$WPID" 2>/dev/null || break; sleep 0.25; done
+if kill -0 "$WPID" 2>/dev/null; then fail "the wizard did not close after the install"; kill "$WPID" 2>/dev/null || true
+else wait "$WPID" && pass "the wizard closed by itself after the install, and the .command exited 0" || fail "the .command exited non-zero"; fi
+grep -q "the setup has finished" "$WORK/out-wizard.txt" && pass "the Terminal says why it closed" || fail "no closing line"
+
+PHD_MACMINI_ROOT="$W" PHD_WIZARD_IDLE_SECONDS=2 "$NODE" "$APPD/deploy/macmini/wizard/server.mjs" --setup "$SETUP" > "$WORK/out-idle.txt" 2>&1 &
+IPID=$!
+for _ in $(seq 1 60); do kill -0 "$IPID" 2>/dev/null || break; sleep 0.25; done
+kill -0 "$IPID" 2>/dev/null && { fail "an idle wizard did not stop"; kill "$IPID"; } || { grep -q "nothing happened for a while" "$WORK/out-idle.txt" && pass "an idle wizard stops by itself" || fail "idle: $(cat "$WORK/out-idle.txt")"; }
+fi
 
 echo
 echo "macmini harness: $PASS passed, $FAIL failed  (work folder: $WORK)"

@@ -6,6 +6,8 @@
 #   bash deploy/macmini/setup.sh --proxy tunnel --domain phd.example.com   # public: Cloudflare Tunnel
 #   bash deploy/macmini/setup.sh update                            # git pull + new release + switch (auto-rollback)
 #   bash deploy/macmini/setup.sh rollback | status | uninstall
+#   bash deploy/macmini/setup.sh wizard                            # the same choices in your browser
+#                                                                  # (what "Setup PhD Engineer.command" runs)
 #
 # Run it from a clone of the repository, as your normal ADMIN user (not with sudo): it asks for your
 # password once. Safe to run again: every step checks first and changes only what differs; a second
@@ -64,7 +66,10 @@ left() { LEFT="$LEFT
 
 usage() {
   cat <<'EOF'
-Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall] [options]
+Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall|wizard] [options]
+
+  wizard                  ask the questions in your browser instead (README "The easy way"); it installs
+                          Node first, then runs this script with the flags you chose
 
   --proxy tailscale|tunnel|caddy
                           tailscale (default): Tailscale Serve, https://<this-mac>.<tailnet>.ts.net, reachable
@@ -95,6 +100,8 @@ Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall] [
   --authorized-key "ssh-ed25519 AAAA… name"   add this PUBLIC key to ~/.ssh/authorized_keys
   --screen-sharing on|off macOS Screen Sharing, reached over Tailscale. macOS lets only a person turn it on
                           or off (System Settings opens with the steps); absent: left as it is
+  --secrets-on-stdin      read each secret the run needs from stdin, one line, when it asks for it by name
+                          on its output (the setup wizard uses this; a person at a terminal is asked instead)
   --no-power --no-firewall --no-updates --no-ssh-hardening --no-pull --rebuild
   --dry-run               print the plan; change nothing
   --yes                   do not stop for confirmations (person-steps that need you still ask)
@@ -108,11 +115,12 @@ CMD=install
 DOMAIN="" PROXY="" DB="" OBJECTS="" PORT="" SECRETS="" ALLOWED_EMAILS="" GOOGLE_CLIENT_ID="" GITHUB_CLIENT_ID=""
 ACME_EMAIL="" S3_ENDPOINT="" S3_BUCKET="" S3_REGION="" TAILSCALE_CLI="" DB_DISK="" FILES_DISK="" BACKUPS_DISK=""
 TUNNEL_TOKEN_STDIN="" OVERWRITE_DNS="" FORGET_CF_LOGIN="" NO_POWER="" NO_FIREWALL="" NO_UPDATES="" NO_SSH="" NO_PULL=""
-REBUILD="" YES="" PURGE="" UPDATE_RELEASE="" REMOTE_LOGIN="" SCREEN_SHARING="" AUTHORIZED_KEY=""
+REBUILD="" YES="" PURGE="" UPDATE_RELEASE="" REMOTE_LOGIN="" SCREEN_SHARING="" AUTHORIZED_KEY="" SECRETS_ON_STDIN=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    install|update|rollback|status|uninstall) CMD="$1" ;;
+    install|update|rollback|status|uninstall|wizard) CMD="$1" ;;
+    facts) CMD=facts ;;                     # internal: what the setup wizard shows (cmd_facts)
     --uninstall) CMD=uninstall ;;
     --domain) need "$@"; DOMAIN="$2"; shift ;;
     --proxy) need "$@"; PROXY="$2"; shift ;;
@@ -136,6 +144,7 @@ while [ $# -gt 0 ]; do
     --remote-login) need "$@"; REMOTE_LOGIN="$2"; shift ;;
     --screen-sharing) need "$@"; SCREEN_SHARING="$2"; shift ;;
     --authorized-key) need "$@"; AUTHORIZED_KEY="$2"; shift ;;
+    --secrets-on-stdin) SECRETS_ON_STDIN=1 ;;
     --overwrite-dns) OVERWRITE_DNS=1 ;;
     --forget-cloudflare-login) FORGET_CF_LOGIN=1 ;;
     --no-power) NO_POWER=1 ;; --no-firewall) NO_FIREWALL=1 ;; --no-updates) NO_UPDATES=1 ;;
@@ -150,8 +159,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 # >>> WHY a token flag but no secret flags: anything on a command line lands in shell history and in
-# `ps` for every user. Secrets are asked for with echo off, or generated here. --authorized-key is a
-# PUBLIC key.
+# `ps` for every user. Secrets are asked for with echo off, or generated here, or (--secrets-on-stdin)
+# read from the pipe of the program that started this one. --authorized-key is a PUBLIC key.
 # >>> WHY the remote-control flags are not kept in install.env: they describe the Mac, not the app. A
 # later `update` must not turn Screen Sharing or SSH back on after you turned it off in System Settings.
 
@@ -305,12 +314,23 @@ confirm() { # question → 0 yes / 1 no. --yes answers yes.
 }
 # A secret typed by the person: echo off, straight into the store through a pipe, never into a variable
 # that outlives this function, never into the log.
+# With --secrets-on-stdin (the setup wizard, wizard/server.mjs) the same secret comes from stdin instead:
+# this prints ONE line naming it, and the program that started us writes the value, one line, to our stdin.
+# >>> WHY asked for by name, when needed: the wizard holds each value in memory until this line asks for
+# it, so a value is never written ahead into a pipe some other command could read, and a secret the store
+# already has is never sent at all. An empty line means "not given": the same warning as at a terminal.
+# >>> RULE: the line below is the wizard's protocol (SECRET_REQUEST in wizard/server.mjs); change both.
 secret_from_tty() { # NAME prompt
   local name="$1" v
   if [ -n "$DRY_RUN" ]; then note "[dry-run] would ask for $name (hidden input) and store it"; return 0; fi
-  tty_ok || { warn "$name not set: no terminal. Later: sudo /opt/phd/bin/phdctl secret-set $name  (paste, Enter, Ctrl-D)"; return 0; }
-  printf '  %s (input hidden): ' "$2" > /dev/tty
-  IFS= read -r -s v < /dev/tty || v=""; printf '\n' > /dev/tty
+  if [ -n "$SECRETS_ON_STDIN" ]; then
+    printf 'secret wanted: %s (from the setup wizard)\n' "$name"
+    IFS= read -r -t 600 v || v=""
+  else
+    tty_ok || { warn "$name not set: no terminal. Later: sudo /opt/phd/bin/phdctl secret-set $name  (paste, Enter, Ctrl-D)"; return 0; }
+    printf '  %s (input hidden): ' "$2" > /dev/tty
+    IFS= read -r -s v < /dev/tty || v=""; printf '\n' > /dev/tty
+  fi
   [ -n "$v" ] || { warn "$name left empty — set it later with: sudo /opt/phd/bin/phdctl secret-set $name"; return 0; }
   printf '%s\n' "$v" | as_root "$PHD_HOME/bin/phdctl" secret-set "$name" >/dev/null || { v=""; die "could not store $name"; }
   v=""; CHANGES=$((CHANGES + 1)); ok "stored $name in the $SECRETS store"
@@ -368,7 +388,7 @@ ask_disk() { # ROLE — sets it from the person's answer; Enter (or --yes, or no
 step_disks() {
   say "1b. Where the data lives"
   DISKS="$(list_disks)"
-  local role d fs
+  local role d problem
   if [ -n "$DISKS" ]; then
     note "external disks connected: $(while IFS= read -r d; do printf '%s; ' "$(disk_label "$d")"; done <<<"$DISKS")"
     for role in DB_DISK FILES_DISK BACKUPS_DISK; do
@@ -383,10 +403,9 @@ step_disks() {
     eval "d=\$$role"
     if [ "$d" = mac ]; then ok "$(disk_what "$role"): this Mac"; continue; fi
     [ -d "$d" ] || die "$d is not connected. Connect the disk, or choose this Mac (--$(disk_flag "$role") mac)"
-    # >>> WHY APFS or Mac OS Extended only: exFAT and FAT keep no owner or mode, so the database and
-    # the files could not be kept private to the app's own user.
-    fs="$(disk_fs "$d")"
-    case "$fs" in apfs|hfs) ;; *) die "$(basename "$d") is formatted as ${fs:-an unknown format}. The $(disk_what "$role") need APFS or Mac OS Extended (to keep them private to the app); reformat it in Disk Utility (this erases it) or choose another disk";; esac
+    # APFS or Mac OS Extended only (lib/disks.sh disk_format_problem says why).
+    problem="$(disk_format_problem "$d" "The $(disk_what "$role")")"
+    [ -z "$problem" ] || die "$problem"
     # macOS mounts an external disk with owners ignored unless told otherwise; then every file on it
     # belongs to whoever looks, and the app's 700 folders would mean nothing.
     out_has 'Owners:[[:space:]]*Enabled' diskutil info "$d" || act "keep file owners on $(basename "$d") (diskutil enableOwnership)" as_root diskutil enableOwnership "$d"
@@ -1090,6 +1109,63 @@ summary() {
   fi
 }
 
+# ── the setup wizard (README "The easy way") ─────────────────────────────────────────────────────────
+# `Setup PhD Engineer.command` runs `setup.sh wizard`: the checks of step 1, your password ONCE in this
+# Terminal window (sudo), the pinned Node of step 2, then wizard/server.mjs, which asks the questions in
+# your browser and runs `setup.sh install --yes --secrets-on-stdin` with the flags you chose.
+# >>> WHY Node and not a server in bash: bash has no listening socket, and the macOS tools that do (nc)
+# cannot read an HTTP request reliably. Python is not on every Mac (it comes with the Command Line Tools
+# only as a stub that installs them). Node is the runtime step 2 installs anyway, pinned and checksummed,
+# so the wizard adds no download and no dependency (zero packages: node: built-ins only).
+# >>> WHY the password is asked here and not in the browser: sudo reads it from this terminal; a page
+# never sees it. The keep-alive below holds sudo's timestamp while the wizard runs, and the install it
+# starts shares this terminal, so macOS does not ask again (if it does, it asks HERE).
+cmd_wizard() {
+  [ -z "$DRY_RUN" ] || die "the wizard has its own Preview button (a dry run); start it without --dry-run"
+  start_logging; preflight; sudo_begin
+  say "2. Node for the setup wizard (pinned in deploy/macmini/versions.env)"
+  ensure_dir "$PHD_HOME" root "$ROOT_GROUP" 755
+  ensure_dir "$PHD_HOME/runtime" root "$ROOT_GROUP" 755
+  install_runtime node "$(ver NODE_VERSION)" "$(ver NODE_URL)" "$(ver NODE_SHA256)" bin/node 1
+  # The install the wizard starts takes the lock itself.
+  rmdir "$LOCK" 2>/dev/null || true; LOCK=""
+  local node="$PHD_HOME/runtime/node/bin/node"
+  # The harness installs a stand-in Node from its fixtures; it runs the real server with its own Node.
+  if [ "${PHD_MACMINI_TEST:-}" = 1 ] && [ -n "${PHD_WIZARD_NODE:-}" ]; then node="$PHD_WIZARD_NODE"; fi
+  say "The setup wizard"
+  note "it opens in your browser, on this Mac only (127.0.0.1, with a one-time key in the address)."
+  note "Keep this window open: the install shows here too, and macOS asks for your password here if it needs it again."
+  note "It closes when the setup has finished, or after 30 minutes with nothing to do. Ctrl-C stops it."
+  # >>> RULE: nothing the server prints holds the one-time key; it goes into a private file that
+  # `open` hands to the browser (wizard/server.mjs openInBrowser).
+  local out=/dev/stdout; tty_ok && out=/dev/tty
+  "$node" "$HERE/wizard/server.mjs" --setup "$HERE/setup.sh" --open > "$out" 2>&1 < /dev/null || die "the setup wizard stopped with an error (see above)"
+  ok "the setup wizard has closed"
+}
+
+# What the wizard shows before you choose. Never stops, never changes anything, never prints a secret.
+# One fact per line, TAB-separated: disk <mount> <label> <problem> | tailscale <name> | ssh-keys yes|no |
+# remote-login on|off|unknown | screen-sharing on|off | previous <KEY> <value> (from install.env).
+cmd_facts() {
+  local d k v t
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    printf 'disk\t%s\t%s\t%s\n' "$d" "$(disk_label "$d")" "$(disk_format_problem "$d" "The data")"
+  done <<DISKLIST
+$(list_disks)
+DISKLIST
+  t="$( (tailscale_domain) 2>/dev/null || true)"; printf 'tailscale\t%s\n' "$t"
+  if [ -s "$ADMIN_HOME/.ssh/authorized_keys" ]; then printf 'ssh-keys\tyes\n'; else printf 'ssh-keys\tno\n'; fi
+  v="$(as_root systemsetup -getremotelogin 2>/dev/null || true)"
+  case "$v" in *": On"*|*": on"*) v=on;; *": Off"*|*": off"*) v=off;; *) v=unknown;; esac
+  printf 'remote-login\t%s\n' "$v"
+  if screen_sharing_on; then printf 'screen-sharing\ton\n'; else printf 'screen-sharing\toff\n'; fi
+  for k in PROXY DOMAIN OBJECTS S3_BUCKET S3_REGION S3_ENDPOINT DB_DISK FILES_DISK BACKUPS_DISK GOOGLE_CLIENT_ID \
+           GITHUB_CLIENT_ID ALLOWED_EMAILS ACME_EMAIL PORT SECRETS; do
+    v="$(read_kv "$INSTALL_ENV" "$k")"; [ -z "$v" ] || printf 'previous\t%s\t%s\n' "$k" "$v"
+  done
+}
+
 # ── commands ─────────────────────────────────────────────────────────────────────────────────────────
 cmd_install() {
   validate_settings
@@ -1179,4 +1255,6 @@ case "$CMD" in
   rollback) cmd_rollback ;;
   status) exec sudo /opt/phd/bin/phdctl status ;;
   uninstall) cmd_uninstall ;;
+  wizard) cmd_wizard ;;
+  facts) cmd_facts ;;
 esac

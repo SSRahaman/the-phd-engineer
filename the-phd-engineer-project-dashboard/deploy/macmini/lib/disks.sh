@@ -60,6 +60,17 @@ disk_label() {
   printf '%s (%s, %s GB free)' "$(basename "$v")" "${fs:-unknown format}" "$(( ${kb:-0} / 1048576 ))"
 }
 
+# Why a disk cannot hold the data, or nothing when it can. One message for setup.sh's stop and for the
+# setup wizard's list, so both say the same thing.
+# >>> WHY APFS or Mac OS Extended only: exFAT and FAT keep no owner or mode, so the database and the
+# files could not be kept private to the app's own user.
+disk_format_problem() { # disk what ("the database", "the data"…)
+  local fs; fs="$(disk_fs "$1")"
+  case "$fs" in apfs|hfs) return 0;; esac
+  printf '%s is formatted as %s. %s can be kept private to the app only on APFS or Mac OS Extended; reformat it in Disk Utility (this erases it) or choose another disk' \
+    "$(basename "$1")" "${fs:-an unknown format}" "$2"
+}
+
 # The disk's format, from `diskutil info` ("Type (Bundle): apfs"). Read on a Mac it is apfs, hfs,
 # exfat, msdos or ntfs; only the first two keep owners and modes.
 disk_fs() { diskutil info "$1" 2>/dev/null | sed -n 's/^[[:space:]]*Type (Bundle):[[:space:]]*//p' | head -n 1; }

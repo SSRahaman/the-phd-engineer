@@ -1,0 +1,229 @@
+<!doctype html>
+<!--
+  deploy/macmini/wizard/page.html: the setup wizard's one page. server.mjs puts page.css and page.js
+  in place of the two markers and gives both the same nonce (its Content-Security-Policy allows nothing
+  else). Plain HTML, CSS and JS: the dashboard's React components are not built yet when this runs.
+  It follows docs/ui-spec.md in spirit: its tokens, flat surfaces, short concrete copy.
+  RULE: every field name here is one flags.mjs reads; a renamed field is a setting silently lost.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Set up The PhD Engineer on this Mac</title>
+<style nonce="@@NONCE@@">/*@@CSS@@*/</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the questions</a>
+<div class="shell">
+  <nav class="steps" aria-label="Setup steps">
+    <ol id="step-list">
+      <li><a href="#signin" data-goto="signin">Sign-in</a></li>
+      <li><a href="#database" data-goto="database">Database</a></li>
+      <li><a href="#places" data-goto="places">Where data lives</a></li>
+      <li><a href="#files" data-goto="files">File storage</a></li>
+      <li><a href="#reach" data-goto="reach">How to reach it</a></li>
+      <li><a href="#remote" data-goto="remote">Remote control</a></li>
+      <li><a href="#summary" data-goto="summary">Review and install</a></li>
+    </ol>
+  </nav>
+
+  <main id="main" class="page">
+    <header class="head">
+      <h1 class="page-title">Set up The PhD Engineer on this Mac</h1>
+      <p class="muted">Nothing changes on this Mac until you press Install on the last step. The Terminal window that opened this page shows the same progress; keep it open.</p>
+    </header>
+    <noscript><p class="notice notice-warn">This page needs JavaScript. Or run <code>bash deploy/macmini/setup.sh</code> in Terminal, which asks the same questions.</p></noscript>
+    <p id="load-error" class="notice notice-warn" role="alert" hidden></p>
+
+    <form id="wizard" novalidate autocomplete="off">
+
+      <section class="step" id="signin" aria-labelledby="h-signin">
+        <h2 class="section-title" id="h-signin">How people sign in</h2>
+        <p class="notice"><strong>Email and password</strong> is always on. After the install you open <code>/setup</code>, type the one-time setup code, and choose your own email and password: you become the owner.</p>
+
+        <fieldset class="group">
+          <legend class="label">Also allow</legend>
+          <label class="check"><input type="checkbox" name="google_on" data-toggle="google-fields"> Google sign-in</label>
+          <div class="sub" id="google-fields" hidden>
+            <p class="hint">In the Google Cloud console: APIs &amp; Services → Credentials → Create credentials → OAuth client ID → Web application. Add this <strong>authorised redirect URI</strong>: <code class="redirect" data-provider="google"></code></p>
+            <div class="field"><label class="label" for="google_client_id">Client ID</label><input class="input mono" id="google_client_id" name="google_client_id" spellcheck="false"></div>
+            <div class="field"><label class="label" for="google_client_secret">Client secret</label><input class="input mono" type="password" id="google_client_secret" name="google_client_secret" autocomplete="new-password" spellcheck="false"><p class="hint">Already stored on this Mac? Leave it empty.</p></div>
+          </div>
+          <label class="check"><input type="checkbox" name="github_on" data-toggle="github-fields"> GitHub sign-in</label>
+          <div class="sub" id="github-fields" hidden>
+            <p class="hint">On GitHub: Settings → Developer settings → OAuth Apps → New OAuth App. <strong>Authorization callback URL</strong>: <code class="redirect" data-provider="github"></code></p>
+            <div class="field"><label class="label" for="github_client_id">Client ID</label><input class="input mono" id="github_client_id" name="github_client_id" spellcheck="false"></div>
+            <div class="field"><label class="label" for="github_client_secret">Client secret</label><input class="input mono" type="password" id="github_client_secret" name="github_client_secret" autocomplete="new-password" spellcheck="false"><p class="hint">Already stored on this Mac? Leave it empty.</p></div>
+          </div>
+        </fieldset>
+
+        <div class="field">
+          <label class="label" for="allowed_emails">Only these people may sign in <span class="meta">(optional)</span></label>
+          <input class="input" id="allowed_emails" name="allowed_emails" inputmode="email" placeholder="you@example.com, colleague@example.com">
+          <p class="hint">Empty: anyone you invite from Access in the dashboard.</p>
+        </div>
+        <p class="hint">Secrets typed on this page go into this Mac's System keychain. They are never put in a command, a log or a file, and never shown again.</p>
+      </section>
+
+      <section class="step" id="database" aria-labelledby="h-database" hidden>
+        <h2 class="section-title" id="h-database">Database</h2>
+        <fieldset class="group">
+          <legend class="sr-only">Database</legend>
+          <label class="choice"><input type="radio" name="db" value="sqlite" checked>
+            <span><strong>SQLite</strong><span class="muted"> · one file on this Mac, no server to run. Backed up every night.</span></span></label>
+          <label class="choice is-disabled"><input type="radio" name="db" value="postgres" disabled aria-describedby="pg-why">
+            <span><strong>PostgreSQL</strong> <span class="badge badge-warn">Not available yet</span>
+            <span class="muted" id="pg-why"> · It needs the <code>pg</code> package, which the dashboard does not list. The owner has been asked to approve it; until then setup refuses it.</span></span></label>
+        </fieldset>
+      </section>
+
+      <section class="step" id="places" aria-labelledby="h-places" hidden>
+        <h2 class="section-title" id="h-places">Where the data lives</h2>
+        <p class="muted">Each on this Mac or on an external disk. A disk must be APFS or Mac OS Extended, so the data stays private to the app.</p>
+        <div id="disk-groups"></div>
+        <p class="cluster"><button type="button" class="btn btn-sm" id="look-again">Look for disks again</button> <span class="meta" id="disk-note" aria-live="polite"></span></p>
+      </section>
+
+      <section class="step" id="files" aria-labelledby="h-files" hidden>
+        <h2 class="section-title" id="h-files">File storage</h2>
+        <p class="muted">Where uploaded and created files go.</p>
+        <fieldset class="group">
+          <legend class="sr-only">File storage</legend>
+          <label class="choice"><input type="radio" name="objects" value="fs" checked data-show="" data-hide="s3-fields">
+            <span><strong>A folder on this Mac</strong><span class="muted"> · or on the disk chosen for files in the step before.</span></span></label>
+          <label class="choice"><input type="radio" name="objects" value="s3" data-show="s3-fields">
+            <span><strong>An S3 bucket</strong><span class="muted"> · AWS, or any service that speaks S3 (MinIO, Utho…). Make the bucket and a key that can read and write it first.</span></span></label>
+        </fieldset>
+        <div class="sub" id="s3-fields" hidden>
+          <div class="field"><label class="label" for="s3_bucket">Bucket</label><input class="input mono" id="s3_bucket" name="s3_bucket" spellcheck="false"></div>
+          <div class="grid2">
+            <div class="field"><label class="label" for="s3_region">Region <span class="meta">(AWS)</span></label><input class="input mono" id="s3_region" name="s3_region" placeholder="eu-west-1" spellcheck="false"></div>
+            <div class="field"><label class="label" for="s3_endpoint">Endpoint <span class="meta">(other services)</span></label><input class="input mono" id="s3_endpoint" name="s3_endpoint" placeholder="https://s3.example.com" spellcheck="false"></div>
+          </div>
+          <div class="field"><label class="label" for="s3_access_key_id">Access key ID</label><input class="input mono" type="password" id="s3_access_key_id" name="s3_access_key_id" autocomplete="new-password" spellcheck="false"></div>
+          <div class="field"><label class="label" for="s3_secret_access_key">Secret access key</label><input class="input mono" type="password" id="s3_secret_access_key" name="s3_secret_access_key" autocomplete="new-password" spellcheck="false"><p class="hint">Already stored on this Mac? Leave both empty.</p></div>
+        </div>
+      </section>
+
+      <section class="step" id="reach" aria-labelledby="h-reach" hidden>
+        <h2 class="section-title" id="h-reach">How you reach it</h2>
+        <p class="muted">The app itself only ever listens on this Mac (127.0.0.1). This is the way in from your phone and other computers.</p>
+        <fieldset class="group">
+          <legend class="sr-only">Way in</legend>
+          <label class="choice"><input type="radio" name="proxy" value="tailscale" checked data-panel="p-tailscale">
+            <span><strong>Tailscale</strong> <span class="badge">Recommended</span><span class="muted"> · only your own devices, signed in to your Tailscale network. Nothing on the public internet, no router changes.</span></span></label>
+          <label class="choice"><input type="radio" name="proxy" value="tunnel" data-panel="p-tunnel">
+            <span><strong>Cloudflare Tunnel</strong><span class="muted"> · a public address on your domain, no open ports. Anyone can reach the sign-in page.</span></span></label>
+          <label class="choice"><input type="radio" name="proxy" value="caddy" data-panel="p-caddy">
+            <span><strong>Caddy</strong><span class="muted"> · a public address with automatic HTTPS. You forward ports 80 and 443 on your router.</span></span></label>
+        </fieldset>
+
+        <div class="sub panel-steps" id="p-tailscale">
+          <p class="label">Yours to do first</p>
+          <ol class="todo">
+            <li>Install Tailscale on this Mac from tailscale.com/download/mac and sign in.</li>
+            <li>In the Tailscale admin console, turn on <strong>MagicDNS</strong> and <strong>HTTPS certificates</strong>.</li>
+            <li>On your phone, install Tailscale and sign in to the same network.</li>
+          </ol>
+          <p class="hint" id="ts-status" aria-live="polite"></p>
+        </div>
+        <div class="sub panel-steps" id="p-tunnel" hidden>
+          <div class="field"><label class="label" for="domain-tunnel">Address</label><input class="input mono" id="domain-tunnel" data-domain spellcheck="false" placeholder="phd.example.com"><p class="hint">The domain must already use Cloudflare's name servers. During the install your browser opens Cloudflare's sign-in: choose the zone that holds this domain.</p></div>
+          <div class="field"><label class="label" for="tunnel_token">Tunnel token <span class="meta">(optional)</span></label><input class="input mono" type="password" id="tunnel_token" name="tunnel_token" autocomplete="new-password" spellcheck="false"><p class="hint">Only if you already made a tunnel in the Cloudflare dashboard (Zero Trust → Networks → Tunnels). Its public hostname must point at http://127.0.0.1:4319.</p></div>
+        </div>
+        <div class="sub panel-steps" id="p-caddy" hidden>
+          <div class="field"><label class="label" for="domain-caddy">Address</label><input class="input mono" id="domain-caddy" data-domain spellcheck="false" placeholder="phd.example.com"></div>
+          <div class="field"><label class="label" for="acme_email">Email for Let's Encrypt</label><input class="input" id="acme_email" name="acme_email" inputmode="email"><p class="hint">It writes there about certificates that are about to expire.</p></div>
+          <p class="label">Yours to do</p>
+          <ol class="todo">
+            <li>On your router: forward TCP 80 and 443 (and UDP 443) to this Mac, and reserve its address.</li>
+            <li>At your DNS provider: an A record for the address, pointing at your router's public address.</li>
+            <li>If the router's own address starts with 100.64 to 100.127, ports cannot be forwarded: choose Tailscale or the tunnel.</li>
+          </ol>
+        </div>
+        <input type="hidden" name="domain" id="domain">
+      </section>
+
+      <section class="step" id="remote" aria-labelledby="h-remote" hidden>
+        <h2 class="section-title" id="h-remote">Remote control of this Mac <span class="meta">(optional)</span></h2>
+        <p class="notice">For when you are away: a terminal (SSH) or the Mac's own screen, from your phone or another Mac. <strong>Over Tailscale only</strong>: nothing here opens a port on your router or puts this Mac on the internet. Both stay as they are unless you choose. You can come back to this later.</p>
+
+        <fieldset class="group">
+          <legend class="label">Remote Login (SSH), keys only <span class="meta" id="rl-now"></span></legend>
+          <label class="choice"><input type="radio" name="remote_login" value="leave" checked><span>Leave it as it is</span></label>
+          <label class="choice"><input type="radio" name="remote_login" value="on" data-show="key-field"><span><strong>Turn on</strong><span class="muted"> · with a key only, never a password. Needs Tailscale on this Mac.</span></span></label>
+          <label class="choice"><input type="radio" name="remote_login" value="off"><span>Turn off</span></label>
+        </fieldset>
+        <div class="sub" id="key-field" hidden>
+          <div class="field">
+            <label class="label" for="authorized_key">Public key of your phone or other Mac</label>
+            <textarea class="input mono" id="authorized_key" name="authorized_key" rows="3" spellcheck="false" placeholder="ssh-ed25519 AAAA… phone"></textarea>
+            <p class="hint">The one line from its <code>.pub</code> file. A public key is not a secret. <span id="key-state"></span></p>
+          </div>
+          <p class="hint">macOS lets Terminal change this only with Full Disk Access (System Settings → Privacy &amp; Security). Without it the install says so and opens System Settings for you to switch it on by hand.</p>
+        </div>
+
+        <fieldset class="group">
+          <legend class="label">Screen Sharing <span class="meta" id="ss-now"></span></legend>
+          <label class="choice"><input type="radio" name="screen_sharing" value="leave" checked><span>Later, or leave it as it is</span></label>
+          <label class="choice"><input type="radio" name="screen_sharing" value="on" data-show="ss-steps"><span><strong>Turn on</strong><span class="muted"> · see and use this Mac's screen from another Mac or a phone. Needs Tailscale.</span></span></label>
+          <label class="choice"><input type="radio" name="screen_sharing" value="off"><span>Turn off</span></label>
+        </fieldset>
+        <div class="sub" id="ss-steps" hidden>
+          <p class="hint"><strong>macOS lets only a person turn Screen Sharing on</strong> (Apple: since macOS 12.1 no command can). During the install System Settings opens; then:</p>
+          <ol class="todo">
+            <li>General → Sharing. If Remote Management is on, turn it off.</li>
+            <li>Press ⓘ next to Screen Sharing, and turn Screen Sharing on.</li>
+            <li>Allow access for: Only these users, and add yourself.</li>
+            <li>Leave “VNC viewers may control screen with password” off.</li>
+          </ol>
+          <p class="hint">Then, from another Mac on your Tailscale network: Finder → Go → Connect to Server → <code class="ts-vnc">vnc://this-mac</code>. From a phone: a VNC app that signs in with a macOS account, while Tailscale is on.</p>
+        </div>
+      </section>
+
+      <section class="step" id="summary" aria-labelledby="h-summary" hidden>
+        <h2 class="section-title" id="h-summary">Review and install</h2>
+        <dl class="facts" id="choices"></dl>
+
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <div class="grid2">
+            <div class="field"><label class="label" for="port">The app's port on this Mac</label><input class="input mono" id="port" name="port" inputmode="numeric" placeholder="4319"></div>
+            <fieldset class="group">
+              <legend class="label">Where secrets are kept</legend>
+              <label class="choice"><input type="radio" name="secrets" value="keychain" checked><span>System keychain</span></label>
+              <label class="choice"><input type="radio" name="secrets" value="file"><span>A file only root can read</span></label>
+            </fieldset>
+          </div>
+        </details>
+
+        <div id="plan-errors" class="notice notice-warn" role="alert" hidden></div>
+        <div class="field">
+          <p class="label">The command it runs</p>
+          <pre class="code" id="command">…</pre>
+          <p class="hint" id="secret-names"></p>
+        </div>
+        <p class="cluster">
+          <button type="button" class="btn" id="preview">Preview (changes nothing)</button>
+          <button type="button" class="btn btn-primary" id="install">Install</button>
+        </p>
+        <p class="hint">Install takes several minutes: it downloads Node, builds the app and sets up this Mac. If macOS wants your password again, it asks in the Terminal window.</p>
+        <div id="result" hidden></div>
+        <pre class="output" id="output" role="log" aria-live="polite" aria-label="Setup output" hidden></pre>
+        <p class="cluster"><button type="button" class="btn btn-ghost btn-sm" id="close">Close the wizard</button></p>
+      </section>
+
+      <div class="actions">
+        <button type="button" class="btn" id="back">Back</button>
+        <button type="button" class="btn btn-primary" id="next">Next</button>
+      </div>
+    </form>
+    <p id="closed" class="notice" hidden>The setup wizard has closed. To start it again, double-click <strong>Setup PhD Engineer</strong> in Finder.</p>
+  </main>
+</div>
+<script nonce="@@NONCE@@">/*@@JS@@*/</script>
+</body>
+</html>
