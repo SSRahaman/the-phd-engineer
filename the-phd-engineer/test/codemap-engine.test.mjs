@@ -1,16 +1,17 @@
 /**
  * The code-map engine on its own (§17.1 `codemap-engine`): canonical JSON, the fixture snapshot,
  * the §5.2 ladder and prior, PageRank on hand graphs, the rank split, the lexical scorer, name
- * paths, prompt candidates, the tool definitions, overlays and the engine's purity.
+ * paths, prompt candidates, the tool definitions, overlays, the engine's purity, and the plan of
+ * `scripts/sync-codemap-engine.mjs` (against made-up folders only; it never runs on the dashboard).
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as E from "../lib/codemap/engine/index.mjs";
 import { printable } from "../lib/log.mjs";
-import { cleanup } from "./helpers/fixtures.mjs";
+import { cleanup, tempDir } from "./helpers/fixtures.mjs";
 
 after(() => cleanup());
 
@@ -535,4 +536,56 @@ test("assembleSnapshot: tiers count inline as rx, style files are not ranked, ex
   assert.equal(snap.files[snap.byPath.get("src/app.css")].rank, 0, "a style file gets no teleport mass");
   for (const o of built.objects.values()) if (o.kind === "files") for (const r of Object.values(o.records)) assert.equal("r" in r, false);
   for (const [k, o] of built.objects) assert.equal(E.objectKey(E.cleanObject(o).value), k, `${o.kind} is a fixed point`);
+});
+
+// ---- scripts/sync-codemap-engine.mjs (planned against made-up folders; never run on the dashboard) ----------
+
+test("the engine copy: generated first line, check, refusals, and only its own files removed", async () => {
+  const sync = await import("../scripts/sync-codemap-engine.mjs");
+  assert.equal(sync.firstLine("rank.mjs"), "// GENERATED from the-phd-engineer/lib/codemap/engine/rank.mjs by scripts/sync-codemap-engine.mjs — edit the original, then re-run.");
+  assert.match(sync.firstLine("README.md"), /^<!-- GENERATED from the-phd-engineer\/lib\/codemap\/engine\/README\.md .* -->$/);
+  const root = tempDir("phd-cm-sync-");
+  const dashboard = path.join(root, "dash");
+  const target = path.join(dashboard, "src", "lib", "codemap", "engine");
+  const dirs = { source: ENGINE, target, dashboard };
+  assert.match(sync.plan(dirs).refuse, /no dashboard package/);
+  mkdirSync(dashboard, { recursive: true });
+  writeFileSync(path.join(dashboard, "package.json"), "{}");
+  const first = sync.plan(dirs);
+  assert.equal(first.refuse, null);
+  const engineFiles = readdirSync(ENGINE).filter((n) => /\.(mjs|d\.ts|md)$/.test(n)).sort();
+  assert.deepEqual(first.writes.map((w) => w.file), engineFiles);
+  sync.apply(first, { target });
+  for (const f of engineFiles) {
+    const copy = readFileSync(path.join(target, f), "utf8");
+    assert.equal(copy.slice(copy.indexOf("\n") + 1), readFileSync(path.join(ENGINE, f), "utf8"), `${f} equals the original after its first line`);
+  }
+  const again = sync.plan(dirs);
+  assert.deepEqual([again.writes.length, again.removes.length, again.same.length], [0, 0, engineFiles.length], "a second run changes nothing");
+  writeFileSync(path.join(target, "gone.mjs"), `${sync.firstLine("gone.mjs")}\nexport {};\n`);
+  writeFileSync(path.join(target, "mine.ts"), "export const kept = 1;\n");
+  assert.deepEqual(sync.plan(dirs).removes, ["gone.mjs"], "a generated file whose original is gone is removed; another file is never touched");
+  writeFileSync(path.join(target, "rank.mjs"), "// hand edit\n");
+  assert.match(sync.plan(dirs).refuse, /not written by this script/);
+  const linked = path.join(root, "dash2");
+  mkdirSync(path.join(linked, "src", "lib"), { recursive: true });
+  writeFileSync(path.join(linked, "package.json"), "{}");
+  mkdirSync(path.join(root, "elsewhere"));
+  symlinkSync(path.join(root, "elsewhere"), path.join(linked, "src", "lib", "codemap"));
+  assert.match(sync.plan({ source: ENGINE, target: path.join(linked, "src", "lib", "codemap", "engine"), dashboard: linked }).refuse, /is a link/);
+  assert.match(sync.plan({ source: ENGINE, target: path.join(root, "outside"), dashboard }).refuse, /not inside the dashboard/);
+  assert.throws(() => sync.apply({ refuse: "no", writes: [], removes: [] }, { target }), /no/);
+});
+
+test("the sync script runs nothing when imported and refuses an unknown argument", async () => {
+  const sync = await import("../scripts/sync-codemap-engine.mjs");
+  const write = process.stderr.write;
+  let said = "";
+  process.stderr.write = (s) => { said += s; return true; };
+  try {
+    assert.equal(sync.main(["--chekc"]), 2);
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.match(said, /unknown argument: --chekc/);
 });
