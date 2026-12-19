@@ -232,7 +232,23 @@ export const printableText = (s) => String(s ?? "").replace(HIDDEN_ALL, "");
 
 const LEADING = /^(?:(?:export|default|public|private|protected|internal|static|async|pub(?:\(crate\))?|fn|def|func|function|override|open|final|abstract)\s+)+/;
 const SHORT_KEEP = new RegExp(`[^${NAME_CHARS}(),… ]`, "gu");
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+const WORD_CHAR = /^[\p{L}\p{N}_$]$/u;
+/**
+ * The first index of `name` in `s` as a whole word (no letter, digit, `_` or `$` on either side),
+ * or -1. >>> WHY not a RegExp built per call: compiling a `u` regex with `\p{L}` costs about 0.4 ms,
+ * and `toShort` runs once per definition (400,000 at the cap): 160 s of compiling.
+ */
+function wordIndex(s, name) {
+  const n = name.length;
+  for (let i = s.indexOf(name); i >= 0; i = s.indexOf(name, i + 1)) {
+    const hi = s.charCodeAt(i - 2), lo = s.charCodeAt(i - 1);
+    const before = i === 0 ? "" : lo >= 0xdc00 && lo <= 0xdfff && hi >= 0xd800 && hi <= 0xdbff ? s.slice(i - 2, i) : s[i - 1];
+    const cp = s.codePointAt(i + n);
+    const after = cp === undefined ? "" : String.fromCodePoint(cp);
+    if (!(before && WORD_CHAR.test(before)) && !(after && WORD_CHAR.test(after))) return i;
+  }
+  return -1;
+}
 
 /**
  * `short` from `sig` (§2.3): leading modifier words dropped, kept from the name to the end of the
@@ -244,8 +260,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
  */
 export function toShort(sig, name, lang) {
   const s = String(sig ?? "").replace(LEADING, "");
-  const nameRe = new RegExp(`(?<![\\p{L}\\p{N}_$])${escapeRe(String(name))}(?![\\p{L}\\p{N}_$])`, "u");
-  const at = String(name).includes(" ") ? -1 : s.search(nameRe);
+  const at = String(name).includes(" ") ? -1 : wordIndex(s, String(name));
   let out;
   if (at < 0) out = String(name);
   else {

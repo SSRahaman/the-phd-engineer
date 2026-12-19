@@ -132,6 +132,10 @@ section. Each choice below is tested.
     "string"` with those targets, so a Frappe dotted path, a DocType name or an IPC channel takes
     the §5.2 `string` rung (1.0). Without it the rung could not be reached from records at all.
     `r` never leaves the machine, so canonical output is unchanged.
+24. **`toShort` finds the name without compiling a regex per call** (fixed with CM2's builder). A
+    `u` regex with `\p{L}` cost about 0.4 ms to compile, once per definition: 2.8 s of a 3.4 s
+    rebuild on this repository, and minutes at the 400,000-definition cap. The whole-word test is
+    the same; 6,542 signatures compare equal before and after.
 
 ## Not here (later groups)
 
