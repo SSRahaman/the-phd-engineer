@@ -182,6 +182,21 @@ under **Built**.
   backup to Google Drive.
 - A plain-language guide to all of it.
 
+## Asked for on 19 Dec 2026, not built yet
+
+Paused by the owner the same evening; the order and the plan for each are in
+`docs/build/README.md`, "Paused on 19 Dec 2026".
+
+- Download everything (database, files, and the credentials in a separate encrypted file) and
+  restore it on a Mac mini.
+- Team access: per-project view, edit and manage, who may create projects, and tokens that never
+  exceed their person's access.
+- Skill update requests checked against the standard and approved by the owner only.
+- The MCP server's sign-in gaps (audience, `iss`, step-up, client metadata documents) and protocol
+  revision `2026-07-28` with the Skills extension.
+- One GitHub account per project, and a git strategy for big repositories.
+- The agent as a native Claude Code plugin with all its skills.
+
 ## Not done
 
 - A project token that can only see one project (tokens are workspace-wide, with a scope).

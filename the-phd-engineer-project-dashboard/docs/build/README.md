@@ -3,9 +3,115 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-**Last updated: 2026-12-19, 19:40 UTC.** A new session picked the build up on 19 Dec 2026; the owner confirmed in the chat that day that every tested update still goes straight to `main` ("All in main branch"). The owner chose to keep building while the weekly usage
-limit is nearly spent, so the session may stop at any point. Work now lands in small pushes, and this
-file changes in the same push. Nothing described as "on main" below is anywhere else.
+## Paused on 19 Dec 2026 (the owner's word: "pasue all task") — start here
+
+**Last updated: 2026-12-19, 20:00 UTC.** The owner paused all work that evening and asked that this
+file say what is done and what is left, so that the next session can check it. Do not resume
+without the owner's word. Every tested update still goes straight to `main` (the owner, 19 Dec:
+"All in main branch"). The checks before a push are unchanged (root `CLAUDE.md`).
+
+**Checks on `main` at the pause** (the commit that adds this section): dashboard `npm test` 1,137
+tests, 1,078 pass, 0 fail (the rest skip: emulators, or `PHD_TEST_DATABASE_URL` unset);
+`npm run test:sqlite` the same; `npx tsc --noEmit` clean; `npx eslint` 0 errors, 14 warnings;
+`npx next build` succeeded; agent `npm test` 607, 601 pass, 6 skipped; Mac kit harness
+(`sudo bash deploy/macmini/test/run.sh`) 237 passed, 0 failed. `npm run test:postgres` passed
+(1,129) when PostgreSQL was merged, against a throwaway PostgreSQL 16 server.
+
+### Built and on `main` in the session of 19 Dec 2026 (the rows below in "What is on main" give each in full)
+
+| Piece | Commits |
+|---|---|
+| Visitor's address behind a proxy on the same machine (`PHD_CLIENT_IP_HEADER`) | `3f81fa0` |
+| Mac mini install kit `deploy/macmini/`, Tailscale Serve as the default way in, its guide | `59190bb` |
+| Database, files and nightly copies each on the Mac or an external SSD | `d366758` |
+| Code map CM1: the pure engine and its frozen contract | `0ae86cc`…`091e1a5`, `3162a35` |
+| Code map CM2: reading a repository into the map (regular expressions only) | `ddbd664`…`87a8647`, `a30a3de` |
+| Stack guide `javascript` (6 of 31 written) | `693d944`, `6dc8699` (merged in `0a1b9d3`) |
+| Research: native Claude Code, the Mac, multi-device sign-in, GitHub identities, big repos — `docs/research/native-claude-mac-2026-12.md` | `25cc59c` |
+| App global skills: the recommended layout (`SKILL.md`, `index.md`, `topics/`, `learn/`), a template, the `noindex` flag, index-first reading for Claude, the `//` skill picker in the project prompt, `skill:<name>` references loaded by Claude | `579726a`…`582b4cb` (merged in `acb3dd6`) |
+| Mac setup wizard in the browser (`Setup PhD Engineer.command`), remote login (SSH, keys only) and Screen Sharing steps over Tailscale | `1412a2d`, `8562ca2`, `a7eccd8` (merged in `50c9126`) |
+| PostgreSQL as the second local database (owner approved `pg`: "Add pg"); `setup.sh --db postgres` | `f7c24a9`, `6ea5470`, `5cf2efc`, `00232af` |
+| Sign-in controls: the owner switches ways in on and off, browsers per person, sign-in lifetime, seeing and ending sign-ins | `17829e2`, `8d73fe0`, `1961670`, `13ef328` (merged in `2862b9c`) |
+
+### Started and stopped at the pause — NOT on `main`
+
+Both were being built by helpers in git worktrees when the owner paused; nothing of them is on
+`main`. A copy was kept outside the repository, in the session's project files, not on GitHub: a
+git bundle of branch `migrate` (one commit, `3d5ea30` "Object store: listAfter, a cursor for walking
+a whole bucket", not reviewed) and the uncommitted start of `team-access` (`src/lib/access/{levels,
+als,scopedStore}.ts` and edits to `src/lib/store/{index,rowStore,types}.ts`, not reviewed, not
+tested). Treat both as notes, not code to merge: start each piece again from `main` and this list.
+
+### Left to build, in this order (each is the owner's ask of 19 Dec 2026 unless marked)
+
+1. **Download everything, and restore it on the Mac** (owner: "Whe I bought macmini I can download the
+   cloud backup and restore it on locally on my mac mini"; confirmed: the database is in Firestore and
+   the files in Utho object storage; then "there should be option for download back update db and
+   object files ans credential and integration filkes"). Plan told to the owner: an owner-only download
+   of every table, document and object (streamed, checked by SHA-256, from any backend); the
+   credentials and integration settings (`PHD_SECRET`, OAuth, S3/Utho keys, stored git tokens) in a
+   SEPARATE file encrypted with a passphrase the owner types, never in the repository or the main
+   archive; `setup.sh --restore-from` and a wizard step that load it into SQLite or PostgreSQL and the
+   chosen file place, replacing (not merging) what is there. Needs `listAfter` on every object store.
+2. **Team access** (owner: "this application will be one host one admin … add their team but email id …
+   admin can give them project access (view, edit, create etc) … tem user can also create api … the same
+   access as admin give to that team user have"): per-project none / view / edit / manage and a "may
+   create projects" right, enforced in every route, MCP tool, resource, prompt, search, the live feed,
+   briefs, files and the bin; tokens (API, device, MCP OAuth) never above their person's access,
+   checked live; existing members keep today's access until the owner narrows it.
+3. **Skill update requests approved by the owner only** (owner: "before update skills caldue should alwasy
+   check is that standard protocol … admin will approve the skill update request then it will merge"):
+   only the owner publishes, rejects, restores; the server runs the standard checks before a proposal
+   is accepted (hard rules refuse with reasons, soft ones become flags); the tool texts tell Claude to
+   run the same checklist first; `/skills` shows each request with its checks, who proposed it and its
+   note. Amend ADR-016 ("a person" becomes "the owner").
+4. **The MCP server for the team** (owner: "add full fledge mcp server so user can connect with calude"):
+   it exists at `/api/mcp` (65 tools, resources, prompts, OAuth 2.1); close the gaps the research found:
+   the `resource`/audience check (`src/lib/auth/oauthServer.ts`), `iss`, `scope` in the 401 challenge,
+   403 step-up, Client ID Metadata Documents, revision `2026-07-28`, then the MCP Skills extension.
+5. **One GitHub account per project, and a git strategy for big repositories** (owner: "Add multi GitHub
+   account project wise … claude doesnot need to log in again and again. Inject full git and GitHub
+   stratigy for big repos"). The research proposes D1–D5 and E1 (`docs/research/…` "Proposed build
+   order"): identities stored in the dashboard, a `phd git-credential` helper and per-identity include
+   files written by `phd link`, GitHub App token minting, a secret guard hook; `phd repo tune` (scalar,
+   partial clone, sparse checkout, maintenance, fsmonitor).
+6. **A native Claude Code plugin** (owner: "make the perfect this project a fully native claude code and
+   mac support system"): research items A1–A5 — the plugin manifest loads only the root `SKILL.md` today
+   (73 bundled skills missing), a `skills` key, exec-form hooks, `marketplace.json`, `reloadSkills` and
+   `sessionTitle` from SessionStart, the SOP in `.claude/rules/`.
+7. **The Mac kit, from the research** (F1–F4): export the secrets to an encrypted disk image (macOS 26.4
+   keychain files may depend on `/var/db/SystemKeys`), `diskutil mount <UUID>` before waiting for a disk,
+   optionally an always-on Remote Control job.
+8. Then the roadmap as it was: code map CM3 (`phd map`, hooks, local MCP, upload) → CM4 → CM5 → CM6;
+   the other 25 stack guides (next in the design's list after `javascript`), the dashboard's framework
+   list (D1) and `phd skills check` (AG2); cloud docs (G1–G4); deploys, CI/CD and git authentication
+   (`deploy-ci-git.md`); the daily Google Drive backup; the remainders listed in the table below.
+
+### Not verified here (say so in any report)
+
+Nothing ran on a Mac: the kit, the wizard, launchd, the keychain, Tailscale, Screen Sharing, Homebrew
+PostgreSQL, external disks (whether macOS mounts them before anyone logs in is unverified). No screen
+was seen in a browser (the wizard page, the `//` picker, Access → Sign-in, the skills pages). Nothing ran
+against a real Google Cloud project, Firestore, Utho or a real MCP client. The Node 24 checksums in
+`deploy/macmini/versions.env` are from 14 Dec; nodejs.org could not be reached from the build machine.
+
+### The owner's decisions still open
+
+- A paid Apple Developer membership, to sign and notarize an installer (without it, "Open Anyway").
+- How projects get GitHub access: a GitHub App the owner creates, fine-grained tokens per organisation,
+  or SSH keys only.
+- Whether Claude may write a missing skill without asking first (today it offers and waits for a yes).
+- Whether `//` also works in card descriptions, and whether the sidebar says "App global skills".
+- Remote Control (`claude remote-control`) on the Mac: transcripts are kept on Anthropic's servers while
+  connected, and it needs a claude.ai plan.
+- A third-party VNC app if Screen Sharing should work from a phone.
+- Listing the plugin in Anthropic's directory or only in this repository's own marketplace.
+- The two book PDFs at the root of this public repository (publishers' copyright).
+- Publishing the agent to npm; the tree-sitter grammars and the Firebase emulators (downloads).
+- A leftover branch `claude/continue-build` on GitHub (identical to an old `main`, made on 19 Dec while
+  waiting for the owner's answer; this machine could not delete it) and the older
+  `claude/gifted-keller-gzem83` (15 Dec): the owner may delete both.
+
 
 ## The owner's instructions (their words, 15 Dec 2026)
 
