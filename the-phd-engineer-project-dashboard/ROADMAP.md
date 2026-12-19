@@ -161,6 +161,8 @@ under **Built**.
   `phd skills which` are built; 5 guides are written (Tailwind CSS, Next.js, CSS, HTML, Node.js
   back ends), the rest are not.
 - A code reference map, so Claude looks a symbol up and reads only the lines it needs.
+  The engine (ranking, search, the six tools' answers, the hook texts) and its contract are built
+  and tested; reading a repository into the map, the `phd map` command and the screens are not.
 - Deploys to AWS, Utho and bare-metal servers, CI/CD pipelines, git authentication, and a daily
   backup to Google Drive.
 - A plain-language guide to all of it.
