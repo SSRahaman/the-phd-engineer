@@ -428,6 +428,10 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .multi-foot { display: flex; align-items: center; gap: var(--s-1); padding: 4px; border-top: 1px solid var(--line); }
 .multi-count { text-align: right; padding-right: var(--s-1); }
 .menu-label { padding: var(--s-2) var(--s-2) var(--s-1); font-size: var(--text-xs); color: var(--muted); }
+/* The "//" skill picker (MarkdownEditor): a skill's title over one line of its description, its name at the end. */
+.skill-menu { width: min(340px, calc(100vw - 16px)); }
+.skill-menu .menu-item { min-height: 40px; padding-block: var(--s-1); }
+.skill-option { display: flex; flex-direction: column; min-width: 0; }
 .menu-sep { height: 1px; margin: 4px calc(var(--s-1) * -1); background: var(--line); }
 .checkbox {
   display: grid; place-items: center; flex: none; width: 15px; height: 15px;

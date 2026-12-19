@@ -1,4 +1,4 @@
-# `src/components/skills/` — the Skills screens
+# `src/components/skills/` — the Skills screens ("App global skills")
 
 The parts of `/skills` and `/skills/[name]` that need the browser, and the wording both pages share.
 The pages themselves are Server Components (`src/app/skills/`): they call `listSkills` and
@@ -13,6 +13,8 @@ never shows what the API would refuse.
 | `readDrop.ts` | Turns a drop event, or the files of "Choose a folder", into a flat list of paths and files. Does not walk into `.git`, `node_modules` and the like. | The only part of the upload that needs a real browser, so it holds no rule; every decision is in `clientUpload.ts`, which is tested. |
 | `fileView.ts` | The file browser's decisions: the folder tree of one version (`buildTree`, `treeRows`: folders first, `SKILL.md` on top, a chain of single folders as one row, removed files shown), which folders open by themselves (`openAtStart`) and which file is shown first (`firstFile`), where the arrow keys go (`treeKey`), a file's text read in several answers (`textHref`, `joinText`), a line-by-line "what changed" (`lineDiff`), and `revealHidden`, which writes out characters a screen does not draw. | Plain TypeScript, no React. Tested in `test/skillsFileView.test.ts`. |
 | `FileBrowser.tsx` | **Files** on a skill's page: the tree, the chosen file's text beside it with line numbers and **Show more**, and for a version that is not the published one the **Changes** against the published version, line by line. | Draws what `fileView.ts` returns. A file's content is only ever a React text child. Anything that is not a text file is a download. |
+| `skillPicker.ts` | The **`//` skill picker** of the prompt editor, decided without React: `findTrigger` (`//` at the start of a word, never in a fenced code block; inside inline code the reference goes in bare), `matchSkills` (name start, name, title, description; eight rows), `pickerKey` (Up, Down, Enter, Tab, Esc), `applyPick` (inserts `` `skill:<name>` `` and a space), `pickerStatus` (what the live region says), `toPickerSkills` (published skills only, from `GET /api/skills?published=1&state=published`). | Plain TypeScript. Tested in `test/skillPicker.test.ts`. Drawn by `components/MarkdownEditor.tsx` when `skillPicker` is set (the Prompt tab). |
+| `SkillTemplate.tsx` | **Download template**: a `.zip` of a new skill in the recommended layout (`skillTemplate` in `lib/skills/layout.ts`), built in the browser. | No request. A test opens the same `.zip` with the library's reader. |
 | `SkillActions.tsx` | `PublishButton`, `RejectButton`, `RestoreSkill`, `SkillSettings` (on every device, tags, delete). | Each is one request; the route checks the caller again. |
 
 ## Rules

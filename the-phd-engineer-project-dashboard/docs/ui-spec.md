@@ -227,6 +227,27 @@ One box that finds anything in the workspace and jumps to any page. Design: `doc
   `aria-keyshortcuts`.
 - **Copy.** Keys are written in words (`Kbd`): "Up", "Down", "Enter", "Esc", "Ctrl K".
 
+## 4d. The `//` skill picker (`MarkdownEditor.tsx` + `skills/skillPicker.ts`, globals.css `.skill-menu`)
+
+In the Prompt tab's parts (the editor's `skillPicker`), `//` names a skill from the App global skills.
+
+- **Opening.** `//` at the start of a word (after a space, a line start, `(`, `[` or a backtick).
+  Never inside a word (`https://`) and never in a fenced code block. The list opens under the caret
+  and stays there while the name is typed.
+- **Rows.** The published skills only: the title over one line of the description, the name at the
+  end in mono. Eight rows; the name's start, then the name, then the title, then the description.
+- **Keys.** Up and Down move and wrap; Enter or Tab inserts; Esc closes. Enter with no rows is a new
+  line. Focus never leaves the text field.
+- **What is inserted:** `` `skill:<name>` `` and a space (bare `skill:<name>` inside inline code).
+- **Screen readers.** The field names the list (`aria-controls`) and the active option
+  (`aria-activedescendant`); the editor's polite status line says how many match and the keys, in
+  words; with nothing to show it says why (loading, nothing published, no match, could not load).
+- The block menu (`/`) and the skill list are one positioned element: the caret position is the
+  editor's one allowed inline style.
+
+The library's page is titled **App global skills** (the owner's name for it); the navigation keeps
+the plain noun **Skills**.
+
 ## 5. Page patterns
 
 Every page: `<div class="page">` → `PageHeader` → content. Titles are plain nouns: "Home", "Projects",

@@ -175,6 +175,12 @@ brings its installed skills to the published version at session start and never 
 signing is optional — when the app cannot sign, files pass through it in 8 MB parts and
 Settings → Cloud says so. Rejected: skills in a git repository (no large files, no review per
 version) and letting a token publish (the risk above). Design: `docs/designs/skills-library.md`.
+Addendum (19 Dec 2026): the owner calls this library the **App global skills**. The name is shown
+on the screens and in what Claude is told; the bucket prefixes, collections, routes and tool names
+keep their `skills` names, so no stored skill or installed device is orphaned. A skill is best laid
+out as `SKILL.md` + `index.md` + `topics/` + `learn/` (a large one without an index is flagged
+`noindex`, never refused); Claude proposes a missing skill after offering it, and still only a
+person publishes. Design §12.
 
 **ADR-017 — Without sign-in, the dashboard answers only to names that are private.**
 Context: ADR-003 trusts the same-origin browser when no sign-in is asked for, and ADR-009 says

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Pencil, RotateCcw } from "lucide-react";
 import { renderMarkdown } from "@/lib/markdown";
+import { skillsToLoad } from "@/lib/skills/refs";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
 import { MarkdownEditor } from "./MarkdownEditor";
@@ -24,6 +25,10 @@ import { useFetched } from "./ui/useFetched";
   the edit, and a stale path reads exactly like a current one. It travels with every copy.
 
   >>> A bench (Frappe) project keeps one prompt per app; the picker scopes read, save and reset.
+
+  >>> Every part a person writes takes "//" to name a skill from the App global skills
+  (`skillPicker`). What it inserts, `skill:<name>`, is plain markdown; every copy and the composed
+  work prompt list the skills named, so Claude loads them (lib/skills/refs.ts).
 */
 
 interface TemplateState {
@@ -75,7 +80,9 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
 
   const conn = t.connected ? `\n${t.connected}\n` : "";
   const path = t.path ?? t.project.rootPath;
-  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${t.after}\n${conn}`;
+  // The skills the prompt names (`skill:<name>`, inserted with //) are listed once, so Claude loads them.
+  const load = skillsToLoad(`${t.before}\n${request}\n${t.after}`);
+  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${t.after}\n${conn}`;
 
   const part = (which: Part, title: string, text: string, copyText: string) => (
     <section className="panel" aria-label={title}>
@@ -94,7 +101,7 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
         )}
       </header>
       {edit?.part === which
-        ? <MarkdownEditor value={edit.text} onChange={(v) => setEdit({ part: which, text: v })} rows={16} placeholder="Markdown. Saving it empty returns to the generated text." projectId={projectId} />
+        ? <MarkdownEditor value={edit.text} onChange={(v) => setEdit({ part: which, text: v })} rows={16} placeholder="Markdown. Saving it empty returns to the generated text." projectId={projectId} skillPicker />
         : <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />}
     </section>
   );
@@ -129,7 +136,7 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
           <h2 id="prompt-request" className="section-title">2. Request</h2>
           {request.trim() && <CopyButton text={request} label="Copy" />}
         </header>
-        <MarkdownEditor value={request} onChange={setRequest} rows={8} placeholder="The requirement, question or fix. Not saved; it goes out with the copy." projectId={projectId} />
+        <MarkdownEditor value={request} onChange={setRequest} rows={8} placeholder="The requirement, question or fix. Not saved; it goes out with the copy." projectId={projectId} skillPicker />
       </section>
 
       {part("after", "3. When work is done", t.after, `${t.after}\n${conn}`)}

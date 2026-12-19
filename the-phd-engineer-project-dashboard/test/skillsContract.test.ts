@@ -345,9 +345,10 @@ test("hasLoadCommand: every vector", () => {
 
 test("publish: only a person's own upload with nothing to review is published at once", () => {
   const flags = Object.keys(SKILL_FLAGS) as SkillFlag[];
-  assert.deepEqual(flags.sort(), ["commands", "hooks", "scripts", "secret", "tools"]);
+  assert.deepEqual(flags.sort(), ["commands", "hooks", "noindex", "scripts", "secret", "tools"]);
   assert.equal(publishesAtOnce("you", []), true);
   assert.equal(publishesAtOnce("you", ["scripts"]), true, "scripts alone does not block a person");
+  assert.equal(publishesAtOnce("you", ["noindex"]), true, "a missing index is noted, never held back");
   for (const f of ["tools", "hooks", "commands", "secret"] as SkillFlag[]) {
     assert.equal(publishesAtOnce("you", [f]), false, f);
     assert.equal(publishesAtOnce("you", ["scripts", f]), false, f);

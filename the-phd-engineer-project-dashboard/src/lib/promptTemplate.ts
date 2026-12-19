@@ -3,6 +3,7 @@ import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills } from "@/lib/stackSkills";
 import { connectedBlockFor } from "@/lib/connections";
 import { appCodeRoot, benchRoot } from "@/lib/projectPaths";
+import { skillsToLoad } from "@/lib/skills/refs";
 import type { Project } from "@/lib/store/types";
 
 /*
@@ -368,12 +369,16 @@ export async function composePrompt(projectId: string, requirement: string, app?
   const p = t.project;
   // Header path follows the app in scope, so a copied Frappe prompt names the app's own folder.
   const headerPath = appCodeRoot(p, t.app);
+  // Skills the prompt names as `skill:<name>` (the `//` picker inserts them): said once, plainly,
+  // so a reference in §1, §2 or §3 is loaded and not only read past.
+  const load = skillsToLoad(`${t.before}\n${requirement}\n${t.after}`);
   return [
     `# ${p.name}${t.app ? ` · ${t.app}` : ""}  ·  Standing Prompt`,
     headerPath ? `# Path: ${headerPath}` : null,
     p.description ? `# ${p.description}` : null,
     ``,
     t.before,
+    load ? `\n${load}` : null,
     ``,
     `_____`,
     `## 2 — Requirements / Query / Fix`,

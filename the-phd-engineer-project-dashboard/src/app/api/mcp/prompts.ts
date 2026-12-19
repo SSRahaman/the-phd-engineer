@@ -1,5 +1,7 @@
 import "server-only";
-import type { McpPrompt } from "@/lib/mcp/rpc";
+import { ToolError, type McpPrompt } from "@/lib/mcp/rpc";
+import { checkSkillName } from "@/lib/skills/contract";
+import { SKILL_LAYOUT_TEXT, skillTemplate } from "@/lib/skills/layout";
 import { briefText, caller, projectIdOf, skillTextForModel, type Via } from "./tools";
 
 /**
@@ -7,8 +9,8 @@ import { briefText, caller, projectIdOf, skillTextForModel, type Via } from "./t
  *
  * >>> WHY so few: a prompt is the person's own message, written for them. Each one here saves a
  * real step that people otherwise type by hand at the start of work — "load that skill and
- * follow it", "read the project's rules before you touch anything". A long menu of prompts
- * nobody remembers is worse than two that are used.
+ * follow it", "read the project's rules before you touch anything", "write the skill we are
+ * missing". A long menu of prompts nobody remembers is worse than three that are used.
  *
  * >>> RULE: a prompt only reads. It puts text into the conversation; what happens next is the
  * model's work with the tools, under their own checks.
@@ -44,9 +46,46 @@ export function buildPrompts(via: Via): McpPrompt[] {
       ],
       get: async (a) => [
         "Start work on this project. Its standing brief is below: read all of it before you touch any code, then say what you will do first and why.",
+        "Where the brief, the work prompt (phd_work_prompt) or a card names a skill as skill:<name>, load it with phd_get_skill before you start, and read its index.md first when it has one.",
         "",
         await briefText(call, await projectIdOf(a.project), { app: a.app }),
       ].join("\n"),
+    },
+    {
+      /*
+        >>> WHY a prompt for this: the owner asked that a missing skill be researched and added.
+        A person starts it by name ("write the nextjs skill"); the words are the whole method, so
+        a skill written this way has the same shape whoever asks.
+        >>> RULE: it only proposes. The skill is sent with phd_publish_skill, which saves it as
+        Claude's and waits for a person (ADR-016). The prompt itself reads nothing and writes nothing.
+      */
+      name: "write_skill",
+      title: "Write a skill",
+      description: "Research a subject and propose it as a new skill for the App global skills, in the recommended layout (SKILL.md, index.md, topics/, learn/). A person publishes it.",
+      arguments: [
+        { name: "name", title: "Name", description: "the skill's name: lower-case letters, digits and hyphens, like nextjs", required: true },
+        { name: "subject", title: "Subject", description: "what it covers, in plain words, like \"Next.js\"" },
+      ],
+      get: async (a) => {
+        const named = checkSkillName(a.name);
+        if (!named.ok) throw new ToolError(`${named.message} Choose a name like "nextjs".`);
+        const subject = a.subject?.trim() || a.name;
+        const template = skillTemplate({ name: a.name, subject });
+        return [
+          `Write the skill "${a.name}" (${subject}) for the App global skills, and propose it.`,
+          "",
+          "1. First check it does not exist: phd_list_skills { query } and phd_search. If it does, improve that skill instead (mode merge).",
+          "2. Research the subject at its official sources: the project's own documentation, specification and release notes. Note each address and the date you checked it. Where sources disagree, say so in the topic file; never invent a fact.",
+          "3. Write the skill in the layout below. index.md lists EVERY topic file and every part of the guide, so Claude can read the index and then only the file a task needs.",
+          "4. Propose it: phd_publish_skill { name, files, mode: \"replace\", note } — the note says what the skill covers and the main sources. Tell the person it waits for them to publish it on the App global skills page; you cannot publish it.",
+          "",
+          SKILL_LAYOUT_TEXT,
+          "",
+          "The template (replace every <placeholder>; add topic files and guide parts as the subject needs, and rename the example files):",
+          "",
+          ...template.flatMap((f) => [`─── ${f.path} ───`, f.content]),
+        ].join("\n");
+      },
     },
   ];
 }

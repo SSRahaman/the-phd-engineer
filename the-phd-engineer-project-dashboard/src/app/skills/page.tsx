@@ -7,6 +7,7 @@ import { listSkills } from "@/lib/skills/service";
 import { plural } from "@/lib/fmt";
 import { AddSkill } from "@/components/skills/AddSkill";
 import { RestoreSkill } from "@/components/skills/SkillActions";
+import { SkillTemplate } from "@/components/skills/SkillTemplate";
 import { UpdatesBanner } from "@/components/skills/UpdatesBanner";
 import { libraryMeta, needsReview, skillBadges, skillFacts } from "@/components/skills/skillView";
 import { Badge } from "@/components/ui/Badge";
@@ -16,10 +17,16 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Skills" };
+export const metadata: Metadata = { title: "App global skills" };
 
 /*
   The skills library: every skill kept in the bucket, what is published, and what waits.
+
+  >>> NAMING (owner, 19 Dec 2026): "App global skills" is the owner's name for this library — the
+  one place every project's Claude reads skills from, in the object store whether the dashboard
+  runs in the cloud or on a Mac. The PAGE says that name; the navigation keeps the short "Skills",
+  and nothing stored is renamed (the `skills/…` prefixes, the collections, the routes and the tool
+  names stay), because stored data and Claude's tools depend on those. Design §12.
 
   >>> WHY the filters are plain links and a GET form, not client state: the page is a server
   component that reads the library once per request. A filter in the address can be bookmarked,
@@ -58,8 +65,13 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
   return (
     <div className="page">
       <LiveRefresh areas={["skills", "devices"]} />
-      <PageHeader title="Skills" meta={list.totals.skills > 0 ? libraryMeta(list.totals, list.limits.quotaBytes) : undefined}
-        actions={viewer.canWrite && list.totals.skills > 0 && <AddSkill />} />
+      <PageHeader title="App global skills" meta={list.totals.skills > 0 ? libraryMeta(list.totals, list.limits.quotaBytes) : undefined}
+        actions={viewer.canWrite && list.totals.skills > 0 && <><SkillTemplate /><AddSkill /></>} />
+      <p className="muted">
+        The skills every project shares, kept in this dashboard&apos;s object store. Claude reads only the part a task needs; in a
+        project&apos;s prompt, type <span className="mono">{"//"}</span> to name one. A large skill reads best with an <span className="mono">index.md</span> of its
+        topics: start from the template.
+      </p>
 
       {waiting.length > 0 && !deleted && (
         <UpdatesBanner waiting={waiting.length} review={review} canPublish={viewer.canPublish} filtered={show === "waiting"} />
@@ -88,8 +100,8 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
               action={<Link className="btn" href="/skills">Show all skills</Link>} />
           ) : (
             <EmptyState title="No skill is stored yet."
-              body="A skill is a folder with a SKILL.md and whatever it needs: references, scripts, templates. It is kept in your bucket, Claude loads only the part a task needs, and every linked device stays on the version you published."
-              action={viewer.canWrite ? <AddSkill /> : undefined} />
+              body="A skill is a folder with a SKILL.md and whatever it needs: an index of its topics, the topics, a guide for people new to it, scripts. It is kept in your object store, Claude loads only the part a task needs, and every linked device stays on the version you published. Claude can write one for you too: it proposes, and you publish."
+              action={viewer.canWrite ? <span className="cluster"><AddSkill /><SkillTemplate /></span> : undefined} />
           )}
         </div>
       ) : (

@@ -141,19 +141,23 @@ that you commit, so your other computers pick up the same link.
 | Undo a delete | Open the **Bin** and restore it. |
 | Tidy unused files | They are cleaned up automatically after 30 days. Change this in **Settings → Files**. |
 
-### Skills kept in the cloud
+### App global skills
 
 A *skill* is a folder of instructions and reference files that Claude uses for one kind of work.
-The dashboard keeps your skills in one place, so every computer and every Claude has the same
-ones. A skill can be large: its files are stored in your Google Cloud bucket.
+The dashboard keeps your skills in one place, the **App global skills**, so every project, every
+computer and every Claude has the same ones. A skill can be large: its files are stored in the
+dashboard's object store (your Google Cloud bucket, S3, or a folder on your Mac mini).
 
 | You want to… | Do this |
 |---|---|
-| Add a skill | Open **Skills**, press **Add skill** and drop the skill's folder (or a `.zip`). From a computer: `phd skills push <folder>`. |
-| Let Claude use it | Nothing. Claude sees the list of published skills and opens only the files a task needs. |
+| Add a skill | Open **Skills** (the page is called App global skills), press **Add skill** and drop the skill's folder (or a `.zip`). From a computer: `phd skills push <folder>`. |
+| Start a new skill | Press **Download template**. You get `SKILL.md`, `index.md` (a table of every topic and the file it is in), `topics/` (one topic a file) and `learn/` (a step-by-step guide for someone new to the subject, each part saying what to read first). Fill in everything written `<like this>`, then add the folder. |
+| Let Claude use it | Nothing. Claude sees the list of published skills, reads a skill's `index.md` first and opens only the files a task needs. |
+| Name a skill in a project's prompt | In the project's **Prompt** tab, type `//` and pick the skill. It is written as `skill:<name>`, and Claude loads it before it starts. |
+| Have Claude write a missing skill | Ask Claude, or start the `write_skill` prompt. Claude looks the subject up at its official sources and proposes the skill; it waits for you. |
 | Put it into Claude Code on one computer | `phd skills install <name>` |
 | Put it on every computer | Open the skill and tick **Install on every linked device**. |
-| Approve changes | A version sent by Claude or by a computer waits for you. Open **Skills** and press **Update all**. A version that needs a closer look is shown to you first. |
+| Approve changes | A version sent by Claude or by a computer waits for you, with a note of what changed and where it came from. Open **Skills** and press **Update all**. A version that needs a closer look is shown to you first. |
 | Get the newest version on a computer | Nothing: it arrives when the next Claude Code session starts. To do it now: `phd skills update`. |
 | Go back to an older version | Open the skill, choose the version, and publish it again. |
 | Remove a skill | Delete it on its page. For 30 days it can be restored from **Skills → Deleted**. |

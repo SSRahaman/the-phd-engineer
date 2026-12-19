@@ -39,9 +39,10 @@ cd ~/code/my-project && phd link             # once per project folder
 
 Tools only, nothing installed: `claude mcp add --transport http phd https://<your dashboard>/api/mcp`.
 
-## Skills library
+## Skills library ("App global skills")
 
-The workspace's Claude skills, kept in the bucket instead of on each computer.
+The workspace's Claude skills, kept in the object store instead of on each computer, shared by
+every project.
 
 - **Add one.** Drop a skill's folder or a `.zip` on **Skills**, or run `phd skills push <folder>`
   on a computer. A skill may hold large files (2 GB a skill by default); a file over 8 MB goes
@@ -50,6 +51,13 @@ The workspace's Claude skills, kept in the bucket instead of on each computer.
   `SKILL.md`, reads a part of one file, or searches inside a skill. Nothing else is loaded.
 - **Or you hand it over.** A published skill is also something you can attach to a conversation
   (`phd://skills/<name>`), and the `use_skill` prompt loads one and tells Claude to work by it.
+- **An index first.** The recommended layout is `SKILL.md`, `index.md` (every topic and its file),
+  `topics/` and `learn/` (a guide for someone new to the subject); **Download template** on the
+  page gives it. Claude reads the index, then only the topic files a task needs.
+- **Named in a prompt.** In a project's Prompt tab, `//` lists the published skills and inserts
+  `skill:<name>`; the work prompt tells Claude to load each skill it names.
+- **A missing skill.** Claude offers to write it, researches it at official sources and proposes
+  it (or start the `write_skill` prompt); the proposal waits for a person like any other.
 - **Updates wait for a person.** A version sent by Claude or by a computer is saved and waits.
   **Update all** on the Skills page publishes everything waiting in one click; a version that
   pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is

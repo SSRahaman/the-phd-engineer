@@ -19,7 +19,7 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
 | `route.ts` | The HTTP side: authorise, parse, hand over to the protocol, answer. |
 | `tools.ts` | The tool table. Each tool is a thin call into an existing route handler. Also what is said once, at `initialize`: the instructions, and the server's card (`serverCard`). |
 | `resources.ts` | What a person can attach: the guide, a project's brief, a published skill, a skill's file. |
-| `prompts.ts` | What a person can start like a command: `use_skill`, `start_work`. |
+| `prompts.ts` | What a person can start like a command: `use_skill`, `start_work`, `write_skill`. |
 | `../../../lib/mcp/uris.ts` | The `phd://` addresses, built and taken apart in one place. Pure. |
 | `../../../lib/mcp/rpc.ts` | The protocol itself. Pure — no I/O — so it is unit-tested without a server. |
 | `../../../lib/mcp/summary.ts` | The tools counted for a person, from the same hints `tools/list` sends. The Connect screen (`/connect`) shows it. |
@@ -131,6 +131,7 @@ handlers, so there is still one implementation and one permission check.
 |---|---|---|
 | `use_skill` | `name`, `task` (optional) | "work by this skill", followed by the skill as `phd_get_skill` gives it |
 | `start_work` | `project` (id or `#ref`), `app` (optional) | "start work on this project", followed by its standing brief |
+| `write_skill` | `name`, `subject` (optional) | "write this skill for the App global skills and propose it": check it is not there, research at official sources, the recommended layout and its template (`lib/skills/layout.ts`); it waits for a person to publish it |
 
 - **Reading changes nothing.** A client may list and read resources on its own, to fill a menu.
   A brief is asked for without a session id, so the record of which feedback a session has

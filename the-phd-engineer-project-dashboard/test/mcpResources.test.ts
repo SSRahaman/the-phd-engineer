@@ -289,10 +289,10 @@ test("what is not there, not published, or not an address of ours is 'no such re
   assert.match((await mcp("prompts/get", { name: "use_skill", arguments: { name: "demo" } }, auth)).result.messages[0].content.text, /─── SKILL\.md ───/);
 });
 
-test("two things a person starts: work by a skill, and start work on a project", async () => {
+test("three things a person starts: work by a skill, start work on a project, write a missing skill", async () => {
   const listed = (await mcp("prompts/list")).result.prompts as { name: string; title: string; arguments: { name: string; required?: boolean }[] }[];
-  assert.deepEqual(listed.map((p) => [p.name, p.title]), [["use_skill", "Use a skill"], ["start_work", "Start work on a project"]]);
-  assert.deepEqual(listed.map((p) => p.arguments.map((a) => `${a.name}${a.required ? "!" : ""}`)), [["name!", "task"], ["project!", "app"]]);
+  assert.deepEqual(listed.map((p) => [p.name, p.title]), [["use_skill", "Use a skill"], ["start_work", "Start work on a project"], ["write_skill", "Write a skill"]]);
+  assert.deepEqual(listed.map((p) => p.arguments.map((a) => `${a.name}${a.required ? "!" : ""}`)), [["name!", "task"], ["project!", "app"], ["name!", "subject"]]);
 
   const use = (await mcp("prompts/get", { name: "use_skill", arguments: { name: "demo", task: "review the invoice module" } })).result;
   assert.equal(use.messages.length, 1);
@@ -312,9 +312,36 @@ test("two things a person starts: work by a skill, and start work on a project",
   const start = (await mcp("prompts/get", { name: "start_work", arguments: { project: `#${billing.ref}` } })).result.messages[0].content.text as string;
   assert.match(start, /^Start work on this project\. Its standing brief is below: read all of it before you touch any code/);
   assert.match(start, /cargo clippy/);
+  assert.match(start, /names a skill as skill:<name>, load it with phd_get_skill/);
   const none = await mcp("prompts/get", { name: "start_work", arguments: { project: "#proj999" } });
   assert.equal(none.error.code, -32602);
   assert.match(none.error.message, /No project "#proj999"/);
+
+  // Write a skill: the method (check, research at official sources, the layout, propose), then the
+  // template with the name and subject written in. It proposes; it never says Claude publishes.
+  const write = (await mcp("prompts/get", { name: "write_skill", arguments: { name: "nextjs", subject: "Next.js" } })).result.messages[0].content.text as string;
+  assert.match(write, /^Write the skill "nextjs" \(Next\.js\) for the App global skills, and propose it\./);
+  assert.match(write, /official sources/);
+  assert.match(write, /phd_publish_skill \{ name, files, mode: "replace", note \}/);
+  assert.match(write, /you cannot publish it/);
+  for (const path of ["SKILL.md", "index.md", "topics/topic-one.md", "learn/01-start-here.md"]) assert.ok(write.includes(`─── ${path} ───`), path);
+  assert.match(write, /─── SKILL\.md ───\n---\nname: nextjs\n/);
+  for (const bad of ["Next.js", "the-phd-engineer", "uploads"]) {
+    const r = await mcp("prompts/get", { name: "write_skill", arguments: { name: bad } });
+    assert.equal(r.error?.code, -32602, bad);
+  }
+});
+
+test("a skill named in the project prompt as skill:<name> is listed for Claude to load, once, in the work prompt", async () => {
+  const saved = await tool("phd_set_work_prompt", { projectId: billing.id, before: "## Before\n\nFollow `skill:demo` and skill:rust-errors. Not myskill:other." });
+  assert.equal(saved.isError, false, saved.text);
+  const composed = (await tool("phd_work_prompt", { projectId: billing.id, requirement: "Fix the invoice total. See `skill:demo` again, and `skill:alpha`." })).text;
+  const block = /## Skills this prompt names\n\n(.*)/.exec(composed);
+  assert.ok(block, composed.slice(0, 400));
+  assert.match(block[1], /^Load each from the App global skills before you start: phd_get_skill \{ name: "demo" \}, phd_get_skill \{ name: "rust-errors" \}, phd_get_skill \{ name: "alpha" \}\./);
+  assert.ok(composed.indexOf("## Skills this prompt names") < composed.indexOf("## 2 — Requirements"), "said before the ask, with part 1");
+  // A prompt that names none gets no such block.
+  assert.doesNotMatch((await tool("phd_work_prompt", { projectId: atlas.id, requirement: "Nothing named." })).text, /Skills this prompt names/);
 });
 
 test("reading a brief as a resource records nothing: it is asked for without a session", async () => {

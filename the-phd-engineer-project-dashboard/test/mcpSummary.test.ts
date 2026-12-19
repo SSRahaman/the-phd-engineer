@@ -70,7 +70,7 @@ test("summary: what the Connect screen lists to attach and to start can be descr
   assert.deepEqual(templates.map((t) => t.uriTemplate).sort(), ["phd://projects/{id}/brief", "phd://skills/{name}", "phd://skills/{name}/{+path}"]);
   for (const t of templates) assert.ok((t.description ?? t.title ?? "").length > 10, t.uriTemplate);
   const prompts = buildPrompts(via);
-  assert.deepEqual(prompts.map((p) => p.name).sort(), ["start_work", "use_skill"]);
+  assert.deepEqual(prompts.map((p) => p.name).sort(), ["start_work", "use_skill", "write_skill"]);
   for (const p of prompts) {
     assert.ok((p.description ?? "").length > 10, p.name);
     assert.ok(p.arguments.some((a) => a.required), p.name);

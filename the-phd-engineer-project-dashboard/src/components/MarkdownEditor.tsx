@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 import {
   Bold, Code, Columns2, Eye, Heading, Italic, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2,
   PanelBottom, Pencil, Quote, Shapes, Table,
@@ -9,6 +9,10 @@ import { toast } from "./Toaster";
 import { IconPicker, iconMarkdown } from "./IconPicker";
 import { ToolButton } from "./ui/ToolButton";
 import { uploadImage, type UploadVia } from "./ui/uploadImage";
+import {
+  applyPick, findTrigger, matchSkills, pickerKey, pickerStatus, toPickerSkills,
+  type PickerLoad, type PickerSkill, type SkillTrigger,
+} from "./skills/skillPicker";
 
 /*
   The markdown field: write, preview or both side by side; a toolbar of the common blocks; a "/"
@@ -17,7 +21,28 @@ import { uploadImage, type UploadVia } from "./ui/uploadImage";
 
   >>> A pasted or dropped IMAGE is uploaded and lands as ordinary markdown — `![name](url)` — so
   the text stays portable. `projectId` says which project it belongs to (see ui/uploadImage).
+
+  >>> `skillPicker`: "//" at the start of a word opens a searchable list of the published skills
+  (the App global skills) and inserts a reference Claude acts on, `skill:<name>` as inline code.
+  Every decision is in skills/skillPicker.ts (tested); this file draws it. The block menu and the
+  skill list share ONE positioned element, so the caret position stays the file's one inline style.
 */
+
+/*
+  The published skills, fetched once for every editor on the page and kept a minute.
+  >>> WHY `published=1&state=published`: a reference only helps when Claude can load it, and Claude
+  is only ever given published versions. A failure is not kept, so the next "//" asks again.
+*/
+let skillsCache: { at: number; skills: PickerSkill[] } | null = null;
+async function loadSkills(): Promise<PickerSkill[] | null> {
+  if (skillsCache && Date.now() - skillsCache.at < 60_000) return skillsCache.skills;
+  try {
+    const res = await fetch("/api/skills?published=1&state=published");
+    if (!res.ok) return null;
+    skillsCache = { at: Date.now(), skills: toPickerSkills(await res.json()) };
+    return skillsCache.skills;
+  } catch { return null; }
+}
 
 type Mode = "edit" | "preview" | "split";
 type Size = "normal" | "half" | "full";
@@ -66,18 +91,23 @@ function caretCoords(ta: HTMLTextAreaElement): { top: number; left: number } {
   return at;
 }
 
-export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projectId }: {
+export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projectId, skillPicker = false }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   /** The least height, in lines of text. It grows with its content from there. */
   rows?: number;
   projectId?: string | null;
+  /** "//" opens the skill picker (the project prompt). Off elsewhere. */
+  skillPicker?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("edit");
   const [size, setSize] = useState<Size>("normal");
   const [slash, setSlash] = useState<{ from: number; top: number; left: number; query: string } | null>(null);
   const [pick, setPick] = useState(0);
+  const [skill, setSkill] = useState<(SkillTrigger & { top: number; left: number }) | null>(null);
+  const [library, setLibrary] = useState<{ load: PickerLoad; skills: PickerSkill[] }>({ load: "loading", skills: [] });
+  const listId = useId();
   const [iconOpen, setIconOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -145,19 +175,43 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
     }
   }
 
-  // "/" at the start of a word opens the block menu, filtered by what follows.
+  // Where a menu opens: under the caret, in viewport coordinates — the menu is `position: fixed`,
+  // so nothing around the field can clip it.
+  function spot(ta: HTMLTextAreaElement, width: number): { top: number; left: number } {
+    const box = ta.getBoundingClientRect(), caret = caretCoords(ta);
+    return { top: box.top + caret.top + 24, left: Math.max(8, Math.min(box.left + caret.left, window.innerWidth - width)) };
+  }
+
+  // "//" at the start of a word opens the skill picker; "/" the block menu. Both filter by what follows.
   function onInput(v: string) {
     onChange(v);
     const ta = taRef.current;
+    const t = ta && skillPicker ? findTrigger(v, ta.selectionStart) : null;
+    if (ta && t) {
+      if (!skill) {
+        setPick(0);
+        setLibrary((l) => (l.load === "ready" ? l : { load: "loading", skills: l.skills }));
+        void loadSkills().then((skills) => setLibrary(skills ? { load: "ready", skills } : { load: "failed", skills: [] }));
+      } else if (t.query !== skill.query) setPick(0);
+      // The list stays where it opened while the name is typed; only a new "//" places it again.
+      setSkill({ ...t, ...(skill ? { top: skill.top, left: skill.left } : spot(ta, 340)) });
+      setSlash(null);
+      return;
+    }
+    setSkill(null);
     const m = ta ? /(^|\s)\/([a-z0-9]*)$/i.exec(v.slice(0, ta.selectionStart)) : null;
     if (!ta || !m) { setSlash(null); return; }
-    // In viewport coordinates: the menu is `position: fixed`, so nothing around the field can clip it.
-    const box = ta.getBoundingClientRect(), caret = caretCoords(ta);
-    setSlash({
-      from: ta.selectionStart - m[2].length - 1, query: m[2].toLowerCase(),
-      top: box.top + caret.top + 24, left: Math.max(8, Math.min(box.left + caret.left, window.innerWidth - 230)),
-    });
+    setSlash({ from: ta.selectionStart - m[2].length - 1, query: m[2].toLowerCase(), ...spot(ta, 230) });
     setPick(0);
+  }
+  const found = skill ? matchSkills(library.skills, skill.query) : { shown: [], total: 0 };
+  function insertSkill(s: PickerSkill) {
+    const ta = taRef.current;
+    if (!ta || !skill) return;
+    const next = applyPick(value, ta.selectionStart, skill, s.name);
+    selRef.current = [next.caret, next.caret];
+    onChange(next.text);
+    setSkill(null);
   }
   const matches = slash ? ACTIONS.filter((a) => a.id.includes(slash.query) || a.label.toLowerCase().includes(slash.query)) : [];
   function runSlash(a: Action) {
@@ -171,6 +225,15 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
     requestAnimationFrame(() => { if (taRef.current) { taRef.current.setSelectionRange(from, from); apply(a); } });
   }
   function onKeyDown(e: KeyboardEvent) {
+    if (skill) {
+      const k = pickerKey(e.key, pick, found.shown.length);
+      if (!k) { if (e.key === "Enter") setSkill(null); return; }
+      e.preventDefault();
+      if (k.type === "close") { e.stopPropagation(); setSkill(null); }
+      else if (k.type === "move") setPick(k.index);
+      else insertSkill(found.shown[k.index]);
+      return;
+    }
     if (e.key === "Escape" && size === "full" && !slash) { e.stopPropagation(); setSize("normal"); return; }
     if (!slash || !matches.length) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setPick((i) => (i + 1) % matches.length); }
@@ -178,6 +241,8 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
     else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); runSlash(matches[pick]); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setSlash(null); }
   }
+  // One positioned list: the skills while "//" is open, else the blocks while "/" has matches.
+  const menu = skill ?? (slash && matches.length > 0 ? slash : null);
   const hasImage = (files: FileList | undefined | null) => Array.from(files || []).some((x) => x.type.startsWith("image/"));
 
   return (
@@ -191,7 +256,11 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
           <ToolButton key={a.id} label={a.label} onClick={() => apply(a)}>{a.Icon ? <a.Icon size={16} /> : a.hint.trim()}</ToolButton>
         ))}
         <ToolButton label="Insert icon" pressed={iconOpen} onClick={() => setIconOpen((v) => !v)}><Shapes size={16} /></ToolButton>
-        <span className="editor-hint" role="status">{uploading ? "Uploading image" : "Type / for blocks"}</span>
+        <span className="editor-hint" role="status">
+          {uploading ? "Uploading image"
+            : skill ? pickerStatus(library.load, skill.query, found, library.skills.length)
+              : skillPicker ? "Type / for blocks, // for skills" : "Type / for blocks"}
+        </span>
         <span className="push-end row">
           <ToolButton label="Half the window" pressed={size === "half"} onClick={() => setSize((z) => (z === "half" ? "normal" : "half"))}><PanelBottom size={16} /></ToolButton>
           <ToolButton label={size === "full" ? "Leave full window" : "Full window"} pressed={size === "full"} onClick={() => setSize((z) => (z === "full" ? "normal" : "full"))}>
@@ -208,16 +277,33 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
           <div className="editor-pane">
             <textarea
               ref={taRef} className="editor-text" rows={rows} value={value} aria-label={placeholder || "Markdown"} placeholder={placeholder || "Write markdown"}
-              onChange={(e) => onInput(e.target.value)} onKeyDown={onKeyDown} onBlur={() => setTimeout(() => setSlash(null), 120)}
+              aria-autocomplete="list" aria-controls={menu ? listId : undefined}
+              aria-activedescendant={menu && (skill ? found.shown.length : matches.length) > 0 ? `${listId}-${pick}` : undefined}
+              onChange={(e) => onInput(e.target.value)} onKeyDown={onKeyDown} onBlur={() => setTimeout(() => { setSlash(null); setSkill(null); }, 120)}
               onPaste={(e) => { if (hasImage(e.clipboardData?.files)) { e.preventDefault(); void insertImages(Array.from(e.clipboardData.files), "paste"); } }}
               onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
               onDrop={(e) => { if (hasImage(e.dataTransfer.files)) { e.preventDefault(); void insertImages(Array.from(e.dataTransfer.files), "drop"); } }}
             />
-            {slash && matches.length > 0 && (
+            {menu && (
               // Placed at the caret: the one position that cannot be a class.
-              <ul role="listbox" aria-label="Blocks" className="menu" style={{ top: slash.top, left: slash.left }}>
-                {matches.map((a, i) => (
-                  <li key={a.id} role="option" aria-selected={i === pick} className={`menu-item${i === pick ? " is-active" : ""}`}
+              <ul id={listId} role="listbox" aria-label={skill ? "Skills" : "Blocks"} className={`menu${skill ? " skill-menu" : ""}`} style={{ top: menu.top, left: menu.left }}>
+                {skill ? (
+                  found.shown.length === 0 ? (
+                    <li role="option" aria-selected={false} aria-disabled="true" className="menu-item">
+                      {pickerStatus(library.load, skill.query, found, library.skills.length)}
+                    </li>
+                  ) : found.shown.map((s, i) => (
+                    <li key={s.name} id={`${listId}-${i}`} role="option" aria-selected={i === pick} className={`menu-item${i === pick ? " is-active" : ""}`}
+                      onMouseEnter={() => setPick(i)} onMouseDown={(ev) => { ev.preventDefault(); insertSkill(s); }}>
+                      <span className="grow skill-option">
+                        <span className="truncate">{s.title}</span>
+                        {s.description && <span className="meta truncate">{s.description}</span>}
+                      </span>
+                      <code className="meta">{s.name}</code>
+                    </li>
+                  ))
+                ) : matches.map((a, i) => (
+                  <li key={a.id} id={`${listId}-${i}`} role="option" aria-selected={i === pick} className={`menu-item${i === pick ? " is-active" : ""}`}
                     onMouseEnter={() => setPick(i)} onMouseDown={(ev) => { ev.preventDefault(); runSlash(a); }}>
                     <span className="grow">{a.label}</span>
                     <code className="meta">{a.hint.trim()}</code>

@@ -213,12 +213,15 @@ Claude has the same search as the tool \`phd_search\`, and uses it before asking
   },
   {
     id: "skills",
-    title: "Skills: kept in the cloud, updated in one click",
-    body: `A **skill** is a folder with a \`SKILL.md\` and any other files Claude needs for one kind of work: references, scripts, data. **Skills** keeps the workspace's skills in the bucket, so every computer and every Claude has the same ones, and a skill may be large (2 GB by default).
+    title: "App global skills: kept in one place, updated in one click",
+    body: `A **skill** is a folder with a \`SKILL.md\` and any other files Claude needs for one kind of work: references, scripts, data. The **App global skills** (the **Skills** page) keep the workspace's skills in the dashboard's object store — Cloud Storage, S3 or a folder on your Mac — so every project, every computer and every Claude has the same ones, and a skill may be large (2 GB by default).
 
 - **Add one:** press **Add skill** and drop the skill's folder or a \`.zip\`. From a computer: \`phd skills push <folder>\`. Only the files the bucket does not have yet are sent, and a large file goes straight to the bucket.
-- **Claude reads it when a task needs it:** Claude lists the skills, opens one skill's \`SKILL.md\`, reads a part of one file or searches inside a skill. Nothing else is loaded. The session brief names the published skills.
-- **Updates wait for you:** a version sent by Claude or by a computer is saved and waits. **Update all** publishes everything waiting. A version that pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is not included: open it, look, and press **Publish this version**. A token can never publish; only a signed-in person can.
+- **Lay a big skill out so Claude reads little:** \`SKILL.md\`; \`index.md\` with every topic in one table (topic, file, one line) and the sources it came from; \`topics/<topic>.md\`, one topic a file; and \`learn/\`, a guide for someone new to the subject, part by part from the first step to expert, each part saying what it needs first. **Download template** on the Skills page gives you these files to fill in. A large skill without an \`index.md\` is marked **No index.md**; it still works and can still be published.
+- **Claude reads it when a task needs it:** Claude lists the skills, opens one skill's \`SKILL.md\`, reads its \`index.md\` when it has one, then only the topic files the task needs. Nothing else is loaded. The session brief names the published skills.
+- **Name a skill in a prompt:** in a project's **Prompt** tab, type \`//\` and choose from the list; it inserts \`skill:<name>\`. The work prompt Claude gets then tells it to load that skill before it starts.
+- **When a skill is missing:** Claude says so and offers to write it. When you agree, it researches the subject at its official sources and proposes the skill in this layout (or start it yourself with the \`write_skill\` prompt). When Claude learns something a skill should hold, it proposes an update with a note of what changed and where it came from.
+- **Updates wait for you:** a version sent by Claude or by a computer is saved and waits; a skill's page says when Claude proposed it and shows its note. **Update all** publishes everything waiting. A version that pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is not included: open it, look, and press **Publish this version**. A token can never publish; only a signed-in person can.
 - **On your computers:** \`phd skills install <name>\` puts a skill into Claude Code. Each computer brings its installed skills to the published version when a session starts (\`phd skills update\` does it now). Tick **Install on every linked device** on a skill to have every computer get it by itself.
 - **Versions:** every version is kept. Open an older one and publish it to go back.
 - **Deleting:** a deleted skill is gone from every list and tool at once, and can be restored for 30 days from **Deleted** on the Skills page.
@@ -249,7 +252,7 @@ Choose the framework when you create the project, or with \`phd link --create "N
 - **SOP, prompt, memory, log:** \`phd_list_sop\`, \`phd_add_sop\`, \`phd_update_sop\`, \`phd_work_prompt\`, \`phd_set_work_prompt\`, \`phd_list_memory\`, \`phd_add_memory\`, \`phd_delete_memory\`, \`phd_revive_memory\`, \`phd_list_log\`, \`phd_log\`, \`phd_add_roadmap\`.
 - **Docs and stack:** \`phd_list_docs\`, \`phd_add_doc\`, \`phd_set_feature_docs\`, \`phd_list_cheatsheets\`, \`phd_set_cheatsheet\`, \`phd_resources\`, \`phd_resource_doc\`, \`phd_add_resource\`, \`phd_set_resource_doc\`.
 - **Files, assets, Drive:** \`phd_list_files\`, \`phd_delete_files\`, \`phd_list_assets\`, \`phd_list_folders\`, \`phd_add_folder\`, \`phd_set_icon\`, \`phd_tag_asset\`, \`phd_set_palette\`, \`phd_list_drive\`, \`phd_search_drive\`, \`phd_drive_folder\`, \`phd_add_drive_doc\`.
-- **Skills library:** \`phd_list_skills\` (what each skill is for), \`phd_get_skill\` (its SKILL.md and file list), \`phd_read_skill_file\` (one file, a part at a time), \`phd_search_skill\`, \`phd_publish_skill\` (saved, then waits for a person to publish it). Only published versions are served.
+- **App global skills (the skills library):** \`phd_list_skills\` (what each skill is for), \`phd_get_skill\` (its SKILL.md and file list), \`phd_read_skill_file\` (one file, a part at a time), \`phd_search_skill\`, \`phd_publish_skill\` (saved, then waits for a person to publish it). Only published versions are served.
 - **Sessions:** \`phd_list_sessions\`, \`phd_get_session\`.
 - **Git:** \`phd_git_status\`, \`phd_git_prs\`, \`phd_git_create_pr\`, \`phd_git_merge_pr\` (merging is your call).
 - **Local, from the agent on this computer:** \`phd_index_project\`, \`phd_git_sync\`, \`phd_sync_session\`.
@@ -257,7 +260,7 @@ Choose the framework when you create the project, or with \`phd link --create "N
 Tools are for Claude to call. Two more things are for **you**:
 
 - **Attach** something to the conversation as a resource: the guide (\`phd://guide\`), a project's standing brief (\`phd://projects/<id>/brief\`), a published skill (\`phd://skills/<name>\`) or one of its files (\`phd://skills/<name>/<path>\`). Your Claude client lists them where it lists things to attach.
-- **Start** a prompt from your client's command list: \`use_skill\` (a skill's name, and optionally the task) loads that skill and tells Claude to work by it; \`start_work\` (a project) loads the project's standing brief first.
+- **Start** a prompt from your client's command list: \`use_skill\` (a skill's name, and optionally the task) loads that skill and tells Claude to work by it; \`start_work\` (a project) loads the project's standing brief first; \`write_skill\` (a name, and optionally the subject) has Claude research a missing skill and propose it.
 
 Both only read, and both show only published skills.
 

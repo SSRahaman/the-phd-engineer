@@ -108,6 +108,15 @@ export const SKILL_LIMITS = {
   liteFileBytes: 256 * KB,
   /** an install is lite by default when the version is larger than this */
   liteAboveBytes: 50 * MB,
+  /**
+   * A skill is LARGE — and is flagged `noindex` when it has no top-level `index.md` — when its text
+   * files other than SKILL.md number more than `indexAboveFiles` or hold more than `indexAboveBytes`.
+   * >>> WHY these two numbers: up to about eight files, SKILL.md can name each one and serves as its
+   * own index; past that, or past a quarter of a megabyte of text (roughly a long book chapter),
+   * Claude can no longer see from SKILL.md alone which file holds what, and starts searching.
+   */
+  indexAboveFiles: 8,
+  indexAboveBytes: 256 * KB,
 } as const;
 
 /** The manifest format name. A different shape gets a different name, never a silent change. */
@@ -148,7 +157,7 @@ export interface SkillManifest {
 export type SkillVersionState = "pending" | "published" | "superseded" | "rejected";
 
 /** Something in a version a person should look at before it reaches Claude (design §4.3). */
-export type SkillFlag = "tools" | "hooks" | "commands" | "secret" | "scripts";
+export type SkillFlag = "tools" | "hooks" | "commands" | "secret" | "scripts" | "noindex";
 
 /**
  * What each flag means, in the words the screen shows.
@@ -179,6 +188,11 @@ export const SKILL_FLAGS: Readonly<Record<SkillFlag, { blocks: boolean; label: s
     blocks: false,
     label: "Contains scripts",
     text: "The skill ships script files Claude may run.",
+  },
+  noindex: {
+    blocks: false,
+    label: "No index.md",
+    text: "A large skill with no index.md at its top. Claude has to search to find the right file; an index.md that lists every topic with its file lets it read only what a task needs (see the skill template on the App global skills page).",
   },
 };
 

@@ -259,6 +259,7 @@ they make a person look.
 | `commands` | `SKILL.md` holds an inline shell injection (`` !`cmd` `` at a word start, or a `` ```! `` block) | yes |
 | `secret` | a text file ≤ 2 MB matches a credential pattern (the paths are listed, never the match) | yes |
 | `scripts` | the version holds script files (`.sh`, `.py`, `.js`, `.mjs`, `.ps1`, `.rb`, …) | no |
+| `noindex` | a LARGE version (more than 8 text files besides `SKILL.md`, or more than 256 KB of text) has no top-level `index.md` (§12.2) | no |
 
 ## 5. Reading a skill
 
@@ -583,3 +584,98 @@ the named anchor only.
 - Signing skills, or per-skill access lists. Every signed-in member reads every skill.
 - Pushing to a person's claude.ai account. Anthropic offers no way for a third party to do that;
   the download button and the connector are the two supported paths.
+
+## 12. App global skills: the name, the layout, a missing skill, and `//` in the prompt
+
+The owner's words (19 Dec 2026): "In object storage add folder "app global skills" where all skills
+will be stored when ever claude need claude can fetch if any skills missing claude ask for research
+and add skills and when learn new things add in on that skills. Suppose a skills called next js. In
+the next js have folders: Index.md (all topic wise index so not need to full ready); Topic (folder);
+Layman Learning topic wise (guide book a non developer learn from beginning to pro with
+prerequisites). Also in the project prompt section when user use "//" the skill searchable dropdown
+will appear in rich text as per available skills in object storage." Asked for whether the
+dashboard runs in the cloud, on a Mac mini, or both.
+
+### 12.1 The name — DECISION
+
+"App global skills" IS this library. It already is what the words ask for: one place every
+project's Claude reads skills from, in the dashboard's object store (Cloud Storage, S3 or a folder
+on the Mac, whichever `PHD_OBJECTS_BACKEND` chooses), fetched a part at a time when a task needs it.
+So the name is shown where a person or Claude reads it, and nothing stored is renamed:
+
+| Shown as "App global skills" | Kept as it is, and why |
+|---|---|
+| the title of `/skills` and the back link of a skill's page; the page's one-line explanation | the navigation label "Skills" (short, a plain noun, like its neighbours) |
+| the start brief's block (`## App global skills`), `MCP_INSTRUCTIONS`, the descriptions of `phd_list_skills` and `phd_publish_skill`, the `write_skill` prompt, the guide | the bucket prefixes `skills/blobs/`, `skills/manifests/`, `skills/staging/` — every stored byte and file list lives under them |
+| | the collections `skills`, `skillVersions`, `skillUploads`, `skillInstalls`, the routes `/api/skills/**` and the tool names `phd_*_skill*` — Claude's tools and every installed device call them by these names |
+
+>>> WHY not a folder literally named "app global skills": the bucket holds a skill's files by their
+SHA-256 (§1.1), shared between versions and skills, so there is no per-skill folder to browse, and a
+prefix with spaces in it would be one more thing every client has to quote. A rename would orphan
+every stored skill for a word only people see. The name belongs on the screens and in Claude's
+words, and is there.
+
+### 12.2 The recommended layout (`src/lib/skills/layout.ts`)
+
+```
+nextjs/
+  SKILL.md                  front matter (name, description) + how to read the skill
+  index.md                  every topic in one table: topic | file | one line on what it answers;
+                            the learning path; the official sources with the date each was checked
+  topics/<topic>.md         one topic per file: when it applies, how, mistakes to avoid, sources
+  learn/01-start-here.md    a guide for a person who is not a developer, in order, from the first
+  learn/02-….md             step to expert; each part names its level and what it needs first
+```
+
+- **Index first.** `phd_get_skill` names the skill's `index.md` (any letter case, top level) with the
+  exact call, before the file list: read SKILL.md, then the index, then only the topic files the task
+  needs. A large skill with no index is read through `phd_search_skill` first. The brief block, the
+  instructions and the tool descriptions say the same.
+- **A recommendation, not a rule.** A skill of another shape is accepted. A LARGE skill — more than
+  8 text files besides SKILL.md, or more than 256 KB of text (`SKILL_LIMITS.indexAbove*`) — with no
+  `index.md` gets the review flag `noindex` ("No index.md"), which never blocks a publish (§4.3).
+- **The template.** `skillTemplate({ name, subject })` writes the six files above with placeholders
+  `<like this>`. Its description holds one, so a template uploaded unchanged is refused by
+  `checkSkillMd` (no tags in a description) instead of becoming a skill that says nothing. A person
+  gets it from **Download template** on `/skills` (built in the browser; no route, so no name taken
+  under `/api/skills/`); Claude gets it from the MCP prompt `write_skill`.
+- The bundled stack guides of the agent (`../the-phd-engineer/stacks/*`, design `stacks.md`) keep
+  their own `references/` shape; this layout is for skills a person or Claude adds to the library.
+
+### 12.3 A missing skill, and what Claude learns
+
+- When `phd_list_skills` finds nothing, its answer (`MISSING_SKILL` in `forModel.ts`) tells Claude to
+  say which skill is missing and **offer** to write it; when the person agrees, or writing it is the
+  task, Claude researches the subject at its official sources (noting each address and the date it
+  was checked), writes it in the layout and proposes it with `phd_publish_skill`.
+  >>> WHY offer first: the owner's words are "claude ask for research". Research takes a while and is
+  not what the person asked for in the middle of other work.
+- When Claude learns something a skill should hold, it proposes an update to that skill (mode
+  `merge`) with a `note` saying what changed and its source.
+- **Unchanged: only a person publishes** (ADR-016). Every proposal arrives as Claude's and waits.
+  A waiting version's notice on its page says "Proposed by Claude" and shows the note; the list's
+  badges and the banner with **Update all** were already there.
+- The MCP prompt `write_skill { name, subject? }` is the same method started by a person: check the
+  skill does not exist, research, write in the layout (template included), propose, say it waits.
+
+### 12.4 `//` in the project prompt (`src/components/skills/skillPicker.ts`)
+
+- The Prompt tab's three parts are written in `MarkdownEditor` (markdown, not the card editor's rich
+  text); `skillPicker` turns the picker on there. `//` at the start of a word (after a space, a line
+  start, `(`, `[` or a backtick) opens a list of the **published** skills (`GET /api/skills?published=1
+  &state=published`, one fetch per page, kept a minute), filtered as the name is typed: name start,
+  then name, then title, then description; eight rows.
+- Never inside a word (`https://`) or a fenced code block (where `//` starts a comment).
+- Up and Down move and wrap; Enter or Tab inserts; Esc closes; Enter with no rows is a new line. The
+  text field names the list (`aria-controls`) and its active option (`aria-activedescendant`); the
+  editor's polite live region says how many match and which keys do what, in words.
+- **What is inserted — DECISION:** `` `skill:<name>` `` (inline code), or bare `skill:<name>` inside an
+  inline code span. It is plain markdown, so it survives the prompt's storage, every copy, and a card
+  body whose HTML is stripped when it becomes part 2; it renders as a code pill; a person and Claude
+  both read it without a legend. `skillsToLoad` (`src/lib/skills/refs.ts`) finds every reference in a
+  prompt and adds "## Skills this prompt names — load each … `phd_get_skill { name }`" after part 1 in
+  `phd_work_prompt`, the card briefing and the Prompt tab's copy; `start_work` and `MCP_INSTRUCTIONS`
+  say that `skill:<name>` means "load it before you start".
+- Not done: the picker in the card editor (`RichEditor`, HTML), and a rendered chip with its own
+  style (the shared markdown renderer and sanitizer were left unchanged; inline code already reads as
+  a pill).

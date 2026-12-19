@@ -1,5 +1,5 @@
 import {
-  hasLoadCommand, isScriptPath, SKILL_LIMITS, KB,
+  hasLoadCommand, isScriptPath, isTextPath, SKILL_LIMITS, KB,
   type SkillFile, type SkillFlag,
 } from "./contract";
 
@@ -233,10 +233,38 @@ export function looksSecret(text: string): boolean {
   return false;
 }
 
-/** The review flags of a version: what SKILL.md raised, plus `secret` and `scripts` from its files. */
+/** The path of the skill's top-level index (`index.md`, any letter case), or null. */
+export function indexPath(files: readonly Pick<SkillFile, "path">[]): string | null {
+  return files.find((f) => f.path.toLowerCase() === "index.md")?.path ?? null;
+}
+
+/**
+ * Is this a LARGE skill with no top-level `index.md`? (the `noindex` flag)
+ *
+ * >>> WHY a flag and never a refusal: an index is how a large skill stays cheap — Claude reads
+ * one table and then only the topic it needs (docs/designs/skills-library.md §12). A skill without
+ * one still works, only less well, and many good skills are small enough to need none. So the
+ * reviewer is told, and nothing is held back.
+ * >>> RULE: only TEXT files other than SKILL.md count (a dataset or an image is never read whole
+ * by Claude, so it does not make a skill hard to find one's way in). Limits: `SKILL_LIMITS.indexAbove*`.
+ */
+export function lacksIndex(files: readonly Pick<SkillFile, "path" | "size">[]): boolean {
+  if (indexPath(files)) return false;
+  let count = 0;
+  let bytes = 0;
+  for (const f of files) {
+    if (f.path === "SKILL.md" || !isTextPath(f.path)) continue;
+    count++;
+    bytes += f.size;
+  }
+  return count > SKILL_LIMITS.indexAboveFiles || bytes > SKILL_LIMITS.indexAboveBytes;
+}
+
+/** The review flags of a version: what SKILL.md raised, plus `secret`, `scripts` and `noindex` from its files. */
 export function versionFlags(mdFlags: readonly SkillFlag[], files: readonly SkillFile[], secretPaths: readonly string[]): SkillFlag[] {
   const set = new Set<SkillFlag>(mdFlags);
   if (secretPaths.length) set.add("secret");
   if (files.some((f) => isScriptPath(f.path))) set.add("scripts");
-  return (["tools", "hooks", "commands", "secret", "scripts"] as const).filter((f) => set.has(f));
+  if (lacksIndex(files)) set.add("noindex");
+  return (["tools", "hooks", "commands", "secret", "scripts", "noindex"] as const).filter((f) => set.has(f));
 }
