@@ -10,9 +10,11 @@ end to end; anything only written is listed under **Not verified**.
 - One idempotent deploy command: APIs, database, indexes and expiry rules, bucket and folders,
   service account, secrets, service, nightly job, self-check (`deploy/deploy.sh`).
 - A self-check and repair inside the app (Settings → Cloud, `/api/cloud/*`).
-- One-time import of an old local SQLite workspace (`npm run import-sqlite`).
-- Your own Mac mini, with one command and no Docker (`deploy/macmini/setup.sh`): SQLite and a
-  files folder on the Mac, the app on 127.0.0.1 as an unprivileged user, secrets generated on the
+- One-time import of an old local SQLite workspace (`npm run import-sqlite`), into whichever
+  database the dashboard is set to (Firestore, SQLite or PostgreSQL).
+- Your own Mac mini, with one command and no Docker (`deploy/macmini/setup.sh`): SQLite, or
+  PostgreSQL 17 from Homebrew with `--db postgres` (a cluster of its own, reached only through a
+  socket, dumped nightly), and a files folder on the Mac, the app on 127.0.0.1 as an unprivileged user, secrets generated on the
   Mac and kept in the System keychain, launchd jobs, nightly local backups, update with automatic
   roll-back. Reached over your Tailscale network by default; Cloudflare Tunnel or Caddy for a
   public name. The database, the files and the nightly copies may each live on an external
@@ -113,7 +115,7 @@ end to end; anything only written is listed under **Not verified**.
 |------|-----|
 | Mind-map canvas, project Structure tab | a drawing tool, not tracking (ADR-006) |
 | Tasks & Issues section and its tools | cards carry a task/bug tag instead (ADR-011) |
-| SQLite and every SQL backend, the storage wizard, relocate-to-SSD, backup/restore of a data folder | hosted on Firestore; backups are Google Cloud's (ADR-007) |
+| SQLite and every SQL backend, the storage wizard, relocate-to-SSD, backup/restore of a data folder | hosted on Firestore; backups are Google Cloud's (ADR-007). SQLite and then PostgreSQL (19 Dec 2026) came back later as self-hosted drivers behind the same store seams (ADR-018, ADR-019) |
 | Server-side git commands, file reading, dev-server and port tools, bench commands | the server never reads or runs anything on a machine (ADR-008) |
 | The `.claude` folder browser | replaced by synced Sessions and the per-device files report |
 | Double-click `.command` launchers, `phd.config.json` | configuration is environment variables only |
@@ -142,9 +144,10 @@ end to end; anything only written is listed under **Not verified**.
 - Search against real Firestore: how long the first search after a start takes, and its ordered
   reads. The tests use the in-memory store, which is held to the same behaviour.
 - The Mac mini kit on a Mac. `deploy/macmini/test/run.sh` runs it end to end on Linux against
-  stand-ins for the macOS commands (192 checks, the setup wizard driven with curl included; the
+  stand-ins for the macOS commands (237 checks, the setup wizard driven with curl and an install with `--db postgres` included; the
   wizard's page has never been rendered in a browser); launchd, the keychain, `tailscale serve`, Caddy,
-  cloudflared and the power and firewall settings have not been run on macOS
+  cloudflared, the power and firewall settings, and Homebrew with PostgreSQL (its installer, the
+  cluster, `fsync_writethrough` on APFS, peer sign-in, the nightly `pg_dump`) have not been run on macOS
   (`deploy/macmini/README.md`, "Checked on a Mac").
 - The command palette in a browser: how it looks, where focus goes, that Tab stays inside it,
   that the browser's own Ctrl K is held back, and how a screen reader speaks it. Its rules are
