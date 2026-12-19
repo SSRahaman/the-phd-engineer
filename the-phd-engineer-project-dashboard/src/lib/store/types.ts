@@ -872,7 +872,19 @@ export interface ObjectStore {
    * cannot sign. >>> RESTRICTION: only for a key under `SIGNED_GET_PREFIX`; anything else throws.
    */
   signedGetUrl(key: string, o: { expiresSec: number; filename?: string }): Promise<string | null>;
+  /**
+   * What someone with NO credential can do to the bucket, found out by asking the way a stranger
+   * would: three requests with no signature. `key` is an object the caller has just written (the
+   * read is tried on it); the write is tried on `<key>.anonymous` and undone when it got through.
+   * Null where it is not asked: files on this machine's disk, and Cloud Storage, whose bucket the
+   * deploy refuses unless it PREVENTS public access (deploy/deploy.sh, step 3) — a setting, which
+   * is stronger than a probe.
+   */
+  publicAccess(key: string): Promise<PublicAccess | null>;
 }
+
+/** What a bucket lets a stranger do. All false is the only answer a workspace's files are safe with. */
+export interface PublicAccess { read: boolean; list: boolean; write: boolean }
 
 export interface ObjectStat {
   size: number;

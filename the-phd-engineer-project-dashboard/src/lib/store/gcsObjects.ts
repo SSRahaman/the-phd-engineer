@@ -451,6 +451,14 @@ export class GcsObjectStore implements ObjectStore {
       return null;
     }
   }
+
+  /**
+   * Not asked here: the deploy uses a Cloud Storage bucket only when it PREVENTS public access
+   * (deploy/deploy.sh `bucket_problems`), which no later grant can undo — stronger than a probe.
+   */
+  async publicAccess(): Promise<null> {
+    return null;
+  }
 }
 
 /** The Cloud Storage ObjectStore the config describes (`PHD_GCS_BUCKET`, optional `PHD_GCS_PREFIX`). */

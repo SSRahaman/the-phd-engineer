@@ -114,6 +114,41 @@ export async function signingCheck(
 }
 
 /**
+ * "Can someone without the key reach the files?" — asked of an S3 bucket (Amazon, Utho, MinIO) by
+ * writing one small file and then asking for it, for a listing, and to write, with no signature.
+ *
+ * >>> WHY a FAILURE and not a warning: a bucket its owner's panel made public serves every file of
+ * the workspace to anyone who has, or guesses, an address — and the app itself keeps working, so
+ * nothing else would ever say so. `ok` turns false, which stops a deploy in the terminal
+ * (deploy/deploy.sh's last step) and shows red in Settings → Cloud.
+ * >>> Not asked of Cloud Storage (the deploy uses a bucket only when it PREVENTS public access) or
+ * of a folder on this machine: `publicAccess` answers null there and no line is shown.
+ * >>> "Could not tell" is a warning that says so. It is never shown as "private".
+ */
+export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" | "publicAccess">, bucket: string): Promise<CloudCheck | null> {
+  const label = "File privacy";
+  // At the root, like the other probe, and named apart from it: the two must not meet.
+  const key = `.selfcheck-open-${Date.now().toString(36)}`;
+  const asked = await timed(async () => {
+    await objects.put(key, "ok", "text/plain");
+    try { return await objects.publicAccess(key); } finally { await objects.delete(key).catch(() => {}); }
+  });
+  if (asked.error) {
+    return { id: "privacy", label, state: "warn", detail: `Could not check whether the bucket ${bucket} is private: ${asked.error}`, fix: "Check in the storage provider's panel that the bucket's access is Private, then open this page again." };
+  }
+  const open = asked.value;
+  if (!open) return null;
+  const can = [open.read && "read a file", open.list && "list the files", open.write && "store files"].filter((x): x is string => Boolean(x));
+  return can.length === 0
+    ? { id: "privacy", label, state: "ok", detail: `Without the access key nobody can read, list or store files in the bucket ${bucket} (asked with no key, as a stranger would).` }
+    : {
+        id: "privacy", label, state: "fail",
+        detail: `The bucket ${bucket} is open to everyone on the internet: without any key, anyone can ${can.join(", ")}. The app only shows files to people who signed in; the bucket must refuse everyone else.`,
+        fix: "Set the bucket's access to Private in the storage provider's panel (on Utho the bucket's access setting offers Private, Public and Upload), then open this page again. If files were stored while it was open, treat them as seen by others.",
+      };
+}
+
+/**
  * "Does a commit reach the disk?" — for PostgreSQL on a Mac. macOS's plain fsync leaves the data in
  * the drive's own cache, where a power cut loses it; `wal_sync_method = fsync_writethrough` asks for
  * the real flush (F_FULLFSYNC). deploy/macmini/setup.sh sets it; this notices when it is not.
@@ -326,6 +361,11 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   if (!obj.error) {
     const signing = await signingCheck(objects);
     if (signing) add(signing);
+    // Only where no setting guarantees it (see privacyCheck): one more small file, asked for with no key.
+    if (objects.backend === "s3" && obj.value) {
+      const privacy = await privacyCheck(objects, cfg.objects.bucket ?? "");
+      if (privacy) add(privacy);
+    }
   }
 
   /* ── configuration that only matters once other people can reach the app ──────────── */

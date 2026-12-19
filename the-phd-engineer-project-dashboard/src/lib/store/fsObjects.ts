@@ -351,4 +351,9 @@ export class FsObjectStore implements ObjectStore {
     cleanExpiry(o.expiresSec);
     return null;
   }
+
+  /** A folder on this machine has no address a stranger could ask: who reaches it is the machine's own matter. */
+  async publicAccess(): Promise<null> {
+    return null;
+  }
 }

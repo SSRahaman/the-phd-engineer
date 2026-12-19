@@ -63,6 +63,17 @@ export interface FakeS3 {
   clockOffsetMs: number;
   /** Make an object look `ms` older. */
   age(bucket: string, key: string, ms: number): void;
+  /**
+   * What the buckets let a STRANGER do — a request with no signature at all. All false (the
+   * start): private, every such request is refused. A test sets one to model a bucket whose
+   * owner's panel made it public (Utho's choices: Private, Public, Upload).
+   */
+  open: { read: boolean; list: boolean; write: boolean };
+  /**
+   * When set, every request with no signature is answered `200` with this page and nothing is
+   * done — a gateway that shows its own page (a login, a notice) to anyone. Not access to a file.
+   */
+  anonymousPage: string | null;
   close(): Promise<void>;
 }
 
@@ -96,7 +107,7 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
   const minPartBytes = o.minPartBytes ?? 5 * 1024 * 1024;
   const buckets = new Map<string, Map<string, FakeObject>>(o.buckets.map((b) => [b, new Map()]));
   const uploads = new Map<string, Upload>();
-  const state: Pick<FakeS3, "log" | "before" | "clockOffsetMs"> = { log: [], before: null, clockOffsetMs: 0 };
+  const state: Pick<FakeS3, "log" | "before" | "clockOffsetMs" | "open" | "anonymousPage"> = { log: [], before: null, clockOffsetMs: 0, open: { read: false, list: false, write: false }, anonymousPage: null };
   const now = () => Date.now() + state.clockOffsetMs;
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
@@ -144,22 +155,28 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
       if (expected !== query.get("X-Amz-Signature") || credRegion !== region) return error(403, "SignatureDoesNotMatch");
     } else {
       const m = /^AWS4-HMAC-SHA256 Credential=([^/]+)\/(\d{8})\/([^/]+)\/s3\/aws4_request, ?SignedHeaders=([^,]+), ?Signature=([0-9a-f]{64})$/.exec(String(req.headers.authorization ?? ""));
-      if (!m) return error(403, "AccessDenied", "Anonymous access is forbidden");
-      const [, id, , credRegion, signedNames, signature] = m;
-      const timestamp = String(req.headers["x-amz-date"] ?? "");
-      const payloadHash = String(req.headers["x-amz-content-sha256"] ?? "");
-      if (id !== o.accessKeyId) return error(403, "InvalidAccessKeyId");
-      if (o.sessionToken && req.headers["x-amz-security-token"] !== o.sessionToken) return error(403, "InvalidToken");
-      if (!(Math.abs(now() - parseAmzDate(timestamp)) < 15 * 60_000)) return error(403, "RequestTimeTooSkewed");
-      const names = signedNames.split(";");
-      for (const needed of ["host", "x-amz-date", "x-amz-content-sha256"]) if (!names.includes(needed)) return error(403, "AccessDenied", `${needed} must be signed`);
-      if (payloadHash !== sha256Hex(body)) return error(400, "XAmzContentSHA256Mismatch");
-      const expected = signatureOf({
-        method, path: rawPath, query: pairs, headers: headerPairs(names),
-        payloadHash, timestamp, region: credRegion, service: "s3", secretAccessKey: o.secretAccessKey,
-      });
-      if (expected !== signature) return error(403, "SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided.");
-      if (credRegion !== region) return error(400, "AuthorizationHeaderMalformed", `the region '${credRegion}' is wrong; expecting '${region}'`);
+      if (!m) {
+        // No signature: a stranger. Answered only for what the bucket was opened to (state.open).
+        if (state.anonymousPage !== null) return answer(200, { "content-type": "text/html" }, state.anonymousPage);
+        const wants = method === "GET" && key ? "read" : method === "GET" && query.has("list-type") ? "list" : method === "PUT" && key ? "write" : null;
+        if (!wants || !state.open[wants]) return error(403, "AccessDenied", "Anonymous access is forbidden");
+      } else {
+        const [, id, , credRegion, signedNames, signature] = m;
+        const timestamp = String(req.headers["x-amz-date"] ?? "");
+        const payloadHash = String(req.headers["x-amz-content-sha256"] ?? "");
+        if (id !== o.accessKeyId) return error(403, "InvalidAccessKeyId");
+        if (o.sessionToken && req.headers["x-amz-security-token"] !== o.sessionToken) return error(403, "InvalidToken");
+        if (!(Math.abs(now() - parseAmzDate(timestamp)) < 15 * 60_000)) return error(403, "RequestTimeTooSkewed");
+        const names = signedNames.split(";");
+        for (const needed of ["host", "x-amz-date", "x-amz-content-sha256"]) if (!names.includes(needed)) return error(403, "AccessDenied", `${needed} must be signed`);
+        if (payloadHash !== sha256Hex(body)) return error(400, "XAmzContentSHA256Mismatch");
+        const expected = signatureOf({
+          method, path: rawPath, query: pairs, headers: headerPairs(names),
+          payloadHash, timestamp, region: credRegion, service: "s3", secretAccessKey: o.secretAccessKey,
+        });
+        if (expected !== signature) return error(403, "SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided.");
+        if (credRegion !== region) return error(400, "AuthorizationHeaderMalformed", `the region '${credRegion}' is wrong; expecting '${region}'`);
+      }
     }
 
     const seen: FakeRequest = { method, bucket, key, query, headers: req.headers, presigned };
@@ -316,6 +333,9 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
     set before(fn) { state.before = fn; },
     get clockOffsetMs() { return state.clockOffsetMs; },
     set clockOffsetMs(ms) { state.clockOffsetMs = ms; },
+    open: state.open,
+    get anonymousPage() { return state.anonymousPage; },
+    set anonymousPage(page) { state.anonymousPage = page; },
     age(bucket, key, ms) {
       const obj = buckets.get(bucket)?.get(key);
       if (!obj) throw new Error(`the stand-in has no object ${bucket}/${key}`);

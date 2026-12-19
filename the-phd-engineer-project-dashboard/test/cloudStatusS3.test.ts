@@ -31,7 +31,7 @@ for (const name of ["PHD_GCS_BUCKET", "PHD_OBJECTS_BACKEND", "PHD_S3_PREFIX", "P
 const { BUCKET_LAYOUT } = await import("../src/lib/store/bucketLayout");
 const { resetStores } = await import("../src/lib/store");
 const { resetConfigCache } = await import("../src/lib/config");
-const { cloudStatus, signingCheck } = await import("../src/lib/cloudStatus");
+const { cloudStatus, privacyCheck, signingCheck } = await import("../src/lib/cloudStatus");
 
 test("the self-check on an S3 bucket: writes for real, creates the folders, says big files go straight there, and shows no key", async () => {
   const before = await cloudStatus();
@@ -72,9 +72,82 @@ test("an S3 bucket that cannot be written to says what to check, in S3's terms",
     assert.match(bucket.detail, new RegExp(`^Could not write to the bucket ${BUCKET}: .*access key was not accepted`));
     assert.match(bucket.fix ?? "", /PHD_S3_BUCKET, PHD_S3_REGION, and PHD_S3_ENDPOINT .* deploy\/CLOUDS\.md/);
     assert.equal(status.ok, false);
-    assert.equal(status.checks.some((c) => c.id === "signing" || c.id === "folders"), false, "nothing further is asked of a bucket that refused the first write");
+    assert.equal(status.checks.some((c) => c.id === "signing" || c.id === "folders" || c.id === "privacy"), false, "nothing further is asked of a bucket that refused the first write");
     assert.ok(!JSON.stringify(status).includes(process.env.AWS_SECRET_ACCESS_KEY!));
   } finally { process.env.AWS_SECRET_ACCESS_KEY = good; }
+});
+
+/*
+  >>> WHY (20 Dec 2026): on Cloud Storage the deploy refuses a bucket that does not prevent public
+  access. An S3 bucket has no setting the deploy can read, and Utho's panel offers Public and Upload
+  beside Private. A public bucket serves every file to anyone, while the app looks perfectly well.
+*/
+test("a private S3 bucket says so; one its panel opened to the public FAILS the self-check and names what a stranger can do", async () => {
+  const closed = { read: false, list: false, write: false };
+  const ask = async () => { const s = await cloudStatus(); return { s, privacy: s.checks.find((c) => c.id === "privacy")! }; };
+  const probes = () => [...fake.objects(BUCKET).keys()].filter((k) => k.startsWith(".selfcheck"));
+
+  const priv = await ask();
+  assert.equal(priv.privacy.state, "ok", priv.privacy.detail);
+  assert.match(priv.privacy.detail, new RegExp(`^Without the access key nobody can read, list or store files in the bucket ${BUCKET} `));
+  assert.equal(priv.s.ok, true);
+  assert.deepEqual(probes(), []);
+
+  const cases: Array<[Partial<typeof closed>, RegExp]> = [
+    [{ read: true }, /without any key, anyone can read a file\. /],
+    [{ list: true }, /without any key, anyone can list the files\. /],
+    [{ write: true }, /without any key, anyone can store files\. /],
+    [{ read: true, list: true, write: true }, /without any key, anyone can read a file, list the files, store files\. /],
+  ];
+  for (const [open, said] of cases) {
+    Object.assign(fake.open, closed, open);
+    try {
+      const { s, privacy } = await ask();
+      assert.equal(privacy.state, "fail", JSON.stringify(open));
+      assert.match(privacy.detail, new RegExp(`^The bucket ${BUCKET} is open to everyone on the internet: `));
+      assert.match(privacy.detail, said);
+      assert.match(privacy.fix ?? "", /Set the bucket's access to Private/);
+      assert.equal(s.ok, false, "a deploy onto a public bucket stops in the terminal");
+      assert.deepEqual(probes(), [], "no probe is left behind — the stranger's write that got through was deleted");
+    } finally { Object.assign(fake.open, closed); }
+  }
+  assert.equal((await ask()).privacy.state, "ok", "closed again, it says private again");
+});
+
+test("a 200 is not access: a gateway that shows every stranger its own page is still a private bucket", async () => {
+  fake.anonymousPage = "<html><body>Please sign in</body></html>";
+  try {
+    const status = await cloudStatus();
+    const privacy = status.checks.find((c) => c.id === "privacy")!;
+    assert.equal(privacy.state, "ok", privacy.detail);
+    assert.equal(status.ok, true);
+    assert.deepEqual([...fake.objects(BUCKET).keys()].filter((k) => k.startsWith(".selfcheck")), [], "nothing was stored by the stranger's request");
+  } finally { fake.anonymousPage = null; }
+});
+
+test("a stranger's write that cannot be cleaned up is still reported: a failed delete does not turn 'open' into 'could not tell'", async () => {
+  fake.open.write = true;
+  fake.before = (req) => (req.method === "DELETE" && req.key.endsWith(".anonymous") ? { status: 500, code: "InternalError" } : undefined);
+  try {
+    const privacy = (await cloudStatus()).checks.find((c) => c.id === "privacy")!;
+    assert.equal(privacy.state, "fail", privacy.detail);
+    assert.match(privacy.detail, /anyone can store files/);
+  } finally {
+    fake.before = null; fake.open.write = false;
+    for (const k of [...fake.objects(BUCKET).keys()]) if (k.startsWith(".selfcheck")) fake.objects(BUCKET).delete(k);
+  }
+});
+
+test("when the bucket cannot be asked the line says so, and it is never shown as private; where nobody asks, there is no line", async () => {
+  let deleted = 0;
+  const store = (answer: () => Promise<{ read: boolean; list: boolean; write: boolean } | null>) =>
+    ({ put: async () => {}, delete: async () => { deleted++; }, publicAccess: answer });
+  const unknown = await privacyCheck(store(async () => { throw new Error("fetch failed"); }), "b");
+  assert.equal(unknown?.state, "warn");
+  assert.match(unknown?.detail ?? "", /^Could not check whether the bucket b is private: fetch failed$/);
+  assert.equal(deleted, 1, "the probe is deleted even when asking failed");
+  // A folder on this machine and Cloud Storage answer null: the deploy checks those another way.
+  assert.equal(await privacyCheck(store(async () => null), "b"), null);
 });
 
 test("signing on S3: asked even where a Cloud Storage emulator is set, and its fix names the access key", async () => {

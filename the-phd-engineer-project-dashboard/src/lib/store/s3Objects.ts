@@ -6,7 +6,7 @@ import {
   assertSignable, assertSweepable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix, isSweptKey, SWEEP_MARKER_PREFIX,
 } from "./objectKey";
 import { canonicalQuery, EMPTY_SHA256, presignedQuery, sha256Hex, signedHeaders, uriEncode, type SigV4Credentials } from "./sigv4";
-import type { ByteRange, ObjectListing, ObjectStat, ObjectStore, SignedPut } from "./types";
+import type { ByteRange, ObjectListing, ObjectStat, ObjectStore, PublicAccess, SignedPut } from "./types";
 
 /**
  * S3 object store: Amazon S3, and every store that speaks the same protocol (Utho object
@@ -975,6 +975,43 @@ export class S3ObjectStore implements ObjectStore {
       query: [["response-content-disposition", `attachment; filename="${downloadName(o.filename)}"`], ["response-content-type", "application/octet-stream"]],
     });
     return `${this.target.origin}${path}?${query}`;
+  }
+
+  /*
+    Is the bucket open to people who do not hold its key?
+
+    >>> WHY this exists: on Cloud Storage the deploy refuses a bucket that does not prevent public
+    access. An S3 bucket has no such switch this app could read, and a panel may offer more than
+    "private" (Utho's: Private, Public, Upload). A bucket made public by one wrong click hands
+    every file of the workspace to anyone with its address, and nothing in the app looks
+    different. So the question is put the way a stranger would put it: no signature at all.
+    >>> RULE: "open" means the stranger GOT the thing, not that the answer was a 200. Some
+    gateways answer 200 with a page of their own to anything. So a read counts only when the
+    bytes that came back are the object's own; a listing only when it is one; a write only when
+    the object is then really there. A refusal, a redirect or an error page is not access.
+    A network failure throws: "could not tell" must never read as "private".
+    >>> RESTRICTION: the write is one byte under the caller's own probe name, and it is deleted
+    with the key the moment it got through — a stranger's write that worked must not stay. A
+    delete that fails does not hide the finding: one stray byte is the lesser harm.
+  */
+  async publicAccess(key: string): Promise<PublicAccess> {
+    const stranger = async (method: "GET" | "PUT", pathAndQuery: string, body?: string): Promise<{ status: number; text: string }> => {
+      const res = await fetch(`${this.target.origin}${pathAndQuery}`, {
+        method, body, headers: body === undefined ? {} : { "content-type": "text/plain" },
+        redirect: "manual", signal: AbortSignal.timeout(10_000),
+      });
+      return { status: res.status, text: (await res.text().catch(() => "")).slice(0, 2048) };
+    };
+    const mine = (await this.get(key))?.toString("utf8") ?? null;
+    const got = await stranger("GET", this.pathOf(this.name(key)));
+    const read = got.status === 200 && mine !== null && got.text === mine.slice(0, 2048);
+    const listing = await stranger("GET", `${this.pathOf()}?list-type=2&max-keys=1`);
+    const list = listing.status === 200 && listing.text.includes("<ListBucketResult");
+    const probe = `${key}.anonymous`;
+    const accepted = [200, 201, 204].includes((await stranger("PUT", this.pathOf(this.name(probe)), "x")).status);
+    const write = accepted && (await this.stat(probe)) !== null;
+    if (write) await this.delete(probe).catch(() => {});
+    return { read, list, write };
   }
 }
 
