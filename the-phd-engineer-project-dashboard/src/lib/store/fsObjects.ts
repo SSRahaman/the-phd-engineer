@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream, type Dirent } from "node:fs";
-import { copyFile, link, open, readFile, rename, writeFile, unlink, mkdir, readdir, stat, utimes } from "node:fs/promises";
+import { copyFile, link, open, readFile, realpath, rename, writeFile, unlink, mkdir, readdir, stat, utimes } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -14,6 +14,31 @@ const errCode = (err: unknown): string | null =>
   typeof err === "object" && err !== null && typeof (err as { code?: unknown }).code === "string" ? (err as { code: string }).code : null;
 
 /**
+ * A write refused because the disk would put it on ANOTHER key's object.
+ *
+ * >>> WHY it exists: a Mac's disk (APFS, and HFS+ before it) ignores letter case and the way an
+ * accent is typed, by default. "Logo.png" and "logo.png" are one file there, and so are "é" typed
+ * as one character and as "e" + a combining accent. A bucket and a Linux disk keep them apart.
+ * Without this refusal the second upload silently replaced the first: two asset rows named one
+ * file, and deleting one deleted the other's bytes. `status` is what a route answers (409).
+ */
+export class ObjectKeyClash extends Error {
+  readonly status = 409;
+  constructor(readonly key: string, readonly existing: string) {
+    super(`"${key}" cannot be stored: this disk treats it as the same name as "${existing}", which is already stored. Rename one of them.`);
+    this.name = "ObjectKeyClash";
+  }
+}
+
+/**
+ * Is `err` an `ObjectKeyClash`? By name, not `instanceof`: the proxy and the routes can be
+ * compiled into separate module graphs in one process (store/index.ts), each with its own class.
+ */
+export function isKeyClash(err: unknown): err is ObjectKeyClash {
+  return err instanceof Error && err.name === "ObjectKeyClash";
+}
+
+/**
  * Local-filesystem object store — the portable default (the Cloud Storage adapter in
  * gcsObjects.ts sits behind the same interface).
  *
@@ -21,17 +46,56 @@ const errCode = (err: unknown): string | null =>
  * strips `..`, absolute paths and backslashes, and is then re-rooted under `dir` — so a caller can
  * never read or write outside the object root. Never bypass it — keys can come from the API and
  * are untrusted.
+ *
+ * >>> RULE (one key, one file): a write never lands on a file another key already owns. On a disk
+ * that folds names (a Mac's, see `ObjectKeyClash`) it is refused instead. `delete` leaves such a
+ * file alone too. Reads are not checked: on such a disk, reading "LOGO.png" returns the bytes of
+ * "Logo.png", but no row can name "LOGO.png" — its write was refused.
  */
 export class FsObjectStore implements ObjectStore {
   readonly backend = "fs";
+  /** The object root as the disk spells it, once it exists (see `spelledOnDisk`). */
+  private rootReal: string | null = null;
   constructor(private dir: string) {}
 
   private resolve(key: string): string {
     return path.join(this.dir, cleanObjectKey(key));
   }
 
+  /**
+   * How the disk spells the part of `clean` that already exists — null when it is spelled as asked
+   * (or nothing of it exists yet). One `realpath` per level that is missing, so a write into an
+   * existing folder costs one system call.
+   * >>> WHY `realpath`: it answers with the names as STORED (macOS: "Logo.png" when asked for
+   * "logo.png"), the only cheap way to see that the disk matched a different name. A folder linked
+   * from inside the root lives on its own disk's rules and is not judged (null).
+   */
+  private async spelledOnDisk(clean: string): Promise<string | null> {
+    this.rootReal ??= await realpath(this.dir).catch(() => null);
+    if (this.rootReal === null) return null;   // the root does not exist yet: nothing is stored to clash with
+    const segs = clean.split("/");
+    for (let n = segs.length; n > 0; n--) {
+      const want = segs.slice(0, n).join("/");
+      let real: string;
+      try { real = await realpath(path.join(this.dir, want)); }
+      catch (err) { if (errCode(err) === "ENOENT" || errCode(err) === "ENOTDIR") continue; throw err; }
+      if (!real.startsWith(this.rootReal + path.sep)) return null;
+      const have = real.slice(this.rootReal.length + 1).split(path.sep).join("/");
+      return have === want ? null : have + clean.slice(want.length);
+    }
+    return null;
+  }
+
+  /** Throws `ObjectKeyClash` when writing `clean` would land on another key's file. */
+  private async assertOwnName(clean: string): Promise<void> {
+    const other = await this.spelledOnDisk(clean);
+    if (other !== null) throw new ObjectKeyClash(clean, other);
+  }
+
   async put(key: string, data: Buffer | Uint8Array | string, _contentType?: string) {
-    const p = this.resolve(key);
+    const clean = cleanObjectKey(key);
+    await this.assertOwnName(clean);
+    const p = path.join(this.dir, clean);
     await mkdir(path.dirname(p), { recursive: true });
     await writeFile(p, typeof data === "string" ? Buffer.from(data) : Buffer.from(data));
   }
@@ -57,7 +121,11 @@ export class FsObjectStore implements ObjectStore {
     }
   }
   async delete(key: string) {
-    try { await unlink(this.resolve(key)); } catch { /* already gone — fine */ }
+    let clean: string;
+    try { clean = cleanObjectKey(key); } catch { return; }   // an empty key names nothing
+    // A file the disk found under ANOTHER spelling is that key's object, not this one's.
+    if ((await this.spelledOnDisk(clean).catch(() => null)) !== null) return;
+    try { await unlink(path.join(this.dir, clean)); } catch { /* already gone — fine */ }
   }
 
   /**
@@ -123,8 +191,19 @@ export class FsObjectStore implements ObjectStore {
     try { p = this.resolve(key); } catch { return false; }
     if (!(await stat(p).catch(() => null))?.isFile()) return false;
     const now = new Date();
-    try { await utimes(p, now, now); } catch (err) { if (errCode(err) === "ENOENT") return false; throw err; }
-    return true;
+    try { await this.setTime(p, now); } catch (err) { if (errCode(err) === "ENOENT") return false; throw err; }
+    // >>> WHY look again: `utimes` finds the file by its name first and sets the time a moment
+    // later. `deleteIfOlder` can move the file aside in between, judge it old and delete it: the
+    // new time then lands on a file that is gone, and "true" would break the promise the sweep
+    // rests on. Measured on macOS under load (19 Dec 2026): 8 of 12 runs of 3,000 rounds had one
+    // such answer. So "true" needs the file AT ITS KEY after its time was set; a sweep that moves it
+    // later sees the new time and puts it back. A wrong "false" only makes the caller store again.
+    return (await stat(p).catch(() => null))?.isFile() ?? false;
+  }
+
+  /** Set a file's last change. Its own method so a test can play out what a sweep may do inside this one call. */
+  protected async setTime(file: string, when: Date): Promise<void> {
+    await utimes(file, when, when);
   }
 
   /** A file's last change in milliseconds, or null when there is no such file. Its own method so a test can stand between two looks. */
@@ -200,7 +279,9 @@ export class FsObjectStore implements ObjectStore {
   }
 
   async putStream(key: string, body: Readable): Promise<{ size: number }> {
-    const p = this.resolve(key);
+    const clean = cleanObjectKey(key);
+    try { await this.assertOwnName(clean); } catch (err) { body.destroy(); throw err; }   // nothing will read the body now
+    const p = path.join(this.dir, clean);
     await mkdir(path.dirname(p), { recursive: true });
     const tmp = this.tempFor(p);
     const count = byteCounter();
@@ -218,6 +299,7 @@ export class FsObjectStore implements ObjectStore {
     const src = this.resolve(from);
     const dst = this.resolve(to);
     if (!(await this.stat(from))) throw new Error(`object ${JSON.stringify(from)} does not exist`);
+    await this.assertOwnName(cleanObjectKey(to));
     await mkdir(path.dirname(dst), { recursive: true });
     const tmp = this.tempFor(dst);
     try {
@@ -238,6 +320,7 @@ export class FsObjectStore implements ObjectStore {
       // checked before anything is written, so a missing part leaves `to` and every part untouched
       if (!(await stat(srcs[i]).catch(() => null))?.isFile()) throw new Error(`part ${JSON.stringify(k)} of ${JSON.stringify(to)} does not exist`);
     }
+    await this.assertOwnName(cleanObjectKey(to));
     await mkdir(path.dirname(dst), { recursive: true });
     const tmp = this.tempFor(dst);
     try {

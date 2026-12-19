@@ -1,4 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
+import { isKeyClash } from "@/lib/store/fsObjects";
 import { assetKey } from "@/lib/assetKey";
 import { fileHeaders } from "@/lib/contentType";
 import { json, fail, guard, readJson } from "@/lib/api";
@@ -38,7 +39,12 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const newKey = assetKey(asset.projectId, asset.appRef, folder, asset.name);
     if (newKey !== asset.key) {
       const bytes = await getObjectStore().get(asset.key);
-      if (bytes) { await getObjectStore().put(newKey, bytes, asset.contentType); await getObjectStore().delete(asset.key); }
+      if (bytes) {
+        // The old copy goes only once the new one is stored, so a refused move loses nothing.
+        try { await getObjectStore().put(newKey, bytes, asset.contentType); }
+        catch (err) { if (isKeyClash(err)) return fail(err.message, 409); throw err; }
+        await getObjectStore().delete(asset.key);
+      }
       return json(await store.moveAsset(id, folder, newKey));
     }
   }

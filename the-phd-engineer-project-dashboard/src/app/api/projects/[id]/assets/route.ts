@@ -1,4 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
+import { isKeyClash } from "@/lib/store/fsObjects";
 import { assetKey } from "@/lib/assetKey";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { SVG, typeForName } from "@/lib/contentType";
@@ -46,7 +47,8 @@ export async function POST(req: Request, ctx: Ctx) {
   // different app can't collide in the object store. `app` is sanitised like the folder segment.
   const app = (url.searchParams.get("app") || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 100) || null;
   const key = assetKey(id, app, folder, name);
-  await getObjectStore().put(key, data, contentType);
+  try { await getObjectStore().put(key, data, contentType); }
+  catch (err) { if (isKeyClash(err)) return fail(err.message, 409); throw err; }   // a Mac's disk: "Logo.png" is "logo.png" there
   // id-stable: re-uploading the same app/folder/name updates the existing asset in place.
   const asset = await (await getStore()).upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length, appRef: app });
   tell({ by: actorOf(req), text: `uploaded asset ${folder}/${name}`, area: "assets", projectId: id });

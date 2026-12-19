@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rename, rm, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -34,7 +34,28 @@ interface Made {
   store: ObjectStore;
   /** The content type the backend recorded, or null when the backend keeps none (the filesystem). */
   contentTypeOf: ((key: string) => Promise<string | undefined>) | null;
+  /**
+   * True when the storage underneath treats two spellings of one name as the same name — a Mac's
+   * disk ("Logo.png" = "logo.png", "é" = "e" + accent). Measured, never assumed: see `foldsNames`.
+   */
+  foldsNames?: boolean;
   close(): Promise<void>;
+}
+
+/**
+ * Does the disk under `dir` fold names? Writes two probe files and asks for each under its other
+ * spelling. On a Mac's default disk both answer yes; on Linux both answer no.
+ */
+async function foldsNames(base: string): Promise<boolean> {
+  const dir = await mkdtemp(path.join(base, "phd-fold-"));
+  try {
+    await writeFile(path.join(dir, "Case"), "x");
+    await writeFile(path.join(dir, "\u00e9"), "x");
+    const there = async (name: string) => (await stat(path.join(dir, name)).catch(() => null)) !== null;
+    return (await there("case")) || (await there("e\u0301"));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 interface Harness {
   name: string;
@@ -104,12 +125,42 @@ function objectConformance(h: Harness): void {
   });
 
   t("keys with spaces, unicode, punctuation and deep folders", async ({ store }) => {
-    const names = ["rich/My File (1).png", "assets/proj/深い/ファイル 😀.txt", "a/b/c/d/e/f/g.bin", "odd/100% #1 ?&=+;@,'~!.txt", "odd/é", "odd/e\u0301"];
+    const names = ["rich/My File (1).png", "assets/proj/深い/ファイル 😀.txt", "a/b/c/d/e/f/g.bin", "odd/100% #1 ?&=+;@,'~!.txt", "odd/é"];
     for (const k of names) await store.put(k, `body of ${k}`);
     for (const k of names) assert.equal(await text(store, k), `body of ${k}`, k);
-    assert.deepEqual(await keys(store, ""), ["a/b/c/d/e/f/g.bin", "assets/proj/深い/ファイル 😀.txt", "odd/100% #1 ?&=+;@,'~!.txt", "odd/e\u0301", "odd/é", "rich/My File (1).png"]);
+    assert.deepEqual(await keys(store, ""), ["a/b/c/d/e/f/g.bin", "assets/proj/深い/ファイル 😀.txt", "odd/100% #1 ?&=+;@,'~!.txt", "odd/é", "rich/My File (1).png"]);
     await store.delete("assets/proj/深い/ファイル 😀.txt");
     assert.equal(await store.get("assets/proj/深い/ファイル 😀.txt"), null);
+  });
+
+  t("two keys that differ only in letter case or in how an accent is typed: two objects, or a refusal — never one silently replacing the other", async ({ store, foldsNames: folds }) => {
+    // "é" as one character (U+00E9) and as "e" + a combining accent (U+0301); a file and a folder in two cases
+    const pairs: Array<[first: string, second: string]> = [
+      ["odd/\u00e9", "odd/e\u0301"],
+      ["assets/p/Logo.png", "assets/p/logo.png"],
+      ["assets/q/Icons/a.svg", "assets/q/icons/b.svg"],   // the clash is in a FOLDER's name
+    ];
+    for (const [first, second] of pairs) {
+      await store.put(first, `body of ${first}`);
+      if (folds) {
+        await assert.rejects(() => store.put(second, "would replace it"), (err: Error & { status?: number }) => {
+          assert.equal(err.status, 409);
+          assert.match(err.message, /same name/);
+          return true;
+        }, `${JSON.stringify(second)} is refused on a disk that folds names`);
+        await assert.rejects(() => store.putStream(second, Readable.from([Buffer.from("x")])), /same name/);
+        await assert.rejects(() => store.copy(first, second), /same name/);
+        await store.delete(second);   // names no object of its own on this disk: it must not delete the other one
+        assert.equal(await text(store, first), `body of ${first}`, "the object stored first is untouched");
+      } else {
+        await store.put(second, `body of ${second}`);
+        assert.equal(await text(store, first), `body of ${first}`);
+        assert.equal(await text(store, second), `body of ${second}`);
+        await store.delete(second);
+        assert.equal(await text(store, first), `body of ${first}`, "deleting one leaves the other");
+      }
+    }
+    assert.deepEqual(await keys(store, ""), ["assets/p/Logo.png", "assets/q/Icons/a.svg", "odd/\u00e9"]);
   });
 
   t("traversal and absolute keys are neutralised — to the same key on every backend", async ({ store }) => {
@@ -477,6 +528,7 @@ objectConformance({
     return {
       store: new FsObjectStore(root),
       contentTypeOf: null,
+      foldsNames: await foldsNames(os.tmpdir()),
       async close() {
         // >>> the path-guard, checked from OUTSIDE: whatever the test wrote, nothing may exist next to the object root
         const siblings = await readdir(outer);
@@ -635,6 +687,32 @@ test("fs deleteIfOlder and touch at the same moment: an object that was touched 
     }
     assert.equal(deleted + kept, 200);
     assert.deepEqual((await readdir(path.join(root, "skills/blobs/ab"))).filter((n) => n.endsWith(".gone")), []);
+  } finally { await done(); }
+});
+
+/**
+ * What a sweep can do INSIDE `touch`'s one `utimes` call: the name has been looked up, the sweep
+ * moves the file aside, judges it old and deletes it, and the new time lands on the moved file.
+ * A test cannot reach into a system call, so the store's `setTime` plays that moment out.
+ * >>> WHY this exists (19 Dec 2026): on macOS under load the race test above failed now and then
+ * (8 of 12 runs of 3,000 rounds in six processes); this is the interleaving it had found.
+ */
+class SweptWhileTimeIsSet extends FsObjectStore {
+  protected override async setTime(file: string, when: Date): Promise<void> {
+    const aside = `${file}.0123456789ab.gone`;
+    await rename(file, aside);
+    await utimes(aside, when, when);
+    await unlink(aside);
+  }
+}
+
+test("fs touch: a file the sweep deletes while its time is being set is not reported as there", async () => {
+  const { root, done } = await fsRoot();
+  try {
+    const key = "skills/blobs/ab/swept-mid-touch";
+    await new FsObjectStore(root).put(key, "about to be named by a new version");
+    assert.equal(await new SweptWhileTimeIsSet(root).touch(key), false, "the caller is told to store the bytes again");
+    assert.equal(await new FsObjectStore(root).stat(key), null);
   } finally { await done(); }
 });
 

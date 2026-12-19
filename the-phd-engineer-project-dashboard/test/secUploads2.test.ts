@@ -536,3 +536,42 @@ test("R3 U1: more text formats are plain text, so the Drive viewer shows them", 
   assertLockedDown(raw, "fix.patch");
   assert.ok(isAttachment(raw));
 });
+
+/* ── R5: a Mac's disk folds names — an asset never replaces another one's bytes ───────────── */
+
+test("R5: an asset whose name differs only in letter case is refused (409) where the disk folds names, and kept apart where it does not", async () => {
+  const pid = await project();
+  const up = (name: string, body: string, folder = "clash") =>
+    assetRoute.POST(post(`/api/projects/${pid}/assets?folder=${folder}&name=${encodeURIComponent(name)}`, body, "image/png"), ctx("id", pid));
+  const served = async (id: string) => Buffer.from(await (await assetGet.GET(new Request(`${ORIGIN}/api/assets/${id}`), ctx("id", id))).arrayBuffer()).toString("utf8");
+  const first = await up("Logo.png", "first upload");
+  assert.equal(first.status, 201);
+  const firstAsset = (await first.json()) as { id: string };
+
+  // Measured on the disk the store is on, never assumed from the platform.
+  const { stat: statOf, writeFile: write, rm: remove } = await import("node:fs/promises");
+  const probe = path.join(dir, "Fold-Probe");
+  await write(probe, "x");
+  const folds = (await statOf(path.join(dir, "fold-probe")).catch(() => null)) !== null;
+  await remove(probe, { force: true });
+
+  const second = await up("logo.png", "second upload");
+  if (folds) {
+    assert.equal(second.status, 409, "the disk would have stored it over Logo.png");
+    assert.match(((await second.json()) as { error: string }).error, /same name as/);
+  } else {
+    assert.equal(second.status, 201);
+    assert.equal(await served(((await second.json()) as { id: string }).id), "second upload");
+  }
+  assert.equal(await served(firstAsset.id), "first upload", "Logo.png keeps its own bytes either way");
+
+  // A move into a folder whose name differs only in case from an existing one: refused, nothing lost.
+  const icon = (await (await up("i.png", "in Icons", "Icons")).json()) as { id: string };
+  const other = (await (await up("j.png", "in other", "other")).json()) as { id: string };
+  const move = await assetGet.PATCH(new Request(`${ORIGIN}/api/assets/${other.id}`, {
+    method: "PATCH", headers: { [PRINCIPAL_HEADER]: writer(), "content-type": "application/json" }, body: JSON.stringify({ folder: "icons" }),
+  }), ctx("id", other.id));
+  assert.equal(move.status, folds ? 409 : 200);
+  assert.equal(await served(other.id), "in other", "the moved (or refused) asset still serves its bytes");
+  assert.equal(await served(icon.id), "in Icons");
+});
