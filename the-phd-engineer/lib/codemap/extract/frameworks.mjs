@@ -74,7 +74,12 @@ function react(f) {
   if (!JS_LIKE.has(f.lang)) return;
   for (const d of f.defs) {
     if (d.framework || (d.kind !== "function" && d.kind !== "constant" && d.kind !== "variable")) continue;
-    if (/^use[A-Z]\w*$/.test(d.name) && (d.kind === "function" || d.cand?.kind === "value")) { if (d.kind === "function") f.retype(d, "hook"); continue; }
+    if (/^use[A-Z]\w*$/.test(d.name)) {
+      // a hook function, or a hook made by a factory (`defineStore("id", …)`, `create(…)`)
+      const value = d.kind !== "function" ? f.ctx.lines[d.line - 1].slice(f.ctx.lines[d.line - 1].indexOf(d.name) + d.name.length) : "";
+      if (d.kind === "function" || /^\s*(?::[^=]+)?=\s*[A-Za-z_$][\w$.]*\s*[(<]/.test(value)) f.retype(d, "hook");
+      continue;
+    }
     if (!/^[A-Z][A-Za-z0-9]*$/.test(d.name) || !isTsx(f.rel)) continue;
     if (/<[A-Za-z][\w.:-]*[\s/>]|<>/.test(f.codeRange(d.line, d.end))) f.retype(d, "component");
   }
@@ -85,7 +90,8 @@ function frappe(f) {
   const app = f.project.frappe;
   if (f.lang === "python") {
     const dotted = app ? f.dottedModule() : null;
-    for (const m of f.nocom.matchAll(/^[ \t]*@frappe\.whitelist\(([^)\n]*)\)[ \t]*\n(?:[ \t]*@[^\n]*\n)*[ \t]*def[ \t]+([A-Za-z_]\w*)/gm)) {
+    // module-level functions only: a whitelisted controller method is called by `frm.call`, not by path
+    for (const m of f.nocom.matchAll(/^@frappe\.whitelist\(([^)\n]*)\)[ \t]*\n(?:@[^\n]*\n)*(?:async[ \t]+)?def[ \t]+([A-Za-z_]\w*)/gm)) {
       const line = f.lineOf(m.index + m[0].lastIndexOf(m[2]));
       const def = f.defs.find((d) => d.line === line && d.name === m[2]);
       if (!dotted) continue;
@@ -105,7 +111,8 @@ function frappe(f) {
     for (const m of f.nocom.matchAll(/\benqueue\([^)\n]*?method\s*=\s*(["'])([\w.]+)\1/g)) f.dotted(m[2], f.lineOf(m.index));
   }
   if (f.lang === "text" && /(^|\/)patches\.txt$/.test(f.rel)) {
-    f.text.split("\n").forEach((l, i) => { const t = l.trim(); if (/^[A-Za-z_][\w.]+$/.test(t)) f.dotted(t, i + 1); });
+    // each line names a patch module; Frappe runs its `execute()`
+    f.text.split("\n").forEach((l, i) => { const t = l.trim(); if (/^[A-Za-z_][\w.]+$/.test(t)) f.dotted(`${t}.execute`, i + 1); });
   }
   if (JS_LIKE.has(f.lang)) {
     for (const m of f.nocom.matchAll(/\bfrappe\.(?:call|xcall)\(\s*(["'])([\w.]+)\1/g)) f.dotted(m[2], f.lineOf(m.index));

@@ -83,7 +83,7 @@ const RUST_RULES = [
 const JAVA_MODS = "(?:(?:public|protected|private|static|final|abstract|synchronized|native|default|strictfp|transient|volatile|sealed|non-sealed)[ \\t]+)*";
 const JAVA_RULES = [
   { re: lineRe(`^[ \\t]*(?:@\\w+(?:\\([^)\\n]*\\))?[ \\t]+)*(${JAVA_MODS})(class|interface|enum|record|@interface)[ \\t]+(${ID})`), kind: (m) => (m[2] === "interface" || m[2] === "@interface" ? "interface" : m[2] === "enum" ? "enum" : "class"), name: 3, where: "any", container: true, exp: (m) => /\bpublic\b/.test(m[1]) },
-  { re: lineRe(`^[ \\t]+(?:@\\w+(?:\\([^)\\n]*\\))?[ \\t]+)*(${JAVA_MODS})(?:<[^>\\n]+>[ \\t]+)?([\\w<>\\[\\],.?]+(?:[ \\t]*<[^>\\n]*>)?(?:\\[\\])*)[ \\t]+(${ID})[ \\t]*\\(`), kind: "method", name: 3, where: "member", func: true, exp: (m) => /\bpublic\b/.test(m[1]) },
+  { re: lineRe(`^[ \\t]+(?:@\\w+(?:\\([^)\\n]*\\))?[ \\t]+)*(${JAVA_MODS})(?:<[^>\\n]+>[ \\t]+)?(?!(?:public|protected|private|static|final|abstract|new|return|throw|else)\\b)([\\w<>\\[\\],.?]+(?:[ \\t]*<[^>\\n]*>)?(?:\\[\\])*)[ \\t]+(${ID})[ \\t]*\\(`), kind: "method", name: 3, where: "member", func: true, exp: (m) => /\bpublic\b/.test(m[1]) },
   { re: lineRe(`^[ \\t]+(?:@\\w+(?:\\([^)\\n]*\\))?[ \\t]+)*((?:(?:public|protected|private)[ \\t]+)?)([A-Z]\\w*)[ \\t]*\\(`), kind: "constructor", name: 2, where: "member", func: true, ctor: true, exp: (m) => /\bpublic\b/.test(m[1]) },
   { re: lineRe(`^[ \\t]+(${JAVA_MODS})([\\w<>\\[\\],.?]+(?:[ \\t]*<[^>\\n]*>)?(?:\\[\\])*)[ \\t]+(${ID})[ \\t]*(?:=(?!=)|;)`), kind: (m) => (/\bstatic\b/.test(m[1]) && /\bfinal\b/.test(m[1]) ? "constant" : "field"), name: 3, where: "member", exp: (m) => /\bpublic\b/.test(m[1]) },
 ];
@@ -101,7 +101,7 @@ const CSHARP_RULES = [
   { re: lineRe(`^[ \\t]*namespace[ \\t]+([\\w.]+)[ \\t]*(\\{|$)`), kind: "namespace", name: 1, where: "top", container: true, ns: true, exp: () => true },
   { re: lineRe(`^[ \\t]*namespace[ \\t]+([\\w.]+)[ \\t]*;`), kind: "namespace", name: 1, where: "top", exp: () => true },
   { re: lineRe(`^[ \\t]*(?:\\[[^\\]\\n]*\\][ \\t]*)*(${CS_MODS})(class|interface|struct|enum|record(?:[ \\t]+(?:class|struct))?)[ \\t]+(${ID})`), kind: (m) => (m[2] === "interface" ? "interface" : m[2] === "struct" || m[2] === "record struct" ? "struct" : m[2] === "enum" ? "enum" : "class"), name: 3, where: "any", container: true, exp: (m) => /\bpublic\b/.test(m[1]) },
-  { re: lineRe(`^[ \\t]+(${CS_MODS})([\\w<>\\[\\],.?()]+(?:[ \\t]*<[^>\\n]*>)?)[ \\t]+(${ID})[ \\t]*(?:<[^>()\\n]*>)?[ \\t]*\\(`), kind: "method", name: 3, where: "member", func: true, exp: (m) => /\bpublic\b/.test(m[1]) },
+  { re: lineRe(`^[ \\t]+(${CS_MODS})(?!(?:public|private|protected|internal|static|new|return|throw|else|var)\\b)([\\w<>\\[\\],.?()]+(?:[ \\t]*<[^>\\n]*>)?)[ \\t]+(${ID})[ \\t]*(?:<[^>()\\n]*>)?[ \\t]*\\(`), kind: "method", name: 3, where: "member", func: true, exp: (m) => /\bpublic\b/.test(m[1]) },
   { re: lineRe(`^[ \\t]+((?:(?:public|private|protected|internal|static)[ \\t]+)*)([A-Z]\\w*)[ \\t]*\\(`), kind: "constructor", name: 2, where: "member", func: true, ctor: true, exp: (m) => /\bpublic\b/.test(m[1]) },
   { re: lineRe(`^[ \\t]+(${CS_MODS})([\\w<>\\[\\],.?]+)[ \\t]+(${ID})[ \\t]*(?:\\{|=>)`), kind: "property", name: 3, where: "member", exp: (m) => /\bpublic\b/.test(m[1]) },
   { re: lineRe(`^[ \\t]+(${CS_MODS})([\\w<>\\[\\],.?]+)[ \\t]+(${ID})[ \\t]*(?:=(?!=)|;)`), kind: (m) => (/\bconst\b/.test(m[1]) ? "constant" : "field"), name: 3, where: "member", exp: (m) => /\bpublic\b/.test(m[1]) },
@@ -121,7 +121,7 @@ const DART_KW = "(?!(?:if|for|while|switch|catch|return|assert|super|this|new|th
 const DART_RULES = [
   { re: lineRe(`^[ \\t]*(?:(?:abstract|base|final|sealed|interface)[ \\t]+)*(class|mixin|enum|extension)[ \\t]+(${ID})`), kind: (m) => (m[1] === "enum" ? "enum" : "class"), name: 2, where: "top", container: true, exp: (m) => !m[2].startsWith("_") },
   { re: lineRe(`^[ \\t]*typedef[ \\t]+(${ID})`), kind: "type", name: 1, where: "top", exp: (m) => !m[1].startsWith("_") },
-  { re: lineRe(`^(?:(?:external|static)[ \\t]+)*(?:[\\w<>?,\\[\\] ]+?[ \\t]+)?(?:get[ \\t]+)?${DART_KW}(${ID})[ \\t]*(?:<[^>()\\n]*>)?[ \\t]*\\(`), kind: "function", name: 1, where: "top", func: true, exp: (m) => !m[1].startsWith("_") },
+  { re: lineRe(`^(?:(?:external|static)[ \\t]+)*(?:[\\w<>?,\\[\\]][\\w<>?,\\[\\] ]*?[ \\t]+)?(?:get[ \\t]+)?${DART_KW}(${ID})[ \\t]*(?:<[^>()\\n]*>)?[ \\t]*\\(`), kind: "function", name: 1, where: "top", func: true, exp: (m) => !m[1].startsWith("_") },
   { re: lineRe(`^(?:final|const|var|late)[ \\t]+(?:[\\w<>?,]+[ \\t]+)?(${ID})[ \\t]*=`), kind: "constant", name: 1, where: "top", exp: (m) => !m[1].startsWith("_") },
   { re: lineRe(`^[ \\t]+(?:@\\w+[ \\t]+)*(?:(?:static|external|factory|const)[ \\t]+)*(?:[\\w<>?,\\[\\] ]+?[ \\t]+)?(?:get[ \\t]+|set[ \\t]+)?${DART_KW}(${ID}(?:\\.${ID})?)[ \\t]*(?:<[^>()\\n]*>)?[ \\t]*\\(`), kind: "method", name: 1, where: "member", func: true, dartMember: true, exp: (m) => !m[1].startsWith("_") },
   { re: lineRe(`^[ \\t]+(?:(?:static|final|const|late|var|covariant)[ \\t]+)*(?:[\\w<>?,]+[ \\t]+)?(${ID})[ \\t]*(?:=(?!=)|;)`), kind: "field", name: 1, where: "member", exp: (m) => !m[1].startsWith("_") },

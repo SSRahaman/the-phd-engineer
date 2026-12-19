@@ -295,7 +295,7 @@ function classify(ctx, cands) {
       else kind = c.decl === "const" ? "constant" : "variable";
     }
     if (member && (kind === "function")) kind = c.name === "__init__" || (lang === "swift" && c.name === "init") ? "constructor" : "method";
-    if (member && (kind === "constant" || kind === "variable") && lang !== "java" && lang !== "c_sharp") kind = "property";
+    if (member && (kind === "constant" || kind === "variable") && (lang === "kotlin" || lang === "swift")) kind = "property";
     if (member && lang === "python" && kind === "field") kind = "field";
     if (c.rule.cmember && c.container && c.name === c.container.name) kind = "constructor";
     if (c.rule.cmember && c.name.startsWith("~")) kind = "method";
@@ -745,7 +745,7 @@ export function extractRegex(text, { rel, lang, project = { deps: new Set(), fra
     const dt = readDoctype(text);
     return dt ? { n, d: toTuples(dt.defs), s: [], r: toRefs(dt.refs), x: { imports: [], dotted: [] } } : empty;
   }
-  if (lang === "css" || lang === "scss" || lang === "less") return { ...empty, s: cssStyles(text).rows };
+  if (lang === "css" || lang === "scss" || lang === "less") { const t = cssStyles(text); return { ...empty, s: t.rows, r: toRefs(t.refs) }; }
   if (lang === "sass") return { ...empty, s: sassStyles(text).rows };
   if (lang === "html") {
     const t = htmlStyles(text);
