@@ -321,6 +321,58 @@ run_setup ts2 --yes --no-pull
 [ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-ts2.txt" && pass "Tailscale re-run: 0 changes" || { fail "Tailscale re-run (exit $RC)"; grep -E "✓|would|Done" "$WORK/out-ts2.txt" | head; }
 check "the re-run did not serve again" sh -c "! grep -q 'tailscale serve --bg' '$ST/calls.log'"
 
+echo "== 11b. remote control: Remote Login keys only and over Tailscale; Screen Sharing is a person step"
+DROPIN="$R/etc/ssh/sshd_config.d/010-phd-engineer.conf"
+sed -i 's/^remotelogin .*/remotelogin Off/' "$ST/systemsetup"; rm -f "$DROPIN"
+: > "$ST/calls.log"
+run_setup rldry --remote-login on --dry-run --yes --no-pull
+[ "$RC" = 0 ] && grep -q "would turn Remote Login on" "$WORK/out-rldry.txt" && pass "a dry run names the Remote Login change" || fail "remote login dry run (exit $RC)"
+grep -q -- '-setremotelogin' "$ST/calls.log" && fail "the dry run changed Remote Login" || pass "the dry run left Remote Login alone"
+mv "$WORK/home/.ssh/authorized_keys" "$WORK/home/.ssh/authorized_keys.aside"
+run_setup rlnokey --remote-login on --yes --no-pull
+[ "$RC" = 0 ] && grep -q "Remote Login stays off: there is no public key" "$WORK/out-rlnokey.txt" && grep -qx "remotelogin Off" "$ST/systemsetup" \
+  && pass "no public key: Remote Login is not turned on (never with passwords)" || fail "remote login without a key (exit $RC)"
+run_setup rlbadkey --authorized-key 'command="/bin/sh" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBad x' --yes --no-pull
+[ "$RC" != 0 ] && grep -q "must be one public key" "$WORK/out-rlbadkey.txt" && pass "a key line with options in front is refused" || fail "bad key (exit $RC)"
+WKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPhoneKeyForTheHarness phone"
+run_setup rlkey --remote-login on --authorized-key "$WKEY" --yes --no-pull
+[ "$RC" = 0 ] && grep -qx "remotelogin On" "$ST/systemsetup" && pass "Remote Login turned on with a key given" || { fail "remote login on (exit $RC)"; tail -15 "$WORK/out-rlkey.txt"; }
+grep -qxF "$WKEY" "$WORK/home/.ssh/authorized_keys" && [ "$(meta "$WORK/home/.ssh/authorized_keys" | cut -d: -f3)" = 600 ] \
+  && pass "the public key is in ~/.ssh/authorized_keys (600)" || fail "authorized_keys: $(meta "$WORK/home/.ssh/authorized_keys")"
+check "keys only: the sshd drop-in is there" grep -qx "PasswordAuthentication no" "$DROPIN"
+a="$(grep -n "wrote $DROPIN" "$WORK/out-rlkey.txt" | cut -d: -f1)"; b="$(grep -n "Remote Login is on" "$WORK/out-rlkey.txt" | cut -d: -f1)"
+[ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && pass "the keys-only file is written before sshd answers" || fail "order of keys-only and turning on ($a, $b)"
+grep -q "ssh .*@mini.tail-test.ts.net" "$WORK/out-rlkey.txt" && pass "it says how to reach it over Tailscale" || fail "no ssh hint"
+cat "$WORK/home/.ssh/authorized_keys.aside" >> "$WORK/home/.ssh/authorized_keys"; rm -f "$WORK/home/.ssh/authorized_keys.aside"
+run_setup rlagain --remote-login on --authorized-key "$WKEY" --yes --no-pull
+[ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-rlagain.txt" && pass "the same flags again: 0 changes" || fail "remote login re-run (exit $RC): $(grep Done "$WORK/out-rlagain.txt")"
+sed -i 's/^remotelogin .*/remotelogin Off/' "$ST/systemsetup"; touch "$ST/no-fda"; : > "$ST/opened"
+run_setup rlfda --remote-login on --yes --no-pull
+[ "$RC" = 0 ] && grep -q "macOS did not turn Remote Login on" "$WORK/out-rlfda.txt" && grep -q -- "-a System Settings" "$ST/opened" \
+  && pass "without Full Disk Access it says so and opens System Settings (no pretending)" || fail "no-FDA path (exit $RC)"
+rm -f "$ST/no-fda"; sed -i 's/^remotelogin .*/remotelogin On/' "$ST/systemsetup"; : > "$ST/calls.log"
+run_setup rloff --remote-login off --yes --no-pull
+[ "$RC" = 0 ] && grep -qx "remotelogin Off" "$ST/systemsetup" && grep -q "systemsetup -f -setremotelogin off" "$ST/calls.log" \
+  && pass "--remote-login off turns it off without a question" || fail "remote login off (exit $RC)"
+sed -i 's/^remotelogin .*/remotelogin On/' "$ST/systemsetup"
+: > "$ST/opened"; : > "$ST/calls.log"
+run_setup ssdry --screen-sharing on --dry-run --yes --no-pull
+[ "$RC" = 0 ] && grep -q "would open System Settings" "$WORK/out-ssdry.txt" && [ ! -s "$ST/opened" ] && pass "a dry run opens nothing for Screen Sharing" || fail "screen sharing dry run (exit $RC)"
+run_setup sson --screen-sharing on --yes --no-pull
+[ "$RC" = 0 ] && grep -q "turn Screen Sharing on: System Settings" "$WORK/out-sson.txt" && grep -q -- "-a System Settings" "$ST/opened" \
+  && pass "Screen Sharing off: the person step is named and System Settings opens" || fail "screen sharing on (exit $RC)"
+grep -Eq 'kickstart.*(ARDAgent|screensharing)|-activate|-configure' "$ST/calls.log" && fail "Screen Sharing was forced on by a command" || pass "no command tries to force Screen Sharing on (Apple: not since macOS 12.1)"
+grep -q "vnc://mini.tail-test.ts.net" "$WORK/out-sson.txt" && pass "it says how to reach the screen over Tailscale" || fail "no vnc hint"
+touch "$ST/launchd/com.apple.screensharing"; : > "$ST/opened"
+run_setup sson2 --screen-sharing on --yes --no-pull
+[ "$RC" = 0 ] && grep -q "Screen Sharing is on" "$WORK/out-sson2.txt" && [ ! -s "$ST/opened" ] && pass "Screen Sharing already on: nothing to do" || fail "screen sharing already on (exit $RC)"
+rm -f "$ST/launchd/com.apple.screensharing"
+cp -R "$WORK/stubs" "$WORK/stubs-nots"; rm -f "$WORK/stubs-nots/tailscale"
+PHD_MACMINI_STUBS="$WORK/stubs-nots" run_setup ssnots --proxy tunnel --domain phd.example.test --screen-sharing on --remote-login on --dry-run --yes --no-pull
+[ "$RC" = 0 ] && grep -q "Screen Sharing stays as it is: Tailscale is not installed" "$WORK/out-ssnots.txt" \
+  && pass "without Tailscale, Screen Sharing is not offered" || { fail "no Tailscale (exit $RC)"; tail -5 "$WORK/out-ssnots.txt"; }
+rm -rf "$WORK/stubs-nots"
+
 echo "== 12. uninstall keeps the data; --purge-data removes everything"
 run_setup un uninstall --yes
 [ "$RC" = 0 ] && pass "uninstall exits 0" || { fail "uninstall (exit $RC)"; tail -10 "$WORK/out-un.txt"; }

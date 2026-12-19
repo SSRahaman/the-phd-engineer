@@ -1,0 +1,7 @@
+#!/bin/bash
+# Stand-in for macOS `open`: records what would have been opened ($S/opened, one line per call) and keeps
+# a copy of a file it was given, as the browser would read it ($S/opened-files/).
+. "$(dirname "$0")/_log.sh"
+printf '%s\n' "$*" >> "$S/opened"
+for a in "$@"; do [ -f "$a" ] && { mkdir -p "$S/opened-files"; cp "$a" "$S/opened-files/"; }; done
+exit 0
