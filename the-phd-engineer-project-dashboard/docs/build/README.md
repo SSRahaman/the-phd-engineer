@@ -3,7 +3,34 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## Paused on 19 Dec 2026 (the owner's word: "pasue all task") — start here
+## Resumed on 20 Dec 2026 — start here
+
+**Last updated: 2026-12-20.** The owner resumed the work ("read the repo and continue from where its
+paused") and added two asks: **a second Google Cloud architecture** — the app on Cloud Run, the
+database in Firestore, sign-in by **Firebase Authentication**, the files in **Utho object storage** —
+and **a script that removes everything this project put on a Mac** after testing on it ("so my mac
+always safe himself from unnecessary storage block"). The build ran on the owner's own Mac (Apple
+silicon, macOS, APFS) for the first time, which found four faults that Linux never showed.
+
+| Piece | State |
+|---|---|
+| A file key that differs from a stored one only in letter case or accent form ("Logo.png" / "logo.png") silently replaced it on a Mac's disk; now refused (409) by `FsObjectStore` and the asset routes | **on `main`** |
+| `touch` could say "kept" for a file the daily sweep was deleting at that moment (seen under load on the Mac); now checks the file is still at its key | **on `main`** |
+| Audit lines written in the same millisecond listed in random order; the id now carries a counter | **on `main`** |
+| Five test files left a folder in the temporary folder on every run (about 16 per `npm test`); none now | **on `main`** |
+| The agent's push test assumed a disk that keeps `Guide.md` and `guide.md` apart | **on `main`** |
+| `clean-mac.sh` at the repository root, tested (`test/cleanMac.test.ts`), in the guide | **on `main`** |
+| Google Cloud + Utho + Firebase Authentication architecture | next (below) |
+
+**Checks on the owner's Mac (20 Dec 2026):** dashboard `npm test` 1,153 tests, 1,091 pass, 0 fail, 62
+skipped; `npx tsc --noEmit` clean; `npx eslint` 0 errors, 14 warnings (all older); `npx next build`
+succeeded; agent `npm test` 607, 601 pass, 6 skipped.
+
+**What a restore onto a Mac must check (found here, for item 1 below):** a cloud bucket can hold
+`Logo.png` and `logo.png` side by side; a Mac's disk cannot. A restore into the files folder must list
+such pairs before it starts and stop, not lose one of them.
+
+## Paused on 19 Dec 2026 (the owner's word: "pasue all task")
 
 **Last updated: 2026-12-19, 20:00 UTC.** The owner paused all work that evening and asked that this
 file say what is done and what is left, so that the next session can check it. Do not resume

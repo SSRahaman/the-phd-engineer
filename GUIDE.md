@@ -236,6 +236,26 @@ gcloud storage buckets update gs://YOUR-PROJECT-phd-files --versioning
 - **Update `phd` on a computer:** pull the latest copy of this repository, then run
   `npm install -g ./the-phd-engineer` again.
 
+### Cleaning up after trying it on a Mac
+
+Trying the app on your own Mac leaves about 1 GB behind: the downloaded packages, the build,
+the test folders, and any test data. One command removes all of it:
+
+```sh
+bash clean-mac.sh --dry-run     # see what it would remove, and how much space that frees
+bash clean-mac.sh               # remove it (it asks first)
+bash clean-mac.sh --keep-data   # free the space, but keep your test data and your sign-in
+```
+
+Run it from the folder of this repository. It shows every item with its size before it deletes
+anything, and asks you to type `delete` before removing data that cannot be made again.
+
+It **never** removes:
+
+- the app's own files (anything git keeps). Delete the folder yourself when you no longer need it.
+- your Claude Code skills (`~/.claude/skills`).
+- anything in your clouds (Cloud Run, Firestore, buckets). It only looks at this Mac.
+
 ---
 
 ## 10. Problems and fixes

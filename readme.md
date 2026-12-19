@@ -24,3 +24,7 @@ phd setup
 # 3. In each project folder
 phd link
 ```
+
+Done trying it on a Mac? `bash clean-mac.sh` shows everything this project put there (packages,
+builds, test leftovers, test data, the `phd` command) and asks before removing it. `--dry-run`
+only shows. Section 9 of the [guide](GUIDE.md#cleaning-up-after-trying-it-on-a-mac) explains it.

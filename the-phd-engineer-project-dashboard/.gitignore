@@ -25,3 +25,9 @@ phd.config.json
 
 # verification / per-agent build + dev output (PHD_BUILD_DIR)
 /.next-*/
+
+# the Firestore emulator (npm run emulators) writes its logs into the folder it runs in
+firebase-debug.log*
+firebase-debug.*.log*
+firestore-debug.log*
+ui-debug.log*

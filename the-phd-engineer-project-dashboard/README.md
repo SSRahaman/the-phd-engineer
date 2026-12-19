@@ -91,6 +91,13 @@ machine of your own can keep everything in one SQLite file (`PHD_DB_BACKEND=sqli
 **Coming from the old local version:** `npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects --dry-run`,
 then again without `--dry-run`, with the environment pointing at the target project.
 
+**Done trying it on a Mac:** `bash ../clean-mac.sh` (from this folder) lists everything this project
+put on the Mac, with sizes, and asks before deleting: `node_modules` and the build output in both
+packages, the `phd-*` folders tests left in the temporary folder, the local `data/` folder and `.env`
+files, the `phd` command with its Claude Code hooks, and the Mac mini kit if it is installed there.
+`--dry-run` only shows; `--keep-data` frees space and keeps your data. It never deletes a file git
+tracks, your `~/.claude/skills`, or anything in a cloud.
+
 ## Checks
 
 ```sh
