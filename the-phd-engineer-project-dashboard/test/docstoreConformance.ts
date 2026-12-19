@@ -113,6 +113,15 @@ export function conformance(h: Harness): void {
     assert.equal((await docs.get<{ n: number }>("counters", "race"))?.n, 10);
   });
 
+  t("increment uses binary-double arithmetic, as JavaScript and Firestore do", async (docs) => {
+    // (local-data.md §4, gap 22: an adapter that added in decimal would give 0.3 here.)
+    assert.equal(await docs.increment("counters", "frac", "n", 0.1), 0.1);
+    assert.equal(await docs.increment("counters", "frac", "n", 0.2), 0.1 + 0.2);
+    assert.equal((await docs.get<{ n: number }>("counters", "frac"))?.n, 0.30000000000000004);
+    assert.equal(await docs.increment("counters", "frac", "n", -0.30000000000000004), 0);
+    assert.equal(await docs.increment("counters", "big", "n", 2 ** 53), 2 ** 53);
+  });
+
   t("concurrent patches of different fields all land", async (docs) => {
     await docs.set("things", "p", { base: true });
     await Promise.all(Array.from({ length: 6 }, (_, i) => docs.patch("things", "p", { [`f${i}`]: i })));
