@@ -66,12 +66,16 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
     <div className="page">
       <LiveRefresh areas={["skills", "devices"]} />
       <PageHeader title="App global skills" meta={list.totals.skills > 0 ? libraryMeta(list.totals, list.limits.quotaBytes) : undefined}
-        actions={viewer.canWrite && list.totals.skills > 0 && <><SkillTemplate /><AddSkill /></>} />
-      <p className="muted">
-        The skills every project shares, kept in this dashboard&apos;s object store. Claude reads only the part a task needs; in a
-        project&apos;s prompt, type <span className="mono">{"//"}</span> to name one. A large skill reads best with an <span className="mono">index.md</span> of its
-        topics: start from the template.
-      </p>
+        actions={viewer.canWrite && list.totals.skills > 0 && <><SkillTemplate /><AddSkill /></>}>
+        {/* With no skill stored, the empty state below says all of this and more: not twice. */}
+        {list.totals.skills > 0 && (
+          <p className="page-intro">
+            The skills every project shares, kept in this dashboard&apos;s object store. Claude reads only the part a task needs; in a
+            project&apos;s prompt, type <span className="mono">{"//"}</span> to name one. A large skill reads best with an <span className="mono">index.md</span> of its
+            topics: start from the template.
+          </p>
+        )}
+      </PageHeader>
 
       {waiting.length > 0 && !deleted && (
         <UpdatesBanner waiting={waiting.length} review={review} canPublish={viewer.canPublish} filtered={show === "waiting"} />

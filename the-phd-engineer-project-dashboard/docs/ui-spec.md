@@ -90,7 +90,8 @@ Rules:
 Layout: `.page` (max-width `--content-max`, centred, padding `--s-5 --s-6`; ≤ 880px: `--s-4`),
 `.page-narrow` (`--reading-max`), `.stack` (column, gap `--s-4`; `.stack-sm` `--s-2`; `.stack-lg` `--s-5`),
 `.cluster` (row, wrap, centre-aligned, gap `--s-2`), `.spread` (row, space-between, centre-aligned, gap `--s-3`),
-`.grid-cards` (auto-fill minmax(260px,1fr), gap `--s-3`), `.split` (two columns, collapses ≤ 880px).
+`.grid-cards` (auto-fill minmax(260px,1fr), gap `--s-3`), `.split` (two columns, collapses ≤ 880px; each panel
+keeps its own height — a short panel is never stretched into an empty box beside a long one).
 
 Surfaces: `.card` (surface, 1px `--line`, `--radius`, NO shadow, no padding), `.panel` (= card + padding `--s-4`),
 `.panel-header` (spread, bottom hairline, padding `--s-3 --s-4`), `.divider`.
@@ -99,7 +100,8 @@ takes the room, its buttons follow and wrap under it on a narrow screen), `.noti
 ONE notice on a page that leads to its main action, e.g. "3 skills have updates waiting" → Update all).
 
 Text: `.page-title`, `.section-title`, `.muted`, `.meta` (xs + muted), `.mono`, `.truncate`, `.sr-only`,
-`.link` (accent, underline on hover).
+`.link` (accent, underline on hover), `.page-intro` (what a page is for, in a sentence or two: muted, kept
+to `--reading-max`, passed as a child of `PageHeader`; never a bare paragraph between the header and the content).
 
 Controls: `.btn` (secondary: surface, 1px `--line-strong`, `--radius`, `--text-sm`/500, height 32px, padding 0 `--s-3`),
 `.btn-primary` (ink background, bg-coloured text) — `.btn-accent` is kept as an alias of `.btn-primary`,
@@ -194,7 +196,9 @@ Also:
 - Nothing may scroll horizontally at 360px except a tab bar, a board, a code block or a wide table inside
   its own scroller.
 - Every screen is checked at 390×844 (phone), 820×1180 (tablet portrait), 1180×820 (tablet landscape)
-  and 1440×900 (desktop), in light and dark.
+  and 1440×900 (desktop), in light and dark. `npm run screens` takes those pictures of a dashboard
+  running on this machine and names the pages that throw a script error or scroll sideways
+  (`scripts/screens.mjs`). A screen is not "done" until its picture has been looked at.
 
 ## 4c. Search (the command palette: `shell/CommandPalette.tsx` + `shell/paletteModel.ts`, globals.css §22)
 

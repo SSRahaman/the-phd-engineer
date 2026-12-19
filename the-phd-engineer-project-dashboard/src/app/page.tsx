@@ -98,7 +98,7 @@ export default async function Home() {
     <div className="page">
       <LiveRefresh areas={["cards", "boards", "projects", "log", "claude"]} />
       <PageHeader title="Home" />
-      <div className="split split-stretch">
+      <div className="split">
         <section className="panel" aria-labelledby="home-waiting">
           <header className="panel-header">
             <h2 id="home-waiting" className="section-title">Waiting for you</h2>

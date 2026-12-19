@@ -91,6 +91,13 @@ machine of your own can keep everything in one SQLite file (`PHD_DB_BACKEND=sqli
 **Coming from the old local version:** `npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects --dry-run`,
 then again without `--dry-run`, with the environment pointing at the target project.
 
+**Looking at the screens:** `npm run screens -- --out /tmp/phd-screens` photographs the pages of a
+dashboard running on this machine (start one as above, then `node scripts/seed-dev.mjs` for
+believable data) at the sizes `docs/ui-spec.md` names, in light and dark, and says which pages threw
+a script error or scroll sideways. It uses the Chrome, Edge or Brave already installed, headless, on a
+profile of its own: no download, no package, and it never opens your own browser profile. `--pages`,
+`--sizes`, `--themes` and `--click "text=Add card"` narrow it (the top of `scripts/screens.mjs`).
+
 **Done trying it on a Mac:** `bash ../clean-mac.sh` (from this folder) lists everything this project
 put on the Mac, with sizes, and asks before deleting: `node_modules` and the build output in both
 packages, the `phd-*` folders tests left in the temporary folder, the local `data/` folder and `.env`

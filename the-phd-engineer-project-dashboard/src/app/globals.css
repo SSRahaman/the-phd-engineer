@@ -109,9 +109,10 @@ code, kbd, pre, samp { font-family: var(--font-mono); }
 .cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .spread { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3); }
+/* >>> WHY `start` and no "stretch" variant: Home once stretched the panels of a row to end level.
+   Seen on a screen (20 Dec 2026) a short panel beside a long one became a tall, bordered, mostly
+   empty box, which reads as "something did not load". Space under a short panel reads as space. */
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); align-items: start; }
-/* Two columns whose panels in a row end level (Home). */
-.split-stretch { align-items: stretch; }
 .grow { flex: 1 1 0%; min-width: 0; }
 
 /*
@@ -334,6 +335,9 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .page-header-main { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); min-width: 0; }
 .page-header-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .page-header-meta { font-size: var(--text-sm); color: var(--muted); display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--s-2); }
+/* What a page is for, in a sentence or two, as a child of PageHeader (so the header's own spacing
+   surrounds it). Kept to the reading width: a line across a 1,100px page cannot be read. */
+.page-intro { max-width: var(--reading-max); color: var(--muted); }
 .page-header-actions { display: flex; align-items: center; gap: var(--s-2); flex: none; }
 .page-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; font-size: var(--text-sm); color: var(--muted); border-radius: var(--radius-sm); }
 .page-back:hover { color: var(--ink); }
