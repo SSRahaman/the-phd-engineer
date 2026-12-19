@@ -80,6 +80,7 @@ while the app runs live in the DocStore collection `settings`.
 | `PHD_CRON_SECRET` | bearer the scheduler presents to `/api/cron/*` |
 | `PHD_AUTH` | `required` forces sign-in even in local mode |
 | `PHD_ALLOWED_HOSTS` | local mode WITHOUT sign-in only: comma list of extra host names the dashboard answers to (it always answers to localhost, an IP address, a one-word name, and names ending `.local`, `.test`, `.internal`, `.home.arpa`; the host of `PHD_PUBLIC_URL` is added too). Any other name gets 403 |
+| `PHD_CLIENT_IP_HEADER` | a dashboard behind a proxy on the same machine only: the header that proxy sets with the visitor's address, one of `cf-connecting-ip` (Cloudflare Tunnel), `x-real-ip` (Caddy with `header_up X-Real-IP {remote_host}`), `true-client-ip`. Believed only when the request's connection comes from this machine (the body guard reports it) and the header holds one address; otherwise, and when unset, the right-most `X-Forwarded-For` entry. Pair it with the proxy that OVERWRITES that header, never one that passes it through. Settings → Cloud shows which address a request counted as (`client-ip`). Rules: `src/lib/auth/clientAddress.ts` |
 | `FIRESTORE_EMULATOR_HOST`, `STORAGE_EMULATOR_HOST` | honoured by the Google SDKs (dev + tests) |
 
 Credentials are Application Default Credentials only (the Cloud Run service account; `gcloud auth

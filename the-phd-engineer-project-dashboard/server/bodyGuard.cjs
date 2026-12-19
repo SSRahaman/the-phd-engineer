@@ -292,12 +292,18 @@ for (const mod of [http, https]) {
 }
 
 /*
-  What src/proxy.ts calls. A symbol on globalThis, because the proxy is bundled by Next and cannot
+  What src/proxy.ts and src/lib/auth/clientAddress.ts call. A symbol on globalThis, because the proxy is bundled by Next and cannot
   import this file. It acts only on the request whose call into the app is running (AsyncLocalStorage),
   so no request can end another one's body.
 */
 Object.defineProperty(globalThis, Symbol.for("phd.bodyGuard"), {
-  value: Object.freeze({ refused() { const ctl = current.getStore(); if (ctl) release(ctl); } }),
+  value: Object.freeze({
+    refused() { const ctl = current.getStore(); if (ctl) release(ctl); },
+    // >>> WHY: only the server sees a request's TCP peer. src/lib/auth/clientAddress.ts believes a
+    // proxy's address header (PHD_CLIENT_IP_HEADER) only when that peer is this machine. Read-only,
+    // and per request: it answers for the request whose call into the app is running.
+    peer() { const ctl = current.getStore(); return (ctl && ctl.socket && ctl.socket.remoteAddress) || null; },
+  }),
 });
 
 module.exports = { maxBodyFor, pathOf, MAX_PUBLIC_BODY, MAX_JSON_BODY, MAX_UPLOAD_BODY, LINGER_MS, UPLOAD_PATHS, PUBLIC_API_EXACT, PUBLIC_API_PREFIXES };

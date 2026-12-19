@@ -18,6 +18,7 @@ per request (when sign-in is required), and hands the route handlers a signed an
 | `audit.ts` | the audit trail and the attempt counters that throttle guessing |
 | `credentialCache.ts` | a 30-second memory of a credential's principal, so a page load is not a dozen lookups |
 | `crypto.ts` · `http.ts` | hashing, signing, cookies, the caller's address |
+| `clientAddress.ts` | which address a request came from: the right-most `X-Forwarded-For` entry, or, behind a proxy on the same machine, the header named by `PHD_CLIENT_IP_HEADER`, believed only from a loopback connection (rules at the top of the file; `test/clientIp.test.ts`) |
 
 ## Rules
 

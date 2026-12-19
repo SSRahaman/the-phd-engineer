@@ -16,6 +16,7 @@ import { listSessions } from "./claude/sessions";
 import { listSessions as listSignInSessions } from "./auth/sessions";
 import { isClaimed } from "./auth/users";
 import { providerConfigured } from "./auth/providers";
+import { clientAddress, clientIpHeaderSetting, CLIENT_IP_HEADERS, isLoopback } from "./auth/clientAddress";
 
 /**
  * "Is this deployment wired up?" — answered by DOING each thing, not by reading configuration.
@@ -106,6 +107,43 @@ export async function signingCheck(
           ? "Give the app the access key of the bucket (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY): it signs upload addresses with the same key it reads and writes with."
           : "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing. It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.",
       };
+}
+
+/**
+ * "Which address did this request count as?" — the sign-in limits count by it, so a dashboard that
+ * sees every visitor as one address would lock everyone out together (docs/designs/macmini.md §3).
+ * Shown only for a hosted dashboard, and only when it was asked through a request.
+ * >>> It reads the request it was asked through, so `phdctl check --public` (which asks through
+ * the public address) shows what a real visitor counts as.
+ */
+export function clientIpCheck(req: Request): CloudCheck {
+  const setting = clientIpHeaderSetting();
+  const label = "Visitor address";
+  if (setting.invalid) {
+    return {
+      id: "client-ip", label, state: "fail",
+      detail: `PHD_CLIENT_IP_HEADER names "${setting.invalid}", which is not one of the headers the app may believe.`,
+      fix: `Set PHD_CLIENT_IP_HEADER to the header your proxy sets (${[...CLIENT_IP_HEADERS].join(", ")}), or leave it unset.`,
+    };
+  }
+  const { ip, via, peer } = clientAddress(req);
+  if (setting.header && !peer) {
+    return {
+      id: "client-ip", label, state: "warn",
+      detail: `PHD_CLIENT_IP_HEADER is ${setting.header}, but this server cannot see a request's connection, so the header is ignored.`,
+      fix: "Start the server with the body guard: node --require ./server/bodyGuard.cjs server.js (server/README.md).",
+    };
+  }
+  const proxied = Boolean(req.headers.get("cf-ray") || req.headers.get("via") || req.headers.get("x-forwarded-host"));
+  if (proxied && (!ip || isLoopback(ip))) {
+    return {
+      id: "client-ip", label, state: "warn",
+      detail: "This request came through a proxy, but it counted as this machine's own address. Every visitor would share one address, so the sign-in limits would lock everyone out together.",
+      fix: "Set PHD_CLIENT_IP_HEADER to the header your proxy sets with the visitor's address: cf-connecting-ip for Cloudflare Tunnel, x-real-ip for Caddy with header_up X-Real-IP {remote_host}.",
+    };
+  }
+  const from = via === "header" ? `from the ${setting.header} header, set by the proxy on this machine` : via === "forwarded-for" ? "from the last X-Forwarded-For entry" : "no address was given";
+  return { id: "client-ip", label, state: "ok", detail: ip ? `This request counted as ${ip} (${from}).` : `This request carried no address (${from}).` };
 }
 
 export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}): Promise<CloudStatus> {
@@ -237,6 +275,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     add(process.env.PHD_CRON_SECRET?.trim()
       ? { id: "cron", label: "Daily clean-up", state: "ok", detail: "The scheduler's secret is set. Old unused files and expired bin entries are removed once a day." }
       : { id: "cron", label: "Daily clean-up", state: "warn", detail: "No scheduler secret is set, so the scheduled clean-up cannot call in. The app still tidies up once a day when someone uses it.", fix: REDEPLOY });
+    if (opts.req) add(clientIpCheck(opts.req));
   }
   if (authRequired()) {
     const claimed = await isClaimed().catch(() => false);

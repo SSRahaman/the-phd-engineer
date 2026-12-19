@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { deriveKey } from "../secret";
 import { publicOrigin } from "../runtime";
 import { csrfOk } from "./policy";
+import { clientAddress } from "./clientAddress";
 
 /**
  * Request / response plumbing shared by the sign-in routes: reading a cookie, writing one,
@@ -47,14 +48,12 @@ export function clearCookieHeader(req: Request, name: string, path = "/"): strin
  * `X-Forwarded-For`; anything before it was supplied by the client and can be invented. So the
  * right-most entry is the one to trust — taking the first would let an attacker pick a fresh
  * "address" per request and walk straight past the sign-in throttle.
+ * >>> Behind a proxy on the same machine (a Mac mini, a server) the owner can name the header that
+ * proxy sets (`PHD_CLIENT_IP_HEADER`); it is believed only from a loopback peer. The rules are in
+ * ./clientAddress.ts.
  */
 export function clientIp(req: { headers: Headers }): string | null {
-  const xff = req.headers.get("x-forwarded-for");
-  if (xff) {
-    const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
-    if (parts.length) return parts[parts.length - 1].slice(0, 64);
-  }
-  return null;
+  return clientAddress(req).ip;
 }
 
 /**
