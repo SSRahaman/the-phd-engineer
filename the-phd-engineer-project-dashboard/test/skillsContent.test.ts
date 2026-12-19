@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSkillMd, indexPath, lacksIndex, looksSecret, parseFrontMatter, versionFlags } from "../src/lib/skills/content";
+import { missingLinks, checkSkillMd, indexPath, lacksIndex, looksSecret, parseFrontMatter, versionFlags } from "../src/lib/skills/content";
 import { EMPTY_SHA256, SKILL_LIMITS } from "../src/lib/skills/contract";
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -132,4 +132,30 @@ test("noindex: a large skill without a top-level index.md is noted; a small one,
   assert.equal(indexPath([f("SKILL.md"), f("learn/index.md")]), null);
   // The flag comes last in the fixed order and never alone decides anything (it does not block).
   assert.deepEqual(versionFlags([], [f("SKILL.md"), f("run.sh"), ...topics(limit + 1)], []), ["scripts", "noindex"]);
+});
+
+test("missingLinks: only what is unambiguous is read, so a skill about code is not accused at every file name", () => {
+  const files = [{ path: "SKILL.md" }, { path: "index.md" }, { path: "topics/routing.md" }, { path: "learn/01-start.md" }, { path: "reference/API.md" }, { path: "assets/logo.png" }];
+  const find = (text: string, path = "SKILL.md") => missingLinks([{ path, text }], files);
+
+  // Found: a markdown link, and a path into the layout's own folders written any way.
+  assert.deepEqual(find("See [caching](topics/caching.md)."), ["topics/caching.md"]);
+  assert.deepEqual(find("| Caching | `topics/caching.md` | when |\n| Start | learn/02-next.md | then |"), ["topics/caching.md", "learn/02-next.md"]);
+  assert.deepEqual(find("[a](topics/a.md) and again [a](topics/a.md#part)"), ["topics/a.md"], "each missing file once");
+
+  // Not missing: it is there (letter case as the library compares it), a folder of the skill, an anchor, another site.
+  assert.deepEqual(find("[r](topics/routing.md) [api](reference/api.md) [dir](topics/) [top](#rules) [n](https://nextjs.org/docs) [m](mailto:a@example.com) [abs](/docs/x.md)"), []);
+  assert.deepEqual(find("[logo](assets/logo.png \"the logo\") [r](<topics/routing.md>)"), []);
+
+  // Never read: the reader's own files named in prose or code, a placeholder, anything inside a fenced block.
+  assert.deepEqual(find("Edit `next.config.js` and `app/page.tsx`. One file per topic: `topics/<topic>.md`."), []);
+  assert.deepEqual(find("```md\n[x](topics/not-real.md)\ntopics/also-not.md\n```\nDone."), []);
+
+  // A link is resolved from the file it is written in; one that climbs out of the skill is reported as written.
+  assert.deepEqual(find("[up](../index.md) [sib](routing.md) [gone](other.md)", "topics/caching.md"), ["topics/other.md"]);
+  assert.deepEqual(find("[out](../../etc/passwd)"), ["../../etc/passwd"]);
+  assert.deepEqual(find("[sp](topics/my%20file.md)"), ["topics/my file.md"]);
+
+  // Bounded: at most 20 are named.
+  assert.equal(find(Array.from({ length: 40 }, (_, i) => `[x](topics/m${i}.md)`).join(" ")).length, 20);
 });

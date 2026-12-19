@@ -23,8 +23,10 @@ import { commitMessage } from "./skillView";
   only what changed. The rules live in lib/skills/clientUpload.ts; this file is the screen.
   >>> RULE: a .zip goes to the server as it is, in ONE request, so it can be at most 32 MB. A larger
   one is not refused halfway: the dialog says to drop the unzipped folder instead.
-  >>> A person's own upload is published at once UNLESS it holds something to look at first
-  (allowed-tools, hooks, a command that runs on load, what looks like a secret). The toast says which.
+  >>> The OWNER's own upload is published at once UNLESS it holds something to look at first
+  (allowed-tools, hooks, a command that runs on load, what looks like a secret). A team member's
+  is an update request that waits for the owner. The toast says which, in the words that fit
+  whoever is looking (`owner`); the SERVER decides, this screen only reports.
   >>> RESTRICTION: while files are on their way, Esc and a click outside do NOT close the dialog —
   a stray key press must not throw away a long upload. "Cancel upload" stops it on purpose, and the
   server then deletes what had arrived.
@@ -48,11 +50,13 @@ function progressText(p: UploadProgress): string {
   return `Sending ${p.filesToSend} ${p.filesToSend === 1 ? "file" : "files"}: ${humanBytes(p.doneBytes)} of ${humanBytes(p.totalBytes)}.${held}`;
 }
 
-export function AddSkill({ into, label = "Add skill", className = "btn btn-primary" }: {
+export function AddSkill({ into, label = "Add skill", className = "btn btn-primary", owner = true }: {
   /** set on a skill's own page: what is dropped becomes a new version of THIS skill */
   into?: string;
   label?: string;
   className?: string;
+  /** is the person looking the owner? Only words depend on it: the SERVER decides what is published. */
+  owner?: boolean;
 }) {
   const router = useRouter();
   const zipPicker = useRef<HTMLInputElement>(null);
@@ -137,7 +141,7 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
       setProblems([`${data?.error ?? "The skill was not added."}${data?.path ? ` (${data.path})` : ""}`]);
       return;
     }
-    const said = commitMessage(data);
+    const said = commitMessage(data, owner);
     finish(data.skill.name, said.text, said.type);
   }
 
@@ -159,7 +163,7 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
         },
       });
       if (out.unchanged) { finish(out.skill.name, `${out.skill.name} already holds exactly these files. Nothing changed.`, "info"); return; }
-      const said = commitMessage(out.result);
+      const said = commitMessage(out.result, owner);
       const sent = out.heldFiles > 0 ? ` ${out.sentFiles} of ${plan.files.length} files had to be sent; the library held the rest.` : "";
       finish(out.result.skill.name, said.text + sent, said.type);
     } catch (e) {

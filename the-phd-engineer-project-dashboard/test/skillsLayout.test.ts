@@ -4,7 +4,8 @@ import { checkSkillMd, lacksIndex } from "../src/lib/skills/content";
 import { checkManifestFiles, checkSkillPath, wrapperFolder } from "../src/lib/skills/contract";
 import { listZip, readZipEntry, writeZip } from "../src/lib/skills/zip";
 import { inflateRaw } from "../src/lib/skills/zipNode";
-import { SKILL_LAYOUT_TEXT, skillTemplate, TEMPLATE_NAME } from "../src/lib/skills/layout";
+import { SKILL_LAYOUT_TEXT, SKILL_PROTOCOL, SKILL_PROTOCOL_TEXT, skillTemplate, TEMPLATE_NAME } from "../src/lib/skills/layout";
+import { standardChecks } from "../src/lib/skills/contract";
 
 /*
   The recommended skill layout (SKILL.md, index.md, topics/, learn/) and the template a person or
@@ -75,4 +76,27 @@ test("the template download: the .zip the browser builds is one the library's ow
   assert.equal(wrapperFolder(names), TEMPLATE_NAME, "one top folder, dropped on import");
   const md = entries.find((e) => e.name === `${TEMPLATE_NAME}/SKILL.md`)!;
   assert.equal(new TextDecoder().decode(readZipEntry(zip, md, inflateRaw)), files[0].content);
+});
+
+/*
+  "Before update skills claude should always check is that standard protocol or not" (the owner,
+  19 Dec 2026). What Claude is told to check and what the dashboard checks must be the same list:
+  a rule only one side knows is either never checked, or checked and never explained.
+*/
+test("the protocol Claude is given names exactly the checks the dashboard runs, each once", () => {
+  const checked = standardChecks({ flags: [] }, false).map((c) => c.id).sort();
+  assert.deepEqual(SKILL_PROTOCOL.map((p) => p.check).sort(), checked);
+  assert.equal(new Set(SKILL_PROTOCOL.map((p) => p.check)).size, SKILL_PROTOCOL.length);
+  for (const p of SKILL_PROTOCOL) assert.ok(p.text.length > 30 && p.text.endsWith("."), p.check);
+  // Numbered, and it says what to do when a rule cannot be met.
+  for (let i = 1; i <= SKILL_PROTOCOL.length; i++) assert.ok(SKILL_PROTOCOL_TEXT.includes(`\n${i}. `), `line ${i}`);
+  assert.match(SKILL_PROTOCOL_TEXT, /^Before you send, check the skill against the standard/);
+  assert.match(SKILL_PROTOCOL_TEXT, /say which and why in the note\.$/);
+});
+
+test("the template passes the protocol's own link rule: every file its SKILL.md and index.md name is in it", async () => {
+  const { missingLinks } = await import("../src/lib/skills/content");
+  const files = skillTemplate({ name: "nextjs", subject: "Next.js" });
+  const guides = files.filter((f) => f.path === "SKILL.md" || f.path === "index.md").map((f) => ({ path: f.path, text: f.content }));
+  assert.deepEqual(missingLinks(guides, files), [], "a skill started from the template must not arrive with 'Links to missing files'");
 });

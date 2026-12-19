@@ -49,13 +49,13 @@ test("what is left out of a folder: every vector the dashboard skips, this copy 
   for (const v of vectors.ingest) assert.equal(ingestSkip(v.in), v.skip, v.in);
 });
 
-test("push: the folder becomes a version that WAITS for a person; the name comes from SKILL.md; every byte arrives; the empty file is never sent", async () => {
+test("push: the folder becomes an update request that WAITS for the owner; the name comes from SKILL.md; every byte arrives; the empty file is never sent", async () => {
   const r = await push([folder, "--note", "first cut"]);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /field-notes/);
   assert.match(r.stdout, /4 files/);
   assert.match(r.stdout, /Sent v1/);
-  assert.match(r.stdout, /waits for a person's look/);
+  assert.match(r.stdout, /It is an update request now\. The owner opens .*Skills.* on the dashboard and publishes it there\./);
   assert.doesNotMatch(r.stdout, /Published/, "a token's push is never called live");
 
   const start = starts()[0].body;
@@ -71,7 +71,7 @@ test("push: the folder becomes a version that WAITS for a person; the name comes
 });
 
 test("a second push sends only what changed; a push of exactly the published folder sends nothing at all", async () => {
-  fake.pushPublishes = true;                       // as when a person published the first version
+  fake.pushPublishes = true;                       // as when the owner published the first version
   assert.equal((await push([folder])).code, 0);
   assert.equal(puts().length, 3);
   fake.reset();

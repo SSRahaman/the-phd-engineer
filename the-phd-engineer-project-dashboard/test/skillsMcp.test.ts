@@ -11,7 +11,7 @@ import path from "node:path";
   them when required". Three things have to hold, and each is checked here against the real
   POST /api/mcp handler on an open local dashboard — the setup with the fewest locks:
     1. an answer is small and says how to get the rest (a model's context is not a disk);
-    2. only a version a person published is ever served as a skill, even to a caller who may write;
+    2. only a version the owner published is ever served as a skill, even to a caller who may write;
     3. a skill Claude sends never publishes itself, even where no sign-in exists.
 */
 
@@ -173,7 +173,8 @@ test("a skill Claude sends never publishes itself — not even on a local dashbo
   const sent = await tool("phd_publish_skill", { name: "demo", files: [{ path: "SKILL.md", content: md("demo", "CHANGED by a model.") }], note: "tighter wording" });
   assert.equal(sent.isError, false, sent.text);
   assert.deepEqual([sent.data.skill, sent.data.version, sent.data.published], ["demo", "v2", false]);
-  assert.match(sent.data.note, /NOT published.*waiting for them/);
+  assert.match(sent.data.note, /an update request, NOT published.*until the owner .* publishes it.*waiting for the owner; you cannot publish it yourself/);
+  assert.equal(sent.data.checks, "Passed every standard check.", "Claude is told what the dashboard's own checks found");
 
   // Everything Claude reads is still the version a person approved.
   const got = await tool("phd_get_skill", { name: "demo" });
@@ -202,7 +203,7 @@ test("a skill Claude sends never publishes itself — not even on a local dashbo
   assert.equal((await tool("phd_publish_skill", { name: "demo", files: [{ path: "tool.bin", content: "x" }] })).isError, true);
 });
 
-test("once a person publishes it, the next call gets the new version", async () => {
+test("once the owner publishes it, the next call gets the new version", async () => {
   // The person sees what is waiting (the screen reads the route without `published=1`)…
   const detail = await (await detailRoute.GET(new Request(`${ORIGIN}/api/skills/demo`, { headers: PERSON }), named("demo"))).json();
   assert.equal(detail.skill.pending.seq, 2);

@@ -11,7 +11,7 @@ import { checkSkillName, isSha256, SEQ_MAX, skillError, type SkillInstalled, typ
   whose published version differs from what it holds, skills marked "on every device" that it does
   not have, and skills it holds that were deleted from the library.
 
-  >>> RULE: only a PUBLISHED version is ever offered. A version that waits for a person is not
+  >>> RULE: only a PUBLISHED version is ever offered. A version that waits for the owner is not
   named here at all, so a device cannot install it by following this answer.
   >>> RULE: the report REPLACES what the server knew about this device — a skill the device no
   longer lists is no longer counted as installed. That is what makes "3 devices behind" on the

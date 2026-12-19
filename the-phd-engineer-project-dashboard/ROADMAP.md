@@ -75,8 +75,13 @@ end to end; anything only written is listed under **Not verified**.
 - Claude skills of any size kept in the storage bucket, each file stored once by its SHA-256.
   Claude reads a skill over the connector only when a task needs it, a part at a time
   (`phd_list_skills`, `phd_get_skill`, `phd_read_skill_file`, `phd_search_skill`); what it sends
-  back (`phd_publish_skill`) waits for a person.
-- Only a person publishes. A waiting version is shown against the published one: every added,
+  back (`phd_publish_skill`) waits for the owner.
+- Only the owner publishes. What Claude, a device or a team member sends is an **update request**:
+  held to the standard checks when it arrives (tools, hooks, commands on load, secrets, scripts,
+  index, links to missing files, a note), listed under **Update requests** with who sent it, what
+  they say changed and how it stands, and decided there or on its own page. Claude is given the
+  same checks before it sends.
+- A waiting version is shown against the published one: every added,
   changed and removed file, the changed lines, and any character a screen does not draw written
   out, so a reviewer reads what Claude would.
 - `/skills`: the list, search and tags, **Add skill** from a `.zip` or a dropped folder of any

@@ -57,8 +57,9 @@ every project.
 - **Named in a prompt.** In a project's Prompt tab, `//` lists the published skills and inserts
   `skill:<name>`; the work prompt tells Claude to load each skill it names.
 - **A missing skill.** Claude offers to write it, researches it at official sources and proposes
-  it (or start the `write_skill` prompt); the proposal waits for a person like any other.
-- **Updates wait for a person.** A version sent by Claude or by a computer is saved and waits.
+  it (or start the `write_skill` prompt); the proposal waits for the owner like any other.
+- **Updates wait for the owner.** A version sent by Claude, by a computer or by someone on the
+  team is an update request: it is saved, checked against the standard, and waits.
   **Update all** on the Skills page publishes everything waiting in one click; a version that
   pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is
   shown first and published by itself. A token can never publish.

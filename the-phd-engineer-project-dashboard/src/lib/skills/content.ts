@@ -1,5 +1,5 @@
 import {
-  hasLoadCommand, isScriptPath, isTextPath, SKILL_LIMITS, KB,
+  hasLoadCommand, isScriptPath, isTextPath, skillPathKey, SKILL_LIMITS, KB,
   type SkillFile, type SkillFlag,
 } from "./contract";
 
@@ -260,11 +260,61 @@ export function lacksIndex(files: readonly Pick<SkillFile, "path" | "size">[]): 
   return count > SKILL_LIMITS.indexAboveFiles || bytes > SKILL_LIMITS.indexAboveBytes;
 }
 
-/** The review flags of a version: what SKILL.md raised, plus `secret`, `scripts` and `noindex` from its files. */
-export function versionFlags(mdFlags: readonly SkillFlag[], files: readonly SkillFile[], secretPaths: readonly string[]): SkillFlag[] {
+/**
+ * The files SKILL.md and index.md send Claude to that are NOT in the skill (the `links` flag).
+ * `guides` are those two files' texts; the answer is at most 20 paths, each once.
+ *
+ * Only what is unambiguous is read:
+ *   - a markdown link with a relative target: `[routing](topics/routing.md)`;
+ *   - a path into the recommended layout's own folders, however it is written (a table cell, a
+ *     code span): `topics/….md`, `learn/….md`.
+ * >>> WHY so narrow: a skill about Next.js names `next.config.js` and `app/page.tsx` on every
+ * page, and those are the reader's files, not the skill's. A check that cried wolf at each of
+ * them would teach the owner to stop reading the checks. A fenced code block is not read at all,
+ * and a placeholder (`topics/<topic>.md`) is not a path.
+ * >>> Compared as the library compares paths (`skillPathKey`): a link that differs only in letter
+ * case still finds its file, so it is not reported. A link to a folder of the skill is fine.
+ */
+export function missingLinks(guides: readonly { path: string; text: string }[], files: readonly Pick<SkillFile, "path">[]): string[] {
+  const keys = new Set(files.map((f) => skillPathKey(f.path)));
+  const isFolder = (key: string): boolean => { for (const k of keys) if (k.startsWith(`${key}/`)) return true; return false; };
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const g of guides) {
+    const dir = g.path.includes("/") ? g.path.slice(0, g.path.lastIndexOf("/")).split("/") : [];
+    const prose = g.text.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[^\n]*$/gm, "");
+    const targets: { raw: string; from: string[] }[] = [];
+    for (const m of prose.matchAll(/\]\(\s*<?([^)\s<>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g)) targets.push({ raw: m[1], from: dir });
+    for (const m of prose.matchAll(/(?<![\w./<-])((?:topics|learn)\/[A-Za-z0-9._\/-]+\.md)(?![\w/-])/g)) targets.push({ raw: m[1], from: [] });
+    for (const t of targets) {
+      let rel = t.raw.split("#")[0].split("?")[0];
+      // An anchor in the same file, another site, or an address from the site's root: not a file of this skill to look for.
+      if (!rel || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rel) || rel.startsWith("/")) continue;
+      try { rel = decodeURIComponent(rel); } catch { /* read it as written */ }
+      const parts = [...t.from];
+      let outside = false;
+      for (const seg of rel.split("/")) {
+        if (seg === "" || seg === ".") continue;
+        if (seg === "..") { if (parts.length) parts.pop(); else outside = true; continue; }
+        parts.push(seg);
+      }
+      const resolved = outside ? rel : parts.join("/");
+      const key = skillPathKey(resolved);
+      if (!resolved || (!outside && (keys.has(key) || isFolder(key))) || seen.has(key)) continue;
+      seen.add(key);
+      out.push(resolved.slice(0, 200));
+      if (out.length >= 20) return out;
+    }
+  }
+  return out;
+}
+
+/** The review flags of a version: what SKILL.md raised, plus `secret`, `scripts`, `noindex` and `links` from its files. */
+export function versionFlags(mdFlags: readonly SkillFlag[], files: readonly SkillFile[], secretPaths: readonly string[], missing: readonly string[] = []): SkillFlag[] {
   const set = new Set<SkillFlag>(mdFlags);
   if (secretPaths.length) set.add("secret");
   if (files.some((f) => isScriptPath(f.path))) set.add("scripts");
   if (lacksIndex(files)) set.add("noindex");
-  return (["tools", "hooks", "commands", "secret", "scripts", "noindex"] as const).filter((f) => set.has(f));
+  if (missing.length) set.add("links");
+  return (["tools", "hooks", "commands", "secret", "scripts", "noindex", "links"] as const).filter((f) => set.has(f));
 }

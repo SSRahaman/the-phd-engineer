@@ -7,7 +7,7 @@ import {
   SKILL_FLAGS, SKILL_LIMITS, SKILL_MARKER_FILE, SKILL_NAME_RE, SkillError, UPLOAD_ID_RE,
   canonicalManifest, checkManifestFiles, checkSkillName, checkSkillPath, cleanTags, compareCodePoints,
   diffFiles, hasLoadCommand, ingestSkip, isSha256, isScriptPath, isTextPath, liteSkips, parseManifest,
-  partsOf, publishesAtOnce, seqId, skillBlobKey, skillError, skillManifestKey, skillPathKey,
+  partsOf, publishesAtOnce, standardChecks, seqId, skillBlobKey, skillError, skillManifestKey, skillPathKey,
   skillStagingKey, skillStagingListKey, skillStagingPrefix, versionLabel, wrapperFolder,
   type SkillErrorCode, type SkillFile, type SkillFlag,
 } from "../src/lib/skills/contract";
@@ -343,19 +343,50 @@ test("hasLoadCommand: every vector", () => {
   }
 });
 
-test("publish: only a person's own upload with nothing to review is published at once", () => {
+test("publish: only the OWNER's own upload with nothing to review is published at once", () => {
   const flags = Object.keys(SKILL_FLAGS) as SkillFlag[];
-  assert.deepEqual(flags.sort(), ["commands", "hooks", "noindex", "scripts", "secret", "tools"]);
-  assert.equal(publishesAtOnce("you", []), true);
-  assert.equal(publishesAtOnce("you", ["scripts"]), true, "scripts alone does not block a person");
-  assert.equal(publishesAtOnce("you", ["noindex"]), true, "a missing index is noted, never held back");
-  for (const f of ["tools", "hooks", "commands", "secret"] as SkillFlag[]) {
-    assert.equal(publishesAtOnce("you", [f]), false, f);
-    assert.equal(publishesAtOnce("you", ["scripts", f]), false, f);
+  assert.deepEqual(flags.sort(), ["commands", "hooks", "links", "noindex", "scripts", "secret", "tools"]);
+  const OWNER = true, MEMBER = false;
+  assert.equal(publishesAtOnce("you", [], OWNER), true);
+  for (const soft of ["scripts", "noindex", "links"] as SkillFlag[]) {
+    assert.equal(SKILL_FLAGS[soft].blocks, false);
+    assert.equal(publishesAtOnce("you", [soft], OWNER), true, `${soft} is noted, never held back`);
   }
-  // >>> RULE (the security core): nothing a token sends is ever published by arriving.
-  assert.equal(publishesAtOnce("ai", []), false);
-  for (const f of flags) assert.equal(publishesAtOnce("ai", [f]), false, f);
+  for (const f of ["tools", "hooks", "commands", "secret"] as SkillFlag[]) {
+    assert.equal(publishesAtOnce("you", [f], OWNER), false, f);
+    assert.equal(publishesAtOnce("you", ["scripts", f], OWNER), false, f);
+  }
+  // >>> RULE (the owner, 19 Dec 2026): a team member's upload is a request. It waits for the owner
+  // even when nothing in it needs a look — "admin will approve the skill update request".
+  assert.equal(publishesAtOnce("you", [], MEMBER), false);
+  for (const f of flags) assert.equal(publishesAtOnce("you", [f], MEMBER), false, f);
+  // >>> RULE (the security core): nothing a token sends is ever published by arriving — not even
+  // a token the owner made (`whoFor` never calls a token the owner; this is the second lock).
+  for (const owner of [OWNER, MEMBER]) {
+    assert.equal(publishesAtOnce("ai", [], owner), false);
+    for (const f of flags) assert.equal(publishesAtOnce("ai", [f], owner), false, f);
+  }
+});
+
+test("the standard checks: every rule is listed, passed or 'look at this', in one order and one wording", () => {
+  const clean = standardChecks({ flags: [], note: "Added the caching topic, from the Next.js docs" }, false);
+  assert.deepEqual(clean.map((c) => c.id), ["skill-md", "tools", "hooks", "commands", "secret", "scripts", "noindex", "links", "note"]);
+  assert.ok(clean.every((c) => c.ok && !c.blocks), "a clean version passes every line");
+  assert.ok(clean.every((c) => c.label && c.text.endsWith(".")), "each line is a sentence a reviewer can read");
+
+  const risky = standardChecks({ flags: ["tools", "secret", "scripts", "links"], note: "  ", missingLinks: ["topics/a.md", "topics/b.md", "c.md", "d.md", "e.md", "f.md", "g.md"] }, false);
+  const by = Object.fromEntries(risky.map((c) => [c.id, c]));
+  assert.deepEqual(risky.filter((c) => !c.ok).map((c) => c.id), ["tools", "secret", "scripts", "links", "note"]);
+  assert.deepEqual(risky.filter((c) => c.blocks).map((c) => c.id), ["tools", "secret"], "only these keep it out of 'Update all'");
+  assert.equal(by.tools.text, SKILL_FLAGS.tools.text);
+  assert.match(by.links.text, /Not found: topics\/a\.md, topics\/b\.md, c\.md, d\.md, e\.md and 2 more\.$/);
+  assert.match(by.note.text, /^Nothing says what changed/);
+  assert.equal(by.hooks.ok, true);
+
+  // A new skill has nothing to compare with: a missing note is not a thing to look at.
+  const first = standardChecks({ flags: [], note: "" }, true);
+  assert.equal(first.find((c) => c.id === "note")!.ok, true);
+  assert.match(first.find((c) => c.id === "note")!.text, /^A new skill/);
 });
 
 test("liteSkips: SKILL.md always comes down; other files only up to the lite bound", () => {

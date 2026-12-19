@@ -6,10 +6,10 @@ import { viewerOf } from "@/lib/skills/http";
 import { listSkills } from "@/lib/skills/service";
 import { plural } from "@/lib/fmt";
 import { AddSkill } from "@/components/skills/AddSkill";
-import { RestoreSkill } from "@/components/skills/SkillActions";
+import { PublishButton, RejectButton, RestoreSkill } from "@/components/skills/SkillActions";
 import { SkillTemplate } from "@/components/skills/SkillTemplate";
 import { UpdatesBanner } from "@/components/skills/UpdatesBanner";
-import { libraryMeta, needsReview, skillBadges, skillFacts } from "@/components/skills/skillView";
+import { changesText, checksSummary, libraryMeta, needsReview, requestChecks, requestSender, skillBadges, skillFacts } from "@/components/skills/skillView";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LiveRefresh } from "@/components/ui/LiveRefresh";
@@ -31,6 +31,10 @@ export const metadata: Metadata = { title: "App global skills" };
   >>> WHY the filters are plain links and a GET form, not client state: the page is a server
   component that reads the library once per request. A filter in the address can be bookmarked,
   shared and survives a live refresh — and the page works before any script has loaded.
+  >>> ONE control says which list this is: "All skills | Update requests | Deleted" (`.subtabs`,
+  as links). Before 20 Dec 2026 the three views were reached by a "Review" button in the banner, a
+  "Deleted (n)" link at the far end of the toolbar and a "Clear" beside the search, and nothing on
+  the page said which one was showing.
   >>> RULE: this page asks the SAME functions the API routes ask (`listSkills` with the viewer's
   rights), so a screen can never show what the API would refuse.
   >>> TWO reads whatever the number of skills: the skill rows and the install rows (counted per
@@ -59,14 +63,22 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
   ]);
   const review = waiting.filter((s) => s.pending && needsReview(s.pending.flags)).length;
   const tags = [...new Set(list.skills.flatMap((s) => s.tags))].sort();
-  const filtered = Boolean(q || tag || show);
+  const searching = Boolean(q || tag);
+  const filtered = searching || Boolean(show);
   const deleted = show === "deleted";
+  // "Update requests" (?show=waiting): each row is a request to decide, not a skill to browse.
+  const requests = show === "waiting";
+  // The views of this page. "Update requests" is shown to whoever may see a waiting version, even
+  // when none waits (so the place to look is always there); "Deleted" only when something is.
+  const views: { id: string; label: string; count: number | null }[] = [{ id: "", label: "All skills", count: list.totals.skills }];
+  if (viewer.canWrite) views.push({ id: "waiting", label: "Update requests", count: waiting.length });
+  if (list.totals.deleted > 0 || deleted) views.push({ id: "deleted", label: "Deleted", count: list.totals.deleted });
 
   return (
     <div className="page">
       <LiveRefresh areas={["skills", "devices"]} />
       <PageHeader title="App global skills" meta={list.totals.skills > 0 ? libraryMeta(list.totals, list.limits.quotaBytes) : undefined}
-        actions={viewer.canWrite && list.totals.skills > 0 && <><SkillTemplate /><AddSkill /></>}>
+        actions={viewer.canWrite && list.totals.skills > 0 && <><SkillTemplate /><AddSkill owner={viewer.canPublish} /></>}>
         {/* With no skill stored, the empty state below says all of this and more: not twice. */}
         {list.totals.skills > 0 && (
           <p className="page-intro">
@@ -77,64 +89,120 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
         )}
       </PageHeader>
 
+      {/* The page's sections, a panel's gap apart (ui-spec: `--s-4` between panels). */}
+      <div className="stack">
       {waiting.length > 0 && !deleted && (
-        <UpdatesBanner waiting={waiting.length} review={review} canPublish={viewer.canPublish} filtered={show === "waiting"} />
+        <UpdatesBanner waiting={waiting.length} review={review} canPublish={viewer.canPublish} filtered={requests} />
       )}
 
       {(list.totals.skills > 0 || filtered || list.totals.deleted > 0) && (
         <div className="toolbar">
+          {views.length > 1 && (
+            <nav className="subtabs" aria-label="Which skills to show">
+              {views.map((v) => (
+                <Link key={v.id} className={`subtab${show === v.id ? " is-active" : ""}`} href={href({ show: v.id })} aria-current={show === v.id ? "page" : undefined}>
+                  {v.label}{v.count !== null && <span className="count">{v.count}</span>}
+                </Link>
+              ))}
+            </nav>
+          )}
           <form action="/skills" method="get" className="input-icon" role="search">
             <Search size={14} aria-hidden />
-            <input className="input w-search" type="search" name="q" defaultValue={q} aria-label="Search skills" placeholder="Search skills" />
+            <input className="input w-search" type="search" name="q" defaultValue={q} aria-label={requests ? "Search update requests" : "Search skills"} placeholder={requests ? "Search update requests" : "Search skills"} />
             {tag && <input type="hidden" name="tag" value={tag} />}
             {show && <input type="hidden" name="show" value={show} />}
           </form>
           {tag && <Link className="tag" href={href({ q, show })} aria-label={`Stop filtering by ${tag}`}>{tag} ×</Link>}
           {!tag && tags.slice(0, 8).map((t) => <Link key={t} className="tag" href={href({ q, show, tag: t })}>{t}</Link>)}
-          {filtered && <Link className="btn btn-sm btn-ghost" href="/skills">Clear</Link>}
-          {list.totals.deleted > 0 && !deleted && <Link className="btn btn-sm btn-ghost push-end" href="/skills?show=deleted">Deleted ({list.totals.deleted})</Link>}
+          {/* Clears the search and stays in the view: the view is the control beside it. */}
+          {searching && <Link className="btn btn-sm btn-ghost" href={href({ show })}>Clear search</Link>}
         </div>
       )}
 
       {list.skills.length === 0 ? (
         <div className="panel">
           {filtered ? (
-            <EmptyState title={deleted ? "No deleted skill can be restored." : "No skill matches."}
-              body={deleted ? "A deleted skill is kept for 30 days." : "Try another word, or clear the filter."}
-              action={<Link className="btn" href="/skills">Show all skills</Link>} />
+            <EmptyState
+              title={searching ? (requests ? "No update request matches." : "No skill matches.") : deleted ? "No deleted skill can be restored." : "No update request is waiting."}
+              body={searching ? "Try another word, or clear the search."
+                : deleted ? "A deleted skill is kept for 30 days."
+                : viewer.canPublish ? "When Claude or someone on your team sends a new skill or a change to one, it waits here for you. Nothing uses it until you publish it."
+                : "A skill or a change you send waits here until the owner publishes it."}
+              action={searching ? <Link className="btn" href={href({ show })}>Clear search</Link> : undefined} />
           ) : (
             <EmptyState title="No skill is stored yet."
-              body="A skill is a folder with a SKILL.md and whatever it needs: an index of its topics, the topics, a guide for people new to it, scripts. It is kept in your object store, Claude loads only the part a task needs, and every linked device stays on the version you published. Claude can write one for you too: it proposes, and you publish."
-              action={viewer.canWrite ? <span className="cluster"><AddSkill /><SkillTemplate /></span> : undefined} />
+              body={viewer.canPublish
+                ? "A skill is a folder with a SKILL.md and whatever it needs: an index of its topics, the topics, a guide for people new to it, scripts. It is kept in your object store, Claude loads only the part a task needs, and every linked device stays on the version you published. Claude and your team can send one too: it arrives as an update request, and you publish it."
+                : "A skill is a folder with a SKILL.md and whatever it needs: an index of its topics, the topics, a guide for people new to it, scripts. Claude loads only the part a task needs. A skill you send arrives as an update request: nothing uses it until the owner publishes it."}
+              action={viewer.canWrite ? <span className="cluster"><AddSkill owner={viewer.canPublish} /><SkillTemplate /></span> : undefined} />
           )}
         </div>
       ) : (
         <ul className="list card">
-          {list.skills.map((s) => (
-            <li key={s.name} className="row row-top">
-              <span className="row-main">
-                {deleted
-                  ? <span className="row-title">{s.title || s.name}</span>
-                  : <Link className="row-title row-link" href={`/skills/${s.name}`}>{s.title || s.name}</Link>}
-                <span className="row-meta">
-                  <span className="mono">{s.name}</span>
-                  {skillFacts(s).map((f) => <span key={f}>{f}</span>)}
-                  <span>{deleted ? "deleted" : "changed"} <RelativeTime iso={deleted && s.deletedAt ? s.deletedAt : s.updatedAt} /></span>
+          {list.skills.map((s) => {
+            /*
+              A request row answers what the owner asks before opening it: who sent it, what they
+              say changed, how much changed, and how it stands against the standard checks. The
+              link goes to the WAITING version (the page then shows it against the published one).
+              >>> RULE: "Publish" is offered here only when no check blocks; a version that
+              pre-approves tools, defines hooks, runs a command or may hold a secret is published
+              from its own page, after it was looked at.
+            */
+            if (requests && s.pending) {
+              const checks = requestChecks(s);
+              const verdict = checksSummary(checks);
+              return (
+                <li key={s.name} className="row row-top">
+                  <span className="row-main">
+                    <Link className="row-title row-link" href={`/skills/${s.name}?v=${s.pending.seq}`}>{s.title || s.name}</Link>
+                    <span className="row-meta">
+                      <span className="mono">{s.name}</span>
+                      <span>{s.published ? `${s.published.label} → ${s.pending.label}` : `new skill, ${s.pending.label}`}</span>
+                      <span>from {requestSender(s.pending)}</span>
+                      <span><RelativeTime iso={s.pending.at} /></span>
+                      {s.pending.changes && s.published && <span>{changesText(s.pending.changes)}</span>}
+                    </span>
+                    <span className="row-detail">{s.pending.note ? s.pending.note : <span className="muted">No note says what changed.</span>}</span>
+                    <span className="row-detail cluster">
+                      <Badge tone={verdict.tone}>{verdict.text}</Badge>
+                      {checks.filter((c) => !c.ok).map((c) => <Badge key={c.id} tone={c.blocks ? "danger" : "neutral"}>{c.label}</Badge>)}
+                    </span>
+                  </span>
+                  <span className="row-end">
+                    <Link className="btn btn-sm" href={`/skills/${s.name}?v=${s.pending.seq}`}>Review</Link>
+                    {viewer.canPublish && <RejectButton name={s.name} seq={s.pending.seq} label={s.pending.label} />}
+                    {viewer.canPublish && !needsReview(s.pending.flags) && <PublishButton name={s.name} seq={s.pending.seq} label={s.pending.label} />}
+                  </span>
+                </li>
+              );
+            }
+            return (
+              <li key={s.name} className="row row-top">
+                <span className="row-main">
+                  {deleted
+                    ? <span className="row-title">{s.title || s.name}</span>
+                    : <Link className="row-title row-link" href={`/skills/${s.name}`}>{s.title || s.name}</Link>}
+                  <span className="row-meta">
+                    <span className="mono">{s.name}</span>
+                    {skillFacts(s).map((f) => <span key={f}>{f}</span>)}
+                    <span>{deleted ? "deleted" : "changed"} <RelativeTime iso={deleted && s.deletedAt ? s.deletedAt : s.updatedAt} /></span>
+                  </span>
+                  {s.description && <span className="row-detail clamp-2 muted">{s.description}</span>}
                 </span>
-                {s.description && <span className="row-detail clamp-2 muted">{s.description}</span>}
-              </span>
-              <span className="row-end">
-                {deleted
-                  ? <RestoreSkill name={s.name} />
-                  : skillBadges(s).map((b) => <Badge key={b.text} tone={b.tone}>{b.text}</Badge>)}
-              </span>
-            </li>
-          ))}
+                <span className="row-end">
+                  {deleted
+                    ? <RestoreSkill name={s.name} />
+                    : skillBadges(s).map((b) => <Badge key={b.text} tone={b.tone}>{b.text}</Badge>)}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
-      {list.skills.length > 0 && filtered && !deleted && (
-        <p className="meta">{plural(list.skills.length, "skill")} shown of {list.totals.skills}.</p>
+      {list.skills.length > 0 && searching && (
+        <p className="meta">{plural(list.skills.length, requests ? "update request" : "skill")} {list.skills.length === 1 ? "matches" : "match"} the search.</p>
       )}
+      </div>
     </div>
   );
 }

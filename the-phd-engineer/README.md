@@ -174,8 +174,9 @@ at 32 MB, a push takes 512 MB a file.
   only in capital letters (one file on macOS and Windows).
 - **The name** is `--name`, else the `name:` in `SKILL.md`, else the folder's name. `--note "…"`
   is the one line the version list shows. `--check` prints what would go and sends nothing.
-- **It waits for a person.** A version sent with a token is not live: someone opens **Skills** on
-  the dashboard, looks at it and publishes it with one click. The command says so.
+- **It is an update request.** A version sent with a token is not live: the workspace's owner
+  opens **Skills** on the dashboard, sees how it stands against the standard checks, and publishes
+  or rejects it. The command says so.
 - **Your token goes to the dashboard only.** A signed storage address gets the file's bytes and
   the headers the dashboard named for it, never the bearer; an address that is not `https` (or
   `http` when the dashboard itself is a local `http` one) is not used at all.

@@ -1,6 +1,6 @@
 import { humanBytes, plural } from "@/lib/fmt";
 import { renderMarkdown } from "@/lib/markdown";
-import { SKILL_FLAGS, type SkillFlag, type SkillSummary, type SkillVersionView } from "@/lib/skills/contract";
+import { SKILL_FLAGS, standardChecks, type SkillCheck, type SkillFlag, type SkillSummary, type SkillVersionView } from "@/lib/skills/contract";
 
 /*
   What the Skills screens SAY about a skill: its badges, its line of facts, and the sentence shown
@@ -52,12 +52,45 @@ export function publishAllMessage(r: { published: readonly { name: string }[]; n
   return { text: `Updated ${names(r.published)}. Claude and every linked device get ${r.published.length === 1 ? "it" : "them"} from now on.${held}`, type: "success" };
 }
 
-/** What adding or changing a skill did — the sentence the toast shows. */
-export function commitMessage(r: { skill: { name: string }; version: { label: string }; published: boolean; unchanged: boolean; flags: readonly SkillFlag[] }): { text: string; type: "success" | "info" } {
+/**
+ * What adding or changing a skill did — the sentence the toast shows.
+ * `owner`: is the person who sent it the owner? A member's version is a request the OWNER decides,
+ * so "waits for you to publish it" would be false for them.
+ */
+export function commitMessage(r: { skill: { name: string }; version: { label: string }; published: boolean; unchanged: boolean; flags: readonly SkillFlag[] }, owner = true): { text: string; type: "success" | "info" } {
   if (r.unchanged) return { text: `${r.skill.name} already holds exactly these files. Nothing changed.`, type: "info" };
   if (r.published) return { text: `${r.skill.name} ${r.version.label} is published.`, type: "success" };
   const why = r.flags.filter((f) => SKILL_FLAGS[f].blocks).map((f) => SKILL_FLAGS[f].label.toLowerCase());
+  if (!owner) return { text: `${r.skill.name} ${r.version.label} is sent as an update request. Nothing uses it until the owner publishes it.`, type: "info" };
   return { text: `${r.skill.name} ${r.version.label} is saved and waits for you to publish it${why.length ? ` (${why.join(", ")})` : ""}.`, type: "info" };
+}
+
+/* ── an update request, as the list, the page and the banner say it ── */
+
+/**
+ * Who sent a version: "Ravi", "Claude (ci key)" — the key or device Claude sent it with — or just
+ * "Claude" on a dashboard with no sign-in, where there is no key and the name on record is the
+ * local owner's "you" (`localPrincipal`). "Claude (you)" would say two people at once.
+ */
+export function requestSender(p: { by: string; from?: "you" | "ai" }): string {
+  if (p.from !== "ai") return p.by;
+  return p.by && p.by !== "you" ? `Claude (${p.by})` : "Claude";
+}
+
+/**
+ * How a waiting version stands against the standard checks, in a few words and one tone.
+ * Red when a finding keeps it out of one-click publishing (the row then offers no Publish button,
+ * and the page marks which line it is); amber when there is only something to read.
+ */
+export function checksSummary(checks: readonly SkillCheck[]): SkillBadge {
+  const look = checks.filter((c) => !c.ok);
+  if (look.length === 0) return { tone: "ok", text: "Passed every check" };
+  return { tone: look.some((c) => c.blocks) ? "danger" : "warn", text: `${plural(look.length, "thing")} to look at` };
+}
+
+/** The checks of a waiting version as the LIST knows it (the row carries the flags and the note). */
+export function requestChecks(s: Pick<SkillSummary, "pending" | "published">): SkillCheck[] {
+  return s.pending ? standardChecks({ flags: s.pending.flags, note: s.pending.note }, !s.published) : [];
 }
 
 const STATE: Record<SkillVersionView["state"], SkillBadge> = {

@@ -3,8 +3,9 @@
 **What this folder is.** One shared place for the workspace's Claude skills. A skill is a folder
 with a `SKILL.md` and any number of other files; it may be large (2 GB). The bytes live in the
 bucket, named by their SHA-256. Claude reads a skill over the MCP endpoint only when a task needs
-it, one file or one part of a file at a time. A new version waits until a person publishes it, and
-one click publishes every waiting update.
+it, one file or one part of a file at a time. A new version is an **update request**: it is held
+to the standard checks when it arrives and waits until the owner publishes it. One click publishes
+every waiting request that nothing blocks.
 
 The full design is `docs/designs/skills-library.md`. This README is the map.
 
@@ -18,10 +19,19 @@ whole workspace, takes any file type and any size, and is installed per computer
 
 ## The one rule to know
 
-A skill is instructions Claude follows on every device. So a token (Claude itself, or a computer
-running `phd skills push`) may **propose** a version; only a person signed in at the dashboard
-**publishes** one (`publishesAtOnce` in the contract; `person()` in `lib/api.ts` on the routes).
-Claude and the devices are only ever given the published version.
+A skill is instructions Claude follows in every project and on every device. So a token (Claude
+itself, or a computer running `phd skills push`) and a team member may **send an update request**;
+only the workspace's **owner**, signed in at the dashboard, **publishes** one (`publishesAtOnce`
+in the contract; `ownerCaller` in `http.ts` on the routes; `requireOwner` in `service.ts` behind
+them). A token the owner made is not the owner. Claude and the devices are only ever given the
+published version.
+
+**The standard checks** (`standardChecks` in the contract) are what a request is held to and what
+the owner is shown, every line passed or to look at: SKILL.md (refused without a name and a
+description), tools, hooks, commands on load, secrets (these four keep a version out of "Update
+all"), scripts, index, links to files that are not in the skill (`missingLinks` in `content.ts`),
+and a note saying what changed. Claude is given the same list before it sends (`SKILL_PROTOCOL` in
+`layout.ts`); a test holds the two lists to each other.
 
 ## Files
 
@@ -40,8 +50,8 @@ Claude and the devices are only ever given the published version.
 | `clientUpload.ts` | The BROWSER's half of the upload session: `planFolder` (which dropped files are the skill, what is left out, what is wrong with `SKILL.md` — before anything is sent) and `uploadSkill` (hash every file, announce the list, send only what the library lacks — in 8 MB parts through the app, or to a signed bucket address with a silent fallback — commit, resend once on `incomplete`, delete the session on failure or cancel). No `node:` import and no DOM beyond `Blob`, `fetch`, `AbortSignal`. | `components/skills/AddSkill.tsx`; `test/skillsClientUpload.test.ts` runs it against the real route handlers |
 | `sha256.ts` | SHA-256 of a file without holding it in memory (`Sha256`, `sha256OfBlob`): piece by piece in plain TypeScript, with the browser's `crypto.subtle` as a faster path for a small file when the page has it (it does not on plain http from another machine). | `clientUpload.ts` |
 | `read.ts` | Reading (design §5), every function through `resolveVersion`: `skillManifest`, `findFile` + `parseRange` (for the bytes route), `readSkillText` (by line, at most 2,000 lines / 60,000 characters, continued by byte offset), `searchSkill` (plain text, 50 hits, 20 MB scanned), `skillDiff` (paths only), `skillPackage` (the .zip for claude.ai's "Upload skill"). | the read routes, the MCP tools |
-| `http.ts` | What every route under `src/app/api/skills/**` shares, so no route decides these alone: `viewerOf` / `viewerFor` (what this caller may see — `?published=1` narrows anyone to published versions only), `whoOf` / `whoFor` (a person or Claude — a token, or `?ai=1`, makes it Claude's, which then waits for a person), `ownerKey` (whose upload session), `personCaller` (403 `person_required` for a token), `skillRoute` (a `SkillError` becomes its own status and body), `notModified` (ETag). Tested end to end in `test/skillsRoutes.test.ts` |
-| `forModel.ts` | The words Claude receives from the five MCP tools (design §5.2): `listForModel` (with `MISSING_SKILL` when nothing fits: say what is missing, offer to write it, research at official sources, propose — a person publishes), `skillForModel` (names the skill's `index.md` with the exact call before its files, or says to search a large skill that has none), `fileTextForModel`, `binaryFileForModel`, `commitForModel`; and `skillsBriefBlock`, the last block of the session start brief ("App global skills": published skills by name, ≤ 1,200 characters, only in the room that is left). Pure functions. Every answer fits `MODEL_BUDGET` (56,000 characters), is cut at a line, and ends with the exact call that continues it. Tested in `test/skillsMcp.test.ts`, which also runs the tools through the real `/api/mcp` endpoint |
+| `http.ts` | What every route under `src/app/api/skills/**` shares, so no route decides these alone: `viewerOf` / `viewerFor` (what this caller may see — `?published=1` narrows anyone to published versions only), `isOwnerPerson` (the owner, signed in: never a token), `whoOf` / `whoFor` (a person or Claude, and whether they are the owner — a token, or `?ai=1`, makes it Claude's, which then waits for the owner), `ownerKey` (whose upload session), `ownerCaller` (403 `person_required` for a token, 403 `owner_required` for a team member), `skillRoute` (a `SkillError` becomes its own status and body), `notModified` (ETag). Tested end to end in `test/skillsRoutes.test.ts` |
+| `forModel.ts` | The words Claude receives from the five MCP tools (design §5.2): `listForModel` (with `MISSING_SKILL` when nothing fits: say what is missing, offer to write it, research at official sources, check against the standard, send — the owner publishes), `commitForModel` (what the dashboard's own checks found, in the words the owner is shown), `skillForModel` (names the skill's `index.md` with the exact call before its files, or says to search a large skill that has none), `fileTextForModel`, `binaryFileForModel`, `commitForModel`; and `skillsBriefBlock`, the last block of the session start brief ("App global skills": published skills by name, ≤ 1,200 characters, only in the room that is left). Pure functions. Every answer fits `MODEL_BUDGET` (56,000 characters), is cut at a line, and ends with the exact call that continues it. Tested in `test/skillsMcp.test.ts`, which also runs the tools through the real `/api/mcp` endpoint |
 | `sync.ts` | What a computer has installed (design §7): `syncInstalls(deviceId, installed)` records the report in `skillInstalls` (replacing what was known, writing only what differs) and answers `{ updates, autoInstall, removed }`; `cleanInstalled` validates a report whole; `forgetDeviceInstalls` when a device is removed. | Only published versions are offered. The route decides which device the caller speaks for. Tested in `test/skillsSync.test.ts`. |
 | `gc.ts` | The library's part of the daily tidy-up (design §9), called by `runHousekeeping` in `lib/files.ts` and by nothing else: `sweepSkills` closes upload sessions past their hour (`sweepUploads`) and removes the rows of skills deleted longer ago than they can be restored (`purgeDeletedSkills`: version rows, install rows, then the skill's own row LAST, so the name stays taken until the rest is gone). Then `sweepSkillBytes` removes from the bucket what no version row names any more (file bytes, file lists, and what an upload left in staging when its row vanished). It reads every row first and removes NOTHING if any of that fails or if no version exists at all; it only removes keys of the library's exact shape, only through `deleteIfOlder` with a cutoff of one day before the run started, and for at most an hour after reading the rows. It works to a time budget and remembers where it stopped (`settings/skillsSweep`). Never throws; what went wrong is in the report's `error`. | `lib/files.ts` (housekeeping) |
 | `pool.ts` | `eachLimit(items, n, fn)`: run over a list at most `n` at a time; the first failure stops new starts and is thrown. Imports nothing. | `blobs.ts`, `uploads.ts`, `gc.ts` |

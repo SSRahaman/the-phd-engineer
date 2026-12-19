@@ -1,7 +1,7 @@
 import "server-only";
 import { ToolError, type McpPrompt } from "@/lib/mcp/rpc";
 import { checkSkillName } from "@/lib/skills/contract";
-import { SKILL_LAYOUT_TEXT, skillTemplate } from "@/lib/skills/layout";
+import { SKILL_PROTOCOL_TEXT, SKILL_LAYOUT_TEXT, skillTemplate } from "@/lib/skills/layout";
 import { briefText, caller, projectIdOf, skillTextForModel, type Via } from "./tools";
 
 /**
@@ -57,11 +57,13 @@ export function buildPrompts(via: Via): McpPrompt[] {
         A person starts it by name ("write the nextjs skill"); the words are the whole method, so
         a skill written this way has the same shape whoever asks.
         >>> RULE: it only proposes. The skill is sent with phd_publish_skill, which saves it as
-        Claude's and waits for a person (ADR-016). The prompt itself reads nothing and writes nothing.
+        an update request and waits for the owner (ADR-016). The prompt itself reads nothing and
+        writes nothing. Step 4 is the standard protocol (`SKILL_PROTOCOL_TEXT`): Claude checks the
+        skill BEFORE sending it, as the owner asked.
       */
       name: "write_skill",
       title: "Write a skill",
-      description: "Research a subject and propose it as a new skill for the App global skills, in the recommended layout (SKILL.md, index.md, topics/, learn/). A person publishes it.",
+      description: "Research a subject and send it as an update request for a new skill in the App global skills, in the recommended layout (SKILL.md, index.md, topics/, learn/), checked against the standard first. The owner publishes it.",
       arguments: [
         { name: "name", title: "Name", description: "the skill's name: lower-case letters, digits and hyphens, like nextjs", required: true },
         { name: "subject", title: "Subject", description: "what it covers, in plain words, like \"Next.js\"" },
@@ -77,7 +79,10 @@ export function buildPrompts(via: Via): McpPrompt[] {
           "1. First check it does not exist: phd_list_skills { query } and phd_search. If it does, improve that skill instead (mode merge).",
           "2. Research the subject at its official sources: the project's own documentation, specification and release notes. Note each address and the date you checked it. Where sources disagree, say so in the topic file; never invent a fact.",
           "3. Write the skill in the layout below. index.md lists EVERY topic file and every part of the guide, so Claude can read the index and then only the file a task needs.",
-          "4. Propose it: phd_publish_skill { name, files, mode: \"replace\", note } — the note says what the skill covers and the main sources. Tell the person it waits for them to publish it on the App global skills page; you cannot publish it.",
+          "4. Check it against the standard below, and fix what fails.",
+          "5. Send it: phd_publish_skill { name, files, mode: \"replace\", note } — the note says what the skill covers and the main sources. The answer lists what the dashboard's own checks found: fix those too and send again. Tell the person it waits for the owner to publish it on the App global skills page; you cannot publish it.",
+          "",
+          SKILL_PROTOCOL_TEXT,
           "",
           SKILL_LAYOUT_TEXT,
           "",

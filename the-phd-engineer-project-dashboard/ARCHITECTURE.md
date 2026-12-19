@@ -181,6 +181,18 @@ keep their `skills` names, so no stored skill or installed device is orphaned. A
 out as `SKILL.md` + `index.md` + `topics/` + `learn/` (a large one without an index is flagged
 `noindex`, never refused); Claude proposes a missing skill after offering it, and still only a
 person publishes. Design §12.
+Addendum (20 Dec 2026): **"a person" becomes "the owner".** The workspace has one owner and a
+team they invite (the owner's words: "admin will approve the skill update request then it will
+merge … else if any intern use my application he can mistakely update that with wrong skills").
+A team member is a person with write permission, so under the rule above a member's upload was
+published as it arrived. Now only the owner's own upload is (`publishesAtOnce`), and only the
+owner publishes, rejects, deletes, restores and changes a skill's settings (`ownerCaller`: a token
+gets 403 `person_required` as before, a member 403 `owner_required`). Everything else is an
+**update request**: it is saved, shown to its sender as waiting, and used by nobody. Each request
+is held to the **standard checks** when it arrives (`standardChecks`: SKILL.md, tools, hooks,
+commands on load, secrets, scripts, index, links to files that are missing, a note) and the owner
+is shown every line, passed or to look at. Claude is given the same list before it sends
+(`SKILL_PROTOCOL`), so a request arrives already checked. A token the owner made is not the owner.
 
 **ADR-017 — Without sign-in, the dashboard answers only to names that are private.**
 Context: ADR-003 trusts the same-origin browser when no sign-in is asked for, and ADR-009 says

@@ -121,10 +121,19 @@ Data: `.list` + `.row` (rows separated by hairlines, padding `--s-3 --s-4`, hove
 `.badge-accent`, `.badge-ok`, `.badge-warn`, `.badge-danger` — soft bg + strong text),
 `.tag` (like badge-neutral but with a 1px line; for user tags), `.chip` kept as an alias of `.tag`,
 `.count` (the small number bubble on a tab), `.dot` (8px status dot; `.dot-ok/.dot-warn/.dot-danger/.dot-muted`),
-`.kbd`, `.code` (inline code), `.empty` (centred column, padding `--s-6`, muted; one sentence + one action).
+`.kbd`, `.code` (inline code), `.empty` (centred column, padding `--s-6`, muted; one sentence + one action),
+`.facts` (a `dl` of label and value) and `.fact-mark` on a `dt` whose fact carries a verdict: the label gets a
+tick or a triangle, `.is-look` (amber) or `.is-block` (red) when it did not pass. The shape says it; the tone
+only repeats it.
+
+**Before a new class is named, search `globals.css` for it.** `.check` is a checkbox there. A list that reused
+the name (20 Dec 2026) inherited `width: 16px`, and its text ran down the page one letter a line. Types, lint
+and the build all passed; only the picture showed it (`npm run screens`).
 
 Navigation: `.tabs` (single row, horizontal scroll on overflow, NEVER wraps) + `.tab` (`--text-sm`/500, muted;
-active = ink + 2px ink underline), `.subtabs` + `.subtab` (segmented: sunken track, active = surface),
+active = ink + 2px ink underline), `.subtabs` + `.subtab` (segmented: sunken track, active = surface; as
+buttons through `SubTabs`, or as links with `.is-active` + `aria-current="page"` on a server page whose views
+live in the address — the Skills list),
 `.nav-item` (sidebar link; active = `--hover` bg + ink + 500), `.nav-group-label` (`--text-xs` muted, not uppercase).
 
 Overlays: `.menu` / `.menu-item` (the existing `.phd-menu*` restyled), `.dialog` (+ `.dialog-backdrop`),
@@ -293,6 +302,28 @@ or "Not used" in muted), who added it and how (`source`), size, `RelativeTime`. 
 "Delete N files". Deleting a file that is still used asks once, naming where. A summary line above the
 list: "214 files · 96 MB · 31 unused (12 MB)" and, when a retention is set, "Unused pasted files are removed
 after 30 days" with a link to the setting. An image row opens a `Dialog` preview.
+
+Skills (`/skills`) — the App global skills. ONE segmented control says which list is showing: **All skills** ·
+**Update requests** (`?show=waiting`) · **Deleted** (`?show=deleted`, only when there are any), each with its
+count. It sits first in the toolbar, then the search (which searches the view it is in), then the tags.
+- **All skills**: a row is a skill: title, `name` in mono, version, files, size, changed; the description
+  (two lines); a badge for what waits on it.
+- **Update requests**: a row is a REQUEST to decide, and answers what the owner asks before opening it:
+  `v1 → v2` (or "new skill"), who sent it, when, how much changed; the sender's note (or "No note says what
+  changed."); the verdict against the standard checks as one badge (green "Passed every check", amber or
+  red "N things to look at") followed by the label of each finding. Actions: Review · Reject · Publish.
+  Publish is offered on the row only when no finding blocks; none of the three is primary (the banner's
+  **Update all** is the view's one primary action).
+- The banner above (`.notice-accent`, the page's one leading notice): "N update requests are waiting", then
+  **Review** (not on the requests view: it would lead where the person is) and **Update all** for the owner.
+  A team member is told the owner decides, and is shown no publish button anywhere.
+
+A skill's page (`/skills/[name]`, `?v=` for one version) — sections a panel's gap apart (`.stack`):
+the state notice with its actions; **Standard checks** (a waiting version only): the verdict badge in the
+panel header, then EVERY check as a fact (`.facts`, the label carrying a tick or a triangle through
+`.fact-mark`), passed ones muted and findings in ink, so a clean version visibly shows that it was checked;
+SKILL.md; Use it; Files (the tree, with each file's change against the published version); Versions;
+Devices; Settings (the owner).
 
 Lists (projects, boards, sessions, devices, keys, attachments): `.list`/`.table` rows by default; a card
 grid only where a thumbnail carries information (Drive grid, assets).

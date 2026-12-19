@@ -102,7 +102,7 @@ test("it reports what it installed: recorded, up to date, and a second identical
   assert.deepEqual(list.skills.find((s) => s.name === "alpha")!.devices, { installed: 1, behind: 0 });
 });
 
-test("a version that waits for a person is never offered to a device", async () => {
+test("a version that waits for the owner is never offered to a device", async () => {
   const waiting = await add("alpha", "Two, proposed by Claude.", true);
   assert.equal(waiting.published, false);
   const r = await sync(device(LAPTOP), { installed: [{ name: "alpha", digest: alpha1, seq: 1, scope: "user", lite: false }] });

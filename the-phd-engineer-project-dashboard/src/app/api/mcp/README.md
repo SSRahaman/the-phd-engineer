@@ -131,12 +131,12 @@ handlers, so there is still one implementation and one permission check.
 |---|---|---|
 | `use_skill` | `name`, `task` (optional) | "work by this skill", followed by the skill as `phd_get_skill` gives it |
 | `start_work` | `project` (id or `#ref`), `app` (optional) | "start work on this project", followed by its standing brief |
-| `write_skill` | `name`, `subject` (optional) | "write this skill for the App global skills and propose it": check it is not there, research at official sources, the recommended layout and its template (`lib/skills/layout.ts`); it waits for a person to publish it |
+| `write_skill` | `name`, `subject` (optional) | "write this skill for the App global skills and propose it": check it is not there, research at official sources, the recommended layout and its template, and the standard Claude checks it against BEFORE sending (`SKILL_LAYOUT_TEXT`, `SKILL_PROTOCOL_TEXT` in `lib/skills/layout.ts`); it is an update request and waits for the owner to publish it |
 
 - **Reading changes nothing.** A client may list and read resources on its own, to fill a menu.
   A brief is asked for without a session id, so the record of which feedback a session has
   been shown is not touched.
-- **Only what is published.** A skill version that waits for a person is not listed and not
+- **Only what is published.** A skill version that waits for the owner is not listed and not
   read, for any caller.
 - **An address is taken apart strictly.** A query, a fragment, `..`, an empty part, a control
   character or a `/` hidden as `%2F` is answered "no such resource" (`-32002`, with the address

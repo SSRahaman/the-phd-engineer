@@ -32,8 +32,8 @@ const { checkManifestFiles, skillBlobKey, seqId, SkillError, SKILL_LIMITS } = co
 
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
-const YOU = { by: "you" as const, name: "Asha", userId: "u_owner" };
-const AI = { by: "ai" as const, name: "ci key", userId: "u_member" };
+const YOU = { by: "you" as const, name: "Asha", userId: "u_owner", owner: true };
+const AI = { by: "ai" as const, name: "ci key", userId: "u_member", owner: false };
 const WRITER = { canWrite: true, canPublish: true };
 const TOKEN = { canWrite: true, canPublish: false };
 const READER = { canWrite: false, canPublish: false };
@@ -86,7 +86,7 @@ test("a person's first upload is published at once; the same files again change 
   assert.equal((await svc.skillDetail("alpha", undefined, WRITER)).versions.length, 1);
 });
 
-test("a token's version waits: nothing a reader sees changes until a person publishes it", async () => {
+test("a token's version waits: nothing a reader sees changes until the owner publishes it", async () => {
   const r = await push("alpha", { "SKILL.md": md("alpha", "", "Changed by a token."), "reference/guide.md": "# Guide\n" }, AI);
   assert.equal(r.published, false, "a token never publishes by arriving");
   assert.equal(r.version.state, "pending");
@@ -114,9 +114,9 @@ test("a token's version waits: nothing a reader sees changes until a person publ
   assert.equal((await svc.listSkills({ state: "pending" }, WRITER)).skills.length, 1);
 
   // The service refuses a token even if a route forgot to.
-  await assert.rejects(() => svc.publishVersion("alpha", 2, AI), /only a person/);
-  await assert.rejects(() => svc.publishAll(AI), /only a person/);
-  await assert.rejects(() => svc.deleteSkill("alpha", AI), /only a person/);
+  await assert.rejects(() => svc.publishVersion("alpha", 2, AI), /only the owner/);
+  await assert.rejects(() => svc.publishAll(AI), /only the owner/);
+  await assert.rejects(() => svc.deleteSkill("alpha", AI), /only the owner/);
 
   const done = await svc.publishVersion("alpha", 2, YOU);
   assert.equal(done.published?.seq, 2);
@@ -207,7 +207,7 @@ test("reject: a waiting version is turned down and the skill goes back to having
   await push("alpha", { "SKILL.md": md("alpha", "", "A proposal nobody wants.") }, AI);
   const before = await svc.skillDetail("alpha", undefined, WRITER);
   const seq = before.skill.pending!.seq;
-  await assert.rejects(() => svc.rejectVersion("alpha", seq, AI), /only a person/);
+  await assert.rejects(() => svc.rejectVersion("alpha", seq, AI), /only the owner/);
   const r = await svc.rejectVersion("alpha", seq, YOU);
   assert.equal(r.pending, null);
   assert.equal(r.published?.seq, 1);
@@ -221,7 +221,7 @@ test("tags and auto-install are a person's settings; bad values are refused", as
   assert.equal(s.autoInstall, true);
   await refuses(() => svc.patchSkill("alpha", { tags: "docs" }, YOU), "bad_request");
   await refuses(() => svc.patchSkill("alpha", { autoInstall: "yes" }, YOU), "bad_request");
-  await assert.rejects(() => svc.patchSkill("alpha", { autoInstall: false }, AI), /only a person/);
+  await assert.rejects(() => svc.patchSkill("alpha", { autoInstall: false }, AI), /only the owner/);
   assert.equal((await svc.listSkills({ tag: "docs" }, READER)).skills.length, 1);
   assert.equal((await svc.listSkills({ q: "ALPHA" }, READER)).skills.length, 1);
   assert.equal((await svc.listSkills({ q: "nothing-like-this" }, READER)).skills.length, 0);
@@ -272,4 +272,49 @@ test("the library's total size has a ceiling", async () => {
     delete process.env.PHD_SKILLS_QUOTA_MB;
     resetConfigCache();
   }
+});
+
+/* The standard checks added on 20 Dec 2026: links to files the skill does not hold. */
+const MEMBER = { by: "you" as const, name: "Ravi", userId: "u_member", owner: false };
+
+test("a version whose SKILL.md or index.md sends Claude to a file that is not there is flagged, named, and not held back", async () => {
+  const index = [
+    "| Topic | File | What it answers |", "|---|---|---|",
+    "| Routing | `topics/routing.md` | how a URL finds a page |",
+    "| Caching | [caching](topics/caching.md) | when a page is rebuilt |",
+    "| Start | learn/01-start-here.md | the first hour |",
+  ].join("\n");
+  const r = await push("links-skill", {
+    "SKILL.md": md("links-skill", "", "Read index.md first. See [the API](reference/api.md) and [Next.js](https://nextjs.org/docs)."),
+    "index.md": index,
+    "topics/routing.md": "# Routing\n",
+  }, YOU, "first");
+  assert.deepEqual(r.flags, ["links"]);
+  assert.equal(r.published, true, "a broken link is noted for the reader; it does not hold the owner's upload back");
+  assert.deepEqual(r.version.missingLinks, ["reference/api.md", "topics/caching.md", "learn/01-start-here.md"]);
+  // Fixed: the three files are added and the flag is gone.
+  const fixed = await push("links-skill", {
+    "SKILL.md": md("links-skill", "", "Read index.md first. See [the API](reference/api.md) and [Next.js](https://nextjs.org/docs)."),
+    "index.md": index, "topics/routing.md": "# Routing\n", "topics/caching.md": "# Caching\n", "learn/01-start-here.md": "# Start\n", "reference/api.md": "# API\n",
+  }, YOU, "added the missing files");
+  assert.deepEqual(fixed.flags, []);
+  assert.equal(fixed.version.missingLinks, undefined);
+});
+
+test("what a request says of itself is on the skill's row: the note, who sent it, how much it changes", async () => {
+  await push("req-skill", { "SKILL.md": md("req-skill"), "a.md": "one\n" }, YOU, "first");
+  const asked = await push("req-skill", { "SKILL.md": md("req-skill"), "a.md": "two\n", "b.md": "new\n" }, MEMBER, "Corrected step 2; added b, from the team wiki");
+  assert.equal(asked.published, false, "a member's change waits for the owner");
+  const row = (await svc.listSkills({ state: "pending" }, WRITER)).skills.find((x) => x.name === "req-skill")!;
+  assert.equal(row.pending?.note, "Corrected step 2; added b, from the team wiki");
+  assert.equal(row.pending?.from, "you");
+  assert.equal(row.pending?.by, "Ravi");
+  assert.deepEqual(row.pending?.changes, { added: 1, changed: 1, removed: 0 });
+  // A reader is told nothing of it.
+  assert.equal((await svc.listSkills({}, READER)).skills.find((x) => x.name === "req-skill")?.pending, null);
+  // A member cannot publish it through the service either (the second lock behind the routes).
+  await assert.rejects(() => svc.publishVersion("req-skill", asked.version.seq, MEMBER), /only the owner/);
+  await assert.rejects(() => svc.publishAll(MEMBER), /only the owner/);
+  await svc.publishVersion("req-skill", asked.version.seq, YOU);
+  assert.equal((await svc.listSkills({}, WRITER)).skills.find((x) => x.name === "req-skill")?.pending, null);
 });

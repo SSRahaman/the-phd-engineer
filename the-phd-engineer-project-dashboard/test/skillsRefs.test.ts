@@ -1,3 +1,4 @@
+import { SKILL_LAYOUT_TEXT, SKILL_PROTOCOL_TEXT } from "../src/lib/skills/layout";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MISSING_SKILL, listForModel, skillForModel } from "../src/lib/skills/forModel";
@@ -65,12 +66,14 @@ test("reading order: a large skill without an index says to search first; a smal
   assert.match(small, /When to use: Use when nextjs\.\n\nFiles in the library/, "no empty line added");
 });
 
-test("no skill fits: Claude offers to write one, researches at official sources, proposes — and a person publishes", () => {
+test("no skill fits: Claude offers to write one, researches at official sources, checks it against the standard, sends it — and the owner publishes", () => {
   const empty = listForModel({ skills: [], totals: { skills: 0, bytes: 0, pending: 0, deleted: 0 }, limits: { skillBytes: 0, quotaBytes: 0, fileBytes: 0, filesPerSkill: 0 }, canPublish: false, directUpload: false });
   assert.equal(empty.next, MISSING_SKILL);
   assert.match(MISSING_SKILL, /tell the person which skill is missing and offer to write it/);
   assert.match(MISSING_SKILL, /official sources/);
-  assert.match(MISSING_SKILL, /phd_publish_skill\. It waits until a person publishes it\./);
+  assert.match(MISSING_SKILL, /check it against the standard that follows, and send it with phd_publish_skill\. It is an update request: it waits until the owner publishes it\./);
+  // The standard it is told to check against is really there, after the layout: every numbered line of it.
+  assert.ok(MISSING_SKILL.indexOf(SKILL_PROTOCOL_TEXT) > MISSING_SKILL.indexOf(SKILL_LAYOUT_TEXT), "the layout, then the standard");
   for (const part of ["index.md", "topics/", "learn/"]) assert.ok(MISSING_SKILL.includes(part), part);
   const some = listForModel({ ...{ skills: [summary("react")] }, totals: { skills: 1, bytes: 0, pending: 0, deleted: 0 }, limits: { skillBytes: 0, quotaBytes: 0, fileBytes: 0, filesPerSkill: 0 }, canPublish: false, directUpload: false });
   assert.doesNotMatch(some.next, /offer to write/);

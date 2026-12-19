@@ -15,7 +15,8 @@ import { publishAllMessage } from "./skillView";
   publishing something that needs a look — and the server leaves those out of "update all"
   (allowed-tools, hooks, a command that runs on load, a file that looks like a secret). The toast
   names them.
-  >>> RULE: the button is shown only to a person who may publish. A token never can.
+  >>> RULE: the button is shown only to the owner. A member sees the count and "Review", and is
+  told who decides; a token never sees this page.
 */
 export function UpdatesBanner({ waiting, review, canPublish, filtered }: {
   /** skills with a version waiting */
@@ -23,7 +24,7 @@ export function UpdatesBanner({ waiting, review, canPublish, filtered }: {
   /** how many of those need a look first */
   review: number;
   canPublish: boolean;
-  /** the list below already shows only the waiting ones */
+  /** the list below already shows only the waiting ones (so "Review" would lead where the person is) */
   filtered: boolean;
 }) {
   const router = useRouter();
@@ -43,10 +44,10 @@ export function UpdatesBanner({ waiting, review, canPublish, filtered }: {
   return (
     <div className="notice notice-accent notice-action" role="status">
       <span>
-        <strong>{plural(waiting, "skill")} {waiting === 1 ? "has an update" : "have updates"} waiting.</strong>{" "}
-        {review > 0 ? `${review === waiting ? (review === 1 ? "It needs" : "They need") : `${review} of them ${review === 1 ? "needs" : "need"}`} a look before publishing.` : "Nothing uses them until they are published."}
+        <strong>{plural(waiting, "update request")} {waiting === 1 ? "is" : "are"} waiting.</strong>{" "}
+        {review > 0 ? `${review === waiting ? (review === 1 ? "It needs" : "They need") : `${review} of them ${review === 1 ? "needs" : "need"}`} a look before publishing.` : `Nothing uses ${waiting === 1 ? "it" : "them"} until ${canPublish ? "you publish" : "the owner publishes"} ${waiting === 1 ? "it" : "them"}.`}
       </span>
-      {!filtered ? <Link className="btn btn-sm" href="/skills?show=waiting">Review</Link> : <Link className="btn btn-sm" href="/skills">Show all</Link>}
+      {!filtered && <Link className="btn btn-sm" href="/skills?show=waiting">Review</Link>}
       {canPublish && ready > 0 && (
         <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void updateAll()}>
           {busy ? "Updating…" : ready === 1 ? "Update it" : `Update all ${ready}`}

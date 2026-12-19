@@ -1,7 +1,7 @@
 import { humanBytes } from "../fmt";
 import { indexPath, lacksIndex } from "./content";
-import { SKILL_LIMITS, isTextPath, type SkillCommitResult, type SkillDetail, type SkillFile, type SkillsList, type SkillTextRead } from "./contract";
-import { SKILL_LAYOUT_TEXT } from "./layout";
+import { standardChecks, SKILL_LIMITS, isTextPath, type SkillCommitResult, type SkillDetail, type SkillFile, type SkillsList, type SkillTextRead } from "./contract";
+import { SKILL_LAYOUT_TEXT, SKILL_PROTOCOL_TEXT } from "./layout";
 
 /**
  * How a skill is shown to Claude over MCP: the words, the order and the size of each answer.
@@ -68,13 +68,17 @@ export function listForModel(list: SkillsList): SkillListForModel {
  * ask for research and add skills". Researching a subject well takes a while and is not what the
  * person asked for in the middle of another task, so Claude says what is missing and offers; when
  * the person agrees, or when writing that knowledge down IS the task, it researches and proposes.
- * >>> RULE: a proposal is only a proposal — `phd_publish_skill` saves it and a PERSON publishes it
- * (ADR-016). This text must never suggest otherwise.
+ * >>> RULE: a proposal is only a proposal — `phd_publish_skill` saves it as an update request and
+ * the OWNER publishes it (ADR-016). This text must never suggest otherwise.
+ * >>> The layout and the standard are both given here, in full: this is the one answer Claude gets
+ * at the moment it decides to write a skill, and "check it against the standard" with no standard
+ * beside it would be an instruction nobody can follow.
  */
 export const MISSING_SKILL = [
   "No published skill in the App global skills matches.",
-  "If the task needs one, tell the person which skill is missing and offer to write it. When they agree, or when writing it is the task: research the subject at its official sources (note each address and the date you checked it), write the skill in the layout below, and propose it with phd_publish_skill. It waits until a person publishes it.",
+  "If the task needs one, tell the person which skill is missing and offer to write it. When they agree, or when writing it is the task: research the subject at its official sources (note each address and the date you checked it), write the skill in the layout below, check it against the standard that follows, and send it with phd_publish_skill. It is an update request: it waits until the owner publishes it.",
   SKILL_LAYOUT_TEXT,
+  SKILL_PROTOCOL_TEXT,
 ].join("\n");
 
 /** phd_get_skill: what the skill is for, its files, and SKILL.md — the model's first call for a skill. */
@@ -169,18 +173,20 @@ export function binaryFileForModel(name: string, file: SkillFile): string {
 
 /** phd_publish_skill: what happened, and — said plainly — whether anything uses it yet. */
 export function commitForModel(r: SkillCommitResult): Record<string, unknown> {
-  const blocked = r.flags.length ? { flags: r.flags } : {};
   if (r.unchanged) return { skill: r.skill.name, version: r.version.label, unchanged: true, note: "The library already holds exactly these files. Nothing was saved." };
+  // The same lines the owner is shown on the request's page, so Claude and the owner read one verdict.
+  const look = standardChecks(r.version, !r.skill.published).filter((c) => !c.ok);
   return {
     skill: r.skill.name,
     version: r.version.label,
     files: r.version.files,
     size: humanBytes(r.version.bytes),
     published: r.published,
-    ...blocked,
+    ...(r.flags.length ? { flags: r.flags } : {}),
+    checks: look.length === 0 ? "Passed every standard check." : look.map((c) => `${c.label}: ${c.text}`),
     note: r.published
       ? "Published. Claude and every linked device get this version from now on."
-      : "Saved, NOT published. Nothing uses this version until a person opens Skills on the dashboard and publishes it. Tell the user it is waiting for them; you cannot publish it yourself.",
+      : `Saved as an update request, NOT published. Nothing uses this version until the owner opens App global skills on the dashboard and publishes it. Tell the user it is waiting for the owner; you cannot publish it yourself.${look.length ? " The owner is shown the checks above: fix what you can and send it again." : ""}`,
   };
 }
 

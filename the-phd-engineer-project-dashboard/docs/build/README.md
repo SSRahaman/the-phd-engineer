@@ -22,8 +22,43 @@ silicon, macOS, APFS) for the first time, which found four faults that Linux nev
 | `clean-mac.sh` at the repository root, tested (`test/cleanMac.test.ts`), in the guide | **on `main`** |
 | Google Cloud + Utho, part 1: `deploy.sh --objects s3` (the files in a Utho bucket, its key in Secret Manager, an update keeps the store, `--files-copied` to move), `deploy/GOOGLE-UTHO.md` | **on `main`** |
 | An S3 bucket's privacy checked by the app (three requests with no key; a public bucket fails the self-check) | **on `main`** |
+| `npm run screens`: photographs a running dashboard with the browser already installed (no download, no package), at the sizes `docs/ui-spec.md` names, light and dark | **on `main`** |
+| Skill **update requests** (item 3 of the paused plan, and the first of the interface work): only the owner publishes; a member's upload waits; standard checks shown to the owner and given to Claude; the **Update requests** view | **on `main`** |
 | Google Cloud + Utho, part 2: sign-in with Firebase Authentication | next (the design decisions are below) |
-| Best-in-class interface for skills, projects, the feature records tree and update requests (asked 20 Dec) | after part 2; not designed yet |
+| Best-in-class interface, the rest: project management, the feature records tree, life-cycle tracking (asked 20 Dec) | next after it; what was seen is below |
+
+### The interface: what was seen on 20 Dec 2026, and what is left
+
+**No screen of this app had been looked at before that day** (the earlier build machine could not
+download a browser). `npm run screens` now takes the pictures; they were read one by one.
+
+What the pictures showed, and what was done:
+
+| Seen | Done |
+|---|---|
+| Home: a panel with three rows stretched to the height of the one beside it, a tall empty box | fixed (`.split` keeps each panel's height) |
+| App global skills: a sentence the full 1,100px width, touching the panel below, repeating the empty state | fixed (`.page-intro`) |
+| The skills pages had no space between their sections at all | fixed (`.stack`) |
+| The new "Standard checks" list reused the class `.check`, which is a checkbox: its text ran down the page one letter a line. Types, lint and the build passed | fixed (`.facts` + `.fact-mark`), and the rule is in `docs/ui-spec.md` |
+| Three views of the skills list reached by three unrelated controls, with nothing saying which was showing | fixed (one segmented control) |
+
+Seen and **not yet changed** (the rest of the owner's ask, in the order to do it):
+
+1. **The feature records tree is not a tree.** A project's Code → Features is one flat list of
+   detected features ("Guest checkout · 6 files"). The owner asked for a tree of feature records.
+   The data to nest by exists (`path_prefix`, the code index); the design does not.
+2. **A feature has no life.** Nothing links a feature to the cards that built it, the roadmap item
+   it came from, the sessions that touched it or the commits. "Full project life cycle tracking"
+   needs that link first; a board card already has a history, a feature has none.
+3. **The Roadmap is three plain lists** (Next, Building, Shipped) with no dates, no link to cards
+   and no sense of progress.
+4. **The project's Overview** leaves most of a wide screen empty and says nothing about where the
+   project stands (what is in UAT, what is blocked, what shipped last).
+5. **Update requests exist for skills only.** If the owner means requests against a project's
+   feature records too, that is a second kind of request and needs their word.
+
+Each is a design decision as much as a screen, so each gets a short design in `docs/designs/`
+before code, and its pictures are looked at before it is called done.
 
 ### Firebase Authentication: what was decided on 20 Dec 2026, and why
 
@@ -45,8 +80,8 @@ Facts read on Google's own pages that day (the list is in the session's research
   which upgrades the project for good and needs the Blaze plan. A person does that in the console.
 - **There is no gcloud command** for these settings; it is REST with the caller's access token.
 
-**Checks on the owner's Mac (20 Dec 2026, after the Google Cloud + Utho piece):** dashboard
-`npm test` 1,170 tests, 1,108 pass, 0 fail, 62 skipped, and the temporary folder holds the same
+**Checks on the owner's Mac (20 Dec 2026, after the skill update requests):** dashboard
+`npm test` 1,187 tests, 1,125 pass, 0 fail, 62 skipped, and the temporary folder holds the same
 number of `phd-*` folders after the run as before it; `npx tsc --noEmit` clean; `npx eslint` 0 errors,
 14 warnings (all older); `npx next build` succeeded; agent `npm test` 607, 601 pass, 6 skipped.
 
@@ -114,12 +149,15 @@ tested). Treat both as notes, not code to merge: start each piece again from `ma
    create projects" right, enforced in every route, MCP tool, resource, prompt, search, the live feed,
    briefs, files and the bin; tokens (API, device, MCP OAuth) never above their person's access,
    checked live; existing members keep today's access until the owner narrows it.
-3. **Skill update requests approved by the owner only** (owner: "before update skills caldue should alwasy
-   check is that standard protocol … admin will approve the skill update request then it will merge"):
-   only the owner publishes, rejects, restores; the server runs the standard checks before a proposal
-   is accepted (hard rules refuse with reasons, soft ones become flags); the tool texts tell Claude to
-   run the same checklist first; `/skills` shows each request with its checks, who proposed it and its
-   note. Amend ADR-016 ("a person" becomes "the owner").
+3. **Skill update requests approved by the owner only** — **BUILT, 20 Dec 2026** (owner: "before
+   update skills caldue should alwasy check is that standard protocol … admin will approve the skill
+   update request then it will merge"). Only the owner publishes, rejects, deletes, restores and
+   changes a skill's settings; a team member's upload waits like a token's; a token the owner made
+   is not the owner. The standard checks run when a version arrives and are shown to the owner line
+   by line (`standardChecks`); Claude is given the same list before it sends (`SKILL_PROTOCOL`), and
+   a test holds the two to each other. `/skills` has an **Update requests** view. ADR-016 is amended.
+   **What it does not do yet:** it knows "the owner" and "everyone else". Per-project access and
+   "may create projects" are item 2, which is not built; nothing here depends on it.
 4. **The MCP server for the team** (owner: "add full fledge mcp server so user can connect with calude"):
    it exists at `/api/mcp` (65 tools, resources, prompts, OAuth 2.1); close the gaps the research found:
    the `resource`/audience check (`src/lib/auth/oauthServer.ts`), `iss`, `scope` in the 401 challenge,

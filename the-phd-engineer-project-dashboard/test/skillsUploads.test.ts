@@ -33,8 +33,8 @@ const { deflateRaw } = await import("../src/lib/skills/zipNode");
 
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
-const YOU = { by: "you" as const, name: "Asha", userId: "u_owner" };
-const AI = { by: "ai" as const, name: "ci key", userId: "u_member" };
+const YOU = { by: "you" as const, name: "Asha", userId: "u_owner", owner: true };
+const AI = { by: "ai" as const, name: "ci key", userId: "u_member", owner: false };
 const WRITER = { canWrite: true, canPublish: true };
 const READER = { canWrite: false, canPublish: false };
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
@@ -86,7 +86,7 @@ test("an upload session: only missing files are asked for, each is checked, the 
 
   for (const f of files.slice(0, 2)) assert.equal((await up.putPart(start.uploadId, "t:tok_ci", f.sha256, null, f.data)).already, false);
   const done = await up.commitUpload(start.uploadId, "t:tok_ci", AI);
-  assert.equal(done.published, false, "a token's upload waits for a person");
+  assert.equal(done.published, false, "a token's upload waits for the owner");
   assert.equal(done.version.files, 4);
   assert.equal(done.version.note, "first");
 

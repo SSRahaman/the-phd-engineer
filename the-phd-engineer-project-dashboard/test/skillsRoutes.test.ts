@@ -57,11 +57,15 @@ const R = {
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
 const ORIGIN = "https://phd.example.com";
-type Who = "owner" | "token" | "other" | "reader" | "none";
+type Who = "owner" | "member" | "owner-token" | "token" | "other" | "reader" | "none";
 /** Signed fresh for each request: a principal header lives a minute. */
 const principal = (who: Who): string | null => {
   if (who === "none") return null;
   if (who === "owner") return signPrincipal({ kind: "user", userId: "u_owner", name: "Asha", email: null, role: "owner", scopes: ["read", "write", "admin"], tokenId: null, deviceId: null });
+  // An API token the OWNER made, with every permission: what Claude on the owner's own laptop presents.
+  if (who === "owner-token") return signPrincipal({ kind: "token", userId: "u_owner", name: "Asha's laptop", email: null, role: "owner", scopes: ["read", "write", "admin"], tokenId: "tok_owner", deviceId: "dev_owner" });
+  // A team member signed in at the dashboard: a person, with write permission, who is not the owner.
+  if (who === "member") return signPrincipal({ kind: "user", userId: "u_member", name: "Ravi", email: null, role: "member", scopes: ["read", "write"], tokenId: null, deviceId: null });
   if (who === "reader") return signPrincipal({ kind: "token", userId: "u_member", name: "a laptop", email: null, role: "member", scopes: ["read"], tokenId: "tok_device", deviceId: "dev_1" });
   return signPrincipal({ kind: "token", userId: "u_member", name: who === "token" ? "ci key" : "another key", email: null, role: "member", scopes: ["read", "write"], tokenId: who === "token" ? "tok_ci" : "tok_other", deviceId: null });
 };
@@ -197,7 +201,7 @@ test("a token pushes a new version through an upload session, a large file in tw
   assert.equal(r.version.bytes, v2.md.length + v2.guide.length + v2.big.length);
 });
 
-test("until a person publishes it, readers and their downloads still get version 1 — by every address", async () => {
+test("until the owner publishes it, readers and their downloads still get version 1 — by every address", async () => {
   const d = await body(await R.one.GET(req("reader", "GET", "/api/skills/demo"), named("demo")));
   assert.equal(d.shown.seq, 1);
   assert.equal(d.skill.pending, null);
@@ -222,7 +226,7 @@ test("until a person publishes it, readers and their downloads still get version
   assert.equal((await body(await R.list.GET(req("token", "GET", "/api/skills?state=pending")))).skills.length, 1);
 });
 
-test("a token cannot publish, reject, delete, restore or change settings — only a person can", async () => {
+test("a token cannot publish, reject, delete, restore or change settings — only the owner, signed in, can", async () => {
   for (const [what, res] of [
     ["publish", await R.publish.POST(req("token", "POST", "/api/skills/demo/publish", { seq: 2 }), named("demo"))],
     ["publish-all", await R.publishAll.POST(req("token", "POST", "/api/skills/publish-all"))],
@@ -319,4 +323,88 @@ test("the upload addresses get the upload size limit, and the app's own names ca
     const check = checkSkillName(fixed);
     assert.equal(check.ok, false, fixed);
   }
+});
+
+/*
+  >>> The owner's rule (19 Dec 2026): "admin will approve the skill update request then it will
+  merge … else if any intern use my application he can mistakely update that with wrong skills".
+  A team member is a person with write permission. Before this rule their upload was published the
+  moment it arrived, like the owner's.
+*/
+test("a team member's upload is a REQUEST: saved, shown to them as waiting, used by nobody until the owner publishes it", async () => {
+  const zip = zipOf({ "SKILL.md": md("team-notes"), "topics/deploy.md": "# Deploy\n" });
+  const sent = await R.imp.POST(req("member", "POST", "/api/skills/import?name=team-notes&note=how%20we%20deploy", zip));
+  assert.equal(sent.status, 200);
+  const commit = await body(sent);
+  assert.equal(commit.published, false, "nothing in it needs a look, and it still waits: the sender is not the owner");
+  assert.equal(commit.version.state, "pending");
+  assert.equal(commit.version.by, "you", "a person sent it, not a token");
+  assert.equal(commit.version.createdBy, "Ravi");
+
+  // Readers (Claude, the devices) are not even told it exists.
+  assert.equal((await R.one.GET(req("reader", "GET", "/api/skills/team-notes"), named("team-notes"))).status, 404);
+  // The member sees their own request, and the list carries what a reviewer needs without opening it.
+  const list = await body(await R.list.GET(req("member", "GET", "/api/skills?state=pending")));
+  const row = list.skills.find((x: { name: string }) => x.name === "team-notes");
+  assert.equal(list.canPublish, false, "a member is shown no publish button");
+  assert.deepEqual({ note: row.pending.note, from: row.pending.from, by: row.pending.by, changes: row.pending.changes },
+    { note: "how we deploy", from: "you", by: "Ravi", changes: { added: 2, changed: 0, removed: 0 } });
+
+  // The member cannot decide it, in any of the six ways.
+  for (const [what, res] of [
+    ["publish", await R.publish.POST(req("member", "POST", "/api/skills/team-notes/publish", { seq: 1 }), named("team-notes"))],
+    ["publish-all", await R.publishAll.POST(req("member", "POST", "/api/skills/publish-all"))],
+    ["reject", await R.reject.POST(req("member", "POST", "/api/skills/team-notes/reject", { seq: 1 }), named("team-notes"))],
+    ["patch", await R.one.PATCH(req("member", "PATCH", "/api/skills/team-notes", { autoInstall: true }), named("team-notes"))],
+    ["delete", await R.one.DELETE(req("member", "DELETE", "/api/skills/team-notes"), named("team-notes"))],
+    ["restore", await R.restore.POST(req("member", "POST", "/api/skills/team-notes/restore"), named("team-notes"))],
+  ] as const) {
+    assert.equal(res.status, 403, what);
+    const said = await body(res);
+    assert.equal(said.code, "owner_required", what);
+    assert.match(said.error, /^Only the owner can do this\. A change you send is saved as a request and waits for them\.$/, what);
+  }
+  assert.equal((await R.one.GET(req("reader", "GET", "/api/skills/team-notes"), named("team-notes"))).status, 404, "still unpublished after six refusals");
+
+  // The owner publishes it: now everyone gets it, and the record says who asked and who approved.
+  const ok = await R.publish.POST(req("owner", "POST", "/api/skills/team-notes/publish", { seq: 1 }), named("team-notes"));
+  assert.equal(ok.status, 200);
+  const detail = await body(await R.one.GET(req("reader", "GET", "/api/skills/team-notes"), named("team-notes")));
+  assert.equal(detail.shown.seq, 1);
+  assert.equal(detail.versions[0].createdBy, "Ravi");
+  assert.equal(detail.versions[0].publishedBy, "Asha");
+});
+
+test("the owner's own upload is still published as it arrives, and a member's change to it waits as version 2", async () => {
+  const first = await body(await R.imp.POST(req("owner", "POST", "/api/skills/import?name=house-rules", zipOf({ "SKILL.md": md("house-rules") }))));
+  assert.equal(first.published, true);
+  const change = await body(await R.text.PUT(req("member", "PUT", "/api/skills/house-rules/text", { files: [{ path: "SKILL.md", content: md("house-rules", "Do the opposite.") }], note: "" }), named("house-rules")));
+  assert.equal(change.published, false);
+  assert.equal(change.version.seq, 2);
+  const read = await body(await R.one.GET(req("reader", "GET", "/api/skills/house-rules"), named("house-rules")));
+  assert.match(read.skillMd, /Follow the steps\./, "Claude still follows the owner's version");
+  assert.doesNotMatch(read.skillMd, /Do the opposite/);
+});
+
+/*
+  >>> The lock the whole library rests on: a TOKEN is never the owner, even the owner's own token
+  with every permission. It is what Claude presents from the owner's laptop, and a model that was
+  talked into something must not be able to rewrite the instructions every project follows.
+*/
+test("a token the owner made is not the owner: what it sends waits, and it can decide nothing", async () => {
+  const sent = await body(await R.imp.POST(req("owner-token", "POST", "/api/skills/import?name=from-laptop", zipOf({ "SKILL.md": md("from-laptop") }))));
+  assert.equal(sent.published, false, "an owner's token does not publish by sending");
+  assert.equal(sent.version.by, "ai");
+  assert.equal((await body(await R.list.GET(req("owner-token", "GET", "/api/skills")))).canPublish, false);
+  for (const [what, res] of [
+    ["publish", await R.publish.POST(req("owner-token", "POST", "/api/skills/from-laptop/publish", { seq: 1 }), named("from-laptop"))],
+    ["publish-all", await R.publishAll.POST(req("owner-token", "POST", "/api/skills/publish-all"))],
+    ["reject", await R.reject.POST(req("owner-token", "POST", "/api/skills/from-laptop/reject", { seq: 1 }), named("from-laptop"))],
+    ["patch", await R.one.PATCH(req("owner-token", "PATCH", "/api/skills/from-laptop", { autoInstall: true }), named("from-laptop"))],
+    ["delete", await R.one.DELETE(req("owner-token", "DELETE", "/api/skills/from-laptop"), named("from-laptop"))],
+  ] as const) {
+    assert.equal(res.status, 403, what);
+    assert.equal((await body(res)).code, "person_required", what);
+  }
+  assert.equal((await R.one.GET(req("reader", "GET", "/api/skills/from-laptop"), named("from-laptop"))).status, 404);
 });

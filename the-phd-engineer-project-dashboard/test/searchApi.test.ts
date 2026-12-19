@@ -241,7 +241,7 @@ test("a skill change that is waiting for a person is not searchable; once publis
     assert.equal((await search("ghost", "", who)).total, 0, who);
   }
   // And a deleted one leaves search at once.
-  await deleteSkill("quokka-care", { by: "you", name: "Asha", userId: "u_owner" });
+  await deleteSkill("quokka-care", { by: "you", name: "Asha", userId: "u_owner", owner: true });
   assert.equal((await search("platypus")).total, 0);
 });
 

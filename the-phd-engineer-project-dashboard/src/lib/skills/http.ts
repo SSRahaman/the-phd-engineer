@@ -9,17 +9,26 @@ import type { Viewer, Who } from "./service";
  * Kept here so the routes stay a few lines each and cannot disagree with one another.
  */
 
-/** What this caller may see and do. A token never publishes, whatever its permissions. */
+/**
+ * Is this the workspace's owner, signed in at the dashboard?
+ * A dashboard with no sign-in has one user, the person at the machine, and they are its owner
+ * (`localPrincipal`). A token is never the owner, even one the owner made.
+ */
+export function isOwnerPerson(p: Principal): boolean {
+  return p.kind !== "token" && p.role === "owner";
+}
+
+/** What this caller may see and do. Only the owner publishes: never a member, never a token. */
 export function viewerOf(p: Principal): Viewer {
   const canWrite = hasScope(p, "write");
-  return { canWrite, canPublish: canWrite && p.kind !== "token" };
+  return { canWrite, canPublish: canWrite && isOwnerPerson(p) };
 }
 
 /**
  * What this caller may see ON THIS REQUEST. `?published=1` narrows any caller to what a read-only
  * one sees: the published version, or nothing.
  *
- * >>> WHY: a caller who may write can also read a version that still waits for a person — that is
+ * >>> WHY: a caller who may write can also read a version that still waits for the owner — that is
  * how a change is reviewed. But a version nobody approved must never be FOLLOWED: it may have come
  * from a leaked token. So everything that hands a skill to Claude as instructions (the MCP read
  * tools, the CLI's install and update) asks with `published=1`, whatever its own permissions.
@@ -32,7 +41,7 @@ export function viewerFor(p: Principal, req: Request): Viewer {
 
 /** Who is acting, for the record: "ai" for anything that presents a token, "you" for a person. */
 export function whoOf(p: Principal): Who {
-  return { by: p.kind === "token" ? "ai" : "you", name: p.name, userId: p.userId };
+  return { by: p.kind === "token" ? "ai" : "you", name: p.name, userId: p.userId, owner: isOwnerPerson(p) };
 }
 
 /**
@@ -47,7 +56,7 @@ export function whoOf(p: Principal): Who {
  */
 export function whoFor(p: Principal, req: Request): Who {
   const ai = p.kind === "token" || actorOf(req) === "ai" || new URL(req.url).searchParams.get("ai") === "1";
-  return { by: ai ? "ai" : "you", name: p.name, userId: p.userId };
+  return { by: ai ? "ai" : "you", name: p.name, userId: p.userId, owner: !ai && isOwnerPerson(p) };
 }
 
 /** The key an upload session is owned by: this token, this person, or the local owner. */
@@ -57,15 +66,19 @@ export function ownerKey(p: Principal): string {
 }
 
 /**
- * A person signed in at the dashboard with write permission — or the Response to send back.
- * >>> RULE: publishing, rejecting, deleting, restoring and the per-skill settings are a person's
- * decisions. A token gets 403 `person_required`, and is told its change is safe and waiting.
+ * The owner, signed in at the dashboard — or the Response to send back.
+ * >>> RULE (the owner, 19 Dec 2026): publishing, rejecting, deleting, restoring and a skill's
+ * settings are the OWNER's decisions. A token gets 403 `person_required` (as before); a team
+ * member gets 403 `owner_required`. Both are told their change is safe and waiting, because it is.
  */
-export async function personCaller(req: Request): Promise<Principal | Response> {
+export async function ownerCaller(req: Request): Promise<Principal | Response> {
   const p = await caller(req, "write");
   if (p instanceof Response) return p;
   if (p.kind === "token" || actorOf(req) === "ai") {
-    return json({ error: "Only a person signed in at the dashboard can do this. A change sent with a token is saved and waits for them.", code: "person_required" }, 403);
+    return json({ error: "Only the owner, signed in at the dashboard, can do this. A change sent with a token is saved and waits for them.", code: "person_required" }, 403);
+  }
+  if (!isOwnerPerson(p)) {
+    return json({ error: "Only the owner can do this. A change you send is saved as a request and waits for them.", code: "owner_required" }, 403);
   }
   return p;
 }

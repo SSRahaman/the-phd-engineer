@@ -261,7 +261,7 @@ test("what is attached is what a tool would have shown: the guide, the brief, th
   assert.equal(skill.mimeType, "text/markdown");
   assert.equal(skill.text, (await tool("phd_get_skill", { name: "demo" })).text);
   assert.match(skill.text, /^Skill: demo \(v1, 3 files, /);
-  assert.ok(!skill.text.includes("CHANGED by a model"), "the version that waits for a person is not served");
+  assert.ok(!skill.text.includes("CHANGED by a model"), "the version that waits for the owner is not served");
 
   const file = (await read(skillFileUri("demo", "reference/guide.md"))).result.contents[0];
   assert.equal(file.mimeType, "text/markdown");

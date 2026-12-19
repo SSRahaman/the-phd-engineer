@@ -7,8 +7,8 @@ never shows what the API would refuse.
 
 | File | What it does | Notes |
 |------|--------------|-------|
-| `skillView.ts` | What the screens SAY: badges, the line of facts, the sentence after "Update all" or an upload, the state of a version, and `skillMdHtml` (a SKILL.md rendered without front matter and without images). | Plain TypeScript, no React. Tested in `test/skillsView.test.ts`. |
-| `UpdatesBanner.tsx` | "N skills have updates waiting" with **Review** and the one-click **Update all**. | One `POST /api/skills/publish-all`. Versions that need a look are left out by the server and named in the toast. |
+| `skillView.ts` | What the screens SAY: badges, the line of facts, the sentence after "Update all" or an upload (in the owner's words or a member's), who sent a request (`requestSender`), its verdict against the standard checks (`requestChecks`, `checksSummary`), the state of a version, and `skillMdHtml` (a SKILL.md rendered without front matter and without images). | Plain TypeScript, no React. Tested in `test/skillsView.test.ts`. |
+| `UpdatesBanner.tsx` | "N update requests are waiting" with **Review** and, for the owner, the one-click **Update all**. A member is told the owner decides. | One `POST /api/skills/publish-all`. Versions that need a look are left out by the server and named in the toast. |
 | `AddSkill.tsx` | Dialog: drop a skill's **folder** (or choose one), or a `.zip` of it; as a new skill, or as a new version on a skill's page. Says what is wrong with the folder, and what it leaves out, before anything is sent; shows progress; **Cancel upload** stops it. | A folder goes through the upload session (`uploadSkill` in `lib/skills/clientUpload.ts`): only the files the library lacks travel, a large one in 8 MB parts. A `.zip` is one `POST /api/skills/import` (≤ 32 MB). The server's own sentence is shown when it refuses. |
 | `readDrop.ts` | Turns a drop event, or the files of "Choose a folder", into a flat list of paths and files. Does not walk into `.git`, `node_modules` and the like. | The only part of the upload that needs a real browser, so it holds no rule; every decision is in `clientUpload.ts`, which is tested. |
 | `fileView.ts` | The file browser's decisions: the folder tree of one version (`buildTree`, `treeRows`: folders first, `SKILL.md` on top, a chain of single folders as one row, removed files shown), which folders open by themselves (`openAtStart`) and which file is shown first (`firstFile`), where the arrow keys go (`treeKey`), a file's text read in several answers (`textHref`, `joinText`), a line-by-line "what changed" (`lineDiff`), and `revealHidden`, which writes out characters a screen does not draw. | Plain TypeScript, no React. Tested in `test/skillsFileView.test.ts`. |
@@ -19,8 +19,16 @@ never shows what the API would refuse.
 
 ## Rules
 
-- **>>> RULE: only a person publishes.** The pages show Publish / Reject / Settings only when
-  `canPublish` is true; the routes refuse a token whatever the page shows.
+- **>>> RULE: only the owner publishes.** The pages show Publish / Reject / Settings only when
+  `canPublish` is true (the owner, signed in); the routes refuse a token and a team member
+  whatever the page shows. A member sees their own request as waiting, and is told who decides.
+- **>>> RULE: one control says which list is showing.** "All skills | Update requests | Deleted"
+  (`.subtabs`, as links, with counts). A row under **Update requests** is a request to decide:
+  who sent it, what they say changed, how much changed, and how it stands against the standard
+  checks (`requestChecks`, `checksSummary`). It links to the WAITING version.
+- **>>> RULE: the request's page shows every standard check**, passed or to look at
+  (`standardChecks`), not only the failures: with only failures shown, a clean version shows
+  nothing, and nothing reads as "nothing was checked".
 - **>>> RULE: "Update all" never publishes a version that needs a look** (it pre-approves tools,
   defines hooks, runs a command on load, or may hold a secret). Those are opened one by one
   (`/skills/<name>?v=<n>`), where the page says what to look at, and published there.

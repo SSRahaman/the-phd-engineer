@@ -28,8 +28,8 @@ const { deflateRaw, inflateRaw } = await import("../src/lib/skills/zipNode");
 
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
-const YOU = { by: "you" as const, name: "Asha", userId: "u_owner" };
-const AI = { by: "ai" as const, name: "ci key", userId: "u_member" };
+const YOU = { by: "you" as const, name: "Asha", userId: "u_owner", owner: true };
+const AI = { by: "ai" as const, name: "ci key", userId: "u_member", owner: false };
 const WRITER = { canWrite: true };
 const READER = { canWrite: false };
 const md = (name: string, body = "Follow the steps.") => `---\nname: ${name}\ndescription: Use when testing the ${name} skill.\n---\n# ${name}\n\n${body}\n`;

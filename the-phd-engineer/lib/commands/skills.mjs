@@ -339,7 +339,8 @@ async function push(argv, ctx) {
   else if (r.published) say(`\n  ${ok("✓")} Published${label}  ${dim(moved)}\n  ${dim("Claude loads it from now on; computers that installed it update at their next session start.")}\n`);
   else {
     say(`\n  ${ok("✓")} Sent${label}  ${dim(moved)}`);
-    say(`  ${warn("○")} It waits for a person's look: open ${b("Skills")} on the dashboard and publish it there.`);
+    // It is an update request: only the workspace's owner publishes, whoever's token sent it.
+    say(`  ${warn("○")} It is an update request now. The owner opens ${b("Skills")} on the dashboard and publishes it there.`);
     if (r.flags.length) say(dim(`      it will point out: ${r.flags.map((f) => printable(f)).join(", ")}`));
     say(dim("      Until then nothing changes for Claude or for any computer.\n"));
   }

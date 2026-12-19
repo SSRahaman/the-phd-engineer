@@ -155,7 +155,7 @@ export default async function ConnectPage() {
                 ))}
               </tbody>
             </table>
-            <p className="hint">Attaching and starting only read. Skills appear once a person has published them.</p>
+            <p className="hint">Attaching and starting only read. Skills appear once the owner has published them.</p>
           </div>
         </section>
         <p className="muted">

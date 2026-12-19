@@ -38,7 +38,7 @@ const cron = await import("../src/app/api/cron/housekeeping/route");
 
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
-const YOU = { by: "you" as const, name: "Asha", userId: "u_owner" };
+const YOU = { by: "you" as const, name: "Asha", userId: "u_owner", owner: true };
 const DAY = 86_400_000;
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
 const md = (name: string, body = "Follow the steps.") => `---\nname: ${name}\ndescription: Use when testing the ${name} skill.\n---\n# ${name}\n\n${body}\n`;
@@ -647,10 +647,10 @@ test("a name left with version rows but no skill can still be used after its fil
   // With a skill row, a file list that cannot be read is a fault, and is reported as one.
   await push("whole-one");
   const waiting = await svc.finalizeVersion({
-    name: "whole-one", who: { by: "ai", name: "Claude", userId: null },
+    name: "whole-one", who: { by: "ai", name: "Claude", userId: null, owner: false },
     files: await stage({ "SKILL.md": md("whole-one", "A second version, proposed by Claude."), "reference/guide.md": "# Guide to whole-one\n" }),
   });
-  assert.equal(waiting.published, false, "a version that arrives with a token waits for a person");
+  assert.equal(waiting.published, false, "a version that arrives with a token waits for the owner");
   await getObjectStore().delete(skillManifestKey(waiting.version.digest));
   await refuses(() => push("whole-one", "A third version."), "no_version");
 });

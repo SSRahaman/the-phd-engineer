@@ -40,6 +40,36 @@ export const SKILL_LAYOUT_TEXT = [
   "- learn/NN-<part>.md — a guide for a person who is not a developer, in order from the first step to expert; each part says its level and what it needs first (its prerequisites).",
 ].join("\n");
 
+/**
+ * What Claude checks BEFORE it sends a skill or a change to one — "before update skills claude
+ * should always check is that standard protocol or not" (the owner, 19 Dec 2026).
+ *
+ * >>> WHY Claude is told and the server checks too: the server applies the same rules when the
+ * version arrives and shows the owner the result (`standardChecks`). Telling Claude first means a
+ * request reaches the owner already clean, instead of the owner sending it back. Each line here
+ * names a rule the server really applies; a line without one would be a rule nobody checks.
+ * >>> RULE: keep this in step with `standardChecks` (contract.ts) — test/skillsLayout.test.ts
+ * holds every check id to a line here.
+ */
+export const SKILL_PROTOCOL: readonly { check: string; text: string }[] = [
+  { check: "skill-md", text: "SKILL.md starts with front matter holding `name:` (exactly the skill's name) and `description:` (what it is for and when to use it, plain text with no <tags>). A version without them is refused." },
+  { check: "noindex", text: "A skill with more than a few files has an index.md that lists EVERY topic file: topic | file | one line." },
+  { check: "links", text: "Every file SKILL.md and index.md link to is in the skill. Check each path you wrote against the files you send." },
+  { check: "secret", text: "No file holds a key, token or password, not even as an example: write a placeholder like <your-api-key>." },
+  { check: "tools", text: "Do not add `allowed-tools:` to SKILL.md unless the person asked for it: it lets Claude use those tools without asking." },
+  { check: "hooks", text: "Do not add `hooks:` to SKILL.md unless the person asked for it: they run by themselves." },
+  { check: "commands", text: "Do not put a command that runs when the skill is loaded (a line starting with ! in backticks) in SKILL.md unless the person asked for it." },
+  { check: "scripts", text: "Ship a script file only when the skill needs it, and say in the note what it does." },
+  { check: "note", text: "The note says what changed and the source it came from, in one line the owner can judge." },
+];
+
+/** The protocol as Claude is told it, wherever it may send a skill. */
+export const SKILL_PROTOCOL_TEXT = [
+  "Before you send, check the skill against the standard (the dashboard checks the same when it arrives and shows the owner the result):",
+  ...SKILL_PROTOCOL.map((p, i) => `${i + 1}. ${p.text}`),
+  "Fix what fails before sending. If a rule cannot be met, say which and why in the note.",
+].join("\n");
+
 export interface TemplateFile { path: string; content: string }
 
 /**
@@ -76,7 +106,7 @@ export function skillTemplate(o: { name?: string; subject?: string } = {}): Temp
     "## Keeping this skill current",
     "",
     "- Facts come from the official sources listed in `index.md`, each with the date it was checked.",
-    "- When you learn something new while working, propose an update with `phd_publish_skill` (mode merge): change the topic file, add a row to `index.md` for a new topic, and say in the note what changed and the source it came from. A person publishes it.",
+    "- When you learn something new while working, propose an update with `phd_publish_skill` (mode merge): change the topic file, add a row to `index.md` for a new topic, and say in the note what changed and the source it came from. It is an update request: the owner publishes it.",
     "",
   ].join("\n");
 

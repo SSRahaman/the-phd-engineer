@@ -5,7 +5,7 @@ import { tell } from "../live";
 import { getDocStore } from "../store";
 import { DEVICES, SKILL_INSTALLS, SKILLS, skillVersions } from "../store/collections";
 import { loadManifest, manifestDigest, missingBlobs, putManifest, readBlob } from "./blobs";
-import { checkSkillMd, looksSecret, versionFlags } from "./content";
+import { checkSkillMd, looksSecret, versionFlags, indexPath, missingLinks } from "./content";
 import {
   checkSkillName, cleanTags, diffFiles, isTextPath, publishesAtOnce, seqId, SEQ_MAX, SKILL_FLAGS, SKILL_LIMITS, skillError, versionLabel,
   type SkillCommitResult, type SkillDetail, type SkillDoc, type SkillFile, type SkillFlag, type SkillInstallView, type SkillRef,
@@ -17,11 +17,13 @@ import {
  * may see. Every way of putting a skill in (an upload session, a .zip, text from Claude) ends in
  * `finalizeVersion`; every read starts at `resolveVersion`.
  *
- * >>> RULE (the one that matters most): ONLY A PERSON PUBLISHES. A version that arrives with a
- * token — the CLI, Claude over MCP, a script — is stored as `pending` and changes nothing any
- * device or model sees until a person signed in at the dashboard publishes it. A skill is
- * instructions Claude will follow on every machine that installs it; an access token that leaks,
- * or a model that was talked into something, must not be able to rewrite those instructions.
+ * >>> RULE (the one that matters most): ONLY THE OWNER PUBLISHES. A version that arrives with a
+ * token — the CLI, Claude over MCP, a script — or from a team member at the dashboard is an
+ * UPDATE REQUEST: stored as `pending`, it changes nothing any device or model sees until the
+ * owner, signed in at the dashboard, publishes it. A skill is instructions Claude will follow in
+ * every project and on every machine that installs it; an access token that leaks, a model that
+ * was talked into something, or a new team member's mistake must not be able to rewrite them.
+ * (Until 20 Dec 2026 the rule read "a person": a member's upload was published as it arrived.)
  *
  * >>> RULE: a caller with read permission only ever sees PUBLISHED versions — in the list, the
  * detail, a file, a search, the MCP tools. Pending and rejected versions are visible to callers
@@ -33,6 +35,13 @@ export interface Who {
   by: "you" | "ai";
   name: string;
   userId: string | null;
+  /**
+   * Is this the OWNER, signed in at the dashboard? Never true for a token, whoever made it.
+   * >>> RULE: only the owner's own upload is published as it arrives, and only the owner publishes,
+   * rejects, deletes, restores and changes a skill's settings. Required, so that nothing that
+   * builds a `Who` can forget to decide it.
+   */
+  owner: boolean;
 }
 
 /** A stored skill row. `title` and a null `deletedAt` are stored; the wire shapes leave nulls out. */
@@ -84,7 +93,7 @@ async function refreshSkill(name: string, who: Who): Promise<StoredSkill> {
   const shown = published ?? rows.at(-1);
   const patch = {
     published: published ? refOf(published) : null,
-    pending: pending ? { ...refOf(pending), flags: pending.flags } : null,
+    pending: pending ? { ...refOf(pending), flags: pending.flags, note: pending.note, from: pending.by, changes: pending.changes } : null,
     versions: rows.length,
     ...(shown ? { title: shown.title ?? name, description: shown.description, files: shown.files, bytes: shown.bytes } : {}),
     ...(rows.length ? { seq: Math.max(rows.at(-1)!.seq, (await skillRow(name))?.seq ?? 0) } : {}),
@@ -185,7 +194,8 @@ export async function finalizeVersion(input: FinalizeInput): Promise<SkillCommit
   // ALL that are missing are named, so a client sends them in one go instead of one per attempt.
   const lacking = await missingBlobs(files);
   if (lacking.length) throw skillError("incomplete", undefined, { missing: lacking.slice(0, 500).map((f) => ({ sha256: f.sha256, size: f.size })) });
-  const md = checkSkillMd(name, await readBlob(mdFile));
+  const mdBytes = await readBlob(mdFile);
+  const md = checkSkillMd(name, mdBytes);
   if (!md.ok) throw skillError("skill_content", undefined, { reasons: md.reasons });
 
   const rows = await versionRows(name);
@@ -211,19 +221,24 @@ export async function finalizeVersion(input: FinalizeInput): Promise<SkillCommit
     : newest === published ? publishedFiles
     : await loadManifest(newest.digest).then((m) => m.files, (e: unknown) => { if (existing) throw e; return null; });
   const flagPaths = await secretPaths(files, newest && newestFiles ? { files: newestFiles, flagPaths: newest.flagPaths } : null);
-  const flags = versionFlags(md.flags, files, flagPaths);
+  // The two files Claude finds its way by must not send it to a file the skill does not hold.
+  const guides = [{ path: "SKILL.md", text: mdBytes.toString("utf8") }];
+  const index = files.find((f) => f.path === indexPath(files));
+  if (index && index.size <= SKILL_LIMITS.textFileBytes) guides.push({ path: index.path, text: (await readBlob(index)).toString("utf8") });
+  const missing = missingLinks(guides, files);
+  const flags = versionFlags(md.flags, files, flagPaths, missing);
   const diff = diffFiles(publishedFiles, files);
   await putManifest(name, files);
 
   const at = nowIso();
-  const publishNow = publishesAtOnce(who.by, flags);
+  const publishNow = publishesAtOnce(who.by, flags, who.owner);
   let seq = Math.max(existing?.seq ?? 0, newest?.seq ?? 0) + 1;
   let row: StoredVersion | null = null;
   for (let attempt = 0; attempt < 8 && !row; attempt++, seq++) {
     if (seq > SEQ_MAX) throw skillError("conflict", "This skill has had too many versions. Delete it and create it again.");
     const candidate: StoredVersion = {
       seq, digest, label: versionLabel(md.version, seq), title: md.title, description: md.description,
-      files: files.length, bytes, note, state: "pending", flags, flagPaths,
+      files: files.length, bytes, note, state: "pending", flags, flagPaths, ...(missing.length ? { missingLinks: missing } : {}),
       changes: { added: diff.added.length, changed: diff.changed.length, removed: diff.removed.length },
       createdAt: at, createdBy: who.name, by: who.by,
     };
@@ -247,7 +262,8 @@ export async function finalizeVersion(input: FinalizeInput): Promise<SkillCommit
     row = { ...row, state: "published", publishedAt: skill.published?.at, publishedBy: who.name };
   } else {
     skill = await refreshSkill(name, who);
-    tell({ area: "skills", by: who.by, entityId: name, text: `${who.by === "ai" ? "Claude proposed" : "You added"} a change to the skill "${name}" (${row.label}). It waits for a person to publish it.` });
+    const sender = who.by === "ai" ? "Claude proposed" : who.owner ? "You added" : `${who.name} asked for`;
+    tell({ area: "skills", by: who.by, entityId: name, text: `${sender} a change to the skill "${name}" (${row.label}). It waits for the owner to publish it.` });
   }
   await pruneVersions(name);
   return { skill: summaryOf(skill, true), version: row, published: publishNow, flags, unchanged: false, ...(input.skipped?.length ? { skipped: input.skipped } : {}) };
@@ -288,11 +304,11 @@ async function setPublished(name: string, seq: number, who: Who): Promise<Stored
   return skill;
 }
 
-/* ── a person's decisions (the routes call these only after `person()`) ── */
+/* ── the owner's decisions (the routes call these only after `ownerCaller()`) ── */
 
-function requirePerson(who: Who): void {
-  // Defence in depth: the routes already answer 403 to a token before calling in here.
-  if (who.by !== "you") throw new Error("only a person signed in at the dashboard may do this");
+function requireOwner(who: Who): void {
+  // Defence in depth: the routes already answer 403 to a token and to a member before calling in here.
+  if (who.by !== "you" || !who.owner) throw new Error("only the owner, signed in at the dashboard, may do this");
 }
 
 async function liveSkill(name: unknown): Promise<StoredSkill> {
@@ -303,14 +319,14 @@ async function liveSkill(name: unknown): Promise<StoredSkill> {
 
 /** Publish a version — the newest proposal, or an older version to go back to. */
 export async function publishVersion(name: string, seq: number, who: Who): Promise<SkillSummary> {
-  requirePerson(who);
+  requireOwner(who);
   const skill = await liveSkill(name);
   if (skill.published?.seq === seq) return summaryOf(skill, true);
   return summaryOf(await setPublished(skill.name, seq, who), true);
 }
 
 export async function rejectVersion(name: string, seq: number, who: Who): Promise<SkillSummary> {
-  requirePerson(who);
+  requireOwner(who);
   const skill = await liveSkill(name);
   const docs = await getDocStore();
   const row = await docs.get<StoredVersion>(skillVersions(skill.name), seqId(seq));
@@ -329,7 +345,7 @@ export async function rejectVersion(name: string, seq: number, who: Who): Promis
  * in for looking at each of those; they come back in `needsReview` and are published one by one.
  */
 export async function publishAll(who: Who): Promise<{ published: { name: string; seq: number; label: string }[]; needsReview: { name: string; seq: number; flags: SkillFlag[] }[] }> {
-  requirePerson(who);
+  requireOwner(who);
   const skills = (await (await getDocStore()).query<StoredSkill>(SKILLS, { limit: 2000 })).filter((s) => !isDeleted(s) && s.pending);
   const published: { name: string; seq: number; label: string }[] = [];
   const needsReview: { name: string; seq: number; flags: SkillFlag[] }[] = [];
@@ -343,7 +359,7 @@ export async function publishAll(who: Who): Promise<{ published: { name: string;
 }
 
 export async function patchSkill(name: string, change: { tags?: unknown; autoInstall?: unknown }, who: Who): Promise<SkillSummary> {
-  requirePerson(who);
+  requireOwner(who);
   const skill = await liveSkill(name);
   const patch: Record<string, unknown> = {};
   if (change.tags !== undefined) {
@@ -364,7 +380,7 @@ export async function patchSkill(name: string, change: { tags?: unknown; autoIns
 
 /** Soft delete: gone from every list and tool at once; the rows and files stay for 30 days. */
 export async function deleteSkill(name: string, who: Who): Promise<void> {
-  requirePerson(who);
+  requireOwner(who);
   const skill = await liveSkill(name);
   await (await getDocStore()).patch(SKILLS, skill.name, { deletedAt: nowIso(), deletedBy: who.name });
   audit("skill.delete", { actor: who.name, userId: who.userId, detail: skill.name });
@@ -372,7 +388,7 @@ export async function deleteSkill(name: string, who: Who): Promise<void> {
 }
 
 export async function restoreSkill(name: string, who: Who): Promise<SkillSummary> {
-  requirePerson(who);
+  requireOwner(who);
   const row = await skillRow(requireName(name));
   if (!row || !row.deletedAt) throw skillError("not_found");
   if (Date.now() - Date.parse(row.deletedAt) > SKILL_LIMITS.deletedDays * 86_400_000) throw skillError("not_found");
@@ -387,7 +403,7 @@ export async function restoreSkill(name: string, who: Who): Promise<SkillSummary
 export interface Viewer {
   /** May this caller see pending and older versions? (write permission) */
   canWrite: boolean;
-  /** May this caller publish? (a person with write permission — never a token) */
+  /** May this caller publish? (the owner, signed in — never a member, never a token) */
   canPublish: boolean;
 }
 
@@ -431,7 +447,7 @@ export async function listSkills(opts: { q?: string; tag?: string; state?: strin
   const rows = await (await getDocStore()).query<StoredSkill>(SKILLS, { limit: 2000 });
   const all = rows.filter((s) => !isDeleted(s));
   // >>> WHY the deleted ones are listable at all: a deleted skill can be restored for 30 days, and
-  // "restore" that no screen can reach is not a feature. Only a person who may publish sees them,
+  // "restore" that no screen can reach is not a feature. Only the owner sees them,
   // and only when they ask (`state=deleted`); nothing else in this answer counts them.
   const cutoff = Date.now() - SKILL_LIMITS.deletedDays * 86_400_000;
   const gone = viewer.canPublish ? rows.filter((s) => isDeleted(s) && Date.parse(s.deletedAt!) > cutoff) : [];

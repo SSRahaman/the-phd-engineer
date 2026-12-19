@@ -313,6 +313,15 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
   font-family: var(--font-mono); font-size: var(--text-sm);
   background: var(--sunken); border-radius: var(--radius-sm); padding: 1px 5px;
 }
+/* A fact that carries a verdict (the standard checks of a skill version): the mark sits in the
+   label, so `.facts` lays it out as it does every other fact.
+   >>> RULE: never colour alone. Passed is a tick, "look at this" is a triangle; the tone only
+   repeats what the shape says. (`.check` is a checkbox here: this list must not use that name.) */
+.facts > dt.fact-mark { display: flex; align-items: center; gap: var(--s-2); }
+.fact-mark > svg { flex: none; color: var(--ok); }
+.fact-mark.is-look, .fact-mark.is-block { color: var(--ink); font-weight: 600; }
+.fact-mark.is-look > svg { color: var(--warn); }
+.fact-mark.is-block > svg { color: var(--danger); }
 .mono-list { list-style: none; margin: 0; padding: 0; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.7; overflow-x: auto; }
 .empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;

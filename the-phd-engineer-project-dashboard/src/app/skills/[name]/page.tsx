@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { Fragment } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Download } from "lucide-react";
+import { Check, Download, TriangleAlert } from "lucide-react";
 import { currentPrincipal } from "@/lib/auth/current";
-import { SKILL_FLAGS, SkillError } from "@/lib/skills/contract";
+import { SKILL_FLAGS, SkillError, standardChecks } from "@/lib/skills/contract";
 import { viewerOf } from "@/lib/skills/http";
 import { skillDiff } from "@/lib/skills/read";
 import { skillDetail } from "@/lib/skills/service";
@@ -12,7 +12,7 @@ import { humanBytes, plural } from "@/lib/fmt";
 import { AddSkill } from "@/components/skills/AddSkill";
 import { FileBrowser, type Compare } from "@/components/skills/FileBrowser";
 import { PublishButton, RejectButton, SkillSettings } from "@/components/skills/SkillActions";
-import { changesText, fileHref, needsReview, skillBadges, skillMdHtml, versionBadge } from "@/components/skills/skillView";
+import { changesText, checksSummary, fileHref, needsReview, requestSender, skillBadges, skillMdHtml, versionBadge } from "@/components/skills/skillView";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LiveRefresh } from "@/components/ui/LiveRefresh";
@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
   >>> RULE: the page shows ONE version at a time — the published one, or the one named by `?v=`.
   A waiting version is read here BEFORE it is published: its SKILL.md, its files, its flags. That
-  is the whole point of "waiting": nothing follows a version until a person has seen it.
+  is the whole point of "waiting": nothing follows a version until the owner has seen it.
   >>> RULE: same functions as the API (`skillDetail` with this viewer's rights). A read-only viewer
   is shown the published version and nothing about what waits.
   >>> A file is offered as a download and is never run by the page: the file route serves it as an
@@ -55,7 +55,9 @@ export default async function SkillPage({ params, searchParams }: Params) {
   const here = `/skills/${skill.name}`;
   const zip = `/api/skills/${encodeURIComponent(skill.name)}/package.zip?seq=${shown.seq}`;
   const html = skillMdHtml(detail.skillMd);
-  const blocking = (version?.flags ?? []).filter((f) => SKILL_FLAGS[f].blocks);
+  // The standard checks, shown for a version that is waiting (the reviewer decides on them).
+  const checks = version && version.state === "pending" ? standardChecks(version, !skill.published) : [];
+  const verdict = checksSummary(checks);
   // A version that is not the published one is shown AGAINST the published one: what a reviewer
   // needs is what would change for Claude and the devices. Same function as GET …/diff.
   // >>> WHY a failed comparison does not fail the page: the files themselves can still be read,
@@ -75,16 +77,18 @@ export default async function SkillPage({ params, searchParams }: Params) {
         meta={<><span className="mono">{skill.name}</span> · {shown.label} · {plural(files.length, "file")} · {humanBytes(version?.bytes ?? skill.bytes)}</>}
         actions={<>
           <a className="btn" href={zip}><Download size={14} aria-hidden /> Download .zip</a>
-          {viewer.canWrite && <AddSkill into={skill.name} label="New version" className="btn" />}
+          {viewer.canWrite && <AddSkill into={skill.name} label={viewer.canPublish ? "New version" : "Request an update"} className="btn" owner={viewer.canPublish} />}
         </>}>
         <div className="cluster">{skillBadges(skill).map((b) => <Badge key={b.text} tone={b.tone}>{b.text}</Badge>)}</div>
       </PageHeader>
 
+      {/* The page's sections, a panel's gap apart (ui-spec: `--s-4` between panels). */}
+      <div className="stack">
       {pending && pending.seq !== shown.seq && (
         <div className="notice notice-accent notice-action" role="status">
           <span>
             <strong>{pending.label} is waiting to be published.</strong>{" "}
-            {pending.by === "ai" ? "Proposed by Claude" : "Sent"} ({pending.createdBy}) <RelativeTime iso={pending.createdAt} />: {changesText(pending.changes)}.
+            Sent by {requestSender({ by: pending.createdBy, from: pending.by })} <RelativeTime iso={pending.createdAt} />: {changesText(pending.changes)}.
             {needsReview(pending.flags) && " It needs a look first."}
             {pending.note && ` What changed: ${pending.note}`}
           </span>
@@ -97,8 +101,7 @@ export default async function SkillPage({ params, searchParams }: Params) {
         <div className="notice notice-action" role="status">
           <span>
             <strong>This is {shown.label}, which is not published.</strong>{" "}
-            {version.state === "pending" ? "Claude and the devices do not get it until it is published." : `It was ${version.state === "rejected" ? "rejected" : "replaced by a later version"}.`}
-            {version.state === "pending" && version.by === "ai" && ` Proposed by Claude (${version.createdBy}).`}
+            {version.state === "pending" ? `An update request from ${requestSender({ by: version.createdBy, from: version.by })}. Claude and the devices do not get it until ${detail.canPublish ? "you publish it" : "the owner publishes it"}.` : `It was ${version.state === "rejected" ? "rejected" : "replaced by a later version"}.`}
             {version.state === "pending" && version.note && ` What changed: ${version.note}`}
           </span>
           {skill.published && <Link className="btn btn-sm" href={here}>Show {skill.published.label}</Link>}
@@ -107,18 +110,34 @@ export default async function SkillPage({ params, searchParams }: Params) {
         </div>
       )}
 
-      {!live && blocking.length > 0 && (
-        <section className="panel" aria-label="What to look at before publishing">
-          <div className="panel-header"><h2 className="section-title">Look at this before publishing</h2></div>
+      {/*
+        What this version was checked against when it arrived, each line passed or to look at.
+        >>> WHY every line and not only the failures: with only the failures shown, a version with
+        none shows nothing, and "nothing" reads as "nothing was checked".
+      */}
+      {checks.length > 0 && (
+        <section className="panel" aria-labelledby="skill-checks">
+          <div className="panel-header">
+            <h2 id="skill-checks" className="section-title">Standard checks</h2>
+            <Badge tone={verdict.tone}>{verdict.text}</Badge>
+          </div>
           <dl className="facts">
-            {blocking.map((f) => (
-              <Fragment key={f}>
-                <dt>{SKILL_FLAGS[f].label}</dt>
-                <dd>{SKILL_FLAGS[f].text}</dd>
+            {checks.map((c) => (
+              <Fragment key={c.id}>
+                <dt className={`fact-mark${c.ok ? "" : c.blocks ? " is-block" : " is-look"}`}>
+                  {c.ok ? <Check size={14} aria-hidden /> : <TriangleAlert size={14} aria-hidden />}
+                  {c.label}<span className="sr-only">{c.ok ? " (passed)" : c.blocks ? " (look at this before publishing)" : " (to look at)"}</span>
+                </dt>
+                <dd>{c.text}</dd>
               </Fragment>
             ))}
           </dl>
-          {version && version.flagPaths.length > 0 && <ul className="mono-list">{version.flagPaths.map((path) => <li key={path}>{path}</li>)}</ul>}
+          {version && version.flagPaths.length > 0 && (
+            <>
+              <p className="meta">The files behind &quot;Secrets&quot; and &quot;Scripts&quot;:</p>
+              <ul className="mono-list">{version.flagPaths.map((path) => <li key={path}>{path}</li>)}</ul>
+            </>
+          )}
         </section>
       )}
 
@@ -166,7 +185,7 @@ export default async function SkillPage({ params, searchParams }: Params) {
                   <span className="row-main">
                     <Link className="row-title row-link" href={v.seq === skill.published?.seq ? here : `${here}?v=${v.seq}`}>{v.label}</Link>
                     <span className="row-meta">
-                      <span>{v.by === "ai" ? `${v.createdBy} (Claude)` : v.createdBy}</span>
+                      <span>{requestSender({ by: v.createdBy, from: v.by })}</span>
                       <span><RelativeTime iso={v.createdAt} /></span>
                       <span>{changesText(v.changes)}</span>
                       <span>{humanBytes(v.bytes)}</span>
@@ -211,6 +230,7 @@ export default async function SkillPage({ params, searchParams }: Params) {
           <SkillSettings name={skill.name} tags={skill.tags} autoInstall={skill.autoInstall} />
         </section>
       )}
+      </div>
     </div>
   );
 }

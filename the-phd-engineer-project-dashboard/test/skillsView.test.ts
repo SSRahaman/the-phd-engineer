@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changesText, commitMessage, fileHref, libraryMeta, needsReview, publishAllMessage, skillBadges, skillFacts, skillMdHtml, versionBadge } from "../src/components/skills/skillView";
+import { changesText, checksSummary, commitMessage, fileHref, libraryMeta, needsReview, publishAllMessage, requestChecks, requestSender, skillBadges, skillFacts, skillMdHtml, versionBadge } from "../src/components/skills/skillView";
 import type { SkillSummary } from "../src/lib/skills/contract";
 
 /*
@@ -100,4 +100,34 @@ test("SKILL.md never makes the reader's browser fetch anything", () => {
 
 test("a file link names the file and the version, safely encoded", () => {
   assert.equal(fileHref("demo", "references/a b&c.md", 3), "/api/skills/demo/file?path=references%2Fa%20b%26c.md&seq=3");
+});
+
+/* An update request, as the list, the page and the banner say it (20 Dec 2026). */
+
+test("a member is told their upload is a request the OWNER decides, never 'waits for you to publish it'", () => {
+  const r = { skill: { name: "deploy" }, version: { label: "v2" }, published: false, unchanged: false, flags: [] as const };
+  assert.equal(commitMessage(r, false).text, "deploy v2 is sent as an update request. Nothing uses it until the owner publishes it.");
+  assert.match(commitMessage(r, true).text, /waits for you to publish it/);
+  assert.match(commitMessage(r).text, /waits for you to publish it/, "the owner's wording is the default");
+  // Published and unchanged read the same for everyone.
+  assert.equal(commitMessage({ ...r, published: true }, false).text, "deploy v2 is published.");
+});
+
+test("who sent a request: a person by name, Claude with the key it used", () => {
+  assert.equal(requestSender({ by: "Ravi", from: "you" }), "Ravi");
+  assert.equal(requestSender({ by: "ci key", from: "ai" }), "Claude (ci key)");
+  assert.equal(requestSender({ by: "you", from: "ai" }), "Claude", "no sign-in: there is no key, and 'Claude (you)' would name two senders");
+  assert.equal(requestSender({ by: "Asha" }), "Asha", "a row written before requests carried `from` names the person");
+});
+
+test("the verdict on a request: passed, things to look at, or something that keeps it out of 'Update all'", () => {
+  const pending = (flags: SkillSummary["pending"] extends infer P ? P extends { flags: infer F } ? F : never : never, note = "what changed") =>
+    skill({ pending: { ...ref, seq: 2, label: "v2", flags, note, from: "ai", changes: { added: 1, changed: 0, removed: 0 } } });
+  assert.deepEqual(checksSummary(requestChecks(pending([]))), { tone: "ok", text: "Passed every check" });
+  assert.deepEqual(checksSummary(requestChecks(pending(["scripts"]))), { tone: "warn", text: "1 thing to look at" });
+  assert.deepEqual(checksSummary(requestChecks(pending(["links"], ""))), { tone: "warn", text: "2 things to look at" });
+  assert.deepEqual(checksSummary(requestChecks(pending(["tools", "secret", "scripts"]))), { tone: "danger", text: "3 things to look at" });
+  // Nothing waiting: nothing to say. A new skill has no change to describe, so a missing note is fine.
+  assert.deepEqual(requestChecks(skill()), []);
+  assert.deepEqual(checksSummary(requestChecks(skill({ published: null, pending: { ...ref, flags: [], note: "" } }))), { tone: "ok", text: "Passed every check" });
 });

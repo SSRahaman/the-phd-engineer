@@ -16,7 +16,7 @@ import { briefText, caller, skillFileForModel, skillTextForModel, type Via } fro
  * model looks. Both go through the same route handlers (see `tools.ts`), so there is still one
  * implementation, one permission check and one answer.
  *
- * >>> RULE: only what is published. A skill version that waits for a person's review is never
+ * >>> RULE: only what is published. A skill version that waits for the owner's review is never
  * listed and never read here, for any caller: every call asks the route for `published` only.
  *
  * >>> RULE: a read records nothing. A brief is asked for without a session id, so "which

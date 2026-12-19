@@ -157,7 +157,7 @@ export interface SkillManifest {
 export type SkillVersionState = "pending" | "published" | "superseded" | "rejected";
 
 /** Something in a version a person should look at before it reaches Claude (design §4.3). */
-export type SkillFlag = "tools" | "hooks" | "commands" | "secret" | "scripts" | "noindex";
+export type SkillFlag = "tools" | "hooks" | "commands" | "secret" | "scripts" | "noindex" | "links";
 
 /**
  * What each flag means, in the words the screen shows.
@@ -194,6 +194,11 @@ export const SKILL_FLAGS: Readonly<Record<SkillFlag, { blocks: boolean; label: s
     label: "No index.md",
     text: "A large skill with no index.md at its top. Claude has to search to find the right file; an index.md that lists every topic with its file lets it read only what a task needs (see the skill template on the App global skills page).",
   },
+  links: {
+    blocks: false,
+    label: "Links to missing files",
+    text: "SKILL.md or index.md sends Claude to a file that is not in the skill.",
+  },
 };
 
 /** A pointer from a skill to one of its versions. */
@@ -207,6 +212,19 @@ export interface SkillRef {
   by: string;
 }
 
+/**
+ * What a list shows of a waiting version as a REQUEST, kept on the skill's row so that no list
+ * reads a row per skill (`refreshSkill` copies them from the version row). All optional: a row
+ * written before 20 Dec 2026 has none until its skill next changes.
+ */
+export interface SkillRequestFacts {
+  /** what the sender said changed and where it came from ("" when nothing was said) */
+  note?: string;
+  /** "ai": it arrived with a token (Claude, a device, a script); "you": a person sent it from the dashboard */
+  from?: "you" | "ai";
+  changes?: SkillChangeCounts;
+}
+
 /** The row of one skill (`skills/<name>`). */
 export interface SkillDoc {
   name: string;
@@ -215,10 +233,10 @@ export interface SkillDoc {
   /** the PUBLISHED version's description (the pending one's while nothing is published) */
   description: string;
   tags: string[];
-  /** the version Claude and the devices are given; null until a person publishes one */
+  /** the version Claude and the devices are given; null until the owner publishes one */
   published: SkillRef | null;
-  /** the newest version nobody has approved yet; null when there is none */
-  pending: (SkillRef & { flags: SkillFlag[] }) | null;
+  /** the newest version the owner has not decided on yet; null when there is none */
+  pending: (SkillRef & { flags: SkillFlag[] } & SkillRequestFacts) | null;
   /** the last sequence number handed out */
   seq: number;
   /** version rows currently kept */
@@ -257,6 +275,8 @@ export interface SkillVersionDoc {
   flags: SkillFlag[];
   /** up to 20 paths behind the `secret` and `scripts` flags (never the matched text) */
   flagPaths: string[];
+  /** up to 20 files SKILL.md or index.md send Claude to that are not in the skill (the `links` flag) */
+  missingLinks?: string[];
   changes: SkillChangeCounts;
   createdAt: string;
   createdBy: string;
@@ -277,7 +297,7 @@ export interface SkillSummary {
   description: string;
   tags: string[];
   published: SkillRef | null;
-  pending: (SkillRef & { flags: SkillFlag[] }) | null;
+  pending: (SkillRef & { flags: SkillFlag[] } & SkillRequestFacts) | null;
   files: number;
   bytes: number;
   versions: number;
@@ -296,7 +316,7 @@ export interface SkillsList {
   /** `deleted`: how many deleted skills can still be restored — counted only for a person who may publish, else 0 */
   totals: { skills: number; bytes: number; pending: number; deleted: number };
   limits: { skillBytes: number; quotaBytes: number; fileBytes: number; filesPerSkill: number };
-  /** may THIS caller publish (a signed-in person, not a token)? The screen hides the buttons otherwise. */
+  /** may THIS caller publish (the owner, signed in; never a member, never a token)? The screen hides the buttons otherwise. */
   canPublish: boolean;
   /** can the backend hand out direct-to-bucket upload URLs right now? (false on a local disk) */
   directUpload: boolean;
@@ -381,7 +401,7 @@ export type SkillUploadStart =
 export interface SkillCommitResult {
   skill: SkillSummary;
   version: SkillVersionView;
-  /** true: Claude and the devices get it now. false: it waits for a person. */
+  /** true: Claude and the devices get it now. false: it is an update request and waits for the owner. */
   published: boolean;
   flags: SkillFlag[];
   /** the newest version already had this digest; nothing was written */
@@ -965,9 +985,66 @@ export function hasLoadCommand(markdown: string): boolean {
   return /(^|[\s(\[>])!`[^`\n]+`/m.test(markdown) || /^[ \t]{0,3}(```+|~~~+)!/m.test(markdown);
 }
 
-/** Is a version published the moment it arrives? Only a person's own upload with nothing to review. */
-export function publishesAtOnce(by: "you" | "ai", flags: readonly SkillFlag[]): boolean {
-  return by === "you" && !flags.some((f) => SKILL_FLAGS[f].blocks);
+/**
+ * Is a version published the moment it arrives? Only the OWNER's own upload with nothing to review.
+ *
+ * >>> RULE (the owner, 19 Dec 2026: "admin will approve the skill update request then it will
+ * merge"): everything else is an update REQUEST that waits for the owner — what Claude or a device
+ * sends with a token, and what a team member sends from the dashboard. A member's upload used to
+ * publish at once like the owner's; a mistaken skill would then have reached every project's
+ * Claude and every device with nobody having looked.
+ */
+export function publishesAtOnce(by: "you" | "ai", flags: readonly SkillFlag[], owner: boolean): boolean {
+  return by === "you" && owner && !flags.some((f) => SKILL_FLAGS[f].blocks);
+}
+
+/** One line of the standard checks a version is held to. */
+export interface SkillCheck {
+  id: "skill-md" | SkillFlag | "note";
+  label: string;
+  /** false: the reviewer should look at this before publishing */
+  ok: boolean;
+  /** not ok AND it keeps the version out of "Update all": it is published singly, after a look */
+  blocks: boolean;
+  text: string;
+}
+
+const CHECK_PASS: Readonly<Record<SkillFlag, { label: string; pass: string }>> = {
+  tools: { label: "Tools", pass: "Pre-approves no tool: Claude still asks before it uses one." },
+  hooks: { label: "Hooks", pass: "Defines no hook." },
+  commands: { label: "Commands on load", pass: "Runs nothing when the skill is loaded." },
+  secret: { label: "Secrets", pass: "No file looks like it holds a key, token or password." },
+  scripts: { label: "Scripts", pass: "Ships no script file." },
+  noindex: { label: "Index", pass: "Has an index.md, or is small enough to need none." },
+  links: { label: "Links", pass: "Every file SKILL.md and index.md link to is in the skill." },
+};
+const CHECK_ORDER: readonly SkillFlag[] = ["tools", "hooks", "commands", "secret", "scripts", "noindex", "links"];
+
+/**
+ * The standard checks of one version, as the reviewer and Claude are shown them: what was checked
+ * when it arrived, each line passed or "look at this".
+ *
+ * >>> WHY a list and not only the flags: a flag says what is wrong. The owner approving a request
+ * also needs to see what was checked and found fine, or "no flag" reads as "nothing was checked".
+ * >>> RULE: nothing is decided here. The hard rules refused the version before it was stored
+ * (`checkSkillMd`: a SKILL.md with a name and a description), and the flags were worked out then
+ * (`versionFlags`). This only puts them in one order with one wording, for the page, the list and
+ * the MCP answer, so the three cannot describe a version three ways.
+ * `first`: the skill has no published version yet, so there is no change to describe.
+ */
+export function standardChecks(v: { flags: readonly SkillFlag[]; note?: string; missingLinks?: readonly string[] }, first: boolean): SkillCheck[] {
+  const out: SkillCheck[] = [{ id: "skill-md", label: "SKILL.md", ok: true, blocks: false, text: "Has a name and a description Claude can load. A version without them is refused." }];
+  for (const f of CHECK_ORDER) {
+    const ok = !v.flags.includes(f);
+    const named = f === "links" && v.missingLinks?.length ? ` Not found: ${v.missingLinks.slice(0, 5).join(", ")}${v.missingLinks.length > 5 ? ` and ${v.missingLinks.length - 5} more` : ""}.` : "";
+    out.push({ id: f, label: CHECK_PASS[f].label, ok, blocks: !ok && SKILL_FLAGS[f].blocks, text: ok ? CHECK_PASS[f].pass : SKILL_FLAGS[f].text + named });
+  }
+  const said = Boolean(v.note?.trim());
+  out.push({
+    id: "note", label: "Note", ok: first || said, blocks: false,
+    text: first ? "A new skill: there is no earlier version to compare it with." : said ? "The sender said what changed." : "Nothing says what changed or where it came from. Compare the files before publishing.",
+  });
+  return out;
 }
 
 /** Does a lite install leave this file in the cloud? */

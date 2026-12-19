@@ -174,7 +174,7 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
     store.listHumanFeedback(projectId, 20).catch(() => [] as HumanFeedback[]),
     connectedRefs(project, app).catch(() => []),
     listSessions({ projectId, limit: 6 }).catch(() => []),
-    // Published skills only — what a read-only caller sees. A skill that still waits for a person is never named to a model.
+    // Published skills only — what a read-only caller sees. A skill that still waits for the owner is never named to a model.
     listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
   ]);
   const feedback = [...feedbackAll].sort((a, b) => b.createdAt.localeCompare(a.createdAt));

@@ -22,7 +22,7 @@ export async function GET(req: Request, ctx: Ctx) {
 
 /**
  * PUT /api/skills/{name}/text — { files: [{ path, content }], remove?, note?, mode? }.
- * Text files only. A token's change always waits for a person.
+ * Text files only. A token's change, and a team member's, always waits for the owner.
  */
 export async function PUT(req: Request, ctx: Ctx) {
   return skillRoute(async () => {

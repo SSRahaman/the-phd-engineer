@@ -1,5 +1,5 @@
 import { json } from "@/lib/api";
-import { personCaller, skillRoute, whoOf } from "@/lib/skills/http";
+import { ownerCaller, skillRoute, whoOf } from "@/lib/skills/http";
 import { publishAll } from "@/lib/skills/service";
 
 /**
@@ -9,7 +9,7 @@ import { publishAll } from "@/lib/skills/service";
  */
 export async function POST(req: Request) {
   return skillRoute(async () => {
-    const p = await personCaller(req);
+    const p = await ownerCaller(req);
     if (p instanceof Response) return p;
     return json(await publishAll(whoOf(p)));
   });

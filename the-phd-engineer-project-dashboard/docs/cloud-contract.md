@@ -420,7 +420,7 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
   `/icon1.png`, `/icon2.png`, `/icon.svg`, open without sign-in) and `websiteUrl`.
   Every tool carries a `title` and its `readOnlyHint` / `destructiveHint` / `openWorldHint`. Resources are
   `phd://guide`, `phd://projects/{id}/brief`, `phd://skills/{name}`, `phd://skills/{name}/{+path}`; an unknown
-  one is error `-32002` with `data.uri`. Prompts are `use_skill`, `start_work` and `write_skill`. All three only read (`write_skill` gives the method and the template; the skill is then proposed with `phd_publish_skill` and waits for a person).
+  one is error `-32002` with `data.uri`. Prompts are `use_skill`, `start_work` and `write_skill`. All three only read (`write_skill` gives the method and the template; and the standard to check it against first; the skill is then sent with `phd_publish_skill` as an update request and waits for the owner).
   Unauthenticated → `401` + `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
 
 ## 8. Removed for good (product decisions — do not re-introduce, do not leave stubs)
@@ -503,10 +503,16 @@ the server, the agent and the UI:
   one manifest per version under `skills/manifests/`; unfinished uploads under `skills/staging/`.
   The skill, its versions and its upload sessions are documents (names in `collections.ts`).
 - **Two pointers.** `pending` is the newest version nobody has approved; `published` is the one
-  Claude and the devices are given. A person's own upload is published at once unless it carries a
-  blocking review flag; a version sent with a token, or with `?ai=1`, waits.
-- **Only a person publishes.** `publish`, `reject`, `restore`, `publish-all`, `PATCH` and `DELETE`
-  answer a token with 403 `person_required`. Each is written to the audit log.
+  Claude and the devices are given. The OWNER's own upload is published at once unless it carries a
+  blocking review flag. Everything else is an update request and waits: a team member's upload, a
+  version sent with a token (the owner's own token included), or with `?ai=1`.
+- **Only the owner publishes.** `publish`, `reject`, `restore`, `publish-all`, `PATCH` and `DELETE`
+  answer a token with 403 `person_required` and a team member with 403 `owner_required`. Each is
+  written to the audit log.
+- **The standard checks.** A version row carries `flags` (`tools`, `hooks`, `commands`, `secret`
+  block one-click publishing; `scripts`, `noindex`, `links` are noted) and `missingLinks` (up to 20
+  files SKILL.md or index.md name that are not in the skill). A skill's `pending` carries the
+  request's `note`, `from` (`"you"` or `"ai"`) and `changes`, so a list needs no read per skill.
 - **Reading.** `GET /api/skills`, `/api/skills/{name}` and under it `manifest`, `file` (with
   `Range`), `text` (by line), `search`, `diff` and `package.zip`: scope `read`. `?published=1`
   narrows a read to published versions; the MCP tools and the agent always send it.
