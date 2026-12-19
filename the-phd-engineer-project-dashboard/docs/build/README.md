@@ -367,6 +367,11 @@ Claude Code session (the `PostToolUse` upload of 16 Dec 2026 among them); Window
 
 ## Research leads (from 15 Dec 2026; check each at its official source before relying on it)
 
+- **19 Dec 2026:** [`../research/native-claude-mac-2026-12.md`](../research/native-claude-mac-2026-12.md) —
+  native Claude Code (plugin marketplace, MCP skills, hooks, OAuth `2026-07-28`), the Mac mini kit,
+  multi-device sign-in, one GitHub identity per project, big repositories; with a build order and the
+  owner's decisions. Research only: nothing in it is built.
+
 - Agent Skills: `name` and `description` front-matter rules; description at most 1,024 characters.
 - MCP, read at modelcontextprotocol.io on 15 Dec 2026 (the spec pages and the 2025-06-18 schema):
   - Tool annotations are hints and their defaults are the cautious ones: `readOnlyHint` false,
