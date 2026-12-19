@@ -70,6 +70,21 @@ want the Google or GitHub button, follow "Sign in with Google or GitHub" in the
 [deploy guide](the-phd-engineer-project-dashboard/deploy/README.md). The secret part is typed
 into Google's own secret store from your keyboard. It never goes into a file or a chat.
 
+**Choose how people sign in.** Open **Access → Sign-in** (owners only). There you can:
+
+- switch each way in on or off: email and password, Google, GitHub. A provider that is not set up
+  yet says how to set it up and shows the address to give Google or GitHub;
+- say whether one person may be signed in on several browsers at once — a phone, a laptop, a
+  second computer — and, if you like, at most how many. Over the limit, a new sign-in signs that
+  person out of the browser they used least recently, and tells them;
+- say how many days a sign-in lasts before the person signs in again (1 to 90; 30 to start).
+
+You cannot switch off the last way in that you use yourself, so you cannot lock yourself out.
+Switching a way off stops new sign-ins with it; browsers already signed in stay until you sign
+them out. **Access → People → Sign-ins** shows one person's browsers and computers and signs them
+out of one or all. Everyone sees their own under **Access → Browser sessions**. Computers signed in
+with `phd login` and API tokens have their own screens and are not touched by these limits.
+
 **Optional: your own web address.** See "Your own domain" in the same guide.
 
 ---

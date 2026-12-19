@@ -248,7 +248,11 @@ Token formats (raw value shown once, only the SHA-256 is stored):
 // USERS — id = "u_" + the first 20 hex of sha256(lower-case email), so two sign-ups for one address cannot both be created
 interface UserDoc { email: string /* lower-case */; name: string; role: "owner" | "member"; passwordHash: string | null /* "scrypt$N$r$p$<salt b64url>$<hash b64url>" */; googleSub: string | null; githubId: string | null; disabled: boolean; createdAt: string; lastLoginAt: string | null }
 // SESSIONS — id = sha256hex(cookie value). Cookie `phd_session` = 32 random bytes, base64url.
-interface SessionDoc { sid: string /* public id, nanoid */; userId: string; createdAt: string; lastSeenAt: string; expiresAt: string; expireAt: string; userAgent: string | null; ip: string | null }
+// expiresAt = createdAt + the sign-in lifetime (settings/signIn.sessionDays); it does not move with use.
+// A session is live while expiresAt is ahead AND createdAt + the lifetime now in force is ahead.
+interface SessionDoc { sid: string /* public id, nanoid */; userId: string; createdAt: string; lastSeenAt: string; expiresAt: string; expireAt: string; userAgent: string | null; ip: string | null; net?: string | null }
+// SETTINGS/signIn — the owner's sign-in choices (Access → Sign-in); missing or out-of-bounds values read as the defaults shown
+interface SignInSettingsDoc { methods: { password: boolean /* true */; google: boolean /* true */; github: boolean /* true */ }; multipleSessions: boolean /* true */; maxSessions: number | null /* null; else 2..50 */; sessionDays: number /* 30; 1..90 */; updatedAt: string; updatedBy: string }
 // TOKENS — id = sha256hex(raw token)
 interface TokenDoc { tid: string /* public id */; kind: "api" | "device" | "oauth_access" | "oauth_refresh"; name: string; prefix: string /* first 12 chars of the raw token */; userId: string | null; scopes: string /* "read" | "read,write" | "read,write,admin" */; projectId: string | null; deviceId: string | null; clientId: string | null; createdAt: string; lastUsedAt: string | null; expiresAt: string | null; expireAt?: string; revokedAt: string | null }
 // INVITES — id = sha256hex(lower email).slice(0, 40)
@@ -270,9 +274,10 @@ revocation takes effect within 30 s on every instance; revoking in THIS instance
 ### 3.2 Auth routes
 
 Public (`/api/auth/*`, each does its own checks; cookie-setting POSTs verify `csrfOk`):
-- `GET  /api/auth/state` → `{ authRequired, claimed, setupCodeRequired, providers: { password: true, google, github }, user: { id, name, email, role } | null }`
+- `GET  /api/auth/state` → `{ authRequired, claimed, setupCodeRequired, providers: { password, google, github }, user: { id, name, email, role } | null }` — `providers` is what is ON: set up (a provider's client id + secret in the environment) AND not switched off in `settings/signIn`. If no switched-on way in is set up, `password` is true (the lock-out fallback).
 - `POST /api/auth/setup` `{ setupCode?, name, email, password }` — only while NO user exists; hosted requires `PHD_SETUP_CODE` to match (constant-time). Creates the owner and signs in.
-- `POST /api/auth/login` `{ email, password }` → sets the cookie. Throttled (8 failures / 15 min per email+ip → 429 with `Retry-After`). Same error text for "no such user" and "wrong password".
+- `POST /api/auth/login` `{ email, password }` → `{ ok, user, ended }` and sets the cookie. Throttled (8 failures / 15 min per email+ip → 429 with `Retry-After`). Same error text for "no such user" and "wrong password". Password sign-in switched off → 403 `{ code: "method_off" }`, before the body is read or an attempt counted. `ended` = how many of the person's other browser sessions this sign-in ended to keep within `settings/signIn` (least recently used first); the page lands on `next?signed_out=<ended>` and shows it once.
+- A way in switched off is refused everywhere a person comes in: the provider start (`/login?error=method_off`; the claim POST 403), the callback (before the code is traded with the provider), `POST /api/auth/join` (403 — a password made there could not be used), `POST /api/auth/setup`. Sign-ins already made are kept.
 - `POST /api/auth/logout`
 - `GET  /api/auth/{google|github}/start?next=` → 302 to the provider (state + PKCE verifier in a short-lived signed, HttpOnly cookie)
 - `GET  /api/auth/{google|github}/callback` → accepts the sign-in when (a) a user with that VERIFIED email exists (links the provider id), or (b) an invite for it exists, or (c) `PHD_ALLOWED_EMAILS` lists it (creates a member), or (d) no user exists yet and the flow was started from `/setup` with a valid setup code (creates the owner). Otherwise `/login?error=not_invited`.
@@ -283,7 +288,8 @@ Private (`/api/access/*` — the Access portal's API):
 - `GET /api/access/tokens[?all=1]` → `{ tokens: PublicToken[] }` (own; `all=1` needs admin). Legacy `api_keys` rows are listed too (`legacy: true`).
 - `POST /api/access/tokens` `{ name, scope: "read" | "write" | "admin", expiresInDays? }` (tokens are workspace-wide; there is no per-project token) → `{ token: PublicToken, secret }` (secret shown once)
 - `DELETE /api/access/tokens/{tid}` (revoke; own or admin)
-- `GET /api/access/sessions` · `DELETE /api/access/sessions/{sid}` · `DELETE /api/access/sessions` (sign out everywhere else)
+- `GET /api/access/sessions[?user=<id>]` · `DELETE /api/access/sessions/{sid}[?user=<id>]` · `DELETE /api/access/sessions[?user=<id>]` — your own (without `user`, `DELETE` keeps the browser asking: "sign out everywhere else"); `?user=` someone else's, admin only (403 otherwise; 404 for an unknown id, to an admin only), and `DELETE ?user=` ends every one of that person's browsers
+- `GET /api/access/sign-in` · `PUT /api/access/sign-in` `{ methods?: { password?, google?, github? }, multipleSessions?, maxSessions?: number | null, sessionDays? }` (admin, a person) → `{ settings, fallback, methods: [{ id, label, switchedOn, configured, on, yours, redirectUri, setUp }], bounds }`. 400 for a value out of bounds or a provider switched on before it is set up; 409 `{ code: "lockout" }` when no way in that is set up would stay on, or none the asking owner can use (a password they have, a provider their account is linked to). Audited as `signin.settings`. No secret is ever stored or answered: `setUp` names the environment variables and the deploy step.
 - `GET /api/access/clients` (apps connected by OAuth, with their live token counts) · `DELETE /api/access/clients/{clientId}` (revokes its tokens)
 - `GET /api/access/users` · `PATCH /api/access/users/{id}` `{ role?, disabled?, name? }` · `DELETE /api/access/users/{id}` (admin; the last owner cannot be demoted, disabled or deleted)
 - `GET /api/access/invites` · `POST /api/access/invites` `{ email, role }` · `DELETE /api/access/invites/{id}` (admin)

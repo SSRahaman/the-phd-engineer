@@ -54,7 +54,8 @@ export function buildPlan(form, facts) {
     secrets[name] = v;
   };
 
-  // ── sign-in. Email and password is always on in the app; Google and GitHub are added by a client id.
+  // ── sign-in. Email and password is on at first in the app (the owner can switch ways in on and off in
+  //    Access → Sign-in); Google and GitHub are added by a client id.
   for (const p of ["google", "github"]) {
     if (f(`${p}_on`) !== "on") continue;
     const id = f(`${p}_client_id`);

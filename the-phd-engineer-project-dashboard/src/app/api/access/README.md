@@ -13,7 +13,8 @@ Rules that bind every handler here:
   token / app inventory is not what a read-only key was given for. (Only `GET /api/auth/me` tells
   a token about itself.)
 - **Own things by default.** A member sees and revokes their own tokens / sessions / apps.
-  `?all=1`, people, invitations and the audit trail need the `admin` permission (owners). The same
+  `?all=1`, `sessions?user=<id>`, people, invitations, the sign-in settings (`sign-in`) and the
+  audit trail need the `admin` permission (owners). The same
   holds for devices (`/api/devices/{id}`): a person renames or removes their own, an owner any,
   a device token only itself. The server refuses (403) whoever may not. The Devices page tells
   each `DeviceRow` whose device it is (`userId`), and the row offers Rename / Remove only to its
@@ -45,6 +46,9 @@ Rules that bind every handler here:
   that one response; only a SHA-256 is stored.
 - **The last owner is permanent.** The final active owner cannot be demoted, disabled or removed —
   a workspace nobody can administer cannot be recovered from inside the app.
+- **The sign-in settings cannot lock the owner out.** `PUT sign-in` is refused (409 `lockout`)
+  when no way in that is set up would stay on, or none the owner making the change can use
+  (lib/auth/signInSettings.ts). Switching a way in off ends nobody's sign-in.
 - Everything that changes access writes an audit entry and publishes an `access` live event.
 
 On an open local dashboard (no sign-in) there are no people or sessions: those lists are empty,
