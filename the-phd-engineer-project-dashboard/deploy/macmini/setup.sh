@@ -18,12 +18,14 @@
 #   users               _phd (runs the app), _phdproxy (runs the tunnel or Caddy), _phdbuild (runs npm ci
 #                       and next build) — hidden, no login shell, not admins
 #   runtime             Node 24 LTS, and cloudflared or Caddy when chosen — pinned and checksummed (versions.env)
-#   data                SQLite + files in a folder on this Mac (files may go to an S3 bucket: --objects s3)
+#   data                SQLite (default) or PostgreSQL (--db postgres, Homebrew postgresql@17, socket only) +
+#                       files in a folder on this Mac (files may go to an S3 bucket: --objects s3)
 #   secrets             generated HERE, kept in the System keychain (default) or a root-only 0600 file
 #   address             Tailscale Serve (default: only your own devices, nothing on the public internet) |
 #                       Cloudflare Tunnel (--proxy tunnel: a public name, no open ports) |
 #                       Caddy with automatic HTTPS (--proxy caddy: you forward ports on your router)
-#   launchd             the app, the tunnel or Caddy (Tailscale runs itself), daily housekeeping, hourly Drive backup, nightly local backup
+#   launchd             the app, the tunnel or Caddy (Tailscale runs itself), daily housekeeping, hourly Drive backup, nightly local backup,
+#                       and PostgreSQL when chosen
 #   this Mac            never sleeps, restarts after a power failure, firewall on, automatic security updates
 #
 # >>> RULE: macOS /bin/bash is 3.2 — see lib/common.sh for the constructs that are not allowed.
@@ -33,8 +35,8 @@
 # >>> WHY Tailscale is the default (docs/designs/macmini-remote.md "Reaching it from a phone"): the
 # owner wants to watch the Mac from a phone while travelling. A private network puts nothing on the
 # public internet and costs nothing; the public name stays an option for sharing with other people.
-# >>> NOT OFFERED: PostgreSQL (it needs the `pg` package, which is not in package.json) and Firestore
-# from a Mac (it needs a service-account key the app cannot read yet). The design has both.
+# >>> NOT OFFERED: Firestore from a Mac (it needs a service-account key the app cannot read yet). PostgreSQL
+# is offered since the owner approved the `pg` package (19 Dec 2026).
 # >>> RULE: every change goes through act/install_content/ensure_dir (lib/common.sh), so --dry-run shows
 # the exact plan and the change counter proves a re-run is a no-op.
 set -euo pipefail
@@ -80,6 +82,9 @@ Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall|wi
   --domain NAME           the address, e.g. phd.example.com (required for tunnel and caddy; with tailscale
                           it is read from Tailscale)
   --tailscale-cli PATH    where the tailscale command is, when it is not in a usual place
+  --db sqlite|postgres    sqlite (default): one file, no server. postgres: PostgreSQL 17 from Homebrew (installed
+                          with Homebrew when missing), a cluster in /opt/phd/pgdata run by launchd, reached
+                          over a Unix socket with no password. Fixed after the first install
   --objects fs|s3         fs (default): files in /opt/phd/data/objects. s3: an S3 bucket (AWS, Utho, MinIO…)
   --s3-bucket NAME, --s3-endpoint URL, --s3-region NAME   (keys are asked for, never passed as flags)
   --db-disk mac|/Volumes/NAME       where the database lives: this Mac (default) or an external disk
@@ -221,8 +226,7 @@ validate_settings() {
   # shellcheck disable=SC2018,SC2019  # a host name is ASCII
   DOMAIN="$(printf '%s' "$DOMAIN" | tr 'A-Z' 'a-z')"
   [[ $DOMAIN =~ $re ]] || die "--domain '$DOMAIN' is not a host name like phd.example.com"
-  case "$DB" in sqlite) ;; postgres) die "PostgreSQL is not offered yet: it needs a package the dashboard does not list (README \"Options\")";;
-    *) die "--db must be sqlite";; esac
+  case "$DB" in sqlite|postgres) ;; *) die "--db must be sqlite or postgres";; esac
   case "$OBJECTS" in fs|s3) ;; *) die "--objects must be fs or s3";; esac
   case "$SECRETS" in keychain|file) ;; *) die "--secrets must be keychain or file";; esac
   case "$PORT" in ''|*[!0-9]*) die "--port must be a number";; esac
@@ -376,6 +380,10 @@ disk_name() { if [ "$1" = mac ]; then echo "this Mac"; else basename "$1"; fi; }
 db_dir()      { if [ "${DB_DISK:-mac}" = mac ]; then printf '%s/data' "$PHD_HOME"; else printf '%s/data' "$(disk_root "$DB_DISK")"; fi; }
 files_dir()   { if [ "${FILES_DISK:-mac}" = mac ]; then printf '%s/data/objects' "$PHD_HOME"; else printf '%s/objects' "$(disk_root "$FILES_DISK")"; fi; }
 backups_dir() { if [ "${BACKUPS_DISK:-mac}" = mac ]; then printf '%s/backups' "$PHD_HOME"; else printf '%s/backups' "$(disk_root "$BACKUPS_DISK")"; fi; }
+# The PostgreSQL cluster (--db postgres) lives where the database was chosen to live.
+pg_dir()      { if [ "${DB_DISK:-mac}" = mac ]; then printf '%s/pgdata' "$PHD_HOME"; else printf '%s/pgdata' "$(disk_root "$DB_DISK")"; fi; }
+# The live database, for the summary and Time Machine: the SQLite file, or the cluster folder.
+db_place()    { if [ "$DB" = postgres ]; then pg_dir; else printf '%s/phd-store.sqlite' "$(db_dir)"; fi; }
 ask_disk() { # ROLE — sets it from the person's answer; Enter (or --yes, or no terminal) keeps this Mac
   local role="$1" a i v
   printf '\n  Where should the %s live?\n    0) this Mac\n' "$(disk_what "$role")" > /dev/tty
@@ -516,7 +524,8 @@ DISKLIST
   [ "$PROXY" = tailscale ] || ensure_dir "$PHD_HOME/logs/$PROXY" "$PROXY_USER" "$PROXY_GROUP" 750
   # launchd creates StandardOutPath files as root before dropping to UserName (check on a Mac): pre-create
   # the ones written by jobs that run as a service user, so they can append.
-  for d in store-backup.log; do
+  local logs="store-backup.log"; [ "$DB" != postgres ] || logs="$logs postgres.launchd.log"
+  for d in $logs; do
     as_root test -f "$PHD_HOME/logs/$d" || act "create logs/$d" as_root sh -c ': >> "$1" && chown "$2" "$1" && chmod 640 "$1"' _ "$PHD_HOME/logs/$d" "$SERVICE_USER:$SERVICE_GROUP"
   done
   local f
@@ -527,13 +536,94 @@ DISKLIST
 }
 
 # ── 5. the database ──────────────────────────────────────────────────────────────────────────────────
+PG_BIN=""; PG_CONFIG_CHANGED=""
+brew_bin() { printf '%s/opt/homebrew/bin/brew' "$ROOT"; }   # Homebrew's one place on Apple silicon
+# A command as the service user, from a folder it may read (sudo keeps the caller's, which may be a home).
+as_service() { as_root sudo -n -u "$SERVICE_USER" /bin/sh -c 'cd / && exec "$@"' _ "$@"; }
 step_database() {
-  say "5. Database: SQLite, files: $OBJECTS"
-  note "SQLite needs no server: the app creates $PHD_HOME/data/phd-store.sqlite (mode 600) on first start"
+  case "$DB" in
+    sqlite) say "5. Database: SQLite, files: $OBJECTS"
+            note "SQLite needs no server: the app creates $(db_dir)/phd-store.sqlite (mode 600) on first start" ;;
+    postgres) say "5. Database: PostgreSQL $(ver POSTGRES_MAJOR) (Homebrew), files: $OBJECTS"; step_postgres ;;
+  esac
   case "$OBJECTS" in
     fs) note "files go to $PHD_HOME/data/objects" ;;
     s3) note "files go to the S3 bucket $S3_BUCKET${S3_ENDPOINT:+ at $S3_ENDPOINT}${S3_REGION:+ in $S3_REGION} (keys asked for in step 7)" ;;
   esac
+}
+
+# >>> PostgreSQL (--db postgres). What runs, and why each choice (docs/designs/macmini.md §4.3 step 5):
+#   Homebrew's postgresql@17, installed by YOU (Homebrew refuses root), from Homebrew's own installer at
+#   the commit pinned in versions.env, checked by SHA-256 before it runs. Only when this option is chosen.
+#   A cluster of our own (initdb as _phd, superuser _phd), in /opt/phd/pgdata or on the database's disk.
+#   No TCP at all (listen_addresses = ''), a socket in /opt/phd/run that only _phd may open, peer
+#   authentication: the app is _phd, so there is no database password anywhere.
+#   wal_sync_method = fsync_writethrough: on macOS a plain fsync leaves the commit in the drive's cache.
+# >>> RESTRICTION (critic, macmini.md §1): the server runs Homebrew's binary from /opt/homebrew, which
+# your admin account can change without a password. versions.env says why it is not copied into
+# /opt/phd/runtime like Node; README "PostgreSQL" says what that means for you.
+step_postgres() {
+  local brew formula pgd v
+  brew="$(brew_bin)"; formula="$(ver POSTGRES_FORMULA)"; pgd="$(pg_dir)"
+  if [ ! -x "$brew" ]; then
+    if [ -n "$DRY_RUN" ]; then note "[dry-run] would install Homebrew (its installer at commit $(ver HOMEBREW_INSTALL_COMMIT), SHA-256 checked)"
+    else
+      note "Homebrew is needed for PostgreSQL. Installing it with its own installer (it may ask for your password)."
+      local f; f="$(mktemp "${TMPDIR:-/tmp}/phd-brew-install.XXXXXX")"
+      fetch_verified "$(ver HOMEBREW_INSTALL_URL)" "$(ver HOMEBREW_INSTALL_SHA256)" "$f"
+      # As YOU: Homebrew refuses to be installed or run by root. NONINTERACTIVE: no prompt (sudo asked already).
+      NONINTERACTIVE=1 /bin/bash "$f" || { rm -f "$f"; die "Homebrew did not install (see above)"; }
+      rm -f "$f"
+      [ -x "$brew" ] || die "Homebrew is not at $brew after its installer ran"
+      CHANGES=$((CHANGES + 1)); ok "installed Homebrew"
+    fi
+  else note "Homebrew is installed ($brew)"; fi
+  if [ -x "$brew" ] && "$brew" list --versions "$formula" >/dev/null 2>&1; then note "$formula is installed"
+  else act "install $formula with Homebrew" "$brew" install "$formula"; fi
+  PG_BIN="$("$brew" --prefix "$formula" 2>/dev/null || printf '%s/opt/homebrew/opt/%s' "$ROOT" "$formula")/bin"
+  if [ -z "$DRY_RUN" ]; then
+    v="$("$PG_BIN/postgres" --version 2>/dev/null | sed -n 's/.*PostgreSQL) \([0-9][0-9]*\)\..*/\1/p')"
+    [ "$v" = "$(ver POSTGRES_MAJOR)" ] || die "$PG_BIN/postgres is not PostgreSQL $(ver POSTGRES_MAJOR) (it says: ${v:-nothing})"
+  fi
+  ensure_dir "$pgd" "$SERVICE_USER" "$SERVICE_GROUP" 700
+  ensure_dir "$PHD_HOME/logs/postgres" "$SERVICE_USER" "$SERVICE_GROUP" 750
+  if as_root test -f "$pgd/PG_VERSION"; then
+    v="$(as_root cat "$pgd/PG_VERSION")"
+    # A cluster of another major version cannot be opened by this server; pg_upgrade moves it (README).
+    [ "$v" = "$(ver POSTGRES_MAJOR)" ] || die "the cluster in $pgd is PostgreSQL $v and this setup runs $(ver POSTGRES_MAJOR): upgrade it with pg_upgrade first (README \"PostgreSQL\")"
+    note "the cluster in $pgd exists (PostgreSQL $v)"
+  else
+    # >>> peer: the system user IS the database user, so no password exists. host reject: no TCP login at all.
+    act "create the PostgreSQL cluster in $pgd (as $SERVICE_USER: UTF-8, peer authentication, no TCP)" \
+      as_service "$PG_BIN/initdb" -D "$pgd" -U "$SERVICE_USER" --auth-local=peer --auth-host=reject -E UTF8 --locale=C
+  fi
+  # Our settings in a file of their own, included from postgresql.conf: a re-run rewrites only this file,
+  # and a change restarts the server (step 9).
+  install_content "$pgd/phd-engineer.conf" "$SERVICE_USER" "$SERVICE_GROUP" 600 <<CONF && PG_CONFIG_CHANGED=1 || true
+# Written by deploy/macmini/setup.sh; a re-run rewrites it. Included from postgresql.conf.
+listen_addresses = ''
+unix_socket_directories = '$PHD_HOME/run'
+unix_socket_permissions = 0700
+wal_sync_method = fsync_writethrough
+logging_collector = on
+log_directory = '$PHD_HOME/logs/postgres'
+log_filename = 'postgres-%a.log'
+log_truncate_on_rotation = on
+log_rotation_age = 1d
+CONF
+  if ! as_root grep -qx "include = 'phd-engineer.conf'" "$pgd/postgresql.conf" 2>/dev/null; then
+    act "include phd-engineer.conf from $pgd/postgresql.conf" as_root sh -c 'printf "\n# deploy/macmini/setup.sh\ninclude = '"'"'phd-engineer.conf'"'"'\n" >> "$1"' _ "$pgd/postgresql.conf"
+    PG_CONFIG_CHANGED=1
+  fi
+}
+# Once the server's job is loaded: wait for it, then make the database `phd` (UTF-8) if it is missing.
+pg_ready_and_db() {
+  local i up=""
+  for i in $(seq 1 30); do as_service "$PG_BIN/pg_isready" -q -h "$PHD_HOME/run" -d postgres && { up=1; break; }; sleep 1; done
+  [ -n "$up" ] || die "PostgreSQL did not start within 30 seconds — see: sudo /opt/phd/bin/phdctl logs postgres"
+  ok "PostgreSQL answers on $PHD_HOME/run"
+  out_has '^1$' as_service "$PG_BIN/psql" -h "$PHD_HOME/run" -d postgres -Atc "select 1 from pg_database where datname = 'phd'" \
+    || act "create the database phd (UTF-8)" as_service "$PG_BIN/createdb" -h "$PHD_HOME/run" -E UTF8 phd
 }
 
 # ── 6. build a release (as _phdbuild) and smoke-test it (as _phd) ─────────────────────────────────────
@@ -586,6 +676,8 @@ step_build() {
 }
 # Start the new release on a spare loopback port with THROWAWAY secrets and an empty temporary store,
 # check /api/health, stop it. Proves the build runs on this Mac before anything is switched.
+# >>> The throwaway store is SQLite even with --db postgres: the test must not write into the live
+# cluster, which on a first install does not run yet. The self-check (step 17) exercises PostgreSQL.
 SMOKE_PID=""
 smoke_test() { # release
   local R="$PHD_HOME/releases/$1" port=$((PORT + 1)) dir code v
@@ -636,8 +728,14 @@ PHD_S3_REGION=$S3_REGION"
   fi
   # Where the data lives (step 1b). On this Mac nothing extra is written: the app's defaults are
   # /opt/phd/data/phd-store.sqlite and /opt/phd/data/objects. PHD_DISK_* are read by the wrapper only.
-  [ "$DB_DISK" = mac ] || EXTRA_ENV="$EXTRA_ENV
+  [ "$DB_DISK" = mac ] || [ "$DB" != sqlite ] || EXTRA_ENV="$EXTRA_ENV
 PHD_SQLITE_FILE=$(db_dir)/phd-store.sqlite"
+  # PostgreSQL: the schema (passed to the app); Homebrew's binaries and the cluster (read by the server's
+  # job and the nightly backup only). The address is a secret (below), never here.
+  [ "$DB" != postgres ] || EXTRA_ENV="$EXTRA_ENV
+PHD_PG_SCHEMA=phd
+PHD_PG_BIN=$PG_BIN
+PHD_PG_DATA=$(pg_dir)"
   [ "$FILES_DISK" = mac ] || EXTRA_ENV="$EXTRA_ENV
 PHD_OBJECTS_DIR=$(files_dir)"
   EXTRA_ENV="$EXTRA_ENV
@@ -666,6 +764,17 @@ PHD_DISK_BACKUPS=$([ "$BACKUPS_DISK" = mac ] || printf '%s' "$BACKUPS_DISK")"
     || secret_from_tty GOOGLE_OAUTH_CLIENT_SECRET "Google OAuth client secret for $GOOGLE_CLIENT_ID"
   [ -z "$GITHUB_CLIENT_ID" ] || has_secret GITHUB_OAUTH_CLIENT_SECRET \
     || secret_from_tty GITHUB_OAUTH_CLIENT_SECRET "GitHub OAuth client secret for $GITHUB_CLIENT_ID"
+  if [ "$DB" = postgres ] && ! has_secret PHD_DATABASE_URL; then
+    # >>> No password in it: the socket, and the service user's own name (peer authentication). It is
+    # kept in the store anyway, so a database elsewhere, with a password, can replace it with
+    # `phdctl secret-set PHD_DATABASE_URL` and no file changes.
+    if [ -n "$DRY_RUN" ]; then note "[dry-run] would store PHD_DATABASE_URL (the socket in $PHD_HOME/run, no password)"
+    else
+      printf 'postgresql://%s@/phd?host=%s\n' "$SERVICE_USER" "$PHD_HOME/run" | as_root "$PHD_HOME/bin/phdctl" secret-set PHD_DATABASE_URL >/dev/null \
+        || die "could not store PHD_DATABASE_URL"
+      CHANGES=$((CHANGES + 1)); ok "stored PHD_DATABASE_URL in the $SECRETS store (the socket, no password)"
+    fi
+  fi
   if [ "$OBJECTS" = s3 ]; then
     # The names the S3 driver reads (src/lib/store/s3Objects.ts), the same as every AWS tool.
     has_secret AWS_ACCESS_KEY_ID || secret_from_tty AWS_ACCESS_KEY_ID "S3 access key id for bucket $S3_BUCKET"
@@ -802,9 +911,9 @@ APP_CONFIG_CHANGED=""; PROXY_CONFIG_CHANGED=""; APP_RESTARTED=""
 plist() { # name → 0 if written/changed
   local tmp rc=1; tmp="$(mktemp)"
   # shellcheck disable=SC2034  # read by render()
-  local DB_FILE OBJECTS_PATH BACKUP_PATH
+  local DB_FILE OBJECTS_PATH BACKUP_PATH PG_BIN="$PG_BIN" DB="$DB"
   DB_FILE="$(db_dir)/phd-store.sqlite"; OBJECTS_PATH="$(files_dir)"; BACKUP_PATH="$(backups_dir)"
-  render "$HERE/launchd/$LABEL_PREFIX.$1.plist.in" PHD_HOME SERVICE_USER SERVICE_GROUP PROXY_USER PROXY_GROUP DB_FILE OBJECTS_PATH BACKUP_PATH > "$tmp"
+  render "$HERE/launchd/$LABEL_PREFIX.$1.plist.in" PHD_HOME SERVICE_USER SERVICE_GROUP PROXY_USER PROXY_GROUP DB_FILE OBJECTS_PATH BACKUP_PATH PG_BIN DB > "$tmp"
   if [ "${PHD_MACMINI_TEST:-}" = 1 ] || command -v plutil >/dev/null 2>&1; then plutil -lint "$tmp" >/dev/null || die "launchd/$1.plist is not a valid plist"; fi
   install_content "$LAUNCHD_DIR/$LABEL_PREFIX.$1.plist" root "$ROOT_GROUP" 644 < "$tmp" && rc=0
   rm -f "$tmp"; return $rc
@@ -814,7 +923,18 @@ step_launchd() {
   local c t; t="$(mktemp)"
   render "$HERE/etc/newsyslog-phd.conf.in" PHD_HOME SERVICE_USER > "$t"
   install_content "$NEWSYSLOG_DIR/phd.conf" root "$ROOT_GROUP" 644 < "$t" || true; rm -f "$t"
-  local loaded=""; label_loaded "$LABEL_PREFIX.app" && loaded=1
+  local loaded=""
+  # The database server first: the app's first request needs it, and the database `phd` must exist.
+  if [ "$DB" = postgres ]; then
+    label_loaded "$LABEL_PREFIX.postgres" && loaded=1
+    c=0; plist postgres && c=1; launchd_apply "$LABEL_PREFIX.postgres" "$c"
+    if [ -n "$loaded" ] && [ "$c" = 0 ] && [ -n "$PG_CONFIG_CHANGED" ]; then
+      act "restart PostgreSQL (its settings changed)" as_root launchctl kickstart -k "system/$LABEL_PREFIX.postgres"
+    fi
+    [ -n "$DRY_RUN" ] || pg_ready_and_db
+    loaded=""
+  fi
+  label_loaded "$LABEL_PREFIX.app" && loaded=1
   c=0; plist app && c=1; launchd_apply "$LABEL_PREFIX.app" "$c"
   # Settings or secrets changed, plist did not, and the switch did not already restart it: restart.
   if [ -n "$loaded" ] && [ "$c" = 0 ] && [ -n "$APP_CONFIG_CHANGED" ] && [ -z "$APP_RESTARTED" ]; then
@@ -1045,7 +1165,7 @@ step_timemachine() {
   say "16. Time Machine"
   local p
   # The live database is copied by the nightly backup into backups/ — Time Machine keeps THOSE copies.
-  for p in data releases runtime run build proxy; do
+  for p in data pgdata releases runtime run build proxy; do
     as_root test -e "$PHD_HOME/$p" || continue
     if out_has '\[Excluded\]' as_root tmutil isexcluded "$PHD_HOME/$p"; then continue; fi
     if [ -n "$DRY_RUN" ]; then note "[dry-run] would exclude /opt/phd/$p from Time Machine"; continue; fi
@@ -1053,10 +1173,11 @@ step_timemachine() {
     if as_root tmutil addexclusion -p "$PHD_HOME/$p"; then CHANGES=$((CHANGES + 1)); ok "excluded /opt/phd/$p from Time Machine"
     else warn "could not exclude /opt/phd/$p from Time Machine (give Terminal Full Disk Access, then run setup again)"; fi
   done
-  if [ "$DB_DISK" != mac ] && as_root test -d "$(db_dir)" && ! out_has '\[Excluded\]' as_root tmutil isexcluded "$(db_dir)"; then
-    if [ -n "$DRY_RUN" ]; then note "[dry-run] would exclude $(db_dir) from Time Machine"
-    elif as_root tmutil addexclusion -p "$(db_dir)"; then CHANGES=$((CHANGES + 1)); ok "excluded $(db_dir) from Time Machine (the live database)"
-    else warn "could not exclude $(db_dir) from Time Machine"; fi
+  local live; live="$(db_dir)"; [ "$DB" != postgres ] || live="$(pg_dir)"
+  if [ "$DB_DISK" != mac ] && as_root test -d "$live" && ! out_has '\[Excluded\]' as_root tmutil isexcluded "$live"; then
+    if [ -n "$DRY_RUN" ]; then note "[dry-run] would exclude $live from Time Machine"
+    elif as_root tmutil addexclusion -p "$live"; then CHANGES=$((CHANGES + 1)); ok "excluded $live from Time Machine (the live database)"
+    else warn "could not exclude $live from Time Machine"; fi
   fi
   tmutil destinationinfo >/dev/null 2>&1 && ok "Time Machine has a destination" \
     || left "set up Time Machine to an external disk: it keeps /opt/phd/backups (nightly store copies) and /opt/phd/etc"
@@ -1090,7 +1211,8 @@ summary() {
   say "Done: $CHANGES change(s), $WARNINGS warning(s). Log: $LOG"
   as_root sh -c 'cat "$1" > "$2" && chmod 640 "$2"' _ "$LOG" "$PHD_HOME/logs/setup-$STAMP.log" 2>/dev/null || true
   printf '  App        https://%s  (loopback 127.0.0.1:%s, release %s)\n' "$DOMAIN" "$PORT" "$(current_release)"
-  printf '  Database   %s\n' "$(db_dir)/phd-store.sqlite"
+  if [ "$DB" = postgres ]; then printf '  Database   PostgreSQL %s, cluster %s, database phd, schema phd\n' "$(ver POSTGRES_MAJOR)" "$(pg_dir)"
+  else printf '  Database   %s\n' "$(db_dir)/phd-store.sqlite"; fi
   if [ "$OBJECTS" = fs ]; then printf '  Files      %s\n' "$(files_dir)"; else printf '  Files      S3 bucket %s\n' "$S3_BUCKET"; fi
   printf '  Backups    %s (nightly, 14 kept)\n' "$(backups_dir)"
   if [ "$DB_DISK$FILES_DISK$BACKUPS_DISK" != macmacmac ]; then
@@ -1160,7 +1282,7 @@ DISKLIST
   case "$v" in *": On"*|*": on"*) v=on;; *": Off"*|*": off"*) v=off;; *) v=unknown;; esac
   printf 'remote-login\t%s\n' "$v"
   if screen_sharing_on; then printf 'screen-sharing\ton\n'; else printf 'screen-sharing\toff\n'; fi
-  for k in PROXY DOMAIN OBJECTS S3_BUCKET S3_REGION S3_ENDPOINT DB_DISK FILES_DISK BACKUPS_DISK GOOGLE_CLIENT_ID \
+  for k in PROXY DOMAIN DB OBJECTS S3_BUCKET S3_REGION S3_ENDPOINT DB_DISK FILES_DISK BACKUPS_DISK GOOGLE_CLIENT_ID \
            GITHUB_CLIENT_ID ALLOWED_EMAILS ACME_EMAIL PORT SECRETS; do
     v="$(read_kv "$INSTALL_ENV" "$k")"; [ -z "$v" ] || printf 'previous\t%s\t%s\n' "$k" "$v"
   done
@@ -1209,7 +1331,7 @@ cmd_uninstall() {
   local l d
   # install.env goes with /opt/phd; keep its disk choices for the purge below.
   if [ -n "$PURGE" ] && [ -z "$DRY_RUN" ]; then PURGED_ENV="$(mktemp)"; as_root cat "$INSTALL_ENV" > "$PURGED_ENV" 2>/dev/null || true; fi
-  for l in app tunnel caddy housekeeping drive-backup store-backup; do launchd_remove "$LABEL_PREFIX.$l"; done
+  for l in app tunnel caddy housekeeping drive-backup store-backup postgres; do launchd_remove "$LABEL_PREFIX.$l"; done
   TAILSCALE_CLI="${TAILSCALE_CLI:-$(read_kv "$INSTALL_ENV" TAILSCALE_CLI)}"
   if [ "$(read_kv "$INSTALL_ENV" PROXY)" = tailscale ] && tailscale_cli >/dev/null; then
     act "stop serving the dashboard on your Tailscale network" TS serve --https=443 off
@@ -1221,6 +1343,7 @@ cmd_uninstall() {
     as_root socketfilterfw --remove "$cb" >/dev/null 2>&1 || true
   fi
   note "power, firewall and update settings are left on (they are good for any server); the values before setup are in $PHD_HOME/etc/power-before.txt"
+  [ "$(read_kv "$INSTALL_ENV" DB)" != postgres ] || note "Homebrew and $(ver POSTGRES_FORMULA) stay installed (they are yours): brew uninstall $(ver POSTGRES_FORMULA) removes the program; the cluster folder goes with --purge-data"
   if [ -n "$PURGE" ]; then
     local tn; tn="$(read_kv "$INSTALL_ENV" TUNNEL_NAME)"
     if [ -n "$tn" ] && as_root test -f "$PHD_HOME/etc/cloudflared/cert.pem" && as_root test -x "$PHD_HOME/runtime/cloudflared/cloudflared"; then

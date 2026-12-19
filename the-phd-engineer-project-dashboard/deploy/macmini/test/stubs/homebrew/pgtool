@@ -1,0 +1,43 @@
+#!/bin/bash
+# Stand-ins for Homebrew's postgresql@17 binaries (<root>/opt/homebrew/opt/postgresql@17/bin/<name> → this
+# file). Each records its call and the user it ran as; together they keep just enough state ($S/pg/) to
+# answer setup.sh, bin/phd-postgres.sh and bin/phd-store-backup.sh as a real server would.
+me="$(basename "$0")"
+W="$(cd "$(dirname "$0")/../../../../../.." && pwd)"; S="$W/state"; P="$S/pg"
+[ -d "$P" ] || { mkdir -p "$P"; chmod 777 "$P"; }
+printf '%s %s (as %s)\n' "$me" "$*" "$(id -un)" >> "$S/calls.log"
+notroot() { [ "$(id -u)" != 0 ] || { echo "$me: error: cannot be run as root" >&2; exit 1; }; }
+case "$me" in
+  postgres)
+    [ "${1:-}" = --version ] && { echo "postgres (PostgreSQL) 17.12 (Homebrew)"; exit 0; }
+    notroot
+    # Python, because a bash stub started in the background could not take SIGINT (bash ignores it there);
+    # the real server sets its own handlers. INT = fast shutdown, TERM = smart shutdown.
+    exec python3 -I -c '
+import signal, sys, time
+p = sys.argv[1]
+def stop(n, _):
+    open(p + "/signal", "a").write(signal.Signals(n).name + "\n"); sys.exit(0)
+signal.signal(signal.SIGINT, stop); signal.signal(signal.SIGTERM, stop)
+open(p + "/running", "w").write("yes\n")
+while True: time.sleep(0.1)' "$P" ;;
+  initdb)
+    notroot
+    d=""; while [ $# -gt 0 ]; do [ "$1" = -D ] && d="$2"; shift; done
+    [ -n "$d" ] && [ -d "$d" ] && [ -z "$(ls -A "$d")" ] || { echo "initdb: error: directory \"$d\" exists but is not empty" >&2; exit 1; }
+    echo 17 > "$d/PG_VERSION"; printf "# PostgreSQL configuration file\n#listen_addresses = 'localhost'\n" > "$d/postgresql.conf"
+    : > "$d/pg_hba.conf"; mkdir "$d/base" ;;
+  pg_isready) [ ! -f "$S/pg-down" ] ;;
+  psql) notroot; [ -f "$P/db-phd" ] && echo 1; exit 0 ;;
+  createdb) notroot; touch "$P/db-phd" ;;
+  pg_dump)
+    notroot
+    [ ! -f "$S/pg-dump-fail" ] || { echo "pg_dump: error: connection to server failed" >&2; exit 1; }
+    f=""; while [ $# -gt 0 ]; do [ "$1" = -f ] && f="$2"; shift; done
+    if [ -f "$S/pg-dump-garbage" ]; then echo "not an archive" > "$f"; else printf 'PGDMP fake custom-format archive of schema phd\n' > "$f"; fi ;;
+  pg_restore)
+    [ "${1:-}" = -l ] || exit 1
+    head -c 5 "$2" | grep -q PGDMP || { echo "pg_restore: error: input file does not appear to be a valid archive" >&2; exit 1; }
+    printf ';\n6; 2615 16385 SCHEMA - phd _phd\n3585; 0 16400 TABLE DATA phd r_projects _phd\n' ;;
+  *) exit 1 ;;
+esac

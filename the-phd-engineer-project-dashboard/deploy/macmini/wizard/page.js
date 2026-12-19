@@ -117,6 +117,7 @@
     if (p.GITHUB_CLIENT_ID) { form.elements.namedItem("github_on").checked = true; setText("github_client_id", p.GITHUB_CLIENT_ID); }
     setText("allowed_emails", p.ALLOWED_EMAILS); setText("acme_email", p.ACME_EMAIL);
     if (p.PORT && p.PORT !== "4319") setText("port", p.PORT);
+    if (p.DB) { setRadio("db", p.DB); for (const r of $$('input[name="db"]')) if (r.value !== p.DB) { r.disabled = true; r.closest("label").classList.add("is-disabled"); } }
     if (p.SECRETS) { setRadio("secrets", p.SECRETS); for (const r of $$('input[name="secrets"]')) if (r.value !== p.SECRETS) { r.disabled = true; r.closest("label").classList.add("is-disabled"); } }
     const now = (v) => (v === "on" ? "· on now" : v === "off" ? "· off now" : "");
     $("#rl-now").textContent = now(facts.remoteLogin);
@@ -155,7 +156,7 @@
     const label = (name) => { const r = form.querySelector(`input[name="${name}"]:checked`); if (!r) return ""; const l = r.closest("label"); return (l.querySelector("strong") || l.querySelector("span")).textContent.trim(); };
     const signin = ["Email and password", f.google_on && "Google", f.github_on && "GitHub"].filter(Boolean).join(", ");
     const rows = [
-      ["Sign-in", signin], ["Database", "SQLite"],
+      ["Sign-in", signin], ["Database", label("db")],
       ["Database lives on", label("db_disk")], ["Files", f.objects === "s3" ? `S3 bucket ${f.s3_bucket || "?"}` : `a folder on ${label("files_disk")}`],
       ["Nightly copies on", label("backups_disk")],
       ["Way in", f.proxy === "tailscale" ? `Tailscale${facts && facts.tailscale ? ` (https://${facts.tailscale})` : ""}` : `${label("proxy")}, https://${f.domain || "?"}`],

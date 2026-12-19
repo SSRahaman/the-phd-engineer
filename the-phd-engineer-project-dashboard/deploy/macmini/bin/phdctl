@@ -5,7 +5,7 @@
 #   sudo /opt/phd/bin/phdctl check [--public]  the app's own self-check (cloudStatus), over loopback or the domain
 #   sudo /opt/phd/bin/phdctl setup-code        show the one-time owner setup code ON THIS SCREEN (never logged)
 #   sudo /opt/phd/bin/phdctl restart           restart the app (kickstart)
-#   sudo /opt/phd/bin/phdctl logs [app|tunnel|cron|backup|setup]
+#   sudo /opt/phd/bin/phdctl logs [app|tunnel|cron|backup|postgres|setup]
 #   sudo /opt/phd/bin/phdctl backup-now        run the local store backup now
 #   sudo /opt/phd/bin/phdctl secret-init       create the core secrets that are missing (never rotates)
 #   sudo /opt/phd/bin/phdctl secret-set NAME   store a secret read from stdin (setup.sh uses this)
@@ -24,7 +24,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/disks.sh
 . "$HERE/../lib/disks.sh"
 [ "$(id -u)" = 0 ] || die "run it with sudo: sudo $0 ${1:-status}"
-LABELS="app tunnel caddy housekeeping drive-backup store-backup"
+LABELS="app tunnel caddy housekeeping drive-backup store-backup postgres"
 
 cmd="${1:-status}"; shift || true
 case "$cmd" in
@@ -66,8 +66,11 @@ case "$cmd" in
     case "${1:-app}" in
       app) f="$PHD_HOME/logs/app.log" ;; cron) f="$PHD_HOME/logs/cron.log" ;; backup) f="$PHD_HOME/logs/store-backup.log" ;;
       tunnel) f="$(find "$PHD_HOME/logs/tunnel" -name '*.log' -maxdepth 1 | sort | tail -n 1)" ;;
+      # The server's own log (its logging collector writes one file a weekday); before that, its job's.
+      postgres) f="$(ls -t "$PHD_HOME/logs/postgres"/postgres-*.log 2>/dev/null | head -n 1 || true)"
+                [ -n "$f" ] || f="$PHD_HOME/logs/postgres.launchd.log" ;;
       setup) f="$(find "$PHD_HOME/logs" -name 'setup-*.log' -maxdepth 1 | sort | tail -n 1)" ;;
-      *) die "logs app|tunnel|cron|backup|setup" ;;
+      *) die "logs app|tunnel|cron|backup|postgres|setup" ;;
     esac
     exec tail -n 200 -F "$f"
     ;;
@@ -76,6 +79,7 @@ case "$cmd" in
     exec sudo -n -u "$SERVICE_USER" env PHD_DATA_DIR="$PHD_HOME/data" PHD_BACKUP_DIR="$(read_kv "$e" PHD_BACKUP_DIR)" PHD_BACKUP_KEEP=14 \
       PHD_SQLITE_FILE="$(read_kv "$e" PHD_SQLITE_FILE)" PHD_OBJECTS_DIR="$(read_kv "$e" PHD_OBJECTS_DIR)" \
       PHD_DB_BACKEND="$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" \
+      PHD_PG_BIN="$(read_kv "$e" PHD_PG_BIN)" PHD_PG_SOCKET_DIR="$PHD_HOME/run" PHD_PG_SCHEMA="$(read_kv "$e" PHD_PG_SCHEMA)" \
       PHD_MACMINI_TEST="${PHD_MACMINI_TEST:-}" PHD_SQLITE3="${PHD_SQLITE3:-}" \
       /bin/bash "$PHD_HOME/bin/phd-store-backup.sh"
     ;;

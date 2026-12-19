@@ -1,0 +1,17 @@
+#!/bin/bash
+# Homebrew for the harness. The fake installer (a fixture test/run.sh makes, served by the curl stub at the
+# pinned commit's address) copies this file to <root>/opt/homebrew/bin/brew. `brew install postgresql@17`
+# lays out <root>/opt/homebrew/opt/postgresql@17/bin with the stand-ins in ./pgtool.
+R="$(cd "$(dirname "$0")/../../.." && pwd)"          # <root>/opt/homebrew/bin/brew → <root>
+W="$(cd "$R/.." && pwd)"; S="$W/state"
+printf 'brew %s\n' "$*" >> "$S/calls.log"
+case "${1:-}" in
+  list) f="${3:-$2}"; [ -x "$R/opt/homebrew/opt/$f/bin/postgres" ] && echo "$f 17.12" ;;
+  --prefix) printf '%s/opt/homebrew/opt/%s\n' "$R" "$2" ;;
+  install)
+    [ "${2:-}" = postgresql@17 ] || { echo "Error: No available formula with the name \"${2:-}\"." >&2; exit 1; }
+    b="$R/opt/homebrew/opt/$2/bin"; mkdir -p "$b"
+    for n in postgres initdb pg_isready psql createdb pg_dump pg_restore; do cp "$W/stubs/homebrew/pgtool" "$b/$n"; chmod 755 "$b/$n"; done
+    echo "==> Pouring postgresql@17--17.12.arm64_sequoia.bottle.tar.gz" ;;
+  *) exit 1 ;;
+esac

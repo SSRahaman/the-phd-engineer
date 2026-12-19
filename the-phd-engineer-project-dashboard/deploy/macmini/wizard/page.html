@@ -70,13 +70,13 @@
 
       <section class="step" id="database" aria-labelledby="h-database" hidden>
         <h2 class="section-title" id="h-database">Database</h2>
+        <p class="muted">Chosen once: after the first install it stays (README "Move the data").</p>
         <fieldset class="group">
           <legend class="sr-only">Database</legend>
           <label class="choice"><input type="radio" name="db" value="sqlite" checked>
             <span><strong>SQLite</strong><span class="muted"> · one file on this Mac, no server to run. Backed up every night.</span></span></label>
-          <label class="choice is-disabled"><input type="radio" name="db" value="postgres" disabled aria-describedby="pg-why">
-            <span><strong>PostgreSQL</strong> <span class="badge badge-warn">Not available yet</span>
-            <span class="muted" id="pg-why"> · It needs the <code>pg</code> package, which the dashboard does not list. The owner has been asked to approve it; until then setup refuses it.</span></span></label>
+          <label class="choice"><input type="radio" name="db" value="postgres">
+            <span><strong>PostgreSQL</strong><span class="muted"> · a database server on this Mac (installed with Homebrew), for SQL tools or more than one program. Backed up every night.</span></span></label>
         </fieldset>
       </section>
 

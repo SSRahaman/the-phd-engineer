@@ -8,6 +8,8 @@
 #
 #   <disk>/PhDEngineer/.phd-engineer     root 644   "this disk holds PhD Engineer data"
 #   <disk>/PhDEngineer/data/             _phd 700   the SQLite file, when the database is here
+#   <disk>/PhDEngineer/pgdata/           _phd 700   the PostgreSQL cluster instead, with --db postgres
+#                                                   (bin/phd-postgres.sh waits for the disk, as the app does)
 #   <disk>/PhDEngineer/objects/          _phd 700   uploaded and created files, when they are here
 #   <disk>/PhDEngineer/backups/          _phd 700   the nightly copies, when they are here
 #

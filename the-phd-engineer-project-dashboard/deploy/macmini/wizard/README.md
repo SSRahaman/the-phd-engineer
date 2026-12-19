@@ -28,6 +28,11 @@ wizard` → `node wizard/server.mjs --setup setup.sh --open`. The guide for the 
   field. A value that passes here and not there stops the run with setup.sh's own message.
 - **Field names.** Every `<input name>` on the page is read by `flags.mjs` and the other way round
   (`test/macmini.test.ts`).
+- **The database is chosen once.** The page offers SQLite and PostgreSQL (`db` in `flags.mjs`,
+  one line each on the page). After an install the page shows the installed one and disables the
+  other, and `flags.mjs` refuses a change with the same words as `setup.sh`: move the data first
+  (`../README.md`, "Move the data"). `--db` is always passed, so a re-run never falls back to
+  the default.
 - **Lifetime.** One run at a time. The server stops 15 s after an install that finished with 0, on
   `POST /api/close` (refused while a run goes), on SIGINT/SIGTERM/SIGHUP, or after
   `PHD_WIZARD_IDLE_SECONDS` (1800) with no request and nothing running.

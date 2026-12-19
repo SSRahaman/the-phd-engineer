@@ -20,7 +20,7 @@ folder of files on the Mac.
 | Page | You choose |
 |---|---|
 | Sign-in | Email and password is always on. Add Google and GitHub sign-in with a client ID and secret; the page shows the redirect address to register with each. Optionally, only these emails may sign in |
-| Database | SQLite. PostgreSQL is shown as **not available yet**: it needs the `pg` package, which nobody has approved |
+| Database | SQLite (one file, no server; the default) or PostgreSQL (a database server on this Mac, from Homebrew). One line on each; [which to choose](#postgresql). Chosen once |
 | Where data lives | the database, the files and the nightly copies: this Mac or an external disk. A disk that is not APFS or Mac OS Extended is shown with the reason it cannot be used |
 | File storage | a folder on the Mac (or the disk), or an S3 bucket with its keys |
 | How to reach it | Tailscale (recommended), Cloudflare Tunnel or Caddy, with the steps that are yours |
@@ -41,7 +41,7 @@ wizard's memory until `setup.sh` asks for that secret by name; they then go stra
 System keychain. They are never in the command, a log or a file.
 
 > **Not yet seen on a Mac or in a browser.** The wizard was run end to end on Linux: the
-> `.command` file started it, and `curl` drove every page and a full install (`test/run.sh`, 192
+> `.command` file started it, and `curl` drove every page and a full install (`test/run.sh`, 237
 > checks). Whether Finder, Safari and Terminal behave as described is in
 > [Checked on a Mac](#checked-on-a-mac).
 
@@ -60,7 +60,7 @@ That is the whole install, and it is safe to run again: every step looks first a
 what differs, so a second run reports `0 change(s)`.
 
 > **Checked on Linux only.** The script was run end to end against stand-ins for the macOS commands
-> (`test/run.sh`, 192 checks). Nobody has run it on a real Mac yet. The first run on your Mac mini is
+> (`test/run.sh`, 237 checks). Nobody has run it on a real Mac yet. The first run on your Mac mini is
 > the first real check, and [Checked on a Mac](#checked-on-a-mac) lists what to look at.
 
 ## Contents
@@ -69,17 +69,19 @@ what differs, so a second run reports `0 change(s)`.
 2. [Before you start](#before-you-start)
 3. [How you reach it](#how-you-reach-it)
 4. [An external SSD](#an-external-ssd)
-5. [Remote control of the Mac](#remote-control-of-the-mac)
-6. [What the setup does](#what-the-setup-does)
-7. [Claim your workspace](#claim-your-workspace)
-8. [Day to day](#day-to-day)
-9. [Update, roll back, uninstall](#update-roll-back-uninstall)
-10. [Backups and restore](#backups-and-restore)
-11. [Keeping the Mac healthy](#keeping-the-mac-healthy)
-12. [Options](#options)
-13. [Troubleshooting](#troubleshooting)
-14. [Checked on a Mac](#checked-on-a-mac)
-15. [Files here](#files-here)
+5. [PostgreSQL](#postgresql)
+6. [Move the data](#move-the-data)
+7. [Remote control of the Mac](#remote-control-of-the-mac)
+8. [What the setup does](#what-the-setup-does)
+9. [Claim your workspace](#claim-your-workspace)
+10. [Day to day](#day-to-day)
+11. [Update, roll back, uninstall](#update-roll-back-uninstall)
+12. [Backups and restore](#backups-and-restore)
+13. [Keeping the Mac healthy](#keeping-the-mac-healthy)
+14. [Options](#options)
+15. [Troubleshooting](#troubleshooting)
+16. [Checked on a Mac](#checked-on-a-mac)
+17. [Files here](#files-here)
 
 ## Before you start
 
@@ -186,8 +188,8 @@ bash deploy/macmini/setup.sh --db-disk /Volumes/T7 --files-disk mac   # the data
 bash deploy/macmini/setup.sh --backups-disk /Volumes/T7               # the nightly copies on the SSD
 ```
 
-On the disk everything goes in one folder, `PhDEngineer/` (`data/`, `objects/`, `backups/`), owned
-by the app's own user, mode 700. What the setup checks and does:
+On the disk everything goes in one folder, `PhDEngineer/` (`data/`, `objects/`, `backups/`, and
+`pgdata/` with PostgreSQL), owned by the app's own user, mode 700. What the setup checks and does:
 
 - The disk must be formatted **APFS** or **Mac OS Extended**. exFAT and FAT keep no owners, so the
   data could not be kept private to the app; the setup stops and says so.
@@ -197,6 +199,7 @@ by the app's own user, mode 700. What the setup checks and does:
   remove it). **The dashboard starts only while it sees that file on a mounted disk.** Unplug the
   disk and the dashboard waits, one line a minute in `app.log`, instead of starting with an empty
   database; plug it back in and it starts by itself within a minute. Do not delete that file.
+  With PostgreSQL on the disk, its server waits the same way (`postgres.launchd.log`).
 - The live database on the SSD is excluded from Time Machine, as on the Mac; the nightly copies are
   what Time Machine keeps.
 
@@ -225,7 +228,62 @@ sudo /opt/phd/bin/phdctl check
 
 For the database the copy is `sudo -u _phd /usr/bin/sqlite3 /opt/phd/data/phd-store.sqlite
 ".backup '/Volumes/T7/PhDEngineer/data/phd-store.sqlite'"` (after `sudo mkdir -p` and
-`sudo chown _phd` of that `data` folder), and the line to forget is `DB_DISK=`.
+`sudo chown _phd` of that `data` folder), and the line to forget is `DB_DISK=`. With PostgreSQL,
+stop its job too (`sudo launchctl bootout system/com.phdengineer.postgres`) and copy the whole
+cluster folder while it is stopped: `sudo ditto /opt/phd/pgdata /Volumes/T7/PhDEngineer/pgdata`;
+the setup run then points the server at the new place and starts it.
+
+## PostgreSQL
+
+The database is **SQLite** unless you choose otherwise: one file, no server to run, no password,
+copied every night. That is the right choice for one person's dashboard on one Mac.
+
+Choose **PostgreSQL** (`--db postgres`, or the second choice on the wizard's Database page) when you
+want a database server: to look at the data with SQL tools (`psql`), to run more than one program
+against it, or because you already know how to look after one. What the setup then does:
+
+- **Homebrew**, if it is not there, installed by you (Homebrew refuses to be installed by root) from
+  Homebrew's own installer at a fixed commit, checked against the SHA-256 in `versions.env` before it
+  runs. Then `brew install postgresql@17`. Nothing of this happens with SQLite.
+- **A cluster of its own** in `/opt/phd/pgdata` (or `PhDEngineer/pgdata` on the database's disk),
+  made by `initdb` as `_phd`, UTF-8. Homebrew also makes a cluster of its own in
+  `/opt/homebrew/var/postgresql@17`; it is not used and not started. Do not run
+  `brew services start postgresql@17`.
+- **No network and no password.** The server listens on no TCP port at all, only on a Unix socket in
+  `/opt/phd/run`, which only `_phd` may open; it knows the app by its system user (peer
+  authentication). The app's address, `postgresql://_phd@/phd?host=/opt/phd/run`, holds no password;
+  it is kept in the secret store all the same (`PHD_DATABASE_URL`), so that a database elsewhere, with
+  a password, can take its place (`sudo /opt/phd/bin/phdctl secret-set PHD_DATABASE_URL`) without a
+  file changing. The tables are in the schema `phd` of the database `phd`.
+- **A commit reaches the disk:** `wal_sync_method = fsync_writethrough` (a plain fsync on a Mac leaves
+  the data in the drive's cache, where a power cut loses it). The settings are in
+  `pgdata/phd-engineer.conf`, which a re-run of the setup writes back if it was changed, restarting the
+  server. Settings → Cloud warns when the server does not flush that way.
+- **A launchd job**, `com.phdengineer.postgres`, runs the server as `_phd`, starts it before the app,
+  waits for an external disk as the app does, and stops it with PostgreSQL's fast shutdown.
+- **A nightly `pg_dump`** instead of the SQLite copy ([below](#backups-and-restore)).
+
+**What it costs you.** A server to keep running (the setup does) and to upgrade. `brew upgrade`
+moves it within PostgreSQL 17, which keeps the same cluster; restart it afterwards with
+`sudo launchctl kickstart -k system/com.phdengineer.postgres`. A new major version (18) needs
+`pg_upgrade`, which the setup does not do: it stops with that message instead of starting a new,
+empty cluster.
+
+**One exception to "nothing the admin can change runs as a service".** Node, cloudflared and Caddy run
+from root-owned copies in `/opt/phd/runtime`. PostgreSQL runs Homebrew's own program from
+`/opt/homebrew`, which your admin account can change without a password, and so could any program you
+run. Copying it would not help: it loads its libraries (ICU, OpenSSL, Kerberos…) from `/opt/homebrew`
+anyway, and a copy would break the day Homebrew upgrades one of them. If that matters to you, keep
+SQLite. (`docs/designs/macmini.md` §1, critic's note.)
+
+## Move the data
+
+**To another disk:** the steps are at the end of [An external SSD](#an-external-ssd).
+
+**To another database** (SQLite to PostgreSQL, or back): the setup refuses to change the database of
+an installed Mac, because the new one would start empty beside the old one. No tool copies a
+workspace from one to the other yet (the export and restore designed in
+`docs/designs/drive-backup.md` would). Until then, choose once.
 
 ## Remote control of the Mac
 
@@ -284,11 +342,11 @@ and changes nothing.
 | 2 | Downloads Node 24 (and cloudflared or Caddy when chosen), checks each against the SHA-256 in `versions.env`, unpacks it root-owned under `/opt/phd/runtime`. A mismatch stops the run before anything is unpacked |
 | 3 | Creates three hidden users with no password and no shell: `_phd` runs the app, `_phdproxy` runs the tunnel or Caddy, `_phdbuild` runs `npm ci` and the build |
 | 4 | Creates `/opt/phd` (below) |
-| 5 | Nothing to install for the database: the app creates its SQLite file on first start |
+| 5 | SQLite: nothing to install; the app creates its file on first start. PostgreSQL: Homebrew (if missing) and `postgresql@17`, the cluster, its settings ([above](#postgresql)) |
 | 6 | Builds the committed code as `_phdbuild`, assembles a release that the app cannot write, and starts it once on a spare port with throwaway secrets to prove it runs |
 | 7 | Writes the settings file and generates the secrets on this Mac (never rotated once made) |
 | 8 | Sets up the way in: `tailscale serve`, or the tunnel, or Caddy |
-| 9 | Installs the background jobs (launchd): the app, the tunnel or Caddy, the daily clean-up, the hourly Drive backup call, the nightly local backup |
+| 9 | Installs the background jobs (launchd): PostgreSQL first when chosen (then makes the database `phd`), the app, the tunnel or Caddy, the daily clean-up, the hourly Drive backup call, the nightly local backup |
 | 10 | Switches to the new release (on an update: a backup first, and a roll-back by itself if the new release does not answer) |
 | 11–16 | The Mac: never sleeps and restarts after a power cut, firewall and stealth mode on, SSH keys only (when SSH is on and you have a key), automatic security updates, FileVault advice, Time Machine exclusions for the live database |
 | 17 | Checks the app over `127.0.0.1` and through its address, and prints what is left for you |
@@ -312,8 +370,10 @@ environment of the program that needs them.
 ├── bin/ lib/             the wrappers and phdctl
 ├── etc/                  phd.env (settings, no secrets), install.env (the flags of the last run)
 ├── data/                 _phd 700: phd-store.sqlite and the files folder (unless on a disk)
+├── pgdata/               _phd 700: the PostgreSQL cluster, with --db postgres (unless on a disk)
+├── run/                  _phd 700: PostgreSQL's socket; the build's smoke test
 ├── backups/              _phd 700: the nightly copies, 14 kept (unless on a disk)
-└── logs/                 app.log, cron.log, store-backup.log, setup-*.log
+└── logs/                 app.log, cron.log, store-backup.log, setup-*.log; postgres/ and postgres.launchd.log
 ```
 
 ## Claim your workspace
@@ -336,7 +396,7 @@ then show live, and the Machine screen shows the Mac itself.
 sudo /opt/phd/bin/phdctl status          # what runs, which release, last backup, free disk, health
 sudo /opt/phd/bin/phdctl check           # the app's own self-check, over 127.0.0.1
 sudo /opt/phd/bin/phdctl check --public  # the same through the address, as a visitor sees it
-sudo /opt/phd/bin/phdctl logs app        # also: tunnel, cron, backup, setup
+sudo /opt/phd/bin/phdctl logs app        # also: tunnel, cron, backup, postgres, setup
 sudo /opt/phd/bin/phdctl restart
 sudo /opt/phd/bin/phdctl backup-now
 ```
@@ -361,11 +421,13 @@ stored, restore the backup the update took just before it switched; the update p
 Three layers:
 
 1. **Nightly copy** at 03:17: an online copy of the SQLite file (never a file copy: the newest
-   writes are in the `-wal` file), checked with `PRAGMA integrity_check`, plus the files folder and
+   writes are in the `-wal` file), checked with `PRAGMA integrity_check` — or, with PostgreSQL,
+   `pg_dump -Fc` of the schema `phd` (one consistent snapshot while the app runs), read back with
+   `pg_restore -l`, which must list the projects table — plus the files folder and
    a `SHA256SUMS`. It is built as `<time>.partial` and renamed only when every check passed, so a
    failed night never pushes good copies out. 14 are kept in `/opt/phd/backups`.
 2. **Time Machine** to an external disk keeps `/opt/phd/backups` and `/opt/phd/etc`. The live
-   `data/` folder is excluded on purpose: a copy taken mid-write is not consistent.
+   `data/` and `pgdata/` folders are excluded on purpose: a copy taken mid-write is not consistent.
 3. **Off the Mac**: the hourly job already calls the app's Drive backup; it does nothing until that
    feature exists (it is designed in `docs/designs/drive-backup.md`, not built).
 
@@ -390,6 +452,29 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/com.phdengineer.app.plist
 sudo /opt/phd/bin/phdctl check
 # later, when you are sure:  sudo rm -rf "$OLD"
 ```
+
+Restore with PostgreSQL. The live schema is renamed aside, never dropped, and the copy is restored
+in one transaction, so a failure leaves the database as it was:
+
+```sh
+B=/opt/phd/backups/<time>                     # a finished folder, never *.partial
+sudo -u _phd sh -c 'cd "$1" && shasum -a 256 -c SHA256SUMS' _ "$B"        # every line: OK
+PG=/opt/homebrew/opt/postgresql@17/bin
+sudo launchctl bootout system/com.phdengineer.app                         # the server keeps running
+OLD=phd_replaced_$(date -u +%Y%m%dt%H%M%Sz)
+sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -c "ALTER SCHEMA phd RENAME TO $OLD"
+sudo -u _phd "$PG/pg_restore" -h /opt/phd/run -d phd --single-transaction --exit-on-error "$B/phd.dump"
+OLDF=/opt/phd/data/replaced-$(date -u +%Y%m%dT%H%M%SZ); sudo -u _phd mkdir "$OLDF"
+sudo -u _phd sh -c 'mv "$1/objects" "$2/" && tar -C "$1" -xzf "$3/objects.tar.gz"' _ /opt/phd/data "$OLDF" "$B"   # the files, if needed
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.phdengineer.app.plist
+sudo /opt/phd/bin/phdctl check
+# later, when you are sure:  sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -c "DROP SCHEMA $OLD CASCADE"
+```
+
+(Checked on Linux with PostgreSQL 16 on 19 Dec 2026: a dump, a row and a table added after it, the
+rename, the restore — the rows of the dump came back, the later row and table did not, the schema
+number and all 28 tables were there. `pg_restore --clean` alone is not used: it cannot drop a schema
+that holds a table the dump does not know.)
 
 **A new Mac.** Run the setup there, stop the app, and restore as above. Copy the secrets too: a new
 `PHD_SECRET` signs everyone out and makes stored git credentials unreadable. Time Machine keeps the
@@ -422,6 +507,7 @@ com.phdengineer.PHD_SECRET -w /Library/Keychains/System.keychain` onto an encryp
 --objects s3 --s3-bucket NAME (--s3-region REGION | --s3-endpoint https://…)
                                  keep the files in an S3 bucket (AWS, Utho, MinIO); the keys are asked
                                  for, hidden, and kept as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+--db sqlite|postgres             the database ([PostgreSQL](#postgresql)); sqlite is the default. Fixed after the first install
 --db-disk mac|/Volumes/NAME      where the database lives (asked the first time when a disk is connected)
 --files-disk mac|/Volumes/NAME   where uploaded and created files live
 --backups-disk mac|/Volumes/NAME where the nightly copies go
@@ -440,10 +526,9 @@ com.phdengineer.PHD_SECRET -w /Library/Keychains/System.keychain` onto an encryp
 Commands: `install` (the default), `update`, `rollback`, `status`, `uninstall`, and `wizard` (what the
 `.command` file runs).
 
-**Not offered here:** PostgreSQL (it needs the `pg` package, which the dashboard does not list and
-nobody has approved), and Firestore from a Mac (it needs a service-account key the app cannot read
-yet). `docs/designs/macmini.md` and `docs/designs/local-data.md` design both. For Firestore, keep
-the dashboard on Cloud Run (`../README.md`).
+**Not offered here:** Firestore from a Mac (it needs a service-account key the app cannot read
+yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on Cloud Run
+(`../README.md`). PostgreSQL is offered since the owner approved the `pg` package (19 Dec 2026).
 
 ## Troubleshooting
 
@@ -459,6 +544,9 @@ the dashboard on Cloud Run (`../README.md`).
 | "is formatted as exfat" | that disk cannot hold the data privately; reformat it as APFS in Disk Utility (this erases it) or choose another |
 | `5: Input/output error` from launchctl | wait a few seconds and repeat; the setup retries this by itself |
 | the app does not start | `sudo /opt/phd/bin/phdctl logs app` |
+| "PostgreSQL did not start within 30 seconds" | `sudo /opt/phd/bin/phdctl logs postgres`; with the database on a disk, is the disk connected? |
+| Settings → Cloud: "Database durability" warns | run the setup again: it writes `wal_sync_method = fsync_writethrough` back and restarts the server |
+| "the cluster … is PostgreSQL 16 and this setup runs 17" | the cluster is from another major version: move it with `pg_upgrade` (PostgreSQL's documentation) before the setup will start it |
 
 ## Checked on a Mac
 
@@ -482,6 +570,15 @@ Run on Linux only. On the Mac mini, please look at these and report anything dif
   `open` is given to the `http://127.0.0.1` address; that `sudo` inside the install the wizard
   starts does not ask again while the Terminal window is open; the page's look on a phone-sized
   window and with VoiceOver (it was never rendered: no browser on the build machine);
+- **PostgreSQL (`--db postgres`):** Homebrew's installer run with `NONINTERACTIVE=1` while `sudo` is
+  held (does it ask again?); `brew install postgresql@17` and that `brew --prefix` answers
+  `/opt/homebrew/opt/postgresql@17`; `initdb` as `_phd` through `sudo -n -u`; that the server takes
+  `wal_sync_method = fsync_writethrough` and a socket in `/opt/phd/run` (mode 0700) with peer
+  authentication for the role `_phd`; the launchd job as `_phd`, and that `launchctl bootout` stops
+  it with the fast shutdown (`postgres.launchd.log` ends with "exited with status 0"); `pg_dump` and
+  `pg_restore -l` as `_phd`; the app's self-check ("PostgreSQL answered", "Database durability" ok).
+  Everything above ran on Linux with stand-ins for Homebrew and PostgreSQL's programs; the app's
+  driver ran against PostgreSQL 16 on Linux, not 17 on a Mac;
 - **remote control:** `systemsetup -setremotelogin on` from Terminal with and without Full Disk
   Access, and `-f` when turning it off; that `launchctl print system/com.apple.screensharing`
   succeeds exactly while Screen Sharing is on (how the setup tells); that `open -a "System Settings"`
@@ -495,14 +592,15 @@ Run on Linux only. On the Mac mini, please look at these and report anything dif
 | `setup.sh` | the one command: install, update, rollback, status, uninstall, wizard |
 | `wizard/` | the setup wizard: a small server on 127.0.0.1 (Node, no packages) and its one page ([wizard/README.md](wizard/README.md)) |
 | `update.sh` | `setup.sh update` |
-| `versions.env` | Node, cloudflared and Caddy: version, address and SHA-256 (checked 14 Dec 2026) |
+| `versions.env` | Node, cloudflared and Caddy: version, address and SHA-256 (checked 14 Dec 2026); the PostgreSQL formula, and Homebrew's installer by commit and SHA-256 (checked 19 Dec 2026) |
 | `lib/common.sh` | paths, users, output, `act` (every change goes through it, so a dry run shows all), `render`, launchd helpers |
 | `lib/secrets.sh` | the only code that reads or writes a secret |
 | `lib/disks.sh` | external disks: the list, the format, the marker file, "is it really there" |
 | `bin/phd-start.sh` | started by launchd as root: reads the secrets, starts Node as `_phd` on 127.0.0.1 with the body guard |
 | `bin/phd-tunnel.sh` | the same for cloudflared |
 | `bin/phd-cron.sh` | the scheduled calls into the app, over 127.0.0.1, the secret on curl's stdin |
-| `bin/phd-store-backup.sh` | the nightly copy |
+| `bin/phd-store-backup.sh` | the nightly copy (SQLite's online copy, or `pg_dump`) |
+| `bin/phd-postgres.sh` | started by launchd as `_phd` with `--db postgres`: waits for the database's disk, runs Homebrew's `postgres`, turns launchd's stop into the fast shutdown |
 | `bin/phdctl` | day-to-day commands |
 | `launchd/*.plist.in` | the background jobs |
 | `etc/*.in` | the settings file, the tunnel's and Caddy's configuration, log rotation |

@@ -1,8 +1,8 @@
 # /etc/newsyslog.d/phd.conf — written by deploy/macmini/setup.sh.
 # Rotated when bigger than 10 MB, or at midnight on Sundays ($W0D0) whichever comes first; 8 old files kept,
 # bzip2-compressed (J). N: no process is signalled — app.log is reopened per line by bin/phd-start.sh, and
-# the job logs below are opened afresh by launchd at every run. cloudflared and Caddy rotate their own logs.
-# The three *.launchd.log files are held open by launchd for the LIFE of a daemon, so they are rotated
+# the job logs below are opened afresh by launchd at every run. cloudflared, Caddy and PostgreSQL (its logging collector, logs/postgres/) rotate their own logs.
+# The *.launchd.log files are held open by launchd for the LIFE of a daemon, so they are rotated
 # WITHOUT J: compressing would delete the file the daemon still writes to and lose its lines; uncompressed,
 # the lines land in the .0 file until the daemon next restarts. (Critic fix.)
 # logfilename                                 [owner:group]  mode count size(KB) when   flags
@@ -12,3 +12,4 @@
 @@PHD_HOME@@/logs/caddy.launchd.log           root:admin     640  4     1024     *       N
 @@PHD_HOME@@/logs/cron.log                    root:admin     640  8     1024     *      JN
 @@PHD_HOME@@/logs/store-backup.log            @@SERVICE_USER@@:admin  640  8  1024  *    JN
+@@PHD_HOME@@/logs/postgres.launchd.log        @@SERVICE_USER@@:admin  640  4  1024  *     N

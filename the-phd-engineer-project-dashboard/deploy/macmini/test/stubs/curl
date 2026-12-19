@@ -12,7 +12,7 @@ done
 [ -z "$stdin_cfg" ] || { cat > /dev/null; echo "header-via-stdin $url" >> "$S/curl-stdin.log"; }
 code=200; body='{"ok":true}'
 case "$url" in
-  https://nodejs.org/*|https://github.com/*) cp "$PHD_TEST_FIXTURES/$(basename "$url")" "$out" || exit 22; exit 0 ;;
+  https://nodejs.org/*|https://github.com/*|https://raw.githubusercontent.com/*) cp "$PHD_TEST_FIXTURES/$(basename "$url")" "$out" || exit 22; exit 0 ;;
   http://127.0.0.1:*/api/health)
     port="${url#http://127.0.0.1:}"; port="${port%%/*}"
     live="$(sed -n 's/^PORT=//p' "$PHD_MACMINI_ROOT/opt/phd/etc/phd.env" 2>/dev/null)"

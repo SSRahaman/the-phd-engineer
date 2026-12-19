@@ -94,12 +94,17 @@ test("pinned downloads are https with a SHA-256 each, and Node is the 24 line", 
   }
   assert.match(kv.NODE_VERSION, /^24\./);
   assert.match(kv.NODE_URL, /darwin-arm64\.tar\.xz$/);
+  // Homebrew's installer (only with --db postgres): one fixed commit, its file checked by SHA-256 before it runs.
+  assert.match(kv.HOMEBREW_INSTALL_COMMIT, /^[0-9a-f]{40}$/);
+  assert.equal(kv.HOMEBREW_INSTALL_URL, `https://raw.githubusercontent.com/Homebrew/install/${kv.HOMEBREW_INSTALL_COMMIT}/install.sh`);
+  assert.match(kv.HOMEBREW_INSTALL_SHA256, /^[0-9a-f]{64}$/);
+  assert.equal(kv.POSTGRES_FORMULA, `postgresql@${kv.POSTGRES_MAJOR}`);
 });
 
 test("launchd templates: no secret, no '--' inside a comment, the app job starts as root", () => {
   const dir = path.join(KIT, "launchd");
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".plist.in"));
-  assert.deepEqual(files.sort(), ["app", "caddy", "drive-backup", "housekeeping", "store-backup", "tunnel"].map((n) => `com.phdengineer.${n}.plist.in`));
+  assert.deepEqual(files.sort(), ["app", "caddy", "drive-backup", "housekeeping", "postgres", "store-backup", "tunnel"].map((n) => `com.phdengineer.${n}.plist.in`));
   for (const f of files) {
     const t = fs.readFileSync(path.join(dir, f), "utf8");
     for (const m of t.matchAll(/<!--([\s\S]*?)-->/g)) assert.ok(!m[1].includes("--"), `${f}: "--" inside a comment`);
@@ -149,11 +154,17 @@ test("wizard: every typed secret goes to `secrets`, never into the command", asy
   for (const n of TYPED_SECRETS) assert.ok(known.includes(n), `${n} is not a name the store knows`);
 });
 
-test("wizard: PostgreSQL, an unlisted disk, a moved disk and a key with options are refused", async () => {
+test("wizard: an unknown database, a changed database, an unlisted disk, a moved disk and a key with options are refused", async () => {
   const { buildPlan } = await flags();
   const fields = (form: Record<string, unknown>, previous: Record<string, string> = {}) =>
     buildPlan(form, { disks: ["/Volumes/T7"], previous }).errors.map((e) => e.field);
-  assert.deepEqual(fields({ db: "postgres" }), ["db"]);
+  assert.deepEqual(fields({ db: "postgres" }), [], "PostgreSQL is offered (the owner approved pg on 19 Dec 2026)");
+  assert.deepEqual(fields({ db: "mysql" }), ["db"]);
+  assert.deepEqual(fields({ db: "postgres" }, { DB: "sqlite" }), ["db"], "the database is fixed after the first install, as setup.sh fixes it");
+  assert.deepEqual(fields({ db: "sqlite" }, { DB: "sqlite" }), []);
+  const pg = buildPlan({ db: "postgres" }, { disks: [] }).args;
+  assert.deepEqual(pg.slice(pg.indexOf("--db"), pg.indexOf("--db") + 2), ["--db", "postgres"]);
+  assert.deepEqual(buildPlan({}, { disks: [] }).args.slice(0, 2), ["--db", "sqlite"], "no answer is SQLite, said out loud");
   assert.deepEqual(fields({ files_disk: "/Volumes/ELSEWHERE" }), ["files_disk"]);
   assert.deepEqual(fields({ db_disk: "/Volumes/T7" }, { DB_DISK: "mac" }), ["db_disk"]);
   assert.deepEqual(fields({ secrets: "file" }, { SECRETS: "keychain" }), ["secrets"]);

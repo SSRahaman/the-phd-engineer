@@ -35,11 +35,11 @@ ENV_FILE="$PHD_HOME/etc/phd.env"
 # >>> RULE: this list is the contract with the app. test/macmini.test.ts checks that every key here is
 # read somewhere in src/ (a key nobody reads is a typo that would silently do nothing).
 APP_KEYS="PHD_MODE PHD_PLATFORM PHD_PUBLIC_URL HOSTNAME PORT KEEP_ALIVE_TIMEOUT NODE_ENV NEXT_TELEMETRY_DISABLED
-PHD_DB_BACKEND PHD_SQLITE_FILE PHD_OBJECTS_BACKEND PHD_OBJECTS_DIR PHD_DATA_DIR PHD_DISK_DURABLE PHD_BACKUP_DIR
+PHD_DB_BACKEND PHD_SQLITE_FILE PHD_PG_SCHEMA PHD_OBJECTS_BACKEND PHD_OBJECTS_DIR PHD_DATA_DIR PHD_DISK_DURABLE PHD_BACKUP_DIR
 PHD_S3_ENDPOINT PHD_S3_BUCKET PHD_S3_PREFIX PHD_S3_REGION PHD_S3_ADDRESSING
 PHD_CLIENT_IP_HEADER PHD_ALLOWED_EMAILS GOOGLE_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_ID PHD_APP_NAME TZ"
 REQUIRED_SECRETS="PHD_SECRET PHD_SETUP_CODE PHD_CRON_SECRET"
-OPTIONAL_SECRETS="GOOGLE_OAUTH_CLIENT_SECRET GITHUB_OAUTH_CLIENT_SECRET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY"
+OPTIONAL_SECRETS="GOOGLE_OAUTH_CLIENT_SECRET GITHUB_OAUTH_CLIENT_SECRET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY PHD_DATABASE_URL"
 
 # Start from an empty environment (launchd's is small, but a hand-run must not leak the admin's).
 for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
@@ -80,6 +80,8 @@ for k in $OPTIONAL_SECRETS; do
   [ -n "$v" ] && export "$k=$v"
 done
 v=""
+# PHD_DATABASE_URL is needed only with PostgreSQL; there, without it the app could not reach its data.
+[ "${PHD_DB_BACKEND:-}" != postgres ] || [ -n "${PHD_DATABASE_URL:-}" ] || die "secret PHD_DATABASE_URL is missing from the $(secret_store) store — run deploy/macmini/setup.sh again"
 
 NODE="$PHD_HOME/runtime/node/bin/node"
 APP="$PHD_HOME/current"

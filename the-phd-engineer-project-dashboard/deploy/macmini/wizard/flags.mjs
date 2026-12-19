@@ -43,8 +43,8 @@ export function buildPlan(form, facts) {
   // >>> RULE: after the first install the places of the data and the secret store are fixed (setup.sh
   // refuses a change: a new place would start EMPTY, and a new store would make new secrets and sign
   // everyone out). The page shows them locked; this says why if a changed value arrives anyway.
-  const fixed = (field, key, value, what) => {
-    if (previous[key] && previous[key] !== value) { bad(field, `${what} is fixed after the first install (README "Move the data to another disk").`); return false; }
+  const fixed = (field, key, value, what, readme = "Move the data to another disk") => {
+    if (previous[key] && previous[key] !== value) { bad(field, `${what} is fixed after the first install (README "${readme}").`); return false; }
     return true;
   };
   const secret = (field, name) => {
@@ -69,9 +69,11 @@ export function buildPlan(form, facts) {
     else args.push("--allowed-emails", emails);
   }
 
-  // ── database. SQLite only: PostgreSQL waits for the owner's approval of the `pg` package.
+  // ── database. SQLite (no server) or PostgreSQL (Homebrew's, run by launchd). Fixed after the first
+  // install, as setup.sh fixes it: a new database would start EMPTY beside the old one.
   const db = f("db") || "sqlite";
-  if (db !== "sqlite") bad("db", "PostgreSQL is not available yet: it needs a package the dashboard does not list. Choose SQLite.");
+  if (db !== "sqlite" && db !== "postgres") bad("db", "Choose SQLite or PostgreSQL.");
+  else if (fixed("db", "DB", db, "The database", "Move the data")) args.push("--db", db);
 
   // ── where the data lives: this Mac or one of the disks setup.sh listed.
   const objects = f("objects") || "fs";

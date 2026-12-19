@@ -1,8 +1,10 @@
 #!/bin/bash
-# Nightly local backup of the PhD Engineer store on the Mac mini: the SQLite file (online copy,
-# never `cp` — the newest writes live in the -wal file), plus the object folder. Runs as the service user (launchd UserName), so it can read the data and
-# nothing else. Restore steps: deploy/macmini/README.md "Restore".
-# >>> RESTRICTION: no secret is read or printed here; the SQLite store has no password.
+# Nightly local backup of the PhD Engineer store on the Mac mini: the SQLite file (online copy, never `cp`
+# — the newest writes live in the -wal file), or a `pg_dump -Fc` of the PostgreSQL schema (online,
+# consistent, over the socket), plus the object folder. Runs as the service user (launchd UserName), so it
+# can read the data and nothing else. Restore steps: deploy/macmini/README.md "Backups and restore".
+# >>> RESTRICTION: no secret is read or printed here. Neither store has a password: SQLite is a file, and
+# PostgreSQL knows the service user by peer authentication over the socket.
 set -euo pipefail
 umask 077                                   # copies are 0600, like the live file
 DATA="${PHD_DATA_DIR:?PHD_DATA_DIR is not set}"
@@ -13,6 +15,7 @@ case "${PHD_SQLITE_FILE:-phd-store.sqlite}" in /*) DB="$PHD_SQLITE_FILE" ;; *) D
 SQLITE3=/usr/bin/sqlite3                   # the one macOS ships
 # The Linux test harness has no /usr/bin/sqlite3; it points this at a stub, and only in test mode.
 if [ "${PHD_MACMINI_TEST:-}" = 1 ] && [ -n "${PHD_SQLITE3:-}" ]; then SQLITE3="$PHD_SQLITE3"; fi
+PG_BIN="${PHD_PG_BIN:-}"                    # Homebrew's postgresql@17 (setup.sh writes it to phd.env)
 case "${PHD_OBJECTS_DIR:-objects}" in /*) OBJ_PARENT="$(dirname "$PHD_OBJECTS_DIR")"; OBJ="$(basename "$PHD_OBJECTS_DIR")" ;;
   *) OBJ_PARENT="$DATA"; OBJ="${PHD_OBJECTS_DIR:-objects}" ;; esac
 case "$DEST" in *"'"*|*$'\n'*) echo "PHD_BACKUP_DIR must not contain quotes or newlines" >&2; exit 1;; esac
@@ -33,6 +36,15 @@ case "${PHD_DB_BACKEND:-sqlite}" in
     "$SQLITE3" "$DB" ".backup '$out/phd-store.sqlite'"
     check="$("$SQLITE3" "$out/phd-store.sqlite" 'PRAGMA integrity_check')"
     [ "$check" = "ok" ] || { echo "backup failed integrity_check: $check" >&2; exit 1; } ;;
+  postgres)
+    [ -n "$PG_BIN" ] || { echo "PHD_PG_BIN is not set" >&2; exit 1; }
+    SOCK="${PHD_PG_SOCKET_DIR:?PHD_PG_SOCKET_DIR is not set}"
+    mkdir "$out"; trap 'rm -rf -- "$out"' EXIT   # only a folder THIS run made is cleaned up
+    # One snapshot of the whole schema, taken while the app runs (pg_dump reads in one transaction).
+    "$PG_BIN/pg_dump" -h "$SOCK" -d phd -n "${PHD_PG_SCHEMA:-phd}" -Fc -f "$out/phd.dump"
+    # Read the archive back: a dump that pg_restore cannot list would restore nothing.
+    toc="$("$PG_BIN/pg_restore" -l "$out/phd.dump")" || { echo "the pg_dump archive is unreadable (pg_restore -l failed)" >&2; exit 1; }
+    case "$toc" in *"TABLE DATA ${PHD_PG_SCHEMA:-phd} r_projects "*) ;; *) echo "the pg_dump archive holds no projects table: not a backup of the dashboard's schema" >&2; exit 1;; esac ;;
   *) echo "store backup: PHD_DB_BACKEND=${PHD_DB_BACKEND} is not kept on this Mac; nothing to back up here"; exit 0 ;;
 esac
 if [ -d "$OBJ_PARENT/$OBJ" ]; then

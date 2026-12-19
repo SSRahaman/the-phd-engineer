@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<!-- The nightly local copy of the database (online SQLite backup, never a file copy) and of the files folder.
+<!-- The nightly local copy of the database (an online SQLite backup, never a file copy; or a pg_dump of the
+     PostgreSQL schema, over the socket) and of the files folder.
      No secret involved, so launchd runs it as @@SERVICE_USER@@ directly. -->
 <dict>
   <key>Label</key><string>com.phdengineer.store-backup</string>
@@ -15,9 +16,12 @@
     <key>PHD_DATA_DIR</key><string>@@PHD_HOME@@/data</string>
     <key>PHD_BACKUP_DIR</key><string>@@BACKUP_PATH@@</string>
     <key>PHD_BACKUP_KEEP</key><string>14</string>
-    <key>PHD_DB_BACKEND</key><string>sqlite</string>
+    <key>PHD_DB_BACKEND</key><string>@@DB@@</string>
     <key>PHD_SQLITE_FILE</key><string>@@DB_FILE@@</string>
     <key>PHD_OBJECTS_DIR</key><string>@@OBJECTS_PATH@@</string>
+    <key>PHD_PG_BIN</key><string>@@PG_BIN@@</string>
+    <key>PHD_PG_SOCKET_DIR</key><string>@@PHD_HOME@@/run</string>
+    <key>PHD_PG_SCHEMA</key><string>phd</string>
   </dict>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>17</integer></dict>
   <key>LowPriorityIO</key><true/>
