@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSkillMd, looksSecret, parseFrontMatter, versionFlags } from "../src/lib/skills/content";
+import { checkSkillMd, indexPath, lacksIndex, looksSecret, parseFrontMatter, versionFlags } from "../src/lib/skills/content";
 import { EMPTY_SHA256, SKILL_LIMITS } from "../src/lib/skills/contract";
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -111,4 +111,25 @@ test("versionFlags: adds secret and scripts, in a fixed order", () => {
   assert.deepEqual(versionFlags([], [f("SKILL.md"), f("ref/a.md")], []), []);
   assert.deepEqual(versionFlags([], [f("SKILL.md"), f("scripts/run.sh")], []), ["scripts"]);
   assert.deepEqual(versionFlags(["commands", "tools"], [f("SKILL.md"), f("x.py")], ["ref/keys.md"]), ["tools", "commands", "secret", "scripts"]);
+});
+
+test("noindex: a large skill without a top-level index.md is noted; a small one, or one with an index, is not", () => {
+  const f = (path: string, size = 1) => ({ path, size, sha256: "a".repeat(64) });
+  const topics = (n: number, size = 1) => Array.from({ length: n }, (_, i) => f(`topics/t${i}.md`, size));
+  const limit = SKILL_LIMITS.indexAboveFiles;
+  // Up to the limit SKILL.md can name every file itself.
+  assert.equal(lacksIndex([f("SKILL.md"), ...topics(limit)]), false);
+  assert.equal(lacksIndex([f("SKILL.md"), ...topics(limit + 1)]), true, "one file past the limit");
+  // A few files holding a lot of text are just as hard to find one's way in.
+  assert.equal(lacksIndex([f("SKILL.md"), f("reference.md", SKILL_LIMITS.indexAboveBytes + 1)]), true);
+  // Only text counts: data and pictures are never read whole, and SKILL.md is the entry point itself.
+  assert.equal(lacksIndex([f("SKILL.md", 10 * SKILL_LIMITS.indexAboveBytes), ...Array.from({ length: 40 }, (_, i) => f(`img/${i}.png`, 10 ** 6))]), false);
+  // An index at the top level, in any letter case, answers it; one in a folder does not.
+  assert.equal(lacksIndex([f("SKILL.md"), f("index.md"), ...topics(limit + 5)]), false);
+  assert.equal(lacksIndex([f("SKILL.md"), f("Index.md"), ...topics(limit + 5)]), false, "the owner's own spelling");
+  assert.equal(lacksIndex([f("SKILL.md"), f("topics/index.md"), ...topics(limit + 5)]), true);
+  assert.equal(indexPath([f("SKILL.md"), f("INDEX.md")]), "INDEX.md");
+  assert.equal(indexPath([f("SKILL.md"), f("learn/index.md")]), null);
+  // The flag comes last in the fixed order and never alone decides anything (it does not block).
+  assert.deepEqual(versionFlags([], [f("SKILL.md"), f("run.sh"), ...topics(limit + 1)], []), ["scripts", "noindex"]);
 });
