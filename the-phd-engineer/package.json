@@ -16,11 +16,13 @@
     "check-skills": "node scripts/sync-skills.mjs --check",
     "vendor-design-skills": "node scripts/vendor-design-skills.mjs",
     "sync-codemap-engine": "node scripts/sync-codemap-engine.mjs",
-    "check-codemap-engine": "node scripts/sync-codemap-engine.mjs --check"
+    "check-codemap-engine": "node scripts/sync-codemap-engine.mjs --check",
+    "vendor-grammars": "node scripts/vendor-grammars.mjs"
   },
   "files": [
     "SKILL.md",
     "README.md",
+    "THIRD_PARTY.md",
     "references/",
     "books/",
     "scripts/",

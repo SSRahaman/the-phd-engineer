@@ -158,11 +158,12 @@ under **Built**.
 - Native stack guides for Frappe, Next.js, React Native, Vue, Angular, Svelte, Node, HTML, CSS,
   Tailwind, JavaScript, Electron, Python, Django, FastAPI, PHP, Ruby, Flutter, Swift, Kotlin,
   Java, C#, C++, Go, Rust and the Claude API. The stack registry, detection and
-  `phd skills which` are built; 5 guides are written (Tailwind CSS, Next.js, CSS, HTML, Node.js
-  back ends), the rest are not.
+  `phd skills which` are built; 6 guides are written (Tailwind CSS, Next.js, CSS, HTML, Node.js
+  back ends, JavaScript), the rest are not.
 - A code reference map, so Claude looks a symbol up and reads only the lines it needs.
-  The engine (ranking, search, the six tools' answers, the hook texts) and its contract are built
-  and tested; reading a repository into the map, the `phd map` command and the screens are not.
+  The engine (ranking, search, the six tools' answers, the hook texts), its contract and the
+  builder that reads a repository into the map (regular expressions, every language) are built
+  and tested; the `phd map` command, the hooks, Claude's tools and the screens are not.
 - Deploys to AWS, Utho and bare-metal servers, CI/CD pipelines, git authentication, and a daily
   backup to Google Drive.
 - A plain-language guide to all of it.
