@@ -148,7 +148,15 @@ function cleanRefsMap(v) {
     if (out.length >= LIMITS.MAX_REF_NAMES_PER_FILE) break;
     if (!validRefName(name) || !Array.isArray(entry)) continue;
     const lines = sortedUnique(list(entry[1], LIMITS.MAX_REF_LINES_PER_NAME).filter((l) => Number.isSafeInteger(l) && l >= 1)).sort((a, b) => a - b);
-    out.push([name, [int(entry[0], 1, 1_000_000_000), lines, entry[2] === 1 ? 1 : 0]]);
+    const row = [int(entry[0], 1, 1_000_000_000), lines, entry[2] === 1 ? 1 : 0];
+    // >>> RULE: a framework string (§4.2: a Frappe dotted path, a DocType name, an IPC channel) is
+    // pinned: `"string"`, and optionally the files its definition must be in. Local only, like `r`.
+    if (entry[3] === "string") {
+      row.push("string");
+      const to = sortedUnique(list(entry[4], LIMITS.MAX_EDGE_TARGETS).filter(validPath));
+      if (to.length) row.push(to);
+    }
+    out.push([name, row]);
   }
   return Object.fromEntries(out);
 }

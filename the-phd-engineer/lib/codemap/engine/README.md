@@ -126,6 +126,12 @@ section. Each choice below is tested.
 21. **Exact name boost** in lexical search compares case-insensitively (a query is typed by hand).
 22. **Engine copy README** gets its generated line as an HTML comment (`<!-- GENERATED … -->`), so
     the Markdown still renders.
+23. **Framework strings are pinned** (added with CM2's builder). A local `r` entry may carry a fourth
+    element `"string"` and a fifth, the files its definition must be in: `[count, lines, member,
+    "string", toPaths?]`. `assembleSnapshot` and `withOverlay` hand it to the ladder as `how:
+    "string"` with those targets, so a Frappe dotted path, a DocType name or an IPC channel takes
+    the §5.2 `string` rung (1.0). Without it the rung could not be reached from records at all.
+    `r` never leaves the machine, so canonical output is unchanged.
 
 ## Not here (later groups)
 

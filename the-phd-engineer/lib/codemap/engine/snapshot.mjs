@@ -293,8 +293,9 @@ export function withOverlay(snap, overlays) {
   // outgoing edges after every overlay's definitions are in, so two edited files can link to each other
   for (const { fi, rec, refs } of touched) {
     const imports = new Set((rec.imp || []).map((p) => s.byPath.get(p)).filter((x) => x !== undefined));
-    const { edges: out } = linkFile(fi, Object.entries(refs).map(([name, v]) => ({ name, count: v[0], member: v[2] === 1 })), {
-      definitionsOf: (name) => (s.byName.get(name) || []).map((row) => s.defs[row]),
+    const definitionsOf = (name) => (s.byName.get(name) || []).map((row) => s.defs[row]);
+    const { edges: out } = linkFile(fi, refsIn(refs, definitionsOf, (p) => s.byPath.get(p)), {
+      definitionsOf,
       imports,
       folderOf: (i) => folderOf(s.files[i].path),
       secondClass: isSecondClass(rec.l),
@@ -304,6 +305,26 @@ export function withOverlay(snap, overlays) {
   s.edges.sort((a, b) => a.from - b.from || a.to - b.to);
   s.index();
   return s;
+}
+
+/**
+ * A record's `r` map as ladder input (§5.2). An entry `[count, lines, member, "string", toPaths?]`
+ * is a framework string (§4.2): it is pinned to the definitions of that name, only those in
+ * `toPaths` when the extractor knew the file (a Frappe dotted path names its module), so it takes
+ * the `string` rung (weight 1.0) instead of falling to `unique` or `name`.
+ * @param {object} r the record's references map
+ * @param {(name: string) => Array<{row: number, file: number}>} definitionsOf
+ * @param {(path: string) => number | undefined} fileOf
+ */
+export function refsIn(r, definitionsOf, fileOf) {
+  return Object.entries(r || {}).map(([name, v]) => {
+    const ref = { name, count: v[0], member: v[2] === 1 };
+    if (v[3] !== "string") return ref;
+    const files = Array.isArray(v[4]) ? new Set(v[4].map(fileOf).filter((x) => x !== undefined)) : null;
+    ref.how = "string";
+    ref.targets = (definitionsOf(name) || []).filter((d) => !files || files.has(d.file)).map((d) => d.row);
+    return ref;
+  });
 }
 
 /** Is the file a style-only or core-app file (never a ranking node)? */
@@ -373,7 +394,7 @@ export function assembleSnapshot(input) {
   const resolvedBy = [];
   records.forEach((r, fi) => {
     if (core.has(r.p)) { resolvedBy.push([]); return; }
-    const refs = Object.entries(r.r || {}).map(([name, v]) => ({ name, count: v[0], member: v[2] === 1 }));
+    const refs = refsIn(r.r, (n) => byName.get(n) || [], (p) => fileIdx.get(p));
     const imports = new Set(r.imp.map((p) => fileIdx.get(p)).filter((x) => x !== undefined));
     const out = linkFile(fi, refs, { definitionsOf: (n) => byName.get(n) || [], imports, folderOf: (i) => folderOf(paths[i]), secondClass: isSecondClass(r.l) });
     edges.push(...out.edges.map((e) => ({ ...e, w: toMilli(e.w) })));
