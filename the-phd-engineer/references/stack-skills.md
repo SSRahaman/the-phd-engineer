@@ -1,6 +1,6 @@
 # Stack expertise: languages, frameworks and platforms — skills written in this package
 
-5 skills live in [`stacks/`](../stacks/).
+6 skills live in [`stacks/`](../stacks/).
 
 This package is the source of truth for these skills. If a same-name copy exists in
 `~/.claude/skills`, compare the `checked:` dates in both `references/versions.md` files and say
@@ -25,7 +25,7 @@ _not written yet_ has no folder in this package: use the nearest ones instead, a
 | FastAPI / Flask / Litestar (`fastapi`) | `fastapi` _(not written yet)_, `python` _(not written yet)_ | — |
 | Flutter (`flutter`) | `flutter-dart` _(not written yet)_, `design/ui-ux-pro-max` | — |
 | Rust (`rust`) | `rust` _(not written yet)_ | — |
-| Electron (`electron`) | `electron` _(not written yet)_, `javascript` _(not written yet)_, `programming/typescript`, `design/ui-ux-pro-max` | — |
+| Electron (`electron`) | `electron` _(not written yet)_, `stacks/javascript`, `programming/typescript`, `design/ui-ux-pro-max` | — |
 | React Native (`react-native`) | `react-native-expo` _(not written yet)_, `programming/react`, `programming/typescript`, `design/ui-ux-pro-max` | — |
 | Next.js (`nextjs`) | `stacks/nextjs`, `programming/react`, `programming/typescript`, `design/ui-ux-pro-max` | — |
 | Nuxt (`nuxt`) | `vue-nuxt` _(not written yet)_, `programming/typescript`, `design/ui-ux-pro-max` | — |
@@ -45,8 +45,8 @@ _not written yet_ has no folder in this package: use the nearest ones instead, a
 | PHP (`php`) | `php-laravel` _(not written yet)_ | — |
 | Ruby (`ruby`) | `ruby-rails` _(not written yet)_ | — |
 | Python (`python`) | `python` _(not written yet)_ | — |
-| JavaScript (`javascript`) | `javascript` _(not written yet)_, `programming/nodejs` | — |
-| HTML / CSS / JS (`vanilla`) | `stacks/html`, `stacks/css`, `javascript` _(not written yet)_, `design/ui-ux-pro-max` | — |
+| JavaScript (`javascript`) | `stacks/javascript`, `programming/nodejs` | — |
+| HTML / CSS / JS (`vanilla`) | `stacks/html`, `stacks/css`, `stacks/javascript`, `design/ui-ux-pro-max` | — |
 | Other (`other`) | — | — |
 | TypeScript (`typescript`) | `programming/typescript` | — |
 | Tailwind CSS (`tailwind`) | `stacks/tailwindcss`, `stacks/css`, `design/ui-ux-pro-max` | — |
@@ -114,6 +114,21 @@ _Topics — open only what you need:_
   - `stacks/html/references/security-in-markup.md` — **HTML — security in the markup**: This page covers the part of web security that is decided in templates and markup: how untrusted text reaches a page safely, what raw-HTML switches…
   - `stacks/html/references/semantics-and-landmarks.md` — **HTML — semantic elements, headings and landmarks**: This page explains how to choose an element, how headings and landmarks give a page its structure, and when a link, a button, a list or a table is the…
   - `stacks/html/references/versions.md` — **HTML — the standards in force, current tool versions, and when each newer feature arrived**: This page lists the accessibility standard and tool versions read on the check date, the support status of the HTML features that arrived since 2022,…
+
+#### `javascript`
+
+Covers plain JavaScript as it is written today, in the browser and in Node.js scripts with no framework: ES modules and import maps, async code, fetch with AbortController, streams, the DOM and event delegation, forms and FormData, Web…
+
+_Topics — open only what you need:_
+  - `stacks/javascript/references/async-fetch-and-streams.md` — **JavaScript — async code, fetch, cancellation and streams**: This page covers how asynchronous work runs on one thread, how to make a request that handles every failure, how to cancel work nobody needs any more,…
+  - `stacks/javascript/references/browser-apis-storage-and-workers.md` — **JavaScript — browser storage, workers, navigation and the everyday platform APIs**: This page says where a page should keep data and how much it can count on keeping, how to move heavy work off the main thread, how to route a…
+  - `stacks/javascript/references/dom-events-and-forms.md` — **JavaScript — the DOM, events and forms without a framework**: This page covers how plain JavaScript reads and changes a page: building elements safely, listening with one delegated handler, cleaning listeners up,…
+  - `stacks/javascript/references/language-modern-ecmascript.md` — **JavaScript — the modern language, and which parts of it you may use today**: This page says which recent language features replace older habits, which of them every major browser runs on the check date, and how to use the…
+  - `stacks/javascript/references/pwa-and-service-workers.md` — **JavaScript — service workers, offline caching and installable web apps**: This page covers how a service worker is registered, installed, activated and updated, which caching strategy fits which kind of request, and the…
+  - `stacks/javascript/references/security-xss-csp.md` — **JavaScript — security in the browser: injection sinks, Trusted Types, CSP, messages and prototype pollution**: This page covers the security decisions made in script: which DOM calls turn a string into code or markup, how Trusted Types and a strict Content…
+  - `stacks/javascript/references/testing-and-tooling.md` — **JavaScript — testing, linting, formatting and the module setup of a plain JavaScript project**: This page says which test runner fits which code, how to test code that needs a browser, and how a framework-free project sets up modules, linting and…
+  - `stacks/javascript/references/versions.md` — **JavaScript — the language edition, browser support dates, Node.js lines and tool versions**: This page lists the ECMAScript edition in force, when each recent language and Web API feature reached every major browser, the Node.js release lines,…
+  - `stacks/javascript/references/web-components.md` — **JavaScript — Web Components: custom elements, shadow DOM and templates**: This page says when a custom element is the right tool, how to write one whose lifecycle, attributes, events and styles behave, and which parts of the…
 
 #### `tailwindcss`
 
