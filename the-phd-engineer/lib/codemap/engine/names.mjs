@@ -52,29 +52,34 @@ const TICK_RE = /`([^`\n]{2,120})`/g;
  * Words of 8+ letters that are common English or a keyword of a §4.1 language. Only the length ≥ 8
  * rule consults this list, so shorter words could never change an answer and are left out.
  */
-export const STOPWORDS = new Set(("abstract actually addition additional address afterward although analysis anything anywhere " +
-  "argument arguments assembly associatedtype autoclosure available becoming beginning behavior behaviour boolean breaking " +
-  "building business calendar callback candidate category challenge changing checking children combined complete completely " +
-  "computed computer condition configure confirmed consider constant constexpr constructor contains continue continued " +
-  "contract controls convenience converted creating critical currently customer database decltype default deferred " +
-  "definition delegate delivery describe designed detailed determine developer different directly directory discover document " +
-  "documents dynamic_cast elsewhere employee enumerate everyone everything evidence example examples exception existing expected " +
-  "explicit exported extension extends external fallthrough familiar features feedback fileprivate finished following function " +
-  "functions generate generated generics guidance handling happened hardware helpful horizontal identify immediately implement " +
-  "implements important improved includes including increase indirect industry infinite information initialize inherits " +
-  "inline instance instanceof instead interface internal language languages learning location maintain makefile material " +
-  "maybe meanwhile mentioned message messages metadata method methods middleware mutating namespace necessary noexcept " +
-  "nonisolated nonlocal nonmutating normally notebook nullptr numbers obviously operator optional otherwise outdated override " +
-  "overview package packages parameter parameters particular passwords people perhaps personal platform pointers position " +
-  "possible postfix practice precedencegroup prefix previous previously primary priority probably problem problems procedure " +
-  "process products progress project projects property protected protocol provided provides question questions quickly " +
-  "readonly receives recently records redirect reference register reinterpret_cast relationship relevant remember remove " +
-  "repository required requires research resource response returned returns security selected sentence separate sequence " +
-  "service services settings should_not something sometimes somewhere specific standard static_assert static_cast " +
-  "statement statements strictfp structure subscript suggested superclass supported synchronized template templates terminal " +
-  "thank_you therefore thinking thousand thread_local throughout together transient typealias typename understand unsafe_cast " +
-  "unsigned updating username variable variables vertical virtual volatile whatever whenever whether wildcard without " +
-  "workflow yourself").split(" "));
+export const STOPWORDS = new Set(("absolutely abstract accepted according achieved actually addition additional adjusted advanced affected afterward agreement allowing alongside " +
+  "alternative although analysis announce annoying anything anywhere apparently application approach appropriate argument arguments assembly " +
+  "associatedtype attached attempts autoclosure automatic automatically available background basically beautiful becoming beginning behavior behaviour " +
+  "benefits breaking brilliant browsers building business calendar callback candidate capacity carefully category certainly challenge changing character " +
+  "characters checking children cleaning combined comments commonly compared complete completed completely complexity computed computer concerns " +
+  "condition configure confirmed confused confusing connected connection consider consistent constant constantly constexpr constructor contains contents " +
+  "continue continued contract controls convenience converted correctly creating critical currently customer customers dangerous database decision " +
+  "decltype deferred definitely definition delegate delivered delivery depending describe description designed detailed determine developer different " +
+  "difficult directly directory disabled discover discussed displayed distance document documentation documents download duplicate dynamic_cast " +
+  "effective efficient elements elsewhere employee entirely enumerate environment especially essentially eventually everybody everyone everything " +
+  "everywhere evidence examples excellent exception executed existing expected experience explained explicit exported extension external extremely " +
+  "failures fallthrough familiar favorite features feedback fileprivate finished followed following formatted frequently friendly function functions " +
+  "generally generate generated generics guidance handling happened happening hardware honestly hopefully horizontal identify immediately implement " +
+  "implemented implements important improved improvement included includes including incorrect increase indicate indirect individual industry infinite " +
+  "information inherits initialize initially installed instance instanceof instructions interested interesting interface internal involved keyboard " +
+  "language languages learning literally location maintain makefile material meanwhile mentioned messages metadata middleware migration mistakes " +
+  "modified multiple mutating namespace necessary noexcept nonisolated nonlocal nonmutating normally notebook numerous obviously occasionally official " +
+  "operation operator optional original otherwise outdated override overview packages parameter parameters particular passwords perfectly performance " +
+  "personal personally pictures platform pointers position possible possibly practice precedencegroup preferred prepared previous previously priority " +
+  "probably problems procedure produced products progress projects properly property protected protocol provided provides purposes question questions " +
+  "randomly readonly reasonable received receives recently recommend redirect reference regarding register reinterpret_cast relationship relevant " +
+  "remember removing repeated replaced reported repository requested required requires research resource response returned reviewed scenario sections " +
+  "security selected sentence separate sequence seriously services settings shortcut should_not situation slightly software solution something sometimes " +
+  "somewhere specific standard starting statement statements static_assert static_cast straight strategy strictfp strongly structure struggling " +
+  "submitted subscript successful successfully suddenly suggested suggestions superclass supported supposed surprised switched synchronized template " +
+  "templates terminal terrible thank_you therefore thinking thousand thousands thread_local throughout together tomorrow transient typealias typename " +
+  "understand unexpected unfortunately unsafe_cast unsigned updating username validation variable variables versions vertical volatile whatever whenever " +
+  "wildcard wondering workaround workflow yesterday yourself").split(" "));
 
 const PASCAL2 = /^[A-Z](?=.*[a-z])(?:.*[A-Z])/;
 /** §12.6 "specific": what a bare identifier must be to count as a lookup candidate. */

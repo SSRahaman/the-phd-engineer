@@ -30,6 +30,7 @@ One module, one job. `bin/cli.mjs` only dispatches into here.
 | `skillsManifest.mjs` | `skills.manifest.json`: which skill folders the package OWNS (`design/` vendored, `stacks/` and `frappe/` written here) as opposed to mirrors from `~/.claude/skills`. `validateManifest` (every value that becomes a path has one shape: one lowercase folder name, `references/<name>.md`, `scripts/<name>.mjs`; never a folder of the package's own code, never a mirrored family), `loadManifest(root)` (a regular file under 256 KB, read once per root, frozen; throws when it does not validate), `topLevelEntries` / `topLevelNames` (what setup installs), `isOwnedDir`, `isTransferred`, `transferTaken` (a name taken over from a mirrored family stops being mirrored only once its replacement's `SKILL.md` exists), `skillFolders`, and `manifestProblems(root)` (the manifest against the folders: `.authored` markers, routers, listed skills that are missing) |
 | `mcp.mjs` | `phd mcp`: stdio proxy to `POST /api/mcp` + three local tools |
 | `commands/` | what each `phd <command>` prints and in what order it calls the above |
+| `codemap/engine/` | the code map's pure engine (contract, canonical JSON, cleaner, ranking, lexical search, tool answers, hook texts); no I/O, and the dashboard runs a generated copy of it. See its `README.md` |
 
 Rules that hold everywhere: no dependencies; every network call has a timeout; a token is never
 printed, logged or passed as an argument, and a stored token is sent only to the dashboard it
