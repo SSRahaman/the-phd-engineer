@@ -111,6 +111,13 @@ Small pushes, each tested and read back. The state of each is in `docs/build/REA
    Tailscale Serve needs no client-address setting: its source sets `X-Forwarded-For` to the
    visitor's tailnet address.
 
+7. The setup wizard and remote control (the owner's asks of 19 Dec 2026). **Built:** a file to
+   double-click, `deploy/macmini/Setup PhD Engineer.command`, opens the same choices as `setup.sh`
+   in a browser on the Mac itself (`deploy/macmini/wizard/`), and `setup.sh` gained
+   `--remote-login`, `--authorized-key` and `--screen-sharing`, over Tailscale only. Screen Sharing
+   stays a step for a person: Apple says no command can turn it on since macOS 12.1. See
+   `deploy/macmini/README.md` and `deploy/macmini/wizard/README.md`.
+
 ## What cannot be shown from the build machine
 
 Nothing here was run on a Mac: the build machine is Linux. The macOS command output used in tests
