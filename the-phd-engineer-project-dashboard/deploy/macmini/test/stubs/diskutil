@@ -1,0 +1,16 @@
+#!/bin/bash
+# Stand-in for diskutil: `info VOLUME` in the shape of macOS's output (the lines setup.sh reads),
+# `enableOwnership VOLUME`. A volume named like *EXFAT* is exFAT; *RO* is read-only.
+. "$(dirname "$0")/_log.sh"
+v="${2:-}"; n="$(basename "$v")"; mkdir -p "$S/owners"
+case "$1" in
+  info)
+    [ -d "$v" ] || { echo "Could not find disk: $v" >&2; exit 1; }
+    case "$n" in *EXFAT*) fs=exfat;; *) fs=apfs;; esac
+    case "$n" in *RO*) ro=Yes;; *) ro=No;; esac
+    [ -f "$S/owners/$n" ] && own=Enabled || own=Disabled
+    printf '   Volume Name:               %s\n   Mounted:                   Yes\n   Mount Point:               %s\n' "$n" "$v"
+    printf '   Type (Bundle):             %s\n   Owners:                    %s\n   Volume Read-Only:          %s\n' "$fs" "$own" "$ro" ;;
+  enableOwnership) : > "$S/owners/$n"; echo "File system user/group ownership enabled" ;;
+  *) exit 1 ;;
+esac

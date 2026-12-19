@@ -47,6 +47,8 @@ APP_REL="$(git -C "$APP" rev-parse --show-prefix 2>/dev/null || true)"; APP_REL=
 . "$HERE/lib/common.sh"
 # shellcheck source=lib/secrets.sh
 . "$HERE/lib/secrets.sh"
+# shellcheck source=lib/disks.sh
+. "$HERE/lib/disks.sh"
 
 ROOT_GROUP="$(id -gn root)"                     # wheel on macOS (root in the Linux test harness)
 BUILD_USER="${PHD_BUILD_USER:-_phdbuild}"
@@ -75,6 +77,11 @@ Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall] [
   --tailscale-cli PATH    where the tailscale command is, when it is not in a usual place
   --objects fs|s3         fs (default): files in /opt/phd/data/objects. s3: an S3 bucket (AWS, Utho, MinIO…)
   --s3-bucket NAME, --s3-endpoint URL, --s3-region NAME   (keys are asked for, never passed as flags)
+  --db-disk mac|/Volumes/NAME       where the database lives: this Mac (default) or an external disk
+  --files-disk mac|/Volumes/NAME    where uploaded and created files live (with --objects fs)
+  --backups-disk mac|/Volumes/NAME  where the nightly copies go
+                          Asked the first time when an external disk is connected; fixed after that
+                          (moving data is README "Move the data to another disk", not a flag)
   --port N                the app's loopback port (default 4319)
   --secrets keychain|file where secrets live (default keychain = System keychain)
   --allowed-emails LIST   comma-separated emails that may sign in (optional)
@@ -94,7 +101,7 @@ EOF
 # ── arguments ────────────────────────────────────────────────────────────────────────────────────────
 CMD=install
 DOMAIN="" PROXY="" DB="" OBJECTS="" PORT="" SECRETS="" ALLOWED_EMAILS="" GOOGLE_CLIENT_ID="" GITHUB_CLIENT_ID=""
-ACME_EMAIL="" S3_ENDPOINT="" S3_BUCKET="" S3_REGION="" TAILSCALE_CLI=""
+ACME_EMAIL="" S3_ENDPOINT="" S3_BUCKET="" S3_REGION="" TAILSCALE_CLI="" DB_DISK="" FILES_DISK="" BACKUPS_DISK=""
 TUNNEL_TOKEN_STDIN="" OVERWRITE_DNS="" FORGET_CF_LOGIN="" NO_POWER="" NO_FIREWALL="" NO_UPDATES="" NO_SSH="" NO_PULL=""
 REBUILD="" YES="" PURGE="" UPDATE_RELEASE=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
@@ -108,6 +115,9 @@ while [ $# -gt 0 ]; do
     --firestore) die "Firestore from a Mac is not offered yet (README \"Options\"); keep the dashboard on Cloud Run for that" ;;
     --tailscale-cli) need "$@"; TAILSCALE_CLI="$2"; shift ;;
     --s3-region) need "$@"; S3_REGION="$2"; shift ;;
+    --db-disk) need "$@"; DB_DISK="$2"; shift ;;
+    --files-disk) need "$@"; FILES_DISK="$2"; shift ;;
+    --backups-disk) need "$@"; BACKUPS_DISK="$2"; shift ;;
     --objects) need "$@"; OBJECTS="$2"; shift ;;
     --s3-endpoint) need "$@"; S3_ENDPOINT="$2"; shift ;;
     --s3-bucket) need "$@"; S3_BUCKET="$2"; shift ;;
@@ -138,7 +148,7 @@ done
 load_previous() {
   local k v
   for k in DOMAIN PROXY DB OBJECTS PORT SECRETS ALLOWED_EMAILS GOOGLE_CLIENT_ID GITHUB_CLIENT_ID ACME_EMAIL \
-           S3_ENDPOINT S3_BUCKET S3_REGION TAILSCALE_CLI NO_POWER NO_FIREWALL NO_UPDATES NO_SSH; do
+           S3_ENDPOINT S3_BUCKET S3_REGION TAILSCALE_CLI DB_DISK FILES_DISK BACKUPS_DISK NO_POWER NO_FIREWALL NO_UPDATES NO_SSH; do
     eval "v=\${$k-}"
     [ -n "$v" ] && continue
     v="$(read_kv "$INSTALL_ENV" "$k")"
@@ -203,6 +213,23 @@ validate_settings() {
     case "$token" in *[!A-Za-z0-9._@,:/+-]*) die "a setting holds a character it may not: $token";; esac
   done
   [ "$PROXY" != caddy ] || [ -n "$ACME_EMAIL" ] || die "--proxy caddy needs --acme-email (Let's Encrypt writes there about expiring certificates)"
+  # Where each kind of data lives. Asked later (step_disks) when still unknown.
+  local role d was
+  for role in DB_DISK FILES_DISK BACKUPS_DISK; do
+    eval "d=\${$role}"
+    d="${d%/}"; [ -n "$d" ] || continue
+    case "$d" in
+      mac) ;;
+      "$ROOT"/Volumes/?*) case "${d#"$ROOT"/Volumes/}" in */*) die "--$(disk_flag "$role") must be a disk itself, such as /Volumes/T7 (not a folder on it)";; esac
+                          case "$d" in *[\<\>\&\"\'\\]*) die "the disk name $d has a character this setup cannot write into a config file: rename the disk in Finder";; esac ;;
+      *) die "--$(disk_flag "$role") must be mac or a disk under /Volumes (for example /Volumes/T7)";;
+    esac
+    eval "$role=\$d"
+    # >>> A change after install would start an EMPTY store on the new disk: refuse, as for --db.
+    was="$(read_kv "$INSTALL_ENV" "$role")"
+    [ -z "$was" ] || [ "$was" = "$d" ] || die "this Mac keeps the $(disk_what "$role") on $(disk_name "$was"); moving it to $(disk_name "$d") is README \"Move the data to another disk\", not a setup flag"
+  done
+  [ "$OBJECTS" = fs ] || [ "${FILES_DISK:-mac}" = mac ] || die "--files-disk is for files kept on this Mac (--objects fs); with --objects s3 they are in the bucket"
   # A changed backend would start an EMPTY store next to the old one: refuse rather than surprise.
   local was; was="$(read_kv "$INSTALL_ENV" DB)"
   [ -z "$was" ] || [ "$was" = "$DB" ] || die "this Mac stores its data in $was; switching to $DB is a migration (README \"Move the data\"), not a setup flag"
@@ -302,6 +329,52 @@ preflight() {
   ok "$(( free_kb / 1048576 )) GB free; repository at $(git -C "$REPO" rev-parse --short HEAD)"
 }
 
+# ── 1b. where the data lives: this Mac or an external disk ──────────────────────────────────────────
+disk_flag() { case "$1" in DB_DISK) echo db-disk;; FILES_DISK) echo files-disk;; BACKUPS_DISK) echo backups-disk;; esac; }
+disk_what() { case "$1" in DB_DISK) echo database;; FILES_DISK) echo "uploaded and created files";; BACKUPS_DISK) echo "nightly copies";; esac; }
+disk_name() { if [ "$1" = mac ]; then echo "this Mac"; else basename "$1"; fi; }
+# The folder each kind of data lives in, from the choices above.
+db_dir()      { if [ "${DB_DISK:-mac}" = mac ]; then printf '%s/data' "$PHD_HOME"; else printf '%s/data' "$(disk_root "$DB_DISK")"; fi; }
+files_dir()   { if [ "${FILES_DISK:-mac}" = mac ]; then printf '%s/data/objects' "$PHD_HOME"; else printf '%s/objects' "$(disk_root "$FILES_DISK")"; fi; }
+backups_dir() { if [ "${BACKUPS_DISK:-mac}" = mac ]; then printf '%s/backups' "$PHD_HOME"; else printf '%s/backups' "$(disk_root "$BACKUPS_DISK")"; fi; }
+ask_disk() { # ROLE — sets it from the person's answer; Enter (or --yes, or no terminal) keeps this Mac
+  local role="$1" a i v
+  printf '\n  Where should the %s live?\n    0) this Mac\n' "$(disk_what "$role")" > /dev/tty
+  i=0; while IFS= read -r v; do i=$((i + 1)); printf '    %s) %s\n' "$i" "$(disk_label "$v")" > /dev/tty; done <<<"$DISKS"
+  a="$(ask_tty "  Number [0]: ")"
+  case "$a" in ''|0) eval "$role=mac"; return 0;; *[!0-9]*) die "answer with a number from the list";; esac
+  v="$(sed -n "${a}p" <<<"$DISKS")"; [ -n "$v" ] || die "there is no disk $a in the list"
+  eval "$role=\$v"
+}
+step_disks() {
+  say "1b. Where the data lives"
+  DISKS="$(list_disks)"
+  local role d fs
+  if [ -n "$DISKS" ]; then
+    note "external disks connected: $(while IFS= read -r d; do printf '%s; ' "$(disk_label "$d")"; done <<<"$DISKS")"
+    for role in DB_DISK FILES_DISK BACKUPS_DISK; do
+      eval "d=\${$role}"; [ -z "$d" ] || continue
+      if [ "$role" = FILES_DISK ] && [ "$OBJECTS" != fs ]; then FILES_DISK=mac; continue; fi
+      if [ -n "$YES" ] || ! tty_ok; then eval "$role=mac"; note "keeping the $(disk_what "$role") on this Mac (choose a disk with --$(disk_flag "$role") /Volumes/NAME)"
+      else ask_disk "$role"; fi
+    done
+  fi
+  DB_DISK="${DB_DISK:-mac}"; FILES_DISK="${FILES_DISK:-mac}"; BACKUPS_DISK="${BACKUPS_DISK:-mac}"
+  for role in DB_DISK FILES_DISK BACKUPS_DISK; do
+    eval "d=\$$role"
+    if [ "$d" = mac ]; then ok "$(disk_what "$role"): this Mac"; continue; fi
+    [ -d "$d" ] || die "$d is not connected. Connect the disk, or choose this Mac (--$(disk_flag "$role") mac)"
+    # >>> WHY APFS or Mac OS Extended only: exFAT and FAT keep no owner or mode, so the database and
+    # the files could not be kept private to the app's own user.
+    fs="$(disk_fs "$d")"
+    case "$fs" in apfs|hfs) ;; *) die "$(basename "$d") is formatted as ${fs:-an unknown format}. The $(disk_what "$role") need APFS or Mac OS Extended (to keep them private to the app); reformat it in Disk Utility (this erases it) or choose another disk";; esac
+    # macOS mounts an external disk with owners ignored unless told otherwise; then every file on it
+    # belongs to whoever looks, and the app's 700 folders would mean nothing.
+    out_has 'Owners:[[:space:]]*Enabled' diskutil info "$d" || act "keep file owners on $(basename "$d") (diskutil enableOwnership)" as_root diskutil enableOwnership "$d"
+    ok "$(disk_what "$role"): $(disk_label "$d")"
+  done
+}
+
 # ── 2. runtimes: Node, cloudflared or Caddy — pinned and checksummed, root-owned ─────────────────────
 VERSIONS="$HERE/versions.env"
 ver() { read_kv "$VERSIONS" "$1"; }
@@ -383,6 +456,22 @@ step_folders() {
   for d in releases bin lib etc logs; do ensure_dir "$PHD_HOME/$d" root "$ROOT_GROUP" 755; done
   ensure_dir "$PHD_HOME/data" "$SERVICE_USER" "$SERVICE_GROUP" 700
   ensure_dir "$PHD_HOME/backups" "$SERVICE_USER" "$SERVICE_GROUP" 700
+  local disk
+  # >>> A here-document, not a pipe: the loop must run in THIS shell so the change counter adds up.
+  while IFS= read -r disk; do
+    [ -n "$disk" ] && [ "$disk" != mac ] || continue
+    ensure_dir "$(disk_root "$disk")" root "$ROOT_GROUP" 755
+    install_content "$(disk_root "$disk")/$DISK_MARKER" root "$ROOT_GROUP" 644 <<'MARK' || true
+This disk holds data of The PhD Engineer dashboard.
+Do not delete this file: the dashboard starts only when it sees it, so that it never starts
+with an empty database while the disk is unplugged. deploy/macmini/README.md explains.
+MARK
+  done <<DISKLIST
+$(printf '%s\n%s\n%s\n' "$DB_DISK" "$FILES_DISK" "$BACKUPS_DISK" | sort -u)
+DISKLIST
+  [ "$DB_DISK" = mac ] || ensure_dir "$(db_dir)" "$SERVICE_USER" "$SERVICE_GROUP" 700
+  [ "$FILES_DISK" = mac ] || ensure_dir "$(files_dir)" "$SERVICE_USER" "$SERVICE_GROUP" 700
+  [ "$BACKUPS_DISK" = mac ] || ensure_dir "$(backups_dir)" "$SERVICE_USER" "$SERVICE_GROUP" 700
   ensure_dir "$PHD_HOME/run" "$SERVICE_USER" "$SERVICE_GROUP" 700
   ensure_dir "$PHD_HOME/proxy" "$PROXY_USER" "$PROXY_GROUP" 700
   ensure_dir "$PHD_HOME/build" "$BUILD_USER" "$BUILD_GROUP" 700
@@ -507,12 +596,25 @@ PHD_S3_ENDPOINT=$S3_ENDPOINT"
     [ -z "$S3_REGION" ] || EXTRA_ENV="$EXTRA_ENV
 PHD_S3_REGION=$S3_REGION"
   fi
+  # Where the data lives (step 1b). On this Mac nothing extra is written: the app's defaults are
+  # /opt/phd/data/phd-store.sqlite and /opt/phd/data/objects. PHD_DISK_* are read by the wrapper only.
+  [ "$DB_DISK" = mac ] || EXTRA_ENV="$EXTRA_ENV
+PHD_SQLITE_FILE=$(db_dir)/phd-store.sqlite"
+  [ "$FILES_DISK" = mac ] || EXTRA_ENV="$EXTRA_ENV
+PHD_OBJECTS_DIR=$(files_dir)"
+  EXTRA_ENV="$EXTRA_ENV
+PHD_DISK_DB=$([ "$DB_DISK" = mac ] || printf '%s' "$DB_DISK")
+PHD_DISK_FILES=$([ "$FILES_DISK" = mac ] || printf '%s' "$FILES_DISK")
+PHD_DISK_BACKUPS=$([ "$BACKUPS_DISK" = mac ] || printf '%s' "$BACKUPS_DISK")"
+  # shellcheck disable=SC2034  # read by render()
+  local PHD_BACKUP_DIR; PHD_BACKUP_DIR="$(backups_dir)"
+  case "$EXTRA_ENV" in *[\<\>\&\"\'\\]*) die "a setting holds a character a config file may not";; esac
   local tmp line; tmp="$(mktemp)"
   # EXTRA_ENV holds newlines, which render() rejects by design: it is put in first, from checked flags.
   { while IFS= read -r line || [ -n "$line" ]; do
       if [ "$line" = "@@EXTRA_ENV@@" ]; then printf '%s\n' "$EXTRA_ENV"; else printf '%s\n' "$line"; fi
     done < "$HERE/etc/phd.env.in"; } > "$tmp.tpl"
-  render "$tmp.tpl" PHD_SECRET_STORE PHD_PUBLIC_URL PORT PHD_DB_BACKEND PHD_OBJECTS_BACKEND PHD_HOME PHD_CLIENT_IP_HEADER \
+  render "$tmp.tpl" PHD_SECRET_STORE PHD_PUBLIC_URL PORT PHD_DB_BACKEND PHD_OBJECTS_BACKEND PHD_HOME PHD_BACKUP_DIR PHD_CLIENT_IP_HEADER \
     PHD_ALLOWED_EMAILS GOOGLE_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_ID > "$tmp"
   rm -f "$tmp.tpl"
   if install_content "$PHD_HOME/etc/phd.env" root "$ROOT_GROUP" 644 < "$tmp"; then APP_CONFIG_CHANGED=1; fi
@@ -547,6 +649,9 @@ S3_ENDPOINT=$S3_ENDPOINT
 S3_BUCKET=$S3_BUCKET
 S3_REGION=$S3_REGION
 TAILSCALE_CLI=$TAILSCALE_CLI
+DB_DISK=$DB_DISK
+FILES_DISK=$FILES_DISK
+BACKUPS_DISK=$BACKUPS_DISK
 TUNNEL_NAME=$TUNNEL_NAME
 NO_POWER=$NO_POWER
 NO_FIREWALL=$NO_FIREWALL
@@ -658,7 +763,10 @@ tunnel_credentials() {
 APP_CONFIG_CHANGED=""; PROXY_CONFIG_CHANGED=""; APP_RESTARTED=""
 plist() { # name → 0 if written/changed
   local tmp rc=1; tmp="$(mktemp)"
-  render "$HERE/launchd/$LABEL_PREFIX.$1.plist.in" PHD_HOME SERVICE_USER SERVICE_GROUP PROXY_USER PROXY_GROUP > "$tmp"
+  # shellcheck disable=SC2034  # read by render()
+  local DB_FILE OBJECTS_PATH BACKUP_PATH
+  DB_FILE="$(db_dir)/phd-store.sqlite"; OBJECTS_PATH="$(files_dir)"; BACKUP_PATH="$(backups_dir)"
+  render "$HERE/launchd/$LABEL_PREFIX.$1.plist.in" PHD_HOME SERVICE_USER SERVICE_GROUP PROXY_USER PROXY_GROUP DB_FILE OBJECTS_PATH BACKUP_PATH > "$tmp"
   if [ "${PHD_MACMINI_TEST:-}" = 1 ] || command -v plutil >/dev/null 2>&1; then plutil -lint "$tmp" >/dev/null || die "launchd/$1.plist is not a valid plist"; fi
   install_content "$LAUNCHD_DIR/$LABEL_PREFIX.$1.plist" root "$ROOT_GROUP" 644 < "$tmp" && rc=0
   rm -f "$tmp"; return $rc
@@ -708,7 +816,7 @@ step_switch() {
   # rolled back together with its data (README "Roll back").
   local bk
   as_root "$PHD_HOME/bin/phdctl" backup-now || die "the pre-update backup failed; nothing was switched"
-  bk="$(as_root find "$PHD_HOME/backups" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | tail -n 1)"
+  bk="$(as_root find "$(backups_dir)" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | tail -n 1)"
   note "pre-update backup: $bk"
   local oldprev; oldprev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
   set_link previous "$cur"; set_link current "$NEW_RELEASE"
@@ -815,6 +923,11 @@ step_timemachine() {
     if as_root tmutil addexclusion -p "$PHD_HOME/$p"; then CHANGES=$((CHANGES + 1)); ok "excluded /opt/phd/$p from Time Machine"
     else warn "could not exclude /opt/phd/$p from Time Machine (give Terminal Full Disk Access, then run setup again)"; fi
   done
+  if [ "$DB_DISK" != mac ] && as_root test -d "$(db_dir)" && ! out_has '\[Excluded\]' as_root tmutil isexcluded "$(db_dir)"; then
+    if [ -n "$DRY_RUN" ]; then note "[dry-run] would exclude $(db_dir) from Time Machine"
+    elif as_root tmutil addexclusion -p "$(db_dir)"; then CHANGES=$((CHANGES + 1)); ok "excluded $(db_dir) from Time Machine (the live database)"
+    else warn "could not exclude $(db_dir) from Time Machine"; fi
+  fi
   tmutil destinationinfo >/dev/null 2>&1 && ok "Time Machine has a destination" \
     || left "set up Time Machine to an external disk: it keeps /opt/phd/backups (nightly store copies) and /opt/phd/etc"
 }
@@ -847,7 +960,12 @@ summary() {
   say "Done: $CHANGES change(s), $WARNINGS warning(s). Log: $LOG"
   as_root sh -c 'cat "$1" > "$2" && chmod 640 "$2"' _ "$LOG" "$PHD_HOME/logs/setup-$STAMP.log" 2>/dev/null || true
   printf '  App        https://%s  (loopback 127.0.0.1:%s, release %s)\n' "$DOMAIN" "$PORT" "$(current_release)"
-  printf '  Data       %s/data (SQLite, files: %s), nightly copies in %s/backups\n' "$PHD_HOME" "$OBJECTS" "$PHD_HOME"
+  printf '  Database   %s\n' "$(db_dir)/phd-store.sqlite"
+  if [ "$OBJECTS" = fs ]; then printf '  Files      %s\n' "$(files_dir)"; else printf '  Files      S3 bucket %s\n' "$S3_BUCKET"; fi
+  printf '  Backups    %s (nightly, 14 kept)\n' "$(backups_dir)"
+  if [ "$DB_DISK$FILES_DISK$BACKUPS_DISK" != macmacmac ]; then
+    left "keep the external disk connected. If it is unplugged the dashboard waits for it instead of starting empty; plug it back in and it starts within a minute"
+  fi
   printf '  Commands   sudo /opt/phd/bin/phdctl status | check | logs | restart | backup-now\n'
   printf '             bash deploy/macmini/setup.sh update | rollback | uninstall\n'
   if [ -z "$DRY_RUN" ] && has_secret PHD_SETUP_CODE; then
@@ -864,7 +982,7 @@ summary() {
 # ── commands ─────────────────────────────────────────────────────────────────────────────────────────
 cmd_install() {
   validate_settings
-  start_logging; preflight; sudo_begin
+  start_logging; preflight; sudo_begin; step_disks
   step_runtimes; step_users; step_folders; step_database; step_build; step_config; step_public
   step_switch; step_launchd; step_power; step_firewall; step_ssh; step_updates; step_filevault; step_timemachine
   step_selfcheck; summary
@@ -901,7 +1019,9 @@ cmd_uninstall() {
     local d; d="$(read_kv "$INSTALL_ENV" DOMAIN)"
     [ "$(ask_tty "  Type the domain ($d) to delete its data for good: ")" = "$d" ] || die "the domain did not match; nothing changed"
   fi
-  local l
+  local l d
+  # install.env goes with /opt/phd; keep its disk choices for the purge below.
+  if [ -n "$PURGE" ] && [ -z "$DRY_RUN" ]; then PURGED_ENV="$(mktemp)"; as_root cat "$INSTALL_ENV" > "$PURGED_ENV" 2>/dev/null || true; fi
   for l in app tunnel caddy housekeeping drive-backup store-backup; do launchd_remove "$LABEL_PREFIX.$l"; done
   TAILSCALE_CLI="${TAILSCALE_CLI:-$(read_kv "$INSTALL_ENV" TAILSCALE_CLI)}"
   if [ "$(read_kv "$INSTALL_ENV" PROXY)" = tailscale ] && tailscale_cli >/dev/null; then
@@ -926,6 +1046,11 @@ cmd_uninstall() {
       if has_secret "$l"; then act "delete secret $l" as_root /bin/bash "$(phdctl_bin)" secret-delete "$l"; fi
     done
     act "delete $PHD_HOME" as_root rm -rf "$PHD_HOME"
+    for l in DB_DISK FILES_DISK BACKUPS_DISK; do
+      d="$(read_kv "${PURGED_ENV:-/dev/null}" "$l")"
+      if [ -n "$d" ] && [ "$d" != mac ] && as_root test -d "$(disk_root "$d")"; then act "delete $(disk_root "$d")" as_root rm -rf "$(disk_root "$d")"; fi
+    done
+    rm -f "${PURGED_ENV:-}"
     for l in "$SERVICE_USER" "$PROXY_USER" "$BUILD_USER"; do
       if dscl . -read "/Users/$l" >/dev/null 2>&1; then act "delete user $l" as_root sh -c 'dscl . -delete "/Users/$1"; dscl . -delete "/Groups/$1"' _ "$l"; fi
     done

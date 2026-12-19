@@ -21,6 +21,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/common.sh"
 # shellcheck source=../lib/secrets.sh
 . "$HERE/../lib/secrets.sh"
+# shellcheck source=../lib/disks.sh
+. "$HERE/../lib/disks.sh"
 [ "$(id -u)" = 0 ] || die "run it with sudo: sudo $0 ${1:-status}"
 LABELS="app tunnel caddy housekeeping drive-backup store-backup"
 
@@ -36,7 +38,13 @@ case "$cmd" in
     printf '  release        %s\n' "$(basename "$(cd "$PHD_HOME/current" 2>/dev/null && pwd -P)")"
     printf '  previous       %s\n' "$(basename "$(cd "$PHD_HOME/previous" 2>/dev/null && pwd -P || echo none)")"
     printf '  node           %s\n' "$("$PHD_HOME/runtime/node/bin/node" --version 2>/dev/null || echo missing)"
-    newest="$(find "$PHD_HOME/backups" -mindepth 1 -maxdepth 1 -type d -name '20*Z' 2>/dev/null | sort | tail -n 1)"
+    bdir="$(read_kv "$PHD_HOME/etc/phd.env" PHD_BACKUP_DIR)"; bdir="${bdir:-$PHD_HOME/backups}"
+    for k in PHD_DISK_DB PHD_DISK_FILES PHD_DISK_BACKUPS; do
+      d="$(read_kv "$PHD_HOME/etc/phd.env" "$k")"; [ -n "$d" ] || continue
+      if disk_ready "$d"; then printf '  %-14s %s connected\n' "$(printf '%s' "$k" | sed 's/PHD_DISK_//' | tr 'A-Z' 'a-z') disk" "$(basename "$d")"
+      else printf '  %-14s %s NOT CONNECTED: the app waits for it\n' "$(printf '%s' "$k" | sed 's/PHD_DISK_//' | tr 'A-Z' 'a-z') disk" "$(basename "$d")"; fi
+    done
+    newest="$(find "$bdir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' 2>/dev/null | sort | tail -n 1)"
     printf '  last backup    %s\n' "${newest:+$(basename "$newest")}"
     df -h "$PHD_HOME" | awk 'NR==2{print "  disk free      " $4 " of " $2}'
     port="$(read_kv "$PHD_HOME/etc/phd.env" PORT)"
@@ -64,7 +72,9 @@ case "$cmd" in
     exec tail -n 200 -F "$f"
     ;;
   backup-now)
-    exec sudo -n -u "$SERVICE_USER" env PHD_DATA_DIR="$PHD_HOME/data" PHD_BACKUP_DIR="$PHD_HOME/backups" PHD_BACKUP_KEEP=14 \
+    e="$PHD_HOME/etc/phd.env"
+    exec sudo -n -u "$SERVICE_USER" env PHD_DATA_DIR="$PHD_HOME/data" PHD_BACKUP_DIR="$(read_kv "$e" PHD_BACKUP_DIR)" PHD_BACKUP_KEEP=14 \
+      PHD_SQLITE_FILE="$(read_kv "$e" PHD_SQLITE_FILE)" PHD_OBJECTS_DIR="$(read_kv "$e" PHD_OBJECTS_DIR)" \
       PHD_DB_BACKEND="$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" \
       PHD_MACMINI_TEST="${PHD_MACMINI_TEST:-}" PHD_SQLITE3="${PHD_SQLITE3:-}" \
       /bin/bash "$PHD_HOME/bin/phd-store-backup.sh"

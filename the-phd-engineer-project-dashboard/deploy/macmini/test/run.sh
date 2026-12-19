@@ -102,6 +102,9 @@ no_secret_in() { # files… — none contains any stored secret value
   return 0
 }
 
+# Two external disks and the startup disk's link, as /Volumes looks on a Mac.
+mkdir -p "$R/Volumes/T7" "$R/Volumes/STICK_EXFAT"; ln -s / "$R/Volumes/Macintosh HD"; chmod 755 "$R/Volumes" "$R/Volumes/T7"
+
 echo "== 1. lint: bash 3.2 (macOS /bin/bash), syntax, shellcheck if present"
 bad="$(grep -nE 'declare -[AnlU]|local -[AnlU]|mapfile|readarray|coproc|wait -n|&>>|;;&|\$\{[A-Za-z_]+(,,|\^\^)|\$EPOCH|printf .%\(|\[\[ -v ' \
   "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)"
@@ -135,6 +138,15 @@ check "no /opt/phd after a dry run" test ! -e "$P"
 grep -Eq 'dscl \. -create|launchctl (bootstrap|enable|bootout|kickstart)|pkill|pmset -a|security -i|defaults write|socketfilterfw --set|tmutil addexclusion' "$ST/calls.log" \
   && fail "the dry run called a changing command" || pass "the dry run called no changing command"
 grep -q "would create user nobody" "$WORK/out-dry.txt" && pass "the plan names the service user" || fail "plan lacks the user step"
+grep -q "external disks connected:.*T7 (apfs" "$WORK/out-dry.txt" && pass "connected disks are listed; the startup disk's link is not" || fail "disk list: $(grep -i 'disk' "$WORK/out-dry.txt" | head -3)"
+grep -q "Macintosh HD" "$WORK/out-dry.txt" && fail "the startup disk was offered" || pass "the startup disk is never offered"
+grep -q "keeping the database on this Mac (choose a disk with --db-disk" "$WORK/out-dry.txt" && pass "with --yes the data stays on this Mac and the flag is named" || fail "no default-to-Mac note"
+run_setup dryfat --domain phd.example.test --proxy tunnel --db-disk "$R/Volumes/STICK_EXFAT" --dry-run --yes
+[ "$RC" != 0 ] && grep -q "formatted as exfat" "$WORK/out-dryfat.txt" && pass "an exFAT disk is refused for the database, with the reason" || fail "exFAT (exit $RC)"
+run_setup drygone --domain phd.example.test --proxy tunnel --files-disk "$R/Volumes/GONE" --dry-run --yes
+[ "$RC" != 0 ] && grep -q "is not connected" "$WORK/out-drygone.txt" && pass "a disk that is not connected is refused" || fail "missing disk (exit $RC)"
+run_setup drysub --domain phd.example.test --proxy tunnel --files-disk "$R/Volumes/T7/sub" --dry-run --yes
+[ "$RC" != 0 ] && grep -q "must be a disk itself" "$WORK/out-drysub.txt" && pass "a folder on a disk is refused (the disk itself is named)" || fail "sub folder (exit $RC)"
 
 echo "== 4b. --dry-run with --proxy caddy renders and lints its plist"
 mkdir -p "$WORK/root-cd"
@@ -157,9 +169,18 @@ rm -f "$ST/tailscale-state"
 run_setup drypg --db postgres --dry-run --yes
 [ "$RC" != 0 ] && grep -q "PostgreSQL is not offered yet" "$WORK/out-drypg.txt" && pass "--db postgres is refused with the reason" || fail "postgres (exit $RC)"
 
+echo "== 4d. the question, answered at a terminal: database on this Mac, files on the SSD"
+if command -v script >/dev/null 2>&1; then
+  mkdir -p "$WORK/root-ask/Volumes/T7" "$WORK/root-ask/Volumes/STICK_EXFAT"
+  printf '0\n2\n0\n' | PHD_MACMINI_ROOT="$WORK/root-ask" script -qec "/bin/bash '$SETUP' --proxy tunnel --domain phd.example.test --dry-run" /dev/null > "$WORK/out-ask.txt" 2>&1 || true
+  grep -q "Where should the uploaded and created files live?" "$WORK/out-ask.txt" && pass "with a terminal, the setup asks where each kind of data lives" || fail "no question asked"
+  grep -q "uploaded and created files: T7 (apfs" "$WORK/out-ask.txt" && grep -q "database: this Mac" "$WORK/out-ask.txt" \
+    && pass "the answers are taken: database on this Mac, files on T7" || fail "answers: $(grep -E 'database:|files:' "$WORK/out-ask.txt" | tr '\n' ' ')"
+fi
+
 echo "== 5. install"
 : > "$ST/calls.log"
-run_setup install --proxy tunnel --domain phd.example.test --yes
+run_setup install --proxy tunnel --domain phd.example.test --files-disk "$R/Volumes/T7" --yes
 [ "$RC" = 0 ] && pass "install exits 0" || { fail "install exit $RC"; tail -30 "$WORK/out-install.txt"; }
 [ "$(meta "$P")" = "root:root:755" ] && pass "/opt/phd root 755" || fail "/opt/phd is $(meta "$P")"
 [ "$(meta "$P/data")" = "nobody:nogroup:700" ] && pass "data/ is the service user's, 700" || fail "data/ is $(meta "$P/data")"
@@ -167,6 +188,18 @@ run_setup install --proxy tunnel --domain phd.example.test --yes
 for kv in PHD_MODE=hosted HOSTNAME=127.0.0.1 PHD_CLIENT_IP_HEADER=cf-connecting-ip PHD_PUBLIC_URL=https://phd.example.test PHD_DB_BACKEND=sqlite PHD_DISK_DURABLE=1 PHD_SECRET_STORE=keychain; do
   grep -qx "$kv" "$P/etc/phd.env" && pass "phd.env has $kv" || fail "phd.env lacks $kv"
 done
+T7="$R/Volumes/T7/PhDEngineer"
+check "files on the external disk: PHD_OBJECTS_DIR" grep -qx "PHD_OBJECTS_DIR=$T7/objects" "$P/etc/phd.env"
+check "the wrapper knows which disk to wait for" grep -qx "PHD_DISK_FILES=$R/Volumes/T7" "$P/etc/phd.env"
+check "the database stays on this Mac (no PHD_SQLITE_FILE)" sh -c "! grep -q '^PHD_SQLITE_FILE=' '$P/etc/phd.env'"
+check "owners turned on for the disk" grep -q "diskutil enableOwnership $R/Volumes/T7" "$ST/calls.log"
+[ "$(meta "$T7/.phd-engineer")" = "root:root:644" ] && pass "the disk's marker file is root 644" || fail "marker is $(meta "$T7/.phd-engineer")"
+[ "$(meta "$T7/objects")" = "nobody:nogroup:700" ] && pass "the files folder on the disk is the service user's, 700" || fail "objects is $(meta "$T7/objects")"
+check "the nightly copy reads the files from the disk" grep -q "<string>$T7/objects</string>" "$R/Library/LaunchDaemons/com.phdengineer.store-backup.plist"
+( PHD_MACMINI_TEST=1 PHD_MACMINI_ROOT="$R"; . "$SRC/lib/common.sh"; . "$SRC/lib/disks.sh"
+  disk_ready "$R/Volumes/T7" && mv "$T7/.phd-engineer" "$T7/.away" && ! disk_ready "$R/Volumes/T7"; rc=$?; mv "$T7/.away" "$T7/.phd-engineer"; exit $rc ) \
+  && pass "a disk counts as ready only while its marker is there" || fail "disk_ready"
+grep -q "waiting for the disk" "$SRC/bin/phd-start.sh" && grep -q "exit 75" "$SRC/bin/phd-start.sh" && pass "the app's wrapper waits for a missing disk instead of starting" || fail "no wait in phd-start.sh"
 REL1="$(readlink "$P/current")"
 [ -n "$REL1" ] && [ "$(meta "$P/$REL1")" = "root:root:755" ] && pass "current → $REL1 (root 755)" || fail "current is '$REL1'"
 check "the release has server.js and the body guard" test -f "$P/current/server.js" -a -f "$P/current/server/bodyGuard.cjs"
@@ -208,6 +241,9 @@ check "newsyslog config installed" test -f "$R/etc/newsyslog.d/phd.conf"
 check "the scheduler secret went to curl on stdin" grep -q "header-via-stdin http://127.0.0.1:4319/api/cron/setup" "$ST/curl-stdin.log"
 grep -q "0 change" "$WORK/out-install.txt" && fail "install reported 0 changes" || pass "install reported its changes"
 
+run_setup movefiles --files-disk mac --yes --no-pull
+[ "$RC" != 0 ] && grep -q "moving it to this Mac is README" "$WORK/out-movefiles.txt" && pass "moving the files off the disk by a flag is refused" || fail "move files (exit $RC)"
+
 echo "== 6. the same command again changes nothing"
 : > "$ST/calls.log"
 run_setup again --yes
@@ -247,10 +283,16 @@ if PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/sqlite3-bad" PHD_DATA_DIR="$P/data" PHD
   fail "a backup that failed integrity_check exited 0"
 else pass "a backup that failed integrity_check exits non-zero"; fi
 [ "$(nb)" = "$before" ] && pass "it left no folder (no dated one, no .partial) and rotated nothing out" || { fail "backups changed: $(nb | tr '\n' ' ')"; }
-PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/stubs/sqlite3" PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$P/backups" \
+echo "a file on the disk" > "$T7/objects/hello.txt"
+PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/stubs/sqlite3" PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$P/backups" PHD_OBJECTS_DIR="$T7/objects" \
   PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > "$WORK/out-goodbackup.txt" 2>&1 && [ -z "$(find "$P/backups" -name '*.partial')" ] \
   && (cd "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")" && sha256sum -c --quiet SHA256SUMS) \
   && pass "a good backup is renamed into place with a valid SHA256SUMS" || fail "good backup: $(cat "$WORK/out-goodbackup.txt")"
+tar -tzf "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")/objects.tar.gz" | grep -q "objects/hello.txt" \
+  && pass "the nightly copy holds the files from the external disk" || fail "objects.tar.gz lacks the disk's files"
+PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/stubs/sqlite3" PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$R/Volumes/GONE/PhDEngineer/backups" \
+  PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > /dev/null 2>&1 \
+  && fail "a backup onto a missing disk exited 0" || { [ ! -e "$R/Volumes/GONE" ] && pass "a backup onto a missing disk stops and creates nothing" || fail "a backup made a folder where the disk should be"; }
 
 echo "== 9. rollback command"
 run_setup rollback rollback --yes
@@ -285,12 +327,15 @@ run_setup un uninstall --yes
 check "no services left" sh -c "! ls '$ST/launchd'/com.phdengineer.* 2>/dev/null"
 check "no plists left" sh -c "! ls '$R/Library/LaunchDaemons'/com.phdengineer.* 2>/dev/null"
 check "data kept" test -f "$P/data/phd-store.sqlite"
+check "files on the external disk kept" test -f "$T7/objects/hello.txt"
 check "secrets kept" test -s "$ST/keychain/com.phdengineer.PHD_SECRET"
 check "Tailscale no longer serves the dashboard" test ! -s "$ST/ts-serve.json"
 check "releases removed" test ! -e "$P/releases"
 run_setup purge uninstall --purge-data --yes
 [ "$RC" = 0 ] && pass "uninstall --purge-data exits 0" || { fail "purge (exit $RC)"; tail -10 "$WORK/out-purge.txt"; }
 check "/opt/phd gone" test ! -e "$P"
+check "the data folder on the external disk is gone too" test ! -e "$T7"
+check "the rest of the external disk is untouched" test -d "$R/Volumes/T7"
 check "keychain items gone" sh -c "! ls '$ST/keychain'/com.phdengineer.* 2>/dev/null"
 check "service users gone" test ! -e "$ST/dscl/Users/nobody"
 

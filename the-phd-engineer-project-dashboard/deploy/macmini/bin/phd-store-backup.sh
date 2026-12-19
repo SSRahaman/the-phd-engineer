@@ -8,18 +8,22 @@ umask 077                                   # copies are 0600, like the live fil
 DATA="${PHD_DATA_DIR:?PHD_DATA_DIR is not set}"
 DEST="${PHD_BACKUP_DIR:?PHD_BACKUP_DIR is not set}"
 KEEP="${PHD_BACKUP_KEEP:-14}"
-DB="$DATA/${PHD_SQLITE_FILE:-phd-store.sqlite}"
+# Either may be a full path on an external disk (lib/disks.sh), or a name under the data folder.
+case "${PHD_SQLITE_FILE:-phd-store.sqlite}" in /*) DB="$PHD_SQLITE_FILE" ;; *) DB="$DATA/${PHD_SQLITE_FILE:-phd-store.sqlite}" ;; esac
 SQLITE3=/usr/bin/sqlite3                   # the one macOS ships
 # The Linux test harness has no /usr/bin/sqlite3; it points this at a stub, and only in test mode.
 if [ "${PHD_MACMINI_TEST:-}" = 1 ] && [ -n "${PHD_SQLITE3:-}" ]; then SQLITE3="$PHD_SQLITE3"; fi
-OBJ="${PHD_OBJECTS_DIR:-objects}"
+case "${PHD_OBJECTS_DIR:-objects}" in /*) OBJ_PARENT="$(dirname "$PHD_OBJECTS_DIR")"; OBJ="$(basename "$PHD_OBJECTS_DIR")" ;;
+  *) OBJ_PARENT="$DATA"; OBJ="${PHD_OBJECTS_DIR:-objects}" ;; esac
 case "$DEST" in *"'"*|*$'\n'*) echo "PHD_BACKUP_DIR must not contain quotes or newlines" >&2; exit 1;; esac
 final="$DEST/$(date -u +%Y%m%dT%H%M%SZ)"
 # Build into "<stamp>.partial" and rename only when every check passed. A failed night leaves no
 # dated folder behind, so it is never counted as "the last backup" and the rotation below can
 # never push the last GOOD backups out with failed ones. (Critic fix.)
 out="$final.partial"
-mkdir -p "$DEST"
+# >>> On an external disk the folder must already be there: mkdir -p would make it on the Mac's own
+# disk while the external one is unplugged. setup.sh made it; only a missing disk lacks it.
+[ -d "$DEST" ] || { echo "the backup folder $DEST is not there (is its disk connected?)" >&2; exit 1; }
 # left over by a run that was killed (older than 12 h, so a run going on right now is left alone)
 find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '20*Z.partial' -mmin +720 -exec rm -rf -- {} +
 case "${PHD_DB_BACKEND:-sqlite}" in
@@ -31,8 +35,8 @@ case "${PHD_DB_BACKEND:-sqlite}" in
     [ "$check" = "ok" ] || { echo "backup failed integrity_check: $check" >&2; exit 1; } ;;
   *) echo "store backup: PHD_DB_BACKEND=${PHD_DB_BACKEND} is not kept on this Mac; nothing to back up here"; exit 0 ;;
 esac
-if [ -d "$DATA/$OBJ" ]; then
-  tar -C "$DATA" --exclude '.tmp-*' -czf "$out/objects.tar.gz" "$OBJ"
+if [ -d "$OBJ_PARENT/$OBJ" ]; then
+  tar -C "$OBJ_PARENT" --exclude '.tmp-*' -czf "$out/objects.tar.gz" "$OBJ"
 fi
 ( cd "$out" && shasum -a 256 ./* > SHA256SUMS )
 mv -- "$out" "$final"

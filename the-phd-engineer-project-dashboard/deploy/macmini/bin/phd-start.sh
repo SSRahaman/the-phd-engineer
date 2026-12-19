@@ -24,6 +24,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/common.sh"
 # shellcheck source=../lib/secrets.sh
 . "$HERE/../lib/secrets.sh"
+# shellcheck source=../lib/disks.sh
+. "$HERE/../lib/disks.sh"
 
 [ "$(id -u)" = 0 ] || die "phd-start.sh runs as root (launchd starts it); it drops to $SERVICE_USER itself"
 ENV_FILE="$PHD_HOME/etc/phd.env"
@@ -54,6 +56,19 @@ done
 # that trust to anyone who can reach the port.
 case "${HOSTNAME:-}" in 127.0.0.1|::1) ;; *) die "HOSTNAME in $ENV_FILE must be 127.0.0.1 (it is '${HOSTNAME:-unset}')";; esac
 [ "${PHD_MODE:-}" = hosted ] || die "PHD_MODE must be hosted on this machine (sign-in required, secrets required)"
+
+# >>> RULE: an external disk that holds the database, the files or the backups must be there before
+# Node starts, or the app would begin an EMPTY store where the disk should be (lib/disks.sh). Waiting
+# is the safe answer: exit, and launchd (KeepAlive) starts this script again; once the disk is
+# mounted the app starts by itself. The sleep keeps that to one log line a minute.
+for k in PHD_DISK_DB PHD_DISK_FILES PHD_DISK_BACKUPS; do
+  d="$(read_kv "$ENV_FILE" "$k")"
+  [ -z "$d" ] || disk_ready "$d" && continue
+  printf '%s phd-start: waiting for the disk %s (%s): not connected, or its %s/%s is missing\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$d")" "$k" "$DISK_DIR_NAME" "$DISK_MARKER" >> "$PHD_HOME/logs/app.log"
+  sleep 50
+  exit 75
+done
 
 for k in $REQUIRED_SECRETS; do
   v="$(secret_get "$k")" || true

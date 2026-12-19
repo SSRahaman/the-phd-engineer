@@ -10,27 +10,32 @@ cd the-phd-engineer/the-phd-engineer-project-dashboard     # in your clone, as y
 bash deploy/macmini/setup.sh
 ```
 
+When an external disk is connected, it asks where the database, the uploaded and created files,
+and the nightly copies should live: on the Mac or on that disk, each on its own
+([An external SSD](#an-external-ssd)).
+
 That is the whole install, and it is safe to run again: every step looks first and changes only
 what differs, so a second run reports `0 change(s)`.
 
 > **Checked on Linux only.** The script was run end to end against stand-ins for the macOS commands
-> (`test/run.sh`, 111 checks). Nobody has run it on a real Mac yet. The first run on your Mac mini is
+> (`test/run.sh`, 134 checks). Nobody has run it on a real Mac yet. The first run on your Mac mini is
 > the first real check, and [Checked on a Mac](#checked-on-a-mac) lists what to look at.
 
 ## Contents
 
 1. [Before you start](#before-you-start)
 2. [How you reach it](#how-you-reach-it)
-3. [What the setup does](#what-the-setup-does)
-4. [Claim your workspace](#claim-your-workspace)
-5. [Day to day](#day-to-day)
-6. [Update, roll back, uninstall](#update-roll-back-uninstall)
-7. [Backups and restore](#backups-and-restore)
-8. [Keeping the Mac healthy](#keeping-the-mac-healthy)
-9. [Options](#options)
-10. [Troubleshooting](#troubleshooting)
-11. [Checked on a Mac](#checked-on-a-mac)
-12. [Files here](#files-here)
+3. [An external SSD](#an-external-ssd)
+4. [What the setup does](#what-the-setup-does)
+5. [Claim your workspace](#claim-your-workspace)
+6. [Day to day](#day-to-day)
+7. [Update, roll back, uninstall](#update-roll-back-uninstall)
+8. [Backups and restore](#backups-and-restore)
+9. [Keeping the Mac healthy](#keeping-the-mac-healthy)
+10. [Options](#options)
+11. [Troubleshooting](#troubleshooting)
+12. [Checked on a Mac](#checked-on-a-mac)
+13. [Files here](#files-here)
 
 ## Before you start
 
@@ -118,6 +123,66 @@ Caddy gets a certificate from Let's Encrypt by itself. These steps are yours:
 Caddy is told to overwrite `X-Real-IP` with the visitor's address, and the app reads it
 (`PHD_CLIENT_IP_HEADER=x-real-ip`).
 
+## An external SSD
+
+The database, the uploaded and created files, and the nightly copies can each live on the Mac or on
+an external disk. Two common choices:
+
+- **database on the Mac, files on the SSD:** the database stays on the fastest disk, and the files,
+  which grow the most, go where there is room;
+- **database on the SSD, files on the Mac:** the other way round, when the Mac's disk is small but
+  the files are few.
+
+The first time, with a disk connected, the setup lists the disks and asks three questions (press
+Enter to keep the Mac). Or say it with flags, which also work with `--yes`:
+
+```sh
+bash deploy/macmini/setup.sh --files-disk /Volumes/T7                  # files on the SSD
+bash deploy/macmini/setup.sh --db-disk /Volumes/T7 --files-disk mac   # the database on the SSD
+bash deploy/macmini/setup.sh --backups-disk /Volumes/T7               # the nightly copies on the SSD
+```
+
+On the disk everything goes in one folder, `PhDEngineer/` (`data/`, `objects/`, `backups/`), owned
+by the app's own user, mode 700. What the setup checks and does:
+
+- The disk must be formatted **APFS** or **Mac OS Extended**. exFAT and FAT keep no owners, so the
+  data could not be kept private to the app; the setup stops and says so.
+- macOS mounts an external disk with owners ignored; the setup turns them on
+  (`diskutil enableOwnership`).
+- It writes a marker file, `PhDEngineer/.phd-engineer` (root-owned, so the app cannot make or
+  remove it). **The dashboard starts only while it sees that file on a mounted disk.** Unplug the
+  disk and the dashboard waits, one line a minute in `app.log`, instead of starting with an empty
+  database; plug it back in and it starts by itself within a minute. Do not delete that file.
+- The live database on the SSD is excluded from Time Machine, as on the Mac; the nightly copies are
+  what Time Machine keeps.
+
+**Choose where the nightly copies go.** They hold the database and a `.tar.gz` of every file. With
+the files on a large SSD, keep the copies on the disk the database is NOT on, and check that it has
+room for 14 of them (`du -sh /Volumes/T7/PhDEngineer/objects` gives one copy's size before packing).
+
+**After a restart.** Posts on Apple's forums (read 19 Dec 2026) report that macOS mounts external
+disks when someone logs in, not at boot. If that is so on your Mac, the dashboard waits for the
+disk until someone logs in, the same as the Tailscale app. Automatic login avoids both waits
+(it is not possible with FileVault on). This was read, not tried.
+
+**The choice is fixed after the first install,** because a new place would start an empty database.
+To move later (here, the files from the Mac to the SSD):
+
+```sh
+sudo launchctl bootout system/com.phdengineer.app            # stop the app
+sudo /opt/phd/bin/phdctl backup-now                          # a copy first
+sudo mkdir -p /Volumes/T7/PhDEngineer
+sudo ditto /opt/phd/data/objects /Volumes/T7/PhDEngineer/objects   # keeps owners and modes
+sudo sed -i '' '/^FILES_DISK=/d' /opt/phd/etc/install.env    # forget the old choice
+bash deploy/macmini/setup.sh --files-disk /Volumes/T7 --no-pull   # settings, marker, restart
+sudo /opt/phd/bin/phdctl check
+# when everything opens:  sudo rm -rf /opt/phd/data/objects
+```
+
+For the database the copy is `sudo -u _phd /usr/bin/sqlite3 /opt/phd/data/phd-store.sqlite
+".backup '/Volumes/T7/PhDEngineer/data/phd-store.sqlite'"` (after `sudo mkdir -p` and
+`sudo chown _phd` of that `data` folder), and the line to forget is `DB_DISK=`.
+
 ## What the setup does
 
 Each run is logged to `~/Library/Logs/PhDEngineer/setup-<time>.log`. `--dry-run` prints the plan
@@ -126,6 +191,7 @@ and changes nothing.
 | Step | What |
 |---|---|
 | 1 | Checks the Mac: Apple silicon, macOS version, you are an administrator, the clone, the Command Line Tools, free space |
+| 1b | Where the data lives: lists external disks and asks (above); checks the format; turns owners on |
 | 2 | Downloads Node 24 (and cloudflared or Caddy when chosen), checks each against the SHA-256 in `versions.env`, unpacks it root-owned under `/opt/phd/runtime`. A mismatch stops the run before anything is unpacked |
 | 3 | Creates three hidden users with no password and no shell: `_phd` runs the app, `_phdproxy` runs the tunnel or Caddy, `_phdbuild` runs `npm ci` and the build |
 | 4 | Creates `/opt/phd` (below) |
@@ -154,8 +220,8 @@ environment of the program that needs them.
 ├── runtime/              Node (and cloudflared or Caddy), pinned
 ├── bin/ lib/             the wrappers and phdctl
 ├── etc/                  phd.env (settings, no secrets), install.env (the flags of the last run)
-├── data/                 _phd 700: phd-store.sqlite and the files folder
-├── backups/              _phd 700: the nightly copies, 14 kept
+├── data/                 _phd 700: phd-store.sqlite and the files folder (unless on a disk)
+├── backups/              _phd 700: the nightly copies, 14 kept (unless on a disk)
 └── logs/                 app.log, cron.log, store-backup.log, setup-*.log
 ```
 
@@ -215,10 +281,12 @@ Three layers:
 **Limit:** `backups/` belongs to `_phd`, the user the app runs as, so a compromised app could
 delete the local copies. Time Machine is the defence.
 
-Restore (the live data is moved aside, never deleted):
+Restore (the live data is moved aside, never deleted). The paths below are the Mac's own; with the
+database or the files on a disk, use `/Volumes/<disk>/PhDEngineer/data` or `.../objects` instead
+(`sudo /opt/phd/bin/phdctl status` and the end of the setup's output name them):
 
 ```sh
-B=/opt/phd/backups/<time>                     # a finished folder, never *.partial
+B=/opt/phd/backups/<time>                     # a finished folder, never *.partial (or /Volumes/<disk>/PhDEngineer/backups/<time>)
 sudo -u _phd sh -c 'cd "$1" && shasum -a 256 -c SHA256SUMS' _ "$B"        # every line: OK
 sudo launchctl bootout system/com.phdengineer.app
 OLD=/opt/phd/data/replaced-$(date -u +%Y%m%dT%H%M%SZ)
@@ -262,6 +330,9 @@ com.phdengineer.PHD_SECRET -w /Library/Keychains/System.keychain` onto an encryp
 --objects s3 --s3-bucket NAME (--s3-region REGION | --s3-endpoint https://…)
                                  keep the files in an S3 bucket (AWS, Utho, MinIO); the keys are asked
                                  for, hidden, and kept as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+--db-disk mac|/Volumes/NAME      where the database lives (asked the first time when a disk is connected)
+--files-disk mac|/Volumes/NAME   where uploaded and created files live
+--backups-disk mac|/Volumes/NAME where the nightly copies go
 --port N                         the app's loopback port (default 4319)
 --secrets keychain|file          the System keychain (default) or a root-only 0600 file
 --allowed-emails LIST            only these may sign in
@@ -285,6 +356,8 @@ the dashboard on Cloud Run (`../README.md`).
 | the address stopped answering after a power cut | with the Tailscale app, someone must log in to the Mac (see [Start at boot](#tailscale)) |
 | Settings → Cloud: "Visitor address" warns that every visitor shares one address | with the tunnel: is "Remove visitor IP headers" on at Cloudflare? Behind another proxy: set `PHD_CLIENT_IP_HEADER` to the header it overwrites |
 | Settings → Cloud: "Nightly backup" is old | `sudo /opt/phd/bin/phdctl logs backup`, then `backup-now` |
+| `app.log` says "waiting for the disk" | connect the external disk; the app starts within a minute. If it is connected: is `PhDEngineer/.phd-engineer` still on it? |
+| "is formatted as exfat" | that disk cannot hold the data privately; reformat it as APFS in Disk Utility (this erases it) or choose another |
 | `5: Input/output error` from launchctl | wait a few seconds and repeat; the setup retries this by itself |
 | the app does not start | `sudo /opt/phd/bin/phdctl logs app` |
 
@@ -300,6 +373,9 @@ Run on Linux only. On the Mac mini, please look at these and report anything dif
 - cloudflared's `tunnel login / create / route dns / token` against a real zone; Caddy on 80/443 as `_phdproxy`;
 - `pmset`, `systemsetup` (it may want Full Disk Access for Terminal), `socketfilterfw`, `tmutil addexclusion`;
 - that `/usr/bin/sqlite3` makes the nightly copy;
+- an external disk: the lines `diskutil info` prints ("Type (Bundle)", "Owners", "Volume Read-Only"),
+  `diskutil enableOwnership`, whether the disk is mounted before anyone logs in, and that the app
+  waits while it is unplugged and starts when it is back;
 - `npm test` on the Mac: three tests read the real `ps`, `vm_stat` and `lsof`.
 
 ## Files here
@@ -311,6 +387,7 @@ Run on Linux only. On the Mac mini, please look at these and report anything dif
 | `versions.env` | Node, cloudflared and Caddy: version, address and SHA-256 (checked 14 Dec 2026) |
 | `lib/common.sh` | paths, users, output, `act` (every change goes through it, so a dry run shows all), `render`, launchd helpers |
 | `lib/secrets.sh` | the only code that reads or writes a secret |
+| `lib/disks.sh` | external disks: the list, the format, the marker file, "is it really there" |
 | `bin/phd-start.sh` | started by launchd as root: reads the secrets, starts Node as `_phd` on 127.0.0.1 with the body guard |
 | `bin/phd-tunnel.sh` | the same for cloudflared |
 | `bin/phd-cron.sh` | the scheduled calls into the app, over 127.0.0.1, the secret on curl's stdin |
