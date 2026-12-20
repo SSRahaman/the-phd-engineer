@@ -33,6 +33,7 @@ import https from "node:https";
 import path from "node:path";
 import { ApiError } from "./api.mjs";
 import { skillDescriptor } from "./claudeFiles.mjs";
+import { parseSkillFrontMatter } from "./skillFormat.mjs";
 import { checkSkillName, checkSkillPath, ingestSkip, isSha256, SKILL_LIMITS, skillPathKey } from "./skillPaths.mjs";
 
 const FILE_BYTES_MAX = 512_000_000;
@@ -133,6 +134,45 @@ export function pushName({ given, skillMd, root }) {
   const c = checkSkillName(candidate);
   if (!c.ok) throw new PushRefused(`${given ? "--name" : fromFile ? "the name in SKILL.md" : "the folder's name"} is not a skill name. ${c.message}`);
   return c.name;
+}
+
+/** The dashboard's limits on SKILL.md (`src/lib/skills/contract.ts`, `SKILL_LIMITS`; 1 KB = 1,000 bytes). */
+const SKILL_MD_BYTES = 128_000;
+const DESCRIPTION_CHARS = 1_024;
+/** What the dashboard calls a tag in a description (`content.ts`, `HAS_TAG`): `<this>`, `</this>`. */
+const HAS_TAG = /<\/?[A-Za-z][^<>]*>/;
+
+/**
+ * Why the dashboard would refuse this SKILL.md for `name`, as its own sentences. Empty: send it.
+ *
+ * >>> WHY this runs before anything is sent: the dashboard reads SKILL.md only at the COMMIT, after
+ * every file of the push has arrived. A description one character too long cost the whole upload
+ * (found on 20 Dec 2026: 18 skills pushed whole, then refused, each for its description).
+ * >>> RULE: this refuses only what the dashboard's `checkSkillMd` refuses, with the same words. The
+ * agent's `descriptionProblems` is stricter (any `<` or `>`, for claude.ai's upload) and is NOT used:
+ * the library takes `a > b`, so the push must too.
+ * >>> RULE: when this reader cannot read the front matter, it refuses nothing. The dashboard's reader
+ * keeps a nested key such as `hooks:` that this one does not, so the dashboard decides.
+ *
+ * @param {{ name: string, skillMd: string | null, size: number }} o   `size`: SKILL.md's bytes
+ * @returns {string[]}
+ */
+export function skillMdProblems({ name, skillMd, size }) {
+  if (size > SKILL_MD_BYTES) return [`SKILL.md is ${Math.ceil(size / 1_000)} KB; it can be at most ${SKILL_MD_BYTES / 1_000} KB. Move detail into other files of the skill.`];
+  if (typeof skillMd !== "string") return [];
+  const fm = parseSkillFrontMatter(skillMd);
+  if (fm.error) return [];
+  const out = [];
+  if (typeof fm.name !== "string" || fm.name === "") out.push("The front matter needs a `name:`.");
+  else if (fm.name !== name) out.push(`The front matter says \`name: ${fm.name.slice(0, 80)}\`, but this skill is "${name}". They must be the same.`);
+  const description = typeof fm.description === "string" ? fm.description.trim() : "";
+  if (!description) out.push("The front matter needs a `description:` that says what the skill does and when to use it.");
+  else {
+    const n = [...description].length;
+    if (n > DESCRIPTION_CHARS) out.push(`The description is ${n.toLocaleString("en-US")} characters; it can be at most ${DESCRIPTION_CHARS.toLocaleString("en-US")}.`);
+    if (HAS_TAG.test(description)) out.push("The description cannot contain XML or HTML tags (anything like <this>).");
+  }
+  return out;
 }
 
 /** Read `length` bytes at `position` of a regular file. Throws when the file is shorter now than it was. */

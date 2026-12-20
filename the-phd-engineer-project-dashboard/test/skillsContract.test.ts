@@ -15,6 +15,7 @@ import {
   LIMITS as DOC_LIMITS, RESERVED_SKILL_NAMES as DOC_RESERVED, SKILL_NAME_RE as DOC_SKILL_NAME_RE,
 } from "../src/lib/docs/contract";
 import { MAX_JSON_BODY, MAX_UPLOAD_BODY } from "../src/lib/auth/policy";
+import { checkSkillMd } from "../src/lib/skills/content";
 
 /*
   The skills-library CONTRACT (src/lib/skills/contract.ts), run against the shared vectors in
@@ -36,6 +37,7 @@ interface Fixture {
   manifests: { name: string; files: SkillFile[]; canonical: string; digest: string }[];
   manifestErrors: { note: string; files: unknown; code: string }[];
   loadCommand: { md: string; runs: boolean; note?: string }[];
+  skillMd: { name: string; md: string; fill?: [string, number]; reasons: string[]; agentDefers?: boolean; note?: string }[];
   labels: { raw: unknown; seq: number; label: string }[];
   keys: {
     blob: { sha256: string; key: string }[];
@@ -340,6 +342,15 @@ test("hasLoadCommand: every vector", () => {
   assert.ok(F.loadCommand.length >= 10);
   for (const v of F.loadCommand) {
     assert.equal(hasLoadCommand(v.md), v.runs, `${JSON.stringify(v.md)}${v.note ? ` — ${v.note}` : ""}`);
+  }
+});
+
+test("checkSkillMd: every vector, every reason in order and in its words (the agent checks the same before a push sends anything)", () => {
+  assert.ok(F.skillMd.length >= 10);
+  for (const v of F.skillMd) {
+    const md = v.fill ? v.md.replace("<FILL>", v.fill[0].repeat(v.fill[1])) : v.md;
+    const r = checkSkillMd(v.name, Buffer.from(md, "utf8"));
+    assert.deepEqual(r.ok ? [] : r.reasons, v.reasons, `${JSON.stringify(v.md.slice(0, 80))}${v.note ? ` — ${v.note}` : ""}`);
   }
 });
 

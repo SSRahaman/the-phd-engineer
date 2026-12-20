@@ -3,9 +3,108 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## Resumed on 20 Dec 2026 — start here
+## Resumed after the pause of 20 Dec 2026 — start here
 
-**Last updated: 2026-12-20.** The owner resumed the work ("read the repo and continue from where its
+**Last updated: 2026-12-20, 03:01 UTC.** The owner's word: "READ THE DIRECTORY AND RESUME THE WORK
+WHERE ITS LEFT". The pause (02:47 UTC, "PAUSE ALL WORK AND UPDATE YOUR WORKS SO THE NEXT CLAUDE
+SESSION CAN UNDERSTAND") had stopped the last check before a commit. That check was run, passed, and
+the commit made: the real-skills trial and its three fixes are **on `main`** (the commit that adds
+this line).
+
+**Where git stands.** Local `main` is **9 commits ahead of `origin/main`**: nothing done on 20 Dec is
+on GitHub. This Mac cannot push: git's credential helper is the macOS keychain (set by the Command
+Line Tools' own gitconfig), and the keychain holds no github.com sign-in, so `git push` stops at
+"could not read Username"; there is no `gh` and no SSH key either. The owner runs
+`git push origin main` themselves and signs in when git asks.
+
+**Checked before that commit, with all 8 files in place:**
+
+- Agent: `npm test` **608 tests, 602 pass, 0 fail, 6 skipped** (the one more test is the shared
+  `skillMd` vectors); `npm run check-skills` clean.
+- Dashboard: `npm test` 1,188 tests, 1,126 pass, 0 fail, 62 skipped; `npx tsc --noEmit` clean;
+  `npx eslint` 0 errors, 14 warnings (all older). No route, page or component changed, so no
+  `next build`.
+- The temporary folder after both runs: only `phd-screens-out` and `phd-skilltrial-shots`.
+  **A lesson for the next session:** a test run that is KILLED leaves its `phd-box-*` folders (the
+  agent's tests remove theirs in `after()`, which a kill skips; one killed run left 451). Run the
+  agent's `npm test` (about 6 minutes on this Mac) in the background and wait for it; never under a
+  tool's time limit.
+
+**The commit** (the real-skills trial below and its three fixes; 8 files):
+
+| File | What changed |
+|---|---|
+| `the-phd-engineer/lib/skillsPush.mjs` | new `skillMdProblems`: the dashboard's `checkSkillMd` rules, run before a push sends anything |
+| `the-phd-engineer/lib/commands/skills.mjs` | `push` refuses early with every reason; a refusal from the dashboard prints its `reasons`; `install` of an unpublished skill no longer says "not in the library any more" (`withReasons`, the `gone` branch of `printResults`) |
+| `the-phd-engineer/test/skills-push.test.mjs` | a new test over the shared `skillMd` vectors; refusal cases in the "refused BEFORE anything is sent" test; cases that must pass in the `--check` test; the dashboard's real refusal shape |
+| `the-phd-engineer/test/skills-library.test.mjs` | the waiting-skill install wording |
+| `the-phd-engineer/README.md` | the push and install rules, as now |
+| `the-phd-engineer-project-dashboard/test/fixtures/skill-contract.json` | 12 new shared vectors, `skillMd` (and their line in `about`) |
+| `the-phd-engineer-project-dashboard/test/skillsContract.test.ts` | a new test running `checkSkillMd` on those vectors |
+| `the-phd-engineer-project-dashboard/docs/build/README.md` | this note, the rows below, "Real skills tried" |
+
+Break-it checks made before the pause: with `skillMdProblems` switched off, the push test fails;
+with one wrong vector in the fixture, both suites fail.
+
+**Next:** item 1 of the plan below, Firebase Authentication (A2). Nothing of it is started.
+
+**Not committed on purpose.** `skills/` at the repository root is the owner's own folder of 22 skills
+(untracked; it carries `__pycache__`, `.DS_Store` and a `.coverage` file) and `.DS_Store` at the root.
+Whether to add them to `.gitignore` is the owner's call. `AGENTS.md` in the dashboard is written by
+`next dev` on every run (Next 16.5.2); it is deleted after each run until the owner decides between
+committing it and ignoring it.
+
+**Pictures for the owner** (in the temporary folder, which macOS empties on a restart):
+`open "$TMPDIR/phd-screens-out"` (27, the main pages) and `open "$TMPDIR/phd-skilltrial-shots"`
+(10: the skills list, Update requests and three request pages with the real skills, desktop and
+phone, light). `npm run screens` makes them again.
+
+**How the real-skills trial was run**, to repeat it (nothing leaves the Mac):
+
+```sh
+# 1. a throwaway dashboard (from the-phd-engineer-project-dashboard/)
+PHD_BUILD_DIR=.next-verify PHD_DB_BACKEND=memory PHD_DATA_DIR="${TMPDIR}phd-skilltrial-data" \
+  node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 4388
+# 2. a team token: the local run is open to a same-origin request; keep the secret in a 0600 file
+curl -s -X POST http://127.0.0.1:4388/api/access/tokens -H "sec-fetch-site: same-origin" \
+  -H "content-type: application/json" -d '{"name":"trial","scope":"write"}'      # → .secret
+# 3. the agent against it, with a throwaway home so ~/.claude is never touched
+export PHD_URL=http://127.0.0.1:4388 PHD_TOKEN=<secret> HOME="${TMPDIR}phd-skilltrial-home" \
+  XDG_CONFIG_HOME="${TMPDIR}phd-skilltrial-home/.config" NO_COLOR=1
+node ../the-phd-engineer/bin/cli.mjs skills push ../skills/<name>
+# 4. publish as the owner (what the Publish button sends); a token gets 403 person_required
+curl -s -X POST http://127.0.0.1:4388/api/skills/<name>/publish -H "sec-fetch-site: same-origin" \
+  -H "content-type: application/json" -d '{"seq":1}'
+node ../the-phd-engineer/bin/cli.mjs skills install <name>
+# 5. afterwards: stop the server, then
+rm -rf .next-verify AGENTS.md "${TMPDIR}"phd-skilltrial-data "${TMPDIR}"phd-skilltrial-home
+```
+
+To fit a long description the way the package does, on a COPY (never the original):
+`fitSkillMd(text, DESCRIPTION_EDITS[name] ?? [])` from `the-phd-engineer/lib/skillDescription.mjs`
+and `scripts/description-edits.mjs`.
+
+**After that, the plan is unchanged** (each step is described further down this file):
+
+1. Firebase Authentication: the app's sign-in path with tests (A2), then `deploy.sh --passwords
+   firebase`, which only reads the project's settings (A3). The decisions are in "Firebase
+   Authentication: what was decided" below.
+2. The backup download and the restore onto a Mac (`phd-backup/1`; stop before a restore when two
+   names differ only in letter case or accents).
+3. Per-project team access (view / edit / create), and API tokens capped at their person's access.
+4. The MCP gaps: the audience check, `iss`, the scope in a 401, a 403 that asks for more, client
+   metadata documents.
+5. The rest of the interface (feature records tree, a feature's life cycle, Roadmap, Overview),
+   each with a short design in `docs/designs/` first, and its pictures looked at before it is done.
+
+**The owner's decisions raised on 20 Dec** (add to "The owner's decisions still open" below when
+answered or kept): the 18 skills in `~/.claude/skills` whose descriptions are over 1,024 characters
+(shorten the originals, or have `phd skills push` offer to fit a copy the way the package does;
+neither is built); `skills/` and `.DS_Store` in `.gitignore` or not; `AGENTS.md`.
+
+## Resumed on 20 Dec 2026
+
+The owner resumed the work ("read the repo and continue from where its
 paused") and added two asks: **a second Google Cloud architecture** — the app on Cloud Run, the
 database in Firestore, sign-in by **Firebase Authentication**, the files in **Utho object storage** —
 and **a script that removes everything this project put on a Mac** after testing on it ("so my mac
@@ -25,6 +124,7 @@ silicon, macOS, APFS) for the first time, which found four faults that Linux nev
 | An S3 bucket's privacy checked by the app (three requests with no key; a public bucket fails the self-check) | **on `main`** |
 | `npm run screens`: photographs a running dashboard with the browser already installed (no download, no package), at the sizes `docs/ui-spec.md` names, light and dark | **on `main`** |
 | Skill **update requests** (item 3 of the paused plan, and the first of the interface work): only the owner publishes; a member's upload waits; standard checks shown to the owner and given to Claude; the **Update requests** view | **on `main`** |
+| The 22 real skills in the repository's `skills/` folder tried end to end (push, review, publish, install); three faults found in the agent and fixed — see "Real skills tried" below | **on `main`** (committed after the pause; see the top of this file) |
 | Google Cloud + Utho, part 2: sign-in with Firebase Authentication | next (the design decisions are below) |
 | Best-in-class interface, the rest: project management, the feature records tree, life-cycle tracking (asked 20 Dec) | next after it; what was seen is below |
 
@@ -61,6 +161,44 @@ Seen and **not yet changed** (the rest of the owner's ask, in the order to do it
 Each is a design decision as much as a screen, so each gets a short design in `docs/designs/`
 before code, and its pictures are looked at before it is called done.
 
+### Real skills tried, 20 Dec 2026
+
+The owner's 22 skill folders in `skills/` at the repository root (devops, GCP, Utho, design; not in
+git, and not committed: the folder is the owner's, and it carries `__pycache__`, `.DS_Store` and a
+`.coverage` file) were
+pushed with `phd skills push` to a local dashboard (memory store), as a team token, then reviewed,
+published by the owner and installed on a throwaway home folder. Nothing was sent anywhere else.
+
+- **4 went in at once** (`design`, `design-system`, `ui-styling`, `ui-ux-pro-max`); all four are
+  flagged `scripts` and `noindex`, and wait for the owner.
+- **18 were refused** for one reason each: the description is 1,148 to 1,390 characters; the
+  limit is 1,024. These are the newer copies installed in `~/.claude/skills` (identical to it), not
+  the agent's bundled copies, whose descriptions `scripts/sync-skills.mjs` already fits. Fitted the
+  same way on a temporary copy (937 to 1,010 characters, the folder untouched), all 18 went in.
+  `gcp-knowledge-catalog-okf-devops` is rightly flagged `links`: its `SKILL.md` quotes an OKF file
+  whose links (`transactions.md`, `outputs.md`) are not in the skill.
+- A token cannot publish (403 `person_required`); the owner can. The installed copy matched the
+  pushed folder byte for byte. The Update requests view and a request's page were looked at,
+  desktop and phone: correct.
+
+Three faults in the agent, all fixed with tests (on `main`; they were in the working tree at the
+pause and were committed after it):
+
+1. A refused push printed "SKILL.md was not accepted. The reasons say what to change." and **not
+   the reasons**. It now prints each one.
+2. **Every file was uploaded before the refusal**: the dashboard reads `SKILL.md` only at the
+   commit. The agent now checks `SKILL.md` by the dashboard's own rules before one byte is sent
+   (`skillMdProblems` in `lib/skillsPush.mjs`). On all 113 real `SKILL.md` files to hand it gives
+   the dashboard's verdict in the dashboard's words, and the shared vectors (`skillMd` in
+   `test/fixtures/skill-contract.json`, run by both test suites) keep the two in step.
+3. `phd skills install` of a skill still waiting for the owner said it "is not in the library any
+   more", which tells the person who just pushed it that it was deleted. It now says it is not a
+   published skill and installs once the owner publishes it.
+
+Left for the owner: the 18 originals still have long descriptions. Shortening them in `~/.claude/skills`
+is the owner's call (those folders are refreshed monthly by their own task, and an edit there is
+an edit to the source).
+
 ### Firebase Authentication: what was decided on 20 Dec 2026, and why
 
 Facts read on Google's own pages that day (the list is in the session's research; the pages are
@@ -88,8 +226,9 @@ the commit that removes its data folders it too leaves the temporary folder as i
 `npx tsc --noEmit` clean; `npx eslint` 0 errors, 14 warnings (all older); `npx next build` succeeded;
 agent `npm test` 607, 601 pass, 6 skipped.
 
-**Not pushed from this Mac.** `git push` over HTTPS found no stored GitHub sign-in here (no
-credential helper, no `gh`, no SSH key), and none was set up: that is the owner's to do. The commits
+**Not pushed from this Mac.** `git push` over HTTPS found no stored GitHub sign-in here (the
+keychain credential helper holds none for github.com; no `gh`, no SSH key), and none was set up:
+that is the owner's to do. The commits
 are on the local `main`. The owner runs `git push origin main` once, signing in when git asks.
 
 **What a restore onto a Mac must check (found here, for item 1 below):** a cloud bucket can hold

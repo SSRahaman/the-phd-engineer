@@ -377,6 +377,14 @@ test("list and the edges: the library with what is installed; a skill deleted fr
   assert.match(r.stdout, /zeta\s+is not in the library any more/);
   assert.equal(readFileSync(userDir("zeta", "SKILL.md"), "utf8"), "# zeta\n");
 
+  // never installed here, and not published (a skill waiting for the owner is "no such skill" to an
+  // install): not "any more", which would tell the person who just pushed it that it was deleted
+  r = await skills(["install", "waiting-skill"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /waiting-skill\s+is not a published skill in the library/);
+  assert.match(r.stdout, /installed once the owner publishes it/);
+  assert.doesNotMatch(r.stdout, /waiting-skill\s+is not in the library any more/);
+
   fake.reset();
   r = await skills(["install", "../evil"]);
   assert.notEqual(r.code, 0);

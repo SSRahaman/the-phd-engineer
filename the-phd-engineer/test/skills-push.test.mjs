@@ -17,6 +17,7 @@ import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { ingestSkip } from "../lib/skillPaths.mjs";
+import { skillMdProblems } from "../lib/skillsPush.mjs";
 import { cleanup, PACKAGE_ROOT, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 
@@ -47,6 +48,15 @@ beforeEach(() => {
 test("what is left out of a folder: every vector the dashboard skips, this copy skips for the same reason", () => {
   assert.ok(vectors.ingest.length >= 12);
   for (const v of vectors.ingest) assert.equal(ingestSkip(v.in), v.skip, v.in);
+});
+
+test("SKILL.md: refused before a push sends anything exactly when the dashboard would refuse it, in its words (the dashboard's vectors)", () => {
+  assert.ok(vectors.skillMd.length >= 10);
+  for (const v of vectors.skillMd) {
+    const md = v.fill ? v.md.replace("<FILL>", v.fill[0].repeat(v.fill[1])) : v.md;
+    const want = v.agentDefers ? [] : v.reasons;          // front matter this reader cannot read: the dashboard decides
+    assert.deepEqual(skillMdProblems({ name: v.name, skillMd: md, size: Buffer.byteLength(md) }), want, `${JSON.stringify(v.md.slice(0, 80))}${v.note ? ` — ${v.note}` : ""}`);
+  }
 });
 
 test("push: the folder becomes an update request that WAITS for the owner; the name comes from SKILL.md; every byte arrives; the empty file is never sent", async () => {
@@ -210,6 +220,21 @@ test("the dashboard's refusal is shown in its own words, and a file that changed
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /SKILL\.md needs a description of at most 1024 characters\./);
 
+  // The shape the dashboard really sends for a SKILL.md it refuses (src/lib/skills/service.ts,
+  // `skill_content`): one sentence that points at `reasons`, and every reason in that list. Each
+  // reason is printed, and text from the dashboard never puts an escape on the terminal.
+  fake.reset(); fake.uploads.clear();
+  fake.failNext.push({ match: /^POST \/api\/skills\/uploads\/.+\/commit$/, status: 422, times: 1, body: {
+    error: "SKILL.md was not accepted. The reasons say what to change.", code: "skill_content",
+    reasons: ["The description is 1,148 characters; it can be at most 1,024.", "The description cannot contain XML or HTML tags\u001b[31m (anything like <this>)."],
+  } });
+  const reasons = await push([folder]);
+  assert.equal(reasons.code, 1);
+  assert.match(reasons.stderr, /SKILL\.md was not accepted\. The reasons say what to change\./);
+  assert.match(reasons.stderr, /- The description is 1,148 characters; it can be at most 1,024\./);
+  assert.match(reasons.stderr, /- The description cannot contain XML or HTML tags/);
+  assert.equal(reasons.stderr.includes("\u001b"), false);
+
   fake.reset(); fake.uploads.clear();
   fake.failNext.push({ match: /^PUT \/api\/skills\/uploads\/.+\/blobs\//, status: 400, body: { error: "A file arrived damaged.", code: "sha_mismatch", path: "scripts/run.sh" }, times: 1 });
   const moved = await push([folder]);
@@ -227,8 +252,21 @@ test("refused BEFORE anything is sent: no SKILL.md, a name the library will not 
   // >>> A Mac's disk keeps ONE of the two (it ignores letter case), so there a folder can never hold
   // twins and the case below cannot be made. The refusal is for a folder from a disk that keeps both.
   const diskKeepsTwins = readdirSync(twins).length === 3;
+  // a SKILL.md the dashboard would refuse at the commit, after every file had arrived (its own words)
+  const md = (name, description) => `---\nname: ${name}\n${description === null ? "" : `description: ${description}\n`}---\n# T\n`;
+  const skillMdCase = (dir, text) => { const p = path.join(box.root, dir); writeTree(p, { "SKILL.md": text, "references/big.md": "x".repeat(4096) }); return p; };
+  const long = skillMdCase("long", md("long", "ü".repeat(1025)));          // code points, not bytes: 1,025 is one too many
+  const tagged = skillMdCase("tagged", md("tagged", "Use it for <b>bold</b> work."));
+  const bare = skillMdCase("bare", md("bare", null));
+  const huge = skillMdCase("huge", md("huge", "Big.") + "y".repeat(128_001));
 
   const cases = [
+    [[long], /SKILL\.md would not be accepted, so nothing was sent[\s\S]*- The description is 1,025 characters; it can be at most 1,024\./],
+    [[tagged], /- The description cannot contain XML or HTML tags/],
+    [[bare], /- The front matter needs a `description:`/],
+    [[huge], /- SKILL\.md is 129 KB; it can be at most 128 KB/],
+    [[folder, "--name", "other-name"], /- The front matter says `name: field-notes`, but this skill is "other-name"\. They must be the same\./],
+    [[long, "--check"], /The description is 1,025 characters/],
     [[none], /no SKILL\.md at the top/],
     [[odd], /does not take these file names[\s\S]*notes\\draft\.md/],
     ...(diskKeepsTwins ? [[[twins], /differ only in capital letters[\s\S]*Guide\.md[\s\S]*guide\.md/]] : []),
@@ -259,6 +297,22 @@ test("--check shows what would go and sends nothing, signed in or not; --name an
   writeTree(bare, { "SKILL.md": "# no front matter\n" });
   assert.match((await push([bare, "--check"])).stdout, /my-notes/);
   assert.match((await push([bare, "--check", "--name", "other-name"])).stdout, /other-name/);
+
+  // Only what the DASHBOARD refuses is refused here. It takes these, so the push must too:
+  //   1,024 characters exactly (counted as characters, though "ü" is two bytes); a `>` that is no tag;
+  //   a nested `hooks:` this reader cannot read (the dashboard's reader keeps it, and decides).
+  const ok = [
+    ["edge", `---\nname: edge\ndescription: ${"ü".repeat(1024)}\n---\n# Edge\n`],
+    ["arrow", "---\nname: arrow\ndescription: Use it when a > b, and for x < y.\n---\n# Arrow\n"],
+    ["hooked", "---\nname: hooked\ndescription: Has hooks.\nhooks:\n  PreToolUse:\n    - matcher: Bash\n---\n# Hooked\n"],
+  ];
+  for (const [name, text] of ok) {
+    const p = path.join(box.root, name);
+    writeTree(p, { "SKILL.md": text });
+    const r = await push([p, "--check"]);
+    assert.equal(r.code, 0, `${name}: ${r.stderr}`);
+    assert.match(r.stdout, /Nothing was sent/, name);
+  }
 
   const signedOut = await push([folder]);
   assert.equal(signedOut.code, 1, "sending needs a sign-in");

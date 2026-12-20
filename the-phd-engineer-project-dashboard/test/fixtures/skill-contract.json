@@ -12,6 +12,7 @@
     "manifests: canonicalManifest(name, files) -> canonical (exact bytes) and sha256(canonical as UTF-8) -> digest.",
     "manifestErrors: checkManifestFiles(files) -> not ok with code. '<EMPTY>' stands for the SHA-256 of no bytes.",
     "loadCommand: hasLoadCommand(md) -> runs.",
+    "skillMd: checkSkillMd(name, md) -> reasons ([] when accepted), in order and in these words. The agent's skillMdProblems (lib/skillsPush.mjs) gives the same before a push sends anything, except where agentDefers: front matter its reader cannot read, which it leaves to the dashboard. '<FILL>' in md stands for fill[0] repeated fill[1] times.",
     "labels: versionLabel(raw, seq) -> label.",
     "keys: skillBlobKey, skillManifestKey, skillStagingKey(uploadId, sha256, part?), seqId."
   ],
@@ -226,6 +227,20 @@
     { "md": "  ~~~!\nls\n~~~\n", "runs": true },
     { "md": "```bash\necho hi\n```\n", "runs": false },
     { "md": "Is it != or !== here?\n", "runs": false }
+  ],
+  "skillMd": [
+    { "name": "demo", "md": "---\nname: demo\ndescription: Does demo things. Use it when testing.\n---\n# Demo\n", "reasons": [] },
+    { "name": "demo", "md": "---\nname: demo\ndescription: >-\n  Folded over\n  two lines.\n---\n# Demo\n", "reasons": [], "note": "a folded block, the shape most skills use" },
+    { "name": "demo", "md": "---\nname: demo\ndescription: <FILL>\n---\n", "fill": ["ü", 1024], "reasons": [], "note": "1,024 characters is allowed; counted as characters, though each is two bytes" },
+    { "name": "demo", "md": "---\nname: demo\ndescription: <FILL>\n---\n", "fill": ["ü", 1025], "reasons": ["The description is 1,025 characters; it can be at most 1,024."] },
+    { "name": "demo", "md": "---\nname: demo\ndescription: Use it for <b>bold</b> work.\n---\n", "reasons": ["The description cannot contain XML or HTML tags (anything like <this>)."] },
+    { "name": "demo", "md": "---\nname: demo\ndescription: Use it when a > b, and for x < y.\n---\n", "reasons": [], "note": "a comparison is not a tag" },
+    { "name": "demo", "md": "---\nname: other\ndescription: Fine.\n---\n", "reasons": ["The front matter says `name: other`, but this skill is \"demo\". They must be the same."] },
+    { "name": "demo", "md": "---\ndescription: Fine.\n---\n", "reasons": ["The front matter needs a `name:`."] },
+    { "name": "demo", "md": "---\nname: demo\ndescription: \"\"\n---\n", "reasons": ["The front matter needs a `description:` that says what the skill does and when to use it."] },
+    { "name": "demo", "md": "---\ndescription: <FILL>\n---\n", "fill": ["a", 1100], "reasons": ["The front matter needs a `name:`.", "The description is 1,100 characters; it can be at most 1,024."], "note": "every reason, in order" },
+    { "name": "demo", "md": "---\nname: demo\ndescription: Has hooks.\nhooks:\n  PreToolUse:\n    - matcher: Bash\n---\n", "reasons": [], "note": "a nested key the agent's reader refuses: the dashboard keeps it, and accepts the skill" },
+    { "name": "demo", "md": "# No front matter\n", "reasons": ["The front matter could not be read — line 1: SKILL.md must start with a `---` front matter line."], "agentDefers": true }
   ],
   "labels": [
     { "raw": "1.2.0", "seq": 3, "label": "1.2.0" },

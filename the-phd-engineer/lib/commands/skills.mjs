@@ -29,7 +29,7 @@ import { skillPaths } from "../stacks.mjs";
 import { loadRegistry } from "../stacksRegistry.mjs";
 import { applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
 import { checkSkillName } from "../skillPaths.mjs";
-import { PushRefused, pushName, pushSkill, readFolder } from "../skillsPush.mjs";
+import { PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
 import { readState } from "../state.mjs";
 import { waitLock } from "../lock.mjs";
 import path from "node:path";
@@ -82,7 +82,16 @@ function printResults(results, { check = false } = {}) {
     else if (r.outcome === "removed") {
       say(`  ${ok("✓")} ${name}  removed${where}${!r.kept?.length && !r.folderGone ? dim("  (the folder stays: it holds files of your own)") : ""}`);
       if (r.kept?.length) say(`      kept, because you changed ${r.kept.length === 1 ? "it" : "them"}: ${r.kept.slice(0, 8).map((p) => printable(p)).join(", ")}${r.kept.length > 8 ? ` and ${r.kept.length - 8} more` : ""}`);
-    } else if (r.outcome === "gone") { skipped++; say(`  ${warn("!")} ${name}  is not in the library any more${where}${r.from ? dim("  (your copy stays where it is)") : ""}`); }
+    } else if (r.outcome === "gone" && r.from) { skipped++; say(`  ${warn("!")} ${name}  is not in the library any more${where}${dim("  (your copy stays where it is)")}`); }
+    else if (r.outcome === "gone") {
+      // >>> WHY not "any more" when nothing was installed here: an install asks only for PUBLISHED
+      // versions, and the dashboard answers "no such skill" for one that waits for the owner, so a
+      // reader cannot learn it exists. "Any more" told the person who had just pushed it that it was
+      // deleted (found on 20 Dec 2026 by pushing real skills, then installing one not yet published).
+      skipped++;
+      say(`  ${warn("!")} ${name}  is not a published skill in the library${where}`);
+      say(dim("      A skill sent to the library is installed once the owner publishes it. phd skills list shows what is published."));
+    }
     else {
       skipped++;
       say(`  ${bad("✗")} ${name}  skipped${where}: ${printable(r.why ?? "")}`);
@@ -285,6 +294,16 @@ async function fetchCmd(argv, ctx) {
   if (skipped) process.exitCode = 1;
 }
 
+/**
+ * A refusal with its reasons, one per line (at most 8 of 300 characters). Reasons may be the
+ * dashboard's text, so each goes through `printable`: no escape reaches the terminal.
+ */
+function withReasons(head, reasons) {
+  const list = reasons.filter((x) => typeof x === "string" && x.trim());
+  const shown = list.slice(0, 8).map((x) => `\n         - ${printable(x).replace(/\s+/g, " ").slice(0, 300)}`).join("");
+  return `${printable(head).slice(0, 400)}${shown}${list.length > 8 ? `\n         and ${list.length - 8} more` : ""}`;
+}
+
 /** What a refused push says, with the paths it is about (at most 12 printed). */
 function refusal(e) {
   if (!(e instanceof PushRefused)) return e;
@@ -316,6 +335,9 @@ async function push(argv, ctx) {
     for (const s of read.skipped.slice(0, 10)) say(dim(`      ${printable(s.path).slice(0, 160)}  — ${s.why}`));
     if (read.skipped.length > 10) say(dim(`      and ${read.skipped.length - 10} more`));
   }
+  // the dashboard reads SKILL.md only after every file arrived: what it would refuse stops here, first
+  const problems = skillMdProblems({ name, skillMd: read.skillMd, size: read.files.find((f) => f.path === "SKILL.md")?.size ?? 0 });
+  if (problems.length) throw new Fail(withReasons(`SKILL.md would not be accepted, so nothing was sent. The reasons say what to change.`, problems));
   if (args.check) return say(`\n  ${warn("○")} Nothing was sent ${dim("(--check)")}. Without it, these files become a new version of ${b(printable(name))}.\n`);
 
   const { api } = signedIn(ctx);
@@ -328,7 +350,12 @@ async function push(argv, ctx) {
     if (live) process.stderr.write("\r\x1b[K");
     if (e instanceof ApiError && e.code === "sha_mismatch") throw new Fail("a file changed while it was being sent — run the push again when nothing is writing to that folder");
     // the dashboard's own words for a refusal (SKILL.md breaks a rule, the library is full, …)
-    if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 403].includes(e.status) && typeof e.body?.error === "string") throw new Fail(printable(e.body.error).slice(0, 400));
+    // >>> WHY the reasons are printed too: a refused SKILL.md answers "The reasons say what to
+    // change." and puts every reason in `reasons`. Printing only the first sentence left the person
+    // with no reason at all (found on 20 Dec 2026, pushing 18 skills whose descriptions were too long).
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 403].includes(e.status) && typeof e.body?.error === "string") {
+      throw new Fail(withReasons(e.body.error, Array.isArray(e.body.reasons) ? e.body.reasons : []));
+    }
     throw refusal(e);
   }
   if (live) process.stderr.write("\r\x1b[K");

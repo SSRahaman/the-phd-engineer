@@ -143,6 +143,10 @@ phd skills which                # what this folder is built on, and the guides t
   is cut short half way (a closed laptop) finishes at the next update: files that already hold the
   new version's bytes are recognised and are not mistaken for your edits.
 - **Published only.** A version that is waiting for review on the dashboard is never installed.
+  A skill with no published version at all is answered as "no such skill" (a reader must not learn
+  it exists), so `install` says it "is not a published skill in the library" and that it installs
+  once the owner publishes it. "Not in the library any more" is kept for a skill installed here
+  that the library no longer has.
 - **`--lite`** leaves files over 256 KB in the cloud (Claude reads those through the dashboard's
   `phd_read_skill_file` tool); `--full` fetches everything. Without either, a skill up to 50 MB is
   installed in full, and an update keeps the choice the install made.
@@ -171,7 +175,12 @@ at 32 MB, a push takes 512 MB a file.
   symbolic link is never followed — it could point anywhere on this disk.
 - **A folder the library would refuse is refused here first**, before one byte leaves: no
   `SKILL.md` at the top, a file name it does not take (the path is named), two names that differ
-  only in capital letters (one file on macOS and Windows).
+  only in capital letters (one file on macOS and Windows), and a `SKILL.md` the library would
+  refuse: no `name:` or `description:`, a `name:` that is not the skill's, a description over 1,024
+  characters or with a tag like `<this>`, a `SKILL.md` over 128 KB. Every reason is printed, in the
+  dashboard's own words. (The dashboard reads `SKILL.md` only after every file has arrived, so
+  without this a long description cost the whole upload.) When the dashboard itself refuses, its
+  reasons are printed the same way.
 - **The name** is `--name`, else the `name:` in `SKILL.md`, else the folder's name. `--note "…"`
   is the one line the version list shows. `--check` prints what would go and sends nothing.
 - **It is an update request.** A version sent with a token is not live: the workspace's owner
