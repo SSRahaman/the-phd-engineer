@@ -3,7 +3,8 @@
 # (com.phdengineer.postgres) as the service user. No secret is involved: the app reaches the server over
 # the Unix socket in /opt/phd/run, and the server knows it by its system user (peer authentication).
 #
-#   launchd (as _phd) ─▶ this script ─▶ <Homebrew postgresql@17>/bin/postgres -D <cluster>
+#   launchd (as _phd) ─▶ this script ─▶ <Homebrew postgresql@N>/bin/postgres -D <cluster>
+#   (N: the major the cluster was made with, 19 for a new one; setup.sh step_postgres chooses it)
 #
 # >>> WHY a script and not `postgres` in the plist:
 #   1. the cluster may be on an external disk (setup.sh --db-disk). Until that disk is mounted, its folder

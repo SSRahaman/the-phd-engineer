@@ -6,6 +6,8 @@
 #   bash deploy/macmini/setup.sh --proxy tunnel --domain phd.example.com   # public: Cloudflare Tunnel
 #   bash deploy/macmini/setup.sh update                            # git pull + new release + switch (auto-rollback)
 #   bash deploy/macmini/setup.sh rollback | status | uninstall
+#   bash deploy/macmini/setup.sh uninstall --purge-data [--save-backup-to DIR | --no-backup]
+#                                                                  # everything, after a final backup outside /opt/phd
 #   bash deploy/macmini/setup.sh wizard                            # the same choices in your browser
 #                                                                  # (what "Setup PhD Engineer.command" runs)
 #
@@ -17,8 +19,10 @@
 #   /opt/phd            releases/ (root-owned, read-only to the app), data/, backups/, logs/, etc/, runtime/
 #   users               _phd (runs the app), _phdproxy (runs the tunnel or Caddy), _phdbuild (runs npm ci
 #                       and next build) — hidden, no login shell, not admins
-#   runtime             Node 24 LTS, and cloudflared or Caddy when chosen — pinned and checksummed (versions.env)
-#   data                SQLite (default) or PostgreSQL (--db postgres, Homebrew postgresql@17, socket only) +
+#   runtime             Node 26 LTS, and cloudflared or Caddy when chosen — pinned and checksummed (versions.env),
+#                       the kit's OWN copies; never older than a copy already there
+#   data                SQLite (default) or PostgreSQL (--db postgres, Homebrew postgresql@19, or the major an
+#                       existing cluster was made with; socket only) +
 #                       files in a folder on this Mac (files may go to an S3 bucket: --objects s3)
 #   secrets             generated HERE, kept in the System keychain (default) or a root-only 0600 file
 #   address             Tailscale Serve (default: only your own devices, nothing on the public internet) |
@@ -39,6 +43,19 @@
 # is offered since the owner approved the `pg` package (19 Dec 2026).
 # >>> RULE: every change goes through act/install_content/ensure_dir (lib/common.sh), so --dry-run shows
 # the exact plan and the change counter proves a re-run is a no-op.
+# >>> RULE (the owner, 20 Dec 2026: "suppose node already installed … do not uninstall because it already
+# there"): a Node you installed yourself (Homebrew's node, nvm, the nodejs.org installer) is never used,
+# changed or removed. The kit runs its OWN pinned Node from /opt/phd/runtime, root-owned, because a job
+# launchd starts as root must not run a binary your admin account can change without a password
+# (docs/designs/macmini.md §1). cloudflared and Caddy are the kit's own copies for the same reason.
+# >>> RULE (the same day: "do not downgrade it", "always use latest LTS services"): versions.env is the
+# least a run installs. A newer runtime already linked is kept (install_runtime); a PostgreSQL cluster keeps
+# the major it was made with (step_postgres). The kit never runs `brew upgrade`, and `brew uninstall` only
+# in the purge rule below.
+# >>> RULE: what the kit found on this Mac and what it installed with Homebrew is written once to
+# /opt/phd/etc/programs.env (found|installed). Anything "found" is never removed or changed. uninstall
+# --purge-data removes the PostgreSQL formula only when the kit installed it and nothing else uses it,
+# never Homebrew itself, and first saves a final backup outside /opt/phd (cmd_uninstall).
 set -euo pipefail
 set +x
 
@@ -82,9 +99,10 @@ Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall|wi
   --domain NAME           the address, e.g. phd.example.com (required for tunnel and caddy; with tailscale
                           it is read from Tailscale)
   --tailscale-cli PATH    where the tailscale command is, when it is not in a usual place
-  --db sqlite|postgres    sqlite (default): one file, no server. postgres: PostgreSQL 17 from Homebrew (installed
+  --db sqlite|postgres    sqlite (default): one file, no server. postgres: PostgreSQL 19 from Homebrew (installed
                           with Homebrew when missing), a cluster in /opt/phd/pgdata run by launchd, reached
-                          over a Unix socket with no password. Fixed after the first install
+                          over a Unix socket with no password. Fixed after the first install. A cluster that
+                          exists keeps its own major (README "PostgreSQL": moving it on is pg_upgrade)
   --objects fs|s3         fs (default): files in /opt/phd/data/objects. s3: an S3 bucket (AWS, Utho, MinIO…)
   --s3-bucket NAME, --s3-endpoint URL, --s3-region NAME   (keys are asked for, never passed as flags)
   --db-disk mac|/Volumes/NAME       where the database lives: this Mac (default) or an external disk
@@ -111,6 +129,13 @@ Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall|wi
   --dry-run               print the plan; change nothing
   --yes                   do not stop for confirmations (person-steps that need you still ask)
   --uninstall             same as the uninstall command; add --purge-data to delete data and secrets
+  --purge-data            (uninstall) also delete the data, backups, secrets and service users, after a FINAL
+                          BACKUP outside /opt/phd; and the PostgreSQL formula only if this kit installed it and
+                          nothing else uses it. Homebrew and anything that was already here stay
+  --save-backup-to DIR    (with --purge-data) where the final backup goes: DIR/<UTC time>-macmini/, yours, 700.
+                          An absolute path, not inside /opt/phd or a disk folder the purge deletes.
+                          Default: ~/PhDEngineer-backups
+  --no-backup             (with --purge-data) skip the final backup: only when you say so
   -h, --help
 EOF
 }
@@ -121,6 +146,7 @@ DOMAIN="" PROXY="" DB="" OBJECTS="" PORT="" SECRETS="" ALLOWED_EMAILS="" GOOGLE_
 ACME_EMAIL="" S3_ENDPOINT="" S3_BUCKET="" S3_REGION="" TAILSCALE_CLI="" DB_DISK="" FILES_DISK="" BACKUPS_DISK=""
 TUNNEL_TOKEN_STDIN="" OVERWRITE_DNS="" FORGET_CF_LOGIN="" NO_POWER="" NO_FIREWALL="" NO_UPDATES="" NO_SSH="" NO_PULL=""
 REBUILD="" YES="" PURGE="" UPDATE_RELEASE="" REMOTE_LOGIN="" SCREEN_SHARING="" AUTHORIZED_KEY="" SECRETS_ON_STDIN=""
+SAVE_BACKUP_TO="" NO_BACKUP=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -158,11 +184,14 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY_RUN=1 ;;
     --yes|-y) YES=1 ;;
     --purge-data) PURGE=1 ;;
+    --save-backup-to) need "$@"; SAVE_BACKUP_TO="$2"; shift ;;
+    --no-backup) NO_BACKUP=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "unknown argument: $1" ;;
   esac
   shift
 done
+[ "$CMD" = uninstall ] || [ -z "$SAVE_BACKUP_TO$NO_BACKUP" ] || die "--save-backup-to and --no-backup are for uninstall --purge-data"
 # >>> WHY a token flag but no secret flags: anything on a command line lands in shell history and in
 # `ps` for every user. Secrets are asked for with echo off, or generated here, or (--secrets-on-stdin)
 # read from the pipe of the program that started this one. --authorized-key is a PUBLIC key.
@@ -355,8 +384,8 @@ preflight() {
   [ "$(uname -s)" = Darwin ] || die "this script sets up macOS. On Linux use deploy/README.md."
   [ "$(uname -m)" = arm64 ] || die "this script expects Apple silicon (arm64); found $(uname -m)"
   local v major minor; v="$(sw_vers -productVersion)"; major="${v%%.*}"; minor="$(printf '%s' "$v" | cut -d. -f2)"
-  # Node 24 needs macOS 13.5 or later.
-  if [ "$major" -lt 13 ] || { [ "$major" = 13 ] && [ "${minor:-0}" -lt 5 ]; }; then die "macOS $v is too old: Node 24 needs 13.5 or later"; fi
+  # Node 26 needs macOS 13.5 or later on arm64, as 24 did (BUILDING.md at v26.15.1, read 20 Dec 2026).
+  if [ "$major" -lt 13 ] || { [ "$major" = 13 ] && [ "${minor:-0}" -lt 5 ]; }; then die "macOS $v is too old: Node 26 needs 13.5 or later"; fi
   ok "macOS $v on $(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo arm64)"
   if [ "$(id -u)" = 0 ] && [ "${PHD_MACMINI_TEST:-}" != 1 ]; then
     die "run setup.sh as your admin user, without sudo (it asks for the password itself)"
@@ -429,8 +458,22 @@ private_tmp() { # a root-only scratch folder for downloads and the tunnel's cred
   [ -n "$PRIVATE_TMP" ] && return 0
   PRIVATE_TMP="$(as_root mktemp -d "${TMPDIR:-/tmp}/phd-setup.XXXXXX")"; as_root chmod 700 "$PRIVATE_TMP"
 }
+# >>> RULE (the owner, 20 Dec 2026: "if any installed service version was upgraded to latest for mac
+# deployment, do not downgrade it"): when runtime/<name> already points at a NEWER <name>-<version>
+# whose binary is there (an update ran from a newer checkout, then this older one ran), it is kept and
+# nothing is downloaded. versions.env is the least, not the most.
+# >>> The kit's own copies only: a Node you installed elsewhere is not looked at (header of this file).
+runtime_linked_version() { # name → the version runtime/<name> points at, or nothing
+  local l; l="$(as_root readlink "$PHD_HOME/runtime/$1" 2>/dev/null || true)"
+  case "$l" in "$1"-[0-9]*) printf '%s' "${l#"$1"-}" ;; esac
+}
 install_runtime() { # name version url sha256 check-binary(relative) strip
   local name="$1" version="$2" url="$3" sha="$4" bin="$5" dest="$PHD_HOME/runtime/$1-$2" link="$PHD_HOME/runtime/$1"
+  local have; have="$(runtime_linked_version "$name")"
+  if [ -n "$have" ] && version_gt "$have" "$version" && as_root test -x "$PHD_HOME/runtime/$name-$have/$bin"; then
+    warn "runtime/$name is $name $have, newer than the $version in versions.env: kept (never downgraded). This checkout is older than the one that installed it; git pull, then run setup again"
+    return 0
+  fi
   if as_root test -x "$dest/$bin"; then note "$name $version is installed"
   elif [ -n "$DRY_RUN" ]; then note "[dry-run] would download $url, check SHA-256, unpack into $dest"
   else
@@ -493,6 +536,15 @@ step_users() {
 }
 
 # ── 4. folders and helper scripts ────────────────────────────────────────────────────────────────────
+# The root helpers (bin/, lib/) from this clone. Also used by the purge's final backup, after a plain
+# uninstall removed them, so that backup runs exactly as `phdctl backup-now` always does.
+install_helpers() {
+  local f
+  # shellcheck disable=SC2094  # reads deploy/macmini/…, writes /opt/phd/… — never the same file
+  for f in "$HERE"/bin/*; do install_content "$PHD_HOME/bin/$(basename "$f")" root "$ROOT_GROUP" 755 < "$f" || true; done
+  # shellcheck disable=SC2094
+  for f in "$HERE"/lib/*.sh; do install_content "$PHD_HOME/lib/$(basename "$f")" root "$ROOT_GROUP" 644 < "$f" || true; done
+}
 # >>> RULE: everything the app RUNS is root-owned and not writable by _phd (releases, runtime, bin,
 # lib, etc). _phd writes only data/, backups/ and run/. A bug or a hostile request in the app cannot
 # change the code that runs next time.
@@ -528,11 +580,9 @@ DISKLIST
   for d in $logs; do
     as_root test -f "$PHD_HOME/logs/$d" || act "create logs/$d" as_root sh -c ': >> "$1" && chown "$2" "$1" && chmod 640 "$1"' _ "$PHD_HOME/logs/$d" "$SERVICE_USER:$SERVICE_GROUP"
   done
-  local f
-  # shellcheck disable=SC2094  # reads deploy/macmini/…, writes /opt/phd/… — never the same file
-  for f in "$HERE"/bin/*; do install_content "$PHD_HOME/bin/$(basename "$f")" root "$ROOT_GROUP" 755 < "$f" || true; done
-  # shellcheck disable=SC2094
-  for f in "$HERE"/lib/*.sh; do install_content "$PHD_HOME/lib/$(basename "$f")" root "$ROOT_GROUP" 644 < "$f" || true; done
+  install_helpers
+  # The ledger of programs (step 5 fills it with --db postgres; with SQLite the kit takes nothing from Homebrew).
+  ledger_init
 }
 
 # ── 5. the database ──────────────────────────────────────────────────────────────────────────────────
@@ -544,7 +594,7 @@ step_database() {
   case "$DB" in
     sqlite) say "5. Database: SQLite, files: $OBJECTS"
             note "SQLite needs no server: the app creates $(db_dir)/phd-store.sqlite (mode 600) on first start" ;;
-    postgres) say "5. Database: PostgreSQL $(ver POSTGRES_MAJOR) (Homebrew), files: $OBJECTS"; step_postgres ;;
+    postgres) say "5. Database: PostgreSQL (Homebrew), files: $OBJECTS"; step_postgres ;;
   esac
   case "$OBJECTS" in
     fs) note "files go to $PHD_HOME/data/objects" ;;
@@ -552,9 +602,41 @@ step_database() {
   esac
 }
 
+# ── the ledger: what the kit found, and what it installed ────────────────────────────────────────────
+# >>> RULE (the owner, 20 Dec 2026: "in the clean process do not uninstall because it already there"):
+# /opt/phd/etc/programs.env (root 644, non-secret) says, for each program the kit takes from Homebrew,
+# whether it was FOUND on this Mac or INSTALLED by the kit. A line is written the first time and never
+# changed afterwards, so a later run can never turn "found" into "installed". uninstall --purge-data reads
+# it: anything found is never removed or changed.
+#   HOMEBREW=found|installed  POSTGRES_FORMULA=postgresql@N  POSTGRES_FORMULA_STATE=found|installed
+# A Mac set up before the ledger existed records what it has at its next run as "found": the safe side.
+PROGRAMS_ENV="$PHD_HOME/etc/programs.env"
+ledger_header() {
+  cat <<'EOF'
+# deploy/macmini/setup.sh — what this kit found on this Mac and what it installed (non-secret).
+# Each line is written once and never changed. uninstall --purge-data never removes anything "found",
+# and never removes Homebrew. Node, cloudflared and Caddy are not listed: they are the kit's own copies
+# in /opt/phd/runtime, and a Node you installed yourself is never used, changed or removed.
+EOF
+}
+ledger_init() { as_root test -f "$PROGRAMS_ENV" || ledger_header | install_content "$PROGRAMS_ENV" root "$ROOT_GROUP" 644 || true; }
+ledger_get() { read_kv "$PROGRAMS_ENV" "$1"; }   # root 644 in a 755 folder: readable without sudo
+ledger_set() { # KEY VALUE [KEY VALUE…] — each only when KEY has no value yet (the first value stays)
+  local add=""
+  while [ $# -ge 2 ]; do
+    [ -n "$(ledger_get "$1")" ] || add="$add$1=$2
+"
+    shift 2
+  done
+  [ -n "$add" ] || return 0
+  { if as_root test -f "$PROGRAMS_ENV"; then as_root cat "$PROGRAMS_ENV"; else ledger_header; fi
+    printf '%s' "$add"; } | install_content "$PROGRAMS_ENV" root "$ROOT_GROUP" 644 || true
+}
+
 # >>> PostgreSQL (--db postgres). What runs, and why each choice (docs/designs/macmini.md §4.3 step 5):
-#   Homebrew's postgresql@17, installed by YOU (Homebrew refuses root), from Homebrew's own installer at
-#   the commit pinned in versions.env, checked by SHA-256 before it runs. Only when this option is chosen.
+#   Homebrew's postgresql@19 (or the major the cluster was made with: below), installed by YOU (Homebrew
+#   refuses root), Homebrew itself from its own installer at the commit pinned in versions.env, checked by
+#   SHA-256 before it runs. Only when this option is chosen.
 #   A cluster of our own (initdb as _phd, superuser _phd), in /opt/phd/pgdata or on the database's disk.
 #   No TCP at all (listen_addresses = ''), a socket in /opt/phd/run that only _phd may open, peer
 #   authentication: the app is _phd, so there is no database password anywhere.
@@ -562,10 +644,43 @@ step_database() {
 # >>> RESTRICTION (critic, macmini.md §1): the server runs Homebrew's binary from /opt/homebrew, which
 # your admin account can change without a password. versions.env says why it is not copied into
 # /opt/phd/runtime like Node; README "PostgreSQL" says what that means for you.
+# >>> RULE (the owner, 20 Dec 2026: "do not downgrade it"): which PostgreSQL runs.
+#   A cluster exists: the major in its PG_VERSION, on Homebrew's postgresql@<that major> (installed when
+#   missing). A server of another major cannot open it, and moving it is pg_upgrade (README), which needs
+#   both servers and a stop: the person's call, never a side effect of a re-run or an update.
+#   No cluster yet: POSTGRES_MAJOR from versions.env, or a NEWER postgresql@N Homebrew already has.
+#   The kit never runs `brew upgrade` (it would swap the server under a running cluster) and never
+#   `brew uninstall`s anything here (only the purge does, by the ledger's rule).
+PG_MAJOR=""; PG_FORMULA=""
+pg_pick() { # sets PG_MAJOR and PG_FORMULA
+  local pgd want d n; pgd="$(pg_dir)"; want="$(ver POSTGRES_MAJOR)"
+  if as_root test -f "$pgd/PG_VERSION"; then
+    PG_MAJOR="$(as_root cat "$pgd/PG_VERSION")"
+    case "$PG_MAJOR" in ''|*[!0-9]*) die "$pgd/PG_VERSION does not hold a PostgreSQL major version (it says: $PG_MAJOR)";; esac
+    PG_FORMULA="postgresql@$PG_MAJOR"
+    if version_gt "$want" "$PG_MAJOR"; then
+      note "the cluster in $pgd is PostgreSQL $PG_MAJOR: it keeps running on $PG_FORMULA (never downgraded or moved by a re-run). To move it to PostgreSQL $want, see README \"PostgreSQL\" (pg_upgrade)"
+    elif version_gt "$PG_MAJOR" "$want"; then
+      note "the cluster in $pgd is PostgreSQL $PG_MAJOR, newer than the $want in versions.env: kept on $PG_FORMULA"
+    fi
+    return 0
+  fi
+  PG_MAJOR="$want"; PG_FORMULA="$(ver POSTGRES_FORMULA)"
+  # A newer major Homebrew already has (its opt/ link exists for every installed formula).
+  for d in "$ROOT"/opt/homebrew/opt/postgresql@*; do
+    n="${d##*/postgresql@}"; case "$n" in ''|*[!0-9]*) continue;; esac
+    [ -x "$d/bin/postgres" ] && version_gt "$n" "$PG_MAJOR" || continue
+    PG_MAJOR="$n"; PG_FORMULA="postgresql@$n"
+  done
+  [ "$PG_MAJOR" = "$want" ] || note "Homebrew already has $PG_FORMULA, newer than the postgresql@$want in versions.env: the new cluster uses it"
+}
 step_postgres() {
-  local brew formula pgd v
-  brew="$(brew_bin)"; formula="$(ver POSTGRES_FORMULA)"; pgd="$(pg_dir)"
+  local brew formula pgd v brew_state=found formula_state=found
+  brew="$(brew_bin)"; pgd="$(pg_dir)"
+  pg_pick; formula="$PG_FORMULA"
+  note "PostgreSQL $PG_MAJOR ($formula)"
   if [ ! -x "$brew" ]; then
+    brew_state=installed
     if [ -n "$DRY_RUN" ]; then note "[dry-run] would install Homebrew (its installer at commit $(ver HOMEBREW_INSTALL_COMMIT), SHA-256 checked)"
     else
       note "Homebrew is needed for PostgreSQL. Installing it with its own installer (it may ask for your password)."
@@ -578,20 +693,25 @@ step_postgres() {
       CHANGES=$((CHANGES + 1)); ok "installed Homebrew"
     fi
   else note "Homebrew is installed ($brew)"; fi
+  # Recorded at once, before the next step can fail, so an install the kit made is never forgotten.
+  # (A value already there stays: "installed" by an earlier run is not turned into "found" now.)
+  ledger_set HOMEBREW "$brew_state"
   if [ -x "$brew" ] && "$brew" list --versions "$formula" >/dev/null 2>&1; then note "$formula is installed"
-  else act "install $formula with Homebrew" "$brew" install "$formula"; fi
+  else formula_state=installed; act "install $formula with Homebrew" "$brew" install "$formula"; fi
+  # >>> The first formula and its state stay. If you later move the cluster to another major yourself,
+  # the new formula is not in the ledger, so the purge leaves it alone: the safe side.
+  ledger_set POSTGRES_FORMULA "$formula" POSTGRES_FORMULA_STATE "$formula_state"
+  note "programs.env: Homebrew $(ledger_get HOMEBREW || true), $(ledger_get POSTGRES_FORMULA || true) $(ledger_get POSTGRES_FORMULA_STATE || true) (what was found is never removed)"
   PG_BIN="$("$brew" --prefix "$formula" 2>/dev/null || printf '%s/opt/homebrew/opt/%s' "$ROOT" "$formula")/bin"
   if [ -z "$DRY_RUN" ]; then
     v="$("$PG_BIN/postgres" --version 2>/dev/null | sed -n 's/.*PostgreSQL) \([0-9][0-9]*\)\..*/\1/p')"
-    [ "$v" = "$(ver POSTGRES_MAJOR)" ] || die "$PG_BIN/postgres is not PostgreSQL $(ver POSTGRES_MAJOR) (it says: ${v:-nothing})"
+    [ "$v" = "$PG_MAJOR" ] || die "$PG_BIN/postgres is not PostgreSQL $PG_MAJOR (it says: ${v:-nothing})"
   fi
   ensure_dir "$pgd" "$SERVICE_USER" "$SERVICE_GROUP" 700
   ensure_dir "$PHD_HOME/logs/postgres" "$SERVICE_USER" "$SERVICE_GROUP" 750
   if as_root test -f "$pgd/PG_VERSION"; then
-    v="$(as_root cat "$pgd/PG_VERSION")"
-    # A cluster of another major version cannot be opened by this server; pg_upgrade moves it (README).
-    [ "$v" = "$(ver POSTGRES_MAJOR)" ] || die "the cluster in $pgd is PostgreSQL $v and this setup runs $(ver POSTGRES_MAJOR): upgrade it with pg_upgrade first (README \"PostgreSQL\")"
-    note "the cluster in $pgd exists (PostgreSQL $v)"
+    # pg_pick chose the server of the cluster's own major, so this server can open it.
+    note "the cluster in $pgd exists (PostgreSQL $PG_MAJOR)"
   else
     # >>> peer: the system user IS the database user, so no password exists. host reject: no TCP login at all.
     act "create the PostgreSQL cluster in $pgd (as $SERVICE_USER: UTF-8, peer authentication, no TCP)" \
@@ -1211,7 +1331,7 @@ summary() {
   say "Done: $CHANGES change(s), $WARNINGS warning(s). Log: $LOG"
   as_root sh -c 'cat "$1" > "$2" && chmod 640 "$2"' _ "$LOG" "$PHD_HOME/logs/setup-$STAMP.log" 2>/dev/null || true
   printf '  App        https://%s  (loopback 127.0.0.1:%s, release %s)\n' "$DOMAIN" "$PORT" "$(current_release)"
-  if [ "$DB" = postgres ]; then printf '  Database   PostgreSQL %s, cluster %s, database phd, schema phd\n' "$(ver POSTGRES_MAJOR)" "$(pg_dir)"
+  if [ "$DB" = postgres ]; then printf '  Database   PostgreSQL %s (%s), cluster %s, database phd, schema phd\n' "${PG_MAJOR:-$(ver POSTGRES_MAJOR)}" "${PG_FORMULA:-$(ver POSTGRES_FORMULA)}" "$(pg_dir)"
   else printf '  Database   %s\n' "$(db_dir)/phd-store.sqlite"; fi
   if [ "$OBJECTS" = fs ]; then printf '  Files      %s\n' "$(files_dir)"; else printf '  Files      S3 bucket %s\n' "$S3_BUCKET"; fi
   printf '  Backups    %s (nightly, 14 kept)\n' "$(backups_dir)"
@@ -1303,8 +1423,124 @@ cmd_update() {
     if [ -n "$DRY_RUN" ]; then note "[dry-run] would git pull --ff-only"; else git -C "$REPO" pull --ff-only || die "git pull failed (not a fast-forward?)"; fi
   fi
   # A newer setup.sh may have arrived with the pull: run THAT one for the rest.
+  # >>> RULE: an update is an install run, so it takes the same paths: install_runtime (a newer runtime
+  # is kept), step_postgres (the cluster keeps its major), the ledger (written once). No other path.
   exec /bin/bash "$HERE/setup.sh" install --no-pull --update-release ${DRY_RUN:+--dry-run} ${YES:+--yes} ${REBUILD:+--rebuild}
 }
+# ── the final backup before a purge (uninstall --purge-data) ─────────────────────────────────────────
+# >>> RULE (the owner, 20 Dec 2026: "backup the database in a folder"): before --purge-data deletes
+# anything, the store is backed up the way `phdctl backup-now` always does it (as the service user), and
+# that finished folder, with etc/install.env and etc/power-before.txt (never a secret), is copied OUTSIDE
+# /opt/phd to DIR/<UTC time>-macmini/: yours, folders 700, files 600, checked with `shasum -a 256 -c
+# SHA256SUMS`. Any failure stops the uninstall before anything is deleted. --no-backup skips it, only when
+# given. clean-mac.sh calls `setup.sh uninstall --purge-data --save-backup-to DIR`: keep that interface.
+BACKUP_PARENT=""; FINAL_BACKUP=""
+BACKUP_OWNER="$ADMIN_USER"
+# The harness runs as root; it names another user here to see that the copy really changes hands.
+if [ "${PHD_MACMINI_TEST:-}" = 1 ] && [ -n "${PHD_TEST_BACKUP_OWNER:-}" ]; then BACKUP_OWNER="$PHD_TEST_BACKUP_OWNER"; fi
+# /absolute/path → the same with the links in its existing part resolved (it may not exist yet).
+# >>> As you, not root: it runs before sudo is asked for. A folder you cannot enter counts as missing,
+# so its name stays in the path and the prefix check below still sees it.
+canon_path() {
+  local p="$1" rest="" r
+  while [ "$p" != / ] && ! test -d "$p"; do rest="/${p##*/}$rest"; p="${p%/*}"; [ -n "$p" ] || p=/; done
+  r="$(cd -P "$p" 2>/dev/null && pwd)" || return 1
+  [ "$r" != / ] || r=""
+  printf '%s%s' "$r" "$rest"
+}
+# Where the final backup goes; refuses a place the purge itself would delete. Sets BACKUP_PARENT.
+check_backup_dir() {
+  local d="${SAVE_BACKUP_TO:-$ADMIN_HOME/PhDEngineer-backups}" c cb bad k v
+  while [ "${#d}" -gt 1 ] && [ "${d%/}" != "$d" ]; do d="${d%/}"; done
+  case "$d" in /*) ;; *) die "--save-backup-to must be an absolute path (it was: $d); nothing was deleted";; esac
+  case "$d" in *$'\n'*) die "--save-backup-to holds a line break; nothing was deleted";; esac
+  case "$d/" in */./*|*/../*) die "--save-backup-to must not hold . or .. (it was: $d); nothing was deleted";; esac
+  c="$(canon_path "$d")" || die "could not look at $d; nothing was deleted"
+  # /opt/phd, and each disk folder the purge deletes (<disk>/PhDEngineer), by their real paths too.
+  for k in HOME DB_DISK FILES_DISK BACKUPS_DISK; do
+    if [ "$k" = HOME ]; then bad="$PHD_HOME"
+    else v="$(read_kv "$INSTALL_ENV" "$k")"; [ -n "$v" ] && [ "$v" != mac ] || continue; bad="$(disk_root "$v")"; fi
+    cb="$(canon_path "$bad")" || cb="$bad"
+    case "$c/" in "$cb/"*|"$bad/"*) die "the final backup cannot go to $d: it is inside $bad, which --purge-data deletes. Choose another folder with --save-backup-to; nothing was deleted";; esac
+    case "$d/" in "$bad/"*) die "the final backup cannot go to $d: it is inside $bad, which --purge-data deletes; nothing was deleted";; esac
+  done
+  BACKUP_PARENT="$d"
+}
+backup_abort() { # partial-folder message
+  as_root rm -rf "$1" 2>/dev/null || true
+  die "$2. The half-made copy was removed and nothing was deleted (run again, or --no-backup to purge without a final backup)"
+}
+final_backup() {
+  local final="$BACKUP_PARENT/$STAMP-macmini" part out bk group f sum
+  part="$final.partial"
+  if [ -n "$DRY_RUN" ]; then
+    note "[dry-run] would back up the store as $SERVICE_USER (phdctl backup-now), copy it with etc/install.env and etc/power-before.txt to $final ($BACKUP_OWNER, 700/600), check it with shasum -a 256 -c SHA256SUMS"
+    return 0
+  fi
+  say "Final backup, before anything is deleted"
+  if ! as_root test -d "$PHD_HOME"; then note "nothing is installed in $PHD_HOME: no store to back up"; return 0; fi
+  as_root test -f "$PHD_HOME/etc/phd.env" || die "$PHD_HOME/etc/phd.env is missing, so the store backup cannot run; nothing was deleted (--no-backup purges without a final backup)"
+  as_root test ! -e "$final" -a ! -e "$part" || die "$final already exists; nothing was deleted"
+  # The same helpers `phdctl backup-now` always runs (a plain uninstall before this removed bin/ and lib/).
+  install_helpers
+  out="$(as_root "$PHD_HOME/bin/phdctl" backup-now 2>&1)" || {
+    printf '%s\n' "$out" | sed 's/^/    /'
+    die "the store backup failed (above), so nothing was deleted. With PostgreSQL its server must be running: after a plain uninstall, run the setup again first. Or pass --no-backup to purge without a final backup"
+  }
+  printf '%s\n' "$out" | sed 's/^/    /'
+  # The folder it has just finished (bin/phd-store-backup.sh prints it last): the newest finished backup.
+  bk="$(printf '%s\n' "$out" | sed -n 's/^backup ok: //p' | tail -n 1)"
+  [ -n "$bk" ] && as_root test -f "$bk/SHA256SUMS" || die "the store backup did not name a finished folder; nothing was deleted"
+  group="$(id -gn "$BACKUP_OWNER" 2>/dev/null)" || die "no group for $BACKUP_OWNER; nothing was deleted"
+  # >>> Made as YOU, so every folder `mkdir -p` makes on the way is yours too (as root, the ones in the
+  # middle would be root's). A place you cannot write stops here, before anything is deleted.
+  # (The Linux harness runs as root, so there it is made as root and handed over.)
+  if ! as_root test -d "$BACKUP_PARENT"; then
+    if [ "$(id -u)" != 0 ]; then act "create $BACKUP_PARENT (yours, 700)" sh -c 'umask 077; mkdir -p "$1"' _ "$BACKUP_PARENT"
+    else act "create $BACKUP_PARENT ($BACKUP_OWNER, 700)" sh -c 'mkdir -p "$1" && chown "$2" "$1" && chmod 700 "$1"' _ "$BACKUP_PARENT" "$BACKUP_OWNER:$group"; fi
+  fi
+  # Root reads the copy (the source is the service user's, 700), then hands it to you.
+  as_root mkdir -m 700 "$part" || backup_abort "$part" "could not create $part"
+  as_root cp -R "$bk/." "$part/" || backup_abort "$part" "could not copy $bk"
+  as_root mkdir "$part/etc" || backup_abort "$part" "could not create $part/etc"
+  # The two settings files join SHA256SUMS with the sums of the ORIGINALS, so the check below proves the
+  # copies too. Never a secret: install.env holds the flags, power-before.txt the pmset values.
+  for f in install.env power-before.txt; do
+    as_root test -f "$PHD_HOME/etc/$f" || continue
+    as_root cp "$PHD_HOME/etc/$f" "$part/etc/$f" || backup_abort "$part" "could not copy etc/$f"
+    sum="$(as_root shasum -a 256 "$PHD_HOME/etc/$f" | awk '{print $1}')"
+    [ -n "$sum" ] && printf '%s  ./etc/%s\n' "$sum" "$f" | as_root sh -c 'cat >> "$1"' _ "$part/SHA256SUMS" \
+      || backup_abort "$part" "could not add etc/$f to SHA256SUMS"
+  done
+  { as_root chown -R "$BACKUP_OWNER:$group" "$part" && as_root find "$part" -type d -exec chmod 700 {} + \
+      && as_root find "$part" -type f -exec chmod 600 {} +; } || backup_abort "$part" "could not give the copy to $BACKUP_OWNER"
+  # The check reads every file again, from the copy, against the sums the store backup wrote.
+  out="$(as_root sh -c 'cd "$1" && shasum -a 256 -c SHA256SUMS' _ "$part" 2>&1)" || {
+    printf '%s\n' "$out" | sed 's/^/    /'; backup_abort "$part" "the copy does not match its SHA256SUMS"; }
+  printf '%s\n' "$out" | sed 's/^/    /'
+  as_root mv "$part" "$final" || backup_abort "$part" "could not rename $part to $final"
+  FINAL_BACKUP="$final"
+  CHANGES=$((CHANGES + 1)); ok "final backup in $final ($BACKUP_OWNER, 700; checked against its SHA256SUMS)"
+}
+# The PostgreSQL formula, after the purge deleted the cluster it served. Homebrew runs as YOU (setup.sh
+# refuses to run as root, and Homebrew refuses root too); only `brew list`, `brew uses` and `brew uninstall`.
+purge_formula() { # formula state(found|installed|"")
+  local f="$1" st="$2" brew uses; brew="$(brew_bin)"
+  [ -n "$f" ] || return 0
+  if [ "$st" = found ]; then
+    note "$f stays: it was on this Mac before the kit (programs.env: found), and what the kit found is never removed"; return 0
+  elif [ "$st" != installed ]; then
+    note "$f stays: programs.env does not say the kit installed it, so it is treated as yours"; return 0
+  fi
+  [ -x "$brew" ] || { note "$f: Homebrew is not there any more, nothing to remove"; return 0; }
+  "$brew" list --versions "$f" >/dev/null 2>&1 || { note "$f is no longer installed"; return 0; }
+  if ! uses="$("$brew" uses --installed "$f" 2>/dev/null)"; then
+    warn "$f stays: Homebrew could not say what else uses it (brew uses --installed $f)"; return 0
+  fi
+  if [ -n "$uses" ]; then note "$f stays: other installed formulae use it ($(printf '%s' "$uses" | tr '\n' ' '))"; return 0; fi
+  act "remove $f with Homebrew (this kit installed it, and nothing else uses it)" "$brew" uninstall "$f"
+}
+
 cmd_rollback() {
   start_logging; sudo_begin
   local cur prev; cur="$(current_release)"; prev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
@@ -1317,18 +1553,36 @@ cmd_rollback() {
   as_root launchctl kickstart -k "system/$LABEL_PREFIX.app" >/dev/null 2>&1 || true
   health_ok "$HEALTH_WAIT" && ok "release $prev is live" || die "release $prev does not answer — sudo /opt/phd/bin/phdctl logs app"
 }
+# >>> What uninstall removes and keeps (README "Update, roll back, uninstall"):
+#   always: the launchd jobs, the releases, the kit's runtimes (/opt/phd/runtime), the helpers, the
+#     newsyslog and SSH files it wrote. Never a Node, Homebrew or formula that was on this Mac before.
+#   without --purge-data: the data, the backups, the secrets, the service users, the PostgreSQL cluster
+#     AND its formula stay (the cluster cannot be read without the server it was made with).
+#   with --purge-data: first the final backup (above), then also the data, backups, secrets, users and
+#     tunnel; the PostgreSQL formula only by purge_formula's rule. Homebrew itself is never removed.
 cmd_uninstall() {
+  [ -z "$SAVE_BACKUP_TO$NO_BACKUP" ] || [ -n "$PURGE" ] || die "--save-backup-to and --no-backup go with --purge-data (a plain uninstall deletes no data)"
+  [ -z "$SAVE_BACKUP_TO" ] || [ -z "$NO_BACKUP" ] || die "--save-backup-to and --no-backup cannot go together"
+  # Checked before anything else, so a wrong folder stops the run with nothing changed.
+  [ -z "$PURGE" ] || [ -n "$NO_BACKUP" ] || check_backup_dir
   start_logging; sudo_begin
   say "Uninstall"
   note "removes the services, the releases, the runtimes and the settings this script made."
-  if [ -n "$PURGE" ]; then note "--purge-data: ALSO deletes the data, the backups, the secrets, the service users and the tunnel"
+  if [ -n "$PURGE" ]; then
+    note "--purge-data: ALSO deletes the data, the backups, the secrets, the service users and the tunnel"
+    if [ -n "$NO_BACKUP" ]; then warn "--no-backup: NO final backup is made. The data is gone for good after this"
+    else note "first, a final backup of the database and the files to $BACKUP_PARENT/$STAMP-macmini (yours, 700)"; fi
   else note "keeps $PHD_HOME/data, $PHD_HOME/backups, the secrets and the service users (add --purge-data to delete them)"; fi
   confirm "continue?" || die "nothing changed"
   if [ -n "$PURGE" ] && [ -z "$YES" ]; then
     local d; d="$(read_kv "$INSTALL_ENV" DOMAIN)"
     [ "$(ask_tty "  Type the domain ($d) to delete its data for good: ")" = "$d" ] || die "the domain did not match; nothing changed"
   fi
-  local l d
+  # >>> RULE: the final backup comes before the first deletion, while the app (and PostgreSQL) still run.
+  [ -z "$PURGE" ] || [ -n "$NO_BACKUP" ] || final_backup
+  local l d pg_formula pg_state brew_state
+  # The ledger goes with /opt/phd; read it first.
+  pg_formula="$(ledger_get POSTGRES_FORMULA)"; pg_state="$(ledger_get POSTGRES_FORMULA_STATE)"; brew_state="$(ledger_get HOMEBREW)"
   # install.env goes with /opt/phd; keep its disk choices for the purge below.
   if [ -n "$PURGE" ] && [ -z "$DRY_RUN" ]; then PURGED_ENV="$(mktemp)"; as_root cat "$INSTALL_ENV" > "$PURGED_ENV" 2>/dev/null || true; fi
   for l in app tunnel caddy housekeeping drive-backup store-backup postgres; do launchd_remove "$LABEL_PREFIX.$l"; done
@@ -1343,7 +1597,10 @@ cmd_uninstall() {
     as_root socketfilterfw --remove "$cb" >/dev/null 2>&1 || true
   fi
   note "power, firewall and update settings are left on (they are good for any server); the values before setup are in $PHD_HOME/etc/power-before.txt"
-  [ "$(read_kv "$INSTALL_ENV" DB)" != postgres ] || note "Homebrew and $(ver POSTGRES_FORMULA) stay installed (they are yours): brew uninstall $(ver POSTGRES_FORMULA) removes the program; the cluster folder goes with --purge-data"
+  note "a Node you installed yourself (Homebrew, nvm, nodejs.org) was never used by the kit and is not touched; only the kit's own copies in $PHD_HOME/runtime go"
+  if [ "$(read_kv "$INSTALL_ENV" DB)" = postgres ] && [ -z "$PURGE" ]; then
+    note "the PostgreSQL cluster stays, and so does ${pg_formula:-its Homebrew formula}: the cluster can only be read by the server it was made with. --purge-data deletes the cluster (after a final backup), then the formula only if this kit installed it and nothing else uses it"
+  fi
   if [ -n "$PURGE" ]; then
     local tn; tn="$(read_kv "$INSTALL_ENV" TUNNEL_NAME)"
     if [ -n "$tn" ] && as_root test -f "$PHD_HOME/etc/cloudflared/cert.pem" && as_root test -x "$PHD_HOME/runtime/cloudflared/cloudflared"; then
@@ -1364,12 +1621,23 @@ cmd_uninstall() {
     for l in "$SERVICE_USER" "$PROXY_USER" "$BUILD_USER"; do
       if dscl . -read "/Users/$l" >/dev/null 2>&1; then act "delete user $l" as_root sh -c 'dscl . -delete "/Users/$1"; dscl . -delete "/Groups/$1"' _ "$l"; fi
     done
+    # The cluster is gone; its formula follows only by the ledger's rule (purge_formula).
+    purge_formula "$pg_formula" "$pg_state"
+    # >>> Homebrew itself is never removed: other programs of yours may live in it, and its own
+    # uninstaller is the only safe way.
+    if [ "$brew_state" = installed ]; then
+      note "Homebrew stays, though this kit installed it: other programs may use it now"
+      left "to remove Homebrew too: its own instructions, \"Uninstall Homebrew\" in github.com/Homebrew/install (README.md), or docs.brew.sh/FAQ"
+    elif [ -n "$brew_state" ]; then note "Homebrew stays: it was on this Mac before the kit"; fi
   else
     for l in releases runtime bin lib build current previous; do
       if as_root test -e "$PHD_HOME/$l" -o -L "$PHD_HOME/$l"; then act "remove $PHD_HOME/$l" as_root rm -rf "$PHD_HOME/$l"; fi
     done
   fi
   say "Uninstalled. $CHANGES change(s)."; [ -z "$LEFT" ] || printf '%s\n' "$LEFT"
+  # >>> The last line, so a caller (clean-mac.sh) can find the folder: "Final backup: <path>".
+  if [ -n "$FINAL_BACKUP" ]; then printf '\nFinal backup: %s\n' "$FINAL_BACKUP"
+  elif [ -n "$PURGE" ] && [ -n "$NO_BACKUP" ]; then printf '\nNo final backup was made (--no-backup).\n'; fi
 }
 
 case "$CMD" in

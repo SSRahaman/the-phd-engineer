@@ -1,5 +1,26 @@
 # The PhD Engineer on a Mac mini (M2): one command, your own domain, no Docker
 
+> **Amended 20 Dec 2026** (the owner: "always use latest LTS services", "do not downgrade it",
+> "in the clean process do not uninstall because it already there", "backup the database in a
+> folder"). The kit now pins **Node 26.15.1** (26 "Lithium", the newest LTS) and cloudflared
+> 2026.12.2. New clusters use **Homebrew's `postgresql@19`**. §1's "Node 24, not 22 or 26" is
+> superseded. `next build` ran on Node 26.15.1 first. `npm test` used `--experimental-transform-types`,
+> which Node 26 removed; it now runs on Node's own type stripping with no flag (the source was made
+> erasable-only for it), which works the same on Node 22.18+, 24 and 26. The Cloud Run image is
+> `node:26-slim`.
+> - **Never downgrade.** A runtime link already on a newer version is kept. A PostgreSQL cluster
+>   keeps its major, on `postgresql@<that major>`, and pg_upgrade is left to the person (README).
+>   The kit never runs `brew upgrade`.
+> - **A ledger.** `/opt/phd/etc/programs.env` records what was **found** and what was **installed**
+>   (Homebrew, the PostgreSQL formula), each line written once.
+> - **Uninstall.** Nothing found is ever removed. `--purge-data` removes the formula only if the kit
+>   installed it and nothing uses it, and never removes Homebrew.
+> - **A final backup.** `--purge-data` first makes a checked backup outside `/opt/phd`, in a folder
+>   that belongs to the admin (`--save-backup-to DIR`, `--no-backup`).
+>
+> A Node the person installed is still never used or touched, for §1's reason. The text below is
+> the design as it was on 2026-12-14 and 19 Dec; `deploy/macmini/README.md` is the current guide.
+
 Design and build spec, 2026-12-14. Builds on `platform/local-data.md` (SQLite by default, Postgres
 option, files in a folder, no MongoDB, no MinIO). One choice there is changed for a real problem
 (§9.2: no separate case-sensitive APFS volume). Everything else is kept.

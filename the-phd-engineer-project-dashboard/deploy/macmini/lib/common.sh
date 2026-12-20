@@ -120,6 +120,26 @@ fetch_verified() { # url sha256 dest
   [ "$got" = "$want" ] || { rm -f "$dest"; die "checksum mismatch for $url (expected $want, got $got). Nothing was installed."; }
 }
 
+# ── versions ─────────────────────────────────────────────────────────────────────────────────────────
+# 0 when version A is NEWER than version B. Dotted numbers of any length: Node's 26.15.1, cloudflared's
+# 2026.12.2, a PostgreSQL major. Each part is compared as a number (26.15 is newer than 26.9), a missing
+# part counts as 0 (26.15 = 26.15.0), anything but digits in a part is ignored (v26 = 26).
+# >>> WHY not `sort -V`: macOS's sort has no -V, and bash 3.2 has no arrays of parts to lean on.
+# >>> WHY 10#: a part such as 08 would otherwise be read as a (bad) octal number.
+version_gt() { # A B
+  local a="$1" b="$2" x y
+  while [ -n "$a" ] || [ -n "$b" ]; do
+    x="${a%%.*}"; y="${b%%.*}"
+    case "$a" in *.*) a="${a#*.}" ;; *) a="" ;; esac
+    case "$b" in *.*) b="${b#*.}" ;; *) b="" ;; esac
+    x="${x//[!0-9]/}"; y="${y//[!0-9]/}"
+    x=$((10#${x:-0})); y=$((10#${y:-0}))
+    [ "$x" -gt "$y" ] && return 0
+    [ "$x" -lt "$y" ] && return 1
+  done
+  return 1
+}
+
 # ── launchd ──────────────────────────────────────────────────────────────────────────────────────────
 label_loaded() { as_root launchctl print "system/$1" >/dev/null 2>&1; }
 

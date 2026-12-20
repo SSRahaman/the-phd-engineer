@@ -233,7 +233,8 @@ yes to the one package it needs, "Add pg". `PHD_DB_BACKEND=postgres` puts `PgRow
 SQLite stays the default: no server, no password. The address is a secret (`PHD_DATABASE_URL`),
 read only where the pool opens; a hosted dashboard on it needs no `PHD_DISK_DURABLE`, because the
 server keeps the data. The schema is created and migrated on start, in one transaction under an
-advisory lock. The Mac mini kit installs Homebrew's `postgresql@17` with `--db postgres`, on a
+advisory lock. The Mac mini kit installs Homebrew's `postgresql@19` with `--db postgres` (a cluster
+made earlier keeps its own major, such as 17; amended 20 Dec 2026), on a
 socket with peer authentication and no password (ADR-019). Still one process per schema: no
 `watch()`, `LISTEN/NOTIFY` not built.)* Also rejected: a second file for documents (two handles in one
 process wait on each other's write lock); working out durability from the platform (nothing the
@@ -253,8 +254,9 @@ Context: the owner asked (16 Dec 2026) to host the dashboard on their Mac mini, 
 and watch it from a phone while travelling. Decision: `deploy/macmini/setup.sh` owns that Mac's
 state as `deploy/deploy.sh` owns a Google project's: idempotent, every change through one helper so
 a dry run shows the whole plan, an update that backs up, switches and rolls itself back. Hosted mode
-with a durable disk (ADR-018): SQLite (or, with `--db postgres`, Homebrew's PostgreSQL 17 on a cluster
-of its own) and a files folder under `/opt/phd/data`. Node listens on
+with a durable disk (ADR-018): SQLite (or, with `--db postgres`, Homebrew's PostgreSQL 19 on a cluster
+of its own; an older cluster keeps its major) and a files folder under `/opt/phd/data`. Node (the kit's
+own 26 LTS, never downgraded; amended 20 Dec 2026) listens on
 127.0.0.1 only, as a hidden user that cannot write its own code; secrets are generated on the Mac,
 kept in the System keychain and handed to the process's environment by a root wrapper. The way in
 is **Tailscale Serve** by default (only the owner's devices; nothing public; Tailscale sets
@@ -267,7 +269,7 @@ Rejected: Docker (a VM layer and a second update path on a Mac); Homebrew's own 
 (an admin-writable prefix could change what root starts); Firestore on the Mac (a key the app
 cannot read yet). PostgreSQL was refused at first (a package nobody had approved); *(amended
 19 Dec 2026, on the owner's yes to `pg`)* it is offered with `--db postgres`: Homebrew's
-`postgresql@17`, installed by the admin from Homebrew's installer at a pinned commit and SHA-256,
+`postgresql@19` (`@17` until 20 Dec 2026; a cluster keeps the major it was made with), installed by the admin from Homebrew's installer at a pinned commit and SHA-256,
 running as `_phd` on a cluster in `/opt/phd/pgdata` (or on the database's disk), a Unix socket in
 `/opt/phd/run` only `_phd` may open, peer authentication and no TCP, so no database password exists;
 `wal_sync_method = fsync_writethrough`; a nightly `pg_dump -Fc` read back with `pg_restore -l`.

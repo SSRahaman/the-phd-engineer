@@ -14,7 +14,8 @@ import { spawnSync } from "node:child_process";
   - the settings file the kit writes holds only settings the wrapper passes, and no secret;
   - the client-address header the kit trusts for each proxy is one the app accepts, and Caddy is
     told to overwrite it;
-  - the pinned downloads are https with a SHA-256 each, and Node is the line the kit is built for;
+  - the pinned downloads are https with a SHA-256 each, and Node and PostgreSQL are the lines the kit is
+    built for; the kit never downgrades, keeps a ledger of what it found, and backs up before a purge;
   - the launchd templates hold no secret and no "--" inside a comment (launchd refuses the file);
   - the setup wizard (wizard/): its answers become flags with no secret in them, the line setup.sh
     prints to ask for a secret is the one the server listens for, the page's fields are the ones
@@ -84,7 +85,7 @@ test("the client-address header for each proxy is one the app accepts, and Caddy
   assert.match(read("etc/Caddyfile.in"), /header_up X-Real-IP \{remote_host\}/);
 });
 
-test("pinned downloads are https with a SHA-256 each, and Node is the 24 line", () => {
+test("pinned downloads are https with a SHA-256 each, Node is the 26 LTS line, PostgreSQL is postgresql@19", () => {
   const v = read("versions.env");
   const kv = Object.fromEntries(v.split("\n").filter((l) => /^[A-Z0-9_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   for (const name of ["NODE", "CLOUDFLARED", "CADDY"]) {
@@ -92,13 +93,63 @@ test("pinned downloads are https with a SHA-256 each, and Node is the 24 line", 
     assert.match(kv[`${name}_SHA256`], /^[0-9a-f]{64}$/, `${name}_SHA256`);
     assert.ok(kv[`${name}_URL`].includes(kv[`${name}_VERSION`]), `${name}_URL names ${name}_VERSION`);
   }
-  assert.match(kv.NODE_VERSION, /^24\./);
+  // The owner, 20 Dec 2026: "always use latest LTS services". Node 26 "Lithium" is Active LTS since
+  // 2026-10-28 (github.com/nodejs/Release schedule.json); PostgreSQL's newest major is 19 (no LTS line:
+  // every major gets 5 years, postgresql.org/versions.json). A move to a newer line changes these on purpose.
+  assert.match(kv.NODE_VERSION, /^26\./);
   assert.match(kv.NODE_URL, /darwin-arm64\.tar\.xz$/);
+  assert.equal(kv.POSTGRES_MAJOR, "19");
   // Homebrew's installer (only with --db postgres): one fixed commit, its file checked by SHA-256 before it runs.
   assert.match(kv.HOMEBREW_INSTALL_COMMIT, /^[0-9a-f]{40}$/);
   assert.equal(kv.HOMEBREW_INSTALL_URL, `https://raw.githubusercontent.com/Homebrew/install/${kv.HOMEBREW_INSTALL_COMMIT}/install.sh`);
   assert.match(kv.HOMEBREW_INSTALL_SHA256, /^[0-9a-f]{64}$/);
   assert.equal(kv.POSTGRES_FORMULA, `postgresql@${kv.POSTGRES_MAJOR}`);
+});
+
+test("never downgrade: version_gt compares part by part as numbers, in the Mac's bash 3.2 way", () => {
+  // The function from lib/common.sh, run by bash (the Linux harness checks the rest, as root).
+  const cases: [string, string, boolean][] = [
+    ["26.15.1", "24.24.0", true], ["26.15.1", "26.9.0", true], ["26.9.0", "26.15.1", false], ["26.15.1", "26.15.1", false],
+    ["2026.12.2", "2026.12.0", true], ["2026.12.10", "2026.12.2", true], ["2027.1.0", "2026.12.2", true],
+    ["26.15", "26.15.0", false], ["26.15.0.1", "26.15", true], ["19", "17", true], ["17", "19", false], ["08", "7", true],
+  ];
+  const script = `. "$1"; shift; while [ $# -gt 0 ]; do if version_gt "$1" "$2"; then echo y; else echo n; fi; shift 2; done`;
+  const r = spawnSync("bash", ["-c", script, "_", path.join(KIT, "lib/common.sh"), ...cases.flatMap(([a, b]) => [a, b])], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split("\n"), cases.map(([, , gt]) => (gt ? "y" : "n")));
+  const code = read("lib/common.sh").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  assert.ok(!/sort -V/.test(code), "macOS's sort has no -V");
+});
+
+test("the kit's rules of 20 Dec 2026: no downgrade, a ledger, a final backup, your own Node untouched", () => {
+  const setup = read("setup.sh");
+  // A newer runtime link is kept; a PostgreSQL cluster keeps its major; the kit never upgrades with brew.
+  assert.match(setup, /version_gt "\$have" "\$version"/, "install_runtime keeps a newer runtime");
+  assert.match(setup, /PG_FORMULA="postgresql@\$PG_MAJOR"/, "an existing cluster runs on its own major");
+  assert.ok(!/"\$brew" upgrade/.test(setup), "the kit never runs brew upgrade");
+  // brew uninstall only in purge_formula, which checks the ledger and `brew uses --installed`.
+  const uninstalls = [...setup.matchAll(/"\$brew" uninstall/g)];
+  assert.equal(uninstalls.length, 1, "brew uninstall in exactly one place");
+  const pf = /purge_formula\(\) \{[\s\S]*?\n\}/.exec(setup)?.[0] ?? "";
+  assert.match(pf, /\[ "\$st" != installed \]/);
+  assert.match(pf, /uses --installed/);
+  assert.match(pf, /"\$brew" uninstall/);
+  // The ledger: written once per key, root 644, and the purge reads it.
+  assert.match(setup, /PROGRAMS_ENV="\$PHD_HOME\/etc\/programs\.env"/);
+  assert.match(setup, /ledger_set HOMEBREW "\$brew_state"/);
+  assert.match(setup, /ledger_set POSTGRES_FORMULA "\$formula" POSTGRES_FORMULA_STATE "\$formula_state"/);
+  assert.match(setup, /install_content "\$PROGRAMS_ENV" root "\$ROOT_GROUP" 644/);
+  // The purge: the final backup before the first deletion, clean-mac.sh's interface, the last line.
+  const un = /cmd_uninstall\(\) \{[\s\S]*?\n\}/.exec(setup)?.[0] ?? "";
+  assert.ok(un.indexOf("final_backup") > 0 && un.indexOf("final_backup") < un.indexOf("launchd_remove"), "the final backup comes before anything is removed");
+  assert.match(setup, /--save-backup-to\) need "\$@"; SAVE_BACKUP_TO="\$2"/);
+  assert.match(setup, /--no-backup\) NO_BACKUP=1/);
+  assert.match(un, /printf '\\nFinal backup: %s\\n' "\$FINAL_BACKUP"/);
+  assert.match(setup, /shasum -a 256 -c SHA256SUMS/);
+  // Your own Node is never used: the kit runs only its own copy in /opt/phd/runtime.
+  assert.match(setup, /a Node you installed yourself \(Homebrew's node, nvm, the nodejs\.org installer\) is never used,/);
+  assert.match(read("README.md"), /Your own Node is never touched/);
+  for (const f of ["bin/phd-start.sh", "bin/phd-cron.sh", "bin/phdctl"]) assert.ok(!/opt\/homebrew\/bin\/node|\.nvm/.test(read(f)), `${f} must not run a Node of yours`);
 });
 
 test("launchd templates: no secret, no '--' inside a comment, the app job starts as root", () => {

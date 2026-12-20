@@ -1,17 +1,28 @@
 #!/bin/bash
 # Homebrew for the harness. The fake installer (a fixture test/run.sh makes, served by the curl stub at the
-# pinned commit's address) copies this file to <root>/opt/homebrew/bin/brew. `brew install postgresql@17`
-# lays out <root>/opt/homebrew/opt/postgresql@17/bin with the stand-ins in ./pgtool.
+# pinned commit's address) copies this file to <root>/opt/homebrew/bin/brew. `brew install postgresql@N`
+# (N = 17, 18 or 19) lays out <root>/opt/homebrew/opt/postgresql@N/bin with the stand-ins in ./pgtool.
+# `brew uses --installed F` prints what $S/brew-uses/F lists (the harness writes it to say "something
+# else uses this formula"); `brew uninstall F` removes the keg. (The real one refuses root; the harness
+# runs as root, so that is a "Checked on a Mac" item, not checked here.)
 R="$(cd "$(dirname "$0")/../../.." && pwd)"          # <root>/opt/homebrew/bin/brew → <root>
 W="$(cd "$R/.." && pwd)"; S="$W/state"
 printf 'brew %s\n' "$*" >> "$S/calls.log"
+minor() { case "$1" in postgresql@17) echo 17.12;; postgresql@18) echo 18.7;; postgresql@19) echo 19.0;; esac; }
 case "${1:-}" in
-  list) f="${3:-$2}"; [ -x "$R/opt/homebrew/opt/$f/bin/postgres" ] && echo "$f 17.12" ;;
+  list) f="${3:-$2}"; [ -x "$R/opt/homebrew/opt/$f/bin/postgres" ] && echo "$f $(minor "$f")" ;;
   --prefix) printf '%s/opt/homebrew/opt/%s\n' "$R" "$2" ;;
   install)
-    [ "${2:-}" = postgresql@17 ] || { echo "Error: No available formula with the name \"${2:-}\"." >&2; exit 1; }
+    [ -n "$(minor "${2:-}")" ] || { echo "Error: No available formula with the name \"${2:-}\"." >&2; exit 1; }
     b="$R/opt/homebrew/opt/$2/bin"; mkdir -p "$b"
     for n in postgres initdb pg_isready psql createdb pg_dump pg_restore; do cp "$W/stubs/homebrew/pgtool" "$b/$n"; chmod 755 "$b/$n"; done
-    echo "==> Pouring postgresql@17--17.12.arm64_sequoia.bottle.tar.gz" ;;
+    echo "==> Pouring $2--$(minor "$2").arm64_sequoia.bottle.tar.gz" ;;
+  uses)
+    [ "${2:-}" = --installed ] || exit 1
+    [ -x "$R/opt/homebrew/opt/${3:-}/bin/postgres" ] || { echo "Error: No such keg: ${3:-}" >&2; exit 1; }
+    [ ! -f "$S/brew-uses/${3:-}" ] || cat "$S/brew-uses/$3" ;;
+  uninstall)
+    [ -x "$R/opt/homebrew/opt/${2:-}/bin/postgres" ] || { echo "Error: No such keg: ${2:-}" >&2; exit 1; }
+    rm -rf "${R:?}/opt/homebrew/opt/$2"; echo "Uninstalling $2... " ;;
   *) exit 1 ;;
 esac

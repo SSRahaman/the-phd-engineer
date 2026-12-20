@@ -15,7 +15,7 @@ case "${PHD_SQLITE_FILE:-phd-store.sqlite}" in /*) DB="$PHD_SQLITE_FILE" ;; *) D
 SQLITE3=/usr/bin/sqlite3                   # the one macOS ships
 # The Linux test harness has no /usr/bin/sqlite3; it points this at a stub, and only in test mode.
 if [ "${PHD_MACMINI_TEST:-}" = 1 ] && [ -n "${PHD_SQLITE3:-}" ]; then SQLITE3="$PHD_SQLITE3"; fi
-PG_BIN="${PHD_PG_BIN:-}"                    # Homebrew's postgresql@17 (setup.sh writes it to phd.env)
+PG_BIN="${PHD_PG_BIN:-}"                    # Homebrew's postgresql@<the cluster's major> (setup.sh writes it to phd.env)
 case "${PHD_OBJECTS_DIR:-objects}" in /*) OBJ_PARENT="$(dirname "$PHD_OBJECTS_DIR")"; OBJ="$(basename "$PHD_OBJECTS_DIR")" ;;
   *) OBJ_PARENT="$DATA"; OBJ="${PHD_OBJECTS_DIR:-objects}" ;; esac
 case "$DEST" in *"'"*|*$'\n'*) echo "PHD_BACKUP_DIR must not contain quotes or newlines" >&2; exit 1;; esac

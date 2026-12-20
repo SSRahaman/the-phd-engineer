@@ -26,12 +26,12 @@ meta() { stat -c '%U:%G:%a' "$1" 2>/dev/null || echo missing; }
 
 # ── fixtures: fake release archives with the checksums written into the repo's versions.env ─────────
 mk() { mkdir -p "$1"; cat > "$1/$2"; chmod 755 "$1/$2"; }
-mk "$FX/n/node-v24.24.0-darwin-arm64/bin" node <<'EOF'
+mk "$FX/n/node-v26.15.1-darwin-arm64/bin" node <<'EOF'
 #!/bin/sh
-case "$1" in --version) echo v24.24.0; exit 0;; esac
+case "$1" in --version) echo v26.15.1; exit 0;; esac
 exec sleep 300
 EOF
-mk "$FX/n/node-v24.24.0-darwin-arm64/bin" npm <<'EOF'
+mk "$FX/n/node-v26.15.1-darwin-arm64/bin" npm <<'EOF'
 #!/bin/sh
 case "$1" in
   ci) mkdir -p node_modules ;;
@@ -45,7 +45,7 @@ mk "$FX/c" cloudflared <<'EOF'
 #!/bin/bash
 S="$(cd "$(dirname "$0")/../../../../.." && pwd)/state"; T="$S/tunnels"; mkdir -p "$T"
 printf 'cloudflared %s\n' "$*" >> "$S/calls.log"
-[ "${1:-}" = --version ] && { echo "cloudflared version 2026.12.0 (built 2026-12-01)"; exit 0; }
+[ "${1:-}" = --version ] && { echo "cloudflared version 2026.12.2 (built 2026-12-17)"; exit 0; }
 [ "${1:-}" = tunnel ] && shift
 [ "${1:-}" = --origincert ] && shift 2
 case "${1:-}" in
@@ -63,7 +63,7 @@ mk "$FX/k" caddy <<'EOF'
 #!/bin/sh
 case "$1" in version) echo v2.11.9;; validate) exit 0;; *) exit 1;; esac
 EOF
-tar -C "$FX/n" -cJf "$FX/node-v24.24.0-darwin-arm64.tar.xz" node-v24.24.0-darwin-arm64
+tar -C "$FX/n" -cJf "$FX/node-v26.15.1-darwin-arm64.tar.xz" node-v26.15.1-darwin-arm64
 tar -C "$FX/c" -czf "$FX/cloudflared-darwin-arm64.tgz" cloudflared
 tar -C "$FX/k" -czf "$FX/caddy_2.11.9_mac_arm64.tar.gz" caddy
 # Homebrew's installer (only with --db postgres): a stand-in that puts the brew stub where Homebrew would.
@@ -80,7 +80,7 @@ git init -q --bare "$ORIGIN"; git clone -q "$ORIGIN" "$REPO" 2>/dev/null
 APPD="$REPO/the-phd-engineer-project-dashboard"        # the app sits in a sub-folder, as in the real repository
 mkdir -p "$APPD/deploy" "$APPD/server"
 cp -R "$SRC" "$APPD/deploy/macmini"; rm -rf "$APPD/deploy/macmini/test"
-sed -i -e "s/^NODE_SHA256=.*/NODE_SHA256=$(sum "$FX/node-v24.24.0-darwin-arm64.tar.xz")/" \
+sed -i -e "s/^NODE_SHA256=.*/NODE_SHA256=$(sum "$FX/node-v26.15.1-darwin-arm64.tar.xz")/" \
        -e "s/^CLOUDFLARED_SHA256=.*/CLOUDFLARED_SHA256=$(sum "$FX/cloudflared-darwin-arm64.tgz")/" \
        -e "s/^CADDY_SHA256=.*/CADDY_SHA256=$(sum "$FX/caddy_2.11.9_mac_arm64.tar.gz")/" \
        -e "s/^HOMEBREW_INSTALL_SHA256=.*/HOMEBREW_INSTALL_SHA256=$(sum "$FX/install.sh")/" "$APPD/deploy/macmini/versions.env"
@@ -180,9 +180,9 @@ PHD_MACMINI_ROOT="$WORK/root-ts" run_setup dryts2 --dry-run --yes
 [ "$RC" != 0 ] && grep -q "Tailscale is not connected" "$WORK/out-dryts2.txt" && pass "Tailscale signed out: a clear stop before anything" || fail "signed-out Tailscale (exit $RC)"
 rm -f "$ST/tailscale-state"
 run_setup drypg --db postgres --dry-run --yes
-[ "$RC" = 0 ] && grep -q "would install Homebrew (its installer at commit 6096e4c85b49" "$WORK/out-drypg.txt" && grep -q "would install postgresql@17 with Homebrew" "$WORK/out-drypg.txt" \
+[ "$RC" = 0 ] && grep -q "would install Homebrew (its installer at commit 6096e4c85b49" "$WORK/out-drypg.txt" && grep -q "would install postgresql@19 with Homebrew" "$WORK/out-drypg.txt" \
   && grep -q "would create the PostgreSQL cluster in $R/opt/phd/pgdata" "$WORK/out-drypg.txt" \
-  && pass "a dry run with --db postgres plans Homebrew, postgresql@17 and the cluster" || { fail "postgres dry run (exit $RC)"; tail -15 "$WORK/out-drypg.txt"; }
+  && pass "a dry run with --db postgres plans Homebrew, postgresql@19 and the cluster" || { fail "postgres dry run (exit $RC)"; tail -15 "$WORK/out-drypg.txt"; }
 grep -q "would write $R/Library/LaunchDaemons/com.phdengineer.postgres.plist" "$WORK/out-drypg.txt" && pass "the postgres plist rendered and passed plutil -lint" || fail "postgres plist not rendered"
 grep -Eq '^brew install|initdb' "$ST/calls.log" && fail "the dry run installed or initialised something" || pass "the dry run ran neither brew install nor initdb"
 
@@ -266,6 +266,32 @@ echo "== 6. the same command again changes nothing"
 run_setup again --yes
 [ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-again.txt" && pass "re-run: 0 changes" || { fail "re-run (exit $RC)"; grep -E "✓|would|Done" "$WORK/out-again.txt" | head -20; }
 grep -Eq 'launchctl (bootstrap|bootout|kickstart)' "$ST/calls.log" && fail "re-run restarted a service" || pass "re-run restarted nothing"
+check "the ledger of programs is there (root 644), with nothing from Homebrew on SQLite" sh -c "[ \"\$(stat -c %U:%G:%a '$P/etc/programs.env')\" = root:root:644 ] && ! grep -q '^[A-Z]' '$P/etc/programs.env'"
+
+echo "== 6b. never downgrade a runtime: a newer one already linked is kept; an older one is replaced"
+# As if an update from a newer checkout had installed node 99.0.0 and cloudflared 2027.1.0, and this
+# (older) checkout then ran: both links stay, nothing is downloaded.
+mkdir -p "$P/runtime/node-99.0.0/bin" "$P/runtime/cloudflared-2027.1.0"
+cp "$P/runtime/node-26.15.1/bin/node" "$P/runtime/node-99.0.0/bin/node"; cp "$P/runtime/cloudflared-2026.12.2/cloudflared" "$P/runtime/cloudflared-2027.1.0/cloudflared"
+ln -sfn node-99.0.0 "$P/runtime/node"; ln -sfn cloudflared-2027.1.0 "$P/runtime/cloudflared"
+: > "$ST/calls.log"
+run_setup newer --yes --no-pull
+[ "$RC" = 0 ] && [ "$(readlink "$P/runtime/node")" = node-99.0.0 ] && [ "$(readlink "$P/runtime/cloudflared")" = cloudflared-2027.1.0 ] \
+  && pass "newer node 99.0.0 and cloudflared 2027.1.0 links are kept" || { fail "no-downgrade (exit $RC): $(readlink "$P/runtime/node") $(readlink "$P/runtime/cloudflared")"; tail -10 "$WORK/out-newer.txt"; }
+grep -q "runtime/node is node 99.0.0, newer than the 26.15.1 in versions.env: kept (never downgraded)" "$WORK/out-newer.txt" \
+  && grep -q "runtime/cloudflared is cloudflared 2027.1.0, newer than the 2026.12.2 in versions.env: kept" "$WORK/out-newer.txt" \
+  && pass "it says each was kept, and why" || fail "no 'kept' warning"
+grep -Eq '^curl .*(nodejs.org|cloudflared-darwin)' "$ST/calls.log" && fail "a kept runtime was downloaded again" || pass "nothing was downloaded"
+# An OLDER link (a kit from before the move to 26) is moved up to versions.env.
+mkdir -p "$P/runtime/node-24.24.0/bin"; cp "$P/runtime/node-26.15.1/bin/node" "$P/runtime/node-24.24.0/bin/node"
+ln -sfn node-24.24.0 "$P/runtime/node"; ln -sfn cloudflared-2026.12.2 "$P/runtime/cloudflared"
+run_setup older --yes --no-pull
+[ "$RC" = 0 ] && [ "$(readlink "$P/runtime/node")" = node-26.15.1 ] && grep -q "point runtime/node at node-26.15.1" "$WORK/out-older.txt" \
+  && pass "an older node 24.24.0 link is moved up to 26.15.1" || fail "upgrade (exit $RC): $(readlink "$P/runtime/node")"
+rm -rf "$P/runtime/node-99.0.0" "$P/runtime/cloudflared-2027.1.0" "$P/runtime/node-24.24.0"
+( . "$SRC/lib/common.sh"; version_gt 26.15.1 26.9.0 && version_gt 2026.12.10 2026.12.2 && version_gt 19 17 && version_gt 26.15.0.1 26.15 \
+    && ! version_gt 26.15 26.15.0 && ! version_gt 24.24.0 26.15.1 && ! version_gt 2026.12.2 2026.12.2 ) \
+  && pass "version_gt compares part by part as numbers (26.15.1 > 26.9.0, 2026.12.10 > 2026.12.2), with no sort -V" || fail "version_gt"
 
 echo "== 7. update to a new commit (backup, switch, restart)"
 : > "$P/data/phd-store.sqlite"; chown nobody:nogroup "$P/data/phd-store.sqlite"   # what the app would have made
@@ -400,8 +426,52 @@ check "files on the external disk kept" test -f "$T7/objects/hello.txt"
 check "secrets kept" test -s "$ST/keychain/com.phdengineer.PHD_SECRET"
 check "Tailscale no longer serves the dashboard" test ! -s "$ST/ts-serve.json"
 check "releases removed" test ! -e "$P/releases"
-run_setup purge uninstall --purge-data --yes
+
+echo "== 12b. --purge-data: a final backup outside /opt/phd first; any failure deletes nothing"
+intact() { [ -f "$P/data/phd-store.sqlite" ] && [ -f "$T7/objects/hello.txt" ] && [ -s "$ST/keychain/com.phdengineer.PHD_SECRET" ] && [ -d "$ST/dscl/Users/nobody" ]; }
+run_setup purgerel uninstall --purge-data --save-backup-to relative/dir --yes
+[ "$RC" != 0 ] && grep -q "must be an absolute path" "$WORK/out-purgerel.txt" && intact && pass "a relative --save-backup-to is refused; nothing deleted" || fail "relative dir (exit $RC)"
+run_setup purgein uninstall --purge-data --save-backup-to "$P/keep" --yes
+[ "$RC" != 0 ] && grep -q "it is inside $P, which --purge-data deletes" "$WORK/out-purgein.txt" && intact && pass "a folder inside /opt/phd is refused; nothing deleted" || fail "inside /opt/phd (exit $RC)"
+run_setup purgedisk uninstall --purge-data --save-backup-to "$T7/keep" --yes
+[ "$RC" != 0 ] && grep -q "inside $T7, which --purge-data deletes" "$WORK/out-purgedisk.txt" && intact && pass "a folder inside the disk's PhDEngineer/ is refused; nothing deleted" || fail "inside the disk folder (exit $RC)"
+ln -sfn "$P" "$WORK/sneaky"
+run_setup purgelink uninstall --purge-data --save-backup-to "$WORK/sneaky/keep" --yes
+[ "$RC" != 0 ] && grep -q "which --purge-data deletes" "$WORK/out-purgelink.txt" && intact && pass "a link that leads into /opt/phd is refused too" || fail "link into /opt/phd (exit $RC)"
+rm -f "$WORK/sneaky"
+# The store backup fails (integrity_check): the uninstall stops before the first deletion.
+BKP="$WORK/home/PhDEngineer-backups"; rm -rf "$BKP"
+PHD_SQLITE3="$WORK/sqlite3-bad" run_setup purgefail uninstall --purge-data --yes
+[ "$RC" != 0 ] && grep -q "the store backup failed (above), so nothing was deleted" "$WORK/out-purgefail.txt" && intact && [ -d "$P" ] && [ -d "$T7" ] \
+  && pass "a failed final backup stops the purge: data, files, secrets, users all still there" || { fail "failed backup (exit $RC)"; tail -8 "$WORK/out-purgefail.txt"; }
+[ -z "$(ls -A "$BKP" 2>/dev/null)" ] && pass "and it leaves no half-made backup folder" || fail "left: $(ls -A "$BKP")"
+# A copy that does not match its sums (the shasum stub is told to fail the check): nothing deleted, no .partial left.
+touch "$ST/shasum-check-fails"
+run_setup purgesum uninstall --purge-data --yes
+rm -f "$ST/shasum-check-fails"
+[ "$RC" != 0 ] && grep -q "the copy does not match its SHA256SUMS" "$WORK/out-purgesum.txt" && intact && [ -z "$(ls -A "$BKP" 2>/dev/null)" ] \
+  && pass "a copy that fails shasum -c: stopped, the half-made copy removed, nothing deleted" || { fail "bad copy (exit $RC)"; tail -6 "$WORK/out-purgesum.txt"; }
+# The real purge: the final backup goes to the default folder, owned by the admin (here: daemon).
+# The secrets are noted first (root-only file): the purge deletes them, and the backup must hold none.
+echo "keep me" > "$P/etc/power-before.txt"; rm -rf "$BKP"
+( umask 077; secrets_now > "$WORK/secrets-before-purge" )
+PHD_TEST_BACKUP_OWNER=daemon run_setup purge uninstall --purge-data --yes
 [ "$RC" = 0 ] && pass "uninstall --purge-data exits 0" || { fail "purge (exit $RC)"; tail -10 "$WORK/out-purge.txt"; }
+FB="$(sed -n 's/^Final backup: //p' "$WORK/out-purge.txt")"
+case "$FB" in "$BKP"/20*Z-macmini) pass "the last line names the final backup folder: $FB";; *) fail "final backup line: '$FB'";; esac
+[ -f "$FB/phd-store.sqlite" ] && [ -f "$FB/objects.tar.gz" ] && [ -f "$FB/etc/install.env" ] && [ -f "$FB/etc/power-before.txt" ] \
+  && pass "it holds the database, the files, install.env and power-before.txt" || fail "final backup content: $(cd "$FB" 2>/dev/null && find . -type f | tr '\n' ' ')"
+tar -tzf "$FB/objects.tar.gz" | grep -q "objects/hello.txt" && pass "the files from the external disk are in it" || fail "objects.tar.gz lacks hello.txt"
+bad="$(find "$FB" "$BKP" \( -type d ! -perm 700 \) -o \( -type f ! -perm 600 \) -o ! -user daemon 2>/dev/null)"
+[ -z "$bad" ] && pass "the copy is the admin's: folders 700, files 600" || fail "modes/owner: $bad"
+(cd "$FB" && sha256sum -c --quiet SHA256SUMS) && grep -q "  ./etc/install.env$" "$FB/SHA256SUMS" && pass "SHA256SUMS checks every file, the two settings files too" || fail "SHA256SUMS"
+leak=""; while IFS= read -r v; do [ ${#v} -ge 8 ] || continue; grep -rqF -- "$v" "$FB" && leak=1; done < "$WORK/secrets-before-purge"
+[ -s "$WORK/secrets-before-purge" ] && [ -z "$leak" ] && [ "$(ls "$FB/etc" | tr '\n' ' ')" = "install.env power-before.txt " ] \
+  && pass "no secret in the final backup (only install.env and power-before.txt from etc/)" || fail "a secret or another etc file is in the final backup"
+rm -f "$WORK/secrets-before-purge"
+check "no .partial folder left" sh -c "! ls -d '$BKP'/*.partial 2>/dev/null"
+a="$(grep -n "final backup in" "$WORK/out-purge.txt" | head -n 1 | cut -d: -f1)"; b="$(grep -n "delete secret\|delete $P" "$WORK/out-purge.txt" | head -n 1 | cut -d: -f1)"
+[ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && pass "the backup was finished before the first deletion" || fail "order ($a, $b)"
 check "/opt/phd gone" test ! -e "$P"
 check "the data folder on the external disk is gone too" test ! -e "$T7"
 check "the rest of the external disk is untouched" test -d "$R/Volumes/T7"
@@ -566,7 +636,7 @@ PHD_MACMINI_ROOT="$RP" run_setup pg --db postgres --db-disk "$RP/Volumes/T7" --p
 [ "$RC" = 0 ] && pass "install with --db postgres exits 0" || { fail "postgres install (exit $RC)"; tail -30 "$WORK/out-pg.txt"; }
 grep -q "^curl .*https://raw.githubusercontent.com/Homebrew/install/6096e4c85b4908be92dafd6e9a49633622a0003e/install.sh" "$ST/calls.log" \
   && grep -q "installed Homebrew" "$WORK/out-pg.txt" && pass "Homebrew came from its installer at the pinned commit, after the SHA-256 check" || fail "Homebrew install"
-check "postgresql@17 installed with Homebrew" grep -q "^brew install postgresql@17" "$ST/calls.log"
+check "postgresql@19 installed with Homebrew" grep -q "^brew install postgresql@19" "$ST/calls.log"
 grep -q "^initdb -D $PG_T7/pgdata -U nobody --auth-local=peer --auth-host=reject -E UTF8 --locale=C (as nobody)" "$ST/calls.log" \
   && pass "initdb ran as the service user: peer authentication, no TCP login, UTF-8" || fail "initdb: $(grep '^initdb' "$ST/calls.log")"
 [ "$(meta "$PG_T7/pgdata")" = "nobody:nogroup:700" ] && pass "the cluster is on the database's disk, the service user's, 700" || fail "pgdata is $(meta "$PG_T7/pgdata")"
@@ -590,7 +660,7 @@ EOF
 grep -q "^createdb -h $PP/run -E UTF8 phd (as nobody)" "$ST/calls.log" && pass "the database phd was created, UTF-8, as the service user" || fail "createdb"
 URL_WANT="postgresql://nobody@/phd?host=$PP/run"
 [ "$(cat "$ST/keychain/com.phdengineer.PHD_DATABASE_URL" 2>/dev/null)" = "$URL_WANT" ] && pass "PHD_DATABASE_URL is in the keychain: the socket and the user, no password" || fail "PHD_DATABASE_URL: $(cat "$ST/keychain/com.phdengineer.PHD_DATABASE_URL" 2>/dev/null)"
-for kv in PHD_DB_BACKEND=postgres PHD_PG_SCHEMA=phd "PHD_PG_BIN=$RP/opt/homebrew/opt/postgresql@17/bin" "PHD_PG_DATA=$PG_T7/pgdata" "PHD_DISK_DB=$RP/Volumes/T7"; do
+for kv in PHD_DB_BACKEND=postgres PHD_PG_SCHEMA=phd "PHD_PG_BIN=$RP/opt/homebrew/opt/postgresql@19/bin" "PHD_PG_DATA=$PG_T7/pgdata" "PHD_DISK_DB=$RP/Volumes/T7"; do
   grep -qx "$kv" "$PP/etc/phd.env" && pass "phd.env has $kv" || fail "phd.env lacks $kv"
 done
 check "phd.env names no SQLite file and holds no database address" sh -c "! grep -Eq '^(PHD_SQLITE_FILE|PHD_DATABASE_URL)=' '$PP/etc/phd.env'"
@@ -599,12 +669,12 @@ python3 -I - "$RP/Library/LaunchDaemons/com.phdengineer.store-backup.plist" "$RP
 import plistlib, sys
 e = plistlib.load(open(sys.argv[1], "rb"))["EnvironmentVariables"]
 r = sys.argv[2]
-assert e["PHD_DB_BACKEND"] == "postgres" and e["PHD_PG_BIN"] == r + "/opt/homebrew/opt/postgresql@17/bin", e
+assert e["PHD_DB_BACKEND"] == "postgres" and e["PHD_PG_BIN"] == r + "/opt/homebrew/opt/postgresql@19/bin", e
 assert e["PHD_PG_SOCKET_DIR"] == r + "/opt/phd/run" and e["PHD_PG_SCHEMA"] == "phd", e
 EOF
 [ "$(meta "$PP/logs/postgres")" = "nobody:nogroup:750" ] && [ "$(meta "$PP/logs/postgres.launchd.log")" = "nobody:nogroup:640" ] \
   && pass "the server's log folder and its job's log are the service user's" || fail "logs: $(meta "$PP/logs/postgres") $(meta "$PP/logs/postgres.launchd.log")"
-grep -q "Database   PostgreSQL 17, cluster $PG_T7/pgdata" "$WORK/out-pg.txt" && pass "the summary names PostgreSQL and its cluster" || fail "summary"
+grep -q "Database   PostgreSQL 19 (postgresql@19), cluster $PG_T7/pgdata" "$WORK/out-pg.txt" && pass "the summary names PostgreSQL and its cluster" || fail "summary"
 check "Time Machine excludes the live cluster on the disk" grep -qx "$PG_T7/pgdata" "$ST/tm-excluded"
 
 : > "$ST/calls.log"
@@ -622,10 +692,11 @@ PHD_MACMINI_ROOT="$RP" run_setup pgsql --db sqlite --yes --no-pull
 PHD_MACMINI_ROOT="$RP" /bin/bash "$SETUP" facts > "$WORK/out-pgfacts.txt" 2>&1 || true
 grep -qx "previous	DB	postgres" "$WORK/out-pgfacts.txt" && pass "the wizard is told the database of the last install" || fail "facts: no DB"
 
-echo 16 > "$PG_T7/pgdata/PG_VERSION"
-PHD_MACMINI_ROOT="$RP" run_setup pgold --yes --no-pull
-[ "$RC" != 0 ] && grep -q "is PostgreSQL 16 and this setup runs 17: upgrade it with pg_upgrade first" "$WORK/out-pgold.txt" && pass "a cluster of another major version is refused, with the way forward" || fail "old cluster (exit $RC)"
-echo 17 > "$PG_T7/pgdata/PG_VERSION"
+LEDGER="$PP/etc/programs.env"
+[ "$(meta "$LEDGER")" = "root:root:644" ] && grep -qx "HOMEBREW=installed" "$LEDGER" && grep -qx "POSTGRES_FORMULA=postgresql@19" "$LEDGER" \
+  && grep -qx "POSTGRES_FORMULA_STATE=installed" "$LEDGER" && pass "the ledger (root 644): Homebrew and postgresql@19 were installed by the kit" || fail "ledger: $(meta "$LEDGER") $(tr '\n' '|' < "$LEDGER" 2>/dev/null)"
+no_secret_in "$LEDGER" && pass "the ledger holds no secret" || fail "a secret is in the ledger"
+[ "$(grep -c '^HOMEBREW=' "$LEDGER")" = 1 ] && [ "$(grep -c '^POSTGRES_FORMULA_STATE=' "$LEDGER")" = 1 ] && pass "after three runs, each ledger line is there once" || fail "ledger lines repeated"
 
 echo "== 14b. the nightly copy on PostgreSQL: pg_dump -Fc, read back with pg_restore -l"
 pgb() { find "$PP/backups" -mindepth 1 -maxdepth 1 -name '20*' | sort; }
@@ -658,12 +729,91 @@ wait 2>/dev/null || true
 [ "$(cat "$ST/pg/signal" 2>/dev/null)" = SIGINT ] && pass "launchd's SIGTERM reaches PostgreSQL as SIGINT, its fast shutdown" || fail "signal: $(cat "$ST/pg/signal" 2>/dev/null)"
 grep -q "phd-postgres: the server exited with status 0" "$PP/logs/postgres.launchd.log" && pass "the wrapper logs the server's end" || fail "no end line"
 
-echo "== 14d. uninstall keeps the cluster; Homebrew stays"
+echo "== 14d. a plain uninstall keeps the cluster AND its formula; Homebrew stays"
+: > "$ST/calls.log"
 PHD_MACMINI_ROOT="$RP" run_setup pgun uninstall --yes
 [ "$RC" = 0 ] && pass "uninstall exits 0" || fail "pg uninstall (exit $RC)"
 check "the postgres job is gone" test ! -f "$ST/launchd/com.phdengineer.postgres"
 check "the cluster is kept" test -f "$PG_T7/pgdata/PG_VERSION"
-grep -q "Homebrew and postgresql@17 stay installed" "$WORK/out-pgun.txt" && pass "it says Homebrew and postgresql@17 stay" || fail "no Homebrew note"
+check "postgresql@19 is kept without --purge-data (the cluster needs it)" test -x "$RP/opt/homebrew/opt/postgresql@19/bin/postgres"
+grep -q "the PostgreSQL cluster stays, and so does postgresql@19" "$WORK/out-pgun.txt" && pass "it says the cluster and postgresql@19 stay, and why" || fail "no cluster/formula note"
+grep -Eq '^brew (uninstall|upgrade)' "$ST/calls.log" && fail "a plain uninstall ran brew uninstall or upgrade" || pass "a plain uninstall runs no brew uninstall"
+check "the ledger stays with the data" test -f "$PP/etc/programs.env"
+
+echo "== 14e. no downgrade: an existing PostgreSQL 17 cluster keeps working on postgresql@17"
+# A Mac whose cluster was made by PostgreSQL 17 (a kit from before 20 Dec 2026), with Homebrew and
+# postgresql@17 already there: the setup must use them, not refuse, not move the cluster, not install 19.
+R17="$WORK/root-pg17"; P17="$R17/opt/phd"; rm -rf "$R17" "$ST/pg"
+mkdir -p "$R17/opt/homebrew/bin" "$P17/pgdata"; chmod 755 "$R17"
+cp "$WORK/stubs/homebrew/brew" "$R17/opt/homebrew/bin/brew"; chmod 755 "$R17/opt/homebrew/bin/brew"
+"$R17/opt/homebrew/bin/brew" install postgresql@17 > /dev/null
+chown nobody:nogroup "$P17/pgdata"; sudo -n -u nobody "$R17/opt/homebrew/opt/postgresql@17/bin/initdb" -D "$P17/pgdata" -U nobody
+: > "$ST/calls.log"
+PHD_MACMINI_ROOT="$R17" run_setup pg17 --db postgres --proxy tunnel --domain pg17.example.test --yes --no-pull
+[ "$RC" = 0 ] && pass "a PostgreSQL 17 cluster: the setup goes on (no stop, no pg_upgrade)" || { fail "pg17 (exit $RC)"; tail -20 "$WORK/out-pg17.txt"; }
+grep -qx "17" "$P17/pgdata/PG_VERSION" && grep -qx "PHD_PG_BIN=$R17/opt/homebrew/opt/postgresql@17/bin" "$P17/etc/phd.env" \
+  && pass "the cluster stays PostgreSQL 17 and the server is postgresql@17" || fail "pg17 phd.env: $(grep PHD_PG_BIN "$P17/etc/phd.env" 2>/dev/null)"
+grep -Eq '^brew (install postgresql@19|upgrade|uninstall)' "$ST/calls.log" && fail "brew installed 19, upgraded or uninstalled something" || pass "no brew install of 19, no brew upgrade, no brew uninstall"
+grep -q "^initdb" "$ST/calls.log" && fail "a new cluster was made over the old one" || pass "no initdb: the old cluster is used as it is"
+grep -q "To move it to PostgreSQL 19, see README \"PostgreSQL\" (pg_upgrade)" "$WORK/out-pg17.txt" && pass "it says how to move the cluster to 19 (README, pg_upgrade)" || fail "no pg_upgrade hint"
+grep -qx "HOMEBREW=found" "$P17/etc/programs.env" && grep -qx "POSTGRES_FORMULA=postgresql@17" "$P17/etc/programs.env" && grep -qx "POSTGRES_FORMULA_STATE=found" "$P17/etc/programs.env" \
+  && pass "the ledger: Homebrew and postgresql@17 were found, not installed" || fail "pg17 ledger: $(tr '\n' '|' < "$P17/etc/programs.env")"
+# A later run never turns "found" into "installed", even if the formula is gone and the kit puts it back.
+mv "$R17/opt/homebrew/opt/postgresql@17" "$R17/opt/homebrew/opt/pg17.away"
+PHD_MACMINI_ROOT="$R17" run_setup pg17b --yes --no-pull
+grep -qx "POSTGRES_FORMULA_STATE=found" "$P17/etc/programs.env" && [ "$(grep -c '^POSTGRES_FORMULA_STATE=' "$P17/etc/programs.env")" = 1 ] \
+  && pass "a later run that installs the formula again leaves the ledger at \"found\"" || fail "ledger changed: $(tr '\n' '|' < "$P17/etc/programs.env")"
+rm -rf "$R17/opt/homebrew/opt/pg17.away"
+# With no cluster, a NEWER postgresql@N that Homebrew already has is used (here a fake 20).
+R20="$WORK/root-pg20"; rm -rf "$R20"; mkdir -p "$R20/opt/homebrew/bin" "$R20/opt/homebrew/opt/postgresql@20/bin"; chmod 755 "$R20"
+cp "$WORK/stubs/homebrew/brew" "$R20/opt/homebrew/bin/brew"; chmod 755 "$R20/opt/homebrew/bin/brew"
+for n in postgres initdb pg_isready psql createdb pg_dump pg_restore; do cp "$WORK/stubs/homebrew/pgtool" "$R20/opt/homebrew/opt/postgresql@20/bin/$n"; chmod 755 "$R20/opt/homebrew/opt/postgresql@20/bin/$n"; done
+PHD_MACMINI_ROOT="$R20" run_setup pg20 --db postgres --proxy tunnel --domain pg20.example.test --dry-run --yes --no-pull
+[ "$RC" = 0 ] && grep -q "Homebrew already has postgresql@20, newer than the postgresql@19" "$WORK/out-pg20.txt" && ! grep -q "would install postgresql@19" "$WORK/out-pg20.txt" \
+  && pass "no cluster yet: a newer postgresql@20 already installed is used, 19 is not installed" || { fail "pg20 (exit $RC)"; grep -i postgres "$WORK/out-pg20.txt" | head -5; }
+rm -rf "$R20"
+
+echo "== 14f. purge and Homebrew: a formula the kit FOUND is never uninstalled; one it INSTALLED goes only when nothing uses it"
+# The Mac of 14e found Homebrew and postgresql@17. Its server must run for the final backup's pg_dump.
+: > "$ST/calls.log"
+PHD_MACMINI_ROOT="$R17" run_setup pg17purge uninstall --purge-data --save-backup-to "$WORK/home/pg17-backups" --yes
+[ "$RC" = 0 ] && [ ! -e "$P17" ] && pass "purge on the PostgreSQL 17 Mac exits 0, /opt/phd gone" || { fail "pg17 purge (exit $RC)"; tail -10 "$WORK/out-pg17purge.txt"; }
+FB17="$(sed -n 's/^Final backup: //p' "$WORK/out-pg17purge.txt")"
+[ -f "$FB17/phd.dump" ] && (cd "$FB17" && sha256sum -c --quiet SHA256SUMS) && pass "its final backup holds the pg_dump, checked" || fail "pg17 final backup: $FB17"
+check "a found postgresql@17 is NOT uninstalled" test -x "$R17/opt/homebrew/opt/postgresql@17/bin/postgres"
+grep -q "^brew uninstall" "$ST/calls.log" && fail "brew uninstall ran for a found formula" || pass "no brew uninstall for what the kit found"
+grep -q "postgresql@17 stays: it was on this Mac before the kit" "$WORK/out-pg17purge.txt" && grep -q "Homebrew stays: it was on this Mac before the kit" "$WORK/out-pg17purge.txt" \
+  && pass "it says why the formula and Homebrew stay" || fail "no 'found' note"
+check "Homebrew itself is never removed" test -x "$R17/opt/homebrew/bin/brew"
+rm -rf "$R17" "$WORK/home/pg17-backups"
+# The Mac of 14 (the kit installed Homebrew and postgresql@19). Its server must run again for pg_dump:
+# the plain uninstall in 14d stopped it, so the setup is run once more first (as the README says).
+PHD_MACMINI_ROOT="$RP" run_setup pgagain --db postgres --db-disk "$RP/Volumes/T7" --proxy tunnel --domain pg.example.test --yes --no-pull
+[ "$RC" = 0 ] || { fail "re-install before purge (exit $RC)"; tail -10 "$WORK/out-pgagain.txt"; }
+# First something else uses postgresql@19: the purge keeps it and says why.
+mkdir -p "$ST/brew-uses"; echo "postgis" > "$ST/brew-uses/postgresql@19"; : > "$ST/calls.log"
+PHD_MACMINI_ROOT="$RP" run_setup pgpurge1 uninstall --purge-data --save-backup-to "$WORK/home/pg-backups" --yes
+[ "$RC" = 0 ] && check "an installed formula that another formula uses is kept" test -x "$RP/opt/homebrew/opt/postgresql@19/bin/postgres" || fail "pgpurge1 (exit $RC)"
+grep -q "postgresql@19 stays: other installed formulae use it (postgis" "$WORK/out-pgpurge1.txt" && grep -q "^brew uses --installed postgresql@19" "$ST/calls.log" \
+  && ! grep -q "^brew uninstall" "$ST/calls.log" && pass "it asked brew uses --installed, and kept it" || fail "uses note"
+grep -q "to remove Homebrew too: its own instructions" "$WORK/out-pgpurge1.txt" && check "Homebrew the kit installed is still not removed" test -x "$RP/opt/homebrew/bin/brew" \
+  || fail "no Homebrew uninstall pointer"
+# A second Mac like it where nothing else uses postgresql@19: the purge removes it, with Homebrew run once.
+rm -rf "$ST/brew-uses" "$WORK/home/pg-backups" "$RP" "$ST/keychain" "$ST/launchd" "$ST/pg"
+mkdir -p "$RP/Volumes/T7"; chmod 755 "$RP" "$RP/Volumes" "$RP/Volumes/T7"
+PHD_MACMINI_ROOT="$RP" run_setup pgnew --db postgres --proxy tunnel --domain pg.example.test --yes --no-pull
+grep -qx "POSTGRES_FORMULA_STATE=installed" "$RP/opt/phd/etc/programs.env" || fail "pgnew ledger: $(cat "$RP/opt/phd/etc/programs.env" 2>/dev/null | tr '\n' '|')"
+PHD_MACMINI_ROOT="$RP" run_setup pgun2 uninstall --yes
+check "without --purge-data, even an installed formula stays" test -x "$RP/opt/homebrew/opt/postgresql@19/bin/postgres"
+PHD_MACMINI_ROOT="$RP" run_setup pgagain2 --yes --no-pull
+: > "$ST/calls.log"
+PHD_MACMINI_ROOT="$RP" run_setup pgpurge2 uninstall --purge-data --save-backup-to "$WORK/home/pg-backups" --yes
+[ "$RC" = 0 ] && grep -q "^brew uninstall postgresql@19$" "$ST/calls.log" && [ ! -e "$RP/opt/homebrew/opt/postgresql@19" ] \
+  && pass "--purge-data: the formula the kit installed, used by nothing else, is uninstalled" || { fail "pgpurge2 (exit $RC)"; grep -i 'brew\|postgresql@19' "$WORK/out-pgpurge2.txt" | head -5; }
+a="$(grep -n "^pg_dump" "$ST/calls.log" | head -n 1 | cut -d: -f1)"; b="$(grep -n "^brew uninstall" "$ST/calls.log" | head -n 1 | cut -d: -f1)"
+[ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && pass "the final pg_dump came before the formula went" || fail "order pg_dump/uninstall ($a, $b)"
+check "Homebrew stays even then" test -x "$RP/opt/homebrew/bin/brew"
+rm -rf "$WORK/home/pg-backups"
 
 echo
 echo "macmini harness: $PASS passed, $FAIL failed  (work folder: $WORK)"

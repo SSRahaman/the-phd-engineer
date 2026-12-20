@@ -1,15 +1,18 @@
 #!/bin/bash
-# Stand-ins for Homebrew's postgresql@17 binaries (<root>/opt/homebrew/opt/postgresql@17/bin/<name> → this
-# file). Each records its call and the user it ran as; together they keep just enough state ($S/pg/) to
-# answer setup.sh, bin/phd-postgres.sh and bin/phd-store-backup.sh as a real server would.
+# Stand-ins for Homebrew's postgresql@N binaries (<root>/opt/homebrew/opt/postgresql@N/bin/<name> → this
+# file; N, the major, is read from that folder's name). Each records its call and the user it ran as;
+# together they keep just enough state ($S/pg/) to answer setup.sh, bin/phd-postgres.sh and
+# bin/phd-store-backup.sh as a real server would.
 me="$(basename "$0")"
 W="$(cd "$(dirname "$0")/../../../../../.." && pwd)"; S="$W/state"; P="$S/pg"
+MAJOR="$(basename "$(cd "$(dirname "$0")/.." && pwd)")"; MAJOR="${MAJOR#postgresql@}"
+case "$MAJOR" in 17) MINOR=17.12;; 18) MINOR=18.7;; *) MINOR="$MAJOR.0";; esac
 [ -d "$P" ] || { mkdir -p "$P"; chmod 777 "$P"; }
 printf '%s %s (as %s)\n' "$me" "$*" "$(id -un)" >> "$S/calls.log"
 notroot() { [ "$(id -u)" != 0 ] || { echo "$me: error: cannot be run as root" >&2; exit 1; }; }
 case "$me" in
   postgres)
-    [ "${1:-}" = --version ] && { echo "postgres (PostgreSQL) 17.12 (Homebrew)"; exit 0; }
+    [ "${1:-}" = --version ] && { echo "postgres (PostgreSQL) $MINOR (Homebrew)"; exit 0; }
     notroot
     # Python, because a bash stub started in the background could not take SIGINT (bash ignores it there);
     # the real server sets its own handlers. INT = fast shutdown, TERM = smart shutdown.
@@ -25,7 +28,7 @@ while True: time.sleep(0.1)' "$P" ;;
     notroot
     d=""; while [ $# -gt 0 ]; do [ "$1" = -D ] && d="$2"; shift; done
     [ -n "$d" ] && [ -d "$d" ] && [ -z "$(ls -A "$d")" ] || { echo "initdb: error: directory \"$d\" exists but is not empty" >&2; exit 1; }
-    echo 17 > "$d/PG_VERSION"; printf "# PostgreSQL configuration file\n#listen_addresses = 'localhost'\n" > "$d/postgresql.conf"
+    echo "$MAJOR" > "$d/PG_VERSION"; printf "# PostgreSQL configuration file\n#listen_addresses = 'localhost'\n" > "$d/postgresql.conf"
     : > "$d/pg_hba.conf"; mkdir "$d/base" ;;
   pg_isready) [ ! -f "$S/pg-down" ] ;;
   psql) notroot; [ -f "$P/db-phd" ] && echo 1; exit 0 ;;

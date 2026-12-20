@@ -2,4 +2,6 @@
 # shasum -a 256 FILE… (Perl's shasum is not on every Linux image)
 . "$(dirname "$0")/_log.sh"
 [ "$1" = -a ] && shift 2
+# The harness makes `shasum -c` fail on purpose (a copy that does not match its sums) with this file.
+if [ "${1:-}" = -c ] && [ -f "$S/shasum-check-fails" ]; then echo "./phd-store.sqlite: FAILED"; exit 1; fi
 exec sha256sum "$@"

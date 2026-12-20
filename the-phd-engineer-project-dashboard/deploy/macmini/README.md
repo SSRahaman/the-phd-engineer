@@ -62,6 +62,9 @@ what differs, so a second run reports `0 change(s)`.
 > **Checked on Linux only.** The script was run end to end against stand-ins for the macOS commands
 > (`test/run.sh`, 237 checks). Nobody has run it on a real Mac yet. The first run on your Mac mini is
 > the first real check, and [Checked on a Mac](#checked-on-a-mac) lists what to look at.
+> The rules of 20 Dec 2026 (Node 26, PostgreSQL 19, never downgrading, `programs.env`, the final
+> backup before a purge) have harness checks that have **not been run yet**: the harness needs Linux
+> and root. Until they pass, treat those parts as unchecked.
 
 ## Contents
 
@@ -85,7 +88,7 @@ what differs, so a second run reports `0 change(s)`.
 
 ## Before you start
 
-- A Mac mini with Apple silicon (M1 or later) on macOS 13.5 or later (Node 24 needs it). macOS 15
+- A Mac mini with Apple silicon (M1 or later) on macOS 13.5 or later (Node 26 needs it). macOS 15
   or later is better.
 - An administrator account on it. You run the script as yourself; it asks for your password once.
 - The Command Line Tools: `xcode-select --install`.
@@ -93,6 +96,23 @@ what differs, so a second run reports `0 change(s)`.
 - For the default way in, **Tailscale** on the Mac, signed in, with HTTPS certificates turned on
   for your network (next section). For a public address instead, a domain on Cloudflare, or a
   router you control.
+
+### Your own Node is never touched
+
+If Node is already on this Mac (Homebrew's `node`, `nvm`, or the installer from nodejs.org), the
+kit does not use it, change it or remove it, and an uninstall leaves it as it is. The dashboard runs
+on the kit's **own** Node 26 in `/opt/phd/runtime`, root-owned, checked against the SHA-256 in
+`versions.env`. The reason (`docs/designs/macmini.md` §1): the app is started by launchd as root,
+and a job started as root must not run a program that your admin account (or anything running as
+you) can change without a password. cloudflared and Caddy are the kit's own copies for the same
+reason. PostgreSQL is the one exception ([below](#postgresql)).
+
+**Versions.** The kit uses the newest LTS line of Node (26 "Lithium", LTS until 2029-04-30), the
+newest cloudflared and Caddy, and the newest PostgreSQL major (19; PostgreSQL has no LTS line, every
+major is supported for five years). It **never downgrades**: `versions.env` is the least a run
+installs. If `/opt/phd/runtime/node` already points at a newer Node (an update from a newer clone),
+a run from an older clone keeps it and says so. A PostgreSQL cluster keeps the major it was made
+with.
 
 ## How you reach it
 
@@ -244,11 +264,16 @@ against it, or because you already know how to look after one. What the setup th
 
 - **Homebrew**, if it is not there, installed by you (Homebrew refuses to be installed by root) from
   Homebrew's own installer at a fixed commit, checked against the SHA-256 in `versions.env` before it
-  runs. Then `brew install postgresql@17`. Nothing of this happens with SQLite.
+  runs. Then `brew install postgresql@19` (19 is the newest major; if Homebrew already has a newer
+  `postgresql@N`, a new cluster uses that one). Nothing of this happens with SQLite.
+- **What it found and what it installed** goes into `/opt/phd/etc/programs.env` (no secret):
+  `HOMEBREW=found|installed`, `POSTGRES_FORMULA=postgresql@19`, `POSTGRES_FORMULA_STATE=found|installed`.
+  Each line is written once and never changed, so something that was already on your Mac is never
+  counted as the kit's, and the kit never removes it ([uninstall](#update-roll-back-uninstall)).
 - **A cluster of its own** in `/opt/phd/pgdata` (or `PhDEngineer/pgdata` on the database's disk),
   made by `initdb` as `_phd`, UTF-8. Homebrew also makes a cluster of its own in
-  `/opt/homebrew/var/postgresql@17`; it is not used and not started. Do not run
-  `brew services start postgresql@17`.
+  `/opt/homebrew/var/postgresql@19`; it is not used and not started. Do not run
+  `brew services start postgresql@19`.
 - **No network and no password.** The server listens on no TCP port at all, only on a Unix socket in
   `/opt/phd/run`, which only `_phd` may open; it knows the app by its system user (peer
   authentication). The app's address, `postgresql://_phd@/phd?host=/opt/phd/run`, holds no password;
@@ -263,11 +288,37 @@ against it, or because you already know how to look after one. What the setup th
   waits for an external disk as the app does, and stops it with PostgreSQL's fast shutdown.
 - **A nightly `pg_dump`** instead of the SQLite copy ([below](#backups-and-restore)).
 
-**What it costs you.** A server to keep running (the setup does) and to upgrade. `brew upgrade`
-moves it within PostgreSQL 17, which keeps the same cluster; restart it afterwards with
-`sudo launchctl kickstart -k system/com.phdengineer.postgres`. A new major version (18) needs
-`pg_upgrade`, which the setup does not do: it stops with that message instead of starting a new,
-empty cluster.
+**What it costs you.** A server to keep running (the setup does) and to upgrade. The setup never
+runs `brew upgrade` itself. When you do, it moves the server within its major (19.0 → 19.1), which
+keeps the same cluster; restart it afterwards with
+`sudo launchctl kickstart -k system/com.phdengineer.postgres`.
+
+**A cluster keeps its major.** A cluster made by an older kit (PostgreSQL 17) keeps running on
+Homebrew's `postgresql@17`, which the setup installs again if it is missing. A server of another
+major cannot open it. The setup never moves it on its own, and an `update` does not either; it says
+so on each run. To move it to 19 yourself, with `pg_upgrade` (PostgreSQL's
+[pg_upgrade page](https://www.postgresql.org/docs/19/pgupgrade.html), read 20 Dec 2026):
+
+```sh
+sudo /opt/phd/bin/phdctl backup-now                         # a copy first
+brew install postgresql@19
+OLD=/opt/homebrew/opt/postgresql@17/bin NEW=/opt/homebrew/opt/postgresql@19/bin D=/opt/phd   # or the disk's PhDEngineer
+sudo launchctl bootout system/com.phdengineer.app
+sudo launchctl bootout system/com.phdengineer.postgres      # both servers must be stopped
+sudo install -d -o _phd -g _phd -m 700 "$D/pgdata19"         # _phd cannot make it in a root-owned folder
+sudo -u _phd "$NEW/initdb" -D "$D/pgdata19" -U _phd --auth-local=peer --auth-host=reject -E UTF8 --locale=C
+cd /opt/phd/run && sudo -u _phd "$NEW/pg_upgrade" -b "$OLD" -B "$NEW" -d "$D/pgdata" -D "$D/pgdata19" -U _phd --check
+cd /opt/phd/run && sudo -u _phd "$NEW/pg_upgrade" -b "$OLD" -B "$NEW" -d "$D/pgdata" -D "$D/pgdata19" -U _phd
+sudo mv "$D/pgdata" "$D/pgdata17-old" && sudo mv "$D/pgdata19" "$D/pgdata"
+bash deploy/macmini/setup.sh --no-pull                      # sees PG_VERSION 19: postgresql@19, settings, restart
+sudo -u _phd "$NEW/vacuumdb" -h /opt/phd/run --all --analyze-in-stages --missing-stats-only
+sudo /opt/phd/bin/phdctl check
+# when everything opens:  sudo rm -rf "$D/pgdata17-old"   (and, if nothing else uses it, brew uninstall postgresql@17)
+```
+
+`--check` changes nothing; it names anything to fix first. pg_upgrade needs write permission in the
+folder it runs in, and puts its sockets there: hence `/opt/phd/run`, which only `_phd` may open.
+This was read, not run on a Mac.
 
 **One exception to "nothing the admin can change runs as a service".** Node, cloudflared and Caddy run
 from root-owned copies in `/opt/phd/runtime`. PostgreSQL runs Homebrew's own program from
@@ -339,10 +390,10 @@ and changes nothing.
 |---|---|
 | 1 | Checks the Mac: Apple silicon, macOS version, you are an administrator, the clone, the Command Line Tools, free space |
 | 1b | Where the data lives: lists external disks and asks (above); checks the format; turns owners on |
-| 2 | Downloads Node 24 (and cloudflared or Caddy when chosen), checks each against the SHA-256 in `versions.env`, unpacks it root-owned under `/opt/phd/runtime`. A mismatch stops the run before anything is unpacked |
+| 2 | Downloads Node 26 (and cloudflared or Caddy when chosen; a newer copy already there is kept, never downgraded), checks each against the SHA-256 in `versions.env`, unpacks it root-owned under `/opt/phd/runtime`. A mismatch stops the run before anything is unpacked |
 | 3 | Creates three hidden users with no password and no shell: `_phd` runs the app, `_phdproxy` runs the tunnel or Caddy, `_phdbuild` runs `npm ci` and the build |
 | 4 | Creates `/opt/phd` (below) |
-| 5 | SQLite: nothing to install; the app creates its file on first start. PostgreSQL: Homebrew (if missing) and `postgresql@17`, the cluster, its settings ([above](#postgresql)) |
+| 5 | SQLite: nothing to install; the app creates its file on first start. PostgreSQL: Homebrew (if missing) and `postgresql@19` (or the major an existing cluster was made with), the cluster, its settings, the ledger `etc/programs.env` ([above](#postgresql)) |
 | 6 | Builds the committed code as `_phdbuild`, assembles a release that the app cannot write, and starts it once on a spare port with throwaway secrets to prove it runs |
 | 7 | Writes the settings file and generates the secrets on this Mac (never rotated once made) |
 | 8 | Sets up the way in: `tailscale serve`, or the tunnel, or Caddy |
@@ -410,11 +461,43 @@ counted as and how old the newest backup is.
 bash deploy/macmini/setup.sh update      # git pull, build, test, back up, switch; rolls back by itself if unhealthy
 bash deploy/macmini/setup.sh rollback    # back to the previous release
 bash deploy/macmini/setup.sh uninstall   # services and code go; data, backups and secrets stay
-bash deploy/macmini/setup.sh uninstall --purge-data   # also data, backups, secrets, users (asks you to type the address)
+bash deploy/macmini/setup.sh uninstall --purge-data   # a final backup first, then also data, backups, secrets, users (asks you to type the address)
+bash deploy/macmini/setup.sh uninstall --purge-data --save-backup-to /Volumes/Archive/phd   # the final backup elsewhere
 ```
 
 A roll-back changes the code, not the data. If the release you leave changed how the data is
 stored, restore the backup the update took just before it switched; the update prints its folder.
+An update goes through the same steps as an install, so it never downgrades either.
+
+**What uninstall removes and keeps.**
+
+| | `uninstall` | `uninstall --purge-data` |
+|---|---|---|
+| launchd jobs, releases, the kit's Node / cloudflared / Caddy in `/opt/phd/runtime` | removed | removed |
+| data, nightly copies, secrets, service users, the tunnel | kept | removed, **after the final backup** |
+| the PostgreSQL cluster | kept | removed, after the final backup |
+| the PostgreSQL formula (`postgresql@19`) | kept: the cluster needs the server it was made with | removed only if `programs.env` says the kit installed it **and** `brew uses --installed` names nothing else. Otherwise kept, and it says why |
+| Homebrew | kept | kept. If the kit installed it, it names Homebrew's own instructions to remove it ("Uninstall Homebrew" in github.com/Homebrew/install) |
+| a Node you installed (Homebrew, nvm, nodejs.org) | never touched | never touched |
+| power, firewall and update settings | left on (your values from before are in `power-before.txt`) | left on |
+
+Anything `programs.env` records as **found** (it was on the Mac before the kit) is never removed and
+never changed. Homebrew commands run as you, never as root (Homebrew refuses root).
+
+**The final backup before a purge.** Before `--purge-data` deletes anything, it backs up the store as
+the app's user, the same way `sudo /opt/phd/bin/phdctl backup-now` does (SQLite's online copy, or
+`pg_dump`, plus the files). It then copies that folder, with `etc/install.env` and
+`etc/power-before.txt`, to `~/PhDEngineer-backups/<UTC time>-macmini/`, or to `--save-backup-to DIR`
+(an absolute path). No secret is copied. The copy is yours: folders 700, files 600. It is checked with
+`shasum -a 256 -c SHA256SUMS` and only then renamed from `.partial` into place. The last line of the
+output is `Final backup: <folder>`. If any of this fails, nothing is deleted.
+
+- A `DIR` inside `/opt/phd`, or inside a disk's `PhDEngineer/` folder that the purge deletes, is refused.
+- With PostgreSQL the server must be running for `pg_dump`. After a plain `uninstall` it is not, so
+  run `bash deploy/macmini/setup.sh --no-pull` first, then the purge.
+- `--no-backup` skips the final backup. It only happens when you say so, and the output says so.
+- Restoring from it on a new install is [Backups and restore](#backups-and-restore), with
+  `B=~/PhDEngineer-backups/<time>-macmini`.
 
 ## Backups and restore
 
@@ -459,7 +542,7 @@ in one transaction, so a failure leaves the database as it was:
 ```sh
 B=/opt/phd/backups/<time>                     # a finished folder, never *.partial
 sudo -u _phd sh -c 'cd "$1" && shasum -a 256 -c SHA256SUMS' _ "$B"        # every line: OK
-PG=/opt/homebrew/opt/postgresql@17/bin
+PG=/opt/homebrew/opt/postgresql@$(sudo cat /opt/phd/pgdata/PG_VERSION)/bin   # your cluster's major (19 for a new one)
 sudo launchctl bootout system/com.phdengineer.app                         # the server keeps running
 OLD=phd_replaced_$(date -u +%Y%m%dt%H%M%Sz)
 sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -c "ALTER SCHEMA phd RENAME TO $OLD"
@@ -518,6 +601,9 @@ com.phdengineer.PHD_SECRET -w /Library/Keychains/System.keychain` onto an encryp
 --remote-login on|off            Remote Login (SSH), keys only, over Tailscale (above); absent: left as it is
 --authorized-key "ssh-ed25519 …" add one PUBLIC key to ~/.ssh/authorized_keys
 --screen-sharing on|off          opens System Settings with the steps (macOS lets only you switch it)
+--purge-data                     (uninstall) also the data, after a final backup (above)
+--save-backup-to DIR             (with --purge-data) where the final backup goes; default ~/PhDEngineer-backups
+--no-backup                      (with --purge-data) no final backup: only when you say so
 --no-power --no-firewall --no-updates --no-ssh-hardening   leave that part of the Mac alone
 --dry-run --yes --rebuild --no-pull
 --secrets-on-stdin               the wizard's way to hand over secrets (setup.sh names each one it needs)
@@ -546,7 +632,10 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | the app does not start | `sudo /opt/phd/bin/phdctl logs app` |
 | "PostgreSQL did not start within 30 seconds" | `sudo /opt/phd/bin/phdctl logs postgres`; with the database on a disk, is the disk connected? |
 | Settings → Cloud: "Database durability" warns | run the setup again: it writes `wal_sync_method = fsync_writethrough` back and restarts the server |
-| "the cluster … is PostgreSQL 16 and this setup runs 17" | the cluster is from another major version: move it with `pg_upgrade` (PostgreSQL's documentation) before the setup will start it |
+| "the cluster … is PostgreSQL 17: it keeps running on postgresql@17" | nothing is wrong: the cluster stays on its own major. To move it to 19, follow [A cluster keeps its major](#postgresql) |
+| "runtime/node is node … newer than the … in versions.env: kept" | this clone is older than the one that installed that Node: `git pull`, then run the setup again |
+| "the store backup failed (above), so nothing was deleted" | with PostgreSQL, run `bash deploy/macmini/setup.sh --no-pull` first so its server runs, then the purge again; or `--no-backup` if you are sure |
+| "the final backup cannot go to …" | choose a folder outside `/opt/phd` and outside the disk's `PhDEngineer/` with `--save-backup-to` |
 
 ## Checked on a Mac
 
@@ -571,8 +660,9 @@ Run on Linux only. On the Mac mini, please look at these and report anything dif
   starts does not ask again while the Terminal window is open; the page's look on a phone-sized
   window and with VoiceOver (it was never rendered: no browser on the build machine);
 - **PostgreSQL (`--db postgres`):** Homebrew's installer run with `NONINTERACTIVE=1` while `sudo` is
-  held (does it ask again?); `brew install postgresql@17` and that `brew --prefix` answers
-  `/opt/homebrew/opt/postgresql@17`; `initdb` as `_phd` through `sudo -n -u`; that the server takes
+  held (does it ask again?); `brew install postgresql@19` and that `brew --prefix` answers
+  `/opt/homebrew/opt/postgresql@19`; `brew uses --installed postgresql@19` and `brew uninstall` as
+  you during a purge; the pg_upgrade steps from 17 to 19 above; `initdb` as `_phd` through `sudo -n -u`; that the server takes
   `wal_sync_method = fsync_writethrough` and a socket in `/opt/phd/run` (mode 0700) with peer
   authentication for the role `_phd`; the launchd job as `_phd`, and that `launchctl bootout` stops
   it with the fast shutdown (`postgres.launchd.log` ends with "exited with status 0"); `pg_dump` and
@@ -592,7 +682,7 @@ Run on Linux only. On the Mac mini, please look at these and report anything dif
 | `setup.sh` | the one command: install, update, rollback, status, uninstall, wizard |
 | `wizard/` | the setup wizard: a small server on 127.0.0.1 (Node, no packages) and its one page ([wizard/README.md](wizard/README.md)) |
 | `update.sh` | `setup.sh update` |
-| `versions.env` | Node, cloudflared and Caddy: version, address and SHA-256 (checked 14 Dec 2026); the PostgreSQL formula, and Homebrew's installer by commit and SHA-256 (checked 19 Dec 2026) |
+| `versions.env` | Node, cloudflared and Caddy: version, address and SHA-256 (Node 26.15.1 and cloudflared 2026.12.2 checked 20 Dec 2026; Caddy 2.11.9, still the newest that day); the PostgreSQL formula for a new cluster (`postgresql@19`); Homebrew's installer by commit and SHA-256 (checked 20 Dec 2026). The least a run installs, never a ceiling |
 | `lib/common.sh` | paths, users, output, `act` (every change goes through it, so a dry run shows all), `render`, launchd helpers |
 | `lib/secrets.sh` | the only code that reads or writes a secret |
 | `lib/disks.sh` | external disks: the list, the format, the marker file, "is it really there" |

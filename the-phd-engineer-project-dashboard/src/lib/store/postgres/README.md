@@ -121,5 +121,5 @@ Each protection in the three driver files was broken once on purpose (20 ways) a
 every time. One was missed at first — the rows statement compared text where it should compare
 jsonb, and the second pass hid it — until queries with a limit were added.
 
-Not run here: PostgreSQL 17 from Homebrew on macOS (the Mac mini kit's choice), `fsync_writethrough`
+Not run here: PostgreSQL 19 from Homebrew on macOS (the Mac mini kit's choice since 20 Dec 2026; 17 before), `fsync_writethrough`
 on APFS, and speed on a large workspace.

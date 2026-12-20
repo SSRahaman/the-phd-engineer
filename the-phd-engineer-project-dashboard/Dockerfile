@@ -5,15 +5,25 @@
 # Three stages, so the final image carries only what the server needs at run time:
 # Next's `standalone` output (next.config.ts) is the traced server plus the handful of
 # node_modules it really imports — about a tenth of a full install.
+#
+# >>> WHY node:26-slim (the owner, 20 Dec 2026: "always use latest LTS services"): Node 26 "Lithium"
+# is the newest LTS line, Active LTS since 2026-10-28 and supported to 2029-04-30
+# (github.com/nodejs/Release schedule.json, read 20 Dec 2026). It is the same line the Mac mini kit
+# runs (deploy/macmini/versions.env), so one Node is tested for both. Docker Hub's node:26-slim was
+# last pushed 2026-12-19. On Node 26.15.1 (20 Dec 2026), `next build` passed. The tests run on
+# Node's own type stripping (no flag), which Node 22.18+, 24 and 26 all have, so they run the same on
+# every supported LTS line (`npm test`; the source uses only erasable TypeScript: no parameter
+# properties, no enums).
+# All three stages use the same tag, so the build runs on the Node that serves it.
 
 # ── 1. dependencies ───────────────────────────────────────────────────────────────────────
-FROM node:22-slim AS deps
+FROM node:26-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 # ── 2. build ──────────────────────────────────────────────────────────────────────────────
-FROM node:22-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
@@ -23,7 +33,7 @@ COPY . .
 RUN PHD_MODE=local npm run build
 
 # ── 3. run ────────────────────────────────────────────────────────────────────────────────
-FROM node:22-slim AS run
+FROM node:26-slim AS run
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
