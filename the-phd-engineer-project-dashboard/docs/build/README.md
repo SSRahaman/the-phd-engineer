@@ -18,6 +18,7 @@ silicon, macOS, APFS) for the first time, which found four faults that Linux nev
 | `touch` could say "kept" for a file the daily sweep was deleting at that moment (seen under load on the Mac); now checks the file is still at its key | **on `main`** |
 | Audit lines written in the same millisecond listed in random order; the id now carries a counter | **on `main`** |
 | Five test files left a folder in the temporary folder on every run (about 16 per `npm test`); none now | **on `main`** |
+| `npm run test:sqlite` left two more (`phd-test-sqlite-*`, the data folders `test/backend-override.mjs` makes for hosted tests); removed when the test process ends | **on `main`** |
 | The agent's push test assumed a disk that keeps `Guide.md` and `guide.md` apart | **on `main`** |
 | `clean-mac.sh` at the repository root, tested (`test/cleanMac.test.ts`), in the guide | **on `main`** |
 | Google Cloud + Utho, part 1: `deploy.sh --objects s3` (the files in a Utho bucket, its key in Secret Manager, an update keeps the store, `--files-copied` to move), `deploy/GOOGLE-UTHO.md` | **on `main`** |
@@ -82,8 +83,10 @@ Facts read on Google's own pages that day (the list is in the session's research
 
 **Checks on the owner's Mac (20 Dec 2026, after the skill update requests):** dashboard
 `npm test` 1,187 tests, 1,125 pass, 0 fail, 62 skipped, and the temporary folder holds the same
-number of `phd-*` folders after the run as before it; `npx tsc --noEmit` clean; `npx eslint` 0 errors,
-14 warnings (all older); `npx next build` succeeded; agent `npm test` 607, 601 pass, 6 skipped.
+number of `phd-*` folders after the run as before it; `npm run test:sqlite` the same counts, and since
+the commit that removes its data folders it too leaves the temporary folder as it found it;
+`npx tsc --noEmit` clean; `npx eslint` 0 errors, 14 warnings (all older); `npx next build` succeeded;
+agent `npm test` 607, 601 pass, 6 skipped.
 
 **Not pushed from this Mac.** `git push` over HTTPS found no stored GitHub sign-in here (no
 credential helper, no `gh`, no SSH key), and none was set up: that is the owner's to do. The commits

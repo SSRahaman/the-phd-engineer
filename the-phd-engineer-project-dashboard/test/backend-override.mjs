@@ -27,7 +27,7 @@
   its top: `delete process.env.PHD_TEST_DB_BACKEND;` (test/selfHosted.test.ts does).
 */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,12 +40,16 @@ if (want === "sqlite" || want === "postgres") {
   if (want === "postgres" && !pgUrl) {
     throw new Error("npm run test:postgres needs PHD_TEST_DATABASE_URL: the address of a THROWAWAY PostgreSQL database (every test makes and drops schemas in it)");
   }
+  // The data folders made here for tests that named none. Removed when the test process ends:
+  // they used to stay in the temporary folder, two on every `npm run test:sqlite` (20 Dec 2026).
+  const made = [];
+  process.on("exit", () => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
   const selfHost = () => {
     if (!state.on || real.PHD_DB_BACKEND !== "sqlite") return;
     const hosted = real.PHD_MODE === "hosted" || (real.PHD_MODE !== "local" && Boolean(real.K_SERVICE));
     if (!hosted) return;
     if (real.PHD_DISK_DURABLE === undefined) real.PHD_DISK_DURABLE = "1";
-    if (!real.PHD_DATA_DIR) real.PHD_DATA_DIR = mkdtempSync(path.join(os.tmpdir(), "phd-test-sqlite-"));
+    if (!real.PHD_DATA_DIR) { real.PHD_DATA_DIR = mkdtempSync(path.join(os.tmpdir(), "phd-test-sqlite-")); made.push(real.PHD_DATA_DIR); }
   };
 
   // postgres: one schema per generation of stores.
