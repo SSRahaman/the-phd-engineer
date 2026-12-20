@@ -70,6 +70,14 @@ want the Google or GitHub button, follow "Sign in with Google or GitHub" in the
 [deploy guide](the-phd-engineer-project-dashboard/deploy/README.md). The secret part is typed
 into Google's own secret store from your keyboard. It never goes into a file or a chat.
 
+**Optional: let Firebase keep the passwords.** Add `--identity firebase` to the deploy line, and
+Firebase Authentication (Google's sign-in service) keeps everyone's password and runs "Continue
+with Google". The sign-in page then has **Forgot your password?**: Firebase emails a link to
+choose a new one. Invitations, roles and Access → Sign-in work exactly as before. Firebase is
+switched on once, by you, in its own console (about five minutes). The full setup, with the files
+in a Utho bucket too, is
+[Google Cloud + Utho](the-phd-engineer-project-dashboard/deploy/GOOGLE-UTHO.md).
+
 **Choose how people sign in.** Open **Access → Sign-in** (owners only). There you can:
 
 - switch each way in on or off: email and password, Google, GitHub. A provider that is not set up

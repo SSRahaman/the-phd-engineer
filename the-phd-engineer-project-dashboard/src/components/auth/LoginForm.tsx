@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { withEndedNotice } from "@/lib/auth/endedNotice";
 import { Field } from "../ui/Field";
 import { explain, request } from "./api";
+import { ResetForm } from "./ResetForm";
 
 /**
  * Email + password.
@@ -12,8 +13,10 @@ import { explain, request } from "./api";
  * shell. `next` was validated on the server before it reached this component.
  * >>> RULE: the password lives in this component's state and the request body only — never in
  * the URL, never in storage.
+ * >>> `reset`: Firebase keeps the passwords, so "Forgot your password?" can email a link
+ * (ResetForm). The app's own passwords have no such link: their person changes them in Access.
  */
-export function LoginForm({ next, initialError }: { next: string; initialError: string | null }) {
+export function LoginForm({ next, initialError, reset = false }: { next: string; initialError: string | null; reset?: boolean }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,7 +37,7 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
     window.location.assign(withEndedNotice(next, r.data?.ended ?? 0));
   }
 
-  return (
+  const form = (
     <form className="stack" onSubmit={submit} noValidate>
       <Field label="Email">
         <input className="input" type="email" name="email" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} autoFocus
@@ -47,5 +50,13 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
       {error && <p className="error-text" role="alert">{error}</p>}
       <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? "Signing in" : "Sign in"}</button>
     </form>
+  );
+  if (!reset) return form;
+  // The reset form is a form of its own, beside this one: forms cannot nest.
+  return (
+    <div className="stack">
+      {form}
+      <ResetForm email={email.trim()} />
+    </div>
   );
 }

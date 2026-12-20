@@ -29,6 +29,14 @@ export interface UserDoc {
   passwordHash: string | null;
   googleSub: string | null;
   githubId: string | null;
+  /**
+   * The Firebase Authentication uid this person signs in as, when Firebase keeps the passwords
+   * (`PHD_IDENTITY=firebase`, lib/auth/firebase.ts). Optional: a row written before it existed has
+   * no such field, and reads as null.
+   */
+  firebaseUid?: string | null;
+  /** Firebase holds a password for this person (they signed up or signed in with one there). */
+  firebasePassword?: boolean;
   disabled: boolean;
   createdAt: string;
   lastLoginAt: string | null;
@@ -67,7 +75,8 @@ export function scopesForRole(role: Role): Scope[] {
 export function publicUser(u: User): PublicUser {
   return {
     id: u.id, name: u.name, email: u.email, role: u.role, disabled: u.disabled, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt,
-    signIn: { password: Boolean(u.passwordHash), google: Boolean(u.googleSub), github: Boolean(u.githubId) },
+    // A password Firebase keeps is a password all the same: Access → People says so either way.
+    signIn: { password: Boolean(u.passwordHash) || u.firebasePassword === true, google: Boolean(u.googleSub), github: Boolean(u.githubId) },
   };
 }
 
@@ -80,8 +89,8 @@ export async function findUserByEmail(email: string): Promise<User | null> {
   return e ? getUser(userIdFor(e)) : null;
 }
 
-export async function findUserByProvider(provider: "google" | "github", subject: string): Promise<User | null> {
-  const field = provider === "google" ? "googleSub" : "githubId";
+export async function findUserByProvider(provider: "google" | "github" | "firebase", subject: string): Promise<User | null> {
+  const field = provider === "google" ? "googleSub" : provider === "github" ? "githubId" : "firebaseUid";
   const rows = await (await getDocStore()).query<UserDoc>(USERS, { where: [[field, "==", subject]], limit: 1 });
   return rows[0] ?? null;
 }
@@ -134,6 +143,8 @@ export interface NewUser {
   passwordHash?: string | null;
   googleSub?: string | null;
   githubId?: string | null;
+  firebaseUid?: string | null;
+  firebasePassword?: boolean;
 }
 
 /** Create a user. null when that email already has an account. */
@@ -147,6 +158,8 @@ export async function createUser(input: NewUser): Promise<User | null> {
     passwordHash: input.passwordHash ?? null,
     googleSub: input.googleSub ?? null,
     githubId: input.githubId ?? null,
+    firebaseUid: input.firebaseUid ?? null,
+    firebasePassword: input.firebasePassword === true,
     disabled: false,
     createdAt: new Date().toISOString(),
     lastLoginAt: null,

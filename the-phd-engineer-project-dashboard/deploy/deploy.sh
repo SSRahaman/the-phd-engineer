@@ -7,15 +7,20 @@
 #     ./deploy/deploy.sh --objects s3 --s3-bucket my-files --s3-endpoint https://innoida.utho.io
 #                                                # the same, with the files in Utho object storage
 #                                                # (deploy/GOOGLE-UTHO.md)
+#     ./deploy/deploy.sh --identity firebase     # sign-in by Firebase Authentication: email and
+#                                                # password, and Google. Its settings are only read
+#                                                # (deploy/README.md)
 #
 # What it creates (only what is missing — no data, bucket or secret is ever deleted or overwritten):
-#   1. the Google Cloud APIs the app uses
+#   1. the Google Cloud APIs the app uses (with --identity firebase, then a read of the Firebase
+#      project's sign-in settings: nothing in Firebase is ever created or changed)
 #   2. a Firestore database, its composite indexes and its TTL policies   (deploy/firestore.indexes.json)
 #   3. a Cloud Storage bucket, private, for every uploaded file — or, with --objects s3, nothing: the
 #      bucket is made in the other cloud's panel (Utho, Amazon) and the app is pointed at it
 #   4. a service account that can reach exactly that database and that bucket
 #   5. three secrets in Secret Manager: the encryption secret, the one-time setup code, the scheduler's secret
-#      (with --objects s3 also the bucket's access key, asked for on the terminal: never a flag)
+#      (with --objects s3 also the bucket's access key, and with --identity firebase the Firebase
+#      project's Web API key: each asked for on the terminal, never a flag)
 #   6. the Cloud Run service, built from this folder
 #   7. a Cloud Scheduler job for the daily clean-up
 # Then it asks the running service to create its folders in the bucket and to prove it can
@@ -74,6 +79,18 @@ GOOGLE_CLIENT_ID="${GOOGLE_OAUTH_CLIENT_ID:-}"
 GITHUB_CLIENT_ID="${GITHUB_OAUTH_CLIENT_ID:-}"
 REMOVE_GOOGLE=""
 REMOVE_GITHUB=""
+# Who keeps the passwords: app (the app itself) or firebase (Firebase Authentication, whose settings
+# this script only reads). Left empty: whatever the running service uses, and app for a new one.
+# >>> RESTRICTION: flags only, no environment variable. PHD_IDENTITY and PHD_FIREBASE_PROJECT are the
+# app's own settings: a value left in a shell from running the app locally must never switch a
+# service's sign-in, which can leave people with no password that works.
+IDENTITY=""
+IDENTITY_GIVEN=""
+FIREBASE_PROJECT=""
+# A Google Cloud project id, as the app checks it (src/lib/auth/firebase.ts): 6 to 30 lower-case
+# letters, digits and hyphens, a letter first, no hyphen last.
+PROJECT_ID_RE='^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
+GOOGLE_VIA_FIREBASE="With --identity firebase, Google sign-in goes through Firebase: it is turned on in the Firebase console (Authentication → Sign-in method → Google), not with a client of the app's own. Unset GOOGLE_OAUTH_CLIENT_ID (unset GOOGLE_OAUTH_CLIENT_ID) and run again. GitHub sign-in works as before."
 # >>> RESTRICTION: only the value 1 turns the rules check off. A safety check must not be skipped
 # by PHD_ACCEPT_EXISTING_RULES=0 or =false, which read as "do not accept".
 ACCEPT_EXISTING_RULES="${PHD_ACCEPT_EXISTING_RULES:-}"
@@ -88,7 +105,7 @@ STEP="all"
 # never whether a check runs: an API that still answers "off" after the last wait stops the deploy.
 WAIT="${PHD_TEST_WAIT_SECONDS:-4}"; [[ "$WAIT" =~ ^[0-9]$ ]] || WAIT=4
 
-usage() { sed -n '2,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
+usage() { sed -n '2,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 
 Options:
   --project ID             Google Cloud project (default: the gcloud configuration's)
@@ -117,6 +134,12 @@ Options:
   --accept-existing-rules  use the database even though Firebase security rules are published
                            for it — only once you have checked that none of them match the
                            collections the app uses (they start with "phd_"). Env: =1 only
+  --identity app|firebase  who keeps the passwords (default: the running service's choice; app for
+                           a new service). firebase: Firebase Authentication, email and password,
+                           and Google when it is on in Firebase. The deploy only reads Firebase's
+                           settings; its Web API key is asked for on the terminal, never a flag
+                           (deploy/README.md, "Sign-in with Firebase Authentication")
+  --firebase-project ID    with --identity firebase: the Firebase project, when it is not --project
   --min-instances N        keep N instances warm (default 0: scale to zero, a few seconds to wake)
   --max-instances N        (default 3)
   --memory SIZE            (default 1Gi)
@@ -151,6 +174,8 @@ while [ $# -gt 0 ]; do
       esac
       shift 2 ;;
     --accept-existing-rules) ACCEPT_EXISTING_RULES=1; shift ;;
+    --identity) IDENTITY="$2"; IDENTITY_GIVEN=1; shift 2 ;;
+    --firebase-project) FIREBASE_PROJECT="$2"; shift 2 ;;
     --min-instances) MIN_INSTANCES="$2"; shift 2 ;;
     --max-instances) MAX_INSTANCES="$2"; shift 2 ;;
     --memory) MEMORY="$2"; shift 2 ;;
@@ -186,6 +211,14 @@ case "$S3_ADDRESSING" in ""|path|virtual) ;; *) echo "--s3-addressing takes path
 if [ "$OBJECTS" = gcs ] && [ -n "$S3_BUCKET$S3_ENDPOINT$S3_REGION$S3_ADDRESSING" ]; then
   echo "--s3-bucket and the other S3 settings are for --objects s3, and this run says --objects gcs. Leave one of them out." >&2; exit 2
 fi
+case "$IDENTITY" in ""|app|firebase) ;; *) echo "--identity takes app or firebase, not '$IDENTITY'." >&2; exit 2 ;; esac
+if [ -n "$FIREBASE_PROJECT" ] && ! [[ "$FIREBASE_PROJECT" =~ $PROJECT_ID_RE ]]; then
+  echo "--firebase-project takes a project id: 6 to 30 lower-case letters, digits and hyphens, a letter first and no hyphen last, not '$FIREBASE_PROJECT'." >&2; exit 2
+fi
+if [ -n "$FIREBASE_PROJECT" ] && [ "$IDENTITY" = app ]; then
+  echo "--firebase-project is for --identity firebase, and this run says --identity app. Leave one of them out." >&2; exit 2
+fi
+if [ "$IDENTITY" = firebase ] && [ -n "$GOOGLE_CLIENT_ID" ]; then echo "$GOOGLE_VIA_FIREBASE" >&2; exit 2; fi
 
 # ── small helpers ────────────────────────────────────────────────────────────────────────────
 if [ -t 1 ]; then B=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; GRN=$'\033[32m'; YLW=$'\033[33m'; Z=$'\033[0m'; else B=""; DIM=""; RED=""; GRN=""; YLW=""; Z=""; fi
@@ -294,6 +327,7 @@ resolve_settings() {
   [ -n "$PUBLIC_URL" ] || PUBLIC_URL="https://${SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
   G=(gcloud --project "$PROJECT" --quiet)
   resolve_files
+  resolve_identity
 
   # The default database of an older project can be in Datastore mode, which this app cannot use
   # and which cannot be converted once it holds data. A named database sits beside it instead.
@@ -391,6 +425,61 @@ resolve_files() {
   fi
 }
 
+# Who keeps the running service's passwords, one per line: PHD_IDENTITY (as the app reads it: trimmed,
+# lower case), PHD_FIREBASE_PROJECT, PHD_FIREBASE_GOOGLE. Empty: not set, or no service yet. "?": read
+# from a secret, which this script cannot see.
+service_identity() {
+  local json; json="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format=json 2>/dev/null || true)"
+  SERVICE_JSON="$json" python3 - <<'PY'
+import json, os
+env = {}
+try:
+    for c in json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]["spec"].get("containers", []):
+        for e in c.get("env", []) or []:
+            env[e.get("name")] = " ".join(str(e["value"]).split()) if "value" in e else "?"
+except Exception:
+    pass
+print(env.get("PHD_IDENTITY", "").lower())
+print(env.get("PHD_FIREBASE_PROJECT", ""))
+print(env.get("PHD_FIREBASE_GOOGLE", ""))
+PY
+}
+
+# Settles IDENTITY (app or firebase) and, for firebase, FIREBASE_PROJECT. Left out: the running
+# service's, as for the file store (settings are merged, so an update never switches sign-in);
+# for a new service, app.
+resolve_identity() {
+  CUR_IDENTITY="" CUR_FIREBASE_PROJECT="" CUR_FIREBASE_GOOGLE=""
+  SECRET_FIREBASE_KEY="${SERVICE}-firebase-api-key"
+  # `status` only asks the running service how it is, and `uploads` touches only the bucket.
+  case "$STEP" in status|uploads) return 0 ;; esac
+  { read -r CUR_IDENTITY; read -r CUR_FIREBASE_PROJECT; read -r CUR_FIREBASE_GOOGLE; } < <(service_identity || true) || true
+  case "$CUR_IDENTITY" in
+    ""|app|firebase) ;;
+    "?") [ -n "$IDENTITY" ] || die "The running service reads PHD_IDENTITY from a secret, which this script cannot see. Say who keeps the passwords: --identity app or --identity firebase." ;;
+    *) [ -n "$IDENTITY" ] || die "The running service names \"$CUR_IDENTITY\" as PHD_IDENTITY, which the app does not know (it knows app and firebase). Say who keeps the passwords: --identity app or --identity firebase." ;;
+  esac
+  [ -n "$IDENTITY" ] || IDENTITY="${CUR_IDENTITY:-app}"
+  [ "$IDENTITY" = firebase ] || return 0
+  # >>> RESTRICTION: these three are written as plain settings. One the service reads from a secret
+  # would have to be taken off as a secret and set as a setting in the same update, which gcloud may
+  # refuse (see PHD_FIRESTORE_DATABASE in service_settings). It is not tried: the person takes it off.
+  local n v
+  for n in PHD_IDENTITY PHD_FIREBASE_PROJECT PHD_FIREBASE_GOOGLE; do
+    case "$n" in PHD_IDENTITY) v="$CUR_IDENTITY" ;; PHD_FIREBASE_PROJECT) v="$CUR_FIREBASE_PROJECT" ;; *) v="$CUR_FIREBASE_GOOGLE" ;; esac
+    [ "$v" != "?" ] || die "The running service reads $n from a secret, and this run writes it as a plain setting. Nothing was changed. Take the secret setting off first, then run this again:
+    gcloud run services update $SERVICE --region $REGION --project $PROJECT --remove-secrets $n"
+  done
+  # The same refusal as for the flag, for a service that already uses Firebase.
+  if [ -n "$GOOGLE_CLIENT_ID" ]; then printf '%s\n' "$GOOGLE_VIA_FIREBASE" >&2; exit 2; fi
+  [ -n "$FIREBASE_PROJECT" ] || [ "$CUR_IDENTITY" != firebase ] || FIREBASE_PROJECT="$CUR_FIREBASE_PROJECT"
+  FIREBASE_PROJECT="${FIREBASE_PROJECT:-$PROJECT}"
+  # >>> WHY checked again: the default is the deploy's project, and an older project id can have a
+  # shape (a domain and a colon) the app does not accept as a Firebase project.
+  [[ "$FIREBASE_PROJECT" =~ $PROJECT_ID_RE ]] \
+    || die "\"$FIREBASE_PROJECT\" is not a project id the app accepts for Firebase (6 to 30 lower-case letters, digits and hyphens). Pass the Firebase project: --firebase-project ID."
+}
+
 # One line naming a file store: "gs://NAME", "s3://NAME at https://HOST" or "s3://NAME in REGION".
 store_name() { # store gcs-bucket s3-bucket s3-endpoint s3-region
   case "$1" in
@@ -438,8 +527,27 @@ sign_in_plan() {
     printf '  Allow-list   none — only people you invite can join\n'
   fi
 
+  # Who keeps the passwords. >>> WHY Google is not said to be on or off here: it is read from
+  # Firebase after step 1, and this screen comes before anything is asked of Google Cloud.
+  local google="read from Firebase after step 1"
+  if [ "$CUR_IDENTITY" = firebase ]; then
+    if [ "$CUR_FIREBASE_GOOGLE" = 1 ]; then google="on now; $google"; else google="off now; $google"; fi
+  fi
+  if [ "$IDENTITY" = firebase ]; then
+    printf '  Sign-in      Firebase Authentication (project %s): email and password; Google %s\n' "$FIREBASE_PROJECT" "$google"
+    printf '               Its Web API key: Secret Manager, %s. The deploy changes nothing in Firebase\n' "$SECRET_FIREBASE_KEY"
+    [ -z "$cur_google" ] || [ -n "$REMOVE_GOOGLE" ] \
+      || printf '               The app'"'"'s own Google client (GOOGLE_OAUTH_CLIENT_ID) stays on the service and is not used while Firebase keeps the passwords (--remove-sign-in google takes it off)\n'
+  elif [ "$CUR_IDENTITY" = firebase ]; then
+    printf '  Sign-in      the app'"'"'s own: email and password (was Firebase Authentication of %s). Passwords Firebase kept are not copied back: deploy/README.md, "Sign-in with Firebase Authentication"\n' "${CUR_FIREBASE_PROJECT:-its project}"
+  else
+    printf '  Sign-in      the app'"'"'s own: email and password\n'
+  fi
+
   local p label id remove current_id secret
   for p in google github; do
+    # With Firebase, Google sign-in is Firebase's: the line above says so.
+    if [ "$p" = google ] && [ "$IDENTITY" = firebase ]; then continue; fi
     if [ "$p" = google ]; then label=Google; id="$GOOGLE_CLIENT_ID"; remove="$REMOVE_GOOGLE"; current_id="$cur_google"; secret="$SECRET_GOOGLE"
     else label=GitHub; id="$GITHUB_CLIENT_ID"; remove="$REMOVE_GITHUB"; current_id="$cur_github"; secret="$SECRET_GITHUB"; fi
     if [ -n "$remove" ]; then
@@ -524,6 +632,171 @@ enable_rules_api() {
   RULES_API_STATE="$(printf '%s' "$out" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//' | cut -c1-300)"
   RULES_API_STATE="${RULES_API_STATE:-gcloud gave no reason}"
   return 1
+}
+
+# ── 1b. Firebase Authentication: its sign-in settings, only read (--identity firebase) ─────────
+# >>> RULE: the deploy only READS Firebase's settings and never changes them. Turning sign-in on in a
+# project that has none needs identityPlatform:initializeAuth, which upgrades the project for good
+# (docs/build/README.md, "Firebase Authentication: what was decided"): a person decides that, in the
+# Firebase console. There is no gcloud command for these settings, so they are read over REST with
+# the operator's own access token, the way the Rules API is read (rules_get).
+IDENTITY_API_REAL="https://identitytoolkit.googleapis.com"
+IDENTITY_API="$IDENTITY_API_REAL"
+# >>> RESTRICTION: the request carries the operator's Google access token, so the address can only
+# be moved to this machine (test/secDeployFirebase.test.ts answers there), never to another host.
+if [[ "${PHD_TEST_IDENTITY_API:-}" =~ ^http://127\.0\.0\.1:[0-9]+$ ]]; then IDENTITY_API="$PHD_TEST_IDENTITY_API"; fi
+FIREBASE_CHECKED=""
+FIREBASE_GOOGLE=""   # 1 when Google sign-in is on in Firebase (read by check_firebase)
+
+# GET <path under the Firebase project's admin/v2 address> into <file>; prints the HTTP status (000:
+# no answer). The token (check_firebase's local FIREBASE_TOKEN) goes to curl on its standard input,
+# by printf, a shell builtin, so it never appears in a process's arguments and is never exported.
+# x-goog-user-project: the Firebase project pays the request's quota, as the console does.
+firebase_get() {
+  printf 'header = "Authorization: Bearer %s"\n' "$FIREBASE_TOKEN" \
+    | curl -sS -m 30 -K - -H "x-goog-user-project: $FIREBASE_PROJECT" -o "$2" -w '%{http_code}' \
+      "$IDENTITY_API/admin/v2/projects/$FIREBASE_PROJECT/$1" 2>/dev/null || true
+}
+
+# config|google <answer file> <HTTP status> <the dashboard's host> → one line, fields split by a tab:
+#   config: ok <email on 1|0> <host authorized 1|0> <enumeration protection 1|0> · notsetup <why> · error <why>
+#   google: on <OAuth client id, or empty> · off · error <why>
+# >>> RESTRICTION: the google answer holds the OAuth client's SECRET (clientSecret). Only `enabled`
+# and `clientId` leave this program, and an answer's raw text is never printed in that mode.
+firebase_verdict() {
+  python3 - "$1" "$2" "$3" "$4" <<'PY'
+import json, re, sys
+mode, path, code, host = sys.argv[1:5]
+try:
+    raw = open(path, encoding="utf-8", errors="replace").read()
+except OSError:
+    raw = ""
+try:
+    d = json.loads(raw) if raw.strip() else {}
+except ValueError:
+    d = None
+one = lambda s: "".join(c for c in " ".join(str(s).split()) if c.isprintable())[:240]
+if code == "000":
+    print("error\tIdentity Toolkit did not answer (network)"); sys.exit()
+if not isinstance(d, dict):
+    print(f"error\tIdentity Toolkit answered {code} with something other than the settings"); sys.exit()
+err = d.get("error") if isinstance(d.get("error"), dict) else {}
+msg = str(err.get("message") or "")
+if code != "200":
+    details = [x for x in err.get("details", []) or [] if isinstance(x, dict)]
+    ours = lambda x: not isinstance(x.get("metadata"), dict) or x["metadata"].get("service", "identitytoolkit.googleapis.com") == "identitytoolkit.googleapis.com"
+    off = any(x.get("reason") == "SERVICE_DISABLED" and ours(x) for x in details) or "Identity Toolkit API has not been used" in msg
+    if mode == "config" and code in ("403", "404") and (off or "CONFIGURATION_NOT_FOUND" in msg):
+        print("notsetup\t" + ("the Identity Toolkit API is off in it" if off else "CONFIGURATION_NOT_FOUND")); sys.exit()
+    if mode == "google":
+        if code == "404":
+            print("off"); sys.exit()
+        # Not even an error's message leaves this answer: only Google's one-word status.
+        status = str(err.get("status") or "")
+        print(f"error\tIdentity Toolkit answered {code}" + (f" {status}" if re.fullmatch(r"[A-Z_]{1,40}", status) else "")); sys.exit()
+    print(f"error\tIdentity Toolkit answered {code}: {one(msg or raw or 'nothing')}"); sys.exit()
+if mode == "config":
+    sign_in = d.get("signIn") if isinstance(d.get("signIn"), dict) else {}
+    email = (sign_in.get("email") if isinstance(sign_in.get("email"), dict) else {}).get("enabled") is True
+    listed = d.get("authorizedDomains") if isinstance(d.get("authorizedDomains"), list) else []
+    domains = [x.strip().lower() for x in listed if isinstance(x, str)]
+    privacy = (d.get("emailPrivacyConfig") if isinstance(d.get("emailPrivacyConfig"), dict) else {}).get("enableImprovedEmailPrivacy") is True
+    print("ok\t%d\t%d\t%d" % (email, bool(host) and host.lower() in domains, privacy))
+else:
+    cid = d.get("clientId")
+    cid = cid if isinstance(cid, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,200}", cid) else ""
+    print(("on\t" + cid) if d.get("enabled") is True else "off")
+PY
+}
+
+# Stops the deploy, before anything is created, with the steps a person does in the Firebase console.
+firebase_not_set_up() {
+  die "Firebase Authentication is not set up in the project $FIREBASE_PROJECT ($1). Nothing was created.
+  The deploy will not set it up: turning it on upgrades the project for good, which a person should decide. To set it up (about five minutes, once):
+    1. Open https://console.firebase.google.com and, if the project is not listed, Add project → choose $FIREBASE_PROJECT (do not make a new one).
+    2. Build → Authentication → Get started.
+    3. Sign-in method → Email/Password → Enable → Save.
+  Then run this again."
+}
+
+# >>> RULE: fails closed, like the rules check. Anything this does not understand stops the deploy
+# before step 2 creates anything: a service pointed at a Firebase project that cannot sign anyone in
+# would lock everyone out, the owner too.
+check_firebase() {
+  [ "$IDENTITY" = firebase ] || return 0
+  [ -z "$FIREBASE_CHECKED" ] || return 0
+  FIREBASE_CHECKED=1
+  say "Firebase Authentication of $FIREBASE_PROJECT (only read: nothing in it is changed)"
+  local FIREBASE_TOKEN host tmp code verdict a b c
+  FIREBASE_TOKEN="$(gcloud auth print-access-token 2>/dev/null || true)"
+  [[ "$FIREBASE_TOKEN" =~ ^[A-Za-z0-9._~+/=-]+$ ]] \
+    || die "Could not read the sign-in settings of Firebase project $FIREBASE_PROJECT: gcloud gave no access token (sign in again with: gcloud auth login). Nothing was created."
+  host="${PUBLIC_URL#*://}"; host="${host%%/*}"; host="${host##*@}"; host="${host%%:*}"
+  host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
+  tmp="$(mktemp -d)"
+  code="$(firebase_get config "$tmp/config.json")"
+  IFS=$'\t' read -r verdict a b c < <(firebase_verdict config "$tmp/config.json" "$code" "$host") || true
+  rm -f "$tmp/config.json"
+  case "${verdict:-}" in
+    ok) ;;
+    notsetup) rm -rf "$tmp"; FIREBASE_TOKEN=""; firebase_not_set_up "${a:-}" ;;
+    *) rm -rf "$tmp"; FIREBASE_TOKEN=""
+       die "Could not read the sign-in settings of Firebase project $FIREBASE_PROJECT (${a:-no answer}). The deploy does not go on without knowing that people can sign in there. Nothing was created. Check that you may see them: Firebase console → Authentication → Settings." ;;
+  esac
+  if [ "${a:-0}" != 1 ]; then
+    rm -rf "$tmp"; FIREBASE_TOKEN=""
+    die "Email and password sign-in is off in Firebase project $FIREBASE_PROJECT, so nobody could sign in to the dashboard. Nothing was created. The deploy does not turn it on (it only reads Firebase's settings). Turn it on: Firebase console → Authentication → Get started (if asked) → Sign-in method → Email/Password → Enable → Save. Then run this again."
+  fi
+  ok "email and password sign-in is on"
+  if [ "${b:-0}" = 1 ]; then
+    ok "$host is an authorized domain"
+  else
+    warn "$host is not one of the project's authorized domains. Without it Google sign-in is refused, and the link in a password reset email does not lead back to the dashboard. Add it: Firebase console → Authentication → Settings → Authorized domains → Add domain → $host"
+  fi
+  if [ "${c:-0}" = 1 ]; then
+    ok "email enumeration protection is on (Firebase never says whether an address has an account)"
+  else
+    warn "Email enumeration protection is off: Firebase can tell anyone who asks whether an address has an account. Turn it on: Firebase console → Authentication → Settings → User actions → Email enumeration protection."
+  fi
+  # >>> RESTRICTION: this answer holds the OAuth client's secret. It is in a file only between curl
+  # writing it and python reading it, in a folder only this user can open; only `enabled` and the
+  # client id come out of firebase_verdict.
+  code="$(firebase_get defaultSupportedIdpConfigs/google.com "$tmp/google.json")"
+  IFS=$'\t' read -r verdict a < <(firebase_verdict google "$tmp/google.json" "$code" "$host") || true
+  rm -rf "$tmp"; FIREBASE_TOKEN=""
+  case "${verdict:-}" in
+    on)
+      FIREBASE_GOOGLE=1
+      ok "Google sign-in is on, through Firebase"
+      note "Two things a person must have done once for Google sign-in to work:"
+      note "  1. $PUBLIC_URL/api/auth/google/callback is in the Authorized redirect URIs of the OAuth client ${a:-(Firebase did not name it)}: Google Cloud console → APIs & Services → Credentials"
+      if [ "${b:-0}" = 1 ]; then note "  2. $host is an authorized domain (it is)"
+      else note "  2. $host is an authorized domain (it is NOT yet: see the warning above)"; fi ;;
+    off)
+      FIREBASE_GOOGLE=""
+      note "Google sign-in is off in Firebase, so the dashboard does not offer it. To turn it on: Firebase console → Authentication → Sign-in method → Add new provider → Google → Enable → Save, then run this again." ;;
+    *)
+      die "Could not read whether Google sign-in is on in Firebase project $FIREBASE_PROJECT (${a:-no answer}). Nothing was created." ;;
+  esac
+}
+
+# The Firebase project's Web API key, kept in Secret Manager: asked for right after step 1, like the
+# S3 bucket's key (see ask_s3_keys for why there).
+# >>> WHY it is handled as a secret: Firebase says this key is not one (it only names the project),
+# but a key with no API restrictions can be spent against the project's quota by anyone who has it.
+ask_firebase_key() {
+  [ "$IDENTITY" = firebase ] || return 0
+  say "Firebase's Web API key"
+  exists "${G[@]}" secrets describe "$SECRET_FIREBASE_KEY" \
+    || note "Firebase console → Project settings (the gear) → General → Web API key"
+  typed_secret "$SECRET_FIREBASE_KEY" "Web API key of Firebase project $FIREBASE_PROJECT"
+}
+
+# A step run on its own (release, configure, finish) needs the key that `provision` stores.
+guard_firebase_key() {
+  [ "$IDENTITY" = firebase ] || return 0
+  exists "${G[@]}" secrets describe "$SECRET_FIREBASE_KEY" \
+    || die "Secret Manager has no secret $SECRET_FIREBASE_KEY, the Web API key of Firebase project $FIREBASE_PROJECT. Run ./deploy/deploy.sh provision (it asks for the key), or the whole deploy, first."
 }
 
 # ── 2. Firestore: database, indexes, TTL ─────────────────────────────────────────────────────
@@ -985,6 +1258,12 @@ provision_secrets() {
     done
     ok "the service may read the S3 bucket's access key ($SECRET_S3_ID, $SECRET_S3_KEY)"
   fi
+  if [ "$IDENTITY" = firebase ]; then
+    guard_firebase_key   # stored by ask_firebase_key, right after step 1
+    retry "${G[@]}" secrets add-iam-policy-binding "$SECRET_FIREBASE_KEY" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor >/dev/null \
+      || die "Could not let the service read $SECRET_FIREBASE_KEY."
+    ok "the service may read Firebase's Web API key ($SECRET_FIREBASE_KEY)"
+  fi
   # Optional sign-in providers: create these secrets yourself to turn them on (deploy/README.md).
   for s in "$SECRET_GOOGLE" "$SECRET_GITHUB"; do
     if exists "${G[@]}" secrets describe "$s"; then
@@ -1042,6 +1321,21 @@ service_settings() {
   if [ -n "$REMOVE_GITHUB" ]; then
     remove_env="${remove_env:+$remove_env,}GITHUB_OAUTH_CLIENT_ID"; remove_secrets="${remove_secrets:+$remove_secrets,}GITHUB_OAUTH_CLIENT_SECRET"
   fi
+  # Who keeps the passwords. >>> RULE: PHD_FIREBASE_GOOGLE says only what this run read from Firebase
+  # (check_firebase): set when Google is on there, removed when it is not, never kept from before.
+  if [ "$IDENTITY" = firebase ]; then
+    env="$env@@PHD_IDENTITY=firebase@@PHD_FIREBASE_PROJECT=$FIREBASE_PROJECT"
+    if [ "$FIREBASE_GOOGLE" = 1 ]; then env="$env@@PHD_FIREBASE_GOOGLE=1"
+    else remove_env="${remove_env:+$remove_env,}PHD_FIREBASE_GOOGLE"; fi
+    secrets="$secrets,PHD_FIREBASE_API_KEY=$SECRET_FIREBASE_KEY:latest"
+  elif [ -n "$IDENTITY_GIVEN" ]; then
+    # --identity app: the Firebase settings come off. The secret itself stays in Secret Manager.
+    # (gcloud skips a name the service does not have.)
+    # Each is removed both as a plain setting and as one read from Secret Manager, like
+    # PHD_FIRESTORE_DATABASE above: a hand-made secret setting must not leave Firebase half on.
+    remove_env="${remove_env:+$remove_env,}PHD_IDENTITY,PHD_FIREBASE_PROJECT,PHD_FIREBASE_GOOGLE"
+    remove_secrets="${remove_secrets:+$remove_secrets,}PHD_FIREBASE_API_KEY,PHD_IDENTITY,PHD_FIREBASE_PROJECT,PHD_FIREBASE_GOOGLE"
+  fi
   SETTINGS=(
     --region "$REGION" --service-account "$SA"
     --update-env-vars "^@@^$env" --update-secrets "$secrets"
@@ -1062,6 +1356,11 @@ guard_targets() {
   guard_files_store
   guard_database
   if [ "$OBJECTS" = s3 ]; then guard_s3_keys; else guard_bucket; fi
+  guard_firebase_key
+  # >>> WHY the read runs here too (it changes nothing in Firebase): PHD_FIREBASE_GOOGLE is written
+  # only from what THIS run read. The Cloud Run button runs `provision`, then `finish` in another
+  # process, so without this the service would never be told that Google is on.
+  check_firebase
 }
 
 release() {
@@ -1323,8 +1622,10 @@ EOF
 # ── go ───────────────────────────────────────────────────────────────────────────────────────
 resolve_settings
 case "$STEP" in
-  all)       confirm; enable_apis; ask_s3_keys; provision_firestore; provision_bucket; provision_identity; provision_secrets; release; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
-  provision) guard_files_store; enable_apis; ask_s3_keys; provision_firestore; provision_bucket; provision_identity; provision_secrets ;;
+  # >>> WHY check_firebase before the keys are asked for: a Firebase project nobody can sign in to
+  # stops the run before anything is stored, the typed key included.
+  all)       confirm; enable_apis; check_firebase; ask_s3_keys; ask_firebase_key; provision_firestore; provision_bucket; provision_identity; provision_secrets; release; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
+  provision) guard_files_store; enable_apis; check_firebase; ask_s3_keys; ask_firebase_key; provision_firestore; provision_bucket; provision_identity; provision_secrets ;;
   release)   release ;;
   configure) configure ;;
   finish)    configure; schedule_cleanup; self_check; bucket_upload_settings; summary ;;

@@ -1,5 +1,6 @@
 import "server-only";
 import type { CloudCheck } from "../cloudStatus";
+import { firebaseKeepsPasswords, firebaseProbe, firebaseSettings, type FirebaseError } from "./firebase";
 import { METHOD_LABEL, SIGN_IN_METHODS, activeMethods, configuredNow, getSignInSettings, sessionLimit, type Configured, type SignInSettings } from "./signInSettings";
 
 /**
@@ -29,4 +30,41 @@ export function describeSignIn(s: SignInSettings, configured: Configured = confi
 
 export async function signInCheck(): Promise<CloudCheck> {
   return describeSignIn(await getSignInSettings());
+}
+
+const FIREBASE_FIX: Record<FirebaseError, string> = {
+  firebase_off: "Check the Web API key (Firebase console → Project settings → General) and that Email/Password is enabled (Authentication → Sign-in method), then run the deploy again: deploy/README.md, \"Sign-in with Firebase Authentication\".",
+  provider_unreachable: "Firebase could not be reached from the dashboard. If this persists, check the service's network settings.",
+  firebase_throttled: "Firebase is slowing requests down. Open this page again in a few minutes.",
+  bad_credentials: "", disabled: "", exists: "", weak_password: "",
+};
+
+/**
+ * The self-check's \"Passwords\" line when Firebase keeps them (`PHD_IDENTITY=firebase`): which
+ * project, whether its key works (one read of its public settings), and whether the dashboard's
+ * own address may receive Google sign-ins. Null when the app keeps its own passwords: there is
+ * nothing outside to check.
+ * >>> A failure here is `fail`, not `warn`: with Firebase chosen and not answering, nobody can sign in
+ * with a password (lib/auth/signIn.ts `passwordKeeper` fails closed).
+ */
+export async function firebaseCheck(publicHost: string | null): Promise<CloudCheck | null> {
+  if (!firebaseKeepsPasswords()) return null;
+  const label = "Passwords (Firebase)";
+  const s = firebaseSettings();
+  if ("problem" in s) {
+    return { id: "firebase", label, state: "fail", detail: `Firebase Authentication is chosen (PHD_IDENTITY=firebase), but ${s.problem.charAt(0).toLowerCase()}${s.problem.slice(1)}`, fix: FIREBASE_FIX.firebase_off };
+  }
+  const probe = await firebaseProbe(s);
+  if ("error" in probe) {
+    return { id: "firebase", label, state: "fail", detail: `Firebase Authentication of the project ${s.projectId} did not answer with this key (${probe.error}). Nobody can sign in with a password until it does.`, fix: FIREBASE_FIX[probe.error] || FIREBASE_FIX.firebase_off };
+  }
+  const google = s.google ? " Google sign-in goes through Firebase." : " Google sign-in is off in Firebase.";
+  if (s.google && publicHost && !probe.authorizedDomains.includes(publicHost)) {
+    return {
+      id: "firebase", label, state: "warn",
+      detail: `Firebase Authentication of the project ${s.projectId} answers, and keeps the passwords.${google} But ${publicHost} is not one of its authorized domains, so Google sign-in will be refused.`,
+      fix: `Firebase console → Authentication → Settings → Authorized domains → Add domain: ${publicHost}`,
+    };
+  }
+  return { id: "firebase", label, state: "ok", detail: `Firebase Authentication of the project ${s.projectId} answers, and keeps the passwords.${google}` };
 }

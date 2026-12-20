@@ -70,7 +70,7 @@ Afterwards **Settings → Cloud** shows the same self-check (database, indexes, 
     title: "First sign-in, people and access",
     body: `1. Open the address the deploy printed and enter the **setup code**, your name, email and a password. The first person to do this becomes the **owner**; the code is not needed again.
 2. **Access → People** invites others with a link. Each person signs in with their own account.
-3. Sign-in with **Google** or **GitHub** appears on the sign-in page once their client id and secret are set at deploy time (see \`deploy/README.md\`).
+3. Sign-in with **Google** or **GitHub** appears on the sign-in page once their client id and secret are set at deploy time (see \`deploy/README.md\`). Or let **Firebase Authentication** keep the passwords and run Google sign-in (\`deploy.sh --identity firebase\`, \`deploy/GOOGLE-UTHO.md\`): the sign-in page then also offers **Forgot your password?**, and Firebase emails the link. The app still decides who comes in.
 4. **Access → Sign-in** (owners) chooses which ways in are on — email and password, Google, GitHub — whether a person may be signed in on several browsers at once (and at most how many), and how many days a sign-in lasts (1 to 90; 30 to start). You cannot switch off the last way in that you use yourself. Switching a way off stops new sign-ins with it; browsers already signed in stay until you sign them out.
 
 **Access** is where everything that can reach the workspace is listed, and can be cut off:

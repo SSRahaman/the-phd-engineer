@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { authRequired } from "@/lib/runtime";
+import { firebaseReady } from "@/lib/auth/firebase";
 import { activeMethods, getSignInSettings } from "@/lib/auth/signInSettings";
 import { isClaimed } from "@/lib/auth/users";
 import { AuthFrame } from "@/components/auth/AuthFrame";
@@ -38,7 +39,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <AuthFrame title="Sign in">
       {on.password
-        ? <LoginForm next={next} initialError={error} key={one(q.error) ?? ""} />
+        // "Forgot your password?" only where something can answer it: Firebase emails the link.
+        ? <LoginForm next={next} initialError={error} reset={firebaseReady() !== null} key={one(q.error) ?? ""} />
         : error && <p className="error-text" role="alert">{error}</p>}
       <ProviderLinks next={next} google={on.google} github={on.github} alone={!on.password} />
     </AuthFrame>

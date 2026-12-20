@@ -4,7 +4,7 @@ import { reserveAttempts, tooMany } from "@/lib/auth/audit";
 import { clientIp, fromOurPages, jsonWithCookies, knownBrowserCookie, throttleAddress } from "@/lib/auth/http";
 import { findInviteByCode } from "@/lib/auth/invites";
 import { startSession } from "@/lib/auth/sessions";
-import { SIGN_IN_MESSAGE, joinWithInvite } from "@/lib/auth/signIn";
+import { SIGN_IN_MESSAGE, firebaseRefusalStatus, joinWithInvite } from "@/lib/auth/signIn";
 import { publicUser } from "@/lib/auth/users";
 import { publish } from "@/lib/live";
 
@@ -36,6 +36,8 @@ export async function POST(req: Request) {
     const r = await joinWithInvite(req, body);
     if (!r.ok) {
       if (r.error !== "invite_invalid") await hold.release();
+      const firebase = firebaseRefusalStatus(r.error);
+      if (firebase) return json({ error: SIGN_IN_MESSAGE[r.error], code: r.error }, firebase);
       return fail(SIGN_IN_MESSAGE[r.error], r.error === "exists" ? 409 : r.error === "method_off" ? 403 : 400);
     }
     await hold.release();

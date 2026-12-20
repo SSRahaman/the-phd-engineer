@@ -16,7 +16,7 @@ import { clearMissingFirestoreIndexes, missingFirestoreIndexes } from "./store/f
 import { listSessions } from "./claude/sessions";
 import { listSessions as listSignInSessions } from "./auth/sessions";
 import { isClaimed } from "./auth/users";
-import { signInCheck } from "./auth/signInCheck";
+import { firebaseCheck, signInCheck } from "./auth/signInCheck";
 import { clientAddress, clientIpHeaderSetting, CLIENT_IP_HEADERS, isLoopback } from "./auth/clientAddress";
 
 /**
@@ -391,6 +391,11 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       ? { id: "owner", label: "Owner", state: "ok", detail: "The workspace has an owner." }
       : { id: "owner", label: "Owner", state: "warn", detail: "Nobody has claimed this workspace yet.", fix: `Open ${publicOrigin(opts.req)}/setup and enter the setup code ${process.env.K_SERVICE ? "the deploy script printed" : "you set as PHD_SETUP_CODE"}.` });
     add(await signInCheck().catch((e: unknown) => ({ id: "providers", label: "Sign-in", state: "warn" as const, detail: `The sign-in settings could not be read: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : String(e)}` })));
+    // Firebase keeps the passwords (PHD_IDENTITY=firebase): does it answer, and may this address receive Google sign-ins?
+    let host: string | null = null;
+    try { host = new URL(publicOrigin(opts.req)).hostname; } catch { host = null; }
+    const fb = await firebaseCheck(host).catch((e: unknown) => ({ id: "firebase", label: "Passwords (Firebase)", state: "fail" as const, detail: `The Firebase settings could not be read: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : String(e)}` }));
+    if (fb) add(fb);
   }
 
   return {

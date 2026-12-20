@@ -194,16 +194,19 @@ test("the Google Cloud + Utho page names only flags the deploy script takes, set
   }
   for (const name of new Set(page.match(/\b(?:PHD|AWS|GOOGLE)_[A-Z0-9_]+\b/g))) assert.ok(appReads(name), `${name} is read by nothing`);
   // The secrets' names are the script's own, for the default service name.
-  for (const secret of ["phd-engineer-s3-access-key-id", "phd-engineer-s3-secret-access-key"]) {
+  for (const secret of ["phd-engineer-s3-access-key-id", "phd-engineer-s3-secret-access-key", "phd-engineer-firebase-api-key"]) {
     assert.ok(page.includes(secret));
     assert.ok(script.includes(`"\${SERVICE}-${secret.slice("phd-engineer-".length)}"`), `deploy.sh names the secret ${secret} differently`);
   }
   assert.match(script, /^SERVICE="\$\{PHD_SERVICE:-\$\{K_SERVICE:-phd-engineer\}\}"$/m);
+  // The Firebase half: the flag, and the settings the page says the service gets, are the ones the app reads.
+  assert.ok(flags.has("--identity"));
+  for (const name of ["PHD_IDENTITY", "PHD_FIREBASE_PROJECT", "PHD_FIREBASE_GOOGLE"]) assert.ok(page.includes(name) && script.includes(name), `${name}: the page and the script must both name it`);
   // Every line of the "Checking it" table is a label Settings → Cloud shows.
-  const status = read("src/lib/cloudStatus.ts");
-  const table = page.slice(page.indexOf("\n## Checking it\n"), page.indexOf("\n### If \"File privacy\" is red\n"));
+  const status = read("src/lib/cloudStatus.ts") + read("src/lib/auth/signInCheck.ts");
+  const table = page.slice(page.indexOf("\n## Checking it\n"), page.indexOf("\n## The first sign-in\n"));
   const labels = [...table.matchAll(/^\| \*\*([^*]+)\*\* \|/gm)].map((m) => m[1]);
-  assert.deepEqual(labels, ["File storage", "File privacy", "Bucket folders", "Big files"]);
+  assert.deepEqual(labels, ["File storage", "File privacy", "Bucket folders", "Big files", "Passwords (Firebase)", "Sign-in"]);
   for (const label of labels) assert.ok(status.includes(`"${label}"`), `Settings → Cloud has no line "${label}"`);
   // What the script tells a person to read is there, and the page is honest about what was not run.
   assert.ok(script.includes("deploy/GOOGLE-UTHO.md"));

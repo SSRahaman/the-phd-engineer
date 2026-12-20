@@ -43,6 +43,13 @@ end to end; anything only written is listed under **Not verified**.
   switched on or off (a provider only once set up; never the last way in the owner uses),
   several browsers per person at once or one, an optional limit (a new sign-in ends the least
   recently used), and how many days a sign-in lasts (1 to 90). Settings → Cloud names what is on.
+- Sign-in with Firebase Authentication (`deploy.sh --identity firebase`): Firebase keeps the
+  passwords and runs Google sign-in, with "Forgot your password?" emails; the app still decides
+  who comes in. No package: Identity Toolkit's REST API, and the ID token checked by Firebase's
+  published rules. An account is matched by its Firebase uid, then by a verified email only;
+  Firebase not answering refuses a password (it never falls back to an old hash). Existing
+  passwords move to Firebase at their next sign-in. The deploy only reads Firebase's settings.
+  `deploy/GOOGLE-UTHO.md` is the guide for Cloud Run + Firestore + Firebase + Utho.
 
 **Claude**
 - `/api/mcp`: the dashboard's own MCP endpoint (34 read + 31 write tools); read-only tokens see
@@ -144,6 +151,10 @@ end to end; anything only written is listed under **Not verified**.
 - The Cloud Shell and Cloud Run buttons, and the Cloud Shell tutorial.
 - Google and GitHub sign-in (no provider was configured in testing; the callback was driven with
   Google's two answers made up in the test).
+- Firebase Authentication against a real Firebase project: the app's side ran against a stand-in
+  Identity Toolkit in the shapes of its REST reference (`test/firebaseAuth.test.ts`), the deploy's
+  read against a stand-in admin API (`test/secDeployFirebase.test.ts`). Not seen: Google's page
+  through Firebase's client, the reset email, Firebase's answer to a restricted key.
 - How the Access → Sign-in tab and the People → Sign-ins drawer look, and the "signed out of N
   other browsers" notice after a sign-in. They were type-checked, linted and built; their rules
   are tested at the routes (`test/signInControls.test.ts`).
@@ -198,8 +209,6 @@ under **Built**.
 Paused by the owner on 19 Dec and resumed on 20 Dec; the order and the plan for each are in
 `docs/build/README.md`.
 
-- Sign-in with Firebase Authentication (email and password kept by Firebase, with "forgot
-  password" emails), for the Google Cloud + Utho architecture.
 - A best-in-class interface for skill management, project management, the project's feature
   records tree and update requests, with the whole life of a project tracked.
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { firebaseKeepsPasswords, firebaseReady } from "./firebase";
 
 /**
  * "Continue with Google / GitHub" — the two outside identity providers.
@@ -29,7 +30,18 @@ function creds(p: Provider): { id: string; secret: string } | null {
   return id && secret ? { id, secret } : null;
 }
 
+/**
+ * Does Google sign-in go through Firebase on this dashboard? (`PHD_IDENTITY=firebase`.)
+ * >>> RULE: when Firebase keeps the passwords, Google goes through Firebase too, and the app's own
+ * Google client (GOOGLE_OAUTH_CLIENT_ID) is NOT used even if it is set: two doors to the same
+ * account, checked two ways, is one more thing to get wrong. The deploy refuses to set both.
+ */
+export function googleViaFirebase(): boolean {
+  return firebaseKeepsPasswords();
+}
+
 export function providerConfigured(p: Provider): boolean {
+  if (p === "google" && googleViaFirebase()) return firebaseReady()?.google === true;
   return creds(p) !== null;
 }
 
@@ -38,6 +50,8 @@ export function callbackUrl(origin: string, p: Provider): string {
 }
 
 export function authorizeUrl(p: Provider, a: { origin: string; state: string; challenge: string }): string | null {
+  // Google through Firebase starts elsewhere (the start route asks Firebase for the address).
+  if (p === "google" && googleViaFirebase()) return null;
   const c = creds(p);
   if (!c) return null;
   if (p === "google") {
@@ -77,6 +91,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "n
 
 /** Trade the provider's one-time `code` for the identity behind it. Returns a short reason on failure. */
 export async function identify(p: Provider, a: { origin: string; code: string; verifier: string }): Promise<ProviderIdentity | { error: string }> {
+  if (p === "google" && googleViaFirebase()) return { error: "provider_off" };
   const c = creds(p);
   if (!c) return { error: "provider_off" };
   try {

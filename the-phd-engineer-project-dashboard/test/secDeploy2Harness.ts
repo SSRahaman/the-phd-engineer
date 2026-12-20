@@ -7,8 +7,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 /*
-  deploy/deploy.sh against a stand-in `gcloud` and a stand-in Firebase Rules API. Shared by
-  test/secDeploy.test.ts and test/secDeploy2.test.ts (not a test file itself).
+  deploy/deploy.sh against a stand-in `gcloud`, a stand-in Firebase Rules API and a stand-in
+  Identity Toolkit admin API (--identity firebase). Shared by test/secDeploy*.test.ts (not a test
+  file itself).
 
   >>> WHY: the deploy runs against someone's real Google Cloud project, often an existing Firebase
   project. What it refuses to touch (a database whose published rules let web and mobile apps in,
@@ -152,7 +153,7 @@ sys.exit(os.WEXITSTATUS(status) if status is not None and os.WIFEXITED(status) e
 `;
 
 // ── the stand-in Firebase Rules API, keyed by project so runs can go in parallel ─────────────
-type Answer = { status: number; body: unknown };
+export type Answer = { status: number; body: unknown };
 export type Rules = { releases?: Record<string, Answer>; rulesets?: Record<string, Answer> };
 type Seen = { url: string; auth?: string; userProject?: string };
 const rulesFor = new Map<string, Rules>();
@@ -175,6 +176,17 @@ function rulesApiOff(project: string): Answer | undefined {
       metadata: { consumer: `projects/${st.projectNumber}`, service: "firebaserules.googleapis.com" } }] } } };
 }
 
+// ── the stand-in Identity Toolkit admin API (--identity firebase), keyed by Firebase project ──
+// Each run says what `GET admin/v2/projects/<P>/config` and `…/defaultSupportedIdpConfigs/google.com`
+// answer. A project nobody set up answers the way an unset-up one does: CONFIGURATION_NOT_FOUND.
+export type Identity = { project?: string; config?: Answer; google?: Answer };
+const identityFor = new Map<string, Identity>();
+const identitySeenFor = new Map<string, Seen[]>();
+let identityServer: Server;
+let identityApi = "";
+let python = "python3";
+const NOT_SET_UP: Answer = { status: 404, body: { error: { code: 404, message: "CONFIGURATION_NOT_FOUND", status: "NOT_FOUND" } } };
+
 const PATH = [bin, ...(process.env.PATH ?? "").split(path.delimiter).filter((d) => d && !existsSync(path.join(d, "gcloud")))].join(path.delimiter);
 
 before(async () => {
@@ -190,7 +202,33 @@ before(async () => {
     "printf 000; exit 7", "",
   ].join("\n"));
   chmodSync(path.join(bin, "curl"), 0o755);
+  // python3 too is the real one behind a wrapper that writes down its arguments: what deploy.sh hands
+  // python (a Firebase answer holding an OAuth client's secret, for one) must go in a file, not argv.
+  // The harness's own terminal runner calls the real python3 by its path, so what it types is not logged.
+  python = execFileSync("bash", ["-c", "command -v python3"], { encoding: "utf8" }).trim();
+  writeFileSync(path.join(bin, "python3"), [
+    "#!/usr/bin/env bash",
+    `[ -z "\${STUB_PY_LOG:-}" ] || printf '%s\\n' "$*" >> "$STUB_PY_LOG"`,
+    `exec ${python} "$@"`, "",
+  ].join("\n"));
+  chmodSync(path.join(bin, "python3"), 0o755);
   writeFileSync(TYPED_RUN, TYPED_RUN_PY);
+  identityServer = createServer((req, res) => {
+    const m = /^\/admin\/v2\/projects\/([^/]+)\/(config|defaultSupportedIdpConfigs\/google\.com)$/.exec(req.url ?? "");
+    const project = m?.[1] ?? /^\/admin\/v2\/projects\/([^/?]+)/.exec(req.url ?? "")?.[1] ?? "";
+    const seen = identitySeenFor.get(project) ?? [];
+    seen.push({ url: req.url ?? "", auth: req.headers.authorization, userProject: req.headers["x-goog-user-project"] as string | undefined });
+    identitySeenFor.set(project, seen);
+    const answers = identityFor.get(project) ?? {};
+    const a = !m || req.method !== "GET" ? { status: 405, body: { error: { code: 405, message: "the stand-in answers GET config and GET google.com only" } } }
+      : m[2] === "config" ? answers.config ?? NOT_SET_UP
+      : answers.google ?? { status: 404, body: { error: { code: 404, message: "CONFIGURATION_NOT_FOUND", status: "NOT_FOUND" } } };
+    res.writeHead(a.status, { "content-type": "application/json" });
+    res.end(JSON.stringify(a.body));
+  });
+  await new Promise<void>((ok) => identityServer.listen(0, "127.0.0.1", ok));
+  const iaddr = identityServer.address();
+  identityApi = `http://127.0.0.1:${typeof iaddr === "object" && iaddr ? iaddr.port : 0}`;
   server = createServer((req, res) => {
     const m = /^\/v1\/projects\/([^/]+)\/(releases|rulesets)\/(.+)$/.exec(req.url ?? "");
     const project = m?.[1] ?? "";
@@ -208,7 +246,7 @@ before(async () => {
   api = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
 });
 
-after(() => { server?.close(); rmSync(work, { recursive: true, force: true }); });
+after(() => { server?.close(); identityServer?.close(); rmSync(work, { recursive: true, force: true }); });
 
 export type State = {
   projectNumber: string; token: string; databases: Record<string, string>; bucket: unknown;
@@ -236,17 +274,23 @@ export type State = {
   // Written by the stub: what each secret this run created was created with (gcloud's standard input).
   secretData?: Record<string, string>;
 };
-export type Run = { project: string; code: number; out: string; err: string; calls: string[][]; curl: string; seen: Seen[]; state: State };
+// identitySeen: the requests the stand-in Identity Toolkit got · py: the arguments of every python3
+// deploy.sh ran · dir: the run's own folder (its HOME and TMPDIR), to look for anything left behind.
+export type Run = { project: string; code: number; out: string; err: string; calls: string[][]; curl: string; seen: Seen[]; identitySeen: Seen[]; py: string; dir: string; state: State };
 
 let runs = 0;
 /**
  * One run of deploy.sh. With `typed`, it runs at a terminal and each entry answers one hidden
  * question; everything the terminal showed is then in `out` (a terminal has no separate `err`).
  */
-export async function deploy(args: string[], opts: { state?: Partial<State>; rules?: (project: string) => Rules; env?: Record<string, string>; typed?: string[] } = {}): Promise<Run> {
+export async function deploy(args: string[], opts: { state?: Partial<State>; rules?: (project: string) => Rules; identity?: (project: string) => Identity; env?: Record<string, string>; typed?: string[] } = {}): Promise<Run> {
   const project = `acme-${++runs}`;
   const dir = path.join(work, project);
   mkdirSync(dir);
+  // The Firebase project is the run's own unless the answers name another (--firebase-project).
+  const identity = opts.identity?.(project);
+  const firebaseProject = identity?.project ?? project;
+  if (identity) identityFor.set(firebaseProject, identity);
   const state: State = {
     projectNumber: NUMBER, token: TOKEN, databases: {}, bucket: null, projectWideGrant: false, service: null,
     secrets: ["phd-engineer-secret", "phd-engineer-setup-code", "phd-engineer-cron-secret"], ...opts.state,
@@ -254,23 +298,29 @@ export async function deploy(args: string[], opts: { state?: Partial<State>; rul
   writeFileSync(path.join(dir, "state.json"), JSON.stringify(state));
   writeFileSync(path.join(dir, "gcloud.log"), "");
   writeFileSync(path.join(dir, "curl.log"), "");
+  writeFileSync(path.join(dir, "python.log"), "");
   if (opts.rules) rulesFor.set(project, opts.rules(project));
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: "test", PATH, HOME: dir, TMPDIR: dir, LANG: "C.UTF-8", NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1",
     STUB_STATE: path.join(dir, "state.json"), STUB_LOG: path.join(dir, "gcloud.log"), STUB_CURL_LOG: path.join(dir, "curl.log"),
+    STUB_PY_LOG: path.join(dir, "python.log"),
     // No real waiting for a just-enabled API: the stand-ins decide how many answers say "off".
-    PHD_TEST_RULES_API: api, PHD_TEST_WAIT_SECONDS: "0", ...opts.env,
+    PHD_TEST_RULES_API: api, PHD_TEST_IDENTITY_API: identityApi, PHD_TEST_WAIT_SECONDS: "0", ...opts.env,
   };
   const { code, out, err } = await new Promise<{ code: number; out: string; err: string }>((done) => {
     const run = [SCRIPT, ...args, "--project", project, "--region", "us-central1"];
-    const [cmd, argv] = opts.typed ? ["python3", [TYPED_RUN, opts.typed.join("\x1f"), "bash", ...run]] : ["bash", run];
+    // The real python3 by its path: the answers it types are on ITS command line, which is the test's, not the deploy's.
+    const [cmd, argv] = opts.typed ? [python, [TYPED_RUN, opts.typed.join("\x1f"), "bash", ...run]] : ["bash", run];
     execFile(cmd, argv, { env, timeout: 60_000 }, (e, stdout, stderr) => {
       done({ code: e ? (typeof e.code === "number" ? e.code : -1) : 0, out: String(stdout), err: String(stderr) });
     });
   });
   const calls = readFileSync(path.join(dir, "gcloud.log"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as string[]);
   const final = JSON.parse(readFileSync(path.join(dir, "state.json"), "utf8")) as State;
-  return { project, code, out, err, calls, curl: readFileSync(path.join(dir, "curl.log"), "utf8"), seen: seenFor.get(project) ?? [], state: final };
+  return {
+    project, code, out, err, calls, curl: readFileSync(path.join(dir, "curl.log"), "utf8"), seen: seenFor.get(project) ?? [],
+    identitySeen: identitySeenFor.get(firebaseProject) ?? [], py: readFileSync(path.join(dir, "python.log"), "utf8"), dir, state: final,
+  };
 }
 
 // The gcloud calls whose command words (flags left out) contain `words`, plus every flag in `flags`.
@@ -296,6 +346,7 @@ export const nothingWritten = (r: Run) => {
 };
 export const noLeak = (r: Run) => {
   assert.ok(!r.curl.includes(TOKEN), "the access token was on curl's command line");
+  assert.ok(!r.py.includes(TOKEN), "the access token was on python's command line");
   assert.ok(!r.calls.some((c) => c.join(" ").includes(TOKEN)), "the access token was passed to gcloud");
   assert.ok(!r.out.includes(TOKEN) && !r.err.includes(TOKEN), "the access token was printed");
 };

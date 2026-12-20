@@ -1,9 +1,10 @@
 import { authRequired, publicOrigin } from "@/lib/runtime";
 import { safeEqual } from "@/lib/auth/crypto";
 import { clearCookieHeader, knownBrowserCookie, openEnvelope, readCookie, redirectWithCookies, safeNext } from "@/lib/auth/http";
-import { identify, isProvider } from "@/lib/auth/providers";
+import { firebaseGoogleFinish, firebaseReady } from "@/lib/auth/firebase";
+import { callbackUrl, googleViaFirebase, identify, isProvider } from "@/lib/auth/providers";
 import { startSession } from "@/lib/auth/sessions";
-import { signInWithProvider } from "@/lib/auth/signIn";
+import { signInWithFirebaseGoogle, signInWithProvider } from "@/lib/auth/signIn";
 import { methodSwitchedOff } from "@/lib/auth/signInSettings";
 import { withEndedNotice } from "@/lib/auth/endedNotice";
 
@@ -18,7 +19,8 @@ import { withEndedNotice } from "@/lib/auth/endedNotice";
  */
 const OAUTH_COOKIE = "phd_oauth";
 
-interface Sealed { p: string; s: string; v: string; n: string; c: boolean }
+/** `f`: Firebase's session id, when Google went through Firebase (see the start route). */
+interface Sealed { p: string; s: string; v: string; n: string; c: boolean; f?: string }
 
 export async function GET(req: Request, ctx: { params: Promise<{ provider: string }> }) {
   const { provider } = await ctx.params;
@@ -28,16 +30,34 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   const back = (error: string) => redirectWithCookies(`${origin}/${sealed?.c ? "setup" : "login"}?error=${error}`, [clear]);
 
   if (!authRequired() || !isProvider(provider)) return back("provider_off");
-  const q = new URL(req.url).searchParams;
+  const url = new URL(req.url);
+  const q = url.searchParams;
   if (q.get("error")) return back("provider_denied");
   const code = q.get("code");
   const state = q.get("state");
-  if (!sealed || sealed.p !== provider || !code || !state || !safeEqual(state, sealed.s)) return back("provider_state");
+  const viaFirebase = provider === "google" && googleViaFirebase();
+  // >>> Two ways to prove that this answer is for THIS browser, one per way in:
+  //   the app's own client: our `state`, which Google hands back, equals the one sealed in the cookie;
+  //   through Firebase: the address carries FIREBASE's state, not ours, so the proof is the session id
+  //   sealed in the cookie, which Firebase checks against the one this sign-in was started with.
+  // Either way, a browser without the cookie this server sealed for it gets nowhere.
+  if (!sealed || sealed.p !== provider || !code) return back("provider_state");
+  if (viaFirebase ? !sealed.f : !state || !safeEqual(state, sealed.s)) return back("provider_state");
   if (await methodSwitchedOff(provider)) return back("method_off");
 
-  const who = await identify(provider, { origin, code, verifier: sealed.v });
-  if ("error" in who) return back(who.error);
-  const r = await signInWithProvider(req, who, { claim: sealed.c === true });
+  let r: Awaited<ReturnType<typeof signInWithProvider>>;
+  if (viaFirebase) {
+    const fb = firebaseReady();
+    if (!fb?.google) return back("provider_off");
+    // The address Google sent the browser to, as the browser saw it (Cloud Run hands the app another).
+    const p = await firebaseGoogleFinish(fb, `${callbackUrl(origin, provider)}${url.search}`, sealed.f!);
+    if ("error" in p) return back(p.error === "firebase_off" ? "firebase_off" : p.error === "disabled" ? "disabled" : "provider_exchange");
+    r = await signInWithFirebaseGoogle(req, p.who, { claim: sealed.c === true });
+  } else {
+    const who = await identify(provider, { origin, code, verifier: sealed.v });
+    if ("error" in who) return back(who.error);
+    r = await signInWithProvider(req, who, { claim: sealed.c === true });
+  }
   if (!r.ok) return back(r.error);
   const s = await startSession(r.user.id, req);
   return redirectWithCookies(`${origin}${withEndedNotice(safeNext(sealed.n), s.ended)}`, [s.setCookie, clear, knownBrowserCookie(req, r.user.email)]);

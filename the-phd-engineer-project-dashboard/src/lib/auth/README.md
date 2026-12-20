@@ -9,11 +9,12 @@ per request (when sign-in is required), and hands the route handlers a signed an
 | `authenticate.ts` | request → `Principal`: a session cookie, or a bearer token |
 | `principal.ts` | the `Principal` shape, scopes (`read ⊂ write ⊂ admin`), and the signed header that carries it from the proxy to a route |
 | `current.ts` | the same answer for Server Components |
-| `signIn.ts` | every way a person gets in: owner claim (setup code), password, Google/GitHub, an invitation |
+| `signIn.ts` | every way a person gets in: owner claim (setup code), password, Google/GitHub, an invitation; with Firebase keeping the passwords, which account a Firebase sign-in opens (`passwordKeeper`, `signInWithFirebaseGoogle`) |
+| `firebase.ts` | Firebase Authentication (`PHD_IDENTITY=firebase`): the Identity Toolkit REST calls on `fetch`, and the ID-token check by Firebase's published rules (RS256, Google's certificates, `aud`, `iss`, `exp`, `iat`, `auth_time`, `sub`). No package. Unit-tested in `test/firebaseAuth.test.ts` |
 | `users.ts` · `invites.ts` | people, roles, invitations |
 | `sessions.ts` | browser sessions (the cookie holds random bytes; the database only their hash); the lifetime and the per-person limit the owner set (`trimSessions`) |
 | `signInSettings.ts` | the owner's sign-in choices (Access → Sign-in): which ways in are on, browsers per person, how long a sign-in lasts; the lock-out rule (unit-tested in `test/signInControls.test.ts`) |
-| `signInCheck.ts` | the "Sign-in" line of the self-check (Settings → Cloud) |
+| `signInCheck.ts` | the "Sign-in" line of the self-check (Settings → Cloud), and "Passwords (Firebase)" when Firebase keeps them |
 | `endedNotice.ts` | the "you were signed out of N other browsers" notice a sign-in lands with (pure; the page shows it once) |
 | `tokens.ts` | API tokens, device tokens, OAuth access/refresh tokens — stored as hashes, listed with last use |
 | `oauthServer.ts` · `oauthHttp.ts` | the OAuth 2.1 authorization server: client registration, PKCE code flow, device flow |
@@ -27,6 +28,15 @@ per request (when sign-in is required), and hands the route handlers a signed an
 
 - **RULE: a credential is stored only as something that cannot be turned back into it.** Tokens
   and session ids are SHA-256 hashes; passwords are scrypt. The raw value is shown once.
+- **Who keeps the passwords: `PHD_IDENTITY`** — `app` (the default: scrypt hashes here) or
+  `firebase` (Firebase Authentication of `PHD_FIREBASE_PROJECT`, asked with `PHD_FIREBASE_API_KEY`;
+  Google goes through Firebase when `PHD_FIREBASE_GOOGLE=1`). Firebase proves who someone is; the
+  app still decides who comes in: sessions, roles, invitations, tokens and MCP sign-in are the app's
+  own either way. **RULE: fails closed** — Firebase chosen and not answering refuses a password; an
+  old hash here never stands in for it. **RULE: an account is matched by its Firebase uid, then by
+  email only when Firebase says the email is verified** (or the password typed is that account's
+  own hash here, which then moves to Firebase): a Firebase project shared with another app lets
+  anyone sign up there with anyone's address. `deploy/GOOGLE-UTHO.md` is the guide.
 - **RULE: a route never authenticates by itself.** It calls `guard()` / `caller()` / `person()`
   from `lib/api.ts`, which read the principal the proxy signed (or, in open local mode, apply the
   local rules). A new route is protected by `policy.ts` before its code runs.

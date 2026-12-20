@@ -4,7 +4,7 @@ import { audit, firstInWindow, reserveAttempts, tooMany } from "@/lib/auth/audit
 import { clientIp, fromOurPages, jsonWithCookies, knownBrowser, knownBrowserCookie, throttleAddress } from "@/lib/auth/http";
 import { signedInFrom, startSession } from "@/lib/auth/sessions";
 import { activeMethods, getSignInSettings } from "@/lib/auth/signInSettings";
-import { SIGN_IN_MESSAGE, signInWithPassword } from "@/lib/auth/signIn";
+import { SIGN_IN_MESSAGE, firebaseRefusalStatus, signInWithPassword } from "@/lib/auth/signIn";
 import { findUserByEmail, normalizeEmail, publicUser, userIdFor } from "@/lib/auth/users";
 
 /**
@@ -102,6 +102,9 @@ export async function POST(req: Request) {
     if (!r.ok) {
       if (r.error !== "bad_credentials") await hold.release();
       if (r.error === "method_off") return json({ error: SIGN_IN_MESSAGE.method_off, code: "method_off" }, 403);
+      // Firebase keeps the passwords and could not answer (lib/auth/firebase.ts): not a wrong password.
+      const firebase = firebaseRefusalStatus(r.error);
+      if (firebase) return json({ error: SIGN_IN_MESSAGE[r.error], code: r.error }, firebase);
       return fail(SIGN_IN_MESSAGE[r.error], r.error === "disabled" ? 403 : 401);
     }
     await hold.release();

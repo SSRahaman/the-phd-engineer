@@ -2,6 +2,7 @@ import "server-only";
 import { getDocStore } from "../store";
 import { SETTINGS } from "../store/collections";
 import { evictAllCredentials } from "./credentialCache";
+import { firebaseKeepsPasswords } from "./firebase";
 import { providerConfigured } from "./providers";
 import type { UserDoc } from "./users";
 
@@ -107,14 +108,22 @@ export function activeMethods(s: SignInSettings, configured: Configured = config
  * >>> WHY linked and not "their email might be a Google account": the server cannot know that.
  * Counting only what it has seen work is what makes the lock-out rule a promise.
  */
-export function usableBy(user: Pick<UserDoc, "passwordHash" | "googleSub" | "githubId">, m: SignInMethod): boolean {
-  if (m === "password") return Boolean(user.passwordHash);
+export type SignInFacts = Pick<UserDoc, "passwordHash" | "googleSub" | "githubId"> & Pick<Partial<UserDoc>, "firebasePassword">;
+
+/**
+ * >>> A password counts where it is CHECKED: with Firebase keeping the passwords
+ * (`firebaseKeeps`, PHD_IDENTITY=firebase) a password Firebase holds is usable, and so is a hash
+ * here that has not moved yet (the first sign-in moves it, lib/auth/signIn.ts). With the app
+ * keeping them, only a hash here: a password Firebase kept before a switch back is out of reach.
+ */
+export function usableBy(user: SignInFacts, m: SignInMethod, firebaseKeeps = firebaseKeepsPasswords()): boolean {
+  if (m === "password") return Boolean(user.passwordHash) || (firebaseKeeps && user.firebasePassword === true);
   if (m === "google") return Boolean(user.googleSub);
   return Boolean(user.githubId);
 }
 
 /** Why `next` would lock someone out — the owner making the change in particular — or null when it is safe. */
-export function lockoutProblem(next: SignInSettings, actor: Pick<UserDoc, "passwordHash" | "googleSub" | "githubId">, configured: Configured = configuredNow): string | null {
+export function lockoutProblem(next: SignInSettings, actor: SignInFacts, configured: Configured = configuredNow): string | null {
   const on = SIGN_IN_METHODS.filter((m) => next.methods[m] && configured(m));
   if (on.length === 0) return "At least one way of signing in must stay on. Nobody could sign in otherwise.";
   if (!on.some((m) => usableBy(actor, m))) {
@@ -190,6 +199,10 @@ export function describeChange(a: SignInSettings, b: SignInSettings): string {
  * puts it there is the deploy's, not this app's — the app never keeps a client secret itself.
  */
 export function setUpHint(m: "google" | "github"): string {
+  // With Firebase keeping the passwords, Google is turned on in Firebase, not with a client of the app's own.
+  if (m === "google" && firebaseKeepsPasswords()) {
+    return "Google sign-in goes through Firebase on this dashboard. Turn it on in the Firebase console (Authentication → Sign-in method → Google), add this dashboard's address to Authentication → Settings → Authorized domains, register the redirect address below with the OAuth client Firebase made, then run ./deploy/deploy.sh again (deploy/GOOGLE-UTHO.md, \"Before you start\").";
+  }
   const env = m === "google" ? "GOOGLE_OAUTH_CLIENT" : "GITHUB_OAUTH_CLIENT";
   const name = METHOD_LABEL[m];
   const create = `Create an OAuth client with ${name} and register the redirect address below with it.`;

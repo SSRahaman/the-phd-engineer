@@ -201,6 +201,101 @@ Only people you invite (Access → People) or list in `--allowed-emails` can sig
 To turn a provider off again: `./deploy/deploy.sh --remove-sign-in google` (the secret stays in
 Secret Manager until you delete it).
 
+## Sign-in with Firebase Authentication
+
+```bash
+./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --identity firebase
+```
+
+**What it is.** Firebase Authentication keeps the passwords and runs "Continue with Google". The app
+still decides who comes in: the owner's claim with the setup code, invitations, roles, browser
+sessions, API tokens, `phd login` and Claude's connection stay the app's own. A Firebase account is
+not an invitation. [GOOGLE-UTHO.md](GOOGLE-UTHO.md) shows how this fits with the files in Utho.
+
+**The deploy only reads Firebase's settings. It never changes them.** Turning Authentication on in a
+project upgrades that project for good, and there is no way back. A person should decide that, so a
+person does it, once, in the Firebase console:
+
+1. Open [console.firebase.google.com](https://console.firebase.google.com). If your Google Cloud
+   project is not listed, **Add project** and choose it. Do not make a new one.
+2. **Build → Authentication → Get started.**
+3. **Sign-in method → Email/Password → Enable → Save.**
+4. For Google: **Sign-in method → Add new provider → Google → Enable → Save.** Firebase makes the
+   Google client for you.
+5. **Settings → Authorized domains → Add domain**: the dashboard's address without `https://` (the
+   deploy prints it). Without it Google sign-in is refused, and the link in a password reset email
+   does not lead back to the dashboard.
+6. **Settings → User actions → Email enumeration protection: on.** With it on, Firebase never tells
+   anyone whether an address has an account.
+7. **Project settings (the gear) → General → Web API key**: copy it. The deploy asks for it.
+8. For Google: **Google Cloud console → APIs & Services → Credentials →** the OAuth client the
+   deploy names **→ Authorized redirect URIs → Add URI**:
+   `https://<the dashboard's address>/api/auth/google/callback`. The deploy prints the exact line.
+
+**The flags.**
+
+| Flag | What it does |
+|---|---|
+| `--identity firebase` | Firebase keeps the passwords |
+| `--identity app` | the app keeps them again (see [switching back](#switching-back-to-the-apps-own-passwords)) |
+| left out | the running service keeps its choice. A new service gets `app` |
+| `--firebase-project ID` | the Firebase project, when it is not `--project` |
+
+`GOOGLE_OAUTH_CLIENT_ID` in the shell together with `--identity firebase` stops the deploy: Google
+sign-in goes through Firebase, not through a client of the app's own. GitHub sign-in works as before.
+There is no environment variable for `--identity`: a value left in a shell must not switch how a
+service signs people in.
+
+**What is read**, right after step 1, before anything is created. Each request goes to
+`identitytoolkit.googleapis.com` with your own gcloud sign-in. The sign-in is handed to `curl` on its
+standard input, never on its command line.
+
+| Read | Then |
+|---|---|
+| Email/Password is on | if it is off, or Authentication is not set up in the project, the deploy **stops**, says which console step is missing, and creates nothing |
+| The dashboard's address is an authorized domain | a **warning** with the console step when it is not. The deploy goes on |
+| Email enumeration protection is on | a **warning** with the console step when it is off |
+| Google is on | prints the redirect address to add (step 8) and the OAuth client's id. When Google is off, it says how to turn it on. The deploy goes on |
+| Anything it does not understand | the deploy **stops**. Not knowing is never taken as "fine" |
+
+The answer about Google also holds the OAuth client's **secret**. The deploy keeps only two things
+from it, whether Google is on and the client's id. The secret is never printed, never on a command
+line, and the answer's file is removed at once.
+
+`configure`, `release` and `finish` read the settings again, because `PHD_FIREBASE_GOOGLE` is set only
+from what that run read. `status` and `uploads` do not read them.
+
+**What is stored where.**
+
+| What | Where |
+|---|---|
+| `PHD_IDENTITY=firebase`, `PHD_FIREBASE_PROJECT=<project>` | the Cloud Run service's settings |
+| `PHD_FIREBASE_GOOGLE=1` | the service's settings, only while Google is on in Firebase. Removed when it is off |
+| The Web API key | Secret Manager, `<service>-firebase-api-key`, given to the service as `PHD_FIREBASE_API_KEY`. The service may read that one secret |
+
+The Web API key is asked for once, on the terminal, hidden, and kept as it is on the next run. It is
+never a flag. Firebase says this key is not a secret, because it only names the project. It is kept
+as one here anyway: a key with no API restrictions can be spent against your project's quota by
+anyone who has it. Restrict it (**Google Cloud console → APIs & Services → Credentials → the Browser
+key → API restrictions**: Identity Toolkit API and Token Service API).
+
+No terminal, for example in a pipeline? Store the key first, then run the deploy:
+
+```bash
+read -rs V && printf '%s' "$V" | gcloud secrets create phd-engineer-firebase-api-key --data-file=- --project YOUR_PROJECT && unset V
+```
+
+### Switching back to the app's own passwords
+
+```bash
+./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --identity app
+```
+
+This takes `PHD_IDENTITY`, `PHD_FIREBASE_PROJECT`, `PHD_FIREBASE_GOOGLE` and the `PHD_FIREBASE_API_KEY`
+secret setting off the service. **No secret is deleted.** Passwords Firebase kept are not copied
+back, because the app never sees them. Plan the switch before you make it:
+[GOOGLE-UTHO.md](GOOGLE-UTHO.md) says how people sign in afterwards.
+
 ## Your own domain
 
 Map the domain to the service in the Cloud Run console, then run the deploy once more with
