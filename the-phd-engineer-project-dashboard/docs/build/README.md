@@ -48,9 +48,12 @@ with one wrong vector in the fixture, both suites fail.
 
 **Next:** item 1 of the plan below, Firebase Authentication (A2). Nothing of it is started.
 
-**Not committed on purpose.** `skills/` at the repository root is the owner's own folder of 22 skills
-(untracked; it carries `__pycache__`, `.DS_Store` and a `.coverage` file) and `.DS_Store` at the root.
-Whether to add them to `.gitignore` is the owner's call. `AGENTS.md` in the dashboard is written by
+**Never committed.** `skills/` at the repository root is the owner's own folder of 22 skills, there for
+reference only. The owner, 20 Dec 2026: "DO NOT PUSH" it. The root `.gitignore` now ignores it
+(`/skills/`, with the slash, so the app's own `src/**/skills/` folders stay visible) and `.DS_Store`;
+`test/repoIgnore.test.ts` holds both halves, and `test/cleanMac.test.ts` holds that `clean-mac.sh`
+never deletes it. All 22 are bundled already under `the-phd-engineer/devops/` and `design/`.
+`AGENTS.md` in the dashboard is written by
 `next dev` on every run (Next 16.5.2); it is deleted after each run until the owner decides between
 committing it and ignoring it.
 
@@ -100,7 +103,7 @@ and `scripts/description-edits.mjs`.
 **The owner's decisions raised on 20 Dec** (add to "The owner's decisions still open" below when
 answered or kept): the 18 skills in `~/.claude/skills` whose descriptions are over 1,024 characters
 (shorten the originals, or have `phd skills push` offer to fit a copy the way the package does;
-neither is built); `skills/` and `.DS_Store` in `.gitignore` or not; `AGENTS.md`.
+neither is built); `AGENTS.md`. (`skills/` and `.DS_Store`: answered, ignored.)
 
 ## Resumed on 20 Dec 2026
 

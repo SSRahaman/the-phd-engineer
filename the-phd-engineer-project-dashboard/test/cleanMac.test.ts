@@ -55,6 +55,9 @@ function world(): World {
   put(path.join(dash, "phd.config.json"), "{}");
   put(path.join(dash, ".env.local"), "PHD_SECRET=local\n");
   put(path.join(dash, "out/tracked.txt"), "a file someone added with git add -f");
+  // the owner's own skills at the root: ignored by git (the root .gitignore), and never this script's to delete
+  put(path.join(repo, ".gitignore"), fs.readFileSync(path.resolve(import.meta.dirname, "../../.gitignore"), "utf8"));
+  put(path.join(repo, "skills/my-skill/SKILL.md"), "# the owner's skill\n");
   // the Mac mini kit's uninstall, as a stub that writes down its arguments
   put(path.join(dash, "deploy/macmini/setup.sh"), `printf 'setup.sh %s\\n' "$*" >> '${calls}'\n`);
   if (hasGit) {
@@ -176,6 +179,7 @@ test("--yes removes everything of this project: phd signs out first, then its se
     assert.ok(!exists(gone), `${gone} was deleted`);
   }
   for (const kept of [path.join(w.dash, "src/app.ts"), path.join(w.agent, "bin/cli.mjs"), path.join(w.home, ".claude/skills/the-phd-engineer/SKILL.md"),
+    path.join(w.repo, "skills/my-skill/SKILL.md"),
     path.join(w.home, ".cache/firebase/emulators/cloud-firestore-emulator.jar"), path.join(w.home, ".npm/_npx/abc123"), path.join(w.home, ".npm/_cacache/index"),
     path.join(w.tmp, "someone-else/x")]) {
     assert.ok(exists(kept), `${kept} is kept`);

@@ -1,0 +1,11 @@
+# The repository's own ignore rules. Each package keeps its own .gitignore for what it builds.
+
+# The owner's own skills, kept at the root of this repository for reference only. Never committed:
+# this repository is public (the owner, 20 Dec 2026: "DO NOT PUSH" it).
+# >>> RULE: the leading slash matters. It ignores THIS folder only. Without it, the app's own code in
+# folders named skills/ (src/lib/skills/, src/app/skills/, ...) would be ignored too.
+# test/repoIgnore.test.ts in the dashboard holds both halves.
+/skills/
+
+# macOS Finder's per-folder settings
+.DS_Store
