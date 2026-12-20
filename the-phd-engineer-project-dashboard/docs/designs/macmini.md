@@ -857,3 +857,21 @@ results; §12 cross-document file collisions; §13 new Mac checks (`security -i`
   `backup.md`, `stacks.md`; `cloudStatus.ts`, `store/index.ts`, `fsObjects.ts` with `backup.md`.
 - Everything in §13's right-hand column still needs the M2: none of the launchd, keychain, `pkill`, newsyslog or
   APFS behaviour can be shown on Linux.
+
+## Amendment — 20 Dec 2026: Mac-only harness (§§11 and 13)
+
+The installer and the deployment harness target macOS. The harness uses BSD tools, system SQLite,
+`plutil`, a pseudo-terminal and a disposable sandbox. It checks process arguments, files and logs
+for test secrets. It does not inspect other processes’ environments. The `--user` run simulates
+ownership using extended attributes while checking real modes. Administrator mode drops privileges
+inside the sandbox for the account checks.
+
+The first install now selects PostgreSQL in the wizard and CLI. Existing SQLite installs retain
+SQLite. Files can live on the Mac, on a connected external SSD, in Google Cloud Storage through
+ADC or in an S3-compatible bucket, with a preset for Utho Noida. Bucket contents require separate
+provider backups. The wizard and installer protect an existing workspace against accidental
+changes of destination.
+
+The M1 Max checks include the wizard in Chrome, a temporary PostgreSQL 19.0 server with the
+deployment wrapper, and the production app behind local Caddy HTTPS. See `deploy/macmini/README.md`
+for the live system, hardware and provider checks still outstanding on the target host.

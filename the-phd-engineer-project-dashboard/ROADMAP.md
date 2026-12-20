@@ -18,15 +18,14 @@ end to end; anything only written is listed under **Not verified**.
   with no key, and the self-check fails if one is answered (Settings → Cloud, "File privacy").
 - One-time import of an old local SQLite workspace (`npm run import-sqlite`), into whichever
   database the dashboard is set to (Firestore, SQLite or PostgreSQL).
-- Your own Mac mini, with one command and no Docker (`deploy/macmini/setup.sh`): SQLite, or
-  PostgreSQL 17 from Homebrew with `--db postgres` (a cluster of its own, reached only through a
-  socket, dumped nightly), and a files folder on the Mac, the app on 127.0.0.1 as an unprivileged user, secrets generated on the
-  Mac and kept in the System keychain, launchd jobs, nightly local backups, update with automatic
-  roll-back. Reached over your Tailscale network by default; Cloudflare Tunnel or Caddy for a
-  public name. The database, the files and the nightly copies may each live on an external
-  SSD; the app waits for an unplugged disk instead of starting empty. Or double-click
-  `Setup PhD Engineer.command` for the same choices in a browser wizard; optional remote control of
-  the Mac (SSH with keys only, Screen Sharing) over Tailscale only. The Machine screen shows the Mac's load, memory, disk, busy programs and open ports
+- A native Mac mini installer (`deploy/macmini/setup.sh`) and a seven-step browser wizard.
+  New installs default to PostgreSQL 19 on a private Unix socket. SQLite remains available.
+  Keep files on the internal drive, an external SSD, Google Cloud Storage, Utho Noida or another
+  S3 service. The database and nightly backups have independent disk choices. The app waits
+  for a disconnected drive, runs on loopback as an unprivileged user and uses launchd and the
+  System keychain. Updates can roll back automatically. Tailscale is the default route, with
+  optional SSH and Screen Sharing. A public name can use Cloudflare Tunnel or Caddy.
+  The Machine screen shows the Mac's load, memory, disk, busy programs and open ports
   to a signed-in admin.
 - Behind a proxy on the same machine, the sign-in limits count each visitor by the address that
   proxy sets (`PHD_CLIENT_IP_HEADER`, believed only from the machine itself).
@@ -173,12 +172,10 @@ end to end; anything only written is listed under **Not verified**.
   such a page sends were replayed over HTTP and refused.
 - Search against real Firestore: how long the first search after a start takes, and its ordered
   reads. The tests use the in-memory store, which is held to the same behaviour.
-- The Mac mini kit on a Mac. `deploy/macmini/test/run.sh` runs it end to end on Linux against
-  stand-ins for the macOS commands (237 checks, the setup wizard driven with curl and an install with `--db postgres` included; the
-  wizard's page has never been rendered in a browser); launchd, the keychain, `tailscale serve`, Caddy,
-  cloudflared, the power and firewall settings, and Homebrew with PostgreSQL (its installer, the
-  cluster, `fsync_writethrough` on APFS, peer sign-in, the nightly `pg_dump`) have not been run on macOS
-  (`deploy/macmini/README.md`, "Checked on a Mac").
+- A real Mac mini deployment. The Mac-only harness now runs on an Apple M1 Max MacBook Pro with
+  simulated accounts. Chrome covered phone, tablet and desktop widths. A separate local test ran the production build with PostgreSQL 19 and Caddy. A real install on the Mac mini is still needed to check launchd, the System keychain,
+  Tailscale/Caddy/cloudflared, power and firewall settings, external-disk startup, and Homebrew
+  PostgreSQL (`deploy/macmini/README.md`, "Checked on a Mac").
 - The command palette in a browser: how it looks, where focus goes, that Tab stays inside it,
   that the browser's own Ctrl K is held back, and how a screen reader speaks it. Its rules are
   tested without a browser (`test/paletteModel.test.ts`) and it was built and fetched as HTML.

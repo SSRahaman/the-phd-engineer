@@ -1,9 +1,9 @@
 # The dashboard on your own Mac mini
 
-Host The PhD Engineer on a Mac mini at home or in the office, and open it from your phone while
-you travel: your projects, your Claude sessions, and the Mac's own load, memory, disk and busy
-programs on the **Machine** screen. No Docker and no cloud bill: the data is one SQLite file and a
-folder of files on the Mac.
+Run The PhD Engineer on a Mac mini and reach it from your phone. New installs use **PostgreSQL**
+on the Mac and keep files on its internal drive. The wizard also offers an external SSD, Google
+Cloud Storage and Utho Object Storage in India. No Docker is required. Cloud providers may charge
+for storage and transfers.
 
 ## The easy way: double-click Setup PhD Engineer
 
@@ -20,9 +20,9 @@ folder of files on the Mac.
 | Page | You choose |
 |---|---|
 | Sign-in | Email and password is on at first. Add Google and GitHub sign-in with a client ID and secret; the page shows the redirect address to register with each. Optionally, only these emails may sign in. Once the dashboard runs, the owner switches each way in on or off in **Access → Sign-in** |
-| Database | SQLite (one file, no server; the default) or PostgreSQL (a database server on this Mac, from Homebrew). One line on each; [which to choose](#postgresql). Chosen once |
-| Where data lives | the database, the files and the nightly copies: this Mac or an external disk. A disk that is not APFS or Mac OS Extended is shown with the reason it cannot be used |
-| File storage | a folder on the Mac (or the disk), or an S3 bucket with its keys |
+| Database | [PostgreSQL](#postgresql) is selected for a new installation. SQLite remains available. Later runs keep the installed database |
+| Where data lives | Select the database disk and the nightly backup disk independently |
+| File storage | Choose [this Mac, an external SSD, Google Cloud Storage, Utho India or another S3 provider](#file-storage) |
 | How to reach it | Tailscale (recommended), Cloudflare Tunnel or Caddy, with the steps that are yours |
 | Remote control | optional: Remote Login (SSH, keys only) and Screen Sharing, over Tailscale only ([below](#remote-control-of-the-mac)) |
 | Review and install | the exact `setup.sh` command it will run. **Preview** runs it with `--dry-run` (changes nothing); **Install** runs it, and the output appears on the page as it is written |
@@ -30,7 +30,7 @@ folder of files on the Mac.
 The wizard is `setup.sh` with buttons: it builds the same flags you would type, and setup.sh checks
 them again. After a finished install it closes by itself (or press **Close the wizard**, or wait
 30 minutes). Run it again later to change a choice: the page fills in what the last install chose,
-and locks what cannot change (where the data lives, where the secrets are kept).
+and locks the database, file location and secret store to protect existing data.
 
 **How the wizard keeps things private.** It answers only on `127.0.0.1` (this Mac), on a random
 port, and only requests carrying a one-time key; it also refuses any request that names another
@@ -38,11 +38,12 @@ host or comes from another site, so a web page cannot reach it through a name of
 reaches your browser through a file only you can read, never through a command line other users
 could see. Secrets you type on the page (OAuth client secrets, S3 keys, a tunnel token) stay in the
 wizard's memory until `setup.sh` asks for that secret by name; they then go straight into the
-System keychain. They are never in the command, a log or a file.
+selected secret store. For Google Cloud Storage the wizard takes the path to a local credentials
+file. The installer makes a private copy for the service.
 
-> **Not yet seen on a Mac or in a browser.** The wizard was run end to end on Linux: the
-> `.command` file started it, and `curl` drove every page and a full install (`test/run.sh`, 237
-> checks). Whether Finder, Safari and Terminal behave as described is in
+> **Browser check.** All seven steps ran in Chrome at 390, 820 and 1440 pixels on an
+> Apple M1 Max MacBook Pro running macOS 27.0.1. The harness also drives its state, preview and
+> install paths. A Finder-launched install and the real Mac mini services remain separate checks in
 > [Checked on a Mac](#checked-on-a-mac).
 
 ## Or in Terminal, with one command
@@ -59,12 +60,11 @@ and the nightly copies should live: on the Mac or on that disk, each on its own
 That is the whole install, and it is safe to run again: every step looks first and changes only
 what differs, so a second run reports `0 change(s)`.
 
-> **Checked on Linux only.** The script was run end to end against stand-ins for the macOS commands
-> (`test/run.sh`, 237 checks). Nobody has run it on a real Mac yet. The first run on your Mac mini is
-> the first real check, and [Checked on a Mac](#checked-on-a-mac) lists what to look at.
-> The rules of 20 Dec 2026 (Node 26, PostgreSQL 19, never downgrading, `programs.env`, the final
-> backup before a purge) have harness checks that have **not been run yet**: the harness needs Linux
-> and root. Until they pass, treat those parts as unchecked.
+> **Local checks on macOS 27.0.1, Apple M1 Max.** `test/run.sh --user` exercises install, update,
+> rollback, backup, purge, wizard and PostgreSQL paths against stand-ins for system-changing
+> commands. It validates the Mac shell and file semantics, but does not install services on this
+> MacBook or prove the real Mac mini's launchd, keychain, disk, power, proxy or Homebrew behaviour.
+> Those live checks are listed under [Checked on a Mac](#checked-on-a-mac).
 
 ## Contents
 
@@ -72,19 +72,20 @@ what differs, so a second run reports `0 change(s)`.
 2. [Before you start](#before-you-start)
 3. [How you reach it](#how-you-reach-it)
 4. [An external SSD](#an-external-ssd)
-5. [PostgreSQL](#postgresql)
-6. [Move the data](#move-the-data)
-7. [Remote control of the Mac](#remote-control-of-the-mac)
-8. [What the setup does](#what-the-setup-does)
-9. [Claim your workspace](#claim-your-workspace)
-10. [Day to day](#day-to-day)
-11. [Update, roll back, uninstall](#update-roll-back-uninstall)
-12. [Backups and restore](#backups-and-restore)
-13. [Keeping the Mac healthy](#keeping-the-mac-healthy)
-14. [Options](#options)
-15. [Troubleshooting](#troubleshooting)
-16. [Checked on a Mac](#checked-on-a-mac)
-17. [Files here](#files-here)
+5. [File storage](#file-storage)
+6. [PostgreSQL](#postgresql)
+7. [Move the data](#move-the-data)
+8. [Remote control of the Mac](#remote-control-of-the-mac)
+9. [What the setup does](#what-the-setup-does)
+10. [Claim your workspace](#claim-your-workspace)
+11. [Day to day](#day-to-day)
+12. [Update, roll back, uninstall](#update-roll-back-uninstall)
+13. [Backups and restore](#backups-and-restore)
+14. [Keeping the Mac healthy](#keeping-the-mac-healthy)
+15. [Options](#options)
+16. [Troubleshooting](#troubleshooting)
+17. [Checked on a Mac](#checked-on-a-mac)
+18. [Files here](#files-here)
 
 ## Before you start
 
@@ -253,14 +254,41 @@ stop its job too (`sudo launchctl bootout system/com.phdengineer.postgres`) and 
 cluster folder while it is stopped: `sudo ditto /opt/phd/pgdata /Volumes/T7/PhDEngineer/pgdata`;
 the setup run then points the server at the new place and starts it.
 
+## File storage
+
+File storage is independent of the database and its backups. Pick the destination when you first
+install. The wizard and installer refuse changes that would point an existing workspace at an empty
+disk or another bucket. A change requires moving your files and verifying them first.
+
+| Choice | Settings for the first install |
+|---|---|
+| This Mac | `--objects fs --files-disk mac` stores files under `/opt/phd/data/objects` |
+| External SSD | `--objects fs --files-disk "/Volumes/Research SSD"` uses the selected volume. Connect it before opening the wizard or click **Look for disks again**. Setup checks its format and ownership |
+| Google Cloud Storage | `--objects gcs --gcs-bucket research-files --gcs-credentials "/path/to/credentials.json"` |
+| Utho Object Storage, India | `--objects s3 --s3-bucket research-files --s3-endpoint https://innoida.utho.io` uses [Utho’s Noida endpoint](https://utho.com/docs/console/storage/object-storage/concepts/endpoints) |
+| Another S3 provider | Choose **Other S3 storage** and enter the bucket, region for AWS or HTTPS endpoint for a compatible provider |
+
+**Google Cloud.** Create a private bucket and grant the app’s identity Storage Object User on that
+bucket. Enter the absolute path to a trusted [Application Default Credentials file](https://docs.cloud.google.com/docs/authentication/application-default-credentials).
+Prefer a workload identity configuration. Any referenced token source must also work for `_phd`.
+The kit also accepts a service account JSON file. Keep that original private. The installer reads it
+as the admin, then installs `/opt/phd/etc/gcs-adc.json` as `root:_phd` with mode `0640`. Only its fixed
+path goes to Google’s client library. Leave the field blank to reuse the private copy. Supply a new
+file to rotate credentials. Keep an independent recovery copy outside the dashboard.
+
+**Utho.** Select the Noida option for a bucket in that region. The wizard fills the endpoint.
+Supply the access key ID and secret key for the bucket in the password fields. Setup requests
+them through stdin. Other regional endpoints can use the custom S3 option.
+
+**Backups.** Nightly copies include the database and locally stored objects. Enable bucket versioning
+or a separate backup at the provider for cloud objects. Check bucket access and upload, download
+and delete a sample file before importing a workspace.
+
 ## PostgreSQL
 
-The database is **SQLite** unless you choose otherwise: one file, no server to run, no password,
-copied every night. That is the right choice for one person's dashboard on one Mac.
-
-Choose **PostgreSQL** (`--db postgres`, or the second choice on the wizard's Database page) when you
-want a database server: to look at the data with SQL tools (`psql`), to run more than one program
-against it, or because you already know how to look after one. What the setup then does:
+**PostgreSQL is the default** for new Mac mini installs in the wizard and Terminal. The explicit
+flag is `--db postgres`. Use `--db sqlite` for a single local database file without a server.
+Re-running setup keeps the database already in use. Moving existing data requires a migration.
 
 - **Homebrew**, if it is not there, installed by you (Homebrew refuses to be installed by root) from
   Homebrew's own installer at a fixed commit, checked against the SHA-256 in `versions.env` before it
@@ -587,10 +615,12 @@ com.phdengineer.PHD_SECRET -w /Library/Keychains/System.keychain` onto an encryp
 ```
 --proxy tailscale|tunnel|caddy   how you reach it (above)
 --domain NAME                    required for tunnel and caddy
+--objects gcs --gcs-bucket NAME --gcs-credentials /path/to/credentials.json
+                                 Google Cloud Storage. Reuse the installed credentials by omitting the path.
 --objects s3 --s3-bucket NAME (--s3-region REGION | --s3-endpoint https://…)
                                  keep the files in an S3 bucket (AWS, Utho, MinIO); the keys are asked
                                  for, hidden, and kept as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
---db sqlite|postgres             the database ([PostgreSQL](#postgresql)); sqlite is the default. Fixed after the first install
+--db postgres|sqlite             PostgreSQL by default. Fixed after the first install
 --db-disk mac|/Volumes/NAME      where the database lives (asked the first time when a disk is connected)
 --files-disk mac|/Volumes/NAME   where uploaded and created files live
 --backups-disk mac|/Volumes/NAME where the nightly copies go
@@ -639,11 +669,30 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 
 ## Checked on a Mac
 
-Run on Linux only. On the Mac mini, please look at these and report anything different:
+On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **294 checks** with
+simulated service accounts. It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
+checksums and Git, and substitutes commands that would change this Mac. Both modes require the
+macOS sandbox, Python 3 from the developer tools and a Node executable.
 
-- the scripts under macOS's own `/bin/bash` 3.2 (the harness only searches for newer constructs);
+From the dashboard folder, run the unprivileged checks with the first command. The second command
+is an independent administrator run for real ownership and cross-account file access. Both run
+inside a disposable folder. Only run the second from a trusted checkout.
+
+```sh
+/bin/bash deploy/macmini/test/run.sh --user
+sudo env PHD_WIZARD_NODE="$(command -v node)" /bin/bash deploy/macmini/test/run.sh
+```
+
+A separate test ran a PostgreSQL 19.0 server built from source under the current user. It used
+the kit’s wrapper, a private Unix socket, peer authentication and `fsync_writethrough`. It exercised
+a local HTTPS endpoint with Caddy, the production dashboard, setup, login, writing two projects,
+`pg_dump`, checksum verification, restore into a separate database, fast shutdown and restart.
+Google Storage and S3 used local test servers. Real bucket access still needs provider credentials.
+
+### Checks on the target Mac mini
+
 - `launchctl bootstrap`, `bootout` and `kickstart`, and that the app comes back after a restart;
-- `sudo -n -E -H -u _phd` from a root LaunchDaemon, and that the database file is mode 600;
+- `sudo -n -E -H -u _phd` from a root LaunchDaemon, and that data is readable only by the intended account;
 - the System keychain through `security -i` as root, with no prompt;
 - `tailscale serve` and `tailscale status --json` as the Standalone app's launcher answers them;
 - cloudflared's `tunnel login / create / route dns / token` against a real zone; Caddy on 80/443 as `_phdproxy`;
@@ -655,10 +704,10 @@ Run on Linux only. On the Mac mini, please look at these and report anything dif
 - `npm test` on the Mac: three tests read the real `ps`, `vm_stat` and `lsof`;
 - **the wizard:** that a double-click on `Setup PhD Engineer.command` opens Terminal in a clone made
   with `git clone` (Apple's Terminal guide documents executable scripts, not `.command` files; this
-  rests on scriptingosx.com's "Launching Scripts #2"); that Safari and Chrome follow the local file
-  `open` is given to the `http://127.0.0.1` address; that `sudo` inside the install the wizard
-  starts does not ask again while the Terminal window is open; the page's look on a phone-sized
-  window and with VoiceOver (it was never rendered: no browser on the build machine);
+  rests on scriptingosx.com's "Launching Scripts #2"); that Safari follows the local `open` address;
+  that `sudo` inside the install the wizard starts does not ask again while Terminal stays open; and
+  the page with VoiceOver. The wizard was rendered in Chrome on the M1 Max MacBook Pro, including a
+  phone and tablet viewports. Finder launch and Safari remain unchecked.
 - **PostgreSQL (`--db postgres`):** Homebrew's installer run with `NONINTERACTIVE=1` while `sudo` is
   held (does it ask again?); `brew install postgresql@19` and that `brew --prefix` answers
   `/opt/homebrew/opt/postgresql@19`; `brew uses --installed postgresql@19` and `brew uninstall` as
@@ -667,8 +716,8 @@ Run on Linux only. On the Mac mini, please look at these and report anything dif
   authentication for the role `_phd`; the launchd job as `_phd`, and that `launchctl bootout` stops
   it with the fast shutdown (`postgres.launchd.log` ends with "exited with status 0"); `pg_dump` and
   `pg_restore -l` as `_phd`; the app's self-check ("PostgreSQL answered", "Database durability" ok).
-  Everything above ran on Linux with stand-ins for Homebrew and PostgreSQL's programs; the app's
-  driver ran against PostgreSQL 16 on Linux, not 17 on a Mac;
+  The harness substitutes Homebrew and PostgreSQL programs. The separate server test ran under a local user.
+  Run this check on the target host as the actual `_phd` account.
 - **remote control:** `systemsetup -setremotelogin on` from Terminal with and without Full Disk
   Access, and `-f` when turning it off; that `launchctl print system/com.apple.screensharing`
   succeeds exactly while Screen Sharing is on (how the setup tells); that `open -a "System Settings"`
@@ -694,7 +743,7 @@ Run on Linux only. On the Mac mini, please look at these and report anything dif
 | `bin/phdctl` | day-to-day commands |
 | `launchd/*.plist.in` | the background jobs |
 | `etc/*.in` | the settings file, the tunnel's and Caddy's configuration, log rotation |
-| `test/run.sh`, `test/stubs/` | the Linux harness: `sudo bash deploy/macmini/test/run.sh` (or `PHD_TEST_MACMINI=1 npm test` as root) |
+| `test/run.sh`, `test/kit.sb`, `test/stubs/` | The [Mac harness](#checked-on-a-mac) exercises installation, update, recovery and removal in a disposable folder |
 
 `test/macmini.test.ts` (part of `npm test`) holds this folder to the app: every setting the wrapper
 passes is read by the app, the settings file holds no secret, the address header matches the

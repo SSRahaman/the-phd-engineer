@@ -28,7 +28,7 @@ wizard` → `node wizard/server.mjs --setup setup.sh --open`. The guide for the 
   field. A value that passes here and not there stops the run with setup.sh's own message.
 - **Field names.** Every `<input name>` on the page is read by `flags.mjs` and the other way round
   (`test/macmini.test.ts`).
-- **The database is chosen once.** The page offers SQLite and PostgreSQL (`db` in `flags.mjs`,
+- **The database is chosen once.** New installs select PostgreSQL. The page also offers SQLite (`db` in `flags.mjs`,
   one line each on the page). After an install the page shows the installed one and disables the
   other, and `flags.mjs` refuses a change with the same words as `setup.sh`: move the data first
   (`../README.md`, "Move the data"). `--db` is always passed, so a re-run never falls back to
@@ -39,11 +39,29 @@ wizard` → `node wizard/server.mjs --setup setup.sh --open`. The guide for the 
 
 ## Tests
 
-`test/run.sh` section 13 starts the wizard through the `.command` file on Linux, reads the address
+`test/run.sh` section 13 starts the wizard through the `.command` file on macOS, reads the address
 from the file `open` was given, and drives it with `curl`: refusals (no key, wrong key, foreign
 Host, `localhost`, foreign Origin, cross-site), the page and its headers, the state, plans with and
-without errors, a dry run, a full install with three typed secrets while every process's `argv` and
-environment are watched for them, the store's contents, and the close. `test/macmini.test.ts` checks
+without errors, a dry run, a full install with three typed secrets while process arguments are
+watched for them, the store's contents, and the close. macOS does not expose another process's
+environment to this watcher; the source and test contracts still check that secrets travel on stdin.
+`test/macmini.test.ts` checks
 `flags.mjs` directly and the contracts between the files.
 
-**Never rendered in a browser** (none on the build machine) and never run on a Mac.
+Both harness modes use `test/kit.sb`, a fresh folder under `/private/tmp` and loopback networking.
+`--user` records requested owners in extended attributes. The administrator mode uses a test-only
+helper to drop privileges to the fixture users without leaving the sandbox. The only executable
+exempted from the sandbox is the read-only `/bin/ps` for the argument checks.
+
+Chrome on macOS 27.0.1 displayed all seven pages at 390, 820 and 1440 pixels. Checks covered
+keyboard navigation, focus, visibility of the active step, the review command, dry run and close.
+The browser checks used sample volumes and service responses. Safari, Finder and VoiceOver remain
+to be checked.
+
+## File storage
+
+Step 3 chooses database and backup disks. Step 4 puts all file destinations together. This Mac and
+external SSD both use `fs`. The latter requires a selected, eligible volume. Google Cloud Storage
+uses `gcs` with an existing bucket and a path to a local ADC configuration. Utho Noida uses `s3`
+with the provider endpoint. The generic S3 fields accept another region or endpoint. Cloud choices
+omit the files disk. The summary shows the provider and bucket or selected disk.

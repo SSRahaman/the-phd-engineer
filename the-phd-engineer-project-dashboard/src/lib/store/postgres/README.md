@@ -1,8 +1,8 @@
 # `store/postgres` — a PostgreSQL server for a dashboard on a machine of your own
 
-The option beside SQLite (`../sqlite/`), for when you want a database SERVER: more than one
-process writing, the database on another machine, or SQL tools such as `psql`. SQLite stays the
-default; it needs no server and no password. The comparison is in
+New Mac mini installations default to PostgreSQL. A local development workspace still defaults
+to [SQLite](../sqlite/). Use PostgreSQL for multiple writers, an external database host or
+access through SQL tools such as `psql`. See the comparison in
 `docs/designs/local-data.md` §2. ADR-018 records the decision.
 
 It uses the `pg` package (MIT; 14 packages), added on the owner's yes of 19 Dec 2026 ("Add pg").
@@ -121,5 +121,6 @@ Each protection in the three driver files was broken once on purpose (20 ways) a
 every time. One was missed at first — the rows statement compared text where it should compare
 jsonb, and the second pass hid it — until queries with a limit were added.
 
-Not run here: PostgreSQL 19 from Homebrew on macOS (the Mac mini kit's choice since 20 Dec 2026; 17 before), `fsync_writethrough`
-on APFS, and speed on a large workspace.
+On 20 Dec 2026 the Mac mini deployment checks also ran PostgreSQL 19.0 built from source on
+macOS, including `fsync_writethrough`, the local socket, backup and restore. The Homebrew install
+as part of setup, launchd under `_phd` and performance on a large workspace remain to be verified.

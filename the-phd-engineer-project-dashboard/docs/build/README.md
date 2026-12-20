@@ -3,7 +3,58 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 20 Dec 2026, evening — PAUSED: the Mac mini kit made Mac-only and tested on this Mac — start here
+## 20 Dec 2026 — Mac mini kit tested on the M1 Max
+
+The implementation in `fcf831d` supersedes the earlier pause below. The owner requested PostgreSQL
+and separate choices for file storage. New installs select PostgreSQL in both the wizard and the
+CLI. Existing databases stay in place. Files can live on the internal disk, an external SSD,
+a Google Cloud Storage bucket, Utho Noida or another S3 service. The setup protects the existing
+storage destination. The kit remains native to macOS, with a regression test for the container-free
+path. The app runs on loopback with Tailscale or a separately configured public proxy.
+
+**What ran on macOS 27.0.1, Apple M1 Max**
+
+| Run | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Mac harness `/bin/bash deploy/macmini/test/run.sh --user` | 294 | 0 | 1 real write-denial check |
+| Dashboard `npm test` | 1,177 | 0 | 62 |
+| Dashboard `npm run test:postgres` on a temporary PostgreSQL 19.0 cluster | 1,245 | 0 | 56 |
+| Dashboard `npm run test:sqlite` | 1,177 | 0 | 62 |
+| Object store, S3 and S3 self-check tests with fake-gcs-server 1.56.1 | 163 | 0 | 0 |
+| Firestore, storage, access and deployment integration tests with emulators and PostgreSQL | 109 | 0 | 0 |
+| Agent `node --test test/` | 602 | 0 | 6 |
+
+These runs overlap. The dashboard suite skips integrations without their connection settings,
+the opt-in Mac harness and a Linux-only process test. The separate emulator runs used the Node
+test runner’s `--test-force-exit` option after all assertions, as the Google client kept a process
+open. Agent skips cover grammar assets and the optional ranking corpus. TypeScript passed,
+ESLint reported 14 warnings with zero errors, ShellCheck 0.12.0 passed at warning level on the
+production scripts, and the Node 26.15.1 build generated all 71 pages.
+
+**Checks outside the harness.** A real PostgreSQL server built from the Homebrew-verified source
+archive used the kit’s wrapper and settings under the current user. Verified peer authentication,
+no TCP listener, `fsync_writethrough`, fast shutdown, restart, backup with `pg_dump` and restore
+with `pg_restore`. Caddy 2.11.9 served the standalone dashboard over loopback HTTPS. The owner
+claim worked once, a second claim was refused, authenticated writes survived a restart and the
+restored database contained only the pre-backup project. The files archive and checksums passed.
+The wizard ran in Chrome at 1440, 820 and 390 CSS pixels. All seven pages, keyboard focus,
+the active step, five storage choices, the generated flags, Preview and Close were exercised.
+Seventeen signed-in dashboard views also opened at desktop and phone widths.
+
+**Test isolation.** Use a disposable database for `PHD_TEST_DATABASE_URL`. For a Unix socket the
+tests accept `postgresql:///testdb?host=/path/to/socket-directory&user=ROLE`. The app itself also
+passed with the kit’s address. The long-session test now signs each request at request time, and
+the Firebase test waits for the asynchronous audit write. The cleanup fixtures isolate the
+global installer probe while retaining the real check for processes in the test repository.
+
+**Remaining deployment checks.** The real account harness still needs an administrator in
+Terminal. See [Checked on a Mac](../../deploy/macmini/README.md#checked-on-a-mac). The local
+preview did not set up a public service. Verify the actual Mac mini’s launchd jobs, keychain,
+Homebrew installation, restart, disk disconnect and remount, power and firewall settings, the
+chosen public or private route and any real provider bucket. Finder, Safari and VoiceOver remain
+manual checks. No change was pushed to a remote repository.
+
+## 20 Dec 2026 — earlier pause, retained for background
 
 **Paused 2026-12-20, 07:28 UTC, on the owner's word** ("pause the work and update where you left so
 another session can continue"). **Nothing was edited for this ask yet**: only reading and probing.
