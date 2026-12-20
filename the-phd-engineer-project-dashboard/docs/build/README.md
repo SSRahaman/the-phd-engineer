@@ -3,19 +3,52 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## Resumed after the pause of 20 Dec 2026 — start here
+## 20 Dec 2026, afternoon — start here
 
-**Last updated: 2026-12-20, 03:01 UTC.** The owner's word: "READ THE DIRECTORY AND RESUME THE WORK
-WHERE ITS LEFT". The pause (02:47 UTC, "PAUSE ALL WORK AND UPDATE YOUR WORKS SO THE NEXT CLAUDE
-SESSION CAN UNDERSTAND") had stopped the last check before a commit. That check was run, passed, and
-the commit made: the real-skills trial and its three fixes are **on `main`** (the commit that adds
-this line).
+**Last updated: 2026-12-20, 05:42 UTC.** Four asks of the owner that day, each built, tested and
+committed on local `main`:
 
-**Where git stands.** Local `main` is **9 commits ahead of `origin/main`**: nothing done on 20 Dec is
+| Ask (the owner's words) | Commit | State |
+|---|---|---|
+| "DO NOT PUSH" the root `skills/` folder | `eba8840` | **on `main`**: root `.gitignore` (`/skills/`, `.DS_Store`), `test/repoIgnore.test.ts` |
+| "always use latest LTS services" | `98894b8`, `8bed6f3` | **on `main`**: Node 26.15.1 (26 "Lithium", Active LTS) for the Mac kit and the image (`node:26-slim`); cloudflared 2026.12.2; new PostgreSQL clusters on `postgresql@19`. `npm test` no longer passes `--experimental-transform-types` (gone in Node 26): Node's own type stripping, `erasableSyntaxOnly` in tsconfig; 12 constructors rewritten without parameter properties |
+| "do not downgrade", "do not uninstall [what] already there" | `8bed6f3`, `19190c7` | **on `main`**: `version_gt` keeps a newer runtime; a cluster keeps its major; `/opt/phd/etc/programs.env` records found vs installed and only what the kit installed (and nothing uses) is removed on purge; `clean-mac.sh` never touches Node, npm, Homebrew, git, Tailscale |
+| "backup the database in a folder" | `8bed6f3`, `19190c7` | **on `main`**: `clean-mac.sh` backs the data folder up first (`~/PhDEngineer-backups/<time>-dashboard-data`, `sqlite3 .backup`, integrity check, SHA256SUMS); the kit's `uninstall --purge-data` makes `<time>-macmini` there first (`--save-backup-to`, `--no-backup`) |
+| Google Cloud + Utho guide: Firestore, Cloud Run, **Firebase Auth (email and Google)**, Utho storage | `93ba30b` | **on `main`**: item 1 of the plan below is **built** (A2 the app's path, A3 `deploy.sh --identity firebase`). `deploy/GOOGLE-UTHO.md` is the whole guide |
+
+**Checked at `93ba30b`:** dashboard `npm test` **1,235 tests, 1,173 pass, 0 fail, 62 skipped** on
+Node 24.22.0 AND on Node 26.15.1 (unpacked in a temp folder, SHA-256 checked); `npx tsc --noEmit`
+clean; `npx eslint` 0 errors, 14 warnings (all older); `next build` passed (71 pages); every changed
+shell script `bash -n` under the Mac's `/bin/bash` 3.2; `version_gt` in 9 cases. Break-it checks:
+dropping the token's `aud` check, its freshness check, the verified-email rule, or failing closed
+each fails a test. The temporary folder holds only `phd-screens-out` and `phd-skilltrial-shots`.
+
+**NOT run (say so in any report):** no real Firebase project (the app ran against a stand-in
+Identity Toolkit in its documented shapes; the deploy against a stand-in admin API); no real Google
+Cloud project or Utho bucket; the Mac kit's Linux harness (`deploy/macmini/test/run.sh` needs Linux
+and root); nothing on a real Mac mini. The agent's `npm test` was not re-run: no agent file changed.
+
+**Firebase decisions taken while building** (in `src/lib/auth/signIn.ts` and the guide, with reasons):
+Google goes through Firebase when Firebase keeps the passwords (the app's own Google client is not
+used, and the deploy refuses both); an account with only its own hash moves to Firebase at its next
+sign-in with the same password; a Google-only account sets its first password with "Forgot your
+password?" (proof by email), not from an open browser; switching back (`--identity app`) does not
+bring Firebase's passwords back.
+
+**Where git stands.** Local `main` is **14 commits ahead of `origin/main`**: nothing done on 20 Dec is
 on GitHub. This Mac cannot push: git's credential helper is the macOS keychain (set by the Command
 Line Tools' own gitconfig), and the keychain holds no github.com sign-in, so `git push` stops at
 "could not read Username"; there is no `gh` and no SSH key either. The owner runs
 `git push origin main` themselves and signs in when git asks.
+
+**Next:** item 2 of the plan below (the backup download and the restore onto a Mac), unless the
+owner says otherwise.
+
+## Resumed after the pause of 20 Dec 2026, morning
+
+The owner's word: "READ THE DIRECTORY AND RESUME THE WORK WHERE ITS LEFT". The pause (02:47 UTC)
+had stopped the last check before a commit. That check was run, passed, and the commit made
+(`7d26762`): the real-skills trial and its three fixes are **on `main`**.
 
 **Checked before that commit, with all 8 files in place:**
 
@@ -45,8 +78,6 @@ Line Tools' own gitconfig), and the keychain holds no github.com sign-in, so `gi
 
 Break-it checks made before the pause: with `skillMdProblems` switched off, the push test fails;
 with one wrong vector in the fixture, both suites fail.
-
-**Next:** item 1 of the plan below, Firebase Authentication (A2). Nothing of it is started.
 
 **Never committed.** `skills/` at the repository root is the owner's own folder of 22 skills, there for
 reference only. The owner, 20 Dec 2026: "DO NOT PUSH" it. The root `.gitignore` now ignores it
@@ -89,9 +120,9 @@ and `scripts/description-edits.mjs`.
 
 **After that, the plan is unchanged** (each step is described further down this file):
 
-1. Firebase Authentication: the app's sign-in path with tests (A2), then `deploy.sh --passwords
-   firebase`, which only reads the project's settings (A3). The decisions are in "Firebase
-   Authentication: what was decided" below.
+1. ~~Firebase Authentication~~ **BUILT 20 Dec 2026** (`93ba30b`): the app's path (A2) and
+   `deploy.sh --identity firebase` (A3; named `--identity`, not `--passwords`: it also moves Google
+   sign-in). See the top of this file.
 2. The backup download and the restore onto a Mac (`phd-backup/1`; stop before a restore when two
    names differ only in letter case or accents).
 3. Per-project team access (view / edit / create), and API tokens capped at their person's access.
@@ -128,7 +159,7 @@ silicon, macOS, APFS) for the first time, which found four faults that Linux nev
 | `npm run screens`: photographs a running dashboard with the browser already installed (no download, no package), at the sizes `docs/ui-spec.md` names, light and dark | **on `main`** |
 | Skill **update requests** (item 3 of the paused plan, and the first of the interface work): only the owner publishes; a member's upload waits; standard checks shown to the owner and given to Claude; the **Update requests** view | **on `main`** |
 | The 22 real skills in the repository's `skills/` folder tried end to end (push, review, publish, install); three faults found in the agent and fixed — see "Real skills tried" below | **on `main`** (committed after the pause; see the top of this file) |
-| Google Cloud + Utho, part 2: sign-in with Firebase Authentication | next (the design decisions are below) |
+| Google Cloud + Utho, part 2: sign-in with Firebase Authentication | **on `main`** (`93ba30b`; see the top of this file) |
 | Best-in-class interface, the rest: project management, the feature records tree, life-cycle tracking (asked 20 Dec) | next after it; what was seen is below |
 
 ### The interface: what was seen on 20 Dec 2026, and what is left
