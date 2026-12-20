@@ -3,7 +3,136 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 20 Dec 2026, afternoon — start here
+## 20 Dec 2026, evening — PAUSED: the Mac mini kit made Mac-only and tested on this Mac — start here
+
+**Paused 2026-12-20, 07:28 UTC, on the owner's word** ("pause the work and update where you left so
+another session can continue"). **Nothing was edited for this ask yet**: only reading and probing.
+The code is as it was at `b0f7d16`; the only change of the pause is this section, committed on top of
+it. With it, local `main` is 16 commits ahead of `origin/main` (the owner pushes). Line numbers below
+are those of `b0f7d16`.
+
+### The owner's asks (their words)
+
+1. "FOR MACMINI SEUP DO NOT USE DOCKER, BECASUE DOCKER CONSUME EXTRA RAM … THAT WHY I BULT IT FOR MAC
+   ONLY, SO NO NEED MUTL OS HANDLING".
+2. "YOU CAN TEST ON MY MAC M1 MAX CURRENT SYSTEM", "use mcps".
+
+### What was found
+
+**Docker: the kit uses none, and never did.** Nothing under `deploy/macmini/` runs Docker, Podman,
+Colima or compose; `ARCHITECTURE.md` already records Docker as rejected for the Mac ("a VM layer and a
+second update path"). Docker exists only for the other targets: `Dockerfile` (the Cloud Run image) and
+`deploy/server/` (compose on a rented Linux server). Those were **not** touched: the ask is about the
+Mac mini. *Open question for the owner:* keep `deploy/server/` (Docker on a rented server) or drop it.
+
+**"No multi-OS handling": the Linux code still in the kit** (line numbers at `b0f7d16`):
+
+| Where | What is Linux-only |
+|---|---|
+| `lib/common.sh` `file_meta()` (l. 88–93) | GNU `stat -c` first, BSD `stat -f` as fallback. Mac-only: `stat -f '%Su:%Sg:%Lp'` alone |
+| `lib/disks.sh` `dev_of()` (l. 32–34) | the same pair; Mac-only: `stat -f %d` |
+| `setup.sh` `preflight()` l. 384 | "On Linux use deploy/README.md." → say the script sets up a Mac only |
+| comments: `lib/common.sh` l. 5, 19; `lib/disks.sh` l. 32; `setup.sh` l. 74, 373, 1086, 1497; `bin/phd-store-backup.sh` l. 16; `test/stubs/shasum` l. 2 | "the Linux test harness …", "GNU" |
+| `test/run.sh` (820 lines) and `test/stubs/` | the whole harness is Linux-only (below) |
+| `test/macmini.test.ts` l. 177 | test titled "the Linux harness (needs root)" |
+| docs: `deploy/macmini/README.md` l. 43–46, 62–67, 557, 642, 670–671, 697; `wizard/README.md` l. 42; `ROADMAP.md` l. 176; `docs/designs/macmini.md` §11, §13; the afternoon section below | "checked on Linux only", "the Linux harness" |
+
+`PHD_SERVICE_USER/GROUP`, `PHD_PROXY_*`, `PHD_BUILD_*` (common.sh l. 17–21, setup.sh l. 75–76) stay:
+the harness still needs them to map the service users to users that exist (on a Mac: below). Only
+their comments change.
+
+**What in `test/run.sh` and the stubs does not run on a Mac** (each replacement probed on this Mac):
+
+| Linux | Mac replacement |
+|---|---|
+| `stat -c '%U:%G:%a'` (`meta()`, l. 25, 269) | `stat -f '%Su:%Sg:%Lp'` |
+| `sha256sum` (l. 76, 332, 467, 704, 782; `stubs/shasum` execs it) | `shasum -a 256`, `-c --quiet` (exit 1 on a mismatch). The stub must call `/usr/bin/shasum` by full path: the stubs folder is first in `PATH` |
+| `sed -i 's/…/'` (l. 83, 369, 392, 396, 400, 486, 685; `stubs/systemsetup` l. 10, 15) | `sed -i '' 's/…/'` (BSD sed takes the next word as the backup suffix) |
+| `script -qec "CMD" /dev/null` (l. 192, util-linux) | `script -q /dev/null /bin/bash -c "CMD"`. **Its stdin must stay open**: `{ printf '0\n2\n0\n'; sleep 1; } \| script …`; with a pipe that ends at once macOS `script` sends ^D and the answers shift. **Always name the file**: without one it writes `./typescript` (an empty one, left at the repo root by a probe, was deleted) |
+| `timeout 60 …` (l. 718) | no `timeout` on macOS: `perl -e 'alarm shift; exec @ARGV' 60 …` (exit 142 on timeout) |
+| users `nobody:nogroup`, `daemon:daemon`, `bin:bin` (l. 95 and every `meta` check) | macOS has `nobody` (uid −2, group `nobody`), `daemon` (1, `daemon`), `_www` (70), `_unknown` (99); **no `bin`, no `nogroup`**. Root's group is `wheel`: every `root:root:NNN` check becomes `root:$(id -gn root):NNN` |
+| the wizard check's watcher reads `/proc/*/cmdline` and `/proc/*/environ` (l. 569–596) | no `/proc`. argv: `ps -axww -o pid=,command=` (as root it sees every process). **Another process's environment cannot be read on macOS 27**: `ps -E` showed nothing even for a child of the same user, and `KERN_PROCARGS2` gave argv without the environment. That half cannot be ported; the report must say so |
+| `python3` plistlib stubs for `plutil` and `launchctl` | `/usr/bin/plutil -lint` is real and read-only (probed): the `plutil` stub can go. `python3` exists (the Command Line Tools, which setup.sh requires anyway) |
+| `PHD_SQLITE3` stub for the good path | `/usr/bin/sqlite3` `.backup` and `PRAGMA integrity_check` work (probed); keep `sqlite3-bad` for the failure path |
+| `mktemp -d` as root for `WORK` (service users must traverse it) | under `sudo`, `TMPDIR` is root's: `mktemp -d /private/tmp/phd-macmini-test.XXXXXX`, then `chmod 755` |
+| `command -v node` for the wizard (l. 482) | under `sudo`, `PATH` lacks Homebrew: pass `PHD_WIZARD_NODE` from the caller (here `/opt/homebrew/bin/node`) |
+| `tr -dc …` on raw bytes | under a UTF-8 locale macOS `tr` stops ("Illegal byte sequence"): `LC_ALL=C` wherever `tr` reads `/dev/urandom` itself (today's uses read `base64` output: fine) |
+
+Already fine on a Mac: `/bin/bash` 3.2.57 runs the stubs' `${*: -1}`; `tar -cJf` (bsdtar, xz);
+`base64`; `seq`; `pgrep -u … -f`; `git`; `find -perm`; `readlink` without `-f`.
+
+**A danger to fix BEFORE the harness ever runs as root on a real Mac:** `setup.sh` `tailscale_cli()`
+(l. 223–230) tries `/usr/local/bin/tailscale`, `/opt/homebrew/bin/tailscale` and the app's own CLI
+**before** the stub, even in test mode. On a Mac with Tailscale the harness would run the real
+`tailscale serve --bg` and `serve --https=443 off`. In test mode the stub must come first (or only).
+Also keep the harness away from `setup.sh status`: it runs `exec sudo /opt/phd/bin/phdctl status`
+without the `$ROOT` prefix (l. 1647). A search found no other absolute command that bypasses the
+stubs (`softwareupdate`, `newsyslog` appear only in text and paths; `kickstart` only as
+`launchctl kickstart`).
+
+**This Mac** (the owner's, for the run): Apple M1 Max (MacBookPro18,2), macOS 27.0.1, arm64,
+`/bin/bash` 3.2.57, sudo 1.9.17p2. Has `python3` (CLT), `perl`, `sqlite3`, `shasum`, `script`,
+`plutil`, `sandbox-exec`, Homebrew with `node`; Chrome, Safari, Firefox Developer Edition. Lacks
+`sha256sum`, `timeout`, `shellcheck`, Tailscale. The user is an administrator, but **`sudo` needs a
+password, so the agent cannot run anything as root**. `diskutil info` prints the three lines
+`lib/disks.sh` reads in the shape it expects ("Type (Bundle): apfs|hfs", "Owners: Enabled|Disabled",
+"Volume Read-Only: Yes …"); `/Volumes/Macintosh HD` is the link to `/` that `list_disks` skips.
+MCP: the repo has no `.mcp.json`; the session's own tools include a browser verifier (for step 6)
+and the Paseo skills (a Paseo daemon is configured in `~/.paseo`). Nothing else was found.
+
+**A sandbox for the run, probed with `sandbox-exec`** (deprecated by Apple, works on 27.0.1). A
+profile of `(allow default)` plus `(deny file-write* (subpath "/"))`, writes allowed only in the work
+folder, `/private/var/folders` and `/dev/null`, `/dev/tty`, `/dev/ptmx`, `/dev/ttys*`, `/dev/fd/*`;
+`(deny process-exec …)` for the real `launchctl`, `dscl`, `security`, `defaults`, `open`;
+`(deny network-outbound (remote ip "*:*"))` with `localhost` allowed. Results: a denied program
+fails with exit 126 "Operation not permitted"; a write to the home folder, or to `/private/tmp`
+outside the work folder, is refused; `127.0.0.1` answers, `nodejs.org` does not; `git`, `python3`,
+`node`, `sqlite3`, `shasum`, `mktemp`, `sed -i ''` all work inside. **Setuid programs
+(`/usr/bin/sudo`, `/bin/ps`) cannot start inside a sandbox at all**, even when allowed;
+`(allow process-exec (literal "/usr/bin/sudo") (with no-sandbox))` lets `sudo` start, but it and its
+children then run **outside** the sandbox. That is acceptable only because those children are the
+unprivileged stand-in users (`sudo -n -u nobody …`); the harness's comment must say so.
+
+### The plan (not started; in this order)
+
+1. **Guard "no Docker" with a test** in `test/macmini.test.ts`: no file under `deploy/macmini/`
+   names `docker`, `podman`, `colima` or `compose` outside comments and README prose, and
+   `deploy/macmini/README.md` keeps "No Docker".
+2. **Make the kit Mac-only:** `file_meta` and `dev_of` BSD `stat -f` only; the `preflight` message;
+   reword every Linux comment listed above. Then `bash -n` and the bash-3.2 construct check.
+3. **Fix `tailscale_cli()` for test mode** (the stub first) before anything runs as root.
+4. **Port `test/run.sh` and the stubs to macOS** with the table above; refuse to run when
+   `uname -s` is not Darwin; run under the sandbox profile (written into the work folder; an
+   escape hatch such as `PHD_MACMINI_NO_SANDBOX=1` only if a check needs it, documented). Call it
+   "the harness", not "the Linux harness", everywhere (`test/macmini.test.ts` l. 177 too).
+5. **Run it.** It needs root (it `chown`s to `nobody`/`daemon`/`_www` and runs `sudo -n -u`). The
+   agent cannot, so the owner runs `sudo bash deploy/macmini/test/run.sh` in Terminal (or
+   `sudo env PHD_TEST_MACMINI=1 npm test`). *Owner decision:* run it themselves (recommended), or
+   allow a temporary passwordless `sudo` rule for this one script (not recommended: root on the
+   owner's daily Mac). The parts that need no root (lint, `render`, `version_gt`, the wizard's
+   `flags.mjs`, `facts`) the agent runs first.
+6. **"use mcps": render the wizard page in a real browser for the first time.** While section 13
+   has the wizard on `127.0.0.1:<port>` with its one-time key, open it in a browser on this Mac:
+   the seven pages, a phone-sized window, the keyboard, VoiceOver if possible. Until now it was only
+   fetched with `curl` ("Never rendered in a browser", `wizard/README.md` l. 49).
+7. **Docs:** `deploy/macmini/README.md` "Checked on Linux only" → what ran on this Mac, and that
+   launchd, the System keychain, `dscl`, `pmset` and the rest are still stand-ins, so the first
+   run on the Mac mini stays the real check of those; `wizard/README.md`; `ROADMAP.md` l. 176; an
+   amendment note on `docs/designs/macmini.md` §11 and §13 (a design record: amend, do not
+   rewrite); this file.
+8. **Checks before the commit:** dashboard `npm test`, `npx tsc --noEmit`, `npx eslint`; the
+   harness result (passed, failed, and which checks could not be ported); the temporary folder
+   holds only `phd-screens-out` and `phd-skilltrial-shots`. Commit; the owner pushes.
+
+**Cleaned up at the pause:** the probe folders in `/tmp`, a `python3 -m http.server` left by a
+probe, and the empty `typescript` file at the repo root. Nothing for this ask was ever written
+under `/opt`, `/Library` or the home folder.
+
+**After this ask:** item 2 of the plan further below (the backup download and the restore onto a
+Mac), as the afternoon section says, unless the owner says otherwise. Still open from earlier: the
+18 long skill descriptions, and whether to commit or ignore `AGENTS.md`.
+
+## 20 Dec 2026, afternoon
 
 **Last updated: 2026-12-20, 05:42 UTC.** Four asks of the owner that day, each built, tested and
 committed on local `main`:
