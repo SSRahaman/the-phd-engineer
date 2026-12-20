@@ -239,22 +239,57 @@ gcloud storage buckets update gs://YOUR-PROJECT-phd-files --versioning
 ### Cleaning up after trying it on a Mac
 
 Trying the app on your own Mac leaves about 1 GB behind: the downloaded packages, the build,
-the test folders, and any test data. One command removes all of it:
+the test folders, and any test data. One command removes what this project added, and only that:
 
 ```sh
-bash clean-mac.sh --dry-run     # see what it would remove, and how much space that frees
-bash clean-mac.sh               # remove it (it asks first)
+bash clean-mac.sh --dry-run     # see what it would remove, and where it would put the backup
+bash clean-mac.sh               # back up, then remove it (it asks first)
 bash clean-mac.sh --keep-data   # free the space, but keep your test data and your sign-in
 ```
 
 Run it from the folder of this repository. It shows every item with its size before it deletes
 anything, and asks you to type `delete` before removing data that cannot be made again.
 
-It **never** removes:
+**Your data is backed up first.** Before anything is deleted, the script copies your databases
+into a folder in your home folder, `PhDEngineer-backups`, one folder per run (named with the date
+and time). Only you can open it. The script never deletes it.
 
+- **The app's local data** (`<date>-dashboard-data`): the database, copied the safe way (with
+  SQLite's own copy, which also catches the latest changes) and checked; your uploaded files in
+  `files.tar.gz`; and a `SHA256SUMS` file that proves nothing changed on the way. If any check
+  fails, the script stops and deletes nothing.
+- **The Mac mini setup**, if it is installed on this Mac (`<date>-macmini`): it makes its own last
+  backup before it removes itself, and stops, deleting nothing, if it cannot.
+- **Not copied:** your sign-in for `phd` (a secret; it is signed out instead), and the `.env`
+  files and `phd.config.json` (settings that may hold passwords). Copy those yourself first if
+  you want to keep them.
+
+To put the backup somewhere else, add `--backup-dir /full/path/to/a/folder`. A folder inside this
+repository, inside a temporary folder, or inside anything the script cleans is refused. To delete
+without a backup, you must say so with `--no-backup`.
+
+It **never** removes, changes or downgrades:
+
+- programs you already had, or installed to try this: Node.js (however you installed it), npm,
+  Homebrew and everything it installed, git, Tailscale, Xcode's command line tools. If Node was
+  updated for the Mac mini setup, it stays updated. The only program it removes is the `phd`
+  command this project installed. (The Mac mini setup removes its own private copy of Node in
+  `/opt/phd`, which nothing else uses.)
+- your backups.
 - the app's own files (anything git keeps). Delete the folder yourself when you no longer need it.
 - your Claude Code skills (`~/.claude/skills`).
 - anything in your clouds (Cloud Run, Firestore, buckets). It only looks at this Mac.
+
+To bring the data back later, with the app stopped, from the folder of this repository (put the
+name of your backup folder in place of `<date>-dashboard-data`):
+
+```sh
+B=~/PhDEngineer-backups/<date>-dashboard-data
+(cd "$B" && shasum -a 256 -c SHA256SUMS)          # every line must say OK
+mkdir -p the-phd-engineer-project-dashboard/data
+cp "$B/phd-store.sqlite" the-phd-engineer-project-dashboard/data/
+tar -xzf "$B/files.tar.gz" -C the-phd-engineer-project-dashboard/data
+```
 
 ---
 

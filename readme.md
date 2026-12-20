@@ -25,6 +25,8 @@ phd setup
 phd link
 ```
 
-Done trying it on a Mac? `bash clean-mac.sh` shows everything this project put there (packages,
-builds, test leftovers, test data, the `phd` command) and asks before removing it. `--dry-run`
-only shows. Section 9 of the [guide](GUIDE.md#cleaning-up-after-trying-it-on-a-mac) explains it.
+Done trying it on a Mac? `bash clean-mac.sh` shows everything this project added there (packages,
+builds, test leftovers, test data, the `phd` command) and asks before removing it. It backs up
+your databases first, into `~/PhDEngineer-backups`, and never uninstalls, changes or downgrades a
+program you have (Node.js, Homebrew, git and the rest stay as they are). `--dry-run` only shows.
+Section 9 of the [guide](GUIDE.md#cleaning-up-after-trying-it-on-a-mac) explains it.
