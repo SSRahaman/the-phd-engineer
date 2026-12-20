@@ -12,8 +12,9 @@ import type { ByteRange, ObjectListing, ObjectStat, ObjectStore, SignedPut } fro
  * Cloud Storage object store — the hosted counterpart of fsObjects.ts.
  *
  * >>> CREDENTIALS: Application Default Credentials, and nothing else. On Cloud Run that is the
- * service's own identity; on a laptop `gcloud auth application-default login`. There is no key
- * file to store, rotate or leak, and no option to pass one. The service account needs
+ * service's own identity. On the Mac mini the launcher sets GOOGLE_APPLICATION_CREDENTIALS
+ * to a private ADC file. On a development laptop use `gcloud auth application-default login`.
+ * The identity needs
  * `roles/storage.objectUser` on the bucket — object-level permissions only; nothing here reads or
  * changes the bucket itself.
  *
@@ -95,6 +96,16 @@ export class GcsObjectStore implements ObjectStore {
 
   private name(key: string): string {
     return this.root + cleanObjectKey(key);
+  }
+
+  // fake-gcs-server can retain the original updated timestamp after a metadata PATCH.
+  // Honor the touch we wrote in that case. A missing server timestamp still blocks deletion.
+  private updated(meta: { updated?: string; metadata?: Record<string, unknown> }): number {
+    const server = meta.updated ? Date.parse(meta.updated) : NaN;
+    const touched = meta.metadata?.touched;
+    if (!this.emulator || typeof touched !== "string") return server;
+    const time = Date.parse(touched);
+    return Number.isFinite(time) ? Math.max(server, time) : server;
   }
 
   /** A plain Error that says what to fix. Never carries the request (and so never a credential). */
@@ -195,7 +206,7 @@ export class GcsObjectStore implements ObjectStore {
   async list(prefix: string, limit = 1000): Promise<ObjectListing[]> {
     const full = this.root + cleanObjectPrefix(prefix);
     const out: ObjectListing[] = [];
-    let page: GetFilesOptions | null = { prefix: full, autoPaginate: false, maxResults: PAGE_SIZE, fields: "items(name,size,updated),nextPageToken" };
+    let page: GetFilesOptions | null = { prefix: full, autoPaginate: false, maxResults: PAGE_SIZE, fields: this.emulator ? "items(name,size,updated,metadata),nextPageToken" : "items(name,size,updated),nextPageToken" };
     try {
       while (page && out.length < limit) {
         const [files, next]: GetFilesResponse = await this.bucket.getFiles(page);
@@ -203,8 +214,8 @@ export class GcsObjectStore implements ObjectStore {
           if (f.name.endsWith("/") || f.name === ".keep" || f.name.endsWith("/.keep")) continue;
           // >>> with `fields` set, the SDK (v9) hands back the bare API item instead of a File with
           // `.metadata` — the declared type does not say so. Read whichever shape arrived.
-          const meta: { size?: string | number; updated?: string } = f.metadata ?? f;
-          out.push({ key: f.name.slice(this.root.length), size: Number(meta.size ?? 0), updatedAt: new Date(meta.updated ?? 0).toISOString() });
+          const meta = "updated" in f ? f as { size?: string | number; updated?: string; metadata?: Record<string, unknown> } : f.metadata;
+          out.push({ key: f.name.slice(this.root.length), size: Number(meta.size ?? 0), updatedAt: new Date(this.updated(meta) || 0).toISOString() });
           if (out.length >= limit) break;
         }
         page = next && "pageToken" in next && next.pageToken ? next : null;
@@ -222,7 +233,7 @@ export class GcsObjectStore implements ObjectStore {
     try {
       const [meta] = await this.bucket.file(name).getMetadata();
       this.bucketSeenAt = Date.now();
-      return { size: Number(meta.size ?? 0), updatedAt: new Date(meta.updated ?? 0).toISOString() };
+      return { size: Number(meta.size ?? 0), updatedAt: new Date(this.updated(meta) || 0).toISOString() };
     } catch (err) {
       if (httpStatus(err) !== 404) throw this.explain(`look up ${JSON.stringify(key)}`, err);
     }
@@ -264,7 +275,7 @@ export class GcsObjectStore implements ObjectStore {
     try { name = this.name(key); } catch { return false; }
     assertSweepable(cleanObjectKey(key));   // the same refusal on every backend — see SWEPT_PREFIXES (objectKey.ts)
     const file = this.bucket.file(name);
-    let meta: { updated?: string; generation?: string | number; metageneration?: string | number };
+    let meta: { updated?: string; metadata?: Record<string, unknown>; generation?: string | number; metageneration?: string | number };
     try {
       [meta] = await file.getMetadata();
       this.bucketSeenAt = Date.now();
@@ -273,7 +284,7 @@ export class GcsObjectStore implements ObjectStore {
       await this.assertBucketExists(`look up ${JSON.stringify(key)}`);
       return false;
     }
-    const changed = meta.updated ? Date.parse(meta.updated) : NaN;
+    const changed = this.updated(meta);
     if (!Number.isFinite(changed) || meta.generation === undefined || meta.metageneration === undefined) {
       throw new Error(`Cloud Storage did not say when ${JSON.stringify(key)} last changed, so it was not deleted.`);
     }
@@ -338,7 +349,14 @@ export class GcsObjectStore implements ObjectStore {
         must survive a dropped connection. Cloud Storage creates the object only when a resumable
         upload is finalised — a stream that fails part-way leaves nothing under the key.
       */
-      await pipeline(body, count.stream, this.bucket.file(name).createWriteStream({ resumable: true, contentType: contentType || "application/octet-stream" }));
+      const file = this.bucket.file(name);
+      const type = contentType || "application/octet-stream";
+      await pipeline(body, count.stream, file.createWriteStream({ resumable: true, contentType: type }));
+      // The emulator can discard the type supplied when a resumable upload starts.
+      // Correct only the generation we just wrote, never an intervening replacement.
+      if (this.emulator && file.metadata.contentType !== type && file.metadata.generation !== undefined) {
+        await file.setMetadata({ contentType: type }, { ifGenerationMatch: file.metadata.generation });
+      }
     } catch (err) {
       if (sourceError) throw sourceError;   // the caller's own error, unchanged — see the RULE in types.ts
       throw this.explain(`write ${JSON.stringify(key)}`, err);
@@ -375,6 +393,11 @@ export class GcsObjectStore implements ObjectStore {
     const target = this.bucket.file(dst);
     // The SDK sends `metadata.contentType` of the destination as the joined object's type.
     target.metadata = { ...target.metadata, contentType: contentType || "application/octet-stream" };
+    // The emulator returns a generic 500 on a missing source. Check there before
+    // writing any rounds so an incomplete upload leaves every existing part intact.
+    if (this.emulator) {
+      for (const key of parts) if (!(await this.stat(key))) throw new Error(`a part of ${JSON.stringify(to)} does not exist`);
+    }
     let written = false;
     try {
       for (let at = 0; at < names.length; ) {

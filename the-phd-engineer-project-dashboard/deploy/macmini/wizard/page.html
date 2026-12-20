@@ -70,42 +70,59 @@
 
       <section class="step" id="database" aria-labelledby="h-database" hidden>
         <h2 class="section-title" id="h-database">Database</h2>
-        <p class="muted">Chosen once: after the first install it stays (README "Move the data").</p>
+        <p class="muted">Choose a database for this Mac. Changing it later requires a data migration.</p>
         <fieldset class="group">
           <legend class="sr-only">Database</legend>
-          <label class="choice"><input type="radio" name="db" value="sqlite" checked>
-            <span><strong>SQLite</strong><span class="muted"> · one file on this Mac, no server to run. Backed up every night.</span></span></label>
-          <label class="choice"><input type="radio" name="db" value="postgres">
-            <span><strong>PostgreSQL</strong><span class="muted"> · a database server on this Mac (installed with Homebrew), for SQL tools or more than one program. Backed up every night.</span></span></label>
+          <label class="choice"><input type="radio" name="db" value="postgres" checked>
+            <span><strong>PostgreSQL</strong><span class="muted"> · The Mac runs a private database server and backs it up nightly. Setup installs PostgreSQL through Homebrew if needed.</span></span></label>
+          <label class="choice"><input type="radio" name="db" value="sqlite">
+            <span><strong>SQLite</strong><span class="muted"> · Stores the database in one file on this Mac and backs it up nightly.</span></span></label>
         </fieldset>
       </section>
 
       <section class="step" id="places" aria-labelledby="h-places" hidden>
         <h2 class="section-title" id="h-places">Where the data lives</h2>
-        <p class="muted">Each on this Mac or on an external disk. A disk must be APFS or Mac OS Extended, so the data stays private to the app.</p>
+        <p class="muted">Choose where to keep PostgreSQL or SQLite and the nightly backups. You’ll choose file storage next.</p>
         <div id="disk-groups"></div>
         <p class="cluster"><button type="button" class="btn btn-sm" id="look-again">Look for disks again</button> <span class="meta" id="disk-note" aria-live="polite"></span></p>
       </section>
 
       <section class="step" id="files" aria-labelledby="h-files" hidden>
         <h2 class="section-title" id="h-files">File storage</h2>
-        <p class="muted">Where uploaded and created files go.</p>
+        <p class="muted">Choose where to keep uploads and files you create. Your database stays on the disk you chose.</p>
         <fieldset class="group">
           <legend class="sr-only">File storage</legend>
-          <label class="choice"><input type="radio" name="objects" value="fs" checked data-show="" data-hide="s3-fields">
-            <span><strong>A folder on this Mac</strong><span class="muted"> · or on the disk chosen for files in the step before.</span></span></label>
-          <label class="choice"><input type="radio" name="objects" value="s3" data-show="s3-fields">
-            <span><strong>An S3 bucket</strong><span class="muted"> · AWS, or any service that speaks S3 (MinIO, Utho…). Make the bucket and a key that can read and write it first.</span></span></label>
+          <label class="choice"><input type="radio" name="objects" value="fs" checked>
+            <span><strong>This Mac</strong><span class="muted"> · Keep files on the internal drive.</span></span></label>
+          <label class="choice"><input type="radio" name="objects" value="ssd">
+            <span><strong>External SSD</strong><span class="muted"> · Choose a connected APFS or Mac OS Extended volume.</span></span></label>
+          <label class="choice"><input type="radio" name="objects" value="gcs">
+            <span><strong>Google Cloud Storage</strong><span class="muted"> · Use a private Google Cloud bucket.</span></span></label>
+          <label class="choice"><input type="radio" name="objects" value="utho">
+            <span><strong>Utho Object Storage</strong><span class="muted"> · Use a bucket in Noida, India.</span></span></label>
+          <label class="choice"><input type="radio" name="objects" value="s3">
+            <span><strong>Other S3 storage</strong><span class="muted"> · Amazon S3, MinIO or a custom endpoint.</span></span></label>
         </fieldset>
+        <div id="ssd-fields" class="sub" hidden>
+          <div id="file-disks"></div>
+          <button type="button" class="btn btn-sm" id="refresh-files">Look for disks again</button>
+        </div>
+        <div id="gcs-fields" class="sub" hidden>
+          <div class="field"><label class="label" for="gcs_bucket">Google Cloud bucket name</label><input class="input mono" id="gcs_bucket" name="gcs_bucket" placeholder="research-files" spellcheck="false"></div>
+          <div class="field"><label class="label" for="gcs_credentials">Path to Google credentials on this Mac</label><input class="input mono" id="gcs_credentials" name="gcs_credentials" placeholder="/path/to/credentials.json" autocomplete="off" spellcheck="false">
+            <p class="hint">Enter only the path to a trusted Google credential file. Grant the identity Storage Object User on this bucket. Setup saves a private copy. Leave this blank to reuse it.</p></div>
+        </div>
         <div class="sub" id="s3-fields" hidden>
-          <div class="field"><label class="label" for="s3_bucket">Bucket</label><input class="input mono" id="s3_bucket" name="s3_bucket" spellcheck="false"></div>
-          <div class="grid2">
+          <p class="hint" id="utho-endpoint" hidden>Utho Noida uses https://innoida.utho.io. Use the access keys for this bucket.</p>
+          <div class="field"><label class="label" for="s3_bucket">Bucket name</label><input class="input mono" id="s3_bucket" name="s3_bucket" spellcheck="false"></div>
+          <div class="grid2" id="s3-custom">
             <div class="field"><label class="label" for="s3_region">Region <span class="meta">(AWS)</span></label><input class="input mono" id="s3_region" name="s3_region" placeholder="eu-west-1" spellcheck="false"></div>
             <div class="field"><label class="label" for="s3_endpoint">Endpoint <span class="meta">(other services)</span></label><input class="input mono" id="s3_endpoint" name="s3_endpoint" placeholder="https://s3.example.com" spellcheck="false"></div>
           </div>
           <div class="field"><label class="label" for="s3_access_key_id">Access key ID</label><input class="input mono" type="password" id="s3_access_key_id" name="s3_access_key_id" autocomplete="new-password" spellcheck="false"></div>
           <div class="field"><label class="label" for="s3_secret_access_key">Secret access key</label><input class="input mono" type="password" id="s3_secret_access_key" name="s3_secret_access_key" autocomplete="new-password" spellcheck="false"><p class="hint">Already stored on this Mac? Leave both empty.</p></div>
         </div>
+        <p class="hint" id="bucket-backup" hidden>Nightly backups cover the database. Enable versioning or backups separately for files in the bucket.</p>
       </section>
 
       <section class="step" id="reach" aria-labelledby="h-reach" hidden>

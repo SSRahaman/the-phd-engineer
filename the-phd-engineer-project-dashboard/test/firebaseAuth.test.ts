@@ -263,7 +263,11 @@ test("an UNVERIFIED Firebase account with a member's address does not take that 
   const r = await signIn("member@fire.example", "squatter password!");
   assert.equal(r.status, 401);
   assert.equal((await findUserByEmail("member@fire.example"))!.firebaseUid ?? null, null, "not linked");
-  assert.ok((await listAudit(20)).some((e) => e.event === "login.fail" && /not verified in Firebase/.test(e.detail ?? "")));
+  // audit() writes asynchronously. A separate PostgreSQL connection may read before commit.
+  const recorded = async () => (await listAudit(20)).some((e) => e.event === "login.fail" && /not verified in Firebase/.test(e.detail ?? ""));
+  const deadline = Date.now() + 3_000;
+  while (!(await recorded()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(await recorded(), "the refusal reached the audit trail");
 
   // Once Firebase has verified the address (the person proved it by email), the same sign-in links.
   accounts.find((a) => a.uid === "squatter-uid")!.verified = true;

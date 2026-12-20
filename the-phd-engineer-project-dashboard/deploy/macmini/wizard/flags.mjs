@@ -72,12 +72,17 @@ export function buildPlan(form, facts) {
 
   // ── database. SQLite (no server) or PostgreSQL (Homebrew's, run by launchd). Fixed after the first
   // install, as setup.sh fixes it: a new database would start EMPTY beside the old one.
-  const db = f("db") || "sqlite";
+  const db = f("db") || previous.DB || "postgres";
   if (db !== "sqlite" && db !== "postgres") bad("db", "Choose SQLite or PostgreSQL.");
   else if (fixed("db", "DB", db, "The database", "Move the data")) args.push("--db", db);
 
   // ── where the data lives: this Mac or one of the disks setup.sh listed.
-  const objects = f("objects") || "fs";
+  const choice = f("objects") || previous.OBJECTS || "fs";
+  const objects = choice === "ssd" ? "fs" : choice === "utho" ? "s3" : choice;
+  fixed("objects", "OBJECTS", objects, "File storage", "Move the data");
+  if (choice === "ssd" && (!f("files_disk") || f("files_disk") === "mac")) {
+    bad("files_disk", "Connect an external SSD and select its volume.");
+  }
   for (const [field, flag] of [["db_disk", "--db-disk"], ["files_disk", "--files-disk"], ["backups_disk", "--backups-disk"]]) {
     if (field === "files_disk" && objects !== "fs") continue;
     const d = f(field) || "mac";
@@ -89,16 +94,31 @@ export function buildPlan(form, facts) {
   // ── file storage.
   if (objects === "s3") {
     args.push("--objects", "s3");
-    const bucket = f("s3_bucket"), region = f("s3_region"), endpoint = f("s3_endpoint");
+    const bucket = f("s3_bucket");
+    const region = choice === "utho" ? "" : f("s3_region");
+    const endpoint = choice === "utho" ? "https://innoida.utho.io" : f("s3_endpoint");
+    if (previous.OBJECTS === "s3" && (previous.S3_ENDPOINT || "") !== endpoint) bad("objects", "Migrate the files before changing endpoints.");
+    fixed("s3_bucket", "S3_BUCKET", bucket, "The bucket", "Move the data");
+    if (choice === "utho" && previous.OBJECTS !== "s3") {
+      if (!f("s3_access_key_id")) bad("s3_access_key_id", "Enter the Utho access key ID.");
+      if (!f("s3_secret_access_key")) bad("s3_secret_access_key", "Enter the Utho secret access key.");
+    }
     if (!bucket || !TOKEN.test(bucket)) bad("s3_bucket", "The bucket's name.");
     else args.push("--s3-bucket", bucket);
     if (!region && !endpoint) bad("s3_region", "A region (AWS), or an endpoint address for another service.");
     if (region) { if (TOKEN.test(region)) args.push("--s3-region", region); else bad("s3_region", "A region looks like eu-west-1."); }
-    if (endpoint) { if (/^https:\/\//.test(endpoint) && TOKEN.test(endpoint)) args.push("--s3-endpoint", endpoint); else bad("s3_endpoint", "The endpoint must start with https://"); }
+    if (endpoint) { if (/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?\/?$/.test(endpoint)) args.push("--s3-endpoint", endpoint); else bad("s3_endpoint", "The endpoint must start with https://"); }
     secret("s3_access_key_id", "AWS_ACCESS_KEY_ID");
     secret("s3_secret_access_key", "AWS_SECRET_ACCESS_KEY");
+  } else if (objects === "gcs") {
+    const bucket = f("gcs_bucket"), file = f("gcs_credentials");
+    args.push("--objects", "gcs");
+    if (!/^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/.test(bucket) || bucket.includes("..")) bad("gcs_bucket", "Enter the bucket name without gs://.");
+    else if (fixed("gcs_bucket", "GCS_BUCKET", bucket, "The bucket", "Move the data")) args.push("--gcs-bucket", bucket);
+    if (file && /^\/[^\r\n\0]+\.json$/.test(file)) args.push("--gcs-credentials", file);
+    else if (file || previous.OBJECTS !== "gcs") bad("gcs_credentials", "Enter the absolute path to a trusted Google credentials JSON file.");
   } else if (objects === "fs") args.push("--objects", "fs");
-  else bad("objects", "Choose this Mac or an S3 bucket.");
+  else bad("objects", "Choose this Mac, an external SSD or a storage provider.");
 
   // ── how to reach it.
   const proxy = f("proxy") || "tailscale";

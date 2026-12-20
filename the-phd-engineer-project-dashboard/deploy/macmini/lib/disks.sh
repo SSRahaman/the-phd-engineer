@@ -29,9 +29,8 @@ DISK_MARKER=".phd-engineer"
 # The folder this install uses on a disk.
 disk_root() { printf '%s/%s' "${1%/}" "$DISK_DIR_NAME"; }
 
-# The device number of a path: GNU stat first (the Linux harness), then BSD (macOS). GNU `stat -f`
-# would "succeed" with file-system data, so the order matters (the same trick as file_meta).
-dev_of() { stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null; }
+# macOS ships BSD stat; its -f format returns the device number for a path.
+dev_of() { stat -f %d "$1"; }
 
 # 0 when <disk>/PhDEngineer is present and on its own device. The harness's fake disks are folders on
 # one file system, so there only the marker is checked.

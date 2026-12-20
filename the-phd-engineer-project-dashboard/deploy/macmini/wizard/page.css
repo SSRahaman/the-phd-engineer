@@ -60,6 +60,7 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 
 .step { display: flex; flex-direction: column; gap: var(--s-4); }
 .group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+#disk-groups { display: flex; flex-direction: column; gap: var(--s-4); }
 .group > legend { margin-bottom: var(--s-2); padding: 0; }
 .field { display: flex; flex-direction: column; gap: var(--s-1); }
 .sub { border-left: 2px solid var(--line); padding-left: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
@@ -94,7 +95,7 @@ textarea.input { resize: vertical; }
 .output { max-height: 28rem; overflow: auto; border: 1px solid var(--line); }
 
 @media (max-width: 880px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .steps { border-right: 0; border-bottom: 1px solid var(--line); padding: var(--s-2); overflow-x: auto; }
   .steps ol { display: flex; gap: var(--s-1); }
   .steps a { white-space: nowrap; }

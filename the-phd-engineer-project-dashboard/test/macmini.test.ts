@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { spawnSync } from "node:child_process";
 
 /*
   The Mac mini kit (deploy/macmini/) held to the app it runs. The kit's own harness
-  (deploy/macmini/test/run.sh) proves the script's logic on Linux against stubs; it needs root, so it
-  runs here only when PHD_TEST_MACMINI=1. What is held here needs neither:
+  (deploy/macmini/test/run.sh) proves the script's logic on macOS against stubs; it
+  runs separately from the fast checks below.
 
   - every setting the app's wrapper hands over is read by the app (a key nobody reads is a typo that
     would silently do nothing), and every secret it hands over too;
@@ -107,7 +108,7 @@ test("pinned downloads are https with a SHA-256 each, Node is the 26 LTS line, P
 });
 
 test("never downgrade: version_gt compares part by part as numbers, in the Mac's bash 3.2 way", () => {
-  // The function from lib/common.sh, run by bash (the Linux harness checks the rest, as root).
+  // The function from lib/common.sh, run by bash (the Mac harness checks the rest, as root).
   const cases: [string, string, boolean][] = [
     ["26.15.1", "24.24.0", true], ["26.15.1", "26.9.0", true], ["26.9.0", "26.15.1", false], ["26.15.1", "26.15.1", false],
     ["2026.12.2", "2026.12.0", true], ["2026.12.10", "2026.12.2", true], ["2027.1.0", "2026.12.2", true],
@@ -174,10 +175,56 @@ test("the kit's scripts are valid bash", () => {
   }
 });
 
-test("the Linux harness (needs root): PHD_TEST_MACMINI=1 npm test", { skip: process.env.PHD_TEST_MACMINI === "1" ? false : "set PHD_TEST_MACMINI=1 and run as root" }, () => {
-  const r = spawnSync("bash", [path.join(KIT, "test/run.sh")], { encoding: "utf8", timeout: 15 * 60_000 });
+test("Mac harness with simulated users", { skip: process.env.PHD_TEST_MACMINI === "1" ? false : "run deploy/macmini/test/run.sh on macOS" }, () => {
+  const r = spawnSync("/bin/bash", [path.join(KIT, "test/run.sh"), "--user"], {
+    env: { ...process.env, PHD_WIZARD_NODE: process.execPath }, encoding: "utf8", timeout: 15 * 60_000,
+  });
   assert.equal(r.status, 0, r.stdout.split("\n").filter((l) => l.includes("FAIL")).join("\n") || r.stderr);
   assert.match(r.stdout, /macmini harness: \d+ passed, 0 failed/);
+});
+
+test("test mode can only select its own Tailscale stub, even with an explicit CLI", () => {
+  const fn = /tailscale_cli\(\) \{[\s\S]*?\n\}/.exec(read("setup.sh"))?.[0];
+  assert.ok(fn);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "phd-ts-"));
+  try {
+    const stubs = path.join(temp, "stubs");
+    fs.mkdirSync(stubs);
+    const fake = path.join(stubs, "tailscale");
+    const other = path.join(temp, "tailscale");
+    fs.writeFileSync(other, "exit 1", { mode: 0o755 });
+    const select = () => spawnSync("/bin/bash", ["-c", fn + "\ntailscale_cli"], {
+      env: { NODE_ENV: "test", PATH: temp, PHD_MACMINI_TEST: "1", PHD_MACMINI_STUBS: stubs, TAILSCALE_CLI: other }, encoding: "utf8",
+    });
+    const missing = select();
+    assert.equal(missing.status, 1);
+    assert.equal(missing.stdout, "");
+    fs.writeFileSync(fake, "exit 0", { mode: 0o755 });
+    const found = select();
+    assert.equal(found.status, 0);
+    assert.equal(found.stdout.trim(), fake);
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("the Mac mini kit has no Docker or other container runtime", () => {
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (!entry.name.endsWith(".md")) files.push(file);
+    }
+  };
+  walk(KIT);
+  for (const file of files) {
+    // Shell globs like bin/* are executable code. Only strip block comments in web assets.
+    const raw = fs.readFileSync(file, "utf8");
+    const code = /\.(?:m?js|css)$/.test(file)
+      ? raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+      : raw.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*#.*$/gm, "");
+    assert.doesNotMatch(code, /\b(?:docker|podman|colima|compose)\b/i, path.relative(KIT, file));
+  }
+  assert.match(read("README.md"), /No Docker/i);
 });
 
 // ── the setup wizard ──────────────────────────────────────────────────────────────────────────────────
@@ -215,7 +262,10 @@ test("wizard: an unknown database, a changed database, an unlisted disk, a moved
   assert.deepEqual(fields({ db: "sqlite" }, { DB: "sqlite" }), []);
   const pg = buildPlan({ db: "postgres" }, { disks: [] }).args;
   assert.deepEqual(pg.slice(pg.indexOf("--db"), pg.indexOf("--db") + 2), ["--db", "postgres"]);
-  assert.deepEqual(buildPlan({}, { disks: [] }).args.slice(0, 2), ["--db", "sqlite"], "no answer is SQLite, said out loud");
+  assert.deepEqual(buildPlan({}, { disks: [] }).args.slice(0, 2), ["--db", "postgres"], "new Mac installs use PostgreSQL");
+  assert.deepEqual(buildPlan({}, { disks: [], previous: { DB: "sqlite" } }).args.slice(0, 2), ["--db", "sqlite"]);
+  assert.match(read("wizard/page.html"), /name="db" value="postgres" checked/);
+  assert.doesNotMatch(read("wizard/page.html"), /name="db" value="sqlite" checked/);
   assert.deepEqual(fields({ files_disk: "/Volumes/ELSEWHERE" }), ["files_disk"]);
   assert.deepEqual(fields({ db_disk: "/Volumes/T7" }, { DB_DISK: "mac" }), ["db_disk"]);
   assert.deepEqual(fields({ secrets: "file" }, { SECRETS: "keychain" }), ["secrets"]);
@@ -256,4 +306,33 @@ test("wizard: the .command file is executable in git, and runs setup.sh wizard",
   const r = spawnSync("git", ["ls-files", "-s", "--", "deploy/macmini/Setup PhD Engineer.command"], { cwd: ROOT, encoding: "utf8" });
   if (r.stdout.trim()) assert.match(r.stdout, /^100755 /, "git must keep the .command file executable, or Finder will not run it");
   assert.match(read("Setup PhD Engineer.command"), /\/bin\/bash \.\/setup\.sh wizard/);
+});
+
+test("Mac wizard routes file storage independently of PostgreSQL", async () => {
+  const { buildPlan, commandLine } = await flags();
+  const facts = { disks: ["/Volumes/Research SSD"] };
+  const plan = (form: Record<string, string>) => buildPlan(form, facts);
+  const local = plan({ objects: "fs" });
+  assert.deepEqual(local.args.slice(0, 2), ["--db", "postgres"]);
+  assert.ok(commandLine(local.args).includes("--files-disk mac"));
+  const ssd = plan({ objects: "ssd", files_disk: facts.disks[0] });
+  assert.deepEqual(ssd.errors, []);
+  assert.ok(commandLine(ssd.args).includes("--files-disk '/Volumes/Research SSD'"));
+  assert.ok(plan({ objects: "ssd" }).errors.some((e) => e.field === "files_disk"));
+  const gcs = { objects: "gcs", gcs_bucket: "phd-files", gcs_credentials: "/private/keys/Google ADC.json" };
+  const google = plan(gcs);
+  assert.deepEqual(google.errors, []);
+  assert.ok(commandLine(google.args).includes("--objects gcs --gcs-bucket phd-files --gcs-credentials '/private/keys/Google ADC.json'"));
+  assert.ok(!google.args.includes("--files-disk"));
+  assert.ok(plan({ ...gcs, gcs_credentials: "credentials.json" }).errors.length);
+  assert.ok(plan({ ...gcs, gcs_bucket: "gs://bucket/path" }).errors.length);
+  const previous = { OBJECTS: "gcs", GCS_BUCKET: gcs.gcs_bucket };
+  assert.deepEqual(buildPlan({ ...gcs, gcs_credentials: "" }, { ...facts, previous }).errors, []);
+  assert.ok(buildPlan({ ...gcs, gcs_bucket: "another" }, { ...facts, previous }).errors.length);
+  const utho = plan({ objects: "utho", s3_bucket: "phd-files", s3_endpoint: "https://ignored.test",
+    s3_access_key_id: "test-id", s3_secret_access_key: "test-secret" });
+  assert.deepEqual(utho.errors, []);
+  assert.deepEqual(utho.secrets, { AWS_ACCESS_KEY_ID: "test-id", AWS_SECRET_ACCESS_KEY: "test-secret" });
+  assert.ok(commandLine(utho.args).includes("--objects s3 --s3-bucket phd-files --s3-endpoint https://innoida.utho.io"));
+  assert.doesNotMatch(commandLine(utho.args), /test-id|test-secret|ignored|--files-disk/);
 });

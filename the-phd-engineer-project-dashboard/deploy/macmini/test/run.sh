@@ -1,34 +1,83 @@
 #!/bin/bash
-# deploy/macmini/test/run.sh — runs deploy/macmini/setup.sh end to end on LINUX against a fake "/"
-# ($WORK/root) with stubs for the macOS commands (test/stubs/). It cannot prove macOS behaviour (see
-# deploy/macmini/README.md "Checked on a Mac"); it proves the script's logic: the plan, idempotency,
+# deploy/macmini/test/run.sh — runs deploy/macmini/setup.sh end to end on macOS against a fake "/"
+# ($WORK/root) with stubs for system-changing commands (test/stubs/). It cannot prove real service
+# behaviour (see deploy/macmini/README.md "Checked on a Mac"); it proves the script's logic: the plan, idempotency,
 # file modes, that no secret ever reaches argv, a log or a plist, update, automatic rollback, uninstall.
 #
-#   sudo bash deploy/macmini/test/run.sh [WORK]       needs root (it chowns to real users) and python3
-#
-# WORK must be a folder every user can traverse (the service users read the releases). Default: a new
-# folder from `mktemp -d`, made 0755. Linux users stand in for the Mac's: nobody (_phd), daemon
-# (_phdproxy), bin (_phdbuild).
+#   /bin/bash deploy/macmini/test/run.sh --user      simulated identities, real file modes
+#   sudo env PHD_WIZARD_NODE="$(command -v node)" /bin/bash deploy/macmini/test/run.sh
 set -euo pipefail
-[ "$(id -u)" = 0 ] || { echo "run.sh needs root (sudo bash deploy/macmini/test/run.sh)"; exit 2; }
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"         # deploy/macmini
-WORK="${1:-$(mktemp -d)}"; mkdir -p "$WORK"; chmod 755 "$WORK"
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+[ "$(/usr/bin/uname -s)" = Darwin ] || { echo "This harness requires macOS." >&2; exit 2; }
+if [ "${1:-}" != --inside ]; then
+  case "$#:${1:-}:$EUID" in
+    0::0) mode=root ;;
+    1:--user:0) echo "Run --user without sudo." >&2; exit 2 ;;
+    1:--user:*) mode=user ;;
+    *) echo "Use --user for simulated identities or sudo for real ownership checks." >&2; exit 2 ;;
+  esac
+  node="${PHD_WIZARD_NODE:-$(command -v node || true)}"
+  [ -x "$node" ] || { echo "Set PHD_WIZARD_NODE to an executable Node path." >&2; exit 2; }
+  # >>> Never accept a path from the caller. Purge and rollback must only see a fresh tree.
+  WORK="$(mktemp -d /private/tmp/phd-macmini-test.XXXXXX)"
+  trap 'rm -rf -- "$WORK"' EXIT
+  mkdir -p "$WORK/home" "$WORK/tmp"
+  echo "== Mac harness ($mode) in $WORK"
+  # Detach the harness from the owner's terminal. Only the scripted prompt test gets a tty.
+  /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$WORK/home" TMPDIR="$WORK/tmp" \
+    LC_ALL=C GIT_CONFIG_NOSYSTEM=1 PHD_WIZARD_NODE="$node" \
+    /usr/bin/python3 -I -c 'import subprocess,sys; sys.exit(subprocess.call(sys.argv[1:], start_new_session=True))' \
+    /usr/bin/sandbox-exec -D "WORK=$WORK" -f "$SRC/test/kit.sb" \
+    /bin/bash "$SRC/test/run.sh" --inside "$WORK" "$mode" </dev/null
+  exit 0
+fi
+WORK="$2"; mode="$3"
+[[ "$WORK" =~ ^/private/tmp/phd-macmini-test\.[A-Za-z0-9]{6}$ ]] || exit 2
+[ -d "$WORK" ] && [ ! -L "$WORK" ] && [ -O "$WORK" ] && [ "$HOME" = "$WORK/home" ] || exit 2
+# Refuse a direct invocation of the inner script. The profile denies the real service commands.
+if /bin/launchctl version >/dev/null 2>&1; then echo "Missing sandbox" >&2; exit 2; fi
+umask 022
+[ "$mode" != root ] || chmod 711 "$WORK"
 R="$WORK/root"; ST="$WORK/state"; FX="$WORK/fixtures"; REPO="$WORK/repo"; ORIGIN="$WORK/origin.git"
-rm -rf "${R:?}" "${ST:?}" "${FX:?}" "${REPO:?}" "${ORIGIN:?}" "${WORK:?}/home" "${WORK:?}/tmp" "${WORK:?}/stubs"
-mkdir -p "$R" "$ST" "$FX" "$WORK/home/.ssh" "$WORK/tmp"; chmod 777 "$ST"; : > "$ST/calls.log"; chmod 666 "$ST/calls.log"
+mkdir -p "$R" "$ST" "$FX" "$WORK/home/.ssh" "$WORK/tmp"; chmod 755 "$ST"; : > "$ST/calls.log"
+mkdir "$ST/pg"; touch "$ST/curl-stdin.log"
+if [ "$mode" = root ]; then
+  chown nobody:nobody "$ST/pg" "$ST/curl-stdin.log"
+  chgrp nobody "$ST/calls.log"; chmod 620 "$ST/calls.log"
+fi
+mkdir "$WORK/user-tools"
 cp -R "$SRC/test/stubs" "$WORK/stubs"; chmod 755 "$WORK/stubs"/*; chmod 755 "$WORK/stubs"
+if [ "$mode" = user ]; then
+  echo "== Simulating sudo and ownership. Cross-account write protection requires the root run."
+  for tool in id sudo chown stat install; do
+    cp "$SRC/test/user-tool.sh" "$WORK/user-tools/$tool"
+    chmod 755 "$WORK/user-tools/$tool"
+    cp "$WORK/user-tools/$tool" "$WORK/stubs/$tool"
+  done
+else
+  # Never exempt sudo from the sandbox. Only allow the three non-root fixture accounts.
+  cp "$SRC/test/as-user.py" "$WORK/user-tools/sudo"
+  chmod 755 "$WORK/user-tools/sudo"
+  cp "$WORK/user-tools/sudo" "$WORK/stubs/sudo"
+fi
+export PATH="$WORK/user-tools:$PATH"
 echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyOnly test@harness" > "$WORK/home/.ssh/authorized_keys"
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); printf '  ok   %s\n' "$*"; }
 fail() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$*"; }
 check() { local what="$1"; shift; if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi; }
-meta() { stat -c '%U:%G:%a' "$1" 2>/dev/null || echo missing; }
+meta() { stat -f '%Su:%Sg:%Lp' "$1" 2>/dev/null || echo missing; }
 
 # ── fixtures: fake release archives with the checksums written into the repo's versions.env ─────────
 mk() { mkdir -p "$1"; cat > "$1/$2"; chmod 755 "$1/$2"; }
 mk "$FX/n/node-v26.15.1-darwin-arm64/bin" node <<'EOF'
 #!/bin/sh
 case "$1" in --version) echo v26.15.1; exit 0;; esac
+if [ "${PHD_OBJECTS_BACKEND:-}" = gcs ]; then
+  [ "$PHD_GCS_BUCKET" = phd-google-files ] && [ -r "$GOOGLE_APPLICATION_CREDENTIALS" ] || exit 1
+  echo "Google storage configuration reached the service"
+  exit 0
+fi
 exec sleep 300
 EOF
 mk "$FX/n/node-v26.15.1-darwin-arm64/bin" npm <<'EOF'
@@ -73,14 +122,14 @@ cat > "$FX/install.sh" <<'EOF'
 mkdir -p "$PHD_MACMINI_ROOT/opt/homebrew/bin" && cp "$PHD_MACMINI_STUBS/homebrew/brew" "$PHD_MACMINI_ROOT/opt/homebrew/bin/brew" && chmod 755 "$PHD_MACMINI_ROOT/opt/homebrew/bin/brew"
 echo "==> Installation successful!"
 EOF
-sum() { sha256sum "$1" | awk '{print $1}'; }
+sum() { /usr/bin/shasum -a 256 "$1" | awk '{print $1}'; }
 
 # ── a clone with an origin, so `update` can pull ──────────────────────────────────────────────────────
 git init -q --bare "$ORIGIN"; git clone -q "$ORIGIN" "$REPO" 2>/dev/null
 APPD="$REPO/the-phd-engineer-project-dashboard"        # the app sits in a sub-folder, as in the real repository
 mkdir -p "$APPD/deploy" "$APPD/server"
 cp -R "$SRC" "$APPD/deploy/macmini"; rm -rf "$APPD/deploy/macmini/test"
-sed -i -e "s/^NODE_SHA256=.*/NODE_SHA256=$(sum "$FX/node-v26.15.1-darwin-arm64.tar.xz")/" \
+sed -i '' -e "s/^NODE_SHA256=.*/NODE_SHA256=$(sum "$FX/node-v26.15.1-darwin-arm64.tar.xz")/" \
        -e "s/^CLOUDFLARED_SHA256=.*/CLOUDFLARED_SHA256=$(sum "$FX/cloudflared-darwin-arm64.tgz")/" \
        -e "s/^CADDY_SHA256=.*/CADDY_SHA256=$(sum "$FX/caddy_2.11.9_mac_arm64.tar.gz")/" \
        -e "s/^HOMEBREW_INSTALL_SHA256=.*/HOMEBREW_INSTALL_SHA256=$(sum "$FX/install.sh")/" "$APPD/deploy/macmini/versions.env"
@@ -92,8 +141,9 @@ commit() { git -C "$REPO" add -A && git -C "$REPO" -c user.name=t -c user.email=
 commit "first"
 
 export PHD_MACMINI_TEST=1 PHD_MACMINI_STUBS="$WORK/stubs" PHD_MACMINI_ROOT="$R" HOME="$WORK/home" TMPDIR="$WORK/tmp"
-export PHD_SERVICE_USER=nobody PHD_SERVICE_GROUP=nogroup PHD_PROXY_USER=daemon PHD_PROXY_GROUP=daemon PHD_BUILD_USER=bin PHD_BUILD_GROUP=bin
-export PHD_SQLITE3="$WORK/stubs/sqlite3" PHD_TEST_ADMIN=root PHD_MACMINI_HEALTH_WAIT=3
+export PHD_SERVICE_USER=nobody PHD_SERVICE_GROUP=nobody PHD_PROXY_USER=daemon PHD_PROXY_GROUP=daemon PHD_BUILD_USER=_www PHD_BUILD_GROUP=_www
+export PHD_SQLITE3=/usr/bin/sqlite3 PHD_TEST_ADMIN=root PHD_MACMINI_HEALTH_WAIT=3
+ROOT_GROUP="$(id -gn root)"
 SETUP="$APPD/deploy/macmini/setup.sh"
 P="$R/opt/phd"
 run_setup() { # label args… → output in $WORK/out-<label>.txt, exit code in $RC
@@ -105,7 +155,7 @@ secrets_now() { cat "$ST/keychain/"* 2>/dev/null; echo; cat "$ST/tunnels/"*.toke
 no_secret_in() { # files… — none contains any stored secret value
   local v f
   while IFS= read -r v; do [ ${#v} -ge 8 ] || continue
-    for f in "$@"; do grep -rqF -- "$v" "$f" 2>/dev/null && { echo "secret found in $f"; return 1; }; done
+    for f in "$@"; do grep -rqF -f - "$f" <<< "$v" 2>/dev/null && { echo "secret found in $f"; return 1; }; done
   done < <(secrets_now)
   return 0
 }
@@ -120,9 +170,7 @@ bad="$(grep -nE 'declare -[AnlU]|local -[AnlU]|mapfile|readarray|coproc|wait -n|
 [ -z "$bad" ] && pass "no bash-4+ constructs" || { fail "bash-4+ constructs:"; echo "$bad"; }
 for f in "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh "$CMDFILE"; do bash -n "$f" || fail "bash -n $f"; done; pass "bash -n on every script"
 [ -x "$CMDFILE" ] && pass "Setup PhD Engineer.command is executable (Finder runs it on a double-click only then)" || fail "the .command file is not executable"
-if command -v node >/dev/null 2>&1; then
-  check "the wizard's JavaScript parses (node --check)" sh -c 'for f in "$1"/wizard/*.mjs "$1"/wizard/page.js; do node --check "$f" || exit 1; done' _ "$SRC"
-fi
+check "the wizard's JavaScript parses (node --check)" sh -c 'for f in "$1"/wizard/*.mjs "$1"/wizard/page.js; do "$2" --check "$f" || exit 1; done' _ "$SRC" "$PHD_WIZARD_NODE"
 if command -v shellcheck >/dev/null 2>&1; then
   check "shellcheck (warnings and errors)" shellcheck -S warning -s bash -x "$SRC/setup.sh" "$SRC"/bin/* "$SRC"/lib/*.sh
 fi
@@ -189,19 +237,19 @@ grep -Eq '^brew install|initdb' "$ST/calls.log" && fail "the dry run installed o
 echo "== 4d. the question, answered at a terminal: database on this Mac, files on the SSD"
 if command -v script >/dev/null 2>&1; then
   mkdir -p "$WORK/root-ask/Volumes/T7" "$WORK/root-ask/Volumes/STICK_EXFAT"
-  printf '0\n2\n0\n' | PHD_MACMINI_ROOT="$WORK/root-ask" script -qec "/bin/bash '$SETUP' --proxy tunnel --domain phd.example.test --dry-run" /dev/null > "$WORK/out-ask.txt" 2>&1 || true
+  { printf '0\n2\n0\n'; sleep 1; } | PHD_MACMINI_ROOT="$WORK/root-ask" script -q /dev/null /bin/bash -c "/bin/bash '$SETUP' --proxy tunnel --domain phd.example.test --dry-run" > "$WORK/out-ask.txt" 2>&1 || true
   grep -q "Where should the uploaded and created files live?" "$WORK/out-ask.txt" && pass "with a terminal, the setup asks where each kind of data lives" || fail "no question asked"
   grep -q "uploaded and created files: T7 (apfs" "$WORK/out-ask.txt" && grep -q "database: this Mac" "$WORK/out-ask.txt" \
     && pass "the answers are taken: database on this Mac, files on T7" || fail "answers: $(grep -E 'database:|files:' "$WORK/out-ask.txt" | tr '\n' ' ')"
 fi
 
-echo "== 5. install"
+echo "== 5. install with an explicit SQLite choice"
 : > "$ST/calls.log"
-run_setup install --proxy tunnel --domain phd.example.test --files-disk "$R/Volumes/T7" --yes
+run_setup install --db sqlite --proxy tunnel --domain phd.example.test --files-disk "$R/Volumes/T7" --yes
 [ "$RC" = 0 ] && pass "install exits 0" || { fail "install exit $RC"; tail -30 "$WORK/out-install.txt"; }
-[ "$(meta "$P")" = "root:root:755" ] && pass "/opt/phd root 755" || fail "/opt/phd is $(meta "$P")"
-[ "$(meta "$P/data")" = "nobody:nogroup:700" ] && pass "data/ is the service user's, 700" || fail "data/ is $(meta "$P/data")"
-[ "$(meta "$P/etc/phd.env")" = "root:root:644" ] && pass "phd.env root 644" || fail "phd.env is $(meta "$P/etc/phd.env")"
+[ "$(meta "$P")" = "root:$ROOT_GROUP:755" ] && pass "/opt/phd root 755" || fail "/opt/phd is $(meta "$P")"
+[ "$(meta "$P/data")" = "nobody:nobody:700" ] && pass "data/ is the service user's, 700" || fail "data/ is $(meta "$P/data")"
+[ "$(meta "$P/etc/phd.env")" = "root:$ROOT_GROUP:644" ] && pass "phd.env root 644" || fail "phd.env is $(meta "$P/etc/phd.env")"
 for kv in PHD_MODE=hosted HOSTNAME=127.0.0.1 PHD_CLIENT_IP_HEADER=cf-connecting-ip PHD_PUBLIC_URL=https://phd.example.test PHD_DB_BACKEND=sqlite PHD_DISK_DURABLE=1 PHD_SECRET_STORE=keychain; do
   grep -qx "$kv" "$P/etc/phd.env" && pass "phd.env has $kv" || fail "phd.env lacks $kv"
 done
@@ -210,17 +258,23 @@ check "files on the external disk: PHD_OBJECTS_DIR" grep -qx "PHD_OBJECTS_DIR=$T
 check "the wrapper knows which disk to wait for" grep -qx "PHD_DISK_FILES=$R/Volumes/T7" "$P/etc/phd.env"
 check "the database stays on this Mac (no PHD_SQLITE_FILE)" sh -c "! grep -q '^PHD_SQLITE_FILE=' '$P/etc/phd.env'"
 check "owners turned on for the disk" grep -q "diskutil enableOwnership $R/Volumes/T7" "$ST/calls.log"
-[ "$(meta "$T7/.phd-engineer")" = "root:root:644" ] && pass "the disk's marker file is root 644" || fail "marker is $(meta "$T7/.phd-engineer")"
-[ "$(meta "$T7/objects")" = "nobody:nogroup:700" ] && pass "the files folder on the disk is the service user's, 700" || fail "objects is $(meta "$T7/objects")"
+[ "$(meta "$T7/.phd-engineer")" = "root:$ROOT_GROUP:644" ] && pass "the disk's marker file is root 644" || fail "marker is $(meta "$T7/.phd-engineer")"
+[ "$(meta "$T7/objects")" = "nobody:nobody:700" ] && pass "the files folder on the disk is the service user's, 700" || fail "objects is $(meta "$T7/objects")"
 check "the nightly copy reads the files from the disk" grep -q "<string>$T7/objects</string>" "$R/Library/LaunchDaemons/com.phdengineer.store-backup.plist"
 ( PHD_MACMINI_TEST=1 PHD_MACMINI_ROOT="$R"; . "$SRC/lib/common.sh"; . "$SRC/lib/disks.sh"
   disk_ready "$R/Volumes/T7" && mv "$T7/.phd-engineer" "$T7/.away" && ! disk_ready "$R/Volumes/T7"; rc=$?; mv "$T7/.away" "$T7/.phd-engineer"; exit $rc ) \
   && pass "a disk counts as ready only while its marker is there" || fail "disk_ready"
 grep -q "waiting for the disk" "$SRC/bin/phd-start.sh" && grep -q "exit 75" "$SRC/bin/phd-start.sh" && pass "the app's wrapper waits for a missing disk instead of starting" || fail "no wait in phd-start.sh"
 REL1="$(readlink "$P/current")"
-[ -n "$REL1" ] && [ "$(meta "$P/$REL1")" = "root:root:755" ] && pass "current → $REL1 (root 755)" || fail "current is '$REL1'"
+[ -n "$REL1" ] && [ "$(meta "$P/$REL1")" = "root:$ROOT_GROUP:755" ] && pass "current → $REL1 (root 755)" || fail "current is '$REL1'"
 check "the release has server.js and the body guard" test -f "$P/current/server.js" -a -f "$P/current/server/bodyGuard.cjs"
-sudo -n -u nobody touch "$P/current/x" 2>/dev/null && fail "the service user can write its code" || pass "the service user cannot write its code"
+if [ "$mode" = root ]; then
+  check "the service user really runs as nobody" sh -c '[ "$(sudo -n -u nobody id -un)" = nobody ]'
+  check "the service user can read its code" sudo -n -u nobody test -r "$P/current/server.js"
+  sudo -n -u nobody touch "$P/current/x" 2>/dev/null && fail "the service user can write its code" || pass "the service user cannot write its code"
+else
+  echo "  skip real service-user write denial (requires root)"
+fi
 for l in app tunnel housekeeping drive-backup store-backup; do check "launchd: com.phdengineer.$l loaded" test -f "$ST/launchd/com.phdengineer.$l"; done
 check "launchd: caddy not loaded" test ! -f "$ST/launchd/com.phdengineer.caddy"
 for f in "$R"/Library/LaunchDaemons/*.plist; do
@@ -244,7 +298,7 @@ cmp -s <(tr -d '\n' < "$ST/tunnels/phd-phd-example-test.token") "$ST/keychain/co
 no_secret_in "$ST/calls.log" && pass "no secret in any command's argv (calls.log)" || fail "a secret reached argv"
 no_secret_in "$WORK/out-install.txt" "$WORK/home/Library/Logs" && pass "no secret in the setup output or its logs" || fail "a secret reached a log"
 no_secret_in "$R" && pass "no secret anywhere under the fake / (plists, phd.env, logs)" || fail "a secret is in a file"
-[ "$(meta "$P/etc/cloudflared/cert.pem")" = "root:root:600" ] && pass "Cloudflare login cert root 600" || fail "cert.pem is $(meta "$P/etc/cloudflared/cert.pem")"
+[ "$(meta "$P/etc/cloudflared/cert.pem")" = "root:$ROOT_GROUP:600" ] && pass "Cloudflare login cert root 600" || fail "cert.pem is $(meta "$P/etc/cloudflared/cert.pem")"
 check "no cert.pem left in the admin's home" test ! -e "$WORK/home/.cloudflared/cert.pem"
 check "no tunnel credentials file left" sh -c "! ls '$WORK/tmp'/phd-setup.*/tunnel.json 2>/dev/null"
 check "DNS routed to the tunnel" grep -qx phd.example.test "$ST/tunnels/phd-phd-example-test.dns"
@@ -256,7 +310,7 @@ check "Time Machine excludes the live data" grep -qx "$P/data" "$ST/tm-excluded"
 check "automatic security updates" grep -q "CriticalUpdateInstall 1" "$ST/defaults"
 check "newsyslog config installed" test -f "$R/etc/newsyslog.d/phd.conf"
 check "the scheduler secret went to curl on stdin" grep -q "header-via-stdin http://127.0.0.1:4319/api/cron/setup" "$ST/curl-stdin.log"
-grep -q "0 change" "$WORK/out-install.txt" && fail "install reported 0 changes" || pass "install reported its changes"
+grep -q "Done: 0 change" "$WORK/out-install.txt" && fail "install reported 0 changes" || pass "install reported its changes"
 
 run_setup movefiles --files-disk mac --yes --no-pull
 [ "$RC" != 0 ] && grep -q "moving it to this Mac is README" "$WORK/out-movefiles.txt" && pass "moving the files off the disk by a flag is refused" || fail "move files (exit $RC)"
@@ -266,7 +320,7 @@ echo "== 6. the same command again changes nothing"
 run_setup again --yes
 [ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-again.txt" && pass "re-run: 0 changes" || { fail "re-run (exit $RC)"; grep -E "✓|would|Done" "$WORK/out-again.txt" | head -20; }
 grep -Eq 'launchctl (bootstrap|bootout|kickstart)' "$ST/calls.log" && fail "re-run restarted a service" || pass "re-run restarted nothing"
-check "the ledger of programs is there (root 644), with nothing from Homebrew on SQLite" sh -c "[ \"\$(stat -c %U:%G:%a '$P/etc/programs.env')\" = root:root:644 ] && ! grep -q '^[A-Z]' '$P/etc/programs.env'"
+check "the ledger of programs is there (root 644), with nothing from Homebrew on SQLite" sh -c "[ \"\$(stat -f '%Su:%Sg:%Lp' '$P/etc/programs.env')\" = 'root:$ROOT_GROUP:644' ] && ! grep -q '^[A-Z]' '$P/etc/programs.env'"
 
 echo "== 6b. never downgrade a runtime: a newer one already linked is kept; an older one is replaced"
 # As if an update from a newer checkout had installed node 99.0.0 and cloudflared 2027.1.0, and this
@@ -294,7 +348,7 @@ rm -rf "$P/runtime/node-99.0.0" "$P/runtime/cloudflared-2027.1.0" "$P/runtime/no
   && pass "version_gt compares part by part as numbers (26.15.1 > 26.9.0, 2026.12.10 > 2026.12.2), with no sort -V" || fail "version_gt"
 
 echo "== 7. update to a new commit (backup, switch, restart)"
-: > "$P/data/phd-store.sqlite"; chown nobody:nogroup "$P/data/phd-store.sqlite"   # what the app would have made
+: > "$P/data/phd-store.sqlite"; chown nobody:nobody "$P/data/phd-store.sqlite"   # what the app would have made
 echo "// v2" >> "$APPD/server/bodyGuard.cjs"; commit "second"
 git -C "$REPO" reset -q --hard HEAD~1    # the Mac's clone is one commit behind origin
 run_setup update update --yes
@@ -327,13 +381,13 @@ if PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/sqlite3-bad" PHD_DATA_DIR="$P/data" PHD
 else pass "a backup that failed integrity_check exits non-zero"; fi
 [ "$(nb)" = "$before" ] && pass "it left no folder (no dated one, no .partial) and rotated nothing out" || { fail "backups changed: $(nb | tr '\n' ' ')"; }
 echo "a file on the disk" > "$T7/objects/hello.txt"
-PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/stubs/sqlite3" PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$P/backups" PHD_OBJECTS_DIR="$T7/objects" \
+PHD_MACMINI_TEST=1 PHD_SQLITE3=/usr/bin/sqlite3 PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$P/backups" PHD_OBJECTS_DIR="$T7/objects" \
   PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > "$WORK/out-goodbackup.txt" 2>&1 && [ -z "$(find "$P/backups" -name '*.partial')" ] \
-  && (cd "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")" && sha256sum -c --quiet SHA256SUMS) \
+  && (cd "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")" && /usr/bin/shasum -a 256 -c --quiet SHA256SUMS) \
   && pass "a good backup is renamed into place with a valid SHA256SUMS" || fail "good backup: $(cat "$WORK/out-goodbackup.txt")"
 tar -tzf "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")/objects.tar.gz" | grep -q "objects/hello.txt" \
   && pass "the nightly copy holds the files from the external disk" || fail "objects.tar.gz lacks the disk's files"
-PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/stubs/sqlite3" PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$R/Volumes/GONE/PhDEngineer/backups" \
+PHD_MACMINI_TEST=1 PHD_SQLITE3=/usr/bin/sqlite3 PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$R/Volumes/GONE/PhDEngineer/backups" \
   PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > /dev/null 2>&1 \
   && fail "a backup onto a missing disk exited 0" || { [ ! -e "$R/Volumes/GONE" ] && pass "a backup onto a missing disk stops and creates nothing" || fail "a backup made a folder where the disk should be"; }
 
@@ -366,7 +420,7 @@ check "the re-run did not serve again" sh -c "! grep -q 'tailscale serve --bg' '
 
 echo "== 11b. remote control: Remote Login keys only and over Tailscale; Screen Sharing is a person step"
 DROPIN="$R/etc/ssh/sshd_config.d/010-phd-engineer.conf"
-sed -i 's/^remotelogin .*/remotelogin Off/' "$ST/systemsetup"; rm -f "$DROPIN"
+sed -i '' 's/^remotelogin .*/remotelogin Off/' "$ST/systemsetup"; rm -f "$DROPIN"
 : > "$ST/calls.log"
 run_setup rldry --remote-login on --dry-run --yes --no-pull
 [ "$RC" = 0 ] && grep -q "would turn Remote Login on" "$WORK/out-rldry.txt" && pass "a dry run names the Remote Login change" || fail "remote login dry run (exit $RC)"
@@ -389,15 +443,15 @@ grep -q "ssh .*@mini.tail-test.ts.net" "$WORK/out-rlkey.txt" && pass "it says ho
 cat "$WORK/home/.ssh/authorized_keys.aside" >> "$WORK/home/.ssh/authorized_keys"; rm -f "$WORK/home/.ssh/authorized_keys.aside"
 run_setup rlagain --remote-login on --authorized-key "$WKEY" --yes --no-pull
 [ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-rlagain.txt" && pass "the same flags again: 0 changes" || fail "remote login re-run (exit $RC): $(grep Done "$WORK/out-rlagain.txt")"
-sed -i 's/^remotelogin .*/remotelogin Off/' "$ST/systemsetup"; touch "$ST/no-fda"; : > "$ST/opened"
+sed -i '' 's/^remotelogin .*/remotelogin Off/' "$ST/systemsetup"; touch "$ST/no-fda"; : > "$ST/opened"
 run_setup rlfda --remote-login on --yes --no-pull
 [ "$RC" = 0 ] && grep -q "macOS did not turn Remote Login on" "$WORK/out-rlfda.txt" && grep -q -- "-a System Settings" "$ST/opened" \
   && pass "without Full Disk Access it says so and opens System Settings (no pretending)" || fail "no-FDA path (exit $RC)"
-rm -f "$ST/no-fda"; sed -i 's/^remotelogin .*/remotelogin On/' "$ST/systemsetup"; : > "$ST/calls.log"
+rm -f "$ST/no-fda"; sed -i '' 's/^remotelogin .*/remotelogin On/' "$ST/systemsetup"; : > "$ST/calls.log"
 run_setup rloff --remote-login off --yes --no-pull
 [ "$RC" = 0 ] && grep -qx "remotelogin Off" "$ST/systemsetup" && grep -q "systemsetup -f -setremotelogin off" "$ST/calls.log" \
   && pass "--remote-login off turns it off without a question" || fail "remote login off (exit $RC)"
-sed -i 's/^remotelogin .*/remotelogin On/' "$ST/systemsetup"
+sed -i '' 's/^remotelogin .*/remotelogin On/' "$ST/systemsetup"
 : > "$ST/opened"; : > "$ST/calls.log"
 run_setup ssdry --screen-sharing on --dry-run --yes --no-pull
 [ "$RC" = 0 ] && grep -q "would open System Settings" "$WORK/out-ssdry.txt" && [ ! -s "$ST/opened" ] && pass "a dry run opens nothing for Screen Sharing" || fail "screen sharing dry run (exit $RC)"
@@ -462,10 +516,12 @@ case "$FB" in "$BKP"/20*Z-macmini) pass "the last line names the final backup fo
 [ -f "$FB/phd-store.sqlite" ] && [ -f "$FB/objects.tar.gz" ] && [ -f "$FB/etc/install.env" ] && [ -f "$FB/etc/power-before.txt" ] \
   && pass "it holds the database, the files, install.env and power-before.txt" || fail "final backup content: $(cd "$FB" 2>/dev/null && find . -type f | tr '\n' ' ')"
 tar -tzf "$FB/objects.tar.gz" | grep -q "objects/hello.txt" && pass "the files from the external disk are in it" || fail "objects.tar.gz lacks hello.txt"
-bad="$(find "$FB" "$BKP" \( -type d ! -perm 700 \) -o \( -type f ! -perm 600 \) -o ! -user daemon 2>/dev/null)"
+backupOwner=daemon
+[ "$mode" = root ] || backupOwner="$(/usr/bin/id -un)"
+bad="$(find "$FB" "$BKP" \( -type d ! -perm 700 \) -o \( -type f ! -perm 600 \) -o ! -user "$backupOwner" 2>/dev/null)"
 [ -z "$bad" ] && pass "the copy is the admin's: folders 700, files 600" || fail "modes/owner: $bad"
-(cd "$FB" && sha256sum -c --quiet SHA256SUMS) && grep -q "  ./etc/install.env$" "$FB/SHA256SUMS" && pass "SHA256SUMS checks every file, the two settings files too" || fail "SHA256SUMS"
-leak=""; while IFS= read -r v; do [ ${#v} -ge 8 ] || continue; grep -rqF -- "$v" "$FB" && leak=1; done < "$WORK/secrets-before-purge"
+(cd "$FB" && /usr/bin/shasum -a 256 -c --quiet SHA256SUMS) && grep -q "  ./etc/install.env$" "$FB/SHA256SUMS" && pass "SHA256SUMS checks every file, the two settings files too" || fail "SHA256SUMS"
+leak=""; while IFS= read -r v; do [ ${#v} -ge 8 ] || continue; grep -rqF -f - "$FB" <<< "$v" && leak=1; done < "$WORK/secrets-before-purge"
 [ -s "$WORK/secrets-before-purge" ] && [ -z "$leak" ] && [ "$(ls "$FB/etc" | tr '\n' ' ')" = "install.env power-before.txt " ] \
   && pass "no secret in the final backup (only install.env and power-before.txt from etc/)" || fail "a secret or another etc file is in the final backup"
 rm -f "$WORK/secrets-before-purge"
@@ -479,11 +535,11 @@ check "keychain items gone" sh -c "! ls '$ST/keychain'/com.phdengineer.* 2>/dev/
 check "service users gone" test ! -e "$ST/dscl/Users/nobody"
 
 echo "== 13. the setup wizard: Setup PhD Engineer.command → setup.sh wizard → wizard/server.mjs, driven with curl"
-NODE="$(command -v node || true)"
+NODE="$PHD_WIZARD_NODE"
 if [ -z "$NODE" ]; then fail "node is needed for the wizard checks (any recent Node; the Mac uses the pinned one)"; else
 W="$WORK/root-wiz"; rm -rf "$W"; mkdir -p "$W/Volumes/T7" "$W/Volumes/STICK_EXFAT"; chmod 755 "$W" "$W/Volumes" "$W/Volumes/T7"
 CMDF="$APPD/deploy/macmini/Setup PhD Engineer.command"
-sed -i 's/^remotelogin .*/remotelogin Off/' "$ST/systemsetup"
+sed -i '' 's/^remotelogin .*/remotelogin Off/' "$ST/systemsetup"
 PHD_MACMINI_ROOT="$W" /bin/bash "$SETUP" facts > "$WORK/out-facts.txt" 2>&1 || true
 grep -q "^disk	$W/Volumes/T7	T7 (apfs, [0-9]* GB free)	\$" "$WORK/out-facts.txt" && pass "facts: the APFS disk, with nothing against it" || fail "facts T7: $(cat "$WORK/out-facts.txt")"
 grep -q "^disk	$W/Volumes/STICK_EXFAT	.*	STICK_EXFAT is formatted as exfat" "$WORK/out-facts.txt" && pass "facts: the exFAT disk, with the format check's message" || fail "facts exFAT"
@@ -494,32 +550,38 @@ grep -qx "tailscale	mini.tail-test.ts.net" "$WORK/out-facts.txt" && grep -qx "ss
 ( export PHD_MACMINI_ROOT="$W" PHD_WIZARD_NODE="$NODE" PHD_WIZARD_IDLE_SECONDS=900; exec /bin/bash "$CMDF" ) > "$WORK/out-wizard.txt" 2>&1 < /dev/null &
 WPID=$!
 for _ in $(seq 1 150); do [ -s "$ST/opened" ] && break; sleep 0.2; done
+umask 077
 OPENER="$(ls "$ST/opened-files"/*.html 2>/dev/null | head -n 1 || true)"
+[ -s "$OPENER" ] || { fail "wizard opener missing"; exit 1; }
 URL="$(sed -n 's/.*url=\([^"]*\)".*/\1/p' "$OPENER" 2>/dev/null | sed 's/&amp;/\&/g')"
 WPORT="$(printf '%s' "$URL" | sed -n 's#^http://127.0.0.1:\([0-9]*\)/.*#\1#p')"; WKEYT="${URL##*t=}"
-[ -n "$WPORT" ] && [ ${#WKEYT} -ge 40 ] && pass "the .command started the wizard on 127.0.0.1, and open got a file holding the address" || { fail "wizard did not start: $(tail -20 "$WORK/out-wizard.txt")"; }
+[ -n "$WPORT" ] && [ ${#WKEYT} -ge 40 ] && pass "the .command started the wizard on 127.0.0.1, and open got a file holding the address" || { fail "wizard did not start"; exit 1; }
+printf '%s\n' "$WKEYT" > "$WORK/wiz-key"
 check "the node runtime came through the checked download first" test -x "$W/opt/phd/runtime/node/bin/node"
 check "the setup log names the wizard" grep -rq "The setup wizard" "$WORK/home/Library/Logs/PhDEngineer"
-grep -qF "$WKEYT" "$ST/calls.log" "$WORK/out-wizard.txt" "$WORK/home/Library/Logs/PhDEngineer"/* 2>/dev/null && fail "the one-time key reached argv, the terminal or a log" || pass "the one-time key is in no command line, terminal output or log"
+grep -qF -f "$WORK/wiz-key" "$ST/calls.log" "$WORK/out-wizard.txt" "$WORK/home/Library/Logs/PhDEngineer"/* 2>/dev/null && fail "the one-time key reached argv, the terminal or a log" || pass "the one-time key is in no command line, terminal output or log"
 OPF="$(ls -d "$WORK/tmp"/phd-wizard-*/*.html 2>/dev/null | head -n 1 || true)"
 [ -n "$OPF" ] && [ "$(meta "$OPF" | cut -d: -f3)" = 600 ] && [ "$(meta "$(dirname "$OPF")" | cut -d: -f3)" = 700 ] && pass "the file that carries the key is 600 in a 700 folder" || fail "opener file: $OPF $(meta "$OPF")"
 
 hit() { curl --noproxy '*' -s -o "$WORK/wiz-body" -D "$WORK/wiz-head" -w '%{http_code}' "$@" || true; }
-WB="http://127.0.0.1:$WPORT"; KH="x-phd-wizard-key: $WKEYT"
+WB="http://127.0.0.1:$WPORT"
+# Use curl's stdin for both forms of the one-time key. Never put it on a command line.
+keyed_hit() { printf 'header = "x-phd-wizard-key: %s"\n' "$WKEYT" | hit -K - "$@"; }
+page_hit() { printf 'url = "%s/?t=%s"\n' "$WB" "$WKEYT" | hit -K - "$@"; }
 [ "$(hit "$WB/")" = 403 ] && pass "no key: refused" || fail "no key was accepted"
 [ "$(hit "$WB/?t=not-the-key")" = 403 ] && pass "a wrong key: refused" || fail "a wrong key was accepted"
-[ "$(hit -H "Host: evil.example:$WPORT" "$WB/?t=$WKEYT")" = 403 ] && pass "a foreign Host (DNS rebinding): refused, even with the key" || fail "foreign Host accepted"
-[ "$(hit -H "Host: localhost:$WPORT" "$WB/?t=$WKEYT")" = 403 ] && pass "only the exact name 127.0.0.1:<port> is answered" || fail "localhost accepted"
-[ "$(hit -H "$KH" -H "Origin: http://evil.example" "$WB/api/state")" = 403 ] && pass "a foreign Origin: refused" || fail "foreign Origin accepted"
-[ "$(hit -H "$KH" -H "Sec-Fetch-Site: cross-site" "$WB/api/state")" = 403 ] && pass "an API call from another site: refused" || fail "cross-site API call accepted"
-[ "$(hit "$WB/?t=$WKEYT")" = 200 ] && grep -q '<input type="radio" name="db" value="postgres">' "$WORK/wiz-body" && grep -q "Remote control" "$WORK/wiz-body" \
-  && ! grep -q "@@" "$WORK/wiz-body" && pass "the page is served, with every step and PostgreSQL offered beside SQLite" || fail "page: $(head -c 300 "$WORK/wiz-body")"
+[ "$(page_hit -H "Host: evil.example:$WPORT")" = 403 ] && pass "a foreign Host (DNS rebinding): refused, even with the key" || fail "foreign Host accepted"
+[ "$(page_hit -H "Host: localhost:$WPORT")" = 403 ] && pass "only the exact name 127.0.0.1:<port> is answered" || fail "localhost accepted"
+[ "$(keyed_hit -H "Origin: http://evil.example" "$WB/api/state")" = 403 ] && pass "a foreign Origin: refused" || fail "foreign Origin accepted"
+[ "$(keyed_hit -H "Sec-Fetch-Site: cross-site" "$WB/api/state")" = 403 ] && pass "an API call from another site: refused" || fail "cross-site API call accepted"
+[ "$(page_hit)" = 200 ] && grep -q '<input type="radio" name="db" value="postgres" checked>' "$WORK/wiz-body" && grep -q "Remote control" "$WORK/wiz-body" \
+  && ! grep -q "@@" "$WORK/wiz-body" && pass "the page is served, with every step and PostgreSQL selected by default" || fail "page: $(head -c 300 "$WORK/wiz-body")"
 grep -qi "^content-security-policy: default-src 'none'; script-src 'nonce-" "$WORK/wiz-head" && grep -qi "^referrer-policy: no-referrer" "$WORK/wiz-head" \
   && pass "the page has a nonce-only CSP and sends no referrer" || fail "page headers: $(cat "$WORK/wiz-head")"
-for n in google_client_id google_client_secret github_client_id allowed_emails objects s3_bucket s3_access_key_id s3_secret_access_key proxy tunnel_token acme_email remote_login authorized_key screen_sharing port secrets; do
+for n in google_client_id google_client_secret github_client_id allowed_emails objects gcs_bucket gcs_credentials s3_bucket s3_access_key_id s3_secret_access_key proxy tunnel_token acme_email remote_login authorized_key screen_sharing port secrets; do
   grep -q "name=\"$n\"" "$WORK/wiz-body" || { fail "the page has no field $n"; continue; }
 done; pass "every field flags.mjs reads is on the page"
-[ "$(hit -H "$KH" "$WB/api/state")" = 200 ] && python3 -I - "$WORK/wiz-body" "$W" <<'PY' && pass "the state lists the disks (the exFAT one with its problem) and the Tailscale name" || fail "state: $(cat "$WORK/wiz-body")"
+[ "$(keyed_hit "$WB/api/state")" = 200 ] && python3 -I - "$WORK/wiz-body" "$W" <<'PY' && pass "the state lists the disks (the exFAT one with its problem) and the Tailscale name" || fail "state: $(cat "$WORK/wiz-body")"
 import json, sys
 s = json.load(open(sys.argv[1])); w = sys.argv[2]
 d = {x["path"]: x for x in s["disks"]}
@@ -534,25 +596,27 @@ GSEC="WizGoogleSecret-$(head -c 18 /dev/urandom | base64 | tr -dc A-Za-z0-9)"
 AKEY="AKIAWIZ$(head -c 12 /dev/urandom | base64 | tr -dc A-Z0-9)"; ASEC="WizS3Secret/$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9)"
 printf '%s\n' "$GSEC" "$AKEY" "$ASEC" > "$WORK/wiz-secrets"
 PKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIWizardPhoneKey phone"
-python3 -I - "$W" "$GSEC" "$AKEY" "$ASEC" "$PKEY" "$WORK" <<'PY'
+python3 -I - "$W" "$PKEY" "$WORK" <<'PY'
 import json, sys
-w, gsec, akey, asec, pkey, work = sys.argv[1:7]
-base = {"google_on": "on", "google_client_id": "123-abc.apps.googleusercontent.com", "google_client_secret": gsec, "db": "sqlite",
+w, pkey, work = sys.argv[1:4]
+gsec, akey, asec = open(work + "/wiz-secrets").read().splitlines()
+base = {"google_on": "on", "google_client_id": "123-abc.apps.googleusercontent.com", "google_client_secret": gsec, "db": "postgres",
         "db_disk": "mac", "files_disk": w + "/Volumes/T7", "backups_disk": "mac", "objects": "fs", "proxy": "tailscale",
         "remote_login": "on", "authorized_key": pkey, "screen_sharing": "on", "secrets": "keychain"}
 json.dump({"form": base}, open(work + "/wiz-plan.json", "w"))
 bad = dict(base, db="mysql", files_disk=w + "/Volumes/STICK_EXFAT", proxy="tunnel", domain="not a host", authorized_key="command=x ssh-ed25519 AAAA")
 json.dump({"form": bad}, open(work + "/wiz-bad.json", "w"))
-s3 = dict(base, objects="s3", s3_bucket="phd-files", s3_region="eu-west-1", s3_access_key_id=akey, s3_secret_access_key=asec)
+s3 = dict(base, objects="utho", s3_bucket="phd-files", s3_access_key_id=akey, s3_secret_access_key=asec)
 json.dump({"form": s3, "dryRun": True}, open(work + "/wiz-dry.json", "w"))
 json.dump({"form": s3}, open(work + "/wiz-run.json", "w"))
 PY
 umask 022
-post() { hit -H "$KH" -H "Origin: $WB" -H "content-type: application/json" --data-binary "@$1" "$WB$2"; }
-[ "$(post "$WORK/wiz-plan.json" /api/plan)" = 200 ] && python3 -I - "$WORK/wiz-body" "$W" "$GSEC" "$PKEY" <<'PY' && pass "the answers become exactly these flags, and the secret stays out of the command" || fail "plan: $(cat "$WORK/wiz-body")"
+post() { keyed_hit -H "Origin: $WB" -H "content-type: application/json" --data-binary "@$1" "$WB$2"; }
+[ "$(post "$WORK/wiz-plan.json" /api/plan)" = 200 ] && python3 -I - "$WORK/wiz-body" "$W" "$WORK/wiz-secrets" "$PKEY" <<'PY' && pass "the answers become exactly these flags, and the secret stays out of the command" || fail "plan: $(cat "$WORK/wiz-body")"
 import json, sys
-p = json.load(open(sys.argv[1])); w, gsec, pkey = sys.argv[2:5]
-want = ["--google-client-id", "123-abc.apps.googleusercontent.com", "--db", "sqlite", "--db-disk", "mac", "--files-disk", w + "/Volumes/T7",
+p = json.load(open(sys.argv[1])); w, secfile, pkey = sys.argv[2:5]
+gsec = open(secfile).readline().strip()
+want = ["--google-client-id", "123-abc.apps.googleusercontent.com", "--db", "postgres", "--db-disk", "mac", "--files-disk", w + "/Volumes/T7",
         "--backups-disk", "mac", "--objects", "fs", "--proxy", "tailscale", "--remote-login", "on", "--authorized-key", pkey,
         "--screen-sharing", "on", "--secrets", "keychain"]
 assert p["args"] == want, p["args"]
@@ -567,51 +631,52 @@ PY
 [ "$(post "$WORK/wiz-bad.json" /api/run)" = 422 ] && pass "a run with wrong answers does not start" || fail "a bad run started"
 
 cat > "$WORK/wiz-poll.py" <<'PY'
-# Reads the run's output as the page does, and meanwhile looks at every process's argv and environment
-# for the typed secrets: they must be in neither, at any moment of the run.
+# Reads output as the page does. macOS exposes every process's argv through ps, but not another
+# process's environment; the test reports that boundary rather than claiming an environment scan.
 import json, os, sys, time, urllib.request
-base, key, outfile, secfile = sys.argv[1:5]
+import subprocess
+base, keyfile, outfile, secfile = sys.argv[1:5]
+key = open(keyfile).read().strip()
 secrets = [l.strip() for l in open(secfile) if l.strip()]
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 seen, text, frm, o = set(), "", 0, {}
 end = time.time() + 900
 while time.time() < end:
-    for pid in os.listdir("/proc"):
-        if not pid.isdigit() or int(pid) == os.getpid():
-            continue
-        for what in ("cmdline", "environ"):
-            try:
-                data = open(f"/proc/{pid}/{what}", "rb").read().decode("latin1")
-            except OSError:
-                continue
-            if any(s in data for s in secrets):
-                seen.add(f"{what} of {open(f'/proc/{pid}/cmdline','rb').read()[:80]!r}")
+    listing = subprocess.check_output(["/bin/ps", "-axww", "-o", "pid=,command="], text=True, errors="replace")
+    if not listing.strip():
+        raise RuntimeError("ps returned no process information")
+    for line in listing.splitlines():
+        if key in line or any(s in line for s in secrets):
+            seen.add(line.split(maxsplit=1)[0])
     req = urllib.request.Request(f"{base}/api/output?from={frm}", headers={"x-phd-wizard-key": key})
     o = json.load(opener.open(req, timeout=40))
     text += o["text"]; frm = o["next"]
     if o["done"]:
         break
 open(outfile, "w").write(text)
-print(json.dumps({"code": o.get("code"), "seen": sorted(seen)}))
+print(json.dumps({"code": o.get("code"), "seen": sorted(seen), "environmentScan": "unsupported on macOS"}))
 PY
 [ "$(post "$WORK/wiz-dry.json" /api/run)" = 202 ] && pass "Preview starts a dry run" || fail "dry run did not start: $(cat "$WORK/wiz-body")"
-r="$(python3 -I "$WORK/wiz-poll.py" "$WB" "$WKEYT" "$WORK/wiz-dry.txt" "$WORK/wiz-secrets")"
+r="$(python3 -I "$WORK/wiz-poll.py" "$WB" "$WORK/wiz-key" "$WORK/wiz-dry.txt" "$WORK/wiz-secrets")"
 case "$r" in *'"code": 0'*) pass "the dry run finished with 0";; *) fail "dry run: $r $(tail -15 "$WORK/wiz-dry.txt")";; esac
+case "$r" in *'"seen": []'*) pass "no wizard key or typed secret in preview process arguments";; *) fail "preview process argument leak: $r";; esac
 grep -q "DRY RUN: nothing will be changed" "$WORK/wiz-dry.txt" && grep -q "would ask for GOOGLE_OAUTH_CLIENT_SECRET" "$WORK/wiz-dry.txt" \
   && ! grep -q "secret wanted" "$WORK/wiz-dry.txt" && pass "the dry run shows the plan and asks for no secret" || fail "dry run output"
 check "the dry run built nothing" test ! -e "$W/opt/phd/releases"
 check "the dry run stored no secret" test ! -e "$ST/keychain/com.phdengineer.GOOGLE_OAUTH_CLIENT_SECRET"
 
 [ "$(post "$WORK/wiz-run.json" /api/run)" = 202 ] && pass "Install starts the run" || fail "install did not start: $(cat "$WORK/wiz-body")"
-r="$(python3 -I "$WORK/wiz-poll.py" "$WB" "$WKEYT" "$WORK/wiz-run.txt" "$WORK/wiz-secrets")"
+r="$(python3 -I "$WORK/wiz-poll.py" "$WB" "$WORK/wiz-key" "$WORK/wiz-run.txt" "$WORK/wiz-secrets")"
 case "$r" in *'"code": 0'*) pass "the wizard's install finished with 0";; *) fail "wizard install: $r"; tail -25 "$WORK/wiz-run.txt";; esac
-case "$r" in *'"seen": []'*) pass "no typed secret was in any process's argv or environment during the run";; *) fail "a secret was seen: $r";; esac
+case "$r" in *'"seen": []'*) pass "no typed secret was in process argv (macOS hides other processes' environments)";; *) fail "a secret was seen: $r";; esac
 cmp -s <(printf '%s' "$GSEC") "$ST/keychain/com.phdengineer.GOOGLE_OAUTH_CLIENT_SECRET" && cmp -s <(printf '%s' "$AKEY") "$ST/keychain/com.phdengineer.AWS_ACCESS_KEY_ID" \
   && cmp -s <(printf '%s' "$ASEC") "$ST/keychain/com.phdengineer.AWS_SECRET_ACCESS_KEY" && pass "each typed secret reached the store, unchanged" || fail "secrets in the store"
 grep -q "secret wanted: GOOGLE_OAUTH_CLIENT_SECRET (from the setup wizard): sent" "$WORK/wiz-run.txt" && grep -q "stored GOOGLE_OAUTH_CLIENT_SECRET" "$WORK/wiz-run.txt" \
   && pass "setup.sh asked for each secret by name, and the wizard answered on its stdin" || fail "no secret request in the output"
 no_secret_in "$ST/calls.log" "$WORK/out-wizard.txt" "$WORK/wiz-run.txt" "$WORK/home/Library/Logs" "$W" "$WORK/tmp" "$ST/opened-files" \
   && pass "no secret in argv, the terminal, the page's output, the logs, any file under the fake / or the temp folder" || fail "a secret leaked to a file"
+check "the wizard installed PostgreSQL" grep -qx PHD_DB_BACKEND=postgres "$W/opt/phd/etc/phd.env"
+check "Utho uses the Noida S3 endpoint" grep -qxF 'PHD_S3_ENDPOINT=https://innoida.utho.io' "$W/opt/phd/etc/phd.env"
 check "phd.env: Google sign-in and the S3 bucket" sh -c "grep -qx 'GOOGLE_OAUTH_CLIENT_ID=123-abc.apps.googleusercontent.com' '$W/opt/phd/etc/phd.env' && grep -qx 'PHD_S3_BUCKET=phd-files' '$W/opt/phd/etc/phd.env'"
 grep -qxF "$PKEY" "$WORK/home/.ssh/authorized_keys" && grep -qx "remotelogin On" "$ST/systemsetup" && pass "Remote Login on, with the key from the page" || fail "remote login via the wizard"
 grep -q -- "-a System Settings" "$ST/opened" && pass "Screen Sharing: System Settings opened for the person step" || fail "System Settings not opened"
@@ -628,21 +693,39 @@ fi
 
 echo "== 14. PostgreSQL (--db postgres): Homebrew from its pinned installer, a cluster of our own on the database's disk"
 # A Mac of its own, and fresh stand-ins for the keychain and launchd (the wizard's Mac above used them).
-RP="$WORK/root-pg"; PP="$RP/opt/phd"; rm -rf "$RP" "$ST/keychain" "$ST/launchd" "$ST/pg" "$ST/pg-dump-fail" "$ST/pg-dump-garbage"
+RP="$WORK/root-pg"; PP="$RP/opt/phd"; rm -rf "$RP" "$ST/keychain" "$ST/launchd" "$ST/pg"/* "$ST/pg-dump-fail" "$ST/pg-dump-garbage"
 mkdir -p "$RP/Volumes/T7"; chmod 755 "$RP" "$RP/Volumes" "$RP/Volumes/T7"
 PG_T7="$RP/Volumes/T7/PhDEngineer"
 : > "$ST/calls.log"
-PHD_MACMINI_ROOT="$RP" run_setup pg --db postgres --db-disk "$RP/Volumes/T7" --proxy tunnel --domain pg.example.test --yes --no-pull
-[ "$RC" = 0 ] && pass "install with --db postgres exits 0" || { fail "postgres install (exit $RC)"; tail -30 "$WORK/out-pg.txt"; }
+ADC="$WORK/Google credentials.json"
+printf '%s\n' '{"type":"authorized_user"}' > "$ADC"
+PHD_MACMINI_ROOT="$RP" run_setup badadc --objects gcs --gcs-bucket phd-google-files --gcs-credentials "$ADC" --yes --no-pull
+[ "$RC" != 0 ] && [ ! -e "$PP" ] && pass "Google storage refuses the wrong credential type before install" || fail "invalid Google configuration"
+printf '%s\n' '{"type":"external_account","audience":"test-only","token_url":"https://sts.googleapis.com/v1/token","subject_token_type":"fixture","credential_source":{"file":"/nonexistent/test-only"}}' > "$ADC"
+PHD_MACMINI_ROOT="$RP" run_setup pg --objects gcs --gcs-bucket phd-google-files --gcs-credentials "$ADC" --db-disk "$RP/Volumes/T7" --proxy tunnel --domain pg.example.test --yes --no-pull
+[ "$RC" = 0 ] && pass "the default PostgreSQL install exits 0" || { fail "postgres install (exit $RC)"; tail -30 "$WORK/out-pg.txt"; }
 grep -q "^curl .*https://raw.githubusercontent.com/Homebrew/install/6096e4c85b4908be92dafd6e9a49633622a0003e/install.sh" "$ST/calls.log" \
   && grep -q "installed Homebrew" "$WORK/out-pg.txt" && pass "Homebrew came from its installer at the pinned commit, after the SHA-256 check" || fail "Homebrew install"
+check "Google storage selected" grep -qx PHD_OBJECTS_BACKEND=gcs "$PP/etc/phd.env"
+check "the Google bucket is passed" grep -qx PHD_GCS_BUCKET=phd-google-files "$PP/etc/phd.env"
+[ "$(meta "$PP/etc/gcs-adc.json")" = "root:nobody:640" ] && cmp -s "$ADC" "$PP/etc/gcs-adc.json" \
+  && pass "ADC is a private copy for the service group" || fail "Google credential copy"
+rm -f "$ADC"
+if PHD_MACMINI_ROOT="$RP" /bin/bash "$PP/bin/phd-start.sh" > "$WORK/gcs-start.log" 2>&1 && grep -q "Google storage configuration reached" "$PP/logs/app.log"; then
+  pass "the dashboard process gets the Google bucket and can read the credentials"
+else fail "Google service configuration"; tail -5 "$WORK/gcs-start.log"; fi
+if grep -qF "token_url" "$WORK/out-pg.txt" "$ST/calls.log" "$PP/etc/install.env" "$PP/etc/phd.env" "$RP"/Library/LaunchDaemons/*.plist; then
+  fail "Google credentials reached public settings or logs"
+else pass "no Google credential contents in settings, logs or plists"; fi
+PHD_MACMINI_ROOT="$RP" run_setup otherbucket --gcs-bucket other-bucket --yes --no-pull
+[ "$RC" != 0 ] && grep -q "migrate the files" "$WORK/out-otherbucket.txt" && pass "a bucket change stops before setup" || fail "bucket change accepted"
 check "postgresql@19 installed with Homebrew" grep -q "^brew install postgresql@19" "$ST/calls.log"
 grep -q "^initdb -D $PG_T7/pgdata -U nobody --auth-local=peer --auth-host=reject -E UTF8 --locale=C (as nobody)" "$ST/calls.log" \
   && pass "initdb ran as the service user: peer authentication, no TCP login, UTF-8" || fail "initdb: $(grep '^initdb' "$ST/calls.log")"
-[ "$(meta "$PG_T7/pgdata")" = "nobody:nogroup:700" ] && pass "the cluster is on the database's disk, the service user's, 700" || fail "pgdata is $(meta "$PG_T7/pgdata")"
+[ "$(meta "$PG_T7/pgdata")" = "nobody:nobody:700" ] && pass "the cluster is on the database's disk, the service user's, 700" || fail "pgdata is $(meta "$PG_T7/pgdata")"
 check "no cluster on the Mac's own disk when the database lives on T7" test ! -e "$PP/pgdata"
 CONF="$PG_T7/pgdata/phd-engineer.conf"
-[ "$(meta "$CONF")" = "nobody:nogroup:600" ] && grep -qx "listen_addresses = ''" "$CONF" && grep -qx "wal_sync_method = fsync_writethrough" "$CONF" \
+[ "$(meta "$CONF")" = "nobody:nobody:600" ] && grep -qx "listen_addresses = ''" "$CONF" && grep -qx "wal_sync_method = fsync_writethrough" "$CONF" \
   && grep -qx "unix_socket_directories = '$PP/run'" "$CONF" && grep -qx "unix_socket_permissions = 0700" "$CONF" \
   && pass "the server's settings: no TCP, a socket only the service user may open, fsync_writethrough" || fail "phd-engineer.conf: $(meta "$CONF") $(cat "$CONF" 2>/dev/null | tr '\n' '|')"
 [ "$(grep -cx "include = 'phd-engineer.conf'" "$PG_T7/pgdata/postgresql.conf")" = 1 ] && pass "postgresql.conf includes them once" || fail "include line"
@@ -672,7 +755,7 @@ r = sys.argv[2]
 assert e["PHD_DB_BACKEND"] == "postgres" and e["PHD_PG_BIN"] == r + "/opt/homebrew/opt/postgresql@19/bin", e
 assert e["PHD_PG_SOCKET_DIR"] == r + "/opt/phd/run" and e["PHD_PG_SCHEMA"] == "phd", e
 EOF
-[ "$(meta "$PP/logs/postgres")" = "nobody:nogroup:750" ] && [ "$(meta "$PP/logs/postgres.launchd.log")" = "nobody:nogroup:640" ] \
+[ "$(meta "$PP/logs/postgres")" = "nobody:nobody:750" ] && [ "$(meta "$PP/logs/postgres.launchd.log")" = "nobody:nobody:640" ] \
   && pass "the server's log folder and its job's log are the service user's" || fail "logs: $(meta "$PP/logs/postgres") $(meta "$PP/logs/postgres.launchd.log")"
 grep -q "Database   PostgreSQL 19 (postgresql@19), cluster $PG_T7/pgdata" "$WORK/out-pg.txt" && pass "the summary names PostgreSQL and its cluster" || fail "summary"
 check "Time Machine excludes the live cluster on the disk" grep -qx "$PG_T7/pgdata" "$ST/tm-excluded"
@@ -682,7 +765,7 @@ PHD_MACMINI_ROOT="$RP" run_setup pg2 --yes --no-pull
 [ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-pg2.txt" && pass "re-run on PostgreSQL: 0 changes" || { fail "postgres re-run (exit $RC)"; grep -E "✓|would|Done" "$WORK/out-pg2.txt" | head; }
 grep -Eq '^(initdb|createdb|brew install)' "$ST/calls.log" && fail "the re-run initialised or installed again" || pass "the re-run neither installs nor initialises again"
 
-sed -i 's/^wal_sync_method = .*/wal_sync_method = fsync/' "$CONF"; : > "$ST/kickstarts"
+sed -i '' 's/^wal_sync_method = .*/wal_sync_method = fsync/' "$CONF"; : > "$ST/kickstarts"
 PHD_MACMINI_ROOT="$RP" run_setup pg3 --yes --no-pull
 [ "$RC" = 0 ] && grep -qx "wal_sync_method = fsync_writethrough" "$CONF" && grep -q "kick com.phdengineer.postgres" "$ST/kickstarts" \
   && pass "a changed server setting is put back and the server restarted" || fail "drift (exit $RC): $(grep wal_sync "$CONF")"
@@ -693,7 +776,7 @@ PHD_MACMINI_ROOT="$RP" /bin/bash "$SETUP" facts > "$WORK/out-pgfacts.txt" 2>&1 |
 grep -qx "previous	DB	postgres" "$WORK/out-pgfacts.txt" && pass "the wizard is told the database of the last install" || fail "facts: no DB"
 
 LEDGER="$PP/etc/programs.env"
-[ "$(meta "$LEDGER")" = "root:root:644" ] && grep -qx "HOMEBREW=installed" "$LEDGER" && grep -qx "POSTGRES_FORMULA=postgresql@19" "$LEDGER" \
+[ "$(meta "$LEDGER")" = "root:$ROOT_GROUP:644" ] && grep -qx "HOMEBREW=installed" "$LEDGER" && grep -qx "POSTGRES_FORMULA=postgresql@19" "$LEDGER" \
   && grep -qx "POSTGRES_FORMULA_STATE=installed" "$LEDGER" && pass "the ledger (root 644): Homebrew and postgresql@19 were installed by the kit" || fail "ledger: $(meta "$LEDGER") $(tr '\n' '|' < "$LEDGER" 2>/dev/null)"
 no_secret_in "$LEDGER" && pass "the ledger holds no secret" || fail "a secret is in the ledger"
 [ "$(grep -c '^HOMEBREW=' "$LEDGER")" = 1 ] && [ "$(grep -c '^POSTGRES_FORMULA_STATE=' "$LEDGER")" = 1 ] && pass "after three runs, each ledger line is there once" || fail "ledger lines repeated"
@@ -701,7 +784,7 @@ no_secret_in "$LEDGER" && pass "the ledger holds no secret" || fail "a secret is
 echo "== 14b. the nightly copy on PostgreSQL: pg_dump -Fc, read back with pg_restore -l"
 pgb() { find "$PP/backups" -mindepth 1 -maxdepth 1 -name '20*' | sort; }
 PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" backup-now > "$WORK/out-pgbackup.txt" 2>&1 && BK="$(sed -n 's/^backup ok: //p' "$WORK/out-pgbackup.txt")" \
-  && [ -f "$BK/phd.dump" ] && (cd "$BK" && sha256sum -c --quiet SHA256SUMS) && pass "phdctl backup-now: a pg_dump archive, checksummed" || fail "pg backup: $(cat "$WORK/out-pgbackup.txt")"
+  && [ -f "$BK/phd.dump" ] && (cd "$BK" && /usr/bin/shasum -a 256 -c --quiet SHA256SUMS) && pass "phdctl backup-now: a pg_dump archive, checksummed" || fail "pg backup: $(cat "$WORK/out-pgbackup.txt")"
 grep -q "^pg_dump -h $PP/run -d phd -n phd -Fc -f .*/phd.dump (as nobody)" "$ST/calls.log" && grep -q "^pg_restore -l .*/phd.dump (as nobody)" "$ST/calls.log" \
   && pass "pg_dump ran as the service user over the socket, one schema, custom format; pg_restore read it back" || fail "pg_dump call: $(grep '^pg_' "$ST/calls.log" | tail -3)"
 before="$(pgb)"
@@ -715,17 +798,18 @@ rm -f "$ST/pg-dump-garbage"
 
 echo "== 14c. the server's wrapper: waits for the database's disk, and stops PostgreSQL the fast way"
 mv "$PG_T7/.phd-engineer" "$PG_T7/.away"; : > "$PP/logs/postgres.launchd.log"; rm -f "$ST/pg/running"
-RC=0; timeout 60 sudo -n -u nobody env PHD_MACMINI_TEST=1 PHD_TEST_DISK_WAIT=0 PHD_MACMINI_ROOT="$RP" /bin/bash "$PP/bin/phd-postgres.sh" > /dev/null 2>&1 || RC=$?
+RC=0; perl -e 'alarm shift; exec @ARGV' 60 sudo -n -u nobody env PHD_MACMINI_TEST=1 PHD_TEST_DISK_WAIT=0 PHD_MACMINI_ROOT="$RP" /bin/bash "$PP/bin/phd-postgres.sh" > /dev/null 2>&1 || RC=$?
 [ "$RC" = 75 ] && grep -q "phd-postgres: waiting for the disk T7" "$PP/logs/postgres.launchd.log" && [ ! -f "$ST/pg/running" ] \
   && pass "with the disk away, the server does not start: it waits (exit 75, one log line)" || fail "disk wait (exit $RC): $(cat "$PP/logs/postgres.launchd.log")"
 mv "$PG_T7/.away" "$PG_T7/.phd-engineer"; rm -f "$ST/pg/signal"
 ( sudo -n -u nobody env PHD_MACMINI_TEST=1 PHD_MACMINI_ROOT="$RP" /bin/bash "$PP/bin/phd-postgres.sh" > /dev/null 2>&1 ) &
+wrapper_pid=$!
 for _ in $(seq 1 100); do [ -f "$ST/pg/running" ] && break; sleep 0.1; done
-WR="$(pgrep -u nobody -f "$PP/bin/phd-postgres.sh" | head -n 1 || true)"
+WR="$wrapper_pid"
 [ -f "$ST/pg/running" ] && [ -n "$WR" ] && pass "with the disk there, the server starts" || fail "server did not start"
 [ -z "$WR" ] || kill -TERM "$WR"
 for _ in $(seq 1 100); do [ -s "$ST/pg/signal" ] && break; sleep 0.1; done
-wait 2>/dev/null || true
+wait "$wrapper_pid" 2>/dev/null || true
 [ "$(cat "$ST/pg/signal" 2>/dev/null)" = SIGINT ] && pass "launchd's SIGTERM reaches PostgreSQL as SIGINT, its fast shutdown" || fail "signal: $(cat "$ST/pg/signal" 2>/dev/null)"
 grep -q "phd-postgres: the server exited with status 0" "$PP/logs/postgres.launchd.log" && pass "the wrapper logs the server's end" || fail "no end line"
 
@@ -743,11 +827,11 @@ check "the ledger stays with the data" test -f "$PP/etc/programs.env"
 echo "== 14e. no downgrade: an existing PostgreSQL 17 cluster keeps working on postgresql@17"
 # A Mac whose cluster was made by PostgreSQL 17 (a kit from before 20 Dec 2026), with Homebrew and
 # postgresql@17 already there: the setup must use them, not refuse, not move the cluster, not install 19.
-R17="$WORK/root-pg17"; P17="$R17/opt/phd"; rm -rf "$R17" "$ST/pg"
+R17="$WORK/root-pg17"; P17="$R17/opt/phd"; rm -rf "$R17" "$ST/pg"/*
 mkdir -p "$R17/opt/homebrew/bin" "$P17/pgdata"; chmod 755 "$R17"
 cp "$WORK/stubs/homebrew/brew" "$R17/opt/homebrew/bin/brew"; chmod 755 "$R17/opt/homebrew/bin/brew"
 "$R17/opt/homebrew/bin/brew" install postgresql@17 > /dev/null
-chown nobody:nogroup "$P17/pgdata"; sudo -n -u nobody "$R17/opt/homebrew/opt/postgresql@17/bin/initdb" -D "$P17/pgdata" -U nobody
+chown nobody:nobody "$P17/pgdata"; sudo -n -u nobody "$R17/opt/homebrew/opt/postgresql@17/bin/initdb" -D "$P17/pgdata" -U nobody
 : > "$ST/calls.log"
 PHD_MACMINI_ROOT="$R17" run_setup pg17 --db postgres --proxy tunnel --domain pg17.example.test --yes --no-pull
 [ "$RC" = 0 ] && pass "a PostgreSQL 17 cluster: the setup goes on (no stop, no pg_upgrade)" || { fail "pg17 (exit $RC)"; tail -20 "$WORK/out-pg17.txt"; }
@@ -779,7 +863,7 @@ echo "== 14f. purge and Homebrew: a formula the kit FOUND is never uninstalled; 
 PHD_MACMINI_ROOT="$R17" run_setup pg17purge uninstall --purge-data --save-backup-to "$WORK/home/pg17-backups" --yes
 [ "$RC" = 0 ] && [ ! -e "$P17" ] && pass "purge on the PostgreSQL 17 Mac exits 0, /opt/phd gone" || { fail "pg17 purge (exit $RC)"; tail -10 "$WORK/out-pg17purge.txt"; }
 FB17="$(sed -n 's/^Final backup: //p' "$WORK/out-pg17purge.txt")"
-[ -f "$FB17/phd.dump" ] && (cd "$FB17" && sha256sum -c --quiet SHA256SUMS) && pass "its final backup holds the pg_dump, checked" || fail "pg17 final backup: $FB17"
+[ -f "$FB17/phd.dump" ] && (cd "$FB17" && /usr/bin/shasum -a 256 -c --quiet SHA256SUMS) && pass "its final backup holds the pg_dump, checked" || fail "pg17 final backup: $FB17"
 check "a found postgresql@17 is NOT uninstalled" test -x "$R17/opt/homebrew/opt/postgresql@17/bin/postgres"
 grep -q "^brew uninstall" "$ST/calls.log" && fail "brew uninstall ran for a found formula" || pass "no brew uninstall for what the kit found"
 grep -q "postgresql@17 stays: it was on this Mac before the kit" "$WORK/out-pg17purge.txt" && grep -q "Homebrew stays: it was on this Mac before the kit" "$WORK/out-pg17purge.txt" \
@@ -796,10 +880,12 @@ PHD_MACMINI_ROOT="$RP" run_setup pgpurge1 uninstall --purge-data --save-backup-t
 [ "$RC" = 0 ] && check "an installed formula that another formula uses is kept" test -x "$RP/opt/homebrew/opt/postgresql@19/bin/postgres" || fail "pgpurge1 (exit $RC)"
 grep -q "postgresql@19 stays: other installed formulae use it (postgis" "$WORK/out-pgpurge1.txt" && grep -q "^brew uses --installed postgresql@19" "$ST/calls.log" \
   && ! grep -q "^brew uninstall" "$ST/calls.log" && pass "it asked brew uses --installed, and kept it" || fail "uses note"
+if find "$WORK/home/pg-backups" -name gcs-adc.json | grep -q .; then fail "backup contains Google credentials"
+else pass "the purge backup omits Google credentials"; fi
 grep -q "to remove Homebrew too: its own instructions" "$WORK/out-pgpurge1.txt" && check "Homebrew the kit installed is still not removed" test -x "$RP/opt/homebrew/bin/brew" \
   || fail "no Homebrew uninstall pointer"
 # A second Mac like it where nothing else uses postgresql@19: the purge removes it, with Homebrew run once.
-rm -rf "$ST/brew-uses" "$WORK/home/pg-backups" "$RP" "$ST/keychain" "$ST/launchd" "$ST/pg"
+rm -rf "$ST/brew-uses" "$WORK/home/pg-backups" "$RP" "$ST/keychain" "$ST/launchd" "$ST/pg"/*
 mkdir -p "$RP/Volumes/T7"; chmod 755 "$RP" "$RP/Volumes" "$RP/Volumes/T7"
 PHD_MACMINI_ROOT="$RP" run_setup pgnew --db postgres --proxy tunnel --domain pg.example.test --yes --no-pull
 grep -qx "POSTGRES_FORMULA_STATE=installed" "$RP/opt/phd/etc/programs.env" || fail "pgnew ledger: $(cat "$RP/opt/phd/etc/programs.env" 2>/dev/null | tr '\n' '|')"
@@ -816,5 +902,5 @@ check "Homebrew stays even then" test -x "$RP/opt/homebrew/bin/brew"
 rm -rf "$WORK/home/pg-backups"
 
 echo
-echo "macmini harness: $PASS passed, $FAIL failed  (work folder: $WORK)"
+echo "macmini harness: $PASS passed, $FAIL failed  ($mode mode)"
 [ "$FAIL" = 0 ]

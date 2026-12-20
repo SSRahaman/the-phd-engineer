@@ -7,7 +7,7 @@ me="$(basename "$0")"
 W="$(cd "$(dirname "$0")/../../../../../.." && pwd)"; S="$W/state"; P="$S/pg"
 MAJOR="$(basename "$(cd "$(dirname "$0")/.." && pwd)")"; MAJOR="${MAJOR#postgresql@}"
 case "$MAJOR" in 17) MINOR=17.12;; 18) MINOR=18.7;; *) MINOR="$MAJOR.0";; esac
-[ -d "$P" ] || { mkdir -p "$P"; chmod 777 "$P"; }
+[ -d "$P" ] || exit 1
 printf '%s %s (as %s)\n' "$me" "$*" "$(id -un)" >> "$S/calls.log"
 notroot() { [ "$(id -u)" != 0 ] || { echo "$me: error: cannot be run as root" >&2; exit 1; }; }
 case "$me" in

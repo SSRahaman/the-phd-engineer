@@ -30,8 +30,9 @@ const rawRoute = await import("../src/app/api/claude/sessions/[id]/raw/route");
 
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
-const READER = signPrincipal({ kind: "token", userId: "u_reader", name: "read-only", email: null, role: "member", scopes: ["read"], tokenId: "tok_ro", deviceId: null });
-const get = (id: string) => rawRoute.GET(new Request(`http://x/api/claude/sessions/${id}/raw`, { headers: { [PRINCIPAL_HEADER]: READER } }), { params: Promise.resolve({ id }) });
+// The proxy signs each request. Syncing 5,003 pieces can outlast a single principal on durable PostgreSQL.
+const reader = () => signPrincipal({ kind: "token", userId: "u_reader", name: "read-only", email: null, role: "member", scopes: ["read"], tokenId: "tok_ro", deviceId: null });
+const get = (id: string) => rawRoute.GET(new Request(`http://x/api/claude/sessions/${id}/raw`, { headers: { [PRINCIPAL_HEADER]: reader() } }), { params: Promise.resolve({ id }) });
 const line = (i: number) => JSON.stringify({ type: i % 2 ? "assistant" : "user", uuid: `u${i}`, timestamp: "2026-12-01T10:00:00Z", message: { role: i % 2 ? "assistant" : "user", content: `step ${i}` } }) + "\n";
 
 const LONG = "44444444-2222-3333-4444-555555555555";

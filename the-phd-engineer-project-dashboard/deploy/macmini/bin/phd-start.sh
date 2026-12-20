@@ -36,7 +36,7 @@ ENV_FILE="$PHD_HOME/etc/phd.env"
 # read somewhere in src/ (a key nobody reads is a typo that would silently do nothing).
 APP_KEYS="PHD_MODE PHD_PLATFORM PHD_PUBLIC_URL HOSTNAME PORT KEEP_ALIVE_TIMEOUT NODE_ENV NEXT_TELEMETRY_DISABLED
 PHD_DB_BACKEND PHD_SQLITE_FILE PHD_PG_SCHEMA PHD_OBJECTS_BACKEND PHD_OBJECTS_DIR PHD_DATA_DIR PHD_DISK_DURABLE PHD_BACKUP_DIR
-PHD_S3_ENDPOINT PHD_S3_BUCKET PHD_S3_PREFIX PHD_S3_REGION PHD_S3_ADDRESSING
+PHD_GCS_BUCKET PHD_S3_ENDPOINT PHD_S3_BUCKET PHD_S3_PREFIX PHD_S3_REGION PHD_S3_ADDRESSING
 PHD_CLIENT_IP_HEADER PHD_ALLOWED_EMAILS GOOGLE_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_ID PHD_APP_NAME TZ"
 REQUIRED_SECRETS="PHD_SECRET PHD_SETUP_CODE PHD_CRON_SECRET"
 OPTIONAL_SECRETS="GOOGLE_OAUTH_CLIENT_SECRET GITHUB_OAUTH_CLIENT_SECRET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY PHD_DATABASE_URL"
@@ -46,11 +46,18 @@ for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   case "$v" in PATH|HOME|ROOT|PHD_HOME|PHD_MACMINI_ROOT|PHD_MACMINI_TEST|PHD_MACMINI_STUBS|PHD_SERVICE_USER|PHD_PROXY_USER) ;; *) unset "$v" 2>/dev/null || true;; esac
 done
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin" HOME=/var/empty LANG=en_US.UTF-8
+if [ "${PHD_MACMINI_TEST:-}" = 1 ] && [ -n "${PHD_MACMINI_STUBS:-}" ]; then PATH="$PHD_MACMINI_STUBS:$PATH"; fi
 
 for k in $APP_KEYS; do
   v="$(read_kv "$ENV_FILE" "$k")"
   [ -n "$v" ] && export "$k=$v"
 done
+# The Google client library reads ADC. Only the fixed path crosses the process boundary.
+if [ "${PHD_OBJECTS_BACKEND:-}" = gcs ]; then
+  export GOOGLE_APPLICATION_CREDENTIALS="$PHD_HOME/etc/gcs-adc.json"
+  [ ! -L "$GOOGLE_APPLICATION_CREDENTIALS" ] && [ "$(file_meta "$GOOGLE_APPLICATION_CREDENTIALS")" = "root:$SERVICE_GROUP:640" ] \
+    || die "Google credentials must be a private root:$SERVICE_GROUP file (mode 640)"
+fi
 # >>> RULE: the server listens on loopback only. The client-address rule in src/lib/auth/clientAddress.ts
 # trusts a proxy header only from a loopback peer; a server reachable from the network would hand
 # that trust to anyone who can reach the port.

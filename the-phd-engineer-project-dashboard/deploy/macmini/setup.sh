@@ -21,9 +21,9 @@
 #                       and next build) — hidden, no login shell, not admins
 #   runtime             Node 26 LTS, and cloudflared or Caddy when chosen — pinned and checksummed (versions.env),
 #                       the kit's OWN copies; never older than a copy already there
-#   data                SQLite (default) or PostgreSQL (--db postgres, Homebrew postgresql@19, or the major an
-#                       existing cluster was made with; socket only) +
-#                       files in a folder on this Mac (files may go to an S3 bucket: --objects s3)
+#   data                PostgreSQL (default, Homebrew postgresql@19, or the major an
+#                       existing cluster was made with, socket only) or SQLite (--db sqlite) +
+#                       files in a folder on this Mac (or Google Cloud Storage, Utho or another S3 service)
 #   secrets             generated HERE, kept in the System keychain (default) or a root-only 0600 file
 #   address             Tailscale Serve (default: only your own devices, nothing on the public internet) |
 #                       Cloudflare Tunnel (--proxy tunnel: a public name, no open ports) |
@@ -71,7 +71,7 @@ APP_REL="$(git -C "$APP" rev-parse --show-prefix 2>/dev/null || true)"; APP_REL=
 # shellcheck source=lib/disks.sh
 . "$HERE/lib/disks.sh"
 
-ROOT_GROUP="$(id -gn root)"                     # wheel on macOS (root in the Linux test harness)
+ROOT_GROUP="$(id -gn root)"                     # wheel on macOS
 BUILD_USER="${PHD_BUILD_USER:-_phdbuild}"
 BUILD_GROUP="${PHD_BUILD_GROUP:-$BUILD_USER}"
 INSTALL_ENV="$PHD_HOME/etc/install.env"        # the flags of the last successful run (non-secret)
@@ -99,11 +99,12 @@ Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall|wi
   --domain NAME           the address, e.g. phd.example.com (required for tunnel and caddy; with tailscale
                           it is read from Tailscale)
   --tailscale-cli PATH    where the tailscale command is, when it is not in a usual place
-  --db sqlite|postgres    sqlite (default): one file, no server. postgres: PostgreSQL 19 from Homebrew (installed
-                          with Homebrew when missing), a cluster in /opt/phd/pgdata run by launchd, reached
-                          over a Unix socket with no password. Fixed after the first install. A cluster that
-                          exists keeps its own major (README "PostgreSQL": moving it on is pg_upgrade)
-  --objects fs|s3         fs (default): files in /opt/phd/data/objects. s3: an S3 bucket (AWS, Utho, MinIO…)
+  --db postgres|sqlite    PostgreSQL by default. Homebrew installs PostgreSQL 19 if needed. launchd
+                          runs the cluster on a local Unix socket. Existing clusters keep their major.
+                          SQLite uses a single file. The first install fixes the database choice.
+  --objects fs|gcs|s3     Mac or SSD (fs, default), Google Cloud Storage (gcs), Utho or other S3 (s3)
+  --gcs-bucket NAME       Google Cloud Storage bucket name
+  --gcs-credentials PATH  absolute path to trusted Google ADC JSON on first install
   --s3-bucket NAME, --s3-endpoint URL, --s3-region NAME   (keys are asked for, never passed as flags)
   --db-disk mac|/Volumes/NAME       where the database lives: this Mac (default) or an external disk
   --files-disk mac|/Volumes/NAME    where uploaded and created files live (with --objects fs)
@@ -143,6 +144,7 @@ EOF
 # ── arguments ────────────────────────────────────────────────────────────────────────────────────────
 CMD=install
 DOMAIN="" PROXY="" DB="" OBJECTS="" PORT="" SECRETS="" ALLOWED_EMAILS="" GOOGLE_CLIENT_ID="" GITHUB_CLIENT_ID=""
+GCS_BUCKET="" GCS_CREDENTIALS=""
 ACME_EMAIL="" S3_ENDPOINT="" S3_BUCKET="" S3_REGION="" TAILSCALE_CLI="" DB_DISK="" FILES_DISK="" BACKUPS_DISK=""
 TUNNEL_TOKEN_STDIN="" OVERWRITE_DNS="" FORGET_CF_LOGIN="" NO_POWER="" NO_FIREWALL="" NO_UPDATES="" NO_SSH="" NO_PULL=""
 REBUILD="" YES="" PURGE="" UPDATE_RELEASE="" REMOTE_LOGIN="" SCREEN_SHARING="" AUTHORIZED_KEY="" SECRETS_ON_STDIN=""
@@ -164,6 +166,8 @@ while [ $# -gt 0 ]; do
     --backups-disk) need "$@"; BACKUPS_DISK="$2"; shift ;;
     --objects) need "$@"; OBJECTS="$2"; shift ;;
     --s3-endpoint) need "$@"; S3_ENDPOINT="$2"; shift ;;
+    --gcs-bucket) need "$@"; GCS_BUCKET="$2"; shift ;;
+    --gcs-credentials) need "$@"; GCS_CREDENTIALS="$2"; shift ;;
     --s3-bucket) need "$@"; S3_BUCKET="$2"; shift ;;
     --port) need "$@"; PORT="$2"; shift ;;
     --secrets) need "$@"; SECRETS="$2"; shift ;;
@@ -202,7 +206,7 @@ done
 load_previous() {
   local k v
   for k in DOMAIN PROXY DB OBJECTS PORT SECRETS ALLOWED_EMAILS GOOGLE_CLIENT_ID GITHUB_CLIENT_ID ACME_EMAIL \
-           S3_ENDPOINT S3_BUCKET S3_REGION TAILSCALE_CLI DB_DISK FILES_DISK BACKUPS_DISK NO_POWER NO_FIREWALL NO_UPDATES NO_SSH; do
+           GCS_BUCKET S3_ENDPOINT S3_BUCKET S3_REGION TAILSCALE_CLI DB_DISK FILES_DISK BACKUPS_DISK NO_POWER NO_FIREWALL NO_UPDATES NO_SSH; do
     eval "v=\${$k-}"
     [ -n "$v" ] && continue
     v="$(read_kv "$INSTALL_ENV" "$k")"
@@ -213,7 +217,7 @@ load_previous() {
 TUNNEL_NAME=""
 DOMAIN_ARG="$DOMAIN"                            # what THIS run was told; with tailscale an old --domain is not reused
 load_previous
-PROXY="${PROXY:-tailscale}"; DB="${DB:-sqlite}"; PORT="${PORT:-4319}"; SECRETS="${SECRETS:-keychain}"; OBJECTS="${OBJECTS:-fs}"
+PROXY="${PROXY:-tailscale}"; DB="${DB:-postgres}"; PORT="${PORT:-4319}"; SECRETS="${SECRETS:-keychain}"; OBJECTS="${OBJECTS:-fs}"
 
 # ── Tailscale: the command, and this Mac's name on the network ───────────────────────────────────────
 # >>> Read 19 Dec 2026 at tailscale.com: the Standalone app installs a launcher at /usr/local/bin/tailscale;
@@ -222,10 +226,15 @@ PROXY="${PROXY:-tailscale}"; DB="${DB:-sqlite}"; PORT="${PORT:-4319}"; SECRETS="
 # so only two fields are read, each by the first match, and a missing one is a clear stop.
 tailscale_cli() {
   local c
+  # >>> WHY: test mode must never reach an installed Tailscale app; a Mac that has Tailscale
+  #     would otherwise let the root harness change the owner's real tailnet serve settings.
+  if [ "${PHD_MACMINI_TEST:-}" = 1 ]; then
+    [ -n "${PHD_MACMINI_STUBS:-}" ] && [ -x "$PHD_MACMINI_STUBS/tailscale" ] || return 1
+    printf '%s' "$PHD_MACMINI_STUBS/tailscale"; return 0
+  fi
   for c in "$TAILSCALE_CLI" /usr/local/bin/tailscale /opt/homebrew/bin/tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale; do
     [ -n "$c" ] && [ -x "$c" ] && { printf '%s' "$c"; return 0; }
   done
-  if [ "${PHD_MACMINI_TEST:-}" = 1 ] && command -v tailscale >/dev/null 2>&1; then command -v tailscale; return 0; fi
   return 1
 }
 TS() { # tailscale as the admin user first (the Standalone and App Store apps), then as root (the
@@ -256,12 +265,26 @@ validate_settings() {
   DOMAIN="$(printf '%s' "$DOMAIN" | tr 'A-Z' 'a-z')"
   [[ $DOMAIN =~ $re ]] || die "--domain '$DOMAIN' is not a host name like phd.example.com"
   case "$DB" in sqlite|postgres) ;; *) die "--db must be sqlite or postgres";; esac
-  case "$OBJECTS" in fs|s3) ;; *) die "--objects must be fs or s3";; esac
+  case "$OBJECTS" in
+    gcs)
+      local bucket_re='^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$'
+      [[ $GCS_BUCKET =~ $bucket_re ]] && [[ $GCS_BUCKET != *..* ]] || die "use --gcs-bucket with a bucket name (3 to 63 characters)"
+      if [ -n "$GCS_CREDENTIALS" ]; then
+        [[ $GCS_CREDENTIALS = /*.json ]] && [ -f "$GCS_CREDENTIALS" ] && [ ! -L "$GCS_CREDENTIALS" ] && [ -r "$GCS_CREDENTIALS" ] \
+          || die "--gcs-credentials needs an absolute path to a readable JSON file on this Mac"
+        check_google_config "$GCS_CREDENTIALS"
+      elif [ ! -f "$PHD_HOME/etc/gcs-adc.json" ]; then
+        die "Google Cloud Storage needs --gcs-credentials /path/to/credentials.json for the first install"
+      fi ;;
+    fs|s3) [ -z "$GCS_CREDENTIALS$GCS_BUCKET" ] || die "Google bucket options need --objects gcs" ;;
+    *) die "--objects must be fs, gcs or s3" ;;
+  esac
   case "$SECRETS" in keychain|file) ;; *) die "--secrets must be keychain or file";; esac
   case "$PORT" in ''|*[!0-9]*) die "--port must be a number";; esac
   [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65000 ] || die "--port must be between 1024 and 65000"
   if [ "$OBJECTS" = s3 ]; then [ -n "$S3_BUCKET" ] && { [ -n "$S3_ENDPOINT" ] || [ -n "$S3_REGION" ]; } || die "--objects s3 needs --s3-bucket and --s3-region (AWS) or --s3-endpoint (another service)"; fi
-  case "$S3_ENDPOINT" in ''|https://*) ;; *) die "--s3-endpoint must start with https://";; esac
+  local origin_re='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$'
+  [ -z "$S3_ENDPOINT" ] || [[ $S3_ENDPOINT =~ $origin_re ]] || die "--s3-endpoint needs an HTTPS origin without a path or credentials"
   local token; for token in "$S3_BUCKET" "$S3_REGION" "$ALLOWED_EMAILS" "$GOOGLE_CLIENT_ID" "$GITHUB_CLIENT_ID" "$ACME_EMAIL"; do
     case "$token" in *[!A-Za-z0-9._@,:/+-]*) die "a setting holds a character it may not: $token";; esac
   done
@@ -290,15 +313,24 @@ validate_settings() {
     was="$(read_kv "$INSTALL_ENV" "$role")"
     [ -z "$was" ] || [ "$was" = "$d" ] || die "this Mac keeps the $(disk_what "$role") on $(disk_name "$was"); moving it to $(disk_name "$d") is README \"Move the data to another disk\", not a setup flag"
   done
-  [ "$OBJECTS" = fs ] || [ "${FILES_DISK:-mac}" = mac ] || die "--files-disk is for files kept on this Mac (--objects fs); with --objects s3 they are in the bucket"
+  [ "$OBJECTS" = fs ] || [ "${FILES_DISK:-mac}" = mac ] || die "--files-disk is for files kept on this Mac (--objects fs); cloud files are in the bucket"
   # A changed backend would start an EMPTY store next to the old one: refuse rather than surprise.
   local was; was="$(read_kv "$INSTALL_ENV" DB)"
   [ -z "$was" ] || [ "$was" = "$DB" ] || die "this Mac stores its data in $was; switching to $DB is a migration (README \"Move the data\"), not a setup flag"
+  was="$(read_kv "$INSTALL_ENV" OBJECTS)"
+  if [ -n "$was" ]; then
+    [ "$was" = "$OBJECTS" ] || die "migrate the files before changing file storage"
+    case "$OBJECTS" in
+      s3) [ "$(read_kv "$INSTALL_ENV" S3_BUCKET)" = "$S3_BUCKET" ] && [ "$(read_kv "$INSTALL_ENV" S3_ENDPOINT)" = "$S3_ENDPOINT" ] || die "migrate the files before changing the S3 bucket or endpoint" ;;
+      gcs) [ "$(read_kv "$INSTALL_ENV" GCS_BUCKET)" = "$GCS_BUCKET" ] || die "migrate the files before changing the Google Cloud Storage bucket" ;;
+    esac
+  fi
   # >>> RULE: the trusted client-address header matches the proxy that SETS it (src/lib/auth/clientAddress.ts).
   # Cloudflare's edge overwrites CF-Connecting-IP; Caddy overwrites X-Real-IP (header_up below). A
   # header the proxy merely passes through would let a visitor choose their own address.
   # Tailscale Serve needs none: it SETS X-Forwarded-For to the visitor's tailnet address (its source,
   # ipn/ipnlocal/serve.go), which is what the app reads when no header is named.
+  # shellcheck disable=SC2100  # HTTP header name
   case "$PROXY" in tunnel) CLIENT_IP_HEADER=cf-connecting-ip ;; caddy) CLIENT_IP_HEADER=x-real-ip ;; tailscale) CLIENT_IP_HEADER="" ;; esac
   TUNNEL_NAME="phd-$(printf '%s' "$DOMAIN" | tr '.' '-')"   # follows the domain
 }
@@ -370,7 +402,7 @@ secret_from_tty() { # NAME prompt
 }
 
 sudo_begin() {
-  [ "$(id -u)" != 0 ] || return 0           # the Linux test harness runs as root
+  [ "$(id -u)" != 0 ] || return 0           # the harness runs as root
   say "Administrator password"
   note "macOS asks for YOUR login password once (sudo). It is typed into sudo, not into this script."
   sudo -v || die "sudo was refused — run setup.sh as an administrator of this Mac"
@@ -381,7 +413,7 @@ sudo_begin() {
 # ── preflight ────────────────────────────────────────────────────────────────────────────────────────
 preflight() {
   say "1. Checking this Mac"
-  [ "$(uname -s)" = Darwin ] || die "this script sets up macOS. On Linux use deploy/README.md."
+  [ "$(uname -s)" = Darwin ] || die "this script sets up a Mac only."
   [ "$(uname -m)" = arm64 ] || die "this script expects Apple silicon (arm64); found $(uname -m)"
   local v major minor; v="$(sw_vers -productVersion)"; major="${v%%.*}"; minor="$(printf '%s' "$v" | cut -d. -f2)"
   # Node 26 needs macOS 13.5 or later on arm64, as 24 did (BUILDING.md at v26.15.1, read 20 Dec 2026).
@@ -438,6 +470,7 @@ step_disks() {
   DB_DISK="${DB_DISK:-mac}"; FILES_DISK="${FILES_DISK:-mac}"; BACKUPS_DISK="${BACKUPS_DISK:-mac}"
   for role in DB_DISK FILES_DISK BACKUPS_DISK; do
     eval "d=\$$role"
+    if [ "$role" = FILES_DISK ] && [ "$OBJECTS" != fs ]; then continue; fi
     if [ "$d" = mac ]; then ok "$(disk_what "$role"): this Mac"; continue; fi
     [ -d "$d" ] || die "$d is not connected. Connect the disk, or choose this Mac (--$(disk_flag "$role") mac)"
     # APFS or Mac OS Extended only (lib/disks.sh disk_format_problem says why).
@@ -597,7 +630,8 @@ step_database() {
     postgres) say "5. Database: PostgreSQL (Homebrew), files: $OBJECTS"; step_postgres ;;
   esac
   case "$OBJECTS" in
-    fs) note "files go to $PHD_HOME/data/objects" ;;
+    fs) note "files go to $(files_dir)" ;;
+    gcs) note "files go to Google Cloud Storage bucket $GCS_BUCKET" ;;
     s3) note "files go to the S3 bucket $S3_BUCKET${S3_ENDPOINT:+ at $S3_ENDPOINT}${S3_REGION:+ in $S3_REGION} (keys asked for in step 7)" ;;
   esac
 }
@@ -804,14 +838,14 @@ smoke_test() { # release
   dir="$(sudo -n -u "$SERVICE_USER" mktemp -d "$PHD_HOME/run/smoke.XXXXXX")"
   # >>> The throwaway secrets go into the ENVIRONMENT of a subshell that holds nothing else — never argv.
   # Positional parameters carry what the subshell needs, because it unsets every variable first.
-  set -- "$R" "$PHD_HOME/runtime/node/bin/node" "$SERVICE_USER" "$port" "$dir" "$DOMAIN"
+  set -- "$R" "$PHD_HOME/runtime/node/bin/node" "$SERVICE_USER" "$port" "$dir" "$DOMAIN" "$(command -v sudo)"
   (
     for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v" 2>/dev/null || true; done
     export PATH=/usr/bin:/bin HOME=/var/empty PHD_MODE=hosted PHD_PLATFORM=macmini HOSTNAME=127.0.0.1 PORT="$4" \
       PHD_PUBLIC_URL="https://$6" PHD_DB_BACKEND=sqlite PHD_OBJECTS_BACKEND=fs PHD_DATA_DIR="$5" PHD_DISK_DURABLE=1
     PHD_SECRET="$(new_key)"; PHD_SETUP_CODE="$(new_code)"; PHD_CRON_SECRET="$(new_key)"
     export PHD_SECRET PHD_SETUP_CODE PHD_CRON_SECRET
-    exec sudo -n -E -u "$3" -- /bin/sh -c 'cd "$1" && exec "$2" --require ./server/bodyGuard.cjs server.js' phd-smoke "$1" "$2"
+    exec "$7" -n -E -u "$3" -- /bin/sh -c 'cd "$1" && exec "$2" --require ./server/bodyGuard.cjs server.js' phd-smoke "$1" "$2"
   ) > "$LOG_DIR/smoke-$STAMP.log" 2>&1 &
   SMOKE_PID=$!
   code=""
@@ -832,6 +866,28 @@ phdctl_bin() { if as_root test -x "$PHD_HOME/bin/phdctl"; then printf '%s' "$PHD
 has_secret() { as_root /bin/bash "$(phdctl_bin)" secret-has "$1" 2>/dev/null; }
 
 # ── 7. settings and secrets ──────────────────────────────────────────────────────────────────────────
+# ADC comes from a trusted local file. Only its path is entered in the wizard.
+check_google_config() {
+  local src="$1" keys k
+  case "$(/usr/bin/plutil -extract type raw -o - "$src" 2>/dev/null || true)" in
+    external_account) keys="audience token_url subject_token_type credential_source" ;;
+    service_account) keys="client_email private_key project_id" ;;
+    *) die "use a trusted Google workload identity configuration or service account JSON file" ;;
+  esac
+  for k in $keys; do
+    /usr/bin/plutil -extract "$k" raw -o - "$src" >/dev/null 2>&1 || die "Google credentials are missing $k"
+  done
+}
+install_google_config() {
+  local dest="$PHD_HOME/etc/gcs-adc.json"
+  if [ -n "$DRY_RUN" ]; then note "[dry-run] would use private Google credentials at $dest"; return; fi
+  [ ! -L "$dest" ] || die "refusing a link at $dest"
+  if [ -n "$GCS_CREDENTIALS" ]; then
+    # The admin opens the source. Only the destination in the root-owned folder needs sudo.
+    if install_content "$dest" root "$SERVICE_GROUP" 640 < "$GCS_CREDENTIALS"; then APP_CONFIG_CHANGED=1; fi
+  fi
+  [ -s "$dest" ] && [ "$(file_meta "$dest")" = "root:$SERVICE_GROUP:640" ] || die "Google credentials must be root:$SERVICE_GROUP mode 640 at $dest"
+}
 step_config() {
   say "7. Settings and secrets ($SECRETS store)"
   local before="$CHANGES"
@@ -839,7 +895,10 @@ step_config() {
   local EXTRA_ENV="# (no extra settings)" PHD_SECRET_STORE="$SECRETS" PHD_PUBLIC_URL="https://$DOMAIN" PHD_DB_BACKEND="$DB" \
         PHD_OBJECTS_BACKEND="$OBJECTS" PHD_CLIENT_IP_HEADER="$CLIENT_IP_HEADER" PHD_ALLOWED_EMAILS="$ALLOWED_EMAILS" \
         GOOGLE_OAUTH_CLIENT_ID="$GOOGLE_CLIENT_ID" GITHUB_OAUTH_CLIENT_ID="$GITHUB_CLIENT_ID"
-  if [ "$OBJECTS" = s3 ]; then
+  if [ "$OBJECTS" = gcs ]; then
+    install_google_config
+    EXTRA_ENV="PHD_GCS_BUCKET=$GCS_BUCKET"
+  elif [ "$OBJECTS" = s3 ]; then
     EXTRA_ENV="PHD_S3_BUCKET=$S3_BUCKET"
     [ -z "$S3_ENDPOINT" ] || EXTRA_ENV="$EXTRA_ENV
 PHD_S3_ENDPOINT=$S3_ENDPOINT"
@@ -863,9 +922,11 @@ PHD_DISK_DB=$([ "$DB_DISK" = mac ] || printf '%s' "$DB_DISK")
 PHD_DISK_FILES=$([ "$FILES_DISK" = mac ] || printf '%s' "$FILES_DISK")
 PHD_DISK_BACKUPS=$([ "$BACKUPS_DISK" = mac ] || printf '%s' "$BACKUPS_DISK")"
   # shellcheck disable=SC2034  # read by render()
-  local PHD_BACKUP_DIR; PHD_BACKUP_DIR="$(backups_dir)"
+  local PHD_BACKUP_DIR
+  # shellcheck disable=SC2034  # render reads this template variable by name
+  PHD_BACKUP_DIR="$(backups_dir)"
   case "$EXTRA_ENV" in *[\<\>\&\"\'\\]*) die "a setting holds a character a config file may not";; esac
-  local tmp line; tmp="$(mktemp)"
+  local tmp line; tmp="$(mktemp "${TMPDIR:-/tmp}/phd-config.XXXXXX")"
   # EXTRA_ENV holds newlines, which render() rejects by design: it is put in first, from checked flags.
   { while IFS= read -r line || [ -n "$line" ]; do
       if [ "$line" = "@@EXTRA_ENV@@" ]; then printf '%s\n' "$EXTRA_ENV"; else printf '%s\n' "$line"; fi
@@ -912,6 +973,7 @@ ALLOWED_EMAILS=$ALLOWED_EMAILS
 GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID
 GITHUB_CLIENT_ID=$GITHUB_CLIENT_ID
 ACME_EMAIL=$ACME_EMAIL
+GCS_BUCKET=$GCS_BUCKET
 S3_ENDPOINT=$S3_ENDPOINT
 S3_BUCKET=$S3_BUCKET
 S3_REGION=$S3_REGION
@@ -937,7 +999,7 @@ step_public() {
     tunnel) say "8. Public address: https://$DOMAIN via Cloudflare Tunnel" ;;
     caddy) say "8. Public address: https://$DOMAIN via Caddy" ;;
   esac
-  local tmp; tmp="$(mktemp)"
+  local tmp; tmp="$(mktemp "${TMPDIR:-/tmp}/phd-config.XXXXXX")"
   if [ "$PROXY" = tunnel ]; then
     # shellcheck disable=SC2034  # read by render()
     local PHD_DOMAIN="$DOMAIN"
@@ -1029,10 +1091,11 @@ tunnel_credentials() {
 # ── 9. launchd ───────────────────────────────────────────────────────────────────────────────────────
 APP_CONFIG_CHANGED=""; PROXY_CONFIG_CHANGED=""; APP_RESTARTED=""
 plist() { # name → 0 if written/changed
-  local tmp rc=1; tmp="$(mktemp)"
+  local tmp rc=1; tmp="$(mktemp "${TMPDIR:-/tmp}/phd-config.XXXXXX")"
   # shellcheck disable=SC2034  # read by render()
   local DB_FILE OBJECTS_PATH BACKUP_PATH PG_BIN="$PG_BIN" DB="$DB"
-  DB_FILE="$(db_dir)/phd-store.sqlite"; OBJECTS_PATH="$(files_dir)"; BACKUP_PATH="$(backups_dir)"
+  # shellcheck disable=SC2034  # render reads these template variables by name
+  DB_FILE="$(db_dir)/phd-store.sqlite" OBJECTS_PATH="$(files_dir)" BACKUP_PATH="$(backups_dir)"
   render "$HERE/launchd/$LABEL_PREFIX.$1.plist.in" PHD_HOME SERVICE_USER SERVICE_GROUP PROXY_USER PROXY_GROUP DB_FILE OBJECTS_PATH BACKUP_PATH PG_BIN DB > "$tmp"
   if [ "${PHD_MACMINI_TEST:-}" = 1 ] || command -v plutil >/dev/null 2>&1; then plutil -lint "$tmp" >/dev/null || die "launchd/$1.plist is not a valid plist"; fi
   install_content "$LAUNCHD_DIR/$LABEL_PREFIX.$1.plist" root "$ROOT_GROUP" 644 < "$tmp" && rc=0
@@ -1040,7 +1103,7 @@ plist() { # name → 0 if written/changed
 }
 step_launchd() {
   say "9. Background services (launchd)"
-  local c t; t="$(mktemp)"
+  local c t; t="$(mktemp "${TMPDIR:-/tmp}/phd-config.XXXXXX")"
   render "$HERE/etc/newsyslog-phd.conf.in" PHD_HOME SERVICE_USER > "$t"
   install_content "$NEWSYSLOG_DIR/phd.conf" root "$ROOT_GROUP" 644 < "$t" || true; rm -f "$t"
   local loaded=""
@@ -1083,7 +1146,7 @@ health_ok() { # seconds
     [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/health" || true)" = 200 ] && return 0; sleep 1
   done; return 1
 }
-set_link() { as_root ln -sfn "releases/$2" "$PHD_HOME/$1"; }   # ln -sfn: same on BSD (macOS) and GNU
+set_link() { as_root ln -sfn "releases/$2" "$PHD_HOME/$1"; }   # ln -sfn is available on macOS
 step_switch() {
   local cur; cur="$(current_release)"
   [ -n "$NEW_RELEASE" ] || { [ -n "$cur" ] || [ -n "$DRY_RUN" ] || die "no release is installed"; return 0; }
@@ -1333,7 +1396,11 @@ summary() {
   printf '  App        https://%s  (loopback 127.0.0.1:%s, release %s)\n' "$DOMAIN" "$PORT" "$(current_release)"
   if [ "$DB" = postgres ]; then printf '  Database   PostgreSQL %s (%s), cluster %s, database phd, schema phd\n' "${PG_MAJOR:-$(ver POSTGRES_MAJOR)}" "${PG_FORMULA:-$(ver POSTGRES_FORMULA)}" "$(pg_dir)"
   else printf '  Database   %s\n' "$(db_dir)/phd-store.sqlite"; fi
-  if [ "$OBJECTS" = fs ]; then printf '  Files      %s\n' "$(files_dir)"; else printf '  Files      S3 bucket %s\n' "$S3_BUCKET"; fi
+  case "$OBJECTS" in
+    fs) printf '  Files      %s\n' "$(files_dir)" ;;
+    gcs) printf '  Files      Google Cloud Storage bucket %s\n' "$GCS_BUCKET" ;;
+    s3) printf '  Files      S3 bucket %s %s\n' "$S3_BUCKET" "$S3_ENDPOINT" ;;
+  esac
   printf '  Backups    %s (nightly, 14 kept)\n' "$(backups_dir)"
   if [ "$DB_DISK$FILES_DISK$BACKUPS_DISK" != macmacmac ]; then
     left "keep the external disk connected. If it is unplugged the dashboard waits for it instead of starting empty; plug it back in and it starts within a minute"
@@ -1402,7 +1469,7 @@ DISKLIST
   case "$v" in *": On"*|*": on"*) v=on;; *": Off"*|*": off"*) v=off;; *) v=unknown;; esac
   printf 'remote-login\t%s\n' "$v"
   if screen_sharing_on; then printf 'screen-sharing\ton\n'; else printf 'screen-sharing\toff\n'; fi
-  for k in PROXY DOMAIN DB OBJECTS S3_BUCKET S3_REGION S3_ENDPOINT DB_DISK FILES_DISK BACKUPS_DISK GOOGLE_CLIENT_ID \
+  for k in PROXY DOMAIN DB OBJECTS GCS_BUCKET S3_BUCKET S3_REGION S3_ENDPOINT DB_DISK FILES_DISK BACKUPS_DISK GOOGLE_CLIENT_ID \
            GITHUB_CLIENT_ID ALLOWED_EMAILS ACME_EMAIL PORT SECRETS; do
     v="$(read_kv "$INSTALL_ENV" "$k")"; [ -z "$v" ] || printf 'previous\t%s\t%s\n' "$k" "$v"
   done
@@ -1494,7 +1561,7 @@ final_backup() {
   group="$(id -gn "$BACKUP_OWNER" 2>/dev/null)" || die "no group for $BACKUP_OWNER; nothing was deleted"
   # >>> Made as YOU, so every folder `mkdir -p` makes on the way is yours too (as root, the ones in the
   # middle would be root's). A place you cannot write stops here, before anything is deleted.
-  # (The Linux harness runs as root, so there it is made as root and handed over.)
+  # (The harness runs as root, so there it is made as root and handed over.)
   if ! as_root test -d "$BACKUP_PARENT"; then
     if [ "$(id -u)" != 0 ]; then act "create $BACKUP_PARENT (yours, 700)" sh -c 'umask 077; mkdir -p "$1"' _ "$BACKUP_PARENT"
     else act "create $BACKUP_PARENT ($BACKUP_OWNER, 700)" sh -c 'mkdir -p "$1" && chown "$2" "$1" && chmod 700 "$1"' _ "$BACKUP_PARENT" "$BACKUP_OWNER:$group"; fi
@@ -1584,7 +1651,7 @@ cmd_uninstall() {
   # The ledger goes with /opt/phd; read it first.
   pg_formula="$(ledger_get POSTGRES_FORMULA)"; pg_state="$(ledger_get POSTGRES_FORMULA_STATE)"; brew_state="$(ledger_get HOMEBREW)"
   # install.env goes with /opt/phd; keep its disk choices for the purge below.
-  if [ -n "$PURGE" ] && [ -z "$DRY_RUN" ]; then PURGED_ENV="$(mktemp)"; as_root cat "$INSTALL_ENV" > "$PURGED_ENV" 2>/dev/null || true; fi
+  if [ -n "$PURGE" ] && [ -z "$DRY_RUN" ]; then PURGED_ENV="$(mktemp "${TMPDIR:-/tmp}/phd-config.XXXXXX")"; as_root cat "$INSTALL_ENV" > "$PURGED_ENV" 2>/dev/null || true; fi
   for l in app tunnel caddy housekeeping drive-backup store-backup postgres; do launchd_remove "$LABEL_PREFIX.$l"; done
   TAILSCALE_CLI="${TAILSCALE_CLI:-$(read_kv "$INSTALL_ENV" TAILSCALE_CLI)}"
   if [ "$(read_kv "$INSTALL_ENV" PROXY)" = tailscale ] && tailscale_cli >/dev/null; then
@@ -1644,7 +1711,12 @@ case "$CMD" in
   install) cmd_install ;;
   update) cmd_update ;;
   rollback) cmd_rollback ;;
-  status) exec sudo /opt/phd/bin/phdctl status ;;
+  status)
+    if [ "${PHD_MACMINI_TEST:-}" = 1 ]; then
+      [ -n "$ROOT" ] || die "the test needs a disposable root"
+      exec "$PHD_HOME/bin/phdctl" status
+    fi
+    exec sudo /opt/phd/bin/phdctl status ;;
   uninstall) cmd_uninstall ;;
   wizard) cmd_wizard ;;
   facts) cmd_facts ;;

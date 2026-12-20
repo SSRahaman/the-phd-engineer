@@ -128,7 +128,11 @@ case "$1 $2" in
 esac
 `);
   put(path.join(stubs, "brew"), `#!/bin/bash\nprintf 'brew %s\\n' "$*" >> '${calls}'\n`);
-  for (const s of ["node", "npm", "brew"]) fs.chmodSync(path.join(stubs, s), 0o755);
+  // Isolate global setup detection from other clones. Still inspect real processes in this fixture.
+  put(path.join(stubs, "pgrep"), `#!/bin/bash
+case "$*" in *deploy/macmini/setup*) [ -f '${base}/setup-running' ] && echo 987654 ;; *) exec /usr/bin/pgrep "$@" ;; esac
+`);
+  for (const s of ["node", "npm", "brew", "pgrep"]) fs.chmodSync(path.join(stubs, s), 0o755);
 
   // The database: a real SQLite file in WAL mode whose LAST write is still in the -wal file (no
   // checkpoint on close), the case where copying the main file alone would lose it.
@@ -429,4 +433,13 @@ test("a machine with nothing of this project says so and exits 0", () => {
   const r = run(w);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /Nothing of The PhD Engineer is on this Mac/);
+});
+
+test("cleanup refuses to delete anything while Mac setup is running", () => {
+  const w = world();
+  fs.writeFileSync(path.join(w.repo, "..", "setup-running"), "yes");
+  const r = run(w, "--yes");
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /these programs use this folder/);
+  assert.ok(exists(path.join(w.dash, "node_modules/pkg/index.js")));
 });

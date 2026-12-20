@@ -16,7 +16,7 @@
   /** Which step holds each field, so an error on the summary can lead back to it. */
   const FIELD_STEP = {
     google_client_id: "signin", google_client_secret: "signin", github_client_id: "signin", github_client_secret: "signin", allowed_emails: "signin",
-    db: "database", db_disk: "places", files_disk: "places", backups_disk: "places",
+    db: "database", db_disk: "places", files_disk: "files", gcs_bucket: "files", gcs_credentials: "files", backups_disk: "places",
     objects: "files", s3_bucket: "files", s3_region: "files", s3_endpoint: "files", s3_access_key_id: "files", s3_secret_access_key: "files",
     proxy: "reach", domain: "reach", acme_email: "reach", tunnel_token: "reach",
     remote_login: "remote", authorized_key: "remote", screen_sharing: "remote", port: "summary", secrets: "summary",
@@ -40,6 +40,13 @@
     current = step;
     for (const s of STEPS) $(`#${s}`).hidden = s !== step;
     for (const a of $$("[data-goto]")) { if (a.dataset.goto === step) a.setAttribute("aria-current", "step"); else a.removeAttribute("aria-current"); }
+    // Keep the current step visible when the navigation moves into a horizontal strip.
+    const nav = $(".steps");
+    if (nav.scrollWidth > nav.clientWidth) {
+      const active = nav.querySelector('[aria-current="step"]');
+      nav.scrollLeft += active.getBoundingClientRect().left - nav.getBoundingClientRect().left
+        + (active.offsetWidth - nav.clientWidth) / 2;
+    }
     const i = STEPS.indexOf(step);
     $("#back").hidden = i === 0;
     $("#next").hidden = i === STEPS.length - 1;
@@ -54,13 +61,18 @@
   // ── fields that open other fields ──────────────────────────────────────────────────────────────────
   function syncToggles() {
     for (const box of $$("input[data-toggle]")) $(`#${box.dataset.toggle}`).hidden = !box.checked;
-    for (const group of ["objects", "remote_login", "screen_sharing"]) {
+    for (const group of ["remote_login", "screen_sharing"]) {
       for (const r of $$(`input[name="${group}"]`)) if (r.dataset.show) $(`#${r.dataset.show}`).hidden = !r.checked;
     }
     const proxy = value("proxy");
     for (const r of $$('input[name="proxy"]')) $(`#${r.dataset.panel}`).hidden = r.value !== proxy;
-    const filesGroup = $("#group-files_disk");
-    if (filesGroup) filesGroup.hidden = value("objects") !== "fs";
+    const storage = value("objects");
+    $("#ssd-fields").hidden = storage !== "ssd";
+    $("#gcs-fields").hidden = storage !== "gcs";
+    $("#s3-fields").hidden = !["s3", "utho"].includes(storage);
+    $("#s3-custom").hidden = storage !== "s3";
+    $("#utho-endpoint").hidden = storage !== "utho";
+    $("#bucket-backup").hidden = !["s3", "utho", "gcs"].includes(storage);
     $("#domain").value = proxy === "tailscale" ? "" : ($(`#domain-${proxy}`)?.value || "").trim();
     const host = proxy === "tailscale" ? (facts && facts.tailscale) || "<this-mac>.<your-network>.ts.net" : $("#domain").value || "<your address>";
     for (const c of $$("code.redirect")) c.textContent = `https://${host}/api/auth/${c.dataset.provider}/callback`;
@@ -77,13 +89,14 @@
     const box = $("#disk-groups");
     const keep = {}; for (const [n] of KINDS) keep[n] = value(n);
     box.replaceChildren();
+    $("#file-disks").replaceChildren();
     for (const [name, title, prevKey] of KINDS) {
       const fixed = facts.previous[prevKey];
       const fs = document.createElement("fieldset"); fs.className = "group"; fs.id = `group-${name}`;
       const lg = document.createElement("legend"); lg.className = "label"; lg.textContent = title;
       if (fixed) { const m = document.createElement("span"); m.className = "meta"; m.textContent = " · fixed since the first install"; lg.append(m); }
       fs.append(lg);
-      const options = [{ path: "mac", label: "This Mac", problem: "" }, ...facts.disks];
+      const options = name === "files_disk" ? facts.disks : [{ path: "mac", label: "This Mac", problem: "" }, ...facts.disks];
       for (const d of options) {
         const lab = document.createElement("label"); lab.className = "choice";
         const r = document.createElement("input"); r.type = "radio"; r.name = name; r.value = d.path;
@@ -99,7 +112,13 @@
       if (fixed && fixed !== "mac" && !facts.disks.some((d) => d.path === fixed)) {
         const p = document.createElement("p"); p.className = "error-text"; p.textContent = `It is on ${fixed}, which is not connected. Connect it and look again.`; fs.append(p);
       }
-      box.append(fs);
+      if (name === "files_disk") {
+        if (!options.length && !fixed) {
+          const hint = document.createElement("p"); hint.className = "hint";
+          hint.textContent = "Connect the SSD to this Mac, then look for disks again."; fs.append(hint);
+        }
+        $("#file-disks").append(fs);
+      } else box.append(fs);
     }
     $("#disk-note").textContent = facts.disks.length ? `${facts.disks.length} external disk(s) found.` : "No external disk is connected.";
     syncToggles();
@@ -111,7 +130,17 @@
     const p = facts.previous;
     if (p.PROXY) setRadio("proxy", p.PROXY);
     if (p.DOMAIN && p.PROXY && p.PROXY !== "tailscale") { setText(`domain-${p.PROXY}`, p.DOMAIN); for (const o of $$("[data-domain]")) if (!o.value) o.value = p.DOMAIN; }
-    if (p.OBJECTS) setRadio("objects", p.OBJECTS);
+    if (p.OBJECTS) {
+      let kind = p.OBJECTS;
+      if (kind === "fs" && p.FILES_DISK && p.FILES_DISK !== "mac") kind = "ssd";
+      if (kind === "s3" && p.S3_ENDPOINT === "https://innoida.utho.io" && !p.S3_REGION) kind = "utho";
+      setRadio("objects", kind);
+      for (const r of $$('input[name="objects"]')) {
+        if (r.value !== kind) { r.disabled = true; r.closest("label").classList.add("is-disabled"); }
+      }
+      for (const id of ["gcs_bucket", "s3_bucket", "s3_endpoint"]) $("#" + id).readOnly = true;
+    }
+    setText("gcs_bucket", p.GCS_BUCKET);
     setText("s3_bucket", p.S3_BUCKET); setText("s3_region", p.S3_REGION); setText("s3_endpoint", p.S3_ENDPOINT);
     if (p.GOOGLE_CLIENT_ID) { form.elements.namedItem("google_on").checked = true; setText("google_client_id", p.GOOGLE_CLIENT_ID); }
     if (p.GITHUB_CLIENT_ID) { form.elements.namedItem("github_on").checked = true; setText("github_client_id", p.GITHUB_CLIENT_ID); }
@@ -138,6 +167,7 @@
       const e = $("#load-error"); e.hidden = false; e.textContent = "Could not read this Mac's disks and settings. Close this tab and double-click Setup PhD Engineer again.";
     }
   }
+  $("#refresh-files").addEventListener("click", () => loadFacts(false));
   $("#look-again").addEventListener("click", () => loadFacts(false));
 
   // ── the summary ────────────────────────────────────────────────────────────────────────────────────
@@ -150,14 +180,25 @@
       else if (el.type === "checkbox") { if (el.checked) out[el.name] = "on"; }
       else out[el.name] = el.value;
     }
+    if (out.objects !== "ssd") delete out.files_disk;
+    if (out.objects !== "gcs") { delete out.gcs_credentials; delete out.gcs_bucket; }
+    if (!["s3", "utho"].includes(out.objects)) {
+      delete out.s3_access_key_id; delete out.s3_secret_access_key; delete out.s3_bucket;
+    }
     return out;
   }
   function choicesList(f) {
     const label = (name) => { const r = form.querySelector(`input[name="${name}"]:checked`); if (!r) return ""; const l = r.closest("label"); return (l.querySelector("strong") || l.querySelector("span")).textContent.trim(); };
     const signin = ["Email and password", f.google_on && "Google", f.github_on && "GitHub"].filter(Boolean).join(", ");
+    const files = {
+      fs: "This Mac", ssd: "External SSD · " + (label("files_disk") || "choose a disk"),
+      gcs: "Google Cloud Storage · " + (f.gcs_bucket || "choose a bucket"),
+      utho: "Utho · Noida, India · " + (f.s3_bucket || "choose a bucket"),
+      s3: "S3 · " + (f.s3_bucket || "choose a bucket"),
+    };
     const rows = [
       ["Sign-in", signin], ["Database", label("db")],
-      ["Database lives on", label("db_disk")], ["Files", f.objects === "s3" ? `S3 bucket ${f.s3_bucket || "?"}` : `a folder on ${label("files_disk")}`],
+      ["Database lives on", label("db_disk")], ["Files", files[f.objects]],
       ["Nightly copies on", label("backups_disk")],
       ["Way in", f.proxy === "tailscale" ? `Tailscale${facts && facts.tailscale ? ` (https://${facts.tailscale})` : ""}` : `${label("proxy")}, https://${f.domain || "?"}`],
       ["Remote Login", { leave: "left as it is", on: "turn on, keys only", off: "turn off" }[f.remote_login] || ""],

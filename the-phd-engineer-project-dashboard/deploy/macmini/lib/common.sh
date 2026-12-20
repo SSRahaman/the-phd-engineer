@@ -2,7 +2,7 @@
 # deploy/macmini/lib/common.sh — helpers shared by setup.sh and the root helpers in bin/.
 #
 # >>> RULE: /bin/bash on macOS is 3.2. No associative arrays, no ${v,,}, no mapfile, no coproc,
-# no `wait -n`, no printf '%(...)T'. Everything here must run on 3.2 AND on the Linux test bash.
+# no `wait -n`, no printf '%(...)T'. This kit targets macOS's bash 3.2.
 # >>> RESTRICTION: no function here ever prints, logs or passes a secret on a command line.
 # Secrets move through pipes into lib/secrets.sh, and from there only into a child's environment.
 # >>> RULE: never `set -x` in these scripts — an xtrace line would print a secret being exported.
@@ -16,7 +16,7 @@ NEWSYSLOG_DIR="$ROOT/etc/newsyslog.d"
 LABEL_PREFIX="com.phdengineer"
 SERVICE_USER="${PHD_SERVICE_USER:-_phd}"
 PROXY_USER="${PHD_PROXY_USER:-_phdproxy}"
-# On macOS each service user has a group of the same name; the Linux test harness maps them to existing ones.
+# On macOS each service user has a group of the same name; the test harness uses existing macOS accounts.
 SERVICE_GROUP="${PHD_SERVICE_GROUP:-$SERVICE_USER}"
 PROXY_GROUP="${PHD_PROXY_GROUP:-$PROXY_USER}"
 
@@ -85,12 +85,8 @@ ensure_dir() { # path owner group mode
   fi
 }
 
-# owner:group:octal-mode of a path, BSD stat on macOS, GNU stat on Linux.
-# >>> WHY GNU form first: GNU `stat -f` also succeeds (it means "file system status") and would print
-#     garbage; BSD stat (macOS) rejects -c, so the fallback is taken there.
-file_meta() {
-  as_root stat -c '%U:%G:%a' "$1" 2>/dev/null || as_root stat -f '%Su:%Sg:%Lp' "$1"
-}
+# owner:group:octal-mode of a path. macOS ships BSD stat; its -f format is the supported form.
+file_meta() { as_root stat -f '%Su:%Sg:%Lp' "$1"; }
 
 # Fill @@KEY@@ placeholders from variables of the same name. Values are checked: a template is a
 # plist or a config file, and a quote, '<' or newline in a value would change its meaning.

@@ -7,10 +7,10 @@ get() { awk -v k="$1" '$1==k{print $2}' "$F"; }
 [ "${1:-}" = -f ] && shift
 case "$1" in
   -getrestartfreeze) echo "Restart After Freeze: $(get restartfreeze)" ;;
-  -setrestartfreeze) sed -i "s/^restartfreeze .*/restartfreeze On/" "$F" ;;
+  -setrestartfreeze) sed -i '' "s/^restartfreeze .*/restartfreeze On/" "$F" ;;
   -getremotelogin) echo "Remote Login: $(get remotelogin)" ;;
   -setremotelogin)
     [ ! -f "$S/no-fda" ] || { echo "Turning Remote Login on or off requires Full Disk Access privileges."; exit 0; }
     case "$2" in on) v=On;; off) v=Off;; *) exit 1;; esac
-    sed -i "s/^remotelogin .*/remotelogin $v/" "$F" ;;
+    sed -i '' "s/^remotelogin .*/remotelogin $v/" "$F" ;;
 esac

@@ -1,0 +1,19 @@
+(version 1)
+(allow default)
+(deny file-write* (subpath "/"))
+; /bin/bash 3.2 puts here-documents in /var/tmp even when TMPDIR is set.
+(allow file-write* (literal "/private/var/tmp") (regex #"^/private/var/tmp/sh-thd-[0-9]+$") (subpath (param "WORK")) (literal "/dev/null") (literal "/dev/tty")
+  (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$") (subpath "/dev/fd"))
+(deny network-outbound (remote ip "*:*"))
+(allow network-outbound (remote ip "localhost:*"))
+(deny process-exec
+  (literal "/usr/bin/sudo")
+  (literal "/bin/launchctl") (literal "/usr/bin/dscl") (literal "/usr/sbin/dseditgroup")
+  (literal "/usr/bin/security") (literal "/usr/bin/defaults") (literal "/usr/bin/open")
+  (literal "/usr/sbin/systemsetup") (literal "/usr/bin/pmset") (literal "/usr/sbin/diskutil")
+  (literal "/usr/libexec/ApplicationFirewall/socketfilterfw") (literal "/usr/bin/pkill")
+  (literal "/usr/bin/tmutil") (literal "/usr/sbin/softwareupdate") (literal "/usr/sbin/sshd")
+  (literal "/opt/homebrew/bin/brew") (literal "/usr/local/bin/tailscale")
+  (literal "/opt/homebrew/bin/tailscale") (subpath "/Applications/Tailscale.app"))
+; Setuid ps is read-only. The harness uses a test-only sudo wrapper for user switching.
+(allow process-exec (literal "/bin/ps") (with no-sandbox))
