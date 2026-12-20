@@ -62,7 +62,10 @@ export class PgDocStore implements DocStore {
   private lastSweep = Number.NEGATIVE_INFINITY;
   private readonly now: () => number;
 
-  constructor(private readonly open: () => Promise<PgDb>, opts: PgDocOptions = {}) {
+  private readonly open: () => Promise<PgDb>;
+
+  constructor(open: () => Promise<PgDb>, opts: PgDocOptions = {}) {
+    this.open = open;
     this.now = opts.now ?? Date.now;
   }
 

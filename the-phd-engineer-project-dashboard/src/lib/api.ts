@@ -112,7 +112,8 @@ export function actorOf(req: Request): "ai" | "you" {
 }
 
 export class BodyError extends Error {
-  constructor(readonly status: number, message: string) { super(message); this.name = "BodyError"; }
+  readonly status: number;
+  constructor(status: number, message: string) { super(message); this.name = "BodyError"; this.status = status; }
 }
 
 /** The route's limit: the same one src/proxy.ts enforces for this path. */

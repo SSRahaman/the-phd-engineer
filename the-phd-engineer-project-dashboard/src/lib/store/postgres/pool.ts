@@ -137,7 +137,8 @@ export function reachable(err: unknown): unknown {
 }
 
 class On implements Sql {
-  constructor(private readonly c: Pool | PoolClient) {}
+  private readonly c: Pool | PoolClient;
+  constructor(c: Pool | PoolClient) { this.c = c; }
   private async q<T extends QueryResultRow>(sql: string, params: SqlParam[]) {
     try { return await this.c.query<T>(sql, params); } catch (err) { throw reachable(err); }
   }
@@ -152,7 +153,11 @@ export class PgDb implements Sql {
   private readonly on: On;
   private open = true;
 
-  constructor(readonly pool: Pool, readonly schema: string) {
+  readonly pool: Pool;
+  readonly schema: string;
+  constructor(pool: Pool, schema: string) {
+    this.pool = pool;
+    this.schema = schema;
     this.s = schemaName(schema);
     this.on = new On(pool);
   }

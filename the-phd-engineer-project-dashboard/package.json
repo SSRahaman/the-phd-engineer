@@ -8,14 +8,14 @@
     "build": "next build",
     "start": "node --require ./server/bodyGuard.cjs node_modules/next/dist/bin/next start -H 0.0.0.0 -p ${PORT:-4319}",
     "lint": "eslint",
-    "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/*.test.ts",
-    "test:sqlite": "PHD_TEST_DB_BACKEND=sqlite node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --import ./test/backend-override.mjs --test test/*.test.ts",
-    "test:postgres": "PHD_TEST_DB_BACKEND=postgres node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --import ./test/backend-override.mjs --test test/*.test.ts",
+    "test": "node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/*.test.ts",
+    "test:sqlite": "PHD_TEST_DB_BACKEND=sqlite node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --import ./test/backend-override.mjs --test test/*.test.ts",
+    "test:postgres": "PHD_TEST_DB_BACKEND=postgres node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --import ./test/backend-override.mjs --test test/*.test.ts",
     "emulators": "npx --yes firebase-tools emulators:start --only firestore --project demo-phd",
-    "indexes": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/gen-indexes.mjs",
+    "indexes": "node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/gen-indexes.mjs",
     "deploy": "./deploy/deploy.sh",
     "screens": "node scripts/screens.mjs",
-    "import-sqlite": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/import-sqlite.mjs"
+    "import-sqlite": "node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/import-sqlite.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

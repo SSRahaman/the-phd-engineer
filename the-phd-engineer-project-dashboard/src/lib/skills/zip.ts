@@ -206,7 +206,8 @@ export class ZipWriter {
   private readonly central: Uint8Array[] = [];
   private offset = 0;
   private readonly names = new Set<string>();
-  constructor(private readonly deflate?: Deflate) {}
+  private readonly deflate?: Deflate;
+  constructor(deflate?: Deflate) { this.deflate = deflate; }
 
   add(name: string, data: Uint8Array): Uint8Array {
     if (this.names.has(name)) throw new ZipError(`${JSON.stringify(name)} is listed twice`);

@@ -33,7 +33,9 @@ export class SqliteRows implements RowDriver {
   private readonly known = new Set<string>();
 
   /** `open` resolves the handle; `owns` says whether `close()` should close it. */
-  constructor(private readonly open: () => Promise<SqliteDb>, private readonly owns = false) {}
+  private readonly open: () => Promise<SqliteDb>;
+  private readonly owns: boolean;
+  constructor(open: () => Promise<SqliteDb>, owns = false) { this.open = open; this.owns = owns; }
 
   private db(): Promise<SqliteDb> {
     return (this.ready ??= this.open().then((db) => {

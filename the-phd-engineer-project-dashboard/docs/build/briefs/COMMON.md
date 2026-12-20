@@ -64,7 +64,9 @@ afterwards. You never talk to the repository's owner; your final message is a re
 ## Checks (run them; quote the numbers in your report)
 Dashboard (`the-phd-engineer-project-dashboard/`):
 - one test file while iterating:
-  `node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/<file>.test.ts`
+  `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/<file>.test.ts`
+  (Node's own type stripping, no flag: write only erasable TypeScript — no parameter properties,
+  no enums, no namespaces. `erasableSyntaxOnly` in tsconfig.json makes `npx tsc --noEmit` refuse them.)
 - everything before a commit that ends a group: `npm test` (about a minute; 26 tests skip without
   emulators — that is expected), `npx tsc --noEmit`, `npx eslint` (0 errors; 14 old warnings exist —
   add none).

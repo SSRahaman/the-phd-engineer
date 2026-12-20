@@ -24,9 +24,13 @@ const errCode = (err: unknown): string | null =>
  */
 export class ObjectKeyClash extends Error {
   readonly status = 409;
-  constructor(readonly key: string, readonly existing: string) {
+  readonly key: string;
+  readonly existing: string;
+  constructor(key: string, existing: string) {
     super(`"${key}" cannot be stored: this disk treats it as the same name as "${existing}", which is already stored. Rename one of them.`);
     this.name = "ObjectKeyClash";
+    this.key = key;
+    this.existing = existing;
   }
 }
 
@@ -56,7 +60,8 @@ export class FsObjectStore implements ObjectStore {
   readonly backend = "fs";
   /** The object root as the disk spells it, once it exists (see `spelledOnDisk`). */
   private rootReal: string | null = null;
-  constructor(private dir: string) {}
+  private dir: string;
+  constructor(dir: string) { this.dir = dir; }
 
   private resolve(key: string): string {
     return path.join(this.dir, cleanObjectKey(key));

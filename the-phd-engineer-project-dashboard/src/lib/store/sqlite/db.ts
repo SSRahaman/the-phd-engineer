@@ -52,7 +52,9 @@ export class SqliteDb {
   private inTx = false;
   private open = true;
 
-  constructor(private readonly db: NodeDatabase, readonly file: string) {}
+  private readonly db: NodeDatabase;
+  readonly file: string;
+  constructor(db: NodeDatabase, file: string) { this.db = db; this.file = file; }
 
   private statement(sql: string): NodeStatement {
     let s = this.statements.get(sql);

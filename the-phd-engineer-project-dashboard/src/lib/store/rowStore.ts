@@ -134,7 +134,8 @@ const uniqueErr = (table: string, cols: string[]) => new Error(`UNIQUE constrain
 
 export class RowStore implements DataStore {
   readonly backend: string;
-  constructor(protected readonly d: RowDriver) { this.backend = d.backend; }
+  protected readonly d: RowDriver;
+  constructor(d: RowDriver) { this.d = d; this.backend = d.backend; }
 
   close() { this.d.close?.(); }
   async ping() { await this.d.ping(); }

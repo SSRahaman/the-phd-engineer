@@ -621,7 +621,8 @@ class TouchedAfterFirstLook extends FsObjectStore {
 /** As above, and by the time the old copy is to go back, a new object already sits at the key. */
 class ReplacedWhileAside extends FsObjectStore {
   private looks = 0;
-  constructor(dir: string, private keyPath: string) { super(dir); }
+  private keyPath: string;
+  constructor(dir: string, keyPath: string) { super(dir); this.keyPath = keyPath; }
   protected override async changedAt(file: string): Promise<number | null> {
     const seen = await super.changedAt(file);
     this.looks++;

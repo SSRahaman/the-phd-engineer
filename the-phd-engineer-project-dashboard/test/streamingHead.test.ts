@@ -69,7 +69,7 @@ function loadConfig(buildDir: string | undefined) {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.PHD_BUILD_DIR;
   if (buildDir !== undefined) env.PHD_BUILD_DIR = buildDir;
-  return spawnSync(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", "-e",
+  return spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "-e",
     "import('./next.config.ts').then((m) => console.log('distDir=' + m.default.distDir))"], { env, encoding: "utf8" });
 }
 

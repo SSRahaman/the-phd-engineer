@@ -59,7 +59,10 @@ export class SqliteDocStore implements DocStore {
   private lastSweep = Number.NEGATIVE_INFINITY;
   private readonly now: () => number;
 
-  constructor(private readonly open: () => Promise<SqliteDb>, opts: SqliteDocOptions = {}) {
+  private readonly open: () => Promise<SqliteDb>;
+
+  constructor(open: () => Promise<SqliteDb>, opts: SqliteDocOptions = {}) {
+    this.open = open;
     this.now = opts.now ?? Date.now;
   }
 

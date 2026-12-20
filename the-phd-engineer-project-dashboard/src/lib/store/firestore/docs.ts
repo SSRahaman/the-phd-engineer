@@ -193,7 +193,8 @@ export class FirestoreDocStore implements DocStore {
   /** The tail of the write queue of each document that currently has one (see `serial`). */
   private readonly queues = new Map<string, Promise<void>>();
 
-  constructor(private opts: FirestoreDocStoreOptions = {}) {}
+  private opts: FirestoreDocStoreOptions;
+  constructor(opts: FirestoreDocStoreOptions = {}) { this.opts = opts; }
 
   /**
    * Run `fn` after every earlier `create` / `patch` / `increment` of the same document IN THIS

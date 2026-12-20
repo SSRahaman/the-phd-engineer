@@ -117,7 +117,7 @@ forced through the in-memory fallback), plus a seeded randomized comparison of a
 gcloud emulators firestore start --host-port=127.0.0.1:8085        # or: firebase emulators:start --only firestore
 
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 \
-  node --experimental-transform-types --disable-warning=ExperimentalWarning \
+  node --disable-warning=ExperimentalWarning \
        --import ./test/resolve-ts.mjs --test test/docstore.firestore.test.ts
 ```
 
