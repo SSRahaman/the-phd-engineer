@@ -9,6 +9,7 @@ import { PromptButton } from "./PromptButton";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { Spinner } from "./ui/Spinner";
+import { useFileDrop } from "./ui/useFileDrop";
 import { useFetched } from "./ui/useFetched";
 
 /*
@@ -91,16 +92,23 @@ function IconArtwork({ code, name }: { code: string; name: string }) {
   const [busy, setBusy] = useState(false);
   const url = `/api/gcp-icons/overrides?code=${encodeURIComponent(code)}`;
 
+  const { over, handlers } = useFileDrop({ files: (files) => {
+    if (files.length !== 1) return toast("Drop one SVG file to replace this icon.", "error");
+    void upload(files[0]);
+  } }, busy);
+
   async function upload(file: File) {
+    if (busy) return;
     if (!/svg/i.test(file.type) && !file.name.toLowerCase().endsWith(".svg")) return toast("The artwork has to be an SVG file.", "error");
     setBusy(true);
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "image/svg+xml" }, body: await file.arrayBuffer() }).catch(() => null);
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "image/svg+xml" }, body: file }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {
       const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
       return toast(why ?? "The artwork was not replaced. Try again.", "error");
     }
     invalidateGcpIconOverrides();
+    toast("Icon replaced.", "success");
   }
   async function restore() {
     setBusy(true);
@@ -112,7 +120,10 @@ function IconArtwork({ code, name }: { code: string; name: string }) {
 
   return (
     <>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => fileRef.current?.click()}><ImageUp size={14} aria-hidden /> Replace icon</button>
+      <span className={`dropzone dropzone-inline${over ? " is-over" : ""}`} aria-busy={busy} {...handlers}>
+        <span>Drop one SVG here</span>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => fileRef.current?.click()}><ImageUp size={14} aria-hidden /> Replace icon</button>
+      </span>
       <button type="button" className="icon-btn" disabled={busy} aria-label={`Restore the original icon of ${name}`} onClick={() => void restore()}><RotateCcw size={14} /></button>
       <input ref={fileRef} type="file" accept="image/svg+xml,.svg" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />

@@ -206,6 +206,8 @@ The transcript is stored exactly as Claude Code wrote it. It contains whatever C
 | **Asset** | a logo, icon or picture added to a project's assets |
 | **Drive** | a file uploaded to the Drive |
 
+**Drag and drop** files from your computer into an open **Drive** folder or **Project → Files → Assets**. In **Skills → Add skill**, drop a folder or ZIP, review it, then choose **Add skill**. In **Settings → Resources**, open a Google Cloud product and drop one SVG on **Replace icon**. You can also use the buttons to choose files.
+
 Filter by project, by kind, or to the ones **not used anywhere**; each row shows its size, who added it, when, and where it is shown. The same list, already narrowed, is on each project's **Files** tab.
 
 - **Delete** one file, or select many and delete them together. A file that a card or note still shows is skipped and you are told where it is used; delete it anyway only if you mean to.

@@ -1,6 +1,7 @@
 "use client";
+import { useFileDrop } from "@/components/ui/useFileDrop";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Upload } from "lucide-react";
 import { humanBytes } from "@/lib/fmt";
 import { toast } from "@/components/Toaster";
@@ -66,7 +67,6 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
   const shownAt = useRef(0);
   const shownPhase = useRef<UploadProgress["phase"] | null>(null);
   const [open, setOpen] = useState(false);
-  const [over, setOver] = useState(false);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [leftOut, setLeftOut] = useState<LeftOut[]>([]);
   const [original, setOriginal] = useState<PickedFile[]>([]);
@@ -130,14 +130,12 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
       if (id === ticket.current) setLooking(false);
     }
   }
-  function onDrop(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    setOver(false);
-    if (busy || looking) return;
+  const { over, handlers } = useFileDrop({ folder: onDrop }, busy || looking);
+  function onDrop(data: DataTransfer) {
     // The entries must be taken out of the event before the first await (see readDrop.ts).
     clear();
     const id = ticket.current;
-    const read = collectDropped(e.dataTransfer);
+    const read = collectDropped(data);
     setLooking(true);
     void read()
       .then((d) => { if (id === ticket.current) return d.zip ? takeZip(d.zip) : takeFiles(d.files); })
@@ -205,9 +203,7 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
         </>}>
         <div className="stack">
           <div className={`dropzone${over ? " is-over" : ""}`}
-            onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-            onDragLeave={() => setOver(false)}
-            onDrop={onDrop}>
+            {...handlers}>
             {sending && progress ? (
               <div className="stack-sm" role="status" aria-live="polite">
                 <span>{progressText(progress)}</span>

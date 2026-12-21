@@ -12,6 +12,7 @@ import { Field } from "./ui/Field";
 import { MenuButton } from "./ui/Menu";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Swatch } from "./ui/Swatch";
+import { useFileDrop } from "./ui/useFileDrop";
 import { useFetched } from "./ui/useFetched";
 
 /*
@@ -47,7 +48,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
   const icons = useFetched<IconRow[]>(`${base}/icons`);
   const [folder, setFolder] = useState("assets");
   const [query, setQuery] = useState("");
-  const [over, setOver] = useState(false);
+  const { over, handlers } = useFileDrop({ files: upload });
   const picker = useRef<HTMLInputElement>(null);
 
   async function send(url: string, method: string, body?: unknown): Promise<boolean> {
@@ -103,9 +104,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
         </div>
 
         <div className={`dropzone${over ? " is-over" : ""}`}
-          onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(e) => { e.preventDefault(); setOver(false); const files = Array.from(e.dataTransfer.files); if (files.length) void upload(files); }}>
+          {...handlers}>
           <span>Drop files here to add them to <span className="mono">{folder}</span>. SVG, PNG, JPG, GIF, WEBP, ICO or PDF, up to 10 MB each.</span>
           <button type="button" className="btn btn-sm" onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Choose files</button>
           <input ref={picker} type="file" hidden multiple accept={ACCEPT}

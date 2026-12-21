@@ -39,6 +39,10 @@ cd ~/code/my-project && phd link             # once per project folder
 
 Tools only, nothing installed: `claude mcp add --transport http phd https://<your dashboard>/api/mcp`.
 
+## File uploads
+
+Drive, project assets, Skills and resource icons support drag and drop alongside their pickers. See [file drops](docs/file-drops.md) for the browser and validation rules.
+
 ## Skills library ("App global skills")
 
 The workspace's Claude skills, kept in the object store instead of on each computer, shared by

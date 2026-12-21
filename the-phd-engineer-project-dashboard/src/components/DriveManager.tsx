@@ -13,6 +13,7 @@ import { Dialog } from "./ui/Dialog";
 import { EmptyState } from "./ui/EmptyState";
 import { PageHeader } from "./ui/PageHeader";
 import { RelativeTime } from "./ui/RelativeTime";
+import { useFileDrop } from "./ui/useFileDrop";
 import { useFetched } from "./ui/useFetched";
 import { useHydrated } from "./ui/useHydrated";
 
@@ -74,7 +75,7 @@ export function DriveManager() {
   const [chosenView, setChosenView] = useState<"grid" | "list" | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [preview, setPreview] = useState<{ node: Node; content?: string; draft: string | null } | null>(null);
-  const [over, setOver] = useState(false);
+  const { over, handlers } = useFileDrop({ files: upload });
   const picker = useRef<HTMLInputElement>(null);
 
   const hydrated = useHydrated();
@@ -183,7 +184,7 @@ export function DriveManager() {
           <>
             <PromptButton className="btn" label="Folder name" placeholder="Folder name" submitLabel="Create" onSubmit={(v) => void addFolder(v)}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
             <PromptButton className="btn" label="File name" placeholder="File name" defaultValue="Untitled.md" submitLabel="Create" onSubmit={(v) => void addDoc(v)}><Plus size={14} aria-hidden /> New markdown file</PromptButton>
-            <button type="button" className="btn btn-primary" onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Upload</button>
+            <button type="button" className="btn btn-primary" {...handlers} onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Upload</button>
             <input ref={picker} type="file" hidden multiple onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void upload(files); e.target.value = ""; }} />
           </>
         } />
@@ -204,8 +205,8 @@ export function DriveManager() {
         {searching && !loading && <p className="meta">{plural(shown.length, "result")} in the whole drive</p>}
 
         <div className={`drop-area${over ? " is-over" : ""}`}
-          onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-          onDrop={(e) => { e.preventDefault(); setOver(false); const files = Array.from(e.dataTransfer.files); if (files.length) void upload(files); }}>
+          {...handlers}>
+          {shown.length > 0 && <p className="hint">Drop files here or choose Upload.</p>}
           {loading ? null : shown.length === 0 ? (
             <EmptyState title={searching ? "No file matches the search." : types.length > 0 ? "Nothing of these types here." : "This folder is empty."}
               body={searching || types.length > 0 ? undefined : "Drop files here, or use Upload."} />

@@ -8,6 +8,7 @@ as a one-off inline style.
 
 | component | props |
 |---|---|
+| `useFileDrop` | Spread `handlers` on the upload target and style `over` with `is-over`. Supply `files` for ordinary uploads or `folder` for the Skills entry reader. [Behaviour](../../../docs/file-drops.md) |
 | `PageHeader` | `title`, `meta?`, `back?: { href, label }`, `actions?`, `children?` (a tab bar). Server-safe. |
 | `Tabs`, `SubTabs` | `tabs: { id, label, count? }[]`, `value`, `onChange`, `param?` (mirror in `?param=`), `label?`, `idBase?` |
 | `useTabParam(param, tabs, fallback)` | `→ [value, set]` — the URL is the state |

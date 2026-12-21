@@ -938,6 +938,7 @@ button.thumb:hover, .thumb.is-clickable:hover, .thumb.is-selected { border-color
 .tile { align-items: center; text-align: center; gap: var(--s-2); padding: var(--s-3) var(--s-2); }
 .tile > .thumb-name { font-size: var(--text-xs); }
 .dropzone { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-4); text-align: center; border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--text-sm); }
+.dropzone-inline { flex-direction: row; flex-wrap: wrap; justify-content: center; padding: var(--s-2); }
 .dropzone.is-over { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 /* A thin progress bar (an upload). A native <progress>, so a screen reader announces it; the
    browser's own chrome is removed and the two engines' fill pseudo-elements are styled alike. */
