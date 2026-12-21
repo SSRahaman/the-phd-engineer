@@ -1,0 +1,49 @@
+[Contents](README.md)  ·  [Open dashboard](https://phd-engineer-322707862847.asia-south1.run.app/projects)
+
+# Store, find and recover files
+
+Use **Drive** to organize documents in folders. Use **Files** to find something you already uploaded. Open a project’s own **Files** tab when you only want that project’s material.
+
+## Put a document in a folder
+
+1. Open [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) in the sidebar. Choose **New folder**.
+2. Type `Website handover` in **Folder name** and choose **Create**.
+3. Open **Website handover**. Check the folder path at the top before you upload.
+4. Choose **Upload** and select a file from your computer. Wait for its name to appear.
+5. Open the file to check it. Keep the original until you have checked the uploaded copy.
+
+![Example Drive with folders and the controls to add a file](images/drive.png)
+
+To write a file here, choose **New markdown file**, enter `Contact instructions.md` and choose **Create**. Open the file, write the instructions and choose **Save**. A Markdown file is a plain text document that can include headings, links and lists.
+
+## Find an uploaded file
+
+1. If you remember the folder, return to **Drive**. Otherwise try **Search the whole drive** and part of the name.
+2. For a file attached to work, open [Files](https://phd-engineer-322707862847.asia-south1.run.app/files). Clear old filters before trying a new search.
+3. Open the matching result. **Used in** helps you find where it appears. Choose **Open original** to open the file itself, or download a copy if needed.
+4. Inside a project, look in **Files → Attachments** for files added to work and **Assets** for project resources.
+
+For a folder of instructions and examples that Claude should use, follow [Upload a skill](04-skills.md).
+
+## Recover something you deleted
+
+1. Open [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin). Find the correct name and check which project it belongs to.
+2. Choose **Restore**. Return to the original project or folder and check that the item is back.
+3. If the item is missing, check the original page, search filters and your local copies. An unused attachment can be cleaned up separately from items in the Bin.
+
+**Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin. Avoid both while trying to recover work.
+
+## Decide how long to keep deleted items
+
+Open [Settings → Files](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=files). Write down the current values before changing them.
+
+- **Unused attachments, days** controls how long to keep attachments no card, note or document uses. Enter `0` to keep them.
+- **Bin, days** controls how long deleted items stay available to restore. Enter `0` to keep them until you empty the Bin.
+
+Choose **Save** only after checking both values. Shortening either period can affect older items at the next cleanup. Keeping more files uses storage. These settings cannot recover files that were already removed.
+
+![Settings for unused attachments and the Bin in an example workspace](images/retention.png)
+
+---
+
+[← Previous](08-knowledge.md)  ·  [Contents](README.md)  ·  [Next · Manage sign-ins, connected devices and settings →](10-access.md)

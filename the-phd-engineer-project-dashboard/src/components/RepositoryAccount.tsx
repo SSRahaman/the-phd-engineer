@@ -1,0 +1,44 @@
+"use client";
+import { useEffect } from "react";
+import { normalizeRepoUrl } from "@/lib/repoUrl";
+import { Dropdown } from "./Dropdown";
+import { Field } from "./ui/Field";
+import { useFetched } from "./ui/useFetched";
+
+interface Account { id: string; host: string; label: string; username: string | null; apiOrigin: string | null; tokenTail: string }
+
+/** Fetch on demand, then refresh if the owner connects a new account in another tab. */
+export function RepositoryAccount({ repo, value, onChange }: { repo: string; value: string; onChange: (id: string) => void }) {
+  const { host, webUrl } = normalizeRepoUrl(repo);
+  const github = host === "github" && /^https:\/\/(?:(?:www|ssh)\.)?github\.com\//i.test(webUrl ?? "");
+  const origin = github ? "https://api.github.com" : host === "gitlab" && webUrl ? new URL(webUrl).origin : null;
+  const { data, reload } = useFetched<{ credentials: Account[]; env: Record<string, boolean> }>(origin || value ? "/api/settings/forge" : null);
+  useEffect(() => {
+    if (!origin) return;
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [origin, reload]);
+
+  if (!origin && !value) return null;
+  if (data === undefined) return <p className="hint" role="status">Loading accounts…</p>;
+  if (!data) return <p className="hint">Could not load accounts. <button type="button" className="link" onClick={reload}>Try again</button></p>;
+  const accounts = data.credentials.filter(c => c.host === host && !!origin && c.apiOrigin === origin);
+  const provider = github ? "GitHub" : host === "gitlab" ? "GitLab" : "Git";
+  const selected = accounts.find(c => c.id === value);
+  return (
+    <div className="repository-account">
+      <Field label={provider + " account"} hint={<>
+        {value && !selected ? "Choose an account for this repository or clear the selection." :
+         selected ? "Use this account for pull requests on " + webUrl + "." :
+         accounts.length ? "Pick a saved account for pull requests on this project." : "Connect an account to manage pull requests."}
+        {" "}<a className="link" href="/settings?tab=git" target="_blank" rel="noreferrer">Manage accounts in a new tab</a>
+      </>}>
+        <Dropdown value={value} onChange={onChange} width="100%" options={[
+          { value: "", label: host && data.env[host] ? "Use server default" : "No account" },
+          ...(value && !selected ? [{ value, label: "Account unavailable for this repository" }] : []),
+          ...accounts.map(c => ({ value: c.id, label: c.label + (c.username ? " · @" + c.username : "") + " · " + c.tokenTail })),
+        ]} />
+      </Field>
+    </div>
+  );
+}

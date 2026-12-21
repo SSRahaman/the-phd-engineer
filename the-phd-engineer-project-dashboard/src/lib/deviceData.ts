@@ -37,6 +37,12 @@ export interface GitRepoState {
   branch: string | null;
   detached: boolean;
   upstream: string | null;
+  trackedBranch?: string | null;
+  upstreamHash?: string | null;
+  statusKnown?: boolean;
+  fetchFailed?: boolean;
+  comparisonKnown?: boolean;
+  committedDiff?: { count: number; files: { code: string; path: string }[] } | null;
   host: RepoHost | null;
   /** Browsable URL, rebuilt from host + path so a credential in the remote can never be stored. */
   webUrl: string | null;
@@ -109,12 +115,20 @@ function cleanCommit(v: unknown): GitCommit | null {
 function cleanRepo(v: unknown): GitRepoState {
   const r = rec(v);
   const remote = normalizeRepoUrl(clip(r.remoteUrl, 600) ?? clip(r.webUrl, 600));
-  const changed = arr(r.changed).slice(0, MAX_CHANGED).map((x) => {
+  const paths = (input: unknown) => arr(input).slice(0, MAX_CHANGED).map((x) => {
     const f = rec(x);
     return { code: clip(f.code, 4) ?? "?", path: clip(f.path, 500) ?? "" };
   }).filter((f) => f.path);
+  const changed = paths(r.changed);
+  const diff = rec(r.committedDiff);
+  const diffFiles = paths(diff.files);
+  const upstreamHash = typeof r.upstreamHash === "string" && /^[a-f0-9]{40}$/.test(r.upstreamHash) ? r.upstreamHash : null;
   return {
     app: clip(r.app, 120),
+    statusKnown: r.statusKnown === true, fetchFailed: r.fetchFailed === true,
+    trackedBranch: typeof r.trackedBranch === "string" && r.trackedBranch.length <= 250 ? r.trackedBranch : null,
+    upstreamHash, comparisonKnown: !!upstreamHash && r.comparisonKnown === true,
+    committedDiff: r.committedDiff ? { count: Math.max(num(diff.count), diffFiles.length), files: diffFiles } : null,
     root: clip(r.root, 1000),
     isRepo: r.isRepo !== false,
     branch: clip(r.branch, 250),

@@ -33,14 +33,13 @@ export const SKILLS_QUOTA_ENV = "PHD_SKILLS_QUOTA_MB";
 
 /** Every number the skills library enforces. The error code a limit produces is in the comment. */
 export const SKILL_LIMITS = {
-  /** one file of a skill — 413 too_large */
-  fileBytes: 512 * MB,
-  /** default for one skill version, in MB (env PHD_SKILLS_MAX_MB) — 413 too_large */
-  defaultSkillMb: 2_000,
-  /** default for the whole library, in MB (env PHD_SKILLS_QUOTA_MB); current versions — 413 quota */
-  defaultQuotaMb: 20_480,
-  /** files in one version — 413 too_many */
-  filesPerSkill: 5_000,
+  // A zero size in the public limits means no application quota. Explicit owner
+  // quotas still apply. A request carries a bounded part of a file or file list.
+  fileBytes: 0,
+  defaultSkillMb: 0,
+  defaultQuotaMb: 0,
+  filesPerSkill: 0,
+  manifestPageFiles: 1_000,
   /**
    * `SKILL.md` — 413 too_large.
    * >>> WHY 128,000: Claude Code skips a SKILL.md "over 128 KB"; decimal is the smaller reading, so
@@ -517,7 +516,7 @@ export const SKILL_ERROR_TEXT: Readonly<Record<SkillErrorCode, string>> = {
   conflict: "The skill changed while this was being saved. Try again.",
   expired: "That upload ran out of time. Start it again.",
   too_large: "That is too big.",
-  too_many: `A skill can hold at most ${SKILL_LIMITS.filesPerSkill.toLocaleString("en-US")} files.`,
+  too_many: "This archive has too many entries. Extract it and choose the folder.",
   quota: "The skills library is full. Delete skills you no longer need, or ask an admin to raise the limit.",
   not_text: "That file is not text, so it cannot be shown or changed here.",
   skill_content: "SKILL.md was not accepted. The reasons say what to change.",
@@ -816,9 +815,6 @@ export function checkManifestFiles(input: unknown, maxBytes: number = SKILL_LIMI
   const bad = (message: string, path?: string): ManifestCheck => ({ ok: false, code: "bad_manifest", message, ...(path === undefined ? {} : { path }) });
   if (!Array.isArray(input)) return bad("Send the files as a list of {path, size, sha256}.");
   if (input.length === 0) return bad("A skill needs at least a SKILL.md.");
-  if (input.length > SKILL_LIMITS.filesPerSkill) {
-    return { ok: false, code: "too_many", message: SKILL_ERROR_TEXT.too_many };
-  }
   const files: SkillFile[] = [];
   const seen = new Set<string>();
   let bytes = 0;
@@ -827,10 +823,7 @@ export function checkManifestFiles(input: unknown, maxBytes: number = SKILL_LIMI
     const { path, size, sha256 } = raw as Record<string, unknown>;
     const p = checkSkillPath(path);
     if (!p.ok) return { ok: false, code: "bad_path", message: p.message, ...(typeof path === "string" && path.length <= 200 ? { path } : {}) };
-    if (typeof size !== "number" || !Number.isInteger(size) || size < 0) return bad("A file's size is a whole number of bytes.", p.path);
-    if (size > SKILL_LIMITS.fileBytes) {
-      return { ok: false, code: "too_large", message: `One file can be at most ${SKILL_LIMITS.fileBytes / MB} MB.`, path: p.path };
-    }
+    if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0 || !Number.isSafeInteger(bytes + size)) return bad("A file's size is a whole number of bytes.", p.path);
     if (!isSha256(sha256)) return bad("A file's sha256 is 64 lower-case hex characters.", p.path);
     if (size === 0 && sha256 !== EMPTY_SHA256) return bad("An empty file has the SHA-256 of no bytes.", p.path);
     if (seen.has(p.pathKey)) return bad("Two files have the same path. Names that differ only in capital letters count as the same.", p.path);
@@ -854,7 +847,7 @@ export function checkManifestFiles(input: unknown, maxBytes: number = SKILL_LIMI
   if (md.size > SKILL_LIMITS.skillMdBytes) {
     return { ok: false, code: "too_large", message: `SKILL.md can be at most ${SKILL_LIMITS.skillMdBytes / KB} KB. Move detail into other files of the skill.`, path: "SKILL.md" };
   }
-  if (bytes > maxBytes) {
+  if (maxBytes > 0 && bytes > maxBytes) {
     return { ok: false, code: "too_large", message: `One skill can hold at most ${Math.floor(maxBytes / MB).toLocaleString("en-US")} MB.` };
   }
   files.sort((a, b) => compareCodePoints(a.path, b.path));
@@ -939,7 +932,7 @@ export function skillStagingPrefix(uploadId: string): string {
  */
 export function skillStagingKey(uploadId: string, sha256: string, part?: number): string {
   if (!isSha256(sha256)) throw skillError("bad_manifest", "A file's sha256 is 64 lower-case hex characters.");
-  if (part !== undefined && (!Number.isInteger(part) || part < 1 || part > 9_999)) {
+  if (part !== undefined && (!Number.isSafeInteger(part) || part < 1)) {
     throw skillError("bad_request", "A part number is a whole number from 1.");
   }
   const tail = part === undefined ? "" : `.p${String(part).padStart(4, "0")}`;

@@ -1,3 +1,4 @@
+import { frameworkIds } from "./frameworks";
 import "server-only";
 import { getStore } from "./store";
 
@@ -50,7 +51,7 @@ const STEPS = (framework: string | null): string[] => [
 
   `**Keep memory current for the non-derivable.** A constraint, a carve-out, a *why* the code won't reveal goes into the project's Memory immediately — not at the end, because the end may not come. Derivable facts stay in the code.`,
 
-  ...(FRAMEWORK_STEPS[framework ?? ""] ?? []),
+  ...frameworkIds(framework).flatMap(id => Object.hasOwn(FRAMEWORK_STEPS, id) ? FRAMEWORK_STEPS[id] : []),
 
   `**Documentation is part of the deliverable.** When the work is done: folder/component \`.md\` updated, \`>>> WHY / RESTRICTION / RULE\` comments left where you created load-bearing intent, an ADR for any hard-to-reverse decision, and the project skill/memory updated when a contract changed.`,
 ];

@@ -1,4 +1,5 @@
 "use client";
+import { hasFramework } from "@/lib/frameworks";
 import type { Project } from "@/lib/store/types";
 import { DirBubble } from "../DirBubble";
 import { FrappeTab } from "../FrappeTab";
@@ -9,6 +10,7 @@ import { SubTabs, useTabParam } from "../ui/Tabs";
 import { FeaturesTab } from "./FeaturesTab";
 import { NoIndex } from "./NoIndex";
 import type { IndexInfo } from "./ProjectPage";
+import { Languages } from "./Languages";
 import { RustTab } from "./RustTab";
 
 /*
@@ -24,9 +26,10 @@ export function CodeTab({ project: p, index, hasRust, onChanged }: { project: Pr
   const tabs = [
     { id: "features", label: "Features" },
     { id: "stack", label: "Stack" },
+    { id: "languages", label: "Languages" },
     { id: "directory", label: "Directory" },
     { id: "git", label: "Git" },
-    ...(p.framework === "frappe" ? [{ id: "frappe", label: "Frappe" }] : []),
+    ...(hasFramework(p.framework, "frappe") ? [{ id: "frappe", label: "Frappe" }] : []),
     ...(hasRust ? [{ id: "rust", label: "Rust" }] : []),
   ];
   const [sub, setSub] = useTabParam("sub", tabs, "features");
@@ -43,6 +46,7 @@ export function CodeTab({ project: p, index, hasRust, onChanged }: { project: Pr
 
       {sub === "features" && <FeaturesTab project={p} />}
       {sub === "stack" && <StackTab projectId={p.id} libraries={p.libraries} tech={p.techStack} />}
+      {sub === "languages" && <Languages key={p.repoUrl} project={p} />}
       {sub === "directory" && (p.dirTree ? <DirBubble tree={p.dirTree} /> : <NoIndex />)}
       {sub === "git" && <GitTab projectId={p.id} app={p.frappeApp} />}
       {sub === "frappe" && <FrappeTab projectId={p.id} frappeApp={p.frappeApp} onChange={onChanged} />}

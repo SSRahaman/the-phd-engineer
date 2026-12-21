@@ -29,8 +29,6 @@ export const SKILL_LIMITS = Object.freeze({
   liteFileBytes: 256_000,
   /** a skill larger than this is installed lite unless `--full` is given */
   liteAboveBytes: 50_000_000,
-  /** the most files one skill may hold; a manifest with more is refused */
-  filesMax: 5000,
 });
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -175,7 +173,6 @@ export const liteSkips = (file) => file.path !== "SKILL.md" && file.size > SKILL
 export function checkManifest(name, input) {
   const bad = (message) => ({ ok: false, message });
   if (!Array.isArray(input) || input.length === 0) return bad("the dashboard sent no file list for this skill");
-  if (input.length > SKILL_LIMITS.filesMax) return bad(`the file list holds more than ${SKILL_LIMITS.filesMax} files`);
   const files = [];
   const seen = new Set();
   let bytes = 0;
@@ -183,7 +180,7 @@ export function checkManifest(name, input) {
     if (!f || typeof f !== "object") return bad("the file list holds an entry that is not a file");
     const p = checkSkillPath(f.path);
     if (!p.ok) return bad(`the file list holds a path this machine will not write. ${p.message}`);
-    if (!Number.isSafeInteger(f.size) || f.size < 0) return bad("the file list holds a file with no valid size");
+    if (!Number.isSafeInteger(f.size) || f.size < 0 || !Number.isSafeInteger(bytes + f.size)) return bad("the file list holds a file with no valid size");
     if (!isSha256(f.sha256)) return bad("the file list holds a file with no valid SHA-256");
     // >>> two paths that differ only in case are one file on macOS and Windows: the second would replace the first
     if (seen.has(p.pathKey)) return bad("the file list names the same file twice (paths that differ only in case count as one)");

@@ -37,7 +37,7 @@ export interface Project {
   uiPhilosophy: string | null;
   /** The project's brand colour (hex, e.g. "#4f46e5") — tints its page. */
   brandColor: string | null;
-  /** Framework the project is built on (e.g. "frappe", "nextjs") — asked at creation. */
+  /** Comma-separated technology IDs, e.g. "frappe,python". A single legacy ID is valid. */
   framework: string | null;
   /**
    * For a Frappe project, the name of the app that IS the project (e.g. "yoddha").
@@ -161,7 +161,8 @@ export interface Cheatsheet {
   updatedAt: string;
 }
 /** A node in the directory tree; `size`/`files` aggregate the subtree. */
-export interface DirNode { name: string; path: string; size: number; files: number; children: DirNode[] }
+export interface LanguageStat { name: string; bytes: number; files?: number }
+export interface DirNode { languages?: LanguageStat[]; languagesPartial?: boolean; name: string; path: string; size: number; files: number; children: DirNode[] }
 export interface FeatureRef { name: string; tag: string; dirs: string[] }
 /** What the indexer computes for a project in one pass. */
 export interface ProjectIndex {
@@ -275,7 +276,13 @@ export interface PaletteColor { name: string; color: string }
 /** What the indexer finds about a project's OWN docs: every .md file + dirs missing a README. */
 export interface ProjectDocsIndex { files: string[]; undocumentedDirs: string[] }
 /** An authored documentation page (developer or user-facing), markdown. */
-export interface Doc {
+export interface DocSyncFields {
+  syncPath?: string;
+  sourceTime?: string | null;
+  imageHash?: string;
+}
+
+export interface Doc extends DocSyncFields {
   /** For a Frappe bench, the app this belongs to. Null = the project/bench as a whole. */
   appRef?: string | null;
   id: string;
@@ -562,7 +569,7 @@ export interface DataStore {
   listProjects(): Promise<Project[]>;
   getProject(id: string): Promise<Project | null>;
   /** Creating a project ALSO auto-creates its linked board (user directive). */
-  createProject(input: { name: string; slug: string; rootPath?: string | null }): Promise<Project>;
+  createProject(input: { name: string; slug: string; rootPath?: string | null; repoUrl?: string | null; forgeCredentialId?: string | null }): Promise<Project>;
   updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>): Promise<Project | null>;
   /** Persist what the indexer computed (size, tech, dir tree, features, dep graph) — automation, not hand-edits. */
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
@@ -670,9 +677,9 @@ export interface DataStore {
   // authored documentation (dev + user)
   listDocs(projectId: string, kind?: "dev" | "user", app?: string | null): Promise<Doc[]>;
   getDoc(id: string): Promise<Doc | null>;
-  createDoc(input: { projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc>;
-  updateDoc(id: string, patch: { title?: string; content?: string }): Promise<Doc | null>;
-  deleteDoc(id: string): Promise<void>;
+  createDoc(input: DocSyncFields & { syncId?: string; projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc>;
+  updateDoc(id: string, patch: DocSyncFields & { title?: string; content?: string }, expectedUpdatedAt?: string): Promise<Doc | null>;
+  deleteDoc(id: string, expectedUpdatedAt?: string): Promise<void>;
 
   // Drive — a workspace file manager (folders + files) over the ObjectStore
   listDrive(parentId: string | null): Promise<DriveNode[]>;

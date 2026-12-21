@@ -10,6 +10,8 @@
  * the same commit.
  */
 
+import { desktopInstall, repositoryInstall } from "./agentInstall";
+
 export interface GuideSection { id: string; title: string; body: string }
 
 export const GUIDE: GuideSection[] = [
@@ -92,20 +94,27 @@ A token is a secret: paste it only into the tool that needs it — never into a 
   {
     id: "connect",
     title: "Connect a computer",
-    body: `On each computer where you use Claude Code, from a clone of the repository:
+    body: `On macOS or Linux, install the agent once per computer. Open [Connect](/connect) and copy **Download and install on macOS or Linux** into Terminal. You need Node.js 18+, npm and curl. Run the private command within 15 minutes, or reload Connect for a new one. You can run it anywhere. Wait for the version number, then sign in below.
+
+**Alternative for an existing local copy.** If your copy of the repository is at \`~/Desktop/the-phd-engineer\`, run this from any folder.
 
 \`\`\`
-npm install -g ./the-phd-engineer          # the phd agent (the folder next to the dashboard)
-phd login --url https://<your dashboard>   # shows a short code — approve it in any browser
-phd setup                                  # the skill, the hooks and the MCP server, into Claude Code
+${desktopInstall}
 \`\`\`
 
-Then, once in each project folder:
+If you cloned elsewhere, open the folder containing both the agent and dashboard folders and run this instead.
 
 \`\`\`
-cd ~/code/my-project
-phd link            # pick the project (or: phd link --create "Name" --framework rust)
-phd index           # send the code index
+${repositoryInstall}
+\`\`\`
+
+Keep the clone in place if you installed from a local copy. If a new terminal cannot find \`phd\`, add \`~/.local/bin\` to your PATH. Copy the login command from [Connect](/connect). Check the code in your browser and approve the device. Once Terminal confirms sign-in, run \`phd setup\` to install the skill, hooks and MCP server. This enables session and Git sync for linked projects.
+
+In each project folder, run these commands one at a time. Choose a project or enter \`n\` to create one.
+
+\`\`\`
+phd link
+phd doctor
 \`\`\`
 
 \`phd link\` writes \`.phd.json\` (no secrets — commit it, so every clone knows its project) and \`.phd/SOP.md\`, and makes \`CLAUDE.md\` import it.
@@ -218,9 +227,9 @@ Claude has the same search as the tool \`phd_search\`, and uses it before asking
   {
     id: "skills",
     title: "App global skills: kept in one place, updated in one click",
-    body: `A **skill** is a folder with a \`SKILL.md\` and any other files Claude needs for one kind of work: references, scripts, data. The **App global skills** (the **Skills** page) keep the workspace's skills in the dashboard's object store — Cloud Storage, S3 or a folder on your Mac — so every project, every computer and every Claude has the same ones, and a skill may be large (2 GB by default).
+    body: `A **skill** is a folder with a \`SKILL.md\` and any other files Claude needs for one kind of work: references, scripts, data. The **App global skills** (the **Skills** page) keep the workspace's skills in the dashboard's object store — Cloud Storage, S3 or a folder on your Mac — so every project, every computer and every Claude has the same ones, with no default limit on folder size, file size, file count or total library storage.
 
-- **Add one:** press **Add skill** and drop the skill's folder or a \`.zip\`. From a computer: \`phd skills push <folder>\`. Only the files the bucket does not have yet are sent, and a large file goes straight to the bucket.
+- **Add one:** press **Add skill** and choose a whole folder or a ZIP. For a regular folder, check the generated skill name before uploading. Subfolders stay together. Extract unusual or very large archives first. Keep this tab open until the upload finishes. From a computer: \`phd skills push <folder>\`. Only the files the bucket does not have yet are sent, and a large file goes straight to the bucket.
 - **Lay a big skill out so Claude reads little:** \`SKILL.md\`; \`index.md\` with every topic in one table (topic, file, one line) and the sources it came from; \`topics/<topic>.md\`, one topic a file; and \`learn/\`, a guide for someone new to the subject, part by part from the first step to expert, each part saying what it needs first. **Download template** on the Skills page gives you these files to fill in. A large skill without an \`index.md\` is marked **No index.md**; it still works and can still be published.
 - **Claude reads it when a task needs it:** Claude lists the skills, opens one skill's \`SKILL.md\`, reads its \`index.md\` when it has one, then only the topic files the task needs. Nothing else is loaded. The session brief names the published skills.
 - **Name a skill in a prompt:** in a project's **Prompt** tab, type \`//\` and choose from the list; it inserts \`skill:<name>\`. The work prompt Claude gets then tells it to load that skill before it starts.
@@ -239,7 +248,10 @@ Whether big files can go straight to the bucket is shown under **Settings → Cl
     body: `The dashboard cannot see your disk, so the project's **Code** tab shows what the agent last sent:
 
 - **Features · Stack · Directory** — from \`phd index\`: the folder map, the features it found, libraries, and which feature depends on which.
-- **Git** — from \`phd git\`: branch, ahead/behind, changed files, per computer. Pull requests are read and opened through the forge with a credential stored under **Settings → Git credentials**; fetch, pull, commit and push stay in your terminal.
+- **Languages** under **Code** shows the percentage of recognized source bytes per language. Run \`phd index\` in the linked project folder to update the local counts. Where a GitHub repository is set, you can also see GitHub’s report.
+- **Compare a computer** under **Code → Git**. Run \`phd git --fetch\` inside its linked folder, then press **Check GitHub** for that device. Compare the timestamps. Open **Committed differences** for files changed between commits and review uncommitted files separately. A check never merges or pushes changes.
+- **Built on** lets you pick multiple technologies in **New project** or **Overview → Edit**. Check each item, click outside the list, then create or save the project. Choose **Clear** to return to **Not set**. A project can show both **Frappe** and **Rust** under **Code**.
+- **Git** — from \`phd git\`: branch, ahead/behind, changed files, per computer. To connect more than one GitHub account, open **Settings → Git credentials → Add account** for each one. Give it a name, paste a token for that account, use **Check only** to verify the username and then **Check and save**. In **New project** or **Overview → Edit**, enter the repository address and select a **GitHub account**. Each project uses one account for pull requests. Check **Code → Git** to see which account is in use. Fetch, pull, commit and push stay in your terminal.
 - **Rust** — for a project whose framework is **Rust**: the workspace's crates, editions, features, dependencies and binaries, read from \`Cargo.toml\`. A Rust project also gets Rust steps in its default SOP (\`cargo fmt\`, \`clippy\`, tests; typed errors; \`// SAFETY:\` on every \`unsafe\`).
 - **Frappe** — for a bench: its apps, each with its own modules and doctypes.
 

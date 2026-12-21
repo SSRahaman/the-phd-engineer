@@ -1,3 +1,4 @@
+import { hasFramework } from "./frameworks";
 import { join, basename } from "node:path";
 import type { Project } from "./store/types";
 
@@ -22,7 +23,7 @@ import type { Project } from "./store/types";
 
 type PathInput = Pick<Project, "rootPath" | "framework" | "frappeApp"> & { benchPath?: string | null };
 
-const isFrappe = (p: PathInput) => p.framework === "frappe";
+const isFrappe = (p: PathInput) => hasFramework(p.framework, "frappe");
 
 /**
  * The folder holding the project's code + git repo. Frappe → the SELECTED app's dir,

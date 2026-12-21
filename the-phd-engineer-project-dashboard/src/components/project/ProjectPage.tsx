@@ -2,7 +2,7 @@
 import { Suspense, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import type { Project } from "@/lib/store/types";
-import { frameworkLabel } from "@/lib/frameworks";
+import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { BoardView } from "../board/BoardView";
 import type { BoardData } from "../board/model";
 import { ClaudeFiles } from "../sessions/ClaudeFiles";
@@ -57,6 +57,7 @@ function dropParam(name: string): void {
 
 interface Props {
   project: Project;
+  canAssignAccounts?: boolean;
   board: BoardData | null;
   openCards: number;
   index: IndexInfo | null;
@@ -81,13 +82,13 @@ function Header({ project, children }: { project: Project; children?: React.Reac
   );
 }
 
-function Tabbed({ project, board, openCards, index, hasRust }: Props) {
+function Tabbed({ project, canAssignAccounts, board, openCards, index, hasRust }: Props) {
   const router = useRouter();
   const refresh = useCallback(() => router.refresh(), [router]);
   const [tab, setTab] = useTabParam<TabId>("tab", TABS, "overview");
   const [sessionTab, setSessionTab] = useTabParam("sub", SESSION_TABS, "sessions");
   const [fileTab, setFileTab] = useTabParam("sub", FILE_TABS, "attachments");
-  const isBench = project.framework === "frappe";
+  const isBench = hasFramework(project.framework, "frappe");
   const tabs = TABS.map((t) => (t.id === "board" && openCards > 0 ? { ...t, count: openCards } : t));
 
   return (
@@ -98,7 +99,7 @@ function Tabbed({ project, board, openCards, index, hasRust }: Props) {
       </Header>
 
       <div className="tab-panel" role="tabpanel" id={`project-panel-${tab}`} aria-labelledby={`project-tab-${tab}`}>
-        {tab === "overview" && <OverviewTab project={project} index={index} openCards={openCards} onChanged={refresh} />}
+        {tab === "overview" && <OverviewTab project={project} canAssignAccounts={canAssignAccounts} index={index} openCards={openCards} onChanged={refresh} />}
 
         {tab === "board" && (board
           ? <BoardView initial={board} isBench={isBench} />

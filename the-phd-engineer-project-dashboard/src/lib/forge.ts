@@ -156,3 +156,14 @@ export async function mergePR(info: ForgeInfo, webUrl: string | null | undefined
 
 interface GhPr { number: number; title: string; state: string; html_url: string; draft?: boolean; created_at?: string; user?: { login: string }; head?: { ref: string }; base?: { ref: string } }
 interface GlMr { iid: number; title: string; state: string; web_url: string; draft?: boolean; created_at?: string; author?: { username: string }; source_branch: string; target_branch: string }
+
+/** Read only the saved repository. Public GitHub reads never use a fallback token. */
+export async function githubReport(webUrl: string, auth: ForgeAuth | null, branch?: string) {
+  const base = repoBase(forgeInfo("github", webUrl), webUrl);
+  if (!base) return null;
+  if (branch !== undefined && (!branch || branch.length > 250 || branch.split("/").some(s => !s || /^\.+$/.test(s)) || /[\x00-\x20?#%\\]/.test(branch))) return null;
+  const url = base + (branch === undefined ? "/languages" : "/branches/" + encodeURIComponent(branch));
+  if (auth) return call("github", url, auth);
+  const response = await fetch(url, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) });
+  return { ok: response.ok, status: response.status, data: await response.json().catch(() => null) as unknown };
+}

@@ -1,3 +1,5 @@
+import { frameworkInput, hasFramework } from "@/lib/frameworks";
+import { assignmentError } from "@/lib/forgeAuth";
 import { getStore } from "@/lib/store";
 import { benchRoot } from "@/lib/projectPaths";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
@@ -24,6 +26,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const patch: Record<string, string | null> = {};
   for (const k of ["name", "rootPath", "description", "repoUrl", "forgeCredentialId", "githubUrl", "gitlabUrl", "homepage", "setupGuide", "aiPhilosophy", "uiPhilosophy", "brandColor", "framework", "frappeApp", "benchPath", "groupId", "groupRole", "groupAppRef"]) {
     if (b[k] !== undefined) patch[k] = b[k] === "" ? null : String(b[k]).slice(0, 20000);
+  }
+  if ("framework" in b || "frameworks" in b) {
+    const picked = frameworkInput("frameworks" in b ? b.frameworks : b.framework);
+    if (picked === undefined) return fail("Choose valid technologies under Built on.");
+    patch.framework = picked;
   }
   // >>> RESTRICTION (security review, round three): a token pasted into a repository address is never stored (`withoutSecrets`).
   // Cleaned before it is cut to length, so a cut can never keep part of a secret.
@@ -54,9 +61,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
       code: "forbidden",
     }, 403);
   }
-  if (credChange && patch.forgeCredentialId && !(await store.getForgeCredential(patch.forgeCredentialId))) {
-    return fail("There is no git credential with that id. Add one under Settings, Git credentials, then choose it.");
-  }
   /*
     >>> RULE (security review, round two): a credential is used on the project's OWN repository
     address and nothing else (lib/forgeAuth `forgeRepo`), so a project with a credential keeps one.
@@ -66,6 +70,12 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const repoAfter = "repoUrl" in patch ? patch.repoUrl : current.repoUrl;
   if (credAfter && !repoAfter?.trim() && (credChange || repoChange)) {
     return fail("A project with a git credential needs its repository address, because the credential is only ever used on that repository. Enter the repository first, or remove the credential.");
+  }
+  if (credAfter && (credChange || repoChange)) {
+    const error = await assignmentError(credAfter, repoAfter);
+    if (error) return fail(error);
+    patch.repoUrl = repoAfter;
+    patch.forgeCredentialId = credAfter;
   }
   /*
     >>> RULE (security review, round three: in the moment between this caller's write and the
@@ -85,8 +95,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
     loses it. Superseding the old "must NOT move rootPath" rule, which assumed rootPath == the bench.
   */
   if (b.frappeApp !== undefined && patch.frappeApp) {
-    const framework = (patch.framework ?? current.framework) ?? null;
-    if (framework === "frappe") {
+    const framework = "framework" in patch ? patch.framework : current.framework;
+    if (hasFramework(framework, "frappe")) {
       const eff = { rootPath: patch.rootPath ?? current.rootPath ?? null, framework: "frappe" as const, frappeApp: patch.frappeApp, benchPath: patch.benchPath ?? current.benchPath ?? null };
       const bench = benchRoot(eff);
       if (bench) { patch.rootPath = `${bench.replace(/[/\\]+$/, "")}/apps/${patch.frappeApp}`; if (!eff.benchPath) patch.benchPath = bench; }

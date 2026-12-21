@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { getObjectStore } from "../store";
 import type { ObjectStore } from "../store/types";
 import {
@@ -126,7 +126,7 @@ export async function putManifest(name: string, files: readonly SkillFile[]): Pr
   const store = getObjectStore();
   const key = skillManifestKey(digest);
   const st = await store.stat(key);
-  if (!st || !(Date.now() - Date.parse(st.updatedAt) < REUSE_FRESH_MS)) await store.put(key, text, "application/json");
+  if (!st || !(Date.now() - Date.parse(st.updatedAt) < REUSE_FRESH_MS)) await putFileList(key, text);
   return digest;
 }
 
@@ -134,4 +134,25 @@ export async function loadManifest(digest: string): Promise<SkillManifest> {
   const bytes = await getObjectStore().get(skillManifestKey(digest));
   if (!bytes) throw skillError("no_version");
   return parseManifest(bytes.toString("utf8"));
+}
+
+// A list of paths can itself exceed a single storage write. Compose it in
+// order, using private temporary keys. No partial manifest is ever published.
+export async function putFileList(key: string, text: string) {
+  const store = getObjectStore();
+  const block = 8_000_000;
+  const data = Buffer.from(text);
+  if (data.length <= block) return store.put(key, data, "application/json");
+  const prefix = "skills/staging/" + randomBytes(18).toString("base64url") + "/metadata-";
+  const keys: string[] = [];
+  try {
+    for (let offset = 0; offset < data.length; offset += block) {
+      const part = prefix + keys.length;
+      await store.put(part, data.subarray(offset, offset + block), "application/octet-stream");
+      keys.push(part);
+    }
+    await store.compose(keys, key, "application/json");
+  } finally {
+    await eachLimit(keys, 8, async (part) => { await store.delete(part).catch(() => {}); });
+  }
 }

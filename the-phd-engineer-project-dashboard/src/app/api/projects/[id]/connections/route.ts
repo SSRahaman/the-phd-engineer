@@ -1,3 +1,4 @@
+import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { knownApps } from "@/lib/deviceData";
 import { sanitizeHtml } from "@/lib/sanitize";
@@ -26,7 +27,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const p = await store.getProject(id);
   if (!p) return fail("project not found", 404);
   return json({
-    frappe: p.framework === "frappe",
+    frappe: hasFramework(p.framework, "frappe"),
     connections: await store.listAppConnections(id, app),
   });
 }
@@ -39,7 +40,7 @@ export async function POST(req: Request, ctx: Ctx) {
 
   const p = await store.getProject(id);
   if (!p) return fail("project not found", 404);
-  if (p.framework !== "frappe") return fail("app-wise connections are for Frappe bench projects — use project groups instead", 400);
+  if (!hasFramework(p.framework, "frappe")) return fail("app-wise connections are for Frappe bench projects — use project groups instead", 400);
   if (!b.app?.trim()) return fail("app is required — which app of this bench is connecting");
   if (!b.connectedId?.trim()) return fail("connectedId is required — the project this app works with");
   /*

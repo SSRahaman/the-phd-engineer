@@ -1,3 +1,4 @@
+import { canAssignAccounts } from "./permissions";
 import type { Metadata } from "next";
 import { getStore } from "@/lib/store";
 import { frameworkLabel } from "@/lib/frameworks";
@@ -27,14 +28,15 @@ function repoName(url: string | null): string | null {
 }
 
 export default async function ProjectsPage() {
+  const admin = await canAssignAccounts();
   const projects = (await (await getStore()).listProjects()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return (
     <div className="page">
       <LiveRefresh areas={["projects"]} />
-      <PageHeader title="Projects" meta={projects.length > 0 ? plural(projects.length, "project") : undefined} actions={<NewProject />} />
+      <PageHeader title="Projects" meta={projects.length > 0 ? plural(projects.length, "project") : undefined} actions={<NewProject admin={admin} />} />
       {projects.length === 0 ? (
         <div className="panel">
-          <EmptyState title="No projects yet." body="A project gets its own board. Create one, then connect a device so Claude can work on it." action={<NewProject />} />
+          <EmptyState title="No projects yet." body="A project gets its own board. Create one, then connect a device so Claude can work on it." action={<NewProject admin={admin} />} />
         </div>
       ) : (
         <ul className="list card">

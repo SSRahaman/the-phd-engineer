@@ -1,4 +1,5 @@
 "use client";
+import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { Dropdown } from "./Dropdown";
@@ -47,13 +48,13 @@ export function ConnectionsPanel({ project, onUpdate }: {
   const [busy, setBusy] = useState(false);
 
   const picked = projects.data?.find((p) => p.id === form?.pick) ?? null;
-  const pickApps = useProjectApps(picked?.framework === "frappe" ? picked.id : null) ?? [];
+  const pickApps = useProjectApps(picked && hasFramework(picked.framework, "frappe") ? picked.id : null) ?? [];
   const current = groups.data?.find((g) => g.id === project.groupId) ?? null;
   const siblings = current ? current.members.filter((m) => m.id !== project.id) : [];
   const connections = appConns.data?.connections ?? [];
   const connectable = (projects.data ?? [])
     .filter((p) => p.id !== project.id && !siblings.some((m) => m.id === p.id))
-    .map((p) => ({ value: p.id, label: p.framework ? `${p.name} (${p.framework})` : p.name }));
+    .map((p) => ({ value: p.id, label: p.framework ? `${p.name} (${frameworkLabel(p.framework)})` : p.name }));
 
   function reloadAll() { groups.reload(); appConns.reload(); }
 

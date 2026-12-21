@@ -1,3 +1,4 @@
+import { StaleDoc } from "./rows";
 import { compareStrings } from "./docs";
 import { applyFindOpts, assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -43,6 +44,7 @@ export class MemoryRows implements RowDriver {
     const seen = new Map<string, boolean>();
     const has = (table: string, key: string) => seen.get(`${table}\u0000${key}`) ?? this.table(table).has(key);
     for (const op of ops) {
+      if (op.op !== "insert" && op.expectedUpdatedAt !== undefined && this.table(op.table).get(op.id)?.updated_at !== op.expectedUpdatedAt) throw new StaleDoc();
       const key = op.op === "insert" ? String(op.row[pkOf(op.table)] ?? "") : op.id;
       if (op.op === "insert") {
         if (!key) throw new Error(`insert into ${op.table} without a ${pkOf(op.table)}`);

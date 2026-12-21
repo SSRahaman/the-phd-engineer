@@ -59,10 +59,10 @@ const md = (size = 10): SkillFile => ({ path: "SKILL.md", size, sha256: A });
 
 test("limits: the numbers other files depend on have not moved", () => {
   // >>> WHY pin them: the deploy script, the body guard and the agent each repeat some of these.
-  assert.equal(SKILL_LIMITS.fileBytes, 512_000_000);
-  assert.equal(SKILL_LIMITS.defaultSkillMb, 2_000);
-  assert.equal(SKILL_LIMITS.defaultQuotaMb, 20_480);
-  assert.equal(SKILL_LIMITS.filesPerSkill, 5_000);
+  assert.equal(SKILL_LIMITS.fileBytes, 0);
+  assert.equal(SKILL_LIMITS.defaultSkillMb, 0);
+  assert.equal(SKILL_LIMITS.defaultQuotaMb, 0);
+  assert.equal(SKILL_LIMITS.filesPerSkill, 0);
   assert.equal(SKILL_LIMITS.partBytes, 8_000_000);
   assert.equal(SKILL_LIMITS.directBytes, 8_000_000);
   assert.equal(SKILL_LIMITS.versionsKept, 50);
@@ -76,8 +76,7 @@ test("limits: a one-request zip and a text request fit the request limits the pr
   assert.equal(SKILL_LIMITS.textRequestBytes, MAX_JSON_BODY, "textRequestBytes must equal MAX_JSON_BODY");
   // a part travels as a raw upload body
   assert.ok(SKILL_LIMITS.partBytes <= MAX_UPLOAD_BODY);
-  // the largest file must fit the 9,999 parts a staging key can name
-  assert.ok(partsOf(SKILL_LIMITS.fileBytes) <= 9_999);
+  assert.match(skillStagingKey("V1StGXR8_Z5jdHi6B-myT", A, 10_000), /p10000$/);
 });
 
 test("limits: SKILL.md and description bounds equal the docs contract's (one meaning of 'a valid skill')", () => {
@@ -264,11 +263,9 @@ test("manifests: every error vector", () => {
 });
 
 test("manifests: the file count and the per-version limit", () => {
-  const many: SkillFile[] = [md()];
-  for (let i = 0; i < SKILL_LIMITS.filesPerSkill - 1; i++) many.push({ path: `f/${i}.md`, size: 1, sha256: B });
-  assert.equal(checkManifestFiles(many).ok, true, "exactly the limit is fine");
-  const over = checkManifestFiles([...many, { path: "one-more.md", size: 1, sha256: B }]);
-  assert.ok(!over.ok && over.code === "too_many");
+  const many: SkillFile[] = [md(), { path: "big.bin", size: 24_000_000_000, sha256: B }];
+  for (let i = 0; i < 20_001; i++) many.push({ path: 'f/' + i + '.md', size: 0, sha256: EMPTY_SHA256 });
+  assert.equal(checkManifestFiles(many).ok, true, "no file, version or file count quota by default");
   // the limit in force is the caller's (config), not the default
   const small = checkManifestFiles([md(10), { path: "a.bin", size: 5 * MB, sha256: B }], 5 * MB);
   assert.ok(!small.ok && small.code === "too_large");
@@ -318,7 +315,7 @@ test("keys: nothing but a real SHA-256 or upload id ever becomes part of a bucke
     assert.throws(() => skillStagingPrefix(bad), SkillError, bad);
     assert.throws(() => skillStagingKey(bad, A), SkillError, bad);
   }
-  for (const part of [0, -1, 1.5, 10_000]) {
+  for (const part of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(() => skillStagingKey("V1StGXR8_Z5jdHi6B-myT", A, part), SkillError, String(part));
   }
 });

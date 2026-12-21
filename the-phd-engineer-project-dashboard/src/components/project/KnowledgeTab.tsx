@@ -1,4 +1,5 @@
 "use client";
+import { hasFramework } from "@/lib/frameworks";
 import type { Project } from "@/lib/store/types";
 import { DocsTab } from "../DocsTab";
 import { NotesTab } from "../NotesTab";
@@ -17,7 +18,7 @@ const SUBS = [
 
 export function KnowledgeTab({ project: p }: { project: Project }) {
   const [sub, setSub] = useTabParam("sub", SUBS, "memory");
-  const app = p.framework === "frappe" ? p.frappeApp : null;
+  const app = hasFramework(p.framework, "frappe") ? p.frappeApp : null;
   return (
     <div className="stack">
       <div className="toolbar"><SubTabs tabs={SUBS} value={sub} onChange={(id) => setSub(id as typeof sub)} param="sub" idBase="knowledge" label="Knowledge sections" /></div>

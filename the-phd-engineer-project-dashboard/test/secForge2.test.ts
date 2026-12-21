@@ -565,3 +565,94 @@ test("repoUrl (round three): real hosts with an underscore, an international nam
   assert.equal(used(secret).length, 1);
   assert.match(used(secret)[0], /^GET https:\/\/gitlab\.xn--bcher-kva\.example\/api\/v4\/projects\/team%2Fapp\//);
 });
+
+
+test("choose different GitHub accounts on creation, switch just one, and list assignments privately", async () => {
+  const vault = await import("../src/app/api/settings/forge/route");
+  const personal = await credential("github", "personal-test-only");
+  const work = await credential("github", "company-test-only");
+  const create = (name: string, repoUrl: string, forgeCredentialId: string, who = ADMIN) =>
+    listRoute.POST(req("/api/projects", who, "POST", { name, repoUrl, forgeCredentialId }));
+  const one = "https://github.com/demo/site";
+  const two = "git@github.com:sample/client.git";
+  const before = (await (await getStore()).listProjects()).length;
+  assert.equal((await create("Denied", one, personal.id, WRITE)).status, 403);
+  assert.equal((await create("Wrong host", "https://gitlab.com/demo/site", personal.id)).status, 400);
+  assert.equal((await create("Missing", "", personal.id)).status, 400);
+  assert.equal((await create("Unknown", one, "missing-id")).status, 400);
+  assert.equal((await (await getStore()).listProjects()).length, before);
+  const a = await create("Home site", one, personal.id);
+  const b = await create("Client site", two, work.id);
+  assert.equal(a.status, 201);
+  assert.equal(b.status, 201);
+  const site = await a.json(), client = await b.json();
+  assert.equal(site.forgeCredentialId, personal.id);
+  assert.equal(client.forgeCredentialId, work.id);
+  const view = "/api/settings/forge?projects=1";
+  assert.equal((await vault.GET(req(view, WRITE))).status, 403);
+  const accounts = await (await vault.GET(req(view, ADMIN))).json();
+  assert.ok(accounts.projects.some((p: {id: string; credentialId: string}) => p.id === client.id && p.credentialId === work.id));
+  assert.doesNotMatch(JSON.stringify(accounts), /personal-test-only|company-test-only|tokenEnc/);
+  answerWith();
+  await listPrs(site.id);
+  await listPrs(client.id);
+  assert.deepEqual(used("personal-test-only"), ["GET https://api.github.com/repos/demo/site/pulls?state=open&per_page=30"]);
+  assert.deepEqual(used("company-test-only"), ["GET https://api.github.com/repos/sample/client/pulls?state=open&per_page=30"]);
+  assert.equal((await patch(site.id, { forgeCredentialId: work.id }, ADMIN)).status, 200);
+  answerWith();
+  await listPrs(site.id);
+  await listPrs(client.id);
+  assert.equal(used("company-test-only").length, 2);
+  assert.deepEqual(used("personal-test-only"), []);
+  assert.equal((await patch(site.id, { forgeCredentialId: "" }, ADMIN)).status, 200);
+  assert.equal((await (await getStore()).getProject(client.id))?.forgeCredentialId, work.id);
+});
+
+test("if an assigned GitHub account becomes unavailable, never substitute another identity", async () => {
+  process.env.GITHUB_TOKEN = "server-test-only";
+  const p = await project("https://github.com/demo/site", "unavailable-account");
+  answerWith();
+  const result = await (await listPrs(p.id)).json();
+  assert.equal(result.forge.configured, false);
+  assert.equal(sent.length, 0);
+});
+
+test("GitHub reports stay bound to the saved project, exact device and tracked branch", async () => {
+  const report = await import("../src/app/api/projects/[id]/git/report/route");
+  const c = await credential("github", "github-report-example");
+  const p = await project("https://github.com/demo/site", c.id);
+  const read = (q: string) => report.GET(req("/api/projects/" + p.id + "/git/report" + q, READ), ctx(p.id));
+  const hash = "c".repeat(40);
+  const send = async (remoteUrl: string, trackedBranch = "topic/site") => {
+    const snap = await snapshot(p.id, MEMBER_LAPTOP, { deviceId: "dev-member-laptop", repos: [{ remoteUrl, branch: "topic/site", lastCommit: { hash }, trackedBranch, upstream: "origin/topic/site" }] });
+    assert.equal(snap.status, 200);
+    return "?device=dev-member-laptop&at=" + encodeURIComponent((await snap.json()).at);
+  };
+  answerWith(() => okJson({ TypeScript: 500, Python: 300, bogus: -1 }));
+  assert.deepEqual((await (await read("")).json()).languages, [{ name: "TypeScript", bytes: 500 }, { name: "Python", bytes: 300 }]);
+  assert.deepEqual(used("github-report-example"), ["GET https://api.github.com/repos/demo/site/languages"]);
+  answerWith(() => okJson({ name: "topic/site", commit: { sha: hash } }));
+  assert.equal((await read(await send("https://github.com/demo/elsewhere"))).status, 400);
+  assert.equal((await read(await send("https://github.com/demo/site", "../other"))).status, 502);
+  assert.equal(sent.length, 0);
+  const good = await send("git@github.com:demo/site.git");
+  assert.equal((await (await read(good)).json()).hash, hash);
+  assert.deepEqual(used("github-report-example"), ["GET https://api.github.com/repos/demo/site/branches/topic%2Fsite"]);
+  assert.equal((await read(good + "x")).status, 409);
+});
+
+test("language shares use source bytes, device comparisons separate dirty, stale and unknown states", async () => {
+  const { languageShares, compareDevice } = await import("../src/lib/codeReport");
+  const shares = languageShares(["JS", "TS", "C"].map(name => ({ name, bytes: 1 })));
+  assert.equal(shares.rows.reduce((a, r) => a + Math.round(r.percent * 10), 0), 1000);
+  assert.deepEqual(languageShares([]).rows, []);
+  const hash = "a".repeat(40), next = "b".repeat(40);
+  const r = { lastCommit: { hash }, upstream: "origin/main", statusKnown: true, comparisonKnown: true, upstreamHash: hash } as import("../src/lib/deviceData").GitRepoState;
+  assert.equal(compareDevice(r, hash).tone, "ok");
+  assert.equal(compareDevice({ ...r, dirty: true }, hash).tone, "warn");
+  assert.equal(compareDevice({ ...r, statusKnown: undefined }, hash).tone, "muted");
+  assert.equal(compareDevice({ ...r, upstream: null }, hash).counts, false);
+  assert.equal(compareDevice(r, next).counts, false);
+  assert.equal(compareDevice({ ...r, ahead: 2, behind: 1, upstreamHash: next }, next).counts, true);
+  assert.equal(compareDevice({ ...r, fetchFailed: true }).counts, false);
+});

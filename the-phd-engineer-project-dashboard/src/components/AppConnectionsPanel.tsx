@@ -1,4 +1,5 @@
 "use client";
+import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { Dropdown } from "./Dropdown";
@@ -38,7 +39,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
   const [busy, setBusy] = useState(false);
 
   const picked = projects.data?.find((p) => p.id === form?.pick) ?? null;
-  const toBench = picked?.framework === "frappe";
+  const toBench = !!picked && hasFramework(picked.framework, "frappe");
   const farApps = useProjectApps(toBench && picked ? picked.id : null);
   // An app cannot connect to itself, so this bench's own app is never on offer.
   const offered = (farApps ?? []).filter((a) => !(picked?.id === projectId && a === app));
@@ -106,7 +107,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
           <form className="stack form-narrow" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
             <Field label="Project">
               <Dropdown value={form.pick} onChange={(pick) => setForm({ ...form, pick, apps: [] })} placeholder="Choose a project" width="100%"
-                options={(projects.data ?? []).map((p) => ({ value: p.id, label: p.id === projectId ? `${p.name} (another app of this bench)` : p.framework ? `${p.name} (${p.framework})` : p.name }))} />
+                options={(projects.data ?? []).map((p) => ({ value: p.id, label: p.id === projectId ? `${p.name} (another app of this bench)` : p.framework ? `${p.name} (${frameworkLabel(p.framework)})` : p.name }))} />
             </Field>
             {toBench && (
               <Field label={`Apps of ${picked?.name ?? "the bench"}`}>

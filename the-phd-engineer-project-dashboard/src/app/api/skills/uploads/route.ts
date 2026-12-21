@@ -1,6 +1,6 @@
 import { caller, json, readJson } from "@/lib/api";
 import { ownerKey, skillRoute } from "@/lib/skills/http";
-import { startUpload } from "@/lib/skills/uploads";
+import { announceUpload } from "@/lib/skills/uploads";
 
 /**
  * POST /api/skills/uploads — open an upload session with the file LIST ({ name, note?, files }).
@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   return skillRoute(async () => {
     const p = await caller(req, "write");
     if (p instanceof Response) return p;
-    const start = await startUpload(await readJson(req), ownerKey(p));
-    return json(start, start.unchanged ? 200 : 201);
+    const start = await announceUpload(await readJson(req), ownerKey(p));
+    return json(start, "manifestId" in start ? 202 : start.unchanged ? 200 : 201);
   });
 }

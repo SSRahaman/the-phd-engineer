@@ -1,0 +1,46 @@
+[Contents](README.md)  ·  [Open dashboard](https://phd-engineer-322707862847.asia-south1.run.app/projects)
+
+# Track a task from idea to approval
+
+Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) → **My website → Board**. You can also open [Boards](https://phd-engineer-322707862847.asia-south1.run.app/boards) and choose a project. A **card** is one piece of work. Its **lane** is the column showing how far it has progressed.
+
+## Write a useful card
+
+1. At the bottom of **To do**, choose **Add card**.
+2. Type `Add a Contact button` in **Card title**. Pick **Task** for new work or **Bug** for something broken.
+3. Choose **Add card** to save. If a blank draft is ready for the next card, press **Esc** or **Cancel**.
+4. Open your saved card. Under **Description**, choose **Add description** or **Edit**. Write a result you can check.
+5. Choose **Save description**. Reopen the card and check the text.
+
+> On a phone and a laptop, pressing Contact should open the contact form. The form should have a clearly visible Send button.
+
+![Three example cards on the board. The Contact button is waiting for review in UAT.](images/board.png)
+
+## Follow the work
+
+Drag the card or open it and change **Lane**. On a narrow screen, scroll across the board or use the lane menu on the card.
+
+| Lane | What to do |
+| --- | --- |
+| To do | Decide what success looks like. |
+| Working on it | Make the change yourself or [give Claude the task](06-work-with-claude.md). |
+| Testing | Try the feature and record what passed and failed. |
+| UAT | Review it yourself. UAT means user acceptance testing. |
+| Done | Keep the finished card as a record. |
+
+Moving a card records progress. It does not change your website or start Claude.
+
+## Approve it or ask for a correction
+
+1. Open the card in **UAT** and try the actual result.
+2. If both devices work, choose **Accept**. The card moves to **Done**.
+3. If something fails, write what happened under **Review**, for example “On my phone the Send button is hidden below the keyboard.” Choose **Request rework**. The card returns to **Working on it**.
+4. To just leave a comment, use **Save feedback**. To bring back completed work, open it in **Done**, choose **Reopen** and give the reason.
+
+![Review panel showing where to describe a problem and where to accept or request rework](images/review.png)
+
+**Can’t find the card?** Select **All**, clear **Search cards** and check the other lanes. The **History** inside a card shows recent moves.
+
+---
+
+[← Previous](01-start.md)  ·  [Contents](README.md)  ·  [Next · Use different GitHub accounts for different projects →](03-github.md)

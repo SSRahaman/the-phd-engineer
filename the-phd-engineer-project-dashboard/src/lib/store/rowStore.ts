@@ -1,10 +1,11 @@
+import { hasFramework } from "../frameworks";
 import "server-only";
 import { nanoid } from "nanoid";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
-  IconConfig, PaletteColor, Cheatsheet, Doc, DriveNode, ProjectGroup, GroupMember, TrashEntry,
+  IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DriveNode, ProjectGroup, GroupMember, TrashEntry,
   NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
@@ -294,11 +295,11 @@ export class RowStore implements DataStore {
     const lanes: Row[] = titles.map(([t, kind], i) => ({ id: id(), board_id: boardId, title: t, position: i, color: null, kind }));
     return { boardId, lanes, ops: [{ op: "insert", table: "boards", row: { id: boardId, project_id: projectId, title, created_at: ts, updated_at: ts } }, ...this.ins("board_columns", lanes)] };
   }
-  async createProject(input: { name: string; slug: string; rootPath?: string | null }) {
+  async createProject(input: { name: string; slug: string; rootPath?: string | null; repoUrl?: string | null; forgeCredentialId?: string | null }) {
     const ts = now();
     const row: Row = {
       id: id(), ref: "", name: input.name, slug: input.slug, root_path: input.rootPath ?? null,
-      description: null, repo_url: null, forge_credential_id: null, github_url: null, gitlab_url: null, homepage: null,
+      description: null, repo_url: input.repoUrl ?? null, forge_credential_id: input.forgeCredentialId ?? null, github_url: null, gitlab_url: null, homepage: null,
       setup_guide: null, size_bytes: null, file_count: null, indexed_at: null,
       tech_json: "[]", tree_json: null, features_json: "[]", libraries_json: "[]", docs_json: null, dep_json: null,
       ai_philosophy: null, ui_philosophy: null, brand_color: null, palette_json: null, logo_asset_id: null,
@@ -753,7 +754,7 @@ export class RowStore implements DataStore {
         // The folder to actually OPEN — resolved exactly as lib/connections.ts does it, so the
         // screen and the AI's briefing never quote two different paths for the same connection.
         const farApp = inboundRow ? c.appRef : c.connectedApp;
-        const farBench = (other.bench_path as string) || ((other.framework as string) === "frappe" ? (other.root_path as string) : null);
+        const farBench = (other.bench_path as string) || (hasFramework(other.framework as string, "frappe") ? (other.root_path as string) : null);
         const view: AppConnectionView = {
           ...c, inbound: inboundRow,
           otherName: (other.name as string) ?? "(unknown)", otherRef: (other.ref as string) ?? "",
@@ -919,22 +920,30 @@ export class RowStore implements DataStore {
     return (kind ? sortRows(rows, ["title", "asc"]) : sortRows(rows, ["kind", "asc"], ["title", "asc"])).map(toDoc);
   }
   async getDoc(did: string) { const r = await this.d.get("project_docs", did); return r ? toDoc(r) : null; }
-  async createDoc(input: { projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc> {
-    const row: Row = { id: id(), project_id: input.projectId, kind: input.kind, title: input.title, content: input.content, app_ref: trimOrNull(input.appRef), updated_at: now() };
+  async createDoc(input: DocSyncFields & { syncId?: string; projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc> {
+    const row: Row = { id: input.syncId ?? id(), project_id: input.projectId, kind: input.kind, title: input.title, content: input.content, app_ref: trimOrNull(input.appRef), updated_at: now(),
+      sync_path: input.syncPath ?? null, source_time: input.sourceTime ?? null, image_hash: input.imageHash ?? null };
     await this.d.write([{ op: "insert", table: "project_docs", row }]);
     return toDoc(row);
   }
-  async updateDoc(did: string, patch: { title?: string; content?: string }) {
-    const set: Row = { updated_at: now() };
+  async updateDoc(did: string, patch: DocSyncFields & { title?: string; content?: string }, expectedUpdatedAt?: string) {
+    const set: Row = { updated_at: now(), source_time: patch.sourceTime ?? null };
+    if (expectedUpdatedAt && String(set.updated_at) <= expectedUpdatedAt) set.updated_at = new Date(Date.parse(expectedUpdatedAt) + 1).toISOString();
+    if (patch.syncPath) set.sync_path = patch.syncPath;
+    if (patch.imageHash) set.image_hash = patch.imageHash;
     if (patch.title != null) set.title = patch.title;
     if (patch.content != null) set.content = patch.content;
+    if (expectedUpdatedAt !== undefined) {
+      await this.d.write([{ op: "update", table: "project_docs", id: did, patch: set, expectedUpdatedAt }]);
+      return this.getDoc(did);
+    }
     const next = await this.patch("project_docs", did, set);
     return next ? toDoc(next) : null;
   }
-  async deleteDoc(did: string) {
+  async deleteDoc(did: string, expectedUpdatedAt?: string) {
     const r = await this.d.get("project_docs", did);
     if (!r) return;
-    await this.d.write([this.trashOp("doc", did, String(r.title || "Doc"), str(r.project_id), `${r.kind} doc`, { project_docs: [r] }), { op: "delete", table: "project_docs", id: did }]);
+    await this.d.write([this.trashOp("doc", did, String(r.title || "Doc"), str(r.project_id), `${r.kind} doc`, { project_docs: [r] }), { op: "delete", table: "project_docs", id: did, expectedUpdatedAt }]);
   }
 
   // ── Drive (workspace file manager) ───────────────────────────────────────────

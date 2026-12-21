@@ -7,9 +7,11 @@ import { toast } from "@/components/Toaster";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { Spinner } from "@/components/ui/Spinner";
-import { SKILL_LIMITS, type SkillCommitResult } from "@/lib/skills/contract";
-import { planFolder, uploadSkill, UploadError, type FolderPlan, type LeftOut, type PickedFile, type UploadProgress } from "@/lib/skills/clientUpload";
-import { collectDropped, filesOfPicker, WALK_LIMIT } from "./readDrop";
+import { SKILL_LIMITS } from "@/lib/skills/contract";
+import { planImport, uploadSkill, UploadError, type FolderPlan, type LeftOut, type PickedFile, type UploadProgress } from "@/lib/skills/clientUpload";
+import { collectDropped, filesOfPicker } from "./readDrop";
+import { unpackForUpload } from "@/lib/skills/browserZip";
+import { ZipError } from "@/lib/skills/zip";
 import { commitMessage } from "./skillView";
 
 /*
@@ -19,10 +21,9 @@ import { commitMessage } from "./skillView";
   what is left out) and then sent file by file through an upload session: each file is hashed in
   the browser, and only the files the library does not hold yet travel — a large one in 8 MB parts,
   or straight to the bucket when the server hands out a signed address. So a folder has no size
-  limit of its own beyond the library's (512 MB a file), and a second upload of a big skill sends
+  limit of its own by default, and a second upload of a big skill sends
   only what changed. The rules live in lib/skills/clientUpload.ts; this file is the screen.
-  >>> RULE: a .zip goes to the server as it is, in ONE request, so it can be at most 32 MB. A larger
-  one is not refused halfway: the dialog says to drop the unzipped folder instead.
+  A ZIP is checked locally, then uses the same upload path as a selected folder.
   >>> The OWNER's own upload is published at once UNLESS it holds something to look at first
   (allowed-tools, hooks, a command that runs on load, what looks like a secret). A team member's
   is an update request that waits for the owner. The toast says which, in the words that fit
@@ -33,7 +34,7 @@ import { commitMessage } from "./skillView";
 */
 
 type OkPlan = Extract<FolderPlan, { ok: true }>;
-type Picked = { kind: "zip"; file: File } | { kind: "folder"; plan: OkPlan };
+type Picked = { plan: OkPlan };
 
 const LEFT_OUT_SHOWN = 4;
 
@@ -68,6 +69,10 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
   const [over, setOver] = useState(false);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [leftOut, setLeftOut] = useState<LeftOut[]>([]);
+  const [original, setOriginal] = useState<PickedFile[]>([]);
+  const [generated, setGenerated] = useState<string | null>(null);
+  const [wrapped, setWrapped] = useState(false);
+  const ticket = useRef(0);
   const [note, setNote] = useState("");
   const [looking, setLooking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,31 +82,52 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
   // Leaving the page mid-upload stops it; the server deletes the session.
   useEffect(() => () => stop.current?.abort(), []);
 
-  function clear() { setPicked(null); setLeftOut([]); setProblems([]); setProgress(null); }
+  function clear() {
+    ticket.current++;
+    setLooking(false); setPicked(null); setLeftOut([]); setProblems([]); setProgress(null);
+    setOriginal([]); setGenerated(null); setWrapped(false);
+  }
   function close() { if (busy) return; setOpen(false); clear(); setNote(""); }
 
-  function takeZip(f: File) {
+  async function takeZip(f: File) {
     clear();
-    if (f.size > SKILL_LIMITS.zipBytes) {
-      setProblems([`This .zip is ${humanBytes(f.size)}; a .zip can be up to ${humanBytes(SKILL_LIMITS.zipBytes)}. Unzip it and drop the folder here instead: a folder is sent file by file, so its size is not a problem.`]);
-      return;
-    }
-    setPicked({ kind: "zip", file: f });
-  }
-  async function takeFiles(files: PickedFile[], tooMany = false) {
-    clear();
-    if (tooMany) { setProblems([`This holds more than ${WALK_LIMIT.toLocaleString("en-US")} files, which is not one skill. Drop the skill's own folder, the one with SKILL.md in it.`]); return; }
-    if (files.length === 1 && !files[0].path.includes("/") && files[0].file instanceof File && /\.zip$/i.test(files[0].file.name)) { takeZip(files[0].file); return; }
+    const id = ticket.current;
     setLooking(true);
     try {
-      const plan = await planFolder(files, { into });
+      const files = await unpackForUpload(f);
+      if (id === ticket.current) await takeFiles(files);
+    } catch (error) {
+      if (id !== ticket.current) return;
+      const why = error instanceof ZipError ? error.message : "This browser could not unpack the archive.";
+      setProblems([why + " You can extract a trusted archive on your computer and choose the folder instead."]);
+      setLooking(false);
+    }
+  }
+  async function takeFiles(files: PickedFile[], reference = false, name?: string) {
+    if (name === undefined) clear();
+    else {
+      ticket.current++;
+      setGenerated(name); setPicked(null); setProblems([]);
+    }
+    if (files.length === 1 && !files[0].path.includes("/") && files[0].file instanceof File && /\.zip$/i.test(files[0].file.name)) return takeZip(files[0].file);
+    const id = ticket.current;
+    setOriginal(files);
+    setLooking(true);
+    try {
+      const result = await planImport(files, { into, reference, name });
+      if (id !== ticket.current) return;
+      const plan = result.plan;
       setLeftOut(plan.leftOut);
-      if (plan.ok) setPicked({ kind: "folder", plan });
+      if (result.generated) {
+        setGenerated(result.name ?? "");
+        setWrapped(!!result.wrapped);
+      }
+      if (plan.ok) setPicked({ plan });
       else setProblems(plan.reasons);
     } catch {
-      setProblems(["These files could not be read. Choose the folder again."]);
+      if (id === ticket.current) setProblems(["These files could not be read. Choose the folder again."]);
     } finally {
-      setLooking(false);
+      if (id === ticket.current) setLooking(false);
     }
   }
   function onDrop(e: DragEvent<HTMLDivElement>) {
@@ -109,12 +135,14 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
     setOver(false);
     if (busy || looking) return;
     // The entries must be taken out of the event before the first await (see readDrop.ts).
+    clear();
+    const id = ticket.current;
     const read = collectDropped(e.dataTransfer);
     setLooking(true);
     void read()
-      .then((d) => (d.zip ? takeZip(d.zip) : takeFiles(d.files, d.tooMany)))
-      .catch(() => setProblems(["What was dropped could not be read. Use Choose a folder instead."]))
-      .finally(() => setLooking(false));
+      .then((d) => { if (id === ticket.current) return d.zip ? takeZip(d.zip) : takeFiles(d.files); })
+      .catch(() => { if (id === ticket.current) setProblems(["What was dropped could not be read. Use Choose a folder instead."]); })
+      .finally(() => { if (id === ticket.current) setLooking(false); });
   }
 
   function finish(name: string, text: string, type: "success" | "info") {
@@ -122,27 +150,6 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
     setOpen(false); clear(); setNote("");
     router.push(`/skills/${name}`);
     router.refresh();
-  }
-
-  async function addZip(file: File) {
-    const q = new URLSearchParams();
-    if (into) q.set("name", into);
-    if (note.trim()) q.set("note", note.trim());
-    let res: Response;
-    try {
-      res = await fetch(`/api/skills/import${q.size ? `?${q}` : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
-    } catch {
-      setProblems(["The server could not be reached. Check the connection and try again."]);
-      return;
-    }
-    const data = (await res.json().catch(() => null)) as (SkillCommitResult & { error?: string; path?: string }) | null;
-    if (!res.ok || !data) {
-      // The server's own sentence says what is wrong with THIS .zip (a missing SKILL.md, an unsafe path, the size).
-      setProblems([`${data?.error ?? "The skill was not added."}${data?.path ? ` (${data.path})` : ""}`]);
-      return;
-    }
-    const said = commitMessage(data, owner);
-    finish(data.skill.name, said.text, said.type);
   }
 
   async function addFolder(plan: OkPlan) {
@@ -179,14 +186,13 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
     setBusy(true);
     setProblems([]);
     try {
-      if (picked.kind === "zip") await addZip(picked.file);
-      else await addFolder(picked.plan);
+      await addFolder(picked.plan);
     } finally {
       setBusy(false);
     }
   }
 
-  const sending = busy && picked?.kind === "folder";
+  const sending = busy && !!picked;
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)}><Upload size={14} aria-hidden /> {label}</button>
@@ -207,26 +213,36 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
                 <span>{progressText(progress)}</span>
                 <progress className="meter" max={Math.max(1, progress.totalBytes)} value={progress.phase === "finishing" ? Math.max(1, progress.totalBytes) : progress.doneBytes} aria-label="Upload progress" />
               </div>
-            ) : busy ? <Spinner label={picked?.kind === "zip" ? "Reading the .zip and storing its files" : "Starting the upload"} />
+            ) : busy ? <Spinner label="Starting the upload" />
               : looking ? <Spinner label="Reading the folder" />
-              : picked?.kind === "zip" ? <span><span className="mono">{picked.file.name}</span> · {humanBytes(picked.file.size)}</span>
               : picked ? (
                 <span className="stack-sm">
                   <span><span className="mono">{picked.plan.name}</span> · {picked.plan.files.length.toLocaleString("en-US")} {picked.plan.files.length === 1 ? "file" : "files"} · {humanBytes(picked.plan.bytes)}</span>
                   <span className="hint">{picked.plan.description}</span>
                 </span>
-              ) : <span>Drop the skill&apos;s folder here, the one with SKILL.md in it. A .zip of it works too, up to {humanBytes(SKILL_LIMITS.zipBytes)}.</span>}
+              ) : <span>Drop a whole folder or a ZIP here. Subfolders stay together in one skill. If there is no SKILL.md, we create one for you.</span>}
             {!busy && !looking && (
               <span className="cluster">
                 <button type="button" className="btn btn-sm" data-autofocus onClick={() => folderPicker.current?.click()}>{picked ? "Choose another folder" : "Choose a folder"}</button>
                 <button type="button" className="btn btn-sm" onClick={() => zipPicker.current?.click()}>Choose a .zip</button>
               </span>
             )}
-            <input ref={zipPicker} type="file" hidden accept=".zip,application/zip" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) takeZip(f); }} />
+            <input ref={zipPicker} type="file" hidden accept=".zip,application/zip" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void takeZip(f); }} />
             {/* `webkitdirectory` is what makes a file input pick a whole folder; React's types do not know the attribute, so it is set on the element. */}
             <input ref={(el) => { folderPicker.current = el; el?.setAttribute("webkitdirectory", ""); }} type="file" hidden multiple
               onChange={(e) => { const files = filesOfPicker(e.target.files); e.target.value = ""; if (files.length) void takeFiles(files); }} />
           </div>
+          {generated !== null && (
+            <div className="stack-sm">
+              {!into && <Field label="Skill name" hint="Use a unique name. Reusing a name adds a version to that skill.">
+                <input className="input" value={generated} disabled={busy} maxLength={64} onChange={(e) => void takeFiles(original, true, e.target.value)} />
+              </Field>}
+              <p className="hint">A new SKILL.md will describe this folder. {wrapped ? "The original files stay together under source/." : "The original files keep their folder layout."} Your local files stay unchanged.</p>
+            </div>
+          )}
+          {problems.length > 0 && generated === null && original.length > 0 && !busy &&
+            <button type="button" className="btn" onClick={() => void takeFiles(original, true)}>Keep original files and create a new SKILL.md</button>}
+          <p className="hint">Check for private data first. Git history, installed packages, environment files and system files are skipped. For very large uploads, choose the folder and keep this tab open.</p>
           {leftOut.length > 0 && !busy && <p className="hint">{leftOutText(leftOut)}</p>}
           <Field label="What changed" hint="One line, shown beside the version. Optional.">
             <input className="input" value={note} maxLength={SKILL_LIMITS.noteChars} disabled={busy} onChange={(e) => setNote(e.target.value)} />

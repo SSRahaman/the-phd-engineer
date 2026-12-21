@@ -1,3 +1,4 @@
+import { frameworkIds } from "./frameworks";
 import type { DepGraph, DirNode, FeatureRef, Library, ProjectDocsIndex, ProjectIndex, TechEntry } from "./store/types";
 import { withoutSecrets } from "./repoUrl";
 
@@ -70,7 +71,24 @@ function tree(v: unknown, depth: number, budget: { left: number }): DirNode {
     if (budget.left <= 0) break;
     children.push(tree(k, depth + 1, budget));
   }
-  return { name: str(n.name, 255), path: str(n.path, 1000), size: nat(n.size), files: nat(n.files), children };
+  const node: DirNode = { name: str(n.name, 255), path: str(n.path, 1000), size: nat(n.size), files: nat(n.files), children };
+  if (!depth && Array.isArray(n.languages)) {
+    const seen = new Set<string>();
+    node.languages = [];
+    let bytesLeft = node.size, filesLeft = node.files;
+    for (const entry of n.languages.slice(0, 128)) {
+      const row = obj(entry);
+      const name = str(row.name, 64).trim();
+      const bytes = nat(row.bytes), files = nat(row.files);
+      if (!name || seen.has(name) || !bytes || !files || !Number.isSafeInteger(bytes) || bytes > bytesLeft || files > filesLeft) continue;
+      seen.add(name);
+      node.languages.push({ name, bytes, files });
+      bytesLeft -= bytes;
+      filesLeft -= files;
+    }
+    if (n.languagesPartial === true || node.languages.length !== n.languages.length) node.languagesPartial = true;
+  }
+  return node;
 }
 
 function tech(v: unknown): TechEntry[] {
@@ -143,7 +161,7 @@ export function cleanIndex(raw: unknown): ProjectIndex | string {
  * >>> The repository addresses lose any user part, password, ?query and #fragment (`withoutSecrets`):
  * one stored before the routes cleaned them on the way in may still hold a pasted token.
  */
-export function servedProject<P extends { forgeCredentialId: string | null; techStack: TechEntry[]; libraries: Library[]; repoUrl: string | null; githubUrl: string | null; gitlabUrl: string | null }>(p: P, admin: boolean) {
+export function servedProject<P extends { framework?: string | null; forgeCredentialId: string | null; techStack: TechEntry[]; libraries: Library[]; repoUrl: string | null; githubUrl: string | null; gitlabUrl: string | null }>(p: P, admin: boolean) {
   const { forgeCredentialId, ...rest } = p;
   return {
     ...rest,
@@ -152,6 +170,7 @@ export function servedProject<P extends { forgeCredentialId: string | null; tech
     gitlabUrl: withoutSecrets(p.gitlabUrl),
     techStack: tech(p.techStack),
     libraries: libraries(p.libraries),
+    frameworks: frameworkIds(p.framework),
     hasForgeCredential: !!forgeCredentialId,
     ...(admin ? { forgeCredentialId } : {}),
   };

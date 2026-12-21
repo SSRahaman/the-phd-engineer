@@ -1,3 +1,4 @@
+import { StaleDoc } from "../rows";
 import "server-only";
 import { assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 import { assertRowKey, missingRow, rowForStorage, uniqueFailed } from "../sqlShared";
@@ -150,6 +151,10 @@ export class PgRows implements RowDriver {
     await this.inTx(db, async (q, created) => {
       for (const op of ops) {
         const name = await this.ensure(q, db, op.table, created);
+        if (op.op !== "insert" && op.expectedUpdatedAt !== undefined) {
+          const row = await q.get<{stamp:string}>(`SELECT data ->> 'updated_at' AS stamp FROM ${name} WHERE id = $1 FOR UPDATE`, op.id);
+          if (row?.stamp !== op.expectedUpdatedAt) throw new StaleDoc();
+        }
         if (op.op === "insert") {
           const pk = pkOf(op.table);
           if (op.row[pk] == null || op.row[pk] === "") throw new Error(`insert into ${op.table} without a ${pk}`);

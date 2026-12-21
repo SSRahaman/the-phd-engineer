@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { ExternalLink, GitMerge } from "lucide-react";
 import type { GitRepoState } from "@/lib/deviceData";
+import { compareDevice } from "@/lib/codeReport";
 import { plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { ConfirmButton } from "./ConfirmButton";
@@ -49,9 +50,27 @@ const bare = (u: string) => u.replace(/^https?:\/\//, "");
 /** The provider, or the server's name for a credential bound to a self-hosted GitLab. */
 const whereOf = (c: Cred) => (c.apiOrigin && !PUBLIC_API.includes(c.apiOrigin) ? c.apiOrigin.replace(/^https:\/\//, "") : c.host);
 
-function Device({ d }: { d: DeviceGit }) {
+interface BranchCheck { hash: string; checkedAt: string; branch: string }
+
+function Device({ d, projectId, app }: { d: DeviceGit; projectId: string; app?: string | null }) {
   const r = d.repo;
   const name = d.deviceName ?? "A device";
+  const [check, setCheck] = useState<BranchCheck | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const state = compareDevice(r, check?.hash);
+  async function compare() {
+    const params = new URLSearchParams({ device: d.deviceId, at: d.at });
+    if (app) params.set("app", app);
+    setBusy(true); setCheck(null); setError("");
+    try {
+      const res = await fetch("/api/projects/" + projectId + "/git/report?" + params, { cache: "no-store" });
+      const body = await res.json();
+      if (!res.ok || !body.hash) setError(body.error ?? "GitHub could not confirm this branch.");
+      else setCheck(body);
+    } catch { setError("Could not reach GitHub. Try again."); }
+    finally { setBusy(false); }
+  }
   return (
     <section className="panel" aria-label={name}>
       <header className="panel-header">
@@ -60,15 +79,25 @@ function Device({ d }: { d: DeviceGit }) {
       </header>
       {!r.isRepo ? <p className="muted">This folder is not a git repository on that device.</p> : (
         <div className="stack">
+          <div className="stack-sm">
+            <div className="cluster">
+              <StatusDot tone={state.tone} label={state.label} />
+              {r.host === "github" && r.upstream && !r.detached && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void compare()}>{busy ? "Checking…" : "Check GitHub"}</button>}
+            </div>
+            {error && <p className="error-text" role="alert">{error}</p>}
+            {check && <p className="meta" role="status">GitHub · {check.branch} · <code>{check.hash.slice(0, 8)}</code> · checked <RelativeTime iso={check.checkedAt} /></p>}
+            <p className="hint">{check ? "Compared with the last device report." : "Based on the last device report and its local tracking branch."} Run <code className="code">phd git --fetch</code> on this device to refresh the report.</p>
+          </div>
           <dl className="facts">
             <dt>Branch</dt>
             <dd>{r.detached ? "Detached HEAD" : <span className="mono">{r.branch ?? "Unknown"}</span>}{r.upstream && <span className="meta"> tracking {r.upstream}</span>}</dd>
             <dt>Working tree</dt>
-            <dd>{r.dirty ? <StatusDot tone="warn" label={`${plural(r.changedCount, "file")} changed`} /> : <StatusDot tone="ok" label="Clean" />}</dd>
-            <dt>To push</dt>
-            <dd>{r.ahead > 0 ? plural(r.ahead, "commit") : "Nothing"}</dd>
-            <dt>To pull</dt>
-            <dd>{r.behind > 0 ? plural(r.behind, "commit") : "Nothing"}{r.fetchedAt && <span className="meta"> as of the fetch <RelativeTime iso={r.fetchedAt} /></span>}</dd>
+            <dd>{r.dirty ? <StatusDot tone="warn" label={`${plural(r.changedCount, "file")} changed`} /> : r.statusKnown ? <StatusDot tone="ok" label="Clean" /> : "Unknown"}</dd>
+            {state.counts && <>
+              <dt>Device ahead</dt><dd>{plural(r.ahead, "commit")}</dd>
+              <dt>Device behind</dt><dd>{plural(r.behind, "commit")}</dd>
+            </>}
+            {r.fetchedAt && <><dt>Last fetch</dt><dd><RelativeTime iso={r.fetchedAt} /></dd></>}
             {r.lastCommit && (
               <>
                 <dt>Last commit</dt>
@@ -77,6 +106,16 @@ function Device({ d }: { d: DeviceGit }) {
             )}
             {r.root && <><dt>Folder</dt><dd className="mono">{r.root}</dd></>}
           </dl>
+          {state.counts && r.committedDiff && (
+            <details>
+              <summary className="link">Committed differences · {plural(r.committedDiff.count, "file")}</summary>
+              <p className="hint">From the tracked branch to the device. A means added on the device, M means modified and D means absent on the device.</p>
+              <ul className="list">
+                {r.committedDiff.files.map((f, i) => <li key={i}><span className="code">{f.code}</span> {f.path}</li>)}
+                {r.committedDiff.count > r.committedDiff.files.length && <li>Showing the first {r.committedDiff.files.length} files.</li>}
+              </ul>
+            </details>
+          )}
           {r.changed.length > 0 && (
             <details>
               <summary className="link">Changed files ({r.changedCount})</summary>
@@ -168,12 +207,12 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
           <EmptyState title="No device has reported this repository yet."
             body={<>Run <code className="code">{"phd\u00a0link"}</code> in the project folder, then <code className="code">{"phd\u00a0git"}</code>.</>} />
         </div>
-      ) : devices.map((d) => <Device key={d.deviceId} d={d} />)}
+      ) : devices.map((d) => <Device key={[d.deviceId, d.at, app, repoShown, assigned?.id].join(":")} d={d} projectId={projectId} app={app} />)}
 
       <section className="panel" aria-labelledby="git-prs">
         <header className="panel-header">
           <h2 id="git-prs" className="section-title">Pull requests</h2>
-          {forge?.tokenLabel && <span className="meta">Using {forge.tokenLabel}</span>}
+          {forge?.tokenLabel && <span className="meta">Using {forge.tokenLabel}{assigned?.username ? " · @" + assigned.username : ""}</span>}
         </header>
         <div className="stack">
           {pulls.data === undefined && <Spinner label="Loading pull requests" />}
@@ -181,10 +220,10 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
           {pulls.data?.error && <p className="error-text">The forge did not answer: {pulls.data.error}</p>}
           {forge && (forge.availableCredentials.length > 0 || assigned) && (
             <div className="form-narrow">
-              <Field label="Credential" hint={assignedElsewhere ? elsewhereHint : repoShown && !forge.repoUrl ? `Choosing a credential also sets the project's repository to ${bare(repoShown)}.` : undefined}>
+              <Field label={forge.host === "github" ? "GitHub account" : "Credential"} hint={assignedElsewhere ? elsewhereHint : repoShown && !forge.repoUrl ? `Choosing a credential also sets the project's repository to ${bare(repoShown)}.` : undefined}>
                 <Dropdown value={assigned?.id ?? ""} onChange={choose}
                   options={[
-                    { value: "", label: "None" },
+                    { value: "", label: "No assigned account" },
                     ...(assignedElsewhere && assigned ? [{ value: assigned.id, label: `${assigned.label} (${whereOf(assigned)}, not usable here)` }] : []),
                     ...forge.availableCredentials.map((c) => ({ value: c.id, label: `${c.label} (${whereOf(c)}${c.username ? `, ${c.username}` : ""})` })),
                   ]} />
@@ -197,7 +236,7 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
               )}
               {pin && (
                 <span className="cluster" role="group" aria-label="Confirm the repository" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setPin(null); } }}>
-                  <span className="meta">Use “{pin.label}” on {bare(pin.repo)}? It becomes the project&apos;s repository, and the only one this credential is used on.</span>
+                  <span className="meta">Use “{pin.label}” on {bare(pin.repo)} for this project? This saves the repository and account together.</span>
                   <button type="button" className="btn btn-sm btn-primary" onClick={() => { const chosen = pin; setPin(null); void assign(chosen.id, chosen.repo); }}>Use it</button>
                   <button type="button" className="btn btn-sm" autoFocus onClick={() => setPin(null)}>Cancel</button>
                 </span>

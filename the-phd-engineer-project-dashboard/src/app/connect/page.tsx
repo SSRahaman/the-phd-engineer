@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { desktopInstall, repositoryInstall } from "@/lib/agentInstall";
+import { downloadCommand } from "@/lib/agentDownload";
 import { listDevices } from "@/lib/devices";
 import { plural } from "@/lib/fmt";
 import { publicOrigin } from "@/lib/runtime";
@@ -58,6 +60,7 @@ function Command({ text }: { text: string }) {
 
 export default async function ConnectPage() {
   const [base, devices] = await Promise.all([origin(), listDevices().catch(() => [])]);
+  const download = downloadCommand(base);
   const via = { origin: base, headers: {} };
   const tools = summarizeTools(buildTools(via));
   const attach = [
@@ -71,31 +74,50 @@ export default async function ConnectPage() {
       <div className="stack">
         <ol className="steps">
           <li className="panel">
-            <h2 className="section-title">On each computer</h2>
-            <p className="muted">The agent syncs Claude Code sessions, keeps the project&apos;s SOP in front of Claude and reports git state.</p>
-            {/* >>> The agent is installed from a clone: it is not published to a package registry,
-                so an `npx <name>` line here would fetch nothing — or somebody else's package. */}
+            <h2 className="section-title">Connect Claude Code with the agent</h2>
+            <p className="muted">Use Terminal on each computer. You need Node.js 18 or newer, npm, Git and Claude Code.</p>
+            {download && <div className="stack-sm">
+              <span className="label">Download and install on macOS or Linux</span>
+              <p className="hint">Copy this command and run it in any folder. It uses curl and npm to install the agent in <code>~/.local</code> and prints its version. No repository download or sudo needed.</p>
+              <Command text={download} />
+              <p className="hint">Keep this command private. It expires 15 minutes after you open this page. Reload to get a fresh one.</p>
+            </div>}
+            <details open={!download}>
+              <summary className="link">Install from an existing local copy</summary>
+              <div className="stack-sm">
+                <p className="hint">If the repository is at <code>~/Desktop/the-phd-engineer</code>, run this from any folder.</p>
+                <Command text={desktopInstall} />
+                <p className="hint">Repository somewhere else? Open Terminal in the folder containing both <code>the-phd-engineer</code> and <code>the-phd-engineer-project-dashboard</code>, then run this instead.</p>
+                <Command text={repositoryInstall} />
+                <p className="hint">Keep the local copy in place for this installation method.</p>
+              </div>
+            </details>
+            <p className="hint">If a new terminal cannot find <code>phd</code>, add <code>~/.local/bin</code> to your PATH.</p>
             <div className="stack-sm">
-              <span className="label">Install the agent — run in the root of a clone of the repository</span>
-              <Command text="npm install -g ./the-phd-engineer" />
+              <span className="label">Sign in to this dashboard</span>
+              <Command text={`phd login --url ${base}`} />
+              <p className="hint">Open the link in Terminal. Check that the codes match, click Approve and wait for Terminal to confirm sign-in.</p>
             </div>
             <div className="stack-sm">
-              <span className="label">Sign in, then set up Claude Code</span>
-              <Command text={`phd login --url ${base}`} />
+              <span className="label">Set up Claude Code</span>
+              <p className="hint">This installs the skill, registers the MCP server and enables automatic session and Git sync for linked projects.</p>
               <Command text="phd setup" />
             </div>
             <div className="stack-sm">
-              <span className="label">Inside each project folder</span>
+              <span className="label">Link a project and check the connection</span>
+              <p className="hint">Open Terminal in the project folder you want to sync. Choose a project or type <code>n</code> to create one, then run the check.</p>
               <Command text="phd link" />
+              <Command text="phd doctor" />
             </div>
-            <div className="stack-sm">
-              <span className="label">Continue a session from another computer</span>
+            <details>
+              <summary className="link">Optional · Continue a session from another computer</summary>
+              <p className="hint">Use this only after a session has synced to this project from the other computer.</p>
               <Command text="phd pull" />
-            </div>
+            </details>
           </li>
           <li className="panel">
-            <h2 className="section-title">Any MCP client</h2>
-            <p className="muted">The dashboard&apos;s tools without the agent: no session sync and no git state.</p>
+            <h2 className="section-title">Alternative · Connect an MCP client directly</h2>
+            <p className="muted">Skip this if you ran <code>phd setup</code>. A direct connection gives you dashboard tools without session or Git sync.</p>
             <Command text={`claude mcp add --transport http phd ${base}/api/mcp`} />
             <div className="stack-sm">
               <span className="label">Server address, for an app that asks for one</span>

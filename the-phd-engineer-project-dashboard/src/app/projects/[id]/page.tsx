@@ -1,3 +1,6 @@
+import { hasFramework } from "@/lib/frameworks";
+import { canAssignAccounts } from "../permissions";
+import { servedProject } from "@/lib/projectIndex";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getStore } from "@/lib/store";
@@ -29,18 +32,19 @@ export default async function ProjectDetail({ params }: Props) {
   const store = await getStore();
   const project = await store.getProject(id);
   if (!project) notFound();
-  const [boards, stamp, rust] = await Promise.all([store.listBoards(id), getIndexStamp(id), getRustFacet(id)]);
+  const [admin, boards, stamp, rust] = await Promise.all([canAssignAccounts(), store.listBoards(id), getIndexStamp(id), getRustFacet(id)]);
   const board = boards[0] ? await getBoardView(store, boards[0].id) : null;
 
   return (
     <div className="page">
       <LiveRefresh areas={["projects", "index"]} projectId={id} />
       <ProjectPage
-        project={project}
+        project={{ ...servedProject(project, admin), forgeCredentialId: admin ? project.forgeCredentialId : null }}
+        canAssignAccounts={admin}
         board={board && { id: board.id, projectId: board.projectId, title: board.title, createdAt: board.createdAt, updatedAt: board.updatedAt, columns: board.columns, cards: board.cards }}
         openCards={board ? board.cards.filter((c) => isOpen(board.columns, c.columnId)).length : 0}
         index={stamp && { deviceName: stamp.deviceName, at: stamp.at, fileCount: stamp.fileCount }}
-        hasRust={project.framework === "rust" || rust !== null}
+        hasRust={hasFramework(project.framework, "rust") || rust !== null}
       />
     </div>
   );

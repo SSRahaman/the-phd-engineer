@@ -1,3 +1,4 @@
+import { StaleDoc } from "../rows";
 import "server-only";
 import { assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 import { assertRowKey, colExpr, missingRow, rowForStorage, uniqueFailed } from "../sqlShared";
@@ -118,6 +119,10 @@ export class SqliteRows implements RowDriver {
     db.tx(() => {
       for (const op of ops) {
         const name = this.ensure(db, op.table);
+        if (op.op !== "insert" && op.expectedUpdatedAt !== undefined) {
+          const row = db.get<{data:string}>(`SELECT data FROM ${name} WHERE id = ?`, op.id);
+          if (!row || SqliteRows.parse(row).updated_at !== op.expectedUpdatedAt) throw new StaleDoc();
+        }
         if (op.op === "insert") {
           const pk = pkOf(op.table);
           if (op.row[pk] == null || op.row[pk] === "") throw new Error(`insert into ${op.table} without a ${pk}`);

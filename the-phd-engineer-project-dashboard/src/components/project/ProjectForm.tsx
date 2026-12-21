@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import type { Project } from "@/lib/store/types";
-import { FRAMEWORKS } from "@/lib/frameworks";
-import { Dropdown } from "../Dropdown";
+import { BuiltOn } from "./BuiltOn";
+import { RepositoryAccount } from "../RepositoryAccount";
 import { toast } from "../Toaster";
 import { Drawer } from "../ui/Drawer";
 import { Field } from "../ui/Field";
@@ -16,7 +16,6 @@ import { Field } from "../ui/Field";
   reported, read-only.
 */
 
-const BUILT_ON = [{ value: "", label: "Not set" }, ...FRAMEWORKS];
 /* The colour input needs a value before the user has chosen one; this is only its starting point. */
 const UNSET_SWATCH = "#888888";
 const isHex = (v: string) => /^#[0-9a-f]{6}$/i.test(v);
@@ -24,8 +23,9 @@ const isHex = (v: string) => /^#[0-9a-f]{6}$/i.test(v);
 const TEXT_FIELDS = ["name", "description", "framework", "repoUrl", "githubUrl", "gitlabUrl", "homepage", "setupGuide", "aiPhilosophy", "uiPhilosophy", "brandColor"] as const;
 type Form = Record<(typeof TEXT_FIELDS)[number], string>;
 
-export function ProjectForm({ project, open, onClose, onSaved }: { project: Project; open: boolean; onClose: () => void; onSaved: () => void }) {
+export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved }: { project: Project; canAssignAccounts?: boolean; open: boolean; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState<Form>(() => Object.fromEntries(TEXT_FIELDS.map((k) => [k, project[k] ?? ""])) as Form);
+  const [account, setAccount] = useState(project.forgeCredentialId ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k: keyof Form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -36,6 +36,7 @@ export function ProjectForm({ project, open, onClose, onSaved }: { project: Proj
     setBusy(true); setError("");
     // An empty string clears a field on the server; the name is never cleared.
     const body = Object.fromEntries(TEXT_FIELDS.map((k) => [k, form[k].trim()]));
+    if (account !== (project.forgeCredentialId ?? "")) body.forgeCredentialId = account;
     const res = await fetch(`/api/projects/${project.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {
@@ -68,12 +69,11 @@ export function ProjectForm({ project, open, onClose, onSaved }: { project: Proj
       <form id="project-form" className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Name">{text("name")}</Field>
         <Field label="Description">{text("description", "A checkout service for the online store")}</Field>
-        <Field label="Built on" hint="Frappe adds an Apps view and Rust a Workspace view under Code.">
-          <Dropdown value={form.framework} onChange={set("framework")} options={BUILT_ON} />
-        </Field>
+        <BuiltOn value={form.framework} onChange={set("framework")} />
         <Field label="Repository" hint="Pull requests are opened here. A folder opened in Claude Code is matched to this project by its git remote.">
           {url("repoUrl", "https://github.com/you/checkout")}
         </Field>
+        {canAssignAccounts && <RepositoryAccount repo={form.repoUrl} value={account} onChange={setAccount} />}
         <Field label="GitHub page">{url("githubUrl", "https://github.com/you/checkout")}</Field>
         <Field label="GitLab page">{url("gitlabUrl", "https://gitlab.com/you/checkout")}</Field>
         <Field label="Website">{url("homepage", "https://example.com")}</Field>

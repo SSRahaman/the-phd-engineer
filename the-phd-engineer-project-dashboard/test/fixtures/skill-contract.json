@@ -186,15 +186,12 @@
     { "note": "SKILL.md only in a sub-folder", "files": [{ "path": "x/SKILL.md", "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }], "code": "bad_manifest" },
     { "note": "empty SKILL.md", "files": [{ "path": "SKILL.md", "size": 0, "sha256": "<EMPTY>" }], "code": "bad_manifest" },
     { "note": "SKILL.md over 128 KB", "files": [{ "path": "SKILL.md", "size": 128001, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }], "code": "too_large" },
-    { "note": "a file over 512 MB", "files": [
+    { "note": "a size beyond exact integers", "files": [
       { "path": "SKILL.md", "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
-      { "path": "big.bin", "size": 512000001, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }], "code": "too_large" },
-    { "note": "the version over 2,000 MB in all", "files": [
+      { "path": "big.bin", "size": 9007199254740992, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }], "code": "bad_manifest" },
+    { "note": "sum beyond exact integers", "files": [
       { "path": "SKILL.md", "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
-      { "path": "a.bin", "size": 512000000, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
-      { "path": "b.bin", "size": 512000000, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
-      { "path": "c.bin", "size": 512000000, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
-      { "path": "d.bin", "size": 512000000, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }], "code": "too_large" },
+      { "path": "big.bin", "size": 9007199254740991, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }], "code": "bad_manifest" },
     { "note": "a bad path", "files": [
       { "path": "SKILL.md", "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
       { "path": "../x.md", "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }], "code": "bad_path" },

@@ -1,3 +1,4 @@
+import { hasFramework } from "@/lib/frameworks";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getStore } from "@/lib/store";
@@ -41,7 +42,7 @@ export default async function BoardPage({ params }: Props) {
       {/* >>> A bench (Frappe) project holds many apps behind one board, so its cards can name their app. */}
       <BoardView
         initial={{ id: board.id, projectId: board.projectId, title: board.title, createdAt: board.createdAt, updatedAt: board.updatedAt, columns: board.columns, cards: board.cards }}
-        isBench={project?.framework === "frappe"}
+        isBench={hasFramework(project?.framework, "frappe")}
       />
     </div>
   );

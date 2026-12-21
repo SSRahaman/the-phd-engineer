@@ -1367,6 +1367,9 @@ release() {
   say "6/7  Build and deploy (the first build takes a few minutes)"
   guard_targets
   service_settings
+  if [ -f "$APP_DIR/../the-phd-engineer/package.json" ]; then
+    node "$HERE/pack-agent.mjs" || die "Could not package the device agent for Connect."
+  fi
   # --allow-unauthenticated: the APP signs people in. Cloud Run's own gate would lock out the
   # CLI, the MCP endpoint and the scheduler, none of which hold a Google identity token.
   "${G[@]}" run deploy "$SERVICE" --source "$APP_DIR" "${SETTINGS[@]}" --allow-unauthenticated \
@@ -1606,8 +1609,8 @@ summary() {
   Setup code     ${code:-"(read it with: gcloud secrets versions access latest --secret=$SECRET_SETUP --project $PROJECT)"}
                  The first person to enter it becomes the owner. It is not needed again.
 
-  On each computer where you use Claude Code (from a clone of this repository):
-      npm install -g ./the-phd-engineer        # the phd agent — the folder next to this dashboard
+  On each computer where you use Claude Code:
+      Open $PUBLIC_URL/connect and copy the macOS or Linux install command into Terminal.
       phd login --url $PUBLIC_URL
       phd setup                                # the skill, the hooks and the MCP server
       cd <a project> && phd link

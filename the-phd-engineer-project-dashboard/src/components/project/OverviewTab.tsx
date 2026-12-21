@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ExternalLink, Pencil } from "lucide-react";
 import type { Project } from "@/lib/store/types";
-import { frameworkLabel } from "@/lib/frameworks";
+import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { humanBytes } from "@/lib/fmt";
 import { renderRich } from "@/lib/markdown";
 import { ConnectionsPanel } from "../ConnectionsPanel";
@@ -10,6 +10,7 @@ import { CopyButton } from "../ui/CopyButton";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Swatch } from "../ui/Swatch";
 import type { IndexInfo } from "./ProjectPage";
+import { Languages } from "./Languages";
 import { ProjectForm } from "./ProjectForm";
 
 /*
@@ -26,7 +27,7 @@ function Out({ href }: { href: string }) {
   return <a className="link" href={href} target="_blank" rel="noreferrer">{href.replace(/^https?:\/\//, "")} <ExternalLink size={12} aria-label="opens in a new tab" /></a>;
 }
 
-export function OverviewTab({ project: p, index, openCards, onChanged }: { project: Project; index: IndexInfo | null; openCards: number; onChanged: () => void }) {
+export function OverviewTab({ project: p, canAssignAccounts, index, openCards, onChanged }: { project: Project; canAssignAccounts?: boolean; index: IndexInfo | null; openCards: number; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const framework = frameworkLabel(p.framework);
   const palette = p.palette.filter((c) => isHex(c.color));
@@ -80,6 +81,7 @@ export function OverviewTab({ project: p, index, openCards, onChanged }: { proje
             </div>
           </section>
 
+          <Languages key={p.repoUrl} project={p} compact />
           {p.techStack.length > 0 && (
             <section className="panel" aria-labelledby="ov-tech">
               <header className="panel-header"><h2 id="ov-tech" className="section-title">Tech stack</h2></header>
@@ -123,12 +125,12 @@ export function OverviewTab({ project: p, index, openCards, onChanged }: { proje
         to each APP and live under Code → Frappe. Two panels answering overlapping questions is
         how they end up disagreeing.
       */}
-      {p.framework !== "frappe" && (
+      {!hasFramework(p.framework, "frappe") && (
         <ConnectionsPanel project={{ id: p.id, name: p.name, groupId: p.groupId, groupRole: p.groupRole }} onUpdate={onChanged} />
       )}
 
       {/* Mounted only while open: each opening starts from what is stored now, and a live refresh never resets a form being typed in. */}
-      {editing && <ProjectForm project={p} open onClose={() => setEditing(false)} onSaved={onChanged} />}
+      {editing && <ProjectForm project={p} canAssignAccounts={canAssignAccounts} open onClose={() => setEditing(false)} onSaved={onChanged} />}
     </div>
   );
 }

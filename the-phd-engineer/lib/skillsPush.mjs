@@ -1,9 +1,7 @@
 /**
  * `phd skills push <folder>` — send a skill folder from this machine to the dashboard's library.
  *
- * This is how a LARGE skill gets in: the browser's `.zip` import stops at 32 MB, the upload session
- * used here takes any size (512 MB a file). Three steps, the dashboard's `docs/designs/skills-library.md` §3.1:
- *
+ * The browser and agent both send large folders through a paged upload session.
  *   1. POST /api/skills/uploads { name, note?, files: [{ path, size, sha256 }] }
  *        → { unchanged: true } — the newest version already is exactly this folder; nothing is sent
  *        → { uploadId, partBytes, missing: [{ sha256, size, url?, headers? }] } — only the files the
@@ -34,9 +32,8 @@ import path from "node:path";
 import { ApiError } from "./api.mjs";
 import { skillDescriptor } from "./claudeFiles.mjs";
 import { parseSkillFrontMatter } from "./skillFormat.mjs";
-import { checkSkillName, checkSkillPath, ingestSkip, isSha256, SKILL_LIMITS, skillPathKey } from "./skillPaths.mjs";
+import { checkSkillName, checkSkillPath, ingestSkip, isSha256, skillPathKey } from "./skillPaths.mjs";
 
-const FILE_BYTES_MAX = 512_000_000;
 const PART_BYTES = 8_000_000;
 const NOFOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
 const UPLOAD_ID = /^[A-Za-z0-9_-]{8,80}$/;
@@ -93,10 +90,8 @@ export function readFolder(folder) {
       if (!e.isFile()) { skipped.push({ path: relPath, why: "not a regular file" }); continue; }
       const p = checkSkillPath(relPath);
       if (!p.ok) { bad.push(relPath); continue; }
-      if (files.length >= SKILL_LIMITS.filesMax) throw new PushRefused(`that folder holds more than ${SKILL_LIMITS.filesMax} files — a skill takes at most that many`);
       const f = fingerprint(abs);
       if (!f) { skipped.push({ path: relPath, why: "cannot be read" }); continue; }
-      if (f.size > FILE_BYTES_MAX) throw new PushRefused("a file is larger than 512 MB — the library takes at most that for one file", [relPath]);
       files.push({ path: p.path, size: f.size, sha256: f.sha256, abs });
     }
   };
@@ -253,7 +248,26 @@ function signedTarget(api, raw) {
 export async function pushSkill({ api, name, note = null, files, onProgress }) {
   onProgress ??= () => {};
   const list = files.map(({ path: p, size, sha256 }) => ({ path: p, size, sha256 }));
-  const start = await api.post("/api/skills/uploads", { name, ...(note ? { note } : {}), files: list }, { timeoutMs: 120_000 });
+  // Same paging protocol as the dashboard picker. Only the final response
+  // opens a blob upload, after the combined list has been validated.
+  const pageSize = 1000;
+  let manifestId, start;
+  try {
+    for (let page = 0; ; page++) {
+      const more = (page + 1) * pageSize < list.length;
+      const body = { name, ...(note ? { note } : {}), files: list.slice(page * pageSize, (page + 1) * pageSize),
+        ...(more || page ? { page, manifestId, more } : {}) };
+      start = await api.post("/api/skills/uploads", body, { timeoutMs: 3_600_000 });
+      if (!more) break;
+      if (typeof start?.manifestId !== "string" || !UPLOAD_ID.test(start.manifestId) || (page && start.manifestId !== manifestId)) {
+        throw new PushRefused("the dashboard could not accept the file list");
+      }
+      manifestId = start.manifestId;
+    }
+  } catch (e) {
+    if (manifestId) await api.del("/api/skills/uploads/" + manifestId, { timeoutMs: 10_000 }).catch(() => {});
+    throw e;
+  }
   const labelOf = (v) => (typeof v?.label === "string" ? v.label.slice(0, 40) : null);
   if (start?.unchanged) return { unchanged: true, published: !!start.skill?.published, label: labelOf(start.skill?.published ?? start.skill?.pending), flags: [], sent: 0, sentBytes: 0, reused: files.length };
 

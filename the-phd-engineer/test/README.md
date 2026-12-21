@@ -7,6 +7,7 @@ dashboard on `node:http`.
 |---|---|
 | `toml.test.mjs` | the TOML reader |
 | `rust-index.test.mjs` | Rust workspace: member globs, inheritance, features, binaries, `use` edges, `target/` ignored |
+| `languageTotals.test.mjs` | Counts source sizes and file totals across nested folders, excluding dependencies and minified bundles. |
 | `js-py-index.test.mjs` | JS/TS + Python index; `.phd-features.json`; a Frappe bench scan |
 | `stacks-registry.test.mjs` | `stacks/registry.json` and its loader: every rule of the validator broken once, the dependency-name rule per ecosystem, hostile input, and that the table still agrees with the dashboard's lists |
 | `skills-catalogue.test.mjs` | every skill folder under `stacks/` and `frappe/` follows the skill format (name rules, the description's length and trigger words, the dated freshness block, `## Reference files`, a rules section, every reference linked, titled, with a blurb and a closing Sources list, `references/versions.md` readable with the right review window, no credential shapes, no model ids, no hidden characters, no fill-in mark left from the template, no links, size caps); each rule proven on a fixture; `references/stack-skill-template.md` filled in passes and half-filled is refused; the front-matter and versions readers on good and hostile input |

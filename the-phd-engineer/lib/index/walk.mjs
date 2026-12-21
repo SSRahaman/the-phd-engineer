@@ -17,6 +17,7 @@
  */
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { countLanguage } from "./languages.mjs";
 import { readerFor } from "./manifests.mjs";
 
 export const IGNORE = new Set([
@@ -67,6 +68,7 @@ export const LANG_EXT = {
  */
 export async function walkProject(rootAbs, { skipDirs = [], wantManifest = anyManifest } = {}) {
   const ctx = {
+    languages: new Map(), incomplete: false,
     files: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs),
     want: typeof wantManifest === "function" ? wantManifest : anyManifest,
     /*
@@ -81,7 +83,10 @@ export async function walkProject(rootAbs, { skipDirs = [], wantManifest = anyMa
   ctx.docs.files = ctx.docs.files.slice(0, MAX_DOC_FILES).sort();
   ctx.docs.undocumentedDirs = ctx.docs.undocumentedDirs.slice(0, MAX_UNDOCUMENTED);
   const manifests = ctx.stack.flat().slice(0, MAX_STACK_MANIFESTS);
-  return { dirTree: prune(root, 0), fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, cargoManifests: ctx.cargo, manifests, sizeBytes: root.size, fileCount: root.files };
+  const dirTree = prune(root, 0);
+  dirTree.languages = [...ctx.languages.values()].sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
+  if (ctx.incomplete) dirTree.languagesPartial = true;
+  return { dirTree, fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, cargoManifests: ctx.cargo, manifests, sizeBytes: root.size, fileCount: root.files };
 }
 
 /** Keep `rel` for stack detection when the rule wants it and its depth still has room. */
@@ -96,10 +101,10 @@ function noteManifest(ctx, name, rel, isDir, depth) {
 
 async function walk(abs, name, rel, depth, ctx) {
   const node = { name, path: rel, size: 0, files: 0, children: [] };
-  if (depth > MAX_DEPTH || ctx.files > MAX_FILES) return node;
+  if (depth > MAX_DEPTH || ctx.files > MAX_FILES) { ctx.incomplete = true; return node; }
   let entries;
   try { entries = await readdir(abs, { withFileTypes: true }); }
-  catch { return node; }
+  catch { ctx.incomplete = true; return node; }
   let hasReadme = false, hasCode = false;  // >>> flag dirs with code but no README
   for (const e of entries) {
     if (e.isDirectory()) {
@@ -120,7 +125,8 @@ async function walk(abs, name, rel, depth, ctx) {
       noteManifest(ctx, e.name, fileRel, false, depth);
       const fileAbs = path.join(abs, e.name);
       let sz = 0, mtimeMs = 0;
-      try { const s = await stat(fileAbs); sz = s.size; mtimeMs = s.mtimeMs; } catch { continue; }
+      try { const s = await stat(fileAbs); sz = s.size; mtimeMs = s.mtimeMs; } catch { ctx.incomplete = true; continue; }
+      countLanguage(ctx.languages, fileRel, sz);
       node.size += sz;
       const lang = LANG_EXT[path.extname(e.name).toLowerCase()];
       if (lang) {

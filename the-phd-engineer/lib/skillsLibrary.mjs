@@ -46,7 +46,6 @@ import { readRegular } from "./safeFiles.mjs";
 import { checkManifest, checkSkillName, checkSkillPath, EMPTY_SHA256, isSha256, liteSkips, SKILL_LIMITS, SKILL_MARKER_FILE } from "./skillPaths.mjs";
 
 /** One file may be this large (the dashboard's own limit); a body that runs past its stated size is cut off. */
-const FILE_BYTES_MAX = 512_000_000;
 const SEQ_MAX = 999_999;
 const STAGING_PREFIX = ".phd-staging-";
 
@@ -140,7 +139,7 @@ export function readMarker(dir) {
   }
   // `kept`: large files of a lite install the person fetched by name (`phd skills fetch`) — an
   // update keeps them here and current. An older marker has none; a bad entry is dropped, not fatal.
-  const kept = Array.isArray(m.kept) ? m.kept.filter((p) => typeof p === "string" && p in files).slice(0, SKILL_LIMITS.filesMax) : [];
+  const kept = Array.isArray(m.kept) ? m.kept.filter((p) => typeof p === "string" && p in files) : [];
   return { library: m.library, name: m.name, seq: m.seq, label: typeof m.label === "string" ? printable(m.label).slice(0, 40) : `v${m.seq}`, digest: m.digest, lite: m.lite === true, files, kept };
 }
 
@@ -226,7 +225,6 @@ export async function fetchManifest(api, name, { known = null } = {}) {
 
 /** Download one file into `dest` (a new file), hashing as it arrives. Throws unless size and SHA-256 match. */
 async function download(api, name, seq, file, dest) {
-  if (file.size > FILE_BYTES_MAX) throw new Refused("a file of this skill is larger than 512 MB");
   const fd = openSync(dest, "wx", 0o644);
   try {
     if (file.size === 0 && file.sha256 === EMPTY_SHA256) return;

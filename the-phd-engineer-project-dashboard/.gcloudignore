@@ -3,5 +3,10 @@
 #!include:.gitignore
 .git
 .gitignore
-test/
-docs/
+# Keep the nested docs API routes and src/lib/docs in the Cloud Build context.
+/deploy/
+/scripts/
+/test/
+/docs/
+
+!/server/phd-agent.tgz

@@ -259,14 +259,35 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
   }
 
   const upstream = branch ? await git(root, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) : null;
-  let ahead = 0, behind = 0;
-  if (upstream) {
-    const lr = await git(root, ["rev-list", "--left-right", "--count", "@{u}...HEAD"]);   // "<behind>\t<ahead>"
-    if (lr) { const [b, a] = lr.split(/\s+/).map(Number); behind = b || 0; ahead = a || 0; }
+  let ahead = 0, behind = 0, upstreamHash = null, comparisonKnown = false;
+  const trackedBranch = upstream && remote.name && upstream.startsWith(remote.name + "/") ? upstream.slice(remote.name.length + 1) : null;
+  const head = await git(root, ["rev-parse", "--verify", "HEAD"]);
+  let committedDiff = null;
+  if (trackedBranch && head) {
+    upstreamHash = await git(root, ["rev-parse", "--verify", "@{u}"]);
+    if (upstreamHash && /^[0-9a-f]{40,64}$/.test(upstreamHash) && /^[0-9a-f]{40,64}$/.test(head)) {
+      const lr = await git(root, ["rev-list", "--left-right", "--count", upstreamHash + "..." + head]);
+      if (lr && /^\d+\s+\d+$/.test(lr)) {
+        [behind, ahead] = lr.split(/\s+/).map(Number);
+        comparisonKnown = true;
+      }
+      if (guard.ok && (ahead || behind)) {
+        // Only status and path, never a patch or the contents of a changed file.
+        const raw = await git(root, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-status", "-z", upstreamHash, head, "--"], { raw: true, guard: guard.args });
+        if (raw !== null) {
+          const fields = raw.split("\0");
+          const files = [];
+          for (let i = 0; i + 1 < fields.length && files.length < MAX_CHANGED; i += 2) {
+            files.push({ code: fields[i], path: printable(fields[i + 1]) });
+          }
+          committedDiff = { count: Math.floor(fields.length / 2), files };
+        }
+      }
+    }
   }
 
-  // raw: a leading space is part of the two-column status. Not run when a repository setting could not be neutralised, or not checked.
-  const all = guard.ok ? parsePorcelainZ(await git(root, ["status", "--porcelain=v1", "-z", "--ignore-submodules=dirty"], { raw: true, guard: guard.args })) : [];
+  const status = guard.ok ? await git(root, ["status", "--porcelain=v1", "-z", "--ignore-submodules=dirty"], { raw: true, guard: guard.args }) : null;
+  const all = parsePorcelainZ(status);
   const log = parseLog(await git(root, ["log", "--no-show-signature", "-z", "-n", String(MAX_LOG), `--format=${FORMAT}`], { raw: true, guard: guard.args }));
 
   let fetchedAt = null;
@@ -280,7 +301,10 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
   return {
     app, root, isRepo: true,
     branch, detached: !branch,
-    upstream: upstream || null,
+    upstream: upstream || null, trackedBranch, upstreamHash,
+    comparisonKnown: comparisonKnown && head === log[0]?.hash,
+    committedDiff: head === log[0]?.hash ? committedDiff : null,
+    statusKnown: status !== null, fetchFailed: !!fetchError,
     remoteUrl, ...describeRemote(remoteUrl),
     ahead, behind, fetchedAt,
     dirty: all.length > 0, changed: all.slice(0, MAX_CHANGED), changedCount: all.length,

@@ -1,0 +1,79 @@
+[Contents](README.md)  ·  [Open dashboard](https://phd-engineer-322707862847.asia-south1.run.app/projects)
+
+# Connect a Mac or Linux computer to Claude Code
+
+The **agent** is a small helper called `phd`. It lets Claude Code use your dashboard, sends conversation updates and reports the state of linked projects. You can use the web dashboard without installing it.
+
+**Already connected on this computer?** Open Terminal and run `phd doctor`. If it says **All good**, skip to **Link your project folder**. You do not need a second server connection.
+
+## Download the agent from Terminal
+
+1. On macOS press **Command + Space**, type **Terminal** and press **Return**. On Linux open **Terminal** from your applications menu.
+2. Run the following lines one at a time. You need Node.js 18 or newer, npm and curl for installation. Git and Claude Code are used in the next steps.
+
+```sh
+node --version
+npm --version
+curl --version
+git --version
+claude --version
+```
+
+3. Sign in to [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect). Find **Download and install on macOS or Linux**. Press the copy icon at the right of the first command.
+4. Paste it into Terminal in any folder. On a Mac use **Command + V**. In many Linux terminals use **Ctrl + Shift + V**. Press **Return** and wait for the version number.
+5. Run `phd --version` in the same window to check. Continue with sign-in below. The agent is installed in your own `~/.local` folder.
+
+The command contains a private download pass valid for 15 minutes. If it expires, reload **Connect** and copy a fresh command. Keep the command out of messages and screenshots. The download contains the agent and skills. Your projects stay on your computer.
+
+![Connect with a copy icon beside the first Terminal command. The example pass is a placeholder.](images/connect.png)
+
+Use the copy icon on the live page. The example in this picture cannot download the agent.
+
+**Already have a local copy of the PhD Engineer repository?** You can expand **Install from an existing local copy** instead. Use the Desktop command if your download is at `~/Desktop/the-phd-engineer`. For another location, open Terminal in the folder containing both `the-phd-engineer` and `the-phd-engineer-project-dashboard` and use the second command. Keep the repository there if you chose this method.
+
+## Sign in and enable Claude Code
+
+1. Paste this into Terminal and press **Return**.
+
+```sh
+phd login --url https://phd-engineer-322707862847.asia-south1.run.app
+```
+
+2. Open the link printed by Terminal. Check the dashboard address and make sure the two codes match. Choose **Approve** only for the request you just started.
+3. Wait for Terminal to confirm sign-in. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and look for this computer.
+4. If you want automatic syncing, run the next command. It installs the skill, registers the dashboard tools in Claude Code and adds automatic actions called hooks.
+
+```sh
+phd setup
+```
+
+> Conversations in linked projects may include code, pasted text and command output. Check that you are comfortable storing them on this dashboard. Keep passwords and keys out of conversations. If you only need the web board, stop before enabling sync.
+
+## Link your project folder
+
+On Linux, open Terminal in your project folder from the file manager, then continue at step 3.
+
+1. Find the actual folder you work in, such as **My website**, in Finder. This is a separate choice from where you installed the helper.
+2. In Terminal, type `cd` followed by a **space**. Drag the project folder from Finder into Terminal. Press **Return**.
+3. Type `pwd` and press **Return**. Check the printed path ends with the intended folder. Stop if you see your whole Desktop, home folder or a different project.
+4. Run `phd link`. If a menu appears, enter the number of the existing dashboard project. Type `n` only to create a new project.
+5. Check the connection.
+
+```sh
+phd status
+phd doctor
+```
+
+**Check your result.** Confirm the project name and dashboard address. Look for **All good**. Open a fresh Claude Code session in that folder.
+
+Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md` so Claude can read the project rules. Repeat the linking step for each project folder. Only link a folder you intend to share with this dashboard.
+
+## Tools only
+
+If you want a separate client to use dashboard tools without the computer agent, use **Alternative · Connect an MCP client directly** on [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect). MCP is the connection that lets an assistant ask the dashboard to read or change information. For a client that asks for the server address, use `https://phd-engineer-322707862847.asia-south1.run.app/api/mcp` and complete its sign-in. This option leaves out automatic conversation and Git updates.
+
+If something goes wrong, use [Installation and sign-in help](11-help.md).
+
+---
+
+[← Previous](04-skills.md)  ·  [Contents](README.md)  ·  [Next · Give Claude your working rules and a task →](06-work-with-claude.md)

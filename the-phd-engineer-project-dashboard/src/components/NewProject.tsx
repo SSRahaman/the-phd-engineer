@@ -2,9 +2,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { FRAMEWORKS } from "@/lib/frameworks";
-import { Dropdown } from "./Dropdown";
+import { BuiltOn } from "./project/BuiltOn";
 import { Dialog } from "./ui/Dialog";
+import { RepositoryAccount } from "./RepositoryAccount";
 import { Field } from "./ui/Field";
 
 /*
@@ -18,20 +18,20 @@ import { Field } from "./ui/Field";
   >>> The form opens in a Dialog from one button, so the same control works in a page header and
   in an empty state, and the list below it is not pushed down by a form nobody asked for.
 */
-const BUILT_ON = [{ value: "", label: "Not set" }, ...FRAMEWORKS];
 
-export function NewProject() {
+export function NewProject({ admin = false }: { admin?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [framework, setFramework] = useState("");
+  const [account, setAccount] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   function close() {
     if (busy) return;
-    setOpen(false); setName(""); setFramework(""); setRepoUrl(""); setError("");
+    setOpen(false); setName(""); setFramework(""); setRepoUrl(""); setAccount(""); setError("");
   }
 
   async function create() {
@@ -39,7 +39,7 @@ export function NewProject() {
     setBusy(true); setError("");
     const res = await fetch("/api/projects", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: name.trim(), framework: framework || undefined, repoUrl: repoUrl.trim() || undefined }),
+      body: JSON.stringify({ name: name.trim(), framework: framework || undefined, repoUrl: repoUrl.trim() || undefined, forgeCredentialId: account || undefined }),
     }).catch(() => null);
     if (!res?.ok) {
       setBusy(false);
@@ -66,13 +66,12 @@ export function NewProject() {
             <input className="input" data-autofocus placeholder="Checkout service" value={name} maxLength={120} autoComplete="off"
               onChange={(e) => { setName(e.target.value); setError(""); }} />
           </Field>
-          <Field label="Built on">
-            <Dropdown value={framework} onChange={setFramework} options={BUILT_ON} />
-          </Field>
+          <BuiltOn value={framework} onChange={setFramework} />
           <Field label="Repository (optional)" hint="A folder opened in Claude Code is matched to this project by its git remote.">
             <input className="input" placeholder="https://github.com/you/checkout" value={repoUrl} autoComplete="off" inputMode="url" autoCapitalize="none"
-              onChange={(e) => setRepoUrl(e.target.value)} />
+              onChange={(e) => { setRepoUrl(e.target.value); setAccount(""); }} />
           </Field>
+          {admin && open && <RepositoryAccount repo={repoUrl} value={account} onChange={setAccount} />}
         </form>
       </Dialog>
     </>

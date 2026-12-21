@@ -44,8 +44,13 @@ export interface FindOpts {
 
 export type RowOp =
   | { op: "insert"; table: string; row: Row }
-  | { op: "update"; table: string; id: string; patch: Row }
-  | { op: "delete"; table: string; id: string };
+  | { op: "update"; table: string; id: string; patch: Row; expectedUpdatedAt?: string }
+  | { op: "delete"; table: string; id: string; expectedUpdatedAt?: string };
+
+/** A stale editor must lose the entire transaction, including any Bin entry. */
+export class StaleDoc extends Error {
+  constructor() { super("Documentation changed. Refresh the project and compare both copies."); }
+}
 
 export interface RowDriver {
   readonly backend: string;

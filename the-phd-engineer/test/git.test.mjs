@@ -112,6 +112,11 @@ test("ahead of (and behind) a local bare remote — without fetching unless aske
 
   s = await repoState(dir, { fetch: true });
   assert.deepEqual([s.ahead, s.behind], [2, 1]);
+  assert.equal(s.trackedBranch, "main");
+  assert.equal(s.statusKnown, true);
+  assert.equal(s.comparisonKnown, true);
+  assert.match(s.upstreamHash, /^[a-f0-9]{40}$/);
+  assert.deepEqual(s.committedDiff.files.map(f => f.code + " " + f.path).sort(), ["A three.txt", "A two.txt", "D theirs.txt"]);
   assert.ok(s.fetchedAt && Date.now() - Date.parse(s.fetchedAt) < 60_000);
   assert.equal(s.fetchError, undefined);
 

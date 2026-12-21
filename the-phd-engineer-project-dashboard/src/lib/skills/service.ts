@@ -138,13 +138,18 @@ async function secretPaths(files: readonly SkillFile[], base: { files: readonly 
  * be restored; a new skill under the same name would be mixed into that history.
  */
 export async function checkRoom(name: string, bytes: number): Promise<void> {
+  const quota = loadConfig().skills.quotaBytes;
+  if (!quota) {
+    if (isDeleted(await skillRow(name))) throw skillError("conflict", "A skill with this name was deleted. Restore it first, or choose another name.");
+    return;
+  }
   const all = await (await getDocStore()).query<StoredSkill>(SKILLS, { limit: 2000 });
   if (isDeleted(all.find((s) => s.name === name) ?? null)) {
     throw skillError("conflict", "A skill with this name was deleted. Restore it first, or choose another name.");
   }
   // The library's total size: every other skill's shown version, plus this one.
   const others = all.filter((s) => s.name !== name && !isDeleted(s)).reduce((n, s) => n + (s.bytes || 0), 0);
-  if (others + bytes > loadConfig().skills.quotaBytes) throw skillError("quota");
+  if (others + bytes > quota) throw skillError("quota");
 }
 
 /** The skill's summary when its newest version already has this digest — an upload that would change nothing. */

@@ -50,6 +50,15 @@
   --fg: var(--ink);
   --warning: var(--warn);
 
+  /* Categorical palette for the language report. */
+  --language-1: #4169d9;
+  --language-2: #259875;
+  --language-3: #d98b2b;
+  --language-4: #9163cd;
+  --language-5: #d45664;
+  --language-6: #5698bb;
+  --language-7: #8c9660;
+  --language-8: #8491a1;
   color-scheme: light;
 }
 [data-theme="dark"] {
@@ -422,6 +431,9 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .app-scope { margin-bottom: var(--s-4); }
 .phd-select-trigger { display: flex; align-items: center; gap: .4rem; text-align: left; cursor: pointer; }
 .phd-select-trigger[aria-expanded="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+/* Open above the last field so the project form footer cannot cover the accounts. */
+.repository-account .phd-menu { top: auto; bottom: calc(100% + 4px); max-height: min(12rem, 38vh); width: 100%; overflow-y: auto; }
+.repository-account .phd-menu-item { overflow-wrap: anywhere; white-space: normal; }
 .phd-menu { position: absolute; z-index: var(--z-menu); top: calc(100% + 4px); left: 0; min-width: 100%; }
 .phd-menu.align-right { left: auto; right: 0; }
 .menu-item, .phd-menu-item {
@@ -437,6 +449,9 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .multi-menu { display: flex; flex-direction: column; padding: 0; max-height: 320px; overflow: hidden; }
 .multi-search { padding: 4px; border-bottom: 1px solid var(--line); }
 .multi-search > svg { left: 13px; }
+/* Expand in the form so the dialog and drawer never clip checkbox rows behind the footer. */
+.built-on .multi-menu { position: static; margin-top: 4px; max-height: min(290px, 42vh); width: 100%; }
+.built-on .hint { overflow-wrap: anywhere; }
 .multi-list { list-style: none; margin: 0; padding: 4px; overflow-y: auto; flex: 1 1 auto; }
 .multi-foot { display: flex; align-items: center; gap: var(--s-1); padding: 4px; border-top: 1px solid var(--line); }
 .multi-count { text-align: right; padding-right: var(--s-1); }
@@ -1046,9 +1061,9 @@ button.pic { padding: 0; cursor: pointer; }
 .star-btn[aria-pressed="true"] { color: var(--ink); }
 .star-btn[aria-pressed="true"] > svg, .is-starred { fill: currentColor; }
 
-/* A command to copy: one line that scrolls sideways inside its own box, the copy button at its end. */
+/* Wrap long commands visually so the full path is visible. Copy still uses the original text. */
 .command { display: flex; align-items: center; gap: var(--s-2); min-width: 0; padding: 2px 2px 2px var(--s-3); background: var(--sunken); border-radius: var(--radius); }
-.command > code { flex: 1 1 0%; min-width: 0; padding: var(--s-2) 0; overflow-x: auto; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-sm); scrollbar-width: thin; }
+.command > code { flex: 1 1 0%; min-width: 0; padding: var(--s-2) 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm); }
 /* Numbered blocks (the two ways to connect). */
 .steps { display: flex; flex-direction: column; gap: var(--s-4); list-style: none; margin: 0; padding: 0; counter-reset: step; }
 .steps > li { counter-increment: step; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
@@ -1312,3 +1327,10 @@ fieldset.stack-sm { margin: 0; padding: 0; border: 0; min-width: 0; }
 .panel > .list + .machine-foot { margin: 0 calc(var(--s-4) * -1) calc(var(--s-4) * -1); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); }
 .machine-figures { font-variant-numeric: tabular-nums; }
 .machine-figures > span { min-width: 4ch; text-align: right; }
+
+.language-bar { display: block; height: 10px; width: 100%; border-radius: 5px; overflow: hidden; }
+.language-list { list-style: none; margin: 0; padding: 0; font-variant-numeric: tabular-nums; }
+.language-list li { display: flex; gap: var(--s-2); align-items: center; padding: 5px 0; }
+.language-list .grow { overflow-wrap: anywhere; min-width: 0; }
+.language-list strong { min-width: 6ch; text-align: right; }
+.language-list svg { flex: none; }

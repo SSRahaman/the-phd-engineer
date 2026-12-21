@@ -30,7 +30,7 @@ const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/princi
 const { resetStores, getObjectStore } = await import("../src/lib/store");
 const { SKILL_LIMITS, skillStagingKey } = await import("../src/lib/skills/contract");
 const { Sha256, sha256OfBlob } = await import("../src/lib/skills/sha256");
-const { planFolder, uploadSkill, UploadError, showPath } = await import("../src/lib/skills/clientUpload");
+const { planFolder, planImport, uploadSkill, UploadError, showPath } = await import("../src/lib/skills/clientUpload");
 const R = {
   file: await import("../src/app/api/skills/[name]/file/route"),
   one: await import("../src/app/api/skills/[name]/route"),
@@ -314,4 +314,68 @@ test("the server's own words reach the person when it refuses, and a file that c
   const plan = await planned({ "SKILL.md": md("shifty"), "a.md": "omega\n" });
   await assert.rejects(uploadSkill({ name: plan.name, files: plan.files, fetch: t.fetch }), (e: unknown) => e instanceof UploadError && e.code === "sha_mismatch" && /a\.md changed while it was being sent/.test(e.message));
   assert.ok(t.seen.some((x) => x.method === "DELETE"), "and its session was deleted");
+});
+
+test("a normal folder can be uploaded directly, including nested files and excluding private files", async () => {
+  const original = [
+    { path: "Site Guide/notes/info.md", file: new Blob(["Hello"]) },
+    { path: "Site Guide/.env", file: new Blob(["skip me"]) },
+  ];
+  const { plan } = await planImport(original);
+  assert.ok(plan.ok);
+  assert.equal(plan.name, "site-guide");
+  assert.equal(plan.leftOut.length, 1);
+  assert.deepEqual(plan.files.map(f => f.path), ["SKILL.md", "notes/info.md"]);
+  const s = standIn();
+  await uploadSkill({ name: plan.name, files: plan.files, fetch: s.fetch });
+  assert.equal((await stored(plan.name, "notes/info.md")).toString(), "Hello");
+  assert.match((await stored(plan.name, "SKILL.md")).toString(), /name: site-guide/);
+  const huge = [{ path: "More/SKILL.md", file: new Blob(["a".repeat(140_000)]) }];
+  assert.equal((await planImport(huge)).plan.ok, false);
+  const wrapped = await planImport(huge, { reference: true, name: "renamed" });
+  assert.ok(wrapped.plan.ok);
+  assert.equal(wrapped.plan.files.find(f => f.path === "source/SKILL.md")?.size, 140_000);
+  assert.equal((await planImport([{ path: "Bad/../notes", file: new Blob() }])).plan.ok, false);
+});
+
+test("more than 20,000 files arrive as a single version through bounded requests", async () => {
+  const s = standIn();
+  const empty = new Blob([]);
+  const picked = Array.from({ length: 20_001 }, (_, i) => ({ path: "Many/data/" + i + ".txt", file: empty }));
+  const { plan } = await planImport(picked);
+  assert.ok(plan.ok);
+  const out = await uploadSkill({ name: plan.name, files: plan.files, fetch: s.fetch });
+  assert.ok(!out.unchanged);
+  assert.equal(out.result.version.files, 20_002);
+  const pages = s.seen.filter(r => r.path === "/api/skills/uploads");
+  assert.equal(pages.length, 21);
+  assert.ok(pages.every(r => r.bytes < 8_000_000));
+  assert.equal(puts(s).length, 1);
+  assert.equal((await stored(plan.name, "data/20000.txt")).length, 0);
+});
+
+test("paged metadata is private, ordered and checked for duplicates across page boundaries", async () => {
+  const { announceUpload } = await import("../src/lib/skills/uploads");
+  const files = [{ path: "SKILL.md", sha256: nodeSha("x"), size: 1 }];
+  const part = await announceUpload({ name: "pages", files, page: 0, more: true }, "user:a");
+  assert.ok("manifestId" in part);
+  const last = { name: "pages", files, page: 1, more: false, manifestId: part.manifestId };
+  await assert.rejects(announceUpload(last, "user:b"), { code: "no_upload" });
+  await assert.rejects(announceUpload({ ...last, page: 2 }, "user:a"), { code: "bad_request" });
+  await assert.rejects(announceUpload(last, "user:a"), { code: "bad_manifest" });
+});
+
+test("a ZIP over the single-request ceiling opens locally, with nested files and CRC checks", async () => {
+  const { unpackForUpload } = await import("../src/lib/skills/browserZip");
+  const { writeZip } = await import("../src/lib/skills/zip");
+  const { deflateRaw } = await import("../src/lib/skills/zipNode");
+  const data = new Uint8Array(SKILL_LIMITS.zipBytes + 1);
+  const archive = writeZip([{ name: "sample/data.bin", data }]);
+  const files = await unpackForUpload(new Blob([new Uint8Array(archive)]));
+  assert.equal(files[0].file.size, data.byteLength);
+  const tiny = writeZip([{ name: "sample/nested/message.txt", data: Buffer.from("hello".repeat(1000)) }], deflateRaw);
+  const inflated = await unpackForUpload(new Blob([new Uint8Array(tiny)]));
+  assert.equal(await inflated[0].file.text(), "hello".repeat(1000));
+  archive[512] ^= 1;
+  await assert.rejects(unpackForUpload(new Blob([new Uint8Array(archive)])), /damaged/);
 });

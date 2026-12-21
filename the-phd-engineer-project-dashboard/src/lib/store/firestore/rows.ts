@@ -1,5 +1,6 @@
+import { StaleDoc } from "../rows";
 import "server-only";
-import { FieldPath, type CollectionReference, type DocumentData, type DocumentReference, type Firestore, type Query } from "@google-cloud/firestore";
+import { FieldPath, type CollectionReference, type DocumentData, type DocumentReference, type Timestamp, type Firestore, type Query } from "@google-cloud/firestore";
 import { loadConfig } from "../../config";
 import { firestore, collectionPrefix, tableCollection } from "./client";
 import { applyFindOpts, assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
@@ -263,10 +264,15 @@ export class FirestoreRows implements RowDriver {
         if (op.op !== "insert" && BLOB_TABLES.has(op.table)) { const ref = this.coll(op.table).doc(assertKey(op.table, op.id)); touched.set(ref.path, ref); }
       }
       const stored = new Map<string, DocumentData | null>();
+      const stamps = new Map<string, Timestamp>();
       const refs = [...touched.values()];
       for (let i = 0; i < refs.length; i += 200) {
-        for (const s of await this.db.getAll(...refs.slice(i, i + 200))) stored.set(s.ref.path, s.exists ? s.data()! : null);
+        for (const s of await this.db.getAll(...refs.slice(i, i + 200))) {
+          stored.set(s.ref.path, s.exists ? s.data()! : null);
+          if (s.updateTime) stamps.set(s.ref.path, s.updateTime);
+        }
       }
+      const guards = new Map<string, Timestamp>();
       const prims: Prim[] = [];
       const setParts = (row: DocumentReference, blobs: Map<string, Buffer[]>) => {
         for (const [col, parts] of blobs) parts.forEach((v, n) => prims.push({ kind: "set", ref: FirestoreRows.partRef(row, col, n), data: { v }, bytes: v.length + 64 }));
@@ -287,6 +293,11 @@ export class FirestoreRows implements RowDriver {
         }
         const ref = this.coll(op.table).doc(assertKey(op.table, op.id));
         const cur = stored.get(ref.path);
+        if (op.expectedUpdatedAt !== undefined) {
+          const time = stamps.get(ref.path);
+          if (!time || cur?.updated_at !== op.expectedUpdatedAt) throw new StaleDoc();
+          guards.set(ref.path, time);
+        }
         const had = (cur?._blobs ?? {}) as Record<string, number>;
         if (op.op === "delete") {
           prims.push({ kind: "delete", ref, bytes: 64 });
@@ -308,18 +319,22 @@ export class FirestoreRows implements RowDriver {
         prims.push({ kind: "set", ref, data: main, bytes: sizeOf(main) });
         dropParts(ref, had, (main._blobs ?? {}) as Record<string, number>);
       }
-      await this.commit(prims);
+      await this.commit(prims, guards);
     } catch (e) {
+      if (ops.some(o => o.op !== "insert" && o.expectedUpdatedAt !== undefined) && [5, 9].includes(Number(grpcCode(e)))) throw new StaleDoc();
       const first = ops[0];
       throw explain(e, `${first.table}/${first.op === "insert" ? String(first.row[pkOf(first.table)]) : first.id}`);
     }
   }
-  private async commit(prims: Prim[]) {
+  private async commit(prims: Prim[], guards = new Map<string, Timestamp>()) {
     let batch = this.db.batch(), count = 0, bytes = 0;
     const flush = async () => { if (count) { await batch.commit(); batch = this.db.batch(); count = 0; bytes = 0; } };
     for (const p of prims) {
       if (count >= BATCH_WRITES || (count && bytes + p.bytes > BATCH_BYTES)) await flush();
-      if (p.kind === "create") batch.create(p.ref, p.data);
+      const time = guards.get(p.ref.path);
+      if (time && p.kind === "delete") batch.delete(p.ref, { lastUpdateTime: time });
+      else if (time && (p.kind === "update" || p.kind === "set")) batch.update(p.ref, p.data, { lastUpdateTime: time });
+      else if (p.kind === "create") batch.create(p.ref, p.data);
       else if (p.kind === "set") batch.set(p.ref, p.data);
       else if (p.kind === "update") batch.update(p.ref, p.data);
       else batch.delete(p.ref);

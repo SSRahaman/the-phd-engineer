@@ -25,5 +25,26 @@ export const FRAMEWORKS: readonly FrameworkOption[] = [
   { value: "other", label: "Other" },
 ];
 
-export const frameworkLabel = (value: string | null | undefined): string | null =>
-  value ? FRAMEWORKS.find((f) => f.value === value)?.label ?? value : null;
+// Keep single selections byte-for-byte compatible with existing projects and agents.
+// Multiple IDs share the existing text column. Match complete IDs (react ≠ react-native).
+export function frameworkIds(value: string | null | undefined): string[] {
+  return [...new Set((value ?? "").split(",").map(id => id.trim()).filter(Boolean))];
+}
+
+export function hasFramework(value: string | null | undefined, id: string): boolean {
+  return frameworkIds(value).includes(id);
+}
+
+export function frameworkLabel(value: string | null | undefined): string | null {
+  return frameworkIds(value).map(id => FRAMEWORKS.find(f => f.value === id)?.label ?? id).join(", ") || null;
+}
+
+/** Accept form arrays and existing single or comma-separated command line values. */
+export function frameworkInput(input: unknown): string | null | undefined {
+  if (input == null) return null;
+  const parts = Array.isArray(input) ? input : [input];
+  if (parts.some(v => typeof v !== "string")) return undefined;
+  const ids = frameworkIds(parts.join(","));
+  if (ids.some(id => id.length > 40) || ids.length > 100) return undefined;
+  return ids.join(",") || null;
+}

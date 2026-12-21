@@ -17,16 +17,12 @@
 import { ingestSkip } from "@/lib/skills/contract";
 import type { PickedFile } from "@/lib/skills/clientUpload";
 
-/** Stop listing after this many files: far above any skill, and it keeps a mistaken drop (a whole disk) from hanging the page. */
-export const WALK_LIMIT = 20_000;
 
 export interface Dropped {
   /** exactly one .zip and nothing else was dropped */
   zip: File | null;
   /** everything else, with paths like `my-skill/reference/guide.md` */
   files: PickedFile[];
-  /** the walk stopped at WALK_LIMIT: this is not a skill folder */
-  tooMany: boolean;
 }
 
 function fileOf(entry: FileSystemFileEntry): Promise<File> {
@@ -57,13 +53,11 @@ export function collectDropped(data: DataTransfer): () => Promise<Dropped> {
     if (entry) entries.push(entry);
     else { const f = item.getAsFile(); if (f) loose.push(f); }
   }
-  if (entries.length === 0 && loose.length === 0) loose.push(...Array.from(data.files ?? []));
+  if (entries.length === 0 && loose.length === 0) for (const f of Array.from(data.files ?? [])) loose.push(f);
 
   return async () => {
     const files: PickedFile[] = loose.map((f) => ({ path: f.name, file: f }));
-    let tooMany = false;
     const walk = async (entry: FileSystemEntry): Promise<void> => {
-      if (files.length >= WALK_LIMIT) { tooMany = true; return; }
       const path = entry.fullPath.replace(/^\/+/, "");
       if (entry.isFile) {
         files.push({ path, file: await fileOf(entry as FileSystemFileEntry) });
@@ -75,8 +69,8 @@ export function collectDropped(data: DataTransfer): () => Promise<Dropped> {
     };
     for (const entry of entries) await walk(entry);
     const only = files.length === 1 && !files[0].path.includes("/") ? files[0].file : null;
-    if (only instanceof File && /\.zip$/i.test(only.name)) return { zip: only, files: [], tooMany: false };
-    return { zip: null, files, tooMany };
+    if (only instanceof File && /\.zip$/i.test(only.name)) return { zip: only, files: [] };
+    return { zip: null, files };
   };
 }
 

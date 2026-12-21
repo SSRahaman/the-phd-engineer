@@ -14,6 +14,11 @@ export async function GET(req: Request) {
   const denied = await guard(req, "admin"); if (denied) return denied;
   const credentials = await credentialsWithOrigin();
   const env = { github: !!envToken("github"), gitlab: !!envToken("gitlab") };
+  if (new URL(req.url).searchParams.get("projects") === "1") {
+    const projects = (await (await getStore()).listProjects()).filter(p => p.forgeCredentialId)
+      .map(p => ({ id: p.id, name: p.name, credentialId: p.forgeCredentialId }));
+    return json({ credentials, env, projects });
+  }
   return json({ credentials, env });
 }
 

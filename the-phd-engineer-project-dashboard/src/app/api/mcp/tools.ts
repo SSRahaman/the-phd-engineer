@@ -582,7 +582,7 @@ export function buildTools(via: Via): McpTool[] {
         name: s.str("the project's name"),
         description: s.str("what the codebase is"),
         repoUrl: s.str("its git repository URL"),
-        framework: s.str("the stack, e.g. nextjs, frappe, rust, django, node, python, go, other"),
+        framework: s.str("one or more comma-separated technology IDs, e.g. frappe,python or nextjs,react,nodejs"),
       }, ["name"]),
       run: (a) => call(createProject, "POST", "/api/projects", { body: { name: need(a, "name"), description: opt(a, "description"), repoUrl: opt(a, "repoUrl"), framework: opt(a, "framework") } }),
     },
@@ -593,7 +593,7 @@ export function buildTools(via: Via): McpTool[] {
       description: "Change a project's details: description, repository URL, homepage, setup guide, framework, the AI philosophy (how Claude should work here), the UI philosophy (look and feel), brand colour. Only what you pass changes. Returns the project.",
       inputSchema: schema({
         projectId: PROJECT, name: s.str("new name"), description: s.str("what the codebase is"), repoUrl: s.str("git repository URL"),
-        homepage: s.str("where the product runs"), setupGuide: s.str("how to set the project up (markdown)"), framework: s.str("the stack"),
+        homepage: s.str("where the product runs"), setupGuide: s.str("how to set the project up (markdown)"), framework: s.str("one or more comma-separated technology IDs such as frappe,python"),
         aiPhilosophy: s.str("how Claude should work on this project"), uiPhilosophy: s.str("the look and feel to keep to"), brandColor: s.str("hex colour, like #2f6fed"),
       }, ["projectId"]),
       run: async (a) => {

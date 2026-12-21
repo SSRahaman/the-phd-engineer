@@ -64,7 +64,7 @@ export function MultiSelect({
       if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") { e.preventDefault(); setOpen(true); }
       return;
     }
-    if (e.key === "Escape") { e.preventDefault(); setOpen(false); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); rootRef.current?.querySelector("button")?.focus(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, shown.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
     // >>> Enter TOGGLES and leaves the menu open — the whole point is picking several.
@@ -86,7 +86,7 @@ export function MultiSelect({
         aria-label={labelledBy ? undefined : ariaLabel}
         aria-labelledby={labelledBy && valueId ? `${labelledBy} ${valueId}` : labelledBy}
         aria-describedby={describedBy}
-        onClick={() => setOpen((o) => !o)} onKeyDown={onKey}
+        onClick={() => { setQ(""); setActive(0); setOpen((o) => !o); }} onKeyDown={onKey}
       >
         <span id={valueId} className={`grow truncate${chosen.length ? "" : " muted"}`}>{summary}</span>
         {chosen.length > 0 && <span className="count">{chosen.length}</span>}

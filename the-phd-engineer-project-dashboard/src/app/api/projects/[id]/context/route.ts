@@ -1,3 +1,4 @@
+import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { projectWork } from "@/lib/boardWork";
 import { json, fail } from "@/lib/api";
@@ -54,7 +55,7 @@ export async function GET(req: Request, ctx: Ctx) {
   } : null;
 
   let frappeApps = null;
-  if (project.framework === "frappe" && frappe) {
+  if (hasFramework(project.framework, "frappe") && frappe) {
     const core = frappe.apps.filter((a) => a.core).map((a) => a.name);
     const owned = frappe.apps.filter((a) => !a.core).map((a) => a.name);
     const activeApp = app ?? project.frappeApp ?? null;

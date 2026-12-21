@@ -4,7 +4,7 @@ import { loadConfig } from "../config";
 import { OCTET } from "../contentType";
 import { getDocStore, getObjectStore } from "../store";
 import { SKILL_UPLOADS } from "../store/collections";
-import { hasBlob, manifestDigest, missingBlobs } from "./blobs";
+import { hasBlob, manifestDigest, missingBlobs, putFileList } from "./blobs";
 import {
   checkManifestFiles, partsOf, SKILL_LIMITS, skillBlobKey, SkillError, skillError, skillStagingKey, skillStagingListKey,
   skillStagingPrefix, type SkillCommitResult, type SkillFile, type SkillUploadStart, type SkillUploadTarget,
@@ -38,6 +38,7 @@ interface UploadRow {
   note: string;
   digest: string;
   files: number;
+  pages?: number;
   bytes: number;
   createdAt: string;
   /** enforced on every use */
@@ -54,6 +55,65 @@ export function requireFiles(input: unknown): { files: SkillFile[]; bytes: numbe
   const check = checkManifestFiles(input, max);
   if (!check.ok) throw skillError(check.code, check.message, check.path === undefined ? undefined : { path: check.path });
   return { files: check.files, bytes: check.bytes };
+}
+
+async function checkSlots(owner: string, now: number): Promise<void> {
+  const docs = await getDocStore();
+  const mine = await docs.query<UploadRow>(SKILL_UPLOADS, { where: [["owner", "==", owner]], limit: 200 });
+  if (mine.filter((r) => Date.parse(r.expiresAt) > now).length >= SKILL_LIMITS.uploadsPerCaller) throw skillError("rate_limited");
+
+}
+
+/**
+ * Very large folders need several requests just to describe their paths. Keep
+ * these pages in private storage, so another Cloud Run instance can continue.
+ * No page can publish by itself. The usual checks run on the combined list.
+ */
+export async function announceUpload(raw: Record<string, unknown>, owner: string) {
+  if (!raw || raw.page === undefined) return startUpload(raw, owner);
+  const name = requireName(raw.name);
+  const page = raw.page;
+  if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 0 ||
+      typeof raw.more !== "boolean" || !Array.isArray(raw.files) || !raw.files.length ||
+      raw.files.length > SKILL_LIMITS.manifestPageFiles) throw skillError("bad_request");
+  const docs = await getDocStore();
+  const now = Date.now();
+  let row: UploadRow;
+  if (page === 0) {
+    if (!raw.more || raw.manifestId !== undefined) throw skillError("bad_request");
+    await checkSlots(owner, now);
+    row = {
+      id: randomBytes(18).toString("base64url"), owner, name, note: "", digest: "", pages: 0, files: 0, bytes: 0,
+      createdAt: new Date(now).toISOString(), expiresAt: new Date(now + SKILL_LIMITS.uploadMinutes * 60_000).toISOString(),
+      expireAt: new Date(now + TTL_BACKSTOP_MS).toISOString(),
+    };
+  } else {
+    if (typeof raw.manifestId !== "string") throw skillError("bad_request");
+    row = await openSession(raw.manifestId, owner);
+    if (row.pages !== page || row.name !== name) throw skillError("bad_request", "Choose the folder again. Its file list arrived out of order.");
+  }
+  const store = getObjectStore();
+  const prefix = skillStagingPrefix(row.id) + "list-";
+  if (raw.more) {
+    const chunk = JSON.stringify(raw.files);
+    await store.put(prefix + page, chunk, "application/json");
+    await docs.set(SKILL_UPLOADS, row.id, { ...row, pages: page + 1 });
+    return { manifestId: row.id };
+  }
+  try {
+    const files: unknown[] = [];
+    for (let i = 0; i < page; i++) {
+      const data = await store.get(prefix + i);
+      if (!data) throw skillError("no_upload");
+      for (const f of JSON.parse(data.toString("utf8"))) files.push(f);
+    }
+    files.push(...raw.files);
+    await closeSession(row.id);
+    return await startUpload({ name, note: raw.note, files }, owner);
+  } catch (e) {
+    await closeSession(row.id).catch(() => {});
+    throw e;
+  }
 }
 
 export async function startUpload(body: unknown, owner: string): Promise<SkillUploadStart> {
@@ -78,9 +138,7 @@ export async function startUpload(body: unknown, owner: string): Promise<SkillUp
 
   const docs = await getDocStore();
   const now = Date.now();
-  const mine = await docs.query<UploadRow>(SKILL_UPLOADS, { where: [["owner", "==", owner]], limit: 200 });
-  if (mine.filter((r) => Date.parse(r.expiresAt) > now).length >= SKILL_LIMITS.uploadsPerCaller) throw skillError("rate_limited");
-
+  await checkSlots(owner, now);
   const uploadId = randomBytes(18).toString("base64url");
   const store = getObjectStore();
   // What the client has to send: each content once, in the order of its list (`missingBlobs` keeps
@@ -100,7 +158,7 @@ export async function startUpload(body: unknown, owner: string): Promise<SkillUp
   }
 
   const expiresAt = new Date(now + SKILL_LIMITS.uploadMinutes * 60_000).toISOString();
-  await store.put(skillStagingListKey(uploadId), JSON.stringify(files), "application/json");
+  await putFileList(skillStagingListKey(uploadId), JSON.stringify(files));
   const row: UploadRow = {
     id: uploadId, owner, name, note: (raw.note as string | undefined) ?? "", digest, files: files.length, bytes,
     createdAt: new Date(now).toISOString(), expiresAt, expireAt: new Date(now + TTL_BACKSTOP_MS).toISOString(),
@@ -113,7 +171,14 @@ async function openSession(uploadId: string, owner: string): Promise<UploadRow> 
   skillStagingPrefix(uploadId);   // refuses an id of the wrong shape before it reaches the database
   const row = await (await getDocStore()).get<UploadRow>(SKILL_UPLOADS, uploadId);
   if (!row || row.owner !== owner) throw skillError("no_upload");
-  if (Date.parse(row.expiresAt) <= Date.now()) throw skillError("expired");
+  const remaining = Date.parse(row.expiresAt) - Date.now();
+  if (remaining <= 0) throw skillError("expired");
+  // Give a transfer making steady progress a fresh idle window.
+  if (remaining < SKILL_LIMITS.uploadMinutes * 30_000) {
+    row.expiresAt = new Date(Date.now() + SKILL_LIMITS.uploadMinutes * 60_000).toISOString();
+    row.expireAt = new Date(Date.now() + TTL_BACKSTOP_MS).toISOString();
+    await (await getDocStore()).set(SKILL_UPLOADS, uploadId, { ...row });
+  }
   return row;
 }
 
@@ -121,6 +186,18 @@ async function sessionFiles(uploadId: string): Promise<SkillFile[]> {
   const bytes = await getObjectStore().get(skillStagingListKey(uploadId));
   if (!bytes) throw skillError("no_upload");
   return JSON.parse(bytes.toString("utf8")) as SkillFile[];
+}
+
+// Parts of the same upload share an immutable list. Cache just the last
+// index per instance to avoid reading and parsing the entire folder for
+// every file. Authorization and expiry are still checked on every request.
+let cachedIndex: { id: string; files: Promise<Map<string, SkillFile>> } | undefined;
+function sessionIndex(id: string) {
+  if (cachedIndex?.id === id) return cachedIndex.files;
+  const files = sessionFiles(id).then((list) => new Map(list.map((f) => [f.sha256, f] as const)));
+  cachedIndex = { id, files };
+  void files.catch(() => { if (cachedIndex?.files === files) cachedIndex = undefined; });
+  return files;
 }
 
 const sha256Of = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -132,7 +209,7 @@ const sha256Of = (data: Uint8Array) => createHash("sha256").update(data).digest(
  */
 export async function putPart(uploadId: string, owner: string, sha256: string, partRaw: string | null, data: Buffer): Promise<{ sha256: string; part: number; parts: number; already: boolean }> {
   await openSession(uploadId, owner);
-  const file = (await sessionFiles(uploadId)).find((f) => f.sha256 === sha256);
+  const file = (await sessionIndex(uploadId)).get(sha256);
   if (!file || file.size === 0) throw skillError("bad_request", "That file is not part of this upload.");
   const parts = partsOf(file.size);
   const part = partRaw === null || partRaw === "" ? 1 : Number(partRaw);
@@ -170,8 +247,12 @@ async function promote(uploadId: string, file: SkillFile): Promise<boolean> {
   if (await store.stat(staged)) {
     await store.copy(staged, checked);
   } else if (parts > 1) {
-    const keys = Array.from({ length: parts }, (_, i) => skillStagingKey(uploadId, file.sha256, i + 1));
-    for (const key of keys) if (!(await store.stat(key))) return false;
+    const keys: string[] = [];
+    for (let part = 1; part <= parts; part++) {
+      const key = skillStagingKey(uploadId, file.sha256, part);
+      if (!(await store.stat(key))) return false;
+      keys.push(key);
+    }
     await store.compose(keys, checked, OCTET);
   } else {
     return false;
@@ -195,11 +276,12 @@ async function promote(uploadId: string, file: SkillFile): Promise<boolean> {
 
 async function closeSession(uploadId: string): Promise<void> {
   const store = getObjectStore();
+  if (cachedIndex?.id === uploadId) cachedIndex = undefined;
   const prefix = skillStagingPrefix(uploadId);
-  for (let round = 0; round < 50; round++) {
+  for (;;) {
     const page = await store.list(prefix, 1000);
     if (!page.length) break;
-    for (const o of page) await store.delete(o.key);
+    await eachLimit(page, 12, async (o) => { await store.delete(o.key); });
   }
   await (await getDocStore()).delete(SKILL_UPLOADS, uploadId);
 }

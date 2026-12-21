@@ -2,7 +2,7 @@ import "server-only";
 import { getStore } from "./store";
 import type { ForgeCredential, ForgeCredentialFull } from "./store/types";
 import { decryptSecret, encryptSecret } from "./secret";
-import { forgeUser, PUBLIC_API_ORIGIN, type ForgeAuth } from "./forge";
+import { forgeInfo, repoApiOrigin, forgeUser, PUBLIC_API_ORIGIN, type ForgeAuth } from "./forge";
 import { normalizeRepoUrl, repoSlug, type RepoHost } from "./repoUrl";
 
 /**
@@ -73,6 +73,20 @@ function openCredential(cred: ForgeCredentialFull): ForgeAuth | null {
     } catch { /* a bare token that happens to start with "{" */ }
   }
   return { token: plain, apiOrigin: PUBLIC_API_ORIGIN[kind] };
+}
+
+/** Check the account against the repository before saving the two together. No provider calls. */
+export async function assignmentError(id: string, url: string | null | undefined): Promise<string | null> {
+  const cred = await (await getStore()).getForgeCredential(id);
+  if (!cred) return "There is no git credential with that id. Add one under Settings, Git credentials, then choose it.";
+  const { host, webUrl } = normalizeRepoUrl(url);
+  const info = forgeInfo(host, webUrl);
+  if (!info.owner || !info.repo) return "Enter the repository address, including its owner and name, before choosing an account.";
+  const origin = repoApiOrigin(host, webUrl);
+  if (!origin || cred.host !== host || openCredential(cred)?.apiOrigin !== origin) {
+    return "Choose a connected account for this repository’s provider and server, or clear the account.";
+  }
+  return null;
 }
 
 /** The vault, masked, with each credential's bound origin — the token is decrypted and dropped here. */
@@ -195,6 +209,8 @@ export async function tokenForProject(forgeCredentialId: string | null, host: st
       await store.touchForgeCredential(cred.id);
       return { auth: sealed, ...named };
     }
+    // An unavailable explicit choice must never silently change the acting identity.
+    return { auth: null, source: null, refused: "The saved account is unavailable. Choose a different account for this project." };
   }
   const token = envToken(kind);
   if (!kind || !token) return { auth: null, source: null };

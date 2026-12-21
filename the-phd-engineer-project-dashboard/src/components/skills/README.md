@@ -9,7 +9,7 @@ never shows what the API would refuse.
 |------|--------------|-------|
 | `skillView.ts` | What the screens SAY: badges, the line of facts, the sentence after "Update all" or an upload (in the owner's words or a member's), who sent a request (`requestSender`), its verdict against the standard checks (`requestChecks`, `checksSummary`), the state of a version, and `skillMdHtml` (a SKILL.md rendered without front matter and without images). | Plain TypeScript, no React. Tested in `test/skillsView.test.ts`. |
 | `UpdatesBanner.tsx` | "N update requests are waiting" with **Review** and, for the owner, the one-click **Update all**. A member is told the owner decides. | One `POST /api/skills/publish-all`. Versions that need a look are left out by the server and named in the toast. |
-| `AddSkill.tsx` | Dialog: drop a skill's **folder** (or choose one), or a `.zip` of it; as a new skill, or as a new version on a skill's page. Says what is wrong with the folder, and what it leaves out, before anything is sent; shows progress; **Cancel upload** stops it. | A folder goes through the upload session (`uploadSkill` in `lib/skills/clientUpload.ts`): only the files the library lacks travel, a large one in 8 MB parts. A `.zip` is one `POST /api/skills/import` (≤ 32 MB). The server's own sentence is shown when it refuses. |
+| `AddSkill.tsx` | Dialog: drop a skill's **folder** (or choose one), or a `.zip` of it; as a new skill, or as a new version on a skill's page. Says what is wrong with the folder, and what it leaves out, before anything is sent; shows progress; **Cancel upload** stops it. | A folder goes through the upload session (`uploadSkill` in `lib/skills/clientUpload.ts`): only the files the library lacks travel, a large one in 8 MB parts. ZIP files expand in the browser and use the same upload session. The server's own sentence is shown when it refuses. |
 | `readDrop.ts` | Turns a drop event, or the files of "Choose a folder", into a flat list of paths and files. Does not walk into `.git`, `node_modules` and the like. | The only part of the upload that needs a real browser, so it holds no rule; every decision is in `clientUpload.ts`, which is tested. |
 | `fileView.ts` | The file browser's decisions: the folder tree of one version (`buildTree`, `treeRows`: folders first, `SKILL.md` on top, a chain of single folders as one row, removed files shown), which folders open by themselves (`openAtStart`) and which file is shown first (`firstFile`), where the arrow keys go (`treeKey`), a file's text read in several answers (`textHref`, `joinText`), a line-by-line "what changed" (`lineDiff`), and `revealHidden`, which writes out characters a screen does not draw. | Plain TypeScript, no React. Tested in `test/skillsFileView.test.ts`. |
 | `FileBrowser.tsx` | **Files** on a skill's page: the tree, the chosen file's text beside it with line numbers and **Show more**, and for a version that is not the published one the **Changes** against the published version, line by line. | Draws what `fileView.ts` returns. A file's content is only ever a React text child. Anything that is not a text file is a download. |
@@ -52,7 +52,7 @@ never shows what the API would refuse.
 
 ## Not built yet
 
-A `.zip` over 32 MB (the dialog says to drop the unzipped folder instead). A file longer than one
+A file longer than one
 answer of the text route (2,000 lines or 60,000 characters) is read in parts with **Show more**,
 but is not compared line by line. `docs/build/README.md` has the state.
 

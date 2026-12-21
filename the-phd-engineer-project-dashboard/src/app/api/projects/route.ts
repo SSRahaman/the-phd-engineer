@@ -1,3 +1,5 @@
+import { frameworkInput, hasFramework } from "@/lib/frameworks";
+import { assignmentError } from "@/lib/forgeAuth";
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson } from "@/lib/api";
 import { seedStandardSop } from "@/lib/sopSeed";
@@ -15,7 +17,7 @@ export async function GET(req: Request) {
 
 /**
  * Create a project (also creates its board and seeds its SOP).
- * Body: `{ name, framework?, rootPath?, benchPath?, frappeApp?, repoUrl? }`.
+ * Body: `{ name, framework?, rootPath?, benchPath?, frappeApp?, repoUrl?, forgeCredentialId? }`.
  *
  * >>> RULE: project name is UNIQUE — a collision returns 409, not a 500.
  *
@@ -27,21 +29,28 @@ export async function GET(req: Request) {
  */
 export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const b = await readJson<{ name?: string; rootPath?: string; framework?: string; frappeApp?: string; benchPath?: string; repoUrl?: string; description?: string }>(req);
+  const b = await readJson<{ name?: string; rootPath?: string; framework?: string | string[]; frameworks?: string[]; frappeApp?: string; benchPath?: string; repoUrl?: string; forgeCredentialId?: string; description?: string }>(req);
   const name = (b.name ?? "").trim();
   if (!name) return fail("name is required");
+  const frameworks = frameworkInput(b.frameworks !== undefined ? b.frameworks : b.framework);
+  if (frameworks === undefined) return fail("Choose valid technologies under Built on.");
   try {
     const store = await getStore();
-    let project = await store.createProject({ name: name.slice(0, 200), slug: slugify(name), rootPath: (b.rootPath ?? "").trim().slice(0, 1000) || null });
+    const repoUrl = withoutSecrets(typeof b.repoUrl === "string" ? b.repoUrl : null)?.slice(0, 600) ?? null;
+    const forgeCredentialId = b.forgeCredentialId || null;
+    if (forgeCredentialId) {
+      const denied = await guard(req, "admin"); if (denied) return denied;
+      if (typeof forgeCredentialId !== "string") return fail("Choose a saved account.");
+      const error = await assignmentError(forgeCredentialId, repoUrl);
+      if (error) return fail(error);
+    }
+    let project = await store.createProject({ repoUrl, forgeCredentialId, name: name.slice(0, 200), slug: slugify(name), rootPath: (b.rootPath ?? "").trim().slice(0, 1000) || null });
     // >>> RULE: a Frappe project's `rootPath` is the BENCH; which app is "the project" is chosen
     // afterwards, so `frappeApp` is only set when the caller names one — never guessed from a folder.
-    const meta: { framework?: string; frappeApp?: string; benchPath?: string; repoUrl?: string; description?: string } = {};
-    if (b.framework?.trim()) meta.framework = b.framework.trim().slice(0, 40);
-    // >>> A token pasted into the repository address is never stored (`withoutSecrets`).
-    const repoUrl = withoutSecrets(typeof b.repoUrl === "string" ? b.repoUrl : null)?.slice(0, 600);
-    if (repoUrl) meta.repoUrl = repoUrl;
+    const meta: { framework?: string; frappeApp?: string; benchPath?: string; description?: string } = {};
+    if (frameworks) meta.framework = frameworks;
     if (b.description?.trim()) meta.description = b.description.trim().slice(0, 4000);
-    if (meta.framework === "frappe") {
+    if (hasFramework(meta.framework, "frappe")) {
       const bench = (b.benchPath ?? "").trim();
       if (bench) meta.benchPath = bench.slice(0, 1000);
       const app = (b.frappeApp ?? "").trim();

@@ -36,6 +36,7 @@
     "@tiptap/pm": "3.35.2",
     "@tiptap/react": "3.35.2",
     "@tiptap/starter-kit": "3.35.2",
+    "firebase": "^13.5.1",
     "google-auth-library": "^11.4.0",
     "lucide-react": "^1.24.0",
     "nanoid": "^5.1.16",
