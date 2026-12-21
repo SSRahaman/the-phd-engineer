@@ -1,6 +1,8 @@
 "use client";
 import { useEffect } from "react";
 import { normalizeRepoUrl } from "@/lib/repoUrl";
+import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
+import { toast } from "./Toaster";
 import { Dropdown } from "./Dropdown";
 import { Field } from "./ui/Field";
 import { useFetched } from "./ui/useFetched";
@@ -12,7 +14,7 @@ export function RepositoryAccount({ repo, value, onChange }: { repo: string; val
   const { host, webUrl } = normalizeRepoUrl(repo);
   const github = host === "github" && /^https:\/\/(?:(?:www|ssh)\.)?github\.com\//i.test(webUrl ?? "");
   const origin = github ? "https://api.github.com" : host === "gitlab" && webUrl ? new URL(webUrl).origin : null;
-  const { data, reload } = useFetched<{ credentials: Account[]; env: Record<string, boolean> }>(origin || value ? "/api/settings/forge" : null);
+  const { data, reload } = useFetched<{ githubClient?: GithubClient; credentials: Account[]; env: Record<string, boolean> }>(origin || value ? "/api/settings/forge" : null);
   useEffect(() => {
     if (!origin) return;
     window.addEventListener("focus", reload);
@@ -39,6 +41,12 @@ export function RepositoryAccount({ repo, value, onChange }: { repo: string; val
           ...accounts.map(c => ({ value: c.id, label: c.label + (c.username ? " · @" + c.username : "") + " · " + c.tokenTail })),
         ]} />
       </Field>
+      {github && webUrl && data.githubClient && /^https:\/\/[^/]+\/[\w-]+\/[\w.-]+$/.test(webUrl) &&
+        <GithubPopup key={webUrl} repo={webUrl} client={data.githubClient} onConnected={account => {
+          reload();
+          onChange(account.id);
+          toast("Connected @" + account.username + ". Save this project to use the account.", "success");
+        }} />}
     </div>
   );
 }

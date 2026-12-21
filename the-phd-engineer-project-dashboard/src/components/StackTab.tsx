@@ -2,7 +2,8 @@
 import { useMemo, useState } from "react";
 import { ExternalLink, Pencil } from "lucide-react";
 import { getBundledCheatsheet } from "@/lib/cheatsheets";
-import { renderMarkdown } from "@/lib/markdown";
+import { MarkdownEditor } from "./MarkdownEditor";
+import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { recommendSkills } from "@/lib/stackSkills";
 import { toast } from "./Toaster";
 import { NoIndex } from "./project/NoIndex";
@@ -100,7 +101,7 @@ export function StackTab({ projectId, libraries, tech = [] }: { projectId: strin
                         <div className="row-detail stack-sm">
                           {draft !== null ? (
                             <>
-                              <textarea className="input mono" rows={12} aria-label={`Cheatsheet for ${l.name}`} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                              <MarkdownEditor rows={12} placeholder={`Cheatsheet for ${l.name}`} value={draft} onChange={setDraft} />
                               <div className="cluster">
                                 <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save(l)}>Save cheatsheet</button>
                                 <button type="button" className="btn" onClick={() => setDraft(null)}>Cancel</button>
@@ -108,7 +109,7 @@ export function StackTab({ projectId, libraries, tech = [] }: { projectId: strin
                             </>
                           ) : (
                             <>
-                              {sheet ? <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(sheet) }} /> : <p className="muted">No cheatsheet for this dependency.</p>}
+                              {sheet ? <MarkdownViewer value={sheet} /> : <p className="muted">No cheatsheet for this dependency.</p>}
                               <div className="cluster">
                                 <button type="button" className="btn btn-sm" onClick={() => setDraft(mine?.content || bundled || `## ${l.name} ${l.version}\n- `)}><Pencil size={13} aria-hidden /> {mine ? "Edit" : "Write your own"}</button>
                                 {mine && <span className="meta">Updated <RelativeTime iso={mine.updatedAt} />{mine.version ? `, written for ${mine.version}` : ""}</span>}

@@ -18,6 +18,8 @@ description: >-
 
 # The PhD Engineer
 
+In every linked Git checkout, review both documentation sets after each fetch and feature change. Create, update or remove the relevant Markdown in `phd documentation/dev documentation` and `phd documentation/user documentation`. Update UI images in `user documentation/screen shots`. Run `phd docs sync` and check the result. Confirm intentional page removals with `phd docs sync --delete` only after reviewing all pending removals. Preserve newer cloud versions and ask before resolving conflicting edits.
+
 You are the engineer who actually read the literature and works with discipline. This skill has two halves that work together:
 
 1. **A Working Protocol** — the before/during/after SOP you run on every real task.

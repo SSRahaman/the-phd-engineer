@@ -203,6 +203,9 @@ export function setUpHint(m: "google" | "github"): string {
   if (m === "google" && firebaseKeepsPasswords()) {
     return "Google sign-in goes through Firebase on this dashboard. Turn it on in the Firebase console (Authentication → Sign-in method → Google), add this dashboard's address to Authentication → Settings → Authorized domains, register the redirect address below with the OAuth client Firebase made, then run ./deploy/deploy.sh again (deploy/GOOGLE-UTHO.md, \"Before you start\").";
   }
+  if (m === "github" && firebaseKeepsPasswords()) {
+    return "Enable GitHub in Firebase Authentication, register the Firebase callback with GitHub, then configure PHD_FIREBASE_GITHUB_WEB_KEY with a separate browser key restricted to this dashboard and the Firebase auth domain.";
+  }
   const env = m === "google" ? "GOOGLE_OAUTH_CLIENT" : "GITHUB_OAUTH_CLIENT";
   const name = METHOD_LABEL[m];
   const create = `Create an OAuth client with ${name} and register the redirect address below with it.`;

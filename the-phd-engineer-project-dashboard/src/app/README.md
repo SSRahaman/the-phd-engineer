@@ -24,6 +24,7 @@ client components in `src/components`.
 | `/settings` | Settings (`SettingsView`): General, Git credentials, Files, Cloud, Resources, Abbreviations. | client fetches |
 | `/abbreviations` | The old address of the Abbreviations setting; redirects to `/settings?tab=abbreviations`. | nothing |
 | `/access` | Access: tokens, devices, connected apps, browser sessions, people, password, audit. The page decides what the viewer may see; `/api/access/*` checks every request again. | the viewer; lists by client fetch |
+| `/shared` | Google sign-in and view-only links. Each request verifies the viewer and reads the live permission. | scoped reader session and explicit grants |
 | `/login` | Sign in: a title and the form. Sends on when sign-in is off, when there is no owner yet, or when already signed in. | sign-in settings |
 | `/setup` | The one-time owner claim, or joining by invitation (`?invite=`). | whether an owner exists; the invitation |
 | `/activate` | Where `phd login` sends a person to approve a device with the code the terminal printed. Behind sign-in. | the device request |

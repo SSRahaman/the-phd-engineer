@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Menu, Search } from "lucide-react";
 import { useLive } from "@/lib/useLive";
+import { GithubHealthProvider } from "./GithubHealth";
 import { useRuntime } from "./RuntimeProvider";
 import { toast } from "./Toaster";
 import { Drawer } from "./ui/Drawer";
@@ -32,7 +33,7 @@ import { titleFor } from "./shell/nav";
   is required and nobody is signed in — get the bare page.
 */
 
-const BARE = new Set(["/login", "/setup"]);
+const BARE = new Set(["/login", "/setup", "/shared"]);
 const OFF_CANVAS = "(max-width: 880px)";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -88,7 +89,7 @@ function Shell({ pathname, children }: { pathname: string; children: ReactNode }
         <SidebarNav pathname={pathname} brand={false} onNavigate={() => setMenuOpen(false)} onSearch={openSearch} />
       </Drawer>
       <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
-      <main id="main" className="shell-main" tabIndex={-1}>{children}</main>
+      <main id="main" className="shell-main" tabIndex={-1}><GithubHealthProvider>{children}</GithubHealthProvider></main>
     </div>
   );
 }

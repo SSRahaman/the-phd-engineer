@@ -336,8 +336,8 @@ test("joining by invitation makes the Firebase account; Firebase's own password 
 /* ── Google through Firebase ────────────────────────────────────────────────────────────────────── */
 
 /** Start a Google sign-in, then come back from Google with `code` in the address and this browser's cookie. */
-async function viaGoogle(code: string, opts: { cookie?: string | null } = {}) {
-  const go = await start.GET(new Request(`${SITE}/api/auth/google/start?next=%2Fprojects`), { params: Promise.resolve({ provider: "google" }) });
+async function viaGoogle(code: string, opts: { cookie?: string | null; next?: string } = {}) {
+  const go = await start.GET(new Request(`${SITE}/api/auth/google/start?next=${encodeURIComponent(opts.next ?? "/projects")}`), { params: Promise.resolve({ provider: "google" }) });
   const cookie = opts.cookie !== undefined ? opts.cookie : go.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("phd_oauth=")) ?? null;
   const back = await callback.GET(new Request(`${SITE}/api/auth/google/callback?state=FIREBASE-STATE&code=${encodeURIComponent(code)}&scope=email`, {
     headers: { ...(cookie ? { cookie } : {}), "x-forwarded-for": "10.8.0.1" },
@@ -384,6 +384,21 @@ test("Google through Firebase: a Google account nobody invited is refused, like 
   const { back } = await viaGoogle("google-uninvited");
   assert.match(back.headers.get("location")!, /error=not_invited/);
   assert.ok(!hasSession(back));
+});
+
+test("Guest Portal uses Firebase Google verification without enrolling the reader", async () => {
+  const next = "/shared?id=" + "a".repeat(32);
+  const { back } = await viaGoogle("google-visitor", { next });
+  assert.equal(back.headers.get("location"), SITE + next);
+  assert.ok(!hasSession(back));
+  const cookie = back.headers.getSetCookie().find(c => c.startsWith("phd_viewer="));
+  assert.ok(cookie?.includes("Path=/api/shared"));
+  assert.equal(await findUserByEmail("visitor@gmail.example"), null);
+  const visitor = await import("../src/app/api/shared/route");
+  const res = await visitor.GET(new Request(SITE + "/api/shared", {headers: {cookie:cookie!.split(";")[0]}}));
+  assert.deepEqual(await res.json(), {email:"visitor@gmail.example",items:[]});
+  const noProof = await viaGoogle("google-visitor", { next, cookie:null });
+  assert.ok(!noProof.back.headers.getSetCookie().some(c => c.startsWith("phd_viewer=")));
 });
 
 /* ── forgot password, change password, the self-check ─────────────────────────────────────────────── */
@@ -455,4 +470,291 @@ test("Access → Sign-in: a password Firebase keeps counts as a way in, so the o
   assert.equal(usableBy({ ...firebaseOnly, firebasePassword: false, passwordHash: "scrypt$x" }, "password", true), true, "a hash not moved yet still opens (and moves)");
   const noGoogle = { ...DEFAULT_SIGN_IN, methods: { password: true, google: false, github: false } };
   assert.equal(lockoutProblem(noGoogle, firebaseOnly, () => true), null);
+});
+
+test("Firebase GitHub login verifies both identities and access rules, with no vault entry", async () => {
+  const route = await import("../src/app/api/auth/github/firebase/route");
+  const { firebaseGithubClient, callbackUrl } = await import("../src/lib/auth/providers");
+  const { saveSignInSettings, DEFAULT_SIGN_IN } = await import("../src/lib/auth/signInSettings");
+  const { credentialsWithOrigin } = await import("../src/lib/forgeAuth");
+  const path = "/api/auth/github/firebase";
+  const previous = globalThis.fetch;
+  const token = "gho_test_no_store";
+  let verified = false, email = OWNER.email, calls = 0;
+  const bound = (provider = "github.com", id = "142") => idToken({
+    sub: "uid-142", email: OWNER.email, email_verified: true,
+    firebase: { sign_in_provider: provider, identities: { "github.com": [id] } },
+  });
+  const enter = (id = bound(), extra = {}) => route.POST(post(path, { idToken: id, accessToken: token }, extra));
+  try {
+    process.env.PHD_FIREBASE_GITHUB_WEB_KEY = process.env.PHD_FIREBASE_API_KEY;
+    assert.equal(firebaseGithubClient(), null);
+    assert.equal((await enter()).status, 409);
+    process.env.PHD_FIREBASE_GITHUB_WEB_KEY = "test-browser-key";
+    assert.equal(providerConfigured("github"), true);
+    assert.equal(callbackUrl(SITE, "github"), "https://phd-test-project.firebaseapp.com/__/auth/handler");
+    globalThis.fetch = async (url, init) => {
+      calls++;
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer " + token);
+      if (String(url) === "https://api.github.com/user") return ok({ id: 142, login: "octo" });
+      if (String(url) === "https://api.github.com/user/emails") return ok([{ primary: true, verified, email }]);
+      throw Error("unexpected URL");
+    };
+    assert.equal((await enter(bound(), { origin: "https://elsewhere.example" })).status, 403);
+    assert.equal((await enter(bound("password"))).status, 401);
+    assert.equal((await enter("invalid")).status, 401);
+    await saveSignInSettings({ ...DEFAULT_SIGN_IN, methods: { ...DEFAULT_SIGN_IN.methods, github: false } }, "test");
+    assert.equal((await enter()).status, 403);
+    assert.equal(calls, 0);
+    await saveSignInSettings(DEFAULT_SIGN_IN, "test");
+    assert.equal((await enter(bound("github.com", "27"))).status, 401);
+    assert.equal((await enter()).status, 403, "no unverified email linking");
+    verified = true;
+    email = "unknown@elsewhere.example";
+    assert.equal((await enter()).status, 403, "no workspace invitation");
+    email = OWNER.email;
+    const response = await enter();
+    assert.equal(response.status, 200);
+    assert.ok(hasSession(response));
+    assert.equal((await findUserByEmail(OWNER.email))?.githubId, "142");
+    assert.equal((await credentialsWithOrigin()).length, 0);
+    assert.ok(!(await response.text()).includes(token));
+    assert.ok(!JSON.stringify(await listAudit(100)).includes(token));
+  } finally {
+    globalThis.fetch = previous;
+    delete process.env.PHD_FIREBASE_GITHUB_WEB_KEY;
+    await saveSignInSettings(DEFAULT_SIGN_IN, "test");
+  }
+});
+
+test("Connect GitHub requires an admin, the exact repository and repository scopes", async () => {
+  const route = await import("../src/app/api/settings/forge/github/route");
+  const { credentialsWithOrigin } = await import("../src/lib/forgeAuth");
+  const owner = (await findUserByEmail(OWNER.email))!;
+  const as = { [PRINCIPAL_HEADER]: signPrincipal({ kind: "user", userId: owner.id, name: owner.name, email: owner.email, role: owner.role, scopes: scopesForRole(owner.role), tokenId: null, deviceId: null }) };
+  const previous = globalThis.fetch;
+  let scope = "user:email", hidden = false, called = 0;
+  const accessToken = "gho_account_private_mock";
+  const connect = (repo = "git@github.com:dev/site.git", headers: Record<string,string> = as) =>
+    route.POST(post("/api/settings/forge/github", { repo, accessToken }, headers));
+  try {
+    process.env.PHD_FIREBASE_GITHUB_WEB_KEY = "test-browser-key";
+    globalThis.fetch = async (url, init) => {
+      called++;
+      if (String(url) === "https://api.github.com/user") return ok({ id: 71, login: "octo" });
+      assert.equal(String(url), "https://api.github.com/repos/dev/site");
+      assert.equal(init?.redirect, "manual");
+      return Response.json({ full_name: "Dev/Site", private: hidden }, { headers: { "x-oauth-scopes": scope } });
+    };
+    assert.equal((await connect(undefined, {})).status, 401);
+    assert.equal((await connect(undefined, { ...as, origin: "https://outside.example" })).status, 403);
+    assert.equal((await connect("https://github.com.evil.example/dev/site")).status, 400);
+    assert.equal(called, 0);
+    assert.equal((await connect()).status, 403);
+    scope = "public_repo"; hidden = true;
+    assert.equal((await connect()).status, 403);
+    assert.equal((await credentialsWithOrigin()).length, 0);
+    scope = "user:email, repo";
+    const success = await connect();
+    assert.equal(success.status, 201);
+    const saved = await success.json();
+    assert.equal(saved.username, "octo");
+    assert.ok(!JSON.stringify(saved).includes(accessToken));
+    const [row] = await credentialsWithOrigin();
+    assert.equal(row.id, saved.id);
+    assert.equal(row.apiOrigin, "https://api.github.com");
+    assert.equal(row.tokenType, "oauth");
+    assert.ok(!JSON.stringify(row).includes(accessToken));
+    scope = "public_repo"; hidden = false;
+    assert.equal((await connect()).status, 409, "connecting the same account must not create duplicate rows");
+    assert.equal((await credentialsWithOrigin()).length, 1);
+  } finally {
+    globalThis.fetch = previous;
+    delete process.env.PHD_FIREBASE_GITHUB_WEB_KEY;
+  }
+});
+
+test("renew GitHub credentials in place across methods and reject unverified changes without losing assignments", async () => {
+  const settings = await import("../src/app/api/settings/forge/route");
+  const oauth = await import("../src/app/api/settings/forge/github/route");
+  const account = await import("../src/app/api/settings/forge/[id]/route");
+  const { getStore } = await import("../src/lib/store");
+  const { sealForgeToken, tokenForProject } = await import("../src/lib/forgeAuth");
+  const { PUBLIC_API_ORIGIN } = await import("../src/lib/forge");
+  const api = PUBLIC_API_ORIGIN.github;
+  const store = await getStore();
+  const owner = (await findUserByEmail(OWNER.email))!;
+  const as = { [PRINCIPAL_HEADER]: signPrincipal({ kind: "user", userId: owner.id, name: owner.name, email: owner.email, role: owner.role, scopes: scopesForRole(owner.role), tokenId: null, deviceId: null }) };
+  const previous = globalThis.fetch;
+  const expired = "expired_mock_never_use";
+  const old = await store.createForgeCredential({ host: "github", username: "AdminOne", label: "Work", tokenType: "classic",
+    tokenEnc: sealForgeToken(expired, api), tokenTail: "old" });
+  const path = "/api/settings/forge/" + old.id;
+  const projects = await Promise.all(["alpha", "beta"].map(slug => store.createProject({
+    name: slug, slug, repoUrl: "https://github.com/team/" + slug, forgeCredentialId: old.id,
+  })));
+  const patch = (body: object, headers: Record<string,string> = as) =>
+    account.PATCH(new Request(post(path,body,headers), { method: "PATCH" }), { params: Promise.resolve({id:old.id}) });
+  const fine = { token: "github_pat_replacement_test", tokenType: "fine-grained" };
+  const classic = { token: "ghp_replacement_test", tokenType: "classic" };
+  const grant = { token: "gho_renewed_test", tokenType: "oauth" };
+  const read = async () => (await tokenForProject(old.id,"github",api)).auth?.token;
+  let username="adminone", userId=49, access=false, valid=true, scope="user:email";
+  const calls: string[] = [];
+  try {
+    process.env.PHD_FIREBASE_GITHUB_WEB_KEY = "test-browser-key";
+    globalThis.fetch = async (url, init) => {
+      assert.equal(init?.redirect,"manual");
+      assert.equal(new URL(String(url)).origin,api);
+      const auth = new Headers(init?.headers).get("authorization")!;
+      calls.push(auth);
+      if (String(url) === api+"/user") return Response.json({id:userId,login:username},
+        {status:valid?200:401,headers:{"x-oauth-scopes":scope}});
+      if (String(url).includes("/pulls?")) return Response.json([], {status: access || !String(url).includes("/beta/") ? 200 : 404});
+      return Response.json({full_name:String(url).split("/repos/")[1],private:true},{headers:{"x-oauth-scopes":scope}});
+    };
+    assert.equal((await patch(fine,{})).status,401);
+    assert.equal((await patch(fine,{...as,origin:"https://evil.invalid"})).status,403);
+    assert.equal((await patch({...fine,host:"gitlab"})).status,400);
+    assert.equal(calls.length,0);
+    valid=false;
+    assert.equal((await patch(fine)).status,400);
+    valid=true; username="other-user";
+    assert.equal((await patch(fine)).status,409);
+    username="adminone";
+    assert.equal((await patch(fine)).status,403, "missing access to the second project");
+    access=true;
+    assert.equal((await patch({...fine,action:"test"})).status,200);
+    assert.equal(await read(),expired);
+    for (const change of [fine,classic]) {
+      const response=await patch(change);
+      assert.equal(response.status,200);
+      const result=await response.json();
+      assert.equal(result.id,old.id);
+      assert.equal(result.createdAt,old.createdAt);
+      assert.equal(result.tokenType,change.tokenType);
+      assert.equal(result.label,"Work");
+      assert.ok(!JSON.stringify(result).includes(change.token) && !("tokenEnc" in result));
+      assert.equal(await read(),change.token);
+    }
+    userId=99;
+    assert.equal((await patch(fine)).status,409, "a reused login with a different GitHub ID");
+    userId=49; username="renamed";
+    assert.equal((await patch(grant)).status,403);
+    scope="repo";
+    assert.equal((await patch(grant)).status,200);
+    assert.equal(await read(),grant.token);
+    assert.ok(!calls.some(x=>x.includes(expired)));
+    for(const project of projects) assert.equal((await store.getProject(project.id))?.forgeCredentialId,old.id);
+    assert.equal((await settings.POST(post("/api/settings/forge",{host:"github",...fine},as))).status,409);
+    const add = () => oauth.POST(post("/api/settings/forge/github",{source:"settings",accessToken:"gho_new_mock"},as));
+    assert.equal((await add()).status,409);
+    username="another"; userId=52;
+    assert.equal((await add()).status,201);
+    assert.equal(await read(),grant.token);
+  } finally {
+    globalThis.fetch = previous;
+    delete process.env.PHD_FIREBASE_GITHUB_WEB_KEY;
+  }
+});
+
+test("GitHub deadlines use absolute times and warn only during the last week", async () => {
+  const { githubExpiry } = await import("../src/lib/forge");
+  const { DAY, deadline } = await import("../src/lib/githubStatus");
+  assert.equal(githubExpiry("2027-03-01 05:45:00 UTC"), "2027-03-01T05:45:00.000Z");
+  assert.equal(githubExpiry("2027-03-01T11:15:00+05:30"), "2027-03-01T05:45:00.000Z");
+  for (const v of [null, "", "not a date", "0"]) assert.equal(githubExpiry(v), undefined);
+  const now = Date.now();
+  const status = { id: "test", state: "active" as const, checkedAt: new Date(now).toISOString(), expiresAt: new Date(now + 7 * DAY).toISOString() };
+  assert.equal(deadline(status, now - 1).due, false);
+  assert.equal(deadline(status, now).due, true);
+  assert.equal(deadline(status, now + 7 * DAY).state, "expired");
+  assert.equal(deadline({ ...status, state: "unknown" }, now).due, true);
+  assert.equal(deadline({ ...status, state: "invalid" }, now).due, false);
+  assert.equal(deadline({ ...status, expiresAt: null }, now).due, false);
+});
+
+test("GitHub checks protect dates, keep the last deadline on errors and clear it on rotation", async () => {
+  const health = await import("../src/app/api/settings/forge/status/route");
+  const reminders = await import("../src/app/api/agent/github-reminders/route");
+  const account = await import("../src/app/api/settings/forge/[id]/route");
+  const { getStore, getDocStore } = await import("../src/lib/store");
+  const { DEVICES, DEVICE_PAUSES } = await import("../src/lib/store/collections");
+  const { sealForgeToken } = await import("../src/lib/forgeAuth");
+  const { PUBLIC_API_ORIGIN } = await import("../src/lib/forge");
+  const { rememberVerified } = await import("../src/lib/githubHealth");
+  const store = await getStore(), docs = await getDocStore();
+  const owner = (await findUserByEmail(OWNER.email))!;
+  const principal = { kind: "user" as const, userId: owner.id, name: owner.name, email: owner.email, role: owner.role,
+    scopes: scopesForRole(owner.role), tokenId: null, deviceId: null };
+  const headers = { [PRINCIPAL_HEADER]: signPrincipal(principal) };
+  const device = { ...principal, kind: "token" as const, tokenId: "paired", deviceId: "owner-device" };
+  const request = (actor = device) => new Request(SITE, {headers:{ [PRINCIPAL_HEADER]: signPrincipal(actor) }});
+  const path = "/api/settings/forge/status";
+  const api = PUBLIC_API_ORIGIN.github;
+  const tokenEnc = sealForgeToken("ghp_test_deadline", api, "66");
+  const { id } = await store.createForgeCredential({ host:"github", username:"test_deadline", tokenType:"classic", tokenEnc,
+    tokenTail:"line",label:"Test deadline" });
+  const refresh = async () => {
+    const response = await health.POST(post(path, { id }, headers));
+    assert.equal(response.status, 200);
+    const status = (await response.json()).statuses[0];
+    assert.deepEqual(Object.keys(status).sort(), ["checkedAt","expiresAt","id","state"]);
+    assert.equal(status.id, id);
+    return status;
+  };
+  const date = new Date(Date.now() + 2 * 86400000).toISOString();
+  const previous = globalThis.fetch;
+  let code = 200, reportDate = true, n = 0;
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), api + "/user");
+      assert.equal(init?.redirect, "manual");
+      if (new Headers(init?.headers).get("authorization")?.includes("test_deadline")) n++;
+      if (!code) throw Error("offline");
+      return Response.json({ login:"test_deadline", id:66 }, {status:code, headers:reportDate ? {"GitHub-Authentication-Token-Expiration":date} : {}});
+    };
+    assert.equal((await health.GET(request())).status,403);
+    assert.equal((await health.POST(post(path,{id},{...headers,origin:"https://foreign.example"}))).status,403);
+    assert.equal((await health.POST(post(path,{id:"../bad"},headers))).status,400);
+    const first = await refresh();
+    assert.equal(first.state,"active");
+    assert.equal(first.expiresAt,date);
+    const cached = await health.GET(new Request(SITE+path,{headers}));
+    assert.equal(cached.headers.get("Cache-Control"),"private, no-store");
+    assert.equal(n,1);
+    await docs.set(DEVICES, device.deviceId, { userId:owner.id, tokenId:device.tokenId });
+    assert.equal((await reminders.GET(new Request(SITE,{headers}))).status,403);
+    assert.equal((await reminders.GET(request({...device, tokenId:"other"}))).status,403);
+    assert.equal((await reminders.GET(request({...device, role:"member"}))).status,403);
+    const due = await (await reminders.GET(request())).json();
+    assert.deepEqual(Object.keys(due),["upcoming"]);
+    assert.ok(due.upcoming.includes(date));
+    await docs.set(DEVICE_PAUSES, device.deviceId, { at:"today" });
+    assert.equal((await reminders.GET(request())).status,403);
+    reportDate = false;
+    for (code of [0, 403, 429, 503, 401]) {
+      const status = await refresh();
+      assert.equal(status.expiresAt,date);
+      assert.equal(status.state,code === 401 ? "invalid" : "unknown");
+    }
+    await rememberVerified(id, tokenEnc, new Date(Date.now() - 1000).toISOString());
+    assert.equal((await refresh()).state, "expired");
+    code = 200;
+    const replaced = await account.PATCH(post(path,{tokenType:"fine-grained",token:"github_pat_rotated_test"},headers),{params:Promise.resolve({id})});
+    assert.equal(replaced.status,200);
+    const all = await (await health.GET(new Request(SITE+path,{headers}))).json();
+    const fresh = all.statuses.find((s: {id:string})=>s.id===id);
+    assert.equal(fresh.state, "active");
+    assert.equal(fresh.expiresAt, null);
+    assert.ok(!JSON.stringify(all).includes("rotated_test"));
+    await rememberVerified(id, tokenEnc, date);
+    const rechecked = await (await health.GET(new Request(SITE+path,{headers}))).json();
+    assert.equal(rechecked.statuses.find((s:{id:string})=>s.id===id).expiresAt,null);
+  } finally {
+    globalThis.fetch = previous;
+    await docs.delete(DEVICE_PAUSES,device.deviceId);
+    await docs.delete(DEVICES,device.deviceId);
+    await store.deleteForgeCredential(id);
+  }
 });

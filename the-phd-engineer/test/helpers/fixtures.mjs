@@ -53,7 +53,7 @@ export function sandbox(extraEnv = {}) {
     PATH: process.env.PATH, HOME: home, USERPROFILE: home,
     XDG_CONFIG_HOME: path.join(home, ".config"), APPDATA: path.join(home, ".config"),
     CLAUDE_CONFIG_DIR: claudeDir,
-    NO_COLOR: "1",
+    NO_COLOR: "1", PHD_DOCS_WATCH: "0",
     // git must not read the developer's identity or signing setup
     GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"), GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.invalid", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.invalid",

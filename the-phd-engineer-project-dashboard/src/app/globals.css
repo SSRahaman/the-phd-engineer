@@ -267,6 +267,14 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .row-meta > :not(:last-child):not(.badge)::after { content: "·"; margin-left: var(--s-2); color: var(--line-strong); }
 .row-end { display: flex; align-items: center; gap: var(--s-3); flex: none; font-size: var(--text-xs); color: var(--muted); }
 .row-detail { padding-top: var(--s-2); }
+.page.github-reminder { padding-bottom: 0; }
+.forge-account .row-main { gap: var(--s-1); }
+@media (max-width: 640px) {
+  .list > .row.forge-account { flex-direction: column; align-items: stretch; padding-inline: 0; }
+  .forge-account .row-main { flex-basis: auto; }
+  .forge-account .row-meta { row-gap: var(--s-1); overflow-wrap: anywhere; }
+  .forge-account .row-end { justify-content: space-between; }
+}
 
 .table { width: 100%; border-collapse: collapse; font-size: var(--text-md); }
 .table th { text-align: left; font-size: var(--text-xs); font-weight: 500; color: var(--muted); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -1353,3 +1361,32 @@ fieldset.stack-sm { margin: 0; padding: 0; border: 0; min-width: 0; }
 .language-list .grow { overflow-wrap: anywhere; min-width: 0; }
 .language-list strong { min-width: 6ch; text-align: right; }
 .language-list svg { flex: none; }
+
+.sync-path { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  [aria-label="Project sync"] .row { flex-wrap: wrap; }
+  [aria-label="Project sync"] .row-main { flex-basis: 80%; }
+}
+
+/* A reader occupies the viewport even when opened from another dialog or drawer. */
+.reader-backdrop { padding: 0; }
+.reader-backdrop > .dialog { width: 100%; height: 100dvh; max-height: none; border-radius: 0; border: 0; }
+.reader-content { max-width: 80ch; margin: 0 auto; padding: var(--s-4) 0; line-height: 1.75; overflow-wrap: anywhere; }
+.reader-content img, .md-view img { max-width: 100%; height: auto; }
+.reader-content pre, .md-view pre { max-width: 100%; overflow: auto; }
+.md-view { min-width: 0; display: flow-root; overflow-wrap: anywhere; }
+.md-view > .reader-action { float: right; margin: 0 0 var(--s-1) var(--s-2); position: relative; z-index: 1; }
+.editor.is-full { width: 100%; height: 100dvh; z-index: calc(var(--z-overlay) + 1); }
+.editor.is-full .editor-preview { overflow-wrap: anywhere; }
+.editor.is-full .editor-panes { min-height: 0; }
+.shared-reader { width: min(100%, 960px); margin: 0 auto; padding: var(--s-4); overflow-wrap: anywhere; }
+.shared-reader .panel { min-width: 0; }
+.share-list .row { flex-wrap: wrap; overflow-wrap: anywhere; }
+.share-list .row-main { min-width: min(12rem, 100%); }
+
+.reader-content .phd-rich { font-size: 1.125rem; line-height: 1.75; overflow-x: auto; }
+.reader-content .phd-rich h1 { font-size: 1.65em; }
+.reader-content .phd-rich h2 { font-size: 1.35em; }
+.reader-content .phd-rich h3 { font-size: 1.15em; }
+.reader-content .phd-rich.scroll-box { max-height: none; color: var(--ink); }
+.reader-content .phd-rich table { font-size: 1em; }

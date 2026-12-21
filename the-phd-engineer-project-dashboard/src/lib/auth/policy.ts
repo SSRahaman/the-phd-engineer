@@ -24,7 +24,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * >>> RESTRICTION: every handler under a public prefix must do its OWN authentication where it
  * needs one. Nothing that returns workspace data may live under these prefixes.
  */
-const PUBLIC_EXACT = new Set(["/login", "/setup", "/api/health", "/manifest.webmanifest", "/robots.txt"]);
+const PUBLIC_EXACT = new Set(["/shared", "/api/shared", "/login", "/setup", "/api/health", "/manifest.webmanifest", "/robots.txt"]);
 /** The app's own icons (Next serves `app/icon.*` and `app/apple-icon.*` here): a phone asks for them before sign-in when installing. */
 const PUBLIC_ICONS = /^\/(icon|apple-icon)[\w-]*(\.(svg|png|ico))?$/;
 const PUBLIC_PREFIXES = ["/api/auth/", "/api/oauth/", "/.well-known/", "/api/cron/"];
@@ -60,7 +60,7 @@ export function isOpenPreflight(pathname: string, method: string): boolean {
 }
 
 /** Whole areas only an admin may touch, whatever the method. Finer rules live in the handlers. */
-const ADMIN_PREFIXES = ["/api/settings", "/api/cloud"];
+const ADMIN_PREFIXES = ["/api/settings", "/api/cloud", "/api/shares"];
 
 export function requiredScope(pathname: string, method: string): Scope {
   if (ADMIN_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"))) return "admin";

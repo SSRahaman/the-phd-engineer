@@ -1,4 +1,5 @@
 "use client";
+import { MarkdownViewer } from "../MarkdownViewer";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { ClaudeFile } from "@/lib/claude/sync";
@@ -144,6 +145,7 @@ export function ClaudeFiles({ projectId }: { projectId: string }) {
           <div className="stack-sm">
             <p className="meta"><span className="mono">{open.rel}</span> · {humanBytes(open.size)} · reported <RelativeTime iso={open.updatedAt} /></p>
             {/* A report over the size budget arrives without content; the device says so in `description`. */}
+            {open.content && /\.(md|markdown)$/i.test(open.rel) && <MarkdownViewer value={open.content} restricted="file" title={open.name} previewOnly />}
             {open.content ? <pre className="plain-text">{open.content}</pre> : <p className="muted">{open.description || "This file is empty."}</p>}
           </div>
         )}

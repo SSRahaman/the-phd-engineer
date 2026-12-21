@@ -27,17 +27,17 @@ import { installedSkillDir, lockDir, PACKAGE_ROOT } from "../paths.mjs";
 import { detectProjectStacks, detectRoot, knownLinks } from "../project.mjs";
 import { skillPaths } from "../stacks.mjs";
 import { loadRegistry } from "../stacksRegistry.mjs";
-import { applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
+import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
 import { checkSkillName } from "../skillPaths.mjs";
 import { PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
-import { readState } from "../state.mjs";
+import { readState, updateState } from "../state.mjs";
 import { waitLock } from "../lock.mjs";
 import path from "node:path";
 import { signedIn, withDevice } from "./context.mjs";
 
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const SCOPE_WORD = { user: "for you", project: "in this project" };
-const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | auto [on|off] | push <folder> | fetch <name> [<path>…] | which [--json]";
+const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | sync | auto [on|off] | push <folder> | fetch <name> [<path>…] | which [--json]";
 
 /** The skills folders this command works in: `{ user, project }` (project: null when this folder has none). */
 async function rootsFor(ctx, { create = null } = {}) {
@@ -133,6 +133,7 @@ async function list(ctx) {
       if (!m) return null;
       return m.digest === s.published.digest ? ok(`installed ${SCOPE_WORD[scope]}`) : warn(`installed ${SCOPE_WORD[scope]}, behind (${printable(m.label)})`);
     }).filter(Boolean);
+    if (s.autoInstall) marks.push("auto-sync");
     say(`  ${b(printable(s.name))}  ${dim(`${printable(s.published.label ?? "")} · ${bytes(Number(s.bytes) || 0)}`)}${marks.length ? `  ${marks.join(" · ")}` : ""}`);
     const d = printable(s.description ?? "").replace(/\s+/g, " ").trim();
     if (d) say(dim(`      ${d.slice(0, 110)}${d.length > 110 ? "…" : ""}`));
@@ -210,7 +211,7 @@ async function remove(argv, ctx) {
 
 /** What the update at session start is set to here, and what its last run did. */
 function autoLines(ctx, cfg) {
-  const out = [`  ${dim("at session start:")} ${cfg.skillsAuto ? `${ok("on")} ${dim("— installed skills are updated when a Claude Code session starts")}` : `${warn("off")} ${dim("— nothing is updated by itself on this machine  (phd skills auto on)")}`}`];
+  const out = [`  ${dim("at session start:")} ${cfg.skillsAuto ? `${ok("on")} ${dim("— only marked global skills update at session start and every five minutes while the receiver runs")}` : `${warn("off")} ${dim("— nothing is updated by itself on this machine  (phd skills auto on)")}`}`];
   const run = readState(ctx.env).skillsRun;
   if (run && typeof run === "object") {
     const list = (a) => (Array.isArray(a) ? a.filter((n) => typeof n === "string").slice(0, 12).map((n) => printable(n)).join(", ") : "");
@@ -223,11 +224,40 @@ function autoLines(ctx, cfg) {
   return out;
 }
 
+/** Sync selected skills on demand or from the signed-in receiver, without uploading files. */
+export async function syncSelected(ctx, { background = false } = {}) {
+  const { cfg, api } = signedIn(ctx);
+  if (background && (!cfg.skillsAuto || !cfg.deviceId || cfg.sources.token !== "config")) return;
+  const device = background ? cfg : await withDevice(ctx, cfg, api);
+  const result = await locked(ctx, async () => {
+    const fresh = loadConfig({ env: ctx.env, cwd: ctx.cwd });
+    if (device.token !== fresh.token || device.url !== fresh.url || (background && !fresh.skillsAuto)) return;
+    const projectRoots = knownLinks(readState(ctx.env), fresh).map(l => l.root);
+    let run;
+    try {
+      run = await autoUpdate({ api, env: ctx.env, deviceId: fresh.deviceId, projectRoots, declined: fresh.skillsDeclined });
+    } catch (e) {
+      run = { updated: [], installed: [], skipped: [], error: String(e?.message ?? e).slice(0, 200) };
+    }
+    updateState(s => { s.skillsRun = { ...run, at: new Date().toISOString(), skipped: run.skipped.slice(0, 50) }; }, ctx.env);
+    return run;
+  });
+  if (background || !result) return;
+  say(`Marked global skills · ${result.installed.length} installed · ${result.updated.length} updated · ${result.skipped.length} skipped`);
+  for (const skip of result.skipped) say(`  ${printable(skip.name)} — ${printable(skip.why)}`);
+  if (result.error) throw new Fail(printable(result.error));
+  if (result.skipped.length) process.exitCode = 1;
+}
+
 async function auto(argv, ctx) {
   const args = parseArgs(argv, {});
   const want = args._[1];
   if (want !== undefined && want !== "on" && want !== "off") throw new Fail(`phd skills auto takes on or off, not ${JSON.stringify(printable(String(want)).slice(0, 40))}`, { fix: "phd skills auto off" });
   if (want) saveConfig({ skillsAuto: want === "off" ? false : null }, ctx.env);
+  if (want === "on") {
+    const cfg = loadConfig({ env: ctx.env, cwd: ctx.cwd });
+    if (cfg.token) (await import("./docs.mjs")).startReceiver(ctx.env, cfg);
+  }
   say("");
   for (const line of autoLines(ctx, loadConfig({ env: ctx.env, cwd: ctx.cwd }))) say(line);
   if (want === "off") say(dim("\n  Update by hand whenever you like: phd skills update"));
@@ -455,12 +485,13 @@ export async function skills(argv, ctx) {
   const sub = argv[0] ?? "list";
   switch (sub) {
     case "list": case "ls": parseArgs(argv.slice(1), {}); return list(ctx);
-    case "install": case "add": return install(argv, ctx);
+    case "install": case "download": case "add": return install(argv, ctx);
     case "update": case "upgrade": return update(argv, ctx);
     case "remove": case "rm": case "uninstall": return remove(argv, ctx);
     case "status": parseArgs(argv.slice(1), {}); return status(ctx);
+    case "sync": parseArgs(argv.slice(1), {}); return syncSelected(ctx);
     case "auto": return auto(argv, ctx);
-    case "push": case "publish": return push(argv, ctx);
+    case "push": case "upload": case "publish": return push(argv, ctx);
     case "fetch": case "get": return fetchCmd(argv, ctx);
     case "which": return which(argv, ctx);
     default: throw new Fail(`unknown: phd skills ${printable(sub).slice(0, 40)}`, { fix: USAGE });

@@ -74,7 +74,7 @@ test("login → link → index → git → sync → status → doctor → logout
   assert.equal(statSync(path.join(box.configDir, "config.json")).mode & 0o777, 0o600);
   assert.deepEqual(Object.keys(cfg).sort(), ["deviceId", "deviceName", "token", "url"]);
   const dev = fake.devices.get(cfg.deviceId);
-  assert.deepEqual([dev.name, dev.platform, dev.agentVersion], ["Test laptop", process.platform, "0.2.0"]);
+  assert.deepEqual([dev.name, dev.platform, dev.agentVersion], ["Test laptop", process.platform, "0.3.1"]);
 
   // a token as an ARGUMENT is refused outright
   r = await run(["login", "--token", "phd_dev_whatever"]);
@@ -194,6 +194,7 @@ test("a Frappe bench: link at the bench root, per-app git, the frappe facet, the
   const box = sandbox();
   const bench = path.join(box.root, "bench");
   writeTree(bench, { "Procfile": "web: bench serve\n", "sites/apps.txt": "frappe\nshop\n", "sites/shop.local/site_config.json": "{}" });
+  git(bench, box.env, "init", "-q");
   makeRepo(path.join(bench, "apps", "frappe"), box.env, { "frappe/__init__.py": `__version__ = "15.0.0"\n`, "frappe/hooks.py": "" });
   git(path.join(bench, "apps", "frappe"), box.env, "remote", "add", "upstream", "https://github.com/frappe/frappe.git");
   makeRepo(path.join(bench, "apps", "shop"), box.env, { "shop/__init__.py": `__version__ = "0.1.0"\n`, "shop/hooks.py": "", "shop/api/orders.py": "import frappe\n" });

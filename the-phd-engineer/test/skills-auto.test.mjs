@@ -83,7 +83,7 @@ test("nothing behind: the brief is printed, the dashboard learns what is install
 test("a skill that is behind is updated by the worker — after the brief, only what differs, and the dashboard hears the result", async () => {
   await skills(["install", "demo-skill"]);
   const before = await known();
-  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V2 } });
+  fake.skills.set("demo-skill", { autoInstall: true, seq: 2, label: "v2", files: { ...V2 } });
 
   const r = await start();
   assert.equal(r.code, 0);
@@ -110,7 +110,7 @@ test("the person's edit is NEVER replaced by an unattended update: the skill is 
   await skills(["install", "demo-skill"]);
   const before = await known();
   writeFileSync(userDir("demo-skill", "references", "guide.md"), "my own notes\n");
-  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V2 } });
+  fake.skills.set("demo-skill", { autoInstall: true, seq: 2, label: "v2", files: { ...V2 } });
 
   assert.equal((await start()).code, 0);
   const w = await workerDone("skills", before);
@@ -172,7 +172,7 @@ test("a new machine: the first session start registers it, then installs what th
 test("phd skills auto off: a session start asks nothing about skills and updates nothing; on again restores it", async () => {
   await skills(["install", "demo-skill"]);
   const before = await known();
-  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V2 } });
+  fake.skills.set("demo-skill", { autoInstall: true, seq: 2, label: "v2", files: { ...V2 } });
 
   const off = await skills(["auto", "off"]);
   assert.equal(off.code, 0, off.stderr);
@@ -202,7 +202,7 @@ test("phd skills auto off: a session start asks nothing about skills and updates
 test("the brief never waits for, or breaks on, the skills answer: a slow one is dropped, a failing one is swallowed", async () => {
   await skills(["install", "demo-skill"]);
   const before = await known();
-  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V2 } });
+  fake.skills.set("demo-skill", { autoInstall: true, seq: 2, label: "v2", files: { ...V2 } });
 
   fake.slowPaths.set("/api/skills/sync", 2500);
   const t0 = Date.now();
@@ -228,7 +228,7 @@ test("the brief never waits for, or breaks on, the skills answer: a slow one is 
 
 test("an update that was cut short (new bytes in place, old marker) finishes on the next run — it is not mistaken for the person's edits", async () => {
   await skills(["install", "demo-skill"]);
-  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V2 } });
+  fake.skills.set("demo-skill", { autoInstall: true, seq: 2, label: "v2", files: { ...V2 } });
   // exactly what a process killed between the moves and the marker leaves behind
   rmSync(userDir("demo-skill", "scripts", "run.sh"));
   writeFileSync(userDir("demo-skill", "references", "guide.md"), V2["references/guide.md"]);
@@ -250,7 +250,7 @@ test("an update that was cut short (new bytes in place, old marker) finishes on 
 
 test("…but a real edit beside the half-applied files still stops the update, and only the edit is named", async () => {
   await skills(["install", "demo-skill"]);
-  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V2 } });
+  fake.skills.set("demo-skill", { autoInstall: true, seq: 2, label: "v2", files: { ...V2 } });
   writeFileSync(userDir("demo-skill", "references", "guide.md"), V2["references/guide.md"]);   // already the new bytes
   writeFileSync(userDir("demo-skill", "SKILL.md"), "mine\n");                                   // the person's edit
   const r = await skills(["update"]);
@@ -260,4 +260,82 @@ test("…but a real edit beside the half-applied files still stops the update, a
   assert.doesNotMatch(r.stdout, /references\/guide\.md/);
   assert.equal(read("demo-skill", "SKILL.md"), "mine\n");
   assert.equal(marker("demo-skill").seq, 1);
+});
+
+test("sync downloads only selected global skills, repairs missing files, leaves project copies alone and uploads nothing", async () => {
+  assert.equal((await skills(["install","demo-skill","--project"])).code, 0);
+  const global = userDir("demo-skill");
+  const project = path.join(repo,".claude","skills","demo-skill","references","guide.md");
+  fake.skills.set("manual", {seq:1, files:{"SKILL.md":"manual\n"}});
+  const run = async () => {
+    const r = await skills(["sync"], {cwd:box.root});
+    assert.equal(r.code, 0, r.stderr + r.stdout);
+    assert.ok(!existsSync(userDir("manual")));
+  };
+  await run();
+  assert.ok(!existsSync(global));
+  fake.skills.get("demo-skill").autoInstall = true;
+  await run();
+  assert.equal(marker("demo-skill").seq,1);
+  fake.skills.set("demo-skill", {seq:2, autoInstall:true, files:{...V2}});
+  await run();
+  assert.equal(read("demo-skill","references","guide.md"),"guide two\n");
+  assert.equal(readFileSync(project,"utf8"),"guide one\n");
+  rmSync(userDir("demo-skill","SKILL.md"));
+  await run();
+  assert.equal(read("demo-skill","SKILL.md"),V2["SKILL.md"]);
+  fake.skills.set("demo-skill", {seq:3, autoInstall:false, files:{...V1}});
+  await run();
+  assert.equal(marker("demo-skill").seq,2);
+  assert.equal((await skills(["auto","off"])).code,0);
+  assert.equal((await skills(["update","demo-skill"])).code,0);
+  assert.equal(marker("demo-skill").seq,3);
+  assert.equal(fake.calls("/api/skills/uploads","POST").length,0);
+});
+
+test("sync registers matching files only, preserves private files and refuses a different same-name folder", async () => {
+  for (const [f,data] of Object.entries(V1)) {
+    const file = userDir("demo-skill",f);
+    mkdirSync(path.dirname(file), {recursive:true});
+    writeFileSync(file,data);
+  }
+  writeFileSync(userDir("demo-skill","private.txt"),"mine");
+  writeFileSync(userDir("demo-skill","SKILL.md"),"my guide");
+  fake.skills.get("demo-skill").autoInstall = true;
+  const blocked = await skills(["sync"]);
+  assert.equal(blocked.code,1);
+  assert.equal(read("demo-skill","SKILL.md"),"my guide");
+  assert.ok(!existsSync(userDir("demo-skill",SKILL_MARKER_FILE)));
+  writeFileSync(userDir("demo-skill","SKILL.md"),V1["SKILL.md"]);
+  assert.equal((await skills(["sync"])).code,0);
+  assert.equal(marker("demo-skill").seq,1);
+  assert.equal(fileCalls().length,0);
+  fake.skills.set("demo-skill",{seq:2,autoInstall:true,files:{...V2}});
+  assert.equal((await skills(["sync"])).code,0);
+  assert.equal(marker("demo-skill").seq,2);
+  assert.equal(read("demo-skill","private.txt"),"mine");
+});
+
+test("a dashboard without explicit auto-sync consent cannot trigger automatic updates", async () => {
+  assert.equal((await skills(["download","demo-skill"])).code,0);
+  fake.skills.set("demo-skill",{seq:2,files:{...V2}});
+  fake.syncAnswer = {updates:[{name:"demo-skill",seq:2}],autoInstall:[{name:"manual"}]};
+  assert.equal((await skills(["sync"])).code,0);
+  assert.equal(marker("demo-skill").seq,1);
+  assert.ok(!existsSync(userDir("manual")));
+});
+
+test("receiver installs a marked skill without a project link and stops on request", async () => {
+  assert.equal((await skills(["sync"], {cwd:box.root})).code,0);
+  fake.skills.get("demo-skill").autoInstall = true;
+  const env = {...box.env, PHD_DOCS_WATCH:"1"};
+  const child = runCli(["docs","watch"],{env,cwd:box.root,timeoutMs:15000});
+  try {
+    await until(() => existsSync(userDir("demo-skill",SKILL_MARKER_FILE)),{timeoutMs:5000});
+    assert.equal(marker("demo-skill").seq,1);
+  } finally {
+    await runCli(["docs","stop"],{env,cwd:box.root});
+    const r = await child;
+    assert.equal(r.code,0,r.stderr);
+  }
 });

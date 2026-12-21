@@ -1,3 +1,4 @@
+import { firebaseGithubClient } from "@/lib/auth/providers";
 import { getStore } from "@/lib/store";
 import { forgeInfo, listPRs, repoApiOrigin } from "@/lib/forge";
 import { tokenForProject, credentialsWithOrigin, forgeRepo, mayChangePrs } from "@/lib/forgeAuth";
@@ -51,6 +52,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const canAct = configured && mayChangePrs(source, admin);
   const notUsed = (admin ? refusedDetail : undefined) ?? refused;
   const forge = {
+    githubClient: admin && target === "https://api.github.com" && info.owner && info.repo ? firebaseGithubClient() ?? undefined : undefined,
     host: info.host, owner: info.owner, repo: info.repo, webUrl: repo.webUrl,
     repoUrl: withoutSecrets(p.repoUrl), currentBranch: latest?.branch ?? null,
     configured, canAct, tokenSource: auth ? source : null, tokenLabel: !auth ? null : source === "credential" ? label : "environment token",

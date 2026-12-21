@@ -3,7 +3,7 @@ import "server-only";
 import { nanoid } from "nanoid";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
-  DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, Abbr,
+  DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
   IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DriveNode, ProjectGroup, GroupMember, TrashEntry,
   NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage,
@@ -317,7 +317,7 @@ export class RowStore implements DataStore {
     ]);
     return toProject(row);
   }
-  async updateProject(pid: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>) {
+  async updateProject(pid: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>, expectedUpdatedAt?: string) {
     const cur = await this.d.get("projects", pid);
     if (!cur) return null;
     const set: Row = { updated_at: now() };
@@ -327,7 +327,7 @@ export class RowStore implements DataStore {
     }
     const next = { ...cur, ...set };
     if (set.name !== undefined && set.name !== cur.name) await this.assertFree("projects", { name: set.name, slug: null }, pid).catch((e) => { if (/projects\.name/.test((e as Error).message)) throw e; });
-    const ops: RowOp[] = [{ op: "update", table: "projects", id: pid, patch: set }];
+    const ops: RowOp[] = [{ op: "update", table: "projects", id: pid, patch: set, expectedUpdatedAt }];
     /*
       Keep an auto-created board's title in step with a project rename.
       >>> RULE: only boards still carrying the generated `<old name> board` title are renamed —
@@ -1173,6 +1173,14 @@ export class RowStore implements DataStore {
     const row: Row = { id: id(), label: input.label, host: input.host, token_type: input.tokenType, token_enc: input.tokenEnc, token_tail: input.tokenTail, username: input.username, created_at: now(), last_used_at: null };
     await this.d.write([{ op: "insert", table: "forge_credentials", row }]);
     return toForge(row);
+  }
+  async updateForgeCredential(fid: string, input: Pick<ForgeCredentialFull, "tokenType" | "tokenEnc" | "tokenTail" | "username" | "label">) {
+    // One write on the existing row. Project references, creation date and usage history survive.
+    const row = await this.patch("forge_credentials", fid, {
+      token_enc: input.tokenEnc, token_tail: input.tokenTail, token_type: input.tokenType,
+      username: input.username, label: input.label,
+    });
+    return row ? toForge(row) : null;
   }
   async touchForgeCredential(fid: string) { await this.patch("forge_credentials", fid, { last_used_at: now() }); }
   async deleteForgeCredential(fid: string) {

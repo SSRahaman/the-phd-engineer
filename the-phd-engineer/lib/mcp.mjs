@@ -1,3 +1,5 @@
+import { requireGit } from "./commands/context.mjs";
+import { REMINDER } from "./documentation.mjs";
 /**
  * `phd mcp` — an MCP server on stdio that is a thin PROXY to the dashboard's `POST /api/mcp`.
  *
@@ -71,6 +73,7 @@ async function callLocal(name, args, { env, cwd }) {
   if (!link) return text(reason === "other-dashboard" ? `${dir} is linked to a different dashboard than the one this machine is signed in to.` : `${dir} is not linked to a dashboard project. In a terminal run: phd link`, true);
   const api = createApi({ url: cfg.url, token: cfg.token });
   try {
+    await requireGit(link.root);
     if (!isRegistered(readState(env), cfg)) await registerDevice(api, env);
     const live = loadConfig({ env, cwd });
     if (name === "phd_index_project") {
@@ -79,7 +82,7 @@ async function callLocal(name, args, { env, cwd }) {
     }
     if (name === "phd_git_sync") {
       const r = await pushGit({ api, cfg: live, env, root: link.root, projectId: link.project, fetch: args?.fetch === true });
-      return text({ ok: true, at: r.at, repos: r.repos.map((g) => ({ app: g.app, branch: g.branch, detached: g.detached, ahead: g.ahead, behind: g.behind, changed: g.changedCount, fetchedAt: g.fetchedAt, ...(g.fetchError ? { fetchError: g.fetchError } : {}) })) });
+      return text({ ok: true, ...(args?.fetch ? {documentation:REMINDER}:{}), at: r.at, repos: r.repos.map((g) => ({ app: g.app, branch: g.branch, detached: g.detached, ahead: g.ahead, behind: g.behind, changed: g.changedCount, fetchedAt: g.fetchedAt, ...(g.fetchError ? { fetchError: g.fetchError } : {}) })) });
     }
     const list = typeof args?.session === "string" && args.session ? [findTranscript(env, args.session)].filter(Boolean) : transcriptsForRoot(env, link.root);
     const out = [];

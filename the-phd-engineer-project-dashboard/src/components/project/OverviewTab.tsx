@@ -4,7 +4,7 @@ import { ExternalLink, Pencil } from "lucide-react";
 import type { Project } from "@/lib/store/types";
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { humanBytes } from "@/lib/fmt";
-import { renderRich } from "@/lib/markdown";
+import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { ConnectionsPanel } from "../ConnectionsPanel";
 import { CopyButton } from "../ui/CopyButton";
 import { RelativeTime } from "../ui/RelativeTime";
@@ -58,7 +58,7 @@ export function OverviewTab({ project: p, canAssignAccounts, index, openCards, o
             {p.setupGuide && (
               <div className="stack-sm">
                 <h3 className="label">Setup steps</h3>
-                <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderRich(p.setupGuide) }} />
+                <MarkdownViewer value={p.setupGuide} rich />
               </div>
             )}
           </div>
@@ -100,11 +100,11 @@ export function OverviewTab({ project: p, canAssignAccounts, index, openCards, o
           {/* A project with colours but no written philosophy has nothing to say about how Claude works. */}
           <header className="panel-header"><h2 id="ov-rules" className="section-title">{p.aiPhilosophy || p.uiPhilosophy ? "How Claude works here" : "Colours"}</h2></header>
           <div className="stack">
-            {p.aiPhilosophy && <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderRich(p.aiPhilosophy) }} />}
+            {p.aiPhilosophy && <MarkdownViewer value={p.aiPhilosophy} rich />}
             {p.uiPhilosophy && (
               <div className="stack-sm">
                 <h3 className="label">Look and feel</h3>
-                <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderRich(p.uiPhilosophy) }} />
+                <MarkdownViewer value={p.uiPhilosophy} rich />
               </div>
             )}
             {(isHex(p.brandColor) || palette.length > 0) && (

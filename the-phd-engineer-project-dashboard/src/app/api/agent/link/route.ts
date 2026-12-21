@@ -1,3 +1,4 @@
+import { connectRemote } from "@/lib/autoRepository";
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
@@ -14,7 +15,7 @@ export async function POST(req: Request) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson<{ deviceId?: unknown; projectId?: unknown; path?: unknown }>(req);
+    const body = await readJson<{ deviceId?: unknown; projectId?: unknown; path?: unknown; remoteUrl?:unknown }>(req);
     const deviceId = typeof body.deviceId === "string" ? body.deviceId : "";
     const projectId = typeof body.projectId === "string" ? body.projectId : "";
     if (!projectId || !(await (await getStore()).getProject(projectId))) return fail("no such project", 404);
@@ -22,9 +23,11 @@ export async function POST(req: Request) {
     if (body.path !== null && !path) return fail("path must be an absolute folder path");
     const mine = await getDevice(deviceId);
     if (mine && !speaksFor(p, mine)) return fail(notYourDevice(p, mine), 403);
+    if (mine?.offline) return fail("Resume this device in Devices.",403);
     const device = await linkDevicePath(deviceId, projectId, path);
     if (!device) return fail("unknown device — run `phd login` on this machine", 404);
     publish({ area: "devices", action: "update", projectId, entityId: deviceId, by: device.name });
-    return json({ ok: true, device });
+    const repository = path && body.remoteUrl ? await connectRemote(projectId,body.remoteUrl,p) : null;
+    return json({ ok: true, device, repository });
   });
 }

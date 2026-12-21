@@ -1,7 +1,9 @@
+import { requireGit } from "./context.mjs";
 /**
  * `phd index [--app <frappe app>]` · `phd git [--fetch]` · `phd sync [--all] [--session <id>] [--reset]`
  * — compute on this machine, send to the dashboard (lib/push.mjs, lib/sessions.mjs).
  */
+import { REMINDER } from "../documentation.mjs";
 import { parseArgs } from "../args.mjs";
 import { reportClaudeFiles } from "../claudeFiles.mjs";
 import { b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
@@ -15,6 +17,7 @@ export async function index(argv, ctx) {
   const args = parseArgs(argv, { string: ["app"] });
   const { cfg: cfg0, api } = signedIn(ctx);
   const l = linked(ctx, cfg0);
+  await requireGit(l.root);
   const cfg = await withDevice(ctx, cfg0, api);
   const tty = process.stdout.isTTY;
   const r = await pushIndex({ api, cfg, env: ctx.env, root: l.root, projectId: l.project, app: args.app ?? null, onPhase: (p) => { if (tty) process.stdout.write(`\r  ${dim(p + "…")}            `); } });
@@ -32,8 +35,10 @@ export async function git(argv, ctx) {
   const args = parseArgs(argv, { boolean: ["fetch"] });
   const { cfg: cfg0, api } = signedIn(ctx);
   const l = linked(ctx, cfg0);
+  await requireGit(l.root);
   const cfg = await withDevice(ctx, cfg0, api);
   const r = await pushGit({ api, cfg, env: ctx.env, root: l.root, projectId: l.project, fetch: !!args.fetch });
+  if (args.fetch) say(REMINDER);
   for (const g of r.repos) {
     const name = g.app ? `${g.app}: ` : "";
     if (!g.isRepo) { say(`  ${warn("–")} ${name}${g.root} is not a git repository`); continue; }
@@ -57,12 +62,14 @@ export async function sync(argv, ctx) {
     const t = findTranscript(env, args.session);
     if (!t) throw new Fail(`no transcript for session ${args.session} on this machine`);
     const l = t.cwd ? activeLink(t.cwd, cfg).link : null;
+    if (l) await requireGit(l.root);
     jobs = [{ ...t, projectId: l?.project ?? null }];
   } else {
     const here = activeLink(ctx.cwd, cfg).link;
     if (here) rememberLink(env, { root: here.root, projectId: here.project, url: cfg.url });
     const links = args.all ? knownLinks(readState(env), cfg) : here ? [{ root: here.root, projectId: here.project }] : [];
     if (!links.length) { linked(ctx, cfg); }
+    for (const l of links) await requireGit(l.root);
     for (const l of links) for (const t of transcriptsForRoot(env, l.root)) jobs.push({ ...t, projectId: l.projectId });
   }
 

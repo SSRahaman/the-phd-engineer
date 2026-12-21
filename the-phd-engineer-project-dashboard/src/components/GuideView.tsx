@@ -1,7 +1,7 @@
 "use client";
 import { Suspense } from "react";
 import { GUIDE } from "@/lib/guide";
-import { renderMarkdown } from "@/lib/markdown";
+import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { PageHeader } from "./ui/PageHeader";
 import { useTabParam } from "./ui/Tabs";
 
@@ -34,7 +34,7 @@ function Sections() {
         </nav>
         <article className="panel" aria-labelledby="guide-section">
           <header className="panel-header"><h2 id="guide-section" className="section-title">{section.title}</h2></header>
-          <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(section.body) }} />
+          <MarkdownViewer value={section.body} />
         </article>
       </div>
     </>

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import type { MemoryEntry } from "@/lib/store/types";
-import { renderRich } from "@/lib/markdown";
+import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "../AppScope";
 import { MarkdownEditor } from "../MarkdownEditor";
 import { toast } from "../Toaster";
@@ -60,7 +60,7 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
           {entries.map((m) => (
             <li key={m.id} className="row is-top">
               <div className="row-main">
-                <div className="phd-rich scroll-box" tabIndex={0} dangerouslySetInnerHTML={{ __html: renderRich(m.content) }} />
+                <MarkdownViewer value={m.content} rich className="scroll-box" />
                 <span className="row-meta"><span>{m.author}</span><RelativeTime iso={m.createdAt} /></span>
               </div>
               <span className="row-end is-inline">
@@ -78,7 +78,7 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
             {gone.map((m) => (
               <li key={m.id} className="row is-top">
                 <div className="row-main">
-                  <div className="phd-rich scroll-box muted" tabIndex={0} dangerouslySetInnerHTML={{ __html: renderRich(m.content) }} />
+                  <MarkdownViewer value={m.content} rich className="scroll-box muted" />
                   {m.deletedAt && <span className="row-meta">Removed <RelativeTime iso={m.deletedAt} /></span>}
                 </div>
                 <span className="row-end is-inline">

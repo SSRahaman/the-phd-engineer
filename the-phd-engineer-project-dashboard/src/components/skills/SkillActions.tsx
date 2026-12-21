@@ -38,7 +38,7 @@ export function PublishButton({ name, seq, label, back = false, primary = false 
   const { busy, act } = useAct();
   return (
     <button type="button" className={`btn btn-sm${primary ? " btn-primary" : ""}`} disabled={busy}
-      onClick={() => void act("POST", at(name, "/publish"), { seq }, `${name} is now at ${label}. Devices update on their next session.`, `${label} was not published.`)}>
+      onClick={() => void act("POST", at(name, "/publish"), { seq }, `${name} is now at ${label}. Devices with auto-sync enabled will pick up the change.`, `${label} was not published.`)}>
       {busy ? "Publishing…" : back ? "Go back to this" : "Publish"}
     </button>
   );
@@ -81,11 +81,11 @@ export function SkillSettings({ name, tags, autoInstall }: { name: string; tags:
       <label className="check-line">
         <input type="checkbox" checked={autoInstall} disabled={busy}
           onChange={(e) => void act("PATCH", at(name), { autoInstall: e.target.checked },
-            e.target.checked ? `Every linked device now installs ${name} by itself.` : `Devices no longer install ${name} by themselves. Where it is installed, it stays.`,
+            e.target.checked ? `Auto-sync enabled for ${name}.` : `Devices no longer install ${name} by themselves. Where it is installed, it stays.`,
             "The setting was not changed.")} />
-        Install on every linked device
+        Auto-sync to global Claude skills
       </label>
-      <p className="hint">On: a device gets this skill the next time it starts a session, and keeps it on the published version. Off: a device has it only where someone installed it.</p>
+      <p className="hint">Signed-in devices download this skill and its published updates into <code>~/.claude/skills</code>. Turning this off keeps existing copies. Local edits stay on the device until you upload them.</p>
       <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); if (changed && !problem) void act("PATCH", at(name), { tags: next }, "Tags saved.", "The tags were not saved."); }}>
         <Field label="Tags" hint="Words to filter the library by, separated by commas." error={problem}>
           <input className="input" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />

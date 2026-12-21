@@ -1,3 +1,4 @@
+import { contextSnapshot } from "@/lib/projectContext";
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { getDocStore, getObjectStore, getStore } from "@/lib/store";
 import { StaleDoc } from "@/lib/store/rows";
@@ -18,10 +19,12 @@ export async function GET(req: Request, ctx: Ctx) {
   const store = await getStore();
   if (!await store.getProject(id)) return fail("Project not found", 404);
   const q = new URL(req.url).searchParams;
+  let registeredRoot: string | undefined;
   if (q.has("deviceId")) {
     const device = await reportingDevice(who, q.get("deviceId"),true);
     if ("error" in device) return fail(device.error, device.status);
-    if (!(await getDevice(device.deviceId!))?.paths[id]) return fail("Link the project on this device.",403);
+    registeredRoot = (await getDevice(device.deviceId!))?.paths[id];
+    if (!registeredRoot) return fail("Link the project on this device.",403);
   }
   const file = q.get("file");
   if (file) {
@@ -36,15 +39,20 @@ export async function GET(req: Request, ctx: Ctx) {
     return new Response(new Uint8Array(buf), { headers: { "Content-Type": info.mime || "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" } });
   }
   const summary = await manifest(id);
-  if (q.has("manifest")) return json(summary);
+  if (q.has("manifest") && !q.has("context")) return json(summary);
+  const snap = await contextSnapshot(id);
+  if (!snap) return fail("Project not found",404);
+  if (q.has("manifest")) return json({ ...summary, registeredRoot, contextVersion:snap.version,
+    context:q.get("context") === snap.version ? undefined : snap.context });
+
   const [devices, history] = await Promise.all([listDevices(), (await getDocStore()).query(reports(id))]);
   const linked = devices.filter(d => d.paths?.[id]);
   const rows = linked.map(d => {
     const last = history.find(h => h.id === d.id && h.root === d.paths[id]);
-    return { ...last, offline: d.offline, hostname: d.hostname, name: d.name, id: d.id, root: d.paths[id],
-      status: !last ? "No report" : last.status !== "Synced" ? last.status : last.version === summary.version ? "Synced" : "Cloud changed" };
+    return { ...last, recent: !!last && Date.now()-Date.parse(String(last.checkedAt)) < 180000, userId:d.userId, offline: d.offline, hostname: d.hostname, name: d.name, id: d.id, root: d.paths[id],
+      status: !last ? "No report" : last.status !== "Synced" ? last.status : last.version === summary.version && last.contextVersion === snap.version ? "Synced" : "Cloud changed" };
   });
-  return json({ ...summary, devices: rows, ref: (await store.getProject(id))?.ref });
+  return json({ ...summary, contextVersion:snap.version, devices: rows, ref: (await store.getProject(id))?.ref });
 }
 
 async function reportDevice(req: Request, ctx: Ctx, save: boolean) {
@@ -65,6 +73,7 @@ async function reportDevice(req: Request, ctx: Ctx, save: boolean) {
       const status = b.git !== true ? "Git required" : b.status === "Synced" ? "Synced" : b.status === "Pending" ? "Pending" : "Review needed";
       const report = { root, status, checkedAt: new Date().toISOString(), git: b.git === true, branch: str(b.branch, 220),
         commit: str(b.commit,64), localAt: validTime(b.localAt) ? b.localAt : null,
+        contextAt: validTime(b.contextAt) ? b.contextAt : null, contextVersion:str(b.contextVersion,64),
         version: str(b.version,64), detail: str(b.detail,500), count: Number.isSafeInteger(b.count) ? b.count : 0 };
       await docs.set(reports(id), deviceId, report);
       publish({ area: "docs", action: "update", entityId: deviceId, projectId: id, by: device.deviceName ?? "Device" });

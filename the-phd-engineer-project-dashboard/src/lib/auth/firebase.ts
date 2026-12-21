@@ -100,6 +100,7 @@ export interface FirebaseIdentity {
    * before Firebase kept the passwords is still recognised.
    */
   googleId: string | null;
+  githubId?: string;
   name: string;
 }
 
@@ -177,12 +178,14 @@ export async function verifyIdToken(token: unknown, projectId: string, now = Dat
 
   const fb = (claims.firebase && typeof claims.firebase === "object" ? claims.firebase : {}) as Record<string, unknown>;
   const ids = (fb.identities && typeof fb.identities === "object" ? fb.identities : {}) as Record<string, unknown>;
+  const github = Array.isArray(ids["github.com"]) ? ids["github.com"][0] : null;
   const google = Array.isArray(ids["google.com"]) ? (ids["google.com"] as unknown[])[0] : null;
   return {
     uid: claims.sub,
     email: typeof claims.email === "string" && claims.email ? claims.email.trim().toLowerCase() : null,
     emailVerified: claims.email_verified === true,
     signInProvider: typeof fb.sign_in_provider === "string" ? fb.sign_in_provider : "",
+    ...(typeof github === "string" && /^\d{1,24}$/.test(github) ? { githubId: github } : {}),
     googleId: typeof google === "string" && google && google.length <= 128 ? google : null,
     name: typeof claims.name === "string" ? claims.name : "",
   };

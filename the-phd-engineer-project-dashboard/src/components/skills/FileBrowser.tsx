@@ -1,4 +1,5 @@
 "use client";
+import { MarkdownViewer } from "../MarkdownViewer";
 import { Fragment, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, Download, FileText } from "lucide-react";
 import { humanBytes, plural } from "@/lib/fmt";
@@ -180,6 +181,7 @@ function TextBody({ name, path, seq }: { name: string; path: string; seq: number
   return (
     <>
       <HiddenNote count={shown.hidden} />
+      {/\.(md|markdown)$/i.test(path) && <MarkdownViewer value={shown.text} title={path} restricted="file" previewOnly />}
       <div className="code-view" role="region" aria-label={`Text of ${path}`} tabIndex={0}>
         <pre className="code-gutter" aria-hidden>{gutter(joined.endLine)}</pre>
         <pre className="code-text">{shown.text}</pre>

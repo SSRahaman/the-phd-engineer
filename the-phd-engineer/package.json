@@ -1,6 +1,6 @@
 {
   "name": "the-phd-engineer",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "description": "The PhD Engineer — a Claude skill (perfectionist working protocol + Clean Code / Pragmatic Programmer reference shelf) and `phd`, the device agent for the-phd-engineer-project-dashboard: sign-in, Claude Code hooks that keep the project's SOP in context, live session sync across machines, code/git/Rust/Frappe snapshots, and an MCP proxy. Zero dependencies.",
   "type": "module",
   "bin": {

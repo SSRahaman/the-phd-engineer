@@ -1,4 +1,5 @@
 import "server-only";
+import { eachLimit } from "./pool";
 import { audit } from "../auth/audit";
 import { loadConfig } from "../config";
 import { tell } from "../live";
@@ -363,6 +364,33 @@ export async function publishAll(who: Who): Promise<{ published: { name: string;
   return { published, needsReview };
 }
 
+/** One explicit selection, never an implied whole library. Report failures for a safe retry. */
+export async function setSkillAutoSync(input: unknown, enabled: unknown, who: Who) {
+  requireOwner(who);
+  if (!Array.isArray(input) || !input.length || input.length > 2000 || typeof enabled !== "boolean")
+    throw skillError("bad_request", "Choose published skills and whether to enable auto-sync.");
+  const names = [...new Set(input.map(requireName))];
+  const store = await getDocStore();
+  const failed: string[] = [];
+  const changed: string[] = [];
+  const updatedAt = nowIso();
+  await eachLimit(names, 8, async (name) => {
+    try {
+      const skill = await skillRow(name);
+      if (!skill?.published || skill.deletedAt) { failed.push(name); return; }
+      if (skill.autoInstall === enabled) return;
+      await store.patch(SKILLS, name, { autoInstall: enabled, updatedAt, updatedBy: who.name });
+      changed.push(name);
+    } catch { failed.push(name); }
+  });
+  if (changed.length) {
+    const text = `Auto-sync ${enabled ? "enabled" : "disabled"} for ${changed.length} skill${changed.length === 1 ? "" : "s"}.`;
+    audit("skill.auto_install", { actor: who.name, userId: who.userId, detail: text + " " + changed.sort().join(", ").slice(0, 350) });
+    tell({ area: "skills", by: who.by, entityId: changed[0], text });
+  }
+  return { changed: changed.length, failed: failed.sort() };
+}
+
 export async function patchSkill(name: string, change: { tags?: unknown; autoInstall?: unknown }, who: Who): Promise<SkillSummary> {
   requireOwner(who);
   const skill = await liveSkill(name);
@@ -375,7 +403,7 @@ export async function patchSkill(name: string, change: { tags?: unknown; autoIns
   if (change.autoInstall !== undefined) {
     if (typeof change.autoInstall !== "boolean") throw skillError("bad_request", "autoInstall is true or false.");
     patch.autoInstall = change.autoInstall;
-    if (change.autoInstall !== skill.autoInstall) audit("skill.auto_install", { actor: who.name, userId: who.userId, detail: `${skill.name}: ${change.autoInstall ? "on every device" : "only where installed"}` });
+    if (change.autoInstall !== skill.autoInstall) audit("skill.auto_install", { actor: who.name, userId: who.userId, detail: `${skill.name}: ${change.autoInstall ? "auto-sync enabled" : "manual only"}` });
   }
   if (!Object.keys(patch).length) return summaryOf(skill, true);
   await (await getDocStore()).patch(SKILLS, skill.name, { ...patch, updatedAt: nowIso(), updatedBy: who.name });

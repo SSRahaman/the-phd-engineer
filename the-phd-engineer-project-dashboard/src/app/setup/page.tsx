@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { authRequired } from "@/lib/runtime";
 import { MIN_PASSWORD } from "@/lib/auth/crypto";
-import { providerConfigured } from "@/lib/auth/providers";
+import { firebaseGithubClient, providerConfigured } from "@/lib/auth/providers";
 import { setupCodeRequired } from "@/lib/auth/signIn";
 import { activeMethods, getSignInSettings } from "@/lib/auth/signInSettings";
 import { isClaimed } from "@/lib/auth/users";
@@ -29,7 +29,7 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
   const q = await searchParams;
   if (!authRequired()) redirect("/");
   const google = providerConfigured("google");
-  const github = providerConfigured("github");
+  const github = providerConfigured("github") && !firebaseGithubClient();
 
   const invite = one(q.invite);
   if (invite) {

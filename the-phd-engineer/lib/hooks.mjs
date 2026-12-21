@@ -108,7 +108,7 @@ async function skillsBehind(api, cfg, env, root, state) {
     const projectRoots = [root, ...knownLinks(state, cfg).map((l) => l.root)];
     const r = await reportInstalls(api, { deviceId: cfg.deviceId, installed: everyInstall({ env, projectRoots }) });
     const declined = new Set(cfg.skillsDeclined);
-    return r.updates.length > 0 || r.autoInstall.some((s) => !declined.has(s.name));
+    return [...r.updates, ...r.autoInstall].some(s => s.autoSync === true && !declined.has(s.name));
   } catch (e) {
     debug("skills:", e?.message);
     return UNKNOWN_DEVICE(e);          // the worker registers this machine, then asks again
@@ -136,10 +136,15 @@ function transcriptOf(input, env) {
  * @param {object} input      the JSON Claude Code wrote to stdin
  * @returns {Promise<string>} what to print on stdout ("" = nothing)
  */
+import { REMINDER, syncDocs } from "./documentation.mjs";
+import { startReceiver } from "./commands/docs.mjs";
+import { repoRoot, remoteOf } from "./git.mjs";
 export async function handleHook(eventArg, input, { env = process.env, started = Date.now() } = {}) {
   const event = typeof input?.hook_event_name === "string" ? input.hook_event_name : eventArg;
   // After a tool call: nothing at all unless this session's slot is free — and it is taken first.
-  if (event === "PostToolUse" && !liveClaim(env, input?.session_id)) return "";
+  const fetchReminder = event === "PostToolUse" && (/fetch|^WebSearch$/i.test(input?.tool_name || "") || /\bgit\s+fetch\b/.test(input?.tool_input?.command || "") || (input?.tool_name?.endsWith("phd_git_sync") && input?.tool_input?.fetch));
+  const live = event === "PostToolUse" && liveClaim(env,input?.session_id);
+  if (event === "PostToolUse" && !live && !fetchReminder) return "";
   const cwd = typeof input?.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   const cfg = loadConfig({ env, cwd });
   if (!cfg.url || !cfg.token) { debug("not signed in — nothing to do"); return ""; }
@@ -152,12 +157,15 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   }
   if (!found.link) { debug(`not linked (${found.reason}) — nothing to do`); return ""; }
   const { root, project: projectId } = found.link;
+  if (!await repoRoot(root)) return event === "SessionStart" ? context(event,"PhD Engineer requires Git. Open the linked Git checkout.") : "";
   const sessionId = typeof input?.session_id === "string" && SESSION_ID.test(input.session_id) ? input.session_id : null;
   const deadline = started + budgetMs(env) - 400;      // leave time to print and exit
   const api = createApi({ url: cfg.url, token: cfg.token, deadline });
   const job = { root, projectId, sessionId, cwd, transcript: sessionId ? transcriptOf(input, env) : null };
 
+  if (fetchReminder && (!live || !sessionId)) return context(event,REMINDER);
   if (event === "SessionStart") {
+    if (cfg.sources?.token === "config") startReceiver(env,cfg);
     const { app } = await benchScope(root, cwd);
     const state = readState(env);
     // housekeeping that must not cost the hook anything: make sure the dashboard knows this device and this checkout
@@ -193,7 +201,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (!done) detach({ ...job, kind: "compact" }, env);
     return "";
   }
-  if (event === "PostToolUse") { detach({ ...job, kind: "live" }, env); return ""; }
+  if (event === "PostToolUse") { detach({ ...job, kind: "live" }, env); return fetchReminder ? context(event,REMINDER) : ""; }
   if (event === "Stop") { detach({ ...job, kind: "stop" }, env); return ""; }
   if (event === "SessionEnd") { liveForget(env, sessionId); detach({ ...job, kind: "end" }, env); return ""; }
   return "";
@@ -217,6 +225,7 @@ export async function runWorker(env = process.env) {
   hardStop.unref();
   const done = { kind: job.kind, projectId: job.projectId, at: new Date().toISOString(), ok: true, did: [] };
   try {
+    if (!await repoRoot(job.root)) return;
     let cfg = loadConfig({ env, cwd: job.root });
     if (!cfg.url || !cfg.token) return;
     const api = createApi({ url: cfg.url, token: cfg.token, timeoutMs: 30_000 });
@@ -227,7 +236,7 @@ export async function runWorker(env = process.env) {
     const link = readState(env).links?.[job.root];
     if (link?.projectId !== job.projectId || !link.posted) {
       // a clone on a second machine: `.phd.json` came with the repo, the dashboard has not heard of this path yet
-      await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: job.projectId, path: job.root });
+      await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: job.projectId, path: job.root, remoteUrl: await remoteOf(job.root) });
       rememberLink(env, { root: job.root, projectId: job.projectId, url: cfg.url });
       updateState((s) => { if (s.links?.[job.root]) s.links[job.root].posted = true; }, env);
       done.did.push("link");
@@ -277,6 +286,12 @@ export async function runWorker(env = process.env) {
     if ((job.kind === "stop" || job.kind === "end") && claimSlot(job.projectId, "gitAt", GIT_GAP_MS, env)) {
       const g = await pushGit({ api, cfg, env, root: job.root, projectId: job.projectId });
       done.did.push(`git:${g.repos.length}`);
+    }
+    if (["start","stop","end"].includes(job.kind)) {
+      try {
+        await syncDocs({api,cfg,env,root:job.root,projectId:job.projectId,mode:job.kind==="stop"?"sync":"receive",auto:true});
+        if (job.kind === "start") startReceiver(env,cfg);
+      } catch (e) { log("docs",e.message); }
     }
     if (!forSkills && claimSlot("_device", "filesAt", FILES_GAP_MS, env)) {
       const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });

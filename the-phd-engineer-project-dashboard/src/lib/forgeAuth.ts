@@ -50,15 +50,29 @@ export function bindingOrigin(host: Kind, entered: string | null | undefined): {
   come apart. AES-GCM authenticates the pair, so whoever can edit a stored row but does not hold
   PHD_SECRET still cannot send the token somewhere new.
 */
-export function sealForgeToken(token: string, apiOrigin: string): string {
-  return encryptSecret(JSON.stringify({ v: 2, apiOrigin, token }));
+export function sealForgeToken(token: string, apiOrigin: string, accountId?: string): string {
+  return encryptSecret(JSON.stringify({ v: 2, apiOrigin, token, accountId }));
+}
+
+/** Legacy entries only recorded a verified username. New entries pin the GitHub account ID too. */
+export function sameGithubAccount(cred: ForgeCredentialFull, accountId: string, username: string) {
+  if (cred.host !== "github" || openCredential(cred)?.apiOrigin !== PUBLIC_API_ORIGIN.github) return false;
+  const plain = decryptSecret(cred.tokenEnc);
+  if (!plain) return false;
+  if (plain.startsWith("{")) {
+    try {
+      const saved = JSON.parse(plain);
+      if (saved.accountId !== undefined) return saved.accountId === accountId;
+    } catch { return false; }
+  }
+  return !!cred.username && cred.username.toLowerCase() === username.toLowerCase();
 }
 
 /**
  * A stored credential's token and bound origin. One saved before origins were kept holds the bare
  * token: it is bound to its provider's public API, which is the only place it was ever checked.
  */
-function openCredential(cred: ForgeCredentialFull): ForgeAuth | null {
+export function openCredential(cred: ForgeCredentialFull): ForgeAuth | null {
   const kind = kindOf(cred.host);
   const plain = decryptSecret(cred.tokenEnc);
   if (!kind || !plain) return null;

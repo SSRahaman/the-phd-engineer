@@ -87,6 +87,8 @@ export async function login(argv, { env, cwd }) {
 
   saveConfig({ url, token }, env);
   const { deviceId, deviceName, reminted } = await registerDevice(api, env, { name: args.name || approvedName });   // --name wins, then the name given at approval
+  const saved = loadConfig({ env, cwd });
+  if (saved.skillsAuto) (await import("./docs.mjs")).startReceiver(env, saved);
   const who = printable(me?.user?.name || me?.user?.email || me?.name || "this token");
   say(`\n  ${ok("✓")} Signed in to ${b(url)} as ${b(who)}  ${dim(`(${describeToken(token)}, ${how}; permissions: ${printable((me?.scopes ?? []).join(" + ")) || "unknown"})`)}`);
   say(`  ${ok("✓")} This device: ${b(printable(deviceName))}  ${dim(deviceId)}${reminted ? dim("  (new device id — the old one belongs to another account)") : ""}`);

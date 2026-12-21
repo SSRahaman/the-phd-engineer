@@ -1,4 +1,5 @@
 import { authRequired, publicOrigin } from "@/lib/runtime";
+import { viewerCookie } from "@/lib/auth/viewer";
 import { safeEqual } from "@/lib/auth/crypto";
 import { clearCookieHeader, knownBrowserCookie, openEnvelope, readCookie, redirectWithCookies, safeNext } from "@/lib/auth/http";
 import { firebaseGoogleFinish, firebaseReady } from "@/lib/auth/firebase";
@@ -45,6 +46,14 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   if (viaFirebase ? !sealed.f : !state || !safeEqual(state, sealed.s)) return back("provider_state");
   if (await methodSwitchedOff(provider)) return back("method_off");
 
+  // A signed return path selects a separate reader session. Never enrol a guest
+  // as a member, claim the workspace or create a dashboard session on this path.
+  const shared = !sealed.c && /^\/shared(?:\?id=[a-f0-9]{32})?$/.test(sealed.n);
+  if (shared && provider !== "google") return back("provider_off");
+  const enterViewer = (email: string | null) => {
+    if (!email) return back("provider_denied");
+    return redirectWithCookies(origin + sealed.n, [viewerCookie(req, email), clear]);
+  };
   let r: Awaited<ReturnType<typeof signInWithProvider>>;
   if (viaFirebase) {
     const fb = firebaseReady();
@@ -52,10 +61,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
     // The address Google sent the browser to, as the browser saw it (Cloud Run hands the app another).
     const p = await firebaseGoogleFinish(fb, `${callbackUrl(origin, provider)}${url.search}`, sealed.f!);
     if ("error" in p) return back(p.error === "firebase_off" ? "firebase_off" : p.error === "disabled" ? "disabled" : "provider_exchange");
+    if (shared) return enterViewer(p.who.signInProvider === "google.com" && p.who.emailVerified ? p.who.email : null);
     r = await signInWithFirebaseGoogle(req, p.who, { claim: sealed.c === true });
   } else {
     const who = await identify(provider, { origin, code, verifier: sealed.v });
     if ("error" in who) return back(who.error);
+    if (shared) return enterViewer(who.provider === "google" ? who.email : null);
     r = await signInWithProvider(req, who, { claim: sealed.c === true });
   }
   if (!r.ok) return back(r.error);

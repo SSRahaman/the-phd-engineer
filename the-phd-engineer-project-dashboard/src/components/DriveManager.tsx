@@ -1,8 +1,9 @@
 "use client";
+import { ShareAccess } from "./ShareAccess";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Download, File as FileIcon, FileImage, FileText, Folder, FolderPlus, LayoutGrid, List, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { humanBytes, plural } from "@/lib/fmt";
-import { renderMarkdown } from "@/lib/markdown";
+import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { MarkdownEditor } from "./MarkdownEditor";
@@ -31,7 +32,7 @@ interface Listing { nodes: Node[]; path: Node[] }
 const ext = (n: Node) => (n.name.includes(".") ? n.name.split(".").pop()!.toLowerCase() : "");
 const isSvg = (n: Node) => n.contentType === "image/svg+xml" || ext(n) === "svg";
 const isImg = (n: Node) => (n.contentType || "").startsWith("image/");
-const isMd = (n: Node) => n.contentType === "text/markdown" || ext(n) === "md";
+const isMd = (n: Node) => n.contentType === "text/markdown" || ext(n) === "md" || ext(n) === "markdown";
 const isText = (n: Node) => isMd(n) || (n.contentType || "").startsWith("text/");
 
 const TYPES: { value: string; label: string; match: (n: Node) => boolean }[] = [
@@ -204,6 +205,7 @@ export function DriveManager() {
         }
         actions={
           <>
+            {parentId && !searching && <ShareAccess type="folder" targetId={parentId} />}
             <PromptButton className="btn" label="Folder name" placeholder="Folder name" submitLabel="Create" onSubmit={(v) => void addFolder(v)}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
             <PromptButton className="btn" label="File name" placeholder="File name" defaultValue="Untitled.md" submitLabel="Create" onSubmit={(v) => void addDoc(v)}><Plus size={14} aria-hidden /> New markdown file</PromptButton>
             <button type="button" className="btn btn-primary" onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Upload</button>
@@ -287,7 +289,7 @@ export function DriveManager() {
           <div className="stack">
             {p.draft !== null ? <MarkdownEditor value={p.draft} onChange={(draft) => setPreview({ ...p, draft })} rows={18} />
               : isImg(p.node) ? <img className="preview-img" src={`/api/drive/${p.node.id}/raw`} alt={p.node.name} />
-              : isMd(p.node) ? <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(p.content ?? "") }} />
+              : isMd(p.node) ? <MarkdownViewer value={p.content ?? ""} />
               : p.content !== undefined ? <pre className="pre">{p.content}</pre>
               : <p className="muted">This kind of file has no preview. It is {humanBytes(p.node.size)}.</p>}
             <p className="meta">Added <RelativeTime iso={p.node.createdAt} /> by {who(p.node)}, modified <RelativeTime iso={p.node.updatedAt} /></p>

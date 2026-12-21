@@ -1,4 +1,5 @@
 "use client";
+import { GuestLinks } from "../ShareAccess";
 import { useState } from "react";
 import { PageHeader } from "../ui/PageHeader";
 import { Tabs, type TabItem } from "../ui/Tabs";
@@ -37,7 +38,7 @@ export function AccessView({ required, canAdmin, me, initialTab, minPassword, pr
     { id: "devices", label: "Devices" },
     { id: "apps", label: "Connected apps" },
     ...(required ? [{ id: "sessions", label: "Browser sessions" }] : []),
-    ...(required && canAdmin ? [{ id: "people", label: "People" }, { id: "sign-in", label: "Sign-in" }] : []),
+    ...(required && canAdmin ? [{ id: "people", label: "People" }, { id: "guest", label: "Guest Portal" }, { id: "sign-in", label: "Sign-in" }] : []),
     ...(required ? [{ id: "password", label: "Password" }] : []),
     ...(required && canAdmin ? [{ id: "audit", label: "Audit" }] : []),
   ];
@@ -61,6 +62,7 @@ export function AccessView({ required, canAdmin, me, initialTab, minPassword, pr
           {tab === "apps" && <AppsTab />}
           {tab === "sessions" && <SessionsTab />}
           {tab === "people" && <PeopleTab meId={me.id} />}
+          {tab === "guest" && <GuestLinks />}
           {tab === "sign-in" && <SignInTab />}
           {tab === "password" && <PasswordTab email={me.email} minPassword={minPassword} providers={providers} />}
           {tab === "audit" && <AuditTab />}

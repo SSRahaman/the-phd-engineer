@@ -34,7 +34,7 @@ const AREAS: Record<string, LiveArea> = {
   restoreTrash: "trash", purgeTrash: "trash", emptyTrash: "trash",
   setClaudeSessionName: "claude", setClaudeSessionStar: "claude",
   createAbbreviation: "settings", deleteAbbreviation: "settings",
-  createForgeCredential: "settings", deleteForgeCredential: "settings",
+  createForgeCredential: "settings", updateForgeCredential: "settings", deleteForgeCredential: "settings",
   createApiKey: "access", revokeApiKey: "access",
 };
 

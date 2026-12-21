@@ -105,9 +105,10 @@ export default async function ConnectPage() {
             </div>
             <div className="stack-sm">
               <span className="label">Link a project and check the connection</span>
-              <p className="hint">Open Terminal in the project folder you want to sync. Choose a project or type <code>n</code> to create one, then run the check.</p>
+              <p className="hint">Open Terminal in the Git checkout you want to sync. Git is required. Choose a project or type <code>n</code> to create one, then run the check.</p>
               <Command text="phd link" />
               <Command text="phd doctor" />
+              <p className="hint">Use the same project reference on each computer. The agent reads the GitHub or GitLab remote and downloads project context. See Knowledge → Docs for status. Run <code>phd context sync</code> to sync now.</p>
             </div>
             <details>
               <summary className="link">Optional · Continue a session from another computer</summary>

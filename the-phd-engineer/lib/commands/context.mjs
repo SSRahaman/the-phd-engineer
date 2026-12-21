@@ -1,3 +1,4 @@
+import { repoRoot } from "../git.mjs";
 /** What most commands start with: a signed-in client, the linked folder, a question on the terminal. */
 import { createInterface } from "node:readline";
 import { createApi } from "../api.mjs";
@@ -33,4 +34,8 @@ export const interactive = () => !!(process.stdin.isTTY && process.stdout.isTTY)
 export function ask(question) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => rl.question(question, (a) => { rl.close(); resolve(a.trim()); }));
+}
+
+export async function requireGit(root) {
+  if (!await repoRoot(root)) throw new Fail("Git is required for a linked project.", {fix:"Open the Git checkout and run phd link."});
 }

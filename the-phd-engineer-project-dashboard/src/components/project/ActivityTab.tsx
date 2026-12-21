@@ -1,6 +1,6 @@
 "use client";
 import type { LogEntry } from "@/lib/store/types";
-import { renderRich } from "@/lib/markdown";
+import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { useLive } from "@/lib/useLive";
 import { EmptyState } from "../ui/EmptyState";
 import { RelativeTime } from "../ui/RelativeTime";
@@ -35,7 +35,7 @@ export function ActivityTab({ projectId }: { projectId: string }) {
                 <span className="log-who">{IS_CLAUDE.test(actor) ? "Claude" : actor === "you" ? "You" : actor}</span>
                 <RelativeTime iso={e.createdAt} />
               </span>
-              <div className="phd-rich scroll-box" tabIndex={0} dangerouslySetInnerHTML={{ __html: renderRich(e.action) }} />
+              <MarkdownViewer value={e.action} rich className="scroll-box" />
             </div>
           </li>
         );

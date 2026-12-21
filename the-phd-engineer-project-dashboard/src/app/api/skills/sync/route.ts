@@ -26,6 +26,7 @@ export async function POST(req: Request) {
     const device = await getDevice(deviceId);
     if (!device) return fail("unknown device — run `phd login` on this machine", 404);
     if (!speaksFor(p, device)) return fail(notYourDevice(p, device), 403);
+    if (device.offline) return fail("Device is offline. Resume it in Devices.", 403);
     const result = await syncInstalls(device.id, body.installed);
     touchDevice(device.id);
     return json(result);

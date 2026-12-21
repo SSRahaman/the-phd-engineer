@@ -78,7 +78,7 @@ const MAX_REDIRECTS = 5;
  * to wherever a `Location` points. A same-origin redirect is still followed, because GitHub answers
  * a renamed repository with one.
  */
-async function call(host: "github" | "gitlab", url: string, auth: ForgeAuth, init: { method?: string; body?: string } = {}): Promise<{ ok: boolean; status: number; data: unknown }> {
+async function call(host: "github" | "gitlab", url: string, auth: ForgeAuth, init: { method?: string; body?: string } = {}): Promise<{ ok: boolean; status: number; data: unknown; scopes?: string; expiresAt?: string }> {
   let target: URL;
   try { target = new URL(url); } catch { return { ok: false, status: 0, data: { message: "The repository address could not be turned into an API address." } }; }
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -87,19 +87,52 @@ async function call(host: "github" | "gitlab", url: string, auth: ForgeAuth, ini
     }
     const res = await fetch(target.href, { ...init, headers: host === "github" ? ghHeaders(auth.token) : glHeaders(auth.token), redirect: "manual", signal: AbortSignal.timeout(20000) });
     const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-    if (!location) return { ok: res.ok, status: res.status, data: await res.json().catch(() => null) };
+    if (!location) return {
+      ok: res.ok, status: res.status, data: await res.json().catch(() => null),
+      scopes: res.headers.get("x-oauth-scopes") ?? undefined,
+      expiresAt: host === "github" ? githubExpiry(res.headers.get("github-authentication-token-expiration")) : undefined,
+    };
     await res.body?.cancel().catch(() => undefined);
     try { target = new URL(location, target); } catch { return { ok: false, status: res.status, data: { message: "The forge answered with a redirect that is not a valid address." } }; }
   }
   return { ok: false, status: 0, data: { message: "The forge redirected too many times. Nothing more was sent." } };
 }
 
+/** Check a popup grant before it can enter the credential vault. */
+export async function githubGrantError(slug: string, token: string): Promise<string | null> {
+  const apiOrigin = PUBLIC_API_ORIGIN.github;
+  const r = await call("github", apiOrigin + "/repos/" + slug, { token, apiOrigin });
+  if (!r.ok) return "GitHub could not open this repository. Check the address, account and organization permissions.";
+  const repo = r.data as { full_name?: string; private?: boolean } | null;
+  if (repo?.full_name?.toLowerCase() !== slug.toLowerCase()) return "Check the repository address. GitHub returned a different repository.";
+  const scopes = r.scopes?.split(/,\s*/) ?? [];
+  if (scopes.includes("repo") || (repo.private === false && scopes.includes("public_repo"))) return null;
+  return "GitHub did not grant repository access. Review permissions or use a fine-grained token.";
+}
+
+// GitHub returns dates like "2027-01-07 12:00:00 UTC". An absent header gives no deadline.
+export function githubExpiry(value: string | null) {
+  if (!value) return undefined;
+  const iso = value.trim().replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC$/, "$1T$2Z");
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(iso)) return undefined;
+  const at = Date.parse(iso);
+  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
+}
+
 /** Who a token belongs to, asked of the origin it is (about to be) bound to. */
-export async function forgeUser(host: "github" | "gitlab", auth: ForgeAuth): Promise<{ ok: boolean; status: number; username?: string; error?: string }> {
+export async function forgeUser(host: "github" | "gitlab", auth: ForgeAuth): Promise<{ ok: boolean; status: number; username?: string; accountId?: string; scopes?: string; expiresAt?: string; error?: string }> {
   const r = await call(host, `${apiBase(host, auth.apiOrigin)}/user`, auth);
-  if (!r.ok) return { ok: false, status: r.status, error: errText(r.data, r.status) };
-  const d = (r.data ?? {}) as { login?: string; username?: string };
-  return { ok: true, status: r.status, username: host === "github" ? d.login : d.username };
+  if (!r.ok) return { ok: false, status: r.status, expiresAt: r.expiresAt, error: errText(r.data, r.status) };
+  const d = (r.data ?? {}) as { id?: number; login?: string; username?: string };
+  return { ok: true, status: r.status, username: host === "github" ? d.login : d.username,
+    accountId: typeof d.id === "number" && Number.isSafeInteger(d.id) && d.id > 0 ? String(d.id) : undefined, scopes: r.scopes, expiresAt: r.expiresAt };
+}
+
+/** Verify read access without changing a pull request or exposing repository data. */
+export async function canReadGithubPulls(slug: string, token: string) {
+  const apiOrigin = PUBLIC_API_ORIGIN.github;
+  const r = await call("github", apiOrigin + "/repos/" + slug + "/pulls?state=open&per_page=1", { token, apiOrigin });
+  return r.ok && Array.isArray(r.data);
 }
 
 /** The repository's API base, or null when there is no repository this app can call. */

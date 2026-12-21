@@ -8,7 +8,7 @@ import { checkSkillName, isSha256, SEQ_MAX, skillError, type SkillInstalled, typ
   What a computer has installed, and what it should do about it (design §7, `POST /api/skills/sync`).
 
   A device reports its installed skills when a session starts. The answer is three lists: skills
-  whose published version differs from what it holds, skills marked "on every device" that it does
+  marked for auto-sync with an outdated global copy, skills marked "on every device" that it does
   not have, and skills it holds that were deleted from the library.
 
   >>> RULE: only a PUBLISHED version is ever offered. A version that waits for the owner is not
@@ -84,14 +84,14 @@ export async function syncInstalls(deviceId: string, installedRaw: unknown): Pro
   if (changed) publish({ area: "skills", action: "sync", projectId: null, entityId: deviceId, by: null });
 
   /* ── answer ── */
-  const itemOf = (s: SkillRowLite): SkillSyncItem => ({ name: s.name, seq: s.published!.seq, label: s.published!.label, digest: s.published!.digest, bytes: s.bytes || 0 });
-  const have = new Set(installed.map((i) => i.name));
+  const itemOf = (s: SkillRowLite): SkillSyncItem => ({ autoSync: true, name: s.name, seq: s.published!.seq, label: s.published!.label, digest: s.published!.digest, bytes: s.bytes || 0 });
+  const have = new Set(installed.filter((i) => i.scope === "user").map((i) => i.name));
   const updates = new Map<string, SkillSyncItem>();
   const removed = new Set<string>();
   for (const i of installed) {
     const s = live.get(i.name);
     if (!s) { removed.add(i.name); continue; }
-    if (s.published && s.published.digest !== i.digest) updates.set(s.name, itemOf(s));
+    if (i.scope === "user" && s.autoInstall && s.published && s.published.digest !== i.digest) updates.set(s.name, itemOf(s));
   }
   const autoInstall = [...live.values()].filter((s) => s.autoInstall && s.published && !have.has(s.name)).map(itemOf);
   const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);

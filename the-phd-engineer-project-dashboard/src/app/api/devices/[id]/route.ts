@@ -1,4 +1,5 @@
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { DEVICE_PAUSES } from "@/lib/store/collections";
 import { getDocStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
@@ -31,8 +32,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
     if (typeof body.offline === "boolean") {
       if (p.kind === "token") return fail("Manage online status from the dashboard",403);
       const docs = await getDocStore();
-      if (body.offline) await docs.set("devicePauses", id, { at: new Date().toISOString() });
-      else await docs.delete("devicePauses", id);
+      if (body.offline) await docs.set(DEVICE_PAUSES, id, { at: new Date().toISOString() });
+      else await docs.delete(DEVICE_PAUSES, id);
     }
     const d = await patchDevice(id, body);
     if (!d) return fail("no such device", 404);

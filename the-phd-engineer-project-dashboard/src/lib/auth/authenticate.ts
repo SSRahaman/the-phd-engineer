@@ -1,4 +1,5 @@
 import "server-only";
+import { DEVICE_PAUSES } from "../store/collections";
 import { getStore, getDocStore } from "../store";
 import { sha256hex } from "./crypto";
 import { getCredential, putCredential, type CachedCredential } from "./credentialCache";
@@ -51,7 +52,7 @@ function touch(entry: CachedCredential, fn: (docId: string) => Promise<unknown>)
 export async function principalForToken(raw: string): Promise<Principal | null> {
   const p = await tokenIdentity(raw);
   // Check after the credential cache, on every instance. A dashboard pause is reversible.
-  if (p?.deviceId && await (await getDocStore()).get("devicePauses", p.deviceId)) return null;
+  if (p?.deviceId && await (await getDocStore()).get(DEVICE_PAUSES, p.deviceId)) return null;
   return p;
 }
 

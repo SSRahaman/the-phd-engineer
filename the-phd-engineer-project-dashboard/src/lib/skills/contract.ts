@@ -243,7 +243,7 @@ export interface SkillDoc {
   /** files and bytes of the published version (of the pending one while nothing is published) */
   files: number;
   bytes: number;
-  /** install on every linked device at its next session start */
+  /** opt in to global installation and published updates */
   autoInstall: boolean;
   createdAt: string;
   createdBy: string;
@@ -456,6 +456,7 @@ export interface SkillSyncBody {
 }
 
 export interface SkillSyncItem {
+  autoSync: true;
   name: string;
   seq: number;
   label: string;
@@ -464,9 +465,9 @@ export interface SkillSyncItem {
 }
 
 export interface SkillSyncResult {
-  /** installed here, and the library has published something else since */
+  /** marked for auto-sync and the global copy is behind */
   updates: SkillSyncItem[];
-  /** marked "on every device" and not installed here */
+  /** marked for auto-sync and missing from the global folder */
   autoInstall: SkillSyncItem[];
   /** installed here, but deleted from the library (the device keeps the folder and says so) */
   removed: string[];

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { Project } from "@/lib/store/types";
+import { MarkdownEditor } from "../MarkdownEditor";
 import { BuiltOn } from "./BuiltOn";
 import { RepositoryAccount } from "../RepositoryAccount";
 import { toast } from "../Toaster";
@@ -56,7 +57,7 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
     <input className="input" value={form[k]} placeholder={placeholder} autoComplete="off" inputMode="url" autoCapitalize="none" onChange={(e) => set(k)(e.target.value)} />
   );
   const area = (k: keyof Form, rows: number) => (
-    <textarea className="input" rows={rows} value={form[k]} onChange={(e) => set(k)(e.target.value)} />
+    <MarkdownEditor rows={rows} value={form[k]} onChange={set(k)} projectId={project.id} />
   );
 
   return (

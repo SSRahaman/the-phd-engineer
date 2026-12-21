@@ -4,6 +4,8 @@ import {
   Bold, Code, Columns2, Eye, Heading, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2,
   PanelBottom, Pencil, Quote, Shapes, Table,
 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { useModal } from "./ui/useModal";
 import { renderMarkdown } from "@/lib/markdown";
 import { toast } from "./Toaster";
 import { IconPicker, iconMarkdown } from "./IconPicker";
@@ -92,7 +94,10 @@ function caretCoords(ta: HTMLTextAreaElement): { top: number; left: number } {
   return at;
 }
 
-export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projectId, skillPicker = false }: {
+export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projectId, skillPicker = false, id, "aria-labelledby": labelledBy, preview }: {
+  id?: string;
+  "aria-labelledby"?: string;
+  preview?: (value: string) => string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
@@ -111,6 +116,8 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
   const listId = useId();
   const [iconOpen, setIconOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  useModal(frame, size === "full", () => setSize("normal"));
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const drop = useImageDrop((files) => void insertImages(files, "drop"), mode === "preview" || uploading);
@@ -248,12 +255,27 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
   const menu = skill ?? (slash && matches.length > 0 ? slash : null);
   const hasImage = (files: FileList | undefined | null) => Array.from(files || []).some((x) => x.type.startsWith("image/"));
 
-  return (
-    <div {...drop.handlers} className={`editor${drop.over ? " is-over" : ""}${size === "half" ? " is-half" : size === "full" ? " is-full" : ""}`}>
+  const full = size === "full";
+  const editor = (
+    <div ref={frame} role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? "Markdown editor" : undefined}
+      tabIndex={full ? -1 : undefined}
+      onKeyDown={(event) => {
+        if (full && event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          event.stopPropagation();
+          setSize("normal");
+        }
+      }} {...drop.handlers} className={`editor${drop.over ? " is-over" : ""}${size === "half" ? " is-half" : size === "full" ? " is-full" : ""}`}>
       <div className="editor-bar" role="toolbar" aria-label="Markdown">
         {MODES.map(({ id, label, Icon }) => (
           <ToolButton key={id} label={label} pressed={mode === id} onClick={() => setMode(id)}><Icon size={16} /></ToolButton>
         ))}
+        <span className="row">
+          <ToolButton label="Half the window" pressed={size === "half"} onClick={() => setSize((z) => (z === "half" ? "normal" : "half"))}><PanelBottom size={16} /></ToolButton>
+          <ToolButton label={size === "full" ? "Exit full screen" : "Full screen"} pressed={size === "full"} onClick={() => setSize((z) => (z === "full" ? "normal" : "full"))}>
+            {size === "full" ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </ToolButton>
+        </span>
         <span className="editor-sep" aria-hidden />
         {TOOLBAR.map((a) => (
           <ToolButton key={a.id} label={a.label} onClick={() => apply(a)}>{a.Icon ? <a.Icon size={16} /> : a.hint.trim()}</ToolButton>
@@ -268,12 +290,6 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
               : mode === "preview" ? "Choose Write to add images"
                 : skillPicker ? "Drop images or type / for blocks, // for skills" : "Drop images or type / for blocks"}
         </span>
-        <span className="push-end row">
-          <ToolButton label="Half the window" pressed={size === "half"} onClick={() => setSize((z) => (z === "half" ? "normal" : "half"))}><PanelBottom size={16} /></ToolButton>
-          <ToolButton label={size === "full" ? "Leave full window" : "Full window"} pressed={size === "full"} onClick={() => setSize((z) => (z === "full" ? "normal" : "full"))}>
-            {size === "full" ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-          </ToolButton>
-        </span>
       </div>
       {iconOpen && (
         <IconPicker onClose={() => setIconOpen(false)} onPick={(icon) => { insertText(`${iconMarkdown(icon)} `); setIconOpen(false); }} />
@@ -283,7 +299,7 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
         {mode !== "preview" && (
           <div className="editor-pane">
             <textarea
-              ref={taRef} className="editor-text" rows={rows} value={value} aria-label={placeholder || "Markdown"} placeholder={placeholder || "Write markdown"}
+              ref={taRef} id={id} aria-labelledby={labelledBy} className="editor-text" rows={rows} value={value} aria-label={placeholder || "Markdown"} placeholder={placeholder || "Write markdown"}
               aria-autocomplete="list" aria-controls={menu ? listId : undefined}
               aria-activedescendant={menu && (skill ? found.shown.length : matches.length) > 0 ? `${listId}-${pick}` : undefined}
               onChange={(e) => onInput(e.target.value)} onKeyDown={onKeyDown} onBlur={() => setTimeout(() => { setSlash(null); setSkill(null); }, 120)}
@@ -320,9 +336,10 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
         )}
         {mode !== "edit" && (
           <div className="editor-pane editor-preview phd-rich"
-            dangerouslySetInnerHTML={{ __html: renderMarkdown(value) || "<p>Nothing to preview yet.</p>" }} />
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(preview ? preview(value) : value) || "<p>Nothing to preview yet.</p>" }} />
         )}
       </div>
     </div>
   );
+  return full ? createPortal(editor, document.body) : editor;
 }

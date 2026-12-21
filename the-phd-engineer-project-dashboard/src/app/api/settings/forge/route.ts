@@ -1,3 +1,5 @@
+import { saveGithubCredential } from "@/lib/githubCredentials";
+import { firebaseGithubClient } from "@/lib/auth/providers";
 import { getStore } from "@/lib/store";
 import { tokenTail } from "@/lib/secret";
 import { validateForgeToken, envToken, bindingOrigin, sealForgeToken, credentialsWithOrigin } from "@/lib/forgeAuth";
@@ -17,9 +19,9 @@ export async function GET(req: Request) {
   if (new URL(req.url).searchParams.get("projects") === "1") {
     const projects = (await (await getStore()).listProjects()).filter(p => p.forgeCredentialId)
       .map(p => ({ id: p.id, name: p.name, credentialId: p.forgeCredentialId }));
-    return json({ credentials, env, projects });
+    return json({ credentials, env, projects, githubClient: firebaseGithubClient() ?? undefined });
   }
-  return json({ credentials, env });
+  return json({ credentials, env, githubClient: firebaseGithubClient() ?? undefined });
 }
 
 /**
@@ -34,11 +36,15 @@ export async function POST(req: Request) {
   const b = await readJson<{ label?: string; host?: string; tokenType?: string; token?: string; action?: string; serverUrl?: string }>(req);
   const host = b.host === "gitlab" ? "gitlab" : b.host === "github" ? "github" : null;
   if (!host) return fail("host must be github or gitlab");
-  if (!b.token || b.token.trim().length < 8) return fail("a valid token is required");
+  if (typeof b.token !== "string" || b.token.trim().length < 8) return fail("a valid token is required");
   const bound = bindingOrigin(host, b.serverUrl);
   if ("error" in bound) return fail(bound.error);
+  if (host === "github" && b.tokenType === "oauth") return fail("Use Connect GitHub for OAuth.");
+  if (host === "github") return saveGithubCredential({
+    token: b.token, method: b.tokenType ?? "fine-grained", label: b.label, checkOnly: b.action === "test",
+  });
   const label = (b.label || "").trim().slice(0, 80) || `${host} token`;
-  const tokenType = ["fine-grained", "classic", "pat"].includes(b.tokenType || "") ? b.tokenType! : (host === "gitlab" ? "pat" : "fine-grained");
+  const tokenType = "pat";
 
   const check = await validateForgeToken(host, b.token.trim(), bound.origin);
   if (!check.ok) return json({ error: check.error || "The provider rejected this token." }, 400);

@@ -1,3 +1,4 @@
+import { FullScreenReader } from "@/components/MarkdownViewer";
 import type { Metadata } from "next";
 import { Fragment } from "react";
 import Link from "next/link";
@@ -144,7 +145,7 @@ export default async function SkillPage({ params, searchParams }: Params) {
       <section className="panel" aria-label="SKILL.md">
         <div className="panel-header"><h2 className="section-title">SKILL.md</h2><a href={fileHref(skill.name, "SKILL.md", shown.seq)}>Download</a></div>
         {skill.description && <p className="muted">{version?.description || skill.description}</p>}
-        {html ? <div className="phd-rich" dangerouslySetInnerHTML={{ __html: html }} /> : <p className="meta">SKILL.md has no text below its header.</p>}
+        {html ? <FullScreenReader title="SKILL.md"><div className="phd-rich" dangerouslySetInnerHTML={{ __html: html }} /></FullScreenReader> : <p className="meta">SKILL.md has no text below its header.</p>}
       </section>
 
       <section className="panel" aria-label="Use it">
@@ -152,10 +153,12 @@ export default async function SkillPage({ params, searchParams }: Params) {
         <dl className="facts">
           <dt>In Claude</dt>
           <dd>Once Claude is connected to this dashboard, ask for the skill by name. Claude reads <span className="mono">SKILL.md</span> first and opens the other files only when the task needs them, so a large skill costs nothing until it is used.</dd>
-          <dt>On a computer</dt>
-          <dd>
-            <span className="mono">phd skills install {skill.name}</span> puts it where Claude Code loads skills. From then on that computer brings it to the published version by itself each time a Claude Code session starts; <span className="mono">phd skills update</span> does it at once. Files you changed yourself are never replaced.
-          </dd>
+          <dt>Download manually</dt>
+          <dd><code>phd skills install {skill.name} --full</code></dd>
+          <dt>Upload manually</dt>
+          <dd><code>phd skills push ~/.claude/skills/{skill.name}</code> sends your changes for review.</dd>
+          <dt>Auto-sync</dt>
+          <dd>{skill.autoInstall ? "Enabled" : "Off"} · Run <code>phd skills sync</code> to check selected global skills now. <code>phd skills status</code> shows skipped edits. Project folders stay separate.</dd>
           <dt>In claude.ai</dt>
           <dd>Download the .zip above and add it under Skills in Claude&apos;s settings.</dd>
         </dl>

@@ -342,11 +342,11 @@ export async function startFakeDashboard(opts = {}) {
       fake.installs.set(body.deviceId, body.installed);
       if (fake.syncAnswer) return send(res, 200, fake.syncAnswer);
       const live = [...fake.skills].filter(([, sk]) => !sk.deleted);
-      const item = ([name, sk]) => ({ name, seq: sk.seq ?? 1, label: sk.label ?? `v${sk.seq ?? 1}`, digest: skillDigest(name, skillFiles(sk)), bytes: 0 });
+      const item = ([name, sk]) => ({ autoSync: true, name, seq: sk.seq ?? 1, label: sk.label ?? `v${sk.seq ?? 1}`, digest: skillDigest(name, skillFiles(sk)), bytes: 0 });
       const digests = new Map(live.map((e) => [e[0], item(e).digest]));
-      const have = new Set(body.installed.map((i) => i?.name));
+      const have = new Set(body.installed.filter(i => i?.scope === "user").map((i) => i?.name));
       return send(res, 200, {
-        updates: live.filter(([name]) => body.installed.some((i) => i?.name === name && i.digest !== digests.get(name))).map(item),
+        updates: live.filter(([name, sk]) => sk.autoInstall && body.installed.some((i) => i?.scope === "user" && i.name === name && i.digest !== digests.get(name))).map(item),
         autoInstall: live.filter(([name, sk]) => sk.autoInstall && !have.has(name)).map(item),
         removed: [...have].filter((n) => !digests.has(n)),
       });

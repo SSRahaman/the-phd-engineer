@@ -1,6 +1,6 @@
-import { caller, json } from "@/lib/api";
-import { skillRoute, viewerFor } from "@/lib/skills/http";
-import { listSkills } from "@/lib/skills/service";
+import { caller, json, readJson } from "@/lib/api";
+import { ownerCaller, skillRoute, viewerFor, whoOf } from "@/lib/skills/http";
+import { listSkills, setSkillAutoSync } from "@/lib/skills/service";
 
 /**
  * GET /api/skills?q=&tag=&state= — the skills library. `state`: pending | published | deleted (deleted: only for a person who may publish).
@@ -12,5 +12,14 @@ export async function GET(req: Request) {
     if (p instanceof Response) return p;
     const q = new URL(req.url).searchParams;
     return json(await listSkills({ q: q.get("q") ?? undefined, tag: q.get("tag") ?? undefined, state: q.get("state") ?? undefined }, viewerFor(p, req)));
+  });
+}
+
+export async function PATCH(req: Request) {
+  return skillRoute(async () => {
+    const p = await ownerCaller(req);
+    if (p instanceof Response) return p;
+    const body = await readJson(req);
+    return json(await setSkillAutoSync(body?.names, body?.autoInstall, whoOf(p)));
   });
 }

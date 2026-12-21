@@ -1,3 +1,4 @@
+import { requireGit } from "./context.mjs";
 /**
  * `phd pull [<session id>] [--list [--all]] [--force]`   (alias: `phd resume`)
  * Continue on this machine a Claude Code session that was synced from another one.
@@ -35,6 +36,7 @@ export async function pull(argv, ctx) {
   const { env, cwd } = ctx;
   const { cfg, api } = signedIn(ctx);
   const link = linked(ctx, cfg);
+  await requireGit(link.root);
   let id = args._[0] ?? null;
 
   const myId = await signedInUserId(api);

@@ -7,10 +7,13 @@
 import path from "node:path";
 import { ApiError } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
-import { remoteOf } from "../git.mjs";
+import { pushGit } from "../push.mjs";
+import { setupDocs, syncDocs } from "../documentation.mjs";
+import { startReceiver } from "./docs.mjs";
+import { repoRoot, remoteOf } from "../git.mjs";
 import { benchContext } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
-import { detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
+import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
 import { applySop, removeImport, SOP_REL } from "../sop.mjs";
 import { projectState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
@@ -38,12 +41,18 @@ export async function link(argv, ctx) {
     return;
   }
 
+  if (!await repoRoot(root)) throw new Fail("Git is required to link this project.", {fix:"Open a Git checkout or initialise this project with git init, then run phd link."});
   const cfg = await withDevice(ctx, cfg0, api);
   const remoteUrl = await remoteOf(root);
   const bench = await benchContext(root);
   let project = null, via = null;
 
-  if (args.project) {
+  const prior = activeLink(root,cfg).link;
+  if (!args.project && args.create === undefined && prior?.root === root) {
+    project = (await api.get("/api/projects")).find(p=>p.id === prior.project);
+    if (!project) throw new Fail("This checkout references an unavailable project. Choose the correct one with phd link --project <ref>.");
+    via = "link";
+  } else if (args.project) {
     const projects = await api.get("/api/projects");
     project = pick(projects, args.project);
     if (!project) throw new Fail(`no project matches "${args.project}"`, { fix: `phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "<name>"` });
@@ -77,7 +86,8 @@ export async function link(argv, ctx) {
 
   const before = findLink(root);
   const { file, written } = writeLink(root, { project: project.id, url: cfg.url });
-  await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: project.id, path: root });
+  const binding = await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: project.id, path: root, remoteUrl });
+  if (binding?.repository) say("  " + printable(binding.repository));
   rememberLink(env, { root, projectId: project.id, url: cfg.url });
   updateState((s) => {
     if (s.links?.[root]) s.links[root].posted = true;
@@ -88,6 +98,14 @@ export async function link(argv, ctx) {
   if (before && before.root === root && before.project !== project.id) say(warn(`    (it was linked to project ${before.project} before)`));
   if (written) say(`  ${ok("✓")} wrote ${path.relative(cwd, file) || LINK_FILE}  ${dim("— no secrets in it; commit it so every clone knows its project")}`);
   else say(`  ${ok("✓")} ${path.relative(cwd, file) || LINK_FILE} already names this project  ${dim("(it is a link inside this checkout; phd never writes through a link)")}`);
+
+  setupDocs(root);
+  if (remoteUrl) await pushGit({api,cfg,env,root,projectId:project.id}).catch(e=>say(warn(printable(e.message))));
+  try {
+    const docs = await syncDocs({api,cfg,env,root,projectId:project.id,mode:"receive"});
+    say("  Project context and documentation · " + docs.status + " · phd docs sync to publish local changes");
+    if (startReceiver(env,cfg)) say("  Cloud downloads enabled · phd docs stop to turn them off");
+  } catch (e) { say(warn("  Check documentation with phd docs status • " + printable(e.message))); }
 
   try {
     const brief = await api.get("/api/agent/briefing", { query: { project: project.id, event: "start" } });

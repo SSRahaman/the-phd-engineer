@@ -32,7 +32,7 @@ if (command === "hook") {
     raw = await readStdin();
     let sessionId = null;
     try { sessionId = JSON.parse(raw)?.session_id; } catch { /* not JSON: no session id, nothing to upload */ }
-    if (!liveDue(process.env, sessionId)) process.exit(0);
+    if (!liveDue(process.env, sessionId) && !/WebFetch|WebSearch|fetch/i.test(raw)) process.exit(0);
   }
   const hooks = await import("../lib/hooks.mjs").catch(bail);
   if (argv[1] === "--worker") {
@@ -83,6 +83,12 @@ async function main() {
     phd link [--project <ref>] [--create "<name>"] [--framework <f>]
                                       tie this folder to a project (writes .phd.json — commit it)
     phd index [--app <frappe app>]    send the code index (+ Rust / Frappe facets)
+    phd context show                   read the last project context, even offline
+    phd context sync | status | pull    refresh project context, SOP, prompt and docs
+    phd docs sync [--delete]          sync documentation, optionally confirm local removals
+    phd docs status                    compare this checkout and the dashboard
+    phd docs pull [--accept-cloud]     download changes, optionally resolve conflicts with backups
+    phd docs start | stop | watch      background downloads or foreground watch
     phd git [--fetch]                 send the git state (never fetches unless --fetch)
     phd sync [--all] [--session <id>] upload Claude Code transcripts + the .claude files report
     phd pull [<session id>] [--list [--all]] [--force]
@@ -97,7 +103,8 @@ async function main() {
                                       bring every installed skill to its published version
     phd skills remove <name>…         take one off this machine (files you changed are kept)
     phd skills status                 what is behind, what you changed locally
-    phd skills auto [on | off]        installed skills update when a Claude Code session starts (on unless you say off)
+    phd skills sync                   download missing or changed global skills marked for auto-sync now
+    phd skills auto [on | off]        check marked global skills in the background and at session start
     phd skills push <folder> [--name n] [--note "…"] [--check]
                                       send a skill folder to the library, any size (--check: only show what would go)
     phd skills fetch <name> [<path>…] bring a large file a lite install left in the cloud (no path: list them)
@@ -117,6 +124,7 @@ async function main() {
       case "doctor": return await (await import("../lib/commands/status.mjs")).doctor(rest, ctx);
       case "link": return await (await import("../lib/commands/link.mjs")).link(rest, ctx);
       case "index": return await (await import("../lib/commands/push.mjs")).index(rest, ctx);
+      case "context": case "docs": return await (await import("../lib/commands/docs.mjs")).docs(rest, ctx);
       case "git": return await (await import("../lib/commands/push.mjs")).git(rest, ctx);
       case "sync": return await (await import("../lib/commands/push.mjs")).sync(rest, ctx);
       case "pull": case "resume": return await (await import("../lib/commands/pull.mjs")).pull(rest, ctx);

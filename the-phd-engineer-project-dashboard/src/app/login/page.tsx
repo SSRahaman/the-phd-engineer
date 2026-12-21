@@ -43,6 +43,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         ? <LoginForm next={next} initialError={error} reset={firebaseReady() !== null} key={one(q.error) ?? ""} />
         : error && <p className="error-text" role="alert">{error}</p>}
       <ProviderLinks next={next} google={on.google} github={on.github} alone={!on.password} />
+      {on.google && <a className="link" href="/shared">Open Guest Portal</a>}
     </AuthFrame>
   );
 }

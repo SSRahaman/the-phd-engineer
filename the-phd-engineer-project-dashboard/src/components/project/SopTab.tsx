@@ -3,7 +3,7 @@ import { DOC_RULE } from "@/lib/docs/rules";
 import { useState } from "react";
 import { ClipboardCopy, Pencil, Plus, Trash2 } from "lucide-react";
 import type { SopStep } from "@/lib/store/types";
-import { renderRich } from "@/lib/markdown";
+import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "../AppScope";
 import { ConfirmButton } from "../ConfirmButton";
 import { MarkdownEditor } from "../MarkdownEditor";
@@ -99,7 +99,7 @@ export function SopTab({ projectId, defaultApp }: { projectId: string; defaultAp
                 <>
                   <div className="row-main">
                     {/* A long step scrolls inside itself, so one pasted prompt cannot push the others off the page. */}
-                    <div className="phd-rich scroll-box" tabIndex={0} dangerouslySetInnerHTML={{ __html: renderRich(s.text) }} />
+                    <MarkdownViewer value={s.text} rich className="scroll-box" />
                     {(s.dirRef || s.skillRef) && (
                       <span className="row-meta">
                         {s.dirRef && <span className="mono">{s.dirRef}</span>}

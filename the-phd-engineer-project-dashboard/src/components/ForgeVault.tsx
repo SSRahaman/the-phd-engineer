@@ -2,6 +2,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
+import { fmtDateTime } from "@/lib/fmt";
+import { GithubHealthRow, useGithubHealth } from "./GithubHealth";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { toast } from "./Toaster";
@@ -23,10 +26,10 @@ import { useFetched } from "./ui/useFetched";
 */
 
 interface Cred { id: string; label: string; host: string; tokenType: string; username: string | null; tokenTail: string; createdAt: string; lastUsedAt: string | null; apiOrigin?: string | null }
-interface Answer { projects: { id: string; name: string; credentialId: string }[]; credentials: Cred[]; env: { github?: boolean; gitlab?: boolean } }
-interface Form { label: string; host: string; tokenType: string; token: string; serverUrl: string }
+interface Answer { githubClient?: GithubClient; projects: { id: string; name: string; credentialId: string }[]; credentials: Cred[]; env: { github?: boolean; gitlab?: boolean } }
+interface Form { current?: Cred; label: string; host: string; tokenType: string; token: string; serverUrl: string }
 
-const TYPE_LABEL: Record<string, string> = { "fine-grained": "Fine-grained", classic: "Classic", pat: "Personal access token" };
+const TYPE_LABEL: Record<string, string> = { "fine-grained": "Fine-grained", classic: "Classic", oauth: "OAuth", pat: "Personal access token" };
 const HOST_LABEL: Record<string, string> = { github: "GitHub", gitlab: "GitLab" };
 const TOKEN_PAGES: Record<string, { url: string; text: string }[]> = {
   github: [
@@ -36,37 +39,49 @@ const TOKEN_PAGES: Record<string, { url: string; text: string }[]> = {
   gitlab: [{ url: "https://gitlab.com/-/user_settings/personal_access_tokens", text: "Access tokens on GitLab" }],
 };
 const PUBLIC_API = ["https://api.github.com", "https://gitlab.com"];
-const typeOptions = (host: string) => host === "gitlab"
+const typeOptions = (host: string, oauth: boolean) => host === "gitlab"
   ? [{ value: "pat", label: "Personal access token" }]
-  : [{ value: "fine-grained", label: "Fine-grained token" }, { value: "classic", label: "Classic token" }];
+  : [{ value: "fine-grained", label: "Fine-grained token" }, { value: "classic", label: "Classic token" }, ...(oauth ? [{ value: "oauth", label: "GitHub OAuth" }] : [])];
 
 export function ForgeVault() {
   const { data, reload } = useFetched<Answer>("/api/settings/forge?projects=1");
+  const health = useGithubHealth();
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /** Save the token, or only check it (`test`) without storing anything. */
-  async function submit(test: boolean) {
-    if (!form?.token.trim()) return;
-    setBusy(true);
-    const res = await fetch("/api/settings/forge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(test ? { ...form, action: "test" } : form) }).catch(() => null);
-    const answer = res ? ((await res.json().catch(() => null)) as { error?: string; username?: string } | null) : null;
-    setBusy(false);
-    if (!res?.ok) { toast(answer?.error || "The provider did not accept that token.", "error"); return; }
-    if (test) { toast(`The token works${answer?.username ? ` for ${answer.username}` : ""}. It is not saved yet.`, "success"); return; }
-    toast("Account saved. Choose it on each project that should use it.", "success");
+  function saved() {
+    toast(form?.current ? "GitHub access updated. Project assignments kept." : "Account saved. Choose it on each project that should use it.", "success");
     setForm(null);
     reload();
+    health.reload();
+  }
+
+  /** Save the token, or only check it (`test`) without storing anything. */
+  async function submit(test: boolean) {
+    if (busy || !form?.token.trim() || form.tokenType === "oauth") return;
+    setBusy(true);
+    const { current, ...fields } = form;
+    const url = "/api/settings/forge" + (current ? "/" + encodeURIComponent(current.id) : "");
+    const res = await fetch(url, { method: current ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(test ? { ...fields, action: "test" } : fields) }).catch(() => null);
+    const answer = res ? ((await res.json().catch(() => null)) as { error?: string; username?: string; expiresAt?: string } | null) : null;
+    setBusy(false);
+    if (!res?.ok) { toast(answer?.error || "The provider did not accept that token.", "error"); return; }
+    if (test) { toast(`The token works${answer?.username ? ` for ${answer.username}` : ""}.${answer?.expiresAt ? " Expires " + fmtDateTime(answer.expiresAt) + "." : ""} It is not saved yet.`, "success"); return; }
+    saved();
   }
   async function remove(id: string) {
     const res = await fetch(`/api/settings/forge/${id}`, { method: "DELETE" }).catch(() => null);
     if (!res?.ok) { toast("The credential was not removed. Try again.", "error"); return; }
     reload();
+    health.reload();
   }
 
   if (data === undefined) return <Spinner label="Loading credentials" />;
   if (!data) return <p className="muted">Could not load accounts. Only an administrator can manage Git credentials. <button type="button" className="link" onClick={reload}>Try again</button></p>;
   const creds = data.credentials;
+  const current = form?.current;
+  const linked = data.projects.filter(p => p.credentialId === current?.id);
+  const oauth = form?.tokenType === "oauth";
   const fromEnv = [data?.env?.github && "GitHub", data?.env?.gitlab && "GitLab"].filter(Boolean);
 
   return (
@@ -77,12 +92,52 @@ export function ForgeVault() {
           {!form && <button type="button" className="btn btn-sm btn-primary" onClick={() => setForm({ label: "", host: "github", tokenType: "fine-grained", token: "", serverUrl: "" })}><Plus size={14} aria-hidden /> Add account</button>}
         </header>
         <div className="stack">
-          <p className="muted">Add each account once. To choose one for a project, enter its repository in <Link className="link" href="/projects">New project</Link> or open Overview → Edit. Each project uses one account for pull requests.</p>
+          <p className="muted">Choose <strong>Update access</strong> to replace a key or reconnect with OAuth. Linked projects keep their account. Assign an account in <Link className="link" href="/projects">New project</Link> or Overview → Edit.</p>
+          <p className="hint">You’ll see a warning 7 days before a known GitHub expiry. Dates use your local time.</p>
           {fromEnv.length > 0 && <p className="note">A token for {fromEnv.join(" and ")} is set in the environment. It is used for a project that has no credential of its own.</p>}
+          {form && (
+            <form className="panel stack form-narrow" aria-label={current ? "Update GitHub access" : "New credential"} onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
+              <h3 className="section-title">{current ? "Update access for @" + current.username : "Add account"}</h3>
+              {current && <p className="muted">{current.label} · {current.tokenTail} · {linked.length ? "Used by " + linked.map(p => p.name).join(", ") : "No projects assigned"}</p>}
+              <Field label="Name" hint="Choose a label you can recognize on a project.">
+                <input className="input" autoFocus disabled={busy} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+              </Field>
+              <div className="field-grid">
+                {!current && <Field label="Provider">
+                  <Dropdown disabled={busy} width="100%" value={form.host} onChange={(host) => setForm({ ...form, host, token: "", tokenType: host === "gitlab" ? "pat" : "fine-grained", serverUrl: "" })}
+                    options={[{ value: "github", label: "GitHub" }, { value: "gitlab", label: "GitLab" }]} />
+                </Field>}
+                <Field label="Access method">
+                  <Dropdown disabled={busy} width="100%" value={form.tokenType} onChange={(tokenType) => setForm({ ...form, tokenType, token: "" })} options={typeOptions(form.host, !!data.githubClient)} />
+                </Field>
+              </div>
+              {form.host === "gitlab" && (
+                <Field label="Server" hint="Leave empty for gitlab.com. For your own GitLab, its address, like https://gitlab.example.com. The token is checked there and only ever sent there.">
+                  <input className="input mono" inputMode="url" autoCapitalize="none" autoComplete="off" placeholder="https://gitlab.com" value={form.serverUrl} onChange={(e) => setForm({ ...form, serverUrl: e.target.value })} />
+                </Field>
+              )}
+              {oauth && data.githubClient ? (
+                <GithubPopup client={data.githubClient} settings={{ id: current?.id, username: current?.username, label: form.label }}
+                  onBusy={setBusy} onConnected={saved} />
+              ) : <>
+              <Field label={current ? "New token" : "Token"} hint="For GitHub, allow Pull requests read access to view requests. Give write access only when needed. Saved tokens are encrypted.">
+                <input className="input mono" type="password" disabled={busy} autoComplete="off" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
+              </Field>
+              <p className="cluster">
+                {(TOKEN_PAGES[form.host] ?? []).map((h) => <a key={h.url} className="link" href={h.url} target="_blank" rel="noreferrer">{h.text} <ExternalLink size={11} aria-label="opens in a new tab" /></a>)}
+              </p>
+              </>}
+              <div className="cluster">
+                {!oauth && <><button type="submit" className="btn btn-primary" disabled={busy || !form.token.trim()}>{busy ? "Checking…" : current ? "Check and update" : "Check and save"}</button>
+                <button type="button" className="btn" disabled={busy || !form.token.trim()} onClick={() => void submit(true)}>Check only</button></>}
+                <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
+              </div>
+            </form>
+          )}
           {creds.length === 0 ? <p className="muted">No saved accounts yet.</p> : (
             <ul className="list">
               {creds.map((c) => (
-                <li key={c.id} className="row">
+                <li key={c.id} className="row forge-account">
                   <span className="row-main">
                     <span className="row-title">{c.label}</span>
                     <span className="row-meta">
@@ -94,13 +149,21 @@ export function ForgeVault() {
                       <span>Added <RelativeTime iso={c.createdAt} /></span>
                       {c.lastUsedAt && <span>Used <RelativeTime iso={c.lastUsedAt} /></span>}
                     </span>
+                    {c.host === "github" && <GithubHealthRow id={c.id} name={c.label + " " + c.tokenTail} />}
                     <span className="row-meta">
                       {data.projects.some(p => p.credentialId === c.id) ? <>Projects {data.projects.filter(p => p.credentialId === c.id).map(p =>
                         <Link key={p.id} className="link" href={"/projects/" + p.id + "?tab=code&sub=git"}>{p.name}</Link>)}</> : "No projects assigned"}
                     </span>
                   </span>
                   <span className="row-end is-inline">
-                    <ConfirmButton className="icon-btn" aria-label={`Remove ${c.label}`} question={`Remove ${c.label}? Projects using it lose access.`} confirmLabel="Remove" onConfirm={() => void remove(c.id)}><Trash2 size={14} /></ConfirmButton>
+                    {c.host === "github" && (
+                      <button type="button" className="btn btn-sm" disabled={!!form}
+                        aria-label={"Update access for " + c.label + (c.username ? " @" + c.username : "") + " " + c.tokenTail}
+                        onClick={() => setForm({ current: c, label: c.label, host: c.host,
+                          tokenType: c.tokenType === "classic" || (c.tokenType === "oauth" && data.githubClient) ? c.tokenType : "fine-grained",
+                          token: "", serverUrl: "" })}>Update access</button>
+                    )}
+                    {!form && <ConfirmButton className="icon-btn" aria-label={`Remove ${c.label}`} question={`Remove ${c.label}? Projects using it lose access.`} confirmLabel="Remove" onConfirm={() => void remove(c.id)}><Trash2 size={14} /></ConfirmButton>}
                   </span>
                 </li>
               ))}
@@ -109,38 +172,7 @@ export function ForgeVault() {
         </div>
       </section>
 
-      {form && (
-        <form className="panel stack form-narrow" aria-label="New credential" onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
-          <Field label="Name" hint="How this credential is listed. For example: Work GitHub.">
-            <input className="input" autoFocus value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
-          </Field>
-          <div className="field-grid">
-            <Field label="Provider">
-              <Dropdown width="100%" value={form.host} onChange={(host) => setForm({ ...form, host, tokenType: host === "gitlab" ? "pat" : "fine-grained", serverUrl: "" })}
-                options={[{ value: "github", label: "GitHub" }, { value: "gitlab", label: "GitLab" }]} />
-            </Field>
-            <Field label="Token type">
-              <Dropdown width="100%" value={form.tokenType} onChange={(tokenType) => setForm({ ...form, tokenType })} options={typeOptions(form.host)} />
-            </Field>
-          </div>
-          {form.host === "gitlab" && (
-            <Field label="Server" hint="Leave empty for gitlab.com. For your own GitLab, its address, like https://gitlab.example.com. The token is checked there and only ever sent there.">
-              <input className="input mono" inputMode="url" autoCapitalize="none" autoComplete="off" placeholder="https://gitlab.com" value={form.serverUrl} onChange={(e) => setForm({ ...form, serverUrl: e.target.value })} />
-            </Field>
-          )}
-          <Field label="Token" hint="For GitHub, allow Pull requests read access to view requests. Give write access only when needed. Saved tokens are encrypted.">
-            <input className="input mono" type="password" autoComplete="off" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
-          </Field>
-          <p className="cluster">
-            {(TOKEN_PAGES[form.host] ?? []).map((h) => <a key={h.url} className="link" href={h.url} target="_blank" rel="noreferrer">{h.text} <ExternalLink size={11} aria-label="opens in a new tab" /></a>)}
-          </p>
-          <div className="cluster">
-            <button type="submit" className="btn btn-primary" disabled={busy || !form.token.trim()}>Check and save</button>
-            <button type="button" className="btn" disabled={busy || !form.token.trim()} onClick={() => void submit(true)}>Check only</button>
-            <button type="button" className="btn" onClick={() => setForm(null)}>Cancel</button>
-          </div>
-        </form>
-      )}
+
     </div>
   );
 }

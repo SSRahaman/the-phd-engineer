@@ -207,7 +207,7 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
     `Track every piece of work as a board card tagged task or bug (phd_add_card, phd_move_card: Working on it → Testing → UAT; the person moves it to Done). Log what you do and why (phd_log). Record what a future session must know (phd_add_memory).`,
   );
 
-  parts.push(DOC_RULE);
+  parts.push(DOC_RULE, "Use phd context show to read the project snapshot. Refresh it with phd context sync.");
   if (steps.length) parts.push(`\n## SOP — follow every step, for every change\n${sopBlock(steps, 5200)}`);
   else parts.push(`\n## SOP\nNo SOP steps are set for this project yet.`);
 

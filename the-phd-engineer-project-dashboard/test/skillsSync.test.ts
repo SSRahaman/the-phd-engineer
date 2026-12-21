@@ -25,7 +25,7 @@ delete process.env.PHD_GCS_BUCKET;
 
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
 const { resetStores, getDocStore } = await import("../src/lib/store");
-const { SKILL_INSTALLS } = await import("../src/lib/store/collections");
+const { DEVICE_PAUSES, SKILL_INSTALLS } = await import("../src/lib/store/collections");
 const { registerDevice, removeDevice } = await import("../src/lib/devices");
 const { listSkills, skillDetail } = await import("../src/lib/skills/service");
 const { SYNC_MAX_INSTALLED } = await import("../src/lib/skills/sync");
@@ -112,6 +112,21 @@ test("a version that waits for the owner is never offered to a device", async ()
 
 test("one click later: the device is told, the Skills page counts it as behind, and after updating it is not", async () => {
   assert.equal((await publishRoute.POST(req(OWNER, "POST", "/api/skills/alpha/publish", { seq: 2 }), named("alpha"))).status, 200);
+  const before = await sync(device(LAPTOP), { installed: [{ name: "alpha", digest: alpha1, seq: 1, scope: "user", lite: false }] });
+  assert.deepEqual(before.data.updates, [], "manual skills stay manual after a publication");
+  const bulk = await import("../src/app/api/skills/route");
+  const mark = (who: P, names: string[], autoInstall = true) => bulk.PATCH(req(who, "PATCH", "/api/skills", { names, autoInstall }));
+  for (const p of [OTHER, KEY, device(LAPTOP)]) assert.equal((await mark(p, ["alpha"])).status, 403);
+  assert.equal((await mark(OWNER, ["alpha","../bad"])).status, 400);
+  assert.deepEqual(await (await mark(OWNER, ["beta"], false)).json(), { changed: 1, failed: [] });
+  assert.deepEqual(await (await mark(OWNER, ["alpha","beta","alpha","absent"])).json(), { changed: 2, failed: ["absent"] });
+  const localProject = await sync(device(LAPTOP), { installed: [{ name: "alpha", digest: alpha1, seq: 1, scope: "project", lite: false }] });
+  assert.deepEqual(localProject.data.updates, []);
+  assert.deepEqual(localProject.data.autoInstall.map((s: {name:string}) => s.name), ["alpha","beta"]);
+  const docs = await getDocStore();
+  await docs.set(DEVICE_PAUSES, LAPTOP, { at: new Date().toISOString() });
+  assert.equal((await sync(device(LAPTOP), { installed: [] })).status, 403);
+  await docs.delete(DEVICE_PAUSES, LAPTOP);
   const r = await sync(device(LAPTOP), { installed: [{ name: "alpha", digest: alpha1, seq: 1, scope: "user", lite: false }] });
   assert.deepEqual(r.data.updates.map((x: { name: string; seq: number; label: string }) => [x.name, x.seq, x.label]), [["alpha", 2, "v2"]]);
   assert.deepEqual((await listSkills({}, viewer)).skills.find((s) => s.name === "alpha")!.devices, { installed: 1, behind: 1 });
@@ -132,6 +147,8 @@ test("a skill installed for the user and in a project is two installs, told once
   const r = await sync(device(LAPTOP), { installed: both });
   assert.equal(r.data.updates.length, 1);
   assert.equal((await rows(LAPTOP)).length, 2);
+  assert.equal((await one.PATCH(req(OWNER, "PATCH", "/api/skills/alpha", { autoInstall: false }), named("alpha"))).status, 200);
+  assert.deepEqual((await sync(device(LAPTOP), { installed: both })).data.updates, []);
 });
 
 test("what a device stops listing is no longer counted; a deleted skill is reported as removed", async () => {

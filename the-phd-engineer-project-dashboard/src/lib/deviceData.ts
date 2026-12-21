@@ -1,6 +1,6 @@
 import "server-only";
 import { getDocStore } from "./store";
-import { gitSnapshots, projectFacets } from "./store/collections";
+import { gitSnapshots, projectFacets, documentationReports, documentationRemoved } from "./store/collections";
 import { normalizeRepoUrl, type RepoHost } from "./repoUrl";
 import { getDevice, touchDevice } from "./devices";
 import { notYourDevice, speaksFor } from "./claude/sync";
@@ -201,6 +201,7 @@ export function repoIn(snap: GitSnapshot | null | undefined, app?: string | null
 
 export async function forgetDeviceData(projectId: string, deviceId: string): Promise<void> {
   await (await getDocStore()).delete(gitSnapshots(projectId), deviceId);
+  await (await getDocStore()).delete(documentationReports(projectId), deviceId);
 }
 
 /* ── facets — device-computed facts with no column of their own ─────────────────────────────── */
@@ -326,7 +327,7 @@ export async function knownApps(projectId: string): Promise<string[]> {
 /** Drop everything devices pushed for a project (called when the project is deleted for good). */
 export async function forgetProjectDeviceData(projectId: string): Promise<void> {
   const docs = await getDocStore();
-  await Promise.all([docs.deleteWhere(gitSnapshots(projectId)), docs.deleteWhere(projectFacets(projectId))]);
+  await Promise.all([docs.deleteWhere(gitSnapshots(projectId)), docs.deleteWhere(projectFacets(projectId)), docs.deleteWhere(documentationReports(projectId)), docs.deleteWhere(documentationRemoved(projectId))]);
 }
 
 /* ── who indexed the project, and when ──────────────────────────────────────────────────────── */

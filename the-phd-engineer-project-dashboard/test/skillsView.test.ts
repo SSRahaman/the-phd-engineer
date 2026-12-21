@@ -36,7 +36,7 @@ test("badges: a waiting version with a blocking flag reads as needing a look, in
 
 test("badges: on every device, devices behind, and nothing published", () => {
   assert.deepEqual(skillBadges(skill({ autoInstall: true, devices: { installed: 3, behind: 2 } })), [
-    { tone: "accent", text: "On every device" }, { tone: "warn", text: "2 devices behind" },
+    { tone: "accent", text: "Auto-sync" }, { tone: "warn", text: "2 devices behind" },
   ]);
   assert.deepEqual(skillBadges(skill({ devices: { installed: 1, behind: 1 } })), [{ tone: "warn", text: "1 device behind" }]);
   assert.deepEqual(skillBadges(skill({ published: null })), [{ tone: "neutral", text: "Not published" }]);
@@ -53,9 +53,9 @@ test("Update all: the sentence names what was published AND what was held back",
   assert.deepEqual(publishAllMessage({ published: [], needsReview: [] }), { text: "Nothing was waiting.", type: "info" });
   const one = publishAllMessage({ published: [{ name: "a" }], needsReview: [] });
   assert.equal(one.type, "success");
-  assert.equal(one.text, "Updated a. Claude and every linked device get it from now on.");
+  assert.equal(one.text, "Updated a. Claude and devices with auto-sync enabled get it from now on.");
   const many = publishAllMessage({ published: [{ name: "a" }, { name: "b" }, { name: "c" }, { name: "d" }, { name: "e" }], needsReview: [{ name: "x" }] });
-  assert.equal(many.text, "Updated a, b, c and 2 more. Claude and every linked device get them from now on. 1 skill still needs a look first: x.");
+  assert.equal(many.text, "Updated a, b, c and 2 more. Claude and devices with auto-sync enabled get them from now on. 1 skill still needs a look first: x.");
   const held = publishAllMessage({ published: [], needsReview: [{ name: "x" }, { name: "y" }] });
   assert.deepEqual(held, { text: "Nothing was published. 2 skills still need a look first: x, y.", type: "info" });
 });

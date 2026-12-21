@@ -12,6 +12,9 @@ import { b, bad, dim, err, Fail, ok, printable, say, warn } from "../log.mjs";
 import { CLI_PATH, PACKAGE_ROOT } from "../paths.mjs";
 import { HOOK_EVENTS, installHooks, uninstallHooks } from "../settings.mjs";
 
+import { repoRoot } from "../git.mjs";
+import { setupDocs } from "../documentation.mjs";
+import { startReceiver } from "./docs.mjs";
 export async function setup(argv, { env, cwd }) {
   const args = parseArgs(argv, { boolean: ["remove", "stdio", "no-mcp", "no-skill", "no-design", "refresh-families"] });
   const cfg = loadConfig({ env, cwd });
@@ -31,6 +34,9 @@ export async function setup(argv, { env, cwd }) {
     return;
   }
 
+  const projectRoot = await repoRoot(cwd);
+  if (projectRoot) say("  Documentation folders ready in " + setupDocs(projectRoot));
+  if (cfg.token) startReceiver(env,cfg);
   // 1. the skill
   let cli = CLI_PATH;
   if (args.refreshFamilies) {

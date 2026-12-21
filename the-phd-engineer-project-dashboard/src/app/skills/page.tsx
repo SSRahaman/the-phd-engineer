@@ -6,6 +6,7 @@ import { viewerOf } from "@/lib/skills/http";
 import { listSkills } from "@/lib/skills/service";
 import { plural } from "@/lib/fmt";
 import { AddSkill } from "@/components/skills/AddSkill";
+import { SkillMark, SkillSelection } from "@/components/skills/SkillSelection";
 import { PublishButton, RejectButton, RestoreSkill } from "@/components/skills/SkillActions";
 import { SkillTemplate } from "@/components/skills/SkillTemplate";
 import { UpdatesBanner } from "@/components/skills/UpdatesBanner";
@@ -82,9 +83,8 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
         {/* With no skill stored, the empty state below says all of this and more: not twice. */}
         {list.totals.skills > 0 && (
           <p className="page-intro">
-            The skills every project shares, kept in this dashboard&apos;s object store. Claude reads only the part a task needs; in a
-            project&apos;s prompt, type <span className="mono">{"//"}</span> to name one. A large skill reads best with an <span className="mono">index.md</span> of its
-            topics: start from the template.
+            Auto-sync downloads missing skills and published changes to <code>~/.claude/skills</code> on signed-in devices.
+            Uploads are always manual. Select skills below or open a skill to change its settings.
           </p>
         )}
       </PageHeader>
@@ -132,12 +132,14 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
           ) : (
             <EmptyState title="No skill is stored yet."
               body={viewer.canPublish
-                ? "A skill is a folder with a SKILL.md and whatever it needs: an index of its topics, the topics, a guide for people new to it, scripts. It is kept in your object store, Claude loads only the part a task needs, and every linked device stays on the version you published. Claude and your team can send one too: it arrives as an update request, and you publish it."
+                ? "A skill is a folder with a SKILL.md and whatever it needs: an index of its topics, the topics, a guide for people new to it, scripts. It is kept in your object store, Claude loads only the part a task needs, and you choose which skills sync to your devices. Claude and your team can send one too: it arrives as an update request, and you publish it."
                 : "A skill is a folder with a SKILL.md and whatever it needs: an index of its topics, the topics, a guide for people new to it, scripts. Claude loads only the part a task needs. A skill you send arrives as an update request: nothing uses it until the owner publishes it."}
               action={viewer.canWrite ? <span className="cluster"><AddSkill owner={viewer.canPublish} /><SkillTemplate /></span> : undefined} />
           )}
         </div>
       ) : (
+        <SkillSelection key={JSON.stringify([q, tag, show])}
+          names={viewer.canPublish && !deleted && !requests ? list.skills.filter(s => s.published).map(s => s.name) : []}>
         <ul className="list card">
           {list.skills.map((s) => {
             /*
@@ -178,6 +180,7 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
             }
             return (
               <li key={s.name} className="row row-top">
+                {s.published && <SkillMark name={s.name} />}
                 <span className="row-main">
                   {deleted
                     ? <span className="row-title">{s.title || s.name}</span>
@@ -198,6 +201,7 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
             );
           })}
         </ul>
+        </SkillSelection>
       )}
       {list.skills.length > 0 && searching && (
         <p className="meta">{plural(list.skills.length, requests ? "update request" : "skill")} {list.skills.length === 1 ? "matches" : "match"} the search.</p>

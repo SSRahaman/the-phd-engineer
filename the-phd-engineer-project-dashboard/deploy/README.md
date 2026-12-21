@@ -176,6 +176,14 @@ the providers that will be on. To remove them:
 A deploy made with an earlier version of the script gave the service account Firestore access on
 the whole project. Running this version replaces that with access to the dashboard's database only.
 
+## GitHub through Firebase Authentication
+
+To enable **Log in with GitHub** and **Connect GitHub** on a Firebase dashboard, follow [Firebase's setup steps](https://firebase.google.com/docs/auth/web/github-auth). Enable GitHub in Firebase Authentication, add the dashboard hostname to Authorized domains and register `https://PROJECT_ID.firebaseapp.com/__/auth/handler` in the GitHub OAuth app. Keep the client secret in Firebase.
+
+Set `PHD_FIREBASE_GITHUB_WEB_KEY` on the running service to a separate Web SDK key for the same project. Restrict the key to the dashboard and Firebase auth handler origins and the Identity Toolkit and Secure Token APIs. The browser receives this key. The server's `PHD_FIREBASE_API_KEY` remains private. The dashboard rejects a duplicate key. Leave the direct GitHub client variables unset for the Firebase popup. The direct OAuth flow below takes precedence when configured.
+
+**Access → Sign-in** controls new workspace sign-ins. Signing in does not save an account for pull requests. An administrator can connect an account from the project editor or **Code → Git** and confirm the repository. Review [GitHub OAuth permissions](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) before authorizing. Use a fine-grained token for a single repository.
+
 ## Sign in with Google or GitHub (optional)
 
 Email and password works without any of this.

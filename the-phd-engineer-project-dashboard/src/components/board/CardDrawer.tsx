@@ -1,4 +1,5 @@
 "use client";
+import { MarkdownViewer } from "../MarkdownViewer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardColumn, Card, CardMove } from "@/lib/store/types";
 import { doneLane, backlogLane } from "@/lib/boardLanes";
@@ -241,7 +242,7 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
               <button type="button" className="btn" disabled={busy} onClick={() => setEditingBody(false)}>Cancel</button>
             </div>
           </>
-        ) : card.body ? <div className="phd-rich" dangerouslySetInnerHTML={{ __html: card.body }} /> : <p className="muted">No description.</p>}
+        ) : card.body ? <MarkdownViewer value={card.body} rich title="Description" /> : <p className="muted">No description.</p>}
       </section>
 
       {isDone ? (

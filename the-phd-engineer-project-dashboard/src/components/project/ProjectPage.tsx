@@ -1,4 +1,5 @@
 "use client";
+import { ShareAccess } from "../ShareAccess";
 import { Suspense, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import type { Project } from "@/lib/store/types";
@@ -73,6 +74,7 @@ function Header({ project, children }: { project: Project; children?: React.Reac
   const framework = frameworkLabel(project.framework);
   return (
     <PageHeader
+      actions={<ShareAccess type="project" targetId={project.id} />}
       back={{ href: "/projects", label: "Projects" }}
       title={<span className="title-line"><Swatch color={project.brandColor} />{project.name}</span>}
       meta={<><span className="ref">#{project.ref}</span>{framework && <span>{framework}</span>}</>}

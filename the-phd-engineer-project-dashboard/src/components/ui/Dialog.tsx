@@ -10,13 +10,14 @@ import { useModal } from "./useModal";
  * Traps focus, Esc and a backdrop click close it, focus returns to what opened it.
  * `footer` holds the actions — primary first (bottom-left), per the form rule.
  */
-export function Dialog({ open, onClose, title, children, footer, wide = false }: {
+export function Dialog({ open, onClose, title, children, footer, wide = false, fullScreen = false }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  fullScreen?: boolean;
 }) {
   const hydrated = useHydrated();
   const ref = useRef<HTMLDivElement>(null);
@@ -27,7 +28,7 @@ export function Dialog({ open, onClose, title, children, footer, wide = false }:
   return createPortal(
     // Only a press that STARTS on the backdrop closes: a drag that began inside a field and ended
     // outside it (selecting text) must not.
-    <div className="dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={fullScreen ? "dialog-backdrop reader-backdrop" : "dialog-backdrop"} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={ref} className={`dialog${wide ? " dialog-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <header className="overlay-header">
           <h2 id={titleId} className="overlay-title truncate">{title}</h2>

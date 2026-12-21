@@ -72,7 +72,7 @@ Afterwards **Settings → Cloud** shows the same self-check (database, indexes, 
     title: "First sign-in, people and access",
     body: `1. Open the address the deploy printed and enter the **setup code**, your name, email and a password. The first person to do this becomes the **owner**; the code is not needed again.
 2. **Access → People** invites others with a link. Each person signs in with their own account.
-3. Sign-in with **Google** or **GitHub** appears on the sign-in page once their client id and secret are set at deploy time (see \`deploy/README.md\`). Or let **Firebase Authentication** keep the passwords and run Google sign-in (\`deploy.sh --identity firebase\`, \`deploy/GOOGLE-UTHO.md\`): the sign-in page then also offers **Forgot your password?**, and Firebase emails the link. The app still decides who comes in.
+3. If enabled, choose **Log in with GitHub** or **Continue with Google**. Use the verified email for your workspace invitation. If Firebase asks you to link GitHub, confirm your existing Google account or password once. Firebase also emails reset links through **Forgot your password?**. Signing in does not save a repository connection.
 4. **Access → Sign-in** (owners) chooses which ways in are on — email and password, Google, GitHub — whether a person may be signed in on several browsers at once (and at most how many), and how many days a sign-in lasts (1 to 90; 30 to start). You cannot switch off the last way in that you use yourself. Switching a way off stops new sign-ins with it; browsers already signed in stay until you sign them out.
 
 **Access** is where everything that can reach the workspace is listed, and can be cut off:
@@ -110,6 +110,8 @@ ${repositoryInstall}
 
 Keep the clone in place if you installed from a local copy. If a new terminal cannot find \`phd\`, add \`~/.local/bin\` to your PATH. Copy the login command from [Connect](/connect). Check the code in your browser and approve the device. Once Terminal confirms sign-in, run \`phd setup\` to install the skill, hooks and MCP server. This enables session and Git sync for linked projects.
 
+Git is required for a project. Open the same Git project on each computer. Use the same project reference, such as \`phd link --project proj1\`. GitHub and GitLab remotes are detected automatically. The project keeps its selected account. For private access, choose the account under **Code**.
+
 In each project folder, run these commands one at a time. Choose a project or enter \`n\` to create one.
 
 \`\`\`
@@ -127,8 +129,20 @@ phd doctor
 | \`phd git\` | send the git state (add \`--fetch\` to refresh "behind") |
 | \`phd sync\` | upload Claude Code sessions (the hooks do this during and after every turn) |
 | \`phd pull\` | bring this project's latest session from another computer, to continue it here |
+| \`phd context sync\` | Refresh the project snapshot and sync docs in this Git checkout |
+| \`phd docs sync --delete\` | Publish reviewed page removals to the Bin |
 | \`phd setup --remove\` | take out exactly what setup added |
 | \`phd logout\` | forget and revoke this machine's token |
+
+**Keep every computer up to date**
+
+1. In the Git folder, run \`phd setup\` and \`phd link\`. The agent creates \`phd documentation/dev documentation\` and \`phd documentation/user documentation/screen shots\`.
+2. Write developer and user pages as Markdown. Save pictures in **screen shots**. Claude gets the documentation rule in the SOP, prompts and fetch reminders.
+3. Use \`phd context sync\` or let Claude finish a turn. Check **Knowledge → Docs** for each computer’s folder, branch, last report, context and local and cloud documentation times. Changes to the dashboard context and documentation download about once a minute while the background agent runs. Restart it with \`phd context start\` after a reboot. Use \`phd context stop\` to stop background downloads.
+4. Use **Devices → Mark offline** to pause that machine for all linked projects. Choose **Resume device** to let it catch up.
+5. For a conflict, save the local text separately and compare it with the cloud. \`phd docs pull --accept-cloud\` saves replaced files outside Git and downloads the cloud versions. Merge your edits, then run \`phd docs sync\`. Review all removed files before using \`phd docs sync --delete\`.
+
+Run \`phd context status\` for the private context file location. Use \`phd context show\` to read the last copy offline. This includes instructions, boards, memory, notes, roadmap, recent activity, session and file listings, and Git reports. Use \`phd pull\` for a full conversation and Git to exchange code.
 
 **Only the tools, nothing installed** — any MCP client can connect straight to the hosted endpoint and sign in through the browser:
 
@@ -137,6 +151,25 @@ claude mcp add --transport http phd https://<your dashboard>/api/mcp
 \`\`\`
 
 That gives Claude the tools, but not the hooks: without \`phd setup\` the SOP is not re-injected and sessions are not synced.`,
+  },
+  {
+    id: "sharing",
+    title: "Read, export and share",
+    body: `**Read Markdown**
+
+Use the eye for **Preview** or the two columns for **Side by side** in a Markdown field. The expand button opens the full screen. Press Escape to return. On a saved page, use the expand icon beside the text. Editing in full screen does not save a draft automatically.
+
+**Download documentation**
+
+1. Open a project and choose **Knowledge → Docs**. Select the project or app you want.
+2. Choose **Download ZIP** to save both audiences and synced screenshots in that selection. Extract the ZIP before opening pages so relative image links work.
+
+**Give someone read access**
+
+1. As the owner, choose **Share docs**, **Share project**, or open a folder in Drive and choose **Share folder**. A project view shows the name, description, columns and card titles. Drive includes all files and subfolders, including later additions. Share a dedicated folder if only a few files should be visible.
+2. Enter the reader’s exact Google account email. For docs, select an open page, one audience or both. Leave ZIP downloads off unless you want to allow them. A shared audience includes future pages.
+3. Choose **Grant view access**, then **Copy link** and send it to the reader yourself. They can also choose **Open Guest Portal** on the login page and sign in with that Google account.
+4. Return to the same sharing dialog or open **Access → Guest Portal** to review all links and **Revoke** a link. Each grant is independent. Check for overlapping access, including parent folders and existing workspace membership. Revocation stops future access through that link. Readers can keep copies of anything they have already seen or saved.`,
   },
   {
     id: "sop",
@@ -242,7 +275,8 @@ Claude has the same search as the tool \`phd_search\`, and uses it before asking
 - **When a skill is missing:** Claude says so and offers to write it. When you agree, it researches the subject at its official sources and proposes the skill in this layout (or start it yourself with the \`write_skill\` prompt). When Claude learns something a skill should hold, it sends an update request with a note of what changed and where it came from.
 - **Update requests wait for the owner:** a version sent by Claude, by a computer or by someone on your team is saved as an update request and used by nobody. **Update requests** on the Skills page lists each one with who sent it, what they say changed, and how it stands against the standard checks. A request's own page shows every check, passed or to look at, and what would change against the published version. **Update all** publishes everything waiting. A version that pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is not included: open it, look, and press **Publish**. Only the owner publishes; a team member cannot, and a token never can, not even the owner's own.
 - **The standard checks:** SKILL.md has a name and a description; no pre-approved tools, hooks or command on load unless meant; no file that looks like a key or password; scripts are noted; a large skill has an \`index.md\`; every file SKILL.md and index.md link to is in the skill; and a note says what changed. Claude is told the same list and checks before it sends.
-- **On your computers:** \`phd skills install <name>\` puts a skill into Claude Code. Each computer brings its installed skills to the published version when a session starts (\`phd skills update\` does it now). Tick **Install on every linked device** on a skill to have every computer get it by itself.
+- **Auto-sync on your computers**. On **Skills**, mark the published skills you want or choose **Select all shown** after filtering. Choose **Enable auto-sync**. Only those skills download and receive published updates in \`~/.claude/skills\`. **Disable auto-sync** keeps local copies. After installing the latest agent from **Connect**, run \`phd skills auto on\`. It checks at login, at session start and about every five minutes while the receiver runs. Use \`phd skills sync\` to check now and \`phd skills status\` to review skipped changes.
+- **Manual transfers**. Run \`phd skills install <name> --full\` to download any published skill. Run \`phd skills push ~/.claude/skills/<name>\` to send a folder for review. Uploads always require your action. Replace \`<name>\` with the actual skill name. Edited copies remain local. Project skills stay separate.
 - **Versions:** every version is kept. Open an older one and publish it to go back.
 - **Deleting:** a deleted skill is gone from every list and tool at once, and can be restored for 30 days from **Deleted** on the Skills page.
 
@@ -257,7 +291,10 @@ Whether big files can go straight to the bucket is shown under **Settings → Cl
 - **Languages** under **Code** shows the percentage of recognized source bytes per language. Run \`phd index\` in the linked project folder to update the local counts. Where a GitHub repository is set, you can also see GitHub’s report.
 - **Compare a computer** under **Code → Git**. Run \`phd git --fetch\` inside its linked folder, then press **Check GitHub** for that device. Compare the timestamps. Open **Committed differences** for files changed between commits and review uncommitted files separately. A check never merges or pushes changes.
 - **Built on** lets you pick multiple technologies in **New project** or **Overview → Edit**. Check each item, click outside the list, then create or save the project. Choose **Clear** to return to **Not set**. A project can show both **Frappe** and **Rust** under **Code**.
-- **Git** — from \`phd git\`: branch, ahead/behind, changed files, per computer. To connect more than one GitHub account, open **Settings → Git credentials → Add account** for each one. Give it a name, paste a token for that account, use **Check only** to verify the username and then **Check and save**. In **New project** or **Overview → Edit**, enter the repository address and select a **GitHub account**. Each project uses one account for pull requests. Check **Code → Git** to see which account is in use. Fetch, pull, commit and push stay in your terminal.
+- **GitHub token status**. Open **Settings → Git credentials**. Each saved GitHub account shows the last check and expiry date in local time when available. **Active** means GitHub accepted the key. **Expired** means the known date has passed. **Invalid or revoked** means access failed. **Could not verify** means you can try **Check status** again. The dashboard warns the owner 7 days before a known expiry. **No expiry reported** means GitHub supplied no date, so advance reminders are unavailable for that key.
+- **Update GitHub access**. In **Settings → Git credentials**, find the row showing your project. Choose **Update access** and select **Fine-grained token**, **Classic token** or **GitHub OAuth**. For a token, enter the replacement, use **Check only** to test it and choose **Check and update**. For OAuth, choose **Reconnect with GitHub** and authorize the same account. The app checks the account and pull request access for every linked project before saving. Each project keeps its assignment. For a new GitHub account, use **Add account**.
+- **Connect GitHub** is optional. Local Git, documentation and context sync work without a GitHub token. Enter the GitHub repository address under **Overview → Edit** or **New project**. Choose **Connect GitHub**. Select **Include private repositories** only if needed. Choose **Authorize on GitHub**, check the account and permissions, then **Save** the project. From **Code → Git**, confirm the displayed repository with **Use it**. Repeat for another account. GitHub OAuth can grant read and write access across repositories. For access to just one repository, choose a fine-grained token instead.
+- **Git** — from \`phd git\`: branch, ahead/behind, changed files, per computer. To add GitHub accounts using tokens, open **Settings → Git credentials → Add account** for each one. Give it a name, paste a token for that account, use **Check only** to verify the username and then **Check and save**. In **New project** or **Overview → Edit**, enter the repository address and select a **GitHub account**. Each project uses one account for pull requests. Check **Code → Git** to see which account is in use. Fetch, pull, commit and push stay in your terminal.
 - **Rust** — for a project whose framework is **Rust**: the workspace's crates, editions, features, dependencies and binaries, read from \`Cargo.toml\`. A Rust project also gets Rust steps in its default SOP (\`cargo fmt\`, \`clippy\`, tests; typed errors; \`// SAFETY:\` on every \`unsafe\`).
 - **Frappe** — for a bench: its apps, each with its own modules and doctypes.
 

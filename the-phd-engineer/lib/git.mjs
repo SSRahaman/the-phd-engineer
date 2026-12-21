@@ -337,3 +337,13 @@ export async function projectRepos({ root, bench = null, frappeApp = null, fetch
   }));
   return out;
 }
+
+/** Refuse to publish a different branch, detached checkout or a rolled-back history. */
+export async function documentationGit(root, prior = {}) {
+  if (!(await repoRoot(root))) return null;
+  const branch = await git(root, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  const head = await git(root, ["rev-parse", "--verify", "HEAD"]);
+  const sameLine = !prior.head || (head && /^[a-f0-9]{40,64}$/.test(prior.head) &&
+    (head === prior.head || await git(root, ["merge-base", "--is-ancestor", prior.head, head]) !== null));
+  return { branch, head, safe: !!branch && (!prior.branch || prior.branch === branch) && !!sameLine };
+}

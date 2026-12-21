@@ -120,21 +120,20 @@ phd skills which                # what this folder is built on, and the guides t
   hidden characters before it is printed; in `--json` they are written as JSON escapes, so a
   program still gets the exact text.
 
-- **Installed skills keep themselves current.** When a Claude Code session starts in a linked
-  folder, the SessionStart hook tells the dashboard what this machine holds — beside the brief,
-  never ahead of it — and, only when something is behind, a background process brings it to the
-  published version. That run does less than the command you type: it never uses `--force`, so a
-  skill you edited is left alone (`phd skills status` names it and says why); it removes nothing;
-  and a skill you removed by hand is not installed again behind your back.
-- **Install on every computer.** A skill the library marks that way arrives in `~/.claude/skills`
-  at the next session start. `phd skills remove <name>` is a standing no for this machine;
-  `phd skills install <name>` takes it back.
+- **Choose which skills sync.** In Skills, check the published skills you trust or filter the list
+  and choose **Select all shown**, then **Enable auto-sync**. The signed-in receiver checks at
+  startup and about every five minutes. A linked Claude Code session also checks at startup.
+  New downloads go to `~/.claude/skills`. Local uploads and project copies stay manual.
+  Run `phd skills sync` for an immediate check or `phd skills status` to see skipped skills.
+- **Stop updates.** Choose **Disable auto-sync** to keep existing copies without updating them.
+  `phd skills auto off` pauses automatic checks on this computer. `phd skills auto on` resumes them.
+  `phd skills remove <name>` keeps the skill off this device until you install it again manually.
 
 - **Only what changed is downloaded.** An update asks for the file list once (the dashboard answers
   `304` when nothing was published since) and fetches only files whose SHA-256 differs.
 - **Your work is never replaced.** Beside the files, `phd` writes `.phd-skill.json` — the list of
-  what it wrote, with each file's SHA-256. A skill folder without that file is yours and is not
-  touched. A listed file whose bytes changed is your edit: that skill is skipped, the paths are
+  what it wrote, with each file's SHA-256. For a marked skill, an existing personal folder can join sync only when all
+  published files already match. Extra local files stay private. A listed file whose bytes changed is your edit: that skill is skipped, the paths are
   named and the exit code is 1; `--force` takes the library's files instead. A file you added
   yourself inside the folder stays, also on `remove`.
 - **All or nothing.** A version is downloaded and verified into a staging folder first; the skill

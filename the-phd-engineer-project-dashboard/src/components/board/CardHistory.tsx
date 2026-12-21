@@ -1,3 +1,4 @@
+import { MarkdownViewer } from "../MarkdownViewer";
 import { ArrowRight } from "lucide-react";
 import type { CardMove } from "@/lib/store/types";
 import { RelativeTime } from "../ui/RelativeTime";
@@ -29,7 +30,7 @@ export function CardHistory({ moves }: { moves: CardMove[] | null }) {
           </div>
           {/* A move's remark and a piece of feedback are rich text; an edit's note IS its heading. */}
           {m.note && (m.kind === "move" || m.kind === "feedback") && (
-            <div className="phd-rich history-note" dangerouslySetInnerHTML={{ __html: m.note }} />
+            <MarkdownViewer value={m.note} rich title="Card history" className="history-note" />
           )}
         </li>
       ))}

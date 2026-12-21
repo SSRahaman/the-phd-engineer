@@ -6,8 +6,8 @@
  * `.phd-skill.json`, the OWNERSHIP MARKER: `{ library, name, seq, label, digest, lite, files }`,
  * where `files` maps every path the agent wrote to the SHA-256 it wrote.
  *
- * >>> RULE (whose folder is it): a folder WITHOUT the marker is the person's own skill and is never
- * touched — not updated, not removed, not listed as installed. A file the marker lists whose bytes
+ * >>> RULE (whose folder is it): a folder WITHOUT a marker belongs to the person.
+ * Auto-sync may record a marker only when all published files already match. Extra local files stay private. A file the marker lists whose bytes
  * differ from the recorded SHA-256 is the person's edit: that skill is skipped and the paths are
  * named, unless `--force`. A file in the folder that the marker does not list is theirs too.
  *
@@ -283,10 +283,11 @@ function removeFile(dir, rel) {
  * @param {"lite" | "full" | null} [o.mode]   null: keep what the install uses; a new install is full up to 50 MB
  * @param {boolean} [o.force]    replace files the person changed
  * @param {boolean} [o.check]    say what would happen; change nothing
+ * @param {boolean} [o.matchExisting]  allow registration of matching global files
  * @param {boolean} [o.install]  false: only update a skill that is already installed
  * @returns {Promise<{ name: string, outcome: "installed" | "updated" | "current" | "skipped" | "gone" | "absent", from?: string, to?: string, why?: string, paths?: string[], written?: number, removed?: number, cloud?: number, bytes?: number, lite?: boolean, pending?: boolean }>}
  */
-export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true }) {
+export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true, matchExisting = false }) {
   const n = checkSkillName(name);
   if (!n.ok) return { name: printable(String(name)).slice(0, 64), outcome: "skipped", why: n.message };
   try {
@@ -297,8 +298,8 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
       if (st.isSymbolicLink()) throw new Refused("that folder is a symbolic link (phd never writes through a link)");
       if (!st.isDirectory()) throw new Refused("a file with that name is in the way");
       marker = readMarker(dir);
-      if (!marker || marker.name !== name) throw new Refused(`that folder is your own (it has no ${SKILL_MARKER_FILE}): phd leaves it alone`);
-      if (!sameDashboard(marker.library, api.url)) throw new Refused("it was installed from another dashboard");
+      if (marker ? marker.name !== name : !matchExisting || lstatOrNull(path.join(dir, SKILL_MARKER_FILE))) throw new Refused(`that folder is your own (it has no ${SKILL_MARKER_FILE}): phd leaves it alone`);
+      if (marker && !sameDashboard(marker.library, api.url)) throw new Refused("it was installed from another dashboard");
     } else if (!install) return { name, outcome: "absent" };
 
     const local = marker ? localState(dir, marker) : { changed: [], missing: [], now: {} };
@@ -309,6 +310,13 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     if (m.notModified) return { name, outcome: "current", to: marker.label, lite: marker.lite };
     if (m.gone) return { name, outcome: "gone", why: m.why, from: marker?.label };
 
+    const checkFolder = () => {
+      if (!st) return;
+      const current = lstatOrNull(dir);
+      if (!current?.isDirectory() || current.dev !== st.dev || current.ino !== st.ino ||
+          (!marker && lstatOrNull(path.join(dir, SKILL_MARKER_FILE)))) throw new Refused("the skill folder changed during sync");
+    };
+    checkFolder();
     const lite = wantLite ?? m.bytes > SKILL_LIMITS.liteAboveBytes;
     // a large file the person fetched by name stays wanted on a lite install: it is kept current, not removed
     const keep = new Set(marker?.kept ?? []);
@@ -347,6 +355,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     if (own.length && !force) throw new Refused("it holds files of your own where library files would go", own);
     toWrite = toWrite.filter((f) => !inPlace.has(f.path));
 
+    if (st && !marker && toWrite.length) throw new Refused("your existing folder does not match the published files");
     const upToDate = marker && marker.digest === m.digest && !toWrite.length && !toRemove.length && marker.lite === lite;
     if (upToDate) return { name, outcome: "current", to: marker.label, lite };
     const outcome = marker ? "updated" : "installed";
@@ -382,6 +391,18 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
         return { name, outcome, to: m.label, written: toWrite.length, removed: 0, cloud, bytes, lite };
       }
 
+      checkFolder();
+      if (!force) {
+        for (const f of toWrite) {
+          const parts = f.path.split("/");
+          const parent = walkDown(dir, parts.slice(0, -1));
+          const file = parent && path.join(parent, parts.at(-1));
+          const expected = !missing.has(f.path) && marker?.files[f.path];
+          const present = file && lstatOrNull(file);
+          if (present ? !expected || hashFile(file) !== expected : expected)
+            throw new Refused("a local file changed during download", [f.path]);
+        }
+      }
       // 2b · an UPDATE: files the new version dropped, then the new files, then the marker
       let removed = 0;
       for (const p of toRemove) {
@@ -563,6 +584,8 @@ export function everyInstall({ env = process.env, projectRoots = [] } = {}) {
   const out = new Map();
   const add = (scope, root) => {
     for (const s of installedIn(root)) {
+      // A damaged global installation needs a repair even when its saved version matches.
+      if (scope === "user" && Object.keys(s.marker.files).some(p => !lstatOrNull(path.join(s.dir, ...p.split("/"))))) continue;
       const key = `${s.name}.${scope}`, prev = out.get(key);
       if (!prev || s.marker.seq < prev.seq) out.set(key, { name: s.name, digest: s.marker.digest, seq: s.marker.seq, scope, lite: s.marker.lite });
     }
@@ -586,11 +609,8 @@ export async function reportInstalls(api, { deviceId, installed, timeoutMs = 20_
 }
 
 /**
- * The update a Claude Code session start runs by itself (`phd hook --worker`).
- *
- * It tells the dashboard what is installed here, brings every installed skill the dashboard calls
- * behind to its published version, and installs — for the person, in `~/.claude/skills` — a skill
- * the library marks "install on every computer" that is nowhere on this machine yet.
+ * Download only owner-selected global skills. Projects are reported for inventory only.
+ * An older server may list unselected skills under updates, so require explicit opt-in.
  *
  * >>> RULE: nobody is watching this run, so it does strictly LESS than the command typed by hand:
  *   · never `--force`: a skill with the person's edits, a folder of their own under that name or a
@@ -612,10 +632,10 @@ export async function autoUpdate({ api, env = process.env, deviceId, projectRoot
   const out = { updated: [], installed: [], skipped: [], error: null };
   const report = () => reportInstalls(api, { deviceId, installed: everyInstall({ env, projectRoots }) });
   const ask = await report();
-  const behind = new Set(ask.updates.map((u) => u.name));
   const no = new Set(declined);
-  const fresh = ask.autoInstall.map((s) => s.name).filter((n) => !no.has(n));
-  if (!behind.size && !fresh.length) return out;
+  const selected = new Set([...ask.updates, ...ask.autoInstall]
+    .filter(item => item.autoSync === true && !no.has(item.name)).map(item => item.name));
+  if (!selected.size) return out;
 
   const take = (r) => {
     if (r.outcome === "updated") out.updated.push(r.name);
@@ -623,17 +643,13 @@ export async function autoUpdate({ api, env = process.env, deviceId, projectRoot
     else if (r.outcome === "skipped") out.skipped.push({ name: r.name, why: String(r.why ?? "").slice(0, 160) });
   };
   try {
-    const roots = [skillsRoot("user", { env })];
-    for (const projectRoot of new Set(projectRoots)) {
-      try { roots.push(skillsRoot("project", { projectRoot })); } catch { /* a linked .claude: nothing of ours is in it */ }
-    }
-    for (const root of roots.filter(Boolean)) {
-      sweepStaging(root);
-      for (const s of installedIn(root)) if (behind.has(s.name)) take(await applySkill({ api, root, name: s.name, install: false }));
-    }
-    if (fresh.length) {
-      const root = skillsRoot("user", { env, create: true });
-      for (const name of fresh) take(await applySkill({ api, root, name }));
+    if (lstatOrNull(path.join(claudeDir(env), "skills"))?.isSymbolicLink())
+      throw new Refused("auto-sync will not write through a linked skills folder");
+    const root = skillsRoot("user", { env, create: true });
+    sweepStaging(root);
+    const existing = new Set(installedIn(root).map(s => s.name));
+    for (const name of selected) {
+      take(await applySkill({ api, root, name, mode: existing.has(name) ? null : "full", matchExisting: true }));
     }
   } catch (e) {
     out.error = String(e?.message ?? e).slice(0, 200);

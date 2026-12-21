@@ -23,7 +23,7 @@ export function skillBadges(s: SkillSummary): SkillBadge[] {
     if (needsReview(s.pending.flags)) out.push({ tone: "danger", text: "Needs review" });
     else out.push({ tone: "warn", text: s.published ? "Update waiting" : "Waiting to be published" });
   } else if (!s.published) out.push({ tone: "neutral", text: "Not published" });
-  if (s.autoInstall) out.push({ tone: "accent", text: "On every device" });
+  if (s.autoInstall) out.push({ tone: "accent", text: "Auto-sync" });
   if (s.devices.behind > 0) out.push({ tone: "warn", text: `${plural(s.devices.behind, "device")} behind` });
   return out;
 }
@@ -49,7 +49,7 @@ const names = (list: readonly { name: string }[], max = 3): string => {
 export function publishAllMessage(r: { published: readonly { name: string }[]; needsReview: readonly { name: string }[] }): { text: string; type: "success" | "info" } {
   const held = r.needsReview.length ? ` ${plural(r.needsReview.length, "skill")} still ${r.needsReview.length === 1 ? "needs" : "need"} a look first: ${names(r.needsReview)}.` : "";
   if (!r.published.length) return { text: r.needsReview.length ? `Nothing was published.${held}` : "Nothing was waiting.", type: "info" };
-  return { text: `Updated ${names(r.published)}. Claude and every linked device get ${r.published.length === 1 ? "it" : "them"} from now on.${held}`, type: "success" };
+  return { text: `Updated ${names(r.published)}. Claude and devices with auto-sync enabled get ${r.published.length === 1 ? "it" : "them"} from now on.${held}`, type: "success" };
 }
 
 /**

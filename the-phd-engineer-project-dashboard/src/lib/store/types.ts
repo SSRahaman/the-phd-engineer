@@ -570,7 +570,7 @@ export interface DataStore {
   getProject(id: string): Promise<Project | null>;
   /** Creating a project ALSO auto-creates its linked board (user directive). */
   createProject(input: { name: string; slug: string; rootPath?: string | null; repoUrl?: string | null; forgeCredentialId?: string | null }): Promise<Project>;
-  updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>): Promise<Project | null>;
+  updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>, expectedUpdatedAt?: string): Promise<Project | null>;
   /** Persist what the indexer computed (size, tech, dir tree, features, dep graph) — automation, not hand-edits. */
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
   deleteProject(id: string): Promise<void>;
@@ -762,6 +762,7 @@ export interface DataStore {
   listForgeCredentials(): Promise<ForgeCredential[]>;               // masked (no token)
   getForgeCredential(id: string): Promise<ForgeCredentialFull | null>; // full — server-only, for decryption
   createForgeCredential(input: { label: string; host: string; tokenType: string; tokenEnc: string; tokenTail: string; username: string | null }): Promise<ForgeCredential>;
+  updateForgeCredential(id: string, input: Pick<ForgeCredentialFull, "tokenType" | "tokenEnc" | "tokenTail" | "username" | "label">): Promise<ForgeCredential | null>;
   touchForgeCredential(id: string): Promise<void>;
   deleteForgeCredential(id: string): Promise<void>;
 }

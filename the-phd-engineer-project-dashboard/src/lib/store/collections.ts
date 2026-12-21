@@ -38,6 +38,10 @@ export const LIVE = "live";
 
 /** Machines that run the device agent. id = device id (minted by the agent, stable per machine). */
 export const DEVICES = "devices";
+export const SHARES = "viewerShares";
+export const DEVICE_PAUSES = "devicePauses";
+export const documentationReports = (project:string) => "documentationReports/" + project;
+export const documentationRemoved = (project:string) => "documentationRemoved/" + project;
 
 /** One row per Claude Code session synced from any device. id = Claude's own session uuid. */
 export const CLAUDE_SESSIONS = "claudeSessions";
@@ -89,7 +93,7 @@ export const SKILL_INSTALLS = "skillInstalls";
 /** Every un-partitioned collection — used by backup/export and by the cloud-setup self-check. */
 export const FLAT_COLLECTIONS = [
   USERS, SESSIONS, TOKENS, INVITES, OAUTH_CLIENTS, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT,
-  SETTINGS, LIVE, DEVICES, CLAUDE_SESSIONS, CLAUDE_CLAIMS, ATTACHMENTS, AGENT_STATE,
+  SETTINGS, LIVE, SHARES, DEVICES, DEVICE_PAUSES, CLAUDE_SESSIONS, CLAUDE_CLAIMS, ATTACHMENTS, AGENT_STATE,
   SKILLS, SKILL_UPLOADS, SKILL_INSTALLS,
 ] as const;
 

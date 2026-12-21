@@ -17,6 +17,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const b = await readJson<{ kind?: string; title?: string; content?: string; app?: string }>(req);
   if (!b.title) return fail("title is required");
+  if (b.content && b.content.length > 100000) return fail("Split the page into shorter sections.",413);
   const kind = b.kind === "user" ? "user" : "dev";
   const doc = await (await getStore()).createDoc({ projectId: id, kind, title: b.title.slice(0, 200), content: (b.content || "").slice(0, 100000), appRef: b.app ?? null });
   return json(doc, 201);

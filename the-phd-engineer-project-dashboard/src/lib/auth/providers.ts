@@ -40,12 +40,24 @@ export function googleViaFirebase(): boolean {
   return firebaseKeepsPasswords();
 }
 
+/** The popup uses its own referrer-restricted Web SDK key. Never serialize the server settings. */
+export function firebaseGithubClient() {
+  const apiKey = process.env.PHD_FIREBASE_GITHUB_WEB_KEY?.trim();
+  if (!apiKey || !firebaseKeepsPasswords() || creds("github")) return null;
+  const fb = firebaseReady();
+  if (!fb || apiKey === fb.apiKey) return null;
+  return { projectId: fb.projectId, authDomain: fb.projectId + ".firebaseapp.com", apiKey };
+}
+
 export function providerConfigured(p: Provider): boolean {
+  if (p === "github" && firebaseGithubClient()) return true;
   if (p === "google" && googleViaFirebase()) return firebaseReady()?.google === true;
   return creds(p) !== null;
 }
 
 export function callbackUrl(origin: string, p: Provider): string {
+  const client = p === "github" && firebaseGithubClient();
+  if (client) return "https://" + client.authDomain + "/__/auth/handler";
   return `${origin}/api/auth/${p}/callback`;
 }
 
@@ -117,6 +129,15 @@ export async function identify(p: Provider, a: { origin: string; code: string; v
     });
     const access = str((tok.body as Record<string, unknown> | null)?.access_token);
     if (tok.status !== 200 || !access) return { error: "provider_exchange" };
+    return githubIdentity(access);
+  } catch {
+    return { error: "provider_unreachable" };
+  }
+}
+
+/** Read identity from GitHub itself for both direct OAuth and Firebase popup sign-ins. */
+export async function githubIdentity(access: string): Promise<ProviderIdentity | { error: string }> {
+  try {
     const gh = { authorization: `Bearer ${access}`, accept: "application/vnd.github+json", "user-agent": "phd-dashboard" };
     const me = await fetchJson("https://api.github.com/user", { headers: gh });
     const u = me.body as Record<string, unknown> | null;
@@ -126,7 +147,7 @@ export async function identify(p: Provider, a: { origin: string; code: string; v
     const mails = await fetchJson("https://api.github.com/user/emails", { headers: gh });
     const list = Array.isArray(mails.body) ? (mails.body as Record<string, unknown>[]) : [];
     const best = list.find((m) => m.primary === true && m.verified === true) ?? list.find((m) => m.verified === true);
-    return { provider: p, subject: str(u.id), email: best && str(best.email) ? str(best.email).toLowerCase() : null, name: str(u.name) || str(u.login) };
+    return { provider: "github", subject: str(u.id), email: best && str(best.email) ? str(best.email).toLowerCase() : null, name: str(u.name) || str(u.login) };
   } catch {
     return { error: "provider_unreachable" };
   }

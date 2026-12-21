@@ -57,7 +57,7 @@ const UPLOAD_PATHS = [
   /^\/api\/skills\/import$/, /^\/api\/skills\/uploads\/[^/]+\/blobs\/[^/]+$/,
 ];
 // The public paths under /api/ (lib/auth/policy.ts isPublicPath). Every path outside /api/ gets the small limit anyway.
-const PUBLIC_API_EXACT = new Set(["/api/health"]);
+const PUBLIC_API_EXACT = new Set(["/api/health", "/api/shared"]);
 const PUBLIC_API_PREFIXES = ["/api/auth/", "/api/oauth/", "/api/cron/"];
 
 function maxBodyFor(pathname, method) {

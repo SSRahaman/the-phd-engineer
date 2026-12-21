@@ -29,3 +29,7 @@ Two packages:
 - Dashboard: `npm test`, `npx tsc --noEmit`, `npx eslint`; `npx next build` when a route, page or
   client component changed. Local run without a cloud project: `PHD_DB_BACKEND=memory npm run dev`.
 - Agent: `npm test`.
+
+<!-- phd:begin — managed by phd (The PhD Engineer). This block is rewritten; edit the SOP in the dashboard. -->
+@.phd/SOP.md
+<!-- phd:end -->

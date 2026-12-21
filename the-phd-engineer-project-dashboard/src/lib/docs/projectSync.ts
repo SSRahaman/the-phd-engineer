@@ -6,8 +6,8 @@ import { checkDocPath } from "./paths";
 import { StaleDoc } from "../store/rows";
 
 export const digest = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
-export const reports = (project: string) => "documentationReports/" + project;
-export const deleted = (project: string) => "documentationRemoved/" + project;
+import { documentationRemoved as deleted } from "../store/collections";
+export { documentationReports as reports, documentationRemoved as deleted } from "../store/collections";
 export const fileId = (project: string, path: string) => "file-" + digest(project + "\0" + path.normalize("NFC").toLowerCase());
 export const imageKey = (project: string, sha: string) => "documentation/" + project + "/" + sha;
 export const imageTypes: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };

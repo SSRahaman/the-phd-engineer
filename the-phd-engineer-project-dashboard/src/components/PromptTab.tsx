@@ -2,7 +2,7 @@
 import { DOC_RULE, withDocRule } from "@/lib/docs/rules";
 import { useEffect, useState } from "react";
 import { Pencil, RotateCcw } from "lucide-react";
-import { renderMarkdown } from "@/lib/markdown";
+import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { skillsToLoad } from "@/lib/skills/refs";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
@@ -103,7 +103,7 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
       </header>
       {edit?.part === which
         ? <MarkdownEditor value={edit.text} onChange={(v) => setEdit({ part: which, text: v })} rows={16} placeholder="Markdown. Saving it empty returns to the generated text." projectId={projectId} skillPicker />
-        : <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />}
+        : <MarkdownViewer value={text} />}
     </section>
   );
 
@@ -128,7 +128,7 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
           {t.connected && <CopyButton text={t.connected} label="Copy" />}
         </header>
         {t.connected
-          ? <div className="phd-rich" dangerouslySetInnerHTML={{ __html: renderMarkdown(t.connected) }} />
+          ? <MarkdownViewer value={t.connected} />
           : <p className="muted">Nothing is connected{app ? ` to ${app}` : ""}. Connections are made under {app ? "Code, Frappe" : "Overview"}.</p>}
       </section>
 

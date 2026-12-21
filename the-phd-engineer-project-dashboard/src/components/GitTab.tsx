@@ -6,6 +6,7 @@ import { compareDevice } from "@/lib/codeReport";
 import { plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { ConfirmButton } from "./ConfirmButton";
+import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
 import { Dropdown } from "./Dropdown";
 import { toast } from "./Toaster";
 import { EmptyState } from "./ui/EmptyState";
@@ -34,6 +35,7 @@ interface Pr { number: number; title: string; state: string; author: string; url
 interface Cred { id: string; label: string; host: string; apiOrigin?: string | null; username: string | null; tokenTail: string }
 /* Only an admin gets the vault (ids included) to choose from; anyone else sees the assigned credential's name and provider. */
 interface Forge {
+  githubClient?: GithubClient;
   host: string | null; webUrl: string | null; repoUrl: string | null; currentBranch: string | null;
   /** A token is there for this repository. */
   configured: boolean;
@@ -218,7 +220,14 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
           {pulls.data === undefined && <Spinner label="Loading pull requests" />}
           {forge?.hint && <p className="muted">{forge.hint}</p>}
           {pulls.data?.error && <p className="error-text">The forge did not answer: {pulls.data.error}</p>}
-          {forge && (forge.availableCredentials.length > 0 || assigned) && (
+          {forge?.githubClient && forge.webUrl && repoShown && !pin &&
+            <div className="form-narrow">
+              <GithubPopup key={repoShown} client={forge.githubClient} repo={forge.webUrl} onConnected={account => {
+                setPin({ id: account.id, label: "@" + account.username, repo: repoShown });
+                pulls.reload();
+              }} />
+            </div>}
+          {forge && (forge.availableCredentials.length > 0 || assigned || pin) && (
             <div className="form-narrow">
               <Field label={forge.host === "github" ? "GitHub account" : "Credential"} hint={assignedElsewhere ? elsewhereHint : repoShown && !forge.repoUrl ? `Choosing a credential also sets the project's repository to ${bare(repoShown)}.` : undefined}>
                 <Dropdown value={assigned?.id ?? ""} onChange={choose}
