@@ -10,6 +10,14 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 2. Search by the session name, title, folder or device. Open a result and read the last few messages.
 3. Give useful conversations a name such as `Contact button review`. Star the ones you return to often.
 
+## If a conversation is missing
+
+1. On the Mac where you used Claude Code, open Terminal in the **project folder**. Run `phd status` and check the project name and the number of sessions. Run `phd doctor` to check sign-in and the connection to Claude Code.
+2. If there are **0 sessions on this machine**, check where you started Claude Code. Conversations from Codex or the Claude website do not appear here. The `~/.claude/skills` folder holds instructions and tools. Claude Code stores conversation files in `~/.claude/projects`.
+3. If the first count is higher than **fully uploaded**, you may have a conversation from before you connected the folder. Run `phd sync --no-files` in the linked project. This sends the project’s saved conversations, including any file contents in the messages. It skips the separate report about memory files and skills.
+4. Run `phd status` again. Open **Projects → your project → Sessions** and look for your Mac. A complete upload with **0 turns** can mean Claude saved a session record without any messages.
+5. To check the next automatic upload, start a **new Claude Code session** in the linked folder. Ask a short question and wait for the reply. Refresh **Sessions**. If it is still missing, check **Devices** and resume your Mac if you previously marked it offline.
+
 ## Before leaving the first Mac
 
 1. Wait for Claude to finish responding and save the files you edited.

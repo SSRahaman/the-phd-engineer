@@ -37,7 +37,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd doctor` | checks URL, token, hooks, MCP, Node — prints the exact fix for each problem |
 | `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets) |
 | `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
-| `phd sync [--all] [--session <id>]` | upload Claude Code transcripts (incremental) + the `.claude` files report |
+| `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link |
