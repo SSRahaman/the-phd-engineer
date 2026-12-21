@@ -206,7 +206,7 @@ The transcript is stored exactly as Claude Code wrote it. It contains whatever C
 | **Asset** | a logo, icon or picture added to a project's assets |
 | **Drive** | a file uploaded to the Drive |
 
-**Drag and drop** files from your computer into an open **Drive** folder or **Project → Files → Assets**. In **Skills → Add skill**, drop a folder or ZIP, review it, then choose **Add skill**. In **Settings → Resources**, open a Google Cloud product and drop one SVG on **Replace icon**. You can also use the buttons to choose files.
+**Drag and drop** files from your computer into an open **Drive** folder or **Project → Files → Assets**. In **Skills → Add skill**, drop a folder or ZIP, review it, then choose **Add skill**. In **Settings → Resources**, open a Google Cloud product and drop one SVG on **Replace icon**. You can also use the buttons to choose files. In Drive, drop on blank space for the open folder or directly on a folder in the grid or list. Check the highlighted destination before releasing.
 
 To add a picture, drop it into a document, a rich text box or the **Write** or **Side by side** view of a Markdown editor. You can also paste it or choose **Insert image**. Save the page after the picture appears.
 

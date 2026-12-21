@@ -75,8 +75,8 @@ export function DriveManager() {
   const [chosenView, setChosenView] = useState<"grid" | "list" | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [preview, setPreview] = useState<{ node: Node; content?: string; draft: string | null } | null>(null);
-  const { over, handlers } = useFileDrop({ files: upload });
   const picker = useRef<HTMLInputElement>(null);
+  const [receipt, setReceipt] = useState("");
 
   const hydrated = useHydrated();
   const view = chosenView ?? (hydrated && localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid");
@@ -98,8 +98,25 @@ export function DriveManager() {
   );
   const loading = searching ? search.data === undefined : folder.data === undefined;
 
+  function destination(element: EventTarget | null) {
+    const id = element && element instanceof Element ? element.closest<HTMLElement>("[data-drive-folder]")?.dataset.driveFolder : null;
+    return id ? shown.find(n => n.id === id && n.kind === "folder") : undefined;
+  }
+  // Resolve the actual drop independently of hover. A quick release can precede the next render.
+  const { over, overTarget, handlers } = useFileDrop({ files: (files, element) => void upload(files, destination(element)) });
+  const hovered = destination(overTarget);
+  const targetName = hovered?.name ?? path.at(-1)?.name ?? "All files";
+  const folderProps = (n: Node) => n.kind === "folder"
+    ? { "data-drive-folder": n.id, "data-drop-active": hovered?.id === n.id || undefined } : {};
+
+  useEffect(() => {
+    if (!receipt) return;
+    const timer = setTimeout(() => setReceipt(""), 4000);
+    return () => clearTimeout(timer);
+  }, [receipt]);
+
   function reload() { folder.reload(); if (searching) search.reload(); }
-  function go(id: string | null) { setQuery(""); setAsked(""); setRenaming(null); setParentId(id); }
+  function go(id: string | null) { setQuery(""); setAsked(""); setRenaming(null); setReceipt(""); setParentId(id); }
 
   async function send(url: string, body: unknown, method = "POST"): Promise<Response | null> {
     const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
@@ -108,14 +125,19 @@ export function DriveManager() {
     toast(why || "That was not saved. Check the connection and try again.", "error");
     return null;
   }
-  async function upload(files: File[]) {
+  async function upload(files: File[], into?: Node) {
+    const parent = into?.id ?? parentId;
+    setReceipt("");
+    let uploaded = 0;
     for (const f of files) {
-      const res = await fetch(`/api/drive/upload?${parentId ? `parent=${encodeURIComponent(parentId)}&` : ""}name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "content-type": f.type || "application/octet-stream" }, body: f }).catch(() => null);
-      if (!res?.ok) {
+      const res = await fetch(`/api/drive/upload?${parent ? `parent=${encodeURIComponent(parent)}&` : ""}name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "content-type": f.type || "application/octet-stream" }, body: f }).catch(() => null);
+      if (res?.ok) uploaded++;
+      else {
         const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
         toast(why || `${f.name} was not uploaded. Check the connection and try again.`, "error");
       }
     }
+    if (uploaded) setReceipt(`Uploaded ${plural(uploaded, "file")} to ${into?.name ?? path.at(-1)?.name ?? "All files"}.`);
     reload();
   }
   async function addFolder(name: string) { if (await send("/api/drive/folder", { parentId, name })) reload(); }
@@ -167,7 +189,7 @@ export function DriveManager() {
 
   const p = preview;
   return (
-    <>
+    <div className={`page drive-workspace${over ? " is-over" : ""}`} {...handlers}>
       <PageHeader title="Drive"
         meta={
           <nav className="crumbs" aria-label="Folder path">
@@ -184,7 +206,7 @@ export function DriveManager() {
           <>
             <PromptButton className="btn" label="Folder name" placeholder="Folder name" submitLabel="Create" onSubmit={(v) => void addFolder(v)}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
             <PromptButton className="btn" label="File name" placeholder="File name" defaultValue="Untitled.md" submitLabel="Create" onSubmit={(v) => void addDoc(v)}><Plus size={14} aria-hidden /> New markdown file</PromptButton>
-            <button type="button" className="btn btn-primary" {...handlers} onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Upload</button>
+            <button type="button" className="btn btn-primary" onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Upload</button>
             <input ref={picker} type="file" hidden multiple onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void upload(files); e.target.value = ""; }} />
           </>
         } />
@@ -204,16 +226,18 @@ export function DriveManager() {
         </div>
         {searching && !loading && <p className="meta">{plural(shown.length, "result")} in the whole drive</p>}
 
-        <div className={`drop-area${over ? " is-over" : ""}`}
-          {...handlers}>
-          {shown.length > 0 && <p className="hint">Drop files here or choose Upload.</p>}
+        <div className={`dropzone dropzone-inline${over ? " is-over" : ""}`}>
+          <Upload size={15} aria-hidden />
+          <span role="status">{over ? `Drop files into ${targetName}` : receipt ||
+            `Drop files here to upload to ${targetName}${shown.some(n => n.kind === "folder") ? ", or drop them on a folder" : ""}.`}</span>
+        </div>
+        <div className="drop-area">
           {loading ? null : shown.length === 0 ? (
-            <EmptyState title={searching ? "No file matches the search." : types.length > 0 ? "Nothing of these types here." : "This folder is empty."}
-              body={searching || types.length > 0 ? undefined : "Drop files here, or use Upload."} />
+            <EmptyState title={searching ? "No file matches the search." : types.length > 0 ? "Nothing of these types here." : "This folder is empty."} />
           ) : view === "grid" ? (
             <ul className="thumb-grid">
               {shown.map((n) => (
-                <li key={n.id} className="thumb">
+                <li key={n.id} className="thumb" {...folderProps(n)}>
                   <button type="button" className="thumb-open" onClick={() => void open(n)} aria-label={`Open ${n.name}`}>
                     <span className="thumb-img">{isImg(n) ? <img src={`/api/drive/${n.id}/raw`} alt="" loading="lazy" /> : <NodeIcon n={n} size={26} />}</span>
                   </button>
@@ -228,7 +252,7 @@ export function DriveManager() {
               <thead><tr><th>Name</th><th>Added by</th><th>Added</th><th>Modified</th><th>Size</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {shown.map((n) => (
-                  <tr key={n.id}>
+                  <tr key={n.id} {...folderProps(n)}>
                     <td data-label="Name">
                       {nameOf(n) ?? <button type="button" className="link title-line" onClick={() => void open(n)}><NodeIcon n={n} size={14} /> <span className="truncate">{n.name}</span></button>}
                     </td>
@@ -270,6 +294,6 @@ export function DriveManager() {
           </div>
         )}
       </Dialog>
-    </>
+    </div>
   );
 }

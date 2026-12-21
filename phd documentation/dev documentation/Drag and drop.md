@@ -4,7 +4,7 @@ Use `src/components/ui/useFileDrop.ts` on an upload surface. Spread its handlers
 
 | Target | Upload path | Review check |
 | --- | --- | --- |
-| Drive | `DriveManager.upload` | Drop two files into the current folder and check both names. |
+| Drive | `DriveManager.upload` | Check blank space in All files and inside an empty folder. Drop on a folder tile, a list row and Upload. Check each file lands in the indicated folder once. |
 | Project files | `AssetsTab.upload` | Drop a supported asset and check the selected folder and app. |
 | Settings → Resources | `IconArtwork.upload` | Open a Google Cloud product. One SVG updates its artwork. Multiple files or an incompatible file leave it unchanged. The server validates and sanitizes the SVG. |
 | Markdown | `useImageDrop` → `uploadImage` | Drop two pictures in Write or Side by side, try the picker, and save. Preview alone is read-only. |
@@ -14,3 +14,5 @@ Use `src/components/ui/useFileDrop.ts` on an upload surface. Spread its handlers
 The browser releases directory entries when the drop handler returns. Skills must collect those entries immediately. Other upload areas accept ordinary files and reject folders to avoid creating empty files or losing subfolders. Validation, permissions, storage, overwrite behaviour and upload limits remain with each feature. A busy target consumes file drops without starting another operation.
 
 An editor captures file events on its frame before Tiptap sees them. Keep text drags with the editor. Use `uploadImage` for all three sources (`drop`, `paste` and `pick`) so the project’s Files list shows the correct origin. Insert block images after an existing image selection because Tiptap selects newly added images. Recheck editor liveness after each upload.
+
+Drive uses one drop target that fills the workspace below any reminder. The innermost `data-drive-folder` determines the destination in grid and list views. Resolve it from the actual drop event even if the last highlighted item differs. Ignore portalled dialogs, and avoid browser globals when rendering on the server. The receipt stays inside the drop area to leave Upload accessible.

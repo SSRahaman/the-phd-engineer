@@ -5,5 +5,5 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Drive" };
 
 export default function DrivePage() {
-  return <div className="page"><DriveManager /></div>;
+  return <DriveManager />;
 }

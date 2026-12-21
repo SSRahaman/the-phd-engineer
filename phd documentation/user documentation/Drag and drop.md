@@ -13,6 +13,14 @@
 | **Skills → Add skill** | A whole skill folder or a ZIP. Check the preview, then choose **Add skill**. | Choose a folder or Choose a .zip |
 | **Settings → Resources** | Open a Google Cloud product and drop one SVG on its icon control. The icon changes wherever that product appears. | Replace icon |
 
+## Choose a Drive folder
+
+1. Open **Drive**. Drop files on any blank space in **All files**, or open a folder and drop files there. The space below the list works even if the folder is empty.
+2. To upload to another folder without opening it, drag the files onto its tile or its row in the list.
+3. Check the highlighted folder name. Release the files, then look for the count and folder name above the list.
+
+![Drop files directly on the Design notes folder](screen%20shots/drop-tile.png)
+
 ## Add a picture to a note
 
 Open **Project → Knowledge → Notes** and choose **New document**. Type a title, then drag one or more pictures into the highlighted editor. You can also paste a screenshot. Choose **Create note** when the pictures appear.
