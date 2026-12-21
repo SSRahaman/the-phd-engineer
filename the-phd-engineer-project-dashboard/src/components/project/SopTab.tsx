@@ -1,4 +1,5 @@
 "use client";
+import { DOC_RULE } from "@/lib/docs/rules";
 import { useState } from "react";
 import { ClipboardCopy, Pencil, Plus, Trash2 } from "lucide-react";
 import type { SopStep } from "@/lib/store/types";
@@ -73,6 +74,7 @@ export function SopTab({ projectId, defaultApp }: { projectId: string; defaultAp
 
   return (
     <div className="stack">
+      <p className="meta"><strong>Always included in Claude’s instructions</strong> · {DOC_RULE}</p>
       <div className="toolbar">
         <AppScopePicker apps={apps} value={app} onChange={(v) => { setApp(v); setEdit(null); }} noun="SOP" />
         {steps === undefined && <Spinner label="Loading the SOP" />}

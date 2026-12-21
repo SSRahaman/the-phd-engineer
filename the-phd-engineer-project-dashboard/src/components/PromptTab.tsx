@@ -1,4 +1,5 @@
 "use client";
+import { DOC_RULE, withDocRule } from "@/lib/docs/rules";
 import { useEffect, useState } from "react";
 import { Pencil, RotateCcw } from "lucide-react";
 import { renderMarkdown } from "@/lib/markdown";
@@ -82,7 +83,7 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
   const path = t.path ?? t.project.rootPath;
   // The skills the prompt names (`skill:<name>`, inserted with //) are listed once, so Claude loads them.
   const load = skillsToLoad(`${t.before}\n${request}\n${t.after}`);
-  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${t.after}\n${conn}`;
+  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${withDocRule(t.after)}\n${conn}`;
 
   const part = (which: Part, title: string, text: string, copyText: string) => (
     <section className="panel" aria-label={title}>
@@ -139,7 +140,8 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
         <MarkdownEditor value={request} onChange={setRequest} rows={8} placeholder="The requirement, question or fix. Not saved; it goes out with the copy." projectId={projectId} skillPicker />
       </section>
 
-      {part("after", "3. When work is done", t.after, `${t.after}\n${conn}`)}
+      {!t.after.includes(DOC_RULE) && <p className="meta">{DOC_RULE}</p>}
+      {part("after", "3. When work is done", t.after, `${withDocRule(t.after)}\n${conn}`)}
     </div>
   );
 }

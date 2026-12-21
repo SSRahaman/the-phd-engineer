@@ -40,7 +40,7 @@ export interface DeviceDoc {
   /** projectId → absolute path of the checkout on this machine */
   paths: Record<string, string>;
 }
-export type Device = DocRow<DeviceDoc>;
+export type Device = DocRow<DeviceDoc> & { offline?: boolean };
 
 export const DEVICE_ID = /^[A-Za-z0-9._-]{6,80}$/;
 
@@ -58,12 +58,13 @@ export function cleanPath(v: unknown): string | null {
 export async function getDevice(id: string): Promise<Device | null> {
   if (!DEVICE_ID.test(id)) return null;
   const d = await (await getDocStore()).get<DeviceDoc>(DEVICES, id);
-  return d ? { ...d, paths: d.paths && typeof d.paths === "object" ? d.paths : {} } : null;
+  return d ? { ...d, offline: !!await (await getDocStore()).get("devicePauses", id), paths: d.paths && typeof d.paths === "object" ? d.paths : {} } : null;
 }
 
 export async function listDevices(): Promise<Device[]> {
   const rows = await (await getDocStore()).query<DeviceDoc>(DEVICES, { limit: 500 });
-  return rows.map((d) => ({ ...d, paths: d.paths && typeof d.paths === "object" ? d.paths : {} })).sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+  const pauses = new Set((await (await getDocStore()).query("devicePauses")).map(p => p.id));
+  return rows.map((d) => ({ ...d, offline: pauses.has(d.id), paths: d.paths && typeof d.paths === "object" ? d.paths : {} })).sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
 }
 
 /**
@@ -193,6 +194,7 @@ export async function removeDevice(id: string): Promise<boolean> {
   // What it had installed from the skills library goes with it, or the Skills page would count a machine that no longer exists.
   await forgetDeviceInstalls(id).catch(() => 0);
   await (await getDocStore()).delete(DEVICES, id);
+  await (await getDocStore()).delete("devicePauses", id);
   return true;
 }
 

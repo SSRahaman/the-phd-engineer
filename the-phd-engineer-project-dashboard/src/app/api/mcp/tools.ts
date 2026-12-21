@@ -1,3 +1,4 @@
+import { DOC_RULE } from "@/lib/docs/rules";
 import "server-only";
 import { getStore } from "@/lib/store";
 import { ToolError, need, opt, s, schema, type McpTool, type ServerInfo } from "@/lib/mcp/rpc";
@@ -249,6 +250,7 @@ export function serverCard(origin: string): ServerInfo {
 }
 
 export const MCP_INSTRUCTIONS = [
+  DOC_RULE,
   "This is the PhD Engineer dashboard: the one record of a codebase's rules, work and history, shared by every device and every Claude session.",
   "When you start on a project, call phd_project_context (or phd_briefing for just the rules). Read the SOP it returns before you touch code.",
   "Work is tracked as CARDS on the project's board. Before starting something, find its card or add one with phd_add_card (kind = task or bug). Move it with phd_move_card as you go: Working on it, then Testing, then UAT. Never move a card to Done yourself — a person does that after checking it.",

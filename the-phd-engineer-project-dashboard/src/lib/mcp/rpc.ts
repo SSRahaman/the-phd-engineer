@@ -1,3 +1,4 @@
+import { DOC_FETCH } from "../docs/rules";
 /**
  * The Model Context Protocol, server side — JSON-RPC 2.0 over one HTTP POST ("Streamable HTTP",
  * stateless form: a request in, a JSON response out; no session, no server-initiated stream).
@@ -244,7 +245,9 @@ export async function handleMessage(msg: unknown, deps: McpDeps): Promise<RpcRes
       if (tool.scope === "write" && !deps.canWrite) return fail(`${name} changes data, and this connection is read-only. Reconnect with a token that has the write permission.`);
       const args = (params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {}) as Record<string, unknown>;
       try {
-        return ok(id, { content: [{ type: "text", text: toolText(await tool.run(args)) }] });
+        const content = [{ type: "text", text: toolText(await tool.run(args)) }];
+        if (tool.scope === "read" && name.startsWith("phd_")) content.push({ type: "text", text: DOC_FETCH });
+        return ok(id, { content });
       } catch (e) {
         if (e instanceof ToolError) return fail(e.message);
         // An unexpected failure: say that it failed, not how — internals stay in the server log.

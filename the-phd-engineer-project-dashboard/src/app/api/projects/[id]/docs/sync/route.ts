@@ -4,7 +4,7 @@ import { StaleDoc } from "@/lib/store/rows";
 import { reportingDevice } from "@/lib/deviceData";
 import { getDevice, listDevices } from "@/lib/devices";
 import { publish } from "@/lib/live";
-import { deleted, digest, docPath, entry, fileId, imageKey, manifest, matchesImage, parseFile, reports } from "@/lib/docs/projectSync";
+import { deleted, digest, docPath, entry, fileId, imageKey, manifest, matchesImage, parseFile, removePage, reports } from "@/lib/docs/projectSync";
 
 type Ctx = { params: Promise<{ id: string }> };
 const validTime = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v)) && Date.parse(v) <= Date.now() + 60000;
@@ -18,6 +18,11 @@ export async function GET(req: Request, ctx: Ctx) {
   const store = await getStore();
   if (!await store.getProject(id)) return fail("Project not found", 404);
   const q = new URL(req.url).searchParams;
+  if (q.has("deviceId")) {
+    const device = await reportingDevice(who, q.get("deviceId"),true);
+    if ("error" in device) return fail(device.error, device.status);
+    if (!(await getDevice(device.deviceId!))?.paths[id]) return fail("Link the project on this device.",403);
+  }
   const file = q.get("file");
   if (file) {
     if (!/^[\w.-]{1,160}$/.test(file)) return fail("Invalid page id");
@@ -36,10 +41,10 @@ export async function GET(req: Request, ctx: Ctx) {
   const linked = devices.filter(d => d.paths?.[id]);
   const rows = linked.map(d => {
     const last = history.find(h => h.id === d.id && h.root === d.paths[id]);
-    return { ...last, name: d.name, id: d.id, root: d.paths[id],
+    return { ...last, offline: d.offline, hostname: d.hostname, name: d.name, id: d.id, root: d.paths[id],
       status: !last ? "No report" : last.status !== "Synced" ? last.status : last.version === summary.version ? "Synced" : "Cloud changed" };
   });
-  return json({ ...summary, devices: rows });
+  return json({ ...summary, devices: rows, ref: (await store.getProject(id))?.ref });
 }
 
 async function reportDevice(req: Request, ctx: Ctx, save: boolean) {

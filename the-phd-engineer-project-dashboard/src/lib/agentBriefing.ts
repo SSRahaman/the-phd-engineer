@@ -1,4 +1,5 @@
 import "server-only";
+import { DOC_RULE } from "./docs/rules";
 import { createHash } from "node:crypto";
 import { SKILL_LIMITS } from "./skills/contract";
 import { skillsBriefBlock } from "./skills/forModel";
@@ -69,7 +70,7 @@ function ago(iso: string, now = Date.now()): string {
 }
 
 export function sopHashOf(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[]): string {
-  const h = createHash("sha256");
+  const h = createHash("sha256").update(DOC_RULE);
   for (const s of steps) h.update(`${s.text}\u0000${s.dirRef ?? ""}\u0000${s.skillRef ?? ""}\u0001`);
   return h.digest("hex").slice(0, 16);
 }
@@ -103,6 +104,7 @@ export function sopFile(project: Pick<Project, "name" | "ref">, steps: Pick<SopS
     ``,
     steps.length ? steps.map((s, i) => stepLine(s, i, 4000)).join("\n") : `_No SOP steps are set for this project yet._`,
     ``,
+    DOC_RULE, ``,
     `## How work is tracked`,
     ``,
     `- Every piece of work is a card on the project's board, tagged **task** or **bug**. Before`,
@@ -182,14 +184,14 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   const sopHash = sopHashOf(steps);
 
   /* ── digest: every prompt ── */
-  const digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:`;
+  const digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
   const digestTail = fresh.length
     ? `\nNew from the person:\n${fresh.slice(0, 2).map((f) => feedbackLine(f, 140)).join("\n")}`
     : "";
   const sopRoom = DIGEST_BUDGET - digestHead.length - digestTail.length - 2;
   const digest = (steps.length
     ? `${digestHead}\n${sopBlock(steps, Math.max(120, sopRoom))}${digestTail}`
-    : `[PhD Engineer] ${project.name} (#${project.ref}) — track work as board cards (phd_add_card / phd_move_card) and log what you do (phd_log).${digestTail}`
+    : `[PhD Engineer] ${project.name} (#${project.ref}) — track work as board cards (phd_add_card / phd_move_card) and log what you do (phd_log).\n${DOC_RULE}${digestTail}`
   ).slice(0, DIGEST_BUDGET);
 
   /* ── text: session start / resume / after compaction ── */
@@ -205,6 +207,7 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
     `Track every piece of work as a board card tagged task or bug (phd_add_card, phd_move_card: Working on it → Testing → UAT; the person moves it to Done). Log what you do and why (phd_log). Record what a future session must know (phd_add_memory).`,
   );
 
+  parts.push(DOC_RULE);
   if (steps.length) parts.push(`\n## SOP — follow every step, for every change\n${sopBlock(steps, 5200)}`);
   else parts.push(`\n## SOP\nNo SOP steps are set for this project yet.`);
 

@@ -1,4 +1,5 @@
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { getDocStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
 import { deviceRefusal, getDevice, patchDevice, removeDevice } from "@/lib/devices";
@@ -26,7 +27,14 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const refused = deviceRefusal(p, existing);
   if (refused) return fail(refused, 403);
   return withBody(async () => {
-    const d = await patchDevice(id, await readJson(req));
+    const body = await readJson<{name?:unknown; paths?:unknown; offline?: boolean}>(req);
+    if (typeof body.offline === "boolean") {
+      if (p.kind === "token") return fail("Manage online status from the dashboard",403);
+      const docs = await getDocStore();
+      if (body.offline) await docs.set("devicePauses", id, { at: new Date().toISOString() });
+      else await docs.delete("devicePauses", id);
+    }
+    const d = await patchDevice(id, body);
     if (!d) return fail("no such device", 404);
     publish({ area: "devices", action: "update", projectId: null, entityId: id, by: p.name });
     return json(d);

@@ -163,6 +163,7 @@ export async function reportingDevice(who: Principal, deviceId: unknown, require
   const device = await getDevice(id);
   if (!device) return { status: 404, error: "unknown device — run `phd login` on this machine" };
   if (!speaksFor(who, device)) return { status: 403, error: notYourDevice(who, device) };
+  if (device.offline) return { status: 403, error: "Device is offline. Resume it in Devices." };
   touchDevice(device.id);
   return { deviceId: device.id, deviceName: device.name };
 }

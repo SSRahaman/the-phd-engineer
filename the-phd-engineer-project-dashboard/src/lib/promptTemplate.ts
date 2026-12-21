@@ -1,4 +1,5 @@
 import "server-only";
+import { DOC_RULE, withDocRule } from "./docs/rules";
 import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills } from "@/lib/stackSkills";
 import { connectedBlockFor } from "@/lib/connections";
@@ -242,7 +243,7 @@ export async function generateTemplate(project: Project, app?: string | null): P
     `4. **If you were interrupted**, log where you stopped and what the next step is, and leave`,
     `   the card in the lane that reflects reality — not the one you hoped to reach.`,
     ``,
-    `**Documentation (in proportion to what changed)**`,
+    `**Documentation**`, DOC_RULE,
     `- Every folder carries a \`README.md\`; every non-trivial component a \`docs/*.md\`.`,
     `- Leave \`>>> WHY / RESTRICTION / RULE\` comments where you created load-bearing intent.`,
     `- Update the user + developer documentation for anything user-facing.`,
@@ -386,7 +387,7 @@ export async function composePrompt(projectId: string, requirement: string, app?
     requirement.trim() || "_(nothing specified yet)_",
     ``,
     `_____`,
-    t.after,
+    withDocRule(t.after),
     t.connected || null,
   ].filter((l) => l !== null).join("\n");
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import { getStore } from "../store";
+import { getStore, getDocStore } from "../store";
 import { sha256hex } from "./crypto";
 import { getCredential, putCredential, type CachedCredential } from "./credentialCache";
 import { readCookie } from "./http";
@@ -49,6 +49,13 @@ function touch(entry: CachedCredential, fn: (docId: string) => Promise<unknown>)
 
 /** Who a raw bearer token is, or null. Cached for 30 s (see credentialCache.ts). */
 export async function principalForToken(raw: string): Promise<Principal | null> {
+  const p = await tokenIdentity(raw);
+  // Check after the credential cache, on every instance. A dashboard pause is reversible.
+  if (p?.deviceId && await (await getDocStore()).get("devicePauses", p.deviceId)) return null;
+  return p;
+}
+
+async function tokenIdentity(raw: string): Promise<Principal | null> {
   const id = sha256hex(raw);
   const key = `t:${id}`;
   const hit = getCredential(key);

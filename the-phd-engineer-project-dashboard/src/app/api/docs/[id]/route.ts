@@ -1,23 +1,39 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, readJson, withBody } from "@/lib/api";
+import { StaleDoc } from "@/lib/store/rows";
+import { removePage } from "@/lib/docs/projectSync";
 
 type Ctx = { params: Promise<{ id: string }> };
+const conflict = () => fail("This page has changed. Keep your edits and reopen the latest version.",409);
 
-/** Update an authored doc. Body: { title?, content? }. */
-export async function PATCH(req: Request, ctx: Ctx) {
+async function edit(req: Request, ctx: Ctx, remove: boolean) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ title?: string; content?: string }>(req);
-  const patch: { title?: string; content?: string } = {};
-  if (b.title !== undefined) patch.title = b.title.slice(0, 200);
-  if (b.content !== undefined) patch.content = b.content.slice(0, 100000);
-  const doc = await (await getStore()).updateDoc(id, patch);
-  return doc ? json(doc) : fail("doc not found", 404);
+  const store = await getStore();
+  const doc = await store.getDoc(id);
+  if (!doc) return fail("Page not found",404);
+  try {
+    if (remove) {
+      const base = new URL(req.url).searchParams.get("base");
+      if (base !== null && base !== doc.updatedAt) return conflict();
+      await removePage(doc, doc.updatedAt);
+      return json({ok:true});
+    }
+    if (doc.imageHash) return fail("Replace the screenshot from your Git checkout.");
+    const b = await readJson<{base?: string; title?: string; content?: string}>(req);
+    if (b.base !== undefined && b.base !== doc.updatedAt) return conflict();
+    const patch: { title?: string; content?: string } = {};
+    if (typeof b.title === "string") patch.title = b.title.slice(0,200);
+    if (typeof b.content === "string") {
+      if (b.content.length > 100000) return fail("Split the page into shorter sections.",413);
+      patch.content = b.content;
+    }
+    const saved = await store.updateDoc(id, patch, doc.updatedAt);
+    return saved ? json(saved) : conflict();
+  } catch (e) {
+    if (e instanceof StaleDoc) return conflict();
+    throw e;
+  }
 }
-
-export async function DELETE(req: Request, ctx: Ctx) {
-  const denied = await guard(req); if (denied) return denied;
-  const { id } = await ctx.params;
-  await (await getStore()).deleteDoc(id);
-  return json({ ok: true });
-}
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req,ctx,false));
+export const DELETE = (req: Request, ctx: Ctx) => edit(req,ctx,true);

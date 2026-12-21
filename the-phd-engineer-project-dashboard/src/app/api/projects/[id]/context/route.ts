@@ -1,3 +1,4 @@
+import { DOC_RULE } from "@/lib/docs/rules";
 import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { projectWork } from "@/lib/boardWork";
@@ -74,6 +75,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const latest = snapshots[0] ?? null;
 
   return json({
+    documentationInstruction: DOC_RULE,
     project,
     group,
     connected,

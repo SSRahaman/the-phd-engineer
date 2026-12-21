@@ -26,6 +26,7 @@ import { canManageDevice } from "./canManage";
 export interface DeviceRowData {
   id: string;
   name: string;
+  offline?: boolean;
   hostname: string | null;
   platform: string | null;
   agentVersion: string | null;
@@ -45,6 +46,14 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(d.name);
   const [busy, setBusy] = useState(false);
+
+  async function changeAvailability() {
+    setBusy(true);
+    const reply = await send("PATCH", `/api/devices/${d.id}`, { offline: !d.offline });
+    setBusy(false);
+    if (!reply.ok) { toast(failure("Could not change device status.", reply), "error"); return; }
+    router.refresh();
+  }
 
   async function rename() {
     const next = name.trim();
@@ -68,7 +77,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
   return (
     <li className="row row-top">
       <span className="row-main">
-        <span className="row-title">{d.name}</span>
+        <span className="row-title">{d.name}{d.offline && " · Marked offline"}</span>
         <span className="row-meta">
           {d.platform && <span>{PLATFORM[d.platform] ?? d.platform}</span>}
           {d.hostname && d.hostname !== d.name && <span>{d.hostname}</span>}
@@ -89,6 +98,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
       <span className="row-end">
         <span>Seen <RelativeTime iso={d.lastSeenAt} /></span>
         {canManage && <>
+          <button type="button" className="btn btn-sm" disabled={busy} title="Pause or resume this device across all linked projects" onClick={() => void changeAvailability()}>{d.offline ? "Resume device" : "Mark offline"}</button>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setName(d.name); setRenaming(true); }} aria-label={`Rename ${d.name}`}>Rename</button>
           <ConfirmButton className="btn btn-sm btn-ghost btn-danger" question="Sign this device out and remove it?" confirmLabel="Remove device" disabled={busy}
             onConfirm={() => void remove()} aria-label={`Remove ${d.name}`}>
