@@ -7,6 +7,10 @@ Use `src/components/ui/useFileDrop.ts` on an upload surface. Spread its handlers
 | Drive | `DriveManager.upload` | Drop two files into the current folder and check both names. |
 | Project files | `AssetsTab.upload` | Drop a supported asset and check the selected folder and app. |
 | Settings → Resources | `IconArtwork.upload` | Open a Google Cloud product. One SVG updates its artwork. Multiple files or an incompatible file leave it unchanged. The server validates and sanitizes the SVG. |
+| Markdown | `useImageDrop` → `uploadImage` | Drop two pictures in Write or Side by side, try the picker, and save. Preview alone is read-only. |
+| Documents and rich text | `useImageDrop` → `uploadImage` | Drop an image, paste one, then drop two together. Check all four images survive saving. |
 | Skills | `AddSkill` and `collectDropped` | Drop a folder containing a nested file, then a ZIP. Confirm preview counts before adding. |
 
 The browser releases directory entries when the drop handler returns. Skills must collect those entries immediately. Other upload areas accept ordinary files and reject folders to avoid creating empty files or losing subfolders. Validation, permissions, storage, overwrite behaviour and upload limits remain with each feature. A busy target consumes file drops without starting another operation.
+
+An editor captures file events on its frame before Tiptap sees them. Keep text drags with the editor. Use `uploadImage` for all three sources (`drop`, `paste` and `pick`) so the project’s Files list shows the correct origin. Insert block images after an existing image selection because Tiptap selects newly added images. Recheck editor liveness after each upload.

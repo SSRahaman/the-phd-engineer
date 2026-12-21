@@ -10,6 +10,7 @@ import { Bold, Code, Heading2, ImagePlus, Italic, Link2, List, ListChecks, ListO
 import { toast } from "./Toaster";
 import { IconPicker, iconHtml, type PickedIcon } from "./IconPicker";
 import { ToolButton } from "./ui/ToolButton";
+import { useImageDrop } from "./ui/useFileDrop";
 import { uploadImage, type UploadVia } from "./ui/uploadImage";
 
 /*
@@ -110,16 +111,17 @@ export function RichEditor({ value, onChange, placeholder, projectId }: {
     setMenu(null);
   }
 
-  function insertImages(files: File[], via: UploadVia) {
+  async function insertImages(files: File[], via: UploadVia) {
+    const { editor: ed, projectId } = live.current;
     for (const f of files.filter((x) => x.type.startsWith("image/"))) {
-      void uploadImage(f, { projectId: live.current.projectId, via }).then((r) => {
-        const ed = live.current.editor;
-        if ("error" in r) { toast(r.error, "error"); return; }
-        if (ed && !ed.isDestroyed) ed.chain().focus().setImage({ src: r.url, alt: f.name }).run();
-      });
+      const r = await uploadImage(f, { projectId, via });
+      if ("error" in r) { toast(r.error, "error"); continue; }
+      if (!ed || ed.isDestroyed) return;
+      ed.chain().focus().setImage({ src: r.url, alt: f.name }).run();
     }
   }
 
+  const drop = useImageDrop((files) => insertImages(files, "drop"));
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
@@ -141,11 +143,6 @@ export function RichEditor({ value, onChange, placeholder, projectId }: {
         const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith("image/"));
         if (!files.length) return false;
         e.preventDefault(); insertImages(files, "paste"); return true;
-      },
-      handleDrop: (_v, e) => {
-        const files = Array.from((e as DragEvent).dataTransfer?.files || []).filter((f) => f.type.startsWith("image/"));
-        if (!files.length) return false;
-        e.preventDefault(); insertImages(files, "drop"); return true;
       },
       handleKeyDown: (_v, e) => {
         const st = live.current.menu;
@@ -193,7 +190,7 @@ export function RichEditor({ value, onChange, placeholder, projectId }: {
   const run = (fn: (ed: Editor) => void) => () => fn(editor);
 
   return (
-    <div className="editor" ref={frame}>
+    <div className={drop.over ? "editor is-over" : "editor"} ref={frame} {...drop.handlers}>
       <div className="editor-bar" role="toolbar" aria-label="Formatting">
         <ToolButton label="Bold" pressed={editor.isActive("bold")} onClick={run((e) => e.chain().focus().toggleBold().run())}><Bold size={16} /></ToolButton>
         <ToolButton label="Italic" pressed={editor.isActive("italic")} onClick={run((e) => e.chain().focus().toggleItalic().run())}><Italic size={16} /></ToolButton>
@@ -211,6 +208,7 @@ export function RichEditor({ value, onChange, placeholder, projectId }: {
         <ToolButton label="Insert icon" pressed={!!iconAt} onClick={toggleIconPicker}><Shapes size={16} /></ToolButton>
         <input ref={fileRef} type="file" hidden accept="image/*" multiple
           onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) insertImages(fs, "pick"); e.target.value = ""; }} />
+        <span className="editor-hint">Drop images here</span>
       </div>
       {linkUrl !== null && (
         <div className="editor-row">

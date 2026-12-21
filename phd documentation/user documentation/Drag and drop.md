@@ -8,8 +8,18 @@
 | --- | --- | --- |
 | **Drive** | One or more files into the open folder | Upload |
 | **Project → Files → Assets** | Pictures or PDFs into the selected folder | Choose files |
+| **Markdown** in Write or Side by side | Drop pictures in the editor, wait for the links to appear, then save. | Insert image |
+| **Documents and rich text** | Drop pictures right in the text box. Wait for the pictures to appear, then save. | Insert image |
 | **Skills → Add skill** | A whole skill folder or a ZIP. Check the preview, then choose **Add skill**. | Choose a folder or Choose a .zip |
 | **Settings → Resources** | Open a Google Cloud product and drop one SVG on its icon control. The icon changes wherever that product appears. | Replace icon |
+
+## Add a picture to a note
+
+Open **Project → Knowledge → Notes** and choose **New document**. Type a title, then drag one or more pictures into the highlighted editor. You can also paste a screenshot. Choose **Create note** when the pictures appear.
+
+![A document ready for an image](screen%20shots/drop-note.png)
+
+## Replace a resource icon
 
 ![The highlighted box beside Replace icon](screen%20shots/drop-resource.png)
 

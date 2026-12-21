@@ -43,3 +43,22 @@ export function useFileDrop(target: Target, disabled = false) {
 
   return { over, handlers: { onDragEnter: enter, onDragOver: enter, onDragLeave: leave, onDrop: drop } };
 }
+
+/** Capture a file before an embedded editor can also consume the same drop as HTML. */
+export function useImageDrop(insert: (images: File[]) => void, disabled = false) {
+  const { over, handlers } = useFileDrop({ files: (files) => {
+    const images = files.filter(file => file.type.startsWith("image/"));
+    if (images.length !== files.length) toast("Only images can be dropped into this editor.", "warning");
+    if (images.length) insert(images);
+  } }, disabled);
+
+  return {
+    over,
+    handlers: {
+      onDragEnterCapture: handlers.onDragEnter,
+      onDragOverCapture: handlers.onDragOver,
+      onDragLeaveCapture: handlers.onDragLeave,
+      onDropCapture: handlers.onDrop,
+    },
+  };
+}

@@ -19,6 +19,7 @@ import {
 import { markdownToHtml, looksLikeMarkdown } from "@/lib/mdToHtml";
 import { toast } from "./Toaster";
 import { ToolButton } from "./ui/ToolButton";
+import { useImageDrop } from "./ui/useFileDrop";
 import { uploadImage, type UploadVia } from "./ui/uploadImage";
 
 /*
@@ -53,15 +54,20 @@ export function DocEditor({ value, onChange, placeholder, projectId }: {
     >>> An upload can finish AFTER the editor is gone (another page, the note closed). Calling
     `.chain()` on a destroyed instance throws, so the liveness check belongs to the insert.
   */
-  function insertImage(file: File, via: UploadVia) {
-    void uploadImage(file, { projectId: live.current.projectId, via }).then((r) => {
-      const ed = live.current.editor;
-      if ("error" in r) { toast(r.error, "error"); return; }
+  async function insertImages(files: File[], via: UploadVia) {
+    const { editor: ed, projectId } = live.current;
+    for (const file of files) {
+      const r = await uploadImage(file, { projectId, via });
+      if ("error" in r) { toast(r.error, "error"); continue; }
       if (!ed || ed.isDestroyed) { toast("The upload finished after you left this page. Insert the image again.", "warning"); return; }
-      ed.chain().focus().setImage({ src: r.url }).run();
-    });
+      // >>> WHY: Tiptap selects a newly inserted block image. Append after it so the next image keeps both.
+      const { from, to } = ed.state.selection;
+      ed.chain().focus().insertContentAt(ed.isActive("image") ? to : { from, to },
+        { type: "image", attrs: { src: r.url, alt: file.name } }).run();
+    }
   }
 
+  const drop = useImageDrop((files) => void insertImages(files, "drop"));
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
@@ -85,7 +91,7 @@ export function DocEditor({ value, onChange, placeholder, projectId }: {
           return true;
         }
         const file = Array.from(event.clipboardData?.files ?? [])[0];
-        if (file?.type.startsWith("image/")) { event.preventDefault(); insertImage(file, "paste"); return true; }
+        if (file?.type.startsWith("image/")) { event.preventDefault(); void insertImages([file], "paste"); return true; }
         return false;
       },
     },
@@ -109,7 +115,7 @@ export function DocEditor({ value, onChange, placeholder, projectId }: {
   }
 
   return (
-    <div className="editor">
+    <div className={drop.over ? "editor is-over" : "editor"} {...drop.handlers}>
       <div className="editor-bar" role="toolbar" aria-label="Formatting">
         <ToolButton label="Undo" onClick={() => cmd().undo().run()}><Undo2 size={16} /></ToolButton>
         <ToolButton label="Redo" onClick={() => cmd().redo().run()}><Redo2 size={16} /></ToolButton>
@@ -152,8 +158,9 @@ export function DocEditor({ value, onChange, placeholder, projectId }: {
         <span className="editor-sep" aria-hidden />
         <ToolButton label="Link" pressed={on("link")} onClick={() => setLinkUrl((editor.getAttributes("link").href as string | undefined) || "")}><Link2 size={16} /></ToolButton>
         <ToolButton label="Insert image" onClick={() => fileRef.current?.click()}><ImagePlus size={16} /></ToolButton>
-        <input ref={fileRef} type="file" hidden accept="image/*"
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f, "pick"); e.target.value = ""; }} />
+        <input ref={fileRef} type="file" hidden accept="image/*" multiple
+          onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void insertImages(files, "pick"); e.target.value = ""; }} />
+        <span className="editor-hint">Drop images here</span>
       </div>
       {linkUrl !== null && (
         <div className="editor-row">

@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 import {
-  Bold, Code, Columns2, Eye, Heading, Italic, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2,
+  Bold, Code, Columns2, Eye, Heading, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2,
   PanelBottom, Pencil, Quote, Shapes, Table,
 } from "lucide-react";
 import { renderMarkdown } from "@/lib/markdown";
 import { toast } from "./Toaster";
 import { IconPicker, iconMarkdown } from "./IconPicker";
+import { useImageDrop } from "./ui/useFileDrop";
 import { ToolButton } from "./ui/ToolButton";
 import { uploadImage, type UploadVia } from "./ui/uploadImage";
 import {
@@ -111,6 +112,8 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
   const [iconOpen, setIconOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const drop = useImageDrop((files) => void insertImages(files, "drop"), mode === "preview" || uploading);
   const latest = useRef(value);                      // the value an upload sees when it finishes
   const selRef = useRef<[number, number] | null>(null);   // the selection to restore after a programmatic change
   useEffect(() => { latest.current = value; });
@@ -246,7 +249,7 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
   const hasImage = (files: FileList | undefined | null) => Array.from(files || []).some((x) => x.type.startsWith("image/"));
 
   return (
-    <div className={`editor${size === "half" ? " is-half" : size === "full" ? " is-full" : ""}`}>
+    <div {...drop.handlers} className={`editor${drop.over ? " is-over" : ""}${size === "half" ? " is-half" : size === "full" ? " is-full" : ""}`}>
       <div className="editor-bar" role="toolbar" aria-label="Markdown">
         {MODES.map(({ id, label, Icon }) => (
           <ToolButton key={id} label={label} pressed={mode === id} onClick={() => setMode(id)}><Icon size={16} /></ToolButton>
@@ -255,11 +258,15 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
         {TOOLBAR.map((a) => (
           <ToolButton key={a.id} label={a.label} onClick={() => apply(a)}>{a.Icon ? <a.Icon size={16} /> : a.hint.trim()}</ToolButton>
         ))}
+        <ToolButton label="Insert image" disabled={mode === "preview" || uploading} onClick={() => fileRef.current?.click()}><ImagePlus size={16} /></ToolButton>
+        <input ref={fileRef} type="file" hidden accept="image/*" multiple
+          onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) void insertImages(files, "pick"); }} />
         <ToolButton label="Insert icon" pressed={iconOpen} onClick={() => setIconOpen((v) => !v)}><Shapes size={16} /></ToolButton>
         <span className="editor-hint" role="status">
           {uploading ? "Uploading image"
             : skill ? pickerStatus(library.load, skill.query, found, library.skills.length)
-              : skillPicker ? "Type / for blocks, // for skills" : "Type / for blocks"}
+              : mode === "preview" ? "Choose Write to add images"
+                : skillPicker ? "Drop images or type / for blocks, // for skills" : "Drop images or type / for blocks"}
         </span>
         <span className="push-end row">
           <ToolButton label="Half the window" pressed={size === "half"} onClick={() => setSize((z) => (z === "half" ? "normal" : "half"))}><PanelBottom size={16} /></ToolButton>
@@ -281,8 +288,6 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
               aria-activedescendant={menu && (skill ? found.shown.length : matches.length) > 0 ? `${listId}-${pick}` : undefined}
               onChange={(e) => onInput(e.target.value)} onKeyDown={onKeyDown} onBlur={() => setTimeout(() => { setSlash(null); setSkill(null); }, 120)}
               onPaste={(e) => { if (hasImage(e.clipboardData?.files)) { e.preventDefault(); void insertImages(Array.from(e.clipboardData.files), "paste"); } }}
-              onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
-              onDrop={(e) => { if (hasImage(e.dataTransfer.files)) { e.preventDefault(); void insertImages(Array.from(e.dataTransfer.files), "drop"); } }}
             />
             {menu && (
               // Placed at the caret: the one position that cannot be a class.

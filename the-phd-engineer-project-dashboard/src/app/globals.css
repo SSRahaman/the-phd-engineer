@@ -896,6 +896,8 @@ button.color-chip { cursor: pointer; }
 
 /* Editors (rich text, markdown, document): one frame, a toolbar that scrolls sideways, the text. */
 .editor { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.editor.is-over { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.editor.is-over .editor-bar { background: var(--accent-soft); }
 .editor-bar { display: flex; align-items: center; gap: 2px; flex: none; padding: var(--s-1); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .editor-bar::-webkit-scrollbar { display: none; }
 .editor-bar > * { flex: none; }

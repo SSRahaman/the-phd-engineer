@@ -41,7 +41,7 @@ Tools only, nothing installed: `claude mcp add --transport http phd https://<you
 
 ## File uploads
 
-Drive, project assets, Skills and resource icons support drag and drop alongside their pickers. See [file drops](docs/file-drops.md) for the browser and validation rules.
+Drive, project assets, Skills, resource icons and image-enabled editors support drag and drop alongside their pickers. See [file drops](docs/file-drops.md) for the browser and validation rules.
 
 ## Skills library ("App global skills")
 
