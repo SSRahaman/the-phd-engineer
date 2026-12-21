@@ -147,7 +147,7 @@ export class PgDocStore implements DocStore {
     )) === 1;
   }
 
-  async patch(coll: string, id: string, data: DocData) {
+  async patch(coll: string, id: string, data: DocData, expectedRevision?: string) {
     parseColl(coll); assertDocId(id);
     const change = cleanDoc(data);
     const json = pgJson(change, "document");
@@ -157,8 +157,8 @@ export class PgDocStore implements DocStore {
     const db = await this.db();
     // One statement and a row lock: two patches of different fields both land (`||` keeps a null).
     return (await db.run(
-      `UPDATE ${db.docs} SET data = data || $3::jsonb, expire_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE expire_at END WHERE coll = $1 AND id = $2`,
-      coll, id, json, touchesExpiry, expiry,
+      `UPDATE ${db.docs} SET data = data || $3::jsonb, expire_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE expire_at END WHERE coll = $1 AND id = $2 AND ($6::text IS NULL OR data->>'revision' = $6)`,
+      coll, id, json, touchesExpiry, expiry, expectedRevision ?? null,
     )) === 1;
   }
 

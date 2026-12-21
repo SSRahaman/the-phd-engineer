@@ -139,13 +139,13 @@ export class SqliteDocStore implements DocStore {
     return db.run("INSERT INTO docs (coll, id, data, expire_at) VALUES (?, ?, ?, ?) ON CONFLICT(coll, id) DO NOTHING", coll, id, JSON.stringify(doc), SqliteDocStore.expiry(coll, id, doc)) === 1;
   }
 
-  async patch(coll: string, id: string, data: DocData) {
+  async patch(coll: string, id: string, data: DocData, expectedRevision?: string) {
     parseColl(coll); assertDocId(id);
     const change = cleanDoc(data);
     const db = await this.db();
     return db.tx(() => {
       const cur = SqliteDocStore.read(db, coll, id);
-      if (!cur) return false;
+      if (!cur || (expectedRevision !== undefined && cur.revision !== expectedRevision)) return false;
       SqliteDocStore.put(db, coll, id, { ...cur, ...change });
       return true;
     });

@@ -11,6 +11,8 @@ import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { CopyButton } from "./ui/CopyButton";
 import { Spinner } from "./ui/Spinner";
+import { useRuntime } from "./RuntimeProvider";
+import { usePromptDraft } from "./usePromptDraft";
 import { useFetched } from "./ui/useFetched";
 
 /*
@@ -43,9 +45,18 @@ type Part = "before" | "after";
 export function PromptTab({ projectId, defaultApp }: { projectId: string; defaultApp?: string | null }) {
   const apps = useBenchApps(projectId);
   const [app, setApp] = useState(defaultApp ?? "");
-  const url = `/api/projects/${projectId}/template${app ? `?app=${encodeURIComponent(app)}` : ""}`;
+  const { user, authRequired } = useRuntime();
+  const owner = user?.id ?? (authRequired ? "" : "local");
+  return <PromptScope key={JSON.stringify([projectId, app, owner])} projectId={projectId} app={app} owner={owner}
+    picker={<AppScopePicker apps={apps} value={app} onChange={setApp} noun="prompt" />} />;
+}
+
+function PromptScope({ projectId, app, owner, picker }: { projectId: string; app: string; owner: string; picker: React.ReactNode }) {
+  const query = app ? `?app=${encodeURIComponent(app)}` : "";
+  const url = `/api/projects/${projectId}/template${query}`;
   const { data: t, reload } = useFetched<TemplateState>(url);
-  const [request, setRequest] = useState("");
+  const { view, setRequest, resolve, retry } = usePromptDraft(`/api/projects/${projectId}/template/draft${query}`, owner);
+  const request = view?.text ?? "";
   const [edit, setEdit] = useState<{ part: Part; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -76,7 +87,7 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
     reload();
   }
 
-  if (t === undefined) return <Spinner label="Loading the prompt" />;
+  if (t === undefined || !view) return <Spinner label="Loading the prompt" />;
   if (t === null) return <p className="error-text">The prompt could not be loaded. Reload the page to try again.</p>;
 
   const conn = t.connected ? `\n${t.connected}\n` : "";
@@ -110,7 +121,7 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
   return (
     <div className="stack">
       <div className="toolbar">
-        <AppScopePicker apps={apps} value={app} onChange={(v) => { setApp(v); setEdit(null); }} noun="prompt" />
+        {picker}
         {t.generated ? <Badge tone="neutral">Generated</Badge> : <Badge tone="accent">Edited</Badge>}
         <span className="cluster push-end">
           <ConfirmButton className="btn btn-sm" disabled={busy} question="Replace parts 1 and 3 with the generated text? Your edits are lost." confirmLabel="Reset" onConfirm={() => void reset()}>
@@ -135,9 +146,20 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
       <section className="panel" aria-labelledby="prompt-request">
         <header className="panel-header">
           <h2 id="prompt-request" className="section-title">2. Request</h2>
-          {request.trim() && <CopyButton text={request} label="Copy" />}
+          <span className="cluster">
+            <span className="meta" role="status">{view.status}</span>
+            {view.retry && <button type="button" className="btn btn-sm" onClick={retry}>Retry</button>}
+            {request.trim() && <CopyButton text={request} label="Copy" />}
+          </span>
         </header>
-        <MarkdownEditor value={request} onChange={setRequest} rows={8} placeholder="The requirement, question or fix. Not saved; it goes out with the copy." projectId={projectId} skillPicker />
+        {view.conflict && <div className="notice stack-sm">
+          <details><summary>View dashboard draft</summary><pre className="pre">{view.conflict.text || "(empty)"}</pre></details>
+          <div className="cluster">
+            <button type="button" className="btn btn-sm" onClick={() => resolve(true)}>Keep my draft</button>
+            <button type="button" className="btn btn-sm" onClick={() => resolve(false)}>Use dashboard draft</button>
+          </div>
+        </div>}
+        <MarkdownEditor value={request} onChange={setRequest} rows={8} placeholder="Describe the requirement, question or fix." projectId={projectId} skillPicker />
       </section>
 
       {!t.after.includes(DOC_RULE) && <p className="meta">{DOC_RULE}</p>}

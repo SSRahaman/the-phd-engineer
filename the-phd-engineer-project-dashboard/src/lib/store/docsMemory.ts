@@ -34,11 +34,11 @@ export class MemoryDocStore implements DocStore {
     c.set(id, cleanDoc(data));
     return true;
   }
-  async patch(coll: string, id: string, data: DocData) {
+  async patch(coll: string, id: string, data: DocData, expectedRevision?: string) {
     assertDocId(id);
     const c = this.coll(coll);
     const cur = c.get(id);
-    if (!cur) return false;
+    if (!cur || (expectedRevision !== undefined && cur.revision !== expectedRevision)) return false;
     c.set(id, { ...cur, ...cleanDoc(data) });
     return true;
   }

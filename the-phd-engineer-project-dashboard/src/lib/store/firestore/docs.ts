@@ -299,13 +299,15 @@ export class FirestoreDocStore implements DocStore {
    * read → decode → merge → encode → replace guarantees the old copy is gone; a field-level
    * update would leave it behind and `get` would resurrect a stale value.
    */
-  async patch(coll: string, id: string, data: DocData): Promise<boolean> {
+  async patch(coll: string, id: string, data: DocData, expectedRevision?: string): Promise<boolean> {
     const { ref, where } = this.doc(coll, id);
     const add = cleanDoc(data);
     return this.guard(`update ${where}`, () => this.serial(ref.path, () => firestore().runTransaction(async (tx) => {
       const stored = (await tx.get(ref)).data();
       if (!stored) return false;
-      tx.set(ref, encode({ ...decode(stored, where), ...add }, where));
+      const current = decode(stored, where);
+      if (expectedRevision !== undefined && current.revision !== expectedRevision) return false;
+      tx.set(ref, encode({ ...current, ...add }, where));
       return true;
     }, { maxAttempts: MAX_TX_ATTEMPTS })));
   }

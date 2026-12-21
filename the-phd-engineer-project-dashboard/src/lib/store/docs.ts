@@ -63,8 +63,8 @@ export interface DocStore {
   set(coll: string, id: string, data: DocData): Promise<void>;
   /** Create ONLY if absent — atomic. Resolves false (nothing written) when the id already exists. */
   create(coll: string, id: string, data: DocData): Promise<boolean>;
-  /** Shallow-merge top-level fields into an EXISTING document. Resolves false when it does not exist. */
-  patch(coll: string, id: string, data: DocData): Promise<boolean>;
+  /** Shallow-merge top-level fields into an EXISTING document. Resolves false if absent or if the supplied revision no longer matches. Check and merge atomically. */
+  patch(coll: string, id: string, data: DocData, expectedRevision?: string): Promise<boolean>;
   delete(coll: string, id: string): Promise<void>;
   query<T = DocData>(coll: string, q?: DocQuery): Promise<DocRow<T>[]>;
   /** Atomically add `by` (default 1) to a numeric field, creating the document / field at 0. Resolves the new value. */

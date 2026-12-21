@@ -31,6 +31,16 @@ export function conformance(h: Harness): void {
     assert.deepEqual(await docs.get("things", "a"), { id: "a", n: 1, s: "x", b: true, z: null, nested: { k: [1, 2, { d: "e" }] } });
   });
 
+  t("conditional patches accept exactly one writer per revision", async (docs) => {
+    await docs.set("things", "draft", { revision: "first", text: "before" });
+    const results = await Promise.all(["a", "b"].map(text =>
+      docs.patch("things", "draft", { revision: text, text }, "first")));
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.equal(await docs.patch("things", "draft", { text: "stale" }, "first"), false);
+    const current = await docs.get("things", "draft");
+    assert.equal(current?.text, results[0] ? "a" : "b");
+  });
+
   t("set fully replaces; patch shallow-merges and reports a missing document", async (docs) => {
     await docs.set("things", "a", { n: 1, keep: "old" });
     await docs.set("things", "a", { n: 2 });

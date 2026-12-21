@@ -21,9 +21,21 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 
 > Look at the “Add a Contact button” card on the My website board. Tell me where the button should go and how you would test it on a phone and a laptop. Wait for my approval before editing any files.
 
-3. Read **3. When work is done**. Choose **Copy whole prompt**. Save a copy in **Knowledge → Notes** if you need it again. The request box is temporary.
+3. Read **3. When work is done**. Choose **Copy whole prompt**. Your latest request saves automatically. Keep older versions in **Knowledge → Notes** if you want a history.
 4. Start Claude Code in the [linked folder](05-connect-mac.md). Paste the prompt, review it and send it. Copying by itself does not start a job.
 5. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
+
+## Continue a request on another computer
+
+1. In **Prompt → 2. Request**, type your request. Leave out passwords and keys.
+2. Look for **Saved to dashboard** before switching computers. On the other computer, sign in with the same account and open the same project and app. Your last saved text appears automatically.
+3. To start fresh, clear the box and wait for **Saved to dashboard** again.
+
+![A saved request on the Prompt tab](screen%20shots/draft-ready.png)
+
+**If your Mac shuts down**, another computer can recover only what reached the dashboard. If you saw **Saving…** or **Saved in this browser only**, reopen the original browser profile and project when you can. Choose **Retry** once you are online. Clearing browser data can erase unsent changes.
+
+**If two computers edited the same request**, open **View dashboard draft** and compare the text. Copy anything you want to keep before choosing **Keep my draft** or **Use dashboard draft**.
 
 ## See what your computer reported
 

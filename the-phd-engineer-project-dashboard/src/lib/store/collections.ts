@@ -38,6 +38,8 @@ export const LIVE = "live";
 
 /** Machines that run the device agent. id = device id (minted by the agent, stable per machine). */
 export const DEVICES = "devices";
+/** One private request draft per person, project and app. Point reads only, no expiry. */
+export const PROMPT_DRAFTS = "promptDrafts";
 export const SHARES = "viewerShares";
 export const DEVICE_PAUSES = "devicePauses";
 export const documentationReports = (project:string) => "documentationReports/" + project;
@@ -93,7 +95,7 @@ export const SKILL_INSTALLS = "skillInstalls";
 /** Every un-partitioned collection — used by backup/export and by the cloud-setup self-check. */
 export const FLAT_COLLECTIONS = [
   USERS, SESSIONS, TOKENS, INVITES, OAUTH_CLIENTS, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT,
-  SETTINGS, LIVE, SHARES, DEVICES, DEVICE_PAUSES, CLAUDE_SESSIONS, CLAUDE_CLAIMS, ATTACHMENTS, AGENT_STATE,
+  SETTINGS, LIVE, PROMPT_DRAFTS, SHARES, DEVICES, DEVICE_PAUSES, CLAUDE_SESSIONS, CLAUDE_CLAIMS, ATTACHMENTS, AGENT_STATE,
   SKILLS, SKILL_UPLOADS, SKILL_INSTALLS,
 ] as const;
 

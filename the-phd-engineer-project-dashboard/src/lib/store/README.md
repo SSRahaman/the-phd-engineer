@@ -3,6 +3,8 @@
 Everything the app keeps goes through three small contracts. Callers depend on the contract,
 never on Firestore or Cloud Storage directly.
 
+For [prompt drafts](../../../docs/prompt-drafts.md), `DocStore.patch` can require an expected revision. Each backend checks it in the same atomic operation as the write. Omitting the revision retains ordinary patch behaviour.
+
 | Contract | Holds | Implementations |
 |----------|-------|-----------------|
 | `DataStore` (`types.ts`) | the domain: projects, boards, cards, notes, log, SOP, bin… | `rowStore.ts` — one implementation, over a `RowDriver` |
