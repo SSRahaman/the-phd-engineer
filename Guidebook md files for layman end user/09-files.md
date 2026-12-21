@@ -9,7 +9,7 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 1. Open [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) in the sidebar. Choose **New folder**.
 2. Type `Website handover` in **Folder name** and choose **Create**.
 3. Open **Website handover**. Check the folder path at the top before you upload.
-4. Choose **Upload** and select a file from your computer. Wait for its name to appear.
+4. Drag files onto the empty space in the open folder, or onto a folder tile or list row. Check the highlighted destination before releasing. You can also choose **Upload**. Wait for the confirmation above the list.
 5. Open the file to check it. Keep the original until you have checked the uploaded copy.
 
 ![Example Drive with folders and the controls to add a file](images/drive.png)

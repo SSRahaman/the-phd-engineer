@@ -43,6 +43,8 @@ Tools only, nothing installed: `claude mcp add --transport http phd https://<you
 
 Drive, project assets, Skills, resource icons and image-enabled editors support drag and drop alongside their pickers. See [file drops](docs/file-drops.md) for the browser and validation rules.
 
+Project Docs and the Guest Portal share [a searchable page list](docs/documentation-reader.md) with a wide reading area.
+
 ## Skills library ("App global skills")
 
 The workspace's Claude skills, kept in the object store instead of on each computer, shared by

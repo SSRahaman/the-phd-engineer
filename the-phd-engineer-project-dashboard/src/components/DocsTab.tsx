@@ -4,6 +4,7 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { renderMarkdown } from "@/lib/markdown";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
+import { DOC_AUDIENCES, DocPageList } from "./DocPageList";
 import { Dropdown } from "./Dropdown";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { toast } from "./Toaster";
@@ -24,8 +25,6 @@ import { useFetched } from "./ui/useFetched";
 interface Doc { id: string; kind: string; title: string; content: string; updatedAt: string }
 interface DocsIndex { files: string[]; undocumentedDirs: string[] }
 interface Draft { id?: string; title: string; content: string }
-
-const KINDS = [{ value: "dev", label: "For developers" }, { value: "user", label: "For users" }];
 
 export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: string; docsIndex: DocsIndex; defaultApp?: string | null }) {
   const apps = useBenchApps(projectId);
@@ -64,24 +63,13 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     <div className="stack">
       <div className="toolbar">
         <AppScopePicker apps={apps} value={app} onChange={(v) => { setApp(v); setOpenId(null); setDraft(null); }} noun="docs" />
-        <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={KINDS} onChange={(v) => { setKind(v); setOpenId(null); setDraft(null); }} />
+        <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={DOC_AUDIENCES} onChange={(v) => { setKind(v); setOpenId(null); setDraft(null); }} />
         <button type="button" className="btn btn-sm btn-primary push-end" onClick={() => { setDraft({ title: "", content: "" }); setOpenId(null); }}><Plus size={14} aria-hidden /> New page</button>
       </div>
 
-      <div className="two-pane">
-        <div className="stack">
-          {docs.length === 0 ? <p className="muted">No pages yet.</p> : (
-            <ul className="list card">
-              {docs.map((d) => (
-                <li key={d.id} className={`row${open?.id === d.id ? " is-selected" : ""}`}>
-                  <span className="row-main">
-                    <button type="button" className="row-title row-link truncate" aria-current={open?.id === d.id ? "true" : undefined} onClick={() => { setOpenId(d.id); setDraft(null); }}>{d.title}</button>
-                    <span className="row-meta"><RelativeTime iso={d.updatedAt} /></span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+      <div className="two-pane docs-layout">
+        <DocPageList key={JSON.stringify([projectId, app, kind])} pages={docs} selected={open?.id}
+          onSelect={id => { setOpenId(id); setDraft(null); }}>
           {kind === "dev" && !app && docsIndex.files.length > 0 && (
             <details>
               <summary className="link">In the repository ({docsIndex.files.length})</summary>
@@ -94,7 +82,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
               <ul className="mono-list scroll-box">{docsIndex.undocumentedDirs.map((d) => <li key={d}>{d}</li>)}</ul>
             </details>
           )}
-        </div>
+        </DocPageList>
 
         <section className="panel" aria-label={draft ? "Page editor" : open ? open.title : "Page"}>
           {draft ? (

@@ -887,6 +887,17 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 /* A list on the left, what is selected on the right (docs, guide). The list goes above on a phone. */
 .two-pane { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
 .two-pane > * { min-width: 0; }
+/* Only documentation uses the full space in the project and the Guest Portal. */
+.page:has(.docs-layout), .shared-reader:has(.docs-layout) { width: 100%; max-width: none; }
+.docs-layout { scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); overflow-wrap: anywhere; }
+.docs-pages { position: sticky; top: calc(var(--topbar-h) + var(--s-4)); max-height: calc(100dvh - var(--topbar-h) - 2 * var(--s-4)); overflow-y: auto; }
+.docs-pages .list.card { overflow-y: auto; }
+.docs-pages .row-title { text-align: left; }
+.docs-pages > :not(.list) { flex: none; }
+.docs-layout .phd-rich { overflow-x: auto; }
+@media (max-width: 640px) {
+  .docs-pages { position: static; max-height: 36dvh; }
+}
 /* A colour the USER chose (palette, brand, a document's text colour). */
 .color-chip { display: inline-block; flex: none; width: 16px; height: 16px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--line-strong); }
 button.color-chip { cursor: pointer; }

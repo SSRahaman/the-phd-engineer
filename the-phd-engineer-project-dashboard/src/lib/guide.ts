@@ -210,6 +210,8 @@ The transcript is stored exactly as Claude Code wrote it. It contains whatever C
 
 To add a picture, drop it into a document, a rich text box or the **Write** or **Side by side** view of a Markdown editor. You can also paste it or choose **Insert image**. Save the page after the picture appears.
 
+**Find a documentation page** in **Knowledge → Docs** or the **Guest Portal**. Choose an audience if both are available. Type part of a title in **Search pages** and select a result. On a phone the list appears above the page. A single shared page opens directly.
+
 Filter by project, by kind, or to the ones **not used anywhere**; each row shows its size, who added it, when, and where it is shown. The same list, already narrowed, is on each project's **Files** tab.
 
 - **Delete** one file, or select many and delete them together. A file that a card or note still shows is skipped and you are told where it is used; delete it anyway only if you mean to.

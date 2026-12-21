@@ -27,6 +27,13 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 3. Write the steps in the order someone would do them. Finish with what the person should see. For example, “Choose Contact, fill in the form and press Send. Look for a confirmation.”
 4. Choose **Save page**. Reopen the page under the same audience and check that the instructions are complete.
 
+## Read a shared guide
+
+1. Sign in to the **Guest Portal** with the Google email the owner invited.
+2. When both audiences are available, choose **For users** or **For developers**.
+3. Choose a title under **Pages**. With several pages, type part of a title in **Search pages**. Clear the search to see all the titles again.
+4. Read the page beside the list or below it on a phone. Choose **Read in full screen** for more room. A link to one page opens it directly.
+
 ## Take a note
 
 1. Choose **Notes → New document** for a formatted page. Choose **New markdown note** if you like writing with plain-text headings and lists.

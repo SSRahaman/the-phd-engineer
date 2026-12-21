@@ -1,0 +1,145 @@
+"use client";
+import { useEffect, useState } from "react";
+import { Download, Folder, FileText, GraduationCap } from "lucide-react";
+import { DOC_AUDIENCES, DocPageList } from "./DocPageList";
+import { Dropdown } from "./Dropdown";
+import { MarkdownViewer } from "./MarkdownViewer";
+import { RelativeTime } from "./ui/RelativeTime";
+import { Dialog } from "./ui/Dialog";
+
+type Entry = { id: string; title: string };
+type Named = { id: string; name: string };
+type Item = { email: string; title: string } & (
+  | { type: "docs"; download: boolean; pages: (Entry & { kind: string; content: string; updatedAt: string })[]; images: {name: string; url: string}[] }
+  | { type: "folder"; path: Named[]; nodes: (Named & {kind: string})[] }
+  | { type: "project"; description?: string; boards: {title: string; columns: {title: string; cards: string[]}[]}[] }
+  | { type?: undefined; items: (Entry & {type: string})[] }
+);
+
+export function SharedReader({ id }: { id: string }) {
+  const [folder, setFolder] = useState("");
+  const [state, setState] = useState<{ url: string; item?: Item; status: number }>();
+  const [md, setMd] = useState<{ title: string; value: string } | null>(null);
+  const url = "/api/shared?id=" + id + (folder ? "&folder=" + encodeURIComponent(folder) : "");
+  const login = "/api/auth/google/start?next=" + encodeURIComponent("/shared" + (id ? "?id=" + id : ""));
+  useEffect(() => {
+    let active = true;
+    let seq = 0;
+    async function load() {
+      const current = ++seq;
+      try {
+        const r = await fetch(url, { cache: "no-store" });
+        const item: Item | undefined = r.ok ? await r.json() : undefined;
+        if (active && seq === current) {
+          setState({ url, item, status: r.status });
+          if (!item) setMd(null);
+        }
+      } catch { if (active && seq === current) setState({ url, status: 0 }); }
+    }
+    void load();
+    const refresh = () => { if (!document.hidden) void load(); };
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("pageshow", refresh); document.removeEventListener("visibilitychange", refresh); };
+  }, [url]);
+
+  async function signOut() {
+    const res = await fetch("/api/shared", { method: "DELETE" }).catch(() => null);
+    if (res?.ok) window.location.replace("/shared");
+    else setState({ url, status: 0 });
+  }
+  const current = state?.url === url ? state : undefined;
+  const item = current?.item;
+  async function showFile(file: Named) {
+    const r = await fetch(url + "&file=" + encodeURIComponent(file.id)).catch(() => null);
+    setMd({ title: file.name, value: r?.ok ? await r.text() : "This file is unavailable." });
+  }
+  return <div className="shared-reader stack">
+    <header className="toolbar">
+      <span className="cluster"><GraduationCap size={20} aria-hidden /><strong>PhD Engineer</strong>{id && <span className="meta">Guest Portal</span>}</span>
+      {item && <span className="cluster push-end"><span className="meta">{item.email}</span><button type="button" className="btn btn-sm" onClick={signOut}>Sign out</button></span>}
+    </header>
+    {!current ? <p role="status">Checking access…</p> : !item ?
+      <section className="panel stack">
+        <h1 className="page-title">{current.status === 401 ? "Guest Portal" : current.status === 404 ? "Access unavailable" : "Could not open this item"}</h1>
+        <p>{current.status === 401 ? "Sign in with the Google account the owner chose to see the items shared with you." : current.status === 404 ? "Check your Google account or ask the owner for access. The item may have moved." : "Check your connection and try again."}</p>
+        <div className="cluster">
+          <a className="btn btn-primary" href={login}>{current.status === 404 ? "Try another Google account" : "Sign in with Google"}</a>
+          {current.status === 404 && <><a href="/shared" className="btn">Guest Portal</a><button type="button" className="btn" onClick={signOut}>Sign out</button></>}
+        </div>
+      </section>
+      : <>
+        {id && <div><a className="link" href="/shared">Guest Portal</a></div>}
+        <header className="toolbar">
+          <h1 className="page-title">{item.title || "Guest Portal"}</h1>
+          {id && <span className="meta">View only</span>}
+          {item.type === "docs" && item.download && <a className="btn btn-sm push-end" href={url + "&zip=1"}><Download size={14} aria-hidden />Download ZIP</a>}
+        </header>
+        {!item.type && <div className="panel stack">
+          {item.items.length === 0 && <p>No items have been shared with this email.</p>}
+          {item.items.map(g => <a key={g.id} className="link" href={"/shared?id=" + g.id}>{g.title} · {g.type}</a>)}
+        </div>}
+        {item.type === "docs" && <SharedDocs item={item} />}
+        {item.type === "project" && <>
+          {item.description && <p>{item.description}</p>}
+          {item.boards.map((board,i) => <section key={i} className="panel stack">
+            <h2 className="section-title">{board.title}</h2>
+            {board.columns.map((column,j) => <div key={j} className="stack-sm">
+              <h3>{column.title} · {column.cards.length}</h3>
+              {column.cards.map((card,k) => <p key={k}>{card}</p>)}
+            </div>)}
+          </section>)}
+        </>}
+        {item.type === "folder" && <section className="panel stack">
+          <nav className="crumbs" aria-label="Folder path">{item.path.map(n =>
+            <button key={n.id} type="button" className="btn btn-sm" onClick={() => setFolder(n.id)}>{n.name}</button>)}</nav>
+          {!item.nodes.length && <p>This folder is empty.</p>}
+          {item.nodes.map(n => <div className="cluster" key={n.id}>
+            {n.kind === "folder" ?
+              <button className="btn" type="button" onClick={() => setFolder(n.id)}><Folder size={16} aria-hidden />{n.name}</button> :
+              <><FileText size={16} aria-hidden /><a className="link" href={url + "&file=" + encodeURIComponent(n.id)} target="_blank" rel="noreferrer">{n.name}</a>
+                {/\.(md|markdown)$/i.test(n.name) && <button type="button" className="btn btn-sm" onClick={() => void showFile(n)}>Preview Markdown</button>}</>}
+          </div>)}
+          <Dialog open={!!md} title={md?.title} onClose={() => setMd(null)} wide>{md && <MarkdownViewer value={md.value} restricted="file" title={md.title} />}</Dialog>
+        </section>}
+      </>}
+  </div>;
+}
+
+function SharedDocs({ item }: { item: Extract<Item, { type: "docs" }> }) {
+  const [audience, setAudience] = useState("");
+  const [selected, setSelected] = useState("");
+  // >>> RULE: derive every choice and the open page from the latest grant response.
+  // A single-page link must never ask for the rest of the project.
+  const choices = DOC_AUDIENCES.filter(a => item.pages.some(p => p.kind === a.value));
+  const current = choices.find(a => a.value === audience) ?? choices[0];
+  const pages = item.pages.filter(p => p.kind === current?.value);
+  const page = pages.find(p => p.id === selected) ?? pages[0];
+
+  return (
+    <>
+      {choices.length > 1 && <div className="toolbar">
+        <Dropdown size="sm" width={180} ariaLabel="Audience" value={current.value} options={choices}
+          onChange={value => { setAudience(value); setSelected(""); }} />
+      </div>}
+      <div className="two-pane docs-layout">
+        <DocPageList key={current?.value} pages={pages} selected={page?.id} onSelect={setSelected}>
+          {!!item.images.length && <details>
+            <summary className="link">Screenshots ({item.images.length})</summary>
+            <ul className="list">{item.images.map(image => <li key={image.url} className="row">
+              <a className="link" href={image.url} target="_blank" rel="noreferrer">{image.name}</a>
+            </li>)}</ul>
+          </details>}
+        </DocPageList>
+        {page && <article className="panel stack" key={page.id} aria-label={page.title}>
+          <header className="panel-header">
+            <h2 className="section-title">{page.title}</h2>
+            <span className="meta">Updated <RelativeTime iso={page.updatedAt} /></span>
+          </header>
+          <MarkdownViewer value={page.content} title={page.title} restricted="shared" />
+        </article>}
+      </div>
+    </>
+  );
+}
