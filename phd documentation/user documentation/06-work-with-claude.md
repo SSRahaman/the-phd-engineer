@@ -12,7 +12,7 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 4. Choose **Add step**. Find your new step in the list. Use its pencil to correct it.
 5. Choose **Copy for Claude** if you want to paste the rules into a conversation yourself.
 
-![Project SOP showing the existing steps, edit controls and Copy for Claude button](images/sop.png)
+![Project SOP showing the existing steps, edit controls and Copy for Claude button](screen%20shots/sop.png)
 
 ## Prepare one request
 
@@ -48,7 +48,7 @@ For a quick planning session you can skip the code views and just use **Board**,
 3. For results from this computer, run `phd index` inside the linked folder. Reload the report. If both sources are available, choose **Show GitHub** or **Show device** to switch. **Refresh GitHub** requests current figures.
 4. Read the percentage beside each name. The example below found 62.5% TypeScript, 27.5% Python and 10% CSS. A bigger source file contributes more to the percentage than a smaller one.
 
-![A sample device report showing three languages across 23 source files](images/languages.png)
+![A sample device report showing three languages across 23 source files](screen%20shots/languages.png)
 
 The percentages measure the size of recognized source files in bytes. They say nothing about hours worked or how close the project is to completion. The device skips common build and dependency folders. GitHub classifies its own copy separately. Differences can come from local changes or different counting rules. A **Partial report** means some files could not be counted.
 
@@ -62,7 +62,7 @@ First [save the repository address and account](03-github.md) in the dashboard. 
 4. Choose **Check GitHub**. Wait for a new **checked** time. The dashboard compares the current GitHub branch with the last report from that computer. Changes on your computer after that report need another refresh.
 5. Expand **Committed differences** for files that differ between the saved commits. Expand **Changed files** for edits still on your computer. The lists show names and status, with up to 200 entries in each list.
 
-![Office Mac has one extra commit with a new Contact button and an unsaved-to-Git CSS edit](images/git-report.png)
+![Office Mac has one extra commit with a new Contact button and an unsaved-to-Git CSS edit](screen%20shots/git-report.png)
 
 | Result | What it means | What to do |
 | --- | --- | --- |
@@ -75,6 +75,14 @@ First [save the repository address and account](03-github.md) in the dashboard. 
 | No tracking branch | The current local branch has no linked remote branch, or you are viewing a particular commit. | Confirm which branch this project should follow before changing Git settings. |
 
 In **Committed differences**, **A** means added on the device, **M** means modified and **D** means missing on the device compared with the tracked branch. A check never pushes, merges or overwrites your work.
+
+## Ask Claude to keep the instructions current
+
+The standing SOP, project prompts and fetch reminders ask Claude to maintain both kinds of documentation. Try this after a feature change.
+
+> Update the developer page with the change, setup steps and tests. Update the user page with the exact steps and a current screenshot. Review outdated pages. Run phd docs sync and tell me about any conflicts.
+
+Check both audiences in [Knowledge → Docs](08-knowledge.md). A sync confirms that the files agree. Read the pages to check that the instructions still match what the product does.
 
 ---
 

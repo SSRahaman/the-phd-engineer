@@ -4,6 +4,14 @@
 
 Use **Drive** to organize documents in folders. Use **Files** to find something you already uploaded. Open a project’s own **Files** tab when you only want that project’s material.
 
+## Share a Drive folder
+
+1. Open [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) in PhD Engineer. Put only the files you want to share in one folder.
+2. Open that folder. Check its name at the top. If you are searching, clear the search first.
+3. Choose **Share folder**, enter the reader’s Google email and choose **Grant view access**.
+4. Choose **Copy link** beside their email and send it to them. The reader can browse, open and save files in this folder, including subfolders and later additions. They cannot change the files through the Guest Portal.
+5. To stop sharing, open [Access → Guest Portal](https://phd-engineer-322707862847.asia-south1.run.app/access?tab=guest) and **Revoke** the folder link. Check for other links to the same material.
+
 ## Put a document in a folder
 
 1. Open [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) in the sidebar. Choose **New folder**.
@@ -12,7 +20,7 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 4. Drag files onto the empty space in the open folder, or onto a folder tile or list row. Check the highlighted destination before releasing. You can also choose **Upload**. Wait for the confirmation above the list.
 5. Open the file to check it. Keep the original until you have checked the uploaded copy.
 
-![Example Drive with folders and the controls to add a file](images/drive.png)
+![Example Drive with folders and the controls to add a file](screen%20shots/drive.png)
 
 To write a file here, choose **New markdown file**, enter `Contact instructions.md` and choose **Create**. Open the file, write the instructions and choose **Save**. A Markdown file is a plain text document that can include headings, links and lists.
 
@@ -42,7 +50,7 @@ Open [Settings → Files](https://phd-engineer-322707862847.asia-south1.run.app/
 
 Choose **Save** only after checking both values. Shortening either period can affect older items at the next cleanup. Keeping more files uses storage. These settings cannot recover files that were already removed.
 
-![Settings for unused attachments and the Bin in an example workspace](images/retention.png)
+![Settings for unused attachments and the Bin in an example workspace](screen%20shots/retention.png)
 
 ---
 

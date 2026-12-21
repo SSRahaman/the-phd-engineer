@@ -25,7 +25,7 @@ claude --version
 
 The command contains a private download pass valid for 15 minutes. If it expires, reload **Connect** and copy a fresh command. Keep the command out of messages and screenshots. The download contains the agent and skills. Your projects stay on your computer.
 
-![Connect with a copy icon beside the first Terminal command. The example pass is a placeholder.](images/connect.png)
+![Connect with a copy icon beside the first Terminal command. The example pass is a placeholder.](screen%20shots/connect.png)
 
 Use the copy icon on the live page. The example in this picture cannot download the agent.
 
@@ -56,8 +56,9 @@ On Linux, open Terminal in your project folder from the file manager, then conti
 1. Find the actual folder you work in, such as **My website**, in Finder. This is a separate choice from where you installed the helper.
 2. In Terminal, type `cd` followed by a **space**. Drag the project folder from Finder into Terminal. Press **Return**.
 3. Type `pwd` and press **Return**. Check the printed path ends with the intended folder. Stop if you see your whole Desktop, home folder or a different project.
-4. Run `phd link`. If a menu appears, enter the number of the existing dashboard project. Type `n` only to create a new project.
-5. Check the connection.
+4. Run `git status` to make sure the folder belongs to a Git project. If it fails, open a clone of the repository. For a brand-new project only, double-check the path and run `git init` to start Git.
+5. Run `phd link`. If a menu appears, enter the number of the existing dashboard project. Type `n` only to create a new project.
+6. Check the connection.
 
 ```sh
 phd status
@@ -67,6 +68,15 @@ phd doctor
 **Check your result.** Confirm the project name and dashboard address. Look for **All good**. Open a fresh Claude Code session in that folder.
 
 Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md` so Claude can read the project rules. Repeat the linking step for each project folder. Only link a folder you intend to share with this dashboard.
+
+## Connect another computer to this project
+
+1. Use [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) on each computer. If you have an older agent, copy the latest download command, run it in Terminal, and check `phd --version`. Project context sync starts with version 0.3.0.
+2. Sign in on that computer and run `phd setup`. Open the local Git checkout. The folder path can differ on each machine.
+3. Look for the reference under your project title. For **#proj1**, run `phd link --project proj1`. Use the same reference everywhere. Repeating the link command reconnects an existing checkout.
+4. Run `phd context sync`. In [Knowledge → Docs](08-knowledge.md), check each computer's name, folder, Git branch, last check and sync status.
+
+The agent starts background downloads when you link with a normal device login. After restarting the computer, open a linked project in Claude Code or run `phd context start` to restart the receiver. Use `phd context stop` to stop background downloads. Claude's end-of-turn hook can still run.
 
 ## Tools only
 

@@ -14,7 +14,7 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 
 > On a phone and a laptop, pressing Contact should open the contact form. The form should have a clearly visible Send button.
 
-![Three example cards on the board. The Contact button is waiting for review in UAT.](images/board.png)
+![Three example cards on the board. The Contact button is waiting for review in UAT.](screen%20shots/board.png)
 
 ## Follow the work
 
@@ -37,7 +37,7 @@ Moving a card records progress. It does not change your website or start Claude.
 3. If something fails, write what happened under **Review**, for example “On my phone the Send button is hidden below the keyboard.” Choose **Request rework**. The card returns to **Working on it**.
 4. To just leave a comment, use **Save feedback**. To bring back completed work, open it in **Done**, choose **Reopen** and give the reason.
 
-![Review panel showing where to describe a problem and where to accept or request rework](images/review.png)
+![Review panel showing where to describe a problem and where to accept or request rework](screen%20shots/review.png)
 
 **Can’t find the card?** Select **All**, clear **Search cards** and check the other lanes. The **History** inside a card shows recent moves.
 

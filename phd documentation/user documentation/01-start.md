@@ -5,7 +5,7 @@
 ## Open the workspace
 
 1. Open [the dashboard](https://phd-engineer-322707862847.asia-south1.run.app/projects). Bookmark this address on your Mac.
-2. If asked, use the same sign-in method you used the first time. Choose **Continue with Google** and select that account, or enter your email and password and choose **Sign in**.
+2. If asked, use the same sign-in method you used the first time. Choose **Log in with GitHub**, **Continue with Google**, or enter your email and password and choose **Sign in**. Use the verified email that has workspace access. If GitHub asks you to link an existing account, confirm it with Google or your existing password. You only need to do this once.
 3. Look for your name or initials in the sidebar. **No projects yet** means the project list is empty. You can start here.
 
 > Already looking at Projects? You’re signed in. If a workspace you have used before unexpectedly asks for a setup code, check the address above before continuing. Only the very first owner sets up the workspace. Keep the code private.
@@ -20,7 +20,7 @@ A project keeps one job’s tasks, notes and conversations together. Creating on
 4. Leave **Repository (optional)** empty for now. If you already have a GitHub project, [choose its account here](03-github.md).
 5. Choose **Create project** once. Wait for the project page to open.
 
-![The New project window with My website entered and the two optional fields unchanged](images/new-project.png)
+![The New project window with My website entered and the two optional fields unchanged](screen%20shots/new-project.png)
 
 **Check your result.** The project name appears at the top. Open **Board** and look for **To do**. The app makes a board and a starter list of working rules for you.
 
@@ -31,7 +31,7 @@ A project keeps one job’s tasks, notes and conversations together. Creating on
 3. Untick one option to remove it. **Clear** removes all choices. Click outside the menu to close it.
 4. Choose **Create project** or **Save**. Reopen the project and check both names under **Built on**.
 
-![The Built on checklist lets you select more than one technology](images/built-on.png)
+![The Built on checklist lets you select more than one technology](screen%20shots/built-on.png)
 
 You can change these labels whenever you like. To see what the analyser found in the files, open [Code → Languages](06-work-with-claude.md).
 
