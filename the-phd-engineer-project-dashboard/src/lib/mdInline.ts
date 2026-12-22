@@ -21,6 +21,8 @@ export interface InlineRule {
 }
 
 export const escapeHtml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** The other way, for an address that was read from escaped text. */
+export const unescapeHtml = (s: string): string => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 const NUL = "\u0000";
 const HELD = new RegExp(`${NUL}(\\d+)${NUL}`, "g");

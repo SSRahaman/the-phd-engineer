@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Download, Folder, FileText, GraduationCap } from "lucide-react";
 import { DOC_AUDIENCES, DocPageList } from "./DocPageList";
 import { Dropdown } from "./Dropdown";
 import { MarkdownViewer } from "./MarkdownViewer";
-import { PageText, usePageText } from "./PageText";
+import { PageText, useOpenPage, usePageText } from "./PageText";
 import { Screenshots } from "./PathTree";
 import { buildPageTree, firstPage, folderTrail } from "@/lib/docs/pageTree";
 import { RelativeTime } from "./ui/RelativeTime";
@@ -21,11 +22,12 @@ type Item = { email: string; title: string } & (
 
 export function SharedReader({ id }: { id: string }) {
   const [folder, setFolder] = useState("");
+  const page = useSearchParams().get("page") ?? "";
   const [state, setState] = useState<{ url: string; item?: Item; status: number }>();
   const [md, setMd] = useState<{ title: string; value: string } | null>(null);
   const url = "/api/shared?id=" + id + (folder ? "&folder=" + encodeURIComponent(folder) : "");
   const listUrl = url + "&list=1";
-  const login = "/api/auth/google/start?next=" + encodeURIComponent("/shared" + (id ? "?id=" + id : ""));
+  const login = "/api/auth/google/start?next=" + encodeURIComponent("/shared" + (id ? "?id=" + id + (page && "&page=" + page) : ""));
   useEffect(() => {
     let active = true;
     let seq = 0;
@@ -113,26 +115,27 @@ export function SharedReader({ id }: { id: string }) {
 
 function SharedDocs({ item, id }: { item: Extract<Item, { type: "docs" }>; id: string }) {
   const [audience, setAudience] = useState("");
-  const [selected, setSelected] = useState("");
+  const opened = useOpenPage("/shared?id=" + id);
   // >>> RULE: derive every choice and the open page from the latest grant response.
   // A single-page link must never ask for the rest of the project.
   const choices = DOC_AUDIENCES.filter(a => item.pages.some(p => p.kind === a.value));
-  const current = choices.find(a => a.value === audience) ?? choices[0];
+  const chosen = item.pages.find(p => p.id === opened.id);
+  const current = choices.find(a => a.value === (chosen?.kind ?? audience)) ?? choices[0];
   const pages = item.pages.filter(p => p.kind === current?.value);
-  const page = pages.find(p => p.id === selected) ?? firstPage(buildPageTree(pages));
+  const page = chosen ?? firstPage(buildPageTree(pages));
   const text = usePageText(page, "/api/shared?id=" + id + "&page=" + page?.id);
 
   return (
     <>
       {choices.length > 1 && <div className="toolbar">
         <Dropdown size="sm" width={180} ariaLabel="Audience" value={current.value} options={choices}
-          onChange={value => { setAudience(value); setSelected(""); }} />
+          onChange={value => { setAudience(value); opened.open(""); }} />
       </div>}
       <div className="two-pane docs-layout">
-        <DocPageList key={current?.value} pages={pages} selected={page?.id} onSelect={setSelected}>
+        <DocPageList key={current?.value} pages={pages} selected={page?.id} onSelect={opened.open}>
           <Screenshots images={item.images} />
         </DocPageList>
-        {page && <article className="panel stack" key={page.id} aria-label={page.title}>
+        {page && <article className="panel stack" aria-label={page.title}>
           <header className="panel-header">
             <h2 className="section-title">{page.title}</h2>
             <span className="cluster">
@@ -140,7 +143,7 @@ function SharedDocs({ item, id }: { item: Extract<Item, { type: "docs" }>; id: s
               <span className="meta">Updated <RelativeTime iso={page.updatedAt} /></span>
             </span>
           </header>
-          <PageText text={text} value={text.copy?.content ?? ""} title={page.title} restricted="shared" />
+          <PageText text={text} page={page} pages={item.pages} opened={opened} value={text.copy?.content ?? ""} title={page.title} restricted="shared" />
         </article>}
       </div>
     </>

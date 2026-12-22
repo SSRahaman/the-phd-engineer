@@ -7,8 +7,9 @@ Open the link the owner sent you and sign in with the Google account they invite
 3. Choose a page title to read it. The highlighted title is the page you are reading. On a phone, the list is above the text.
 4. To see everything at once, choose **Expand all**. Choose **Collapse all** to tidy the list again.
 5. Not sure where a page is? Type a word from its title or its folder in **Search pages**. Each result shows the folder it is in. Clear the search to bring back the folders.
-6. Use the expand button to read in full screen. Press **Esc** or choose **Close** to return to the list.
-7. **Download ZIP** appears only if the owner allowed it. The ZIP contains the shared selection, even when you have filtered the list.
+6. Underlined words in the text are links. They open another page or a website. Press **Back** in your browser to return to the page you were reading.
+7. Use the expand button to read in full screen. Press **Esc** or choose **Close** to return to the list.
+8. **Download ZIP** appears only if the owner allowed it. The ZIP contains the shared selection, even when you have filtered the list.
 
 If the owner did not use folders, you see a plain list of titles. A link to a single page opens it directly.
 

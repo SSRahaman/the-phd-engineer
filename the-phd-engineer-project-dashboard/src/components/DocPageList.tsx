@@ -1,9 +1,10 @@
 "use client";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { buildPageTree, chooseFolders, choosePage, findPages, foldersOf, folderTrail, openFolders, type FolderChoices, type PageNode, type TreePage } from "@/lib/docs/pageTree";
 import { plural } from "@/lib/fmt";
 import { RelativeTime } from "./ui/RelativeTime";
+import { scrollWithin } from "./ui/scrollWithin";
 
 export const DOC_AUDIENCES = [{ value: "dev", label: "For developers" }, { value: "user", label: "For users" }];
 
@@ -31,6 +32,16 @@ export function DocPageList({ pages, selected, onSelect, children }: {
   const term = query.trim();
   const matches = term ? findPages(tree, term) : pages;
   const current = pages.find(p => p.id === selected);
+  // A link in the text can open a page too. Its folders open here, as when it is chosen from the list.
+  const [shown, setShown] = useState(selected);
+  if (shown !== selected) {
+    setShown(selected);
+    if (current) setChosen(choosePage(tree, pages.find(p => p.id === shown), current, chosen));
+  }
+  useEffect(() => {
+    const list = nav.current?.querySelector(":scope > .list");
+    scrollWithin(list, list?.querySelector('[aria-current="page"]')?.closest("li"));
+  }, [selected]);
   const opened = openFolders(tree, current, chosen);
   const allOpen = opened.length === folders.length;
 

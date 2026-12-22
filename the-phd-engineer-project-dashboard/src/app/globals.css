@@ -931,6 +931,8 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 /* The folder a page is in can be long. It goes under the title before it squeezes the title. */
 .docs-layout .panel-header { flex-wrap: wrap; }
 .docs-layout .phd-rich { overflow-x: auto; }
+/* A followed link starts at the page or at one of its headings, below the bar at the top. */
+.docs-layout > .panel, .docs-layout .phd-rich :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); }
 @media (max-width: 640px) {
   /* Half the screen: enough rows to see an open folder and its pages, with the page itself still in view. */
   .docs-pages { position: static; max-height: 50dvh; }

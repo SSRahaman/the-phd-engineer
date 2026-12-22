@@ -4,14 +4,15 @@ import { rewriteScreenshots } from "@/lib/docs/images";
 import { docsStamp, folderTrail, pagePath, screenshotPath } from "@/lib/docs/pageTree";
 import { folderPaths, PathTree, Screenshots } from "./PathTree";
 import { ProjectSyncPanel } from "./project/ProjectSyncPanel";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
 import { DOC_AUDIENCES, DocPageList } from "./DocPageList";
 import { Dropdown } from "./Dropdown";
 import { MarkdownEditor } from "./MarkdownEditor";
-import { PageText, usePageText, type PageCopy } from "./PageText";
+import { PageText, useOpenPage, usePageText, type PageCopy } from "./PageText";
 import { toast } from "./Toaster";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
@@ -35,6 +36,9 @@ interface Draft { id?: string; base?:string; title: string; content: string }
 // in its lib/index/walk.mjs). A full list says so, or a folder missing from it would look absent.
 const atMost = (list: string[], limit: number): string => (list.length === limit ? `first ${limit}` : String(list.length));
 
+/** The web address of Docs in one scope. */
+const docsAddress = (projectId: string, app: string): string => `/projects/${projectId}?tab=knowledge&sub=docs${app && `&app=${encodeURIComponent(app)}`}`;
+
 export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: string; docsIndex: DocsIndex; defaultApp?: string | null }) {
   const reported = useBenchApps(projectId);
   // The project's own app stays on offer when no computer has reported the bench: its pages would be out of reach.
@@ -42,19 +46,25 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   // >>> WHY Docs opens on the whole bench and not on the project's app, as the other tabs do: `phd docs
   // sync` files every page at bench level, one folder per app. Under a single app a Frappe project
   // with hundreds of synced pages would read "No pages yet."
-  const [app, setApp] = useState("");
-  const [kind, setKind] = useState("dev");
+  const app = useSearchParams().get("app") ?? "";
+  const opened = useOpenPage(docsAddress(projectId, app));
+  const [audience, setAudience] = useState("dev");
   const { data, reload } = useFetched<Doc[]>(`/api/projects/${projectId}/docs?list=1${app ? `&app=${encodeURIComponent(app)}` : ""}`);
-  const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
 
   const stamp = data === undefined ? undefined : docsStamp(data ?? []);
-  const docs = (data ?? []).filter((d) => d.kind === kind && !d.imageHash).map((d) => ({ ...d, path: pagePath(d.syncPath) }));
+  const pages = useMemo(() => (data ?? []).filter((d) => !d.imageHash).map((d) => ({ ...d, path: pagePath(d.syncPath) })), [data]);
+  const open = pages.find((d) => d.id === opened.id) ?? null;
+  // A link can lead to a page for the other audience. The open page decides which list is shown.
+  const kind = open?.kind ?? audience;
+  const docs = pages.filter((d) => d.kind === kind);
   const images = (data ?? []).filter(d=>d.imageHash);
   const imageUrl = (d:Doc) => "/api/projects/"+projectId+"/docs/sync?file="+encodeURIComponent(d.id)+"&version="+encodeURIComponent(d.updatedAt);
-  const open = docs.find((d) => d.id === openId) ?? null;
   const text = usePageText(open, `/api/docs/${open?.id}`);
+
+  /** Close the page, and stay with its audience. */
+  function close(next = kind) { setAudience(next); setDraft(null); opened.open(""); }
 
   async function save() {
     if (!draft || !draft.title.trim()) return;
@@ -68,14 +78,14 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     if (!res?.ok) { toast("The page was not saved. Check the connection and try again.", "error"); return; }
     const saved = (await res.json().catch(() => null)) as (Doc & PageCopy) | null;
     setDraft(null);
-    if (saved?.id) { text.keep(saved); setOpenId(saved.id); }
+    if (saved?.id) { text.keep(saved); opened.open(saved.id); }
     reload();
   }
   async function remove(id: string) {
     const res = await fetch(`/api/docs/${id}?base=${encodeURIComponent(open?.updatedAt || "")}`, { method: "DELETE" }).catch(() => null);
     if (res?.status === 409) { reload(); toast("The page has changed. Review it before deleting.", "error"); return; }
     if (!res?.ok) { toast("The page was not deleted. Try again.", "error"); return; }
-    setOpenId(null);
+    close();
     reload();
   }
 
@@ -83,16 +93,16 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     <div className="stack">
       {!app && <ProjectSyncPanel key={stamp} id={projectId} shown={stamp} onRefresh={reload}/>}
       <div className="toolbar">
-        <AppScopePicker apps={apps} value={app} onChange={(v) => { setApp(v); setOpenId(null); setDraft(null); }} noun="docs" />
-        <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={DOC_AUDIENCES} onChange={(v) => { setKind(v); setOpenId(null); setDraft(null); }} />
+        <AppScopePicker apps={apps} value={app} onChange={(v) => { close(); window.history.replaceState(null, "", docsAddress(projectId, v)); }} noun="docs" />
+        <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={DOC_AUDIENCES} onChange={(v) => close(v)} />
         {data?.length ? <a className="btn btn-sm" href={"/api/projects/" + projectId + "/docs/download?app=" + encodeURIComponent(app)} title="Both audiences in the selected scope">Download ZIP</a> : null}
         <ShareAccess type="docs" targetId={projectId} app={app} kind={kind} page={open} />
-        <button type="button" className="btn btn-sm btn-primary push-end" onClick={() => { setDraft({ title: "", content: "" }); setOpenId(null); }}><Plus size={14} aria-hidden /> New page</button>
+        <button type="button" className="btn btn-sm btn-primary push-end" onClick={() => { close(); setDraft({ title: "", content: "" }); }}><Plus size={14} aria-hidden /> New page</button>
       </div>
 
       <div className="two-pane docs-layout">
         <DocPageList key={JSON.stringify([projectId, app, kind])} pages={docs} selected={open?.id}
-          onSelect={id => { setOpenId(id); setDraft(null); }}>
+          onSelect={id => { opened.open(id); setDraft(null); }}>
           {kind === "user" && <Screenshots images={images.map(img => ({ name: screenshotPath(img.syncPath), url: imageUrl(img) }))} />}
           {kind === "dev" && !app && docsIndex.files.length > 0 && (
             <details>
@@ -129,7 +139,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
                   <ConfirmButton className="icon-btn" aria-label="Delete this page" question="Delete this page?" confirmLabel="Delete" onConfirm={() => void remove(open.id)}><Trash2 size={14} /></ConfirmButton>
                 </span>
               </header>
-              <PageText text={text} title={open.title} value={rewriteScreenshots({ ...open, content: text.copy?.content ?? "" }, images, imageUrl)} />
+              <PageText text={text} title={open.title} page={open} pages={pages} opened={opened} value={rewriteScreenshots({ ...open, content: text.copy?.content ?? "" }, images, imageUrl)} />
             </div>
           ) : (
             <EmptyState title={docs.length === 0 ? "No pages yet." : "No page selected."}

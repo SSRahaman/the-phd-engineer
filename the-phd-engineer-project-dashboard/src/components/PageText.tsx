@@ -1,9 +1,11 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { headingOf, linksBetween, type LinkedPage, type PageLink } from "@/lib/docs/links";
 import { MarkdownViewer } from "./MarkdownViewer";
 
 /*
-  The text of the documentation page that is open, for both readers: Docs and the Guest Portal.
+  The documentation page that is open and its text, for both readers: Docs and the Guest Portal.
 
   >>> WHY a request of its own: a bench holds a thousand pages, 19 MB with their text. The list brings
   titles, folders and dates, and the text comes when a page is opened.
@@ -50,11 +52,54 @@ export function usePageText(page: { id: string; updatedAt: string } | null | und
   };
 }
 
-export function PageText({ text, title, value, restricted }: {
+/**
+ * Which page is open. It is part of the web address, so a link, a reload and a new tab open the same
+ * page. `list` is the address of the list without a page.
+ *
+ * >>> RULE: a followed link adds a step to the browser's history, and a choice from the list does not.
+ * Back then returns to the page the link was on, and someone who looked through ten pages still leaves
+ * the screen with one press (ui/Tabs.tsx).
+ */
+export function useOpenPage(list: string) {
+  const id = useSearchParams().get("page") ?? "";
+  // A new tab opened on "…&page=P#heading" starts at that heading.
+  const [start, setStart] = useState<PageLink | null>(() => {
+    const heading = typeof window === "undefined" ? "" : headingOf(window.location.hash.slice(1));
+    return heading ? { page: id, heading } : null;
+  });
+  const address = (to: PageLink) => `${list}&page=${to.page}${to.heading && `#${to.heading}`}`;
+  return {
+    id, start, address,
+    open(page: string) {
+      window.history.replaceState(null, "", page ? address({ page, heading: "" }) : list);
+      setStart(null);
+    },
+    /** Open the page of an address that `address` made. False when it is another address. */
+    follow(href: string): boolean {
+      const [, page, heading = ""] = href.startsWith(`${list}&page=`) ? /^([\w-]+)(?:#(.*))?$/.exec(href.slice(list.length + 6)) ?? [] : [];
+      if (!page) return false;
+      if (href !== window.location.pathname + window.location.search + window.location.hash) window.history.pushState(null, "", href);
+      setStart({ page, heading });
+      return true;
+    },
+  };
+}
+
+export function PageText({ text, title, value, restricted, page, pages, opened }: {
   text: ReturnType<typeof usePageText>; title: string; value: string; restricted?: "shared";
+  page: LinkedPage;
+  /** Every page this reader was given. >>> RESTRICTION: a link opens these and no others (docs/links.ts). */
+  pages: readonly LinkedPage[];
+  opened: ReturnType<typeof useOpenPage>;
 }) {
+  const links = useMemo(() => linksBetween(pages), [pages]);
   const instead = text.failed
     ? <div className="stack-sm"><p role="alert">This page could not be loaded.</p><div><button type="button" className="btn btn-sm" onClick={text.retry}>Try again</button></div></div>
     : text.copy ? undefined : <p className="muted" role="status">Loading the page…</p>;
-  return <MarkdownViewer title={title} value={value} restricted={restricted} instead={instead} />;
+  return <MarkdownViewer title={title} value={value} restricted={restricted} instead={instead} links={{
+    address: (target) => { const to = links(page, target); return to && opened.address(to); },
+    wordsOnly: restricted === "shared",
+    follow: opened.follow,
+    start: opened.start?.page === page.id ? opened.start : null,
+  }} />;
 }

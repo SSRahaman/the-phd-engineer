@@ -18,6 +18,8 @@
 - **Lists and quotes nest eight levels.** Deeper lines are shown as text, so a page cannot exhaust the browser.
 - **A backslash before a sign shows the sign:** `\*`. Inside a table, `\|` is a bar in the cell.
 
+- **A relative link such as `../returns/refund.md` is a link only where a screen passes `links`.** Docs and the Guest Portal do. Everywhere else it stays as typed, because there is no page to open. See [Documentation navigation](Documentation%20navigation.md).
+
 ## Keep it safe
 
 Anyone who can write a card, or share a page, writes Markdown. `mdInline.ts` escapes the text first and builds tags only from its own list. The callers’ rules accept `http`, `https` and addresses that start with `/`. `sanitizeHtml` then checks the result again. Shared pages have a stricter filter in `MarkdownViewer.tsx`. Change the order of these steps only with a test for each kind of address.

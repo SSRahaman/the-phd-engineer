@@ -4,6 +4,7 @@ import { GUIDE } from "@/lib/guide";
 import { Dropdown } from "@/components/Dropdown";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { PageHeader } from "./ui/PageHeader";
+import { scrollWithin } from "./ui/scrollWithin";
 import { useTabParam } from "./ui/Tabs";
 
 /*
@@ -34,11 +35,7 @@ function Sections() {
 
   // Bring the current section into view in the rail by scrolling the RAIL only — never the page.
   useEffect(() => {
-    const list = rail.current, item = list?.querySelector('[aria-current="true"]');
-    if (!list || !item) return;
-    const box = list.getBoundingClientRect(), row = item.getBoundingClientRect();
-    if (row.top < box.top) list.scrollTop -= box.top - row.top;
-    else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+    scrollWithin(rail.current, rail.current?.querySelector('[aria-current="true"]'));
   }, [section.id]);
 
   /* >>> WHY after the render: the rail stays in view, so a section can be chosen far down the last

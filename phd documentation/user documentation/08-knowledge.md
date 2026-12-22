@@ -37,6 +37,7 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 | `**Save**` | **Save** in bold |
 | `*Working on it*` | *Working on it* in italics. It can stand inside bold text |
 | `1. First step` | A numbered step. Use `-` for a bullet |
+| `[Refunds](returns/01-refund.md)` | A link that opens another page. See [Link one page to another](#link-one-page-to-another) |
 | `> Keep a copy` | A quote or a remark. Put three spaces before the `>` to keep it inside a numbered step |
 
 ## Find a page in its folder
@@ -154,6 +155,24 @@ phd documentation/
 6. Open the same project on another linked computer. Background downloads check for changes about once a minute while running. Use `phd docs pull` to check immediately.
 
 Use Markdown text and PNG, JPEG, GIF or WebP screenshots. Keep each page under 100,000 characters and each picture under 6 MB. Remove sensitive details from pictures first.
+
+## Link one page to another
+
+A link saves the reader a search. Write the words to press in square brackets, and the file to open in round brackets, with no space between them.
+
+| You write this in `sales_app/01-first-order.md` | It opens |
+| --- | --- |
+| `[Refunds](returns/01-refund.md)` | A page in a folder beside this page |
+| `[Receive goods](../stock_app/01-receive-goods.md)` | A page in another folder. `../` means one folder up |
+| `[Stock app](../stock_app/)` | The `README.md` of that folder |
+| `[Who can do this](returns/01-refund.md#who-can-do-this)` | One heading on a page. Write it in small letters, with `-` for each space |
+
+Write `%20` for a space in a file name: `[Help](Get%20help.md)`. The link works in the dashboard, for guests, in your editor and in the ZIP.
+
+1. Open the page in **Knowledge → Docs** and press the link. The other page opens, and the list shows where it is.
+2. Press **Back** in your browser to return.
+
+If you still see the brackets, the file was not found. Check the folder and the spelling. A guest who may not open the other page sees the words without a link.
 
 ## Get the rest of your project context
 

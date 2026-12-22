@@ -1,4 +1,4 @@
-import { escapeHtml, inlineMarkdown, type InlineRule } from "./mdInline";
+import { escapeHtml, inlineMarkdown, unescapeHtml, type InlineRule } from "./mdInline";
 import { sanitizeHtml } from "./sanitize";
 
 /*
@@ -30,9 +30,18 @@ export function renderRich(src: string): string {
  * pipe tables; without this they rendered as literal `| a | b |` text. Table
  * detection needs one-line lookahead, so this iterates by index.
  */
-export function renderMarkdown(md: string): string {
+export function renderMarkdown(md: string, links?: RelativeLinks): string {
   if (!md) return "";
-  return sanitizeHtml(blocks(md.replace(/\r\n?/g, "\n").split("\n"), 0, false));
+  const rules = links ? [...RULES, relativeRule(links)] : RULES;
+  return sanitizeHtml(blocks(md.replace(/\r\n?/g, "\n").split("\n"), 0, false, (t) => inlineMarkdown(t, rules)));
+}
+
+/** What to do with a link that is no web address, such as "../returns/refund.md". Without this it stays as typed. */
+export interface RelativeLinks {
+  /** The address that opens the page a link leads to, or null when the reader has no such page. */
+  address: (target: string) => string | null;
+  /** Show the words of a link that leads nowhere, without its path. */
+  wordsOnly?: boolean;
 }
 
 /*
@@ -47,7 +56,16 @@ const RULES: InlineRule[] = [
   { find: new RegExp(`!\\[([^\\[\\]]*)\\]${TARGET}`, "g"), html: ({ plain, target }) => `<img src="${target}" alt="${plain}">` },
   { find: new RegExp(`\\[([^\\[\\]]+)\\]${TARGET}`, "g"), html: ({ label, target }) => `<a href="${target}">${label}</a>` },
 ];
-const inline = (t: string): string => inlineMarkdown(t, RULES);
+/** After the rules above, which read "https://…" and "/…". "mailto:" and other schemes stay as typed. */
+const relativeRule = (links: RelativeLinks): InlineRule => ({
+  find: /(?<!!)\[([^\[\]]+)\]\((?!\/|[a-z][a-z0-9+.-]*:)([^\s()]{1,2000})\)/gi,
+  html: ({ label, target }) => {
+    const address = links.address(unescapeHtml(target));
+    if (address !== null) return `<a href="${escapeHtml(address).replace(/"/g, "&quot;")}">${label}</a>`;
+    return links.wordsOnly ? label : `[${label}](${target})`;
+  },
+});
+type Inline = (text: string) => string;
 
 /** Lists and quotes inside each other, down to this depth. Deeper lines are read as text, so no page can exhaust the browser. */
 const MAX_DEPTH = 8;
@@ -72,9 +90,9 @@ const cells = (row: string): string[] => row.replace(/^\s*\|/, "").replace(/(?<!
 const isTableSep = (l: string): boolean => /^[\s:|-]+$/.test(l) && l.includes("-");
 
 /** A run of lines as HTML. `tight`: a paragraph is plain text, as in a list item that is one sentence. */
-function blocks(lines: string[], depth: number, tight: boolean): string {
+function blocks(lines: string[], depth: number, tight: boolean, inline: Inline): string {
   const out: string[] = [];
-  const inside = (body: string[]): string => blocks(body, depth + 1, !body.some((l) => !l.trim()));
+  const inside = (body: string[]): string => blocks(body, depth + 1, !body.some((l) => !l.trim()), inline);
 
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];

@@ -29,7 +29,7 @@ as a one-off inline style.
 
 Hooks and constants: `useModal(ref, open, onClose)` (focus trap, Esc, scroll lock — used by
 `Dialog`, `Drawer` and the command palette; an element with `tabindex="-1"` is not a Tab stop
-for the trap), `useHydrated()`, `tokens.ts` (`THEME_COLOR`, `THEME_KEY`).
+for the trap), `useHydrated()`, `scrollWithin()` (brings an item into view in its own list, never moving the page), `tokens.ts` (`THEME_COLOR`, `THEME_KEY`).
 
 Put `data-autofocus` on the element a `Dialog` or `Drawer` should focus first.
 

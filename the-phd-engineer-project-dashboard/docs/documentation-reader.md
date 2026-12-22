@@ -19,6 +19,24 @@ The folders around the open page are open, and so is a folder that is the whole 
 
 Rows are ordinary buttons in nested lists with `aria-expanded`, not an arrow-key tree. Guests read on phones, and touch, Tab and screen readers need nothing extra. A project without folders gets the plain list and no folder controls.
 
+## Links between pages
+
+A link such as `[Refunds](../returns/refund.md#who-can-do-this)` opens that page in both readers. The text stays as the author wrote it, so the same link works in an editor and in the ZIP.
+
+| Link | Opens |
+| --- | --- |
+| `../returns/refund.md` | The page at that place, read from the folder of the page it is written in. Capitals do not matter, as on a Mac |
+| `../returns/` | The `README.md` of that folder |
+| `refund.md#who-can-do-this` | The page, at that heading. `#who-can-do-this` alone stays on the same page |
+| `../page-ID.md` | A page written in the dashboard, under the name it has in a ZIP |
+
+- `linksBetween` in `src/lib/docs/links.ts` finds the page among the pages the reader was given, and nowhere else. `renderMarkdown` asks it for each relative link.
+- **A guest’s link to any other page is shown as its words alone.** A page that was not shared and a page that does not exist look the same, so the text does not say that a page is there. The owner sees such a link as it was typed, with its path, to repair it.
+- **The open page is part of the web address**, as `page=ID`. A reload, a new tab and signing in as a guest open the same page. `useOpenPage` in `PageText.tsx` writes it. Following a link adds a step to the browser’s history, so Back returns to the page with the link. A choice from the list replaces the step, as tabs do.
+- A followed link starts at the title or the heading, and moves the focus there. Its folders open in the list, and full screen stays open.
+- A link can lead to a page for the other audience. The open page decides which list is shown.
+- The editor’s preview shows relative links as typed. Opening one there would leave unsaved text.
+
 ## Lists of files under the pages
 
 `PathTree` draws the lists below the pages as folders that open and close: **In the repository**, **Folders with code and no README** and **Screenshots**. It uses `buildTree` from the Skills file list.
@@ -35,11 +53,11 @@ Rows are ordinary buttons in nested lists with `aria-expanded`, not an arrow-key
 
 ## Keep guest access scoped
 
-- `SharedReader` passes the current `/api/shared` result to `SharedDocs`. Derive audiences, folders and selection from that response on every refresh. Store only a selection ID and the chosen audience.
+- `SharedReader` passes the current `/api/shared` result to `SharedDocs`. Derive audiences, folders, links and selection from that response on every refresh. Only the ID of the open page (in the web address) and the chosen audience are kept.
 - The server checks the email, grant, application and page on every request, also for the text of one page. A page outside the grant answers like a page that does not exist. Never fetch the owner’s documentation index from a guest view. A page grant can include images referenced by that page.
 - Each page in a guest’s answer carries its `path` inside the audience. For a link to one page it is `null`, so the page does not show which folder it came from. A ZIP the owner allowed still holds the folders, because the links between a page and its pictures need them. Never add folders from another source, because their names would describe pages that were not shared.
 - A guest starts on the README, or on the first page outside a folder. They return there when the selected page disappears. A single available audience needs no switcher. Keep `MarkdownViewer` in restricted mode and show ZIP only for a grant that permits download.
-- Project Docs keeps its own open page, draft and application scope. Reset the search and the folders when changing the audience or scope. Keep repository details and edit controls in the owner interface.
+- Project Docs keeps its open page and application scope in the web address, and its draft on the screen. Reset the search and the folders when changing the audience or scope. Keep repository details and edit controls in the owner interface.
 
 ## Keep an open tab cheap
 
@@ -60,4 +78,4 @@ A list of pages holds titles, folders and dates. The text of a page comes when a
 
 ## Verify changes
 
-Run `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/docsPageTree.test.ts test/docPageList.test.ts test/projectSync.test.ts test/sharing.test.ts` in the dashboard. In an isolated workspace, share one page, each audience and both audiences with separate accounts. Check opening and closing folders by mouse, touch and keyboard, search by title and folder, no matches, selected page, long lists, deep folders, mobile reading, ZIP permissions, full screen and revocation. A guest with the wrong account must never see a page title or a folder name from another grant.
+Run `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/docsPageTree.test.ts test/docPageList.test.ts test/docsLinks.test.ts test/projectSync.test.ts test/sharing.test.ts` in the dashboard. In an isolated workspace, share one page, each audience and both audiences with separate accounts. Check opening and closing folders by mouse, touch and keyboard, search by title and folder, no matches, selected page, links between pages, Back, long lists, deep folders, mobile reading, ZIP permissions, full screen and revocation. A guest with the wrong account must never see a page title or a folder name from another grant.
