@@ -27,7 +27,7 @@ export function SharedReader({ id }: { id: string }) {
   const [md, setMd] = useState<{ title: string; value: string } | null>(null);
   const url = "/api/shared?id=" + id + (folder ? "&folder=" + encodeURIComponent(folder) : "");
   const listUrl = url + "&list=1";
-  const login = "/api/auth/google/start?next=" + encodeURIComponent("/shared" + (id ? "?id=" + id + (page && "&page=" + page) : ""));
+  const login = "/api/auth/google/start?next=" + encodeURIComponent("/shared" + (id ? "?id=" + id + (page && "&page=" + encodeURIComponent(page)) : ""));
   useEffect(() => {
     let active = true;
     let seq = 0;

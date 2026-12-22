@@ -34,7 +34,7 @@ An app can add SOP steps of its own. `sopInForce` (`src/lib/projectSop.ts`) retu
 
 A note in **Knowledge → Memory** belongs to the bench or to one app. `memoryInForce` (`src/lib/projectMemory.ts`) returns the app's notes and the bench's. The brief, the project context, the prompt's note count and `phd_list_memory` use it, with the app's notes first.
 
-- **The brief shows twelve notes, and at least four are the bench's.** Without that, an app with many notes would hide what holds for every app. The labels **For APP only** and **For the whole bench** appear when both kinds are listed.
+- **The brief shows up to twelve notes, and four places are kept for the bench's.** Without that, an app with many notes would hide what holds for every app. When long steps, feedback and cards leave little room, the app's older notes give way first. The labels **For APP only** and **For the whole bench** appear when both kinds are listed.
 - **The Memory tab edits one scope at a time.** It reads `/api/projects/ID/memory?app=APP`. Add `&all=1` to get both.
 - **The snapshot that `phd context show` reads keeps them apart.** The bench's notes are at its top level and each app lists only its own, so nothing is stored twice.
 

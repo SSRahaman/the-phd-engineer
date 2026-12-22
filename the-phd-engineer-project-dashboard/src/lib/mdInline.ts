@@ -90,3 +90,18 @@ export function inlineMarkdown(source: string, rules: readonly InlineRule[]): st
   }
   return back(emphasis(text));
 }
+
+/**
+ * Put `[before, after, words when nothing is selected]` around the selection. `select` is what to select next.
+ *
+ * >>> RULE: the marks go around the words and the spaces stay outside. A double-click on Windows selects the
+ * space after a word, and "**Note: **" is not bold: `emphasis` reads a mark after a space as an opening one.
+ */
+export function wrapSelection(value: string, from: number, to: number, [pre, post, words]: readonly [string, string, string]): { value: string; select: [number, number] } {
+  const picked = value.slice(from, to);
+  // A block of code keeps the indent of its first line.
+  const text = pre.endsWith("\n") ? picked : picked.trim();
+  const at = from + (text === picked ? 0 : picked.length - picked.trimStart().length);
+  const inner = text || words;
+  return { value: value.slice(0, at) + pre + inner + post + value.slice(at + text.length), select: [at + pre.length, at + pre.length + inner.length] };
+}

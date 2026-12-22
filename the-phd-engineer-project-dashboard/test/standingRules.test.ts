@@ -1,6 +1,7 @@
 /** The rules every project carries: they reach Claude by every route, and only where they apply. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { MemoryEntry } from "../src/lib/store/types";
 
 process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_STORAGE_BACKEND = "memory";
@@ -9,6 +10,7 @@ const { benchReminder, benchRule, SKILL_RULE, standingRules, withStandingRules }
 const { agentBriefing, sopBlock, sopHashOf, DIGEST_BUDGET, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
 const { buildBriefing } = await import("../src/lib/briefing");
 const { renderMarkdown } = await import("../src/lib/markdown");
+const { newestNotes } = await import("../src/lib/projectMemory");
 const { composePrompt } = await import("../src/lib/promptTemplate");
 const { contextSnapshot } = await import("../src/lib/projectContext");
 const { seedStandardSop } = await import("../src/lib/sopSeed");
@@ -215,4 +217,27 @@ test("the standard prompt shows no Markdown signs on the Prompt tab", async () =
   assert.doesNotMatch(text, /\*|&gt;|(^|\s)_\S/m);
   assert.match(html, /<strong>ONE card in <em>Working on it<\/em> at a time\.<\/strong>/);
   assert.match(html, /<li>(?:(?!<\/li>)[\s\S])*<blockquote><strong>Testing is passed through/, "the quote belongs to its step");
+});
+
+test("on a busy bench the app's older notes give way, and the bench keeps its four", async () => {
+  const store = await getStore();
+  const p = await project("A busy practice bench", bench);
+  for (let i = 0; i < 8; i++) await store.addSopStep({ projectId: p.id, text: `Step ${i}: ${"what to do and why it is done ".repeat(20)}` });
+  const lane = (await store.getBoard((await store.listBoards(p.id))[0].id))!.columns[0].id;
+  for (let i = 0; i < 15; i++) await store.createCard({ columnId: lane, title: `Card ${i}: ${"what a person sees when it is done ".repeat(3)}` });
+  for (let i = 0; i < 12; i++) for (const appRef of [null, "sales_app"])
+    await store.addMemory({ projectId: p.id, appRef, content: `${appRef ? "App" : "Bench"} note ${i}: ${"why it is so ".repeat(40)}`, author: "ai" });
+  const { text } = (await agentBriefing(p.id, { app: "sales_app" }))!;
+  const app = text.match(/^- App note/gm)?.length ?? 0;
+  assert.equal(text.match(/^- Bench note.{200,}$/gm)?.length, 4);
+  assert.ok(app >= 1 && app < 8, `${app} of the app's notes are left`);
+  assert.ok(text.length <= TEXT_BUDGET);
+});
+
+test("a very small room never shows more notes than it holds", () => {
+  const notes = (n: number) => Array.from({ length: n }, (_, i) => ({ createdAt: String(i) }) as MemoryEntry);
+  for (const lines of [1, 2, 3, 5]) {
+    const { own, shared } = newestNotes({ own: notes(8), shared: notes(8) }, lines);
+    assert.equal(own.length + shared.length, lines);
+  }
 });

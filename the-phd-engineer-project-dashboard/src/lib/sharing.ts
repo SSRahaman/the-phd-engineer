@@ -100,7 +100,8 @@ export async function readShared(email: string, q: URLSearchParams) {
       return image ? screenshotResponse(image) : missing();
     }
     const url = (image: {id: string}) => "/api/shared?id=" + id + "&file=" + encodeURIComponent(image.id);
-    const text = (d: Doc) => mapUploads(rewriteScreenshots(d, images, url), upload => "/api/shared?id=" + id + "&page=" + d.id + "&file=upload-" + upload);
+    // The page is named only in the answer for one page: a tab from before this version refuses such an address.
+    const text = (d: Doc) => mapUploads(rewriteScreenshots(d, images, url), upload => "/api/shared?id=" + id + (page ? "&page=" + d.id : "") + "&file=upload-" + upload);
     if (page) {
       const [doc] = await withText([page]);
       return doc ? json({ title: doc.title, updatedAt: doc.updatedAt, content: text(doc) }) : missing();

@@ -43,6 +43,8 @@ import type { HumanFeedback, Project, SopStep } from "./store/types";
  */
 
 export const TEXT_BUDGET = 9500;
+/** Room for the line that says the text was cut. */
+const CUT_NOTE_ROOM = 60;
 export const DIGEST_BUDGET = 900;
 
 export type BriefEvent = "start" | "resume" | "compact" | "prompt";
@@ -251,14 +253,22 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
     );
   }
 
-  const notes = newestNotes(memory, 12);
-  if (notes.own.length || notes.shared.length) {
+  const memoryBlock = (max: number): string => {
+    const notes = newestNotes(memory, max);
     const list = (of: typeof notes.own) => of.map((m) => `- ${oneLine(m.content, 240)}`).join("\n");
     // Said in words, because a note that holds for one app only is wrong anywhere else.
     const lines = notes.own.length
       ? [`For ${app} only:`, list(notes.own), ...(notes.shared.length ? ["For the whole bench:", list(notes.shared)] : [])]
       : [list(notes.shared)];
-    parts.push(`\n## Memory (what earlier sessions recorded)\n${lines.join("\n")}`);
+    return `\n## Memory (what earlier sessions recorded)\n${lines.join("\n")}`;
+  };
+  if (memory.own.length || memory.shared.length) {
+    // >>> WHY sized here and not left to the cut at the end: the bench's notes come last, so a cut takes them
+    // first. With fewer lines it is the app's older notes that go (projectMemory.ts).
+    const room = TEXT_BUDGET - CUT_NOTE_ROOM - parts.join("\n").length - 1;
+    let lines = 12;
+    while (lines > 1 && memoryBlock(lines).length > room) lines--;
+    parts.push(memoryBlock(lines));
   }
 
   const others = sessions.filter((s) => s.id !== opts.sessionId).slice(0, 3);
@@ -279,7 +289,7 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   const skillsRoom = Math.min(SKILL_LIMITS.briefChars, TEXT_BUDGET - text.length - 2);
   const skillsBlock = skillsRoom > 0 ? skillsBriefBlock(skills, skillsRoom) : "";
   if (skillsBlock) text += `\n\n${skillsBlock}`;
-  if (text.length > TEXT_BUDGET) text = `${text.slice(0, TEXT_BUDGET - 60).trimEnd()}\n… (cut to fit — phd_project_context has the rest)`;
+  if (text.length > TEXT_BUDGET) text = `${text.slice(0, TEXT_BUDGET - CUT_NOTE_ROOM).trimEnd()}\n… (cut to fit — phd_project_context has the rest)`;
 
   return {
     project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp },

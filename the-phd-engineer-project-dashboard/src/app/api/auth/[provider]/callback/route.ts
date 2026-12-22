@@ -48,7 +48,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
 
   // A signed return path selects a separate reader session. Never enrol a guest
   // as a member, claim the workspace or create a dashboard session on this path.
-  const shared = !sealed.c && /^\/shared(?:\?id=[a-f0-9]{32})?$/.test(sealed.n);
+  // >>> RULE: the path alone decides, whatever follows it. The reader's address holds the open page and may
+  // hold more later, and an address this line did not know would sign the guest in as a member.
+  const shared = !sealed.c && /^\/shared(?:[?#]|$)/.test(sealed.n);
   if (shared && provider !== "google") return back("provider_off");
   const enterViewer = (email: string | null) => {
     if (!email) return back("provider_denied");

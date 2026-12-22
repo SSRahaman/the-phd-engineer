@@ -58,7 +58,8 @@ const RULES: InlineRule[] = [
 ];
 /** After the rules above, which read "https://…" and "/…". "mailto:" and other schemes stay as typed. */
 const relativeRule = (links: RelativeLinks): InlineRule => ({
-  find: /(?<!!)\[([^\[\]]+)\]\((?!\/|[a-z][a-z0-9+.-]*:)([^\s()]{1,2000})\)/gi,
+  // A file name can hold a pair of round brackets: "Guide%20(1).md".
+  find: /(?<!!)\[([^\[\]]+)\]\((?!\/|[a-z][a-z0-9+.-]*:)((?:[^\s()]|\([^\s()]{0,2000}\)){1,2000})\)/gi,
   html: ({ label, target }) => {
     const address = links.address(unescapeHtml(target));
     if (address !== null) return `<a href="${escapeHtml(address).replace(/"/g, "&quot;")}">${label}</a>`;
@@ -137,8 +138,8 @@ function blocks(lines: string[], depth: number, tight: boolean, inline: Inline):
 
     if (depth < MAX_DEPTH && ITEM.test(raw)) {
       const { items, next } = readList(lines, i);
-      const tag = /\d/.test(ITEM.exec(raw)![2]) ? "ol" : "ul";
-      out.push(`<${tag}>`, ...items.map((body) => `<li>${inside(body)}</li>`), `</${tag}>`);
+      const first = parseInt(ITEM.exec(raw)![2], 10), tag = isNaN(first) ? "ul" : "ol";
+      out.push(isNaN(first) || first === 1 ? `<${tag}>` : `<ol start="${first}">`, ...items.map((body) => `<li>${inside(body)}</li>`), `</${tag}>`);
       i = next - 1;
       continue;
     }
@@ -151,7 +152,8 @@ function blocks(lines: string[], depth: number, tight: boolean, inline: Inline):
     while (i + 1 < lines.length) {
       const peek = lines[i + 1];
       if (!peek.trim()) break;                                   // blank → paragraph ends
-      if (/^(#{1,6}\s|\s*>\s?|\s*```|\s*[-*+]\s|\s*\d+[.)]\s|---\s*$|\s*\|)/.test(peek)) break; // a new block
+      // A new block. >>> WHY "1" and not any number: a wrapped sentence can continue with "365. It also…".
+      if (/^(#{1,6}\s|\s*>\s?|\s*```|\s*[-*+]\s|\s*1[.)]\s|---\s*$|\s*\|)/.test(peek)) break;
       para.push(peek.trim());
       i++;
     }

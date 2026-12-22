@@ -30,7 +30,9 @@ import { useFetched } from "./ui/useFetched";
 
 interface Doc { id: string; syncPath?:string; imageHash?:string; kind: string; title: string; updatedAt: string }
 interface DocsIndex { files: string[]; undocumentedDirs: string[] }
-interface Draft { id?: string; base?:string; title: string; content: string }
+/** >>> RULE: a draft keeps the audience and the app it was started in. Back changes the web address while the
+ * editor is open, and the page would be filed where the reader of that address looks for another one. */
+interface Draft { id?: string; base?:string; kind: string; app: string; title: string; content: string }
 
 // >>> WHY "first 500": the agent stops at 500 files and 200 folders (MAX_DOC_FILES and MAX_UNDOCUMENTED
 // in its lib/index/walk.mjs). A full list says so, or a folder missing from it would look absent.
@@ -46,18 +48,19 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   // >>> WHY Docs opens on the whole bench and not on the project's app, as the other tabs do: `phd docs
   // sync` files every page at bench level, one folder per app. Under a single app a Frappe project
   // with hundreds of synced pages would read "No pages yet."
-  const app = useSearchParams().get("app") ?? "";
+  const address = useSearchParams();
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const app = draft?.app ?? address.get("app") ?? "";
   const opened = useOpenPage(docsAddress(projectId, app));
   const [audience, setAudience] = useState("dev");
   const { data, reload } = useFetched<Doc[]>(`/api/projects/${projectId}/docs?list=1${app ? `&app=${encodeURIComponent(app)}` : ""}`);
-  const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
 
   const stamp = data === undefined ? undefined : docsStamp(data ?? []);
   const pages = useMemo(() => (data ?? []).filter((d) => !d.imageHash).map((d) => ({ ...d, path: pagePath(d.syncPath) })), [data]);
   const open = pages.find((d) => d.id === opened.id) ?? null;
   // A link can lead to a page for the other audience. The open page decides which list is shown.
-  const kind = open?.kind ?? audience;
+  const kind = draft?.kind ?? open?.kind ?? audience;
   const docs = pages.filter((d) => d.kind === kind);
   const images = (data ?? []).filter(d=>d.imageHash);
   const imageUrl = (d:Doc) => "/api/projects/"+projectId+"/docs/sync?file="+encodeURIComponent(d.id)+"&version="+encodeURIComponent(d.updatedAt);
@@ -68,24 +71,30 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
 
   async function save() {
     if (!draft || !draft.title.trim()) return;
+    const from = window.location.href;
     setBusy(true);
     const res = await fetch(draft.id ? `/api/docs/${draft.id}` : `/api/projects/${projectId}/docs`, {
       method: draft.id ? "PATCH" : "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind, base:draft.base, title: draft.title.trim(), content: draft.content, ...(draft.id ? {} : { app: app || undefined }) }),
+      body: JSON.stringify({ kind, base:draft.base, title: draft.title.trim(), content: draft.content, ...(draft.id ? {} : { app: draft.app || undefined }) }),
     }).catch(() => null);
     setBusy(false);
     if (res?.status === 409) { reload(); toast("A newer copy exists. Copy your edits, then reopen the page to merge them.", "error"); return; }
     if (!res?.ok) { toast("The page was not saved. Check the connection and try again.", "error"); return; }
     const saved = (await res.json().catch(() => null)) as (Doc & PageCopy) | null;
     setDraft(null);
-    if (saved?.id) { text.keep(saved); opened.open(saved.id); }
+    if (saved?.id) {
+      text.keep(saved);
+      // >>> RULE: an answer that comes late opens nothing. The person may be on the Board by now.
+      if (window.location.href === from) opened.open(saved.id);
+    }
     reload();
   }
   async function remove(id: string) {
+    const from = window.location.href;
     const res = await fetch(`/api/docs/${id}?base=${encodeURIComponent(open?.updatedAt || "")}`, { method: "DELETE" }).catch(() => null);
     if (res?.status === 409) { reload(); toast("The page has changed. Review it before deleting.", "error"); return; }
     if (!res?.ok) { toast("The page was not deleted. Try again.", "error"); return; }
-    close();
+    if (window.location.href === from) close();
     reload();
   }
 
@@ -97,7 +106,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
         <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={DOC_AUDIENCES} onChange={(v) => close(v)} />
         {data?.length ? <a className="btn btn-sm" href={"/api/projects/" + projectId + "/docs/download?app=" + encodeURIComponent(app)} title="Both audiences in the selected scope">Download ZIP</a> : null}
         <ShareAccess type="docs" targetId={projectId} app={app} kind={kind} page={open} />
-        <button type="button" className="btn btn-sm btn-primary push-end" onClick={() => { close(); setDraft({ title: "", content: "" }); }}><Plus size={14} aria-hidden /> New page</button>
+        <button type="button" className="btn btn-sm btn-primary push-end" onClick={() => { close(); setDraft({ kind, app, title: "", content: "" }); }}><Plus size={14} aria-hidden /> New page</button>
       </div>
 
       <div className="two-pane docs-layout">
@@ -135,7 +144,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
                 <span className="cluster">
                   {folderTrail(open.path) && <span className="meta">{folderTrail(open.path)}</span>}
                   <span className="meta">Updated <RelativeTime iso={open.updatedAt} /></span>
-                  <button type="button" className="icon-btn" aria-label="Edit this page" disabled={!text.latest} onClick={() => { if (text.copy) setDraft({ id: open.id, base:text.copy.updatedAt, title: text.copy.title, content: text.copy.content }); }}><Pencil size={14} /></button>
+                  <button type="button" className="icon-btn" aria-label="Edit this page" disabled={!text.latest} onClick={() => { if (text.copy) setDraft({ id: open.id, base:text.copy.updatedAt, kind: open.kind, app, title: text.copy.title, content: text.copy.content }); }}><Pencil size={14} /></button>
                   <ConfirmButton className="icon-btn" aria-label="Delete this page" question="Delete this page?" confirmLabel="Delete" onConfirm={() => void remove(open.id)}><Trash2 size={14} /></ConfirmButton>
                 </span>
               </header>

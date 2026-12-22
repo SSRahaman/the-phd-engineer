@@ -1,13 +1,13 @@
 # Markdown
 
-`renderMarkdown` turns Markdown into safe HTML for pages, cards, memory, log entries, prompts and the Guide. `markdownToHtml` does the same for text pasted into a document note. They share one reader for bold, italics, code and links.
+`renderMarkdown` turns Markdown into safe HTML for pages, cards, memory, log entries, prompts and the Guide. `markdownToHtml` turns text pasted into a document note into HTML for the editor. They share one reader for bold, italics, code and links.
 
 | File | What it does |
 | --- | --- |
 | `src/lib/mdInline.ts` | One run of text: code, links, pictures, bold and italics |
 | `src/lib/markdown.ts` | Blocks: headings, lists, quotes, code, tables. It sanitises the result |
 | `src/lib/mdToHtml.ts` | Blocks for the document editor’s paste handler |
-| `src/lib/sanitize.ts` | The safety boundary. Every rendered page passes through it |
+| `src/lib/sanitize.ts` | The safety boundary. Everything `markdown.ts` returns passes through it |
 
 ## Rules that are easy to break
 
@@ -16,13 +16,17 @@
 - **`_` counts only at the edge of a word**, and only alone. `snake_case` and `__init__` are names.
 - **A list item is read as lines, not as one sentence.** It can hold a quote, a second paragraph, a command or another list. The lines must be indented. Text at the left edge ends the list.
 - **Lists and quotes nest eight levels.** Deeper lines are shown as text, so a page cannot exhaust the browser.
+- **Only `1.` starts a list in the middle of a paragraph.** A wrapped sentence can continue with “365. It also…”. A list keeps the number it starts with.
+- **A mark next to a space is not formatting.** The editor’s buttons put `**` around the words and leave the spaces outside (`wrapSelection` in `mdInline.ts`).
 - **A backslash before a sign shows the sign:** `\*`. Inside a table, `\|` is a bar in the cell.
 
 - **A relative link such as `../returns/refund.md` is a link only where a screen passes `links`.** Docs and the Guest Portal do. Everywhere else it stays as typed, because there is no page to open. See [Documentation navigation](Documentation%20navigation.md).
 
 ## Keep it safe
 
-Anyone who can write a card, or share a page, writes Markdown. `mdInline.ts` escapes the text first and builds tags only from its own list. The callers’ rules accept `http`, `https` and addresses that start with `/`. `sanitizeHtml` then checks the result again. Shared pages have a stricter filter in `MarkdownViewer.tsx`. Change the order of these steps only with a test for each kind of address.
+Anyone who can write a card, or share a page, writes Markdown. `mdInline.ts` escapes the text first and builds tags only from its own list. In `markdown.ts` the rules accept `http`, `https` and addresses that start with `/`, and `sanitizeHtml` checks the result again. Shared pages have a stricter filter in `MarkdownViewer.tsx`. Change the order of these steps only with a test for each kind of address.
+
+`mdToHtml.ts` accepts any address and does not sanitise. Its output goes only into the document editor, which refuses unsafe addresses, and the server sanitises the note when it is saved. Never render it anywhere else.
 
 ## Verify changes
 

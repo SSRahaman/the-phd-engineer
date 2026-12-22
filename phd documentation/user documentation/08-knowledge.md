@@ -29,7 +29,7 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 3. Write the steps in the order someone would do them. Finish with what the person should see. For example, “Choose Contact, fill in the form and press Send. Look for a confirmation.”
 4. Choose **Save page**. Reopen the page under the same audience and check that the instructions are complete.
 
-**To format a page, type these signs.** The preview shows the result.
+**To format a page, type these signs.** The preview shows the result. Only a link to another page keeps its brackets there. It works after you choose **Save page**.
 
 | Type this | To get |
 | --- | --- |
@@ -147,6 +147,7 @@ phd documentation/
       returns/
         01-refund.md
     stock_app/
+      README.md
       01-receive-goods.md
 ```
 
@@ -167,12 +168,12 @@ A link saves the reader a search. Write the words to press in square brackets, a
 | `[Stock app](../stock_app/)` | The `README.md` of that folder |
 | `[Who can do this](returns/01-refund.md#who-can-do-this)` | One heading on a page. Write it in small letters, with `-` for each space |
 
-Write `%20` for a space in a file name: `[Help](Get%20help.md)`. The link works in the dashboard, for guests, in your editor and in the ZIP.
+Write `%20` for a space in a file name: `[Help](Get%20help.md)`. A page you made with **New page** has no file name. Open it, copy the letters after `page=` in the web address, and use them like this: `[Refunds](page-LETTERS.md)`. From a page inside a folder, start with `../` for each folder. The link works in the dashboard, for guests, in your editor and in the ZIP.
 
 1. Open the page in **Knowledge → Docs** and press the link. The other page opens, and the list shows where it is.
 2. Press **Back** in your browser to return.
 
-If you still see the brackets, the file was not found. Check the folder and the spelling. A guest who may not open the other page sees the words without a link.
+If you still see the brackets on the saved page, the file was not found. Check the folder and the spelling. A guest who may not open the other page sees the words without a link.
 
 ## Get the rest of your project context
 

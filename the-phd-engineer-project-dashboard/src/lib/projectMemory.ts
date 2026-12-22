@@ -24,6 +24,6 @@ const KEPT_FOR_BENCH = 4;
 /** The newest notes that fit in `lines`, the app's first. */
 export function newestNotes({ own, shared }: { own: MemoryEntry[]; shared: MemoryEntry[] }, lines: number): { own: MemoryEntry[]; shared: MemoryEntry[] } {
   const newest = (notes: MemoryEntry[]) => [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const first = newest(own).slice(0, lines - Math.min(KEPT_FOR_BENCH, shared.length));
+  const first = newest(own).slice(0, Math.max(0, lines - Math.min(KEPT_FOR_BENCH, shared.length)));
   return { own: first, shared: newest(shared).slice(0, lines - first.length) };
 }

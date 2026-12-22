@@ -66,6 +66,11 @@ test("the reader turns such links into addresses, in every kind of block, and le
   assert.doesNotMatch(html("[x](javascript:alert) [y](mailto:a@example.com) [z](see below)"), /<a /);
 });
 
+test("a file name with round brackets is a link as well", () => {
+  assert.match(renderMarkdown("[Accents](../guides/C%C3%B4te%20d'Ivoire%20(part%201).md) and more", links(true)), /<a href="[^"]*page=accents"[^>]*>Accents<\/a> and more/);
+  assert.equal(renderMarkdown("[Gone](gone%20(1).md).", links(true)), "<p>Gone.</p>");
+});
+
 test("without pages to link to, every other screen shows such a link as it was typed", () => {
   assert.equal(renderMarkdown("See [Refunds](returns/refund.md)."), "<p>See [Refunds](returns/refund.md).</p>");
 });

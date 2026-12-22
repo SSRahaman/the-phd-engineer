@@ -7,6 +7,7 @@ import {
 import { createPortal } from "react-dom";
 import { useModal } from "./ui/useModal";
 import { renderMarkdown } from "@/lib/markdown";
+import { wrapSelection } from "@/lib/mdInline";
 import { toast } from "./Toaster";
 import { IconPicker, iconMarkdown } from "./IconPicker";
 import { useImageDrop } from "./ui/useFileDrop";
@@ -169,10 +170,9 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
     if (!ta) return;
     const s = ta.selectionStart, e = ta.selectionEnd, v = value;
     if (a.wrap) {
-      const [pre, post, ph] = a.wrap;
-      const inner = v.slice(s, e) || ph;
-      selRef.current = [s + pre.length, s + pre.length + inner.length];
-      onChange(v.slice(0, s) + pre + inner + post + v.slice(e));
+      const wrapped = wrapSelection(v, s, e, a.wrap);
+      selRef.current = wrapped.select;
+      onChange(wrapped.value);
     } else if (a.prefix) {
       const ls = v.lastIndexOf("\n", s - 1) + 1;   // start of the first selected line
       const block = v.slice(ls, e).split("\n").map((l) => a.prefix + l).join("\n");

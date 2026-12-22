@@ -1,12 +1,33 @@
 "use client";
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Maximize2 } from "lucide-react";
 import { headingSlug } from "@/lib/docs/links";
 import { renderMarkdown, renderRich, type RelativeLinks } from "@/lib/markdown";
 import { Dialog } from "./ui/Dialog";
 
-export function FullScreenReader({ children, title = "Markdown", previewOnly = false }: {
+/**
+ * The text in the full-screen window. It stays open while links are followed, so it remembers where each
+ * page was left. The browser does that for its own window only, and Back would show the earlier page at
+ * the place where the other one was read.
+ */
+function ReaderContent({ page, children }: { page: string; children: ReactNode }) {
+  const content = useRef<HTMLDivElement>(null);
+  const left = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const scroller = content.current?.parentElement, places = left.current;
+    if (!scroller) return;
+    scroller.scrollTop = places.get(page) ?? 0;
+    const keep = () => { places.set(page, scroller.scrollTop); };
+    scroller.addEventListener("scroll", keep, { passive: true });
+    return () => scroller.removeEventListener("scroll", keep);
+  }, [page]);
+  return <div ref={content} className="reader-content">{children}</div>;
+}
+
+export function FullScreenReader({ children, title = "Markdown", previewOnly = false, page = "" }: {
   children: ReactNode; title?: string; previewOnly?: boolean;
+  /** Which page this is, where links lead from one to another. */
+  page?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -18,7 +39,7 @@ export function FullScreenReader({ children, title = "Markdown", previewOnly = f
       </button>
       {!previewOnly && children}
       <Dialog open={open} title={title} fullScreen onClose={() => setOpen(false)}>
-        <div className="reader-content">{children}</div>
+        <ReaderContent page={page}>{children}</ReaderContent>
       </Dialog>
     </div>
   );
@@ -36,6 +57,8 @@ function headingAt(text: Element, slug: string): HTMLElement | undefined {
 
 /** What the text needs to open its links to other pages in place. Docs and the Guest Portal pass it (PageText.tsx). */
 export interface PageLinks extends RelativeLinks {
+  /** The ID of the page these links are on. */
+  page: string;
   /** Open the page at this address and answer true, or answer false to leave the link to the browser. */
   follow: (href: string) => boolean;
   /** Set when a link opened this page: where to start reading. A new object each time. */
@@ -84,7 +107,7 @@ export function MarkdownViewer({ value, className, rich, title, restricted, prev
       restricted === "shared" && /^<img src="\/api\/shared\?id=[a-f0-9]{32}&(?:amp;)?(?:page=[\w-]+&(?:amp;)?)?file=[\w.-]+"/.test(tag) ? tag : "[image]");
     html = html.replace(/<a [^>]*>/gi, tag => restricted === "shared" && /^<a href="(?:https?:\/\/|\/shared\?id=[a-f0-9]{32}&(?:amp;)?page=[\w-]+["#])/.test(tag) ? tag : "<a>");
   }
-  return <FullScreenReader title={title} previewOnly={previewOnly}>
+  return <FullScreenReader title={title} previewOnly={previewOnly} page={links?.page}>
     {instead ?? <RenderedText html={html} className={className} links={links} />}
   </FullScreenReader>;
 }

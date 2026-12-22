@@ -32,8 +32,10 @@ A link such as `[Refunds](../returns/refund.md#who-can-do-this)` opens that page
 
 - `linksBetween` in `src/lib/docs/links.ts` finds the page among the pages the reader was given, and nowhere else. `renderMarkdown` asks it for each relative link.
 - **A guest’s link to any other page is shown as its words alone.** A page that was not shared and a page that does not exist look the same, so the text does not say that a page is there. The owner sees such a link as it was typed, with its path, to repair it.
-- **The open page is part of the web address**, as `page=ID`. A reload, a new tab and signing in as a guest open the same page. `useOpenPage` in `PageText.tsx` writes it. Following a link adds a step to the browser’s history, so Back returns to the page with the link. A choice from the list replaces the step, as tabs do.
-- A followed link starts at the title or the heading, and moves the focus there. Its folders open in the list, and full screen stays open.
+- **The open page is part of the web address**, as `page=ID`. The sign-in route treats every `/shared` address as a guest’s, whatever follows the path. A reload, a new tab and signing in as a guest open the same page. `useOpenPage` in `PageText.tsx` writes it. Following a link adds a step to the browser’s history, so Back returns to the page with the link. A choice from the list replaces the step, as tabs do.
+- A followed link starts at the title or the heading, and moves the focus there. Its folders open in the list, and full screen stays open. Back in full screen returns to the place where the page was left.
+- An answer that arrives late opens nothing. A person who pressed **Save page** and went to the Board stays there.
+- A draft keeps the audience and the app it was started in, because Back changes the address while the editor is open.
 - A link can lead to a page for the other audience. The open page decides which list is shown.
 - The editor’s preview shows relative links as typed. Opening one there would leave unsaved text.
 
@@ -70,7 +72,7 @@ A list of pages holds titles, folders and dates. The text of a page comes when a
 | `GET /api/shared?id=GRANT&list=1` | A guest’s list, without text. The tab asks for it once a minute |
 | `GET /api/shared?id=GRANT&page=PAGE` | One page’s text, if the grant holds that page at this moment |
 
-- `usePageText` in `PageText.tsx` asks for the text, for both readers. It keeps the text of pages that were opened, and asks again when the list reports another version. The old copy stays on screen until the new one is in.
+- `usePageText` in `PageText.tsx` asks for the text, for both readers. It keeps the text of pages that were opened, and asks again when the list reports another version. The old copy stays on screen until the new one is in. If the new one cannot be loaded, a message above the old copy says so.
 - The owner can edit a page once the version in the list is loaded. A draft starts from that copy, so a save cannot undo a change nobody saw.
 - Without `list=1` both lists still hold the text. `phd_list_docs` reads it there, and so does a tab that was open while a release went live.
 - In Firestore, `listDocInfo` names the fields it wants (`only` in `src/lib/store/rows.ts`), so the text does not leave the database. `omit` is not enough: it drops a column after it was read.

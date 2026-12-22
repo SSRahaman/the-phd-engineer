@@ -78,6 +78,28 @@ test("Google callback verifies email and creates only the scoped viewer cookie",
   } finally { globalThis.fetch=old; }
 });
 
+test("every address of the Guest Portal signs in a guest, never a member", async () => {
+  const ctx = { params: Promise.resolve({provider:"google"}) };
+  const old = globalThis.fetch, allowed = process.env.PHD_ALLOWED_EMAILS;
+  // An address the workspace would accept as a member: the return path alone has to decide.
+  process.env.PHD_ALLOWED_EMAILS = reader;
+  globalThis.fetch = async input => Response.json(String(input).includes("/token") ? {access_token:"fixture"} : {email:reader,email_verified:true,sub:"example"});
+  try {
+    const link = "/shared?id="+"a".repeat(32);
+    for (const next of ["/shared", link, link+"&page=page_1-x", link+"&page=", link+"&page=a%20b&other=1", link+"&page=p#steps"]) {
+      const init = await start.GET(new Request(base+"/api/auth/google/start?next="+encodeURIComponent(next)),ctx);
+      const cookie = init.headers.get("set-cookie")!.split(";")[0];
+      const state = new URL(init.headers.get("location")!).searchParams.get("state");
+      const result = await google.GET(new Request(base+"/api/auth/google/callback?code=sample&state="+state,{headers:{cookie}}),ctx);
+      assert.equal(new URL(result.headers.get("location")!).href, base+next, next);
+      const cookies = result.headers.getSetCookie();
+      assert.ok(cookies.some(c=>c.startsWith("phd_viewer=")), next);
+      assert.ok(cookies.every(c=>c.startsWith("phd_viewer=") || c.startsWith("phd_oauth=")), next);
+      assert.equal((await listUsers()).length,0);
+    }
+  } finally { globalThis.fetch = old; if (allowed === undefined) delete process.env.PHD_ALLOWED_EMAILS; else process.env.PHD_ALLOWED_EMAILS = allowed; }
+});
+
 test("documentation grants isolate audiences, apps, individual pages, screenshots, ZIP and revocation", async () => {
   const store = await getStore();
   const p = await store.createProject({name:"Book",slug:"book"});
@@ -205,6 +227,9 @@ test("embedded images in the ZIP and viewer must be referenced by a shared page 
   // A page names itself in the address of its pictures, so showing one reads one page.
   const {content} = await (await view(id+"&page="+page.id)).json();
   assert.ok(content.includes("/api/shared?id="+id+"&page="+page.id+"&file=upload-"+own.id));
+  // A tab that was open before pages had an address of their own shows only pictures without one.
+  const whole = await (await view(id)).json();
+  assert.ok(whole.pages[0].content.includes("](/api/shared?id="+id+"&file=upload-"+own.id));
   const empty = await store.createDoc({projectId:p.id,kind:"user",title:"No picture",content:"none"});
   assert.equal((await view(id+"&page="+page.id+"&file=upload-"+own.id)).status,200);
   assert.equal((await view(id+"&page="+empty.id+"&file=upload-"+own.id)).status,404);

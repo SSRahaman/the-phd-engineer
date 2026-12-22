@@ -93,13 +93,18 @@ export function PageText({ text, title, value, restricted, page, pages, opened }
   opened: ReturnType<typeof useOpenPage>;
 }) {
   const links = useMemo(() => linksBetween(pages), [pages]);
-  const instead = text.failed
-    ? <div className="stack-sm"><p role="alert">This page could not be loaded.</p><div><button type="button" className="btn btn-sm" onClick={text.retry}>Try again</button></div></div>
-    : text.copy ? undefined : <p className="muted" role="status">Loading the page…</p>;
-  return <MarkdownViewer title={title} value={value} restricted={restricted} instead={instead} links={{
-    address: (target) => { const to = links(page, target); return to && opened.address(to); },
-    wordsOnly: restricted === "shared",
-    follow: opened.follow,
-    start: opened.start?.page === page.id ? opened.start : null,
-  }} />;
+  const failure = text.failed &&
+    <div className="stack-sm"><p role="alert">{text.copy ? "This page has changed and the new text could not be loaded. You see the earlier text." : "This page could not be loaded."}</p><div><button type="button" className="btn btn-sm" onClick={text.retry}>Try again</button></div></div>;
+  return <>
+    {text.copy && failure}
+    <MarkdownViewer title={title} value={value} restricted={restricted}
+      instead={text.copy ? undefined : failure || <p className="muted" role="status">Loading the page…</p>}
+      links={{
+        page: page.id,
+        address: (target) => { const to = links(page, target); return to && opened.address(to); },
+        wordsOnly: restricted === "shared",
+        follow: opened.follow,
+        start: opened.start?.page === page.id ? opened.start : null,
+      }} />
+  </>;
 }

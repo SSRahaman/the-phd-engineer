@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderMarkdown, renderRich } from "../src/lib/markdown";
+import { wrapSelection } from "../src/lib/mdInline";
 import { markdownToHtml } from "../src/lib/mdToHtml";
 import { sanitizeHtml, sanitizeSvg } from "../src/lib/sanitize";
 
@@ -94,6 +95,31 @@ test("markdown: steps with a line between them are one list, and text that is no
   const html = renderMarkdown("1. one\n\n2. two\n\nAfter.").replace(/\n/g, "");
   assert.equal(html, "<ol><li>one</li><li>two</li></ol><p>After.</p>");
   assert.match(renderMarkdown("- one\nAfter."), /<\/ul>\n<p>After\.<\/p>/);
+});
+
+test("markdown: a number that opens a wrapped line stays in its sentence", () => {
+  assert.equal(renderMarkdown("- The default is 90, the maximum\n  365. It also sets a date."), "<ul>\n<li>The default is 90, the maximum 365. It also sets a date.</li>\n</ul>");
+  assert.equal(renderMarkdown("Arriving later in\n2026. None of that is here."), "<p>Arriving later in 2026. None of that is here.</p>");
+  assert.match(renderMarkdown("Do this:\n1. Open it\n2. Save it"), /<p>Do this:<\/p>\n<ol>\n<li>Open it<\/li>\n<li>Save it/);
+});
+
+test("markdown: a list keeps the number it starts with", () => {
+  assert.match(renderMarkdown("- 12. December: shipped"), /<ol start="12">\n<li>December: shipped/);
+  assert.match(renderMarkdown("> 3. Click **Save**"), /<blockquote><ol start="3">\n<li>Click <strong>Save/);
+  assert.match(renderMarkdown("1. One\n2. Two"), /^<ol>\n<li>One/);
+  assert.equal(sanitizeHtml('<ol start="4" onclick="x"><li>a</li></ol><ol start="x"></ol><ul start="4"></ul>'), '<ol start="4"><li>a</li></ol><ol></ol><ul></ul>');
+});
+
+test("markdown: bold and italics are put around the words of a selection, not around the spaces at its ends", () => {
+  const bold = ["**", "**", "bold"] as const;
+  const wrap = (value: string, picked: string) => { const at = value.indexOf(picked); return wrapSelection(value, at, at + picked.length, bold); };
+  assert.equal(wrap("Note: text", "Note: ").value, "**Note:** text");
+  assert.match(renderMarkdown(wrap("Press Save now", " Save ").value), /Press <strong>Save<\/strong> now/);
+  const { value, select } = wrap("Press Save now", " Save ");
+  assert.equal(value.slice(...select), "Save", "the words stay selected");
+  assert.equal(wrapSelection("a b", 1, 2, bold).value, "a **bold**b", "only a space was selected");
+  assert.equal(wrapSelection("", 0, 0, bold).value, "**bold**");
+  assert.equal(wrapSelection("  one\n  two", 0, 11, ["```\n", "\n```", "code"]).value, "```\n  one\n  two\n```", "a block of code keeps its indent");
 });
 
 test("markdown: \\\\| is a bar inside a table cell", () => {

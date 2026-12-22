@@ -94,6 +94,8 @@ export function sanitizeHtml(html: unknown): string {
       pure numbers, rebuilt from validated digits exactly like everything else above — so keeping
       them opens nothing, while dropping them silently undid the author's every table edit on save.
     */
+    // The number a list starts with: "3." after a picture must not read "1.".
+    const start = t === "ol" && /\bstart\s*=\s*"(\d{1,9})"/i.exec(attrs); if (start) keep.push(`start="${start[1]}"`);
     if (SIZED.has(t)) {
       const cw = /colwidth\s*=\s*"(\d{1,4}(?:,\d{1,4})*)"/i.exec(attrs); if (cw) keep.push(`colwidth="${cw[1]}"`);
       const cs = /colspan\s*=\s*"(\d{1,3})"/i.exec(attrs); if (cs && cs[1] !== "1") keep.push(`colspan="${cs[1]}"`);

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 /*
   What makes an overlay MODAL — shared by Dialog and Drawer so the two cannot drift:
@@ -26,13 +26,17 @@ const isLongText = (el: Element | null) => !!el && (el.tagName === "TEXTAREA" ||
 export function useModal(ref: RefObject<HTMLElement | null>, open: boolean, onClose: () => void): void {
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
+  // >>> WHY in a layout effect: what is inside runs its effects first and may move the focus, as a page does
+  // that starts at a heading. The opener would then be something that is gone when the overlay closes.
+  const openedBy = useRef<Element | null>(null);
+  useLayoutEffect(() => { if (open) openedBy.current = document.activeElement; }, [open]);
 
   useEffect(() => {
     const node = ref.current;
     if (!open || !node) return;
     const id = Symbol("modal");
     stack.push(id);
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = openedBy.current instanceof HTMLElement ? openedBy.current : null;
     (node.querySelector<HTMLElement>("[data-autofocus]") ?? node).focus({ preventScroll: true });
 
     const onKey = (e: KeyboardEvent) => {

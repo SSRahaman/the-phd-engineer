@@ -36,6 +36,7 @@ function writeParam(param: string, value: string): void {
   const url = new URL(window.location.href);
   if (url.searchParams.get(param) === value) return;
   url.searchParams.set(param, value);
+  url.hash = ""; // a heading belongs to the tab that was left
   window.history.replaceState(null, "", url);
 }
 
