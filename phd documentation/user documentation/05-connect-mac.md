@@ -4,7 +4,20 @@
 
 The **agent** is a small helper called `phd`. It lets Claude Code use your dashboard, sends conversation updates and reports the state of linked projects. You can use the web dashboard without installing it.
 
-**Already connected on this computer?** Open Terminal and run `phd doctor`. If it says **All good**, skip to **Link your project folder**. You do not need a second server connection.
+## What do I need on a new laptop?
+
+| What you want | What to do |
+| --- | --- |
+| Use the dashboard in a browser | Sign in. Skip the Terminal steps. |
+| Use Claude Code on a new Mac or Linux laptop | Download the agent from **Connect**, sign in and run `phd setup` once. You can do this from any Terminal folder. |
+| Use an existing project on the new laptop | Bring over that project’s Git files. Run `phd link` inside the folder and select the existing project. |
+| Keep the laptop quiet between sessions | After setup, run `phd context stop` from any folder. [See the sync controls](#control-background-sync). |
+
+**You can skip both local npm install commands** if you use the download from Connect. You do not need to clone the PhD Engineer repository.
+
+**Already connected on this computer?** Run `phd status` and `phd doctor` in the project folder. If the project is correct and you see **All good**, skip setup. For an additional project, go to **Link your project folder**. You do not need a second server connection.
+
+![Connect a computer in the Guide, with separate steps for the laptop and each project](screen%20shots/laptop-setup.png)
 
 ## Download the agent from Terminal
 

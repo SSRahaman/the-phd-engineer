@@ -99,32 +99,28 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 ## 4. Connect each computer you use
 
-Do this once on every computer where you use Claude Code. Open a terminal **inside your copy
-of this repository** and run:
+**Only using the dashboard?** Sign in through your browser. Skip all Terminal steps.
 
-```sh
-npm install -g ./the-phd-engineer
-phd login --url https://YOUR-ADDRESS
-phd setup
-```
+**Using Claude Code on a new laptop?** Install the agent once. You can download it directly from **Connect** without cloning the PhD Engineer repository.
 
-- `npm install -g ./the-phd-engineer` installs the helper from this folder. (It is not on the
-  public npm store, so the `./` matters.)
-- `phd login` opens your browser and asks you to approve this computer. No password is typed
-  in the terminal, and the key it receives is stored only on this computer.
-- `phd setup` installs the Claude skill, the hooks that keep your SOP in front of Claude, and
-  the connection to the dashboard.
+**Already connected?** Run `phd status` in your project folder. If the right project appears and `phd doctor` says **All good**, skip setup.
 
-Then, in **each project folder**:
+### Once per Mac or Linux computer
 
-```sh
-phd link
-```
+1. Make sure Node.js 18 or newer, npm, curl, Git and Claude Code are installed.
+2. Open **Connect** on your dashboard. Copy **Download and install on macOS or Linux** and paste it into Terminal from **any folder**. Wait for the version number. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
+3. Copy the `phd login --url` command from Connect into the same Terminal window. Check that the codes match and approve the computer in your browser.
+4. After Terminal confirms sign-in, run `phd setup` once to enable Claude Code tools, session uploads and Git updates. You can close the browser.
 
-This ties the folder to a project on the dashboard. It writes a small file, `.phd.json`,
-that you commit, so your other computers pick up the same link.
+**Skip the local install commands if you used the download.** If you already have the PhD Engineer repository and prefer to install from it, expand **Install from an existing local copy** on Connect. Choose one command matching your folder in place of step 2. Keep that copy on disk.
 
-**Something not working?** Run `phd doctor`. It checks each step and prints the exact fix.
+### Once per project folder
+
+1. Open your actual Git project on the new laptop. If its files are missing, first clone or transfer that project. On a Mac, type `cd` and a space in Terminal, drag the folder from Finder and press Return.
+2. Run `phd link` in that folder. Choose the **existing project** to keep its board and documentation. If you know its reference, you can use a command such as `phd link --project proj1` instead. Choose `n` only for a new project.
+3. Run `phd status` to check the folder and project name, then `phd doctor` to check the connection. Open a fresh Claude Code session there.
+
+**Prefer to sync only while working?** Run `phd context stop` from any folder on this laptop. Claude can still sync during work. See [Control background sync](#control-background-sync) for how to refresh one project or resume regular checks.
 
 ---
 

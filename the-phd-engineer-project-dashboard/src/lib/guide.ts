@@ -10,8 +10,6 @@
  * the same commit.
  */
 
-import { desktopInstall, repositoryInstall } from "./agentInstall";
-
 export interface GuideSection { id: string; title: string; body: string }
 
 export const GUIDE: GuideSection[] = [
@@ -94,32 +92,34 @@ A token is a secret: paste it only into the tool that needs it — never into a 
   {
     id: "connect",
     title: "Connect a computer",
-    body: `On macOS or Linux, install the agent once per computer. Open [Connect](/connect) and copy **Download and install on macOS or Linux** into Terminal. You need Node.js 18+, npm and curl. Run the private command within 15 minutes, or reload Connect for a new one. You can run it anywhere. Wait for the version number, then sign in below.
+    body: `**Only using the dashboard?** Sign in through your browser. Skip all Terminal steps.
 
-**Alternative for an existing local copy.** If your copy of the repository is at \`~/Desktop/the-phd-engineer\`, run this from any folder.
+**Using Claude Code on a new laptop?** Install the agent once. You can download it directly from **Connect** without cloning the PhD Engineer repository.
 
-\`\`\`
-${desktopInstall}
-\`\`\`
+**Already connected?** Run \`phd status\` in your project folder. If the right project appears and \`phd doctor\` says **All good**, skip setup.
 
-If you cloned elsewhere, open the folder containing both the agent and dashboard folders and run this instead.
+### Once per Mac or Linux computer
 
-\`\`\`
-${repositoryInstall}
-\`\`\`
+1. Make sure Node.js 18 or newer, npm, curl, Git and Claude Code are installed.
+2. Open [Connect](/connect). Copy **Download and install on macOS or Linux** and paste it into Terminal from **any folder**. Wait for the version number. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
+3. Copy the \`phd login --url\` command from Connect into the same Terminal window. Check that the codes match and approve the computer in your browser.
+4. After Terminal confirms sign-in, run \`phd setup\` once to enable Claude Code tools, session uploads and Git updates. You can close the browser.
 
-Keep the clone in place if you installed from a local copy. If a new terminal cannot find \`phd\`, add \`~/.local/bin\` to your PATH. Copy the login command from [Connect](/connect). Check the code in your browser and approve the device. Once Terminal confirms sign-in, run \`phd setup\` to install the skill, hooks and MCP server. This enables session and Git sync for linked projects.
+**Skip the local install commands if you used the download.** If you already have the PhD Engineer repository and prefer to install from it, expand **Install from an existing local copy** on Connect. Choose one command matching your folder in place of step 2. Keep that copy on disk.
 
-Git is required for a project. Open the same Git project on each computer. Use the same project reference, such as \`phd link --project proj1\`. GitHub and GitLab remotes are detected automatically. The project keeps its selected account. For private access, choose the account under **Code**.
+### Once per project folder
 
-In each project folder, run these commands one at a time. Choose a project or enter \`n\` to create one.
+1. Open your actual Git project on the new laptop. If its files are missing, first clone or transfer that project. On a Mac, type \`cd\` and a space in Terminal, drag the folder from Finder and press Return.
+2. Run \`phd link\` in that folder. Choose the **existing project** to keep its board and documentation. If you know its reference, you can use a command such as \`phd link --project proj1\` instead. Choose \`n\` only for a new project.
+3. Run \`phd status\` to check the folder and project name, then \`phd doctor\` to check the connection. Open a fresh Claude Code session there.
 
-\`\`\`
-phd link
-phd doctor
-\`\`\`
+**Prefer to sync only while working?** Run \`phd context stop\` from any folder on this laptop. Claude can still sync during work. See **Control background sync** for how to refresh one project or resume regular checks.
 
-\`phd link\` writes \`.phd.json\` (no secrets — commit it, so every clone knows its project) and \`.phd/SOP.md\`, and makes \`CLAUDE.md\` import it.
+### Command reference
+
+Use these commands as needed. If Terminal cannot find \`phd\`, add \`~/.local/bin\` to your PATH.
+
+Linking creates \`.phd.json\` with the project reference and \`.phd/SOP.md\` with its instructions. The link command adds an import for the instructions to \`CLAUDE.md\`. GitHub and GitLab remotes are detected automatically. Choose the account under **Code** for private repository access.
 
 | Command | Does |
 |---|---|
