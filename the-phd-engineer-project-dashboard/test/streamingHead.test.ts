@@ -48,6 +48,24 @@ test("HEAD on the live feed has the feed's headers, no body, and subscribes to n
   assert.equal(liveListenerCount(), before, "a HEAD must not subscribe to the feed");
 });
 
+test("the dashboard revision is opaque, stable within a deployment and absent locally", async () => {
+  const { dashboardRevision } = await import("../src/lib/runtime");
+  const previous = process.env.K_REVISION;
+  try {
+    delete process.env.K_REVISION;
+    assert.equal(dashboardRevision(), null);
+    process.env.K_REVISION = "test-00001-abc";
+    const first = dashboardRevision();
+    assert.match(first ?? "", /^[a-f0-9]{20}$/);
+    assert.equal(dashboardRevision(), first);
+    process.env.K_REVISION = "test-00002-def";
+    assert.notEqual(dashboardRevision(), first);
+  } finally {
+    if (previous === undefined) delete process.env.K_REVISION;
+    else process.env.K_REVISION = previous;
+  }
+});
+
 test("the installed Next.js is at or above the release that patched the December 2026 advisories", () => {
   const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies: Record<string, string> };
   const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as { packages: Record<string, { version: string }> };

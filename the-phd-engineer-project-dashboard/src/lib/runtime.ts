@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { loadConfig } from "./config";
 import { diskIsDurable, runtimeMode, type RuntimeMode } from "./mode";
 import { hostnameOf } from "./auth/policy";
@@ -82,7 +83,14 @@ export function machineViewOn(): boolean {
   return hostViewAvailable() && authRequired();
 }
 
+/** Compare releases without exposing infrastructure names in the dashboard. */
+export function dashboardRevision(): string | null {
+  const revision = process.env.K_REVISION;
+  return revision ? createHash("sha256").update(revision).digest("hex").slice(0, 20) : null;
+}
+
 export interface PublicRuntime {
+  revision: string | null;
   mode: RuntimeMode;
   authRequired: boolean;
   /** backend NAMES only — never a connection detail */
@@ -100,6 +108,7 @@ export function publicRuntime(): PublicRuntime {
   const mode = runtimeMode();
   return {
     mode,
+    revision: dashboardRevision(),
     authRequired: authRequired(),
     db: cfg.db.backend,
     objects: cfg.objects.backend,

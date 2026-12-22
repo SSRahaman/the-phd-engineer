@@ -7,6 +7,7 @@ import { createContext, useContext } from "react";
   nothing that names a connection: backend NAMES only.
 */
 export interface ClientRuntime {
+  revision: string | null;
   mode: "local" | "hosted";
   authRequired: boolean;
   db: string;
@@ -16,7 +17,7 @@ export interface ClientRuntime {
   user: { id: string | null; name: string; email: string | null; role: "owner" | "member" | null } | null;
 }
 
-const fallback: ClientRuntime = { mode: "local", authRequired: false, db: "firestore", objects: "gcs", machine: false, user: null };
+const fallback: ClientRuntime = { mode: "local", revision: null, authRequired: false, db: "firestore", objects: "gcs", machine: false, user: null };
 const Ctx = createContext<ClientRuntime>(fallback);
 
 export function RuntimeProvider({ value, children }: { value: ClientRuntime; children: React.ReactNode }) {

@@ -36,6 +36,7 @@ const listeners = new Set<Listener>();
 const statusListeners = new Set<() => void>();
 let source: EventSource | null = null;
 let status: LiveStatus = "off";
+let revision: string | null = null;
 let wired = false;
 
 function setStatus(next: LiveStatus) {
@@ -55,6 +56,12 @@ function open() {
     for (const fn of [...listeners]) fn(resync);
   };
   es.onerror = () => setStatus(es.readyState === EventSource.CLOSED ? "off" : "connecting");   // the browser retries by itself
+  es.addEventListener("release", (event) => {
+    const id = (event as MessageEvent<string>).data;
+    if (es !== source || !/^[a-f0-9]{20}$/.test(id)) return;
+    revision = id;
+    for (const fn of statusListeners) fn();
+  });
   es.addEventListener("change", (m) => {
     let ev: LiveEvent;
     try { ev = JSON.parse((m as MessageEvent<string>).data) as LiveEvent; } catch { return; }
@@ -100,6 +107,15 @@ export function useLive(filter: LiveFilter, onEvent: (ev: LiveEvent) => void): v
       if (listeners.size === 0) close();
     };
   }, [areas, projectId]);
+}
+
+/** Latest release reported by the shared stream. No second connection or polling. */
+export function useLiveRevision(): string | null {
+  return useSyncExternalStore(
+    (fn) => { statusListeners.add(fn); return () => { statusListeners.delete(fn); }; },
+    () => revision,
+    () => null,
+  );
 }
 
 /** "live" while the feed is connected — for the indicator in the shell. */

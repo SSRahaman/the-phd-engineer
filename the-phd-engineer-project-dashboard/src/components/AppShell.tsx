@@ -9,6 +9,7 @@ import { toast } from "./Toaster";
 import { Drawer } from "./ui/Drawer";
 import { BrandMark } from "./shell/BrandMark";
 import { CommandPalette } from "./shell/CommandPalette";
+import { DashboardUpdate } from "./shell/DashboardUpdate";
 import { LiveIndicator } from "./shell/LiveIndicator";
 import { SidebarNav } from "./shell/SidebarNav";
 import { titleFor } from "./shell/nav";
@@ -89,7 +90,7 @@ function Shell({ pathname, children }: { pathname: string; children: ReactNode }
         <SidebarNav pathname={pathname} brand={false} onNavigate={() => setMenuOpen(false)} onSearch={openSearch} />
       </Drawer>
       <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
-      <main id="main" className="shell-main" tabIndex={-1}><GithubHealthProvider>{children}</GithubHealthProvider></main>
+      <main id="main" className="shell-main" tabIndex={-1}><DashboardUpdate /><GithubHealthProvider>{children}</GithubHealthProvider></main>
     </div>
   );
 }

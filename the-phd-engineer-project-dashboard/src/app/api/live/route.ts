@@ -1,4 +1,5 @@
 import { subscribe, type LiveEvent } from "@/lib/live";
+import { dashboardRevision } from "@/lib/runtime";
 import { getDocStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -67,6 +68,10 @@ export async function GET(req: Request) {
       cleanup = end;
       req.signal.addEventListener("abort", end);
       send(`retry: 3000\n: connected\n\n`);
+      // >>> Only the serving revision knows which release this tab reached. Never broadcast
+      // a staged candidate across instances before production traffic switches.
+      const revision = dashboardRevision();
+      if (revision) send(`event: release\ndata: ${revision}\n\n`);
     },
     cancel() { cleanup(); },
   });
