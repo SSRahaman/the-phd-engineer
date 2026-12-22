@@ -42,8 +42,9 @@ export const SIZES = {
   large: { width: 2168, height: 1150, mobile: false },   // a full window on a 27-inch screen
 };
 export const THEMES = ["light", "dark"];
-/** The pages of the navigation (ui-spec §4). A project's own pages need its id: pass --pages. */
-export const DEFAULT_PAGES = ["/", "/projects", "/boards", "/sessions", "/devices", "/skills", "/connect", "/drive", "/files", "/guide", "/settings", "/bin"];
+/** The pages of the navigation (ui-spec §4), and a Guide section with long titles on both sides of it.
+    A project's own pages need its id: pass --pages. */
+export const DEFAULT_PAGES = ["/", "/projects", "/boards", "/sessions", "/devices", "/skills", "/connect", "/drive", "/files", "/guide", "/guide?section=board", "/settings", "/bin"];
 
 const BROWSERS = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -198,8 +199,9 @@ async function shoot(port, o, page, sizeName, theme) {
       if (!(await p.evaluate(clickScript(c)))) problems.push(`nothing to click for ${c}`);
       await sleep(Math.max(300, o.wait / 2));
     }
-    const m = await p.evaluate(`({ w: document.documentElement.scrollWidth, h: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), vw: window.innerWidth, title: document.title, theme: document.documentElement.dataset.theme || "" })`);
-    if (m.w > m.vw + 1) problems.push(`scrolls sideways: the page is ${m.w}px wide in a ${m.vw}px window`);
+    const m = await p.evaluate(`({ w: document.documentElement.scrollWidth, h: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), title: document.title, theme: document.documentElement.dataset.theme || "" })`);
+    // Against the size asked for, not window.innerWidth: on a phone that grows with a page that is too wide.
+    if (m.w > size.width + 1) problems.push(`scrolls sideways: the page is ${m.w}px wide in a ${size.width}px window`);
     if (m.theme && m.theme !== theme) problems.push(`asked for the ${theme} theme, the page shows ${m.theme}`);
     const height = Math.min(Math.max(m.h, size.height), 12_000);
     const shot = await p.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height, scale: 1 } });

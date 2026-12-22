@@ -88,8 +88,8 @@ Rules:
 ## 2. Classes (globals.css). Existing names keep working; new names are the vocabulary going forward.
 
 Width (owner, 22 Dec 2026): **every screen uses the whole width of the window.** Do not cap or centre a page.
-A form field keeps a limit (`.form-narrow`, 560px; a panel around it still reaches the edge), and so does a line
-of help (`--reading-max`). Long text has the full-screen reader. Only a page with one form and no menu beside it
+A form field on a page keeps a limit (`.form-narrow`, 560px; a panel around it still reaches the edge), and so does a
+line of help (`--reading-max`). In a drawer a field fills the drawer, which has a limit of its own. Long text has the full-screen reader. Only a page with one form and no menu beside it
 is centred (`.page-focus`: approving a sign-in).
 
 Layout: `.page` (full width, padding `--s-5 --s-6`; ≤ 640px: `--s-4`), `.stack` (column, gap `--s-4`; `.stack-sm` `--s-2`; `.stack-lg` `--s-5`),

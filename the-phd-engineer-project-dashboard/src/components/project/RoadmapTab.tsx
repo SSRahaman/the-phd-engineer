@@ -50,7 +50,7 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
     <div className="stack">
       <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         {apps.length > 0 && <AppScopePicker apps={apps} value={app} onChange={setApp} noun="roadmap" />}
-        <input className="input grow" aria-label="New roadmap item" placeholder="A feature or milestone" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input className="input grow form-narrow" aria-label="New roadmap item" placeholder="A feature or milestone" value={title} onChange={(e) => setTitle(e.target.value)} />
         <button type="submit" className="btn btn-primary" disabled={busy || !title.trim()}><Plus size={14} aria-hidden /> Add item</button>
       </form>
 

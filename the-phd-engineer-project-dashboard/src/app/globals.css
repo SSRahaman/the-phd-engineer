@@ -206,7 +206,7 @@ code, kbd, pre, samp { font-family: var(--font-mono); }
 
 .field { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .label, .field-label { font-size: var(--text-sm); font-weight: 500; color: var(--ink); }
-.hint, .field-hint { font-size: var(--text-xs); color: var(--muted); }
+.hint, .field-hint { max-width: var(--reading-max); font-size: var(--text-xs); color: var(--muted); }
 .error-text, .field-error { font-size: var(--text-xs); color: var(--danger); }
 /*
   >>> RULE (the house rule stays): inputs are BORDERLESS on --sunken and LIFT to --surface on
@@ -425,6 +425,8 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .nav-item:focus-visible { outline-offset: -2px; }
 .nav-group-label { font-size: var(--text-xs); color: var(--muted); padding: var(--s-3) var(--s-2) var(--s-1); }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); font-size: var(--text-sm); color: var(--muted); }
+/* A button here can carry a title. The title wraps before the row gets wider than the screen. */
+.pager > .btn { flex: 0 1 auto; min-width: 0; padding-block: var(--s-1); white-space: normal; text-align: left; }
 
 /* ───────────────────────────── 10. overlays ───────────────────────────── */
 
@@ -730,8 +732,9 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 
 /* The DOC editor's canvas: a page-like surface, with editable tables that show their grid. */
 .phd-doc { min-height: 320px; }
+/* The editor shows its table whole, so that the column handles can be reached. A long word breaks here. */
 .phd-doc table { border-collapse: collapse; width: 100%; margin: .6rem 0; display: table; overflow: visible; }
-.phd-doc table td, .phd-doc table th { border: 1px solid var(--line); padding: .35rem .55rem; vertical-align: top; position: relative; }
+.phd-doc table td, .phd-doc table th { border: 1px solid var(--line); padding: .35rem .55rem; vertical-align: top; position: relative; overflow-wrap: anywhere; }
 .phd-doc table th { background: var(--sunken); font-weight: 600; }
 .phd-doc .selectedCell:after { content: ""; position: absolute; inset: 0; background: var(--accent-soft); opacity: .6; pointer-events: none; }
 .phd-doc .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: 0; width: 4px; background: var(--accent); pointer-events: none; }
@@ -769,7 +772,7 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
   .nav-item { min-height: 44px; }
   .menu-item, .phd-menu-item { min-height: 40px; }
   .user-btn { height: 40px; }
-  .docs-pages summary { min-height: 40px; padding-block: 9px; }
+  .docs-pages summary, summary.link { min-height: 40px; padding-block: 9px; }
   .path-tree > li > a { display: block; padding-block: 9px; }
   .card-move { display: block; }
   .card-open { padding-right: 44px; }
@@ -913,6 +916,7 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 /* A wider list than other two-pane pages, where the screen can spare it: folders sit inside folders. */
 .docs-layout { grid-template-columns: clamp(280px, 28%, 340px) minmax(0, 1fr); scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); overflow-wrap: anywhere; }
 .docs-pages, .guide-rail { position: sticky; top: calc(var(--topbar-h) + var(--s-4)); max-height: calc(100dvh - var(--topbar-h) - 2 * var(--s-4)); overflow-y: auto; }
+.guide-title { scroll-margin-top: calc(var(--topbar-h) + var(--s-6)); }
 .docs-pages .list.card { overflow-y: auto; }
 .docs-pages .row-title { text-align: left; }
 .docs-pages > :not(.list) { flex: none; }

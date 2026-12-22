@@ -32,11 +32,26 @@ function StepFields({ draft, onChange, projectId }: { draft: StepDraft; onChange
   return (
     <>
       <MarkdownEditor value={draft.text} onChange={(text) => onChange({ ...draft, text })} rows={6} placeholder="What to do in this step" projectId={projectId} />
-      <div className="field-grid">
+      <div className="field-grid form-narrow">
         <input className="input" aria-label="Folder this step is about" placeholder="Folder, such as src/lib/store" value={draft.dirRef} onChange={(e) => onChange({ ...draft, dirRef: e.target.value })} />
         <input className="input" aria-label="Skill this step needs" placeholder="Skill, such as the-phd-engineer" value={draft.skillRef} onChange={(e) => onChange({ ...draft, skillRef: e.target.value })} />
       </div>
     </>
+  );
+}
+
+function StepText({ step }: { step: SopStep }) {
+  return (
+    <div className="row-main">
+      {/* A long step scrolls inside itself, so one pasted prompt cannot push the others off the page. */}
+      <MarkdownViewer value={step.text} rich className="scroll-box" />
+      {(step.dirRef || step.skillRef) && (
+        <span className="row-meta">
+          {step.dirRef && <span className="mono">{step.dirRef}</span>}
+          {step.skillRef && <span>Skill {step.skillRef}</span>}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -92,7 +107,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
             {shared.map((s, i) => (
               <li key={s.id} className="row is-top">
                 <span className="step-n" aria-hidden>{i + 1}</span>
-                <div className="row-main"><MarkdownViewer value={s.text} rich className="scroll-box" /></div>
+                <StepText step={s} />
               </li>
             ))}
           </ol>
@@ -121,16 +136,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
                 </div>
               ) : (
                 <>
-                  <div className="row-main">
-                    {/* A long step scrolls inside itself, so one pasted prompt cannot push the others off the page. */}
-                    <MarkdownViewer value={s.text} rich className="scroll-box" />
-                    {(s.dirRef || s.skillRef) && (
-                      <span className="row-meta">
-                        {s.dirRef && <span className="mono">{s.dirRef}</span>}
-                        {s.skillRef && <span>Skill {s.skillRef}</span>}
-                      </span>
-                    )}
-                  </div>
+                  <StepText step={s} />
                   <span className="row-end is-inline step-actions">
                     <button type="button" className="icon-btn" aria-label={`Edit step ${i + 1}`} onClick={() => setEdit({ id: s.id, draft: { text: s.text, dirRef: s.dirRef ?? "", skillRef: s.skillRef ?? "" } })}><Pencil size={14} /></button>
                     <ConfirmButton className="icon-btn" aria-label={`Delete step ${i + 1}`} question="Delete this step?" confirmLabel="Delete" onConfirm={() => void send(`/api/sop/${s.id}`, "DELETE")}><Trash2 size={14} /></ConfirmButton>

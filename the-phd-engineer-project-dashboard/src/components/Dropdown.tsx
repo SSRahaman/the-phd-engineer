@@ -52,6 +52,11 @@ export function Dropdown({
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
 
+  // The list can be longer than its box: the highlighted option stays in view, as in the search palette.
+  useEffect(() => {
+    if (open) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, active, listId]);
+
   const show = () => { setActive(Math.max(0, options.findIndex((o) => o.value === value))); setOpen(true); };
   const choose = (i: number) => { const o = options[i]; if (o) { onChange(o.value); setOpen(false); } };
   function onKey(e: React.KeyboardEvent) {
