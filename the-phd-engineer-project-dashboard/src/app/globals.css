@@ -702,6 +702,7 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .phd-rich li > ul, .phd-rich li > ol { margin: .1rem 0; }
 /* a list item's paragraph must stay inline-flow so the marker sits on the text line */
 .phd-rich li > p { margin: 0; }
+.phd-rich li > * + p, .phd-rich li > p + ul, .phd-rich li > p + ol { margin-top: .4rem; }
 /* Tables — hairlines, padded, a quiet header; scroll horizontally rather than overflow the page */
 .phd-rich table { border-collapse: collapse; width: 100%; margin: .5rem 0 .9rem; font-size: var(--text-sm); display: block; overflow-x: auto; }
 /* >>> WHY the two wrap rules: the text around a table may break anywhere, and a table that inherits

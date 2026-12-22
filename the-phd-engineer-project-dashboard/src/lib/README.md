@@ -51,7 +51,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `connections.ts` · `frappeApps.ts` · `projectPaths.ts` | links between projects; Frappe app facts; which folder a project's code is in |
 | `forge.ts` · `forgeAuth.ts` · `repoUrl.ts` | GitHub / GitLab REST for pull requests; resolving the stored credential; remote URL → browsable URL (credentials stripped) |
 | `resources.ts` · `stackSkills.ts` · `cheatsheets.ts` | the resource catalogue and its digest; stack → companion skills; bundled cheatsheets |
-| `noteDoc.ts` · `markdown.ts` · `mdToHtml.ts` · `docx.ts` | document notes and their index; Markdown rendering; Word export |
+| `noteDoc.ts` · `markdown.ts` · `mdInline.ts` · `mdToHtml.ts` · `docx.ts` | document notes and their index; Markdown rendering (`mdInline.ts` is the bold, italics and links that both converters share); Word export |
 | `docs/` | cloud docs and each scope's `.claude` folder; `docs/contract.ts` (shared with the browser and copied by the agent) is the frozen contract — [README](docs/README.md) |
 | `featuresView.ts` · `fmt.ts` (shared) | a feature's documentation (purpose, use cases) joined to the index; dates and byte sizes |
 | `icons/` | the icon catalogue — [README](icons/README.md) |

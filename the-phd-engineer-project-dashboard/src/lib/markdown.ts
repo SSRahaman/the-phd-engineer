@@ -1,3 +1,4 @@
+import { escapeHtml, inlineMarkdown, type InlineRule } from "./mdInline";
 import { sanitizeHtml } from "./sanitize";
 
 /*
@@ -31,48 +32,71 @@ export function renderRich(src: string): string {
  */
 export function renderMarkdown(md: string): string {
   if (!md) return "";
-  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  return sanitizeHtml(blocks(md.replace(/\r\n?/g, "\n").split("\n"), 0, false));
+}
+
+/*
+  >>> RESTRICTION: only http(s) or a SITE-RELATIVE path is accepted, so a doc can embed an app-served
+  icon (/api/gcp-icons/…) or a normal image, but never a javascript:/data: URL. Icons are sized by CSS
+  on their src, not a class — the sanitizer strips class from <img> and must keep doing so.
+  The length limit keeps a page of unfinished links from being read again for each of them.
+*/
+const TARGET = "\\((https?:\\/\\/[^\\s)]{1,2000}|\\/[^\\s)]{0,2000})\\)";
+const RULES: InlineRule[] = [
+  // Pictures BEFORE links: ![alt](src) would otherwise match the link rule.
+  { find: new RegExp(`!\\[([^\\[\\]]*)\\]${TARGET}`, "g"), html: ({ plain, target }) => `<img src="${target}" alt="${plain}">` },
+  { find: new RegExp(`\\[([^\\[\\]]+)\\]${TARGET}`, "g"), html: ({ label, target }) => `<a href="${target}">${label}</a>` },
+];
+const inline = (t: string): string => inlineMarkdown(t, RULES);
+
+/** Lists and quotes inside each other, down to this depth. Deeper lines are read as text, so no page can exhaust the browser. */
+const MAX_DEPTH = 8;
+const ITEM = /^(\s*)(\d{1,9}[.)]|[-*+])(\s+)(.*)$/;
+const QUOTE = /^ {0,3}> ?/;
+const FENCE = /^ {0,3}(`{3,})[^`]*$/;
+const RULE_LINE = /^\s*([-*_])(\s*\1){2,}\s*$/; // --- *** ___
+/** How far a line is indented, in columns. A tab counts as four. */
+function indentOf(line: string): number {
+  let columns = 0;
+  for (const c of line) { if (c === " ") columns++; else if (c === "\t") columns += 4; else break; }
+  return columns;
+}
+/** The line with up to `columns` of its indent taken off. */
+function dedent(line: string, columns: number): string {
+  let at = 0;
+  for (let taken = 0; taken < columns && /[ \t]/.test(line.charAt(at)); at++) taken += line[at] === "\t" ? 4 : 1;
+  return line.slice(at);
+}
+/** A table row's cells. "\\|" is a bar inside a cell, also inside code. */
+const cells = (row: string): string[] => row.replace(/^\s*\|/, "").replace(/(?<!\\)\|\s*$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replaceAll("\\|", "|"));
+const isTableSep = (l: string): boolean => /^[\s:|-]+$/.test(l) && l.includes("-");
+
+/** A run of lines as HTML. `tight`: a paragraph is plain text, as in a list item that is one sentence. */
+function blocks(lines: string[], depth: number, tight: boolean): string {
   const out: string[] = [];
-  let listType: "ul" | "ol" | null = null;
-  const closeList = () => { if (listType) { out.push(`</${listType}>`); listType = null; } };
-
-  const inline = (t: string) =>
-    esc(t)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>")
-      // images BEFORE links (![alt](src) would otherwise match the link rule).
-      // >>> RESTRICTION: only http(s) or a SITE-RELATIVE path is accepted, so a doc can
-      // embed an app-served icon (/api/gcp-icons/…) or a normal image, but never a
-      // javascript:/data: URL. Icons are sized by CSS on their src, not a class —
-      // the sanitizer strips class from <img> and must keep doing so.
-      .replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, '<img src="$2" alt="$1">')
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, '<a href="$2">$1</a>');
-
-  const cells = (row: string) => row.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((c) => c.trim());
-  const isTableSep = (l: string) => /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(l) && l.includes("-");
+  const inside = (body: string[]): string => blocks(body, depth + 1, !body.some((l) => !l.trim()));
 
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
+    if (!raw.trim()) continue;
 
     // fenced code
-    if (/^```/.test(raw)) {
-      closeList();
-      const buf: string[] = [];
+    const fence = FENCE.exec(raw);
+    if (fence) {
+      const buf: string[] = [], indent = indentOf(raw);
+      const ends = (l: string): boolean => /^ {0,3}`{3,}\s*$/.test(l) && l.trim().length >= fence[1].length;
       i++;
-      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
-      out.push(`<pre><code>${esc(buf.join("\n"))}</code></pre>`);
+      while (i < lines.length && !ends(lines[i])) buf.push(dedent(lines[i++], indent));
+      out.push(`<pre><code>${escapeHtml(buf.join("\n"))}</code></pre>`);
       continue;
     }
 
     // table: a pipe row whose NEXT line is a --- separator
     if (/^\s*\|.*\|\s*$/.test(raw) && i + 1 < lines.length && isTableSep(lines[i + 1])) {
-      closeList();
       const head = cells(raw);
       i += 2; // skip header + separator
       const body: string[][] = [];
-      while (i < lines.length && /^\s*\|.*\|?\s*$/.test(lines[i]) && lines[i].includes("|")) { body.push(cells(lines[i])); i++; }
+      while (i < lines.length && /^\s*\|/.test(lines[i])) { body.push(cells(lines[i])); i++; }
       i--; // for-loop will ++ back
       out.push(
         `<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead>` +
@@ -82,42 +106,78 @@ export function renderMarkdown(md: string): string {
     }
 
     const h = /^(#{1,6})\s+(.*)$/.exec(raw);
-    if (h) { closeList(); const lvl = h[1].length; out.push(`<h${lvl}>${inline(h[2])}</h${lvl}>`); continue; }
-    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(raw)) { closeList(); out.push("<hr>"); continue; } // --- *** ___
-    if (/^>\s?/.test(raw)) { closeList(); out.push(`<blockquote>${inline(raw.replace(/^>\s?/, ""))}</blockquote>`); continue; }
-    const ol = /^\d+[.)]\s+(.*)$/.exec(raw), ul = /^[-*]\s+(.*)$/.exec(raw);
-    if (ol || ul) {
-      const want = ol ? "ol" : "ul";
-      if (listType !== want) { closeList(); out.push(`<${want}>`); listType = want; }
-      // an item's text can be hard-wrapped: fold the INDENTED continuation lines in,
-      // otherwise "…and\n   where it stopped." rendered as a stray paragraph after the item
-      const parts = [(ol || ul)![1]];
-      while (i + 1 < lines.length) {
-        const peek = lines[i + 1];
-        if (!peek.trim() || !/^\s+\S/.test(peek)) break;                 // blank or unindented → item ends
-        if (/^\s*(\d+[.)]|[-*])\s/.test(peek)) break;                    // a nested/next item
-        parts.push(peek.trim());
-        i++;
-      }
-      out.push(`<li>${inline(parts.join(" "))}</li>`);
+    if (h) { const lvl = h[1].length; out.push(`<h${lvl}>${inline(h[2])}</h${lvl}>`); continue; }
+    if (RULE_LINE.test(raw)) { out.push("<hr>"); continue; }
+
+    if (depth < MAX_DEPTH && QUOTE.test(raw)) {
+      const body: string[] = [];
+      while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].replace(QUOTE, ""));
+      i--;
+      out.push(`<blockquote>${inside(body)}</blockquote>`);
       continue;
     }
-    if (!raw.trim()) { closeList(); continue; }
+
+    if (depth < MAX_DEPTH && ITEM.test(raw)) {
+      const { items, next } = readList(lines, i);
+      const tag = /\d/.test(ITEM.exec(raw)![2]) ? "ol" : "ul";
+      out.push(`<${tag}>`, ...items.map((body) => `<li>${inside(body)}</li>`), `</${tag}>`);
+      i = next - 1;
+      continue;
+    }
+
     // >>> A PARAGRAPH is a RUN of consecutive lines, not one line each. Markdown treats a
     // single newline as a soft wrap — emitting a <p> per line broke every hard-wrapped
     // document mid-sentence (the prompt templates and product notes read as fragments).
     // Consume the run up to the next blank line or block construct.
-    closeList();
     const para = [raw.trim()];
     while (i + 1 < lines.length) {
       const peek = lines[i + 1];
       if (!peek.trim()) break;                                   // blank → paragraph ends
-      if (/^(#{1,6}\s|>\s?|```|\s*[-*+]\s|\s*\d+[.)]\s|---\s*$|\|)/.test(peek)) break; // a new block
+      if (/^(#{1,6}\s|\s*>\s?|\s*```|\s*[-*+]\s|\s*\d+[.)]\s|---\s*$|\s*\|)/.test(peek)) break; // a new block
       para.push(peek.trim());
       i++;
     }
-    out.push(`<p>${inline(para.join(" "))}</p>`);
+    const text = inline(para.join(" "));
+    out.push(tight ? text : `<p>${text}</p>`);
   }
-  closeList();
-  return sanitizeHtml(out.join("\n"));
+  return out.join("\n");
+}
+
+/**
+ * The items of the list that starts at `lines[start]`, each as its own lines with the indent taken off, and
+ * the line after the list.
+ *
+ * >>> WHY an item is read as lines and not as one sentence: it can hold a quote, a second paragraph, a
+ * command or a list of its own, and each of those is read by `blocks` again. A blank line does not end
+ * the list when the next line is indented or is the next item: numbered steps with a line between them
+ * would all read "1.".
+ */
+function readList(lines: string[], start: number): { items: string[][]; next: number } {
+  const kind = (marker: string): string => (/\d/.test(marker) ? "number" : "bullet");
+  const first = ITEM.exec(lines[start])!;
+  const items: string[][] = [];
+  let i = start;
+  for (;;) {
+    const m = i < lines.length ? ITEM.exec(lines[i]) : null;
+    if (!m || kind(m[2]) !== kind(first[2]) || indentOf(lines[i]) > indentOf(lines[start]) + 1 || RULE_LINE.test(lines[i])) break;
+    const own = indentOf(lines[i]), body: string[] = [];
+    let end = ++i;
+    for (; end < lines.length; end++) {
+      const line = lines[end];
+      if (!line.trim()) { body.push(""); continue; }
+      const indent = indentOf(line), nested = ITEM.test(line);
+      if (indent < own + (nested ? 2 : 1)) break;
+      body.push(line);
+      i = end + 1;
+    }
+    // Blank lines at the end belong to what comes next.
+    body.length = i - (end - body.length);
+    const cut = Math.min(own + m[2].length + m[3].length, ...body.filter(Boolean).map(indentOf));
+    items.push([m[4], ...body.map((l) => dedent(l, cut))]);
+    // The next item can follow after blank lines.
+    let ahead = i;
+    while (ahead < lines.length && !lines[ahead].trim()) ahead++;
+    if (ahead < lines.length && ITEM.test(lines[ahead])) i = ahead;
+  }
+  return { items, next: i };
 }

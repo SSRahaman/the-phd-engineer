@@ -3,6 +3,12 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
+## 22 Dec 2026 — the four cards that were left (not deployed yet)
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card1298 | Bold text can hold italics, and a list item can hold a quote, a command or another list, on every screen that shows Markdown | `phd documentation/dev documentation/Markdown.md` |
+
 ## 22 Dec 2026 — wider screens, a plain Guide, bench memory, skill updates (agent 0.3.3)
 
 | Card | What changed | Where the reasons are |
@@ -26,8 +32,7 @@ The faults in the interface were measured in a browser before and after the repa
 **`npm run screens` missed a page that was too wide on a phone** until `2e21767`. It compared the page with
 `innerWidth`, which grows with such a page. Every page was checked again at phone and tablet size afterwards.
 
-**Not done:** a session inside a bench app does not see the bench's own dashboard memory (#card1299). Bold text
-that contains italics shows its asterisks on the Prompt tab (#card1298).
+**Not done:** a session inside a bench app does not see the bench's own dashboard memory (#card1299).
 
 ## 22 Dec 2026 — documentation in folders (#card1289)
 

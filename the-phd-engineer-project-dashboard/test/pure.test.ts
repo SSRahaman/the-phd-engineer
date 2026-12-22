@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderMarkdown, renderRich } from "../src/lib/markdown";
+import { markdownToHtml } from "../src/lib/mdToHtml";
 import { sanitizeHtml, sanitizeSvg } from "../src/lib/sanitize";
 
 /*
@@ -46,6 +47,77 @@ test("markdown: images render, but only safe URLs", () => {
   assert.match(renderMarkdown("![x](https://example.com/a.png)"), /<img/);
   // a javascript: payload must not become an image
   assert.doesNotMatch(renderMarkdown("![x](javascript:alert(1))"), /<img/);
+});
+
+/*
+  Bold with italics inside. The standard prompt of every project has such a sentence, and it showed
+  its asterisks: "**ONE card in *Working on it* at a time.**" (#card1298).
+*/
+const INLINE: [string, string][] = [
+  ["**ONE card in *Working on it* at a time.** Then", "<strong>ONE card in <em>Working on it</em> at a time.</strong> Then"],
+  ["*italic with **bold** inside*", "<em>italic with <strong>bold</strong> inside</em>"],
+  ["***both***", "<em><strong>both</strong></em>"],
+  ["**a** and **b**", "<strong>a</strong> and <strong>b</strong>"],
+  ["_a note_, `_code_` and snake_case or __init__", "<em>a note</em>, <code>_code_</code> and snake_case or __init__"],
+  ["`a*b` and `c*d`", "<code>a*b</code> and <code>c*d</code>"],
+  ["**bold `code*` end**", "<strong>bold <code>code*</code> end</strong>"],
+  ["2 * 3 * 4 and **not closed", "2 * 3 * 4 and **not closed"],
+  ["**388 pass, 1 fail \\*, 50 skipped**", "<strong>388 pass, 1 fail *, 50 skipped</strong>"],
+  ["**a*b**", "<strong>a*b</strong>"],
+];
+for (const [source, html] of INLINE) test(`markdown: ${source}`, () => {
+  assert.equal(renderMarkdown(source), `<p>${html}</p>`);
+  assert.equal(markdownToHtml(source), `<p>${html}</p>`, "text pasted into a document looks the same");
+});
+
+test("markdown: bold that runs over a line break keeps the italics inside it", () => {
+  assert.equal(renderMarkdown("Passed → **move it to *UAT*\nin the same session**, with a note."),
+    "<p>Passed → <strong>move it to <em>UAT</em> in the same session</strong>, with a note.</p>");
+});
+
+test("markdown: the text of a link is formatted, its address and a picture's name are not", () => {
+  assert.match(renderMarkdown("[the **bold** one](https://example.com/a_b_c*d*)"),
+    /<a href="https:\/\/example\.com\/a_b_c\*d\*"[^>]*>the <strong>bold<\/strong> one<\/a>/);
+  assert.equal(renderMarkdown('![a "b" *c*](/api/x.png)'), '<p><img src="/api/x.png" alt="a &quot;b&quot; *c*"></p>');
+});
+
+test("markdown: a list item holds a quote, a second paragraph, a command and a list of its own", () => {
+  assert.equal(renderMarkdown("1. one\n\n   > **A quote** that\n   > goes on\n2. two").replace(/\n/g, ""),
+    "<ol><li><p>one</p><blockquote><strong>A quote</strong> that goes on</blockquote></li><li>two</li></ol>");
+  assert.equal(renderMarkdown("- one\n  ```sh\n  cd app\n    make\n  ```\n- two").replace(/\n(?! )/g, "|"),
+    "<ul>|<li>one|<pre><code>cd app\n  make</code></pre></li>|<li>two</li>|</ul>");
+  for (const nested of ["- a\n  - b\n- c", "- a\n\t- b\n- c", "* a\n    * b\n* c"])
+    assert.equal(renderMarkdown(nested).replace(/\n/g, ""), "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>");
+});
+
+test("markdown: steps with a line between them are one list, and text that is not indented ends it", () => {
+  const html = renderMarkdown("1. one\n\n2. two\n\nAfter.").replace(/\n/g, "");
+  assert.equal(html, "<ol><li>one</li><li>two</li></ol><p>After.</p>");
+  assert.match(renderMarkdown("- one\nAfter."), /<\/ul>\n<p>After\.<\/p>/);
+});
+
+test("markdown: \\\\| is a bar inside a table cell", () => {
+  assert.match(renderMarkdown("| a | b |\n| --- | --- |\n| `x\\|y` | 2 |"), /<td><code>x\|y<\/code><\/td><td>2<\/td>/);
+});
+
+test("markdown: nothing in the source becomes a tag, an attribute or a script address", () => {
+  for (const source of ["**<img src=x onerror=a>**", "\\<script>a</script>", "> - <svg onload=a>", "`<b>`", '[a](/x"onclick="a)',
+    '![a" onerror="b](/x.png)', "[a](javascript:b)", "[**a**](data:text/html,b)", "\u00000\u0000 **a** \u00001\u0000"]) {
+    const tags = renderMarkdown(source).match(/<[^>]*>/g) ?? [];
+    for (const tag of tags) assert.match(tag, /^<\/?(p|strong|em|code|ul|li|blockquote|a|img)( (href|src|alt|target|rel)="[^"]*")*>$/, `${source} → ${tag}`);
+    assert.doesNotMatch(tags.join(), /javascript:|data:|script|svg/i);
+  }
+});
+
+test("markdown: a page of unfinished marks is read in moments", () => {
+  const page = (unit: string) => unit.repeat(Math.ceil(100000 / unit.length));
+  const pages = ["*", "*a **b ", "a**", "_x ", "[a](https://x", "`", "> ", "- ", "  - a\n", "1. a\n\n", "> - "].map(page);
+  pages.push("a**b " + " _x".repeat(16000) + " " + "c* ".repeat(16000));
+  for (const text of pages) {
+    const started = performance.now();
+    renderMarkdown(text);
+    assert.ok(performance.now() - started < 2000, `${JSON.stringify(text.slice(0, 12))} took too long`);
+  }
 });
 
 test("renderRich: an HTML entry renders as formatting, NOT literal tags", () => {

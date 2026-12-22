@@ -1,0 +1,27 @@
+# Markdown
+
+`renderMarkdown` turns Markdown into safe HTML for pages, cards, memory, log entries, prompts and the Guide. `markdownToHtml` does the same for text pasted into a document note. They share one reader for bold, italics, code and links.
+
+| File | What it does |
+| --- | --- |
+| `src/lib/mdInline.ts` | One run of text: code, links, pictures, bold and italics |
+| `src/lib/markdown.ts` | Blocks: headings, lists, quotes, code, tables. It sanitises the result |
+| `src/lib/mdToHtml.ts` | Blocks for the document editor’s paste handler |
+| `src/lib/sanitize.ts` | The safety boundary. Every rendered page passes through it |
+
+## Rules that are easy to break
+
+- **Code and links are set aside before `*` and `_` are read.** `a*b` and a web address can hold those characters, and nothing inside them is formatting.
+- **Bold can hold italics, and the other way round.** `mdInline.ts` reads each `*` and `_` once and pairs it with the nearest earlier one. A pattern for each mark cannot do that: the sentence “ONE card in *Working on it* at a time” in bold lost its formatting on every project’s Prompt tab.
+- **`_` counts only at the edge of a word**, and only alone. `snake_case` and `__init__` are names.
+- **A list item is read as lines, not as one sentence.** It can hold a quote, a second paragraph, a command or another list. The lines must be indented. Text at the left edge ends the list.
+- **Lists and quotes nest eight levels.** Deeper lines are shown as text, so a page cannot exhaust the browser.
+- **A backslash before a sign shows the sign:** `\*`. Inside a table, `\|` is a bar in the cell.
+
+## Keep it safe
+
+Anyone who can write a card, or share a page, writes Markdown. `mdInline.ts` escapes the text first and builds tags only from its own list. The callers’ rules accept `http`, `https` and addresses that start with `/`. `sanitizeHtml` then checks the result again. Shared pages have a stricter filter in `MarkdownViewer.tsx`. Change the order of these steps only with a test for each kind of address.
+
+## Verify changes
+
+Run `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/pure.test.ts test/guide.test.ts test/standingRules.test.ts` in the dashboard. The tests cover formatting, nesting, unsafe addresses, and pages of 100,000 characters made of unfinished marks. Then look at **Prompt**, a page in **Knowledge → Docs** and the full-screen reader.

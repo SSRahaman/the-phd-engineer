@@ -27,6 +27,16 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 3. Write the steps in the order someone would do them. Finish with what the person should see. For example, “Choose Contact, fill in the form and press Send. Look for a confirmation.”
 4. Choose **Save page**. Reopen the page under the same audience and check that the instructions are complete.
 
+**To format a page, type these signs.** The preview shows the result.
+
+| Type this | To get |
+| --- | --- |
+| `# Title` | A heading. Use `##` for a smaller one |
+| `**Save**` | **Save** in bold |
+| `*Working on it*` | *Working on it* in italics. It can stand inside bold text |
+| `1. First step` | A numbered step. Use `-` for a bullet |
+| `> Keep a copy` | A quote or a remark. Put three spaces before the `>` to keep it inside a numbered step |
+
 ## Find a page in its folder
 
 1. Open **Docs** and choose the audience. The list under **Pages** follows the folders inside your `phd documentation` folder. Select a folder to open it. Select it again to close it.

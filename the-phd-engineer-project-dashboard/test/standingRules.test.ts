@@ -8,6 +8,7 @@ const { DOC_RULE } = await import("../src/lib/docs/rules");
 const { benchReminder, benchRule, SKILL_RULE, standingRules, withStandingRules } = await import("../src/lib/standingRules");
 const { agentBriefing, sopBlock, sopHashOf, DIGEST_BUDGET, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
 const { buildBriefing } = await import("../src/lib/briefing");
+const { renderMarkdown } = await import("../src/lib/markdown");
 const { composePrompt } = await import("../src/lib/promptTemplate");
 const { contextSnapshot } = await import("../src/lib/projectContext");
 const { seedStandardSop } = await import("../src/lib/sopSeed");
@@ -169,4 +170,13 @@ test("a long SOP and fresh feedback still fit, and what the person wrote is not 
   const told = (await agentBriefing(p.id, { sessionId: "sess-rules-2" }))!;
   assert.ok(told.digest.length <= DIGEST_BUDGET);
   assert.match(told.digest, /still wrong for zero-rated items/);
+});
+
+test("the standard prompt shows no Markdown signs on the Prompt tab", async () => {
+  const p = await project("A practice project for the prompt", { framework: null, frappeApp: null });
+  const html = renderMarkdown(await composePrompt(p.id, "Add a field"));
+  const text = html.replace(/<code>.*?<\/code>/g, "").replace(/<[^>]+>/g, "");
+  assert.doesNotMatch(text, /\*|&gt;|(^|\s)_\S/m);
+  assert.match(html, /<strong>ONE card in <em>Working on it<\/em> at a time\.<\/strong>/);
+  assert.match(html, /<li>(?:(?!<\/li>)[\s\S])*<blockquote><strong>Testing is passed through/, "the quote belongs to its step");
 });

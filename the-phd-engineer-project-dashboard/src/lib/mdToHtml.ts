@@ -7,16 +7,14 @@
  * tables, rules — into the same HTML the editor already understands.
  */
 
-const inline = (s: string): string =>
-  s
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*\*([^*]+)\*\*\*/g, "<strong><em>$1</em></strong>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-    .replace(/~~([^~]+)~~/g, "<s>$1</s>")
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, '<img src="$2" alt="$1">')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, '<a href="$2">$1</a>');
+import { inlineMarkdown, type InlineRule } from "./mdInline";
+
+const RULES: InlineRule[] = [
+  { find: /!\[([^\[\]]*)\]\(([^)\s]{1,2000})(?:\s[^)]{0,500})?\)/g, html: ({ plain, target }) => `<img src="${target}" alt="${plain}">` },
+  { find: /\[([^\[\]]+)\]\(([^)\s]{1,2000})(?:\s[^)]{0,500})?\)/g, html: ({ label, target }) => `<a href="${target}">${label}</a>` },
+  { find: /~~([^~]+)~~/g, html: ({ label }) => `<s>${label}</s>` },
+];
+const inline = (s: string): string => inlineMarkdown(s, RULES);
 
 /** True when the pasted text looks like markdown worth converting (not just a plain sentence). */
 export function looksLikeMarkdown(text: string): boolean {
