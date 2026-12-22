@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { deriveKey } from "./secret";
-import { terminalInstall } from "./agentInstall";
+import { skillInstall, terminalInstall } from "./agentInstall";
 
 export const agentPath = join(process.cwd(), "server", "phd-agent.tgz");
 // >>> Match the notice to the bytes Connect actually serves. An older or partial
@@ -41,6 +41,10 @@ export function validDownloadTicket(value: string | null, now = Date.now()) {
   return timingSafeEqual(Buffer.from(parts[2]), Buffer.from(signature(parts[1])));
 }
 
-export function downloadCommand(base: string) {
-  return existsSync(agentPath) ? terminalInstall(base, downloadTicket()) : null;
+/** The commands Connect shows, both with one fresh ticket. Null when this deployment has no package. */
+export function downloadCommands(base: string): { agent: string; skill: string } | null {
+  if (!existsSync(agentPath)) return null;
+  const ticket = downloadTicket();
+  const agent = terminalInstall(base, ticket), skill = skillInstall(base, ticket);
+  return agent && skill ? { agent, skill } : null;
 }

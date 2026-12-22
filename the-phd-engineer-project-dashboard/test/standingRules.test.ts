@@ -5,7 +5,7 @@ import test from "node:test";
 process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_STORAGE_BACKEND = "memory";
 const { DOC_RULE } = await import("../src/lib/docs/rules");
-const { benchReminder, benchRule, standingRules, withStandingRules } = await import("../src/lib/standingRules");
+const { benchReminder, benchRule, SKILL_RULE, standingRules, withStandingRules } = await import("../src/lib/standingRules");
 const { agentBriefing, sopHashOf, DIGEST_BUDGET, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
 const { buildBriefing } = await import("../src/lib/briefing");
 const { composePrompt } = await import("../src/lib/promptTemplate");
@@ -26,7 +26,7 @@ test("only a Frappe project gets the bench rule, also when it is built on more t
   for (const framework of [null, "nextjs", "frappe-ui"]) {
     assert.equal(benchRule({ framework, frappeApp: "sales_app" }), null);
     assert.equal(benchReminder({ framework, frappeApp: null }), null);
-    assert.deepEqual(standingRules({ framework, frappeApp: null }), [DOC_RULE]);
+    assert.deepEqual(standingRules({ framework, frappeApp: null }), [DOC_RULE, SKILL_RULE]);
   }
   assert.match(benchRule({ framework: "rust,frappe", frappeApp: "sales_app" })!, /apps\/sales_app\/\.claude/);
 });
@@ -115,14 +115,16 @@ test("a SOP that cannot be read is an error, never an empty SOP written over the
   await assert.rejects(agentBriefing(p.id), /store unavailable/);
 });
 
-test("another kind of project keeps the hash it had, so no computer rewrites its SOP file", async () => {
+test("every project's SOP file says how to add the skill, and a project off Frappe hears nothing about a bench", async () => {
   const store = await getStore();
   const p = await project("Website", { framework: "nextjs", frappeApp: null });
   await store.addSopStep({ projectId: p.id, text: "Check the label" });
   const steps = await store.listSop(p.id);
-  // Taken from the release before the bench rule, for this one step.
-  assert.equal(sopHashOf(steps, p), "723f4a99949d4516");
+  // >>> A new number here means `.phd/SOP.md` is written again, once, in every linked project on
+  // every computer. That was intended on 22 Dec 2026 (SKILL_RULE). It must never happen by accident.
+  assert.equal(sopHashOf(steps, p), "2f154172ae350b3f");
   const brief = (await agentBriefing(p.id))!;
+  assert.ok(brief.sopMarkdown.includes(SKILL_RULE), "the file is all a new laptop has before phd setup");
   for (const text of [brief.text, brief.digest, brief.sopMarkdown]) assert.doesNotMatch(text, /bench/i);
 });
 

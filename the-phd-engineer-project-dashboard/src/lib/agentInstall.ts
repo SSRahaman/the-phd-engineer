@@ -1,20 +1,43 @@
 // Private agent installs use a dashboard download or a local checkout. Keep the copy buttons and the in-app guide in sync.
 const localInstall = 'npm install --global --prefix "$HOME/.local" --ignore-scripts';
-const verify = 'export PATH="$HOME/.local/bin:$PATH" && phd --version';
-export const desktopInstall = `${localInstall} "$HOME/Desktop/the-phd-engineer/the-phd-engineer" && ${verify}`;
-export const repositoryInstall = `${localInstall} "./the-phd-engineer" && ${verify}`;
+// >>> WHY the last step: npm replaces the `phd` command only, and Claude Code's hooks run from the
+// skill copy in ~/.claude. `--update` refreshes that copy where setup made one and adds nothing
+// anywhere else, so one command serves a first install and an update.
+const finish = 'export PATH="$HOME/.local/bin:$PATH" && phd --version && phd setup --update';
+export const desktopInstall = `${localInstall} "$HOME/Desktop/the-phd-engineer/the-phd-engineer" && ${finish}`;
+export const repositoryInstall = `${localInstall} "./the-phd-engineer" && ${finish}`;
 
 // Limit shell text to known-safe origins and the ticket alphabet. Plain HTTP
 // only works on the loopback interface of a local dashboard.
-export function terminalInstall(base: string, ticket: string): string | null {
+function download(base: string, ticket: string): string[] | null {
   if (!/^(?:https:\/\/[a-zA-Z0-9.-]+|http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]))(?::\d{1,5})?$/.test(base) ||
       !/^[\w.-]+$/.test(ticket)) return null;
   return [
     '(d=$(mktemp -d)',
     "trap 'rm -f \"$d/phd.tgz\"; rmdir \"$d\"' EXIT",
     "curl -qfsS -H 'X-PhD-Download: " + ticket + "' '" + base + "/api/auth/agent-download' -o \"$d/phd.tgz\"",
-    localInstall + ' --no-audit --no-fund "$d/phd.tgz")',
-    verify,
+  ];
+}
+
+export function terminalInstall(base: string, ticket: string): string | null {
+  const get = download(base, ticket);
+  return get && [...get, localInstall + ' --no-audit --no-fund "$d/phd.tgz")', finish].join(" && ");
+}
+
+/**
+ * The skill alone, for a computer that should know the method and send nothing. Needs curl and tar.
+ * >>> `-m` gives the files today's date: setup skips a file whose size and date are unchanged, and
+ * every npm archive carries the same fixed date. A linked folder belongs to the person, so it is refused.
+ */
+export function skillInstall(base: string, ticket: string): string | null {
+  const get = download(base, ticket);
+  return get && [
+    ...get,
+    's="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/the-phd-engineer"',
+    '{ [ ! -L "$s" ] || { echo "$s is a link. Update the folder it leads to." >&2; false; }; }',
+    'mkdir -p "$s"',
+    'tar -xzmf "$d/phd.tgz" -C "$s" --strip-components=1',
+    'echo "Skill installed in $s. Restart Claude Code.")',
   ].join(" && ");
 }
 

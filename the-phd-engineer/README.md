@@ -34,13 +34,14 @@ Then just work in Claude Code. Useful by hand:
 | command | does |
 |---|---|
 | `phd status` | who am I, which project is this folder, when things last synced |
-| `phd doctor` | checks URL, token, hooks, MCP, Node — prints the exact fix for each problem |
+| `phd doctor` | checks URL, token, hooks, skill version, MCP, Node — prints the exact fix for each problem |
 | `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets) |
 | `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
 | `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link |
+| `phd setup --update` | bring the skill copy in `~/.claude` and the hooks to this version, where `setup` put them before; adds nothing, starts nothing. The install command on Connect ends with it |
 | `phd setup --remove` | take out exactly what `setup` added |
 | `phd logout` | forget and revoke this machine's token |
 
@@ -331,7 +332,8 @@ On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never
 | `claude --resume <id>` finds nothing after a pull | run it in the **same folder** `phd pull` was run in — Claude Code looks up sessions by folder |
 | a session shows `diverged` | the dashboard's copy and the local file differ → `phd sync --session <id> --reset` |
 | "behind" looks stale | by design nothing fetches → `phd git --fetch` |
-| moved the skill / upgraded | `phd setup` again (idempotent) |
+| upgraded, and Claude Code still runs the old skill or hooks | `phd setup --update` |
+| moved the skill | `phd setup` again (idempotent) |
 
 ## Known limits
 

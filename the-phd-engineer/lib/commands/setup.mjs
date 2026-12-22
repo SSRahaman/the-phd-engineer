@@ -1,23 +1,89 @@
 /**
- * `phd setup [--remove] [--stdio] [--no-mcp] [--no-skill] [--no-design] [--refresh-families]`
+ * `phd setup [--update] [--remove] [--stdio] [--no-mcp] [--no-skill] [--no-design] [--refresh-families]`
  * Install (or update) the skill, the bundled design skills, the hooks and the MCP registration for
  * Claude Code on this machine. `--remove` takes out exactly what setup put in — and nothing of the user's.
+ * `--update` is the last step of the install command on Connect (see `update` below).
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
+import { agentVersion, createApi } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { loadConfig } from "../config.mjs";
-import { installBundledSkills, installSkill, manualMcpSteps, registerMcp, unregisterMcp } from "../install.mjs";
+import { registerDevice } from "../device.mjs";
+import { installBundledSkills, installedSkill, installSkill, manualMcpSteps, olderVersion, registerMcp, unregisterMcp } from "../install.mjs";
 import { b, bad, dim, err, Fail, ok, printable, say, warn } from "../log.mjs";
 import { CLI_PATH, PACKAGE_ROOT } from "../paths.mjs";
-import { HOOK_EVENTS, installHooks, uninstallHooks } from "../settings.mjs";
+import { HOOK_EVENTS, hooksStatus, installHooks, uninstallHooks } from "../settings.mjs";
 
 import { repoRoot } from "../git.mjs";
 import { setupDocs } from "../documentation.mjs";
 import { startReceiver } from "./docs.mjs";
+
+/**
+ * Write the hooks, and say what happened.
+ * >>> A settings file phd will not change (a link out of the home folder, say) stops only this
+ * step: the caller goes on, and the exit code says something needs a hand.
+ */
+function putHooks(env, cli) {
+  try {
+    const h = installHooks(env, { cli });
+    say(`  ${ok("✓")} hooks: ${HOOK_EVENTS.join(", ")} ${h.changed ? "installed in" : "already current in"} ${h.file}`);
+  } catch (e) {
+    if (!(e instanceof Fail)) throw e;
+    err(`  ${bad("✗")} hooks: not installed — ${e.message}${e.fix ? `\n      fix: ${e.fix}` : ""}`);
+    process.exitCode = 1;
+  }
+}
+
+/**
+ * `phd setup --update`: bring what setup put on this computer to the version of this `phd`.
+ *
+ * >>> WHY: npm replaces the `phd` command only. The hooks run from the copy in `~/.claude/skills`,
+ * so without this step an updated computer kept the old hooks, skill and rules, and Devices went on
+ * offering the update (seen 22 Dec 2026: `phd` 0.3.2 beside a 0.3.1 skill).
+ *
+ * >>> RESTRICTION: it runs on every install and update from Connect, so it changes nothing the
+ * person did not already have. It adds no skill, hook or MCP registration, and leaves sign-in,
+ * linked projects and background sync as they are. A computer that was never set up is only told
+ * what to run next.
+ */
+async function update(env, cfg) {
+  const now = agentVersion();
+  const skill = installedSkill(env);
+  const hooks = hooksStatus(env);
+  if (!skill && hooks.valid && !hooks.installed.length) {
+    say(`  phd ${now} is installed. To use it in Claude Code on this computer: ${cfg.token ? "" : `${b(`phd login --url ${cfg.url || "https://<your dashboard>"}`)}, then `}${b("phd setup")}`);
+    return;
+  }
+
+  let current = false;   // does Claude Code on this computer now run this version?
+  if (skill && olderVersion(now, skill.version)) {
+    say(warn(`  ! skill: the copy in ${skill.dest} is ${skill.version}, newer than this phd (${now}), so it was left as it is`));
+  } else if (skill?.link && skill.link !== PACKAGE_ROOT) {
+    say(warn(`  ! skill: ${skill.dest} is a link to ${skill.link}, so it was left as it is. Update that folder yourself`));
+  } else if (skill) {
+    installSkill(env);
+    const design = installBundledSkills(env, { onlyPresent: true }).filter((x) => x.action === "refreshed").length;
+    current = true;
+    say(`  ${ok("✓")} skill: ${skill.version === now ? `${now}, already current` : `${skill.version ?? "an older copy"} → ${now}`} in ${skill.dest}${design ? dim(`  (and ${design} design skill${design === 1 ? "" : "s"})`) : ""}`);
+  }
+
+  if (hooks.valid && !hooks.installed.length) say(dim("  The hooks are not installed on this computer. To add them: phd setup"));
+  // the hooks keep calling the copy they call now (`--no-skill` points them at the npm install)
+  else putHooks(env, hooks.cliExists ? hooks.cli : skill ? path.join(skill.dest, "bin", "cli.mjs") : CLI_PATH);
+
+  if (current && cfg.token) {
+    try { await registerDevice(createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }), env); say(`  ${ok("✓")} Devices shows ${now} for this computer`); }
+    catch { say(dim("  The dashboard could not be reached. Devices shows the new version after your next Claude Code session.")); }
+  }
+  say(`  Restart Claude Code to use ${now}.`);
+}
+
 export async function setup(argv, { env, cwd }) {
-  const args = parseArgs(argv, { boolean: ["remove", "stdio", "no-mcp", "no-skill", "no-design", "refresh-families"] });
+  const args = parseArgs(argv, { boolean: ["update", "remove", "stdio", "no-mcp", "no-skill", "no-design", "refresh-families"] });
   const cfg = loadConfig({ env, cwd });
+  if (args.update && args.remove) throw new Fail("--update and --remove cannot be used together", { fix: "phd help" });
+  if (args.update) return update(env, cfg);
 
   if (args.remove) {
     try {
@@ -67,17 +133,8 @@ export async function setup(argv, { env, cwd }) {
     if (by("missing").length) say(warn(`  ! design skills missing from this package: ${by("missing").join(", ")} (run scripts/vendor-design-skills.mjs)`));
   }
 
-  // 2. the hooks — they call the INSTALLED copy, a path that does not move.
-  // >>> A settings file phd will not change (a link out of the home folder, say) stops only this
-  // step: the MCP server is still registered, and the exit code says something needs a hand.
-  try {
-    const h = installHooks(env, { cli });
-    say(`  ${ok("✓")} hooks: ${HOOK_EVENTS.join(", ")} ${h.changed ? "installed in" : "already current in"} ${h.file}`);
-  } catch (e) {
-    if (!(e instanceof Fail)) throw e;
-    err(`  ${bad("✗")} hooks: not installed — ${e.message}${e.fix ? `\n      fix: ${e.fix}` : ""}`);
-    process.exitCode = 1;
-  }
+  // 2. the hooks — they call the INSTALLED copy, a path that does not move
+  putHooks(env, cli);
 
   // 3. the MCP server
   if (!args.noMcp) {

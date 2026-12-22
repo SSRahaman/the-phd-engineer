@@ -113,6 +113,109 @@ test("phd setup → phd setup → phd setup --remove on a real settings.json", a
   assert.deepEqual(read(), USERS(), "the user's hooks and settings are exactly as before");
 });
 
+// ---------------------------------------------------------------- phd setup --update (the end of Connect's command)
+
+const PACKAGE = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const skillFile = (...parts) => path.join(box.claudeDir, "skills", "the-phd-engineer", ...parts);
+const skillVersion = () => JSON.parse(readFileSync(skillFile("package.json"), "utf8")).version;
+/** Make the installed copy look like an earlier release. */
+function age(version) {
+  writeFileSync(skillFile("package.json"), JSON.stringify({ ...PACKAGE, version }));
+  writeFileSync(skillFile("SKILL.md"), "# an earlier release\n");
+}
+
+test("setup --update brings the skill copy and the hooks to this version, and touches nothing else", async () => {
+  writeFileSync(settingsFile(), JSON.stringify(USERS()));
+  saveConfig({ url: fake.url, token: TEST_TOKEN }, box.env);
+  let r = await runCli(["setup", "--no-mcp", "--no-design"], { env: box.env, cwd: box.root });
+  assert.equal(r.code, 0, r.stderr);
+  age("0.3.1");
+  writeFileSync(skillFile("my-notes.md"), "mine");
+  const s = read();
+  delete s.hooks.PostToolUse;                       // an event the earlier release did not have
+  writeFileSync(settingsFile(), JSON.stringify(s));
+  const config = readFileSync(path.join(box.configDir, "config.json"), "utf8");
+
+  r = await runCli(["doctor"], { env: box.env, cwd: box.root });
+  assert.match(r.stdout, new RegExp(`✗ the skill in .* is 0\\.3\\.1, phd is ${PACKAGE.version.replaceAll(".", "\\.")}\\n\\s+fix: phd setup --update`));
+
+  // a stand-in `claude` that must not be called, and background sync allowed: an update starts neither
+  const bin = path.join(box.root, "bin"), called = path.join(box.root, "claude-was-called");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "claude"), `#!/bin/sh\ntouch "${called}"\n`, { mode: 0o755 });
+  const env = { ...box.env, PATH: `${bin}${path.delimiter}${box.env.PATH}` };
+  delete env.PHD_DOCS_WATCH;
+  r = await runCli(["setup", "--update"], { env, cwd: box.root });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, new RegExp(`skill: 0\\.3\\.1 → ${PACKAGE.version.replaceAll(".", "\\.")} in `));
+  assert.match(r.stdout, /Devices shows .* for this computer/);
+  assert.equal(skillVersion(), PACKAGE.version);
+  assert.notEqual(readFileSync(skillFile("SKILL.md"), "utf8"), "# an earlier release\n");
+  assert.equal(readFileSync(skillFile("my-notes.md"), "utf8"), "mine", "a file of the owner's stays");
+  assert.deepEqual(hooksStatus(box.env).missing, [], "the new event was added");
+  assert.deepEqual(read().hooks.PreToolUse, USERS().hooks.PreToolUse);
+  assert.ok(!existsSync(called), "no MCP registration");
+  assert.ok(!existsSync(path.join(box.configDir, "locks", "docs-watch")), "background sync was not started");
+  const now = JSON.parse(readFileSync(path.join(box.configDir, "config.json"), "utf8"));
+  assert.equal(now.token, JSON.parse(config).token);
+  assert.ok(!existsSync(path.join(box.claudeDir, "skills", "ui-ux-pro-max")), "a design skill that was not chosen is not added");
+
+  r = await runCli(["doctor"], { env: box.env, cwd: box.root });
+  assert.match(r.stdout, new RegExp(`✓ skill ${PACKAGE.version.replaceAll(".", "\\.")} installed in`));
+});
+
+test("setup --update on a computer that was never set up changes nothing and names the next commands", async () => {
+  const r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /phd login --url https:\/\/<your dashboard>, then phd setup/);
+  assert.ok(!existsSync(path.join(box.claudeDir, "skills")));
+  assert.ok(!existsSync(settingsFile()));
+});
+
+test("setup --update leaves a linked skill folder and a newer copy as they are, and refreshes only the design skills setup installed", async () => {
+  // a link to a folder of the owner's
+  const own = writeTree(tempDir("phd-own-"), { "SKILL.md": "# the owner's clone\n", "package.json": JSON.stringify({ version: "0.1.0" }) });
+  mkdirSync(path.join(box.claudeDir, "skills"), { recursive: true });
+  symlinkSync(own, skillFile());
+  let r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /is a link to .*, so it was left as it is/);
+  assert.equal(readFileSync(path.join(own, "SKILL.md"), "utf8"), "# the owner's clone\n");
+  assert.ok(!existsSync(path.join(own, "bin")), "nothing was written through the link");
+  r = await runCli(["doctor"], { env: box.env, cwd: box.root });
+  assert.ok(r.stdout.includes(`fix: update the folder it links to: ${own}`));
+
+  // a copy from a later release, beside one design skill of setup's and one of the owner's
+  box = sandbox();
+  await runCli(["setup", "--no-mcp"], { env: box.env, cwd: box.root });
+  const design = (name) => path.join(box.claudeDir, "skills", name);
+  age("99.0.0");
+  r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
+  assert.match(r.stdout, /is 99\.0\.0, newer than this phd/);
+  assert.equal(skillVersion(), "99.0.0", "never a downgrade");
+  age("0.3.1");
+  writeFileSync(path.join(design("ui-ux-pro-max"), "SKILL.md"), "# old\n");
+  rmSync(path.join(design("brand"), ".phd-bundled"));
+  writeFileSync(path.join(design("brand"), "SKILL.md"), "# the owner's\n");
+  rmSync(design("slides"), { recursive: true });
+  r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
+  assert.equal(r.code, 0, r.stderr);
+  assert.notEqual(readFileSync(path.join(design("ui-ux-pro-max"), "SKILL.md"), "utf8"), "# old\n");
+  assert.equal(readFileSync(path.join(design("brand"), "SKILL.md"), "utf8"), "# the owner's\n");
+  assert.ok(!existsSync(design("slides")), "a design skill the person removed does not come back");
+});
+
+test("setup --update with a settings file it cannot read still updates the skill, and says what to fix", async () => {
+  await runCli(["setup", "--no-mcp", "--no-design"], { env: box.env, cwd: box.root });
+  age("0.3.1");
+  writeFileSync(settingsFile(), "{ this is not json");
+  const r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /is not valid JSON — it was left untouched/);
+  assert.equal(skillVersion(), PACKAGE.version);
+  assert.equal(readFileSync(settingsFile(), "utf8"), "{ this is not json");
+});
+
 test("a settings.json that is not valid JSON is never overwritten", async () => {
   writeFileSync(settingsFile(), "{ this is not json");
   const r = await runCli(["setup", "--no-mcp", "--no-skill"], { env: box.env, cwd: box.root });

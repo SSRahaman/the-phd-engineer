@@ -120,7 +120,7 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 **Agent** — On the computer named in the update notice, open **Connect** and refresh the page. Under **Download and install on macOS or Linux**, click the two overlapping squares at the right of the first grey command box. Paste the private command into Terminal from any folder and press **Return** to start the update. The command expires after 15 minutes.
 
-Check `phd --version` against the version shown on Connect, then restart Claude Code. Your existing sign-in, project links and background sync preference stay in place. [See the update steps with pictures](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
+The command updates `phd` and the PhD Engineer skill that Claude Code uses. Look for a line such as `✓ skill: 0.3.2 → 0.3.3`, then restart Claude Code. Your existing sign-in, project links and background sync preference stay in place. [See the update steps with pictures](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
 
 **Project SOP** — Each linked checkout gets its project’s rules when you start Claude Code online with the PhD Engineer hooks installed. To get the latest rules and documentation once, run `phd context pull` inside that linked Git folder. You can leave background sync off and close your browser.
 
@@ -287,8 +287,9 @@ gcloud storage buckets update gs://YOUR-PROJECT-phd-files --versioning
 - **Check that everything works:** sign in as the owner and open **Settings → Cloud**, or run
   `./deploy/deploy.sh status --project YOUR-PROJECT --region YOUR-REGION`. It tests the
   database, the storage and the schedule, and says what is wrong.
-- **Update `phd` on a computer:** pull the latest copy of this repository, then run
-  `npm install -g ./the-phd-engineer` again.
+- **Update `phd` on a computer:** use the command on the dashboard's **Connect** page (section 4,
+  "Updates on each computer"). If you installed from your own copy of this repository, pull the
+  latest copy, then run `npm install -g ./the-phd-engineer && phd setup --update`.
 
 ### Cleaning up after trying it on a Mac
 
@@ -353,6 +354,7 @@ tar -xzf "$B/files.tar.gz" -C the-phd-engineer-project-dashboard/data
 |---|---|
 | Claude says "unauthorized" | Run `phd login` on that computer. |
 | Claude does not know the project | Run `phd link` in the project folder. |
+| Claude does not know the PhD Engineer skill on a new computer | Do the steps under "Once per Mac or Linux computer" in section 4. `phd setup` installs the skill. |
 | Anything else on a computer | Run `phd doctor` and follow what it prints. |
 | The dashboard looks wrong | Open **Settings → Cloud**, which tests each part. |
 | Lost the setup code before using it | See "Checking a deployment" in the deploy guide. |

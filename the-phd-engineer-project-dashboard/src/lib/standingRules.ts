@@ -12,6 +12,14 @@ import { hasFramework } from "./frameworks";
  */
 export interface RuledProject { framework: string | null; frappeApp: string | null }
 
+/**
+ * What Claude does on a computer that has the project but not the skill its SOP names.
+ * >>> WHY it is here: `.phd/SOP.md` travels with the repository, so on a new laptop it is the only
+ * thing Claude reads before anything is installed. Claude cannot fetch the skill itself, because
+ * the download pass is shown only to a person signed in to Connect.
+ */
+export const SKILL_RULE = "If Claude Code on this computer does not have the `the-phd-engineer` skill, follow this SOP as written and tell the person once how to add it. They open **Connect** in the dashboard named in `.phd.json`, run the download command, then `phd login` and `phd setup`. Connect also offers the skill alone. Do not install it yourself.";
+
 /* The name goes into a path Claude is told to write to, so it must look like an app and nothing else. */
 const appOf = (p: RuledProject): string | null =>
   p.frappeApp && /^[a-z][a-z0-9_]{0,99}$/i.test(p.frappeApp) ? p.frappeApp : null;
@@ -49,7 +57,7 @@ export function benchReminder(p: RuledProject): string | null {
 }
 
 export const standingRules = (p: RuledProject): string[] =>
-  [DOC_RULE, benchRule(p)].filter((rule): rule is string => rule !== null);
+  [DOC_RULE, SKILL_RULE, benchRule(p)].filter((rule): rule is string => rule !== null);
 
 /** `text` with each standing rule it does not already carry added at the end. */
 export const withStandingRules = (text: string, p: RuledProject): string =>

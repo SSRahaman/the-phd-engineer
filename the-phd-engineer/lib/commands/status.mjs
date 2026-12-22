@@ -9,7 +9,7 @@ import { agentVersion, createApi, explain } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { describeToken, findLegacyKeyFile, loadConfig, readConfigFile, shownUrl } from "../config.mjs";
 import { isRegistered } from "../device.mjs";
-import { findOnPath, mcpRegistered } from "../install.mjs";
+import { findOnPath, installedSkill, mcpRegistered, olderVersion } from "../install.mjs";
 import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
 import { activeLink } from "../project.mjs";
@@ -115,6 +115,13 @@ export async function doctor(argv, { env, cwd }) {
     line(h.missing.length === 0, h.missing.length ? `hooks missing in ${h.file}: ${h.missing.join(", ")}` : `hooks installed: ${HOOK_EVENTS.join(", ")}`, "phd setup");
     if (h.installed.length) line(h.cliExists, h.cliExists ? `the hooks call ${h.cli}` : `the hooks call a script that no longer exists: ${h.cli}`, "phd setup");
   }
+
+  // the hooks run from this copy, and an npm update alone does not touch it
+  const skill = installedSkill(env), now = agentVersion();
+  if (!skill) note("the PhD Engineer skill is not in Claude Code's skills folder on this computer. To add it: phd setup");
+  else if (olderVersion(skill.version, now)) line(false, `the skill in ${skill.dest} is ${skill.version ?? "an older copy"}, phd is ${now}`, skill.link ? `update the folder it links to: ${skill.link}` : "phd setup --update");
+  else if (olderVersion(now, skill.version)) note(`this phd is ${now}, older than the skill in ${skill.dest} (${skill.version}). Run the download command on the dashboard's Connect page`);
+  else line(true, `skill ${skill.version} installed in ${skill.dest}`);
 
   const mcp = mcpRegistered(env);
   const projectMcp = existsSync(path.join(cwd, ".mcp.json"));

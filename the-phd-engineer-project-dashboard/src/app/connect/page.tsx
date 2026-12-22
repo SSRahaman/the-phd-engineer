@@ -5,7 +5,7 @@ import { agentUpdateAvailable, desktopInstall, repositoryInstall } from "@/lib/a
 import { currentUser } from "@/lib/auth/current";
 import { canManageDevice } from "@/components/devices/canManage";
 import { LiveRefresh } from "@/components/ui/LiveRefresh";
-import { downloadCommand, packagedVersion } from "@/lib/agentDownload";
+import { downloadCommands, packagedVersion } from "@/lib/agentDownload";
 import { listDevices } from "@/lib/devices";
 import { plural } from "@/lib/fmt";
 import { authRequired, publicOrigin } from "@/lib/runtime";
@@ -67,7 +67,7 @@ export default async function ConnectPage() {
   ]);
   const viewer = { authRequired: authRequired(), user };
   const older = devices.filter(d => canManageDevice(viewer, d.userId) && agentUpdateAvailable(d.agentVersion, available));
-  const download = downloadCommand(base);
+  const download = downloadCommands(base);
   const via = { origin: base, headers: {} };
   const tools = summarizeTools(buildTools(via));
   const attach = [
@@ -87,15 +87,15 @@ export default async function ConnectPage() {
             {download && older.length > 0 && (
               <div className="notice" role="status">
                 <strong>Agent {available} available.</strong> {older.map(d => d.name).join(", ")} last reported an older version.
-                {" "}Run the download command below on each computer you want to update. Your sign-in and linked projects stay in place.
+                {" "}Run the download command below on each computer you want to update. It also updates the PhD Engineer skill there. Sign-in, linked projects and background sync stay as they are.
                 {" "}<Link className="link" href="/devices">Review devices</Link>
               </div>
             )}
             <p className="muted">Use Terminal on each computer. You need Node.js 18 or newer, npm, Git and Claude Code.</p>
             {download && <div className="stack-sm">
               <span className="label">Download and install on macOS or Linux{available && ` · Agent ${available}`}</span>
-              <p className="hint">Copy this command and run it in any folder. It uses curl and npm to install the agent in <code>~/.local</code> and prints its version. No repository download or sudo needed.</p>
-              <Command text={download} />
+              <p className="hint">Copy this command and run it in any folder. It uses curl and npm to install the agent in <code>~/.local</code> and prints its version. On a computer that is already set up, it also updates the skill in <code>~/.claude</code>. No repository download or sudo needed.</p>
+              <Command text={download.agent} />
               <p className="hint">Keep this command private. It expires 15 minutes after you open this page. Reload to get a fresh one.</p>
             </div>}
             <details open={!download}>
@@ -116,7 +116,7 @@ export default async function ConnectPage() {
             </div>
             <div className="stack-sm">
               <span className="label">Set up Claude Code</span>
-              <p className="hint">This installs the skill, registers the MCP server and enables automatic session and Git sync for linked projects.</p>
+              <p className="hint">Once on each computer. This installs the PhD Engineer skill in <code>~/.claude</code>, registers the MCP server and enables automatic session and Git sync for linked projects.</p>
               <Command text="phd setup" />
             </div>
             <div className="stack-sm">
@@ -126,6 +126,14 @@ export default async function ConnectPage() {
               <Command text="phd doctor" />
               <p className="hint">Use the same project reference on each computer. The agent reads the GitHub or GitLab remote and downloads project context. See Knowledge → Docs for status. Run <code>phd context sync</code> to sync now.</p>
             </div>
+            {download && <details>
+              <summary className="link">Optional · Only the skill, without the agent</summary>
+              <div className="stack-sm">
+                <p className="hint">Skip this if you ran <code>phd setup</code>, which already installs the skill. Use it on a computer where Claude Code should know the PhD Engineer method and send nothing to this dashboard. It downloads the skill into <code>~/.claude/skills/the-phd-engineer</code>.</p>
+                <Command text={download.skill} />
+                <p className="hint">Keep this command private. It expires after 15 minutes, like the first one.</p>
+              </div>
+            </details>}
             <details>
               <summary className="link">Optional · Continue a session from another computer</summary>
               <p className="hint">Use this only after a session has synced to this project from the other computer.</p>

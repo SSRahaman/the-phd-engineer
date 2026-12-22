@@ -107,7 +107,7 @@ An untouched page can reload by itself. After you interact with the dashboard, l
 
 **1. Choose the computer.** Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and look for **Update to … in Connect**. Use the computer named in that row. In the example below, only **Office Mac** needs an update.
 
-![Only Office Mac shows Update to 0.3.2 in Connect](screen%20shots/device-update.png)
+![Only Office Mac shows Update to 0.3.3 in Connect](screen%20shots/device-update.png)
 
 **2. Copy the first command.** On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent) and refresh the page. Under **Download and install on macOS or Linux**, click **Copy command** (the two overlapping squares at the right edge of the first grey command box). A check mark confirms the copy.
 
@@ -117,11 +117,25 @@ Use the command on the live page. The picture uses a sample pass. Keep your comm
 
 **3. Run it in Terminal from any folder.** On a Mac, press **Command + Space**, type **Terminal** and press **Return**. Paste with **Command + V**. On Linux, open Terminal and paste with **Ctrl + Shift + V**. Press **Return** to start the update. Wait for the version number.
 
-**4. Check the result.** In the same Terminal window, run `phd --version`. Compare the number with the version offered on Connect. In this example, the expected result is `0.3.2`.
+**4. Check the result.** Look for a line like `✓ skill: 0.3.2 → 0.3.3`. It means the PhD Engineer skill that Claude Code uses is updated too. The new number should match the version offered on Connect.
 
-**5. Restart Claude Code** in a linked project. [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) shows the last version each computer reported. The notice clears for that computer when it reports the new version.
+**5. Restart Claude Code.** [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) shows the new version for this computer and the notice clears. If the computer was offline, the notice clears after your next Claude Code session in a linked project.
 
 An update keeps your sign-in, linked projects and background sync setting. If this computer and project are already set up, skip `phd login`, `phd setup` and `phd link`. Repeat the update only on other computers that need it.
+
+**Not sure the skill is up to date?** Run `phd doctor` from any folder. If it says the skill is older than `phd`, run `phd setup --update`.
+
+### Only the skill, without the agent
+
+A **skill** is a folder of instructions that Claude Code reads. The PhD Engineer skill holds the working method. `phd setup` installs it, so most people can ignore this part.
+
+Use it on a computer where Claude Code should know the method and send nothing to the dashboard.
+
+1. On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent). Open **Optional · Only the skill, without the agent** and press the copy icon.
+2. Paste the command into Terminal in any folder and press **Return**. Wait for **Skill installed**.
+3. Restart Claude Code. Type `/the-phd-engineer` to check that Claude finds it.
+
+The skill is stored in `~/.claude/skills/the-phd-engineer`. The `~` stands for your home folder.
 
 ### Project rules (SOP)
 

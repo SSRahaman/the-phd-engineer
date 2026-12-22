@@ -12,7 +12,7 @@
  * token, and the stdio form — which needs no token at all — is offered first.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readJsonFile } from "./config.mjs";
 import { Fail } from "./log.mjs";
@@ -85,17 +85,39 @@ export function installSkill(env, { root = PACKAGE_ROOT, manifest } = {}) {
   return { dest, copied, inPlace: false, removed };
 }
 
+/**
+ * The skill copy Claude Code uses on this computer, whose hooks also run from it.
+ * → `{ dest, version, link }`, or null when there is none. `version` is null when the copy does not
+ * say. `link` is the folder a linked copy leads to: the owner's arrangement, which an update leaves alone.
+ */
+export function installedSkill(env) {
+  const dest = installedSkillDir(env);
+  if (!existsSync(path.join(dest, "SKILL.md"))) return null;
+  let version = null;
+  try { version = JSON.parse(readFileSync(path.join(dest, "package.json"), "utf8")).version ?? null; } catch { /* a copy without a readable package.json */ }
+  return { dest, version: typeof version === "string" ? version : null, link: kindOf(dest) === "link" ? realpathSync(dest) : null };
+}
+
+/** Is release `a` older than release `b`? A version that is missing or not `1.2.3` counts as older. */
+export function olderVersion(a, b) {
+  const parts = (v) => (/^\d+\.\d+\.\d+$/.test(v ?? "") ? v.split(".").map(Number) : [-1, 0, 0]);
+  const x = parts(a), y = parts(b);
+  const i = x.findIndex((n, at) => n !== y[at]);
+  return i >= 0 && x[i] < y[i];
+}
+
 const BUNDLED_MARK = ".phd-bundled";
 
 /**
  * Install each bundled skill as `~/.claude/skills/<name>`. → `[{ name, action }]`,
- * action ∈ installed | refreshed | kept-yours | missing.
+ * action ∈ installed | refreshed | kept-yours | missing | absent (`onlyPresent`, and it is not there).
  *
  * Which skills: the `installTopLevel` entries of `skills.manifest.json` for the families asked for
  * (the design skills, unless told otherwise). The list lives in the manifest so that this file, the
  * sync script and the tests cannot disagree about which folders are the package's own.
  * @param {{ root?: string, families?: string[], manifest?: object }} [opts] `root`: the package
  *   tree to copy from. `manifest`: this package's own, unless a test hands one in.
+ *   `onlyPresent`: refresh what setup put there before and add nothing (an update).
  *
  * >>> WHY top-level copies: Claude Code discovers a skill only at `skills/<name>/SKILL.md`. Inside
  * `skills/the-phd-engineer/design/` the router can point at them, but Claude cannot invoke them
@@ -107,7 +129,7 @@ const BUNDLED_MARK = ".phd-bundled";
  * the marker is ours, and a refresh replaces it whole so a file removed upstream goes too. A
  * symbolic link in place of the folder is the user's arrangement and is left alone as well.
  */
-export function installBundledSkills(env, { root = PACKAGE_ROOT, families = ["design"], manifest = loadManifest(PACKAGE_ROOT) } = {}) {
+export function installBundledSkills(env, { root = PACKAGE_ROOT, families = ["design"], manifest = loadManifest(PACKAGE_ROOT), onlyPresent = false } = {}) {
   const skills = path.dirname(installedSkillDir(env));
   const out = [];
   for (const { dir, name } of topLevelEntries(manifest, families)) {
@@ -116,6 +138,7 @@ export function installBundledSkills(env, { root = PACKAGE_ROOT, families = ["de
     const dest = path.join(skills, name);
     let st = null;
     try { st = lstatSync(dest); } catch { /* not there */ }
+    if (!st && onlyPresent) { out.push({ name, action: "absent" }); continue; }
     if (st) {
       const mark = path.join(dest, BUNDLED_MARK);
       let ours = false;
