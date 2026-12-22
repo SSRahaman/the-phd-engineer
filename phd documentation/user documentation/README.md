@@ -22,6 +22,7 @@ The examples use a practice workspace. Your dashboard has your own data, and som
 | Keep work and personal GitHub accounts separate | [03 · GitHub accounts](03-github.md) | Settings → Git credentials, Code → Git |
 | Upload folders, check the files or undo a change | [04 · Skills](04-skills.md) | Skills |
 | Download the agent or link a folder | [05 · Mac and Linux setup](05-connect-mac.md) | Connect, Devices |
+| Install an available agent update | [Update an existing agent](05-connect-mac.md#update-an-existing-agent) | Devices → Connect → Terminal |
 | Pause background checks or sync one project now | [Control background sync](05-connect-mac.md#control-background-sync) | Terminal, Guide → Control background sync |
 | Set working rules and prepare a request | [06 · Working with Claude](06-work-with-claude.md) | SOP, Prompt, Code, Activity |
 | Check language percentages or compare my computer with GitHub | [06 · Project reports](06-work-with-claude.md) | Code → Languages, Code → Git |

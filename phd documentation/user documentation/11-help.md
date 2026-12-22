@@ -9,6 +9,8 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 | Unsure where to run a sync command | Run `phd context start` or `phd context stop` from any folder. Run `phd context sync` inside the project you linked. [See the Terminal example](05-connect-mac.md#control-background-sync). |
 | A setup code prompt in a workspace you already used | Check the [dashboard address](https://phd-engineer-322707862847.asia-south1.run.app/projects) and your account. An existing workspace should not require you to create a second owner. |
 | No projects yet | Check the name in the sidebar. If this is a new workspace, [create a project](01-start.md). A GitHub connection alone does not create a project. |
+| “Agent … available” but no update button | On the computer named in the notice, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent) and copy the first grey command. Paste it into Terminal in any folder and press Return. |
+| Devices still shows an older version after an update | On that computer, check `phd --version`. If it matches Connect, restart Claude Code online in a linked project. Devices updates when the computer reports its version. |
 | The download fails with 401 | Refresh [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) and copy the first command again. It expires after 15 minutes. Paste it all at once. |
 | `curl`, `node`, `npm` or `git` cannot be found | Install the missing program on that computer, reopen Terminal and repeat the version checks in [computer setup](05-connect-mac.md). |
 | `ENOENT` or missing `package.json` | A local install command points to a folder that is missing. Use **Download and install on macOS or Linux** on Connect. It works in any folder. |

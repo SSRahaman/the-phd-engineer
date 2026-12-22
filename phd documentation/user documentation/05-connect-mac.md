@@ -4,6 +4,8 @@
 
 The **agent** is a small helper called `phd`. It lets Claude Code use your dashboard, sends conversation updates and reports the state of linked projects. You can use the web dashboard without installing it.
 
+**Already seeing an update notice?** Skip the new laptop setup. Scroll to **Update an existing agent** and follow the steps on the computer named in the notice.
+
 ## What do I need on a new laptop?
 
 | What you want | What to do |
@@ -84,8 +86,8 @@ Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md` so Claude c
 
 ## Connect another computer to this project
 
-1. Use [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) on each computer. If you have an older agent, copy the latest download command, run it in Terminal, and check `phd --version`. Project context sync starts with version 0.3.0.
-2. Sign in on that computer and run `phd setup`. Open the local Git checkout. The folder path can differ on each machine.
+1. On the other computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent). Install the agent if it is missing. If you see an update notice, follow **Update an existing agent** below.
+2. For first-time setup, sign in on that computer and run `phd setup` once. Open the project’s Git folder. Its location can differ on each machine.
 3. Look for the reference under your project title. For **#proj1**, run `phd link --project proj1`. Use the same reference everywhere. Repeating the link command reconnects an existing checkout.
 4. Run `phd context sync`. In [Knowledge → Docs](08-knowledge.md), check each computer's name, folder, Git branch, last check and sync status.
 
@@ -99,16 +101,27 @@ An untouched page can reload by itself. After you interact with the dashboard, l
 
 ![Dashboard update notice above a board with a search still in place](screen%20shots/dashboard-update.png)
 
-### Agent in Terminal
+### Update an existing agent
 
-1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices). Each row shows the last version that computer reported. **Update to** means a newer version is available for you to install.
-2. On the computer you want to update, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent). Copy **Download and install on macOS or Linux**. Keep the command private and run it in Terminal from any folder within 15 minutes.
-3. Check the version printed by the installer. You can also run `phd --version`. Your login, linked folders and choice of background sync stay in place.
-4. Restart Claude Code in a linked project. The notice clears when that computer reports its new version. If a computer is offline, its old version may still appear until it reconnects.
+**The update starts when you press Return in Terminal.** The **Update to** link opens instructions. **Review devices** takes you back to the computer list.
 
-![Devices offers the older Office Mac a manual update through Connect](screen%20shots/device-update.png)
+**1. Choose the computer.** Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and look for **Update to … in Connect**. Use the computer named in that row. In the example below, only **Office Mac** needs an update.
 
-Repeat the installation only on the computers you choose. A dashboard release never installs software on your laptop.
+![Only Office Mac shows Update to 0.3.2 in Connect](screen%20shots/device-update.png)
+
+**2. Copy the first command.** On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent) and refresh the page. Under **Download and install on macOS or Linux**, click **Copy command** (the two overlapping squares at the right edge of the first grey command box). A check mark confirms the copy.
+
+![The Copy command button on the right of the first grey box under Download and install on macOS or Linux](screen%20shots/connect-update.png)
+
+Use the command on the live page. The picture uses a sample pass. Keep your command private. If 15 minutes have passed, refresh Connect and copy a fresh command.
+
+**3. Run it in Terminal from any folder.** On a Mac, press **Command + Space**, type **Terminal** and press **Return**. Paste with **Command + V**. On Linux, open Terminal and paste with **Ctrl + Shift + V**. Press **Return** to start the update. Wait for the version number.
+
+**4. Check the result.** In the same Terminal window, run `phd --version`. Compare the number with the version offered on Connect. In this example, the expected result is `0.3.2`.
+
+**5. Restart Claude Code** in a linked project. [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) shows the last version each computer reported. The notice clears for that computer when it reports the new version.
+
+An update keeps your sign-in, linked projects and background sync setting. If this computer and project are already set up, skip `phd login`, `phd setup` and `phd link`. Repeat the update only on other computers that need it.
 
 ### Project rules (SOP)
 

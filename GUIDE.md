@@ -118,7 +118,9 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 **Dashboard** — Save any edits and reload a browser tab that has been open since before release notices were introduced. Future releases are detected when the live connection opens or reconnects, including when you return to a hidden tab. An untouched page may reload by itself. If you see **Dashboard update available**, save your work and select **Reload dashboard**.
 
-**Agent** — Open **Devices**. If a computer has an **Update to** link, open **Connect** on that computer. Run the private download command in any Terminal folder, check the version it prints, then restart Claude Code. Your sign-in, linked projects and background sync preference stay in place. Devices shows the last version each computer reported.
+**Agent** — On the computer named in the update notice, open **Connect** and refresh the page. Under **Download and install on macOS or Linux**, click the two overlapping squares at the right of the first grey command box. Paste the private command into Terminal from any folder and press **Return** to start the update. The command expires after 15 minutes.
+
+Check `phd --version` against the version shown on Connect, then restart Claude Code. Your existing sign-in, project links and background sync preference stay in place. [See the update steps with pictures](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
 
 **Project SOP** — Each linked checkout gets its project’s rules when you start Claude Code online with the PhD Engineer hooks installed. To get the latest rules and documentation once, run `phd context pull` inside that linked Git folder. You can leave background sync off and close your browser.
 
