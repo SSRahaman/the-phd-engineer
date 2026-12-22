@@ -22,13 +22,25 @@ import { loadManifest, topLevelEntries, transferTaken } from "./skillsManifest.m
 /* Not part of the installed skill: version control, dependencies, the test-suite, editor droppings. */
 const SKIP = new Set([".git", "node_modules", "test", ".DS_Store", ".next", "coverage"]);
 
-function copyTree(from, to) {
+/**
+ * What makes Claude Code load a skills folder as a plugin, with its hooks and MCP server. Connect's
+ * "only the skill" command leaves these out (the dashboard's src/lib/agentInstall.ts names the same three).
+ */
+const PLUGIN_FILES = [".claude-plugin", ".mcp.json", "hooks"];
+
+/**
+ * → how many files were written. `leave`: names not copied at the top level.
+ * >>> RESTRICTION: a link found at the destination is the owner's arrangement (GNU stow makes such
+ * folders). Writing through it would change a file somewhere else, so it is left alone and added to `links`.
+ */
+function copyTree(from, to, { leave = [], links = [] } = {}) {
   let copied = 0;
   mkdirSync(to, { recursive: true });
   for (const e of readdirSync(from, { withFileTypes: true })) {
-    if (SKIP.has(e.name) || e.name.startsWith("._")) continue;
+    if (SKIP.has(e.name) || e.name.startsWith("._") || leave.includes(e.name)) continue;
     const s = path.join(from, e.name), d = path.join(to, e.name);
-    if (e.isDirectory()) { copied += copyTree(s, d); continue; }
+    if ((e.isDirectory() || e.isFile()) && kindOf(d) === "link") { links.push(d); continue; }
+    if (e.isDirectory()) { copied += copyTree(s, d, { links }); continue; }
     if (!e.isFile()) continue;
     // unchanged files are skipped, so re-running setup after an upgrade copies only what moved
     try { const a = statSync(s), b = statSync(d); if (a.size === b.size && Math.abs(a.mtimeMs - b.mtimeMs) < 2) continue; } catch { /* not there yet */ }
@@ -70,37 +82,46 @@ function removeTransferred(dest, manifest) {
 }
 
 /**
- * Copy this package to the skills folder. → `{ dest, copied, inPlace, removed }`
- * @param {{ root?: string, manifest?: object }} [opts] `root`: the package tree to copy (tests hand
- *   in a made-up one). `manifest`: that tree's own, unless handed in.
+ * Copy this package to the skills folder. → `{ dest, copied, inPlace, removed, links }`
+ * @param {{ root?: string, manifest?: object, plugin?: boolean }} [opts] `root`: the package tree to
+ *   copy (tests hand in a made-up one). `manifest`: that tree's own, unless handed in. `plugin`:
+ *   false leaves out what would add hooks and the MCP server to a copy that is only the skill.
  */
-export function installSkill(env, { root = PACKAGE_ROOT, manifest } = {}) {
+export function installSkill(env, { root = PACKAGE_ROOT, manifest, plugin = true } = {}) {
   const dest = installedSkillDir(env);
   const real = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
-  if (real(dest) === real(root)) return { dest, copied: 0, inPlace: true, removed: [] };   // already running from there (a git clone into skills/)
-  const copied = copyTree(root, dest);
+  if (real(dest) === real(root)) return { dest, copied: 0, inPlace: true, removed: [], links: [] };   // already running from there (a git clone into skills/)
+  const links = [];
+  const copied = copyTree(root, dest, { leave: plugin ? [] : PLUGIN_FILES, links });
   let removed = [];
   // a manifest that cannot be read must not undo an install that has just succeeded: nothing is removed
   try { removed = removeTransferred(dest, manifest ?? loadManifest(root)); } catch (e) { if (!(e instanceof Fail)) throw e; }
-  return { dest, copied, inPlace: false, removed };
+  return { dest, copied, inPlace: false, removed, links };
 }
 
 /**
  * The skill copy Claude Code uses on this computer, whose hooks also run from it.
- * → `{ dest, version, link }`, or null when there is none. `version` is null when the copy does not
- * say. `link` is the folder a linked copy leads to: the owner's arrangement, which an update leaves alone.
+ * → `{ dest, version, link, plugin }`, or null when there is none. `version` is null when the copy does
+ * not say. `link` is the folder a linked copy leads to: the owner's arrangement, which an update leaves
+ * alone. `plugin` is false for a copy made by Connect's "only the skill" command.
  */
 export function installedSkill(env) {
   const dest = installedSkillDir(env);
   if (!existsSync(path.join(dest, "SKILL.md"))) return null;
-  let version = null;
-  try { version = JSON.parse(readFileSync(path.join(dest, "package.json"), "utf8")).version ?? null; } catch { /* a copy without a readable package.json */ }
-  return { dest, version: typeof version === "string" ? version : null, link: kindOf(dest) === "link" ? realpathSync(dest) : null };
+  return { dest, version: packageVersion(dest), link: kindOf(dest) === "link" ? realpathSync(dest) : null, plugin: existsSync(path.join(dest, ".claude-plugin")) };
 }
 
-/** Is release `a` older than release `b`? A version that is missing or not `1.2.3` counts as older. */
+/** The version a copy of this package says it is, or null when it does not say. */
+function packageVersion(dir) {
+  try { const { version } = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")); return typeof version === "string" ? version : null; } catch { return null; }
+}
+
+/** The version of the copy a `bin/cli.mjs` belongs to: what the hooks of this computer really run. */
+export const versionOfCli = (cli) => packageVersion(path.dirname(path.dirname(cli)));
+
+/** Is release `a` older than release `b`? Only the numbers count (`0.4.0-rc.1` is 0.4.0). One that is missing or unreadable is older. */
 export function olderVersion(a, b) {
-  const parts = (v) => (/^\d+\.\d+\.\d+$/.test(v ?? "") ? v.split(".").map(Number) : [-1, 0, 0]);
+  const parts = (v) => { const m = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(v ?? ""); return m ? m.slice(1).map(Number) : [-1, 0, 0]; };
   const x = parts(a), y = parts(b);
   const i = x.findIndex((n, at) => n !== y[at]);
   return i >= 0 && x[i] < y[i];
@@ -128,6 +149,9 @@ const BUNDLED_MARK = ".phd-bundled";
  * was installed by the user (perhaps a newer upstream version) and is left alone. A folder WITH
  * the marker is ours, and a refresh replaces it whole so a file removed upstream goes too. A
  * symbolic link in place of the folder is the user's arrangement and is left alone as well.
+ *
+ * >>> An update (`onlyPresent`) writes over the folder without emptying it first. It runs with every
+ * command from Connect, where nobody expects a note they added to a skill folder to disappear.
  */
 export function installBundledSkills(env, { root = PACKAGE_ROOT, families = ["design"], manifest = loadManifest(PACKAGE_ROOT), onlyPresent = false } = {}) {
   const skills = path.dirname(installedSkillDir(env));
@@ -144,7 +168,7 @@ export function installBundledSkills(env, { root = PACKAGE_ROOT, families = ["de
       let ours = false;
       try { ours = st.isDirectory() && lstatSync(mark).isFile(); } catch { /* no marker */ }
       if (!ours) { out.push({ name, action: "kept-yours" }); continue; }
-      rmSync(dest, { recursive: true, force: true });
+      if (!onlyPresent) rmSync(dest, { recursive: true, force: true });
     }
     copyTree(from, dest);
     writeFileSync(path.join(dest, BUNDLED_MARK), `Installed by \`phd setup\` from the-phd-engineer/${dir}/. Delete this file to keep your own changes here: setup then leaves the folder alone.\n`);

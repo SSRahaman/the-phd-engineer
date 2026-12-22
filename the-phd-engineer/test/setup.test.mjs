@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
-import { installSkill, manualMcpSteps } from "../lib/install.mjs";
+import { installSkill, manualMcpSteps, olderVersion } from "../lib/install.mjs";
 import { HOOK_EVENTS, hookCommand, hooksStatus, MARK, mergeHooks, removeHooks } from "../lib/settings.mjs";
 import { cleanup, runCli, sandbox, tempDir, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
@@ -170,6 +170,13 @@ test("setup --update on a computer that was never set up changes nothing and nam
   assert.match(r.stdout, /phd login --url https:\/\/<your dashboard>, then phd setup/);
   assert.ok(!existsSync(path.join(box.claudeDir, "skills")));
   assert.ok(!existsSync(settingsFile()));
+
+  // a first install is a success, also beside a settings file that needs a repair
+  writeFileSync(settingsFile(), "{ this is not json");
+  const beside = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
+  assert.equal(beside.code, 0, beside.stderr);
+  assert.match(beside.stdout, /then phd setup[\s\S]*is not valid JSON\. Repair it before phd setup/);
+  assert.equal(readFileSync(settingsFile(), "utf8"), "{ this is not json");
 });
 
 test("setup --update leaves a linked skill folder and a newer copy as they are, and refreshes only the design skills setup installed", async () => {
@@ -190,19 +197,76 @@ test("setup --update leaves a linked skill folder and a newer copy as they are, 
   await runCli(["setup", "--no-mcp"], { env: box.env, cwd: box.root });
   const design = (name) => path.join(box.claudeDir, "skills", name);
   age("99.0.0");
+  const later = read();
+  later.hooks.SubagentStop = [{ hooks: [{ type: "command", command: `"node" "${skillFile("bin", "cli.mjs")}" hook SubagentStop ${MARK}` }] }];
+  writeFileSync(settingsFile(), JSON.stringify(later));
   r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
   assert.match(r.stdout, /is 99\.0\.0, newer than this phd/);
+  assert.doesNotMatch(r.stdout, /Restart Claude Code/);
   assert.equal(skillVersion(), "99.0.0", "never a downgrade");
+  assert.deepEqual(read(), later, "a hook the later release added stays");
   age("0.3.1");
   writeFileSync(path.join(design("ui-ux-pro-max"), "SKILL.md"), "# old\n");
   rmSync(path.join(design("brand"), ".phd-bundled"));
   writeFileSync(path.join(design("brand"), "SKILL.md"), "# the owner's\n");
   rmSync(design("slides"), { recursive: true });
+  writeFileSync(path.join(design("ui-ux-pro-max"), "my-palette.md"), "mine");
   r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
   assert.equal(r.code, 0, r.stderr);
   assert.notEqual(readFileSync(path.join(design("ui-ux-pro-max"), "SKILL.md"), "utf8"), "# old\n");
   assert.equal(readFileSync(path.join(design("brand"), "SKILL.md"), "utf8"), "# the owner's\n");
   assert.ok(!existsSync(design("slides")), "a design skill the person removed does not come back");
+  assert.equal(readFileSync(path.join(design("ui-ux-pro-max"), "my-palette.md"), "utf8"), "mine", "an update removes nothing the person added");
+});
+
+test("setup --update never writes through a link inside the skill folder", async () => {
+  await runCli(["setup", "--no-mcp", "--no-design"], { env: box.env, cwd: box.root });
+  age("0.3.1");
+  const own = writeTree(tempDir("phd-stow-"), { "stacks.md": "# my edit\n" });
+  rmSync(skillFile("references"), { recursive: true });
+  symlinkSync(own, skillFile("references"));
+  const r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes(`because they are links: ${skillFile("references")}`));
+  assert.equal(readFileSync(path.join(own, "stacks.md"), "utf8"), "# my edit\n");
+  assert.equal(skillVersion(), PACKAGE.version);
+});
+
+test("setup --update moves the hooks off an older separate install, and doctor names it", async () => {
+  await runCli(["setup", "--no-mcp", "--no-design"], { env: box.env, cwd: box.root });
+  const old = writeTree(tempDir("phd-npm-"), { "package.json": JSON.stringify({ version: "0.3.1" }), "bin/cli.mjs": "" });
+  const s = JSON.parse(readFileSync(settingsFile(), "utf8").replaceAll(skillFile("bin", "cli.mjs"), path.join(old, "bin", "cli.mjs")));
+  writeFileSync(settingsFile(), JSON.stringify(s));
+  let r = await runCli(["doctor"], { env: box.env, cwd: box.root });
+  assert.match(r.stdout, /✗ the hooks call .*, which is 0\.3\.1\. phd is .*\n\s+fix: phd setup --update/);
+  r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(hooksStatus(box.env).cli, skillFile("bin", "cli.mjs"));
+});
+
+test("setup --update keeps a copy that is only the skill free of hooks and tools", async () => {
+  await runCli(["setup", "--no-mcp", "--no-design"], { env: box.env, cwd: box.root });
+  await runCli(["setup", "--remove", "--no-mcp"], { env: box.env, cwd: box.root });
+  for (const name of [".claude-plugin", ".mcp.json", "hooks"]) rmSync(skillFile(name), { recursive: true });
+  age("0.3.1");
+  let r = await runCli(["setup", "--update"], { env: box.env, cwd: box.root });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(skillVersion(), PACKAGE.version);
+  for (const name of [".claude-plugin", ".mcp.json", "hooks"]) assert.ok(!existsSync(skillFile(name)), name);
+  assert.deepEqual(hooksStatus(box.env).installed, []);
+  // phd setup is the person's choice to add them
+  r = await runCli(["setup", "--no-mcp", "--no-design"], { env: box.env, cwd: box.root });
+  assert.ok(existsSync(skillFile(".claude-plugin", "plugin.json")));
+});
+
+test("a pre-release counts by its numbers, and a version that cannot be read is older", () => {
+  for (const [a, b, older] of [["0.3.9", "0.3.10", true], ["0.4.0-rc.1", "0.3.3", false], ["0.3.3", "0.4.0-rc.1", true], ["0.3.3", "0.3.3", false], [null, "0.3.3", true], ["new", "0.3.3", true]]) assert.equal(olderVersion(a, b), older, `${a} ${b}`);
+});
+
+test("a Windows hook path comes back as it was written", () => {
+  const cli = "C:\\Users\\me\\$x\\cli.mjs";
+  writeFileSync(settingsFile(), JSON.stringify(mergeHooks({}, { cli, node: "node" })));
+  assert.equal(hooksStatus(box.env).cli, cli);
 });
 
 test("setup --update with a settings file it cannot read still updates the skill, and says what to fix", async () => {

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { agentUpdateAvailable, desktopInstall, repositoryInstall } from "@/lib/agentInstall";
+import { agentUpdateAvailable, desktopInstall, keepOnPath, repositoryInstall } from "@/lib/agentInstall";
 import { currentUser } from "@/lib/auth/current";
 import { canManageDevice } from "@/components/devices/canManage";
 import { LiveRefresh } from "@/components/ui/LiveRefresh";
@@ -108,7 +108,11 @@ export default async function ConnectPage() {
                 <p className="hint">Keep the local copy in place for this installation method.</p>
               </div>
             </details>
-            <p className="hint">If a new terminal cannot find <code>phd</code>, add <code>~/.local/bin</code> to your PATH.</p>
+            <div className="stack-sm">
+              <span className="label">Keep phd available in every new Terminal window</span>
+              <p className="hint">Once on each Mac. On Linux, write <code>~/.bashrc</code> in place of <code>~/.zshrc</code>.</p>
+              <Command text={keepOnPath} />
+            </div>
             <div className="stack-sm">
               <span className="label">Sign in to this dashboard</span>
               <Command text={`phd login --url ${base}`} />

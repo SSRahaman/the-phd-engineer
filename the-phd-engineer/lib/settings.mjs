@@ -161,6 +161,7 @@ export function hooksStatus(env) {
     const hit = (Array.isArray(settings.hooks?.[event]) ? settings.hooks[event] : []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).find(managed);
     if (hit) { installed.push(event); commands.push(hit.command ?? ""); }
   }
-  const cli = /"([^"]+cli\.mjs)"/.exec(commands[0] ?? "")?.[1] ?? null;
+  // undo `quote`: on Windows a path read back escaped would be escaped again by every update
+  const cli = /"([^"]+cli\.mjs)"/.exec(commands[0] ?? "")?.[1].replace(/\\(["\\$`])/g, "$1") ?? null;
   return { file, valid: true, installed, missing: HOOK_EVENTS.filter((e) => !installed.includes(e)), cli, cliExists: !!cli && existsSync(cli) };
 }

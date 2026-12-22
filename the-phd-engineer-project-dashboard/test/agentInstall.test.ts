@@ -44,8 +44,9 @@ test("Connect's skill-only command puts the skill where Claude Code loads it, an
   t.after(() => rmSync(root, { recursive: true, force: true }));
   // the layout and the fixed date of an npm archive
   const pkg = path.join(root, "package");
-  mkdirSync(path.join(pkg, "references"), { recursive: true });
-  for (const file of ["SKILL.md", "references/a.md"]) {
+  const plugin = [".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json"];
+  for (const file of ["SKILL.md", "references/a.md", "lib/hooks/keep.mjs", ...plugin]) {
+    mkdirSync(path.dirname(path.join(pkg, file)), { recursive: true });
     writeFileSync(path.join(pkg, file), "new");
     utimesSync(path.join(pkg, file), 499162500, 499162500);
   }
@@ -74,6 +75,9 @@ test("Connect's skill-only command puts the skill where Claude Code loads it, an
   assert.equal(readFileSync(path.join(skill, "SKILL.md"), "utf8"), "new");
   assert.equal(readFileSync(path.join(skill, "references/a.md"), "utf8"), "new");
   assert.equal(readFileSync(path.join(skill, "my-notes.md"), "utf8"), "mine");
+  // with these, Claude Code loads the folder as a plugin and its hooks send sessions to the dashboard
+  for (const file of plugin) assert.ok(!existsSync(path.join(skill, file)), `${file} turns the skill into the agent`);
+  assert.ok(existsSync(path.join(skill, "lib/hooks/keep.mjs")), "only the top-level folder is left out");
   assert.ok(statSync(path.join(skill, "SKILL.md")).mtimeMs > 1e12, "today's date, so a later setup does not skip a changed file");
 
   const elsewhere = path.join(root, "claude config");

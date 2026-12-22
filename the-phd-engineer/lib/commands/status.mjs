@@ -9,7 +9,7 @@ import { agentVersion, createApi, explain } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { describeToken, findLegacyKeyFile, loadConfig, readConfigFile, shownUrl } from "../config.mjs";
 import { isRegistered } from "../device.mjs";
-import { findOnPath, installedSkill, mcpRegistered, olderVersion } from "../install.mjs";
+import { findOnPath, installedSkill, mcpRegistered, olderVersion, versionOfCli } from "../install.mjs";
 import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
 import { activeLink } from "../project.mjs";
@@ -109,15 +109,20 @@ export async function doctor(argv, { env, cwd }) {
     line((mode & 0o077) === 0, `${configFile(env)} is private (mode ${mode.toString(8)})`, `chmod 600 ${configFile(env)}`);
   }
 
-  const h = hooksStatus(env);
+  const h = hooksStatus(env), now = agentVersion();
   if (!h.valid) line(false, `${h.file} ${h.why ?? "is not valid JSON"}`, "fix the file, then: phd setup");
   else {
     line(h.missing.length === 0, h.missing.length ? `hooks missing in ${h.file}: ${h.missing.join(", ")}` : `hooks installed: ${HOOK_EVENTS.join(", ")}`, "phd setup");
-    if (h.installed.length) line(h.cliExists, h.cliExists ? `the hooks call ${h.cli}` : `the hooks call a script that no longer exists: ${h.cli}`, "phd setup");
+    if (h.installed.length) {
+      const runs = h.cliExists ? versionOfCli(h.cli) : null;
+      if (!h.cliExists) line(false, `the hooks call a script that no longer exists: ${h.cli}`, "phd setup");
+      else if (olderVersion(runs, now)) line(false, `the hooks call ${h.cli}, which is ${runs ?? "an older copy"}. phd is ${now}`, "phd setup --update");
+      else line(true, `the hooks call ${h.cli}`);
+    }
   }
 
   // the hooks run from this copy, and an npm update alone does not touch it
-  const skill = installedSkill(env), now = agentVersion();
+  const skill = installedSkill(env);
   if (!skill) note("the PhD Engineer skill is not in Claude Code's skills folder on this computer. To add it: phd setup");
   else if (olderVersion(skill.version, now)) line(false, `the skill in ${skill.dest} is ${skill.version ?? "an older copy"}, phd is ${now}`, skill.link ? `update the folder it links to: ${skill.link}` : "phd setup --update");
   else if (olderVersion(now, skill.version)) note(`this phd is ${now}, older than the skill in ${skill.dest} (${skill.version}). Run the download command on the dashboard's Connect page`);

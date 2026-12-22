@@ -6,11 +6,11 @@
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { agentVersion, createApi } from "../api.mjs";
+import { agentVersion, createApi, explain } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { loadConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
-import { installBundledSkills, installedSkill, installSkill, manualMcpSteps, olderVersion, registerMcp, unregisterMcp } from "../install.mjs";
+import { installBundledSkills, installedSkill, installSkill, manualMcpSteps, olderVersion, registerMcp, unregisterMcp, versionOfCli } from "../install.mjs";
 import { b, bad, dim, err, Fail, ok, printable, say, warn } from "../log.mjs";
 import { CLI_PATH, PACKAGE_ROOT } from "../paths.mjs";
 import { HOOK_EVENTS, hooksStatus, installHooks, uninstallHooks } from "../settings.mjs";
@@ -22,16 +22,18 @@ import { startReceiver } from "./docs.mjs";
 /**
  * Write the hooks, and say what happened.
  * >>> A settings file phd will not change (a link out of the home folder, say) stops only this
- * step: the caller goes on, and the exit code says something needs a hand.
+ * step: the caller goes on, and the exit code says something needs a hand. → were they written?
  */
 function putHooks(env, cli) {
   try {
     const h = installHooks(env, { cli });
     say(`  ${ok("✓")} hooks: ${HOOK_EVENTS.join(", ")} ${h.changed ? "installed in" : "already current in"} ${h.file}`);
+    return true;
   } catch (e) {
     if (!(e instanceof Fail)) throw e;
     err(`  ${bad("✗")} hooks: not installed — ${e.message}${e.fix ? `\n      fix: ${e.fix}` : ""}`);
     process.exitCode = 1;
+    return false;
   }
 }
 
@@ -51,32 +53,45 @@ async function update(env, cfg) {
   const now = agentVersion();
   const skill = installedSkill(env);
   const hooks = hooksStatus(env);
-  if (!skill && hooks.valid && !hooks.installed.length) {
+  if (!skill && !hooks.installed.length) {
     say(`  phd ${now} is installed. To use it in Claude Code on this computer: ${cfg.token ? "" : `${b(`phd login --url ${cfg.url || "https://<your dashboard>"}`)}, then `}${b("phd setup")}`);
+    if (!hooks.valid) say(warn(`  ! ${hooks.file} ${hooks.why}. Repair it before phd setup`));
+    return;
+  }
+  if (skill && olderVersion(now, skill.version)) {
+    // its hooks belong to the newer release too: this phd does not know what that one added
+    say(warn(`  ! skill: the copy in ${skill.dest} is ${skill.version}, newer than this phd (${now}). It and its hooks were left as they are`));
     return;
   }
 
   let current = false;   // does Claude Code on this computer now run this version?
-  if (skill && olderVersion(now, skill.version)) {
-    say(warn(`  ! skill: the copy in ${skill.dest} is ${skill.version}, newer than this phd (${now}), so it was left as it is`));
-  } else if (skill?.link && skill.link !== PACKAGE_ROOT) {
-    say(warn(`  ! skill: ${skill.dest} is a link to ${skill.link}, so it was left as it is. Update that folder yourself`));
+  if (skill?.link && skill.link !== PACKAGE_ROOT) {
+    current = !olderVersion(skill.version, now);
+    if (current) say(`  ${ok("✓")} skill: ${now}, already current in ${skill.link}`);
+    else say(warn(`  ! skill: ${skill.dest} is a link to ${skill.link}, so it was left as it is. Update that folder yourself`));
   } else if (skill) {
-    installSkill(env);
+    // a copy made by Connect's "only the skill" command stays only the skill
+    const { links } = installSkill(env, { plugin: skill.plugin });
     const design = installBundledSkills(env, { onlyPresent: true }).filter((x) => x.action === "refreshed").length;
     current = true;
     say(`  ${ok("✓")} skill: ${skill.version === now ? `${now}, already current` : `${skill.version ?? "an older copy"} → ${now}`} in ${skill.dest}${design ? dim(`  (and ${design} design skill${design === 1 ? "" : "s"})`) : ""}`);
+    if (links.length) say(warn(`  ! left as they are, because they are links: ${links.join(", ")}`));
   }
 
   if (hooks.valid && !hooks.installed.length) say(dim("  The hooks are not installed on this computer. To add them: phd setup"));
-  // the hooks keep calling the copy they call now (`--no-skill` points them at the npm install)
-  else putHooks(env, hooks.cliExists ? hooks.cli : skill ? path.join(skill.dest, "bin", "cli.mjs") : CLI_PATH);
+  else {
+    // The hooks keep calling the copy they call now (`--no-skill` points them at the npm install),
+    // unless that copy is an older one. An older linked skill is the owner's to update, hooks included.
+    const keep = hooks.cliExists && (!olderVersion(versionOfCli(hooks.cli), now) || (skill?.link && !current));
+    const written = putHooks(env, keep ? hooks.cli : skill ? path.join(skill.dest, "bin", "cli.mjs") : CLI_PATH);
+    current = skill ? current : written;
+  }
 
   if (current && cfg.token) {
     try { await registerDevice(createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }), env); say(`  ${ok("✓")} Devices shows ${now} for this computer`); }
-    catch { say(dim("  The dashboard could not be reached. Devices shows the new version after your next Claude Code session.")); }
+    catch (e) { say(warn(`  ! Devices was not told about ${now}: ${explain(e)}`)); }
   }
-  say(`  Restart Claude Code to use ${now}.`);
+  if (current) say(`  Restart Claude Code to use ${now}.`);
 }
 
 export async function setup(argv, { env, cwd }) {
@@ -121,6 +136,7 @@ export async function setup(argv, { env, cwd }) {
     const s = installSkill(env);
     cli = path.join(s.dest, "bin", "cli.mjs");
     say(`  ${ok("✓")} skill: ${s.inPlace ? `already running from ${s.dest}` : `${s.copied} file${s.copied === 1 ? "" : "s"} copied to ${s.dest}`}`);
+    if (s.links.length) say(warn(`  ! left as they are, because they are links: ${s.links.join(", ")}`));
     if (s.removed.length) say(dim(`  removed the old copy of ${s.removed.join(", ")}: this package now holds its own guide for it`));
   }
   // 1b. the bundled design skills (UI/UX Pro Max), each as a skill of its own

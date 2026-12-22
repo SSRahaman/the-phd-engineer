@@ -17,14 +17,16 @@ The install command on Connect ends with `phd setup --update` (`src/lib/agentIns
 | On the computer | What `phd setup --update` does |
 | --- | --- |
 | A skill copy from an earlier release | Copies this release over it. Files of the person's own stay. |
-| Hooks written by `phd setup` | Adds events that are new in this release. |
-| Design skills that `phd setup` installed | Refreshes the ones still there. A removed one stays removed. |
-| A skill folder that is a link, or a copy from a newer release | Leaves it as it is and says so. |
+| Hooks written by `phd setup` | Adds events that are new in this release. Hooks that call an older separate install move to the updated copy. |
+| Design skills that `phd setup` installed | Refreshes the ones still there and keeps files the person added. A removed one stays removed. |
+| A copy from a newer release | Leaves the copy and its hooks as they are and says so. |
+| A link, for the whole folder or for something inside it | Leaves it as it is and names it. |
+| A copy that is only the skill | Updates the skill. Adds no hooks and no dashboard tools. |
 | No skill copy and no hooks | Changes nothing. Prints the sign-in and setup commands. |
 
-It then reports the version to Devices, if the computer is signed in. It never registers the MCP server, signs in, links a project or starts background sync. `phd doctor` reports a skill copy that is behind and gives the same command as the fix.
+It then reports the version to Devices, if the computer is signed in. It never registers the MCP server, signs in, links a project or starts background sync. `phd doctor` reports a skill copy or hooks that are behind and gives the same command as the fix.
 
-`skillInstall` builds the skill-only command. It needs curl and tar, uses the same 15-minute download pass and writes only to the skill folder. The packaged download leaves out the reference books in `books/`. A computer that already has them keeps them.
+`skillInstall` builds the skill-only command. It needs curl and tar, uses the same 15-minute download pass and writes only to the skill folder. It leaves out `.claude-plugin`, `.mcp.json` and `hooks`. Claude Code loads a skills folder with those files as a plugin, and its hooks send prompts and conversations once the computer is signed in. The packaged download leaves out the reference books in `books/`. A computer that already has them keeps them.
 
 Tests: `test/setup.test.mjs` in the agent and `test/agentInstall.test.ts` in the dashboard, which runs the commands exactly as Connect shows them.
 
@@ -32,7 +34,7 @@ Tests: `test/setup.test.mjs` in the agent and `test/agentInstall.test.ts` in the
 
 The project briefing and the context snapshot share `sopMarkdown` and `sopHash`. The agent calls `applySop` when linking, on session start and when receiving verified project context. Compare the generated `.phd/SOP.md` with the briefing. Only linked checkouts receive that project’s SOP. Device registration alone does not establish a project link.
 
-`SKILL_RULE` in `src/lib/standingRules.ts` tells Claude what to do on a computer that has the project but not the skill. The hash covers every standing rule, so a change to one writes `.phd/SOP.md` once more in each linked checkout at its next session. Commit that file in each repository. `test/standingRules.test.ts` holds the expected hash, so this cannot happen by accident.
+`SKILL_RULE` in `src/lib/standingRules.ts` tells Claude what to do on a computer that has the project but not the skill. The hash covers the project name, the steps and every standing rule, so a change to one writes `.phd/SOP.md` once more in each linked checkout at its next session. Commit that file in each repository. `test/standingRules.test.ts` holds the expected hash, so this cannot happen by accident.
 
 An enabled receiver checks linked projects roughly once a minute. With the receiver paused, `phd context pull` inside a linked Git checkout receives the current rules and documentation once. Use a fresh Claude Code session to load them. Never assume a device has applied a release solely because a user is logged in.
 
