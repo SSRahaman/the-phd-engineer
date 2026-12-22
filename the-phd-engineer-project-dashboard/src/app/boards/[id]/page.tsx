@@ -29,7 +29,7 @@ export default async function BoardPage({ params }: Props) {
 
   return (
     // The page fills the viewport and the lanes scroll inside it, so lane titles stay on screen.
-    <div className="page page-wide page-fill">
+    <div className="page page-fill">
       {/* >>> A bench (Frappe) project holds many apps behind one board, so its cards can name their app. */}
       <StandaloneBoard key={board.id}
         back={project ? { href: `/projects/${project.id}`, label: project.name } : { href: "/boards", label: "Boards" }}

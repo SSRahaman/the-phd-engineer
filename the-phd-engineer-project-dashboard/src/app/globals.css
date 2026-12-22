@@ -39,7 +39,7 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2rem;
-  --sidebar-w: 232px;  --rail-w: 64px;  --content-max: 1180px;  --reading-max: 760px;
+  --sidebar-w: 232px;  --rail-w: 64px;  --reading-max: 760px;
   /* The height the top bar takes out of the viewport: 0 while the sidebar is on screen. */
   --topbar-h: 0px;
   /* One stacking order for everything that floats. */
@@ -103,10 +103,10 @@ code, kbd, pre, samp { font-family: var(--font-mono); }
 
 /* ───────────────────────────── 3. layout ───────────────────────────── */
 
-.page { width: 100%; max-width: var(--content-max); margin-inline: auto; padding: var(--s-5) var(--s-6); }
-.page-narrow { max-width: var(--reading-max); }
-/* A page whose content wants the whole width (a board). */
-.page-wide { max-width: none; padding-inline: var(--s-5); }
+/* >>> RULE (owner, 22 Dec 2026): every screen uses the whole width of the window. Do not cap or
+   centre a page. What keeps a limit is a form field (`.form-narrow`), a line of help
+   (`--reading-max`) and the full-screen reader, which is there for long text. */
+.page { width: 100%; padding: var(--s-5) var(--s-6); }
 /* A page that fills the viewport and scrolls INSIDE itself (the board's lanes). */
 .page-fill { display: flex; flex-direction: column; height: calc(100vh - var(--topbar-h)); height: calc(100dvh - var(--topbar-h)); }
 .page-fill > * { flex: none; }
@@ -122,6 +122,8 @@ code, kbd, pre, samp { font-family: var(--font-mono); }
    Seen on a screen (20 Dec 2026) a short panel beside a long one became a tall, bordered, mostly
    empty box, which reads as "something did not load". Space under a short panel reads as space. */
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); align-items: start; }
+/* Two columns that hold commands or tables: side by side only where each gets 520px. */
+.split-wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); }
 .grow { flex: 1 1 0%; min-width: 0; }
 
 /*
@@ -151,7 +153,7 @@ code, kbd, pre, samp { font-family: var(--font-mono); }
 .panel-header > a { font-size: var(--text-sm); color: var(--muted); border-radius: var(--radius-sm); }
 .panel-header > a:hover { color: var(--ink); }
 .divider { border: 0; border-top: 1px solid var(--line); margin: 0; width: 100%; }
-.form-card { display: grid; gap: var(--s-4); padding: var(--s-4); max-width: 520px; }
+.form-card { display: grid; gap: var(--s-4); padding: var(--s-4); }
 
 /* ───────────────────────────── 5. text ───────────────────────────── */
 
@@ -349,6 +351,7 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
   display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
   gap: var(--s-3); padding: var(--s-6); color: var(--muted);
 }
+.empty > * { max-width: var(--reading-max); }
 .empty-title { color: var(--ink); font-weight: 500; }
 .spinner {
   display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 999px;
@@ -493,7 +496,9 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 }
 .dialog-wide { width: min(720px, 100%); }
 .drawer {
-  position: fixed; z-index: var(--z-overlay); top: 0; right: 0; bottom: 0; width: min(480px, 100vw);
+  position: fixed; z-index: var(--z-overlay); top: 0; right: 0; bottom: 0;
+  /* Wide enough for a card's text and tables, and the page behind it stays in view. */
+  width: min(100vw, clamp(480px, 45vw, 900px));
   display: flex; flex-direction: column;
   background: var(--surface); border-left: 1px solid var(--line);
   box-shadow: var(--shadow-pop); animation: phd-slide-right .12s ease-out; outline: none;
@@ -697,7 +702,9 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .phd-rich li > p { margin: 0; }
 /* Tables — hairlines, padded, a quiet header; scroll horizontally rather than overflow the page */
 .phd-rich table { border-collapse: collapse; width: 100%; margin: .5rem 0 .9rem; font-size: var(--text-sm); display: block; overflow-x: auto; }
-.phd-rich th, .phd-rich td { border: 1px solid var(--line); padding: .38rem .6rem; text-align: left; vertical-align: top; }
+/* >>> WHY the two wrap rules: the text around a table may break anywhere, and a table that inherits
+   that squeezes a column to one letter ("Projec-ts"). Here a word stays whole and the table scrolls. */
+.phd-rich th, .phd-rich td { border: 1px solid var(--line); padding: .38rem .6rem; text-align: left; vertical-align: top; overflow-wrap: break-word; word-break: normal; }
 .phd-rich th { background: var(--sunken); font-weight: 600; }
 .phd-rich hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 .phd-rich code { background: var(--sunken); padding: .05rem .3rem; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: .9em; }
@@ -808,12 +815,11 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 /* ───────────────────────────── 17. phone (≤ 640px) ───────────────────────────── */
 
 @media (max-width: 640px) {
-  .page, .page-wide { padding: var(--s-4); }
+  .page { padding: var(--s-4); }
   .shell-main > :not(.page) { padding: var(--s-4); }
   .phone-only { display: revert !important; }
   .hide-phone { display: none !important; }
   .split, .grid-cards { grid-template-columns: minmax(0, 1fr); }
-  .form-card { max-width: none; }
 
   /* Title on its own line; actions wrap below it, the primary one full width. */
   .page-header { margin-bottom: var(--s-4); }
@@ -879,7 +885,8 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .w-search { width: 240px; max-width: 100%; }
 .w-short { width: 160px; max-width: 100%; }
 .w-tiny { width: 96px; max-width: 100%; }
-.form-narrow { max-width: 560px; }
+/* Fields keep a size a person can read across. A panel around them still reaches the edge of the page. */
+.form-narrow:not(.panel), .form-narrow.panel > :not(.panel-header), .form-card > * { max-width: 560px; }
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); min-width: 0; }
 .tab-panel { min-width: 0; }
 .tab-panel:focus { outline: none; }
@@ -903,8 +910,6 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 /* A list on the left, what is selected on the right (docs, guide). The list goes above on a phone. */
 .two-pane { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
 .two-pane > * { min-width: 0; }
-/* Only documentation uses the full space in the project and the Guest Portal. */
-.page:has(.docs-layout), .shared-reader:has(.docs-layout) { width: 100%; max-width: none; }
 /* A wider list than other two-pane pages, where the screen can spare it: folders sit inside folders. */
 .docs-layout { grid-template-columns: clamp(280px, 28%, 340px) minmax(0, 1fr); scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); overflow-wrap: anywhere; }
 .docs-pages { position: sticky; top: calc(var(--topbar-h) + var(--s-4)); max-height: calc(100dvh - var(--topbar-h) - 2 * var(--s-4)); overflow-y: auto; }
@@ -1090,7 +1095,7 @@ button.pic { padding: 0; cursor: pointer; }
 .plain-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; }
 
 /* A conversation: what was asked sits on a sunken block, what was answered is plain text under it. */
-.turns { display: flex; flex-direction: column; gap: var(--s-5); list-style: none; margin: 0; padding: 0; max-width: var(--reading-max); }
+.turns { display: flex; flex-direction: column; gap: var(--s-5); list-style: none; margin: 0; padding: 0; }
 /* A turn can be jumped to ("Go to the latest turn"): it must land below the phone's top bar. */
 .turn { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); }
 .turn-head { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--text-xs); color: var(--muted); }
@@ -1190,7 +1195,7 @@ button.pic { padding: 0; cursor: pointer; }
 .auth-box { display: flex; flex-direction: column; gap: var(--s-4); width: 100%; max-width: 380px; margin-block: auto; }
 .auth-brand { display: flex; align-items: center; gap: var(--s-2); font-size: var(--text-md); font-weight: 600; color: var(--ink); }
 /* The two approval screens (/activate, /oauth/authorize) are pages inside the shell, one decision wide. */
-.page-focus { max-width: 520px; }
+.page-focus { max-width: 520px; margin-inline: auto; }
 /* "or" between a password form and the provider buttons. */
 .or-line { display: flex; align-items: center; gap: var(--s-3); font-size: var(--text-xs); color: var(--muted); }
 .or-line::before, .or-line::after { content: ""; flex: 1 1 0%; border-top: 1px solid var(--line); }
@@ -1250,8 +1255,7 @@ ul.thumb-grid, ul.tile-grid, ul.cluster, ul.stats { list-style: none; margin: 0;
 fieldset.stack-sm { margin: 0; padding: 0; border: 0; min-width: 0; }
 /* Drive fills the available space below any account reminder, even in an empty folder. */
 .shell-main:has(> .drive-workspace) { display: flex; flex-direction: column; }
-.page.drive-workspace { flex: 1; max-width: none; }
-.drive-workspace > :is(.page-header, .stack) { max-width: calc(var(--content-max) - 2 * var(--s-6)); margin-inline: auto; }
+.page.drive-workspace { flex: 1; }
 .drive-workspace.is-over { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .drive-workspace [data-drop-active] { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-soft); }
 .drive-workspace [data-drop-active] .thumb-img { background: var(--accent-soft); color: var(--accent); }
@@ -1398,7 +1402,7 @@ fieldset.stack-sm { margin: 0; padding: 0; border: 0; min-width: 0; }
 .editor.is-full { width: 100%; height: 100dvh; z-index: calc(var(--z-overlay) + 1); }
 .editor.is-full .editor-preview { overflow-wrap: anywhere; }
 .editor.is-full .editor-panes { min-height: 0; }
-.shared-reader { width: min(100%, 960px); margin: 0 auto; padding: var(--s-4); overflow-wrap: anywhere; }
+.shared-reader { width: 100%; padding: var(--s-4); overflow-wrap: anywhere; }
 .shared-reader .panel { min-width: 0; }
 .share-list .row { flex-wrap: wrap; overflow-wrap: anywhere; }
 .share-list .row-main { min-width: min(12rem, 100%); }

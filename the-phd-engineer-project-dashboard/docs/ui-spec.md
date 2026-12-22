@@ -53,7 +53,7 @@ accent used only for interaction, a 5-step type scale, real hierarchy, short con
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2rem;
-  --sidebar-w: 232px;  --content-max: 1180px;  --reading-max: 760px;
+  --sidebar-w: 232px;  --reading-max: 760px;
 }
 [data-theme="dark"] {
   --bg: #111112;  --surface: #18181a;  --sunken: #202023;  --hover: #26262a;
@@ -87,11 +87,16 @@ Rules:
 
 ## 2. Classes (globals.css). Existing names keep working; new names are the vocabulary going forward.
 
-Layout: `.page` (max-width `--content-max`, centred, padding `--s-5 --s-6`; ≤ 880px: `--s-4`),
-`.page-narrow` (`--reading-max`), `.stack` (column, gap `--s-4`; `.stack-sm` `--s-2`; `.stack-lg` `--s-5`),
+Width (owner, 22 Dec 2026): **every screen uses the whole width of the window.** Do not cap or centre a page.
+A form field keeps a limit (`.form-narrow`, 560px; a panel around it still reaches the edge), and so does a line
+of help (`--reading-max`). Long text has the full-screen reader. Only a page with one form and no menu beside it
+is centred (`.page-focus`: approving a sign-in).
+
+Layout: `.page` (full width, padding `--s-5 --s-6`; ≤ 640px: `--s-4`), `.stack` (column, gap `--s-4`; `.stack-sm` `--s-2`; `.stack-lg` `--s-5`),
 `.cluster` (row, wrap, centre-aligned, gap `--s-2`), `.spread` (row, space-between, centre-aligned, gap `--s-3`),
 `.grid-cards` (auto-fill minmax(260px,1fr), gap `--s-3`), `.split` (two columns, collapses ≤ 880px; each panel
-keeps its own height — a short panel is never stretched into an empty box beside a long one).
+keeps its own height — a short panel is never stretched into an empty box beside a long one), `.split-wide` (the
+same, side by side only where each column gets 520px: commands and tables).
 
 Surfaces: `.card` (surface, 1px `--line`, `--radius`, NO shadow, no padding), `.panel` (= card + padding `--s-4`),
 `.panel-header` (spread, bottom hairline, padding `--s-3 --s-4`), `.divider`.
@@ -137,9 +142,10 @@ live in the address — the Skills list),
 `.nav-item` (sidebar link; active = `--hover` bg + ink + 500), `.nav-group-label` (`--text-xs` muted, not uppercase).
 
 Overlays: `.menu` / `.menu-item` (the existing `.phd-menu*` restyled), `.dialog` (+ `.dialog-backdrop`),
-`.drawer` (right side, 480px, full-width ≤ 880px), `.toast`, `.tip`.
+`.drawer` (right side, 45% of the window, 480 to 900px; the whole screen ≤ 640px), `.toast`, `.tip`.
 
-Rich text (`.phd-rich`, `.phd-doc`) keeps its typography; align its sizes to the tokens.
+Rich text (`.phd-rich`, `.phd-doc`) keeps its typography; align its sizes to the tokens. A word in a table is
+never broken: a table with no room scrolls inside itself.
 
 ## 3. Components (`src/components/ui/`) — use these, do not re-implement
 
@@ -192,7 +198,7 @@ Three layouts, driven by width only (no user-agent sniffing). Breakpoints live i
 | `.split`, `.grid-cards` | one column | two columns | as designed |
 | `.table` | each row becomes a stacked block: first cell is the title, the rest are `label: value` lines | table | table |
 | board | lanes scroll horizontally with scroll-snap, one lane ≈ 86vw; lane picker in the header to jump | lanes ≈ 44vw | lanes share the width |
-| drawer / dialog | full-screen sheet | 480px drawer / centred dialog | same |
+| drawer / dialog | full-screen sheet | 480px drawer / centred dialog | drawer 45% of the window, at most 900px / centred dialog |
 | editors (notes, docs, SOP, prompt) | toolbar scrolls horizontally; editor is full-width; side lists collapse above it | two-pane | two-pane |
 | touch | targets ≥ 40px, row actions always visible (never hover-only), no hover-only tooltips for meaning | same | hover allowed |
 
@@ -204,8 +210,8 @@ Also:
   from the tokens, an SVG + PNG icon) so the dashboard can live on a phone's home screen.
 - Nothing may scroll horizontally at 360px except a tab bar, a board, a code block or a wide table inside
   its own scroller.
-- Every screen is checked at 390×844 (phone), 820×1180 (tablet portrait), 1180×820 (tablet landscape)
-  and 1440×900 (desktop), in light and dark. `npm run screens` takes those pictures of a dashboard
+- Every screen is checked at 390×844 (phone), 820×1180 (tablet portrait), 1180×820 (tablet landscape),
+  1440×900 (desktop) and 2168×1150 (a large window), in light and dark. `npm run screens` takes those pictures of a dashboard
   running on this machine and names the pages that throw a script error or scroll sideways
   (`scripts/screens.mjs`). A screen is not "done" until its picture has been looked at.
 

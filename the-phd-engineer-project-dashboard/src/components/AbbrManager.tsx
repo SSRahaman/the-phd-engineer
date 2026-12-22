@@ -32,8 +32,8 @@ export function AbbrManager() {
 
   const list = data ?? [];
   return (
-    <div className="stack form-narrow">
-      <form className="panel stack" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+    <div className="stack">
+      <form className="panel stack form-narrow" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <div className="field-grid">
           <Field label="Key" hint="Letters, digits and underscores. Typed after a $ sign.">
             <input className="input mono" value={key} onChange={(e) => setKey(e.target.value.replace(/[^A-Za-z0-9_]/g, ""))} />

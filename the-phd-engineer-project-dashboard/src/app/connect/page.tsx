@@ -76,10 +76,11 @@ export default async function ConnectPage() {
   ];
   const prompts = buildPrompts(via);
   return (
-    <div className="page page-narrow">
+    <div className="page">
       <LiveRefresh areas={["devices"]} />
       <PageHeader title="Connect" />
       <div className="stack">
+        <div className="split split-wide">
         <ol className="steps">
           <li id="agent" className="panel">
             <h2 className="section-title">Connect Claude Code with the agent</h2>
@@ -196,6 +197,7 @@ export default async function ConnectPage() {
             <p className="hint">Attaching and starting only read. Skills appear once the owner has published them.</p>
           </div>
         </section>
+        </div>
         <p className="muted">
           {devices.length === 0 ? "No device has connected yet." : <>{plural(devices.length, "device")} connected. <Link className="link" href="/devices">Devices</Link></>}
         </p>

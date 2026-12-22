@@ -40,16 +40,16 @@ test("the options: defaults are the navigation's pages at desktop and phone in b
   assert.deepEqual(o.sizes, ["tablet"]);
   assert.deepEqual(o.click, ["text=Add card"]);
   assert.equal(o.strict, true);
-  assert.throws(() => parseArgs(["--sizes", "watch"]), /--sizes takes phone, tablet, tablet-wide, desktop, not watch/);
+  assert.throws(() => parseArgs(["--sizes", "watch"]), /--sizes takes phone, tablet, tablet-wide, desktop, large, not watch/);
   assert.throws(() => parseArgs(["--themes", "sepia"]), /--themes takes light, dark/);
   assert.throws(() => parseArgs(["--pages", "skills"]), /a page starts with "\/"/);
   assert.throws(() => parseArgs(["--out"]), /--out needs a value/);
   assert.throws(() => parseArgs(["--frobnicate"]), /unknown option/);
 });
 
-test("the sizes are the four docs/ui-spec.md §4b names", () => {
+test("the sizes are the five docs/ui-spec.md §4b names", () => {
   assert.deepEqual(Object.entries(SIZES).map(([k, v]) => `${k} ${v.width}x${v.height}`),
-    ["phone 390x844", "tablet 820x1180", "tablet-wide 1180x820", "desktop 1440x900"]);
+    ["phone 390x844", "tablet 820x1180", "tablet-wide 1180x820", "desktop 1440x900", "large 2168x1150"]);
 });
 
 test("the browser: PHD_BROWSER names one outright (and a wrong path is not silently replaced); otherwise the first on the PATH", () => {

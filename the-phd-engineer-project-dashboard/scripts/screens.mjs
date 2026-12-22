@@ -39,6 +39,7 @@ export const SIZES = {
   tablet: { width: 820, height: 1180, mobile: true },
   "tablet-wide": { width: 1180, height: 820, mobile: true },
   desktop: { width: 1440, height: 900, mobile: false },
+  large: { width: 2168, height: 1150, mobile: false },   // a full window on a 27-inch screen
 };
 export const THEMES = ["light", "dark"];
 /** The pages of the navigation (ui-spec §4). A project's own pages need its id: pass --pages. */
