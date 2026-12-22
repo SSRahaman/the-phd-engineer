@@ -6,6 +6,8 @@ Start with one real task. You can plan it, keep notes and review the result in a
 
 ## A first visit
 
+Prefer to read inside the dashboard? Open **Guide → Your first steps**. It covers the same start in one page.
+
 1. [Sign in and make a project](01-start.md). We’ll call ours **My website**.
 2. [Add a card](02-board.md) called **Add a Contact button**. Write what should happen when you press it.
 3. [Save a decision](08-knowledge.md) about how the form should behave.

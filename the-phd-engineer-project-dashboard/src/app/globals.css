@@ -912,7 +912,7 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .two-pane > * { min-width: 0; }
 /* A wider list than other two-pane pages, where the screen can spare it: folders sit inside folders. */
 .docs-layout { grid-template-columns: clamp(280px, 28%, 340px) minmax(0, 1fr); scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); overflow-wrap: anywhere; }
-.docs-pages { position: sticky; top: calc(var(--topbar-h) + var(--s-4)); max-height: calc(100dvh - var(--topbar-h) - 2 * var(--s-4)); overflow-y: auto; }
+.docs-pages, .guide-rail { position: sticky; top: calc(var(--topbar-h) + var(--s-4)); max-height: calc(100dvh - var(--topbar-h) - 2 * var(--s-4)); overflow-y: auto; }
 .docs-pages .list.card { overflow-y: auto; }
 .docs-pages .row-title { text-align: left; }
 .docs-pages > :not(.list) { flex: none; }
@@ -929,6 +929,7 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 @media (max-width: 640px) {
   /* Half the screen: enough rows to see an open folder and its pages, with the page itself still in view. */
   .docs-pages { position: static; max-height: 50dvh; }
+  .guide-pick { margin-bottom: var(--s-4); }
 }
 /* A colour the USER chose (palette, brand, a document's text colour). */
 .color-chip { display: inline-block; flex: none; width: 16px; height: 16px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--line-strong); }

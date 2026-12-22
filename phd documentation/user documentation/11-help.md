@@ -2,6 +2,8 @@
 
 # Solve common problems
 
+The dashboard has a short version of this page. Open **Guide → When something goes wrong**. For a word you do not know, open **Guide → Words you will see**.
+
 Start with the row that matches what you see. For a Terminal problem, use the same window where you ran the command.
 
 | What you see | What to try |

@@ -179,6 +179,8 @@ When Claude changes a card, the visible board updates automatically. Choose **Re
 
 ### Control background sync
 
+**Background sync** checks for new rules and documents about once a minute, also when Claude is not running. You can turn it off on a laptop. Claude Code still syncs while you work.
+
 **Start or stop from any folder in Terminal. For a one-time sync, open the linked project folder.** Once you sign in with `phd login`, you can close the browser.
 
 | What you want | Where to run it | Command |

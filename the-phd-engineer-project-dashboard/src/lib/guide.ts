@@ -1,167 +1,466 @@
 /**
- * The in-app Guide — how to host the dashboard, connect a computer, and work so that context is
- * never lost. Plain-markdown sections, so the same source renders for people (GuideView) and is
- * served to Claude (`/api/guide`, `phd_guide`): Claude on ANY surface can re-read it.
+ * The in-app Guide: what the dashboard is for, the first steps, daily use, computers, and the
+ * owner's tasks. Plain Markdown, so the same source renders for people (GuideView) and is served to
+ * Claude (`/api/guide`, `phd_guide`): Claude on ANY surface can re-read it.
  *
- * >>> RULE: keep this factual. Every command, page and tool named here must exist — the `phd`
- * commands are the ones in `the-phd-engineer/bin/cli.mjs`, the tools the ones in
- * `src/app/api/mcp/tools.ts` (34 read + 31 write) plus the agent's three local ones. No counts
- * that will go stale, no invented commands; when a tool is added or renamed, change it here in
- * the same commit.
+ * >>> RULE (owner, 22 Dec 2026): a person with no technical background must be able to follow it.
+ * Say what something does for the reader before how to do it. Explain a technical word where it
+ * first appears, or in "Words you will see". Give the folder for every command and what the reader
+ * should see afterwards. What only Claude needs goes in the last section.
+ *
+ * >>> RULE: keep it factual. Every command, page, button and tool named here must exist. No counts
+ * that go stale. When one is added or renamed, change it here in the same commit
+ * (test/guide.test.ts checks the commands, the tools and the links).
+ *
+ * >>> RULE: "Connect a computer" and "Control background sync" also live in `GUIDE.md` and in
+ * chapter 05 of the user guide. Change the three together.
  */
 
-export interface GuideSection { id: string; title: string; body: string }
+/** The parts of the list on the left, in reading order. */
+export type GuideGroup = "Start here" | "Every day" | "Your computers" | "For the owner" | "Help";
+export interface GuideSection { id: string; group: GuideGroup; title: string; body: string }
 
 export const GUIDE: GuideSection[] = [
   {
     id: "overview",
-    title: "What this is",
-    body: `**The PhD Engineer** is the single source of truth for a programmer who works with Claude: what each project is, what is being worked on, what was decided, and what Claude did — readable from any device.
+    group: "Start here",
+    title: "What this app does",
+    body: `Claude Code is an assistant that writes software on your computer. It is good at the work, but every new conversation starts with no memory of the last one.
 
-It has two parts:
+**PhD Engineer is the notebook that you and Claude share.** It keeps your rules, the list of work, the decisions and the conversations. You read it in a browser on a computer, tablet or phone. Claude reads the same notebook and writes in it.
 
-- **This dashboard** — hosted on Google Cloud Run. Data is in Firestore, files are in a Cloud Storage bucket. It never reads your computer.
-- **\`phd\`, the device agent** — a small command-line tool on each computer where you use Claude Code. It signs the machine in, keeps the project's SOP in front of Claude, and sends the dashboard what only that machine can know: the code index, git state, and your Claude Code sessions.
+### What you can do here
 
-Claude reaches the dashboard through its **MCP tools** (\`phd_*\`). You reach it through the browser — the layout adapts to a phone or a tablet, so you can check on work away from your desk.
-
-What you will find here:
-
-| Page | What it holds |
+| You want to | Where to look |
 |---|---|
-| **Projects** | One page per project: board, SOP, prompt, sessions, code, knowledge, files, activity |
-| **Boards** | Every board; each card is a task or a bug |
-| **Sessions** | Claude Code sessions from all your computers, live |
-| **Devices** | The computers that are signed in, and what each last sent |
-| **Machine** | Only when the dashboard runs on your own machine with sign-in on: its processor, memory, disk, open ports and the Claude Code programs running on it. Admins only |
-| **Connect** | The exact commands to connect a new computer |
-| **Files** | Everything that was ever uploaded, per project, with delete |
-| **Drive** | Shared documents and folders |
-| **Access** | Tokens, devices, connected apps, people, the audit log |`,
+| See what needs doing and what is finished | **Boards**, or the **Board** tab of a project |
+| Read what Claude did and why | The **History** of a card, or the **Activity** tab of a project |
+| Make Claude follow your rules every time | The **SOP** tab of a project |
+| Read a conversation from any of your computers | **Sessions** |
+| Keep documents, notes and pictures | The **Knowledge** tab of a project, **Drive** and **Files** |
+| Let Claude Code on a computer use all this | **Connect** |
+| Bring back something you deleted | **Bin** |
+
+### How the work goes
+
+1. You describe one piece of work on a **card**.
+2. Claude picks up the card on your computer, follows your rules and moves the card along the board.
+3. You try the result. Accept it, or say what to fix and the card goes back to Claude.
+
+### The two parts
+
+- **The dashboard** is this website. It cannot look inside your computer.
+- **phd** is a small helper program for each computer where you use Claude Code. It gives Claude your rules and sends the conversations and the state of the code to this website.
+
+You can use the dashboard without the helper. You need it only where Claude Code works on files.
+
+**New here?** Continue with [Your first steps](/guide?section=first-steps). If a word is new to you, look in [Words you will see](/guide?section=words).`,
   },
   {
-    id: "deploy",
-    title: "Put it on Google Cloud",
-    body: `One command creates everything and can be run again at any time to update:
+    id: "first-steps",
+    group: "Start here",
+    title: "Your first steps",
+    body: `Follow the steps in order. The first three need only a browser.
 
-\`\`\`
-./deploy/deploy.sh --project <your Google Cloud project> --region <region>
-\`\`\`
+### 1. Make a project
 
-Run it from **Cloud Shell** (nothing to install) or any machine with the \`gcloud\` CLI signed in. It:
+A project keeps the work, rules and documents of one job together.
 
-1. turns on the APIs it needs;
-2. creates the **Firestore** database, its **indexes** and expiry rules (from \`deploy/firestore.indexes.json\`);
-3. creates the **Cloud Storage bucket** and the folders the app uses;
-4. creates a service account with access to only that database and bucket;
-5. creates the secrets (in Secret Manager — never printed into a file);
-6. builds and deploys the app to **Cloud Run**, with every setting mapped;
-7. schedules the nightly clean-up;
-8. asks the running app to check itself, and prints the address and a one-time **setup code**.
+1. Open [Projects](/projects) and choose **New project**.
+2. Type a **Name**, such as My website. If you are not sure about the other fields, leave them as they are.
+3. Choose **Create project**.
 
-Afterwards **Settings → Cloud** shows the same self-check (database, indexes, bucket folders, secrets, scheduler) with a **Repair** button.
+**You should see** the page of your new project. It already has a board and a starter list of rules.
 
-**Trying it without Google Cloud:** \`PHD_DB_BACKEND=memory npm run dev\` starts it on \`http://127.0.0.1:4319\` with nothing saved. To run against the real database engine locally, start the Firestore emulator (\`npm run emulators\`) and set \`FIRESTORE_EMULATOR_HOST=127.0.0.1:8085\`.
+### 2. Write down one piece of work
 
-**Coming from the old local version?** \`npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects\` copies that workspace into Firestore and the bucket once: projects, boards, cards (old tasks and issues become cards), notes, files. Add \`--dry-run\` first to see what would move. API keys and stored git credentials are not copied — make new ones.`,
+1. Open the **Board** tab of the project.
+2. At the bottom of **To do**, choose **Add card**. Type what you want, such as Add a Contact button.
+3. Pick **Task** for new work or **Bug** for something that is broken. Save the card.
+4. Open the card. Under **Description**, write how you will know the result is right.
+
+**You should see** your card in the **To do** column.
+
+### 3. Read the rules Claude will follow
+
+Open the **SOP** tab. It lists the steps Claude follows for every change. Edit or remove what does not fit your project.
+
+### 4. Connect the computer where you use Claude Code
+
+Follow [Connect a computer](/guide?section=connect). You do this once for each computer. Skip it if you only want to use the website.
+
+### 5. Ask Claude to start
+
+1. On that computer, open Claude Code in the folder of your project.
+2. Type a request in your own words, such as "Work on the first card in To do."
+
+**You should see** the card move to **Working on it** on the board. The conversation appears in [Sessions](/sessions).
+
+### 6. Check the result
+
+When the card reaches the **UAT** column, it is your turn. Open the card, read how to check the result and try it.
+
+- If it is right, choose **Accept**. The card moves to **Done**.
+- If it is not, write what is wrong and choose **Request rework**. Claude reads your note first.`,
   },
   {
-    id: "first-run",
-    title: "First sign-in, people and access",
-    body: `1. Open the address the deploy printed and enter the **setup code**, your name, email and a password. The first person to do this becomes the **owner**; the code is not needed again.
-2. **Access → People** invites others with a link. Each person signs in with their own account.
-3. If enabled, choose **Log in with GitHub** or **Continue with Google**. Use the verified email for your workspace invitation. If Firebase asks you to link GitHub, confirm your existing Google account or password once. Firebase also emails reset links through **Forgot your password?**. Signing in does not save a repository connection.
-4. **Access → Sign-in** (owners) chooses which ways in are on — email and password, Google, GitHub — whether a person may be signed in on several browsers at once (and at most how many), and how many days a sign-in lasts (1 to 90; 30 to start). You cannot switch off the last way in that you use yourself. Switching a way off stops new sign-ins with it; browsers already signed in stay until you sign them out.
+    id: "words",
+    group: "Start here",
+    title: "Words you will see",
+    body: `Look here when you meet a word you do not know.
 
-**Access** is where everything that can reach the workspace is listed, and can be cut off:
-
-| Tab | What it is |
+| Word | What it means |
 |---|---|
-| **Tokens** | API tokens for scripts and CI. Shown once when created. Scope: read, write or admin |
-| **Devices** | Computers signed in with \`phd login\`. Removing one revokes its token |
-| **Connected apps** | MCP clients that signed in through the browser (OAuth) |
-| **Browser sessions** | Where you are signed in; sign any of them out |
-| **People** | Members, roles, invitations; **Sign-ins** shows a person's browsers and devices and signs them out of one or all; turn someone off (signs them out, stops their tokens) or remove them |
-| **Sign-in** | Owners: the ways in, browsers per person, how long a sign-in lasts |
-| **Audit** | Sign-ins, token use, refusals, changes to the sign-in settings |
+| **Agent** | The helper program **phd** on your computer. |
+| **Bench** | The folder that holds several Frappe apps. Frappe is a system for building business software. |
+| **Board** | A page with columns that shows how far each piece of work is. |
+| **Branch** | A separate line of work in a project's files. |
+| **Card** | One piece of work on the board. |
+| **Claude Code** | The assistant that writes software on your computer. |
+| **Commit** | A saved point in the history of a project's files. |
+| **Dashboard** | This website. |
+| **Git** | The program that keeps the history of a project's files. |
+| **GitHub, GitLab** | Websites that store projects kept with Git. |
+| **Hook** | A small action that runs by itself, for example when you send Claude a message. |
+| **Lane** | One column of the board. |
+| **Linked folder** | A folder on your computer that belongs to one project here. |
+| **MCP** | The connection that lets Claude use this dashboard. |
+| **Memory** | Facts about a project that Claude should still know next month. |
+| **Owner** | The person who set up this dashboard and decides who may use it. |
+| **Prompt** | The text you send to Claude. |
+| **Repository** | A project's files together with their history. |
+| **Session** | One conversation with Claude Code. |
+| **Skill** | A folder of instructions that teaches Claude one subject. |
+| **SOP** | Standing operating procedure. It is the list of rules Claude follows in a project. |
+| **Sync** | Making two copies the same, here and on your computer. |
+| **Terminal** | The program on your computer where you type commands. |
+| **Token** | A private key that lets a program in. Treat it like a password. |
+| **UAT** | User acceptance testing. In this column you check the result yourself. |`,
+  },
+  {
+    id: "board",
+    group: "Every day",
+    title: "The board: follow the work",
+    body: `The board shows what is waiting, what Claude is doing and what needs your check. Each card is one piece of work.
 
-When a workspace allows one browser at a time (or a set number), signing in on a new browser signs that person out of the one they used least recently, and the page tells them. Computers signed in with \`phd login\` and API tokens are never signed out by this.
+| Column | What it means | Whose turn |
+|---|---|---|
+| **To do** | Waiting to be started | Yours or Claude's |
+| **Working on it** | Being done now, one card at a time | Claude |
+| **Testing** | Done, and being tried | Claude |
+| **UAT** | Ready for you to check | You |
+| **Done** | You accepted it | Nobody |
 
-A token is a secret: paste it only into the tool that needs it — never into a chat, a card or a commit.`,
+### Add a card
+
+1. Choose **Add card** at the bottom of a column and type a title.
+2. Pick **Task** for new work or **Bug** for something broken.
+3. Open the card and write under **Description** what should happen when it is finished.
+
+You can also ask Claude to add a card.
+
+### Check finished work
+
+1. Open a card in **UAT**. The note from Claude says how to check it.
+2. Try the result. Choose **Accept** if it is right. Only you can move a card to **Done**.
+3. If something is wrong, write it down and choose **Request rework**. Claude sees your words with its next message.
+
+### Good to know
+
+- The board changes by itself while it is open. Choose **Refresh** to check at once. Your search and filters stay as they are.
+- **All**, **Tasks** and **Bugs** count the cards in **To do**, **Working on it** and **Testing**. Cards in **UAT** and **Done** are still there and can be searched.
+- The **History** of a card shows each move, who made it and why.
+- Every card has a short name such as \`#card12\`, and every project one such as \`#proj3\`. You can use them when you write to Claude.
+- On a phone, swipe sideways to see the other columns. Open a card to move it.
+- On a Frappe bench, one board serves all apps. Each card names its app, and the picker above the columns shows one app at a time.`,
+  },
+  {
+    id: "sop",
+    group: "Every day",
+    title: "Your rules, and how Claude remembers them",
+    body: `You write your rules once, in the **SOP** tab of a project. Claude then gets them at every start, so you do not have to repeat them.
+
+### Change the rules
+
+1. Open the project and choose **SOP**.
+2. Add, edit or remove steps. Write each one as an instruction, such as "Run the tests before you say it is finished."
+
+**You should see** Claude follow the new rules in its next conversation. This works on each computer where the project is linked.
+
+Below the steps, **Always included in Claude's instructions** shows a few rules that every project has, such as keeping the documentation up to date.
+
+### When Claude gets the rules
+
+1. At the start of each conversation, and when you continue an old one, Claude gets all the rules, your open cards and the project's memory.
+2. When a conversation gets long, Claude Code shortens it. Claude then gets the full rules again.
+3. With each message you send, Claude gets a short reminder and any new feedback you left on a card.
+4. The rules are also saved in the project's own files, in \`.phd/SOP.md\`. Claude can read them on a computer that is not set up yet.
+
+If the dashboard cannot be reached, Claude Code still works as usual.
+
+### What the rules ask of Claude
+
+- **Put the work on the board first**, with what, why and how to know it is right.
+- **Write in the log** what you asked for, what was done and why.
+- **Save facts in memory** that the code does not show, such as a decision or a limit.
+- **Leave the last word to you.** Claude moves a card to **UAT**. You accept it.
+
+You can close or clear a conversation at any time. The next one, on any computer, starts from the board, the log and the memory.`,
+  },
+  {
+    id: "sessions",
+    group: "Every day",
+    title: "Read and continue conversations",
+    body: `Every conversation with Claude Code in a linked folder appears in [Sessions](/sessions). You can follow the work from your phone while Claude works on a computer.
+
+- **Find it again.** Give a conversation a name, or mark it with a star. Search looks at the name, first question, folder and computer.
+- **Pictures** that you paste into Claude Code are saved with the project. See **Files**.
+- **Delete** removes the copy here. The conversation on your computer stays.
+
+### Continue on another computer
+
+1. On the other computer, open Terminal in the folder of the same project.
+2. Run \`phd pull\`.
+3. The answer ends with a line that starts with \`claude --resume\`. Copy that line, paste it into the same window and press Return.
+
+**You should see** Claude Code open with the earlier conversation. Nothing on this computer is overwritten. If there is newer work here, \`phd\` stops and tells you what to do.
+
+### Keep in mind
+
+A conversation holds everything Claude read, including parts of your files. Give access to this dashboard only to people who may see your code. Keep passwords out of conversations.`,
+  },
+  {
+    id: "files",
+    group: "Every day",
+    title: "Files and pictures",
+    body: `### Where do I put something?
+
+| You have | Put it in |
+|---|---|
+| A document or folder to keep or share | **Drive** |
+| A logo, icon or picture of one project | The **Files** tab of the project, under **Assets** |
+| A picture that belongs in a note or a card | Drop it into the text while you edit |
+| A folder that teaches Claude a subject | **Skills** |
+
+### Add files
+
+Drag files from your computer into an open **Drive** folder or into **Assets**. The place that will receive them is highlighted. You can also use the upload button.
+
+To put a picture in a text, drop it into the editor, paste it or choose **Insert image**. Save the page after the picture appears.
+
+### See and tidy everything
+
+[Files](/files) lists every upload in one place, with its size, who added it and where it is used.
+
+- Filter by project or kind, or show only files that nothing uses.
+- Select one or several files to delete them. If a card or note still shows a file, it is skipped and you see where it is used.
+- Pasted pictures that nothing uses are removed after a while. Choose how long under **Settings → Files**.
+- Assets and Drive files go to the **Bin** first, so you can bring them back.`,
+  },
+  {
+    id: "sharing",
+    group: "Every day",
+    title: "Read, download and share documents",
+    body: `### Read a document
+
+1. Open a project and choose **Knowledge → Docs**.
+2. Select a folder to open or close it, then select a page. **Expand all** opens every folder.
+3. To find a page, type part of its title or folder in **Search pages**.
+
+The expand button beside a text shows it on the full screen, in a narrow column that is easier to read. Press Escape to go back.
+
+The list follows the folders in \`phd documentation\` on your computer. \`README.md\` comes first. Start file names with \`01-\`, \`02-\` to choose the order. On a Frappe bench, keep one folder for each app.
+
+### Download the documents
+
+Choose **Download ZIP** on the same page. Extract the ZIP before you open a page, so the pictures show.
+
+### Let someone read without joining
+
+A guest can read what you share and nothing else. Only the owner can share.
+
+1. Choose **Share docs** or **Share project** in the project, or **Share folder** in an open **Drive** folder.
+2. Type the exact email address of the person's Google account.
+3. For documents, choose one page, the user pages, the developer pages or both. Pages you add later to a shared group are included.
+4. Choose **Grant view access**, then **Copy link**. Send the link yourself.
+
+The guest opens the link, or chooses **Open Guest Portal** on the sign-in page, and signs in with that Google account.
+
+To stop sharing, open **Access → Guest Portal** and choose **Revoke**. The guest cannot open the link any more, but may have kept a copy of what they already saw.
+
+A shared project shows its name, description, columns and card titles. A shared folder includes everything inside it, also what you add later.`,
+  },
+  {
+    id: "search",
+    group: "Every day",
+    title: "Find anything",
+    body: `Press **Cmd K** on a Mac or **Ctrl K** on another computer. On a phone, use the magnifier at the top. One box searches projects, cards, notes, documents, memory, conversations, computers, skills and file names.
+
+- **Type a few words.** Each word you add makes the list shorter. Capital letters do not matter, but spelling does.
+- **Open a result** with the arrow keys and Return, or select it. Esc closes the box.
+- **Type a short name** such as \`#card12\` to go straight to that card.
+- **Leave the box empty** to see what you opened lately and every page of the app.
+
+Search does not look inside files, inside the text of conversations, in the log or in the **Bin**. Look for a file by its name, and for a conversation by its name or first question.
+
+If a part could not be searched, the box says so.`,
+  },
+  {
+    id: "skills",
+    group: "Every day",
+    title: "Skills: teach Claude a subject",
+    body: `A **skill** is a folder of instructions that Claude reads when a task needs it, such as how your company writes reports. Keep skills on the [Skills](/skills) page and Claude can use them in every project.
+
+### Add a skill
+
+1. Choose **Add skill** and drop a folder or a ZIP. The folder needs a file named \`SKILL.md\`.
+2. Check the name and the list of files, then choose **Add skill**. Keep the tab open until the upload is finished.
+3. The owner chooses **Publish**. Claude can use a skill only after that.
+
+**Download template** gives you the files to fill in for a new skill.
+
+### Use a skill
+
+Claude sees the list of published skills and opens the one a task needs. To ask for one by name, type \`//\` in the **Prompt** tab of a project and choose it.
+
+If a skill is missing, Claude says so and offers to write it.
+
+### Approve changes
+
+A skill sent by Claude, by a computer or by a team member waits under **Update requests**. Read what changed and choose **Publish**. **Update all** publishes the requests that passed every safety check. The others have to be opened one by one. Only the owner can publish.
+
+### Put skills on your computers
+
+1. On **Skills**, mark the skills you want and choose **Enable auto-sync**.
+2. On each computer, run \`phd skills auto on\` in any folder.
+
+**You should see** the marked skills in Claude Code the next time it starts. **Disable auto-sync** stops new versions and keeps the copies.
+
+### Good to know
+
+- Every version is kept. Open an older one and publish it to go back.
+- A deleted skill can be restored for 30 days under **Deleted**.
+- A large skill needs an \`index.md\` that lists its topics, so Claude opens only the pages it needs.
+- \`phd skills install <name>\` puts one skill on one computer. \`phd skills push <folder>\` sends a folder from your computer to this page for review.
+- A skill copy that you changed on your computer is never overwritten. \`phd skills status\` lists such copies.`,
+  },
+  {
+    id: "code",
+    group: "Every day",
+    title: "Code, GitHub and Frappe apps",
+    body: `The **Code** tab shows what a project is made of. The dashboard cannot see your computer, so the tab shows what the helper \`phd\` sent last.
+
+### Update what you see
+
+Open Terminal in the linked folder of the project and run these commands.
+
+\`\`\`
+phd index
+phd git
+\`\`\`
+
+**You should see** new times on the **Code** tab. The first command describes the code. The second sends the state of Git, such as changed files.
+
+| Under Code | What it tells you |
+|---|---|
+| **Features, Stack, Directory** | The parts of the project, the software it uses and its folders |
+| **Languages** | How much of the code is in each language |
+| **Git** | The branch and changed files on each computer |
+| **Rust**, **Frappe** | Extra details for projects built on them |
+
+To say what a project is built on, open **Overview → Edit → Built on** and tick every item that applies.
+
+### Compare a computer with GitHub
+
+1. In the linked folder, run \`phd git --fetch\`.
+2. Open **Code → Git** and choose **Check GitHub** for that computer.
+
+**You should see** which files differ. The check changes nothing.
+
+### Connect a GitHub account
+
+You need this only to see private projects and pull requests here. A pull request is a proposed change that waits for approval on GitHub.
+
+1. Open **Settings → Git credentials** and choose **Add account**.
+2. Give the account a name and paste a token from GitHub. **Check only** tests it. **Check and save** keeps it.
+3. In the project, open **Overview → Edit**, enter the repository address and choose the account.
+
+You can use **Connect GitHub** in the project instead and approve the access on GitHub. That gives access to all repositories you allow. For one repository only, use a fine-grained token.
+
+The dashboard warns the owner 7 days before a key expires, if GitHub gave a date. To replace a key, choose **Update access** beside the account. Your projects keep using it.
+
+### Frappe apps
+
+1. Open **Code → Frappe** and choose **Set as project app** beside the app you work on.
+2. In its next conversation in the bench folder, Claude writes down what it learns about the app.
+
+**You should see** the notes in \`apps/<app>/.claude\` on your computer. What all apps share is in the \`.claude\` folder of the bench. The notes are saved with the app's code, so your other computers get them too.
+
+Apps marked **Stock app, read-only** belong to Frappe. Claude reads them and never changes them.`,
   },
   {
     id: "connect",
+    group: "Your computers",
     title: "Connect a computer",
-    body: `**Only using the dashboard?** Sign in through your browser. Skip all Terminal steps.
+    body: `Connect a computer if you use Claude Code on it. Claude then gets your rules, and its conversations appear here.
 
-**Using Claude Code on a new laptop?** Install the agent once. You can download it directly from **Connect** without cloning the PhD Engineer repository.
+**Only using the website?** Skip this page. **Already connected?** Run \`phd doctor\` in the folder of your project. If it says **All good**, you are finished.
 
-**Already connected?** Run \`phd status\` in your project folder. If the right project appears and \`phd doctor\` says **All good**, skip setup.
+### Before you start
 
-### Once per Mac or Linux computer
+You need a Mac or a Linux computer with Claude Code, Git and Node.js 18 or newer. Node.js is a free program that the helper needs. To check it, open Terminal, type \`node --version\` and press Return. A number such as \`v22.1.0\` is right.
 
-1. Make sure Node.js 18 or newer, npm, curl, Git and Claude Code are installed.
-2. Open [Connect](/connect). Copy **Download and install on macOS or Linux** and paste it into Terminal from **any folder**. Wait for the version number. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
-3. Copy the \`phd login --url\` command from Connect into the same Terminal window. Check that the codes match and approve the computer in your browser.
-4. After Terminal confirms sign-in, run \`phd setup\` once to enable Claude Code tools, session uploads and Git updates. You can close the browser.
+**To open Terminal on a Mac**, press Command and Space, type Terminal and press Return.
 
-**Skip the local install commands if you used the download.** If you already have the PhD Engineer repository and prefer to install from it, expand **Install from an existing local copy** on Connect. Choose one command matching your folder in place of step 2. Keep that copy on disk.
+### Once for each computer
 
-### Once per project folder
+You can run these commands in any folder.
 
-1. Open your actual Git project on the new laptop. If its files are missing, first clone or transfer that project. On a Mac, type \`cd\` and a space in Terminal, drag the folder from Finder and press Return.
-2. Run \`phd link\` in that folder. Choose the **existing project** to keep its board and documentation. If you know its reference, you can use a command such as \`phd link --project proj1\` instead. Choose \`n\` only for a new project.
-3. Run \`phd status\` to check the folder and project name, then \`phd doctor\` to check the connection. Open a fresh Claude Code session there.
+1. Open [Connect](/connect) on that computer. Copy the first command, under **Download and install on macOS or Linux**. Paste it into Terminal and press Return. A version number shows that it worked. The command is private and works for 15 minutes. Reload the page for a new one.
+2. Copy the command that starts with \`phd login\` from the same page and run it. Open the link it shows. Check that both codes are the same, then choose **Approve**.
+3. Run \`phd setup\`. It adds the rules, the dashboard tools and the PhD Engineer skill to Claude Code.
 
-**Prefer to sync only while working?** Run \`phd context stop\` from any folder on this laptop. Claude can still sync during work. See **Control background sync** for how to refresh one project or resume regular checks.
+**You should see** the computer in [Devices](/devices).
 
-### Get updates on each computer
+You do not need to copy the PhD Engineer repository to the computer. **Install from an existing local copy** on Connect is only for people who already have it.
 
-The dashboard checks for a new release when its live connection opens or reconnects. An untouched tab can reload automatically. If you see **Dashboard update available**, save your work and choose **Reload dashboard**. A hidden tab checks when you return.
+### Once for each project folder
 
-**The Terminal agent updates manually.** In [Devices](/devices), look for **Update to** beside an older agent. On that computer, open [Connect](/connect#agent) and run the download command in any Terminal folder. Check the printed version. Your sign-in and project links stay in place. Restart Claude Code to use the new agent. Devices shows the last version the computer reported.
+1. Open Terminal in the folder of your project. On a Mac, type \`cd\` and a space, drag the folder from Finder into Terminal and press Return.
+2. Run \`phd link\`. Choose your project from the list. Type \`n\` only to make a new project.
+3. Run \`phd doctor\`.
 
-### Command reference
+**You should see** the words **All good**. Open a new Claude Code conversation in that folder.
 
-Use these commands as needed. If Terminal cannot find \`phd\`, add \`~/.local/bin\` to your PATH.
+If the project's files are not on this computer yet, get them with Git first. You can link the same project on several computers.
 
-Linking creates \`.phd.json\` with the project reference and \`.phd/SOP.md\` with its instructions. The link command adds an import for the instructions to \`CLAUDE.md\`. GitHub and GitLab remotes are detected automatically. Choose the account under **Code** for private repository access.
+### Update a computer
 
-| Command | Does |
-|---|---|
-| \`phd status\` | who am I, which project is this folder, when things last synced |
-| \`phd doctor\` | checks address, token, hooks, MCP — and prints the fix for each problem |
-| \`phd index\` | walk the code → features, stack, directory, Rust crates, Frappe apps |
-| \`phd git\` | send the git state (add \`--fetch\` to refresh "behind") |
-| \`phd sync\` | upload Claude Code sessions (the hooks do this during and after every turn) |
-| \`phd pull\` | bring this project's latest session from another computer, to continue it here |
-| \`phd context sync\` | Refresh the project snapshot and sync docs in this Git checkout |
-| \`phd docs sync --delete\` | Publish reviewed page removals to the Bin |
-| \`phd setup --remove\` | take out exactly what setup added |
-| \`phd logout\` | forget and revoke this machine's token |
+The website updates itself. If you see **Dashboard update available**, save your work and choose **Reload dashboard**.
 
-**Keep every computer up to date**
+The helper is updated by you.
 
-1. In the Git folder, run \`phd setup\` and \`phd link\`. The agent creates \`phd documentation/dev documentation\` and \`phd documentation/user documentation/screen shots\`.
-2. Write developer and user pages as Markdown. Save pictures in **screen shots**. Claude gets the documentation rule in the SOP, prompts and fetch reminders.
-3. Use \`phd context sync\` or let Claude finish a turn. Check **Knowledge → Docs** for each computer’s folder, branch, last report, context and local and cloud documentation times. See **Guide → Control background sync** for how to pause downloads between Claude sessions or refresh a single project.
-4. Use **Devices → Mark offline** to pause that machine for all linked projects. Choose **Resume device** to let it catch up.
-5. For a conflict, save the local text separately and compare it with the cloud. \`phd docs pull --accept-cloud\` saves replaced files outside Git and downloads the cloud versions. Merge your edits, then run \`phd docs sync\`. Review all removed files before using \`phd docs sync --delete\`.
+1. In [Devices](/devices), look for **Update to** beside a computer.
+2. On that computer, open [Connect](/connect#agent), copy the first command again and run it in Terminal. Any folder will do.
+3. Restart Claude Code.
 
-Run \`phd context status\` for the private context file location. Use \`phd context show\` to read the last copy offline. This includes instructions, boards, memory, notes, roadmap, recent activity, session and file listings, and Git reports. Use \`phd pull\` for a full conversation and Git to exchange code.
+**You should see** a line such as \`skill: 0.3.2 → 0.3.3\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in, linked projects and sync choice stay as they are.
 
-**Only the tools, nothing installed** — any MCP client can connect straight to the hosted endpoint and sign in through the browser:
+### A new computer and the PhD Engineer skill
 
-\`\`\`
-claude mcp add --transport http phd https://<your dashboard>/api/mcp
-\`\`\`
+The skill teaches Claude the working method. \`phd setup\` installs it, so there is nothing extra to do. To have the skill on a computer that should not send anything here, open [Connect](/connect#agent) and choose **Only the skill, without the agent**.
 
-That gives Claude the tools, but not the hooks: without \`phd setup\` the SOP is not re-injected and sessions are not synced.`,
+### Only the tools, without the helper
+
+Another program that supports MCP can use the dashboard directly. Its address is on [Connect](/connect), under **Alternative**. You then have no automatic rules and no conversations here.`,
   },
   {
     id: "sync",
+    group: "Your computers",
     title: "Control background sync",
-    body: `**Start or stop from any folder in Terminal. For a one-time sync, open the linked project folder.** Once you sign in with \`phd login\`, you can close the browser.
+    body: `**Background sync** checks for new rules and documents about once a minute, also when Claude is not running. You can turn it off on a laptop. Claude Code still syncs while you work.
+
+**Start or stop from any folder in Terminal. For a one-time sync, open the linked project folder.** Once you sign in with \`phd login\`, you can close the browser.
 
 | What you want | Where to run it | Command |
 | --- | --- | --- |
@@ -192,202 +491,207 @@ phd context sync
 
 **To resume regular checks**, run \`phd context start\`. While running, the agent checks for project changes about once a minute and marked skills about every five minutes. After a restart, run the start command again if you want regular checks.
 
-**To skip skill checks even when Claude starts**, run \`phd skills auto off\` from any folder. Use \`phd skills auto on\` to allow them again. You can always check marked skills once with \`phd skills sync\`.`,
+**To skip skill checks even when Claude starts**, run \`phd skills auto off\` from any folder. Use \`phd skills auto on\` to allow them again. You can always check marked skills once with \`phd skills sync\`.
+
+### If two copies differ
+
+If you and the dashboard both changed a page, the sync stops and names the file. Nothing is overwritten.
+
+1. Save your own text in another file.
+2. In the project folder, run \`phd docs pull --accept-cloud\`. The replaced files are kept outside the project.
+3. Copy your changes back in and run \`phd docs sync\`.
+
+\`phd docs sync --delete\` also removes pages from the dashboard that you deleted here. Read the list it shows first. Removed pages go to the **Bin**.`,
   },
   {
-    id: "sharing",
-    title: "Read, export and share",
-    body: `**Read Markdown**
+    id: "commands",
+    group: "Your computers",
+    title: "Commands for Terminal",
+    body: `You rarely need these. After \`phd setup\`, Claude Code runs most of them for you.
 
-Use the eye for **Preview** or the two columns for **Side by side** in a Markdown field. The expand button opens the full screen. Press Escape to return. On a saved page, use the expand icon beside the text. Editing in full screen does not save a draft automatically.
+| Command | Where to run it | What it does |
+|---|---|---|
+| \`phd doctor\` | Project folder | Checks everything and prints how to fix each problem |
+| \`phd status\` | Project folder | Shows who is signed in, which project this is and when it last synced |
+| \`phd login --url <address>\` | Any folder | Signs this computer in |
+| \`phd logout\` | Any folder | Signs this computer out |
+| \`phd setup\` | Any folder | Adds the rules, tools and skill to Claude Code |
+| \`phd setup --update\` | Any folder | Updates the skill and hooks after an update of \`phd\` |
+| \`phd setup --remove\` | Any folder | Removes the hooks and the connection from Claude Code |
+| \`phd link\` | Project folder | Connects this folder to a project |
+| \`phd index\` | Project folder | Describes the code for the **Code** tab |
+| \`phd git\` | Project folder | Sends the state of Git. Add \`--fetch\` to compare with GitHub first |
+| \`phd sync\` | Project folder | Sends conversations that are not here yet |
+| \`phd pull\` | Project folder | Brings a conversation from another computer |
+| \`phd context sync\` | Project folder | Gets the rules and syncs the documents once |
+| \`phd context show\` | Project folder | Shows the last copy of the project's rules, cards and notes, also without internet |
+| \`phd context stop\`, \`phd context start\` | Any folder | Turns background sync off or on |
+| \`phd skills status\` | Any folder | Lists skills that are behind or that you changed |
 
-**Find a page in its folder**
-
-1. Open a project and choose **Knowledge → Docs**. The list follows the folders inside \`phd documentation\`. Select a folder to open or close it, or use **Expand all**.
-2. Type a word from a title or a folder in **Search pages**. Each result shows its folder. Guests get the same list for the pages you share.
-3. On a Frappe bench, keep one folder for each app. Start file names with \`01-\`, \`02-\` to set the order. \`README.md\` comes first.
-
-**Download documentation**
-
-1. Open a project and choose **Knowledge → Docs**. Select the project or app you want.
-2. Choose **Download ZIP** to save both audiences and synced screenshots in that selection. Extract the ZIP before opening pages so relative image links work.
-
-**Give someone read access**
-
-1. As the owner, choose **Share docs**, **Share project**, or open a folder in Drive and choose **Share folder**. A project view shows the name, description, columns and card titles. Drive includes all files and subfolders, including later additions. Share a dedicated folder if only a few files should be visible.
-2. Enter the reader’s exact Google account email. For docs, select an open page, one audience or both. Leave ZIP downloads off unless you want to allow them. A shared audience includes future pages.
-3. Choose **Grant view access**, then **Copy link** and send it to the reader yourself. They can also choose **Open Guest Portal** on the login page and sign in with that Google account.
-4. Return to the same sharing dialog or open **Access → Guest Portal** to review all links and **Revoke** a link. Each grant is independent. Check for overlapping access, including parent folders and existing workspace membership. Revocation stops future access through that link. Readers can keep copies of anything they have already seen or saved.`,
+Change the words between \`<\` and \`>\` and leave the signs out. If Terminal says that \`phd\` cannot be found, see [When something goes wrong](/guide?section=help).`,
   },
   {
-    id: "sop",
-    title: "How Claude never forgets the SOP",
-    body: `Each project has a numbered **SOP** (its tab on the project page): the steps to follow for every change. A long session forgets instructions it was given once, so the SOP is put in front of Claude **four ways**, all automatic after \`phd setup\` + \`phd link\`:
+    id: "first-run",
+    group: "For the owner",
+    title: "People and access",
+    body: `The owner is the first person who signed in. Only an owner sees **People**, **Sign-in**, **Guest Portal** and **Audit** under **Access**.
 
-1. **At session start** — and again on resume — a hook injects the standing brief: the SOP in full, what you are waiting on, open cards, memory.
-2. **After every compaction** the same brief is injected again, so a summarised conversation still has the rules verbatim.
-3. **With every prompt** a short digest of the SOP rides along, plus any new feedback you left on a card — each piece of feedback is shown once per session.
-4. **In the repository**: \`.phd/SOP.md\` is rewritten when the SOP changes and \`CLAUDE.md\` imports it, so the rules are in context even on a machine where the hooks are not installed.
+### The first sign-in
 
-A hook never blocks you: if the dashboard cannot be reached it stays silent and Claude Code carries on.
+1. Open the address that you got when the dashboard was put online.
+2. Enter the **setup code**, your name, your email address and a password.
 
-The working loop the SOP asks for:
+**You should see** the empty dashboard. You are now the owner and the code no longer works.
 
-- **Put the work on the board first** — one card in *Working on it*, with what, why, and how you will know it is right.
-- **Log as you go** (\`phd_log\`) — the request in your words, then what was done and why.
-- **Write down what the code cannot tell** (\`phd_add_memory\`) — a constraint, a decision, a reason.
-- **Never mark a card Done.** Claude moves it to *UAT* with how to check it; you accept it.
+### Invite someone
 
-The test: if this session ended right now, could the next one — on another computer — pick up from the board, the log and the memory alone?`,
-  },
-  {
-    id: "board",
-    title: "The board: one card per piece of work",
-    body: `Cards are the only unit of work. A card is tagged **task** or **bug** (you or Claude can set or change the tag) and moves through the lanes:
+1. Open **Access → People** and choose **Invite person**.
+2. Send the link to the person.
 
-*To do → Working on it → Testing → UAT → Done*
+They sign in with their own account and see the projects in this workspace. To let someone read one thing without joining, see [Read, download and share documents](/guide?section=sharing).
 
-- **Both of you write to it.** Claude adds and moves cards and records why on each move; you can add, edit, move and delete cards. Every change lands in the card's history with who made it.
-- **UAT is the review lane.** Leave feedback, **Request rework** (the card goes back with your reason) or **Accept** — the only way to *Done*, and yours alone. Claude sees your feedback with its next prompt.
-- **Refresh** gets the latest board without clearing your search or filters. While the page is visible, changes from Claude or another device appear automatically. Return to a hidden tab to catch up.
-- **All**, **Tasks** and **Bugs** count open work in To do, Working on it and Testing. UAT and Done stay visible and searchable. Requesting rework puts the card back in the count.
-- A card has a short reference such as \`#card12\`; projects have \`#proj3\`. Claude's tools accept either the id or the reference.
+### Choose how people sign in
 
-**On a Frappe bench** one board serves many apps, so each card also names its **app** (a chip on the card). The picker above the lanes narrows the board to one app, or to the cards not filed under any. When Claude picks up a card, the briefing it gets — folder, that app's SOP, connected projects — is for the card's app.
+Under **Access → Sign-in** the owner can turn on email and password, Google and GitHub. You also choose how many browsers one person may use at once and after how many days they sign in again.
 
-On a phone the lanes sit side by side and you swipe between them; open a card to read it and move it with its lane picker.`,
-  },
-  {
-    id: "sessions",
-    title: "Claude sessions on every device",
-    body: `While Claude works — after a tool call, at most every 20 seconds — and again when it has answered, the agent uploads what is new in the Claude Code transcript, so **Sessions** shows every conversation from every computer — live, and readable from a phone. (A computer set up before December 16, 2026 uploads at the end of each turn until \`phd setup\` is run on it once more; \`phd doctor\` says so.) Open one to read it turn by turn; a session belongs to the project its folder is linked to.
+- You cannot turn off the way you use yourself, so you cannot lock yourself out.
+- Turning off a way stops new sign-ins. Browsers that are signed in stay until you sign them out.
+- If someone reaches their limit of browsers, the one they used least recently is signed out and says why.
+- If GitHub asks to link an existing account, confirm it once with Google or your password.
+- Signing in with GitHub does not connect your repositories.
 
-- **Name** a session so you can find it again, and **star** the ones you return to. Search matches the name, the title, the folder and the device.
-- **Continue on another computer:** in the same project folder there, run
+### Remove access
 
-  \`\`\`
-  phd pull
-  claude --resume <session id>      # phd pull prints the exact line
-  \`\`\`
-
-  \`phd pull\` downloads the latest session of this project (or the one you name) into Claude Code's own folder. It never overwrites local work: if this machine has turns the dashboard does not, it tells you to run \`phd sync\` first.
-- An image pasted into Claude Code is saved as a file of that project — see **Files**.
-- **Delete** a session from the dashboard to drop its synced copy; the transcript on the computer is never touched.
-
-The transcript is stored exactly as Claude Code wrote it. It contains whatever Claude read — file contents, command output — so treat access to the dashboard like access to your code.`,
-  },
-  {
-    id: "files",
-    title: "Files: everything that was uploaded",
-    body: `**Files** lists every file in the workspace, whichever way it arrived:
-
-| Source | Where it came from |
+| Tab in Access | What you can stop there |
 |---|---|
-| **Pasted / dropped / picked** | an image put into a card, a note, a document or the SOP in the browser |
-| **Claude** | an image pasted into a Claude Code prompt on any of your computers |
-| **Asset** | a logo, icon or picture added to a project's assets |
-| **Drive** | a file uploaded to the Drive |
+| **People** | A person. **Sign-ins** shows their browsers and computers |
+| **Browser sessions** | A browser where you are signed in |
+| **Devices** | A computer that uses \`phd\` |
+| **Connected apps** | A program that signed in through the browser |
+| **Tokens** | A key for a script. It is shown once, when you make it |
+| **Guest Portal** | A link you shared |
+| **Audit** | Nothing. It lists who signed in, what was refused and what was changed |
 
-**Drag and drop** files from your computer into an open **Drive** folder or **Project → Files → Assets**. In **Skills → Add skill**, drop a folder or ZIP, review it, then choose **Add skill**. In **Settings → Resources**, open a Google Cloud product and drop one SVG on **Replace icon**. You can also use the buttons to choose files. In Drive, drop on blank space for the open folder or directly on a folder in the grid or list. Check the highlighted destination before releasing.
-
-To add a picture, drop it into a document, a rich text box or the **Write** or **Side by side** view of a Markdown editor. You can also paste it or choose **Insert image**. Save the page after the picture appears.
-
-**Find a documentation page** in **Knowledge → Docs** or the **Guest Portal**. Choose an audience if both are available. Type part of a title in **Search pages** and select a result. On a phone the list appears above the page. A single shared page opens directly.
-
-Filter by project, by kind, or to the ones **not used anywhere**; each row shows its size, who added it, when, and where it is shown. The same list, already narrowed, is on each project's **Files** tab.
-
-- **Delete** one file, or select many and delete them together. A file that a card or note still shows is skipped and you are told where it is used; delete it anyway only if you mean to.
-- **Automatic clean-up:** once a night, pasted files that nothing shows any more and that are older than the retention period are removed. Set the period (or turn it off) under **Settings → Files**. Assets and Drive files go to the **Bin** first, which empties on its own schedule.`,
+A token is a secret like a password. Paste it only into the program that needs it, never into a chat or a card.`,
   },
   {
-    id: "search",
-    title: "Search: find anything from any page",
-    body: `Press **Ctrl K** (**Cmd K** on a Mac) on any page, or **Search** on top of the sidebar (the magnifier in the top bar on a phone). One box searches the whole workspace: projects, boards, cards, notes, documents, memory, roadmap items, SOP steps, cheat sheets, abbreviations, Drive file names, sessions, devices and skills.
+    id: "deploy",
+    group: "For the owner",
+    title: "Put the dashboard online",
+    body: `Do this once. If you can already read this page on the internet, it is done.
 
-- **Type a few words.** Every word has to be found, so more words narrow the list. A title match comes before a match in the text, and a ref such as \`#task34\` goes straight to that card. Capitals and accents do not matter; spelling does.
-- **Move with Up and Down, open with Enter.** Ctrl or Cmd with Enter opens in a new tab. Esc closes.
-- **With nothing typed** the box shows what you opened lately and every page of the app, so it is also the quickest way to move around. The list of what you opened is kept in this browser only and is cleared when you sign out.
-- **What it does not look in:** the Bin, the text inside a session's transcript, the contents of files, and the log. A session is found by its name, the first thing asked in it, its folder, branch and device; a file by its name.
-- **When part of the workspace could not be read,** the box says which part was left out, so an empty answer is never mistaken for "it does not exist".
+You need a Google account and a Google Cloud project with billing turned on. Google Cloud is the service that runs the website for you.
 
-Claude has the same search as the tool \`phd_search\`, and uses it before asking you where something is.`,
+1. Open Cloud Shell in Google Cloud. It is a Terminal in your browser, so there is nothing to install.
+2. Go to the \`the-phd-engineer-project-dashboard\` folder of this app and run this command. Put in your own project name and region.
+
+\`\`\`
+./deploy/deploy.sh --project <your Google Cloud project> --region <region>
+\`\`\`
+
+**You should see** the word **Done**, the address of your dashboard and a one-time **setup code**. Continue with [People and access](/guide?section=first-run).
+
+Run the same command again to update the dashboard. Your data stays.
+
+### Is everything working?
+
+Open **Settings → Cloud**. It checks the database, the file storage, the secrets and the nightly clean-up. **Repair** fixes what it can.
+
+### What the command makes
+
+It creates the database (Firestore), the file storage (a Cloud Storage bucket), the secrets (Secret Manager), an account with access to only those, the website (Cloud Run) and a nightly clean-up.
+
+### For developers
+
+- To try the app on your own computer without Google Cloud, run \`PHD_DB_BACKEND=memory npm run dev\` in the dashboard folder and open \`http://127.0.0.1:4319\`. Nothing is saved.
+- To use the real database engine on your computer, run \`npm run emulators\` and set \`FIRESTORE_EMULATOR_HOST=127.0.0.1:8085\`.
+- To move data from the old local version, run \`npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects\`. Add \`--dry-run\` first to see what would move. Keys are not copied.
+- **Machine** in the menu appears only when the dashboard runs on your own computer with sign-in on. It shows owners its processor, memory, disk, open ports and running Claude Code programs.`,
   },
   {
-    id: "skills",
-    title: "App global skills: kept in one place, updated in one click",
-    body: `A **skill** is a folder with a \`SKILL.md\` and any other files Claude needs for one kind of work: references, scripts, data. The **App global skills** (the **Skills** page) keep the workspace's skills in the dashboard's object store — Cloud Storage, S3 or a folder on your Mac — so every project, every computer and every Claude has the same ones, with no default limit on folder size, file size, file count or total library storage.
+    id: "data",
+    group: "For the owner",
+    title: "Where your data is kept",
+    body: `Your data is in your own Google Cloud project. The website itself keeps nothing, so it can stop when nobody uses it and start again without losing anything.
 
-- **Add one:** press **Add skill** and choose a whole folder or a ZIP. For a regular folder, check the generated skill name before uploading. Subfolders stay together. Extract unusual or very large archives first. Keep this tab open until the upload finishes. From a computer: \`phd skills push <folder>\`. Only the files the bucket does not have yet are sent, and a large file goes straight to the bucket.
-- **Lay a big skill out so Claude reads little:** \`SKILL.md\`; \`index.md\` with every topic in one table (topic, file, one line) and the sources it came from; \`topics/<topic>.md\`, one topic a file; and \`learn/\`, a guide for someone new to the subject, part by part from the first step to expert, each part saying what it needs first. **Download template** on the Skills page gives you these files to fill in. A large skill without an \`index.md\` is marked **No index.md**; it still works and can still be published.
-- **Claude reads it when a task needs it:** Claude lists the skills, opens one skill's \`SKILL.md\`, reads its \`index.md\` when it has one, then only the topic files the task needs. Nothing else is loaded. The session brief names the published skills.
-- **Name a skill in a prompt:** in a project's **Prompt** tab, type \`//\` and choose from the list; it inserts \`skill:<name>\`. The work prompt Claude gets then tells it to load that skill before it starts.
-- **When a skill is missing:** Claude says so and offers to write it. When you agree, it researches the subject at its official sources and proposes the skill in this layout (or start it yourself with the \`write_skill\` prompt). When Claude learns something a skill should hold, it sends an update request with a note of what changed and where it came from.
-- **Update requests wait for the owner:** a version sent by Claude, by a computer or by someone on your team is saved as an update request and used by nobody. **Update requests** on the Skills page lists each one with who sent it, what they say changed, and how it stands against the standard checks. A request's own page shows every check, passed or to look at, and what would change against the published version. **Update all** publishes everything waiting. A version that pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is not included: open it, look, and press **Publish**. Only the owner publishes; a team member cannot, and a token never can, not even the owner's own.
-- **The standard checks:** SKILL.md has a name and a description; no pre-approved tools, hooks or command on load unless meant; no file that looks like a key or password; scripts are noted; a large skill has an \`index.md\`; every file SKILL.md and index.md link to is in the skill; and a note says what changed. Claude is told the same list and checks before it sends.
-- **Auto-sync on your computers**. On **Skills**, mark the published skills you want or choose **Select all shown** after filtering. Choose **Enable auto-sync**. Only those skills download and receive published updates in \`~/.claude/skills\`. **Disable auto-sync** keeps local copies. After installing the latest agent from **Connect**, run \`phd skills auto on\`. Marked skills are checked when you start a linked Claude Code session and about every five minutes while background downloads run. See **Guide → Control background sync** to pause either check. Use \`phd skills sync\` to check now and \`phd skills status\` to review skipped changes.
-- **Manual transfers**. Run \`phd skills install <name> --full\` to download any published skill. Run \`phd skills push ~/.claude/skills/<name>\` to send a folder for review. Uploads always require your action. Replace \`<name>\` with the actual skill name. Edited copies remain local. Project skills stay separate.
-- **Versions:** every version is kept. Open an older one and publish it to go back.
-- **Deleting:** a deleted skill is gone from every list and tool at once, and can be restored for 30 days from **Deleted** on the Skills page.
+| What | Where |
+|---|---|
+| Projects, cards, notes, the log and the list of conversations | The database, Firestore |
+| Pictures, documents and the full conversations | The file storage, Cloud Storage |
+| Keys and passwords the app needs | Secret Manager. Saved Git keys are encrypted |
 
-Whether big files can go straight to the bucket is shown under **Settings → Cloud** as **Big files**. When they cannot, they pass through the app in parts: slower, and nothing else changes.`,
+### If you delete something
+
+Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files. You can put it back where it was until the Bin empties. Pasted pictures and conversations are deleted at once.
+
+### Backups
+
+The Bin does not help if the database itself is lost. Turn on Google Cloud's own backups for the database and versions for the file storage. The commands are in \`deploy/README.md\`. Google charges a little for this.`,
   },
   {
-    id: "code",
-    title: "Code, Git, Rust and Frappe",
-    body: `The dashboard cannot see your disk, so the project's **Code** tab shows what the agent last sent:
+    id: "help",
+    group: "Help",
+    title: "When something goes wrong",
+    body: `Start with \`phd doctor\` in the folder of your project. It checks each part and prints how to fix it.
 
-- **Features · Stack · Directory** — from \`phd index\`: the folder map, the features it found, libraries, and which feature depends on which.
-- **Languages** under **Code** shows the percentage of recognized source bytes per language. Run \`phd index\` in the linked project folder to update the local counts. Where a GitHub repository is set, you can also see GitHub’s report.
-- **Compare a computer** under **Code → Git**. Run \`phd git --fetch\` inside its linked folder, then press **Check GitHub** for that device. Compare the timestamps. Open **Committed differences** for files changed between commits and review uncommitted files separately. A check never merges or pushes changes.
-- **Built on** lets you pick multiple technologies in **New project** or **Overview → Edit**. Check each item, click outside the list, then create or save the project. Choose **Clear** to return to **Not set**. A project can show both **Frappe** and **Rust** under **Code**.
-- **GitHub token status**. Open **Settings → Git credentials**. Each saved GitHub account shows the last check and expiry date in local time when available. **Active** means GitHub accepted the key. **Expired** means the known date has passed. **Invalid or revoked** means access failed. **Could not verify** means you can try **Check status** again. The dashboard warns the owner 7 days before a known expiry. **No expiry reported** means GitHub supplied no date, so advance reminders are unavailable for that key.
-- **Update GitHub access**. In **Settings → Git credentials**, find the row showing your project. Choose **Update access** and select **Fine-grained token**, **Classic token** or **GitHub OAuth**. For a token, enter the replacement, use **Check only** to test it and choose **Check and update**. For OAuth, choose **Reconnect with GitHub** and authorize the same account. The app checks the account and pull request access for every linked project before saving. Each project keeps its assignment. For a new GitHub account, use **Add account**.
-- **Connect GitHub** is optional. Local Git, documentation and context sync work without a GitHub token. Enter the GitHub repository address under **Overview → Edit** or **New project**. Choose **Connect GitHub**. Select **Include private repositories** only if needed. Choose **Authorize on GitHub**, check the account and permissions, then **Save** the project. From **Code → Git**, confirm the displayed repository with **Use it**. Repeat for another account. GitHub OAuth can grant read and write access across repositories. For access to just one repository, choose a fine-grained token instead.
-- **Git** — from \`phd git\`: branch, ahead/behind, changed files, per computer. To add GitHub accounts using tokens, open **Settings → Git credentials → Add account** for each one. Give it a name, paste a token for that account, use **Check only** to verify the username and then **Check and save**. In **New project** or **Overview → Edit**, enter the repository address and select a **GitHub account**. Each project uses one account for pull requests. Check **Code → Git** to see which account is in use. Fetch, pull, commit and push stay in your terminal.
-- **Rust** — for a project whose framework is **Rust**: the workspace's crates, editions, features, dependencies and binaries, read from \`Cargo.toml\`. A Rust project also gets Rust steps in its default SOP (\`cargo fmt\`, \`clippy\`, tests; typed errors; \`// SAFETY:\` on every \`unsafe\`).
-- **Frappe** — for a bench: its apps, each with its own modules and doctypes. Press **Set as project app** beside the app you work on. Claude keeps in-depth memory of that app in \`apps/<app>/.claude\` and what all apps share in the bench’s own \`.claude\`. If the memory is missing, Claude writes it in the next session on a linked computer and commits it in the app’s repository. Apps marked **Stock app, read-only** are never changed.
+| What you see | What to do |
+|---|---|
+| Terminal says \`phd\` is not found | Run \`export PATH="$HOME/.local/bin:$PATH"\` and try again. If it works, add that line to the start-up file of your Terminal |
+| The download command fails with 401 | It is older than 15 minutes. Reload [Connect](/connect) and copy it again |
+| **Unauthorized** in Claude or Terminal | Run \`phd login\` with the address shown on [Connect](/connect) |
+| Claude does not know the project | Run \`phd status\` in its folder. If it is not linked, run \`phd link\` and choose the existing project |
+| Claude does not know the PhD Engineer skill | Run \`phd setup\` once on that computer |
+| [Devices](/devices) still shows an old version | Run the first command from [Connect](/connect) on that computer, then restart Claude Code |
+| Conversations are missing here | Run \`phd sync\` in the project folder |
+| The **Code** tab is old or empty | Run \`phd index\` and \`phd git\` in the project folder |
+| A document shows a conflict | See [Control background sync](/guide?section=sync), under **If two copies differ** |
+| A card, file or project is gone | Look in the [Bin](/bin) |
+| The website is slow or shows an error | The owner opens **Settings → Cloud**, which checks each part |
 
-Choose the framework when you create the project, or with \`phd link --create "Name" --framework rust\`. Re-run \`phd index\` after large changes; Claude can do it with the local tool \`phd_index_project\`.`,
+**Asking someone for help?** Send the exact message and what you did just before. Remove passwords, tokens and setup codes first.`,
   },
   {
     id: "tools",
-    title: "MCP tools Claude uses",
-    body: `A token with **read** scope sees only the read tools. Nothing that manages access (tokens, people, settings) is a tool.
+    group: "Help",
+    title: "For Claude: how to work here, and its tools",
+    body: `This page is written for Claude. It is also useful if you want to know what Claude can do in this dashboard.
 
-- **Start here:** \`phd_briefing\` (the standing brief for a project), \`phd_project_context\`, \`phd_guide\`, \`phd_health\`, \`phd_resolve_ref\`.
-- **Find anything:** \`phd_search\` (one search over projects, boards, cards, notes, docs, memory, roadmap, SOP, cheat sheets, abbreviations, Drive file names, sessions, devices and skills; best match first, with the ref or id the next tool takes). Use it before asking a person where something is.
+### The working loop
+
+1. Start with \`phd_briefing\` or \`phd_project_context\`. Read the SOP, the open cards, the feedback and the memory before you touch code.
+2. Put the work on the board first: one card in **Working on it**, with what, why and how to know it is right.
+3. Log each step with \`phd_log\`: the request in the person's words, then what was done and why.
+4. Save what the code cannot tell with \`phd_add_memory\`.
+5. Move the card to **Testing** with what you ran, then to **UAT** with how to check it. Never move a card to **Done**.
+
+If this session ended now, the next one should be able to continue from the board, the log and the memory alone.
+
+### The tools
+
+A token with **read** scope sees only the read tools. Nothing that manages access (tokens, people, settings) is a tool.
+
+- **Start here:** \`phd_briefing\`, \`phd_project_context\`, \`phd_guide\`, \`phd_health\`, \`phd_resolve_ref\`.
+- **Find anything:** \`phd_search\`. Use it before you ask a person where something is.
 - **Projects:** \`phd_list_projects\`, \`phd_get_project\`, \`phd_create_project\`, \`phd_update_project\`, \`phd_connections\`, \`phd_connect_app\`.
 - **Board:** \`phd_list_boards\`, \`phd_get_board\`, \`phd_get_card\`, \`phd_card_history\`, \`phd_create_board\`, \`phd_add_card\`, \`phd_update_card\`, \`phd_move_card\`, \`phd_card_feedback\`.
 - **SOP, prompt, memory, log:** \`phd_list_sop\`, \`phd_add_sop\`, \`phd_update_sop\`, \`phd_work_prompt\`, \`phd_set_work_prompt\`, \`phd_list_memory\`, \`phd_add_memory\`, \`phd_delete_memory\`, \`phd_revive_memory\`, \`phd_list_log\`, \`phd_log\`, \`phd_add_roadmap\`.
 - **Docs and stack:** \`phd_list_docs\`, \`phd_add_doc\`, \`phd_set_feature_docs\`, \`phd_list_cheatsheets\`, \`phd_set_cheatsheet\`, \`phd_resources\`, \`phd_resource_doc\`, \`phd_add_resource\`, \`phd_set_resource_doc\`.
 - **Files, assets, Drive:** \`phd_list_files\`, \`phd_delete_files\`, \`phd_list_assets\`, \`phd_list_folders\`, \`phd_add_folder\`, \`phd_set_icon\`, \`phd_tag_asset\`, \`phd_set_palette\`, \`phd_list_drive\`, \`phd_search_drive\`, \`phd_drive_folder\`, \`phd_add_drive_doc\`.
-- **App global skills (the skills library):** \`phd_list_skills\` (what each skill is for), \`phd_get_skill\` (its SKILL.md and file list), \`phd_read_skill_file\` (one file, a part at a time), \`phd_search_skill\`, \`phd_publish_skill\` (saved as an update request, then waits for the owner to publish it). Only published versions are served.
+- **App global skills:** \`phd_list_skills\`, \`phd_get_skill\`, \`phd_read_skill_file\`, \`phd_search_skill\`, \`phd_publish_skill\`, which saves an update request that waits for the owner. Only published versions are served.
 - **Sessions:** \`phd_list_sessions\`, \`phd_get_session\`.
-- **Git:** \`phd_git_status\`, \`phd_git_prs\`, \`phd_git_create_pr\`, \`phd_git_merge_pr\` (merging is your call).
-- **Local, from the agent on this computer:** \`phd_index_project\`, \`phd_git_sync\`, \`phd_sync_session\`.
+- **Git:** \`phd_git_status\`, \`phd_git_prs\`, \`phd_git_create_pr\`, \`phd_git_merge_pr\`. Merging is the person's call.
+- **On this computer, from the agent:** \`phd_index_project\`, \`phd_git_sync\`, \`phd_sync_session\`.
 
-Tools are for Claude to call. Two more things are for **you**:
+A project is named by its id or its reference (\`#proj3\`), a card by its id or \`#card12\`, and a lane by its title.
 
-- **Attach** something to the conversation as a resource: the guide (\`phd://guide\`), a project's standing brief (\`phd://projects/<id>/brief\`), a published skill (\`phd://skills/<name>\`) or one of its files (\`phd://skills/<name>/<path>\`). Your Claude client lists them where it lists things to attach.
-- **Start** a prompt from your client's command list: \`use_skill\` (a skill's name, and optionally the task) loads that skill and tells Claude to work by it; \`start_work\` (a project) loads the project's standing brief first; \`write_skill\` (a name, and optionally the subject) has Claude research a missing skill and propose it.
+### What a person can add to a conversation
 
-Both only read, and both show only published skills.
+- **Attach** the guide (\`phd://guide\`), a project's brief (\`phd://projects/<id>/brief\`), a published skill (\`phd://skills/<name>\`) or one of its files (\`phd://skills/<name>/<path>\`).
+- **Start** a prompt: \`use_skill\` loads a skill, \`start_work\` loads a project's brief, and \`write_skill\` has Claude research a missing skill and propose it.
 
-A project is named by its id or its reference (\`#proj3\`); a card by its id or \`#card12\`; a lane by its title.`,
-  },
-  {
-    id: "data",
-    title: "Where your data lives",
-    body: `- **Firestore** holds every project, board, card, note, log entry and session index. Collections are named \`phd_…\`.
-- **The Cloud Storage bucket** holds file bytes: pasted images, assets, Drive files and the raw Claude Code transcripts.
-- **Secret Manager** holds the secrets the app needs. Stored git credentials are encrypted with a key kept there.
-- Nothing is kept on the Cloud Run instance, so it can scale to zero and restart without losing anything — and several of your devices can be open at once and see each other's changes live.
+### The skill standard
 
-**Deleting:** almost everything you delete — a project, board, lane, card, note, document, SOP step, asset or Drive file — goes to the **Bin** and can be put back exactly where it was until the Bin empties. Pasted files and synced sessions are deleted immediately.
-
-**Backups** are Google Cloud's: turn on Firestore scheduled backups or point-in-time recovery, and object versioning on the bucket, for the retention you want (\`deploy/README.md\` has the commands).
-
-**Because the state lives here and not in the chat**, you can \`/clear\` or close Claude Code freely: the next session — on any computer — starts from the brief.`,
+A skill has a \`SKILL.md\` with a name and a description, an \`index.md\` that lists every topic when it is large, one topic a file under \`topics/\`, and a beginner's guide under \`learn/\`. It has no pre-approved tools, hooks or commands on load unless meant, no secrets, and a note that says what changed and where it came from.`,
   },
 ];
 

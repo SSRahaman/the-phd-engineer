@@ -1,0 +1,64 @@
+/** The Guide names only things that exist: sections, pages, `phd` commands and Claude's tools. */
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import test from "node:test";
+
+process.env.PHD_DB_BACKEND = "memory";
+process.env.PHD_STORAGE_BACKEND = "memory";
+const { GUIDE, guideMarkdown } = await import("../src/lib/guide");
+const { renderMarkdown } = await import("../src/lib/markdown");
+const { buildTools } = await import("../src/app/api/mcp/tools");
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const all = guideMarkdown();
+
+test("every section has its own address and belongs to one unbroken group", () => {
+  assert.equal(new Set(GUIDE.map((s) => s.id)).size, GUIDE.length);
+  const groups = GUIDE.map((s) => s.group).filter((g, i, list) => g !== list[i - 1]);
+  assert.equal(new Set(groups).size, groups.length, "a group that appears twice splits the list on the left");
+  // addresses used in the user guide and in links people have saved
+  for (const id of ["overview", "connect", "sync", "sop", "board", "tools"]) assert.ok(GUIDE.some((s) => s.id === id), id);
+});
+
+test("every link in the Guide leads to a section or a page of the app", () => {
+  const links = [...all.matchAll(/\]\((\/[^)]*)\)/g)].map((m) => new URL(m[1], "http://dashboard"));
+  assert.ok(links.length > 20);
+  for (const url of links) {
+    assert.ok(existsSync(new URL(`../src/app${url.pathname}/page.tsx`, import.meta.url)), url.pathname);
+    const section = url.searchParams.get("section");
+    if (section) assert.ok(GUIDE.some((s) => s.id === section), section);
+  }
+});
+
+test("every phd command in the Guide is one the agent has", () => {
+  const cli = read("../../the-phd-engineer/bin/cli.mjs");
+  const known = new Set([...cli.matchAll(/case "([a-z]+)"/g)].map((m) => m[1]));
+  const code = [...all.matchAll(/`(phd (?!documentation)[^`]+)`/g)].map((m) => m[1]).concat([...all.matchAll(/^(phd .+)$/gm)].map((m) => m[1]));
+  assert.ok(code.length > 30);
+  for (const command of code) assert.ok(known.has(command.split(" ")[1]), command);
+  for (const flag of ["--update", "--remove", "--fetch", "--delete"]) assert.ok(cli.includes(flag), flag);
+});
+
+test("the last section lists exactly the tools Claude has", () => {
+  const listed = new Set([...GUIDE.find((s) => s.id === "tools")!.body.matchAll(/`(phd_[a-z_]+)`/g)].map((m) => m[1]));
+  for (const local of ["phd_index_project", "phd_git_sync", "phd_sync_session"]) assert.ok(listed.delete(local), local);
+  assert.deepEqual([...listed].sort(), buildTools({ origin: "http://dashboard", headers: {} }).map((t) => t.name).sort());
+});
+
+test("no Markdown is left over as text on the page", () => {
+  for (const s of GUIDE) {
+    const text = renderMarkdown(s.body).replace(/<pre>[\s\S]*?<\/pre>|<code>.*?<\/code>/g, "").replace(/<[^>]+>/g, " ");
+    assert.doesNotMatch(text, /\*\*|`|\]\(|^\s*#/m, s.id);
+    // the renderer numbers each list from 1, so a list broken by a command would show the wrong numbers
+    const lines = s.body.split("\n");
+    lines.forEach((l, i) => { if (/^\d+\. /.test(l) && !/^\d+\. /.test(lines[i - 1] ?? "")) assert.match(l, /^1\. /, `${s.id}: ${l}`); });
+  }
+});
+
+test("the sync commands agree in the app, GUIDE.md and the user guide", () => {
+  const rows = GUIDE.find((s) => s.id === "sync")!.body.split("\n").filter((l) => /^\| (Pause|Resume|Refresh)/.test(l));
+  assert.equal(rows.length, 3);
+  for (const file of ["../../GUIDE.md", "../../phd documentation/user documentation/05-connect-mac.md"]) {
+    for (const row of rows) assert.ok(read(file).includes(row), `${file}: ${row}`);
+  }
+});
