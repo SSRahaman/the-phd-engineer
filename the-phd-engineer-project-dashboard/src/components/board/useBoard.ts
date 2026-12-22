@@ -1,6 +1,7 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useLive, type LiveEvent } from "@/lib/useLive";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isOpen } from "@/lib/boardLanes";
+import { useLive } from "@/lib/useLive";
 import type { BoardData } from "./model";
 
 /**
@@ -12,25 +13,37 @@ import type { BoardData } from "./model";
  * >>> A reload never lands in the middle of a drag: `hold()` defers it until `release()`, so the
  * card under the pointer cannot jump.
  * >>> Responses are applied in order: a slow, older response never overwrites a newer one.
- * >>> The feed says "re-read everything" each time it connects. Right after the page was rendered
- * on the server that is not news, so the first few seconds ignore it; a later reconnect is obeyed.
+ * >>> Re-read on every connection. A change between server render and first subscription,
+ * or while the tab was hidden, would otherwise be missed until the next card changed.
  */
 export function useBoard(initial: BoardData) {
   const [board, setBoard] = useState<BoardData>(initial);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const openCards = useMemo(() => board.cards.filter(c => isOpen(board.columns, c.columnId)), [board]);
   const seq = useRef(0);
   const held = useRef(false);
   const wanted = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const reload = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    if (held.current) { wanted.current = true; return; }
     const mine = ++seq.current;
     setLoading(true);
     try {
       const res = await fetch(`/api/boards/${initial.id}`, { cache: "no-store" });
-      if (res.ok && mine === seq.current) setBoard((await res.json()) as BoardData);
-    } catch { /* offline: keep what is on screen; the next event or reconnect retries */ }
-    if (mine === seq.current) setLoading(false);
+      if (!res.ok) throw new Error("Board unavailable");
+      const next: BoardData = await res.json();
+      if (mine !== seq.current) return;
+      if (held.current) { wanted.current = true; return; }
+      setBoard(next);
+      setFailed(false);
+    } catch {
+      if (mine === seq.current) setFailed(true);
+    } finally {
+      if (mine === seq.current) setLoading(false);
+    }
   }, [initial.id]);
 
   const schedule = useCallback(() => {
@@ -39,16 +52,8 @@ export function useBoard(initial: BoardData) {
     timer.current = setTimeout(() => void reload(), 150);
   }, [reload]);
 
-  const since = useRef(0);
-  useEffect(() => {
-    since.current = performance.now();
-    return () => { if (timer.current) clearTimeout(timer.current); };
-  }, []);
-  const onLive = useCallback((ev: LiveEvent) => {
-    if (ev.action === "resync" && performance.now() - since.current < 3000) return;
-    schedule();
-  }, [schedule]);
-  useLive({ areas: ["cards", "boards"], projectId: initial.projectId }, onLive);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  useLive({ areas: ["cards", "boards"], projectId: initial.projectId }, schedule);
 
   const hold = useCallback(() => { held.current = true; }, []);
   const release = useCallback(() => {
@@ -56,5 +61,5 @@ export function useBoard(initial: BoardData) {
     if (wanted.current) { wanted.current = false; schedule(); }
   }, [schedule]);
 
-  return { board, setBoard, loading, reload, hold, release };
+  return { board, openCards, setBoard, loading, failed, reload, hold, release };
 }

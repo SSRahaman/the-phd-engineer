@@ -237,6 +237,7 @@ The test: if this session ended right now, could the next one — on another com
 
 - **Both of you write to it.** Claude adds and moves cards and records why on each move; you can add, edit, move and delete cards. Every change lands in the card's history with who made it.
 - **UAT is the review lane.** Leave feedback, **Request rework** (the card goes back with your reason) or **Accept** — the only way to *Done*, and yours alone. Claude sees your feedback with its next prompt.
+- **Refresh** gets the latest board without clearing your search or filters. While the page is visible, changes from Claude or another device appear automatically. Return to a hidden tab to catch up.
 - **All**, **Tasks** and **Bugs** count open work in To do, Working on it and Testing. UAT and Done stay visible and searchable. Requesting rework puts the card back in the count.
 - A card has a short reference such as \`#card12\`; projects have \`#proj3\`. Claude's tools accept either the id or the reference.
 

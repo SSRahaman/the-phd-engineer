@@ -1,14 +1,15 @@
 "use client";
-import { Suspense, useCallback, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, useSensor, useSensors,
   type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent, type UniqueIdentifier,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { Search, X } from "lucide-react";
+import { RefreshCw, Search, X } from "lucide-react";
 import type { Card, CardKind } from "@/lib/store/types";
-import { isOpen } from "@/lib/boardLanes";
+import { plural } from "@/lib/fmt";
+import { PageHeader } from "../ui/PageHeader";
 import { useBenchApps } from "../AppScope";
 import { Dropdown } from "../Dropdown";
 import { toast } from "../Toaster";
@@ -75,13 +76,28 @@ function useCardParam(): [string | null, (id: string | null) => void] {
   return [id, set];
 }
 
-export function BoardView(props: { initial: BoardData; isBench?: boolean }) {
+type BoardProps = { state: ReturnType<typeof useBoard>; isBench?: boolean };
+
+export function StandaloneBoard({ initial, back, isBench }: {
+  initial: BoardData; back: { href: string; label: string }; isBench?: boolean;
+}) {
+  const state = useBoard(initial);
+  return (
+    <>
+      <PageHeader title={state.board.title} back={back}
+        meta={<span aria-live="polite">{plural(state.openCards.length, "open card")}</span>} />
+      <BoardView state={state} isBench={isBench} />
+    </>
+  );
+}
+
+export function BoardView(props: BoardProps) {
   // useSearchParams needs a Suspense boundary wherever a page is prerendered.
   return <Suspense fallback={<p className="muted row"><Spinner /> Loading the board</p>}><Board {...props} /></Suspense>;
 }
 
-function Board({ initial, isBench = false }: { initial: BoardData; isBench?: boolean }) {
-  const { board, setBoard, loading, reload, hold, release } = useBoard(initial);
+function Board({ state, isBench = false }: BoardProps) {
+  const { board, openCards, setBoard, loading, failed, reload, hold, release } = state;
   const lanes = board.columns;
 
   // ── what is shown ──
@@ -98,7 +114,7 @@ function Board({ initial, isBench = false }: { initial: BoardData; isBench?: boo
   const filter = useMemo(() => ({ kind, app, query }), [kind, app, query]);
   const filtered = kind !== "all" || !!app || !!query.trim();
   // >>> Counts describe open work. Keep every lane searchable, including UAT and Done.
-  const inScope = useMemo(() => board.cards.filter((c) => isOpen(lanes, c.columnId) && inApp(c, app)), [board.cards, lanes, app]);
+  const inScope = useMemo(() => openCards.filter((c) => inApp(c, app)), [openCards, app]);
   const tabs = KIND_TABS.map((t) => ({ ...t, count: t.id === "all" ? inScope.length : inScope.filter((c) => c.kind === t.id).length }));
   const visible = useMemo(() => {
     const by = new Map<string, Card[]>();
@@ -117,6 +133,14 @@ function Board({ initial, isBench = false }: { initial: BoardData; isBench?: boo
   const dragging = useRef(false);
   const dragEndedAt = useRef(0);
   const dragCard = dragId ? board.cards.find((c) => c.id === dragId) ?? null : null;
+
+  // The project keeps its board mounted across tabs. Release an interrupted drag on tab exit.
+  useEffect(() => () => {
+    if (dragging.current) {
+      release();
+      void reload();
+    }
+  }, [release, reload]);
 
   const laneOf = useCallback((id: UniqueIdentifier | undefined | null): string | null => {
     if (id == null) return null;
@@ -236,8 +260,16 @@ function Board({ initial, isBench = false }: { initial: BoardData; isBench?: boo
     lane?.scrollIntoView({ behavior: calm ? "auto" : "smooth", inline: "start", block: "nearest" });
   }
 
+  const refresh = (
+    <button type="button" className="btn btn-sm" onClick={() => void reload()}
+      disabled={loading || !!dragId} aria-label="Refresh board" aria-busy={loading}>
+      {loading ? <Spinner label="Updating the board" /> : <RefreshCw size={14} aria-hidden />} Refresh
+    </button>
+  );
+  const warning = failed && <span role="status" className="muted">Couldn’t refresh. Showing the last board.</span>;
+
   if (lanes.length === 0) {
-    return <div className="panel"><EmptyState title="This board has no lanes." body="A board gets its lanes when its project is created. Create the project again, or ask Claude to set the board up." /></div>;
+    return <div className="panel">{refresh}{warning}<EmptyState title="This board has no lanes." body="A board gets its lanes when its project is created. Create the project again, or ask Claude to set the board up." /></div>;
   }
 
   const addKind: CardKind | null = kind === "all" ? null : kind;
@@ -256,7 +288,8 @@ function Board({ initial, isBench = false }: { initial: BoardData; isBench?: boo
             options={lanes.map((l) => ({ value: l.id, label: `${l.title} (${visible.get(l.id)?.length ?? 0})` }))} />
         </span>
         <span className="grow" />
-        {loading && <Spinner label="Updating the board" />}
+        {warning}
+        {refresh}
         <div className="input-icon board-search">
           <Search size={14} aria-hidden />
           <input className="input input-sm" type="search" placeholder="Search cards" aria-label="Search cards" value={query}

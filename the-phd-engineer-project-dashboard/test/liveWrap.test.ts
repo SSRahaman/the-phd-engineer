@@ -52,6 +52,12 @@ test("live: a mutation publishes its area, action and project; a read publishes 
     await store.deleteCard(card.id);
     assert.deepEqual(seen.map((e) => e.area), ["cards", "trash"], "a delete that fills the bin says so too");
     seen.length = 0;
+    await store.restoreTrash((await store.listTrash())[0].id);
+    assert.deepEqual(seen.map(e => e.area), ["trash", "cards"]);
+    assert.equal(seen[1].action, "restore");
+    assert.equal(seen[1].entityId, card.id);
+    assert.equal(seen[1].projectId, p.id);
+    seen.length = 0;
     await assert.rejects(store.createProject({ name: "Atlas", slug: "atlas" }));
     assert.equal(seen.length, 0, "a failed mutation publishes nothing");
   } finally { stop(); }

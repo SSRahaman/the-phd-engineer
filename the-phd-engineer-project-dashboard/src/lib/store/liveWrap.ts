@@ -74,6 +74,14 @@ export function withLive(store: DataStore): DataStore {
           entityId: field(result, "id") ?? (typeof first === "string" ? first : field(first, "cardId")),
           by: field(first, "by") ?? field(first, "actor") ?? field(first, "author") ?? null,
         });
+        // Restoring board rows bypasses createCard/createColumn. Wake only the affected readers.
+        if (prop === "restoreTrash") {
+          const kind = field(result, "kind");
+          if (kind === "card" || kind === "column" || kind === "board") {
+            publish({ area: kind === "card" ? "cards" : "boards", action: "restore",
+              projectId: field(result, "projectId"), entityId: field(result, "entityId"), by: null });
+          }
+        }
         // A delete that lands in the bin changes the bin too.
         if (/^delete/.test(prop) && prop !== "deleteMemory") publish({ area: "trash", action: "create", projectId: null, entityId: null, by: null });
         return result;

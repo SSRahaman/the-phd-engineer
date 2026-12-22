@@ -162,6 +162,8 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 ### Read the board
 
+When Claude changes a card, the visible board updates automatically. Choose **Refresh** beside the search box to check immediately. Switch away from the tab to pause its live connection. Return to catch up.
+
 **All**, **Tasks** and **Bugs** count open work in To do, Working on it and Testing. UAT and Done remain visible for review and history. A card counts again when you request rework.
 
 ### Control background sync

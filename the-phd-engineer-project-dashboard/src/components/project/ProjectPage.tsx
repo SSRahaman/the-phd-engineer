@@ -4,6 +4,7 @@ import { Suspense, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import type { Project } from "@/lib/store/types";
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
+import { useBoard } from "../board/useBoard";
 import { BoardView } from "../board/BoardView";
 import type { BoardData } from "../board/model";
 import { ClaudeFiles } from "../sessions/ClaudeFiles";
@@ -60,14 +61,25 @@ interface Props {
   project: Project;
   canAssignAccounts?: boolean;
   board: BoardData | null;
-  openCards: number;
   index: IndexInfo | null;
   hasRust: boolean;
 }
 
-export function ProjectPage(props: Props) {
+type ProjectTabs = Omit<Props, "board">;
+
+export function ProjectPage({ board, ...props }: Props) {
   // The tabs read the URL (useSearchParams), which needs a Suspense boundary.
-  return <Suspense fallback={<Header project={props.project} />}><Tabbed {...props} /></Suspense>;
+  return (
+    <Suspense fallback={<Header project={props.project} />}>
+      {board ? <ProjectWithBoard key={board.id} initial={board} {...props} /> : <Tabbed {...props} />}
+    </Suspense>
+  );
+}
+
+function ProjectWithBoard({ initial, ...props }: ProjectTabs & { initial: BoardData }) {
+  // >>> One live snapshot drives the project badge, Overview and lanes across tab changes.
+  const state = useBoard(initial);
+  return <Tabbed {...props} board={state} />;
 }
 
 function Header({ project, children }: { project: Project; children?: React.ReactNode }) {
@@ -84,14 +96,15 @@ function Header({ project, children }: { project: Project; children?: React.Reac
   );
 }
 
-function Tabbed({ project, canAssignAccounts, board, openCards, index, hasRust }: Props) {
+function Tabbed({ project, canAssignAccounts, board, index, hasRust }: ProjectTabs & { board?: ReturnType<typeof useBoard> }) {
+  const openCards = board?.openCards.length ?? 0;
   const router = useRouter();
   const refresh = useCallback(() => router.refresh(), [router]);
   const [tab, setTab] = useTabParam<TabId>("tab", TABS, "overview");
   const [sessionTab, setSessionTab] = useTabParam("sub", SESSION_TABS, "sessions");
   const [fileTab, setFileTab] = useTabParam("sub", FILE_TABS, "attachments");
   const isBench = hasFramework(project.framework, "frappe");
-  const tabs = TABS.map((t) => (t.id === "board" && openCards > 0 ? { ...t, count: openCards } : t));
+  const tabs = TABS.map((t) => (t.id === "board" && board ? { ...t, count: openCards } : t));
 
   return (
     <>
@@ -104,7 +117,7 @@ function Tabbed({ project, canAssignAccounts, board, openCards, index, hasRust }
         {tab === "overview" && <OverviewTab project={project} canAssignAccounts={canAssignAccounts} index={index} openCards={openCards} onChanged={refresh} />}
 
         {tab === "board" && (board
-          ? <BoardView initial={board} isBench={isBench} />
+          ? <BoardView state={board} isBench={isBench} />
           : <div className="panel"><EmptyState title="This project has no board." /></div>)}
 
         {tab === "sop" && <SopTab projectId={project.id} defaultApp={project.frappeApp} />}

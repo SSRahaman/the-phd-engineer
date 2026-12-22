@@ -10,6 +10,14 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 
 For example, with 14 cards in Done and one bug in Testing, you see **All 1**, **Tasks 0**, **Bugs 1**. Move the bug to UAT and all three numbers become zero. Choose **Request rework** and the bug counts again.
 
+## See changes from Claude
+
+Keep the board visible to see changes as you or Claude make them. The cards and counts update together. Switch to another browser tab to pause the live connection. When you come back, the board catches up.
+
+Choose **Refresh** beside **Search cards** to check immediately. Your search and filters stay in place. If the refresh fails, the last board stays on screen. Check your connection and choose **Refresh** again.
+
+This works in your browser even when background sync on your laptop is off.
+
 ## Write a useful card
 
 1. At the bottom of **To do**, choose **Add card**.
@@ -20,7 +28,7 @@ For example, with 14 cards in Done and one bug in Testing, you see **All 1**, **
 
 > On a phone and a laptop, pressing Contact should open the contact form. The form should have a clearly visible Send button.
 
-![Three example cards on the board. The Contact button is waiting for review in UAT.](screen%20shots/board.png)
+![Four cards on the board. Two count as open. The Contact button awaits review in UAT and one card is Done.](screen%20shots/board.png)
 
 ## Follow the work
 

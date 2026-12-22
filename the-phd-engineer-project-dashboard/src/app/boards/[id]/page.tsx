@@ -3,10 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getStore } from "@/lib/store";
 import { getBoardView } from "@/lib/boardWork";
-import { isOpen } from "@/lib/boardLanes";
-import { plural } from "@/lib/fmt";
-import { BoardView } from "@/components/board/BoardView";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { StandaloneBoard } from "@/components/board/BoardView";
 
 export const dynamic = "force-dynamic";
 
@@ -29,18 +26,13 @@ export default async function BoardPage({ params }: Props) {
     link names where it goes. A board with no project goes back to Boards.
   */
   const project = board.projectId ? await store.getProject(board.projectId) : null;
-  const open = board.cards.filter((c) => isOpen(board.columns, c.columnId)).length;
 
   return (
     // The page fills the viewport and the lanes scroll inside it, so lane titles stay on screen.
     <div className="page page-wide page-fill">
-      <PageHeader
-        title={board.title}
-        back={project ? { href: `/projects/${project.id}`, label: project.name } : { href: "/boards", label: "Boards" }}
-        meta={<span>{plural(open, "open card")}</span>}
-      />
       {/* >>> A bench (Frappe) project holds many apps behind one board, so its cards can name their app. */}
-      <BoardView
+      <StandaloneBoard key={board.id}
+        back={project ? { href: `/projects/${project.id}`, label: project.name } : { href: "/boards", label: "Boards" }}
         initial={{ id: board.id, projectId: board.projectId, title: board.title, createdAt: board.createdAt, updatedAt: board.updatedAt, columns: board.columns, cards: board.cards }}
         isBench={hasFramework(project?.framework, "frappe")}
       />

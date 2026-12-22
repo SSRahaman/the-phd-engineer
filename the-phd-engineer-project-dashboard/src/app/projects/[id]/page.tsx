@@ -5,7 +5,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getStore } from "@/lib/store";
 import { getBoardView } from "@/lib/boardWork";
-import { isOpen } from "@/lib/boardLanes";
 import { getIndexStamp, getRustFacet } from "@/lib/deviceData";
 import { ProjectPage } from "@/components/project/ProjectPage";
 import { LiveRefresh } from "@/components/ui/LiveRefresh";
@@ -42,7 +41,6 @@ export default async function ProjectDetail({ params }: Props) {
         project={{ ...servedProject(project, admin), forgeCredentialId: admin ? project.forgeCredentialId : null }}
         canAssignAccounts={admin}
         board={board && { id: board.id, projectId: board.projectId, title: board.title, createdAt: board.createdAt, updatedAt: board.updatedAt, columns: board.columns, cards: board.cards }}
-        openCards={board ? board.cards.filter((c) => isOpen(board.columns, c.columnId)).length : 0}
         index={stamp && { deviceName: stamp.deviceName, at: stamp.at, fileCount: stamp.fileCount }}
         hasRust={hasFramework(project.framework, "rust") || rust !== null}
       />
