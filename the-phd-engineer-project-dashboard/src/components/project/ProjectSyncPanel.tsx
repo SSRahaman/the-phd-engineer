@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { docsStamp } from "@/lib/docs/pageTree";
 import { Cloud, Laptop, RefreshCw } from "lucide-react";
 import { CopyButton } from "../ui/CopyButton";
 import { canManageDevice } from "../devices/canManage";
@@ -13,7 +14,7 @@ type DeviceReport = {
   checkedAt?:string; localAt?:string; contextAt?:string; count?:number;
   contextVersion?:string; version?:string;
 };
-type Status = {devices:DeviceReport[]; latest:string|null; files:unknown[]; ref:string; version:string; contextVersion:string};
+type Status = {devices:DeviceReport[]; latest:string|null; files:{updatedAt:string}[]; ref:string; version:string; contextVersion:string};
 const date = (v?:string|null) => v ? new Date(v).toLocaleString() : "—";
 
 function Device({d, data, refresh}:{d:DeviceReport; data:Status; refresh:()=>void}) {
@@ -44,13 +45,25 @@ function Device({d, data, refresh}:{d:DeviceReport; data:Status; refresh:()=>voi
   </li>;
 }
 
-export function ProjectSyncPanel({id,onRefresh}:{id:string;onRefresh:()=>void}) {
+export function ProjectSyncPanel({id,shown,onRefresh}:{id:string;shown?:string;onRefresh:()=>void}) {
   const {data,reload} = useFetched<Status>("/api/projects/"+id+"/docs/sync");
-  const refresh = () => {reload();onRefresh();};
+  // Set when a check should also bring the pages up to date: each minute, and on the button.
+  const due = useRef(false);
+  const refresh = useCallback(() => { due.current = true; reload(); },[reload]);
   useEffect(()=>{
-    const timer = setInterval(()=>{ if (!document.hidden) { reload();onRefresh(); } },60000);
+    const timer = setInterval(()=>{ if (!document.hidden) refresh(); },60000);
     return ()=>clearInterval(timer);
-  },[reload,onRefresh]);
+  },[refresh]);
+  // >>> WHY the pages are asked for again only when they differ from what the dashboard holds: the
+  // list carries every page's text. A bench with a thousand files is 19 MB, and an open tab was
+  // sent it each minute with nothing changed.
+  // >>> RESTRICTION: only for a check that is `due`. New pages remount this panel, which checks at
+  // once; acting on that check too downloads the whole list again and again while a sync uploads.
+  useEffect(()=>{
+    if (!data || shown === undefined || !due.current) return;
+    due.current = false;
+    if (docsStamp(data.files) !== shown) onRefresh();
+  },[data,shown,onRefresh]);
   return <section className="panel stack-sm" aria-label="Project sync">
     <div className="toolbar">
       <h2 className="section-title">Project sync {data?.ref && <span className="meta">#{data.ref}</span>}</h2>

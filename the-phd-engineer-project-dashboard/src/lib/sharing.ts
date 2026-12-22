@@ -4,6 +4,7 @@ import { getDocStore, getObjectStore, getStore } from "./store";
 import { SHARES } from "./store/collections";
 import { docsFor, documentationZip, screenshotResponse, mapUploads, uploadResponse } from "./docs/download";
 import { rewriteScreenshots } from "./docs/images";
+import { pagePath, screenshotPath } from "./docs/pageTree";
 import { fileHeaders } from "./contentType";
 import { fail, json } from "./api";
 import { authRequired } from "./runtime";
@@ -95,9 +96,12 @@ export async function readShared(email: string, q: URLSearchParams) {
     }
     const url = (image: {id: string}) => "/api/shared?id=" + id + "&file=" + encodeURIComponent(image.id);
     return json({ email, type: g.type, title: g.pageId ? docs[0].title : g.title, download: g.download,
-      images: images.map(d => ({ name: d.title, url: url(d) })),
+      // >>> RESTRICTION: a one-page link does not show which folder the page or its pictures came from.
+      // A folder can carry the name of an app or a customer, and the owner chose one page to share. Only
+      // a ZIP the owner allowed keeps the folders: the links between a page and its pictures need them.
+      images: images.map(d => ({ name: g.pageId ? d.title : screenshotPath(d.syncPath), url: url(d) })),
       pages: docs.filter(d => !d.imageHash).map(d => ({
-        id: d.id, title: d.title, kind: d.kind, updatedAt: d.updatedAt, content: mapUploads(rewriteScreenshots(d, images, url), file => url({id: "upload-" + file})),
+        id: d.id, title: d.title, path: g.pageId ? null : pagePath(d.syncPath), kind: d.kind, updatedAt: d.updatedAt, content: mapUploads(rewriteScreenshots(d, images, url), file => url({id: "upload-" + file})),
       })) });
   }
   if (g.type !== "project" || file) return missing();

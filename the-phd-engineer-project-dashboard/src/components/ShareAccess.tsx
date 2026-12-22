@@ -16,7 +16,7 @@ const labels = { docs: "Share docs", folder: "Share folder", project: "Share pro
 const hints = {
   folder: "Readers can open and save files in this Drive folder and all its subfolders, including files you add later.",
   project: "Readers see the project name, description, board columns and card titles. Share documentation and Drive folders separately.",
-  docs: "Readers see the selected pages and their updates. Sharing an audience includes future pages in that audience.",
+  docs: "Readers see the selected pages and their updates. Sharing an audience also shows its folder names and includes future pages in that audience.",
 };
 
 export function ShareAccess(props: Target) {
@@ -75,7 +75,7 @@ function Manage({ type, targetId, app, kind, page }: Target) {
           <input type="email" className="input" required autoComplete="off" value={email} placeholder="reader@gmail.com" onChange={e => setEmail(e.target.value)} />
         </Field>
         {type === "docs" && <>
-          <Field label="Pages to share" hint={app ? "Applies only to " + app : "Project documentation only. App-specific pages stay separate."}>
+          <Field label="Pages to share" hint={app ? "Applies only to " + app : "Every page in the project’s documentation folders. Pages written in the dashboard for one app stay separate."}>
             <Dropdown value={selection} onChange={setSelection} options={options} ariaLabel="Pages to share" />
           </Field>
           <label className="check-line"><input type="checkbox" checked={download} onChange={e => setDownload(e.target.checked)} />Allow ZIP download of these pages</label>

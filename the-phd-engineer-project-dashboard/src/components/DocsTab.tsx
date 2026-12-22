@@ -1,6 +1,8 @@
 "use client";
 import { ShareAccess } from "./ShareAccess";
 import { rewriteScreenshots } from "@/lib/docs/images";
+import { docsStamp, folderTrail, pagePath, screenshotPath } from "@/lib/docs/pageTree";
+import { folderPaths, PathTree, Screenshots } from "./PathTree";
 import { ProjectSyncPanel } from "./project/ProjectSyncPanel";
 import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
@@ -29,16 +31,26 @@ interface Doc { id: string; syncPath?:string; imageHash?:string; kind: string; t
 interface DocsIndex { files: string[]; undocumentedDirs: string[] }
 interface Draft { id?: string; base?:string; title: string; content: string }
 
+// >>> WHY "first 500": the agent stops at 500 files and 200 folders (MAX_DOC_FILES and MAX_UNDOCUMENTED
+// in its lib/index/walk.mjs). A full list says so, or a folder missing from it would look absent.
+const atMost = (list: string[], limit: number): string => (list.length === limit ? `first ${limit}` : String(list.length));
+
 export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: string; docsIndex: DocsIndex; defaultApp?: string | null }) {
-  const apps = useBenchApps(projectId);
-  const [app, setApp] = useState(defaultApp ?? "");
+  const reported = useBenchApps(projectId);
+  // The project's own app stays on offer when no computer has reported the bench: its pages would be out of reach.
+  const apps = defaultApp && !reported.includes(defaultApp) ? [defaultApp, ...reported] : reported;
+  // >>> WHY Docs opens on the whole bench and not on the project's app, as the other tabs do: `phd docs
+  // sync` files every page at bench level, one folder per app. Under a single app a Frappe project
+  // with hundreds of synced pages would read "No pages yet."
+  const [app, setApp] = useState("");
   const [kind, setKind] = useState("dev");
   const { data, reload } = useFetched<Doc[]>(`/api/projects/${projectId}/docs${app ? `?app=${encodeURIComponent(app)}` : ""}`);
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const docs = (data ?? []).filter((d) => d.kind === kind && !d.imageHash);
+  const stamp = data === undefined ? undefined : docsStamp(data ?? []);
+  const docs = (data ?? []).filter((d) => d.kind === kind && !d.imageHash).map((d) => ({ ...d, path: pagePath(d.syncPath) }));
   const images = (data ?? []).filter(d=>d.imageHash);
   const imageUrl = (d:Doc) => "/api/projects/"+projectId+"/docs/sync?file="+encodeURIComponent(d.id)+"&version="+encodeURIComponent(d.updatedAt);
   const pageMarkdown = (page: Doc) => rewriteScreenshots(page, images, imageUrl);
@@ -69,7 +81,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
 
   return (
     <div className="stack">
-      {!app && <ProjectSyncPanel key={data?.map(d=>d.updatedAt).join()} id={projectId} onRefresh={reload}/>}
+      {!app && <ProjectSyncPanel key={stamp} id={projectId} shown={stamp} onRefresh={reload}/>}
       <div className="toolbar">
         <AppScopePicker apps={apps} value={app} onChange={(v) => { setApp(v); setOpenId(null); setDraft(null); }} noun="docs" />
         <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={DOC_AUDIENCES} onChange={(v) => { setKind(v); setOpenId(null); setDraft(null); }} />
@@ -81,20 +93,17 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
       <div className="two-pane docs-layout">
         <DocPageList key={JSON.stringify([projectId, app, kind])} pages={docs} selected={open?.id}
           onSelect={id => { setOpenId(id); setDraft(null); }}>
-          {kind === "user" && images.length > 0 && <details>
-            <summary className="link">Screen shots ({images.length})</summary>
-            <ul className="list">{images.map(img=><li className="row" key={img.id}><a className="link" href={imageUrl(img)} target="_blank" rel="noreferrer">{img.syncPath?.split("/").slice(2).join("/")}</a></li>)}</ul>
-          </details>}
+          {kind === "user" && <Screenshots images={images.map(img => ({ name: screenshotPath(img.syncPath), url: imageUrl(img) }))} />}
           {kind === "dev" && !app && docsIndex.files.length > 0 && (
             <details>
-              <summary className="link">In the repository ({docsIndex.files.length})</summary>
-              <ul className="mono-list scroll-box">{docsIndex.files.map((f) => <li key={f}>{f}</li>)}</ul>
+              <summary className="link">In the repository ({atMost(docsIndex.files, 500)})</summary>
+              <PathTree paths={docsIndex.files} noun="file" />
             </details>
           )}
           {kind === "dev" && !app && docsIndex.undocumentedDirs.length > 0 && (
             <details>
-              <summary className="link">Folders with code and no README ({docsIndex.undocumentedDirs.length})</summary>
-              <ul className="mono-list scroll-box">{docsIndex.undocumentedDirs.map((d) => <li key={d}>{d}</li>)}</ul>
+              <summary className="link">Folders with code and no README ({atMost(docsIndex.undocumentedDirs, 200)})</summary>
+              <PathTree paths={folderPaths(docsIndex.undocumentedDirs)} noun="folder" />
             </details>
           )}
         </DocPageList>
@@ -114,6 +123,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
               <header className="panel-header">
                 <h2 className="section-title">{open.title}</h2>
                 <span className="cluster">
+                  {folderTrail(open.path) && <span className="meta">{folderTrail(open.path)}</span>}
                   <span className="meta">Updated <RelativeTime iso={open.updatedAt} /></span>
                   <button type="button" className="icon-btn" aria-label="Edit this page" onClick={() => setDraft({ id: open.id, base:open.updatedAt, title: open.title, content: open.content })}><Pencil size={14} /></button>
                   <ConfirmButton className="icon-btn" aria-label="Delete this page" question="Delete this page?" confirmLabel="Delete" onConfirm={() => void remove(open.id)}><Trash2 size={14} /></ConfirmButton>
@@ -122,7 +132,8 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
               <MarkdownViewer title={open.title} value={pageMarkdown(open)} />
             </div>
           ) : (
-            <EmptyState title={docs.length === 0 ? "No pages yet." : "No page selected."} />
+            <EmptyState title={docs.length === 0 ? "No pages yet." : "No page selected."}
+              body={docs.length === 0 && !app && defaultApp ? "Pages written in the dashboard for one app are in the App menu." : undefined} />
           )}
         </section>
       </div>

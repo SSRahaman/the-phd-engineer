@@ -340,6 +340,11 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .fact-mark.is-look > svg { color: var(--warn); }
 .fact-mark.is-block > svg { color: var(--danger); }
 .mono-list { list-style: none; margin: 0; padding: 0; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.7; overflow-x: auto; }
+/* Paths as folders that open and close (PathTree). Each level is one step in, under its folder's arrow. */
+.path-tree { list-style: none; margin: 0; padding: 0; }
+.path-tree .path-tree { margin-left: var(--s-1); padding-left: var(--s-3); border-left: 1px solid var(--line); }
+.path-tree > li { overflow-wrap: anywhere; }
+.path-tree summary:focus-visible, .path-tree a:focus-visible { outline-offset: -2px; }
 .empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
   gap: var(--s-3); padding: var(--s-6); color: var(--muted);
@@ -437,6 +442,7 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .phd-select { position: relative; display: inline-block; max-width: 100%; }
 .phd-select-block { display: block; width: 100%; }
 .app-scope { margin-bottom: var(--s-4); }
+.toolbar > .app-scope { margin-bottom: 0; }
 .phd-select-trigger { display: flex; align-items: center; gap: .4rem; text-align: left; cursor: pointer; }
 .phd-select-trigger[aria-expanded="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
 /* Open above the last field so the project form footer cannot cover the accounts. */
@@ -756,6 +762,8 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
   .nav-item { min-height: 44px; }
   .menu-item, .phd-menu-item { min-height: 40px; }
   .user-btn { height: 40px; }
+  .docs-pages summary { min-height: 40px; padding-block: 9px; }
+  .path-tree > li > a { display: block; padding-block: 9px; }
   .card-move { display: block; }
   .card-open { padding-right: 44px; }
 }
@@ -897,14 +905,25 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .two-pane > * { min-width: 0; }
 /* Only documentation uses the full space in the project and the Guest Portal. */
 .page:has(.docs-layout), .shared-reader:has(.docs-layout) { width: 100%; max-width: none; }
-.docs-layout { scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); overflow-wrap: anywhere; }
+/* A wider list than other two-pane pages, where the screen can spare it: folders sit inside folders. */
+.docs-layout { grid-template-columns: clamp(280px, 28%, 340px) minmax(0, 1fr); scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); overflow-wrap: anywhere; }
 .docs-pages { position: sticky; top: calc(var(--topbar-h) + var(--s-4)); max-height: calc(100dvh - var(--topbar-h) - 2 * var(--s-4)); overflow-y: auto; }
 .docs-pages .list.card { overflow-y: auto; }
 .docs-pages .row-title { text-align: left; }
 .docs-pages > :not(.list) { flex: none; }
+/* A folder of pages: its row, then its pages one step in, beside a line that shows where it ends.
+   Past five levels the step is smaller, not gone: a page never sits left of the folder holding it. */
+.docs-folder > .list { margin-left: var(--s-3); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.docs-folder .docs-folder .docs-folder .docs-folder .docs-folder > .list { margin-left: var(--s-1); }
+.docs-pages .docs-folder > .row { gap: var(--s-1); }
+.docs-folder > .row > .row-title { flex: 1 1 0%; }
+.docs-pages > .cluster > .btn:focus-visible { outline-offset: -2px; }
+/* The folder a page is in can be long. It goes under the title before it squeezes the title. */
+.docs-layout .panel-header { flex-wrap: wrap; }
 .docs-layout .phd-rich { overflow-x: auto; }
 @media (max-width: 640px) {
-  .docs-pages { position: static; max-height: 36dvh; }
+  /* Half the screen: enough rows to see an open folder and its pages, with the page itself still in view. */
+  .docs-pages { position: static; max-height: 50dvh; }
 }
 /* A colour the USER chose (palette, brand, a document's text colour). */
 .color-chip { display: inline-block; flex: none; width: 16px; height: 16px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--line-strong); }

@@ -6,6 +6,7 @@ process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 const { getStore, resetStores } = await import("../src/lib/store");
 const { parseFile, manifest, removePage, fileId, deleted } = await import("../src/lib/docs/projectSync");
+const { docsStamp } = await import("../src/lib/docs/pageTree");
 const { getDocStore } = await import("../src/lib/store");
 const { StaleDoc } = await import("../src/lib/store/rows");
 const { detectedRepository, connectRemote } = await import("../src/lib/autoRepository");
@@ -40,6 +41,31 @@ test("a stale author cannot overwrite or delete a page and removal records its o
   await removePage(changed,changed.updatedAt);
   assert.equal((await manifest(p.id)).files.length,0);
   assert.ok(await (await getDocStore()).get(deleted(p.id),fileId(p.id,path)));
+});
+
+test("the page list and the sync status describe the same copies, so an open tab downloads pages only when they changed",async()=>{
+  const store = await getStore();
+  const p = await store.createProject({name:"Stamp",slug:"stamp"});
+  const route = await import("../src/app/api/projects/[id]/docs/route");
+  const stamps = async()=>{
+    const res = await route.GET(new Request("http://localhost/api/projects/"+p.id+"/docs"),{params:Promise.resolve({id:p.id})});
+    const [list,status] = [docsStamp(await res.json()),docsStamp((await manifest(p.id)).files)];
+    assert.equal(list,status);
+    return list;
+  };
+  const seen = [await stamps()];
+  const path = "user documentation/sales_app/start.md";
+  const row = await store.createDoc({projectId:p.id,kind:"user",title:"Start",content:"a",syncPath:path,syncId:fileId(p.id,path)});
+  seen.push(await stamps());
+  // A page for one app is in neither: the panel is shown for the whole project only.
+  await store.createDoc({projectId:p.id,kind:"user",title:"One app",content:"b",appRef:"sales_app"});
+  assert.equal(await stamps(),seen[1]);
+  await new Promise(r=>setTimeout(r,5));
+  await store.updateDoc(row.id,{content:"c"},row.updatedAt);
+  seen.push(await stamps());
+  await removePage((await store.getDoc(row.id))!,(await store.getDoc(row.id))!.updatedAt);
+  assert.equal(await stamps(),seen[0]);
+  assert.equal(new Set(seen).size,3);
 });
 
 test("a cloud SOP change updates the snapshot and all briefings carry the documentation rule",async()=>{

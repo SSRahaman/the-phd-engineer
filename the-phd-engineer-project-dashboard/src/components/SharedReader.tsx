@@ -4,13 +4,15 @@ import { Download, Folder, FileText, GraduationCap } from "lucide-react";
 import { DOC_AUDIENCES, DocPageList } from "./DocPageList";
 import { Dropdown } from "./Dropdown";
 import { MarkdownViewer } from "./MarkdownViewer";
+import { Screenshots } from "./PathTree";
+import { buildPageTree, firstPage, folderTrail } from "@/lib/docs/pageTree";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Dialog } from "./ui/Dialog";
 
 type Entry = { id: string; title: string };
 type Named = { id: string; name: string };
 type Item = { email: string; title: string } & (
-  | { type: "docs"; download: boolean; pages: (Entry & { kind: string; content: string; updatedAt: string })[]; images: {name: string; url: string}[] }
+  | { type: "docs"; download: boolean; pages: (Entry & { path: string | null; kind: string; content: string; updatedAt: string })[]; images: {name: string; url: string}[] }
   | { type: "folder"; path: Named[]; nodes: (Named & {kind: string})[] }
   | { type: "project"; description?: string; boards: {title: string; columns: {title: string; cards: string[]}[]}[] }
   | { type?: undefined; items: (Entry & {type: string})[] }
@@ -115,7 +117,7 @@ function SharedDocs({ item }: { item: Extract<Item, { type: "docs" }> }) {
   const choices = DOC_AUDIENCES.filter(a => item.pages.some(p => p.kind === a.value));
   const current = choices.find(a => a.value === audience) ?? choices[0];
   const pages = item.pages.filter(p => p.kind === current?.value);
-  const page = pages.find(p => p.id === selected) ?? pages[0];
+  const page = pages.find(p => p.id === selected) ?? firstPage(buildPageTree(pages));
 
   return (
     <>
@@ -125,17 +127,15 @@ function SharedDocs({ item }: { item: Extract<Item, { type: "docs" }> }) {
       </div>}
       <div className="two-pane docs-layout">
         <DocPageList key={current?.value} pages={pages} selected={page?.id} onSelect={setSelected}>
-          {!!item.images.length && <details>
-            <summary className="link">Screenshots ({item.images.length})</summary>
-            <ul className="list">{item.images.map(image => <li key={image.url} className="row">
-              <a className="link" href={image.url} target="_blank" rel="noreferrer">{image.name}</a>
-            </li>)}</ul>
-          </details>}
+          <Screenshots images={item.images} />
         </DocPageList>
         {page && <article className="panel stack" key={page.id} aria-label={page.title}>
           <header className="panel-header">
             <h2 className="section-title">{page.title}</h2>
-            <span className="meta">Updated <RelativeTime iso={page.updatedAt} /></span>
+            <span className="cluster">
+              {folderTrail(page.path) && <span className="meta">{folderTrail(page.path)}</span>}
+              <span className="meta">Updated <RelativeTime iso={page.updatedAt} /></span>
+            </span>
           </header>
           <MarkdownViewer value={page.content} title={page.title} restricted="shared" />
         </article>}

@@ -86,7 +86,7 @@ test("documentation grants isolate audiences, apps, individual pages, screenshot
   const sha = digest(gif);
   await getObjectStore().put(imageKey(p.id,sha),gif,"image/gif");
   const image = await create("Panel","user","",{syncPath:"user documentation/screen shots/ok.gif",imageHash:sha});
-  const hidden = await create("Other shot","user","",{syncPath:"user documentation/screen shots/other.gif",imageHash:sha});
+  const hidden = await create("Other shot","user","",{syncPath:"user documentation/screen shots/sales/other.gif",imageHash:sha});
   const page = await create("Quick start","user","# Start\n![Panel](../screen%20shots/ok.gif)",{syncPath:"user documentation/start/here.md"});
   await create("Other page","user","OTHER");
   const dev = await create("Internal","dev","INTERNAL");
@@ -101,6 +101,12 @@ test("documentation grants isolate audiences, apps, individual pages, screenshot
   assert.doesNotMatch(await (await view(full)).text(),/INTERNAL|APP SECRET/);
   const data = await (await view(single)).json();
   assert.equal(data.pages.length,1);
+  // Folders are for a reader who was given a set of pages. One page does not say where it is kept.
+  const { pages, images } = await (await view(full)).json();
+  assert.deepEqual(images.map((i:{name:string}) => i.name).sort(),["ok.gif","sales/other.gif"]);
+  assert.equal(data.images[0].name,"Panel");
+  assert.deepEqual(Object.fromEntries(pages.map((d:{title:string;path:string|null}) => [d.title,d.path])),{"Quick start":"start/here.md","Other page":null});
+  assert.equal(data.pages[0].path,null);
   assert.equal(data.images.length,1);
   assert.match(data.pages[0].content,/\/api\/shared\?id=/);
   assert.equal((await view(single+"&file="+hidden.id)).status,404);
