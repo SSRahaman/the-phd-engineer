@@ -30,6 +30,14 @@ An app can add SOP steps of its own. `sopInForce` (`src/lib/projectSop.ts`) retu
 - **The agent sends the app with each prompt from version 0.3.3.** An older agent gets the bench's steps in the reminder. It gets all steps when a session starts.
 - **The SOP tab edits one scope at a time.** It reads `/api/projects/ID/sop?app=APP`. Add `&all=1` to get the steps in force.
 
+## The dashboard's memory inside an app
+
+A note in **Knowledge → Memory** belongs to the bench or to one app. `memoryInForce` (`src/lib/projectMemory.ts`) returns the app's notes and the bench's. The brief, the project context, the prompt's note count and `phd_list_memory` use it, with the app's notes first.
+
+- **The brief shows twelve notes, and at least four are the bench's.** Without that, an app with many notes would hide what holds for every app. The labels **For APP only** and **For the whole bench** appear when both kinds are listed.
+- **The Memory tab edits one scope at a time.** It reads `/api/projects/ID/memory?app=APP`. Add `&all=1` to get both.
+- **The snapshot that `phd context show` reads keeps them apart.** The bench's notes are at its top level and each app lists only its own, so nothing is stored twice.
+
 ## Limits
 
 - The digest holds 900 characters. The reminder is left out when it would shorten the SOP steps below 40 characters each or push out new feedback. `.phd/SOP.md` still holds the whole rule.

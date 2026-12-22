@@ -1,0 +1,29 @@
+import "server-only";
+import type { DataStore, MemoryEntry } from "./store/types";
+
+/**
+ * The memory notes that hold in one place: inside one app of a Frappe bench, the app's own notes and
+ * the ones that belong to the whole bench.
+ *
+ * >>> WHY both: an app's notes are stored apart from the bench's. Reading only the app's hid every
+ * decision that covers the bench from a session that works inside an app.
+ *
+ * >>> RULE: anything that tells Claude what earlier sessions recorded reads the notes here.
+ * `store.listMemory` returns one scope only, which is right for the Memory tab, where a person edits
+ * that scope. `projectSop.ts` does the same for SOP steps.
+ */
+export async function memoryInForce(store: DataStore, projectId: string, app?: string | null): Promise<{ own: MemoryEntry[]; shared: MemoryEntry[] }> {
+  const scope = app?.trim() || null;
+  const [shared, own] = await Promise.all([store.listMemory(projectId), scope ? store.listMemory(projectId, scope) : []]);
+  return { own, shared };
+}
+
+/** At least this many lines stay for the bench, or an app with many notes of its own would hide them all. */
+const KEPT_FOR_BENCH = 4;
+
+/** The newest notes that fit in `lines`, the app's first. */
+export function newestNotes({ own, shared }: { own: MemoryEntry[]; shared: MemoryEntry[] }, lines: number): { own: MemoryEntry[]; shared: MemoryEntry[] } {
+  const newest = (notes: MemoryEntry[]) => [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const first = newest(own).slice(0, lines - Math.min(KEPT_FOR_BENCH, shared.length));
+  return { own: first, shared: newest(shared).slice(0, lines - first.length) };
+}

@@ -8,6 +8,7 @@ pick the work up from here. Keep it true: update it in the same push as any chan
 | Card | What changed | Where the reasons are |
 |---|---|---|
 | #card1298 | Bold text can hold italics, and a list item can hold a quote, a command or another list, on every screen that shows Markdown | `phd documentation/dev documentation/Markdown.md` |
+| #card1299 | A session inside a bench app is told the app's memory notes first, then the bench's | `phd documentation/dev documentation/Frappe app memory.md`, `src/lib/projectMemory.ts` |
 | #card1300 | The Guide, `GUIDE.md` and the user chapters say that `phd` is updated before `phd setup --update`, and what **unknown option** means | The owner ran it on a computer with agent 0.3.2. The option came with 0.3.3 |
 
 ## 22 Dec 2026 — wider screens, a plain Guide, bench memory, skill updates (agent 0.3.3)
@@ -32,8 +33,6 @@ The faults in the interface were measured in a browser before and after the repa
 
 **`npm run screens` missed a page that was too wide on a phone** until `2e21767`. It compared the page with
 `innerWidth`, which grows with such a page. Every page was checked again at phone and tablet size afterwards.
-
-**Not done:** a session inside a bench app does not see the bench's own dashboard memory (#card1299).
 
 ## 22 Dec 2026 — documentation in folders (#card1289)
 

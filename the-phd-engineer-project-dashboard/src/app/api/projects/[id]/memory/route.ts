@@ -1,15 +1,22 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
 import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { memoryInForce } from "@/lib/projectMemory";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** List a project's cloud-memory notes. `?trash=1` returns the REMOVED (revivable) ones. */
+/**
+ * List a project's cloud-memory notes. `?trash=1` returns the REMOVED (revivable) ones. `?app=` lists
+ * the notes of one app of a bench; with `&all=1` the bench's notes follow them, as Claude must know both.
+ */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
-  const trash = new URL(req.url).searchParams.get("trash") === "1";
-  return json(await (trash ? store.listDeletedMemory(id) : store.listMemory(id, new URL(req.url).searchParams.get("app"))));
+  const q = new URL(req.url).searchParams, app = q.get("app");
+  if (q.get("trash") === "1") return json(await store.listDeletedMemory(id));
+  if (q.get("all") !== "1") return json(await store.listMemory(id, app));
+  const { own, shared } = await memoryInForce(store, id, app);
+  return json([...own, ...shared]);
 }
 
 /** Add a memory note. Body: { content, author? }. */

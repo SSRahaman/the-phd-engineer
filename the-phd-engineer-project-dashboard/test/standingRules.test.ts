@@ -13,6 +13,8 @@ const { composePrompt } = await import("../src/lib/promptTemplate");
 const { contextSnapshot } = await import("../src/lib/projectContext");
 const { seedStandardSop } = await import("../src/lib/sopSeed");
 const { getStore } = await import("../src/lib/store");
+const memoryRoute = await import("../src/app/api/projects/[id]/memory/route");
+const { projectContext } = await import("../src/lib/projectContext");
 const sopRoute = await import("../src/app/api/projects/[id]/sop/route");
 const template = await import("../src/app/api/projects/[id]/template/route");
 
@@ -170,6 +172,40 @@ test("a long SOP and fresh feedback still fit, and what the person wrote is not 
   const told = (await agentBriefing(p.id, { sessionId: "sess-rules-2" }))!;
   assert.ok(told.digest.length <= DIGEST_BUDGET);
   assert.match(told.digest, /still wrong for zero-rated items/);
+});
+
+test("a session inside an app is told the app's notes first, then the bench's, within the same room", async () => {
+  const store = await getStore();
+  const p = await project("A practice bench with notes", bench);
+  const section = async (app?: string) => (await agentBriefing(p.id, { app }))!.text.split("## Memory")[1]?.split("\n## ")[0] ?? "";
+  assert.equal(await section("sales_app"), "", "nothing is recorded yet");
+
+  await store.addMemory({ projectId: p.id, content: "Every app shares one database.", author: "ai" });
+  assert.match(await section("sales_app"), /recorded\)\n- Every app shares one database\.\n*$/, "an app without notes gets the bench's, without a label");
+  await store.addMemory({ projectId: p.id, appRef: "sales_app", content: "Invoices are never deleted.", author: "ai" });
+  await store.addMemory({ projectId: p.id, appRef: "stock_app", content: "Bins are counted at night.", author: "ai" });
+
+  const inApp = await section("sales_app");
+  assert.match(inApp, /For sales_app only:\n- Invoices are never deleted\.\nFor the whole bench:\n- Every app shares one database\./);
+  assert.doesNotMatch(inApp, /Bins are counted/, "another app's note does not hold here");
+  assert.doesNotMatch(await section(), /Invoices|For the whole bench/, "a session on the bench reads the bench's notes");
+
+  // The tool, the context and the prompt tell the same; the Memory tab edits one scope.
+  const both = ["Invoices are never deleted.", "Every app shares one database."];
+  const ask = async (q: string) => (await (await memoryRoute.GET(new Request(`http://localhost/x${q}`), { params: Promise.resolve({ id: p.id }) })).json() as { content: string }[]).map((m) => m.content);
+  assert.deepEqual(await ask("?app=sales_app&all=1"), both);
+  assert.deepEqual(await ask("?app=sales_app"), both.slice(0, 1));
+  assert.deepEqual(await ask(""), both.slice(1));
+  assert.deepEqual((await projectContext(p.id, "sales_app"))!.memory.map((m) => m.content), both);
+  assert.match(await composePrompt(p.id, "Add a field", "sales_app"), /Project memory \(2 notes\)/);
+
+  // Many notes in both places: twelve lines, and the bench keeps four of them.
+  for (let i = 0; i < 20; i++) for (const appRef of [null, "sales_app"])
+    await store.addMemory({ projectId: p.id, appRef, content: `${appRef ? "App" : "Bench"} note ${i}: ${"why it is so ".repeat(40)}`, author: "ai" });
+  const full = await section("sales_app");
+  assert.equal(full.match(/^- App note/gm)?.length, 8);
+  assert.equal(full.match(/^- Bench note/gm)?.length, 4);
+  assert.ok((await agentBriefing(p.id, { app: "sales_app" }))!.text.length <= TEXT_BUDGET);
 });
 
 test("the standard prompt shows no Markdown signs on the Prompt tab", async () => {

@@ -12,6 +12,7 @@ import { getFrappeFacet, getIndexStamp, getRustFacet, listGitSnapshots, repoIn }
 
 import { listSessions } from "./claude/sessions";
 import { sopFile, sopHashOf } from "./agentBriefing";
+import { memoryInForce } from "./projectMemory";
 import { joinSop, sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
 
@@ -25,7 +26,7 @@ export async function projectContext(id:string, app:string|null = null) {
     sopInForce(store, id, app).then((s) => s.all),
     getTemplate(id, app).then((t) => ({ before: t.before, after: withStandingRules(t.after, project) })).catch(() => null),
     store.listLog(id, 25),
-    store.listMemory(id, app),
+    memoryInForce(store, id, app).then((m) => [...m.own, ...m.shared]),
     store.listRoadmap(id),
     projectWork(store, id, app),
     store.listHumanFeedback(id, 20),

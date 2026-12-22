@@ -381,9 +381,9 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_list_memory",
       title: "Read project memory",
-      description: "The project's memory: durable notes about things that are not obvious from the code. Set removed=true to list notes that were removed and can be brought back.",
+      description: "The project's memory: durable notes about things that are not obvious from the code. With `app`, that app's notes come first (their appRef names it), then the bench's. Set removed=true to list notes that were removed and can be brought back.",
       inputSchema: schema({ projectId: PROJECT, removed: s.bool("list removed notes instead"), app: APP }, ["projectId"]),
-      run: async (a) => { const id = await pid(a); return call(listMemory, "GET", `/api/projects/${id}/memory`, { params: { id }, query: { trash: a.removed === true, app: opt(a, "app") } }); },
+      run: async (a) => { const id = await pid(a); return call(listMemory, "GET", `/api/projects/${id}/memory`, { params: { id }, query: { trash: a.removed === true, app: opt(a, "app"), all: "1" } }); },
     },
     {
       name: "phd_list_log",

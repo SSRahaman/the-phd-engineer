@@ -5,6 +5,7 @@ import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills } from "@/lib/stackSkills";
 import { connectedBlockFor } from "@/lib/connections";
 import { appCodeRoot, benchRoot } from "@/lib/projectPaths";
+import { memoryInForce } from "@/lib/projectMemory";
 import { sopInForce } from "@/lib/projectSop";
 import { skillsToLoad } from "@/lib/skills/refs";
 import type { Project } from "@/lib/store/types";
@@ -92,7 +93,7 @@ export async function generateTemplate(project: Project, app?: string | null): P
   const scopeApp = app?.trim() || null;
   const [sop, memory] = await Promise.all([
     sopInForce(store, project.id, scopeApp).then((s) => s.all).catch(() => []),
-    store.listMemory(project.id).catch(() => []),
+    memoryInForce(store, project.id, scopeApp).then((m) => [...m.own, ...m.shared]).catch(() => []),
   ]);
   /*
     >>> RULE (user directive): the CONNECTED-PROJECTS list is NOT embedded in §1. Connections

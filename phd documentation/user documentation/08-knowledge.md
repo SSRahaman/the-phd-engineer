@@ -20,6 +20,8 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 
 ![A practice project’s Memory page with a space for a new entry](screen%20shots/memory.png)
 
+**On a Frappe bench**, use the **App** menu to choose where a note belongs. Claude reads the notes of the app it works in, then the notes of the whole bench. Put a decision that holds for every app under **The bench itself**, so that you write it once.
+
 ## Write a page of instructions
 
 1. Open **Docs**. Select **For users** for someone using your product or **For developers** for someone building it.

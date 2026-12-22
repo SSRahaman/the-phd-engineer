@@ -9,6 +9,7 @@ import { getDocStore, getStore } from "./store";
 import { AGENT_STATE } from "./store/collections";
 import { projectWork } from "./boardWork";
 import { connectedRefs } from "./connections";
+import { memoryInForce, newestNotes } from "./projectMemory";
 import { sopInForce } from "./projectSop";
 import { listSessions } from "./claude/sessions";
 import { frameworkLabel } from "./frameworks";
@@ -186,7 +187,7 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
     // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
     // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.
     sopInForce(store, projectId, app),
-    store.listMemory(projectId, app).catch(() => []),
+    memoryInForce(store, projectId, app).catch(() => ({ own: [], shared: [] })),
     projectWork(store, projectId, app).catch(() => null),
     store.listHumanFeedback(projectId, 20).catch(() => [] as HumanFeedback[]),
     connectedRefs(project, app).catch(() => []),
@@ -250,9 +251,14 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
     );
   }
 
-  if (memory.length) {
-    const latest = [...memory].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 12);
-    parts.push(`\n## Memory (what earlier sessions recorded)\n${latest.map((m) => `- ${oneLine(m.content, 240)}`).join("\n")}`);
+  const notes = newestNotes(memory, 12);
+  if (notes.own.length || notes.shared.length) {
+    const list = (of: typeof notes.own) => of.map((m) => `- ${oneLine(m.content, 240)}`).join("\n");
+    // Said in words, because a note that holds for one app only is wrong anywhere else.
+    const lines = notes.own.length
+      ? [`For ${app} only:`, list(notes.own), ...(notes.shared.length ? ["For the whole bench:", list(notes.shared)] : [])]
+      : [list(notes.shared)];
+    parts.push(`\n## Memory (what earlier sessions recorded)\n${lines.join("\n")}`);
   }
 
   const others = sessions.filter((s) => s.id !== opts.sessionId).slice(0, 3);
