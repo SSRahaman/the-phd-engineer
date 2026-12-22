@@ -201,6 +201,12 @@ phd context sync
 
 Use the eye for **Preview** or the two columns for **Side by side** in a Markdown field. The expand button opens the full screen. Press Escape to return. On a saved page, use the expand icon beside the text. Editing in full screen does not save a draft automatically.
 
+**Find a page in its folder**
+
+1. Open a project and choose **Knowledge → Docs**. The list follows the folders inside \`phd documentation\`. Select a folder to open or close it, or use **Expand all**.
+2. Type a word from a title or a folder in **Search pages**. Each result shows its folder. Guests get the same list for the pages you share.
+3. On a Frappe bench, keep one folder for each app. Start file names with \`01-\`, \`02-\` to set the order. \`README.md\` comes first.
+
 **Download documentation**
 
 1. Open a project and choose **Knowledge → Docs**. Select the project or app you want.

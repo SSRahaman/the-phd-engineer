@@ -3,6 +3,21 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
+## 22 Dec 2026 — documentation in folders (#card1289)
+
+**Knowledge → Docs** and the Guest Portal show pages in the folders of `phd documentation`, nested to
+any depth. The lists under the pages (repository files, folders with no README, screenshots) are
+folders too. The rules and their reasons are in [documentation-reader.md](../documentation-reader.md).
+An open Docs tab now downloads the pages again only when the status
+(checked once a minute, or on **Refresh status**) shows a change.
+
+Dashboard `npm test`: 1,301 tests, 1,239 passed, 0 failed, 62 skipped (no emulators or PostgreSQL set).
+TypeScript passed, ESLint reported 14 warnings and no errors, and the production build succeeded. The
+agent did not change. The deployed revision is in the project log on the board.
+
+**Not done:** the page list still carries the text of every page, and the guest view downloads it once
+a minute. Links from one documentation page to another do not open inside the dashboard.
+
 ## 20 Dec 2026 — Mac mini kit tested on the M1 Max
 
 The implementation in `fcf831d` supersedes the earlier pause below. The owner requested PostgreSQL

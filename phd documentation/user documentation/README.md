@@ -30,6 +30,7 @@ The examples use a practice workspace. Your dashboard has your own data, and som
 | Save facts, instructions, notes and future plans | [08 · Project knowledge](08-knowledge.md) | Knowledge |
 | Find a document or restore something | [09 · Files and recovery](09-files.md) | Drive, Files, Bin |
 | Check who can get in or remove a connection | [10 · Access and settings](10-access.md) | Access, Devices, Settings |
+| Find a page in its folder, or keep pages in folders | [08 · Knowledge](08-knowledge.md#find-a-page-in-its-folder) | Knowledge → Docs |
 | Read Markdown full screen or download a ZIP | [08 · Knowledge](08-knowledge.md) | Knowledge → Docs |
 | Share one folder with a Google account | [09 · Drive folders](09-files.md) | Drive → Share folder |
 | Share a project, review permissions or open a guest link | [10 · Guest Portal](10-access.md) | Access → Guest Portal |

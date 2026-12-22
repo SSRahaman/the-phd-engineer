@@ -245,6 +245,8 @@ phd documentation/
     screen shots/
 ```
 
+Put pages in folders when there are many: one folder for each app or topic, and folders inside those if you need them. The dashboard and the Guest Portal show the same folders, which open and close. `README.md` comes first in its folder and the other pages follow their file names, so `01-start.md` comes before `02-orders.md`.
+
 To publish local edits and download available changes once, run `phd context sync` from that project folder. Check **Knowledge → Docs** for your computer’s last report. If you see a conflict, save a separate copy of your changes and compare both versions before choosing which to keep.
 
 See [Control background sync](#control-background-sync) to choose when your computer checks for updates. Use Git separately to move source code between computers.

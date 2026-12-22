@@ -3,12 +3,16 @@
 Open the link the owner sent you and sign in with the Google account they invited. In the **Guest Portal**, you can read the pages the owner chose.
 
 1. If you see an audience menu, choose **For users** or **For developers**. If only one set was shared, it opens directly.
-2. Choose a title under **Pages**. The highlighted title is the page you are reading. On a phone, the list is above the text.
-3. For a long list, type part of a title in **Search pages**. Clear the search to bring back the complete list. A single page opens without a search box.
-4. Use the expand button to read in full screen. Press **Esc** or choose **Close** to return to the list.
-5. **Download ZIP** appears only if the owner allowed it. The ZIP contains the shared selection, even when you have filtered the list.
+2. Look under **Pages**. A row with a small arrow is a **folder**. Choose it to see the pages inside, and choose it again to close it. The number on the right is how many pages it holds.
+3. Choose a page title to read it. The highlighted title is the page you are reading. On a phone, the list is above the text.
+4. To see everything at once, choose **Expand all**. Choose **Collapse all** to tidy the list again.
+5. Not sure where a page is? Type a word from its title or its folder in **Search pages**. Each result shows the folder it is in. Clear the search to bring back the folders.
+6. Use the expand button to read in full screen. Press **Esc** or choose **Close** to return to the list.
+7. **Download ZIP** appears only if the owner allowed it. The ZIP contains the shared selection, even when you have filtered the list.
 
-![The page list and open guide in the Guest Portal](screen%20shots/guest-docs.png)
+If the owner did not use folders, you see a plain list of titles. A link to a single page opens it directly.
+
+![The Guest Portal with one app’s folder open, a page inside it selected and the guide beside the list](screen%20shots/guest-docs.png)
 
 ## Share from your project
 

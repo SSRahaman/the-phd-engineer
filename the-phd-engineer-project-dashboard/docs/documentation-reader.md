@@ -1,14 +1,50 @@
 # Documentation navigation
 
-Project Docs and the Guest Portal use `DocPageList`. The list filters titles inside the selected audience. It shows each page’s update time and marks the open page with `aria-current`. It scrolls independently of the article on wide screens. On phones, the list sits above the article. Only the documentation layout expands to fill the available width.
+Project Docs and the Guest Portal use `DocPageList`. It shows the pages of the selected audience in the folders they are kept in under `phd documentation`. A folder opens and closes, and says how many pages it holds. The list marks the open page with `aria-current` and scrolls independently of the article on wide screens. On phones, the list sits above the article and takes at most half the screen. Only the documentation layout expands to fill the available width.
+
+## How pages become folders
+
+`src/lib/docs/pageTree.ts` makes every decision without React, so both readers agree. `DocPageList` draws the result.
+
+| Rule | Reason |
+| --- | --- |
+| A page’s place is its `syncPath` without the audience folder. A page written in the dashboard has no path and sits at the top level. | The audience is already chosen above the list. |
+| `README` comes first in its folder, then folders, then the other pages by **file name**, with 2 before 10. | The file name holds the author’s order: `01-start`, `guide (part 2 of 3)`. Titles lose it. |
+| Folders that each hold only the next folder are one row, such as **Sales app / Docs**. | The Skills file list does the same. It saves a press that shows nothing new. |
+| `sales_app` reads as **Sales app**. The name on disk is in the row’s tooltip. | A Frappe app folder is spelled as code. The reader may not write code. |
+| `Guides` and `guides` are one folder. | They are one folder on a Mac. Paths are compared with `pathKeyOf`. |
+| Search looks for every word in the title, the file name and the folder names. Title matches come first, each with its folder. | “sales refund” finds **Refund** inside **Sales app**. |
+
+The folders around the open page are open, and so is a folder that is the whole list. Everything else starts closed. `DocPageList` stores only the folders a reader opened or closed, and `openFolders` works out the rest, because the pages arrive after the list does and a sync can add folders at any refresh. Choosing a page never closes a folder. A new level above an open folder is open too.
+
+Rows are ordinary buttons in nested lists with `aria-expanded`, not an arrow-key tree. Guests read on phones, and touch, Tab and screen readers need nothing extra. A project without folders gets the plain list and no folder controls.
+
+## Lists of files under the pages
+
+`PathTree` draws the lists below the pages as folders that open and close: **In the repository**, **Folders with code and no README** and **Screenshots**. It uses `buildTree` from the Skills file list.
+
+- Names stay as they are on disk. These are files someone looks up in an editor, and they have no title to show instead.
+- A folder without a README can hold another one. `folderPaths` then adds **(this folder)** inside it, so the outer folder keeps its own place in the list.
+- The `phd` agent stops at 500 Markdown files and 200 folders (`MAX_DOC_FILES` and `MAX_UNDOCUMENTED` in its `lib/index/walk.mjs`). A full list says **first 500** or **first 200**. Change `atMost` in `DocsTab` with those limits.
+- The repository lists are for the owner, in **For developers** at bench or project level. Guests never receive them.
+- An audience link names each picture with its folder. A one-page link gives the file name only, and two pictures with one name are both listed.
+
+## Frappe benches
+
+`phd docs sync` files every page at bench level, in one folder per app. Docs therefore opens on **The bench itself**. Pages written in the dashboard for one app are listed under that app in the **App** menu. The project’s own app is always in that menu, even before a computer has reported the bench.
 
 ## Keep guest access scoped
 
-- `SharedReader` passes the current `/api/shared` result to `SharedDocs`. Derive audiences and selection from that response on every refresh. Store only a selection ID and the chosen audience.
+- `SharedReader` passes the current `/api/shared` result to `SharedDocs`. Derive audiences, folders and selection from that response on every refresh. Store only a selection ID and the chosen audience.
 - The server checks the email, grant, application and page. Never fetch the owner’s documentation index from a guest view. A page grant can include images referenced by that page.
-- A guest sees the first available page when the selected page disappears. A single available audience needs no switcher. Keep `MarkdownViewer` in restricted mode and show ZIP only for a grant that permits download.
-- Project Docs keeps its own open page, draft and application scope. Reset the search when changing the audience or scope. Keep repository details and edit controls in the owner interface.
+- Each page in a guest’s answer carries its `path` inside the audience. For a link to one page it is `null`, so the page does not show which folder it came from. A ZIP the owner allowed still holds the folders, because the links between a page and its pictures need them. Never add folders from another source, because their names would describe pages that were not shared.
+- A guest starts on the README, or on the first page outside a folder. They return there when the selected page disappears. A single available audience needs no switcher. Keep `MarkdownViewer` in restricted mode and show ZIP only for a grant that permits download.
+- Project Docs keeps its own open page, draft and application scope. Reset the search and the folders when changing the audience or scope. Keep repository details and edit controls in the owner interface.
+
+## Keep an open tab cheap
+
+The page list carries every page’s text. For a bench with a thousand files that is about 19 MB. `ProjectSyncPanel` asks for the sync status once a minute while the tab is visible, and on **Refresh status**. Only those two checks may ask for the pages again, and only when `docsStamp` differs between the status and the list on screen. The check that runs when the panel appears must not: while a sync uploads, that would download the list back to back. Keep both rules when you change either request.
 
 ## Verify changes
 
-Run `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/sharing.test.ts` in the dashboard. In an isolated workspace, share one page, each audience and both audiences with separate accounts. Check title search, no matches, selected page, long lists, mobile reading, ZIP permissions, full screen and revocation. A guest with the wrong account must never see a page title from another grant.
+Run `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/docsPageTree.test.ts test/docPageList.test.ts test/projectSync.test.ts test/sharing.test.ts` in the dashboard. In an isolated workspace, share one page, each audience and both audiences with separate accounts. Check opening and closing folders by mouse, touch and keyboard, search by title and folder, no matches, selected page, long lists, deep folders, mobile reading, ZIP permissions, full screen and revocation. A guest with the wrong account must never see a page title or a folder name from another grant.

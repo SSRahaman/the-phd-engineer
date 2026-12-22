@@ -27,6 +27,19 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 3. Write the steps in the order someone would do them. Finish with what the person should see. For example, “Choose Contact, fill in the form and press Send. Look for a confirmation.”
 4. Choose **Save page**. Reopen the page under the same audience and check that the instructions are complete.
 
+## Find a page in its folder
+
+1. Open **Docs** and choose the audience. The list under **Pages** follows the folders inside your `phd documentation` folder. Select a folder to open it. Select it again to close it.
+2. Choose **Expand all** to see every page, or **Collapse all** to see only the folders. These appear when there are at least two folders.
+3. Type a word in **Search pages** to look through titles and folder names together. For example, “sales refund” finds the **Refund** page in the **Sales app** folder.
+4. Choose a page. The line above the text shows its folder and when it was last updated.
+
+![Docs for a practice bench, with the Sales app folder open and its Returns folder inside](screen%20shots/docs-folders.png)
+
+**On a Frappe bench**, Docs opens on **The bench itself**. That is where `phd docs sync` puts the pages, in one folder for each app. Use the **App** menu for pages you wrote in the dashboard for a single app.
+
+**Below the pages**, more lists open the same way. **Screenshots** holds the pictures of the user documentation. Under **For developers**, **In the repository** shows the Markdown files found in your code, and **Folders with code and no README** shows what still needs a page. Each folder says how much it holds. On a large project these two lists stop at the first 500 files and the first 200 folders.
+
 ## Read a page in full screen
 
 1. Open a saved page and select the **expand** icon on the right, shown as two diagonal arrows. Press **Escape** or the **×** in the corner to return.
@@ -57,7 +70,7 @@ See [Guest Portal](10-access.md) to check what a reader sees or to stop sharing.
 
 1. Sign in to the **Guest Portal** with the Google email the owner invited.
 2. When both audiences are available, choose **For users** or **For developers**.
-3. Choose a title under **Pages**. With several pages, type part of a title in **Search pages**. Clear the search to see all the titles again.
+3. Under **Pages**, select a folder to open it, then choose a title. With several pages, type a word from a title or a folder in **Search pages**. Clear the search to see the folders again.
 4. Read the page beside the list or below it on a phone. Choose **Read in full screen** for more room. A link to one page opens it directly.
 
 ## Take a note
@@ -108,8 +121,25 @@ phd documentation/
 
 2. Save `overview.md` in **dev documentation**. Start it with `# Overview`. Explain how the feature works and how to test it.
 3. Save `send-a-message.md` in **user documentation**. Start with `# Send a message`. Explain each click. Save a picture in **screen shots** as `contact.png`. In the user page, insert `![Contact form](screen%20shots/contact.png)`.
-4. Run `phd docs sync` in the linked Git folder. Open **Knowledge → Docs**. Choose each audience and check its page. Use **Refresh status** to see the latest device reports.
-5. Open the same project on another linked computer. Background downloads check for changes about once a minute while running. Use `phd docs pull` to check immediately.
+4. Have many pages? Put them in folders. Use one folder for each app or topic, and folders inside those if you need them:
+
+```text
+phd documentation/
+  user documentation/
+    README.md                  read first
+    sales_app/
+      README.md
+      01-first-order.md
+      02-quotations.md
+      returns/
+        01-refund.md
+    stock_app/
+      01-receive-goods.md
+```
+
+   The dashboard shows the same folders and writes `sales_app` as **Sales app**. Pages follow their file names, so start a name with `01-`, `02-` to set the order. `README.md` always comes first in its folder.
+5. Run `phd docs sync` in the linked Git folder. Open **Knowledge → Docs**. Choose each audience and check its page. Use **Refresh status** to see the latest device reports.
+6. Open the same project on another linked computer. Background downloads check for changes about once a minute while running. Use `phd docs pull` to check immediately.
 
 Use Markdown text and PNG, JPEG, GIF or WebP screenshots. Keep each page under 100,000 characters and each picture under 6 MB. Remove sensitive details from pictures first.
 
