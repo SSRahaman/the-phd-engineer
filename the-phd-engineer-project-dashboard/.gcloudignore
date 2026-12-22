@@ -10,3 +10,4 @@
 /docs/
 
 !/server/phd-agent.tgz
+!/server/phd-agent.tgz.json

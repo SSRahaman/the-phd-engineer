@@ -30,6 +30,7 @@ export interface DeviceRowData {
   hostname: string | null;
   platform: string | null;
   agentVersion: string | null;
+  update: string | null;
   lastSeenAt: string;
   /** Sessions this device wrote to, among the newest the page looked at. */
   sessions: number;
@@ -83,6 +84,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
           {d.hostname && d.hostname !== d.name && <span>{d.hostname}</span>}
           <span>{plural(d.sessions, "session")}</span>
           {d.agentVersion && <span>Agent {d.agentVersion}</span>}
+          {canManage && d.update && <Link href="/connect#agent" className="link">Update to {d.update} in Connect</Link>}
         </span>
         {d.folders.length === 0 ? <span className="meta row-detail">No folder linked to a project.</span> : (
           <dl className="facts row-detail">

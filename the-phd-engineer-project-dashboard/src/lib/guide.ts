@@ -115,6 +115,12 @@ A token is a secret: paste it only into the tool that needs it — never into a 
 
 **Prefer to sync only while working?** Run \`phd context stop\` from any folder on this laptop. Claude can still sync during work. See **Control background sync** for how to refresh one project or resume regular checks.
 
+### Get updates on each computer
+
+The dashboard checks for a new release when its live connection opens or reconnects. An untouched tab can reload automatically. If you see **Dashboard update available**, save your work and choose **Reload dashboard**. A hidden tab checks when you return.
+
+**The Terminal agent updates manually.** In [Devices](/devices), look for **Update to** beside an older agent. On that computer, open [Connect](/connect#agent) and run the download command in any Terminal folder. Check the printed version. Your sign-in and project links stay in place. Restart Claude Code to use the new agent. Devices shows the last version the computer reported.
+
 ### Command reference
 
 Use these commands as needed. If Terminal cannot find \`phd\`, add \`~/.local/bin\` to your PATH.

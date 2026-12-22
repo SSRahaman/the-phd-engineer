@@ -1,11 +1,28 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { deriveKey } from "./secret";
 import { terminalInstall } from "./agentInstall";
 
 export const agentPath = join(process.cwd(), "server", "phd-agent.tgz");
+// >>> Match the notice to the bytes Connect actually serves. An older or partial
+// deployment without a matching manifest must not advertise an upgrade.
+let checked: Promise<string | null> | undefined;
+export function packagedVersion(): Promise<string | null> {
+  return checked ??= readPackageVersion(agentPath);
+}
+
+export async function readPackageVersion(path: string): Promise<string | null> {
+  try {
+    const { version, sha256 } = JSON.parse(await readFile(path + ".json", "utf8"));
+    if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return null;
+    const digest = createHash("sha256").update(await readFile(path)).digest("hex");
+    return digest === sha256 ? version : null;
+  } catch { return null; }
+}
+
 const lifetime = 15 * 60 * 1000;
 
 // A fresh terminal has no browser cookie. This short-lived ticket only opens

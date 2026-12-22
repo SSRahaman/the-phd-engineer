@@ -1,7 +1,8 @@
 // Run before uploading the dashboard's Docker context. Only the agent's npm
 // distribution is needed. Exclude private reference books and local state.
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, renameSync, lstatSync } from "node:fs";
+import { writeFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, renameSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,7 +36,9 @@ try {
   for (const path of ["bin/cli.mjs", "SKILL.md", "lib/index/languages.mjs", "lib/git.mjs"])
     if (!result.files.some(f => f.path === path)) throw Error("Missing agent file: " + path);
   copyFileSync(join(work, result.filename), pending);
+  const sha256 = createHash("sha256").update(readFileSync(pending)).digest("hex");
   renameSync(pending, dest);
+  writeFileSync(dest + ".json", JSON.stringify({ version: result.version, sha256 }) + "\n");
   console.log("Packaged", result.name, result.version, result.entryCount, "files,", result.size, "bytes");
 } finally {
   rmSync(pending, { force: true });

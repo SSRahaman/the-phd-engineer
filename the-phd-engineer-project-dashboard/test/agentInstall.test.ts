@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { desktopInstall, repositoryInstall, terminalInstall } from "../src/lib/agentInstall";
+import { agentUpdateAvailable, desktopInstall, repositoryInstall, terminalInstall } from "../src/lib/agentInstall";
 
 // Run the exact commands shown by Connect against a tiny local package. Use an
 // isolated npm prefix and no network, even when the developer already has phd.
@@ -58,4 +59,27 @@ test("agent archive requires an unexpired download ticket and refuses a corrupte
   for (const bad of ["", "invalid", t + "a", t.replace(/^./, "0"), downloadTicket(now - 910000)]) {
     assert.equal((await GET(new Request("https://example.org/api/auth/agent-download", { headers: { "X-PhD-Download": bad } }))).status, 401);
   }
+});
+
+test("agent updates compare stable versions numerically and never offer a downgrade", () => {
+  assert.ok(agentUpdateAvailable("0.3.9", "0.3.10"));
+  assert.ok(agentUpdateAvailable("0.3.10", "0.4.0"));
+  for (const installed of [null, "unknown", "0.3.2", "0.4.0", "0.3.2-beta.1"]) {
+    assert.equal(agentUpdateAvailable(installed, "0.3.2"), false);
+  }
+  assert.equal(agentUpdateAvailable("0.3.1", null), false);
+});
+
+test("only advertise the version of the actual Connect download", async t => {
+  const { readPackageVersion } = await import("../src/lib/agentDownload");
+  const root = mkdtempSync(path.join(tmpdir(), "phd-package-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "agent.tgz");
+  writeFileSync(file, "agent");
+  assert.equal(await readPackageVersion(file), null);
+  const sha256 = createHash("sha256").update("agent").digest("hex");
+  writeFileSync(file + ".json", JSON.stringify({ version: "0.3.2", sha256 }));
+  assert.equal(await readPackageVersion(file), "0.3.2");
+  writeFileSync(file, "different");
+  assert.equal(await readPackageVersion(file), null);
 });

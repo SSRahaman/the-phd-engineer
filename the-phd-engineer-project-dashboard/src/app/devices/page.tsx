@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getStore } from "@/lib/store";
+import { packagedVersion } from "@/lib/agentDownload";
+import { agentUpdateAvailable } from "@/lib/agentInstall";
 import { listDevices } from "@/lib/devices";
 import { listSessions } from "@/lib/claude/sessions";
 import { plural } from "@/lib/fmt";
@@ -22,10 +24,11 @@ export const metadata: Metadata = { title: "Devices" };
 const SESSION_WINDOW = 500;
 
 export default async function DevicesPage() {
-  const [devices, projects, sessions] = await Promise.all([
+  const [devices, projects, sessions, available] = await Promise.all([
     listDevices(),
     (await getStore()).listProjects(),
     listSessions({ limit: SESSION_WINDOW }).catch(() => []),
+    packagedVersion(),
   ]);
   const nameOf = new Map(projects.map((p) => [p.id, p.name]));
   const count = new Map<string, number>();
@@ -47,6 +50,7 @@ export default async function DevicesPage() {
         <ul className="list card">
           {devices.map((d) => (
             <DeviceRow key={d.id} device={{
+              update: agentUpdateAvailable(d.agentVersion, available) ? available : null,
               id: d.id, offline: d.offline, name: d.name, hostname: d.hostname, platform: d.platform, agentVersion: d.agentVersion, lastSeenAt: d.lastSeenAt,
               // whose it is: DeviceRow offers Rename / Remove only to its owner or a workspace owner (canManage.ts)
               userId: d.userId,

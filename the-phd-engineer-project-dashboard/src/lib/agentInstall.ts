@@ -17,3 +17,14 @@ export function terminalInstall(base: string, ticket: string): string | null {
     verify,
   ].join(" && ");
 }
+
+/** Offer stable upgrades only. Missing or unfamiliar versions are not evidence of an older install. */
+export function agentUpdateAvailable(installed: string | null, available: string | null): boolean {
+  if (!installed || !available || ![installed, available].every(v => /^\d+\.\d+\.\d+$/.test(v))) return false;
+  const current = installed.split(".").map(Number);
+  const next = available.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (next[i] !== current[i]) return next[i] > current[i];
+  }
+  return false;
+}

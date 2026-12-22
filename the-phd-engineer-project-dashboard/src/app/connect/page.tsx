@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { desktopInstall, repositoryInstall } from "@/lib/agentInstall";
-import { downloadCommand } from "@/lib/agentDownload";
+import { agentUpdateAvailable, desktopInstall, repositoryInstall } from "@/lib/agentInstall";
+import { currentUser } from "@/lib/auth/current";
+import { canManageDevice } from "@/components/devices/canManage";
+import { LiveRefresh } from "@/components/ui/LiveRefresh";
+import { downloadCommand, packagedVersion } from "@/lib/agentDownload";
 import { listDevices } from "@/lib/devices";
 import { plural } from "@/lib/fmt";
-import { publicOrigin } from "@/lib/runtime";
+import { authRequired, publicOrigin } from "@/lib/runtime";
 import { AGENT_LOCAL_TOOLS, summarizeTools, type ToolEffect } from "@/lib/mcp/summary";
 import { guideUri } from "@/lib/mcp/uris";
 import { buildTools } from "@/app/api/mcp/tools";
@@ -59,7 +62,11 @@ function Command({ text }: { text: string }) {
 }
 
 export default async function ConnectPage() {
-  const [base, devices] = await Promise.all([origin(), listDevices().catch(() => [])]);
+  const [base, devices, available, user] = await Promise.all([
+    origin(), listDevices().catch(() => []), packagedVersion(), currentUser(),
+  ]);
+  const viewer = { authRequired: authRequired(), user };
+  const older = devices.filter(d => canManageDevice(viewer, d.userId) && agentUpdateAvailable(d.agentVersion, available));
   const download = downloadCommand(base);
   const via = { origin: base, headers: {} };
   const tools = summarizeTools(buildTools(via));
@@ -70,14 +77,22 @@ export default async function ConnectPage() {
   const prompts = buildPrompts(via);
   return (
     <div className="page page-narrow">
+      <LiveRefresh areas={["devices"]} />
       <PageHeader title="Connect" />
       <div className="stack">
         <ol className="steps">
-          <li className="panel">
+          <li id="agent" className="panel">
             <h2 className="section-title">Connect Claude Code with the agent</h2>
+            {download && older.length > 0 && (
+              <div className="notice" role="status">
+                <strong>Agent {available} available.</strong> {older.map(d => d.name).join(", ")} last reported an older version.
+                {" "}Run the download command below on each computer you want to update. Your sign-in and linked projects stay in place.
+                {" "}<Link className="link" href="/devices">Review devices</Link>
+              </div>
+            )}
             <p className="muted">Use Terminal on each computer. You need Node.js 18 or newer, npm, Git and Claude Code.</p>
             {download && <div className="stack-sm">
-              <span className="label">Download and install on macOS or Linux</span>
+              <span className="label">Download and install on macOS or Linux{available && ` · Agent ${available}`}</span>
               <p className="hint">Copy this command and run it in any folder. It uses curl and npm to install the agent in <code>~/.local</code> and prints its version. No repository download or sudo needed.</p>
               <Command text={download} />
               <p className="hint">Keep this command private. It expires 15 minutes after you open this page. Reload to get a fresh one.</p>

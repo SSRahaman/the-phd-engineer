@@ -294,6 +294,7 @@ const STUBS: Record<string, string> = {
   "@/components/ui/LiveRefresh": "export function LiveRefresh() { return null; }",
   "@/components/devices/DeviceRow": "export function DeviceRow() { return null; }",
   "@/lib/store": "export async function getStore() { return { listProjects: async () => globalThis.__a4Page.projects }; }",
+  "@/lib/agentDownload": "export async function packagedVersion() { return '0.3.2'; }",
   "@/lib/devices": "export async function listDevices() { return globalThis.__a4Page.devices; }",
   "@/lib/claude/sessions": "export async function listSessions() { return []; }",
 };
@@ -343,7 +344,7 @@ test("Access → Tokens and Connected apps say when the list was cut short, and 
 
 test("the Devices page tells each row whose device it is, so a member is not offered Rename / Remove on someone else's", async () => {
   const device = (id: string, userId: string | null) => ({ id, name: id, hostname: null, platform: null, agentVersion: null, userId, tokenId: null, createdAt: nowIso, lastSeenAt: nowIso, paths: {} });
-  g.__a4Page = { projects: [], devices: [device("owners-laptop", "u_owner"), device("old-box", null)] };
+  g.__a4Page = { projects: [], devices: [{ ...device("owners-laptop", "u_owner"), agentVersion: "0.3.1" }, device("old-box", null)] };
   const rows: Array<Record<string, unknown>> = [];
   const walk = (n: unknown): void => {
     if (Array.isArray(n)) { n.forEach(walk); return; }
@@ -355,4 +356,5 @@ test("the Devices page tells each row whose device it is, so a member is not off
   walk(await ui.DevicesPage());
   assert.equal(rows.length, 2);
   assert.deepEqual(rows.map((d) => d.userId), ["u_owner", null]);
+  assert.deepEqual(rows.map((d) => d.update), ["0.3.2", null]);
 });
