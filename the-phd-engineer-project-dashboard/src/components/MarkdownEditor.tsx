@@ -168,7 +168,9 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
   function apply(a: Action) {
     const ta = taRef.current;
     if (!ta) return;
-    const s = ta.selectionStart, e = ta.selectionEnd, v = value;
+    // >>> WHY from the field and not from `value`: the "/" menu removes the typed command first and calls this a
+    // moment later, when `value` here is still the text with the command in it.
+    const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
     if (a.wrap) {
       const wrapped = wrapSelection(v, s, e, a.wrap);
       selRef.current = wrapped.select;
