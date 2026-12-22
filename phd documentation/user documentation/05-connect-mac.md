@@ -62,6 +62,12 @@ phd login --url https://phd-engineer-322707862847.asia-south1.run.app
 phd setup
 ```
 
+5. On a Mac, run this line once, so that every new Terminal window knows `phd`. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
+
+```sh
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
 > Conversations in linked projects may include code, pasted text and command output. Check that you are comfortable storing them on this dashboard. Keep passwords and keys out of conversations. If you only need the web board, stop before enabling sync.
 
 ## Link your project folder

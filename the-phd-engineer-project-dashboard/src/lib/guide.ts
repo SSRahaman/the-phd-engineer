@@ -187,7 +187,7 @@ You can also ask Claude to add a card.
 
 **You should see** Claude follow the new rules in its next conversation. This works on each computer where the project is linked.
 
-Below the steps, **Always included in Claude's instructions** shows a few rules that every project has, such as keeping the documentation up to date.
+Above the steps, open **Always included in Claude's instructions** to see the rules that every project has, such as keeping the documentation up to date.
 
 ### When Claude gets the rules
 
@@ -221,9 +221,9 @@ You can close or clear a conversation at any time. The next one, on any computer
 
 1. On the other computer, open Terminal in the folder of the same project.
 2. Run \`phd pull\`.
-3. The answer ends with a line that starts with \`claude --resume\`. Copy that line, paste it into the same window and press Return.
+3. Find the line that starts with \`claude --resume\`. Copy that line, paste it into the same window and press Return.
 
-**You should see** Claude Code open with the earlier conversation. Nothing on this computer is overwritten. If there is newer work here, \`phd\` stops and tells you what to do.
+**You should see** Claude Code open with the earlier conversation. You can continue only your own conversations. Nothing on this computer is overwritten. If there is newer work here, \`phd\` stops and tells you what to do.
 
 ### Keep in mind
 
@@ -253,9 +253,9 @@ To put a picture in a text, drop it into the editor, paste it or choose **Insert
 [Files](/files) lists every upload in one place, with its size, who added it and where it is used.
 
 - Filter by project or kind, or show only files that nothing uses.
-- Select one or several files to delete them. If a card or note still shows a file, it is skipped and you see where it is used.
+- Select one or several files to delete them. If a card or note still shows a file, you see where before you confirm. If you go on, the picture is missing there.
 - Pasted pictures that nothing uses are removed after a while. Choose how long under **Settings → Files**.
-- Assets and Drive files go to the **Bin** first, so you can bring them back.`,
+- Assets and Drive files go to the **Bin** first, so you can bring them back. Pasted pictures do not. They are deleted for good.`,
   },
   {
     id: "sharing",
@@ -286,7 +286,7 @@ A guest can read what you share and nothing else. Only the owner can share.
 
 The guest opens the link, or chooses **Open Guest Portal** on the sign-in page, and signs in with that Google account.
 
-To stop sharing, open **Access → Guest Portal** and choose **Revoke**. The guest cannot open the link any more, but may have kept a copy of what they already saw.
+To stop sharing, open **Access → Guest Portal** and choose **Revoke**. The guest cannot open that link any more, but may have kept a copy of what they already saw. Each link is separate, so revoke every link this person has, also one for a folder above. A member of the workspace keeps their own access.
 
 A shared project shows its name, description, columns and card titles. A shared folder includes everything inside it, also what you add later.`,
   },
@@ -294,14 +294,14 @@ A shared project shows its name, description, columns and card titles. A shared 
     id: "search",
     group: "Every day",
     title: "Find anything",
-    body: `Press **Cmd K** on a Mac or **Ctrl K** on another computer. On a phone, use the magnifier at the top. One box searches projects, cards, notes, documents, memory, conversations, computers, skills and file names.
+    body: `Press **Cmd K** on a Mac or **Ctrl K** on another computer. On a phone, use the magnifier at the top. One box searches projects, boards, cards, notes, documents, rules, memory, conversations, computers, skills and the names of files in **Drive**.
 
 - **Type a few words.** Each word you add makes the list shorter. Capital letters do not matter, but spelling does.
 - **Open a result** with the arrow keys and Return, or select it. Esc closes the box.
 - **Type a short name** such as \`#card12\` to go straight to that card.
 - **Leave the box empty** to see what you opened lately and every page of the app.
 
-Search does not look inside files, inside the text of conversations, in the log or in the **Bin**. Look for a file by its name, and for a conversation by its name or first question.
+Search does not look inside files, inside the text of conversations, in the log or in the **Bin**. Look for a conversation by its name or first question. For assets and pasted pictures, use the search on [Files](/files).
 
 If a part could not be searched, the box says so.`,
   },
@@ -313,9 +313,9 @@ If a part could not be searched, the box says so.`,
 
 ### Add a skill
 
-1. Choose **Add skill** and drop a folder or a ZIP. The folder needs a file named \`SKILL.md\`.
+1. Choose **Add skill** and drop a folder or a ZIP. If it has no file named \`SKILL.md\`, one is made for you.
 2. Check the name and the list of files, then choose **Add skill**. Keep the tab open until the upload is finished.
-3. The owner chooses **Publish**. Claude can use a skill only after that.
+3. A skill from the owner is published at once, unless a safety check needs a look. A skill from anyone else waits until the owner chooses **Publish**. Claude can use it after that.
 
 **Download template** gives you the files to fill in for a new skill.
 
@@ -331,7 +331,7 @@ A skill sent by Claude, by a computer or by a team member waits under **Update r
 
 ### Put skills on your computers
 
-1. On **Skills**, mark the skills you want and choose **Enable auto-sync**.
+1. The owner opens **Skills**, marks the skills and chooses **Enable auto-sync**.
 2. On each computer, run \`phd skills auto on\` in any folder.
 
 **You should see** the marked skills in Claude Code the next time it starts. **Disable auto-sync** stops new versions and keeps the copies.
@@ -375,7 +375,7 @@ To say what a project is built on, open **Overview → Edit → Built on** and t
 1. In the linked folder, run \`phd git --fetch\`.
 2. Open **Code → Git** and choose **Check GitHub** for that computer.
 
-**You should see** which files differ. The check changes nothing.
+**You should see** whether this computer is ahead, behind or up to date. Open **Committed differences** to see the files. The check changes nothing.
 
 ### Connect a GitHub account
 
@@ -393,8 +393,10 @@ The dashboard warns the owner 7 days before a key expires, if GitHub gave a date
 
 1. Open **Code → Frappe** and choose **Set as project app** beside the app you work on.
 2. In its next conversation in the bench folder, Claude writes down what it learns about the app.
+3. Ask Claude to commit the notes and push them to the app's repository. \`bench update\` stops while files are not committed.
+4. On another computer, run \`git pull\` in the app's folder to get the notes.
 
-**You should see** the notes in \`apps/<app>/.claude\` on your computer. What all apps share is in the \`.claude\` folder of the bench. The notes are saved with the app's code, so your other computers get them too.
+**You should see** the notes in \`apps/<app>/.claude\` on your computer. What all apps share is in the \`.claude\` folder of the bench.
 
 Apps marked **Stock app, read-only** belong to Frappe. Claude reads them and never changes them.`,
   },
@@ -404,7 +406,7 @@ Apps marked **Stock app, read-only** belong to Frappe. Claude reads them and nev
     title: "Connect a computer",
     body: `Connect a computer if you use Claude Code on it. Claude then gets your rules, and its conversations appear here.
 
-**Only using the website?** Skip this page. **Already connected?** Run \`phd doctor\` in the folder of your project. If it says **All good**, you are finished.
+**Only using the website?** Skip this page. **Already connected?** Run \`phd status\` in the folder of your project. If it names the right project and \`phd doctor\` says **All good**, you are finished.
 
 ### Before you start
 
@@ -419,6 +421,11 @@ You can run these commands in any folder.
 1. Open [Connect](/connect) on that computer. Copy the first command, under **Download and install on macOS or Linux**. Paste it into Terminal and press Return. A version number shows that it worked. The command is private and works for 15 minutes. Reload the page for a new one.
 2. Copy the command that starts with \`phd login\` from the same page and run it. Open the link it shows. Check that both codes are the same, then choose **Approve**.
 3. Run \`phd setup\`. It adds the rules, the dashboard tools and the PhD Engineer skill to Claude Code.
+4. On a Mac, run the line below once, so that every new Terminal window knows \`phd\`. On Linux, write \`~/.bashrc\` in place of \`~/.zshrc\`.
+
+\`\`\`
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+\`\`\`
 
 **You should see** the computer in [Devices](/devices).
 
@@ -427,8 +434,9 @@ You do not need to copy the PhD Engineer repository to the computer. **Install f
 ### Once for each project folder
 
 1. Open Terminal in the folder of your project. On a Mac, type \`cd\` and a space, drag the folder from Finder into Terminal and press Return.
-2. Run \`phd link\`. Choose your project from the list. Type \`n\` only to make a new project.
-3. Run \`phd doctor\`.
+2. Run \`git status\`. If it says **not a git repository**, this may be the wrong folder. For a project you got from GitHub, open the folder that came from there. Only for a brand-new project, run \`git init\` here.
+3. Run \`phd link\`. Choose your project from the list. Type \`n\` only to make a new project.
+4. Run \`phd doctor\`.
 
 **You should see** the words **All good**. Open a new Claude Code conversation in that folder.
 
@@ -501,7 +509,14 @@ If you and the dashboard both changed a page, the sync stops and names the file.
 2. In the project folder, run \`phd docs pull --accept-cloud\`. The replaced files are kept outside the project.
 3. Copy your changes back in and run \`phd docs sync\`.
 
-\`phd docs sync --delete\` also removes pages from the dashboard that you deleted here. Read the list it shows first. Removed pages go to the **Bin**.`,
+### If you deleted a page on this computer
+
+1. In the project folder, run \`phd docs sync\`. It names each page that is missing here and removes nothing. Read the names.
+2. If all of them should go, run \`phd docs sync --delete\`. It removes them from the dashboard at once, without asking again. They go to the **Bin**.
+
+### Pause everything from one computer
+
+In [Devices](/devices), **Mark offline** stops all sync from a computer until you choose **Resume device**. \`phd context start\` does not undo it.`,
   },
   {
     id: "commands",
@@ -518,7 +533,7 @@ If you and the dashboard both changed a page, the sync stops and names the file.
 | \`phd setup\` | Any folder | Adds the rules, tools and skill to Claude Code |
 | \`phd setup --update\` | Any folder | Updates the skill and hooks after an update of \`phd\` |
 | \`phd setup --remove\` | Any folder | Removes the hooks and the connection from Claude Code |
-| \`phd link\` | Project folder | Connects this folder to a project |
+| \`phd link\` | Project folder | Connects this folder to a project. With \`--project\` and a short name such as \`#proj3\` it does not ask |
 | \`phd index\` | Project folder | Describes the code for the **Code** tab |
 | \`phd git\` | Project folder | Sends the state of Git. Add \`--fetch\` to compare with GitHub first |
 | \`phd sync\` | Project folder | Sends conversations that are not here yet |
@@ -582,8 +597,8 @@ A token is a secret like a password. Paste it only into the program that needs i
 
 You need a Google account and a Google Cloud project with billing turned on. Google Cloud is the service that runs the website for you.
 
-1. Open Cloud Shell in Google Cloud. It is a Terminal in your browser, so there is nothing to install.
-2. Go to the \`the-phd-engineer-project-dashboard\` folder of this app and run this command. Put in your own project name and region.
+1. Open the page \`deploy/README.md\` in this app's GitHub repository and choose **Open in Cloud Shell**. Cloud Shell is a Terminal in your browser. It gets the code for you, so there is nothing to install.
+2. In the \`the-phd-engineer-project-dashboard\` folder, run this command. Put in your own project name and region.
 
 \`\`\`
 ./deploy/deploy.sh --project <your Google Cloud project> --region <region>
@@ -591,11 +606,11 @@ You need a Google account and a Google Cloud project with billing turned on. Goo
 
 **You should see** the word **Done**, the address of your dashboard and a one-time **setup code**. Continue with [People and access](/guide?section=first-run).
 
-Run the same command again to update the dashboard. Your data stays.
+To update the dashboard later, run \`git pull\` in the same folder and then the same command. Your data stays.
 
 ### Is everything working?
 
-Open **Settings → Cloud**. It checks the database, the file storage, the secrets and the nightly clean-up. **Repair** fixes what it can.
+Open **Settings → Cloud**. It checks the database, the file storage, the secrets and the nightly clean-up. A part that needs attention says how to fix it. **Create folders** makes missing folders in the file storage.
 
 ### What the command makes
 
@@ -622,7 +637,7 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 ### If you delete something
 
-Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files. You can put it back where it was until the Bin empties. Pasted pictures and conversations are deleted at once.
+Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files. You can put it back where it was. After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
 
 ### Backups
 
@@ -636,7 +651,8 @@ The Bin does not help if the database itself is lost. Turn on Google Cloud's own
 
 | What you see | What to do |
 |---|---|
-| Terminal says \`phd\` is not found | Run \`export PATH="$HOME/.local/bin:$PATH"\` and try again. If it works, add that line to the start-up file of your Terminal |
+| Terminal says \`phd\` is not found | Do step 4 under **Once for each computer** in [Connect a computer](/guide?section=connect). Then open a new Terminal window |
+| **Git is required to link this project** | Terminal is in the wrong folder, or the project is not kept with Git yet. See **Once for each project folder** in [Connect a computer](/guide?section=connect) |
 | The download command fails with 401 | It is older than 15 minutes. Reload [Connect](/connect) and copy it again |
 | **Unauthorized** in Claude or Terminal | Run \`phd login\` with the address shown on [Connect](/connect) |
 | Claude does not know the project | Run \`phd status\` in its folder. If it is not linked, run \`phd link\` and choose the existing project |
@@ -683,6 +699,8 @@ A token with **read** scope sees only the read tools. Nothing that manages acces
 - **On this computer, from the agent:** \`phd_index_project\`, \`phd_git_sync\`, \`phd_sync_session\`.
 
 A project is named by its id or its reference (\`#proj3\`), a card by its id or \`#card12\`, and a lane by its title.
+
+To link a folder without questions, run \`phd link --project <reference>\`, or \`phd link --create "<name>"\` for a new project.
 
 ### What a person can add to a conversation
 

@@ -17,7 +17,7 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 | `curl`, `node`, `npm` or `git` cannot be found | Install the missing program on that computer, reopen Terminal and repeat the version checks in [computer setup](05-connect-mac.md). |
 | `ENOENT` or missing `package.json` | A local install command points to a folder that is missing. Use **Download and install on macOS or Linux** on Connect. It works in any folder. |
 | `EACCES` or permission denied | Copy the complete install command from Connect. It uses your own `.local` folder. Avoid adding `sudo`. |
-| `phd: command not found` | Use the two commands below. If they work, add the first line to your shell startup file so new windows find the agent. |
+| `phd: command not found` | Use the commands below. The last one makes every new Terminal window find the agent. |
 | The approval code is no longer valid | Start `phd login` again using the address shown on Connect. Approve only the new code that matches your terminal. |
 | Claude cannot see a project | Run `phd status` inside its folder. Check the project name, then run `phd doctor`. If the folder is unlinked, run `phd link` and select the existing project. Reopen Claude Code. |
 | The project is missing languages | Run `phd index` in the linked folder. Check **Code → Languages** for the source and time. For GitHub, check the repository and account. |
@@ -28,9 +28,17 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 
 ## Help Terminal find the agent
 
+Run these two in any folder.
+
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
 phd doctor
+```
+
+If `phd doctor` answers, run this line once. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
+
+```sh
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 ```
 
 If the problem persists, keep the exact error message and the step that produced it. Remove any passwords, account tokens, temporary install commands, setup codes and private project details before sharing a screenshot.

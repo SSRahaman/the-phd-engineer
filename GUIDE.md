@@ -111,6 +111,11 @@ with `phd login` and API tokens have their own screens and are not touched by th
 2. Open **Connect** on your dashboard. Copy **Download and install on macOS or Linux** and paste it into Terminal from **any folder**. Wait for the version number. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
 3. Copy the `phd login --url` command from Connect into the same Terminal window. Check that the codes match and approve the computer in your browser.
 4. After Terminal confirms sign-in, run `phd setup` once to enable Claude Code tools, session uploads and Git updates. You can close the browser.
+5. On a Mac, run this line once, so that every new Terminal window knows `phd`. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
+
+   ```sh
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+   ```
 
 **Skip the local install commands if you used the download.** If you already have the PhD Engineer repository and prefer to install from it, expand **Install from an existing local copy** on Connect. Choose one command matching your folder in place of step 2. Keep that copy on disk.
 
