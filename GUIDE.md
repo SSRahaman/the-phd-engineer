@@ -160,6 +160,10 @@ with `phd login` and API tokens have their own screens and are not touched by th
 | Undo a delete | Open the **Bin** and restore it. |
 | Tidy unused files | They are cleaned up automatically after 30 days. Change this in **Settings → Files**. |
 
+### Read the board
+
+**All**, **Tasks** and **Bugs** count open work in To do, Working on it and Testing. UAT and Done remain visible for review and history. A card counts again when you request rework.
+
 ### Control background sync
 
 **Start or stop from any folder in Terminal. For a one-time sync, open the linked project folder.** Once you sign in with `phd login`, you can close the browser.

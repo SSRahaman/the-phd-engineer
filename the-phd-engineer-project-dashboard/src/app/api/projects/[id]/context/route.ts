@@ -9,7 +9,7 @@ type Ctx = { params: Promise<{ id: string }> };
  * last reported about the code (git, Frappe apps, Rust workspace). `?app=` scopes the per-app
  * parts to one app of a Frappe bench.
  *
- * >>> `openWork` is the cards that are not in a board's last lane — the only definition of "open"
+ * >>> `openWork` excludes UAT and finished cards — the only definition of "open"
  * (`lib/boardLanes`). There is no separate task or bug list: a card says which it is with `kind`.
  */
 export async function GET(req: Request, ctx: Ctx) {

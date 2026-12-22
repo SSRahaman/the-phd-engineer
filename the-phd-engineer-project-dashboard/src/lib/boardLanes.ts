@@ -5,8 +5,8 @@ import type { BoardColumn, CardKind } from "@/lib/store/types";
   `server-only`, so it can be reasoned about (and tested) on its own.
 
   >>> RULE: cards are the only unit of work, and "open" has ONE definition used by the home page,
-  the briefing, the project context and the board itself: a card is open while it is NOT in the
-  board's last lane. No status column, no second list. Change the rule here and nowhere else.
+  the briefing, the project context and the board itself: UAT awaits human review and the last lane
+  holds finished work. Neither contributes to open work. No status column, no second list. Change the rule here and nowhere else.
 */
 
 /** The backlog lane, by title — where new work lands when the caller names no lane. */
@@ -26,9 +26,11 @@ export function doneLane(columns: BoardColumn[]): BoardColumn | null {
   return columns.length > 1 ? columns[columns.length - 1] : null;
 }
 
-/** True while the card's lane is not the board's last lane. */
+/** UAT keeps its role through renames. Older boards may only have the original title. */
 export function isOpen(columns: BoardColumn[], columnId: string): boolean {
-  return doneLane(columns)?.id !== columnId;
+  if (doneLane(columns)?.id === columnId) return false;
+  const lane = columns.find((c) => c.id === columnId);
+  return (lane?.kind ?? lane?.title.trim().toLowerCase()) !== "uat";
 }
 
 export interface LaneCount { columnId: string; title: string; total: number; tasks: number; bugs: number }

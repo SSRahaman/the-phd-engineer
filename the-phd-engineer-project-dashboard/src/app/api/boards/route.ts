@@ -1,10 +1,11 @@
 import { getStore } from "@/lib/store";
+import { isOpen } from "@/lib/boardLanes";
 import { getBoardView } from "@/lib/boardWork";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 /**
  * List boards (optionally ?projectId=), each with its per-lane `counts` (total, tasks, bugs) and
- * `open` — how many cards are not in the last lane yet, the one question this list answers.
+ * `open` and `cards` count active work. Per-lane totals still include review and history.
  */
 export async function GET(req: Request) {
   const store = await getStore();
@@ -13,9 +14,8 @@ export async function GET(req: Request) {
   return json(await Promise.all(boards.map(async (b) => {
     const full = await getBoardView(store, b.id).catch(() => null);
     const counts = full?.counts ?? [];
-    const done = counts.length > 1 ? counts[counts.length - 1].total : 0;
-    const cards = full?.cards.length ?? 0;
-    return { ...b, counts, cards, open: cards - done };
+    const open = full?.cards.filter((c) => isOpen(full.columns, c.columnId)).length ?? 0;
+    return { ...b, counts, cards: open, open };
   })));
 }
 

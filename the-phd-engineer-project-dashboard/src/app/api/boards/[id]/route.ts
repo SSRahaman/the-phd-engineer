@@ -8,8 +8,8 @@ type Ctx = { params: Promise<{ id: string }> };
  * A board with its lanes, its cards and the per-lane `counts` (total, tasks, bugs).
  *
  * Cards are the only unit of work: each carries `kind` ("task" | "bug" | null) and `appRef` —
- * which app of a Frappe bench it belongs to (null = the project itself). A card is OPEN while it
- * is not in the last lane (`lib/boardLanes`).
+ * which app of a Frappe bench it belongs to (null = the project itself). Open work excludes UAT
+ * and the last lane (`lib/boardLanes`).
  */
 export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;

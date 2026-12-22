@@ -4,6 +4,12 @@
 
 Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) → **My website → Board**. You can also open [Boards](https://phd-engineer-322707862847.asia-south1.run.app/boards) and choose a project. A **card** is one piece of work. Its **lane** is the column showing how far it has progressed.
 
+## How many cards still need work?
+
+**All**, **Tasks** and **Bugs** count cards in **To do**, **Working on it** and **Testing**. Each lane shows how many cards it holds. You can still find and open cards in **UAT** and **Done**.
+
+For example, with 14 cards in Done and one bug in Testing, you see **All 1**, **Tasks 0**, **Bugs 1**. Move the bug to UAT and all three numbers become zero. Choose **Request rework** and the bug counts again.
+
 ## Write a useful card
 
 1. At the bottom of **To do**, choose **Add card**.

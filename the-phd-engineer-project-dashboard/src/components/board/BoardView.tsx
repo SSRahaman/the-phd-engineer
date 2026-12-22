@@ -8,6 +8,7 @@ import {
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { Search, X } from "lucide-react";
 import type { Card, CardKind } from "@/lib/store/types";
+import { isOpen } from "@/lib/boardLanes";
 import { useBenchApps } from "../AppScope";
 import { Dropdown } from "../Dropdown";
 import { toast } from "../Toaster";
@@ -96,7 +97,8 @@ function Board({ initial, isBench = false }: { initial: BoardData; isBench?: boo
   }, [benchApps, board.cards]);
   const filter = useMemo(() => ({ kind, app, query }), [kind, app, query]);
   const filtered = kind !== "all" || !!app || !!query.trim();
-  const inScope = useMemo(() => board.cards.filter((c) => inApp(c, app)), [board.cards, app]);
+  // >>> Counts describe open work. Keep every lane searchable, including UAT and Done.
+  const inScope = useMemo(() => board.cards.filter((c) => isOpen(lanes, c.columnId) && inApp(c, app)), [board.cards, lanes, app]);
   const tabs = KIND_TABS.map((t) => ({ ...t, count: t.id === "all" ? inScope.length : inScope.filter((c) => c.kind === t.id).length }));
   const visible = useMemo(() => {
     const by = new Map<string, Card[]>();

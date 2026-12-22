@@ -25,7 +25,7 @@ export type OpenCard = Card & { lane: string; boardId: string };
 
 export interface OpenWork {
   boards: BoardView[];
-  /** Every card not in its board's last lane, oldest lane first. */
+  /** Active cards outside UAT and Done, oldest lane first. */
   open: OpenCard[];
   tasks: number;
   bugs: number;

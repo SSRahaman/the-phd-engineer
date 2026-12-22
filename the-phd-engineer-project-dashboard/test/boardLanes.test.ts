@@ -5,7 +5,7 @@ import { backlogLane, countLanes, doneLane, isBacklogLane, isOpen } from "../src
 /*
   Tests for WHERE work sits on a board, and what counts as still open.
 
-  >>> WHY these: "open" has one definition — a card that is not in the board's last lane — and the
+  >>> WHY these: "open" has one definition — work outside UAT and Done — and the
   home page, the briefing and the project context all trust it. Get it wrong and nothing errors:
   finished work is simply reported as waiting, or waiting work as finished.
 */
@@ -38,6 +38,21 @@ test("open: a one-lane board has no 'done' — everything on it is still open", 
   const one = [lanes[0]];
   assert.equal(doneLane(one), null);
   assert.ok(isOpen(one, "c1"), "a fresh one-lane board must not report its work as finished");
+});
+
+test("open: review and history stay visible while only active work counts", () => {
+  const review = { ...lanes[1], id: "review", title: "Owner review", kind: "uat" };
+  const columns = [lanes[0], lanes[1], { ...lanes[1], id: "testing", title: "Testing" }, review, lanes[2]];
+  const bug = { columnId: "testing", kind: "bug" as const };
+  const cards = [...Array.from({ length: 14 }, () => ({ columnId: "c3", kind: "task" as const })), bug];
+  const open = () => cards.filter((c) => isOpen(columns, c.columnId));
+  assert.deepEqual(open(), [bug]);
+  bug.columnId = "review";
+  assert.equal(open().length, 0);
+  assert.deepEqual(countLanes(columns, cards).map(c => c.total), [0, 0, 0, 1, 14]);
+  bug.columnId = "c2";
+  assert.deepEqual(open(), [bug]);
+  assert.equal(isOpen([{ ...review, title: "UAT", kind: null }, lanes[2]], "review"), false);
 });
 
 test("counts: per lane, with how many are tagged task and bug", () => {

@@ -77,7 +77,7 @@ export async function projectContext(id:string, app:string|null = null) {
       open: all.open.length,
       openTasks: all.tasks,
       openBugs: all.bugs,
-      cards: all.boards.reduce((n, b) => n + b.cards.length, 0),
+      cards: all.open.length,
       pendingHumanFeedback: humanFeedback.length,
       lastLog: recentLog[0] ?? null,
       indexedAt: indexStamp?.at ?? null,

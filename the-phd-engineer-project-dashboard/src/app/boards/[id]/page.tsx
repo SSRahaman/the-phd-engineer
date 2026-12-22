@@ -37,7 +37,7 @@ export default async function BoardPage({ params }: Props) {
       <PageHeader
         title={board.title}
         back={project ? { href: `/projects/${project.id}`, label: project.name } : { href: "/boards", label: "Boards" }}
-        meta={<span>{plural(board.cards.length, "card")}, {open} open</span>}
+        meta={<span>{plural(open, "open card")}</span>}
       />
       {/* >>> A bench (Frappe) project holds many apps behind one board, so its cards can name their app. */}
       <BoardView
