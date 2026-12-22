@@ -8,6 +8,7 @@ pick the work up from here. Keep it true: update it in the same push as any chan
 | Card | What changed | Where the reasons are |
 |---|---|---|
 | #card1298 | Bold text can hold italics, and a list item can hold a quote, a command or another list, on every screen that shows Markdown | `phd documentation/dev documentation/Markdown.md` |
+| #card1300 | The Guide, `GUIDE.md` and the user chapters say that `phd` is updated before `phd setup --update`, and what **unknown option** means | The owner ran it on a computer with agent 0.3.2. The option came with 0.3.3 |
 
 ## 22 Dec 2026 — wider screens, a plain Guide, bench memory, skill updates (agent 0.3.3)
 

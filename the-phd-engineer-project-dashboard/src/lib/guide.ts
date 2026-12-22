@@ -531,7 +531,7 @@ In [Devices](/devices), **Mark offline** stops all sync from a computer until yo
 | \`phd login --url <address>\` | Any folder | Signs this computer in |
 | \`phd logout\` | Any folder | Signs this computer out |
 | \`phd setup\` | Any folder | Adds the rules, tools and skill to Claude Code |
-| \`phd setup --update\` | Any folder | Updates the skill and hooks after an update of \`phd\` |
+| \`phd setup --update\` | Any folder | Updates the skill and hooks, once \`phd\` itself is new. The command on [Connect](/connect) does both, so you rarely type this |
 | \`phd setup --remove\` | Any folder | Removes the hooks and the connection from Claude Code |
 | \`phd link\` | Project folder | Connects this folder to a project. With \`--project\` and a short name such as \`#proj3\` it does not ask |
 | \`phd index\` | Project folder | Describes the code for the **Code** tab |
@@ -658,6 +658,7 @@ The Bin does not help if the database itself is lost. Turn on Google Cloud's own
 | Claude does not know the project | Run \`phd status\` in its folder. If it is not linked, run \`phd link\` and choose the existing project |
 | Claude does not know the PhD Engineer skill | Run \`phd setup\` once on that computer |
 | [Devices](/devices) still shows an old version | Run the first command from [Connect](/connect) on that computer, then restart Claude Code |
+| **unknown option** in Terminal | \`phd\` on this computer is older than the instructions. Update it with the first command from [Connect](/connect), then try again |
 | Conversations are missing here | Run \`phd sync\` in the project folder |
 | The **Code** tab is old or empty | Run \`phd index\` and \`phd git\` in the project folder |
 | A document shows a conflict | See [Control background sync](/guide?section=sync), under **If two copies differ** |

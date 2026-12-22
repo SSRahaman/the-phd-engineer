@@ -296,7 +296,8 @@ gcloud storage buckets update gs://YOUR-PROJECT-phd-files --versioning
   database, the storage and the schedule, and says what is wrong.
 - **Update `phd` on a computer:** use the command on the dashboard's **Connect** page (section 4,
   "Updates on each computer"). If you installed from your own copy of this repository, pull the
-  latest copy, then run `npm install -g ./the-phd-engineer && phd setup --update`.
+  latest copy, then run `npm install -g ./the-phd-engineer && phd setup --update`. The second half on its
+  own does not update `phd`. If Terminal answers **unknown option**, `phd` is still the older one.
 
 ### Cleaning up after trying it on a Mac
 

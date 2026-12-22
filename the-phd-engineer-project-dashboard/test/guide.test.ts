@@ -62,3 +62,12 @@ test("the sync commands agree in the app, GUIDE.md and the user guide", () => {
     for (const row of rows) assert.ok(read(file).includes(row), `${file}: ${row}`);
   }
 });
+
+test("the update command is never named without saying that phd is updated first", () => {
+  // The owner ran `phd setup --update` with a phd that was older than the option (#card1300).
+  const guide = GUIDE.find((s) => s.id === "commands")!.body.split("\n").find((l) => l.includes("phd setup --update"))!;
+  assert.match(guide, /Connect.*does both/);
+  assert.match(GUIDE.find((s) => s.id === "help")!.body, /unknown option.*\/connect/);
+  for (const file of ["GUIDE.md", "phd documentation/user documentation/05-connect-mac.md", "phd documentation/user documentation/11-help.md"])
+    assert.match(read(`../../${file}`), /unknown option/, file);
+});

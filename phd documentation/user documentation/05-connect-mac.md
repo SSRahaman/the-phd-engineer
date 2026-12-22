@@ -129,7 +129,7 @@ Use the command on the live page. The picture uses a sample pass. Keep your comm
 
 An update keeps your sign-in, linked projects and background sync setting. If this computer and project are already set up, skip `phd login`, `phd setup` and `phd link`. Repeat the update only on other computers that need it.
 
-**Not sure the skill is up to date?** Run `phd doctor` from any folder. If it says the skill is older than `phd`, run `phd setup --update`.
+**Not sure the skill is up to date?** Run `phd doctor` from any folder. If it says the skill is older than `phd`, run `phd setup --update`. That command does not update `phd` itself. If Terminal answers **unknown option --update**, `phd` is still the older one: start again at step 1 above, and the copied command does both.
 
 ### Only the skill, without the agent
 
