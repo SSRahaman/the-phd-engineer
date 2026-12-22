@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getDocStore, getStore } from "@/lib/store";
-import type { Doc } from "@/lib/store/types";
+import type { Doc, DocInfo } from "@/lib/store/types";
 import { checkDocPath } from "./paths";
 import { StaleDoc } from "../store/rows";
 
@@ -12,7 +12,7 @@ export const fileId = (project: string, path: string) => "file-" + digest(projec
 export const imageKey = (project: string, sha: string) => "documentation/" + project + "/" + sha;
 export const imageTypes: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 
-export function docPath(doc: Doc) {
+export function docPath(doc: DocInfo) {
   return doc.syncPath || (doc.kind === "dev" ? "dev" : "user") + " documentation/page-" + doc.id + ".md";
 }
 

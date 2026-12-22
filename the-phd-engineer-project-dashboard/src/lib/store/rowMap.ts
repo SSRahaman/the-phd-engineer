@@ -2,7 +2,7 @@ import type {
   Project, Board, BoardColumn, Card, CardMove, ApiKey, ForgeCredential,
   CardKind, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
   LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet,
-  ProjectDocsIndex, Doc, DriveNode, ProjectGroup, Note, TrashEntry, AppConnection,
+  ProjectDocsIndex, Doc, DocInfo, DriveNode, ProjectGroup, Note, TrashEntry, AppConnection,
   ClaudeSessionMark,
 } from "./types";
 import { normalizeDoc } from "@/lib/noteDoc";
@@ -84,11 +84,14 @@ export const toAsset = (r: Row): Asset => ({
 });
 export const toIcon = (r: Row): IconConfig => ({ id: r.id as string, projectId: r.project_id as string, scope: r.scope as IconConfig["scope"], key: r.key as string, assetId: r.asset_id as string });
 export const toCheatsheet = (r: Row): Cheatsheet => ({ id: r.id as string, projectId: r.project_id as string, library: r.library as string, content: r.content as string, version: (r.version as string) ?? null, updatedAt: r.updated_at as string });
-export const toDoc = (r: Row): Doc => ({
+/** Every column of a page but its text. >>> RULE: a new column that `toDocInfo` returns is named here, or lists lack it. */
+export const DOC_INFO = ["id", "project_id", "kind", "app_ref", "title", "updated_at", "sync_path", "source_time", "image_hash"] as const;
+export const toDocInfo = (r: Row): DocInfo => ({
   ...(r.sync_path ? { syncPath: String(r.sync_path) } : {}),
   ...(r.source_time ? { sourceTime: String(r.source_time) } : {}),
   ...(r.image_hash ? { imageHash: String(r.image_hash) } : {}),
-  id: r.id as string, projectId: r.project_id as string, kind: r.kind as Doc["kind"], appRef: (r.app_ref as string) ?? null, title: r.title as string, content: r.content as string, updatedAt: r.updated_at as string });
+  id: r.id as string, projectId: r.project_id as string, kind: r.kind as Doc["kind"], appRef: (r.app_ref as string) ?? null, title: r.title as string, updatedAt: r.updated_at as string });
+export const toDoc = (r: Row): Doc => ({ ...toDocInfo(r), content: r.content as string });
 export const toDrive = (r: Row): DriveNode => ({
   id: r.id as string, parentId: (r.parent_id as string) ?? null, kind: r.kind as DriveNode["kind"], name: r.name as string,
   objectKey: (r.object_key as string) ?? null, contentType: (r.content_type as string) ?? null, size: num(r.size) ?? 0,

@@ -3,7 +3,7 @@ import "server-only";
 import { FieldPath, type CollectionReference, type DocumentData, type DocumentReference, type Timestamp, type Firestore, type Query } from "@google-cloud/firestore";
 import { loadConfig } from "../../config";
 import { firestore, collectionPrefix, tableCollection } from "./client";
-import { applyFindOpts, assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
+import { applyFindOpts, assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 
 /**
  * Firestore row driver — one collection per table (`<prefix>_<table>`), one document per row,
@@ -16,6 +16,7 @@ import { applyFindOpts, assertTable, pkOf, rowMatches, type FindOpts, type Row, 
  * document at all: its UTF-8 bytes are cut into parts under `<row>/blobs/<column>.<n>` and the row
  * keeps only `_blobs: { <column>: <part count> }`. The columns in BLOB_COLUMNS are ALWAYS stored
  * that way — which is also what makes `omit` cheap: a project list simply never fetches the parts.
+ * `only` is for text that sits inside the row: the query then names the fields it wants.
  * Any other column of a BLOB_TABLES row is moved out on demand when the row would not fit.
  *
  * >>> "HAS NO VALUE". Firestore's `== null` only matches a field that was written as null, never
@@ -147,13 +148,13 @@ export class FirestoreRows implements RowDriver {
     return { main, blobs };
   }
   /** Rows from documents, fetching the blob parts of every column that was not asked to be left out. */
-  private async decode(docs: Array<{ ref: DocumentReference; data: DocumentData }>, omit?: readonly string[]): Promise<Row[]> {
-    const skip = new Set(omit ?? []);
+  private async decode(docs: Array<{ ref: DocumentReference; data: DocumentData }>, opts?: Pick<FindOpts, "omit" | "only">): Promise<Row[]> {
+    const skip = new Set(opts?.omit ?? []);
     const wanted: Array<{ row: number; col: string; refs: DocumentReference[] }> = [];
     const rows = docs.map(({ ref, data }, i) => {
       const { _blobs, ...row } = data as DocumentData & { _blobs?: Record<string, number> };
       for (const [col, count] of Object.entries(_blobs ?? {})) {
-        if (!skip.has(col)) wanted.push({ row: i, col, refs: Array.from({ length: count }, (_, n) => FirestoreRows.partRef(ref, col, n)) });
+        if (!skip.has(col) && (!opts?.only || opts.only.includes(col))) wanted.push({ row: i, col, refs: Array.from({ length: count }, (_, n) => FirestoreRows.partRef(ref, col, n)) });
       }
       return row as Row;
     });
@@ -200,6 +201,8 @@ export class FirestoreRows implements RowDriver {
       let q: Query = coll;
       for (const [col, v] of scalars) q = q.where(col, "==", v);
       if (nullsOnServer) for (const col of nulls) q = q.where(col, "==", null);
+      // The filter and the order are checked again on what comes back, so their columns come along.
+      if (opts?.only) q = q.select(...new Set([...opts.only, ...entries.map(([k]) => k), ...(opts.orderBy ? [opts.orderBy[0]] : []), "_blobs"]));
       return q;
     };
     try {
@@ -224,7 +227,7 @@ export class FirestoreRows implements RowDriver {
       const limited = opts?.orderBy || opts?.limit != null
         ? FirestoreRows.orderDocs(kept, opts)
         : kept;
-      return applyFindOpts(await this.decode(limited, opts?.omit), { omit: opts?.omit });
+      return pickColumns(await this.decode(limited, opts), opts);
     } catch (e) { throw explain(e, table); }
   }
   /** Order + limit BEFORE any blob part is fetched (a limit of 100 must not load 5,000 rows' parts). */

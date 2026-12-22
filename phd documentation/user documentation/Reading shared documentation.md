@@ -18,4 +18,6 @@ If the owner did not use folders, you see a plain list of titles. A link to a si
 
 Open **Knowledge → Docs**. To share one page, open its title first. Choose **Share docs**, enter the reader’s Google email and choose **Only this page**, **User documentation**, **Developer documentation** or **Both audiences**. Check the selection before you choose **Grant view access**. Copy the link and send it to the reader. To stop sharing, open **Access → Guest Portal** and revoke the link.
 
+If a page says **This page could not be loaded**, check your connection and choose **Try again**.
+
 If a reader sees **Access unavailable**, check the email address used to sign in and whether the link is still active.

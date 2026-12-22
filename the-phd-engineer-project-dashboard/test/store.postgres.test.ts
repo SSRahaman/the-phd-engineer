@@ -130,6 +130,7 @@ if (!PG_URL) {
       ["no limit at all", undefined, { orderBy: ["pos", "asc"], limit: Infinity }],
       ["filter, then order, then limit", { column_id: ["c1", "c2"] }, { orderBy: ["pos", "desc"], limit: 3 }],
       ["columns left out", { column_id: "c2" }, { orderBy: ["id", "asc"], omit: ["title", "app_ref"] }],
+      ["only these columns, though the filter and the order use others", { column_id: "c2" }, { orderBy: ["pos", "asc"], only: ["id", "title"] }],
       ["a true in a list never takes the place of a real match under a limit", { done: [true, 0] as unknown as number[] }, { orderBy: ["id", "asc"], limit: 1 }],
       // The statement must be type-strict by itself: the second pass would drop a wrong row, but only after the limit cut the right one.
       ["the number 1 never takes the place of the text \"1\" under a limit", { pos: "1" }, { orderBy: ["id", "asc"], limit: 1 }],

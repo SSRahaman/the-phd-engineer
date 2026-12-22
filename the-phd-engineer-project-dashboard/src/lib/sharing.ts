@@ -2,7 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { getDocStore, getObjectStore, getStore } from "./store";
 import { SHARES } from "./store/collections";
-import { docsFor, documentationZip, screenshotResponse, mapUploads, uploadResponse } from "./docs/download";
+import { docsFor, documentationZip, screenshotResponse, mapUploads, uploadResponse, withText } from "./docs/download";
+import type { Doc } from "./store/types";
 import { rewriteScreenshots } from "./docs/images";
 import { pagePath, screenshotPath } from "./docs/pageTree";
 import { fileHeaders } from "./contentType";
@@ -87,21 +88,35 @@ export async function readShared(email: string, q: URLSearchParams) {
   if (g.type === "docs") {
     const docs = await docsFor(project.id, g.app, g.audience, g.pageId);
     if (!docs.length) return missing();
-    if (zip) return documentationZip(docs);
-    if (file?.startsWith("upload-")) return uploadResponse(docs,file.slice(7));
-    const images = docs.filter(d => d.imageHash);
+    if (zip) return documentationZip(await withText(docs));
+    const images = docs.filter(d => d.imageHash), pages = docs.filter(d => !d.imageHash);
+    // One page by its id. It is looked for in what this grant holds now, never in the project.
+    const pageId = q.get("page");
+    const page = pages.find(d => d.id === pageId);
+    if (pageId !== null && !page) return missing();
+    if (file?.startsWith("upload-")) return uploadResponse(await withText(page ? [page] : pages),file.slice(7));
     if (file) {
       const image = images.find(d => d.id === file);
       return image ? screenshotResponse(image) : missing();
     }
     const url = (image: {id: string}) => "/api/shared?id=" + id + "&file=" + encodeURIComponent(image.id);
+    const text = (d: Doc) => mapUploads(rewriteScreenshots(d, images, url), upload => "/api/shared?id=" + id + "&page=" + d.id + "&file=upload-" + upload);
+    if (page) {
+      const [doc] = await withText([page]);
+      return doc ? json({ title: doc.title, updatedAt: doc.updatedAt, content: text(doc) }) : missing();
+    }
+    // >>> RULE: with `list` the answer holds no text. An open tab asks each minute whether the owner
+    // still shares this, and a thousand pages are 19 MB. A tab that was open while this version was
+    // released asks without it and reads the text here.
+    const texts = q.has("list") ? null : new Map((await withText(pages)).map(d => [d.id, text(d)]));
     return json({ email, type: g.type, title: g.pageId ? docs[0].title : g.title, download: g.download,
       // >>> RESTRICTION: a one-page link does not show which folder the page or its pictures came from.
       // A folder can carry the name of an app or a customer, and the owner chose one page to share. Only
       // a ZIP the owner allowed keeps the folders: the links between a page and its pictures need them.
       images: images.map(d => ({ name: g.pageId ? d.title : screenshotPath(d.syncPath), url: url(d) })),
-      pages: docs.filter(d => !d.imageHash).map(d => ({
-        id: d.id, title: d.title, path: g.pageId ? null : pagePath(d.syncPath), kind: d.kind, updatedAt: d.updatedAt, content: mapUploads(rewriteScreenshots(d, images, url), file => url({id: "upload-" + file})),
+      pages: pages.map(d => ({
+        id: d.id, title: d.title, path: g.pageId ? null : pagePath(d.syncPath), kind: d.kind, updatedAt: d.updatedAt,
+        ...(texts && { content: texts.get(d.id) ?? "" }),
       })) });
   }
   if (g.type !== "project" || file) return missing();

@@ -1,6 +1,6 @@
 import { StaleDoc } from "../rows";
 import "server-only";
-import { assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
+import { assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 import { assertRowKey, missingRow, rowForStorage, uniqueFailed } from "../sqlShared";
 import { createRowTable, fieldKey, matchable, pgJson, pgText, type PgDb, type Sql, type SqlParam } from "./pool";
 
@@ -138,12 +138,7 @@ export class PgRows implements RowDriver {
       sql += ` LIMIT ${p(Number.isFinite(n) ? n : 0)}`;
     }
     // The contract's own test is applied once more to what came back: the statement narrows, `rowMatches` decides.
-    let rows = (await db.all<{ data: Row }>(sql, ...params)).map((r) => r.data).filter((r) => rowMatches(r, where));
-    if (opts?.omit?.length) {
-      const drop = new Set(opts.omit);
-      rows = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !drop.has(k))));
-    }
-    return rows;
+    return pickColumns((await db.all<{ data: Row }>(sql, ...params)).map((r) => r.data).filter((r) => rowMatches(r, where)), opts);
   }
 
   async write(ops: RowOp[]) {

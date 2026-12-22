@@ -23,20 +23,22 @@ export function FullScreenReader({ children, title = "Markdown", previewOnly = f
   );
 }
 
-export function MarkdownViewer({ value, className, rich, title, restricted, previewOnly }: {
+export function MarkdownViewer({ value, className, rich, title, restricted, previewOnly, instead }: {
   value: string; className?: string; rich?: boolean; title?: string;
   restricted?: "shared" | "file"; previewOnly?: boolean;
+  /** Shown in place of the text while it is on its way. Full screen stays open meanwhile. */
+  instead?: ReactNode;
 }) {
   let html = rich ? renderRich(value) : renderMarkdown(value);
   // External pictures can track a reader. Shared pages may load only their
   // signed-in screenshot route. An untrusted file preview has no active URLs.
   if (restricted) {
     html = html.replace(/<img [^>]*>/gi, tag =>
-      restricted === "shared" && /^<img src="\/api\/shared\?id=[a-f0-9]{32}&(?:amp;)?file=[\w.-]+"/.test(tag) ? tag : "[image]");
+      restricted === "shared" && /^<img src="\/api\/shared\?id=[a-f0-9]{32}&(?:amp;)?(?:page=[\w-]+&(?:amp;)?)?file=[\w.-]+"/.test(tag) ? tag : "[image]");
     html = html.replace(/<a [^>]*>/gi, tag => restricted === "shared" && /^<a href="https?:\/\//.test(tag) ? tag : "<a>");
   }
   return <FullScreenReader title={title} previewOnly={previewOnly}>
-    <div className={"phd-rich " + (className || "")} tabIndex={className?.includes("scroll-box") ? 0 : undefined}
-      dangerouslySetInnerHTML={{ __html: html }} />
+    {instead ?? <div className={"phd-rich " + (className || "")} tabIndex={className?.includes("scroll-box") ? 0 : undefined}
+      dangerouslySetInnerHTML={{ __html: html }} />}
   </FullScreenReader>;
 }

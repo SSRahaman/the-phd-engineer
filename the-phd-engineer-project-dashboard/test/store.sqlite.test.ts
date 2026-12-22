@@ -124,6 +124,7 @@ test("sqlite rows: order, limit and omit give the reference driver's rows in the
     ["no limit at all", undefined, { orderBy: ["pos", "asc"], limit: Infinity }],
     ["filter, then order, then limit", { column_id: ["c1", "c2"] }, { orderBy: ["pos", "desc"], limit: 3 }],
     ["columns left out", { column_id: "c2" }, { orderBy: ["id", "asc"], omit: ["title", "app_ref"] }],
+    ["only these columns, though the filter and the order use others", { column_id: "c2" }, { orderBy: ["pos", "asc"], only: ["id", "title"] }],
     ["a true in a list never takes the place of a real match under a limit", { done: [true, 0] as unknown as number[] }, { orderBy: ["id", "asc"], limit: 1 }],
   ];
   try {

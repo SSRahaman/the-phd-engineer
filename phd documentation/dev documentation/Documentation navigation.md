@@ -36,14 +36,27 @@ Rows are ordinary buttons in nested lists with `aria-expanded`, not an arrow-key
 ## Keep guest access scoped
 
 - `SharedReader` passes the current `/api/shared` result to `SharedDocs`. Derive audiences, folders and selection from that response on every refresh. Store only a selection ID and the chosen audience.
-- The server checks the email, grant, application and page. Never fetch the owner’s documentation index from a guest view. A page grant can include images referenced by that page.
+- The server checks the email, grant, application and page on every request, also for the text of one page. A page outside the grant answers like a page that does not exist. Never fetch the owner’s documentation index from a guest view. A page grant can include images referenced by that page.
 - Each page in a guest’s answer carries its `path` inside the audience. For a link to one page it is `null`, so the page does not show which folder it came from. A ZIP the owner allowed still holds the folders, because the links between a page and its pictures need them. Never add folders from another source, because their names would describe pages that were not shared.
 - A guest starts on the README, or on the first page outside a folder. They return there when the selected page disappears. A single available audience needs no switcher. Keep `MarkdownViewer` in restricted mode and show ZIP only for a grant that permits download.
 - Project Docs keeps its own open page, draft and application scope. Reset the search and the folders when changing the audience or scope. Keep repository details and edit controls in the owner interface.
 
 ## Keep an open tab cheap
 
-The page list carries every page’s text. For a bench with a thousand files that is about 19 MB. `ProjectSyncPanel` asks for the sync status once a minute while the tab is visible, and on **Refresh status**. Only those two checks may ask for the pages again, and only when `docsStamp` differs between the status and the list on screen. The check that runs when the panel appears must not: while a sync uploads, that would download the list back to back. Keep both rules when you change either request.
+A list of pages holds titles, folders and dates. The text of a page comes when a reader opens it, because a bench with a thousand pages is about 19 MB with their text.
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/projects/ID/docs?list=1` | The owner’s list, without text |
+| `GET /api/docs/PAGE` | One page with its text, for the owner |
+| `GET /api/shared?id=GRANT&list=1` | A guest’s list, without text. The tab asks for it once a minute |
+| `GET /api/shared?id=GRANT&page=PAGE` | One page’s text, if the grant holds that page at this moment |
+
+- `usePageText` in `PageText.tsx` asks for the text, for both readers. It keeps the text of pages that were opened, and asks again when the list reports another version. The old copy stays on screen until the new one is in.
+- The owner can edit a page once the version in the list is loaded. A draft starts from that copy, so a save cannot undo a change nobody saw.
+- Without `list=1` both lists still hold the text. `phd_list_docs` reads it there, and so does a tab that was open while a release went live.
+- In Firestore, `listDocInfo` names the fields it wants (`only` in `src/lib/store/rows.ts`), so the text does not leave the database. `omit` is not enough: it drops a column after it was read.
+- `ProjectSyncPanel` asks for the sync status once a minute while the tab is visible, and on **Refresh status**. Only those two checks may ask for the list again, and only when `docsStamp` differs between the status and the list on screen. The check that runs when the panel appears must not: while a sync uploads, that would read the list back to back. Keep both rules when you change either request.
 
 ## Verify changes
 

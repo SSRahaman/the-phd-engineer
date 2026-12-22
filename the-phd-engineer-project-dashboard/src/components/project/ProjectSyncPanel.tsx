@@ -54,9 +54,9 @@ export function ProjectSyncPanel({id,shown,onRefresh}:{id:string;shown?:string;o
     const timer = setInterval(()=>{ if (!document.hidden) refresh(); },60000);
     return ()=>clearInterval(timer);
   },[refresh]);
-  // >>> WHY the pages are asked for again only when they differ from what the dashboard holds: the
-  // list carries every page's text. A bench with a thousand files is 19 MB, and an open tab was
-  // sent it each minute with nothing changed.
+  // >>> WHY the pages are asked for again only when they differ from what the dashboard holds: a bench
+  // with a thousand files is a thousand reads in the database, and an open tab asked each minute with
+  // nothing changed.
   // >>> RESTRICTION: only for a check that is `due`. New pages remount this panel, which checks at
   // once; acting on that check too downloads the whole list again and again while a sync uploads.
   useEffect(()=>{

@@ -292,6 +292,8 @@ export interface Doc extends DocSyncFields {
   content: string;   // markdown
   updatedAt: string;
 }
+/** A page without its text: what a list of pages needs. */
+export type DocInfo = Omit<Doc, "content">;
 
 /** A node in the workspace Drive (a file manager over the ObjectStore). */
 export interface DriveNode {
@@ -676,6 +678,8 @@ export interface DataStore {
 
   // authored documentation (dev + user)
   listDocs(projectId: string, kind?: "dev" | "user", app?: string | null): Promise<Doc[]>;
+  /** The same rows without the text. A bench with a thousand pages is 19 MB with it. */
+  listDocInfo(projectId: string, kind?: "dev" | "user", app?: string | null): Promise<DocInfo[]>;
   getDoc(id: string): Promise<Doc | null>;
   createDoc(input: DocSyncFields & { syncId?: string; projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc>;
   updateDoc(id: string, patch: DocSyncFields & { title?: string; content?: string }, expectedUpdatedAt?: string): Promise<Doc | null>;

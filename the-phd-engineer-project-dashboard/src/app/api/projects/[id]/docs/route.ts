@@ -3,12 +3,15 @@ import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** List authored docs (optionally ?kind=dev|user). */
+/** List authored docs (optionally ?kind=dev|user). `?list=1` leaves their text out; `/api/docs/<id>` has one page's. */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const kind = new URL(req.url).searchParams.get("kind");
+  const query = new URL(req.url).searchParams, kind = query.get("kind"), app = query.get("app");
   const k = kind === "dev" || kind === "user" ? kind : undefined;
-  return json(await (await getStore()).listDocs(id, k, new URL(req.url).searchParams.get("app")));
+  const store = await getStore();
+  // >>> WHY the text stays in the answer without `list`: Claude reads it there (phd_list_docs), and so
+  // does a dashboard tab that was open while this version was released.
+  return json(query.has("list") ? await store.listDocInfo(id, k, app) : await store.listDocs(id, k, app));
 }
 
 /** Create an authored doc. Body: { kind, title, content(markdown) }. */

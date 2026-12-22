@@ -11,7 +11,7 @@ import type {
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
 import {
   toProject, toGroup, toLog, toSop, toNote, toAppConnection, toTrash, toFolder, toAsset, toIcon,
-  toCheatsheet, toDoc, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard,
+  toCheatsheet, toDoc, toDocInfo, DOC_INFO, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
 import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
@@ -915,10 +915,12 @@ export class RowStore implements DataStore {
   async deleteCheatsheet(cid: string) { await this.d.write([{ op: "delete", table: "project_cheatsheets", id: cid }]); }
 
   // ── authored documentation ───────────────────────────────────────────────────
-  async listDocs(projectId: string, kind?: "dev" | "user", app?: string | null) {
-    const rows = await this.d.find("project_docs", { project_id: projectId, app_ref: trimOrNull(app), ...(kind ? { kind } : {}) });
-    return (kind ? sortRows(rows, ["title", "asc"]) : sortRows(rows, ["kind", "asc"], ["title", "asc"])).map(toDoc);
+  private async docRows(projectId: string, kind?: "dev" | "user", app?: string | null, only?: readonly string[]) {
+    const rows = await this.d.find("project_docs", { project_id: projectId, app_ref: trimOrNull(app), ...(kind ? { kind } : {}) }, { only });
+    return kind ? sortRows(rows, ["title", "asc"]) : sortRows(rows, ["kind", "asc"], ["title", "asc"]);
   }
+  async listDocs(projectId: string, kind?: "dev" | "user", app?: string | null) { return (await this.docRows(projectId, kind, app)).map(toDoc); }
+  async listDocInfo(projectId: string, kind?: "dev" | "user", app?: string | null) { return (await this.docRows(projectId, kind, app, DOC_INFO)).map(toDocInfo); }
   async getDoc(did: string) { const r = await this.d.get("project_docs", did); return r ? toDoc(r) : null; }
   async createDoc(input: DocSyncFields & { syncId?: string; projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc> {
     const row: Row = { id: input.syncId ?? id(), project_id: input.projectId, kind: input.kind, title: input.title, content: input.content, app_ref: trimOrNull(input.appRef), updated_at: now(),

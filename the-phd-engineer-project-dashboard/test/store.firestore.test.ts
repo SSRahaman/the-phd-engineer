@@ -135,9 +135,12 @@ if (!EMULATOR) {
     const second = await d.get("project_notes", "n0001");
     await d.write([{ op: "update", table: "project_notes", id: "n0001", patch: { content: big + "!" } }]);
     const found = (await d.find("project_notes", { project_id: "p1" }))[0];
+    const only = await d.find("project_notes", { project_id: "p1", app_ref: null }, { orderBy: ["title", "asc"], only: ["id"] });
+    const parts = await d.find("project_notes", { project_id: "p1" }, { only: ["id", "content"] });
     await d.write([{ op: "delete", table: "project_notes", id: "n0001" }]);
     return {
       firstLen: String(first?.content).length, firstOk: first?.content === big,
+      only, partsOk: parts[0].content === big + "!",
       second, thirdOk: found.content === big + "!", title: found.title,
       gone: await d.get("project_notes", "n0001"), left: await d.count("project_notes"),
     };

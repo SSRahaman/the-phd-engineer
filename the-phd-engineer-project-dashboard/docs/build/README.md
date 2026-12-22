@@ -9,6 +9,7 @@ pick the work up from here. Keep it true: update it in the same push as any chan
 |---|---|---|
 | #card1298 | Bold text can hold italics, and a list item can hold a quote, a command or another list, on every screen that shows Markdown | `phd documentation/dev documentation/Markdown.md` |
 | #card1299 | A session inside a bench app is told the app's memory notes first, then the bench's | `phd documentation/dev documentation/Frappe app memory.md`, `src/lib/projectMemory.ts` |
+| #card1290 | Docs and the Guest Portal download titles, folders and dates first, and a page’s text when it is opened | `phd documentation/dev documentation/Documentation navigation.md`, “Keep an open tab cheap” |
 | #card1300 | The Guide, `GUIDE.md` and the user chapters say that `phd` is updated before `phd setup --update`, and what **unknown option** means | The owner ran it on a computer with agent 0.3.2. The option came with 0.3.3 |
 
 ## 22 Dec 2026 — wider screens, a plain Guide, bench memory, skill updates (agent 0.3.3)
@@ -46,8 +47,7 @@ Dashboard `npm test`: 1,301 tests, 1,239 passed, 0 failed, 62 skipped (no emulat
 TypeScript passed, ESLint reported 14 warnings and no errors, and the production build succeeded. The
 agent did not change. The deployed revision is in the project log on the board.
 
-**Not done:** the page list still carries the text of every page, and the guest view downloads it once
-a minute. Links from one documentation page to another do not open inside the dashboard.
+**Not done then:** #card1290 and #card1291, listed at the top of this page.
 
 ## 20 Dec 2026 — Mac mini kit tested on the M1 Max
 

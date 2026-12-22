@@ -40,6 +40,11 @@ export interface FindOpts {
   limit?: number;
   /** Leave these columns out of the result (a project list has no use for every project's file tree). */
   omit?: readonly string[];
+  /**
+   * Return these columns and no others. Unlike `omit`, Firestore then leaves the rest behind too: a
+   * column with free text sits inside the row, and only a list of wanted fields keeps it on the server.
+   */
+  only?: readonly string[];
 }
 
 export type RowOp =
@@ -142,11 +147,14 @@ export function applyFindOpts(rows: Row[], opts: FindOpts | undefined): Row[] {
   let out = rows;
   if (opts?.orderBy) out = sortRows(out, opts.orderBy);
   if (opts?.limit != null) out = out.slice(0, Math.max(0, opts.limit));
-  if (opts?.omit?.length) {
-    const drop = new Set(opts.omit);
-    out = out.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !drop.has(k))));
-  }
-  return out;
+  return pickColumns(out, opts);
+}
+
+/** The columns a FindOpts asks for. Every driver ends a read with this. */
+export function pickColumns(rows: Row[], opts: Pick<FindOpts, "omit" | "only"> | undefined): Row[] {
+  if (!opts?.omit?.length && !opts?.only) return rows;
+  const drop = new Set(opts.omit), keep = opts.only && new Set(opts.only);
+  return rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !drop.has(k) && (!keep || keep.has(k)))));
 }
 
 /**

@@ -1,6 +1,6 @@
 import { StaleDoc } from "../rows";
 import "server-only";
-import { assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
+import { assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 import { assertRowKey, colExpr, missingRow, rowForStorage, uniqueFailed } from "../sqlShared";
 import { createRowTable, rowTableName, type SqliteDb, type SqlValue } from "./db";
 
@@ -106,12 +106,7 @@ export class SqliteRows implements RowDriver {
       params.push(Number.isFinite(n) ? n : 0);
     }
     // The contract's own test is applied once more to what came back: the statement narrows, `rowMatches` decides.
-    let rows = db.all<{ data: string }>(sql, ...params).map(SqliteRows.parse).filter((r) => rowMatches(r, where));
-    if (opts?.omit?.length) {
-      const drop = new Set(opts.omit);
-      rows = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !drop.has(k))));
-    }
-    return rows;
+    return pickColumns(db.all<{ data: string }>(sql, ...params).map(SqliteRows.parse).filter((r) => rowMatches(r, where)), opts);
   }
 
   async write(ops: RowOp[]) {

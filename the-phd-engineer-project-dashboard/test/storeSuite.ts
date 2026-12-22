@@ -333,6 +333,22 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual((await store.listMemory(p.id)).map((m) => m.id), [own.id]);
   });
 
+  t("a list of pages holds everything but their text, in the order of the full list", async (store) => {
+    const p = await store.createProject({ name: "Book", slug: "book" });
+    const add = (title: string, kind: "dev" | "user", more = {}) => store.createDoc({ projectId: p.id, title, kind, content: `text of ${title}`, ...more });
+    const synced = await add("Refund", "user", { syncPath: "user documentation/returns/refund.md", sourceTime: ISO });
+    await add("Panel", "user", { syncPath: "user documentation/screen shots/panel.png", imageHash: "a".repeat(64) });
+    await add("Design", "dev");
+    const inApp = await add("Only in the app", "user", { appRef: "sales_app" });
+    for (const [kind, app] of [[undefined, null], ["user", null], ["dev", null], [undefined, "sales_app"], ["dev", "sales_app"]] as const) {
+      const full = await store.listDocs(p.id, kind, app);
+      assert.deepEqual(await store.listDocInfo(p.id, kind, app), full.map(({ content, ...info }) => (assert.ok(content), info)));
+    }
+    assert.equal((await store.listDocInfo(p.id)).length, 3);
+    assert.equal((await store.listDocInfo(p.id, "user", "sales_app"))[0].id, inApp.id);
+    assert.equal((await store.getDoc(synced.id))?.content, "text of Refund");
+  });
+
   t("the log returns the newest entries first, however many there are", async (store) => {
     const p = await store.createProject({ name: "Atlas", slug: "atlas" });
     for (let i = 1; i <= 12; i++) await store.addLog({ projectId: p.id, actor: "ai", action: `step ${i}` });

@@ -1,6 +1,6 @@
 import "server-only";
 import { getObjectStore, getStore } from "@/lib/store";
-import type { Doc } from "@/lib/store/types";
+import type { Doc, DocInfo } from "@/lib/store/types";
 import { ZipWriter } from "@/lib/skills/zip";
 import { deflateRaw } from "@/lib/skills/zipNode";
 import { digest, docPath, imageKey, matchesImage, parseFile, imageTypes } from "./projectSync";
@@ -11,19 +11,29 @@ import { ATTACHMENT_ID, getAttachment } from "@/lib/attachments";
 import { fileHeaders } from "@/lib/contentType";
 
 export type Audience = "all" | "dev" | "user";
-export async function docsFor(projectId: string, app: string | null, audience: Audience, pageId?: string | null) {
+/** The pages and pictures of a selection, without their text. A single page brings the pictures it shows. */
+export async function docsFor(projectId: string, app: string | null, audience: Audience, pageId?: string | null): Promise<DocInfo[]> {
   const store = await getStore();
-  const rows = (await store.listDocs(projectId, audience === "all" ? undefined : audience, app))
+  const rows = (await store.listDocInfo(projectId, audience === "all" ? undefined : audience, app))
     .filter(d => d.projectId === projectId && (d.appRef || null) === app && (audience === "all" || d.kind === audience));
   if (!pageId) return rows;
   const page = rows.find(d => d.id === pageId && !d.imageHash);
-  if (!page) return [];
+  const doc = page && await store.getDoc(page.id);
+  if (!doc) return [];
   const selected = new Set([page]);
-  rewriteScreenshots(page, rows.filter(d => d.imageHash), image => { selected.add(image); return ""; });
+  rewriteScreenshots(doc, rows.filter(d => d.imageHash), image => { selected.add(image); return ""; });
   return [...selected];
 }
 
-async function screenshot(d: Doc) {
+/** The same rows with their text, in the same order. */
+export async function withText(rows: DocInfo[]): Promise<Doc[]> {
+  const store = await getStore();
+  if (rows.length < 2) return (await Promise.all(rows.map(d => store.getDoc(d.id)))).filter(d => d !== null);
+  const all = new Map((await store.listDocs(rows[0].projectId, undefined, rows[0].appRef)).map(d => [d.id, d]));
+  return rows.flatMap(d => all.get(d.id) ?? []);
+}
+
+async function screenshot(d: DocInfo) {
   const parsed = parseFile(docPath(d));
   if (!parsed?.mime || parsed.kind !== d.kind || !d.imageHash || !/^[a-f0-9]{64}$/.test(d.imageHash)) return null;
   const bytes = await getObjectStore().get(imageKey(d.projectId, d.imageHash));
@@ -31,7 +41,7 @@ async function screenshot(d: Doc) {
   return { bytes, mime: parsed.mime };
 }
 
-export async function screenshotResponse(d: Doc) {
+export async function screenshotResponse(d: DocInfo) {
   const image = await screenshot(d);
   if (!image) return fail("Not available", 404);
   return new Response(new Uint8Array(image.bytes), { headers: fileHeaders(image.mime, { name: d.title, cache: "private, no-store" }) });

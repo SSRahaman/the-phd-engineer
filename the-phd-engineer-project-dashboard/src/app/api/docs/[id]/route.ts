@@ -35,5 +35,10 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
     throw e;
   }
 }
+/** One page with its text. */
+export async function GET(_req: Request, ctx: Ctx) {
+  const doc = await (await getStore()).getDoc((await ctx.params).id);
+  return doc ? json(doc) : fail("Page not found",404);
+}
 export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req,ctx,false));
 export const DELETE = (req: Request, ctx: Ctx) => edit(req,ctx,true);

@@ -175,7 +175,7 @@ export function firstPage<P extends TreePage>(tree: readonly PageNode<P>[]): P |
 
 /**
  * Which copies of the pages a list holds. Two lists of one project with the same stamp hold the same
- * text, so an open tab can ask for this much and not for every page again (ProjectSyncPanel.tsx).
+ * text, so an open tab can ask for this much and not for the whole list again (ProjectSyncPanel.tsx).
  */
 export function docsStamp(rows: readonly { updatedAt: string }[]): string {
   return rows.map((r) => r.updatedAt).sort().join();

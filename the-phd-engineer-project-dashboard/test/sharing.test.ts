@@ -108,6 +108,7 @@ test("documentation grants isolate audiences, apps, individual pages, screenshot
   assert.deepEqual(Object.fromEntries(pages.map((d:{title:string;path:string|null}) => [d.title,d.path])),{"Quick start":"start/here.md","Other page":null});
   assert.equal(data.pages[0].path,null);
   assert.equal(data.images.length,1);
+  // A guest's tab that was open before the text had a request of its own still gets it with the list.
   assert.match(data.pages[0].content,/\/api\/shared\?id=/);
   assert.equal((await view(single+"&file="+hidden.id)).status,404);
   assert.equal((await view(single+"&file="+image.id)).status,200);
@@ -122,8 +123,39 @@ test("documentation grants isolate audiences, apps, individual pages, screenshot
   const all = await exportRoute.GET(request(),ctx);
   assert.equal(listZip(new Uint8Array(await all.arrayBuffer()),{maxEntries:10}).length,5);
   await admin.DELETE(request(undefined,single));
-  for (const suffix of ["","&zip=1","&file="+image.id]) assert.equal((await view(single+suffix)).status,404);
+  for (const suffix of ["","&list=1","&page="+page.id,"&zip=1","&file="+image.id]) assert.equal((await view(single+suffix)).status,404);
   assert.equal((await view(full)).status,200);
+});
+
+test("a guest's list holds no text, and one page's text is read only through a grant that holds the page", async () => {
+  const store = await getStore();
+  const p = await store.createProject({name:"Long book",slug:"long-book"});
+  const create = (title:string,kind:"user"|"dev",extra={}) => store.createDoc({projectId:p.id,title,kind,content:"TEXT OF "+title,...extra});
+  const start = await create("Start","user",{syncPath:"user documentation/secret customer/start.md"});
+  const next = await create("Next","user"), dev = await create("Internal","dev"), app = await create("App","user",{appRef:"sales_app"});
+  const image = await create("Panel","user",{content:"",syncPath:"user documentation/screen shots/ok.gif",imageHash:"a".repeat(64)});
+  const elsewhere = await store.createDoc({projectId:(await store.createProject({name:"Elsewhere",slug:"elsewhere"})).id,title:"Far",kind:"user",content:"FAR"});
+  const full = await grant("docs",p.id,{audience:"user"}), single = await grant("docs",p.id,{audience:"user",pageId:start.id});
+  const list = await view(full+"&list=1");
+  const text = await list.text();
+  assert.doesNotMatch(text,/TEXT OF|"content"/);
+  assert.deepEqual(JSON.parse(text).pages.map((d:{title:string}) => d.title).sort(),["Next","Start"]);
+  assert.deepEqual(await (await view(full+"&page="+next.id)).json(),{title:"Next",updatedAt:next.updatedAt,content:"TEXT OF Next"});
+  // Everything outside the grant answers the same as an id that does not exist.
+  const none = await (await view(full+"&page=nothing")).text();
+  for (const id of [dev.id,app.id,image.id,elsewhere.id,""]) {
+    const res = await view(full+"&page="+id);
+    assert.equal(res.status,404);
+    assert.equal(await res.text(),none);
+  }
+  assert.equal((await view(single+"&page="+next.id)).status,404);
+  assert.equal((await view(full+"&page="+next.id,"another@example.com")).status,404);
+  for (const suffix of ["&list=1","&page="+start.id]) assert.doesNotMatch(await (await view(single+suffix)).text(),/secret/i);
+  // The next request after a change of access already follows it.
+  await admin.DELETE(request(undefined,full));
+  for (const suffix of ["&list=1","&page="+next.id]) assert.equal((await view(full+suffix)).status,404);
+  await store.deleteDoc(start.id);
+  for (const suffix of ["&list=1","&page="+start.id]) assert.equal((await view(single+suffix)).status,404);
 });
 
 test("folder links cannot reach parents, siblings, moved files or deleted folders",async()=>{
@@ -166,10 +198,17 @@ test("embedded images in the ZIP and viewer must be referenced by a shared page 
   const own = await image(p.id);
   const unrelated = await image(p.id);
   const other = await image("other");
-  await store.createDoc({projectId:p.id,kind:"user",title:"Welcome",content:"![pic](/api/uploads/"+own.id+") ![wrong](/api/uploads/"+other.id+")"});
+  const page = await store.createDoc({projectId:p.id,kind:"user",title:"Welcome",content:"![pic](/api/uploads/"+own.id+") ![wrong](/api/uploads/"+other.id+")"});
   const id = await grant("docs",p.id,{download:true});
   assert.equal((await view(id+"&file=upload-"+own.id)).status,200);
   for(const img of [other,unrelated]) assert.equal((await view(id+"&file=upload-"+img.id)).status,404);
+  // A page names itself in the address of its pictures, so showing one reads one page.
+  const {content} = await (await view(id+"&page="+page.id)).json();
+  assert.ok(content.includes("/api/shared?id="+id+"&page="+page.id+"&file=upload-"+own.id));
+  const empty = await store.createDoc({projectId:p.id,kind:"user",title:"No picture",content:"none"});
+  assert.equal((await view(id+"&page="+page.id+"&file=upload-"+own.id)).status,200);
+  assert.equal((await view(id+"&page="+empty.id+"&file=upload-"+own.id)).status,404);
+  await store.deleteDoc(empty.id);
   const zip = new Uint8Array(await (await view(id+"&zip=1")).arrayBuffer());
   const files = listZip(zip,{maxEntries:10});
   assert.equal(files.length,2);

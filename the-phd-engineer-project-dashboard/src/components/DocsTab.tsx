@@ -6,12 +6,12 @@ import { folderPaths, PathTree, Screenshots } from "./PathTree";
 import { ProjectSyncPanel } from "./project/ProjectSyncPanel";
 import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
 import { DOC_AUDIENCES, DocPageList } from "./DocPageList";
 import { Dropdown } from "./Dropdown";
 import { MarkdownEditor } from "./MarkdownEditor";
+import { PageText, usePageText, type PageCopy } from "./PageText";
 import { toast } from "./Toaster";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
@@ -27,7 +27,7 @@ import { useFetched } from "./ui/useFetched";
   folders have none; reading one is a job for the editor or for Claude in the terminal.
 */
 
-interface Doc { id: string; syncPath?:string; imageHash?:string; kind: string; title: string; content: string; updatedAt: string }
+interface Doc { id: string; syncPath?:string; imageHash?:string; kind: string; title: string; updatedAt: string }
 interface DocsIndex { files: string[]; undocumentedDirs: string[] }
 interface Draft { id?: string; base?:string; title: string; content: string }
 
@@ -44,7 +44,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   // with hundreds of synced pages would read "No pages yet."
   const [app, setApp] = useState("");
   const [kind, setKind] = useState("dev");
-  const { data, reload } = useFetched<Doc[]>(`/api/projects/${projectId}/docs${app ? `?app=${encodeURIComponent(app)}` : ""}`);
+  const { data, reload } = useFetched<Doc[]>(`/api/projects/${projectId}/docs?list=1${app ? `&app=${encodeURIComponent(app)}` : ""}`);
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,8 +53,8 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   const docs = (data ?? []).filter((d) => d.kind === kind && !d.imageHash).map((d) => ({ ...d, path: pagePath(d.syncPath) }));
   const images = (data ?? []).filter(d=>d.imageHash);
   const imageUrl = (d:Doc) => "/api/projects/"+projectId+"/docs/sync?file="+encodeURIComponent(d.id)+"&version="+encodeURIComponent(d.updatedAt);
-  const pageMarkdown = (page: Doc) => rewriteScreenshots(page, images, imageUrl);
   const open = docs.find((d) => d.id === openId) ?? null;
+  const text = usePageText(open, `/api/docs/${open?.id}`);
 
   async function save() {
     if (!draft || !draft.title.trim()) return;
@@ -66,9 +66,9 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     setBusy(false);
     if (res?.status === 409) { reload(); toast("A newer copy exists. Copy your edits, then reopen the page to merge them.", "error"); return; }
     if (!res?.ok) { toast("The page was not saved. Check the connection and try again.", "error"); return; }
-    const saved = (await res.json().catch(() => null)) as Doc | null;
+    const saved = (await res.json().catch(() => null)) as (Doc & PageCopy) | null;
     setDraft(null);
-    if (saved?.id) setOpenId(saved.id);
+    if (saved?.id) { text.keep(saved); setOpenId(saved.id); }
     reload();
   }
   async function remove(id: string) {
@@ -125,11 +125,11 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
                 <span className="cluster">
                   {folderTrail(open.path) && <span className="meta">{folderTrail(open.path)}</span>}
                   <span className="meta">Updated <RelativeTime iso={open.updatedAt} /></span>
-                  <button type="button" className="icon-btn" aria-label="Edit this page" onClick={() => setDraft({ id: open.id, base:open.updatedAt, title: open.title, content: open.content })}><Pencil size={14} /></button>
+                  <button type="button" className="icon-btn" aria-label="Edit this page" disabled={!text.latest} onClick={() => { if (text.copy) setDraft({ id: open.id, base:text.copy.updatedAt, title: text.copy.title, content: text.copy.content }); }}><Pencil size={14} /></button>
                   <ConfirmButton className="icon-btn" aria-label="Delete this page" question="Delete this page?" confirmLabel="Delete" onConfirm={() => void remove(open.id)}><Trash2 size={14} /></ConfirmButton>
                 </span>
               </header>
-              <MarkdownViewer title={open.title} value={pageMarkdown(open)} />
+              <PageText text={text} title={open.title} value={rewriteScreenshots({ ...open, content: text.copy?.content ?? "" }, images, imageUrl)} />
             </div>
           ) : (
             <EmptyState title={docs.length === 0 ? "No pages yet." : "No page selected."}

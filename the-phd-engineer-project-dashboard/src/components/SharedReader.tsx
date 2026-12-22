@@ -4,6 +4,7 @@ import { Download, Folder, FileText, GraduationCap } from "lucide-react";
 import { DOC_AUDIENCES, DocPageList } from "./DocPageList";
 import { Dropdown } from "./Dropdown";
 import { MarkdownViewer } from "./MarkdownViewer";
+import { PageText, usePageText } from "./PageText";
 import { Screenshots } from "./PathTree";
 import { buildPageTree, firstPage, folderTrail } from "@/lib/docs/pageTree";
 import { RelativeTime } from "./ui/RelativeTime";
@@ -12,7 +13,7 @@ import { Dialog } from "./ui/Dialog";
 type Entry = { id: string; title: string };
 type Named = { id: string; name: string };
 type Item = { email: string; title: string } & (
-  | { type: "docs"; download: boolean; pages: (Entry & { path: string | null; kind: string; content: string; updatedAt: string })[]; images: {name: string; url: string}[] }
+  | { type: "docs"; download: boolean; pages: (Entry & { path: string | null; kind: string; updatedAt: string })[]; images: {name: string; url: string}[] }
   | { type: "folder"; path: Named[]; nodes: (Named & {kind: string})[] }
   | { type: "project"; description?: string; boards: {title: string; columns: {title: string; cards: string[]}[]}[] }
   | { type?: undefined; items: (Entry & {type: string})[] }
@@ -23,6 +24,7 @@ export function SharedReader({ id }: { id: string }) {
   const [state, setState] = useState<{ url: string; item?: Item; status: number }>();
   const [md, setMd] = useState<{ title: string; value: string } | null>(null);
   const url = "/api/shared?id=" + id + (folder ? "&folder=" + encodeURIComponent(folder) : "");
+  const listUrl = url + "&list=1";
   const login = "/api/auth/google/start?next=" + encodeURIComponent("/shared" + (id ? "?id=" + id : ""));
   useEffect(() => {
     let active = true;
@@ -30,7 +32,7 @@ export function SharedReader({ id }: { id: string }) {
     async function load() {
       const current = ++seq;
       try {
-        const r = await fetch(url, { cache: "no-store" });
+        const r = await fetch(listUrl, { cache: "no-store" });
         const item: Item | undefined = r.ok ? await r.json() : undefined;
         if (active && seq === current) {
           setState({ url, item, status: r.status });
@@ -44,7 +46,7 @@ export function SharedReader({ id }: { id: string }) {
     window.addEventListener("pageshow", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => { active = false; clearInterval(timer); window.removeEventListener("pageshow", refresh); document.removeEventListener("visibilitychange", refresh); };
-  }, [url]);
+  }, [url, listUrl]);
 
   async function signOut() {
     const res = await fetch("/api/shared", { method: "DELETE" }).catch(() => null);
@@ -82,7 +84,7 @@ export function SharedReader({ id }: { id: string }) {
           {item.items.length === 0 && <p>No items have been shared with this email.</p>}
           {item.items.map(g => <a key={g.id} className="link" href={"/shared?id=" + g.id}>{g.title} · {g.type}</a>)}
         </div>}
-        {item.type === "docs" && <SharedDocs item={item} />}
+        {item.type === "docs" && <SharedDocs item={item} id={id} />}
         {item.type === "project" && <>
           {item.description && <p>{item.description}</p>}
           {item.boards.map((board,i) => <section key={i} className="panel stack">
@@ -109,7 +111,7 @@ export function SharedReader({ id }: { id: string }) {
   </div>;
 }
 
-function SharedDocs({ item }: { item: Extract<Item, { type: "docs" }> }) {
+function SharedDocs({ item, id }: { item: Extract<Item, { type: "docs" }>; id: string }) {
   const [audience, setAudience] = useState("");
   const [selected, setSelected] = useState("");
   // >>> RULE: derive every choice and the open page from the latest grant response.
@@ -118,6 +120,7 @@ function SharedDocs({ item }: { item: Extract<Item, { type: "docs" }> }) {
   const current = choices.find(a => a.value === audience) ?? choices[0];
   const pages = item.pages.filter(p => p.kind === current?.value);
   const page = pages.find(p => p.id === selected) ?? firstPage(buildPageTree(pages));
+  const text = usePageText(page, "/api/shared?id=" + id + "&page=" + page?.id);
 
   return (
     <>
@@ -137,7 +140,7 @@ function SharedDocs({ item }: { item: Extract<Item, { type: "docs" }> }) {
               <span className="meta">Updated <RelativeTime iso={page.updatedAt} /></span>
             </span>
           </header>
-          <MarkdownViewer value={page.content} title={page.title} restricted="shared" />
+          <PageText text={text} value={text.copy?.content ?? ""} title={page.title} restricted="shared" />
         </article>}
       </div>
     </>
