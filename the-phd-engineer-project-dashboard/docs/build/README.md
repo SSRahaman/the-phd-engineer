@@ -3,7 +3,7 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 22 Dec 2026 — the four cards that were left (not deployed yet)
+## 22 Dec 2026 — the four cards that were left (live)
 
 | Card | What changed | Where the reasons are |
 |---|---|---|
@@ -17,11 +17,16 @@ pick the work up from here. Keep it true: update it in the same push as any chan
 **Checked before the push:** dashboard 1,358 tests, 0 failures, 62 skipped (they need a database server).
 `tsc`, `eslint` and a production build pass. The agent did not change. Owner and guest were checked in a
 browser at five screen sizes, light and dark. A review of the five commits by separate reviewers found 17
-faults, and a second review of the fixes found 8 more. All are fixed with a test or a browser check. The most serious: a guest with a page open in the
+faults, and a second review of the fixes found 8 more. All but one are fixed with a test or a browser check. The
+other is a limit, described in `Documentation navigation.md`: in full screen, **Back** does not move the text after a
+link inside the same page. The most serious: a guest with a page open in the
 address could not sign in again. Every `/shared` address is now a guest's (`src/app/api/auth/[provider]/callback`).
 
-**Check on the next candidate revision, before traffic moves:** the list of pages without text on the real
-Firestore (`GET /api/projects/ID/docs?list=1`). This Mac has no Firestore emulator, so only the query was read.
+**Deployed on 22 Dec 2026** as `phd-engineer-00039-red` from `8be620a`, with 100% of the traffic. The revision was
+tested on its own address first, then again on both live addresses. On the real Firestore the list without text has
+the same rows, order and fields as the list with text: 0.5 MB in under a second for 1,286 files, against 19.3 MB in
+4 to 6 seconds. An open dashboard showed the update notice and did not reload by itself. Devices offers 0.3.3 to both
+computers. **Still open:** a real Google sign-in as a guest. Only the start of it, up to Google's page, was checked.
 
 ## 22 Dec 2026 — wider screens, a plain Guide, bench memory, skill updates (agent 0.3.3)
 
