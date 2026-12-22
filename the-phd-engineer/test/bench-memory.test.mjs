@@ -84,3 +84,16 @@ test("SessionStart adds the note after the brief, keeps to the cap and writes no
   writeTree(bench, { [APP]: "- one\n", [INDEX_REL]: "- all\n" });
   assert.doesNotMatch(await start(), /Missing on this computer/);
 });
+
+test("every prompt says which app the session is in, so its reminder has that app's steps", async () => {
+  const box = sandbox();
+  const bench = makeBench(box);
+  if (!fake.projects.some((p) => p.id === "p_bench")) fake.projects.push({ id: "p_bench", ref: "proj90", name: "Practice bench", framework: "frappe", frappeApp: "sales_app" });
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test box" }, box.env);
+  writeTree(bench, { ".phd.json": JSON.stringify({ project: "p_bench", url: fake.url }) });
+  fake.prompts.length = 0;
+  for (const cwd of [bench, path.join(bench, "apps", "sales_app", "sales_app")]) {
+    await runCli(["hook", "UserPromptSubmit"], { env: { ...box.env, CLAUDE_PROJECT_DIR: bench }, cwd, input: JSON.stringify({ session_id: SESSION_A, cwd, hook_event_name: "UserPromptSubmit", prompt: "add a field" }) });
+  }
+  assert.deepEqual(fake.prompts.map((p) => p.app ?? null), [null, "sales_app"]);
+});

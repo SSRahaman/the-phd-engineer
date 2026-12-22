@@ -37,6 +37,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `devices.ts` · `deviceData.ts` | registered computers; what each pushed: git state, framework facets (Rust, Frappe) |
 | `claude/` | session sync (`sync.ts`), transcript parsing (`transcript.ts`), the session list (`sessions.ts`) |
 | `projectIndex.ts` | accepting a code index pushed by the agent |
+| `projectSop.ts` | the SOP steps in force in one place: the bench's, then what one app adds. Everything that instructs Claude reads them here; `.phd/SOP.md` holds the bench's part only |
 | `promptTemplate.ts` · `sopSeed.ts` · `frameworks.ts` | the work prompt draft; the default SOP per framework; the framework list |
 | `guide.ts` (shared) | the in-app Guide, also served by `phd_guide` |
 

@@ -5,6 +5,7 @@ import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills } from "@/lib/stackSkills";
 import { connectedBlockFor } from "@/lib/connections";
 import { appCodeRoot, benchRoot } from "@/lib/projectPaths";
+import { sopInForce } from "@/lib/projectSop";
 import { skillsToLoad } from "@/lib/skills/refs";
 import type { Project } from "@/lib/store/types";
 
@@ -90,7 +91,7 @@ export async function generateTemplate(project: Project, app?: string | null): P
   const store = await getStore();
   const scopeApp = app?.trim() || null;
   const [sop, memory] = await Promise.all([
-    store.listSop(project.id).catch(() => []),
+    sopInForce(store, project.id, scopeApp).then((s) => s.all).catch(() => []),
     store.listMemory(project.id).catch(() => []),
   ]);
   /*

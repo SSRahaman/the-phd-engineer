@@ -188,7 +188,8 @@ export async function handleHook(eventArg, input, { env = process.env, started =
 
   if (event === "UserPromptSubmit") {
     const prompt = typeof input?.prompt === "string" ? input.prompt.slice(0, 8000) : "";
-    const r = await api.post("/api/agent/prompt", { projectId, sessionId: sessionId ?? undefined, prompt, deviceId: cfg.deviceId || undefined });
+    const { app } = await benchScope(root, cwd);
+    const r = await api.post("/api/agent/prompt", { projectId, sessionId: sessionId ?? undefined, prompt, deviceId: cfg.deviceId || undefined, app: app ?? undefined });
     const digest = typeof r?.digest === "string" ? r.digest.trim() : "";
     return digest ? context("UserPromptSubmit", clamp(digest, DIGEST_CAP)) : "";
   }

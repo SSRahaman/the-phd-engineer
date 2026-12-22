@@ -12,6 +12,7 @@ import { getFrappeFacet, getIndexStamp, getRustFacet, listGitSnapshots, repoIn }
 
 import { listSessions } from "./claude/sessions";
 import { sopFile, sopHashOf } from "./agentBriefing";
+import { sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
 
 
@@ -21,7 +22,7 @@ export async function projectContext(id:string, app:string|null = null) {
   if (!project) return null;
 
   const [sop, workPrompt, recentLog, memory, roadmap, work, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
-    store.listSop(id, app),
+    sopInForce(store, id, app).then((s) => s.all),
     getTemplate(id, app).then((t) => ({ before: t.before, after: withStandingRules(t.after, project) })).catch(() => null),
     store.listLog(id, 25),
     store.listMemory(id, app),

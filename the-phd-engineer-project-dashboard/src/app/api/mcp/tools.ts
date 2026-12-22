@@ -364,9 +364,9 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_list_sop",
       title: "Read the SOP",
-      description: "The project's SOP: the numbered steps to follow before touching its code. Each step may name the directory and the skill it concerns.",
+      description: "The project's SOP: the numbered steps to follow before touching its code. Each step may name the directory and the skill it concerns. With `app`, the bench's steps come first, then the ones that app adds (their appRef names it).",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
-      run: async (a) => { const id = await pid(a); return call(listSop, "GET", `/api/projects/${id}/sop`, { params: { id }, query: { app: opt(a, "app") } }); },
+      run: async (a) => { const id = await pid(a); return call(listSop, "GET", `/api/projects/${id}/sop`, { params: { id }, query: { app: opt(a, "app"), all: "1" } }); },
     },
     {
       name: "phd_work_prompt",

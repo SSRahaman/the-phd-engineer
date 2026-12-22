@@ -1,12 +1,17 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson } from "@/lib/api";
+import { sopInForce } from "@/lib/projectSop";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** List a project's SOP steps (the read-before-touching-code checklist). */
-export async function GET(_req: Request, ctx: Ctx) {
+/**
+ * List a project's SOP steps (the read-before-touching-code checklist). `?app=` lists the steps one
+ * app of a bench adds; with `&all=1` the bench's steps come first, as Claude must follow them.
+ */
+export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  return json(await (await getStore()).listSop(id, new URL(_req.url).searchParams.get("app")));
+  const q = new URL(req.url).searchParams, app = q.get("app"), store = await getStore();
+  return json(q.get("all") === "1" ? (await sopInForce(store, id, app)).all : await store.listSop(id, app));
 }
 
 /** Add a numbered SOP step. Body: { text, dirRef?, skillRef? }. */

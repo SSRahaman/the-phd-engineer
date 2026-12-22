@@ -233,7 +233,7 @@ export async function startFakeDashboard(opts = {}) {
       const project = fake.projects.find((p) => p.id === body?.projectId);
       if (!project) return fail(res, 404, "no such project");
       const prompt = String(body.prompt ?? "").trim();
-      if (prompt && !prompt.startsWith("/")) fake.prompts.push({ projectId: project.id, sessionId: body.sessionId ?? null, prompt, deviceId: body.deviceId ?? null });
+      if (prompt && !prompt.startsWith("/")) fake.prompts.push({ projectId: project.id, sessionId: body.sessionId ?? null, prompt, deviceId: body.deviceId ?? null, ...(body.app ? { app: body.app } : {}) });
       return send(res, 200, { ok: true, digest: briefing(project, "prompt").digest });
     }
 

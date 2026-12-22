@@ -4,6 +4,7 @@ import { getStore } from "@/lib/store";
 import { getTemplate } from "@/lib/promptTemplate";
 import { connectedRefs, connectedBlock, type ConnectedRef } from "@/lib/connections";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
+import { sopInForce } from "@/lib/projectSop";
 import { skillsToLoad } from "@/lib/skills/refs";
 
 /**
@@ -45,12 +46,12 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
 
   const scoped = app?.trim() || null;
   const [sopSteps, template, refs] = await Promise.all([
-    store.listSop(projectId, scoped).catch(() => store.listSop(projectId).catch(() => [])),
+    sopInForce(store, projectId, scoped).then((s) => s.all).catch(() => []),
     getTemplate(projectId, scoped).catch(() => null),
     connectedRefs(project, scoped).catch(() => [] as ConnectedRef[]),
   ]);
 
-  const sop = sopSteps.map((s) => ({ position: s.position, text: s.text, dirRef: s.dirRef, skillRef: s.skillRef }));
+  const sop = sopSteps.map((s, position) => ({ position, text: s.text, dirRef: s.dirRef, skillRef: s.skillRef }));
   const before = template?.before ?? "";
   const after = template?.after ?? "";
   const connectedText = connectedBlock(refs, scoped);

@@ -94,3 +94,16 @@ test("another write caller asking with the same session id moves only its own co
   assert.match(hook.digest, /New from the person/, "the session's own hook still gets the new feedback");
   assert.match(hook.digest, /error text is cut off/);
 });
+
+test("the digest has the steps of the app the prompt was typed in, and a name that is not an app adds none", async () => {
+  const store = await getStore();
+  await store.addSopStep({ projectId, text: "Read before you touch code" });
+  await store.addSopStep({ projectId, appRef: "sales_app", text: "Check the invoice totals" });
+  const digest = async (app?: unknown) => ((await (await prompt.POST(new Request("http://127.0.0.1:4400/api/agent/prompt", { method: "POST", headers: H(HOOK), body: JSON.stringify({ projectId, sessionId: S1, prompt: "go on", app }) }))).json()) as { digest: string }).digest;
+  assert.match(await digest("sales_app"), /1\. Read before you touch code\n2\. Check the invoice totals/);
+  for (const other of [undefined, "../sales_app", 7]) {
+    const d = await digest(other);
+    assert.match(d, /Read before you touch code/);
+    assert.doesNotMatch(d, /invoice totals/);
+  }
+});

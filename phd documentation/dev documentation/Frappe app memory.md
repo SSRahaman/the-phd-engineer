@@ -21,6 +21,15 @@ On a Frappe bench, `apps/<app>/.claude` holds in-depth memory of one app and the
 - **A stock app is never named.** `isStockApp` looks at the Git remotes first and the name second.
 - **The rule says to read `MEMORY.md`.** From the bench folder, Claude Code loads an app’s own `CLAUDE.md` only after it opens a file in that app ([memory](https://code.claude.com/docs/en/memory)). The rule does not wait for that.
 
+## The SOP inside an app
+
+An app can add SOP steps of its own. `sopInForce` (`src/lib/projectSop.ts`) returns the bench's steps first, then the app's, and lists a copied step once. The brief, the reminder with each prompt, the copied briefing, the project context and `phd_list_sop` all use it.
+
+- **`.phd/SOP.md` holds the bench's steps only.** It is one file at the bench root, and every app reads it. If a session in one app wrote that app's view, the next session elsewhere would follow the wrong steps.
+- **A failed read is an error.** An empty list would say that the project has no SOP, and `phd` would write that over the file.
+- **The agent sends the app with each prompt from version 0.3.3.** An older agent gets the bench's steps in the reminder. It gets all steps when a session starts.
+- **The SOP tab edits one scope at a time.** It reads `/api/projects/ID/sop?app=APP`. Add `&all=1` to get the steps in force.
+
 ## Limits
 
 - The digest holds 900 characters. The reminder is left out when it would shorten the SOP steps below 40 characters each or push out new feedback. `.phd/SOP.md` still holds the whole rule.

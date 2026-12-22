@@ -19,7 +19,9 @@ import { useFetched } from "../ui/useFetched";
   projects' folders and the standing prompt. A person pasting it should not have to remember to
   also fetch the connections — the session that forgot is the one that breaks a connected app.
 
-  >>> A bench (Frappe) project keeps one SOP per app; the picker scopes every read and write.
+  >>> On a bench (Frappe) project an app can add steps of its own; the picker scopes every read and
+  write. Claude follows the bench's steps in every app (lib/projectSop.ts), so they are shown with
+  the app's, without buttons: a change there would reach every app.
 */
 
 interface StepDraft { text: string; dirRef: string; skillRef: string }
@@ -43,6 +45,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
   const [app, setApp] = useState(defaultApp ?? "");
   const q = app ? `?app=${encodeURIComponent(app)}` : "";
   const { data: steps, reload } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
+  const { data: shared } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
   const [draft, setDraft] = useState<StepDraft>(EMPTY);
   const [edit, setEdit] = useState<{ id: string; draft: StepDraft } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,7 +85,27 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
 
       <StandingRules rules={rules} />
 
-      {steps && steps.length === 0 && <div className="panel"><EmptyState title="No steps yet." body="Add the first thing Claude should do before it changes this code." /></div>}
+      {app && shared && shared.length > 0 && (
+        <details>
+          <summary className="link">Steps of the bench, followed in every app ({shared.length})</summary>
+          <ol className="list card">
+            {shared.map((s, i) => (
+              <li key={s.id} className="row is-top">
+                <span className="step-n" aria-hidden>{i + 1}</span>
+                <div className="row-main"><MarkdownViewer value={s.text} rich className="scroll-box" /></div>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+
+      {steps && steps.length === 0 && (
+        <div className="panel">
+          {app && shared && shared.length > 0
+            ? <EmptyState title="No extra steps for this app." body="Claude follows the steps of the bench here. Add a step below only if this app needs something more." />
+            : <EmptyState title="No steps yet." body="Add the first thing Claude should do before it changes this code." />}
+        </div>
+      )}
       {steps && steps.length > 0 && (
         <ol className="list card">
           {steps.map((s, i) => (

@@ -9,6 +9,7 @@ import { getDocStore, getStore } from "./store";
 import { AGENT_STATE } from "./store/collections";
 import { projectWork } from "./boardWork";
 import { connectedRefs } from "./connections";
+import { sopInForce } from "./projectSop";
 import { listSessions } from "./claude/sessions";
 import { frameworkLabel } from "./frameworks";
 import { hasScope, type Principal } from "./auth/principal";
@@ -174,8 +175,10 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   const app = opts.app?.trim() || null;
   const event = opts.event ?? "start";
 
-  const [steps, memory, work, feedbackAll, refs, sessions, skills] = await Promise.all([
-    store.listSop(projectId, app).catch(() => [] as SopStep[]),
+  const [sop, memory, work, feedbackAll, refs, sessions, skills] = await Promise.all([
+    // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
+    // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.
+    sopInForce(store, projectId, app),
     store.listMemory(projectId, app).catch(() => []),
     projectWork(store, projectId, app).catch(() => null),
     store.listHumanFeedback(projectId, 20).catch(() => [] as HumanFeedback[]),
@@ -186,7 +189,9 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   ]);
   const feedback = [...feedbackAll].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const fresh = await freshFeedback(projectId, opts.sessionId ?? null, opts.seenBy ?? null, feedback);
-  const sopHash = sopHashOf(steps, project);
+  const steps = sop.all;
+  // The file is one per checkout and a bench has many apps, so both follow the shared part only.
+  const sopHash = sopHashOf(sop.shared, project);
 
   /* ── digest: every prompt ── */
   let digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
@@ -266,6 +271,6 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   return {
     project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp },
     sopHash, text, digest, feedback: fresh.length ? fresh : feedback.slice(0, 5),
-    sopMarkdown: sopFile(project, steps),
+    sopMarkdown: sopFile(project, sop.shared),
   };
 }

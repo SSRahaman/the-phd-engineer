@@ -12,6 +12,7 @@ const { composePrompt } = await import("../src/lib/promptTemplate");
 const { contextSnapshot } = await import("../src/lib/projectContext");
 const { seedStandardSop } = await import("../src/lib/sopSeed");
 const { getStore } = await import("../src/lib/store");
+const sopRoute = await import("../src/app/api/projects/[id]/sop/route");
 const template = await import("../src/app/api/projects/[id]/template/route");
 
 const bench = { framework: "frappe", frappeApp: "sales_app" };
@@ -77,6 +78,41 @@ test("the bench rule reaches an existing Frappe project by every route, and a ch
   const after = (await agentBriefing(p.id))!;
   assert.notEqual(after.sopHash, brief.sopHash);
   assert.match(after.sopMarkdown, /apps\/stock_app\/\.claude/);
+});
+
+test("a session inside an app follows the bench's steps and its own, and the shared SOP file stays the bench's", async () => {
+  const store = await getStore();
+  const p = await project("A practice bench, one app with a step", bench);
+  await store.addSopStep({ projectId: p.id, text: "Read before you touch code" });
+  await store.addSopStep({ projectId: p.id, text: "Log as you go" });
+  const atBench = (await agentBriefing(p.id))!;
+
+  // An app nobody wrote a step for used to be told that the project has no SOP.
+  const plain = (await agentBriefing(p.id, { app: "stock_app" }))!;
+  assert.match(plain.text, /1\. Read before you touch code\n2\. Log as you go/);
+  assert.match(plain.digest, /1\. Read before you touch code/);
+
+  await store.addSopStep({ projectId: p.id, appRef: "sales_app", text: "<p>Log as  you go</p>" });   // pasted from the bench
+  await store.addSopStep({ projectId: p.id, appRef: "sales_app", text: "Check the invoice totals" });
+  const inApp = (await agentBriefing(p.id, { app: "sales_app" }))!;
+  const all = /1\. Read before you touch code\n2\. Log as you go\n3\. Check the invoice totals(?!\n4)/;
+  assert.match(inApp.text, all);
+  assert.match(inApp.digest, all);
+  assert.match((await buildBriefing(p.id, "sales_app"))!.markdown, all);
+
+  // One file at the bench root serves every app, so no session may change it to its own app's view.
+  for (const b of [plain, inApp]) assert.deepEqual([b.sopHash, b.sopMarkdown], [atBench.sopHash, atBench.sopMarkdown]);
+
+  const texts = async (q: string) => ((await (await sopRoute.GET(new Request(`http://localhost/x${q}`), { params: Promise.resolve({ id: p.id }) })).json()) as { text: string }[]).map((s) => s.text);
+  assert.deepEqual(await texts("?app=sales_app&all=1"), ["Read before you touch code", "Log as you go", "Check the invoice totals"]);
+  assert.equal((await texts("?app=sales_app")).length, 2, "the SOP tab edits the app's own steps only");
+});
+
+test("a SOP that cannot be read is an error, never an empty SOP written over the file", async (t) => {
+  const store = await getStore();
+  const p = await project("A practice bench, store down", bench);
+  t.mock.method(store, "listSop", async () => { throw new Error("store unavailable"); });
+  await assert.rejects(agentBriefing(p.id), /store unavailable/);
 });
 
 test("another kind of project keeps the hash it had, so no computer rewrites its SOP file", async () => {
