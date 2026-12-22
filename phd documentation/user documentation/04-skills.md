@@ -61,6 +61,8 @@ phd skills sync
 phd skills status
 ```
 
+For a quick preview on macOS or Linux, run `phd skills status | head -8`. To see the whole list, run `phd skills status` by itself.
+
 6. On a Mac, press **Shift + Command + G** in Finder. Enter `~/.claude/skills` and press Return. Look for the skill by name. On Linux, open that same path in your file manager.
 
 ## Stop updates or resolve a skipped skill

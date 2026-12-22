@@ -64,6 +64,13 @@ if (command === "hook") {
 
 async function main() {
   const { Fail, b, bad, dim, err, say } = await import("../lib/log.mjs");
+  // >>> WHY: head can close stdout while queued writes drain. Preserve cleanup and any
+  // command failure. Hooks and MCP manage their own protocol streams.
+  if (command !== "mcp") process.stdout.on("error", (e) => {
+    if (e.code === "EPIPE") return;
+    err(bad("Could not write command output."), e);
+    process.exitCode ||= 1;
+  });
   const ctx = { env: process.env, cwd: process.cwd() };
   const rest = argv.slice(1);
   const HELP = `

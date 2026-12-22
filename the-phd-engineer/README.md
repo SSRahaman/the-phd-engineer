@@ -100,6 +100,7 @@ phd skills install <name>       # → ~/.claude/skills/<name>/        (--all: ev
 phd skills install <name> --project   # → <this repo>/.claude/skills/<name>/  (commit it for the team)
 phd skills update               # every installed skill → its published version
 phd skills update --check       # say what is behind, change nothing (exit 1 when something is)
+phd skills status | head -8     # preview the first eight lines on macOS or Linux
 phd skills status               # behind? changed by you? missing files? what the last automatic update did
 phd skills remove <name>
 phd skills auto off             # this machine updates nothing by itself (on again: phd skills auto on)

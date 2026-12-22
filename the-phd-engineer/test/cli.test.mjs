@@ -3,17 +3,37 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createApi } from "../lib/api.mjs";
 import { normalizeUrl, readConfigFile } from "../lib/config.mjs";
 import { deviceLogin } from "../lib/login.mjs";
 import { detectFramework } from "../lib/project.mjs";
-import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { CLI, cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
 
 let fake;
 before(async () => { fake = await startFakeDashboard({ interval: 1, approveAfterPolls: 1 }); });
 after(async () => { await fake.close(); cleanup(); });
+
+test("skills status exits cleanly when a short reader closes the pipe", async () => {
+  const box = sandbox({ PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN });
+  const options = { cwd: box.root, env: box.env };
+  const child = spawn(process.execPath, [CLI, "skills", "status"], options);
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
+  child.stdout.destroy();
+  const [code, signal] = await once(child, "close");
+  assert.equal(code, 0, stderr);
+  assert.equal(signal, null);
+  assert.equal(stderr, "");
+
+  const full = await runCli(["skills", "status"], options);
+  assert.equal(full.code, 0, full.stderr);
+  assert.match(full.stdout, /No skill from the library/);
+  assert.match(full.stdout, /session start/);
+});
 
 const noSleep = (log) => async (ms) => { log.push(ms); };
 
@@ -74,7 +94,7 @@ test("login → link → index → git → sync → status → doctor → logout
   assert.equal(statSync(path.join(box.configDir, "config.json")).mode & 0o777, 0o600);
   assert.deepEqual(Object.keys(cfg).sort(), ["deviceId", "deviceName", "token", "url"]);
   const dev = fake.devices.get(cfg.deviceId);
-  assert.deepEqual([dev.name, dev.platform, dev.agentVersion], ["Test laptop", process.platform, "0.3.1"]);
+  assert.deepEqual([dev.name, dev.platform, dev.agentVersion], ["Test laptop", process.platform, "0.3.2"]);
 
   // a token as an ARGUMENT is refused outright
   r = await run(["login", "--token", "phd_dev_whatever"]);
