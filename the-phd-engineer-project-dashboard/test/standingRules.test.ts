@@ -219,19 +219,27 @@ test("the standard prompt shows no Markdown signs on the Prompt tab", async () =
   assert.match(html, /<li>(?:(?!<\/li>)[\s\S])*<blockquote><strong>Testing is passed through/, "the quote belongs to its step");
 });
 
-test("on a busy bench the app's older notes give way, and the bench keeps its four", async () => {
+test("on a busy bench the app's older notes give way, its newest stays, and the bench keeps its own", async () => {
   const store = await getStore();
   const p = await project("A busy practice bench", bench);
   for (let i = 0; i < 8; i++) await store.addSopStep({ projectId: p.id, text: `Step ${i}: ${"what to do and why it is done ".repeat(20)}` });
-  const lane = (await store.getBoard((await store.listBoards(p.id))[0].id))!.columns[0].id;
-  for (let i = 0; i < 15; i++) await store.createCard({ columnId: lane, title: `Card ${i}: ${"what a person sees when it is done ".repeat(3)}` });
   for (let i = 0; i < 12; i++) for (const appRef of [null, "sales_app"])
     await store.addMemory({ projectId: p.id, appRef, content: `${appRef ? "App" : "Bench"} note ${i}: ${"why it is so ".repeat(40)}`, author: "ai" });
-  const { text } = (await agentBriefing(p.id, { app: "sales_app" }))!;
-  const app = text.match(/^- App note/gm)?.length ?? 0;
-  assert.equal(text.match(/^- Bench note.{200,}$/gm)?.length, 4);
-  assert.ok(app >= 1 && app < 8, `${app} of the app's notes are left`);
-  assert.ok(text.length <= TEXT_BUDGET);
+  const lane = (await store.getBoard((await store.listBoards(p.id))[0].id))!.columns[0].id;
+  let fewest = 12;
+  for (let cards = 0; cards <= 15; cards++) {
+    const { text } = (await agentBriefing(p.id, { app: "sales_app" }))!;
+    const app = text.match(/^- App note.{200,}$/gm)?.length ?? 0, shared = text.match(/^- Bench note.{200,}$/gm)?.length ?? 0, left = Number(/^- … (\d+) more — phd_list_memory$/m.exec(text)?.[1] ?? 0);
+    assert.ok(text.length <= TEXT_BUDGET);
+    fewest = Math.min(fewest, app + shared);
+    // Filed under the app, or this session would not see it.
+    await store.createCard({ columnId: lane, appRef: "sales_app", title: `Card ${cards}: ${"what a person sees when it is done ".repeat(3)}` });
+    if (fewest === 0) { assert.match(text, /cut to fit — phd_project_context has the rest/); assert.ok(cards > 12, `${cards} cards`); continue; }
+    assert.ok(app >= 1 && text.includes("For sales_app only:"), `${cards} cards: the app's newest note is there`);
+    assert.ok(shared === 4 || app === 1, `${cards} cards: ${app} of the app and ${shared} of the bench`);
+    assert.equal(app + shared + left, 24, `${cards} cards: the brief says how many it leaves out`);
+  }
+  assert.ok(fewest < 5, `the room did become small: ${fewest} notes`);
 });
 
 test("a very small room never shows more notes than it holds", () => {

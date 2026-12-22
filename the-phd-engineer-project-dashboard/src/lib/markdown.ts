@@ -74,6 +74,11 @@ const ITEM = /^(\s*)(\d{1,9}[.)]|[-*+])(\s+)(.*)$/;
 const QUOTE = /^ {0,3}> ?/;
 const FENCE = /^ {0,3}(`{3,})[^`]*$/;
 const RULE_LINE = /^\s*([-*_])(\s*\1){2,}\s*$/; // --- *** ___
+/** The number a line starts with as a list item, or null. */
+function numberOf(line: string): number | null {
+  const marker = ITEM.exec(line)?.[2] ?? "";
+  return /\d/.test(marker) ? parseInt(marker, 10) : null;
+}
 /** How far a line is indented, in columns. A tab counts as four. */
 function indentOf(line: string): number {
   let columns = 0;
@@ -90,10 +95,13 @@ function dedent(line: string, columns: number): string {
 const cells = (row: string): string[] => row.replace(/^\s*\|/, "").replace(/(?<!\\)\|\s*$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replaceAll("\\|", "|"));
 const isTableSep = (l: string): boolean => /^[\s:|-]+$/.test(l) && l.includes("-");
 
-/** A run of lines as HTML. `tight`: a paragraph is plain text, as in a list item that is one sentence. */
-function blocks(lines: string[], depth: number, tight: boolean, inline: Inline): string {
+/**
+ * A run of lines as HTML. `tight`: a paragraph is plain text, as in a list item that is one sentence.
+ * `step`: the number that would continue the numbered list before these lines.
+ */
+function blocks(lines: string[], depth: number, tight: boolean, inline: Inline, step = 1): string {
   const out: string[] = [];
-  const inside = (body: string[]): string => blocks(body, depth + 1, !body.some((l) => !l.trim()), inline);
+  const inside = (body: string[], next = 1): string => blocks(body, depth + 1, !body.some((l) => !l.trim()), inline, next);
 
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
@@ -137,9 +145,10 @@ function blocks(lines: string[], depth: number, tight: boolean, inline: Inline):
     }
 
     if (depth < MAX_DEPTH && ITEM.test(raw)) {
-      const { items, next } = readList(lines, i);
-      const first = parseInt(ITEM.exec(raw)![2], 10), tag = isNaN(first) ? "ul" : "ol";
-      out.push(isNaN(first) || first === 1 ? `<${tag}>` : `<ol start="${first}">`, ...items.map((body) => `<li>${inside(body)}</li>`), `</${tag}>`);
+      const { items, last, next } = readList(lines, i);
+      const first = numberOf(raw), tag = first === null ? "ul" : "ol";
+      out.push(first === null || first === 1 ? `<${tag}>` : `<ol start="${first}">`, ...items.map((body, n) => `<li>${inside(body, first === null ? 1 : first + n + 1)}</li>`), `</${tag}>`);
+      if (last !== null) step = last + 1;
       i = next - 1;
       continue;
     }
@@ -152,8 +161,11 @@ function blocks(lines: string[], depth: number, tight: boolean, inline: Inline):
     while (i + 1 < lines.length) {
       const peek = lines[i + 1];
       if (!peek.trim()) break;                                   // blank → paragraph ends
-      // A new block. >>> WHY "1" and not any number: a wrapped sentence can continue with "365. It also…".
-      if (/^(#{1,6}\s|\s*>\s?|\s*```|\s*[-*+]\s|\s*1[.)]\s|---\s*$|\s*\|)/.test(peek)) break;
+      if (/^(#{1,6}\s|\s*>\s?|\s*```|\s*[-*+]\s|---\s*$|\s*\|)/.test(peek)) break; // a new block
+      // >>> WHY not any number: a wrapped sentence can continue with "365. It also…". A list begins with 1, and
+      // the next step of the list before this paragraph can follow a picture or a line of text.
+      const number = numberOf(peek);
+      if (number === 1 || number === step) break;
       para.push(peek.trim());
       i++;
     }
@@ -164,22 +176,23 @@ function blocks(lines: string[], depth: number, tight: boolean, inline: Inline):
 }
 
 /**
- * The items of the list that starts at `lines[start]`, each as its own lines with the indent taken off, and
- * the line after the list.
+ * The items of the list that starts at `lines[start]`, each as its own lines with the indent taken off, the
+ * number of the last one, and the line after the list.
  *
  * >>> WHY an item is read as lines and not as one sentence: it can hold a quote, a second paragraph, a
  * command or a list of its own, and each of those is read by `blocks` again. A blank line does not end
  * the list when the next line is indented or is the next item: numbered steps with a line between them
  * would all read "1.".
  */
-function readList(lines: string[], start: number): { items: string[][]; next: number } {
+function readList(lines: string[], start: number): { items: string[][]; last: number | null; next: number } {
   const kind = (marker: string): string => (/\d/.test(marker) ? "number" : "bullet");
   const first = ITEM.exec(lines[start])!;
   const items: string[][] = [];
-  let i = start;
+  let i = start, last: number | null = null;
   for (;;) {
     const m = i < lines.length ? ITEM.exec(lines[i]) : null;
     if (!m || kind(m[2]) !== kind(first[2]) || indentOf(lines[i]) > indentOf(lines[start]) + 1 || RULE_LINE.test(lines[i])) break;
+    last = numberOf(lines[i]);
     const own = indentOf(lines[i]), body: string[] = [];
     let end = ++i;
     for (; end < lines.length; end++) {
@@ -199,5 +212,5 @@ function readList(lines: string[], start: number): { items: string[][]; next: nu
     while (ahead < lines.length && !lines[ahead].trim()) ahead++;
     if (ahead < lines.length && ITEM.test(lines[ahead])) i = ahead;
   }
-  return { items, next: i };
+  return { items, last, next: i };
 }

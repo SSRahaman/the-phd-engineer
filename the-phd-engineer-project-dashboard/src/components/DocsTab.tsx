@@ -4,7 +4,7 @@ import { rewriteScreenshots } from "@/lib/docs/images";
 import { docsStamp, folderTrail, pagePath, screenshotPath } from "@/lib/docs/pageTree";
 import { folderPaths, PathTree, Screenshots } from "./PathTree";
 import { ProjectSyncPanel } from "./project/ProjectSyncPanel";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { AppScopePicker, useBenchApps } from "./AppScope";
@@ -32,7 +32,7 @@ interface Doc { id: string; syncPath?:string; imageHash?:string; kind: string; t
 interface DocsIndex { files: string[]; undocumentedDirs: string[] }
 /** >>> RULE: a draft keeps the audience and the app it was started in. Back changes the web address while the
  * editor is open, and the page would be filed where the reader of that address looks for another one. */
-interface Draft { id?: string; base?:string; kind: string; app: string; title: string; content: string }
+interface Draft { key: symbol; id?: string; base?:string; kind: string; app: string; title: string; content: string }
 
 // >>> WHY "first 500": the agent stops at 500 files and 200 folders (MAX_DOC_FILES and MAX_UNDOCUMENTED
 // in its lib/index/walk.mjs). A full list says so, or a folder missing from it would look absent.
@@ -50,6 +50,8 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   // with hundreds of synced pages would read "No pages yet."
   const address = useSearchParams();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const onScreen = useRef(draft);
+  useEffect(() => { onScreen.current = draft; });
   const app = draft?.app ?? address.get("app") ?? "";
   const opened = useOpenPage(docsAddress(projectId, app));
   const [audience, setAudience] = useState("dev");
@@ -81,11 +83,13 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     if (res?.status === 409) { reload(); toast("A newer copy exists. Copy your edits, then reopen the page to merge them.", "error"); return; }
     if (!res?.ok) { toast("The page was not saved. Check the connection and try again.", "error"); return; }
     const saved = (await res.json().catch(() => null)) as (Doc & PageCopy) | null;
-    setDraft(null);
+    // >>> RULE: a late answer closes and opens nothing but the text it is about. The person may be on the Board,
+    // or in another draft. What they typed here after pressing Save stays, now as an edit of the saved page.
+    const same = onScreen.current === draft;
+    setDraft((now) => (now === draft ? null : now?.key === draft.key && saved?.id ? { ...now, id: saved.id, base: saved.updatedAt } : now));
     if (saved?.id) {
       text.keep(saved);
-      // >>> RULE: an answer that comes late opens nothing. The person may be on the Board by now.
-      if (window.location.href === from) opened.open(saved.id);
+      if (same && window.location.href === from) opened.open(saved.id);
     }
     reload();
   }
@@ -106,7 +110,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
         <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={DOC_AUDIENCES} onChange={(v) => close(v)} />
         {data?.length ? <a className="btn btn-sm" href={"/api/projects/" + projectId + "/docs/download?app=" + encodeURIComponent(app)} title="Both audiences in the selected scope">Download ZIP</a> : null}
         <ShareAccess type="docs" targetId={projectId} app={app} kind={kind} page={open} />
-        <button type="button" className="btn btn-sm btn-primary push-end" onClick={() => { close(); setDraft({ kind, app, title: "", content: "" }); }}><Plus size={14} aria-hidden /> New page</button>
+        <button type="button" className="btn btn-sm btn-primary push-end" onClick={() => { close(); setDraft({ key: Symbol(), kind, app, title: "", content: "" }); }}><Plus size={14} aria-hidden /> New page</button>
       </div>
 
       <div className="two-pane docs-layout">
@@ -144,7 +148,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
                 <span className="cluster">
                   {folderTrail(open.path) && <span className="meta">{folderTrail(open.path)}</span>}
                   <span className="meta">Updated <RelativeTime iso={open.updatedAt} /></span>
-                  <button type="button" className="icon-btn" aria-label="Edit this page" disabled={!text.latest} onClick={() => { if (text.copy) setDraft({ id: open.id, base:text.copy.updatedAt, kind: open.kind, app, title: text.copy.title, content: text.copy.content }); }}><Pencil size={14} /></button>
+                  <button type="button" className="icon-btn" aria-label="Edit this page" disabled={!text.latest} onClick={() => { if (text.copy) setDraft({ key: Symbol(), id: open.id, base:text.copy.updatedAt, kind: open.kind, app, title: text.copy.title, content: text.copy.content }); }}><Pencil size={14} /></button>
                   <ConfirmButton className="icon-btn" aria-label="Delete this page" question="Delete this page?" confirmLabel="Delete" onConfirm={() => void remove(open.id)}><Trash2 size={14} /></ConfirmButton>
                 </span>
               </header>

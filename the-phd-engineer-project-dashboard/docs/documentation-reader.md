@@ -33,8 +33,8 @@ A link such as `[Refunds](../returns/refund.md#who-can-do-this)` opens that page
 - `linksBetween` in `src/lib/docs/links.ts` finds the page among the pages the reader was given, and nowhere else. `renderMarkdown` asks it for each relative link.
 - **A guest’s link to any other page is shown as its words alone.** A page that was not shared and a page that does not exist look the same, so the text does not say that a page is there. The owner sees such a link as it was typed, with its path, to repair it.
 - **The open page is part of the web address**, as `page=ID`. The sign-in route treats every `/shared` address as a guest’s, whatever follows the path. A reload, a new tab and signing in as a guest open the same page. `useOpenPage` in `PageText.tsx` writes it. Following a link adds a step to the browser’s history, so Back returns to the page with the link. A choice from the list replaces the step, as tabs do.
-- A followed link starts at the title or the heading, and moves the focus there. Its folders open in the list, and full screen stays open. Back in full screen returns to the place where the page was left.
-- An answer that arrives late opens nothing. A person who pressed **Save page** and went to the Board stays there.
+- A followed link starts at the title or the heading, and moves the focus there. Its folders open in the list, and full screen stays open. Back in full screen returns to the place where the earlier page was left. It keeps one place for each page, so after a link inside one page Back does not move the text there.
+- An answer that arrives late closes and opens nothing else. A person who pressed **Save page** and went to the Board stays there, and a second draft stays open. Text typed after pressing **Save page** stays too, as an edit of the saved page.
 - A draft keeps the audience and the app it was started in, because Back changes the address while the editor is open.
 - A link can lead to a page for the other audience. The open page decides which list is shown.
 - The editor’s preview shows relative links as typed. Opening one there would leave unsaved text.

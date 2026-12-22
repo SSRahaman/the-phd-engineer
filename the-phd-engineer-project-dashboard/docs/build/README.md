@@ -12,11 +12,12 @@ pick the work up from here. Keep it true: update it in the same push as any chan
 | #card1290 | Docs and the Guest Portal download titles, folders and dates first, and a page’s text when it is opened | `phd documentation/dev documentation/Documentation navigation.md`, “Keep an open tab cheap” |
 | #card1291 | A link from one documentation page to another opens it, for the owner and for a guest who was given that page. The open page is part of the web address | the same page, “Links between pages” |
 | #card1300 | The Guide, `GUIDE.md` and the user chapters say that `phd` is updated before `phd setup --update`, and what **unknown option** means | The owner ran it on a computer with agent 0.3.2. The option came with 0.3.3 |
+| #card1325 | A block chosen from the editor’s `/` menu replaces the typed command | `apply` in `src/components/MarkdownEditor.tsx` |
 
-**Checked before the push:** dashboard 1,356 tests, 0 failures, 62 skipped (they need a database server).
+**Checked before the push:** dashboard 1,358 tests, 0 failures, 62 skipped (they need a database server).
 `tsc`, `eslint` and a production build pass. The agent did not change. Owner and guest were checked in a
 browser at five screen sizes, light and dark. A review of the five commits by separate reviewers found 17
-faults, all fixed with a test or a browser check. The most serious: a guest with a page open in the
+faults, and a second review of the fixes found 8 more. All are fixed with a test or a browser check. The most serious: a guest with a page open in the
 address could not sign in again. Every `/shared` address is now a guest's (`src/app/api/auth/[provider]/callback`).
 
 **Check on the next candidate revision, before traffic moves:** the list of pages without text on the real

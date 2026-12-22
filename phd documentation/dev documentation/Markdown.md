@@ -16,7 +16,7 @@
 - **`_` counts only at the edge of a word**, and only alone. `snake_case` and `__init__` are names.
 - **A list item is read as lines, not as one sentence.** It can hold a quote, a second paragraph, a command or another list. The lines must be indented. Text at the left edge ends the list.
 - **Lists and quotes nest eight levels.** Deeper lines are shown as text, so a page cannot exhaust the browser.
-- **Only `1.` starts a list in the middle of a paragraph.** A wrapped sentence can continue with “365. It also…”. A list keeps the number it starts with.
+- **In the middle of a paragraph a number starts a list only when it is 1 or the next step of the list before.** A wrapped sentence can continue with “365. It also…”, and step 2 can follow a picture. A list keeps the number it starts with. Text pasted into a document note follows the same rule.
 - **A mark next to a space is not formatting.** The editor’s buttons put `**` around the words and leave the spaces outside (`wrapSelection` in `mdInline.ts`).
 - **A backslash before a sign shows the sign:** `\*`. Inside a table, `\|` is a bar in the cell.
 

@@ -260,6 +260,8 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
     const lines = notes.own.length
       ? [`For ${app} only:`, list(notes.own), ...(notes.shared.length ? ["For the whole bench:", list(notes.shared)] : [])]
       : [list(notes.shared)];
+    const left = memory.own.length + memory.shared.length - notes.own.length - notes.shared.length;
+    if (left) lines.push(`- … ${left} more — phd_list_memory`);
     return `\n## Memory (what earlier sessions recorded)\n${lines.join("\n")}`;
   };
   if (memory.own.length || memory.shared.length) {

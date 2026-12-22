@@ -25,9 +25,13 @@ export function markdownToHtml(md: string): string {
   const out: string[] = [];
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
   let i = 0;
-  const flushList = (buf: string[], ordered: boolean) => {
+  // Numbers follow the reader's rule (markdown.ts): a list keeps the number it starts with, and inside a
+  // paragraph only 1 or the next step begins one. `step` is the number that continues the list before.
+  let step = 1;
+  const numberOf = (l: string): number | null => { const m = /^\s*(\d{1,9})\.\s/.exec(l); return m && parseInt(m[1], 10); };
+  const flushList = (buf: string[], ordered: boolean, first: number | null) => {
     if (!buf.length) return;
-    out.push(`<${ordered ? "ol" : "ul"}>${buf.map((li) => `<li>${inline(li)}</li>`).join("")}</${ordered ? "ol" : "ul"}>`);
+    out.push(`<${ordered ? (first === 1 ? "ol" : `ol start="${first}"`) : "ul"}>${buf.map((li) => `<li>${inline(li)}</li>`).join("")}</${ordered ? "ol" : "ul"}>`);
     buf.length = 0;
   };
 
@@ -70,20 +74,21 @@ export function markdownToHtml(md: string): string {
       continue;
     }
     // lists (bullet / ordered / task)
-    if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+\.\s+/.test(line)) {
-      const ordered = /^\s*\d+\.\s+/.test(line);
+    if (/^\s*[-*+]\s+/.test(line) || numberOf(line) !== null) {
+      const first = numberOf(line), ordered = first !== null;
       const buf: string[] = [];
-      while (i < lines.length && (ordered ? /^\s*\d+\.\s+/ : /^\s*[-*+]\s+/).test(lines[i])) {
+      while (i < lines.length && (ordered ? numberOf(lines[i]) !== null : /^\s*[-*+]\s+/.test(lines[i]))) {
         buf.push(lines[i++].replace(ordered ? /^\s*\d+\.\s+/ : /^\s*[-*+]\s+/, "").replace(/^\[([ xX])\]\s*/, (_m, c) => (c === " " ? "☐ " : "☑ ")));
       }
-      flushList(buf, ordered);
+      if (ordered) step = (numberOf(lines[i - 1]) ?? first) + 1;
+      flushList(buf, ordered, first);
       continue;
     }
     // blank
     if (!line.trim()) { i++; continue; }
     // paragraph (join until a blank line)
-    const para: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*[-*+]\s|\s*\d+\.\s|\s*>|\s*```)/.test(lines[i])) para.push(lines[i++]);
+    const para: string[] = [lines[i++]];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*[-*+]\s|\s*>|\s*```)/.test(lines[i]) && ![1, step].includes(numberOf(lines[i]) ?? 0)) para.push(lines[i++]);
     out.push(`<p>${inline(para.join(" "))}</p>`);
   }
   return out.join("");

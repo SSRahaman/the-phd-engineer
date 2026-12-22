@@ -103,6 +103,22 @@ test("markdown: a number that opens a wrapped line stays in its sentence", () =>
   assert.match(renderMarkdown("Do this:\n1. Open it\n2. Save it"), /<p>Do this:<\/p>\n<ol>\n<li>Open it<\/li>\n<li>Save it/);
 });
 
+test("markdown: a step that follows text or a picture is still a step", () => {
+  const text = (html: string) => html.replace(/<img [^>]*>/g, "[picture]").replace(/\n/g, "");
+  assert.equal(text(renderMarkdown("1. Open it\n![pic](/x.png)\n2. Save it\n3. Close it")), '<ol><li>Open it</li></ol><p>[picture]</p><ol start="2"><li>Save it</li><li>Close it</li></ol>');
+  assert.equal(text(renderMarkdown("1. Open it\nand sign in.\n2. Save it")), '<ol><li>Open it</li></ol><p>and sign in.</p><ol start="2"><li>Save it</li></ol>');
+  assert.equal(text(renderMarkdown("4. Many\n\n```\nx\n```\n\n   The same\n5. Sync\n6. Open")), '<ol start="4"><li>Many</li></ol><pre><code>x</code></pre><p>The same</p><ol start="5"><li>Sync</li><li>Open</li></ol>');
+  assert.match(text(renderMarkdown("1. One\n  2. Two\n  3. Three")), /<li>One<ol start="2"><li>Two<\/li><li>Three/);
+  assert.equal(text(renderMarkdown("- One\n- It fits up to\n  2. No more")), "<ul><li>One</li><li>It fits up to 2. No more</li></ul>");
+  assert.equal(text(renderMarkdown("1. One\n2. Two\n\nThe limit is\n365. It counts days.")), "<ol><li>One</li><li>Two</li></ol><p>The limit is 365. It counts days.</p>");
+});
+
+test("a pasted text follows the same rule for numbers", () => {
+  assert.equal(markdownToHtml("Arriving later in\n2026. None of that is here."), "<p>Arriving later in 2026. None of that is here.</p>");
+  assert.equal(markdownToHtml("1. One\n\n```\nx\n```\n\n2. Two\n3. Three\nand more\n4. Four"), '<ol><li>One</li></ol><pre><code>x</code></pre><ol start="2"><li>Two</li><li>Three</li></ol><p>and more</p><ol start="4"><li>Four</li></ol>');
+  assert.equal(markdownToHtml("- a\n- b"), "<ul><li>a</li><li>b</li></ul>");
+});
+
 test("markdown: a list keeps the number it starts with", () => {
   assert.match(renderMarkdown("- 12. December: shipped"), /<ol start="12">\n<li>December: shipped/);
   assert.match(renderMarkdown("> 3. Click **Save**"), /<blockquote><ol start="3">\n<li>Click <strong>Save/);

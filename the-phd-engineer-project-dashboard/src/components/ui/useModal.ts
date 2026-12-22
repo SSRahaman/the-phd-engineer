@@ -36,7 +36,10 @@ export function useModal(ref: RefObject<HTMLElement | null>, open: boolean, onCl
     if (!open || !node) return;
     const id = Symbol("modal");
     stack.push(id);
-    const opener = openedBy.current instanceof HTMLElement ? openedBy.current : null;
+    // One overlay can open another as it closes: Search in the phone menu. The button pressed is gone by then, and
+    // the menu has just given the focus back to what opened it.
+    const from = openedBy.current === document.body ? document.activeElement : openedBy.current;
+    const opener = from instanceof HTMLElement ? from : null;
     (node.querySelector<HTMLElement>("[data-autofocus]") ?? node).focus({ preventScroll: true });
 
     const onKey = (e: KeyboardEvent) => {
