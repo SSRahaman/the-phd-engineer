@@ -90,7 +90,7 @@ Open **Knowledge → Docs** at the project level. If you are viewing an individu
 | Cloud changed | The dashboard has a newer version. Wait for the next check. |
 | Pending | Check for local changes and run `phd context sync` |
 | Review needed | Read the file name and reason. Both versions are kept for you to compare. |
-| No recent report | Wake the computer, reconnect and run `phd context start` |
+| No recent report | If you paused background downloads, this is expected. Run `phd context sync` inside the linked project for a fresh report, or [resume regular checks](05-connect-mac.md#control-background-sync). |
 | Marked offline | Choose **Resume device** when you want it to reconnect |
 
 The last check shows when the agent compared the two copies. Two identical files can have different dates. The agent also checks their contents.

@@ -76,7 +76,44 @@ Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md` so Claude c
 3. Look for the reference under your project title. For **#proj1**, run `phd link --project proj1`. Use the same reference everywhere. Repeating the link command reconnects an existing checkout.
 4. Run `phd context sync`. In [Knowledge → Docs](08-knowledge.md), check each computer's name, folder, Git branch, last check and sync status.
 
-The agent starts background downloads when you link with a normal device login. After restarting the computer, open a linked project in Claude Code or run `phd context start` to restart the receiver. Use `phd context stop` to stop background downloads. Claude's end-of-turn hook can still run.
+## Control background sync
+
+**Start or stop from any folder in Terminal. For a one-time sync, open the linked project folder.** Once you sign in with `phd login`, you can close the browser.
+
+| What you want | Where to run it | Command |
+| --- | --- | --- |
+| Pause background downloads on this computer | Any folder | `phd context stop` |
+| Resume background downloads on this computer | Any folder | `phd context start` |
+| Refresh one project and sync its documentation once | That project’s linked Git folder | `phd context sync` |
+
+**To keep your laptop quiet between sessions**, run `phd context stop` once. This pauses recurring checks for all linked projects and marked skills on this computer. Other computers keep their settings. Claude Code can still send conversation and Git updates, sync documentation when it finishes a turn, and check marked skills when you open a linked project.
+
+**To sync once while background downloads are off**
+
+1. Open Terminal in your linked project. On a Mac, you can type `cd` followed by a space, drag the project folder from Finder into Terminal and press Return.
+2. Run `phd status`. Check the project name and folder before continuing. If you see the wrong project, change folders.
+3. Run `phd context sync`. Review the uploaded and downloaded file counts. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check. Background downloads stay off.
+
+For example, if your linked folder is called **My website** on the Desktop, start here.
+
+```sh
+cd "$HOME/Desktop/My website"
+phd status
+```
+
+After confirming the project name, run this command.
+
+```sh
+phd context sync
+```
+
+**To resume regular checks**, run `phd context start`. While running, the agent checks for project changes about once a minute and marked skills about every five minutes. After a restart, run the start command again if you want regular checks.
+
+**To skip skill checks even when Claude starts**, run `phd skills auto off` from any folder. Use `phd skills auto on` to allow them again. You can always check marked skills once with `phd skills sync`.
+
+Open [Guide → Control background sync](https://phd-engineer-322707862847.asia-south1.run.app/guide?section=sync) to see these commands in the dashboard.
+
+![The Guide shows which Terminal folder to use for each sync command](screen%20shots/sync-control.png)
 
 ## Tools only
 

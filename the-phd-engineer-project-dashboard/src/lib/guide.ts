@@ -138,7 +138,7 @@ phd doctor
 
 1. In the Git folder, run \`phd setup\` and \`phd link\`. The agent creates \`phd documentation/dev documentation\` and \`phd documentation/user documentation/screen shots\`.
 2. Write developer and user pages as Markdown. Save pictures in **screen shots**. Claude gets the documentation rule in the SOP, prompts and fetch reminders.
-3. Use \`phd context sync\` or let Claude finish a turn. Check **Knowledge → Docs** for each computer’s folder, branch, last report, context and local and cloud documentation times. Changes to the dashboard context and documentation download about once a minute while the background agent runs. Restart it with \`phd context start\` after a reboot. Use \`phd context stop\` to stop background downloads.
+3. Use \`phd context sync\` or let Claude finish a turn. Check **Knowledge → Docs** for each computer’s folder, branch, last report, context and local and cloud documentation times. See **Guide → Control background sync** for how to pause downloads between Claude sessions or refresh a single project.
 4. Use **Devices → Mark offline** to pause that machine for all linked projects. Choose **Resume device** to let it catch up.
 5. For a conflict, save the local text separately and compare it with the cloud. \`phd docs pull --accept-cloud\` saves replaced files outside Git and downloads the cloud versions. Merge your edits, then run \`phd docs sync\`. Review all removed files before using \`phd docs sync --delete\`.
 
@@ -151,6 +151,42 @@ claude mcp add --transport http phd https://<your dashboard>/api/mcp
 \`\`\`
 
 That gives Claude the tools, but not the hooks: without \`phd setup\` the SOP is not re-injected and sessions are not synced.`,
+  },
+  {
+    id: "sync",
+    title: "Control background sync",
+    body: `**Start or stop from any folder in Terminal. For a one-time sync, open the linked project folder.** Once you sign in with \`phd login\`, you can close the browser.
+
+| What you want | Where to run it | Command |
+| --- | --- | --- |
+| Pause background downloads on this computer | Any folder | \`phd context stop\` |
+| Resume background downloads on this computer | Any folder | \`phd context start\` |
+| Refresh one project and sync its documentation once | That project’s linked Git folder | \`phd context sync\` |
+
+**To keep your laptop quiet between sessions**, run \`phd context stop\` once. This pauses recurring checks for all linked projects and marked skills on this computer. Other computers keep their settings. Claude Code can still send conversation and Git updates, sync documentation when it finishes a turn, and check marked skills when you open a linked project.
+
+**To sync once while background downloads are off**
+
+1. Open Terminal in your linked project. On a Mac, you can type \`cd\` followed by a space, drag the project folder from Finder into Terminal and press Return.
+2. Run \`phd status\`. Check the project name and folder before continuing. If you see the wrong project, change folders.
+3. Run \`phd context sync\`. Review the uploaded and downloaded file counts. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check. Background downloads stay off.
+
+For example, if your linked folder is called **My website** on the Desktop, start here.
+
+\`\`\`sh
+cd "$HOME/Desktop/My website"
+phd status
+\`\`\`
+
+After confirming the project name, run this command.
+
+\`\`\`sh
+phd context sync
+\`\`\`
+
+**To resume regular checks**, run \`phd context start\`. While running, the agent checks for project changes about once a minute and marked skills about every five minutes. After a restart, run the start command again if you want regular checks.
+
+**To skip skill checks even when Claude starts**, run \`phd skills auto off\` from any folder. Use \`phd skills auto on\` to allow them again. You can always check marked skills once with \`phd skills sync\`.`,
   },
   {
     id: "sharing",
@@ -275,7 +311,7 @@ Claude has the same search as the tool \`phd_search\`, and uses it before asking
 - **When a skill is missing:** Claude says so and offers to write it. When you agree, it researches the subject at its official sources and proposes the skill in this layout (or start it yourself with the \`write_skill\` prompt). When Claude learns something a skill should hold, it sends an update request with a note of what changed and where it came from.
 - **Update requests wait for the owner:** a version sent by Claude, by a computer or by someone on your team is saved as an update request and used by nobody. **Update requests** on the Skills page lists each one with who sent it, what they say changed, and how it stands against the standard checks. A request's own page shows every check, passed or to look at, and what would change against the published version. **Update all** publishes everything waiting. A version that pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is not included: open it, look, and press **Publish**. Only the owner publishes; a team member cannot, and a token never can, not even the owner's own.
 - **The standard checks:** SKILL.md has a name and a description; no pre-approved tools, hooks or command on load unless meant; no file that looks like a key or password; scripts are noted; a large skill has an \`index.md\`; every file SKILL.md and index.md link to is in the skill; and a note says what changed. Claude is told the same list and checks before it sends.
-- **Auto-sync on your computers**. On **Skills**, mark the published skills you want or choose **Select all shown** after filtering. Choose **Enable auto-sync**. Only those skills download and receive published updates in \`~/.claude/skills\`. **Disable auto-sync** keeps local copies. After installing the latest agent from **Connect**, run \`phd skills auto on\`. It checks at login, at session start and about every five minutes while the receiver runs. Use \`phd skills sync\` to check now and \`phd skills status\` to review skipped changes.
+- **Auto-sync on your computers**. On **Skills**, mark the published skills you want or choose **Select all shown** after filtering. Choose **Enable auto-sync**. Only those skills download and receive published updates in \`~/.claude/skills\`. **Disable auto-sync** keeps local copies. After installing the latest agent from **Connect**, run \`phd skills auto on\`. Marked skills are checked when you start a linked Claude Code session and about every five minutes while background downloads run. See **Guide → Control background sync** to pause either check. Use \`phd skills sync\` to check now and \`phd skills status\` to review skipped changes.
 - **Manual transfers**. Run \`phd skills install <name> --full\` to download any published skill. Run \`phd skills push ~/.claude/skills/<name>\` to send a folder for review. Uploads always require your action. Replace \`<name>\` with the actual skill name. Edited copies remain local. Project skills stay separate.
 - **Versions:** every version is kept. Open an older one and publish it to go back.
 - **Deleting:** a deleted skill is gone from every list and tool at once, and can be restored for 30 days from **Deleted** on the Skills page.

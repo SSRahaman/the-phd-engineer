@@ -164,6 +164,41 @@ that you commit, so your other computers pick up the same link.
 | Undo a delete | Open the **Bin** and restore it. |
 | Tidy unused files | They are cleaned up automatically after 30 days. Change this in **Settings → Files**. |
 
+### Control background sync
+
+**Start or stop from any folder in Terminal. For a one-time sync, open the linked project folder.** Once you sign in with `phd login`, you can close the browser.
+
+| What you want | Where to run it | Command |
+| --- | --- | --- |
+| Pause background downloads on this computer | Any folder | `phd context stop` |
+| Resume background downloads on this computer | Any folder | `phd context start` |
+| Refresh one project and sync its documentation once | That project’s linked Git folder | `phd context sync` |
+
+**To keep your laptop quiet between sessions**, run `phd context stop` once. This pauses recurring checks for all linked projects and marked skills on this computer. Other computers keep their settings. Claude Code can still send conversation and Git updates, sync documentation when it finishes a turn, and check marked skills when you open a linked project.
+
+**To sync once while background downloads are off**
+
+1. Open Terminal in your linked project. On a Mac, you can type `cd` followed by a space, drag the project folder from Finder into Terminal and press Return.
+2. Run `phd status`. Check the project name and folder before continuing. If you see the wrong project, change folders.
+3. Run `phd context sync`. Review the uploaded and downloaded file counts. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check. Background downloads stay off.
+
+For example, if your linked folder is called **My website** on the Desktop, start here.
+
+```sh
+cd "$HOME/Desktop/My website"
+phd status
+```
+
+After confirming the project name, run this command.
+
+```sh
+phd context sync
+```
+
+**To resume regular checks**, run `phd context start`. While running, the agent checks for project changes about once a minute and marked skills about every five minutes. After a restart, run the start command again if you want regular checks.
+
+**To skip skill checks even when Claude starts**, run `phd skills auto off` from any folder. Use `phd skills auto on` to allow them again. You can always check marked skills once with `phd skills sync`.
+
 ### App global skills
 
 A *skill* is a folder of instructions and reference files that Claude uses for one kind of work.
@@ -189,24 +224,20 @@ dashboard's object store (your Google Cloud bucket, S3, or a folder on your Mac 
 
 ## 7. Where documentation lives
 
-Documentation is kept **in the dashboard's Drive, not in your code repository**. Claude
-follows this layout:
+Open **Projects → your project → Knowledge → Docs** to read the developer and user pages. In your linked Git project, the same pages live here.
 
 ```text
-<project name>/
-  .claude/          rules and context for the whole project
-    CLAUDE.md
-    memory/
-    skills/
-  docs/             user and developer documentation
-  <sub-project>/
-    .claude/        the same, for that part only
-    docs/
+phd documentation/
+  dev documentation/
+  user documentation/
+    screen shots/
 ```
 
-Only two kinds of documents stay beside the code: a `README.md` in every folder, and a short
-`<name>.md` next to each component or important file. They let a new developer understand
-any single piece without reading everything.
+To publish local edits and download available changes once, run `phd context sync` from that project folder. Check **Knowledge → Docs** for your computer’s last report. If you see a conflict, save a separate copy of your changes and compare both versions before choosing which to keep.
+
+See [Control background sync](#control-background-sync) to choose when your computer checks for updates. Use Git separately to move source code between computers.
+
+Keep a `README.md` in each folder and short notes for important components so developers can understand them in place.
 
 Claude also re-reads your SOP after it looks anything up on the web, so a web page can never
 push your rules out of its mind.

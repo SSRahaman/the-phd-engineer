@@ -6,6 +6,7 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 
 | What you see | What to try |
 | --- | --- |
+| Unsure where to run a sync command | Run `phd context start` or `phd context stop` from any folder. Run `phd context sync` inside the project you linked. [See the Terminal example](05-connect-mac.md#control-background-sync). |
 | A setup code prompt in a workspace you already used | Check the [dashboard address](https://phd-engineer-322707862847.asia-south1.run.app/projects) and your account. An existing workspace should not require you to create a second owner. |
 | No projects yet | Check the name in the sidebar. If this is a new workspace, [create a project](01-start.md). A GitHub connection alone does not create a project. |
 | The download fails with 401 | Refresh [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) and copy the first command again. It expires after 15 minutes. Paste it all at once. |
