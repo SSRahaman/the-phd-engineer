@@ -15,6 +15,8 @@ it does not need to be repeated in a prompt to apply.
 
 For every feature change, create, update or remove the relevant Markdown in `phd documentation/dev documentation` and `phd documentation/user documentation`. Refresh UI images in `user documentation/screen shots`. Run `phd docs sync` in Git and verify both copies. Review removals before using `phd docs sync --delete`. Preserve newer cloud versions.
 
+If Claude Code on this computer does not have the `the-phd-engineer` skill, follow this SOP as written and tell the person once how to add it. They open **Connect** in the dashboard named in `.phd.json`, run the download command, then `phd login` and `phd setup`. Connect also offers the skill alone. Do not install it yourself.
+
 ## How work is tracked
 
 - Every piece of work is a card on the project's board, tagged **task** or **bug**. Before
