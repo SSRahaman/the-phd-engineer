@@ -59,20 +59,34 @@ async function appVersion(appDir, name) {
   return null;
 }
 
-/** Current branch from an app's `.git/HEAD` (`ref: refs/heads/<branch>`). */
+/**
+ * Where an app's git data is. Usually `.git` is a folder. In a submodule or a worktree it is a file
+ * that names the folder, and a worktree keeps `config` in the main repository (`commondir`).
+ * → `{ own, shared }`: `HEAD` is in `own`, `config` in `shared`.
+ */
+async function gitDirs(appDir) {
+  const at = path.join(appDir, ".git");
+  let own = at;
+  try { const m = /^gitdir:\s*(.+)$/m.exec(await readFile(at, "utf8")); if (m) own = path.resolve(appDir, m[1].trim()); } catch { /* a folder, or not a repository */ }
+  let shared = own;
+  try { shared = path.resolve(own, (await readFile(path.join(own, "commondir"), "utf8")).trim()); } catch { /* not a worktree */ }
+  return { own, shared };
+}
+
+/** Current branch from an app's `HEAD` (`ref: refs/heads/<branch>`). */
 async function gitBranch(appDir) {
   try {
-    const head = (await readFile(path.join(appDir, ".git", "HEAD"), "utf8")).trim();
+    const head = (await readFile(path.join((await gitDirs(appDir)).own, "HEAD"), "utf8")).trim();
     const m = head.match(/ref:\s*refs\/heads\/(.+)$/);
     return m ? m[1] : head.slice(0, 8); // detached HEAD → short hash
   } catch { return null; }
 }
 
-/** `{ origin: url, upstream: url, … }` read from an app's `.git/config` — no git process needed. */
+/** `{ origin: url, upstream: url, … }` read from an app's git `config` — no git process needed. */
 async function gitRemotes(appDir) {
   const remotes = {};
   try {
-    const cfg = await readFile(path.join(appDir, ".git", "config"), "utf8");
+    const cfg = await readFile(path.join((await gitDirs(appDir)).shared, "config"), "utf8");
     let current = null;
     for (const line of cfg.split(/\r?\n/)) {
       const section = /^\s*\[remote\s+"([^"]+)"\]/.exec(line);

@@ -93,7 +93,7 @@ export async function startFakeDashboard(opts = {}) {
     return {
       project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp },
       sopHash: sopHash(),
-      text: `[PhD Engineer] ${project.name} (#${project.ref}) — standing brief (${event})\n\nSOP — follow every step:\n${steps}\n\nOpen cards:\n- #c12 Fix checkout rounding (Working on it)`,
+      text: `[PhD Engineer] ${project.name} (#${project.ref}) — standing brief (${event})${/frappe/.test(project.framework ?? "") ? "\n\nMemory on this bench. Each app keeps its own." : ""}\n\nSOP — follow every step:\n${steps}\n\nOpen cards:\n- #c12 Fix checkout rounding (Working on it)`,
       digest: `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${steps}${fb.length ? `\nNew from the person:\n${fb.map((f) => `- ${f}`).join("\n")}` : ""}`,
       feedback: fb,
       sopMarkdown: `<!-- Managed by the PhD Engineer dashboard (phd). Edit the SOP there, not here — this file is rewritten. -->\n# Standing operating procedure — ${project.name} (#${project.ref})\n\n${steps}\n`,

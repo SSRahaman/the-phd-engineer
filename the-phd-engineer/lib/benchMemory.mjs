@@ -25,16 +25,17 @@ const absent = async (p) => { try { await stat(p); return false; } catch (e) { r
 /**
  * The memory indexes that are missing, as paths relative to the bench.
  * @param {string} root         the linked folder: a bench, or one app of it
- * @param {string | null} app   the app being worked on, else the project app
+ * @param {string | null} app   the app being worked on, else the project app. An app linked on its own is known without it
  * @returns {Promise<string[]>} e.g. `["apps/sales_app/.claude/memory/MEMORY.md", ".claude/memory/MEMORY.md"]`
  */
 export async function missingMemory(root, app) {
   const at = await benchContext(root);
   if (!at) return [];
   const out = [];
-  const dir = isAppName(app ?? "") ? path.join(at.bench, "apps", app) : null;
+  const name = app ?? at.app;
+  const dir = isAppName(name ?? "") ? path.join(at.bench, "apps", name) : null;
   // an app linked on its own answers only for itself; an app that is not on this computer, or is a link to elsewhere, is not named
-  if (dir && (at.app === null || at.app === app) && await isDir(dir) && !(await isStockApp(dir)) && await absent(path.join(dir, INDEX_REL))) out.push(`apps/${app}/${INDEX_REL}`);
+  if (dir && (at.app === null || at.app === name) && await isDir(dir) && !(await isStockApp(dir)) && await absent(path.join(dir, INDEX_REL))) out.push(`apps/${name}/${INDEX_REL}`);
   if (at.app === null && await absent(path.join(at.bench, INDEX_REL))) out.push(INDEX_REL);
   return out;
 }

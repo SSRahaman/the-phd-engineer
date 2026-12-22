@@ -6,7 +6,7 @@ process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_STORAGE_BACKEND = "memory";
 const { DOC_RULE } = await import("../src/lib/docs/rules");
 const { benchReminder, benchRule, SKILL_RULE, standingRules, withStandingRules } = await import("../src/lib/standingRules");
-const { agentBriefing, sopHashOf, DIGEST_BUDGET, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
+const { agentBriefing, sopBlock, sopHashOf, DIGEST_BUDGET, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
 const { buildBriefing } = await import("../src/lib/briefing");
 const { composePrompt } = await import("../src/lib/promptTemplate");
 const { contextSnapshot } = await import("../src/lib/projectContext");
@@ -78,6 +78,8 @@ test("the bench rule reaches an existing Frappe project by every route, and a ch
   const after = (await agentBriefing(p.id))!;
   assert.notEqual(after.sopHash, brief.sopHash);
   assert.match(after.sopMarkdown, /apps\/stock_app\/\.claude/);
+  await store.updateProject(p.id, { name: "Practice bench, renamed" });   // the file's title
+  assert.notEqual((await agentBriefing(p.id))!.sopHash, after.sopHash);
 });
 
 test("a session inside an app follows the bench's steps and its own, and the shared SOP file stays the bench's", async () => {
@@ -108,6 +110,29 @@ test("a session inside an app follows the bench's steps and its own, and the sha
   assert.equal((await texts("?app=sales_app")).length, 2, "the SOP tab edits the app's own steps only");
 });
 
+test("an app's own steps stay in the reminder when a long SOP and feedback leave little room", async () => {
+  const store = await getStore();
+  const p = await project("A practice bench, many steps", bench);
+  await seedStandardSop(p.id);
+  for (let i = 1; i <= 5; i++) await store.addSopStep({ projectId: p.id, appRef: "sales_app", text: `Own step ${i}: check the totals of each invoice before you hand it over` });
+  const count = (await store.listSop(p.id)).length + 5;
+  const every = (digest: string) => { for (let i = 1; i <= count; i++) assert.match(digest, new RegExp(`\\n${i}\\. `), `step ${i} is missing`); };
+  every((await agentBriefing(p.id, { app: "sales_app", sessionId: "sess-many-1" }))!.digest);
+
+  const board = await store.createBoard({ projectId: p.id, title: "Board" });
+  const card = await store.createCard({ columnId: (await store.createColumn({ boardId: board.id, title: "UAT" })).id, title: "Invoice total" });
+  await store.addCardFeedback({ cardId: card.id, note: `Still wrong. ${"The total is not right. ".repeat(12)}`, by: "you" });
+  const told = (await agentBriefing(p.id, { app: "sales_app", sessionId: "sess-many-2" }))!.digest;
+  assert.ok(told.length <= DIGEST_BUDGET);
+  assert.match(told, /Still wrong/);
+  every(told);
+
+  // no room for even a few words of each: the reader is told where the others are
+  const block = sopBlock(Array.from({ length: 40 }, (_, i) => ({ text: `Step about subject ${i + 1} in many words`, dirRef: null, skillRef: null })), 400);
+  assert.ok(block.length <= 400);
+  assert.match(block, /\nSteps \d+ to 40: phd_list_sop$/);
+});
+
 test("a SOP that cannot be read is an error, never an empty SOP written over the file", async (t) => {
   const store = await getStore();
   const p = await project("A practice bench, store down", bench);
@@ -122,7 +147,7 @@ test("every project's SOP file says how to add the skill, and a project off Frap
   const steps = await store.listSop(p.id);
   // >>> A new number here means `.phd/SOP.md` is written again, once, in every linked project on
   // every computer. That was intended on 22 Dec 2026 (SKILL_RULE). It must never happen by accident.
-  assert.equal(sopHashOf(steps, p), "2f154172ae350b3f");
+  assert.equal(sopHashOf(steps, p), "981bc17fc0db8b24");
   const brief = (await agentBriefing(p.id))!;
   assert.ok(brief.sopMarkdown.includes(SKILL_RULE), "the file is all a new laptop has before phd setup");
   for (const text of [brief.text, brief.digest, brief.sopMarkdown]) assert.doesNotMatch(text, /bench/i);

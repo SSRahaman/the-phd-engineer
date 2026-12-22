@@ -182,7 +182,8 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return "";
     // >>> The note is about THIS disk, so the dashboard cannot send it. The brief gives way to it, never the other way round.
-    const note = memoryNote(await missingMemory(root, app ?? brief.project?.frappeApp ?? null).catch(() => []));
+    // It points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
+    const note = !text.includes("Memory on this bench") ? "" : memoryNote(await missingMemory(root, app ?? brief.project?.frappeApp ?? null).catch(() => []));
     return context("SessionStart", note ? `${clamp(text, CONTEXT_CAP - note.length - 2)}\n\n${note}` : clamp(text, CONTEXT_CAP));
   }
 

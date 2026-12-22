@@ -12,7 +12,7 @@ import { getFrappeFacet, getIndexStamp, getRustFacet, listGitSnapshots, repoIn }
 
 import { listSessions } from "./claude/sessions";
 import { sopFile, sopHashOf } from "./agentBriefing";
-import { sopInForce } from "./projectSop";
+import { joinSop, sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
 
 
@@ -116,7 +116,7 @@ export async function contextSnapshot(id:string) {
       store.listSop(id,app.name),getTemplate(id,app.name),store.listMemory(id,app.name),store.listNotes(id,app.name),
       store.listDocs(id,undefined,app.name),store.listAssets(id,undefined,app.name),connectedRefs({...ctx.project,forgeCredentialId:null},app.name),
     ]);
-    apps.push({name:app.name,sop,prompt:prompt && {before:prompt.before,after:withStandingRules(prompt.after, ctx.project)},memory,notes,docs,assets,links});
+    apps.push({name:app.name,sop:joinSop(steps,sop),prompt:prompt && {before:prompt.before,after:withStandingRules(prompt.after, ctx.project)},memory,notes,docs,assets,links});
   }
   const context = {...ctx, notes, assets, folders, cheatsheets, sessions, gitDevices:git, apps, icons, connections,
     pages:pages.map(d=>({id:d.id,kind:d.kind,title:d.title,updatedAt:d.updatedAt})),

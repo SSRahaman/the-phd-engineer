@@ -45,7 +45,7 @@ export function benchRule(p: RuledProject): string | null {
     "If either is missing, create it before your first change. In an app, run `git fetch` first and pull it if another computer already pushed it.",
     "Write `.claude/CLAUDE.md` with the line `@memory/MEMORY.md`, and `.claude/memory/` with one fact per file and one line for each in `MEMORY.md`. Leave files that exist as they are.",
     "Cover, from the code, what the app is for, its doctypes and their links, hooks and scheduled jobs, workflows and permissions, integrations, decisions and traps.",
-    "Keep it current and commit it in the app's repository, because `bench update` stops on uncommitted files.",
+    "Keep it current and commit it in the app's repository, because `bench update` stops on uncommitted files. Other computers get it after a push, so tell the person when one is still needed.",
     "Never write in a stock Frappe app. Never store secrets or personal details.",
   ].filter(Boolean).join(" ");
 }

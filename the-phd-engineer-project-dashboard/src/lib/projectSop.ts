@@ -19,7 +19,11 @@ const words = (s: SopStep) => s.text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " 
 export async function sopInForce(store: DataStore, projectId: string, app?: string | null): Promise<{ shared: SopStep[]; all: SopStep[] }> {
   const scope = app?.trim() || null;
   const [shared, own] = await Promise.all([store.listSop(projectId), scope ? store.listSop(projectId, scope) : []]);
-  // A step copied from the bench into the app is one rule, not two.
+  return { shared, all: joinSop(shared, own) };
+}
+
+/** The bench's steps, then an app's own. A step copied from the bench into the app is one rule, not two. */
+export function joinSop(shared: SopStep[], own: SopStep[]): SopStep[] {
   const known = new Set(shared.map(words));
-  return { shared, all: [...shared, ...own.filter((s) => !known.has(words(s)))] };
+  return [...shared, ...own.filter((s) => !known.has(words(s)))];
 }

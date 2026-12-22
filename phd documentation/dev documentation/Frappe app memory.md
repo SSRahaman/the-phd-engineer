@@ -18,7 +18,7 @@ On a Frappe bench, `apps/<app>/.claude` holds in-depth memory of one app and the
 - **The rule is not an SOP step.** Seeding never overwrites an SOP, so a step would reach new projects only. `standingRules` adds the documentation rule and this one to the brief, `.phd/SOP.md`, the standing prompt and the project context of every project. Add a rule for everyone there and nowhere else.
 - **`phd` creates no folder.** Each app is its own Git repository. `bench update` stops on any uncommitted file in one ([`bench/app.py`](https://github.com/frappe/bench/blob/develop/bench/app.py)). A starter file on two computers would also make `git pull` fail on the second.
 - **The check is on the index file, not the folder.** Claude Code creates `.claude/settings.local.json` in a folder where someone allows a command. That is a `.claude` folder with no memory in it.
-- **A stock app is never named.** `isStockApp` looks at the Git remotes first and the name second.
+- **A stock app is never named.** `isStockApp` looks at the Git remotes first and the name second. It follows a `.git` file, so a submodule or a worktree is recognised too.
 - **The rule says to read `MEMORY.md`.** From the bench folder, Claude Code loads an app’s own `CLAUDE.md` only after it opens a file in that app ([memory](https://code.claude.com/docs/en/memory)). The rule does not wait for that.
 
 ## The SOP inside an app
@@ -33,8 +33,9 @@ An app can add SOP steps of its own. `sopInForce` (`src/lib/projectSop.ts`) retu
 ## Limits
 
 - The digest holds 900 characters. The reminder is left out when it would shorten the SOP steps below 40 characters each or push out new feedback. `.phd/SOP.md` still holds the whole rule.
+- A bench and an app with many steps share that room. Each step keeps at least its first words. If even those do not fit, the digest ends with the numbers of the steps to read with `phd_list_sop`.
 - A hook may add 10,000 characters. The brief is cut to make room for the note, never the other way round.
-- A computer with an older agent gets the rule and the reminder, without the note about what is missing.
+- A computer with an older agent gets the rule and the reminder, without the note about what is missing. The note is also left out when the brief does not carry the rule, for example when **Built on** does not name Frappe.
 - An app linked as its own project is checked alone. The bench around it is outside the linked folder.
 
 ## Check a change

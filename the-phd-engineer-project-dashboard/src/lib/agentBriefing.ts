@@ -71,9 +71,9 @@ function ago(iso: string, now = Date.now()): string {
   return `${Math.round(m / 1440)} days ago`;
 }
 
-/** Covers everything `sopFile` writes that can change: the steps and the standing rules of this project. */
-export function sopHashOf(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[], project: RuledProject): string {
-  const h = createHash("sha256").update(standingRules(project).join("\u0001"));
+/** Covers everything `sopFile` writes that can change: its title, the steps and the standing rules of this project. */
+export function sopHashOf(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[], project: Pick<Project, "name" | "ref"> & RuledProject): string {
+  const h = createHash("sha256").update([project.name, project.ref, ...standingRules(project)].join("\u0001"));
   for (const s of steps) h.update(`${s.text}\u0000${s.dirRef ?? ""}\u0000${s.skillRef ?? ""}\u0001`);
   return h.digest("hex").slice(0, 16);
 }
@@ -81,13 +81,15 @@ export function sopHashOf(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[]
 const stepLine = (s: Pick<SopStep, "text" | "dirRef" | "skillRef">, i: number, max: number): string =>
   `${i + 1}. ${oneLine(s.text, max)}${s.dirRef ? ` (in ${s.dirRef})` : ""}${s.skillRef ? ` [skill: ${s.skillRef}]` : ""}`;
 
-/* The least of a step that still says what it is about, and the number, dot, space and line break around it. */
-const MIN_STEP = 40, STEP_FRAME = 5;
+/* The least of a step that still says what it is about, and the number, dot, space and line break around it.
+   A reminder is dropped before steps get shorter than MIN_STEP. LEAST_STEP is the end: a few words. */
+const MIN_STEP = 40, LEAST_STEP = 16, STEP_FRAME = 5;
 
 /**
  * The SOP, numbered, within `budget` characters.
  * >>> Every step is ALWAYS present. When the full text does not fit, each step is shortened to an
  * equal share rather than dropping the last ones — a missing step reads as "there is no such rule".
+ * The last ones are an app's own steps. When not even a few words of each fit, the end says so.
  */
 export function sopBlock(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[], budget: number): string {
   if (!steps.length) return "";
@@ -95,8 +97,13 @@ export function sopBlock(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[],
   if (full.length <= budget) return full;
   // Shortened lines carry the rule only: the `[skill: …]` / `(in …)` suffixes would take a third
   // of each line, and the full SOP (with them) is already in context from the session start.
-  const per = Math.max(MIN_STEP, Math.floor(budget / steps.length) - STEP_FRAME);
-  return steps.map((s, i) => `${i + 1}. ${oneLine(s.text, per)}`).join("\n").slice(0, budget);
+  const per = Math.max(LEAST_STEP, Math.floor(budget / steps.length) - STEP_FRAME);
+  const lines = steps.map((s, i) => `${i + 1}. ${oneLine(s.text, per)}`);
+  if (lines.join("\n").length <= budget) return lines.join("\n");
+  const rest = (from: number) => `Steps ${from} to ${steps.length}: phd_list_sop`;
+  let n = lines.length;
+  while (n > 0 && [...lines.slice(0, n), rest(n + 1)].join("\n").length > budget) n--;
+  return [...lines.slice(0, n), rest(n + 1)].join("\n");
 }
 
 /** The content of `.phd/SOP.md` — the copy CLAUDE.md imports, so it is in context on every machine. */

@@ -45,11 +45,25 @@ test("never names a stock app, an app that is not here, or a name that is not an
   for (const app of ["erpnext", "renamed_app", "not_here", "linked_app", "../../elsewhere", "", null]) assert.deepEqual(await missingMemory(bench, app), [], String(app));
 });
 
+test("a stock app is known by its remote also where .git is a file, as in a submodule or a worktree", async () => {
+  const box = sandbox();
+  const bench = makeBench(box);
+  writeTree(bench, { [INDEX_REL]: "- all\n" });
+  const remote = '[remote "origin"]\n\turl = https://github.com/frappe/some-app.git\n';
+  writeTree(bench, {
+    "apps/sub_app/.git": "gitdir: ../../.git/modules/sub_app\n", ".git/modules/sub_app/config": remote,
+    "apps/tree_app/.git": `gitdir: ${path.join(box.root, "main", ".git", "worktrees", "tree_app")}\n`,
+  });
+  writeTree(path.join(box.root, "main", ".git"), { config: remote, "worktrees/tree_app/commondir": "../..\n", "worktrees/tree_app/HEAD": "ref: refs/heads/main\n" });
+  for (const app of ["sub_app", "tree_app"]) assert.deepEqual(await missingMemory(bench, app), [], app);
+});
+
 test("an app linked on its own answers only for itself, and a folder that is not a bench for nothing", async () => {
   const box = sandbox();
   const bench = makeBench(box);
   const app = path.join(bench, "apps", "sales_app");
   assert.deepEqual(await missingMemory(app, "sales_app"), [APP]);
+  assert.deepEqual(await missingMemory(app, null), [APP], "also when no project app was chosen in the dashboard");
   assert.deepEqual(await missingMemory(app, "other_app"), []);
   assert.deepEqual(await missingMemory(makeRepo(path.join(box.root, "website"), box.env, { "README.md": "# site\n" }), "sales_app"), []);
 });
@@ -80,6 +94,11 @@ test("SessionStart adds the note after the brief, keeps to the cap and writes no
   assert.ok(said.length <= 9900, `${said.length}`);
   assert.ok(said.endsWith(memoryNote([`apps/${longest}/${INDEX_REL}`, INDEX_REL])));
   fake.sop.pop();
+
+  // a dashboard that does not send the rule: Claude would be told to create files, and not to commit them
+  project.framework = null;
+  assert.doesNotMatch(await start(), /Missing on this computer/);
+  project.framework = "frappe";
 
   writeTree(bench, { [APP]: "- one\n", [INDEX_REL]: "- all\n" });
   assert.doesNotMatch(await start(), /Missing on this computer/);
