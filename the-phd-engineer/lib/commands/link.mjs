@@ -15,6 +15,7 @@ import { benchContext } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
 import { applySop, removeImport, SOP_REL } from "../sop.mjs";
+import { missingMemory } from "../benchMemory.mjs";
 import { projectState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
@@ -115,6 +116,8 @@ export async function link(argv, ctx) {
       say(warn(`  ! ${r.importSkipped.reason}.\n    To keep the SOP in Claude's context, ${r.importSkipped.readable ? `add this line to ${rel} by hand` : `make ${rel} a plain file (or a link to a .md file the repository tracks) holding this line`}: ${r.importSkipped.importLine}`));
     }
     else if (r.sopWritten || r.importAdded) say(`  ${ok("✓")} ${SOP_REL} written, and CLAUDE.md imports it  ${dim("— the SOP is in Claude's context on every machine")}`);
+    const missing = await missingMemory(root, brief.project?.frappeApp ?? null);
+    if (missing.length) say(`  Claude memory is missing: ${missing.join(", ")}\n    ${dim("Claude creates it in the next session you open here")}`);
   } catch (e) { say(dim(`    (the SOP file will be written by the first session: ${e instanceof ApiError ? e.message : e})`)); }
   say(`\n  Next:  ${b("phd index")}  send the code index      ${b("phd git")}  send the git state      ${b("phd sync")}  upload Claude Code sessions\n`);
 }

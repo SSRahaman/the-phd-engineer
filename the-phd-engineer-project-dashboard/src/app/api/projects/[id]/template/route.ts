@@ -2,6 +2,7 @@ import { getTemplate, saveTemplate, resetTemplate, composePrompt } from "@/lib/p
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson, actorOf } from "@/lib/api";
 import { tell } from "@/lib/live";
+import { withStandingRules } from "@/lib/standingRules";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -43,9 +44,9 @@ export async function GET(req: Request, ctx: Ctx) {
 
     const t = await getTemplate(id, url.searchParams.get("app"));
     if (url.searchParams.get("format") === "md") {
-      return new Response(`${t.before}\n\n_____\n## 2 — Requirements / Query / Fix\n\n\n_____\n${t.after}\n${t.connected}\n`, { headers: { "content-type": "text/markdown; charset=utf-8" } });
+      return new Response(`${t.before}\n\n_____\n## 2 — Requirements / Query / Fix\n\n\n_____\n${withStandingRules(t.after, t.project)}\n${t.connected}\n`, { headers: { "content-type": "text/markdown; charset=utf-8" } });
     }
-    return json({ before: t.before, after: t.after, connected: t.connected, beforeGenerated: t.beforeGenerated, afterGenerated: t.afterGenerated, generated: t.generated, updatedAt: t.updatedAt, app: t.app, path: t.path, project: { id: t.project.id, ref: t.project.ref, name: t.project.name, rootPath: t.project.rootPath } });
+    return json({ before: t.before, after: t.after, connected: t.connected, beforeGenerated: t.beforeGenerated, afterGenerated: t.afterGenerated, generated: t.generated, updatedAt: t.updatedAt, app: t.app, path: t.path, project: { id: t.project.id, ref: t.project.ref, name: t.project.name, rootPath: t.project.rootPath, framework: t.project.framework, frappeApp: t.project.frappeApp } });
   } catch (e) { return fail((e as Error).message, 404); }
 }
 

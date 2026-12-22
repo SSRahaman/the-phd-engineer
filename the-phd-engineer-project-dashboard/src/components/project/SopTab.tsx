@@ -1,5 +1,4 @@
 "use client";
-import { DOC_RULE } from "@/lib/docs/rules";
 import { useState } from "react";
 import { ClipboardCopy, Pencil, Plus, Trash2 } from "lucide-react";
 import type { SopStep } from "@/lib/store/types";
@@ -7,6 +6,7 @@ import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "../AppScope";
 import { ConfirmButton } from "../ConfirmButton";
 import { MarkdownEditor } from "../MarkdownEditor";
+import { StandingRules } from "../StandingRules";
 import { toast } from "../Toaster";
 import { EmptyState } from "../ui/EmptyState";
 import { Spinner } from "../ui/Spinner";
@@ -38,7 +38,7 @@ function StepFields({ draft, onChange, projectId }: { draft: StepDraft; onChange
   );
 }
 
-export function SopTab({ projectId, defaultApp }: { projectId: string; defaultApp?: string | null }) {
+export function SopTab({ projectId, defaultApp, rules }: { projectId: string; defaultApp?: string | null; rules: string[] }) {
   const apps = useBenchApps(projectId);
   const [app, setApp] = useState(defaultApp ?? "");
   const q = app ? `?app=${encodeURIComponent(app)}` : "";
@@ -74,12 +74,13 @@ export function SopTab({ projectId, defaultApp }: { projectId: string; defaultAp
 
   return (
     <div className="stack">
-      <p className="meta"><strong>Always included in Claude’s instructions</strong> · {DOC_RULE}</p>
       <div className="toolbar">
         <AppScopePicker apps={apps} value={app} onChange={(v) => { setApp(v); setEdit(null); }} noun="SOP" />
         {steps === undefined && <Spinner label="Loading the SOP" />}
         <button type="button" className="btn push-end" onClick={() => void copyBriefing()}><ClipboardCopy size={14} aria-hidden /> Copy for Claude</button>
       </div>
+
+      <StandingRules rules={rules} />
 
       {steps && steps.length === 0 && <div className="panel"><EmptyState title="No steps yet." body="Add the first thing Claude should do before it changes this code." /></div>}
       {steps && steps.length > 0 && (

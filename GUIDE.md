@@ -165,6 +165,7 @@ Check `phd --version` against the version shown on Connect, then restart Claude 
 | Correct Claude | Leave feedback on the card. Claude reads card feedback before anything else. |
 | Finish a card | Move it to **Done** yourself, after checking. Claude never marks its own work done. |
 | Change the rules | Edit the project's **SOP**. Every session picks up the change. |
+| Give a Frappe app its own memory | **Code → Frappe → Set as project app**. In the next session in the bench folder, Claude writes what it learns about the app in `apps/<app>/.claude` and what all apps share in the bench's `.claude`. |
 | Get the latest on another computer | Run `phd pull`. |
 | Remove a file | Open the project's **Files** and delete it. It goes to the **Bin** first. |
 | Undo a delete | Open the **Bin** and restore it. |

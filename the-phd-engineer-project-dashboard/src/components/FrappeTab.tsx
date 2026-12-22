@@ -16,6 +16,9 @@ import { useFetched } from "./ui/useFetched";
   ONE of them is "the project" (`frappeApp`) and that choice scopes git, the prompt and the SOP.
   Stock apps (their remote is under github.com/frappe) are read-only: shown, never selectable.
 
+  >>> WHY the message after choosing speaks of the next session: this page cannot write to a computer.
+  The rule in lib/standingRules.ts tells Claude, and the agent there says when the folder is missing.
+
   >>> WHY no bench commands, dev server or database tools: they ran shell commands on whatever
   machine hosted the app. This dashboard is hosted; those belong in your terminal.
 */
@@ -33,6 +36,7 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
       toast(why || "The project app was not changed. Check the connection and try again.", "error");
       return;
     }
+    toast(`${app} is the project app. If it has no .claude folder, Claude creates one in the next session on a linked computer.`, "success");
     onChange?.(app);
   }
 
@@ -53,6 +57,7 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
           <h2 id="frappe-apps" className="section-title">Apps</h2>
           <span className="meta">Reported <RelativeTime iso={facet.at} /> by {facet.deviceName ?? "a device"}</span>
         </header>
+        <p className="hint">Claude keeps in-depth memory of an app in that app’s <code>.claude</code> folder, and what all apps share in the bench’s own <code>.claude</code> folder.</p>
         <ul className="list">
           {facet.apps.map((a) => (
             <li key={a.name} className="row">

@@ -1,5 +1,5 @@
 import "server-only";
-import { withDocRule } from "./docs/rules";
+import { withStandingRules } from "./standingRules";
 import { getStore } from "@/lib/store";
 import { getTemplate } from "@/lib/promptTemplate";
 import { connectedRefs, connectedBlock, type ConnectedRef } from "@/lib/connections";
@@ -71,7 +71,7 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
       ...sop.map((s, i) => `${i + 1}. ${s.text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()}${s.dirRef ? `  _(${s.dirRef})_` : ""}${s.skillRef ? `  _skill: ${s.skillRef}_` : ""}`),
     ].join("\n") : null,
     connectedText || null,
-    ``, `_____`, withDocRule(after),
+    ``, `_____`, withStandingRules(after, project),
   ].filter((x): x is string => !!x).join("\n");
 
   return {

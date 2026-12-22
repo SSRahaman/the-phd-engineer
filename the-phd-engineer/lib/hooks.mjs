@@ -55,6 +55,7 @@ import { loadConfig } from "./config.mjs";
 import { isRegistered, registerDevice } from "./device.mjs";
 import { debug, debugOn, logTo } from "./log.mjs";
 import { waitLock } from "./lock.mjs";
+import { memoryNote, missingMemory } from "./benchMemory.mjs";
 import { claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
 import { activeLink, benchScope, knownLinks, rememberLink } from "./project.mjs";
 import { pushGit } from "./push.mjs";
@@ -179,7 +180,10 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     applySop(root, projectId, brief, env);
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills" }, env);
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
-    return text ? context("SessionStart", clamp(text, CONTEXT_CAP)) : "";
+    if (!text) return "";
+    // >>> The note is about THIS disk, so the dashboard cannot send it. The brief gives way to it, never the other way round.
+    const note = memoryNote(await missingMemory(root, app ?? brief.project?.frappeApp ?? null).catch(() => []));
+    return context("SessionStart", note ? `${clamp(text, CONTEXT_CAP - note.length - 2)}\n\n${note}` : clamp(text, CONTEXT_CAP));
   }
 
   if (event === "UserPromptSubmit") {

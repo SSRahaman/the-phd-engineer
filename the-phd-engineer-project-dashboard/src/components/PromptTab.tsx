@@ -1,5 +1,5 @@
 "use client";
-import { DOC_RULE, withDocRule } from "@/lib/docs/rules";
+import { standingRules, withStandingRules } from "@/lib/standingRules";
 import { useEffect, useState } from "react";
 import { Pencil, RotateCcw } from "lucide-react";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
@@ -7,6 +7,7 @@ import { skillsToLoad } from "@/lib/skills/refs";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
 import { MarkdownEditor } from "./MarkdownEditor";
+import { StandingRules } from "./StandingRules";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { CopyButton } from "./ui/CopyButton";
@@ -38,7 +39,7 @@ interface TemplateState {
   before: string; after: string; connected: string; generated: boolean;
   /** The code path of the scoped app, resolved by the server. The header uses this, never rootPath. */
   path: string | null;
-  project: { ref: string; name: string; rootPath: string | null };
+  project: { ref: string; name: string; rootPath: string | null; framework: string | null; frappeApp: string | null };
 }
 type Part = "before" | "after";
 
@@ -94,7 +95,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
   const path = t.path ?? t.project.rootPath;
   // The skills the prompt names (`skill:<name>`, inserted with //) are listed once, so Claude loads them.
   const load = skillsToLoad(`${t.before}\n${request}\n${t.after}`);
-  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${withDocRule(t.after)}\n${conn}`;
+  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${withStandingRules(t.after, t.project)}\n${conn}`;
 
   const part = (which: Part, title: string, text: string, copyText: string) => (
     <section className="panel" aria-label={title}>
@@ -162,8 +163,8 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
         <MarkdownEditor value={request} onChange={setRequest} rows={8} placeholder="Describe the requirement, question or fix." projectId={projectId} skillPicker />
       </section>
 
-      {!t.after.includes(DOC_RULE) && <p className="meta">{DOC_RULE}</p>}
-      {part("after", "3. When work is done", t.after, `${withDocRule(t.after)}\n${conn}`)}
+      <StandingRules rules={standingRules(t.project).filter((rule) => !t.after.includes(rule))} />
+      {part("after", "3. When work is done", t.after, `${withStandingRules(t.after, t.project)}\n${conn}`)}
     </div>
   );
 }

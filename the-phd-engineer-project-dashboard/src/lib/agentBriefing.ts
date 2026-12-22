@@ -1,5 +1,6 @@
 import "server-only";
 import { DOC_RULE } from "./docs/rules";
+import { benchReminder, standingRules, type RuledProject } from "./standingRules";
 import { createHash } from "node:crypto";
 import { SKILL_LIMITS } from "./skills/contract";
 import { skillsBriefBlock } from "./skills/forModel";
@@ -69,14 +70,18 @@ function ago(iso: string, now = Date.now()): string {
   return `${Math.round(m / 1440)} days ago`;
 }
 
-export function sopHashOf(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[]): string {
-  const h = createHash("sha256").update(DOC_RULE);
+/** Covers everything `sopFile` writes that can change: the steps and the standing rules of this project. */
+export function sopHashOf(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[], project: RuledProject): string {
+  const h = createHash("sha256").update(standingRules(project).join("\u0001"));
   for (const s of steps) h.update(`${s.text}\u0000${s.dirRef ?? ""}\u0000${s.skillRef ?? ""}\u0001`);
   return h.digest("hex").slice(0, 16);
 }
 
 const stepLine = (s: Pick<SopStep, "text" | "dirRef" | "skillRef">, i: number, max: number): string =>
   `${i + 1}. ${oneLine(s.text, max)}${s.dirRef ? ` (in ${s.dirRef})` : ""}${s.skillRef ? ` [skill: ${s.skillRef}]` : ""}`;
+
+/* The least of a step that still says what it is about, and the number, dot, space and line break around it. */
+const MIN_STEP = 40, STEP_FRAME = 5;
 
 /**
  * The SOP, numbered, within `budget` characters.
@@ -89,12 +94,12 @@ export function sopBlock(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[],
   if (full.length <= budget) return full;
   // Shortened lines carry the rule only: the `[skill: …]` / `(in …)` suffixes would take a third
   // of each line, and the full SOP (with them) is already in context from the session start.
-  const per = Math.max(40, Math.floor(budget / steps.length) - 5);
+  const per = Math.max(MIN_STEP, Math.floor(budget / steps.length) - STEP_FRAME);
   return steps.map((s, i) => `${i + 1}. ${oneLine(s.text, per)}`).join("\n").slice(0, budget);
 }
 
 /** The content of `.phd/SOP.md` — the copy CLAUDE.md imports, so it is in context on every machine. */
-export function sopFile(project: Pick<Project, "name" | "ref">, steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[]): string {
+export function sopFile(project: Pick<Project, "name" | "ref"> & RuledProject, steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[]): string {
   return [
     `<!-- Managed by the PhD Engineer dashboard (phd). Edit the SOP there, not here — this file is rewritten. -->`,
     `# Standing operating procedure — ${project.name} (#${project.ref})`,
@@ -104,7 +109,7 @@ export function sopFile(project: Pick<Project, "name" | "ref">, steps: Pick<SopS
     ``,
     steps.length ? steps.map((s, i) => stepLine(s, i, 4000)).join("\n") : `_No SOP steps are set for this project yet._`,
     ``,
-    DOC_RULE, ``,
+    ...standingRules(project).flatMap((rule) => [rule, ``]),
     `## How work is tracked`,
     ``,
     `- Every piece of work is a card on the project's board, tagged **task** or **bug**. Before`,
@@ -181,14 +186,20 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   ]);
   const feedback = [...feedbackAll].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const fresh = await freshFeedback(projectId, opts.sessionId ?? null, opts.seenBy ?? null, feedback);
-  const sopHash = sopHashOf(steps);
+  const sopHash = sopHashOf(steps, project);
 
   /* ── digest: every prompt ── */
-  const digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
+  let digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
   const digestTail = fresh.length
     ? `\nNew from the person:\n${fresh.slice(0, 2).map((f) => feedbackLine(f, 140)).join("\n")}`
     : "";
-  const sopRoom = DIGEST_BUDGET - digestHead.length - digestTail.length - 2;
+  let sopRoom = DIGEST_BUDGET - digestHead.length - digestTail.length - 2;
+  // The reminder gives way to the steps and to what the person just wrote: `.phd/SOP.md` holds the full rule.
+  const reminder = benchReminder(project);
+  if (reminder && sopRoom - reminder.length - 1 >= steps.length * (MIN_STEP + STEP_FRAME)) {
+    digestHead += `\n${reminder}`;
+    sopRoom -= reminder.length + 1;
+  }
   const digest = (steps.length
     ? `${digestHead}\n${sopBlock(steps, Math.max(120, sopRoom))}${digestTail}`
     : `[PhD Engineer] ${project.name} (#${project.ref}) — track work as board cards (phd_add_card / phd_move_card) and log what you do (phd_log).\n${DOC_RULE}${digestTail}`
@@ -207,7 +218,7 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
     `Track every piece of work as a board card tagged task or bug (phd_add_card, phd_move_card: Working on it → Testing → UAT; the person moves it to Done). Log what you do and why (phd_log). Record what a future session must know (phd_add_memory).`,
   );
 
-  parts.push(DOC_RULE, "Use phd context show to read the project snapshot. Refresh it with phd context sync.");
+  parts.push(...standingRules(project), "Use phd context show to read the project snapshot. Refresh it with phd context sync.");
   if (steps.length) parts.push(`\n## SOP — follow every step, for every change\n${sopBlock(steps, 5200)}`);
   else parts.push(`\n## SOP\nNo SOP steps are set for this project yet.`);
 

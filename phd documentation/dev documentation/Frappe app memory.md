@@ -1,0 +1,36 @@
+# Claude memory on a Frappe bench
+
+On a Frappe bench, `apps/<app>/.claude` holds in-depth memory of one app and the bench’s own `.claude` holds what all apps share. The dashboard states the rule, the `phd` agent says what is missing on a computer, and Claude writes the notes.
+
+## Who does what
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| The rule | `src/lib/standingRules.ts` in the dashboard, `benchRule` | Says where memory lives, when to read it, how to create it and what to cover. It names the project app. |
+| The reminder | `benchReminder` in the same file | One line in the digest that comes with every prompt |
+| The check | `lib/benchMemory.mjs` in the agent, `missingMemory` | Looks for `.claude/memory/MEMORY.md` in the app and in the bench at session start and on `phd link` |
+| The notes | Claude, in the session | Reads the code, writes the memory and commits it in the app’s repository |
+
+**Set as project app** changes only the project record. The next brief names the new app, and `sopHashOf` covers the rule, so each computer rewrites `.phd/SOP.md` at its next session, link or context sync.
+
+## Reasons to keep
+
+- **The rule is not an SOP step.** Seeding never overwrites an SOP, so a step would reach new projects only. `standingRules` adds the documentation rule and this one to the brief, `.phd/SOP.md`, the standing prompt and the project context of every project. Add a rule for everyone there and nowhere else.
+- **`phd` creates no folder.** Each app is its own Git repository. `bench update` stops on any uncommitted file in one ([`bench/app.py`](https://github.com/frappe/bench/blob/develop/bench/app.py)). A starter file on two computers would also make `git pull` fail on the second.
+- **The check is on the index file, not the folder.** Claude Code creates `.claude/settings.local.json` in a folder where someone allows a command. That is a `.claude` folder with no memory in it.
+- **A stock app is never named.** `isStockApp` looks at the Git remotes first and the name second.
+- **The rule says to read `MEMORY.md`.** From the bench folder, Claude Code loads an app’s own `CLAUDE.md` only after it opens a file in that app ([memory](https://code.claude.com/docs/en/memory)). The rule does not wait for that.
+
+## Limits
+
+- The digest holds 900 characters. The reminder is left out when it would shorten the SOP steps below 40 characters each or push out new feedback. `.phd/SOP.md` still holds the whole rule.
+- A hook may add 10,000 characters. The brief is cut to make room for the note, never the other way round.
+- A computer with an older agent gets the rule and the reminder, without the note about what is missing.
+- An app linked as its own project is checked alone. The bench around it is outside the linked folder.
+
+## Check a change
+
+```sh
+cd the-phd-engineer-project-dashboard && node --no-warnings --import ./test/resolve-ts.mjs --test test/standingRules.test.ts
+cd ../the-phd-engineer && node --test test/bench-memory.test.mjs
+```

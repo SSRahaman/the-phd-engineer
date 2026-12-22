@@ -85,6 +85,9 @@ async function gitRemotes(appDir) {
   return remotes;
 }
 
+/** Is the app in this folder one of Frappe's own (read-only)? By its git remotes first, then its name. */
+export const isStockApp = async (appDir) => isFrappeApp(path.basename(appDir), ...Object.values(await gitRemotes(appDir)));
+
 /** An app's top-level source folders (api, doctype, report…) — what the Features tab lists for it. */
 async function appModules(appDir, name) {
   for (const pkg of [...new Set([name, name.replace(/-/g, "_")])]) {

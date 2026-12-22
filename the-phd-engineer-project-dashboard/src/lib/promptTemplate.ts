@@ -1,5 +1,6 @@
 import "server-only";
-import { DOC_RULE, withDocRule } from "./docs/rules";
+import { DOC_RULE } from "./docs/rules";
+import { withStandingRules } from "./standingRules";
 import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills } from "@/lib/stackSkills";
 import { connectedBlockFor } from "@/lib/connections";
@@ -387,7 +388,7 @@ export async function composePrompt(projectId: string, requirement: string, app?
     requirement.trim() || "_(nothing specified yet)_",
     ``,
     `_____`,
-    withDocRule(t.after),
+    withStandingRules(t.after, p),
     t.connected || null,
   ].filter((l) => l !== null).join("\n");
 }

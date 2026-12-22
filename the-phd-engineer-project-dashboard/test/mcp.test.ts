@@ -327,7 +327,7 @@ test("the brief never exceeds what a hook may inject, and every SOP step is in i
   for (let i = 1; i <= 24; i++) assert.ok(b.text.includes(`Rule ${i} —`), `SOP rule ${i} is missing from the brief`);
   assert.match(b.text, /cargo clippy/);
   assert.match(b.sopMarkdown, /Rule 24/);
-  assert.equal(b.sopHash, sopHashOf(steps));
+  assert.equal(b.sopHash, sopHashOf(steps, (await store.getProject(projectId))!));
 
   // Changing a step changes the hash, which is what makes a device rewrite its .phd/SOP.md.
   await store.updateSopStep(steps[0].id, { text: "Run `cargo clippy` AND `cargo fmt --check` before every commit." });

@@ -21,6 +21,7 @@ import { CodeTab } from "./CodeTab";
 import { KnowledgeTab } from "./KnowledgeTab";
 import { OverviewTab } from "./OverviewTab";
 import { SopTab } from "./SopTab";
+import { standingRules } from "@/lib/standingRules";
 
 /*
   The project page: ONE row of primary tabs, in the URL (`?tab=`), with a second level where a tab
@@ -120,7 +121,7 @@ function Tabbed({ project, canAssignAccounts, board, index, hasRust }: ProjectTa
           ? <BoardView state={board} isBench={isBench} />
           : <div className="panel"><EmptyState title="This project has no board." /></div>)}
 
-        {tab === "sop" && <SopTab projectId={project.id} defaultApp={project.frappeApp} />}
+        {tab === "sop" && <SopTab projectId={project.id} defaultApp={project.frappeApp} rules={standingRules(project)} />}
         {tab === "prompt" && <PromptTab projectId={project.id} defaultApp={project.frappeApp} />}
 
         {tab === "sessions" && (

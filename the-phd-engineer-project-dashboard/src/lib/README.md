@@ -28,6 +28,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | Module | Role |
 |--------|------|
 | `agentBriefing.ts` | the standing brief (session start, resume, after compaction), the per-prompt digest, `.phd/SOP.md`, feedback-seen state |
+| `standingRules.ts` (shared) | the rules every project carries without an SOP step: documentation, and where memory lives on a Frappe bench. The brief, the digest, `.phd/SOP.md`, the standing prompt and the project context all read them here |
 | `briefing.ts` | the briefing attached to a card when Claude picks it up |
 | `appInfo.ts` | what the app is, in one sentence: the browser tab, the home-screen manifest and the MCP server's card all read it from here |
 | `mcp/rpc.ts` | the MCP protocol, pure: the revisions spoken, the version header, what an older client is sent (the tool table is `app/api/mcp/tools.ts`) |

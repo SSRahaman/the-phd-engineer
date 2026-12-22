@@ -1,4 +1,5 @@
-import { DOC_RULE, withDocRule } from "@/lib/docs/rules";
+import { DOC_RULE } from "@/lib/docs/rules";
+import { benchRule, withStandingRules } from "@/lib/standingRules";
 import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { projectWork } from "@/lib/boardWork";
@@ -21,7 +22,7 @@ export async function projectContext(id:string, app:string|null = null) {
 
   const [sop, workPrompt, recentLog, memory, roadmap, work, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     store.listSop(id, app),
-    getTemplate(id, app).then((t) => ({ before: t.before, after: withDocRule(t.after) })).catch(() => null),
+    getTemplate(id, app).then((t) => ({ before: t.before, after: withStandingRules(t.after, project) })).catch(() => null),
     store.listLog(id, 25),
     store.listMemory(id, app),
     store.listRoadmap(id),
@@ -58,6 +59,7 @@ export async function projectContext(id:string, app:string|null = null) {
       activeAppReadOnly: activeApp ? core.includes(activeApp) : null,
       owned, core,
       reportedBy: frappe.deviceName, reportedAt: frappe.at,
+      memory: benchRule(project),
       note: "Core apps (their git remote is under github.com/frappe, or they are stock Frappe apps) are READ-ONLY — read them to understand the platform, never edit them. Only 'owned' apps are yours to change.",
     };
   }
@@ -113,10 +115,10 @@ export async function contextSnapshot(id:string) {
       store.listSop(id,app.name),getTemplate(id,app.name),store.listMemory(id,app.name),store.listNotes(id,app.name),
       store.listDocs(id,undefined,app.name),store.listAssets(id,undefined,app.name),connectedRefs({...ctx.project,forgeCredentialId:null},app.name),
     ]);
-    apps.push({name:app.name,sop,prompt:prompt && {before:prompt.before,after:withDocRule(prompt.after)},memory,notes,docs,assets,links});
+    apps.push({name:app.name,sop,prompt:prompt && {before:prompt.before,after:withStandingRules(prompt.after, ctx.project)},memory,notes,docs,assets,links});
   }
   const context = {...ctx, notes, assets, folders, cheatsheets, sessions, gitDevices:git, apps, icons, connections,
     pages:pages.map(d=>({id:d.id,kind:d.kind,title:d.title,updatedAt:d.updatedAt})),
-    sopMarkdown:sopFile(ctx.project,steps),sopHash:sopHashOf(steps)};
+    sopMarkdown:sopFile(ctx.project,steps),sopHash:sopHashOf(steps, ctx.project)};
   return { context, version:digest(JSON.stringify(context)) };
 }

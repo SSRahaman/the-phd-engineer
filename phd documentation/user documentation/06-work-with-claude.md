@@ -53,6 +53,26 @@ phd git
 
 For a quick planning session you can skip the code views and just use **Board**, **SOP** and **Knowledge**.
 
+## Give each Frappe app its own memory
+
+*For projects built on Frappe. Skip this if yours is not.*
+
+Claude keeps notes about each app beside that app’s code, so it does not have to learn the app again in every conversation.
+
+| Folder | What Claude keeps there |
+| --- | --- |
+| `.claude` inside your app’s folder | Everything about that one app. What it is for, how its forms connect, what runs by itself and the mistakes to avoid. |
+| `.claude` in the main bench folder | What all your apps share. How they depend on each other, the sites and the commands you use. |
+
+1. Open **Code → Frappe**. Find the app you work on and press **Set as project app**. Apps marked **Stock app, read-only** belong to Frappe, so they have no button.
+2. Open a new Claude Code session in the linked bench folder on your computer. If the app has no notes yet, Claude is told so and writes them before its first change to the code.
+3. When Claude has finished, ask it to save the notes to the app’s Git repository. `bench update` stops while an app has unsaved files.
+4. On another computer, run `git pull` in the app’s folder to get the same notes.
+
+![The apps of a practice bench. Sales app is the project app, Stock app has a Set as project app button, and Frappe is read-only](screen%20shots/frappe-apps.png)
+
+**If nothing is created**, run `phd status` in the bench folder. Check that it names this project. Then start a new session.
+
 ## Read the language percentages
 
 1. Open the project’s **Overview → Full report**, or choose **Code → Languages**.
