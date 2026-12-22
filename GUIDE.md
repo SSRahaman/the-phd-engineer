@@ -114,6 +114,14 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 **Skip the local install commands if you used the download.** If you already have the PhD Engineer repository and prefer to install from it, expand **Install from an existing local copy** on Connect. Choose one command matching your folder in place of step 2. Keep that copy on disk.
 
+### Updates on each computer
+
+**Dashboard** — Save any edits and reload a browser tab that has been open since before release notices were introduced. Future releases are detected when the live connection opens or reconnects, including when you return to a hidden tab. An untouched page may reload by itself. If you see **Dashboard update available**, save your work and select **Reload dashboard**.
+
+**Agent** — Open **Devices**. If a computer has an **Update to** link, open **Connect** on that computer. Run the private download command in any Terminal folder, check the version it prints, then restart Claude Code. Your sign-in, linked projects and background sync preference stay in place. Devices shows the last version each computer reported.
+
+**Project SOP** — Each linked checkout gets its project’s rules when you start Claude Code online with the PhD Engineer hooks installed. To get the latest rules and documentation once, run `phd context pull` inside that linked Git folder. You can leave background sync off and close your browser.
+
 ### Once per project folder
 
 1. Open your actual Git project on the new laptop. If its files are missing, first clone or transfer that project. On a Mac, type `cd` and a space in Terminal, drag the folder from Finder and press Return.

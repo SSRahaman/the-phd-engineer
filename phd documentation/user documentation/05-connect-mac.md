@@ -89,6 +89,41 @@ Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md` so Claude c
 3. Look for the reference under your project title. For **#proj1**, run `phd link --project proj1`. Use the same reference everywhere. Repeating the link command reconnects an existing checkout.
 4. Run `phd context sync`. In [Knowledge → Docs](08-knowledge.md), check each computer's name, folder, Git branch, last check and sync status.
 
+## How do I get updates on each computer?
+
+### Dashboard in your browser
+
+If the tab has been open since before update notices were added, save your work and reload it once. After that, each open dashboard checks for a new release when it connects. A visible tab normally reconnects within about nine minutes. To check sooner, switch to a different browser tab and come back.
+
+An untouched page can reload by itself. After you interact with the dashboard, look for **Dashboard update available**. Save your edits, then choose **Reload dashboard**. The smaller **Refresh** button beside board search only checks for card changes.
+
+![Dashboard update notice above a board with a search still in place](screen%20shots/dashboard-update.png)
+
+### Agent in Terminal
+
+1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices). Each row shows the last version that computer reported. **Update to** means a newer version is available for you to install.
+2. On the computer you want to update, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent). Copy **Download and install on macOS or Linux**. Keep the command private and run it in Terminal from any folder within 15 minutes.
+3. Check the version printed by the installer. You can also run `phd --version`. Your login, linked folders and choice of background sync stay in place.
+4. Restart Claude Code in a linked project. The notice clears when that computer reports its new version. If a computer is offline, its old version may still appear until it reconnects.
+
+![Devices offers the older Office Mac a manual update through Connect](screen%20shots/device-update.png)
+
+Repeat the installation only on the computers you choose. A dashboard release never installs software on your laptop.
+
+### Project rules (SOP)
+
+Signing in lets you read a project’s **SOP** in the browser. To give Claude Code those rules on a laptop, open the project’s Git folder and run `phd status`. If the folder has no link, run `phd link` and pick the **existing** project. Each project has its own rules.
+
+With the hooks installed, the next online Claude Code session reads the current rules and refreshes `.phd/SOP.md`. If background sync is on, it also checks linked projects about once a minute while the computer is awake and connected. An offline computer catches up on the next successful check.
+
+To fetch the rules and documentation now without starting background checks, run this inside the linked project folder.
+
+```sh
+phd context pull
+```
+
+Then open a fresh Claude Code session. You can close the browser. A change to the SOP alone needs no agent upgrade.
+
 ## Control background sync
 
 **Start or stop from any folder in Terminal. For a one-time sync, open the linked project folder.** Once you sign in with `phd login`, you can close the browser.
