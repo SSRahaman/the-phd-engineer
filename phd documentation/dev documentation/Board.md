@@ -18,7 +18,9 @@ To test, move a card to UAT from a second client. Verify the badge decreases and
 
 `GET /api/boards/ID?list=1` brings every card without its description. On a board of 1,320 cards that is 527 KB in place of 3.2 MB, before compression. `usePageText` asks `GET /api/cards/ID/text` for one description when its card is opened, and again when someone else has changed the card. An edit made in the panel answers with the text, so it is not asked for (`isCurrent` in `PageText.tsx`). Without `list=1` the answer still holds the descriptions: a tab from before 24 Dec 2026 needs them.
 
-`phd_get_board` asks with `list=1` too, and puts the totals of the lanes first. An answer to Claude is cut at 60,000 characters (`MAX_RESULT_CHARS`), and with the descriptions a board of 30 cards lost its last cards and every total. For the same reason `phd_project_context` gives what a person wrote before the long parts, and the boards last.
+`phd_get_board` asks with `list=1` too, and puts the totals of the lanes first. An answer to Claude is cut at 60,000 characters (`MAX_RESULT_CHARS`), and with the descriptions a board of 30 cards lost its last cards and every total. The cards come in the order Claude needs them (`activeFirst` in `boardLanes.ts`): work in hand, the backlog, UAT, then what is finished.
+
+`phd_project_context` is not left to that cut (`src/lib/contextForModel.ts`). The file index of a real project alone is 98,000 characters or more. It came first, so Claude got no SOP, no note from a person, no open card and no memory. Now the index stays out, each list holds its first entries, and `leftOut` names the rest and the tool that gives it. A new part of the context gets its room there.
 
 A lane draws its first 50 cards (`LANE_STEP`), then **Show 50 more**. Counts, search and filters use all of them. A drop is placed among the cards that are drawn (`drawnIn`), never among cards the person cannot see.
 
@@ -34,9 +36,9 @@ A draft remembers the text it began with and sends it along (`bodyWas`). When th
 
 `toPosition` is a place in the lane, not counting the card itself: 0 is the top, `"end"` is the end. One card is written. The stored `position` only sorts: it can have gaps, be negative or be a fraction, and an answer that holds a whole board turns it into 0, 1, 2…. An answer about one card holds the stored number: do not send that back as `toPosition`. Claude’s tools leave it out. The top and the end of another lane are taken from the clock, so that lane is not read. Send `"end"`, not a number, when a card goes last.
 
-Cards dropped on the same spot again and again leave no number between two neighbours, after about 50 of them. Then up to 64 cards on each side get new numbers (`makeRoom`), in one commit. The whole lane is never rewritten: Firestore commits 400 rows at a time, and a lane cut in two came out scrambled.
+Cards dropped on the same spot again and again leave no number between two neighbours, after 14 to 53 of them. Then up to 64 cards on each side get new numbers (`makeRoom`), in one commit. The whole lane is never rewritten: Firestore commits 400 rows at a time, and a lane cut in two came out scrambled.
 
-A lane that does not exist is refused with 404. A move to another lane also sets the board’s `updatedAt`. When a card is already in the lane, for example because another tab moved it, the comment is kept as feedback. See `moveCard` in `src/lib/store/rowStore.ts`.
+A lane or a card that does not exist is refused with 404, for **Request rework** as well: its panel empties the text on success, so an answer that nothing was stored must not be one. A move to another lane also sets the board’s `updatedAt`. When a card is already in the lane, for example because another tab moved it, the comment is kept as feedback. See `moveCard` in `src/lib/store/rowStore.ts`.
 
 When a move fails, the card goes back to its old place at once (`withCardBack`), and a message says so. The board is read again as well, but that fails too when the connection is gone. A request that gets no answer is given up after 30 seconds (`LIMIT_MS`). If only the answer was lost, the next read shows the card in its new lane.
 

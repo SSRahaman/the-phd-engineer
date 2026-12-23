@@ -13,6 +13,7 @@ delete process.env.PHD_AUTH;
 const { getStore, resetStores } = await import("../src/lib/store");
 const { RowStore } = await import("../src/lib/store/rowStore");
 const { MemoryRows } = await import("../src/lib/store/memoryRows");
+const { promptDigest } = await import("../src/lib/agentBriefing");
 const promptRoute = await import("../src/app/api/agent/prompt/route");
 const briefRoute = await import("../src/app/api/agent/briefing/route");
 const cardRoute = await import("../src/app/api/cards/[id]/route");
@@ -142,12 +143,74 @@ test("more notes than one prompt shows come with the next ones, the oldest first
   assert.doesNotMatch(texts[2], /more, with/);
 });
 
+/** What Accept in a card's panel sends, and Request rework. */
+const accept = (cardId: string, lane: string, note = "<p>Accepted.</p>") => cardRoute.PATCH(request("PATCH", "/api/cards/x", { toColumnId: lane, toPosition: "end", note }), at(cardId));
+const sendBack = (cardId: string, lane: string, note: string) => feedbackRoute.POST(request("POST", "/api/cards/x/feedback", { note, rework: true, toColumnId: lane }), at(cardId));
+
+test("every note is told, also the one under many newer ones", async () => {
+  const { add, note, prompt, start } = await setup("deep");
+  const c = await add("Login"), seen: string[] = [];
+  for (let n = 1; n <= 27; n++) await note(c.id, `Note ${n}.`);
+  assert.match((await start()).match(/- … .*/)![0], /22 more, with your next prompt/);
+  for (let i = 0; i < 11; i++) seen.push(...await prompt());
+  assert.deepEqual(seen.flatMap((l) => l.match(/: Note (\d+)\./)?.[1] ?? []).map(Number), Array.from({ length: 22 }, (_, i) => i + 6));
+});
+
+test("a card sent back is told at once, however many others were accepted around it", async () => {
+  const { lanes, add, prompt, digest, start } = await setup("review");
+  const accepted = async (from: number, to: number) => { for (let n = from; n <= to; n++) assert.equal((await accept((await add("Card " + n, "UAT")).id, lanes.Done)).status, 200); };
+  await accepted(1, 30);
+  assert.equal((await sendBack((await add("Totals", "UAT")).id, lanes["Working on it"], "The total is wrong")).status, 201);
+  await accepted(31, 60);
+  assert.equal((await accept((await add("Names", "UAT")).id, lanes.Done, "Good, but shorter next time")).status, 200);
+  assert.deepEqual(await prompt(), ['- on "Card 1" and 29 more: Accepted.', '- on "Totals": The total is wrong', "- … 2 more, with your next prompt"]);
+  assert.deepEqual(await prompt(), ['- on "Card 31" and 29 more: Accepted.', '- on "Names": Good, but shorter next time']);
+  assert.deepEqual([repeated(await digest()).length, repeated(await digest()).length, repeated(await digest()).length], [2, 2, 0]);
+  assert.match(await start(), /## Recent feedback from the person\n- on "Names": Good, but shorter next time\n- on "Card 60" and 29 more: Accepted\.\n- on "Totals"/);
+});
+
+test("a caller that only reads gets the newest notes each time, and is promised no others", async () => {
+  const { add, note, project } = await setup("reader");
+  const c = await add("Login");
+  for (const n of [1, 2, 3, 4, 5, 6, 7]) await note(c.id, "Note " + n);
+  for (const sessionId of ["a-session-of-a-reader", null]) for (let i = 0; i < 2; i++) {
+    const digest = await promptDigest(project.id, { sessionId, seenBy: null });
+    assert.deepEqual(told(digest!), ['- on "Login": Note 6', '- on "Login": Note 7'], String(sessionId));
+  }
+});
+
+test("sending back a card that is gone, or to a lane that is gone, says so and stores nothing", async () => {
+  const { store, lanes, add } = await setup("gone");
+  const deleted = await add("Deleted", "UAT"), c = await add("Here", "UAT");
+  await store.deleteCard(deleted.id);
+  for (const [id, lane, says] of [[deleted.id, lanes["Working on it"], /card not found/], [c.id, "no-such-lane", /That lane no longer exists/]] as const) {
+    const res = await sendBack(id, lane, "Please change this");
+    assert.equal(res.status, 404);
+    assert.match((await res.json()).error, says);
+  }
+  const feedback = await feedbackRoute.POST(request("POST", "/api/cards/x/feedback", { note: "Just a word" }), at(deleted.id));
+  assert.equal(feedback.status, 404, "a word on a deleted card is not saved either, so the panel keeps it");
+  assert.deepEqual((await store.listCardMoves(c.id)).map((m) => m.kind), ["create"]);
+});
+
+test("a prompt while a note is being stored does not make the note count as told", async () => {
+  const { add, note, prompt } = await setup("during");
+  const c = await add("Login");
+  await prompt();
+  let between = false;
+  await replaced(MemoryRows.prototype, "write", (real) => async function (this: InstanceType<typeof MemoryRows>, ops) {
+    if (!between && JSON.stringify(ops).includes("Written slowly")) { between = true; await prompt(); }
+    return real.call(this, ops);
+  }, () => note(c.id, "Written slowly"));
+  assert.ok(between);
+  assert.match((await prompt()).join(), /Written slowly/);
+});
+
 test("sending a card back tells the reason once and leaves room for another note", async () => {
   const { store, lanes, add, note, prompt } = await setup("rework");
   const first = await add("First"), second = await add("Second", "UAT");
   await note(first.id, "Look here");
-  const res = await feedbackRoute.POST(request("POST", "/api/cards/x/feedback", { note: "Send this one back", rework: true, toColumnId: lanes["Working on it"] }), at(second.id));
-  assert.equal(res.status, 201);
+  assert.equal((await sendBack(second.id, lanes["Working on it"], "Send this one back")).status, 201);
   assert.deepEqual((await store.listCardMoves(second.id)).filter((m) => m.note).map((m) => [m.kind, m.note]), [["move", "Send this one back"]]);
   assert.deepEqual(await prompt(), ['- on "First": Look here', '- on "Second": Send this one back']);
 });
@@ -155,8 +218,7 @@ test("sending a card back tells the reason once and leaves room for another note
 test("a comment on accepting a card is kept when the card is already in that lane", async () => {
   const { store, lanes, add, prompt } = await setup("accept");
   const c = await add("Login", "Done");
-  const res = await cardRoute.PATCH(request("PATCH", "/api/cards/x", { toColumnId: lanes.Done, toPosition: "end", note: "Good, but rename the button" }), at(c.id));
-  assert.equal(res.status, 200);
+  assert.equal((await accept(c.id, lanes.Done, "Good, but rename the button")).status, 200);
   assert.deepEqual((await store.listCardMoves(c.id)).map((m) => m.kind), ["feedback", "create"], "nothing moved, so it is not a move");
   assert.match((await prompt()).join(), /rename the button/);
 });

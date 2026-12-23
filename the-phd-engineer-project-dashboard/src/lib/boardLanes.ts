@@ -35,6 +35,20 @@ export function isOpen(columns: BoardColumn[], columnId: string): boolean {
   return doneLane(columns)?.id !== columnId && !isReview(columns.find((c) => c.id === columnId));
 }
 
+/**
+ * Cards in the order Claude should read them: what is being worked on or tested, the backlog, what waits
+ * for a person, what is finished. The order inside a lane stays.
+ * >>> WHY: an answer to a model is cut at the end, and a large board is mostly finished cards.
+ */
+export function activeFirst<C extends { columnId: string }>(columns: BoardColumn[], cards: C[]): C[] {
+  const group = (c: BoardColumn) => (!isOpen(columns, c.id) ? 2 : isBacklogLane(c.title) ? 1 : 0);
+  const rank = new Map(columns.map((c, i) => [c.id, group(c) * columns.length + i]));
+  return [...cards].sort((a, b) => (rank.get(a.columnId) ?? 0) - (rank.get(b.columnId) ?? 0));
+}
+
+/** What Accept writes on a card when the person wrote nothing. */
+export const ACCEPTED = "<p>Accepted.</p>";
+
 export interface LaneCount { columnId: string; title: string; total: number; tasks: number; bugs: number }
 
 /** Per-lane totals, with how many of them are tagged task / bug. */

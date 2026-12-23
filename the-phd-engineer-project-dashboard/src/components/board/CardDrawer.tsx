@@ -3,7 +3,7 @@ import { MarkdownViewer } from "../MarkdownViewer";
 import { usePageText } from "../PageText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardColumn, Card, CardInfo, CardMove } from "@/lib/store/types";
-import { doneLane, backlogLane } from "@/lib/boardLanes";
+import { ACCEPTED, doneLane, backlogLane } from "@/lib/boardLanes";
 import { fmtDateTime } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { ConfirmButton } from "../ConfirmButton";
@@ -184,7 +184,7 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
   async function accept() {
     if (!done) return;
     setBusy(true);
-    const ok = await onMove(card, done.id, empty ? "<p>Accepted.</p>" : note);
+    const ok = await onMove(card, done.id, empty ? ACCEPTED : note);
     setBusy(false);
     if (ok) { toast(`Accepted. Moved to ${done.title}.`, "success"); onClose(); }
   }

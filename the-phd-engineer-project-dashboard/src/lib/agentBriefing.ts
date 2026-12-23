@@ -7,6 +7,7 @@ import { skillsBriefBlock } from "./skills/forModel";
 import { listSkills } from "./skills/service";
 import { getDocStore, getStore } from "./store";
 import { AGENT_STATE } from "./store/collections";
+import { ACCEPTED } from "./boardLanes";
 import { projectWork } from "./boardWork";
 import { connectedRefs } from "./connections";
 import { memoryInForce, newestNotes } from "./projectMemory";
@@ -147,6 +148,11 @@ interface AgentState {
 }
 /** How many notes one digest and one brief show. The rest come with the next prompt. */
 const DIGEST_NOTES = 2, BRIEF_NOTES = 5;
+/**
+ * >>> RULE: all notes are asked for. The store gives the newest, and Claude is told the oldest first: with a
+ * limit of 20, the note under 20 newer ones was never told and counted as told. Every row is read either way.
+ */
+const ALL_NOTES = Infinity;
 /** How long an unchanged count is taken as "nothing new". It bounds the harm of a note nobody counted. */
 const TRUST_COUNT_MS = 15 * 60_000;
 
@@ -170,17 +176,23 @@ const stateId = (projectId: string, sessionId: string, seenBy: string): string =
 
 interface News {
   /** What a person wrote on cards that this session was never shown, the oldest first. */
-  notes: HumanFeedback[];
+  notes: Shown[];
   /** What was in one answer already, the oldest first. */
-  again: HumanFeedback[];
-  /** Record what an answer with room for `max` notes showed (`shown`). Without `seenBy` nothing is written. */
+  again: Shown[];
+  /** False for a caller without a session, or one that only reads: nothing is recorded for it. */
+  recorded: boolean;
+  /** Record what an answer with room for `max` notes showed (`shown`). */
   told(max: number): Promise<void>;
 }
 
-/** What an answer with room for `max` notes shows: new ones first, and the others where there is room left. */
-const shown = ({ notes, again }: Pick<News, "notes" | "again">, max: number) => {
+/**
+ * What an answer with room for `max` notes shows: new ones first, and the others where there is room left.
+ * A caller nothing is recorded for gets the newest: the oldest first would show it the same ones for ever.
+ */
+const shown = ({ notes, again, recorded }: Pick<News, "notes" | "again" | "recorded">, max: number) => {
+  if (!recorded) return { first: notes.slice(-max), second: [], more: 0 };
   const first = notes.slice(0, max);
-  return { first, second: again.slice(0, max - first.length) };
+  return { first, second: again.slice(0, max - first.length), more: notes.length - first.length };
 };
 
 /**
@@ -198,8 +210,8 @@ const shown = ({ notes, again }: Pick<News, "notes" | "again">, max: number) => 
  * >>> RULE: `told` is called last, when nothing can fail any more.
  */
 async function newsFor(projectId: string, sessionId: string | null, seenBy: string | null, read: () => Promise<HumanFeedback[]>): Promise<News> {
-  const quiet = (notes: HumanFeedback[] = []): News => ({ notes, again: [], told: async () => {} });
-  if (!sessionId || !/^[A-Za-z0-9._-]{8,120}$/.test(sessionId)) return quiet((await read().catch(() => [])).slice(0, 3));
+  const quiet = (notes: HumanFeedback[] = []): News => ({ notes: acceptedTogether(notes), again: [], recorded: false, told: async () => {} });
+  if (!sessionId || !/^[A-Za-z0-9._-]{8,120}$/.test(sessionId)) return quiet((await read().catch(() => [])).slice(0, 3).reverse());
   const docs = await getDocStore();
   const id = seenBy ? stateId(projectId, sessionId, seenBy) : null;
   const [state, count] = await Promise.all([
@@ -213,8 +225,8 @@ async function newsFor(projectId: string, sessionId: string | null, seenBy: stri
   // A session that has never been briefed sees the last day's feedback, not the project's whole history.
   const since = state?.feedbackSeenAt ?? new Date(now - 86_400_000).toISOString(), offered = state?.offeredAt ?? since;
   const unseen = all.filter((f) => f.createdAt > since).reverse();
-  const news = { notes: unseen.filter((f) => f.createdAt > offered), again: unseen.filter((f) => f.createdAt <= offered) };
   if (!id) return quiet(unseen);
+  const news = { notes: acceptedTogether(unseen.filter((f) => f.createdAt > offered)), again: acceptedTogether(unseen.filter((f) => f.createdAt <= offered)), recorded: true };
   const told = async (max: number) => {
     const { first, second } = shown(news, max), nothingLeft = !first.length && second.length === news.again.length;
     await docs.set(AGENT_STATE, id, {
@@ -226,11 +238,30 @@ async function newsFor(projectId: string, sessionId: string | null, seenBy: stri
   return { ...news, told };
 }
 
-const feedbackLine = (f: HumanFeedback, max: number): string => `- on "${oneLine(f.cardTitle, 60)}": ${oneLine(f.note, max)}`;
+/** A note as one answer shows it. `also`: this many more cards were accepted right after this one. */
+type Shown = HumanFeedback & { also?: number };
+
+/**
+ * Cards accepted one after another without a word, as one note.
+ * >>> WHY: an evening of review can accept 300 cards. One line for each of them would keep the one card
+ * that was sent back waiting for 150 prompts.
+ */
+function acceptedTogether(notes: HumanFeedback[]): Shown[] {
+  const out: Shown[] = [];
+  for (const f of notes) {
+    const last = out.at(-1);
+    if (f.note === ACCEPTED && last?.note === ACCEPTED) out[out.length - 1] = { ...last, createdAt: f.createdAt, also: (last.also ?? 0) + 1 };
+    else out.push(f);
+  }
+  return out;
+}
+
+const feedbackLine = (f: Shown, max: number): string =>
+  `- on "${oneLine(f.cardTitle, 60)}"${f.also ? ` and ${f.also} more` : ""}: ${oneLine(f.note, max)}`;
 /** The notes one answer shows, under a heading for the new ones and one for those it repeats. */
 function newsBlocks(news: News, max: number, chars: number, heading: string): string[] {
-  const { first, second } = shown(news, max), more = news.notes.length - first.length;
-  const block = (title: string, notes: HumanFeedback[], width: number, end: string[] = []) =>
+  const { first, second, more } = shown(news, max);
+  const block = (title: string, notes: Shown[], width: number, end: string[] = []) =>
     notes.length ? [[title, ...notes.map((f) => feedbackLine(f, width)), ...end].join("\n")] : [];
   return [
     ...block(heading, first, chars, more ? [`- … ${more} more, with your next prompt`] : []),
@@ -272,7 +303,7 @@ export async function promptDigest(projectId: string, opts: Briefed & { app?: st
   if (!project) return null;
   const [sop, news] = await Promise.all([
     sopInForce(store, projectId, opts.app?.trim() || null),
-    newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, 20)),
+    newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, ALL_NOTES)),
   ]);
   await news.told(DIGEST_NOTES);
   return digestOf(project, sop.all, news);
@@ -297,7 +328,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
 
   const reading = projectWork(store, projectId, app).catch(() => null);
   let notes: Promise<HumanFeedback[]> | null = null;
-  const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, 20, w?.boards)));
+  const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, ALL_NOTES, w?.boards)));
   const [sop, memory, work, news, refs, sessions, skills] = await Promise.all([
     // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
     // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.
@@ -337,7 +368,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
 
   const newest = newsBlocks(news, BRIEF_NOTES, 300, "## New from the person (act on this first)");
   if (newest.length) parts.push(...newest.map((b) => `\n${b}`));
-  else if (feedback.length) parts.push(`\n## Recent feedback from the person\n${feedback.slice(0, BRIEF_NOTES).map((f) => feedbackLine(f, 300)).join("\n")}`);
+  else if (feedback.length) parts.push(`\n## Recent feedback from the person\n${acceptedTogether(feedback).slice(0, BRIEF_NOTES).map((f) => feedbackLine(f, 300)).join("\n")}`);
 
   if (work?.open.length) {
     // In-progress lanes first: what is being worked on matters more than the backlog.
@@ -392,7 +423,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
 
   return {
     project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp },
-    sopHash, text, digest, feedback: news.notes.length ? news.notes : feedback.slice(0, 5),
+    sopHash, text, digest, feedback: (news.notes.length ? news.notes : feedback).slice(0, BRIEF_NOTES),
     sopMarkdown: sopFile(project, sop.shared),
   };
 }

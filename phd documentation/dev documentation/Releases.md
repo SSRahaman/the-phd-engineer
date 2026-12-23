@@ -61,4 +61,16 @@ An enabled receiver checks linked projects roughly once a minute. With the recei
 1. Run the affected tests and production build. For changes to the installed agent, increment its package version and test the distribution.
 2. From the dashboard folder, run `node deploy/pack-agent.mjs` before a source deployment. Check that `gcloud meta list-files-for-upload .` includes both `server/phd-agent.tgz` and `server/phd-agent.tgz.json`. The manifest contains the version and SHA-256 of the package. A missing or mismatched manifest suppresses update offers.
 3. For an authorized deployment, stage a revision without traffic. Compare runtime and scaling settings with the serving revision. Check access controls, the served package, a release event, board updates and saved drafts. Confirm the manual notice with older, current and newer agent versions.
-4. Move traffic after the candidate passes. Repeat the checks on the production URL. Verify the Guide and synced documentation. Commit the reviewed changes and log the revision, test results and commit ID. Leave acceptance to the owner.
+4. Move traffic after the candidate passes, and **no sooner than 15 minutes after the last request to it that read a board, a project or the Docs list.** See [Two releases at one moment](#two-releases-at-one-moment). Repeat the checks on the production URL. Verify the Guide and synced documentation. Commit the reviewed changes and log the revision, test results and commit ID. Leave acceptance to the owner.
+
+## Two releases at one moment
+
+A server keeps lists in memory and asks only for what was written since (`Database reads.md`). It sees that by a time, `_at`, which the releases before 24 Dec 2026 do not write. So a candidate that has shown a board does not notice what the old release changes after that, until its list is 15 minutes old.
+
+- **Wait 15 minutes** between the last look at a board, a project or the Docs list on the candidate and the move of traffic. One more look starts the wait again. `GET /api/health` does not.
+- **The same holds each time traffic goes back to an old release and forward again.** Without the wait, a card moved meanwhile stands in its old lane for up to 15 minutes. Or deploy the same source as a new revision: it starts with nothing in memory.
+- **After going back, reload the open dashboard tabs.** A newer tab asks for things the old release does not know. Nothing is lost: an accepted card lands on top of Done, and a card’s description cannot be loaded.
+- **Move traffic when nobody is writing.** Tabs from before 24 Dec 2026 load anew when their reader returns, also with an editor open. Later ones wait.
+- **Claude may hear a note of the last day once more** after the move, because each session’s memory of what it was told has a new key.
+
+Once no server from before 24 Dec 2026 can serve again, the first two rules are no longer needed.

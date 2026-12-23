@@ -397,7 +397,8 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `GET  /api/agent/briefing?project=<id>&app=&session=&event=` → `{ project, sopHash, sopMarkdown, text, digest, feedback }`
   (`sopMarkdown` = the content of `.phd/SOP.md`; the agent rewrites the file when `sopHash` changes.
   With `session`, feedback already delivered to that session is not repeated — DocStore `agentState`, one for
-  each project, session and caller, expiring. More notes than the answer shows come with the next one.)
+  each project, session and caller, expiring. More notes than the answer shows come with the next one.
+  `feedback` holds the first five.)
   `text` ≤ 9 500 chars (Claude Code caps hook context at 10 000): the SOP in full, then memory,
   open cards, pending human feedback, connected projects. `digest` ≤ 900 chars: the SOP steps as
   one-liners, for re-injection on every prompt. `event` ∈ start | compact | prompt | resume.
@@ -408,8 +409,8 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
   (`GitRepoState`, `FrappeFacet`, `RustFacet`: exact shapes in `src/lib/deviceData.ts`)
 - Cards: `POST /api/cards` `{ projectId | boardId | columnId, lane?, title, body?, kind?, tags?, priority?, app? }` ·
   `PATCH /api/cards/{id}` edit `{ title?, body?, bodyWas?, tags?, kind?, priority?, app? }` (409 when `bodyWas` is not the description the card holds now) or move `{ toColumnId, toPosition, note?, brief? }` (`toPosition`: a place in the lane, 0 = top, or `"end"`; 404 when the lane is gone; a token gets the project's brief back unless `brief` is false) ·
-  `GET /api/cards/{id}` (with its briefing) · `GET /api/cards/{id}/text` → `{ title, content, updatedAt }` · `GET /api/boards/{id}` (`?list=1`: without the descriptions and `counts`) · `POST /api/cards/{id}/feedback` `{ note, rework?, toColumnId? }` (with `rework` the card moves back and the note is the reason of the move) · `GET /api/ref/{ref}`
-- `GET /api/projects/{id}/context?app=` — everything at once (project, sop, memory, recentLog, roadmap, boards, `openWork`, connected, git, frappeApps, rust)
+  `GET /api/cards/{id}` (with its briefing) · `GET /api/cards/{id}/text` → `{ title, content, updatedAt }` · `GET /api/boards/{id}` (`?list=1`: without the descriptions and `counts`) · `POST /api/cards/{id}/feedback` `{ note, rework?, toColumnId? }` (with `rework` the card moves back and the note is the reason of the move; 404 when the card or the lane is gone) · `GET /api/ref/{ref}`
+- `GET /api/projects/{id}/context?app=` — everything at once (project, sop, memory, recentLog, roadmap, boards, `openWork`, connected, git, frappeApps, rust). `&list=1`: the boards without the cards' descriptions. `phd_project_context` gives a part of it, sized for one answer (`contextForModel.ts`)
 - `GET /api/resources?format=md` → the resource catalogue as one markdown digest (the server no longer writes into any skill folder).
 - `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` ·
   `POST /api/cloud/setup` (admin) → the same after repairing what it can (bucket folders) ·

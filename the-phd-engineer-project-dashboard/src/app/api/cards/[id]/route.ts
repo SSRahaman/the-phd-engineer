@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, laneGone, readJson, actorOf } from "@/lib/api";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
@@ -38,11 +38,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : null;
     const card = await store.getCard(id);
     if (!card) return fail("card not found", 404);
-    try { await store.moveCard(id, b.toColumnId, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, by }); }
-    catch (e) {
-      if (/FOREIGN KEY/.test(String(e))) return fail("That lane no longer exists. Open the board again.", 404);
-      throw e;
-    }
+    const gone = await laneGone(() => store.moveCard(id, b.toColumnId!, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, by }));
+    if (gone) return gone;
     const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
     const lane = where?.type === "card" ? where.lane : null;
     tell({

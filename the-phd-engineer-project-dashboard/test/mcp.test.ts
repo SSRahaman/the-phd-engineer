@@ -33,6 +33,7 @@ const { handleMessage, handlePayload, toolText, toolAnnotations, MAX_RESULT_CHAR
 const { getStore, resetStores } = await import("../src/lib/store");
 const { POST, OPTIONS } = await import("../src/app/api/mcp/route");
 const { buildTools } = await import("../src/app/api/mcp/tools");
+const { saveTemplate } = await import("../src/lib/promptTemplate");
 const { mintToken } = await import("../src/lib/auth/tokens");
 const { signPrincipal, PRINCIPAL_HEADER, localPrincipal } = await import("../src/lib/auth/principal");
 const { agentBriefing, TEXT_BUDGET, DIGEST_BUDGET, sopHashOf } = await import("../src/lib/agentBriefing");
@@ -283,32 +284,86 @@ test("the remaining read tools answer on a fresh workspace instead of failing", 
 test("on a board too long for one answer Claude still gets every total, every open card and the person's note", async () => {
   // Answers are cut at MAX_RESULT_CHARS. With the descriptions first, 30 cards were enough to lose the rest.
   const store = await getStore(), p = await store.createProject({ name: "Long board", slug: "long-board" });
-  const [todo, , , uat, done] = await store.listColumns((await store.listBoards(p.id))[0].id);
+  const [todo, working, testing, uat, done] = await store.listColumns((await store.listBoards(p.id))[0].id);
   const body = "<p>" + "A long description. ".repeat(100) + "</p>";
   for (let i = 0; i < 300; i++) await store.createCard({ columnId: done.id, title: "Finished " + i, body });
   for (let i = 0; i < 60; i++) await store.createCard({ columnId: todo.id, title: `Open <${i}>`, body });
   const waiting = await store.createCard({ columnId: uat.id, title: "Waiting", body });
+  // A move takes its place from the clock, far behind the numbers of the cards that were created.
+  const open = (await store.listBoards(p.id))[0].id;
+  for (const [title, lane] of [["Open <7>", working.id], ["Finished 3", working.id], ["Finished 4", testing.id]]) {
+    await store.moveCard((await store.getBoardInfo(open))!.cards.find((c) => c.title === title)!.id, lane, "end");
+  }
   await store.addCardFeedback({ cardId: waiting.id, note: "The button is hidden", by: "you" });
 
   const board = await tool("phd_get_board", { projectId: p.id });
   assert.match(board.text, /\(cut: /, "this board does not fit, or the test proves nothing");
   assert.ok(!board.text.includes("A long description"));
   const counts = JSON.parse(board.text.slice(board.text.indexOf("["), board.text.indexOf("]") + 1)) as { title: string; total: number }[];
-  assert.deepEqual(counts.map((c) => [c.title, c.total]), [["To do", 60], ["Working on it", 0], ["Testing", 0], ["UAT", 1], ["Done", 300]]);
-  for (let i = 0; i < 60; i++) assert.ok(board.text.includes(`Open <${i}>`), "open card " + i);
+  assert.deepEqual(counts.map((c) => [c.title, c.total]), [["To do", 59], ["Working on it", 2], ["Testing", 1], ["UAT", 1], ["Done", 298]]);
+  const active = ["Open <7>", "Finished 3", "Finished 4"], titles = [...board.text.matchAll(/"title": "((?:Open|Finished|Waiting)[^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual([titles.slice(0, 3), titles.slice(3, 62).every((t) => t.startsWith("Open")), titles[62]], [active, true, "Waiting"], "work in hand, the backlog, what waits for a person, then what is finished");
   assert.match((await tool("phd_get_card", { card: waiting.id })).text, /A long description/);
 
-  const context = await tool("phd_project_context", { projectId: p.id });
-  assert.match(context.text, /\(cut: /);
-  assert.match(context.text, /The button is hidden/);
-  for (let i = 0; i < 60; i++) assert.ok(context.text.includes(`Open <${i}>`), "open card " + i);
+  const context = (await tool("phd_project_context", { projectId: p.id })).data as unknown as { humanFeedback: { note: string }[]; openWork: { title: string }[]; boards: { lanes: { total: number }[] }[]; leftOut: Record<string, string> };
+  assert.deepEqual(context.humanFeedback.map((f) => f.note), ["The button is hidden"]);
+  assert.deepEqual(context.openWork.slice(0, 3).map((c) => c.title), active);
+  assert.deepEqual(context.boards[0].lanes.map((l) => l.total), [59, 2, 1, 1, 298]);
+  assert.equal(Number(/^(\d+) more: phd_get_board$/.exec(context.leftOut.openWork)?.[1]) + context.openWork.length, 62);
+  await store.deleteProject(p.id);
+});
+
+test("the first call for a project of a real size brings what a person wrote, the rules, the work and the memory", async () => {
+  // The file index of this repository is 98,000 characters. It came first, an answer is cut at 60,000, and Claude got nothing else.
+  const store = await getStore(), p = await store.createProject({ name: "Real size", slug: "real-size" });
+  const long = (what: string, n: number) => `${what} ${n}. ` + "It says what was done and why. ".repeat(50);
+  const files = Array.from({ length: 600 }, (_, i) => ({ path: `docs/a-folder/a-page-with-a-name-${i}.md`, dir: "docs/a-folder", title: "Page " + i, size: 1000 }));
+  await store.saveProjectIndex(p.id, {
+    sizeBytes: 1, fileCount: 600, techStack: [{ name: "Next.js", url: null, kind: "framework" }], features: [], dirTree: { name: "root", path: "", size: 1, files: 600, children: [] },
+    libraries: Array.from({ length: 400 }, (_, i) => ({ name: "library-" + i, version: "1.0.0", kind: "library" as const, url: null, source: "package.json", dev: false })),
+    docs: { files, undocumentedDirs: [] }, depGraph: { nodes: [], edges: [], sourceFiles: 0, parsedAt: "2026-12-24T00:00:00.000Z" },
+  } as never);
+  const columns = await store.listColumns((await store.listBoards(p.id))[0].id);
+  const waiting = await store.createCard({ columnId: columns[3].id, title: "Waiting" });
+  await store.addCardFeedback({ cardId: waiting.id, note: "<p>" + "The button is hidden. ".repeat(1500) + "</p>", by: "you" });
+  await store.createCard({ columnId: columns[1].id, title: "In hand" });
+  await store.addSopStep({ projectId: p.id, text: "Read before you touch code" });
+  for (let n = 1; n <= 40; n++) await store.addMemory({ projectId: p.id, content: long("Memory", n), author: "ai" });
+  for (let n = 1; n <= 30; n++) await store.addLog({ projectId: p.id, actor: "ai", action: long("Entry", n) });
+
+  const answer = await tool("phd_project_context", { projectId: p.id }), c = answer.data as Record<string, never>;
+  assert.doesNotMatch(answer.text, /\(cut: /);
+  assert.ok(answer.text.length > 20_000 && answer.text.length < MAX_RESULT_CHARS, String(answer.text.length));
+  const words = (list: Record<string, string>[], key: string) => list.map((x) => x[key].slice(0, 22));
+  assert.deepEqual(words(c.humanFeedback, "note"), ["<p>The button is hidde"], "a note of 33,000 characters is shortened, never dropped");
+  assert.match(JSON.stringify(c.sop), /Read before you touch code/);
+  assert.deepEqual(words(c.openWork, "title"), ["In hand"]);
+  assert.match(words(c.memory, "content")[0], /^Memory 40\./, "the newest first");
+  assert.match(words(c.recentLog, "action")[0], /^Entry 30\./);
+  const left = c.leftOut as Record<string, string>, project = c.project as Record<string, unknown>;
+  assert.deepEqual([project.name, project.docs, project.dirTree, project.libraries, project.depGraph], ["Real size", undefined, undefined, undefined, undefined]);
+  assert.equal(Number.parseInt(left.memory) + (c.memory as unknown[]).length, 40);
+  assert.equal(Number.parseInt(left.recentLog) + (c.recentLog as unknown[]).length, 25);
+  const known = new Set(buildTools({ origin: ORIGIN, headers: {} }).map((t) => t.name));
+  for (const [part, says] of Object.entries(left)) for (const name of says.match(/phd_\w+/g) ?? ["none"]) assert.ok(known.has(name), `${part}: ${says}`);
+  assert.deepEqual(Object.keys(left).sort(), ["boards", "memory", "project", "recentLog"]);
+
+  // What a person can make as long as they like must not push the rest out either.
+  await store.updateProject(p.id, { setupGuide: "Set it up. ".repeat(8000), aiPhilosophy: "Work so. ".repeat(8000), uiPhilosophy: "Look so. ".repeat(8000) });
+  await saveTemplate(p.id, { before: "Read first. ".repeat(8000), after: "Test last. ".repeat(8000) });
+  const full = await tool("phd_project_context", { projectId: p.id }), f = full.data as Record<string, never>;
+  assert.doesNotMatch(full.text, /\(cut: /);
+  assert.deepEqual([(f.humanFeedback as unknown[]).length, (f.openWork as unknown[]).length, (f.sop as unknown[]).length], [1, 1, (c.sop as unknown[]).length]);
+  assert.match(JSON.stringify(f.workPrompt), /Read first.*Test last/);
+  assert.match((f.leftOut as Record<string, string>).workPrompt, /phd_work_prompt/);
   await store.deleteProject(p.id);
 });
 
 test("one card says nothing about its place, because the stored number is not one", async () => {
   const added = await tool("phd_add_card", { projectId, title: "First" });
   const top = await tool("phd_move_card", { card: added.data.id, lane: "Testing", position: 0, note: "up" });
-  for (const one of [added, top, await tool("phd_get_card", { card: added.data.id }), await tool("phd_update_card", { card: added.data.id, priority: "low" })]) {
+  const found = await tool("phd_resolve_ref", { ref: added.data.ref });
+  for (const one of [added, top, await tool("phd_get_card", { card: added.data.id }), await tool("phd_update_card", { card: added.data.id, priority: "low" }), { ...found, data: found.data.entity as Record<string, unknown> }]) {
     assert.equal(one.isError, false, one.text);
     assert.equal(one.data.title, "First");
     assert.equal(one.data.position, undefined);

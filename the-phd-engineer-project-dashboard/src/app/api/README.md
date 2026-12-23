@@ -3,31 +3,28 @@
 The ONE surface the `the-phd-engineer` skill + its MCP server talk to (local or
 hosted). Every mutating route calls `await guard(req)` (auth) and validates its body.
 
-**The full endpoint contract is [`docs/cloud-contract.md`](../../../docs/cloud-contract.md)** — keep it in
-lock-step with these routes whenever one changes.
+**The contract of the main routes is [`docs/cloud-contract.md`](../../../docs/cloud-contract.md)** — keep it in
+lock-step with them whenever one changes. The others are described where they are: each `route.ts` begins with
+what it takes and what it answers.
 
 | Route dir | Endpoints |
 |-----------|-----------|
 | `health/` | GET — reachability + live backends |
 | `projects/` · `projects/[id]/` | list · create (unique name, auto-board) · get · update · delete |
-| `projects/[id]/context/` | GET — **one-call situational awareness** (resume cold): project+philosophies, SOP, session-stamped log, memory, open items, boards, roadmap, UAT `humanFeedback`, activity |
-| `projects/[id]/index/` | POST — run the indexer (size, tech, dir tree, feature↔dir map) |
+| `projects/[id]/context/` | GET — **one-call situational awareness** (resume cold): project+philosophies, SOP, session-stamped log, memory, open cards, boards, roadmap, UAT `humanFeedback`. `?list=1` leaves the cards' descriptions out |
+| `projects/[id]/index/` | PUT the index a computer made (size, tech, folders, features, libraries, pages) · GET when it was made and by which computer |
 | `projects/[id]/git/` | GET local status · POST `{action}`: fetch/pull/push (ambient auth) · **checkout** (version travel) · **pr-create/pr-merge** (forge token from env) |
-| `projects/[id]/git/log` · `git/prs` | GET commit history (version travel) · GET open PRs/MRs (+ forge config/hint) |
-| `projects/[id]/items/` · `items/[id]/` | tasks+issues: list · raise · set status · delete |
 | `projects/[id]/memory/` · `memory/[id]/` | project cloud memory: list · add · delete |
 | `projects/[id]/roadmap/` · `roadmap/[id]/` | roadmap: list · add · set status · delete |
 | `projects/[id]/log/` | AI/human working log: list · append (markdown, any language; `sessionId`-stamped — AI logs every small change) |
 | `projects/[id]/sop/` · `sop/[id]/` | project SOP (read-before-code): list · add · delete |
-| `ref/[ref]/` | resolve `#proj7`/`#task34`/`#bug34` → entity |
-| `activity/` | live-change feed the UI polls (toasts + twinkle) |
+| `ref/[ref]/` | resolve `#proj7`/`#card34` → what it names |
 | `projects/[id]/folders/` · `folders/[id]/` | asset folders: list · create · delete |
 | `projects/[id]/assets/` · `assets/[id]/` | assets: list · **upload** (SVG sanitized) · serve (sandboxed) · delete |
 | `projects/[id]/logo/` | set/clear the project logo |
 | `projects/[id]/icons/` · `icons/[id]/` | icon configs (module/section/option → asset) |
 | `projects/[id]/palette/` | set the project colour palette |
 | `projects/[id]/cheatsheets/` · `cheatsheets/[id]/` | per-library version-specific cheatsheets |
-| `projects/[id]/file/` | read a project's own dir-wise `.md` (path-guarded) |
 | `projects/[id]/docs/` · `docs/[id]/` | authored dev/user documentation. `?list=1` leaves the text out, `docs/[id]` has one page’s |
 | `drive/` · `drive/folder/` · `drive/upload/` · `drive/doc/` · `drive/[id]/` · `drive/[id]/raw/` | Drive: list · folder · upload · markdown · get/patch/delete · serve |
 | `skills/` · `skills/[name]/` · `skills/[name]/{manifest,file,text,search,diff,package.zip}/` · `skills/[name]/{publish,reject,restore}/` · `skills/publish-all/` · `skills/import/` · `skills/uploads/` · `skills/uploads/[id]/` · `skills/uploads/[id]/blobs/[sha256]/` · `skills/uploads/[id]/commit/` · `skills/sync/` | The skills library (`docs/designs/skills-library.md`): list · detail/settings/delete · read a version (file list, bytes with Range, text by line, search, diff, .zip) · publish/reject/restore/settings/delete (**the owner only**: a token gets 403 `person_required`, a team member 403 `owner_required`) · one-click publish of everything pending · a .zip in one request · upload sessions for large skills. A version sent with a token, or by a team member, is an update request: it waits until the owner publishes it. Two flags only ever narrow: `?published=1` on a read gives published versions only (what the MCP tools and the CLI send); `?ai=1` on a send marks it as Claude's, so it waits. `sync`: a device reports what it has installed and learns what to update (read permission; for its own device only; only published versions are offered). Rules in `src/lib/skills/`, shared route code in `src/lib/skills/http.ts` |
@@ -39,9 +36,7 @@ lock-step with these routes whenever one changes.
 | `cards/` · `cards/[id]/` | create · edit **or** move (move records history + `note`) · delete |
 | `cards/[id]/text` · `cards/[id]/history` · `cards/[id]/feedback` | GET one description (one read; `cards/[id]` also brings the mission) · GET the lifecycle trail · POST UAT feedback / rework (**the one human board write**) |
 | `uploads/` · `uploads/[key]` | rich-text inline images: POST image bytes → `{ url }` · GET the bytes (SVG sandboxed). Embedded as `<img src>` in any rich-text body; refs survive AI fetch. |
-| `keys/` · `keys/[id]/` | list · mint (raw shown once) · revoke |
 | `host/` | GET — the machine this dashboard runs on: load, memory, disks, the busiest programs, listening ports, running Claude programs and the latest synced session in each one's folder. **A signed-in person with the admin permission only, never a token** (`person(req, "admin")`), and only where sign-in is required; elsewhere it answers `{ available: false, reason, message }` and reads nothing. `cache-control: no-store`. See `src/lib/host/README.md`. |
-| `settings/storage/` · `settings/backup/` | the setup wizard: status + one-click local setup + relocate (SSD) + DB probe · list/create/restore(+**external**)/delete snapshots · **reset app** (typed-confirm, backup-first) |
 | `settings/forge/` · `settings/forge/[id]` | Git-account vault: list (masked) + env status · add (validated then AES-256-GCM encrypted) · delete. Token never returned. |
 
 ## Auth model (`>>> RESTRICTION`)

@@ -365,7 +365,8 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   at least 0.3 seconds, which makes a quick page slower.
 - A lane of a board draws its first 50 cards, then **Show 50 more**. Counts, search and filters cover all of them.
 - A page keeps current when its reader comes back to it, after their own changes and on a Refresh button. No
-  timer: anything on a timer runs only where live updates are on (`useRuntime().live`). The one
-  exception is a page shared with a guest. It asks once a minute whether its link still works, so
-  that it leaves the screen soon after the owner ends the access.
+  timer: anything on a timer runs only where live updates are on (`useRuntime().live`). There are three
+  exceptions. A page shared with a guest asks once a minute whether its link still works, so that it
+  leaves the screen soon after the owner ends the access. The Machine page shows a computer’s load as it
+  is now, and exists only on a computer. The GitHub sign on a project asks once an hour.
 - An update from outside must not steal focus, move the scroll position, or clobber a field being edited.

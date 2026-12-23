@@ -18,7 +18,7 @@ Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Don
 | First prompt of a Claude Code session | 5,278 | 1,385 | 83 |
 | Every next prompt, with no new note from a person | 5,278 | 4 | 4 |
 | A Claude Code session starts | 5,277 | 1,433 | 131 |
-| `phd_project_context` | 5,344 | 1,500 | 1,500 |
+| `phd_project_context` | 5,344 | 1,500 | 197 |
 | A documentation sync check | 8,177 | 2,983 | 2,983 |
 
 A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes three: the card, its history and the time of the board. A comment from a person adds two for the counter described below.
@@ -67,7 +67,10 @@ The 15 minutes are there because the release before 24 Dec 2026 writes no `_at`.
 
 - **A note is counted before and after it is saved.** `writeEvent` in `rowStore.ts` is the only place that writes a new note. If the first count fails, nothing is stored and the person can try again. The second one is for a prompt that arrives between the first count and the note. Restoring a card from the Bin counts too.
 - **An unchanged number is trusted for 15 minutes.** Then the notes are looked up once more, in case one was never counted.
-- **A prompt shows two notes, the oldest first,** and says how many more there are. The rest come with the next prompt.
+- **A prompt shows two notes, the oldest first,** and says how many more there are. The rest come with the next prompt. A session start shows five.
+- **All notes are asked for,** not the newest 20 (`ALL_NOTES`). With a limit, the note under 20 newer ones was never told and counted as told.
+- **Cards accepted one after another without a word are one line,** such as "on “Login” and 29 more: Accepted." (`acceptedTogether`). Otherwise an evening of review would keep the one card that was sent back waiting for many prompts.
+- **A caller nothing is recorded for gets the newest notes.** That is a read-only token, or a call without a session.
 - **Every note is shown in two answers.** The second time it stands under "Shown once before", after the new ones. The first answer may have come too late: a sleeping server needs longer to start than the hook waits, and Cloud Run [does not tell the server](https://docs.cloud.google.com/run/docs/troubleshooting) that the caller has gone. Do not go back to one showing.
 
 ## Check it

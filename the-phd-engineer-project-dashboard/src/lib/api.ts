@@ -197,3 +197,12 @@ export async function withBody(fn: () => Promise<Response>): Promise<Response> {
     throw e;
   }
 }
+
+/** Moves a card. When its new lane was deleted meanwhile, this is the answer to give; null when it moved. */
+export async function laneGone(move: () => Promise<void>): Promise<Response | null> {
+  try { await move(); return null; }
+  catch (e) {
+    if (/FOREIGN KEY/.test(String(e))) return fail("That lane no longer exists. Open the board again.", 404);
+    throw e;
+  }
+}

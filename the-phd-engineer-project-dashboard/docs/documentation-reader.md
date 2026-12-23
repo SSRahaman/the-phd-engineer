@@ -70,7 +70,7 @@ A list of pages holds titles, folders and dates. The text of a page comes when a
 | `GET /api/projects/ID/docs?list=1` | The owner’s list, without text |
 | `GET /api/docs/PAGE` | One page with its text, for the owner |
 | `GET /api/shared?id=GRANT&list=1` | A guest’s list, without text. Asked when the link is opened and when the guest comes back to the tab |
-| `GET /api/shared?id=GRANT&check=1` | 204 while the link still works, 404 when it does not. With `&page=PAGE` or `&folder=FOLDER` it also asks after that page or folder, so a deleted page leaves the screen. An open tab asks once a minute. It reads two or three documents |
+| `GET /api/shared?id=GRANT&check=1` | 204 while the link still works, 404 when it does not. With `&page=PAGE` or `&folder=FOLDER` it also asks after that page or folder, so a deleted page leaves the screen. An open tab asks once a minute. It reads the grant, the project and, for a page or folder, one document for each level above it |
 | `GET /api/shared?id=GRANT&page=PAGE` | One page’s text, if the grant holds that page at this moment |
 
 - `usePageText` in `PageText.tsx` asks for the text, for both readers. It keeps the text of pages that were opened, and asks again when the list reports another version. The old copy stays on screen until the new one is in. If the new one cannot be loaded, a message above the old copy says so.

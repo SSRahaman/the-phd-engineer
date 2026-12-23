@@ -22,7 +22,7 @@ reads from and writes to. It remembers:
 | **Cards** (the to-do board) | Every piece of work is a card. Claude tags each one as a *bug* or a *task*. |
 | **The log** | What changed, when, and why, in one or two sentences per change. |
 | **Memory** | Lasting facts about a project, so nobody has to explain them twice. |
-| **Sessions** | Your Claude Code conversations, synced live to your phone, tablet and other computers. |
+| **Sessions** | Your Claude Code conversations, synced to your phone, tablet and other computers. |
 | **Files** | Everything you attached, per project. You can see and delete each one. |
 | **Docs** | The project's documentation, kept in the dashboard's Drive (see section 7). |
 
@@ -142,7 +142,8 @@ The command updates `phd` and the PhD Engineer skill that Claude Code uses. Look
 ## 5. Using Claude in the cloud or on your phone
 
 - **On your phone or tablet:** open the dashboard address. The board, sessions, files and
-  docs all work on small screens. Sessions update live while Claude works on a computer.
+  docs all work on small screens. While Claude works on a computer, its session is sent as it goes. An open
+  page shows the newest part when you come back to it or press Refresh.
 - **Claude on the web, or any computer without `phd`:** connect the dashboard's own MCP
   server (the way Claude talks to tools):
 

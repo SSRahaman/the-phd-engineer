@@ -18,12 +18,21 @@ export async function memoryInForce(store: DataStore, projectId: string, app?: s
   return { own, shared };
 }
 
-/** This many lines are kept for the bench, or an app with many notes of its own would hide them all. */
+/** This many places are kept for the bench, or an app with many notes of its own would hide them all. */
 const KEPT_FOR_BENCH = 4;
 
-/** The newest notes that fit in `lines`, the app's first. The app's newest one is never given up for the bench's, or nothing would say it has any. */
-export function newestNotes({ own, shared }: { own: MemoryEntry[]; shared: MemoryEntry[] }, lines: number): { own: MemoryEntry[]; shared: MemoryEntry[] } {
+/**
+ * All notes in the order a reader with little room should take them, the newest first. The app's newest one
+ * leads, or nothing would say it has any. The bench's kept ones follow, then the app's others.
+ */
+export function notesInOrder({ own, shared }: { own: MemoryEntry[]; shared: MemoryEntry[] }): MemoryEntry[] {
   const newest = (notes: MemoryEntry[]) => [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const first = newest(own).slice(0, Math.max(1, lines - Math.min(KEPT_FOR_BENCH, shared.length)));
-  return { own: first, shared: newest(shared).slice(0, lines - first.length) };
+  const o = newest(own), s = newest(shared);
+  return [...o.slice(0, 1), ...s.slice(0, KEPT_FOR_BENCH), ...o.slice(1), ...s.slice(KEPT_FOR_BENCH)];
+}
+
+/** The notes that fit in `lines`, the app's apart from the bench's. */
+export function newestNotes(memory: { own: MemoryEntry[]; shared: MemoryEntry[] }, lines: number): { own: MemoryEntry[]; shared: MemoryEntry[] } {
+  const first = notesInOrder(memory).slice(0, lines);
+  return { own: first.filter((m) => memory.own.includes(m)), shared: first.filter((m) => memory.shared.includes(m)) };
 }

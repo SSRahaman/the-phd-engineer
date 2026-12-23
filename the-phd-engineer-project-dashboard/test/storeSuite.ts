@@ -167,6 +167,19 @@ export function storeSuite(h: StoreHarness): void {
     const empty = await store.createCard({ columnId: lanes[0].id, title: "No text yet" });
     assert.equal((await store.updateCard(empty.id, { body: "added" }, "you", ""))!.body, "added");
     assert.equal((await store.updateCard(card.id, { body: "from a tool" }))!.body, "from a tool");
+    const held = (await store.getCard(card.id))!.body!;
+    const both = await Promise.allSettled([store.updateCard(card.id, { body: "of Claude" }, "ai", held), store.updateCard(card.id, { body: "of a person" }, "you", held)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"], "two saves that began with the same text: one is refused, none is lost without a word");
+  });
+
+  t("the project's board stays the same one, whichever board a card moves on", async (store) => {
+    const p = await store.createProject({ name: "Two boards", slug: "two-boards" });
+    const first = (await store.listBoards(p.id))[0].id, second = (await store.createBoard({ projectId: p.id, title: "Second" })).id;
+    for (const board of [first, second, first]) {
+      const [todo, doing] = await store.listColumns(board);
+      await store.moveCard((await store.createCard({ columnId: todo.id, title: "Login" })).id, doing.id, "end");
+      assert.deepEqual((await store.listBoards(p.id)).map((b) => b.id), [second, first]);
+    }
   });
 
   t("a moved card lands where it was put, and a reader sees places 0, 1, 2… in every lane", async (store) => {

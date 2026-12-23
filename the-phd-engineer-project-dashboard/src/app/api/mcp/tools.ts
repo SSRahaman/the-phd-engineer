@@ -55,7 +55,8 @@ import { binaryFileForModel, commitForModel, fileTextForModel, listForModel, ski
 import { SEARCH_KINDS } from "@/lib/search/rank";
 import { LIMIT_DEFAULT, LIMIT_MAX, type SearchAnswer } from "@/lib/search/answer";
 import { searchForModel } from "@/lib/search/forModel";
-import { countLanes } from "@/lib/boardLanes";
+import { activeFirst, countLanes } from "@/lib/boardLanes";
+import { contextForModel, type Context } from "@/lib/contextForModel";
 import type { BoardInfo } from "@/lib/store/types";
 
 /**
@@ -314,9 +315,12 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_project_context",
       title: "Project context",
-      description: "EVERYTHING going on in a project in one call. Call it first when you start or resume work, and again after your context was compacted. Returns the project, its SOP (read it before touching code), the standing prompt, recent log, memory, the board with its open cards, roadmap, and any feedback a person left for you.",
+      description: "EVERYTHING going on in a project in one call. Call it first when you start or resume work, and again after your context was compacted. Returns the project, its SOP (read it before touching code), the standing prompt, recent log, memory, the open cards with a count of every lane, roadmap, and any feedback a person left for you. A long list holds its first entries; `leftOut` names the rest and the tool that gives it.",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
-      run: async (a) => { const id = await pid(a); return call(projectContext, "GET", `/api/projects/${id}/context`, { params: { id }, query: { app: opt(a, "app") } }); },
+      run: async (a) => {
+        const id = await pid(a);
+        return contextForModel(await call(projectContext, "GET", `/api/projects/${id}/context`, { params: { id }, query: { app: opt(a, "app"), list: true } }) as Context);
+      },
     },
     {
       name: "phd_briefing",
@@ -333,7 +337,7 @@ export function buildTools(via: Via): McpTool[] {
       run: async (a) => {
         const hit = await (await getStore()).resolveRef(need(a, "ref"));
         if (!hit) throw new ToolError(`Nothing has the ref "${need(a, "ref")}".`);
-        return hit;
+        return hit.type === "card" ? { ...hit, entity: leanCard(hit.entity) } : hit;
       },
     },
     {
@@ -346,7 +350,7 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_get_board",
       title: "Get a board",
-      description: "A board: how many cards each lane holds, the lanes, then the cards, open ones first. Lanes run To do, Working on it, Testing, UAT, Done. Each card has an id, a ref, a kind (task, bug or none), tags and priority. phd_get_card gives a card's description. Pass a board id, or a project to get that project's board.",
+      description: "A board: how many cards each lane holds, the lanes, then the cards: those being worked on or tested first, then the backlog, UAT and Done. Lanes run To do, Working on it, Testing, UAT, Done. Each card has an id, a ref, a kind (task, bug or none), tags and priority. phd_get_card gives a card's description. Pass a board id, or a project to get that project's board.",
       inputSchema: schema({ boardId: s.str("the board id (from phd_list_boards)"), projectId: PROJECT }),
       run: async (a) => {
         let id = opt(a, "boardId");
@@ -355,10 +359,10 @@ export function buildTools(via: Via): McpTool[] {
           id = (await (await getStore()).listBoards(project))[0]?.id;
           if (!id) throw new ToolError("That project has no board yet. Create one with phd_create_board.");
         }
-        // >>> WHY the totals first and no descriptions: an answer is cut at MAX_RESULT_CHARS. With the
-        // descriptions a board of 30 cards lost its last cards and every total.
+        // >>> WHY the totals first, no descriptions and the open cards before the finished ones: an answer is cut
+        // at MAX_RESULT_CHARS. With the descriptions a board of 30 cards lost its last cards and every total.
         const board = await call(getBoard, "GET", `/api/boards/${id}`, { params: { id }, query: { list: true } }) as BoardInfo;
-        return { counts: countLanes(board.columns, board.cards), ...board };
+        return { counts: countLanes(board.columns, board.cards), ...board, cards: activeFirst(board.columns, board.cards) };
       },
     },
     {
