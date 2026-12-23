@@ -21,11 +21,11 @@ each next prompt 5,278 → 4.
 **Tried and taken out again:** a `loading.tsx` beside the slow pages. `Speed.md` has the measurements. Do not add one.
 
 **Faults found on the way and fixed:** a card moved to a lane name that does not exist could vanish from every board.
-A note to Claude could be marked as shown without having reached Claude. After two cards were sent back, only the last note
-arrived. On a board of about 30 cards Claude's first call lost the person's note and the totals. A card whose move
+A note to Claude could be marked as shown without having reached Claude. Now each one is in two answers, because nobody hears of a
+lost one. After two cards were sent back, only the last note arrived. On a board of about 30 cards Claude's first call lost the person's note and the totals. A card whose move
 failed stayed in the wrong lane. A new release took the text out of an open editor.
 
-**Checked:** 1,390 tests, 0 failures, 62 skipped (they need a database server). Types, lint and the production build
+**Checked:** 1,392 tests, 0 failures, 62 skipped (they need a database server). Types, lint and the production build
 pass. In a browser on the production build: dragging with the mouse and the keyboard, with a search, past the 50th
 card and without a connection; the panel's text through late, failed and repeated answers; a release while an editor
 is open; the sign on a phone, in the dark, in high contrast and with reduced motion.

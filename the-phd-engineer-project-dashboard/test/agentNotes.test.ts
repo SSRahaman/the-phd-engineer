@@ -20,8 +20,8 @@ const feedbackRoute = await import("../src/app/api/cards/[id]/feedback/route");
 after(() => resetStores());
 
 const headers = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
-const request = (method: string, path: string, body?: unknown, signal?: AbortSignal) =>
-  new Request("http://localhost" + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal });
+const request = (method: string, path: string, body?: unknown) =>
+  new Request("http://localhost" + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
 const at = (id: string) => ({ params: Promise.resolve({ id }) });
 
 /** A project with its lanes, a way to add cards and notes, and one session's hook at each prompt. */
@@ -30,13 +30,19 @@ async function setup(slug: string, session = "notes-session-" + slug) {
   const lanes = Object.fromEntries((await store.listColumns((await store.listBoards(p.id))[0].id)).map((c) => [c.title, c.id]));
   const add = (title: string, lane = "To do") => store.createCard({ columnId: lanes[lane], title });
   const note = (cardId: string, text: string) => store.addCardFeedback({ cardId, note: text, by: "you" });
-  const post = (signal?: AbortSignal) => promptRoute.POST(request("POST", "/api/agent/prompt", { projectId: p.id, sessionId: session, prompt: "go" }, signal));
-  const prompt = async () => { const res = await post(); assert.ok(res.ok, String(res.status)); return told((await res.json()).digest); };
-  const start = async () => told((await (await briefRoute.GET(request("GET", `/api/agent/briefing?project=${p.id}&session=${session}&event=start`))).json()).text);
-  return { store, project: p, lanes, add, note, post, prompt, start };
+  const post = () => promptRoute.POST(request("POST", "/api/agent/prompt", { projectId: p.id, sessionId: session, prompt: "go" }));
+  const digest = async (): Promise<string> => { const res = await post(); assert.ok(res.ok, String(res.status)); return (await res.json()).digest; };
+  const prompt = async () => told(await digest());
+  const start = async (): Promise<string> => (await (await briefRoute.GET(request("GET", `/api/agent/briefing?project=${p.id}&session=${session}&event=start`))).json()).text;
+  return { store, project: p, lanes, add, note, post, digest, prompt, start };
 }
-/** The lines that name what the person wrote. */
-const told = (text: string): string[] => (text.split(/New from the person[^\n]*\n/)[1] ?? "").split("\n\n")[0].split("\n").filter(Boolean);
+/** The lines that name what the person wrote: under the heading for new notes, or the one for notes that were shown before. */
+const under = (heading: RegExp, text: string): string[] => {
+  const lines = text.split("\n"), from = lines.findIndex((l) => heading.test(l)) + 1, to = lines.findIndex((l, i) => i >= from && !l.startsWith("- "));
+  return from ? lines.slice(from, to < 0 ? undefined : to) : [];
+};
+const told = (text: string) => under(/New from the person/, text);
+const repeated = (text: string) => under(/^Shown once before/, text);
 
 /** One method of a class fails, or does something first, for as long as `during` runs. */
 async function replaced<T extends object, K extends keyof T>(of: T, method: K, by: (real: T[K]) => T[K], during: () => Promise<unknown>) {
@@ -46,12 +52,47 @@ async function replaced<T extends object, K extends keyof T>(of: T, method: K, b
 }
 const down = async (): Promise<never> => { throw new Error("the database is down"); };
 
-test("a note is told once", async () => {
-  const { add, note, prompt } = await setup("once");
-  const c = await add("Login");
+test("a note is new once, comes once more as a repeat, and then no more", async () => {
+  const { add, note, digest } = await setup("once");
+  const c = await add("Login"), line = '- on "Login": The total is wrong';
   await note(c.id, "The total is wrong");
-  assert.deepEqual(await prompt(), ['- on "Login": The total is wrong']);
-  assert.deepEqual(await prompt(), []);
+  const seen = [await digest(), await digest(), await digest()];
+  assert.deepEqual(seen.map(told), [[line], [], []]);
+  assert.deepEqual(seen.map(repeated), [[], [line], []]);
+});
+
+test("a note comes again when the answer that held it got lost", async () => {
+  // Nobody hears of a lost answer: neither the server nor the person. So the server cannot count on the first one.
+  for (const lost of ["post", "start"] as const) {
+    const s = await setup("lost-" + lost);
+    await s.note((await s.add("Login")).id, "Stop, this is wrong");
+    await s[lost]();
+    assert.match(repeated(await s.digest()).join(), /Stop, this is wrong/, lost);
+  }
+});
+
+test("a note that comes while another one is repeated is shown first", async () => {
+  const { add, note, digest } = await setup("first");
+  const c = await add("Login");
+  for (const text of ["One", "Two", "Three"]) await note(c.id, text);
+  assert.deepEqual(told(await digest()), ['- on "Login": One', '- on "Login": Two', "- … 1 more, with your next prompt"]);
+  await note(c.id, "Four");
+  assert.deepEqual(told(await digest()), ['- on "Login": Three', '- on "Login": Four']);
+  assert.deepEqual(repeated(await digest()), ['- on "Login": One', '- on "Login": Two']);
+  assert.deepEqual(repeated(await digest()), ['- on "Login": Three', '- on "Login": Four']);
+  assert.doesNotMatch(await digest(), /on "Login"/);
+});
+
+test("every note a prompt shows can be read: long ones are shortened, none is cut off at the end", async () => {
+  const { add, note, digest } = await setup("long");
+  for (const n of [1, 2, 3]) await note((await add(`Card ${n}, which has a title of more than sixty characters as well`)).id, `Note ${n}: ` + "the total is wrong when a customer has two addresses. ".repeat(6));
+  for (const at of [1, 2, 3]) {
+    const text = await digest(), lines = [...told(text), ...repeated(text)].filter((l) => l.startsWith("- on"));
+    assert.equal(lines.length, 2, `prompt ${at}`);
+    for (const l of lines) assert.match(l, /^- on "Card \d.*…": Note \d: the total is wrong.*…$/);
+    assert.ok(text.length <= 900, String(text.length));
+    if (at === 1) assert.match(text, /- … 1 more, with your next prompt$/);
+  }
 });
 
 test("a note is told at the next prompt when the first look for it failed", async () => {
@@ -82,15 +123,6 @@ test("a prompt that failed for another reason has not told the note", async () =
   assert.match((await prompt()).join(), /This one too/);
 });
 
-test("a prompt that the computer stopped waiting for has not told the note", async () => {
-  const { add, note, post, prompt } = await setup("gone");
-  await note((await add("Login")).id, "Read me");
-  const gone = new AbortController();
-  gone.abort();
-  await post(gone.signal);
-  assert.match((await prompt()).join(), /Read me/);
-});
-
 test("a session that works in two projects is told the notes of both", async () => {
   const a = await setup("alpha", "one-session"), b = await setup("beta", "one-session");
   await b.note((await b.add("Beta card")).id, "Beta needs work");
@@ -99,13 +131,15 @@ test("a session that works in two projects is told the notes of both", async () 
 });
 
 test("more notes than one prompt shows come with the next ones, the oldest first", async () => {
-  const { add, note, prompt } = await setup("many");
+  const { add, note, digest } = await setup("many");
   for (const n of [1, 2, 3, 4, 5]) await note((await add("Card " + n)).id, "Note " + n);
-  const seen = [await prompt(), await prompt(), await prompt(), await prompt()];
-  const numbers = seen.map((lines) => lines.flatMap((l) => l.match(/: Note (\d)/)?.[1] ?? []).join(""));
-  assert.deepEqual(numbers, ["12", "34", "5", ""]);
-  assert.match(seen[0].at(-1)!, /3 more/, "Claude knows that there are more");
-  assert.ok(!seen[2].join().includes("more"));
+  const texts: string[] = [];
+  for (let i = 0; i < 6; i++) texts.push(await digest());
+  const numbers = (lines: string[]) => lines.flatMap((l) => l.match(/: Note (\d)/)?.[1] ?? []).join("");
+  assert.deepEqual(texts.map((t) => numbers(told(t))), ["12", "34", "5", "", "", ""]);
+  assert.deepEqual(texts.map((t) => numbers(repeated(t))), ["", "", "1", "23", "45", ""]);
+  assert.match(told(texts[0]).at(-1)!, /3 more/, "Claude knows that there are more");
+  assert.doesNotMatch(texts[2], /more, with/);
 });
 
 test("sending a card back tells the reason once and leaves room for another note", async () => {

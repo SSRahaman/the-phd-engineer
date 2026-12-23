@@ -87,6 +87,8 @@ const stepLine = (s: Pick<SopStep, "text" | "dirRef" | "skillRef">, i: number, m
 /* The least of a step that still says what it is about, and the number, dot, space and line break around it.
    A reminder is dropped before steps get shorter than MIN_STEP. LEAST_STEP is the end: a few words. */
 const MIN_STEP = 40, LEAST_STEP = 16, STEP_FRAME = 5;
+/** Room for the steps in a digest that also holds notes. The brief and `.phd/SOP.md` have them in full. */
+const LEAST_SOP = 60;
 
 /**
  * The SOP, numbered, within `budget` characters.
@@ -134,8 +136,10 @@ export function sopFile(project: Pick<Project, "name" | "ref"> & RuledProject, s
 }
 
 interface AgentState {
-  /** Notes up to this time were shown. */
+  /** Notes up to this time were in two answers. They are not shown again. */
   feedbackSeenAt?: string;
+  /** Notes up to this time were in one answer. */
+  offeredAt?: string;
   /** `countHumanNotes()` when every note had been shown, and the time of that look. */
   notes?: number;
   lookedAt?: string;
@@ -165,25 +169,36 @@ const stateId = (projectId: string, sessionId: string, seenBy: string): string =
   `s${createHash("sha256").update(`${projectId}\u0000${sessionId}\u0000${seenBy}`).digest("hex").slice(0, 40)}`;
 
 interface News {
-  /** What a person wrote on cards that this session has not been shown yet, the oldest first. */
+  /** What a person wrote on cards that this session was never shown, the oldest first. */
   notes: HumanFeedback[];
-  /** Record that the first `shown` of them were shown. Without `seenBy` nothing is written. */
-  told(shown: number): Promise<void>;
+  /** What was in one answer already, the oldest first. */
+  again: HumanFeedback[];
+  /** Record what an answer with room for `max` notes showed (`shown`). Without `seenBy` nothing is written. */
+  told(max: number): Promise<void>;
 }
+
+/** What an answer with room for `max` notes shows: new ones first, and the others where there is room left. */
+const shown = ({ notes, again }: Pick<News, "notes" | "again">, max: number) => {
+  const first = notes.slice(0, max);
+  return { first, second: again.slice(0, max - first.length) };
+};
 
 /**
  * What a person wrote since this session was last told.
  *
+ * >>> WHY every note is shown twice: an answer can get lost, or come after the hook has stopped waiting
+ * (4 s, and a sleeping server needs longer to start). Nobody hears of it: Cloud Run does not tell the
+ * server that the caller has gone (https://docs.cloud.google.com/run/docs/troubleshooting). A note that
+ * counted as shown after one answer then never reached Claude, and the person believed it had.
  * >>> WHY `read` is a function: finding the feedback reads every card of the project, and this runs
  * on every prompt. Nobody has left a note since the last prompt when the count of notes is the same,
  * and then nothing is read (#card1354).
  * >>> RULE: the count is taken BEFORE the feedback is read. A note that arrives in between is then
- * read twice at worst. The other way round it would be counted as seen and never shown.
- * >>> RULE: `told` is called last, when nothing can fail any more, and names only what the answer holds.
- * A note recorded as shown is never shown again, so whatever goes wrong before leaves it for the next prompt.
+ * read once more at worst. The other way round it would be counted as seen and never shown.
+ * >>> RULE: `told` is called last, when nothing can fail any more.
  */
 async function newsFor(projectId: string, sessionId: string | null, seenBy: string | null, read: () => Promise<HumanFeedback[]>): Promise<News> {
-  const quiet = (notes: HumanFeedback[] = []): News => ({ notes, told: async () => {} });
+  const quiet = (notes: HumanFeedback[] = []): News => ({ notes, again: [], told: async () => {} });
   if (!sessionId || !/^[A-Za-z0-9._-]{8,120}$/.test(sessionId)) return quiet((await read().catch(() => [])).slice(0, 3));
   const docs = await getDocStore();
   const id = seenBy ? stateId(projectId, sessionId, seenBy) : null;
@@ -196,31 +211,44 @@ async function newsFor(projectId: string, sessionId: string | null, seenBy: stri
   const all = await read().catch(() => null);
   if (!all) return quiet();
   // A session that has never been briefed sees the last day's feedback, not the project's whole history.
-  const since = state?.feedbackSeenAt ?? new Date(now - 86_400_000).toISOString();
-  const notes = all.filter((f) => f.createdAt > since).reverse();
-  if (!id) return quiet(notes);
-  const told = async (shown: number) => {
+  const since = state?.feedbackSeenAt ?? new Date(now - 86_400_000).toISOString(), offered = state?.offeredAt ?? since;
+  const unseen = all.filter((f) => f.createdAt > since).reverse();
+  const news = { notes: unseen.filter((f) => f.createdAt > offered), again: unseen.filter((f) => f.createdAt <= offered) };
+  if (!id) return quiet(unseen);
+  const told = async (max: number) => {
+    const { first, second } = shown(news, max), nothingLeft = !first.length && second.length === news.again.length;
     await docs.set(AGENT_STATE, id, {
-      projectId, sessionId, feedbackSeenAt: notes.slice(0, shown).at(-1)?.createdAt ?? since,
-      ...(shown >= notes.length && count !== null && { notes: count, lookedAt: new Date(now).toISOString() }),
+      projectId, sessionId, feedbackSeenAt: second.at(-1)?.createdAt ?? since, offeredAt: first.at(-1)?.createdAt ?? offered,
+      ...(nothingLeft && count !== null && { notes: count, lookedAt: new Date(now).toISOString() }),
       expireAt: new Date(now + 30 * 86_400_000).toISOString(),
     } satisfies AgentState & { projectId: string; sessionId: string }).catch(() => {});
   };
-  return { notes, told };
+  return { ...news, told };
 }
 
 const feedbackLine = (f: HumanFeedback, max: number): string => `- on "${oneLine(f.cardTitle, 60)}": ${oneLine(f.note, max)}`;
-/** The first `max` of the notes, and how many follow. */
-const newsLines = (notes: HumanFeedback[], max: number, chars: number): string =>
-  [...notes.slice(0, max).map((f) => feedbackLine(f, chars)), ...(notes.length > max ? [`- … ${notes.length - max} more, with your next prompt`] : [])].join("\n");
+/** The notes one answer shows, under a heading for the new ones and one for those it repeats. */
+function newsBlocks(news: News, max: number, chars: number, heading: string): string[] {
+  const { first, second } = shown(news, max), more = news.notes.length - first.length;
+  const block = (title: string, notes: HumanFeedback[], width: number, end: string[] = []) =>
+    notes.length ? [[title, ...notes.map((f) => feedbackLine(f, width)), ...end].join("\n")] : [];
+  return [
+    ...block(heading, first, chars, more ? [`- … ${more} more, with your next prompt`] : []),
+    // Shorter: it is there for a session that never saw the first one, and the card has the whole text.
+    ...block("Shown once before, in case it did not reach you:", second, chars / 2),
+  ];
+}
 
 /** What every prompt gets: the steps as one-liners, and what the person wrote since the last one. */
-function digestOf(project: Project, steps: SopStep[], fresh: HumanFeedback[]): string {
+function digestOf(project: Project, steps: SopStep[], news: News): string {
   let digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
-  const digestTail = fresh.length
-    ? `\nNew from the person:\n${newsLines(fresh, DIGEST_NOTES, 140)}`
-    : "";
-  let sopRoom = DIGEST_BUDGET - digestHead.length - digestTail.length - 2;
+  // A note counts as shown, so all of them have to fit: long ones are shortened, and the end is never cut off.
+  let digestTail = "", sopRoom = 0;
+  for (let width = 140; width >= 40; width -= 10) {
+    digestTail = newsBlocks(news, DIGEST_NOTES, width, "New from the person:").map((b) => `\n${b}`).join("");
+    sopRoom = DIGEST_BUDGET - digestHead.length - digestTail.length - 2;
+    if (sopRoom >= LEAST_SOP) break;
+  }
   // The reminder gives way to the steps and to what the person just wrote: `.phd/SOP.md` holds the full rule.
   const reminder = benchReminder(project);
   if (reminder && sopRoom - reminder.length - 1 >= steps.length * (MIN_STEP + STEP_FRAME)) {
@@ -228,7 +256,7 @@ function digestOf(project: Project, steps: SopStep[], fresh: HumanFeedback[]): s
     sopRoom -= reminder.length + 1;
   }
   return (steps.length
-    ? `${digestHead}\n${sopBlock(steps, Math.max(120, sopRoom))}${digestTail}`
+    ? `${digestHead}\n${sopBlock(steps, Math.max(LEAST_SOP, sopRoom))}${digestTail}`
     : `[PhD Engineer] ${project.name} (#${project.ref}) — track work as board cards (phd_add_card / phd_move_card) and log what you do (phd_log).\n${DOC_RULE}${digestTail}`
   ).slice(0, DIGEST_BUDGET);
 }
@@ -246,8 +274,8 @@ export async function promptDigest(projectId: string, opts: Briefed & { app?: st
     sopInForce(store, projectId, opts.app?.trim() || null),
     newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, 20)),
   ]);
-  if (!opts.signal?.aborted) await news.told(DIGEST_NOTES);
-  return digestOf(project, sop.all, news.notes);
+  await news.told(DIGEST_NOTES);
+  return digestOf(project, sop.all, news);
 }
 
 /** Who is told, and in which session. */
@@ -258,8 +286,6 @@ interface Briefed {
    * session; absent (a read-only caller, or no caller at all), nothing is recorded.
    */
   seenBy?: string | null;
-  /** The request's own: aborted when the hook stopped waiting (4 s). Then nothing was shown. */
-  signal?: AbortSignal;
 }
 
 export async function agentBriefing(projectId: string, opts: Briefed & { app?: string | null; event?: BriefEvent } = {}): Promise<AgentBriefing | null> {
@@ -285,12 +311,12 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
     listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
   ]);
   const feedback = await readFeedback().catch(() => [] as HumanFeedback[]);
-  if (!opts.signal?.aborted) await news.told(event === "prompt" ? DIGEST_NOTES : BRIEF_NOTES);
-  const fresh = news.notes, steps = sop.all;
+  await news.told(event === "prompt" ? DIGEST_NOTES : BRIEF_NOTES);
+  const steps = sop.all;
   // The file is one per checkout and a bench has many apps, so both follow the shared part only.
   const sopHash = sopHashOf(sop.shared, project);
 
-  const digest = digestOf(project, steps, fresh);
+  const digest = digestOf(project, steps, news);
 
   /* ── text: session start / resume / after compaction ── */
   const parts: string[] = [];
@@ -309,7 +335,8 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   if (steps.length) parts.push(`\n## SOP — follow every step, for every change\n${sopBlock(steps, 5200)}`);
   else parts.push(`\n## SOP\nNo SOP steps are set for this project yet.`);
 
-  if (fresh.length) parts.push(`\n## New from the person (act on this first)\n${newsLines(fresh, BRIEF_NOTES, 300)}`);
+  const newest = newsBlocks(news, BRIEF_NOTES, 300, "## New from the person (act on this first)");
+  if (newest.length) parts.push(...newest.map((b) => `\n${b}`));
   else if (feedback.length) parts.push(`\n## Recent feedback from the person\n${feedback.slice(0, BRIEF_NOTES).map((f) => feedbackLine(f, 300)).join("\n")}`);
 
   if (work?.open.length) {
@@ -365,7 +392,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
 
   return {
     project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp },
-    sopHash, text, digest, feedback: fresh.length ? fresh : feedback.slice(0, 5),
+    sopHash, text, digest, feedback: news.notes.length ? news.notes : feedback.slice(0, 5),
     sopMarkdown: sopFile(project, sop.shared),
   };
 }

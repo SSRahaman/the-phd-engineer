@@ -376,7 +376,7 @@ test("the brief never exceeds what a hook may inject, and every SOP step is in i
   assert.equal(await agentBriefing("no-such-project", {}), null);
 });
 
-test("feedback a person leaves reaches the session once as new, then stops being repeated", async () => {
+test("feedback a person leaves reaches the session as new, once more as a repeat, and then no more", async () => {
   const store = await getStore();
   const hit = await store.resolveRef(cardRef);
   assert.equal(hit?.type, "card");
@@ -390,6 +390,9 @@ test("feedback a person leaves reaches the session once as new, then stops being
   assert.match(first.digest, /New from the person/);
   const second = (await agentBriefing(projectId, { sessionId: "sess-fb-1", event: "prompt", seenBy: hook }))!;
   assert.doesNotMatch(second.digest, /New from the person/);
+  assert.match(second.digest, /Shown once before[\s\S]*zero-rated items/, "the first answer may have been lost");
+  const third = (await agentBriefing(projectId, { sessionId: "sess-fb-1", event: "prompt", seenBy: hook }))!;
+  assert.doesNotMatch(third.digest, /zero-rated items/);
   // Another session (another device) has not seen it yet.
   const other = (await agentBriefing(projectId, { sessionId: "sess-fb-2", event: "prompt", seenBy: hook }))!;
   assert.match(other.digest, /zero-rated items/);

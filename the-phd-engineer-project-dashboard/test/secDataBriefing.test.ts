@@ -69,7 +69,7 @@ test("a read-only caller is shown the brief but records nothing", async () => {
   const hook = await hookPrompt(S1);
   assert.match(hook.digest, /New from the person/);
   assert.match(hook.digest, /STOP, this is wrong/);
-  // ... once: the hook's own copy is now marked.
+  // ... as new only once: the hook's own copy is now marked.
   assert.doesNotMatch((await hookPrompt(S1)).digest, /New from the person/);
 });
 

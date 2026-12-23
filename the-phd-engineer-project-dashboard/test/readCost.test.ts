@@ -164,7 +164,9 @@ test("only the first prompt of a session looks for notes, until a person leaves 
   assert.ok(next.total < 15, JSON.stringify(next.by));
   await (await getStore()).addCardFeedback({ cardId: waiting, note: "The total is wrong", by: "you" });
   assert.match((await prompt()).digest, /The total is wrong/);
+  assert.match((await prompt()).digest, /The total is wrong/, "once more: the first answer may have been lost");
   assert.doesNotMatch((await prompt()).digest, /The total is wrong/);
+  assert.ok((await readsOf(prompt)).total < 15, "and then nothing is looked up again");
 });
 
 test("a session start and a sync check read each card and each page once", async () => {

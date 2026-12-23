@@ -68,7 +68,7 @@ The 15 minutes are there because the release before 24 Dec 2026 writes no `_at`.
 - **A note is counted before and after it is saved.** `writeEvent` in `rowStore.ts` is the only place that writes a new note. If the first count fails, nothing is stored and the person can try again. The second one is for a prompt that arrives between the first count and the note. Restoring a card from the Bin counts too.
 - **An unchanged number is trusted for 15 minutes.** Then the notes are looked up once more, in case one was never counted.
 - **A prompt shows two notes, the oldest first,** and says how many more there are. The rest come with the next prompt.
-- **What was shown is recorded last,** and not at all when Claude Code has hung up. A note that did not arrive is told again.
+- **Every note is shown in two answers.** The second time it stands under "Shown once before", after the new ones. The first answer may have come too late: a sleeping server needs longer to start than the hook waits, and Cloud Run [does not tell the server](https://docs.cloud.google.com/run/docs/troubleshooting) that the caller has gone. Do not go back to one showing.
 
 ## Check it
 
