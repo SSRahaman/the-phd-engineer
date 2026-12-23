@@ -1,46 +1,83 @@
 # Database reads
 
-Firestore bills each row a query returns, and at least one for each query. A request that lists 1,300 cards to find the id of one lane works, looks right, and shows up weeks later on the bill. This page says what each request may read, and how to check it.
+Firestore bills each row a query returns, and at least one for each query. A request that lists 1,300 cards to find the id of one lane works, looks right, and shows up weeks later on the bill. This page says what each request may read, how the server avoids reading the same list twice, and how to check it.
 
 ## What a request reads
 
-Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Done), about 2,500 moves, 40 memory notes and 120 sessions.
+Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Done), about 2,500 moves, 40 memory notes and 120 sessions. **First time** means on a server that has just started. **After that** means nothing has changed since.
 
-| Request | Before 24 Dec 2026 | Now | Written before | Written now |
-| --- | --- | --- | --- | --- |
-| Open the board | 3,838 | 1,310 | 0 | 0 |
-| Claude moves a card | 3,990 to 4,034 | 76 | 42 to 63 | 2 |
-| Claude adds a card | 3,887 | 50 | 2 | 2 |
-| A person accepts a card into Done | 1,323 | 8 | 56 | 2 |
-| A person drops a card on top of Done | 2,523 | 8 | 1,256 | 2 |
-| First prompt of a Claude Code session | 5,276 | 1,383 | 3 | 3 |
-| Every next prompt, with no new note from a person | 5,276 | 3 | 3 | 1 |
-| A Claude Code session starts | 5,275 | 1,432 | 0 | 0 |
-| `phd_project_context` | 5,342 | 1,499 | 0 | 0 |
-| A documentation sync check | 8,175 | 2,982 | 0 | 0 |
+| Request | Before 24 Dec 2026 | First time | After that |
+| --- | --- | --- | --- |
+| Open a board | 3,839 | 1,310 | 9 |
+| The Boards page | 3,840 | 1,311 | 10 |
+| The list of pages in Docs, for the owner or a guest | 1,350 | 1,350 | 3 |
+| Claude moves a card | 3,991 | 76 | 76 |
+| Claude adds a card | 3,889 | 52 | 14 |
+| A person accepts a card into Done | 1,322 | 8 | 8 |
+| A person drops a card between two others in Done | 2,492 | 1,208 | 13 |
+| First prompt of a Claude Code session | 5,278 | 1,385 | 83 |
+| Every next prompt, with no new note from a person | 5,278 | 4 | 4 |
+| A Claude Code session starts | 5,277 | 1,433 | 131 |
+| `phd_project_context` | 5,344 | 1,500 | 1,500 |
+| A documentation sync check | 8,177 | 2,983 | 2,983 |
 
-These are counts on the memory backend, made by the rules Firestore bills by. They are not taken from an invoice.
+A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes three: the card, its history and the time of the board. A comment from a person adds two for the counter described below.
+
+The counts come from the Firestore driver over a stand-in for the database (`test/firestoreStandIn.ts`), by the rules Firestore bills by. They are not taken from an invoice.
+
+## Lists the server keeps
+
+A board is opened again and again, and hardly anything has changed in between. So the server keeps the cards of a board and the list of a project’s pages in memory, without their text, and asks only for what is new (`src/lib/store/firestore/kept.ts`). A reader asks for it with `keep: true`. `getBoardInfo` and `listDocInfo` do.
+
+Each time it asks the database two questions:
+
+1. Which rows were written since I last asked? Every write of a card or a page leaves the time Firestore took it in, in the field `_at`.
+2. How many rows does the list have? A deleted row is in no answer, but then the number differs, and the list is read again in full.
+
+**The answer is as true as a query sent now,** also when another server or Claude made the change. Nothing runs on a timer.
+
+Keep these rules when you change it:
+
+- **Both questions are asked at one moment**, in one read-only transaction. Asked one after the other, a deleted card and a new one cancel out in the count, and the deleted card is shown.
+- **Nobody joins a question that is already on its way.** It may have been answered before a change this reader was told is saved. Everyone who arrives meanwhile shares the next one.
+- **It looks two minutes further back** than the last answer. A write gets its time when it arrives and is visible only when it is finished. The client waits up to a minute for that.
+- **When a question fails or takes ten seconds, every reader sends the ordinary query.** Nobody sees an error, and a line in the log says that a list was read in full.
+- **Write cards and pages through the driver.** A change typed into the Firebase console has no `_at` and is seen after up to 15 minutes, when the lists are read in full.
+- **A new table joins** with one entry in `KEPT` in `firestore/rows.ts`. Release that first and use `keep` one release later: until every server writes `_at`, a change can be missed for up to 15 minutes.
+
+The 15 minutes are there because the release before 24 Dec 2026 writes no `_at`. Once that release can no longer serve, the limit can go up to half a day. Most full reads that are left come from it.
+
+`test/keptRows.test.ts` plays 400 random runs with three servers and five people. Every question and every write waits its turn by lot, some writes take 100 seconds, and one question in twelve fails. Each answer must have been true at some moment between question and answer. Breaking any one of the rules above makes a test fail.
 
 ## Rules
 
-- **To find a lane, ask `listColumns`.** `getBoard` brings every card.
-- **Finished cards are most of an old board.** Ask `currentWork` in `src/lib/boardWork.ts` when the reader shows none of them, as Home and Features do.
-- **Read once and hand on.** `listHumanFeedback` takes the boards the caller already has. `manifest` and `contextSnapshot` take the pages.
+- **To find a lane, ask `listColumns`.** `getBoard` brings every card with its description.
+- **A list of cards asks `getBoardInfo`, a list of pages `listDocInfo`.** They read the kept list. `getBoard` and `listDocs` are for an answer that holds the text.
+- **A screen that shows no finished cards asks `currentWork`** in `src/lib/boardWork.ts`, as Home and Features do. Cards in UAT are read: Home lists them.
+- **Read once and hand on.** `listHumanFeedback` takes the boards the caller already has. `manifest` and `contextSnapshot` take the pages. `phd_move_card` moves with `brief: false`, because the card it reads next brings the brief.
 - **No card history on the board.** `listCardMoves` reads the history of one card, when it is opened.
-- **A move writes one card.** Its neighbours keep their numbers.
+- **A move writes one card.** Its neighbours keep their numbers. When there is no number left between two of them, up to 64 cards on each side get new ones.
+- **The name of a page in the browser tab reads one row.** Next works it out for every link in view (`test/pageReads.test.ts`).
 - **A prompt gets `promptDigest`, not the whole brief.** It runs each time a person types.
-- **No timer may ask for a list.** An open guest tab asks for `check=1`, which answers only whether the link still works.
+- **No timer may ask for a list.** An open guest tab asks for `check=1`, which answers only whether the link, and the page it shows, still work.
 
 ## How a prompt knows there is nothing new
 
-`countHumanNotes` is a counter that grows each time a person leaves a note on a card, in any project. A session remembers the number it saw. When the number is the same, no card is read. The count is taken before the notes are read, so a note that arrives in between is looked for again. `writeEvent` in `rowStore.ts` is the only place that writes a new note, and it counts after the write. Restoring a card from the Bin counts too.
+`countHumanNotes` is a counter that grows each time a person leaves a note on a card, in any project. A session remembers the number it saw, for each project and caller. When the number is the same, no card is read (`newsFor` in `src/lib/agentBriefing.ts`).
+
+- **A note is counted before and after it is saved.** `writeEvent` in `rowStore.ts` is the only place that writes a new note. If the first count fails, nothing is stored and the person can try again. The second one is for a prompt that arrives between the first count and the note. Restoring a card from the Bin counts too.
+- **An unchanged number is trusted for 15 minutes.** Then the notes are looked up once more, in case one was never counted.
+- **A prompt shows two notes, the oldest first,** and says how many more there are. The rest come with the next prompt.
+- **What was shown is recorded last,** and not at all when Claude Code has hung up. A note that did not arrive is told again.
 
 ## Check it
 
 `test/readMeter.ts` counts the reads of a piece of code. `test/readCost.test.ts` holds the limits, on a project with 400 finished cards and 300 pages. From the dashboard:
 
 ```sh
-node --import ./test/resolve-ts.mjs --test test/readCost.test.ts
+node --import ./test/resolve-ts.mjs --test test/readCost.test.ts test/pageReads.test.ts test/keptRows.test.ts
 ```
 
 Add a case there for every new request that runs on a timer, on a prompt or on a card move.
+
+To check the kept lists against the real database, compare `GET /api/boards/ID?list=1` (kept) with `GET /api/boards/ID` (read in full) after a change. Every card must be the same in both, apart from the description.

@@ -3,8 +3,7 @@
 The ONE surface the `the-phd-engineer` skill + its MCP server talk to (local or
 hosted). Every mutating route calls `await guard(req)` (auth) and validates its body.
 
-**The full endpoint contract is the living doc in the skill:**
-`the-phd-engineer/the-phd-engineer-project-dashboard endpoints.md` — keep it in
+**The full endpoint contract is [`docs/cloud-contract.md`](../../../docs/cloud-contract.md)** — keep it in
 lock-step with these routes whenever one changes.
 
 | Route dir | Endpoints |
@@ -35,10 +34,10 @@ lock-step with these routes whenever one changes.
 | `abbreviations/` · `abbreviations/[id]/` | `$`-menu expansions: list · upsert · delete |
 | `search/` | GET — one search across the workspace (14 kinds): `q`, optional `kinds`, `project`, `limit`, `cursor`. Needs `read`. Excerpts are text plus ranges, never markup; `partial`, `missing` and `capped` say when the answer may be incomplete. Rules: `src/lib/search/README.md` |
 | `icon-catalog/primitive/[code]/` | GET — one architecture **primitive** (server, database, queue…) as a standalone SVG, for the icon picker's `<img>` in notes and docs. Formerly `flow/icon/[code]/`; `next.config.ts` redirects that address because saved notes carry it |
-| `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards) · delete |
+| `boards/` · `boards/[id]/` | list · create (seeds lanes) · get (with columns+cards; `?list=1` leaves out the descriptions and `counts`) · delete |
 | `columns/` · `columns/[id]/` | create · rename · delete |
 | `cards/` · `cards/[id]/` | create · edit **or** move (move records history + `note`) · delete |
-| `cards/[id]/history` · `cards/[id]/feedback` | GET the lifecycle trail · POST UAT feedback / rework (**the one human board write**) |
+| `cards/[id]/text` · `cards/[id]/history` · `cards/[id]/feedback` | GET one description (one read; `cards/[id]` also brings the mission) · GET the lifecycle trail · POST UAT feedback / rework (**the one human board write**) |
 | `uploads/` · `uploads/[key]` | rich-text inline images: POST image bytes → `{ url }` · GET the bytes (SVG sandboxed). Embedded as `<img src>` in any rich-text body; refs survive AI fetch. |
 | `keys/` · `keys/[id]/` | list · mint (raw shown once) · revoke |
 | `host/` | GET — the machine this dashboard runs on: load, memory, disks, the busiest programs, listening ports, running Claude programs and the latest synced session in each one's folder. **A signed-in person with the admin permission only, never a token** (`person(req, "admin")`), and only where sign-in is required; elsewhere it answers `{ available: false, reason, message }` and reads nothing. `cache-control: no-store`. See `src/lib/host/README.md`. |

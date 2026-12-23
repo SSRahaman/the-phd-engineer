@@ -11,18 +11,21 @@ import { ATTACHMENT_ID, getAttachment } from "@/lib/attachments";
 import { fileHeaders } from "@/lib/contentType";
 
 export type Audience = "all" | "dev" | "user";
+/** Is this page part of a selection? */
+export const selected = (d: Pick<Doc, "projectId" | "appRef" | "kind">, projectId: string, app: string | null, audience: Audience): boolean =>
+  d.projectId === projectId && (d.appRef || null) === app && (audience === "all" || d.kind === audience);
 /** The pages and pictures of a selection, without their text. A single page brings the pictures it shows. */
 export async function docsFor(projectId: string, app: string | null, audience: Audience, pageId?: string | null): Promise<DocInfo[]> {
   const store = await getStore();
   const rows = (await store.listDocInfo(projectId, audience === "all" ? undefined : audience, app))
-    .filter(d => d.projectId === projectId && (d.appRef || null) === app && (audience === "all" || d.kind === audience));
+    .filter(d => selected(d, projectId, app, audience));
   if (!pageId) return rows;
   const page = rows.find(d => d.id === pageId && !d.imageHash);
   const doc = page && await store.getDoc(page.id);
   if (!doc) return [];
-  const selected = new Set([page]);
-  rewriteScreenshots(doc, rows.filter(d => d.imageHash), image => { selected.add(image); return ""; });
-  return [...selected];
+  const shown = new Set([page]);
+  rewriteScreenshots(doc, rows.filter(d => d.imageHash), image => { shown.add(image); return ""; });
+  return [...shown];
 }
 
 /** The same rows with their text, in the same order. */

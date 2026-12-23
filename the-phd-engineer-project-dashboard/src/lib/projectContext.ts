@@ -2,7 +2,7 @@ import { DOC_RULE } from "@/lib/docs/rules";
 import { benchRule, withStandingRules } from "@/lib/standingRules";
 import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
-import { openWork, projectWork } from "@/lib/boardWork";
+import { getBoardView, openWork } from "@/lib/boardWork";
 import { servedProject } from "./projectIndex";
 import { connectedRefs } from "@/lib/connections";
 import { recommendSkills } from "@/lib/stackSkills";
@@ -24,7 +24,10 @@ export async function projectContext(id:string, app:string|null = null) {
   if (!project) return null;
 
   // >>> WHY one read of the boards for everything below: each card is a billed read (#card1354).
-  const allWork = projectWork(store, id);
+  // This reader alone gives the descriptions too: the snapshot on a computer holds whole cards.
+  const allWork = store.listBoards(id)
+    .then((list) => Promise.all(list.map((b) => getBoardView(store, b.id))))
+    .then((boards) => openWork(boards.filter((b) => b !== null)));
   const [sop, workPrompt, recentLog, memory, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     sopInForce(store, id, app).then((s) => s.all),
     getTemplate(id, app).then((t) => ({ before: t.before, after: withStandingRules(t.after, project) })).catch(() => null),
@@ -89,17 +92,22 @@ export async function projectContext(id:string, app:string|null = null) {
       lastLog: recentLog[0] ?? null,
       indexedAt: indexStamp?.at ?? null,
     },
+    /*
+      >>> RULE: what a person is waiting on comes before everything long, and the boards with their
+      descriptions come last. An answer to a model is cut at MAX_RESULT_CHARS (lib/mcp/rpc.ts): with the
+      feedback at the end, a project of 30 cards said "1 pending" and never showed the note.
+    */
+    humanFeedback,
     sop,
     workPrompt,   // §1 (run BEFORE work) + §3 (run when done) — app-scoped for a Frappe bench
     recentLog,
     memory,
     openWork: work.open.map((c) => ({ id: c.id, ref: c.ref, kind: c.kind, title: c.title, lane: c.lane, priority: c.priority, appRef: c.appRef ?? null, tags: c.tags, boardId: c.boardId })),
     roadmap,
-    boards: work.boards,
     // What the most recent device said about the repo — a snapshot with its age, not a live read.
     git: latest ? { deviceName: latest.deviceName, at: latest.at, repo: repoIn(latest, app) } : null,
     recommendedSkills,
-    humanFeedback,
+    boards: work.boards,
   };
 }
 

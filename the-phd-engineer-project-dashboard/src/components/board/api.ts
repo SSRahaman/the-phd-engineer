@@ -3,6 +3,9 @@
   caller has to remember that a failed fetch throws while a failed request does not.
 */
 
+/** When to stop waiting: a line that hangs gives no error of its own. The server's slowest start is about 10 seconds. */
+export const LIMIT_MS = 30_000;
+
 export interface Reply<T = unknown> { ok: boolean; status: number; data: T | null; error: string | null }
 
 export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<Reply<T>> {
@@ -11,6 +14,7 @@ export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url
       method,
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(LIMIT_MS),
     });
     const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
     return { ok: res.ok, status: res.status, data: res.ok ? data : null, error: res.ok ? null : data?.error ?? null };
@@ -23,6 +27,7 @@ export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url
 export function failure(what: string, reply: Reply): string {
   if (reply.status === 0) return `${what} The server could not be reached. Check the connection and try again.`;
   if (reply.status === 401 || reply.status === 403) return `${what} You do not have permission for this, or your sign-in has expired.`;
+  if (reply.status === 409) return `${what} Someone changed it after you began. Copy your text, choose Cancel, and add it to the new version.`;
   if (reply.status === 413) return `${what} It is too large to save. Shorten it or remove an image.`;
   return `${what} Try again.`;
 }

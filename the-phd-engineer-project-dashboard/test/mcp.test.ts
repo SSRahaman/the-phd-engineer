@@ -228,6 +228,10 @@ test("the working loop over MCP: project → SOP → card (a bug) → move with 
 
   const board = await tool("phd_get_board", { projectId });
   assert.match(board.text, /Invoice total is off by one cent/);
+  const counts = (of: unknown) => (of as { title: string; total: number; bugs: number }[]).filter((c) => c.total).map((c) => [c.title, c.total, c.bugs]);
+  assert.deepEqual(counts(board.data.counts), [["To do", 1, 1]]);
+  assert.deepEqual(counts(JSON.parse((await tool("phd_list_boards", { projectId })).text)[0].counts), [["To do", 1, 1]]);
+  assert.equal((await tool("phd_get_board", { boardId: "nothing" })).isError, true);
 
   const moved = await tool("phd_move_card", { card: cardRef, lane: "working on it", note: "Reproduced with a 3-line invoice." });
   assert.equal(moved.isError, false, moved.text);
@@ -274,6 +278,42 @@ test("the remaining read tools answer on a fresh workspace instead of failing", 
   assert.equal((await tool("phd_resolve_ref", { ref: cardRef })).data.type, "card");
   assert.equal((await tool("phd_search_drive", { q: "nothing" })).isError, false);
   assert.equal((await tool("phd_get_session", { sessionId: "no-such-session-id" })).isError, true);
+});
+
+test("on a board too long for one answer Claude still gets every total, every open card and the person's note", async () => {
+  // Answers are cut at MAX_RESULT_CHARS. With the descriptions first, 30 cards were enough to lose the rest.
+  const store = await getStore(), p = await store.createProject({ name: "Long board", slug: "long-board" });
+  const [todo, , , uat, done] = await store.listColumns((await store.listBoards(p.id))[0].id);
+  const body = "<p>" + "A long description. ".repeat(100) + "</p>";
+  for (let i = 0; i < 300; i++) await store.createCard({ columnId: done.id, title: "Finished " + i, body });
+  for (let i = 0; i < 60; i++) await store.createCard({ columnId: todo.id, title: `Open <${i}>`, body });
+  const waiting = await store.createCard({ columnId: uat.id, title: "Waiting", body });
+  await store.addCardFeedback({ cardId: waiting.id, note: "The button is hidden", by: "you" });
+
+  const board = await tool("phd_get_board", { projectId: p.id });
+  assert.match(board.text, /\(cut: /, "this board does not fit, or the test proves nothing");
+  assert.ok(!board.text.includes("A long description"));
+  const counts = JSON.parse(board.text.slice(board.text.indexOf("["), board.text.indexOf("]") + 1)) as { title: string; total: number }[];
+  assert.deepEqual(counts.map((c) => [c.title, c.total]), [["To do", 60], ["Working on it", 0], ["Testing", 0], ["UAT", 1], ["Done", 300]]);
+  for (let i = 0; i < 60; i++) assert.ok(board.text.includes(`Open <${i}>`), "open card " + i);
+  assert.match((await tool("phd_get_card", { card: waiting.id })).text, /A long description/);
+
+  const context = await tool("phd_project_context", { projectId: p.id });
+  assert.match(context.text, /\(cut: /);
+  assert.match(context.text, /The button is hidden/);
+  for (let i = 0; i < 60; i++) assert.ok(context.text.includes(`Open <${i}>`), "open card " + i);
+  await store.deleteProject(p.id);
+});
+
+test("one card says nothing about its place, because the stored number is not one", async () => {
+  const added = await tool("phd_add_card", { projectId, title: "First" });
+  const top = await tool("phd_move_card", { card: added.data.id, lane: "Testing", position: 0, note: "up" });
+  for (const one of [added, top, await tool("phd_get_card", { card: added.data.id }), await tool("phd_update_card", { card: added.data.id, priority: "low" })]) {
+    assert.equal(one.isError, false, one.text);
+    assert.equal(one.data.title, "First");
+    assert.equal(one.data.position, undefined);
+  }
+  await (await getStore()).deleteCard(String(added.data.id));
 });
 
 test("a read-only token sees no write tools and cannot change anything, by name or through the route", async () => {

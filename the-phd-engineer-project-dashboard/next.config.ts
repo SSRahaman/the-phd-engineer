@@ -37,6 +37,15 @@ const nextConfig: NextConfig = {
 
   experimental: {
     /*
+      >>> WHY off: Next otherwise loads the code of every page and API route (185 of them) the moment
+      the server starts. Cloud Run stops a server nobody uses, so when it starts, someone is already
+      waiting. On one processor that loading came before their answer: on 23 Dec 2026 the first
+      request took 3 to 9 seconds, even when it was for the icon. Now a route is loaded when it is
+      first asked for. On a slowed-down Mac that turned 1.4 seconds into 0.25.
+    */
+    preloadEntriesOnStart: false,
+
+    /*
       >>> The most memory ONE request can make Next hold. For every request the proxy runs on,
       Next keeps its own copy of the body for the route, filled as the bytes arrive and BEFORE the
       proxy has decided anything (next/dist/server/body-streams). Next also holds the proxy's answer

@@ -278,6 +278,29 @@ The one exception to the rule above: the server runs Homebrew's binary from the 
 `/opt/homebrew`. It is not copied into `/opt/phd/runtime`, because its libraries load from
 `/opt/homebrew` anyway and a copy would break when Homebrew upgrades them; the kit's README says so.
 
+**ADR-020 — A list kept in the server's memory is as true as a query, or it is not kept.**
+Context: Firestore bills every row a query returns and needs most of a second for 1,300 of them, and
+a board was read in full each time somebody came back to it (24 Dec 2026, #card1363). The owner had
+proposed a SQLite copy, synced every five minutes. Decision: the Firestore driver keeps the cards of a
+board and the list of a project's pages in memory (`FindOpts.keep`, `store/firestore/kept.ts`). For each
+reader it asks for the rows written since the last question and for the number of rows, both at one
+moment. No answer is older than its question, on any server, and no timer runs. Consequences: every
+write of those two tables carries `_at`, the time Firestore took it in; a row written past the driver is
+seen after up to 15 minutes; a server that has just started reads each list in full once. Rejected: a
+copy synced on a timer (between two rounds it is wrong, and a round that compares everything costs as
+much as the list); SQLite on Cloud Run (its disk is memory and goes with the server); an answer that is
+simply allowed to be old, as the search has (a card just moved would jump back); the list stored as one
+document per board (it survives a restart and saves a few cents a month, but puts card titles in a second
+place that every delete and every backup must know).
+
+Three memories, three promises. Do not use one for the other's purpose:
+
+| Memory | Its promise |
+|--------|-------------|
+| `store/firestore/kept.ts` — cards of a board, list of pages | as true as a query sent now |
+| `lib/files.ts` — where each file is used | up to 30 seconds old, dropped when content changes; a delete looks again |
+| `lib/search/corpus.ts` — the text the search looks through | up to 2 minutes old, dropped when that kind changes |
+
 ## Where things live
 
 | Path | Role |

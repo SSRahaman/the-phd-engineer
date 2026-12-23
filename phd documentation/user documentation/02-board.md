@@ -6,7 +6,7 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 
 ## How many cards still need work?
 
-**All**, **Tasks** and **Bugs** count cards in **To do**, **Working on it** and **Testing**. Each lane shows how many cards it holds. You can still find and open cards in **UAT** and **Done**.
+**All**, **Tasks** and **Bugs** count cards in **To do**, **Working on it** and **Testing**. Each lane shows how many cards it holds. A long lane shows its first 50 cards. Choose **Show 50 more** at the bottom to see the next ones. Search looks through all of them. You can still find and open cards in **UAT** and **Done**.
 
 For example, with 14 cards in Done and one bug in Testing, you see **All 1**, **Tasks 0**, **Bugs 1**. Move the bug to UAT and all three numbers become zero. Choose **Request rework** and the bug counts again.
 
@@ -29,6 +29,8 @@ This works in your browser even when background sync on your laptop is off.
 5. Choose **Save description**. Reopen the card and check the text.
 
 > On a phone and a laptop, pressing Contact should open the contact form. The form should have a clearly visible Send button.
+
+**“Someone changed it after you began.”** Claude or another device saved a new description while you were typing, so yours was not saved. Copy your text, choose **Cancel**, read the new version and add your part to it.
 
 ![Four cards on the board. Two count as open. The Contact button awaits review in UAT and one card is Done.](screen%20shots/board.png)
 

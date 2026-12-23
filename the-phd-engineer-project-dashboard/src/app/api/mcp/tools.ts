@@ -55,6 +55,8 @@ import { binaryFileForModel, commitForModel, fileTextForModel, listForModel, ski
 import { SEARCH_KINDS } from "@/lib/search/rank";
 import { LIMIT_DEFAULT, LIMIT_MAX, type SearchAnswer } from "@/lib/search/answer";
 import { searchForModel } from "@/lib/search/forModel";
+import { countLanes } from "@/lib/boardLanes";
+import type { BoardInfo } from "@/lib/store/types";
 
 /**
  * The tools Claude gets over MCP — one table, each row a thin call into the SAME route handler
@@ -179,11 +181,12 @@ async function cardIdOf(value: string): Promise<string> {
  * A lane of the card's own board, by title ("Working on it") or by column id.
  * >>> RULE: read the lanes, never the board. This runs on every move Claude makes, and with the
  * cards each one cost 4,000 billed reads on a large board (#card1354).
+ * >>> RULE: a failed read stops the move. It used to pass the title on as if it were an id.
  */
 async function laneIdFor(cardId: string, lane: string): Promise<string> {
   const store = await getStore();
   const card = await store.getCard(cardId);
-  const where = card?.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
+  const where = card?.ref ? await store.resolveRef(card.ref) : null;
   const lanes = where?.type === "card" && where.boardId ? await store.listColumns(where.boardId) : [];
   if (!lanes.length) return lane; // let the route say what is wrong with it
   const want = lane.trim().toLowerCase();
@@ -193,14 +196,18 @@ async function laneIdFor(cardId: string, lane: string): Promise<string> {
 }
 
 /**
+ * One card as a model needs it.
  * A card route answers with the project's whole briefing object (the SOP as rows, the prompt in
  * parts, the connections, AND all of it again as markdown). A model needs it once: keep the markdown.
+ * >>> `position` is left out: one card carries the stored number (0.5, or a large negative one), and
+ * `position` of phd_move_card is a place in the lane. phd_get_board gives the places.
  */
-function leanBrief(data: unknown): unknown {
+function leanCard(data: unknown): unknown {
   if (!data || typeof data !== "object") return data;
-  const d = data as { briefing?: { markdown?: unknown } | null };
-  if (d.briefing && typeof d.briefing === "object" && typeof d.briefing.markdown === "string") return { ...d, briefing: d.briefing.markdown };
-  return data;
+  const card = { ...data } as { position?: unknown; briefing?: { markdown?: unknown } | null };
+  delete card.position;
+  const brief = card.briefing;
+  return brief && typeof brief === "object" && typeof brief.markdown === "string" ? { ...card, briefing: brief.markdown } : card;
 }
 
 const list = (args: Args, key: string): string[] | undefined => {
@@ -339,7 +346,7 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_get_board",
       title: "Get a board",
-      description: "A board with its lanes and every card on it. Lanes run To do, Working on it, Testing, UAT, Done. Each card has an id, a ref, a kind (task, bug or none), tags and priority. Pass a board id, or a project to get that project's board.",
+      description: "A board: how many cards each lane holds, the lanes, then the cards, open ones first. Lanes run To do, Working on it, Testing, UAT, Done. Each card has an id, a ref, a kind (task, bug or none), tags and priority. phd_get_card gives a card's description. Pass a board id, or a project to get that project's board.",
       inputSchema: schema({ boardId: s.str("the board id (from phd_list_boards)"), projectId: PROJECT }),
       run: async (a) => {
         let id = opt(a, "boardId");
@@ -348,7 +355,10 @@ export function buildTools(via: Via): McpTool[] {
           id = (await (await getStore()).listBoards(project))[0]?.id;
           if (!id) throw new ToolError("That project has no board yet. Create one with phd_create_board.");
         }
-        return call(getBoard, "GET", `/api/boards/${id}`, { params: { id } });
+        // >>> WHY the totals first and no descriptions: an answer is cut at MAX_RESULT_CHARS. With the
+        // descriptions a board of 30 cards lost its last cards and every total.
+        const board = await call(getBoard, "GET", `/api/boards/${id}`, { params: { id }, query: { list: true } }) as BoardInfo;
+        return { counts: countLanes(board.columns, board.cards), ...board };
       },
     },
     {
@@ -356,7 +366,7 @@ export function buildTools(via: Via): McpTool[] {
       title: "Get a card",
       description: "One card in full: title, description, kind, tags, priority, the lane it is in, and the brief for the project it belongs to.",
       inputSchema: schema({ card: CARD }, ["card"]),
-      run: async (a) => { const id = await cid(a); return leanBrief(await call(getCard, "GET", `/api/cards/${id}`, { params: { id } })); },
+      run: async (a) => { const id = await cid(a); return leanCard(await call(getCard, "GET", `/api/cards/${id}`, { params: { id } })); },
     },
     {
       name: "phd_card_history",
@@ -627,9 +637,9 @@ export function buildTools(via: Via): McpTool[] {
         projectId: PROJECT, title: s.str("one line saying what needs doing or what is wrong"), body: s.str("the detail: steps to reproduce, what is expected, links"),
         kind: KIND, priority: PRIORITY, tags: s.list("feature tags"), lane: s.str("the lane to put it in, by title (default: To do)"), app: APP,
       }, ["projectId", "title"]),
-      run: async (a) => call(createCard, "POST", "/api/cards", {
+      run: async (a) => leanCard(await call(createCard, "POST", "/api/cards", {
         body: { projectId: await pid(a), title: need(a, "title"), body: opt(a, "body"), kind: opt(a, "kind"), priority: opt(a, "priority"), tags: list(a, "tags"), lane: opt(a, "lane"), app: opt(a, "app") },
-      }),
+      })),
     },
     {
       name: "phd_update_card",
@@ -651,7 +661,7 @@ export function buildTools(via: Via): McpTool[] {
         if (Array.isArray(a.tags)) body.tags = list(a, "tags");
         if (typeof a.app === "string") body.app = a.app;
         if (!Object.keys(body).length) throw new ToolError("Pass at least one field to change.");
-        return call(patchCard, "PATCH", `/api/cards/${id}`, { params: { id }, body });
+        return leanCard(await call(patchCard, "PATCH", `/api/cards/${id}`, { params: { id }, body }));
       },
     },
     {
@@ -663,10 +673,10 @@ export function buildTools(via: Via): McpTool[] {
       run: async (a) => {
         const id = await cid(a);
         const toColumnId = await laneIdFor(id, need(a, "lane"));
-        await call(patchCard, "PATCH", `/api/cards/${id}`, { params: { id }, body: { toColumnId, toPosition: Number(a.position) || 0, note: opt(a, "note") } });
+        await call(patchCard, "PATCH", `/api/cards/${id}`, { params: { id }, body: { toColumnId, toPosition: Number(a.position) || 0, note: opt(a, "note"), brief: false } });
         // The card as it now stands, with the brief — whoever the caller is. (The route only adds the
         // brief for a token; a model connected some other way needs it just as much.)
-        return leanBrief(await call(getCard, "GET", `/api/cards/${id}`, { params: { id } }));
+        return leanCard(await call(getCard, "GET", `/api/cards/${id}`, { params: { id } }));
       },
     },
     {

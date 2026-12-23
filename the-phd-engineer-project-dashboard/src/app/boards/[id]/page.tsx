@@ -1,27 +1,24 @@
 import { hasFramework } from "@/lib/frameworks";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { cache } from "react";
 import { getStore } from "@/lib/store";
-import { getBoardView } from "@/lib/boardWork";
 import { StandaloneBoard } from "@/components/board/BoardView";
 
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }> };
 
-// >>> WHY: the tab title and the page both need the board. Without this it was read twice for one opening.
-const readBoard = cache(async (id: string) => getBoardView(await getStore(), id));
-
+// >>> RESTRICTION: read no cards for the title. Next asks for it for every link to this page that comes
+// into view, and Home links to up to eight cards: each one read the whole board (#card1363).
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const board = await readBoard((await params).id);
+  const board = await (await getStore()).getBoardInfo((await params).id, () => []);
   return { title: board?.title ?? "Board" };
 }
 
 export default async function BoardPage({ params }: Props) {
   const { id } = await params;
   const store = await getStore();
-  const board = await readBoard(id);
+  const board = await store.getBoardInfo(id);
   if (!board) notFound();
 
   /*
@@ -37,7 +34,7 @@ export default async function BoardPage({ params }: Props) {
       {/* >>> A bench (Frappe) project holds many apps behind one board, so its cards can name their app. */}
       <StandaloneBoard key={board.id}
         back={project ? { href: `/projects/${project.id}`, label: project.name } : { href: "/boards", label: "Boards" }}
-        initial={{ id: board.id, projectId: board.projectId, title: board.title, createdAt: board.createdAt, updatedAt: board.updatedAt, columns: board.columns, cards: board.cards }}
+        initial={board}
         isBench={hasFramework(project?.framework, "frappe")}
       />
     </div>

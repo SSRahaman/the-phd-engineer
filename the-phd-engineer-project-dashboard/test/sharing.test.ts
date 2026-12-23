@@ -181,7 +181,11 @@ test("a guest's list holds no text, and one page's text is read only through a g
   await admin.DELETE(request(undefined,full));
   for (const suffix of ["&list=1","&check=1","&page="+next.id]) assert.equal((await view(full+suffix)).status,404);
   await store.deleteDoc(start.id);
-  for (const suffix of ["&list=1","&page="+start.id]) assert.equal((await view(single+suffix)).status,404);
+  for (const suffix of ["&list=1","&check=1","&page="+start.id]) assert.equal((await view(single+suffix)).status,404);
+  // A guest who reads one page of many loses that page, and keeps the others.
+  const rest = await grant("docs",p.id,{audience:"user"});
+  assert.equal((await view(rest+"&check=1&page="+next.id)).status,204);
+  for (const id of [start.id,dev.id,app.id,elsewhere.id]) assert.equal((await view(rest+"&check=1&page="+id)).status,404);
 });
 
 test("folder links cannot reach parents, siblings, moved files or deleted folders",async()=>{
@@ -198,6 +202,10 @@ test("folder links cannot reach parents, siblings, moved files or deleted folder
   await store.updateDriveNode(node.id,{parentId:parent.id});
   assert.equal((await view(link+"&file="+node.id)).status,404);
   assert.equal((await view(link+"&check=1")).status,204);
+  assert.equal((await view(link+"&check=1&folder="+child.id)).status,204);
+  assert.equal((await view(link+"&check=1&folder="+parent.id)).status,404);
+  await store.deleteDriveNode(child.id);
+  assert.equal((await view(link+"&check=1&folder="+child.id)).status,404);
   await store.deleteDriveNode(root.id);
   for (const suffix of ["","&check=1"]) assert.equal((await view(link+suffix)).status,404);
 });

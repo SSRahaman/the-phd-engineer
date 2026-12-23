@@ -3,6 +3,41 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
+## 24 Dec 2026 — fewer reads, a board that opens at once (not live yet)
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card1354 | A request reads what it needs and no more. Claude moving a card: 76 billed reads in place of 3,991. A sync check: 2,983 in place of 8,177 | `phd documentation/dev documentation/Database reads.md`, `test/readCost.test.ts` |
+| #card1363 | The server keeps the cards of a board and the list of a project's pages, and asks only for what changed. A board travels without descriptions and draws 50 cards of a lane. A sign shows when the next page takes longer than 0.2 s | `phd documentation/dev documentation/Speed.md`, ADR-020 in `ARCHITECTURE.md`, `docs/board.md` |
+
+**Reads per request, before → first time → after that,** counted with Claude's own token on the Firestore
+driver over a stand-in with a board of 1,320 cards: open a board 3,839 → 1,310 → 9. Boards 3,840 → 1,311 → 10.
+Claude adds a card 3,889 → 52 → 14. Accept into Done 1,322 → 8. The first prompt of a session 5,278 → 1,385 → 83,
+each next prompt 5,278 → 4.
+
+**Times on one Mac,** from the press until the page is there: the large board 457 → 46 ms, the page of its project
+231 → 30 ms. With 80 ms on the line 395 → 118 and 202 → 111.
+
+**Tried and taken out again:** a `loading.tsx` beside the slow pages. `Speed.md` has the measurements. Do not add one.
+
+**Faults found on the way and fixed:** a card moved to a lane name that does not exist could vanish from every board.
+A note to Claude could be marked as shown without having reached Claude. After two cards were sent back, only the last note
+arrived. On a board of about 30 cards Claude's first call lost the person's note and the totals. A card whose move
+failed stayed in the wrong lane. A new release took the text out of an open editor.
+
+**Checked:** 1,390 tests, 0 failures, 62 skipped (they need a database server). Types, lint and the production build
+pass. In a browser on the production build: dragging with the mouse and the keyboard, with a search, past the 50th
+card and without a connection; the panel's text through late, failed and repeated answers; a release while an editor
+is open; the sign on a phone, in the dark, in high contrast and with reduced motion.
+
+**To do with the release after this one:** the live release writes no `_at`, so the kept lists trust themselves for
+15 minutes only (`MAX_AGE_MS` in `src/lib/store/firestore/kept.ts`). Once every running server writes it, raise that to
+about 12 hours, with its test, `Database reads.md` and ADR-020.
+
+**Filed, not fixed:** #card1368 (Files needs 13 to 20 s), #card1369 (the sync status), #card1370 (without a connection
+six tabs say "nothing here"), #card1371 (dragging over an empty lane), #card1372 (words typed in a card can be lost),
+#card1373 (screen reader and keyboard on the board).
+
 ## 23 Dec 2026 — live updates off, a sync that shows its progress, and what the bill is made of (live; agent 0.3.4)
 
 | Card | What changed | Where the reasons are |
@@ -14,7 +49,7 @@ pick the work up from here. Keep it true: update it in the same push as any chan
 next 24. About half came from the documentation sync check, which reads every page of a project twice and was asked
 about once a minute by one computer's background downloads. Then the board reloading, a script on the MCP server, and
 the first upload of 1,350 pages, where each new page read all the others (fixed with #card1356). Cloud Run: some request was open for 15.8 hours on 23 Dec, and for 0.5 without the live
-stream. **Still to fix on #card1354:** the sync check itself, and moving a card reads its whole lane.
+stream. The sync check and the reads of a card move were left. Both came on 24 Dec, above.
 
 **Checked:** 1,365 tests, 0 failures, 62 skipped (they need a database server). Types, lint and the production build
 pass. In a browser, eight pages left open and visible for 64 seconds asked for nothing, while a second server with live
@@ -36,7 +71,7 @@ Devices offers 0.3.4 to both computers.
 **Not checked yet:** the bill itself (compare a full day's Firestore reads and Cloud Run time with the numbers above),
 and uploading a new page to this revision. The sync run after the release had nothing to send.
 
-**Next:** the read costs left on #card1354, then the backup, #card1351 to #card1353.
+**Next, as planned then:** the read costs left on #card1354, then the backup, #card1351 to #card1353.
 
 ## 22 Dec 2026 — the four cards that were left (live)
 

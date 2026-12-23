@@ -1,6 +1,5 @@
 import { getStore } from "@/lib/store";
-import { isOpen } from "@/lib/boardLanes";
-import { getBoardView } from "@/lib/boardWork";
+import { countLanes, isOpen } from "@/lib/boardLanes";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 /**
@@ -12,8 +11,8 @@ export async function GET(req: Request) {
   const projectId = new URL(req.url).searchParams.get("projectId") || undefined;
   const boards = await store.listBoards(projectId);
   return json(await Promise.all(boards.map(async (b) => {
-    const full = await getBoardView(store, b.id).catch(() => null);
-    const counts = full?.counts ?? [];
+    const full = await store.getBoardInfo(b.id).catch(() => null);
+    const counts = full ? countLanes(full.columns, full.cards) : [];
     const open = full?.cards.filter((c) => isOpen(full.columns, c.columnId)).length ?? 0;
     return { ...b, counts, cards: open, open };
   })));

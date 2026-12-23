@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { useLiveRevision } from "@/lib/useLive";
+import { mayBeWriting, useLiveRevision } from "@/lib/useLive";
 import { useRuntime } from "../RuntimeProvider";
 
 // >>> Keep the boot revision even when Next refreshes server props. A new bundle needs
@@ -25,7 +25,7 @@ export function DashboardUpdate() {
 
   useEffect(() => {
     if (!pending || document.hidden || touched.current) return;
-    if (document.querySelector('dialog[open], [role="dialog"], [aria-busy="true"], textarea, [contenteditable="true"], input:focus')) return;
+    if (mayBeWriting() || document.querySelector('[aria-busy="true"]')) return;
     // A slow rollout or split traffic must never cause an endless reload loop.
     try {
       if (Date.now() - Number(sessionStorage.getItem(lastReload)) < 120_000) return;

@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const app = q.get("app");
   if (app && !/^[a-z][a-z0-9_]*$/i.test(app)) return fail("invalid app name");
-  const b = await agentBriefing(q.get("project") || "", { app, sessionId: q.get("session"), event: EVENTS.find((e) => e === q.get("event")) ?? "start", seenBy: briefedAs(p) });
+  const b = await agentBriefing(q.get("project") || "", { app, sessionId: q.get("session"), event: EVENTS.find((e) => e === q.get("event")) ?? "start", seenBy: briefedAs(p), signal: req.signal });
   if (!b) return fail("no such project", 404);
   return json(b);
 }

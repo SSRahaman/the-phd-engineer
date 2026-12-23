@@ -23,7 +23,7 @@ function screens(): string[] {
       const full = path.join(dir, name);
       if (statSync(full).isDirectory()) {
         if (dir === APP && name === "api") continue;
-        walk(full, `${route}/${name}`);
+        walk(full, /^\(.+\)$/.test(name) ? route : `${route}/${name}`); // Next leaves a folder in brackets out of the address
       } else if (name === "page.tsx") found.push(route || "/");
     }
   };

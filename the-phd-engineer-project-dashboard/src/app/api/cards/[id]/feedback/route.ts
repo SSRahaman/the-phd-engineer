@@ -10,8 +10,8 @@ type Ctx = { params: Promise<{ id: string }> };
  *
  * >>> RULE (human carve-out): the board is otherwise AI-only, but a person may
  * act on the UAT lane. Body: { note (rich-text HTML), rework?, toColumnId? }.
- * `rework` + `toColumnId` also moves the card back, recording the same note as
- * the move's purpose. Fires an activity so the owner's/AI's ring twinkles.
+ * `rework` + `toColumnId` moves the card back instead, with the note as the reason of the move:
+ * one entry in the history, so Claude is told it once. Fires an activity so the owner's/AI's ring twinkles.
  */
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
@@ -22,11 +22,9 @@ export async function POST(req: Request, ctx: Ctx) {
   if (!note.trim()) return fail("note is required");
   const by = actorOf(req);
 
-  const feedback = await store.addCardFeedback({ cardId: id, note, by });
-  if (b.rework) {
-    if (!b.toColumnId) return fail("toColumnId is required to request rework");
-    await store.moveCard(id, b.toColumnId, 0, { note, by });
-  }
+  if (b.rework && !b.toColumnId) return fail("toColumnId is required to request rework");
+  const feedback = b.rework ? undefined : await store.addCardFeedback({ cardId: id, note, by });
+  if (b.rework) await store.moveCard(id, b.toColumnId!, 0, { note, by });
   tell({ by, text: b.rework ? "requested rework on a UAT card" : "left UAT feedback on a card", area: "cards" });
   return json({ ok: true, feedback }, 201);
 }

@@ -1,4 +1,4 @@
-import type { Card } from "@/lib/store/types";
+import type { CardInfo } from "@/lib/store/types";
 import { Badge } from "../ui/Badge";
 import { KIND_LABEL, PRIORITY_LABEL } from "./model";
 
@@ -10,7 +10,7 @@ import { KIND_LABEL, PRIORITY_LABEL } from "./model";
  * bug — no tinted background, no colour bar, no halo. Priority is text.
  * >>> Rendered with spans only: it sits inside the tile's <button>.
  */
-export function CardFace({ card }: { card: Card }) {
+export function CardFace({ card }: { card: CardInfo }) {
   return (
     <>
       <span className="card-title">{card.title}</span>

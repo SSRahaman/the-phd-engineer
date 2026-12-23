@@ -1,0 +1,106 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { cardMatches, fullIndex, LANE_STEP, laneCards, withCardBack, withCardMoved, type BoardData } from "../src/components/board/model";
+import type { CardInfo } from "../src/lib/store/types";
+
+/*
+  Which cards a lane draws, and where a dropped card lands among the ones it does not draw. The board
+  itself is rendered for real with esbuild and react-dom/server: what is on it before anyone presses anything.
+*/
+const root = path.resolve(import.meta.dirname, "..");
+const { render, isCurrent } = await (async () => {
+  const { build } = await import("esbuild");
+  const out = await build({
+    stdin: {
+      contents: `
+        import { createElement } from "react";
+        import { renderToStaticMarkup } from "react-dom/server";
+        import { StandaloneBoard } from "@/components/board/BoardView";
+        export { isCurrent } from "@/components/PageText";
+        export const render = (initial) => renderToStaticMarkup(createElement(StandaloneBoard, { initial, back: { href: "/boards", label: "Boards" } }));`,
+      resolveDir: root, loader: "tsx", sourcefile: "board-ui.tsx",
+    },
+    bundle: true, write: false, format: "cjs", platform: "node", jsx: "automatic", logLevel: "silent",
+    define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [{ name: "stubs", setup(b) {
+      b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "stub" }));
+      b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: `module.exports = { useSearchParams: () => new URLSearchParams(""), useRouter: () => ({}), usePathname: () => "/boards/b" };`, loader: "js" }));
+    } }],
+  });
+  const dir = mkdtempSync(path.join(os.tmpdir(), "phd-board-"));
+  try {
+    writeFileSync(path.join(dir, "ui.cjs"), out.outputFiles[0].text);
+    return createRequire(import.meta.url)(path.join(dir, "ui.cjs")) as { render(board: BoardData): string } & Pick<typeof import("../src/components/PageText"), "isCurrent">;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+})();
+
+const card = (n: number, columnId = "uat"): CardInfo => ({
+  id: "c" + n, ref: "card" + n, columnId, appRef: null, title: "Card " + n, tags: [], priority: null, kind: "task",
+  position: n, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z",
+});
+const lane = Array.from({ length: 60 }, (_, i) => card(i));
+const drawn = lane.slice(0, LANE_STEP);
+const board: BoardData = {
+  id: "b", projectId: "p", title: "Board", createdAt: "", updatedAt: "",
+  columns: [{ id: "todo", boardId: "b", title: "To do", position: 0, color: null, kind: null }, { id: "uat", boardId: "b", title: "UAT", position: 1, color: null, kind: "uat" }],
+  cards: [...lane, card(99, "todo")],
+};
+const order = (b: BoardData) => laneCards(b, "uat").map((c) => c.id);
+
+test("a lane draws its first 50 cards, counts them all and offers the rest", () => {
+  assert.equal(LANE_STEP, 50, "the text of the button and the guide say 50");
+  const html = render(board);
+  assert.match(html, /Card 49</);
+  assert.doesNotMatch(html, /Card 50</);
+  assert.match(html, />Show 10 more</);
+  assert.match(html, /aria-label="UAT, 60 cards"/);
+  assert.match(html, /aria-label="To do, 1 card"/);
+  assert.match(html, />1 open card</, "a card in UAT is not open work");
+  assert.doesNotMatch(render({ ...board, cards: board.cards.slice(10) }), /Show \d+ more/, "50 cards need no button");
+});
+
+test("a card dropped after the last drawn card lands there, not at the end of the lane", () => {
+  assert.equal(fullIndex(lane, drawn, 50, "c99"), 50);
+  assert.equal(fullIndex(lane, drawn, 3, "c99"), 3);
+  assert.equal(fullIndex(lane, drawn, 0, "c99"), 0);
+  assert.equal(fullIndex(lane, drawn, 49, "c0"), 49, "a card of the lane itself is not counted");
+  assert.equal(fullIndex(lane, [], 0, "c99"), 60, "a lane whose cards are all filtered out");
+});
+
+test("with a filter on, a card lands beside the one it was dropped at", () => {
+  const shown = lane.filter((c) => cardMatches(c, { kind: "all", app: "", query: "card 5" })); // 5, 50…59
+  assert.deepEqual(shown.map((c) => c.id).slice(0, 2), ["c5", "c50"]);
+  assert.equal(fullIndex(lane, shown, 1, "c99"), 50);
+});
+
+test("the screen shows a moved card in its new lane and place at once", () => {
+  const after = withCardMoved(board, "c99", "uat", 50);
+  assert.equal(order(after)[50], "c99");
+  assert.equal(order(after).length, 61);
+  assert.equal(laneCards(after, "todo").length, 0);
+  assert.equal(after.cards.length, board.cards.length);
+});
+
+test("a card whose move failed goes back to its place, and what else changed stays", () => {
+  const moved = withCardMoved(board, "c7", "todo", 0);
+  const meanwhile = withCardMoved(moved, "c20", "todo", 0);
+  const back = withCardBack(meanwhile, board, "c7");
+  assert.equal(order(back)[7], "c7");
+  assert.deepEqual(laneCards(back, "todo").map((c) => c.id), ["c20", "c99"]);
+  assert.deepEqual(order(withCardBack(moved, board, "c7")), order(board));
+  assert.equal(withCardBack(board, board, "unknown"), board);
+});
+
+test("a text saved here is the newest one until the list names a later version", () => {
+  const opened = { listed: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z" };
+  const saved = { listed: "2026-12-01T10:05:00.000Z", updatedAt: "2026-12-01T10:05:00.000Z" };
+  assert.equal(isCurrent(undefined, opened.listed), false);
+  assert.equal(isCurrent(opened, "2026-12-01T10:00:00.000Z"), true);
+  assert.equal(isCurrent(opened, "2026-12-01T10:05:00.000Z"), false, "someone changed the card: ask for its text");
+  assert.equal(isCurrent(saved, "2026-12-01T10:00:00.000Z"), true, "the board has not been read since the save");
+  assert.equal(isCurrent({ listed: "2026-12-01T10:05:00.000Z", updatedAt: "2026-12-01T10:04:59.900Z" }, "2026-12-01T10:05:00.000Z"), true, "asked for once, whatever the clock of the server that saved it said");
+});

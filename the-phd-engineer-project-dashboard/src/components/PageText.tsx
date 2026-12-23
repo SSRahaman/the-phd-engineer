@@ -15,6 +15,15 @@ export interface PageCopy { title: string; content: string; updatedAt: string }
 type Kept = PageCopy & { listed: string };
 
 /**
+ * Is this copy as new as the version the list names?
+ * >>> RULE: a newer one counts as well. A text saved here is newer than its list until the list is read
+ * again, and a page saved between the two requests arrives newer. Asked for again, an answer that was
+ * under way before the save put the old text back, ready to be edited and saved over the new one.
+ */
+export const isCurrent = (copy: Pick<Kept, "listed" | "updatedAt"> | undefined, listed: string): boolean =>
+  !!copy && (copy.listed === listed || copy.updatedAt >= listed);
+
+/**
  * The text of `page`, asked for at `url`.
  *
  * It is asked for again when the list reports another version. The copy on screen stays until the new
@@ -26,9 +35,7 @@ export function usePageText(page: { id: string; updatedAt: string } | null | und
   const [turn, setTurn] = useState(0);
   const id = page?.id ?? "", listed = page?.updatedAt ?? "";
   const kept = id ? texts[id] : undefined;
-  // >>> RULE: compared with the version the LIST named, not with the copy's own. A page saved between the
-  // two requests arrives newer than its list, and would be asked for without end.
-  const latest = kept?.listed === listed;
+  const latest = isCurrent(kept, listed);
   const wanted = id && !latest ? url : "";
   useEffect(() => {
     if (!wanted) return;

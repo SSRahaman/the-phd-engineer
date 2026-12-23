@@ -433,6 +433,7 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 /* Everything that floats appears the same way: 120ms, opacity + a few pixels. Nothing else moves. */
 @keyframes phd-pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes phd-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes phd-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @keyframes phd-slide-right { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 @keyframes phd-slide-left { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
 
@@ -560,6 +561,14 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
   against the sidebar. It disappears from the cascade the moment a page adopts `.page`.
 */
 .shell-main > :not(.page) { padding: var(--s-5) var(--s-6); }
+
+/* The next page is on its way (shell/PageWait). Both signs wait 0.2 s: a page that is quick shows neither. */
+.page-wait {
+  position: fixed; inset: 0 0 auto; height: 3px; z-index: var(--z-toast); overflow: hidden; pointer-events: none;
+  background: var(--accent-soft); animation: phd-fade .12s ease-out .2s backwards;
+}
+.page-wait::before { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); animation: phd-run 1.2s ease-in-out infinite; }
+.shell:has(> .page-wait) > .shell-main { opacity: .6; transition: opacity .15s linear .2s; }
 
 .skip-link { position: absolute; left: var(--s-2); top: -100px; z-index: var(--z-toast); }
 .skip-link:focus { top: var(--s-2); }
@@ -879,7 +888,11 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
   .menu, .phd-menu, .dialog, .drawer, .overlay-backdrop, .dialog-backdrop, .toast, .phd-toast, .tip, .phd-tip, .phd-fade-in { animation: none; }
   /* A spinner that does not turn says nothing — it slows down instead of stopping. */
   .spinner, .spin { animation-duration: 2.4s; }
+  /* The line says the same standing still. */
+  .page-wait::before { width: 100%; animation: none; }
 }
+/* High contrast replaces every background, and the line is nothing else. */
+@media (forced-colors: active) { .page-wait::before { forced-color-adjust: none; background: Highlight; } }
 
 /* ───────────────────────────── 19. project page, editors, settings, drive ───────────────────────────── */
 

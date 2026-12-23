@@ -10,6 +10,7 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 | --- | --- |
 | Unsure where to run a sync command | Run `phd context start` or `phd context stop` from any folder. Run `phd context sync` inside the project you linked. [See the Terminal example](05-connect-mac.md#control-background-sync). |
 | A setup code prompt in a workspace you already used | Check the [dashboard address](https://phd-engineer-322707862847.asia-south1.run.app/projects) and your account. An existing workspace should not require you to create a second owner. |
+| A blue line runs along the top of the window | The next page is on its way. After a break the first page can take a few seconds, because the server sleeps while nobody uses it. |
 | No projects yet | Check the name in the sidebar. If this is a new workspace, [create a project](01-start.md). A GitHub connection alone does not create a project. |
 | “Agent … available” but no update button | On the computer named in the notice, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent) and copy the first grey command. Paste it into Terminal in any folder and press Return. |
 | Devices still shows an older version after an update | On that computer, check `phd --version`. If it matches Connect, restart Claude Code online in a linked project. Devices updates when the computer reports its version. |

@@ -17,20 +17,22 @@ export function backlogLane(columns: BoardColumn[]): BoardColumn | null {
   return columns.find((c) => isBacklogLane(c.title)) ?? columns[0] ?? null;
 }
 
+/** UAT keeps its role through renames. Older boards may only have the original title. */
+const isReview = (lane: BoardColumn | undefined): boolean => (lane?.kind ?? lane?.title.trim().toLowerCase()) === "uat";
+
 /**
  * The lane that means "finished" — the LAST one.
  * >>> A board with a single lane has no "done": everything on it is still open. Without this a
- * fresh one-lane board would report all of its work as finished.
+ * fresh one-lane board would report all of its work as finished. Nor has a board that ends with its
+ * review lane: the cards there wait for a person.
  */
 export function doneLane(columns: BoardColumn[]): BoardColumn | null {
-  return columns.length > 1 ? columns[columns.length - 1] : null;
+  const last = columns[columns.length - 1];
+  return columns.length > 1 && !isReview(last) ? last : null;
 }
 
-/** UAT keeps its role through renames. Older boards may only have the original title. */
 export function isOpen(columns: BoardColumn[], columnId: string): boolean {
-  if (doneLane(columns)?.id === columnId) return false;
-  const lane = columns.find((c) => c.id === columnId);
-  return (lane?.kind ?? lane?.title.trim().toLowerCase()) !== "uat";
+  return doneLane(columns)?.id !== columnId && !isReview(columns.find((c) => c.id === columnId));
 }
 
 export interface LaneCount { columnId: string; title: string; total: number; tasks: number; bugs: number }

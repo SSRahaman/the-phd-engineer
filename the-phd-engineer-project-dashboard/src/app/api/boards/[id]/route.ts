@@ -10,10 +10,15 @@ type Ctx = { params: Promise<{ id: string }> };
  * Cards are the only unit of work: each carries `kind` ("task" | "bug" | null) and `appRef` —
  * which app of a Frappe bench it belongs to (null = the project itself). Open work excludes UAT
  * and the last lane (`lib/boardLanes`).
+ *
+ * >>> RULE: with `list` the cards come without their descriptions, and without `counts`. The board
+ * screen and `phd_get_board` ask this way, and read one description when a card is opened
+ * (`/api/cards/{id}/text`). A tab from before 24 Dec 2026 asks without it and gets the whole cards.
  */
-export async function GET(_req: Request, ctx: Ctx) {
+export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const board = await getBoardView(await getStore(), id);
+  const store = await getStore();
+  const board = new URL(req.url).searchParams.has("list") ? await store.getBoardInfo(id) : await getBoardView(store, id);
   return board ? json(board) : fail("board not found", 404);
 }
 

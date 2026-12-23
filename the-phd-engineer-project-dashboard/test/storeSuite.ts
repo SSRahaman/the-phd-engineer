@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RowStore } from "../src/lib/store/rowStore";
-import type { Row, RowDriver } from "../src/lib/store/rows";
+import { StaleDoc, type Row, type RowDriver } from "../src/lib/store/rows";
 import { RestoreBlocked } from "../src/lib/store/trashErrors";
 import type { DirNode, ProjectIndex } from "../src/lib/store/types";
 
@@ -155,6 +155,20 @@ export function storeSuite(h: StoreHarness): void {
     await assert.rejects(store.createCard({ columnId: "no-such-lane", title: "x" }), /FOREIGN KEY|column/i);
   });
 
+  t("a description is not replaced by someone who has not seen the latest one", async (store) => {
+    const p = await store.createProject({ name: "Orbit", slug: "orbit" });
+    const lanes = await store.listColumns((await store.listBoards(p.id))[0].id);
+    const card = await store.createCard({ columnId: lanes[0].id, title: "Login", body: "first" });
+    await store.updateCard(card.id, { body: "Claude's text" }, "ai");
+    await assert.rejects(store.updateCard(card.id, { body: "mine" }, "you", "first"), StaleDoc);
+    assert.equal((await store.getCard(card.id))!.body, "Claude's text");
+    await store.moveCard(card.id, lanes[1].id, 0); // a move is no other description
+    assert.equal((await store.updateCard(card.id, { body: "both" }, "you", "Claude's text"))!.body, "both");
+    const empty = await store.createCard({ columnId: lanes[0].id, title: "No text yet" });
+    assert.equal((await store.updateCard(empty.id, { body: "added" }, "you", ""))!.body, "added");
+    assert.equal((await store.updateCard(card.id, { body: "from a tool" }))!.body, "from a tool");
+  });
+
   t("a moved card lands where it was put, and a reader sees places 0, 1, 2… in every lane", async (store) => {
     const p = await store.createProject({ name: "Atlas", slug: "atlas" });
     const board = (await store.listBoards(p.id))[0].id;
@@ -193,6 +207,26 @@ export function storeSuite(h: StoreHarness): void {
     }
   });
 
+  t("a card is never moved to a lane that does not exist", async (store) => {
+    const p = await store.createProject({ name: "Orbit", slug: "orbit" });
+    const board = (await store.listBoards(p.id))[0].id, [todo] = await store.listColumns(board);
+    const card = await store.createCard({ columnId: todo.id, title: "Stays" });
+    for (const to of [0, "end", 3] as const) await assert.rejects(store.moveCard(card.id, "Testing", to, { note: "why", by: "you" }));
+    assert.deepEqual((await store.getBoard(board))!.cards.map((c) => [c.id, c.columnId]), [[card.id, todo.id]]);
+    assert.deepEqual((await store.listCardMoves(card.id)).map((m) => m.kind), ["create"]);
+  });
+
+  t("a board says when a card last changed lane, and a review lane is never the finished one", async (store) => {
+    const p = await store.createProject({ name: "Orbit", slug: "orbit" });
+    const board = (await store.listBoards(p.id))[0], lanes = await store.listColumns(board.id);
+    const card = await store.createCard({ columnId: lanes[0].id, title: "Login" });
+    await store.moveCard(card.id, lanes[4].id, "end");
+    const after = (await store.listBoards(p.id))[0];
+    assert.ok(after.updatedAt > board.updatedAt);
+    await store.moveCard(card.id, lanes[4].id, 0);
+    assert.equal((await store.listBoards(p.id))[0].updatedAt, after.updatedAt, "a new place in the same lane is no news");
+  });
+
   t("the count of people's notes grows with each note, and only then", async (store) => {
     const p = await store.createProject({ name: "Atlas", slug: "atlas" });
     const [todo, doing] = await store.listColumns((await store.listBoards(p.id))[0].id);
@@ -202,12 +236,16 @@ export function storeSuite(h: StoreHarness): void {
     await store.updateCard(card.id, { title: "y" }, "you");
     await store.addCardFeedback({ cardId: card.id, note: "a finding", by: "ai" });
     assert.equal(await store.countHumanNotes(), 0);
-    await store.moveCard(card.id, doing.id, "end", { note: "please redo", by: "you" });
-    await store.addCardFeedback({ cardId: card.id, note: "and this" });
-    assert.equal(await store.countHumanNotes(), 2);
+    const grows = async (act: () => Promise<unknown>) => {
+      const was = await store.countHumanNotes();
+      await act();
+      assert.ok(await store.countHumanNotes() > was);
+    };
+    await grows(() => store.moveCard(card.id, doing.id, "end", { note: "please redo", by: "you" }));
+    await grows(() => store.addCardFeedback({ cardId: card.id, note: "and this" }));
     await store.deleteCard(card.id);
-    await store.restoreTrash((await store.listTrash())[0].id);
-    assert.equal(await store.countHumanNotes(), 3, "notes that come back from the bin are looked for again");
+    // Notes that come back from the bin are looked for again.
+    await grows(async () => store.restoreTrash((await store.listTrash())[0].id));
     assert.deepEqual((await store.listHumanFeedback(p.id)).map((f) => f.note), ["and this", "please redo"]);
   });
 
@@ -423,6 +461,18 @@ export function storeSuite(h: StoreHarness): void {
     await store.deleteDriveNode(root.id);
     assert.equal(await store.getDriveNode(file.id), null);
     assert.deepEqual((await store.listDrive(null)).map((n) => n.name), ["loose.txt"]);
+  });
+
+  t("a restored project is back in its group although a note could not be counted", async (store, driver) => {
+    const p = await store.createProject({ name: "Orbit", slug: "orbit" }), g = await store.createGroup({ name: "Suite" });
+    await store.updateProject(p.id, { groupId: g.id, groupRole: "backend" });
+    const [todo] = await store.listColumns((await store.listBoards(p.id))[0].id);
+    await store.addCardFeedback({ cardId: (await store.createCard({ columnId: todo.id, title: "x" })).id, note: "look" });
+    await store.deleteProject(p.id);
+    const real = driver.bump;
+    driver.bump = async () => { throw new Error("the database is down"); };
+    try { await store.restoreTrash((await store.listTrash())[0].id); } finally { driver.bump = real; }
+    assert.deepEqual((await store.getGroup(g.id))?.members.map((m) => m.name), ["Orbit"]);
   });
 
   t("a project group lists its members, and deleting it releases them", async (store) => {

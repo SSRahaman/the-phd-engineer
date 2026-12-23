@@ -133,7 +133,18 @@ export function sopFile(project: Pick<Project, "name" | "ref"> & RuledProject, s
   ].join("\n");
 }
 
-interface AgentState { feedbackSeenAt?: string; /** `countHumanNotes()` when this was written */ notes?: number; expireAt?: string }
+interface AgentState {
+  /** Notes up to this time were shown. */
+  feedbackSeenAt?: string;
+  /** `countHumanNotes()` when every note had been shown, and the time of that look. */
+  notes?: number;
+  lookedAt?: string;
+  expireAt?: string;
+}
+/** How many notes one digest and one brief show. The rest come with the next prompt. */
+const DIGEST_NOTES = 2, BRIEF_NOTES = 5;
+/** How long an unchanged count is taken as "nothing new". It bounds the harm of a note nobody counted. */
+const TRUST_COUNT_MS = 15 * 60_000;
 
 /**
  * Who is being briefed, as the key its "already shown" state is kept under — or null when this
@@ -149,49 +160,65 @@ export function briefedAs(p: Principal): string | null {
   return p.tokenId ? `token:${p.tokenId}` : p.userId ? `user:${p.userId}` : p.kind;
 }
 
-/** Document id of one caller's state for one session (a digest: both parts are free text). */
-const stateId = (sessionId: string, seenBy: string): string =>
-  `s${createHash("sha256").update(`${sessionId}\u0000${seenBy}`).digest("hex").slice(0, 40)}`;
+/** Document id of one caller's state for one session in one project (a digest: the parts are free text). */
+const stateId = (projectId: string, sessionId: string, seenBy: string): string =>
+  `s${createHash("sha256").update(`${projectId}\u0000${sessionId}\u0000${seenBy}`).digest("hex").slice(0, 40)}`;
+
+interface News {
+  /** What a person wrote on cards that this session has not been shown yet, the oldest first. */
+  notes: HumanFeedback[];
+  /** Record that the first `shown` of them were shown. Without `seenBy` nothing is written. */
+  told(shown: number): Promise<void>;
+}
 
 /**
- * Feedback the person left on cards that this session has not been shown yet. When `seenBy` is
- * given, marks it shown for that caller; without it nothing is written.
+ * What a person wrote since this session was last told.
  *
  * >>> WHY `read` is a function: finding the feedback reads every card of the project, and this runs
  * on every prompt. Nobody has left a note since the last prompt when the count of notes is the same,
  * and then nothing is read (#card1354).
  * >>> RULE: the count is taken BEFORE the feedback is read. A note that arrives in between is then
  * read twice at worst. The other way round it would be counted as seen and never shown.
- * >>> RULE: when the read fails nothing is recorded, so the next prompt asks again.
+ * >>> RULE: `told` is called last, when nothing can fail any more, and names only what the answer holds.
+ * A note recorded as shown is never shown again, so whatever goes wrong before leaves it for the next prompt.
  */
-async function freshFeedback(projectId: string, sessionId: string | null, seenBy: string | null, read: () => Promise<HumanFeedback[]>): Promise<HumanFeedback[]> {
-  if (!sessionId || !/^[A-Za-z0-9._-]{8,120}$/.test(sessionId)) return (await read().catch(() => [])).slice(0, 3);
+async function newsFor(projectId: string, sessionId: string | null, seenBy: string | null, read: () => Promise<HumanFeedback[]>): Promise<News> {
+  const quiet = (notes: HumanFeedback[] = []): News => ({ notes, told: async () => {} });
+  if (!sessionId || !/^[A-Za-z0-9._-]{8,120}$/.test(sessionId)) return quiet((await read().catch(() => [])).slice(0, 3));
   const docs = await getDocStore();
-  const id = seenBy ? stateId(sessionId, seenBy) : null;
-  const [state, notes] = await Promise.all([
+  const id = seenBy ? stateId(projectId, sessionId, seenBy) : null;
+  const [state, count] = await Promise.all([
     id ? docs.get<AgentState>(AGENT_STATE, id).catch(() => null) : null,
     (await getStore()).countHumanNotes().catch(() => null),
   ]);
-  if (state && notes !== null && state.notes === notes) return [];
+  const now = Date.now();
+  if (state?.lookedAt && count !== null && state.notes === count && now - Date.parse(state.lookedAt) < TRUST_COUNT_MS) return quiet();
   const all = await read().catch(() => null);
-  if (!all) return [];
+  if (!all) return quiet();
   // A session that has never been briefed sees the last day's feedback, not the project's whole history.
-  const since = state?.feedbackSeenAt ?? new Date(Date.now() - 86_400_000).toISOString();
-  const fresh = all.filter((f) => f.createdAt > since);
-  const newest = all[0]?.createdAt;
-  if (id && (!state || state.notes !== notes || (newest && newest > since))) {
-    await docs.set(AGENT_STATE, id, { projectId, sessionId, notes: notes ?? undefined, feedbackSeenAt: newest && newest > since ? newest : since, expireAt: new Date(Date.now() + 30 * 86_400_000).toISOString() }).catch(() => {});
-  }
-  return fresh;
+  const since = state?.feedbackSeenAt ?? new Date(now - 86_400_000).toISOString();
+  const notes = all.filter((f) => f.createdAt > since).reverse();
+  if (!id) return quiet(notes);
+  const told = async (shown: number) => {
+    await docs.set(AGENT_STATE, id, {
+      projectId, sessionId, feedbackSeenAt: notes.slice(0, shown).at(-1)?.createdAt ?? since,
+      ...(shown >= notes.length && count !== null && { notes: count, lookedAt: new Date(now).toISOString() }),
+      expireAt: new Date(now + 30 * 86_400_000).toISOString(),
+    } satisfies AgentState & { projectId: string; sessionId: string }).catch(() => {});
+  };
+  return { notes, told };
 }
 
 const feedbackLine = (f: HumanFeedback, max: number): string => `- on "${oneLine(f.cardTitle, 60)}": ${oneLine(f.note, max)}`;
+/** The first `max` of the notes, and how many follow. */
+const newsLines = (notes: HumanFeedback[], max: number, chars: number): string =>
+  [...notes.slice(0, max).map((f) => feedbackLine(f, chars)), ...(notes.length > max ? [`- … ${notes.length - max} more, with your next prompt`] : [])].join("\n");
 
 /** What every prompt gets: the steps as one-liners, and what the person wrote since the last one. */
 function digestOf(project: Project, steps: SopStep[], fresh: HumanFeedback[]): string {
   let digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
   const digestTail = fresh.length
-    ? `\nNew from the person:\n${fresh.slice(0, 2).map((f) => feedbackLine(f, 140)).join("\n")}`
+    ? `\nNew from the person:\n${newsLines(fresh, DIGEST_NOTES, 140)}`
     : "";
   let sopRoom = DIGEST_BUDGET - digestHead.length - digestTail.length - 2;
   // The reminder gives way to the steps and to what the person just wrote: `.phd/SOP.md` holds the full rule.
@@ -211,22 +238,31 @@ function digestOf(project: Project, steps: SopStep[], fresh: HumanFeedback[]): s
  * >>> RESTRICTION: read nothing here that the digest does not show. The whole brief reads every card
  * of the project, and on a large one each prompt cost 5,000 billed reads (#card1354).
  */
-export async function promptDigest(projectId: string, opts: { app?: string | null; sessionId?: string | null; seenBy?: string | null } = {}): Promise<string | null> {
+export async function promptDigest(projectId: string, opts: Briefed & { app?: string | null } = {}): Promise<string | null> {
   const store = await getStore();
   const project = await store.getProject(projectId);
   if (!project) return null;
-  const [sop, fresh] = await Promise.all([
+  const [sop, news] = await Promise.all([
     sopInForce(store, projectId, opts.app?.trim() || null),
-    freshFeedback(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, 20)),
+    newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, 20)),
   ]);
-  return digestOf(project, sop.all, fresh);
+  if (!opts.signal?.aborted) await news.told(DIGEST_NOTES);
+  return digestOf(project, sop.all, news.notes);
 }
 
-/**
- * `seenBy` — from `briefedAs(caller)`: given, the feedback shown now is recorded as seen by that
- * caller in that session; absent (a read-only caller, or no caller at all), nothing is recorded.
- */
-export async function agentBriefing(projectId: string, opts: { app?: string | null; sessionId?: string | null; event?: BriefEvent; seenBy?: string | null } = {}): Promise<AgentBriefing | null> {
+/** Who is told, and in which session. */
+interface Briefed {
+  sessionId?: string | null;
+  /**
+   * From `briefedAs(caller)`: given, the feedback shown now is recorded as seen by that caller in that
+   * session; absent (a read-only caller, or no caller at all), nothing is recorded.
+   */
+  seenBy?: string | null;
+  /** The request's own: aborted when the hook stopped waiting (4 s). Then nothing was shown. */
+  signal?: AbortSignal;
+}
+
+export async function agentBriefing(projectId: string, opts: Briefed & { app?: string | null; event?: BriefEvent } = {}): Promise<AgentBriefing | null> {
   const store = await getStore();
   const project = await store.getProject(projectId);
   if (!project) return null;
@@ -236,20 +272,21 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   const reading = projectWork(store, projectId, app).catch(() => null);
   let notes: Promise<HumanFeedback[]> | null = null;
   const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, 20, w?.boards)));
-  const [sop, memory, work, fresh, refs, sessions, skills] = await Promise.all([
+  const [sop, memory, work, news, refs, sessions, skills] = await Promise.all([
     // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
     // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.
     sopInForce(store, projectId, app),
     memoryInForce(store, projectId, app).catch(() => ({ own: [], shared: [] })),
     reading,
-    freshFeedback(projectId, opts.sessionId ?? null, opts.seenBy ?? null, readFeedback),
+    newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, readFeedback),
     connectedRefs(project, app).catch(() => []),
     listSessions({ projectId, limit: 6 }).catch(() => []),
     // Published skills only — what a read-only caller sees. A skill that still waits for the owner is never named to a model.
     listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
   ]);
   const feedback = await readFeedback().catch(() => [] as HumanFeedback[]);
-  const steps = sop.all;
+  if (!opts.signal?.aborted) await news.told(event === "prompt" ? DIGEST_NOTES : BRIEF_NOTES);
+  const fresh = news.notes, steps = sop.all;
   // The file is one per checkout and a bench has many apps, so both follow the shared part only.
   const sopHash = sopHashOf(sop.shared, project);
 
@@ -272,10 +309,8 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   if (steps.length) parts.push(`\n## SOP — follow every step, for every change\n${sopBlock(steps, 5200)}`);
   else parts.push(`\n## SOP\nNo SOP steps are set for this project yet.`);
 
-  if (fresh.length || feedback.length) {
-    const show = (fresh.length ? fresh : feedback).slice(0, 5);
-    parts.push(`\n## ${fresh.length ? "New from the person (act on this first)" : "Recent feedback from the person"}\n${show.map((f) => feedbackLine(f, 300)).join("\n")}`);
-  }
+  if (fresh.length) parts.push(`\n## New from the person (act on this first)\n${newsLines(fresh, BRIEF_NOTES, 300)}`);
+  else if (feedback.length) parts.push(`\n## Recent feedback from the person\n${feedback.slice(0, BRIEF_NOTES).map((f) => feedbackLine(f, 300)).join("\n")}`);
 
   if (work?.open.length) {
     // In-progress lanes first: what is being worked on matters more than the backlog.

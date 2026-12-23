@@ -32,6 +32,10 @@ export function useLive(filter: LiveFilter, onEvent: (ev: LiveEvent) => void): v
   }, [areas, projectId, live]);
 }
 
+/** Someone may have typed words here that are not saved. Loading the page again would lose them. */
+export const mayBeWriting = (): boolean =>
+  !!document.querySelector('dialog[open], [role="dialog"], textarea, [contenteditable="true"], input:focus');
+
 /** Latest release the server named on the shared connection. No second connection or polling. */
 export function useLiveRevision(): string | null {
   return useSyncExternalStore(watchLive, liveRevision, () => null);

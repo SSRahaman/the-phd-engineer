@@ -1,7 +1,8 @@
 "use client";
 import { MarkdownViewer } from "../MarkdownViewer";
+import { usePageText } from "../PageText";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BoardColumn, Card, CardMove } from "@/lib/store/types";
+import type { BoardColumn, Card, CardInfo, CardMove } from "@/lib/store/types";
 import { doneLane, backlogLane } from "@/lib/boardLanes";
 import { fmtDateTime } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
@@ -44,7 +45,7 @@ const PRIORITIES = [{ value: "", label: "None" }, { value: "high", label: "High"
 
 export function CardDrawer({ card, lanes, apps, projectId, onClose, onChanged, onMove }: {
   /** The open card, or null when the drawer is closed. */
-  card: Card | null;
+  card: CardInfo | null;
   lanes: BoardColumn[];
   /** The bench's apps; empty off a Frappe bench (the App field is then not shown). */
   apps: string[];
@@ -53,7 +54,7 @@ export function CardDrawer({ card, lanes, apps, projectId, onClose, onChanged, o
   /** Something about the card changed on the server — re-read the board. */
   onChanged: () => void;
   /** Move the card (optimistic on the board). Resolves to whether it worked. */
-  onMove: (card: Card, toLaneId: string, note?: string) => Promise<boolean>;
+  onMove: (card: CardInfo, toLaneId: string, note?: string) => Promise<boolean>;
 }) {
   return (
     <Drawer
@@ -82,9 +83,9 @@ function useDraft(saved: string): { value: string; set: (v: string) => void; edi
 }
 
 function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }: {
-  card: Card; lanes: BoardColumn[]; apps: string[]; projectId: string | null;
+  card: CardInfo; lanes: BoardColumn[]; apps: string[]; projectId: string | null;
   onClose: () => void; onChanged: () => void;
-  onMove: (card: Card, toLaneId: string, note?: string) => Promise<boolean>;
+  onMove: (card: CardInfo, toLaneId: string, note?: string) => Promise<boolean>;
 }) {
   const lane = lanes.find((l) => l.id === card.columnId) ?? null;
   const done = doneLane(lanes);
@@ -110,12 +111,24 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
   useEffect(() => { loadHistory(); }, [loadHistory]);
   useLive({ areas: ["cards"], projectId }, loadHistory);
 
+  // ── the description's text ──
+  // The board brings no descriptions. This card's one is read when the panel opens, and again when the card has changed.
+  const text = usePageText(card, `/api/cards/${card.id}/text`);
+  const body = text.copy?.content ?? "";
+
   // ── edits ──
-  async function patch(body: Record<string, unknown>, what: string): Promise<boolean> {
-    const reply = await send("PATCH", `/api/cards/${card.id}`, body);
-    if (!reply.ok) { toast(failure(`${what} was not saved.`, reply), "error"); return false; }
+  async function patch(body: Record<string, unknown>, what: string): Promise<Card | null> {
+    const reply = await send<Card>("PATCH", `/api/cards/${card.id}`, body);
+    if (!reply.ok) {
+      toast(failure(`${what} was not saved.`, reply), "error");
+      if (reply.status === 409) onChanged(); // the newer text is there when the editor closes
+      return null;
+    }
+    // Every edit answers with the whole card, so the text need not be asked for again.
+    const saved = reply.data;
+    if (saved) text.keep({ id: card.id, title: saved.title, content: saved.body ?? "", updatedAt: saved.updatedAt });
     onChanged(); loadHistory();
-    return true;
+    return saved;
   }
   async function saveTitle() {
     title.editing(false);
@@ -135,13 +148,15 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
   }
 
   // ── description ──
-  const [editingBody, setEditingBody] = useState(false);
-  const [bodyDraft, setBodyDraft] = useState("");
+  // >>> RULE: a draft remembers the text it began with (`was`), and the save sends it along. Claude may
+  // write a new description while a person has the editor open, and must not lose it without a word.
+  const [draft, setDraft] = useState<{ value: string; was: string } | null>(null);
   async function saveBody() {
+    if (!draft) return;
     setBusy(true);
-    const ok = await patch({ body: isBlank(bodyDraft) ? "" : bodyDraft }, "The description");
+    const saved = await patch({ body: isBlank(draft.value) ? "" : draft.value, bodyWas: draft.was }, "The description");
     setBusy(false);
-    if (ok) setEditingBody(false);
+    if (saved) setDraft(null);
   }
 
   // ── feedback, accept, rework, reopen ──
@@ -232,17 +247,24 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
       <section className="stack-sm" aria-labelledby="card-description">
         <div className="spread">
           <h3 id="card-description" className="section-title">Description</h3>
-          {!editingBody && <button type="button" className="btn btn-sm" onClick={() => { setBodyDraft(card.body ?? ""); setEditingBody(true); }}>{card.body ? "Edit" : "Add description"}</button>}
+          {!draft && text.copy && <button type="button" className="btn btn-sm" disabled={!text.latest} onClick={() => setDraft({ value: body, was: body })}>{body ? "Edit" : "Add description"}</button>}
         </div>
-        {editingBody ? (
+        {draft ? (
           <>
-            <RichEditor projectId={projectId} value={bodyDraft} onChange={setBodyDraft} placeholder="What needs doing, why, and how to tell it is done" />
+            <RichEditor projectId={projectId} value={draft.value} onChange={(value) => setDraft((d) => d && { ...d, value })} placeholder="What needs doing, why, and how to tell it is done" />
             <div className="cluster">
               <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void saveBody()}>Save description</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => setEditingBody(false)}>Cancel</button>
+              <button type="button" className="btn" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
             </div>
           </>
-        ) : card.body ? <MarkdownViewer value={card.body} rich title="Description" /> : <p className="muted">No description.</p>}
+        ) : (
+          <>
+            {text.failed && <div className="cluster"><p role="alert">{text.copy ? "The newest description could not be loaded. You see the earlier one." : "The description could not be loaded."}</p><button type="button" className="btn btn-sm" onClick={text.retry}>Try again</button></div>}
+            {body ? <MarkdownViewer value={body} rich title="Description" />
+              : text.copy ? <p className="muted">No description.</p>
+              : !text.failed && <p className="muted" role="status">Loading the description…</p>}
+          </>
+        )}
       </section>
 
       {isDone ? (

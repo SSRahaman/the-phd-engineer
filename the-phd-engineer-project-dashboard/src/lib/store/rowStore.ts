@@ -6,17 +6,17 @@ import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
   IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DriveNode, ProjectGroup, GroupMember, TrashEntry,
-  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard,
+  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
 import {
   toProject, toGroup, toLog, toSop, toNote, toAppConnection, toTrash, toFolder, toAsset, toIcon,
-  toCheatsheet, toDoc, toDocInfo, DOC_INFO, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard,
+  toCheatsheet, toDoc, toDocInfo, DOC_INFO, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
 import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
-import { compareCells, pkOf, sortRows, type Row, type RowDriver, type RowOp } from "./rows";
+import { compareCells, pkOf, rowMatches, sortRows, StaleDoc, type Row, type RowDriver, type RowOp } from "./rows";
 
 /**
  * The DataStore — every domain rule of the dashboard, on top of a row driver (Firestore; see
@@ -507,8 +507,8 @@ export class RowStore implements DataStore {
     return toLog(row);
   }
   /** Recent human UAT feedback/rework across this project's boards (the human→AI channel). */
-  async listHumanFeedback(projectId: string, limit = 20, boards?: FullBoard[]) {
-    const known = boards ?? (await Promise.all((await this.listBoards(projectId)).map((b) => this.getBoard(b.id)))).filter((b) => b !== null);
+  async listHumanFeedback(projectId: string, limit = 20, boards?: BoardInfo[]) {
+    const known = boards ?? (await Promise.all((await this.listBoards(projectId)).map((b) => this.getBoardInfo(b.id)))).filter((b) => b !== null);
     const cardById = new Map(known.flatMap((b) => b.cards.map((c) => [c.id, { title: c.title, boardId: b.id }] as const)));
     if (!cardById.size) return [];
     // >>> Feedback is what a person SAID about a card: a note they left, or the remarks on a move
@@ -526,14 +526,16 @@ export class RowStore implements DataStore {
   async countHumanNotes() { return (await this.d.counter(HUMAN_NOTES)) ?? 0; }
   /**
    * Write a history row, and count it when a person said something in it.
-   * >>> RULE: every new row a person's note is in goes through here, and the count comes AFTER the
-   * write. `restoreTrash` does the same for notes that come back from the bin.
-   * Claude is told of a note when the count has changed (agentBriefing.ts). A note nobody counted is
-   * never delivered, and one counted before it is written can be missed.
+   * >>> RULE: every new row a person's note is in goes through here. Claude is told of a note when the
+   * count has changed (agentBriefing.ts), so the note is counted on both sides of the write. Before it:
+   * when counting fails nothing is stored, and the person can try again. After it: a prompt between the
+   * two has seen the new count and not the note. `restoreTrash` counts the notes that come back.
    */
   private async writeEvent(ops: RowOp[], event: Row): Promise<void> {
+    const says = RowStore.isHumanNote(event);
+    if (says) await this.d.bump(HUMAN_NOTES);
     await this.d.write([...ops, { op: "insert", table: "card_moves", row: event }]);
-    if (RowStore.isHumanNote(event)) await this.d.bump(HUMAN_NOTES);
+    if (says) await this.d.bump(HUMAN_NOTES).catch(() => {});
   }
 
   // ── project SOP ──────────────────────────────────────────────────────────────
@@ -664,8 +666,9 @@ export class RowStore implements DataStore {
     } catch (e) {
       throw new RestoreBlocked(explainRestoreFailure(e, t));
     }
-    if ((snap.card_moves ?? []).some(RowStore.isHumanNote)) await this.d.bump(HUMAN_NOTES);
     await this.rejoinGroups(snap.projects ?? []);
+    // Last, and never an error: everything is back, and a second try would find no bin entry.
+    if ((snap.card_moves ?? []).some(RowStore.isHumanNote)) await this.d.bump(HUMAN_NOTES).catch(() => {});
     return toTrash(t);
   }
   /** A bin entry from before tasks & issues were folded into the board comes back as CARDS. */
@@ -928,12 +931,18 @@ export class RowStore implements DataStore {
   async deleteCheatsheet(cid: string) { await this.d.write([{ op: "delete", table: "project_cheatsheets", id: cid }]); }
 
   // ── authored documentation ───────────────────────────────────────────────────
-  private async docRows(projectId: string, kind?: "dev" | "user", app?: string | null, only?: readonly string[]) {
-    const rows = await this.d.find("project_docs", { project_id: projectId, app_ref: trimOrNull(app), ...(kind ? { kind } : {}) }, { only });
+  private static docOrder(rows: Row[], kind?: "dev" | "user"): Row[] {
     return kind ? sortRows(rows, ["title", "asc"]) : sortRows(rows, ["kind", "asc"], ["title", "asc"]);
   }
-  async listDocs(projectId: string, kind?: "dev" | "user", app?: string | null) { return (await this.docRows(projectId, kind, app)).map(toDoc); }
-  async listDocInfo(projectId: string, kind?: "dev" | "user", app?: string | null) { return (await this.docRows(projectId, kind, app, DOC_INFO)).map(toDocInfo); }
+  async listDocs(projectId: string, kind?: "dev" | "user", app?: string | null) {
+    const rows = await this.d.find("project_docs", { project_id: projectId, app_ref: trimOrNull(app), ...(kind ? { kind } : {}) });
+    return RowStore.docOrder(rows, kind).map(toDoc);
+  }
+  /** Asks for ALL pages of the project, because that is the list the driver keeps (FindOpts.keep), and picks from it. */
+  async listDocInfo(projectId: string, kind?: "dev" | "user", app?: string | null) {
+    const rows = await this.d.find("project_docs", { project_id: [projectId] }, { only: DOC_INFO, keep: true });
+    return RowStore.docOrder(rows.filter((r) => rowMatches(r, { app_ref: trimOrNull(app), ...(kind ? { kind } : {}) })), kind).map(toDocInfo);
+  }
   async getDoc(did: string) { const r = await this.d.get("project_docs", did); return r ? toDoc(r) : null; }
   async createDoc(input: DocSyncFields & { syncId?: string; projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc> {
     const row: Row = { id: input.syncId ?? id(), project_id: input.projectId, kind: input.kind, title: input.title, content: input.content, app_ref: trimOrNull(input.appRef), updated_at: now(),
@@ -1041,18 +1050,29 @@ export class RowStore implements DataStore {
     several thousand history rows, so each opening of the board cost three times its cards (#card1354).
     `listCardMoves` reads the history of one card when it is opened.
   */
-  async getBoard(bid: string, lanes?: (columns: BoardColumn[]) => BoardColumn[]): Promise<FullBoard | null> {
-    const b = await this.d.get("boards", bid);
+  async getBoard(bid: string): Promise<FullBoard | null> {
+    return this.readBoard(bid, toCard, (lanes) => this.d.find("cards", { column_id: lanes }));
+  }
+  async getBoardInfo(bid: string, lanes?: (columns: BoardColumn[]) => BoardColumn[]): Promise<BoardInfo | null> {
+    return this.readBoard(bid, toCardInfo, (ids) => this.cardsIn(ids), lanes);
+  }
+  /**
+   * The cards of these lanes without their descriptions, from the list the driver keeps (FindOpts.keep).
+   * >>> RULE: every reader that needs no description asks here. On Firestore a second reading costs three
+   * rows, whatever the lane holds, and with other columns it would be another list.
+   */
+  private cardsIn(lanes: string[]): Promise<Row[]> { return this.d.find("cards", { column_id: lanes }, { only: CARD_INFO, keep: true }); }
+  private async readBoard<C extends CardInfo>(bid: string, toItem: (r: Row) => C, read: (lanes: string[]) => Promise<Row[]>, lanes?: (columns: BoardColumn[]) => BoardColumn[]) {
+    const [b, columns] = await Promise.all([this.d.get("boards", bid), this.listColumns(bid)]);
     if (!b) return null;
-    const columns = await this.listColumns(bid);
     const wanted = lanes ? lanes(columns) : columns;
-    const rows = wanted.length ? await this.d.find("cards", { column_id: wanted.map((c) => c.id) }) : [];
+    const rows = wanted.length ? await read(wanted.map((c) => c.id)) : [];
     // The stored position only sorts (see `moveCard`). A reader gets the place in the lane.
     const next = new Map<string, number>();
     const cards = sortRows(rows, ["position", "asc"], ["created_at", "asc"]).map((r) => {
       const place = next.get(r.column_id as string) ?? 0;
       next.set(r.column_id as string, place + 1);
-      return { ...toCard(r), position: place };
+      return { ...toItem(r), position: place };
     });
     return { ...toBoard(b), columns, cards };
   }
@@ -1111,16 +1131,17 @@ export class RowStore implements DataStore {
     const row: Row = {
       id: id(), ref: await this.nextRef("card"), column_id: input.columnId, app_ref: trimOrNull(input.appRef), title: input.title,
       body: input.body ?? null, tags: JSON.stringify(input.tags ?? []), priority: input.priority ?? null, kind: toCardKind(input.kind),
-      position: RowStore.nextPos(await this.d.find("cards", { column_id: input.columnId })), created_at: ts, updated_at: ts,
+      position: RowStore.nextPos(await this.cardsIn([input.columnId])), created_at: ts, updated_at: ts,
     };
     await this.d.write([{ op: "insert", table: "cards", row }, { op: "insert", table: "card_moves", row: this.eventRow(row.id as string, "create", null, str(lane.title), null, input.by ?? "ai") }]);
     return toCard(row);
   }
   async getCard(cid: string) { const r = await this.d.get("cards", cid); return r ? toCard(r) : null; }
-  async updateCard(cid: string, patch: CardPatch, by?: string) {
+  async updateCard(cid: string, patch: CardPatch, by?: string, bodyWas?: string) {
     const r = await this.d.get("cards", cid);
     if (!r) return null;
     const cur = toCard(r);
+    if (bodyWas !== undefined && bodyWas !== (cur.body ?? "")) throw new StaleDoc();
     const set: Row = { updated_at: now() };
     if (patch.title != null) set.title = patch.title;
     if (patch.body !== undefined) set.body = patch.body;
@@ -1129,7 +1150,8 @@ export class RowStore implements DataStore {
     if (patch.appRef !== undefined) set.app_ref = trimOrNull(patch.appRef);
     if (patch.kind !== undefined) set.kind = toCardKind(patch.kind);
     const note = cardEditNote(cur, patch);
-    await this.d.write([{ op: "update", table: "cards", id: cid, patch: set }, ...(note ? this.ins("card_moves", [this.eventRow(cid, "edit", null, null, note, by ?? "ai")]) : [])]);
+    const expectedUpdatedAt = bodyWas === undefined ? undefined : String(r.updated_at);
+    await this.d.write([{ op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt }, ...(note ? this.ins("card_moves", [this.eventRow(cid, "edit", null, null, note, by ?? "ai")]) : [])]);
     return toCard({ ...r, ...set });
   }
   /**
@@ -1142,31 +1164,62 @@ export class RowStore implements DataStore {
    * >>> WHY the clock at both ends: Claude moves to the top of another lane, and a person who accepts
    * a card moves it to the end of Done. The time of the move sorts after every position given out
    * before it, and its negative sorts before them, so that lane need not be read at all.
+   * >>> RULE: a lane that does not exist is refused. A card in it would be on no board, not in the bin
+   * and not found by search.
    */
   async moveCard(cid: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string }) {
     const card = await this.d.get("cards", cid);
     if (!card) return;
     const fromColumnId = card.column_id as string;
     const changesLane = fromColumnId !== toColumnId;
+    const [from, to] = changesLane ? await Promise.all([this.d.get("board_columns", fromColumnId), this.d.get("board_columns", toColumnId)]) : [];
+    if (changesLane && !to) throw new Error("FOREIGN KEY constraint failed: cards.column_id");
     const ops: RowOp[] = [];
     const moved = (position: number) => ops.push({ op: "update", table: "cards", id: cid, patch: { column_id: toColumnId, position, updated_at: now() } });
     if (changesLane && (toPosition === "end" || toPosition <= 0)) moved(Date.parse(now()) * (toPosition === "end" ? 1 : -1));
     else {
-      const lane = sortRows((await this.d.find("cards", { column_id: toColumnId })).filter((r) => r.id !== cid), ["position", "asc"], ["created_at", "asc"]);
+      const lane = sortRows((await this.cardsIn([toColumnId])).filter((r) => r.id !== cid), ["position", "asc"], ["created_at", "asc"]);
       const at = toPosition === "end" ? lane.length : Math.max(0, Math.min(Math.floor(toPosition), lane.length));
       const above = at > 0 ? Number(lane[at - 1].position) : null, below = at < lane.length ? Number(lane[at].position) : null;
       const between = above === null ? (below ?? 1) - 1 : below === null ? above + 1 : (above + below) / 2;
-      // Two cards can hold the same number, or be too close for one between them. Then this lane is numbered afresh.
+      // Two cards can hold the same number, or be too close for one between them. Then the cards around are numbered afresh.
       if ((above === null || above < between) && (below === null || between < below)) moved(between);
       else {
-        lane.forEach((r, i) => ops.push({ op: "update", table: "cards", id: r.id as string, patch: { position: i < at ? i : i + 1 } }));
-        moved(at);
+        const around = RowStore.makeRoom(lane.map((r) => Number(r.position)), at);
+        for (const [i, position] of around.neighbours) ops.push({ op: "update", table: "cards", id: lane[i].id as string, patch: { position } });
+        moved(around.place);
       }
     }
-    if (!changesLane) { await this.d.write(ops); return; }
+    const note = opts?.note?.trim() ? opts.note : null, by = opts?.by ?? "ai";
+    if (!changesLane) {
+      // It was in this lane already, moved from another tab or by Claude. What was said about it is kept.
+      if (note) await this.writeEvent(ops, this.eventRow(cid, "feedback", null, null, note, by));
+      else await this.d.write(ops);
+      return;
+    }
+    // The board's own time, for the readers that leave finished cards out (currentWork).
+    ops.push({ op: "update", table: "boards", id: to!.board_id as string, patch: { updated_at: now() } });
     // Log the shift with lane TITLES (snapshots, so history survives a later rename/delete).
-    const [from, to] = await Promise.all([this.d.get("board_columns", fromColumnId), this.d.get("board_columns", toColumnId)]);
-    await this.writeEvent(ops, this.eventRow(cid, "move", str(from?.title), str(to?.title), opts?.note ?? null, opts?.by ?? "ai"));
+    await this.writeEvent(ops, this.eventRow(cid, "move", str(from?.title), str(to!.title), note, by));
+  }
+  /**
+   * New numbers for the cards around place `at`, with one free for the card that goes there.
+   * >>> WHY not the whole lane: Firestore commits 400 rows at a time. A lane of 1,300 cut short after the
+   * first commit had half its cards in the old order and half in the new one.
+   */
+  private static makeRoom(positions: number[], at: number): { neighbours: [index: number, position: number][]; place: number } {
+    for (let reach = 64; ; reach *= 4) {
+      const first = Math.max(0, at - reach), end = Math.min(positions.length, at + reach);
+      const low = first > 0 ? positions[first - 1] : null, high = end < positions.length ? positions[end] : null;
+      const count = end - first + 1; // the cards in reach and the new one
+      const step = low !== null && high !== null ? (high - low) / (count + 1) : 1;
+      const start = low !== null ? low + step : high !== null ? high - count * step : 0;
+      const numbers = Array.from({ length: count }, (_, i) => start + i * step);
+      const all = [...(low === null ? [] : [low]), ...numbers, ...(high === null ? [] : [high])];
+      // Cards further out can hold one number as well. Then reach further, at last to the whole lane.
+      if (all.some((n, i) => i > 0 && n <= all[i - 1])) continue;
+      return { place: numbers[at - first], neighbours: numbers.flatMap((n, i): [number, number][] => i === at - first ? [] : [[first + (i < at - first ? i : i - 1), n]]) };
+    }
   }
   async deleteCard(cid: string) {
     const card = await this.d.get("cards", cid);

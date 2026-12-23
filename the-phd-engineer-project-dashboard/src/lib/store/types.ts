@@ -363,8 +363,12 @@ export interface Card {
   createdAt: string;
   updatedAt: string;
 }
+/** A card without its description: what a list of cards needs. */
+export type CardInfo = Omit<Card, "body">;
 /** A board with everything on it. */
 export type FullBoard = Board & { columns: BoardColumn[]; cards: Card[] };
+/** A board as a screen draws it. */
+export type BoardInfo = Board & { columns: BoardColumn[]; cards: CardInfo[] };
 /**
  * A short "what changed" note for a card edit — null when nothing actually changed, so a
  * no-op PATCH writes no history row. Shared by both store adapters (DRY: one definition of
@@ -611,7 +615,7 @@ export interface DataStore {
   addLog(input: { projectId: string; actor: string; action: string; sessionId?: string | null }): Promise<LogEntry>;
   /** Recent human UAT feedback/rework across the project's boards — the human→AI channel. */
   /** `boards` = this project's boards when the caller has read them: finding the cards again costs one billed read each. */
-  listHumanFeedback(projectId: string, limit?: number, boards?: FullBoard[]): Promise<HumanFeedback[]>;
+  listHumanFeedback(projectId: string, limit?: number, boards?: BoardInfo[]): Promise<HumanFeedback[]>;
   /**
    * How many notes people have left on cards, in the whole workspace. One read. A caller that finds the
    * number it saw last time knows there is nothing new to list. Read it BEFORE the notes.
@@ -707,8 +711,12 @@ export interface DataStore {
 
   // boards + columns + cards (kanban)
   listBoards(projectId?: string): Promise<Board[]>;
-  /** A board with its lanes and cards. `lanes` picks the lanes whose cards are read; without it, all of them. */
-  getBoard(id: string, lanes?: (columns: BoardColumn[]) => BoardColumn[]): Promise<FullBoard | null>;
+  getBoard(id: string): Promise<FullBoard | null>;
+  /**
+   * The same board without the descriptions. A board of 1,300 cards is 3 MB with them and half a megabyte without.
+   * `lanes` picks the lanes whose cards are read; without it, all of them.
+   */
+  getBoardInfo(id: string, lanes?: (columns: BoardColumn[]) => BoardColumn[]): Promise<BoardInfo | null>;
   /** The lanes of a board in order, without a single card. To find a lane, ask this and not `getBoard`. */
   listColumns(boardId: string): Promise<BoardColumn[]>;
   createBoard(input: { projectId?: string | null; title: string }): Promise<Board>;
@@ -728,8 +736,10 @@ export interface DataStore {
    * (policy 2026-07-26), and every card that predates app scope carries none — if the app could
    * only be set at creation, an existing board could never be categorised at all. The change lands
    * in the card's history like any other edit.
+   * `bodyWas` is the description the edit started from. When the card holds another one by now, nothing
+   * is written and StaleDoc is thrown. Not the card's `updatedAt`: that changes with every move.
    */
-  updateCard(id: string, patch: CardPatch, by?: string): Promise<Card | null>;
+  updateCard(id: string, patch: CardPatch, by?: string, bodyWas?: string): Promise<Card | null>;
   /**
    * Move a card to a column at a position — the drag-and-drop primitive.
    * A cross-column move records a 'move' history row (its purpose/remarks + who).

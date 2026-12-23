@@ -1,0 +1,214 @@
+import { FieldPath, FieldValue, Timestamp } from "@google-cloud/firestore";
+import { resetConfigCache } from "../src/lib/config";
+
+/*
+  A stand-in for the Firestore client, holding everything in this process.
+
+  >>> WHY, when store.firestore.test.ts already runs on the emulator: the emulator needs Java, so on a
+  computer without it the Firestore driver ran in no test at all. This one runs in every `npm test`.
+  It also does two things the emulator does not: it counts reads the way Firestore bills them, and it
+  can hold a query or a commit back, so that two of them overlap on purpose.
+  >>> RESTRICTION: it knows the rules listed here and no others. The emulator remains the proof that the
+  driver and Firestore agree; run both before a release that changes the driver.
+
+  Rules it keeps, because the driver exists to deal with them:
+  - `== null` matches a field written as null, never one that is absent
+  - an inequality and an order skip documents without the field, and an inequality one with another type
+  - at most 30 values in `in`, 500 writes in a commit, 1 MiB in a document
+  - a commit is all or nothing: 6 = exists already, 5 = nothing to update, 9 = changed since it was read
+  - `serverTimestamp()` is the moment a commit REACHES the server. It becomes visible later
+*/
+
+type Data = Record<string, unknown>;
+interface Version { data: Data; updated: number }
+type Where = [field: string, op: "==" | "in" | ">", value: unknown];
+
+const fail = (code: number, message: string) => Object.assign(new Error(message), { code });
+const nameOf = (f: string | FieldPath) => (typeof f === "string" ? f : "__name__");
+/** Time here is a count of steps, one microsecond each, starting at a fixed moment. */
+const START = Date.UTC(2026, 0, 1) * 1000;
+const stamp = (micros: number) => new Timestamp(Math.floor(micros / 1e6), (micros % 1e6) * 1000);
+const microsOf = (t: Timestamp) => t.seconds * 1e6 + t.nanoseconds / 1000;
+
+const rank = (v: unknown) => (v === null ? 0 : typeof v === "boolean" ? 1 : typeof v === "number" ? 2 : v instanceof Timestamp ? 3 : typeof v === "string" ? 4 : 5);
+function compare(a: unknown, b: unknown): number {
+  if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  const [x, y] = a instanceof Timestamp ? [microsOf(a), microsOf(b as Timestamp)] : [a as string, b as string];
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+const sizeOf = (d: Data) => Object.entries(d).reduce((n, [k, v]) => n + k.length + 1 + (typeof v === "string" ? Buffer.byteLength(v) + 1 : Buffer.isBuffer(v) ? v.length : 8), 32);
+
+export class FirestoreStandIn {
+  readonly docs = new Map<string, Version>();
+  /** Documents read, as Firestore bills them: every match, at least one a query, one a key, one for each 1,000 counted. */
+  reads = 0;
+  /** Waits before a query is answered and before a commit becomes visible. Zero steps unless a test sets it. */
+  pause: (what: "query" | "commit") => Promise<void> = async () => {};
+  /** Told of every document a commit changes, with the time the change became visible (null = deleted). */
+  onChange: (path: string, data: Data | null, at: number) => void = () => {};
+  private micros = START;
+
+  now(): number { return ++this.micros; }
+  /** Let time pass, in milliseconds. */
+  pass(ms: number): void { this.micros += ms * 1000; }
+  /** The time now, in microseconds. */
+  get clock(): number { return this.micros; }
+
+  collection(path: string): Coll { return new Coll(this, path, {}); }
+  async listCollections() { return [...new Set([...this.docs.keys()].map((k) => k.split("/")[0]))].map((id) => ({ id })); }
+  async getAll(...refs: Ref[]) {
+    await this.pause("query");
+    this.reads += refs.length;
+    return refs.map((r) => this.snap(r));
+  }
+  snap(ref: Ref) {
+    const v = this.docs.get(ref.path);
+    return { ref, id: ref.id, exists: !!v, data: () => (v ? { ...v.data } : undefined), get: (f: string) => v?.data[f], updateTime: v && stamp(v.updated) };
+  }
+  batch() {
+    const ops: Array<(at: number, next: Map<string, Version | null>) => void> = [];
+    const current = (path: string, next: Map<string, Version | null>) => (next.has(path) ? next.get(path) : this.docs.get(path)) ?? null;
+    const guard = (cur: Version | null, pre?: { lastUpdateTime?: Timestamp }) => {
+      if (pre?.lastUpdateTime && (!cur || cur.updated !== microsOf(pre.lastUpdateTime))) throw fail(cur ? 9 : 5, "the document has changed since it was read");
+    };
+    const put = (ref: Ref, data: Data, base: Data, at: number, next: Map<string, Version | null>) => {
+      const merged: Data = { ...base };
+      for (const [k, v] of Object.entries(data)) if (v !== undefined) merged[k] = v instanceof FieldValue ? stamp(at) : v;
+      if (sizeOf(merged) > 1_048_576) throw fail(3, "a document may not be larger than 1 MiB");
+      next.set(ref.path, { data: merged, updated: 0 });
+    };
+    const batch = {
+      create: (ref: Ref, data: Data) => { ops.push((at, next) => { if (current(ref.path, next)) throw fail(6, "already exists"); put(ref, data, {}, at, next); }); return batch; },
+      set: (ref: Ref, data: Data) => { ops.push((at, next) => put(ref, data, {}, at, next)); return batch; },
+      update: (ref: Ref, data: Data, pre?: { lastUpdateTime?: Timestamp }) => { ops.push((at, next) => { const cur = current(ref.path, next); guard(cur, pre); if (!cur) throw fail(5, "No document to update"); put(ref, data, cur.data, at, next); }); return batch; },
+      delete: (ref: Ref, pre?: { lastUpdateTime?: Timestamp }) => { ops.push((_at, next) => { guard(current(ref.path, next), pre); next.set(ref.path, null); }); return batch; },
+      commit: async () => {
+        if (ops.length > 500) throw fail(3, "at most 500 writes in one commit");
+        const arrived = this.now();
+        await this.pause("commit");
+        const next = new Map<string, Version | null>();
+        for (const op of ops) op(arrived, next);
+        const at = this.now();
+        for (const [path, v] of next) {
+          if (v) this.docs.set(path, { ...v, updated: at }); else this.docs.delete(path);
+          this.onChange(path, v && v.data, at);
+        }
+      },
+    };
+    return batch;
+  }
+  async runTransaction<T>(fn: (tx: { get(r: Ref | Coll | Count): Promise<unknown>; set(r: Ref, d: Data): void }) => Promise<T>, opts?: { readOnly?: boolean }): Promise<T> {
+    if (opts?.readOnly) {
+      // The first read fixes the moment. The others wait for it, and see the same.
+      let first: Promise<Moment> | null = null;
+      return fn({
+        get: async (r) => {
+          const began = first;
+          first ??= this.pause("query").then(() => ({ docs: new Map(this.docs), at: this.now() }));
+          const moment = await first;
+          if (began) await this.pause("query");
+          return r instanceof Ref ? r.get() : r.get(moment);
+        },
+        set: () => { throw fail(3, "a read-only transaction cannot write"); },
+      });
+    }
+    // One at a time: enough for a counter, which is all the driver uses it for.
+    const turn = this.turn.then(async () => {
+      const batch = this.batch();
+      const out = await fn({ get: (r) => r.get(), set: (r, d) => { batch.set(r, d); } });
+      await batch.commit();
+      return out;
+    });
+    this.turn = turn.catch(() => {});
+    return turn;
+  }
+  private turn: Promise<unknown> = Promise.resolve();
+  async terminate() {}
+}
+
+class Ref {
+  readonly db: FirestoreStandIn;
+  readonly path: string;
+  constructor(db: FirestoreStandIn, path: string) { this.db = db; this.path = path; }
+  get id() { return this.path.slice(this.path.lastIndexOf("/") + 1); }
+  collection(name: string) { return new Coll(this.db, `${this.path}/${name}`, {}); }
+  async get() { return (await this.db.getAll(this))[0]; }
+}
+
+/** What a transaction sees: the documents as they were when it began. */
+interface Moment { docs: ReadonlyMap<string, Version>; at: number }
+interface Count { get(moment?: Moment): Promise<{ readTime: Timestamp; data(): { count: number } }> }
+
+interface Shape { where?: Where[]; fields?: string[]; order?: [string, "asc" | "desc"]; limit?: number; offset?: number; after?: unknown }
+
+class Coll {
+  readonly db: FirestoreStandIn;
+  readonly path: string;
+  readonly q: Shape;
+  constructor(db: FirestoreStandIn, path: string, q: Shape) { this.db = db; this.path = path; this.q = q; }
+  private with(more: Shape) { return new Coll(this.db, this.path, { ...this.q, ...more }); }
+  doc(id: string) { return new Ref(this.db, `${this.path}/${id}`); }
+  where(field: string, op: Where[1], value: unknown) {
+    if (op === "in" && (value as unknown[]).length > 30) throw fail(3, "'IN' supports up to 30 comparison values");
+    return this.with({ where: [...(this.q.where ?? []), [field, op, value]] });
+  }
+  select(...fields: string[]) { return this.with({ fields }); }
+  orderBy(field: string | FieldPath, dir: "asc" | "desc" = "asc") { return this.with({ order: [nameOf(field), dir] }); }
+  limit(limit: number) { return this.with({ limit }); }
+  offset(offset: number) { return this.with({ offset }); }
+  startAfter(after: unknown) { return this.with({ after }); }
+
+  private async now(moment?: Moment): Promise<Moment> {
+    if (moment) return moment;
+    await this.db.pause("query");
+    return { docs: this.db.docs, at: this.db.now() };
+  }
+  private matches(docs: ReadonlyMap<string, Version>): Array<{ ref: Ref; data: Data; updated: number }> {
+    const { where = [], order, after } = this.q;
+    const at = (d: { ref: Ref; data: Data }, f: string) => (f === "__name__" ? d.ref.id : d.data[f]);
+    const depth = this.path.split("/").length + 1;
+    let found = [...docs]
+      .filter(([path]) => path.startsWith(`${this.path}/`) && path.split("/").length === depth)
+      .map(([path, v]) => ({ ref: new Ref(this.db, path), data: v.data, updated: v.updated }))
+      .filter((d) => where.every(([f, op, v]) => {
+        const have = d.data[f];
+        if (have === undefined) return false;
+        if (op === "==") return have === v;
+        if (op === "in") return (v as unknown[]).includes(have);
+        return rank(have) === rank(v) && compare(have, v) > 0;
+      }));
+    const [by, dir] = order ?? [where.find((w) => w[1] === ">")?.[0] ?? "__name__", "asc"];
+    found = found.filter((d) => at(d, by) !== undefined).sort((a, b) => (compare(at(a, by), at(b, by)) || compare(a.ref.id, b.ref.id)) * (dir === "desc" ? -1 : 1));
+    if (after !== undefined) found = found.filter((d) => compare(at(d, by), after) > 0);
+    return found;
+  }
+  async get(moment?: Moment) {
+    const { docs, at } = await this.now(moment);
+    const { fields, limit = Infinity, offset = 0 } = this.q;
+    const all = this.matches(docs).slice(0, offset + limit);
+    this.db.reads += Math.max(1, all.length);
+    const pick = (d: Data) => (fields ? Object.fromEntries(Object.entries(d).filter(([k]) => fields.includes(k))) : { ...d });
+    return { readTime: stamp(at), docs: all.slice(offset).map((d) => { const data = pick(d.data); return { ref: d.ref, id: d.ref.id, data: () => data }; }) };
+  }
+  count(): Count {
+    return {
+      get: async (moment) => {
+        const { docs, at } = await this.now(moment);
+        const count = this.matches(docs).length;
+        this.db.reads += Math.max(1, Math.ceil(count / 1000));
+        return { readTime: stamp(at), data: () => ({ count }) };
+      },
+    };
+  }
+}
+
+/** Every `firestore()` call in this process now gets this stand-in. */
+export function standInForFirestore(): FirestoreStandIn {
+  process.env.PHD_GCP_PROJECT = "demo-phd";
+  delete process.env.PHD_FIRESTORE_DATABASE;
+  delete process.env.FIRESTORE_EMULATOR_HOST;
+  resetConfigCache();
+  const db = new FirestoreStandIn();
+  (globalThis as unknown as { __phdFirestore?: unknown }).__phdFirestore = { db, key: "demo-phd||" };
+  return db;
+}

@@ -3,18 +3,22 @@ import { json, fail, guard, readJson, actorOf } from "@/lib/api";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
+import { StaleDoc } from "@/lib/store/rows";
 import { CARD_KINDS, type CardKind, type CardPatch } from "@/lib/store/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * Update a card OR move it (the drag-and-drop primitive).
- * Body for edit: { title?, body?, tags?, kind?, priority?, app? } — kind ∈ task|bug|null (untyped);
+ * Body for edit: { title?, body?, bodyWas?, tags?, kind?, priority?, app? } — kind ∈ task|bug|null (untyped);
  * priority ∈ high|medium|low|"" (none);
  * `app` is the Frappe bench app this card's work belongs to ("" = the bench itself).
+ * `bodyWas` is the description the edit started from: 409, and nothing saved, when it is another one by now.
  * Body for move: { toColumnId, toPosition, note? } — `toPosition` is a place in the lane (0 = top)
  * or "end". A cross-column move records a history entry carrying `note` (the purpose/remarks) and
- * who moved it.
+ * who moved it. When the card is in that lane already, the note is kept as feedback.
+ * An AI caller gets the project's brief back, unless `brief` is false: `phd_move_card` reads the card
+ * next, which brings the same brief, and composing it twice cost 55 billed reads a move.
  *
  * >>> `app` means a different thing in each branch, deliberately: EDITING a card sets which app
  * it belongs to; MOVING one only scopes the briefing that comes back — and it now defaults to the
@@ -28,27 +32,30 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ title?: string; body?: string; tags?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; note?: string; app?: string }>(req);
+  const b = await readJson<{ title?: string; body?: string; bodyWas?: string; tags?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; note?: string; app?: string; brief?: boolean }>(req);
   if (b.toColumnId !== undefined) {
     const by = actorOf(req);
     const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : null;
     const card = await store.getCard(id);
-    await store.moveCard(id, b.toColumnId, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, by });
-    if (card) {
-      const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
-      const lane = where?.type === "card" ? where.lane : null;
-      tell({
-        by, area: "cards", projectId: where?.type === "card" ? where.projectId : null,
-        text: `${by === "ai" ? "Claude" : "You"} moved #${card.ref || card.id.slice(0, 8)}${lane ? ` to ${lane}` : ""} — ${card.title}`,
-      });
+    if (!card) return fail("card not found", 404);
+    try { await store.moveCard(id, b.toColumnId, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, by }); }
+    catch (e) {
+      if (/FOREIGN KEY/.test(String(e))) return fail("That lane no longer exists. Open the board again.", 404);
+      throw e;
     }
+    const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
+    const lane = where?.type === "card" ? where.lane : null;
+    tell({
+      by, area: "cards", projectId: where?.type === "card" ? where.projectId : null,
+      text: `${by === "ai" ? "Claude" : "You"} moved #${card.ref || card.id.slice(0, 8)}${lane ? ` to ${lane}` : ""} — ${card.title}`,
+    });
     /*
       >>> The MISSION rides along with picking work up (user directive): a move returns the SOP,
       the connected projects' real paths and §1/§3, so the AI that just claimed this card cannot be
       working without them. Composed live, so it is today's SOP and today's connections.
       Only for an AI caller — the browser already has all of this on screen.
     */
-    const briefing = by === "ai" ? await briefingForCard(id, b.app ?? null).catch(() => null) : null;
+    const briefing = by === "ai" && b.brief !== false ? await briefingForCard(id, b.app ?? null).catch(() => null) : null;
     return json({ ok: true, ...(briefing ? { briefing } : {}) });
   }
   const patch: CardPatch = {};
@@ -65,8 +72,13 @@ export async function PATCH(req: Request, ctx: Ctx) {
     if (app && !APP_NAME.test(app)) return fail("invalid app name", 400);
     patch.appRef = app;
   }
-  const card = await store.updateCard(id, patch, actorOf(req));
-  return card ? json(card) : fail("card not found", 404);
+  try {
+    const card = await store.updateCard(id, patch, actorOf(req), typeof b.bodyWas === "string" ? b.bodyWas : undefined);
+    return card ? json(card) : fail("card not found", 404);
+  } catch (e) {
+    if (e instanceof StaleDoc) return fail("The description has changed. Keep your text and open the latest version.", 409);
+    throw e;
+  }
 }
 
 export async function DELETE(req: Request, ctx: Ctx) {

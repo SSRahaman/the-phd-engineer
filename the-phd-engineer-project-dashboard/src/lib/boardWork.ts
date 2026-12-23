@@ -1,14 +1,15 @@
 import "server-only";
-import type { DataStore, Card, FullBoard } from "@/lib/store/types";
+import type { DataStore, BoardInfo, CardInfo, FullBoard } from "@/lib/store/types";
 import { countLanes, doneLane, isOpen, type LaneCount } from "@/lib/boardLanes";
 
 /**
- * Boards as every reader sees them — the one place "what is on this board" and "what is still
- * open in this project" are answered.
+ * What is still open in a project, and how many cards each lane holds, for every reader.
  *
- * >>> WHY one function for every caller: the board page, the board API, the project context (the
- * FIRST call an AI makes) and the briefing each used to derive this themselves, and they
- * disagreed — one of them showed a board with half its work missing. Add a reader, call this.
+ * >>> WHY one place: the board page, the board API, the project context (the FIRST call an AI makes)
+ * and the briefing each used to work this out themselves, and they disagreed — one of them showed a
+ * board with half its work missing. A new reader calls this, or `countLanes` and `isOpen` on cards it has.
+ * >>> A screen that draws the cards asks `store.getBoardInfo`. `getBoardView` is for an answer that
+ * holds the descriptions too, and on a large board those are most of it.
  */
 
 export type BoardView = FullBoard & { counts: LaneCount[] };
@@ -21,9 +22,9 @@ export async function getBoardView(store: DataStore, boardId: string): Promise<B
 }
 
 /** A card that still needs work, with the name of the lane it is in. */
-export type OpenCard = Card & { lane: string; boardId: string };
+export type OpenCard = CardInfo & { lane: string; boardId: string };
 
-export interface OpenWork<B extends FullBoard = BoardView> {
+export interface OpenWork<B extends BoardInfo = BoardInfo> {
   boards: B[];
   /** Active cards outside UAT and Done, oldest lane first. */
   open: OpenCard[];
@@ -33,30 +34,30 @@ export interface OpenWork<B extends FullBoard = BoardView> {
 }
 
 /**
- * A project's boards plus its open work.
+ * A project's boards, without the cards' descriptions, plus its open work.
  * `app` narrows the OPEN list to one app of a Frappe bench; the boards themselves stay whole,
  * because a board is where the entire backlog lives.
  */
 export async function projectWork(store: DataStore, projectId: string, app?: string | null): Promise<OpenWork> {
   const list = await store.listBoards(projectId);
-  const boards = (await Promise.all(list.map((b) => getBoardView(store, b.id)))).filter((b) => b !== null);
+  const boards = (await Promise.all(list.map((b) => store.getBoardInfo(b.id)))).filter((b) => b !== null);
   return openWork(boards, app);
 }
 
 /**
  * The same, with no finished cards on the boards: what is open and what waits in UAT.
  * >>> WHY: finished cards are most of an old board, and Firestore bills each one read. A reader that
- * shows none of them asks here. The boards carry no `counts`, because the last lane was not read.
+ * shows none of them asks here.
  */
-export async function currentWork(store: DataStore, projectId: string, app?: string | null): Promise<OpenWork<FullBoard>> {
+export async function currentWork(store: DataStore, projectId: string, app?: string | null): Promise<OpenWork> {
   const list = await store.listBoards(projectId);
-  const unfinished = (columns: FullBoard["columns"]) => columns.filter((c) => c.id !== doneLane(columns)?.id);
-  const boards = (await Promise.all(list.map((b) => store.getBoard(b.id, unfinished)))).filter((b) => b !== null);
+  const unfinished = (columns: BoardInfo["columns"]) => columns.filter((c) => c.id !== doneLane(columns)?.id);
+  const boards = (await Promise.all(list.map((b) => store.getBoardInfo(b.id, unfinished)))).filter((b) => b !== null);
   return openWork(boards, app);
 }
 
 /** The open cards of boards that are already read. */
-export function openWork<B extends FullBoard>(boards: B[], app?: string | null): OpenWork<B> {
+export function openWork<B extends BoardInfo>(boards: B[], app?: string | null): OpenWork<B> {
   const scope = app?.trim() || null;
   const open: OpenCard[] = [];
   for (const b of boards) {

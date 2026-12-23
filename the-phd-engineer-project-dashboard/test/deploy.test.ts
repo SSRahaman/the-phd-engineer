@@ -103,6 +103,7 @@ test("the deploy script parses, and only sets settings the app reads", () => {
   assert.match(docker, /COPY --from=build [^\n]*\/app\/server \.\/server/, "the guard file must be in the image");
   assert.match(text, /--port 8080/);
   assert.match(readFileSync(path.join(root, "next.config.ts"), "utf8"), /output: "standalone"/);
+  assert.match(readFileSync(path.join(root, "next.config.ts"), "utf8"), /preloadEntriesOnStart: false/, "a server starts because someone is waiting, so it must not load every page first");
 });
 
 test("the self-check does each thing for real, creates the bucket's folders, and reports no secret", async () => {

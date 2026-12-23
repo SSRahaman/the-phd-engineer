@@ -45,6 +45,11 @@ export interface FindOpts {
    * column with free text sits inside the row, and only a list of wanted fields keeps it on the server.
    */
   only?: readonly string[];
+  /**
+   * The driver may keep these rows in memory between calls and ask the database only for what changed.
+   * The answer is as true as without it. For a list that is read often and changes little.
+   */
+  keep?: true;
 }
 
 export type RowOp =

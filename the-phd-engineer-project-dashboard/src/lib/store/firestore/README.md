@@ -4,6 +4,7 @@
 | --- | --- |
 | `client.ts` | The ONE Firestore client of the process (`firestore()`), and the collection naming (`tableCollection`, `docCollection`, `collectionPrefix`). |
 | `rows.ts`, `dataStore.ts` | The domain `DataStore` on Firestore: one collection per table (`<prefix>_<table>`). They document themselves. |
+| `kept.ts` | Lists the driver keeps in memory between requests, the cards of a board and the pages of a project. A second reading costs three rows. **How it stays exact, and the rules for changing it:** `phd documentation/dev documentation/Database reads.md`. Decision: ADR-020. |
 | `docs.ts` | The `DocStore` (keyed JSON documents — the contract is in `../docs.ts`) on Firestore. **The rest of this page is about this file.** |
 
 Credentials: Application Default Credentials, nothing in code or config. The service account
@@ -124,6 +125,11 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 \
 Every test uses its own random collection prefix and deletes what it wrote. Without
 `FIRESTORE_EMULATOR_HOST` the file is skipped, so `npm test` needs no emulator. A failing
 randomized run prints its seed; repeat it with `PHD_TEST_SEED=<seed>`.
+
+The row driver (`rows.ts`, `kept.ts`) is tested twice: on the emulator (`test/store.firestore.test.ts`), and in
+every `npm test` over `test/firestoreStandIn.ts`, a stand-in for the client that needs no Java, counts reads as
+Firestore bills them and can hold a query or a commit back. The emulator remains the proof that the driver and
+Firestore agree.
 
 The emulator does not enforce composite indexes — which is why the fallback is forced through the
 adapter's test-only `failNativeQuery` option rather than provoked.

@@ -1,5 +1,5 @@
 import type {
-  Project, Board, BoardColumn, Card, CardMove, ApiKey, ForgeCredential,
+  Project, Board, BoardColumn, Card, CardInfo, CardMove, ApiKey, ForgeCredential,
   CardKind, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
   LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet,
   ProjectDocsIndex, Doc, DocInfo, DriveNode, ProjectGroup, Note, TrashEntry, AppConnection,
@@ -116,13 +116,16 @@ export const toCardMove = (r: Row): CardMove => ({
   fromCol: (r.from_col as string) ?? null, toCol: (r.to_col as string) ?? null,
   note: (r.note as string) ?? null, by: r.by as string, createdAt: r.created_at as string,
 });
-export const toCard = (r: Row): Card => ({
+/** Every column of a card but its description. >>> RULE: a new column that `toCardInfo` returns is named here, or boards lack it. */
+export const CARD_INFO = ["id", "ref", "column_id", "app_ref", "title", "tags", "priority", "kind", "position", "created_at", "updated_at"] as const;
+export const toCardInfo = (r: Row): CardInfo => ({
   id: r.id as string, ref: (r.ref as string) ?? null, columnId: r.column_id as string, appRef: (r.app_ref as string) ?? null,
   title: r.title as string,
-  body: (r.body as string) ?? null, tags: safeTags(r.tags), priority: (r.priority as string) ?? null,
+  tags: safeTags(r.tags), priority: (r.priority as string) ?? null,
   kind: toCardKind(r.kind),
   position: num(r.position) ?? 0, createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
+export const toCard = (r: Row): Card => ({ ...toCardInfo(r), body: (r.body as string) ?? null });
 /** Anything that is not exactly 'task' or 'bug' is "untyped" — a stray value never reaches the UI. */
 export function toCardKind(raw: unknown): CardKind | null {
   return raw === "task" || raw === "bug" ? raw : null;

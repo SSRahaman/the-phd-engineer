@@ -66,6 +66,8 @@ export function firestoreIndexes(prefix = "phd"): FirestoreIndexes {
       the time passing) — nothing in the app has to run for the database to stay small.
       The field is also un-indexed: nothing queries by it, and an index on an ever-increasing
       timestamp is the classic write hot-spot.
+      >>> `_at` on cards and pages (rows.ts, KEPT) IS such an index, on purpose: the kept lists query by it.
+      The limit it brings is 500 writes a second to one collection. `updated_at` on the same rows has the same limit.
     */
     ...TTL_COLLECTIONS.map((name): FieldOverride => ({ collectionGroup: doc(name), fieldPath: "expireAt", ttl: true, indexes: [] })),
     // The parts of a large value (a project's file tree, a bin snapshot): up to 900 KB of bytes each. Never queried.

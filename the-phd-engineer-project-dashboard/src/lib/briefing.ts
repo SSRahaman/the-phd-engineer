@@ -95,15 +95,15 @@ export async function briefingForCard(cardId: string, app?: string | null): Prom
   const card = await store.getCard(cardId).catch(() => null);
   if (!card) return null;
   const scope = app?.trim() || card.appRef;
-  // card → lane → board is three small reads. The scan below loads every board with all its
-  // cards, so it is only the fallback for a card that has no ref to look up.
+  // card → lane → board is three small reads. The scan below asks for the lanes of every board, so it
+  // is only the fallback for a card that has no ref to look up.
   const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
   if (where?.type === "card" && where.entity.id === card.id) return where.projectId ? buildBriefing(where.projectId, scope) : null;
   const boards = await store.listBoards().catch(() => []);
   for (const b of boards) {
     if (!b.projectId) continue;
-    const full = await store.getBoard(b.id).catch(() => null);
-    if (full?.columns.some((c) => c.id === card.columnId)) return buildBriefing(b.projectId, scope);
+    const lanes = await store.listColumns(b.id).catch(() => []);
+    if (lanes.some((c) => c.id === card.columnId)) return buildBriefing(b.projectId, scope);
   }
   return null;
 }

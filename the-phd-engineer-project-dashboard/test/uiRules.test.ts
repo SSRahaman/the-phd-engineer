@@ -46,6 +46,25 @@ test("the lists of exceptions match the code: no entry for a file that stopped n
   for (const [f, why] of Object.entries(HEX_ALLOWED)) assert.ok(why.length > 20, `${f} needs a reason`);
 });
 
+test("while a page is on its way the shell says so, and no page has a frame of its own", async () => {
+  assert.deepEqual(FILES.filter((f) => /\/loading\.tsx$/.test(f)), [], "components/shell/PageWait.tsx says why there is no loading.tsx");
+  /* Next finds the start of a navigation by the name of this file and of this function. */
+  const { onRouterTransitionStart } = await import("../src/instrumentation-client");
+  const window = new EventTarget(), heard: string[] = [];
+  window.dispatchEvent = (e) => { heard.push(e.type); return true; };
+  Object.assign(globalThis, { window });
+  try { onRouterTransitionStart(); } finally { Reflect.deleteProperty(globalThis, "window"); }
+  assert.equal(heard.length, 1);
+  assert.ok(readFileSync(join(ROOT, "src/components/shell/PageWait.tsx"), "utf8").includes(`addEventListener("${heard[0]}"`), "the sign listens to what is sent");
+  assert.match(readFileSync(join(ROOT, "src/components/AppShell.tsx"), "utf8"), /<PageWait \/>/);
+});
+
+test("a page does not read itself again over words that are not saved", () => {
+  const source = stripComments(readFileSync(join(ROOT, "src/components/ui/LiveRefresh.tsx"), "utf8"));
+  assert.equal(source.match(/router\.refresh\(\)/g)?.length, 1);
+  assert.match(source, /if \(!mayBeWriting\(\)\) router\.refresh\(\)/, "after a new release Next loads the whole page instead");
+});
+
 /* Each rule broken on purpose, once: a check that never fails proves nothing. */
 
 test("an inline style is caught in a file with no allowance, and over the count in a file with one", () => {

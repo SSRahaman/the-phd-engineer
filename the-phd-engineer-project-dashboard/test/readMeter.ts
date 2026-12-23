@@ -5,7 +5,8 @@ import type { DocQuery } from "../src/lib/store/docs";
 
 /*
   Counts what a piece of code reads the way Firestore bills it, on the memory backend: every row a
-  query matches on the server, at least one for each query, and one for each key looked up. A filter
+  query matches on the server, at least one for each query, and one for each key looked up. A counter is
+  a row that is read, and read and written when it goes up. A filter
   on "has no value" beside another filter runs in memory (firestore/rows.ts), so the rows it drops
   are still billed. Document-store collections are counted under "x:<name>".
 */
@@ -29,6 +30,9 @@ rows.find = async function (table: string, where?: RowWhere, opts?: FindOpts) {
   }
   return find.call(this, table, where, opts);
 };
+const counter = rows.counter, bump = rows.bump;
+rows.counter = function (name: string) { add("counters", 1); return counter.call(this, name); };
+rows.bump = function (name: string) { add("counters", 1); if (meter) meter.writes++; return bump.call(this, name); };
 rows.write = function (ops: RowOp[]) { if (meter) meter.writes += ops.length; return write.call(this, ops); };
 
 const docs = MemoryDocStore.prototype, docGet = docs.get, docQuery = docs.query;

@@ -396,7 +396,8 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `POST /api/agent/link` `{ deviceId, projectId, path }` → records `Device.paths[projectId] = path`
 - `GET  /api/agent/briefing?project=<id>&app=&session=&event=` → `{ project, sopHash, sopMarkdown, text, digest, feedback }`
   (`sopMarkdown` = the content of `.phd/SOP.md`; the agent rewrites the file when `sopHash` changes.
-  With `session`, feedback already delivered to that session is not repeated — DocStore `agentState`, expiring.)
+  With `session`, feedback already delivered to that session is not repeated — DocStore `agentState`, one for
+  each project, session and caller, expiring. More notes than the answer shows come with the next one.)
   `text` ≤ 9 500 chars (Claude Code caps hook context at 10 000): the SOP in full, then memory,
   open cards, pending human feedback, connected projects. `digest` ≤ 900 chars: the SOP steps as
   one-liners, for re-injection on every prompt. `event` ∈ start | compact | prompt | resume.
@@ -406,8 +407,8 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `PUT  /api/projects/{id}/facets/{frappe|rust}` `{ deviceId?, deviceName?, data }` · `GET` → `{ facet }`
   (`GitRepoState`, `FrappeFacet`, `RustFacet`: exact shapes in `src/lib/deviceData.ts`)
 - Cards: `POST /api/cards` `{ projectId | boardId | columnId, lane?, title, body?, kind?, tags?, priority?, app? }` ·
-  `PATCH /api/cards/{id}` edit `{ title?, body?, tags?, kind?, priority?, app? }` or move `{ toColumnId, toPosition, note? }` (`toPosition`: a place in the lane, 0 = top, or `"end"`) ·
-  `GET /api/cards/{id}` (with its briefing) · `POST /api/cards/{id}/feedback` `{ note }` · `GET /api/ref/{ref}`
+  `PATCH /api/cards/{id}` edit `{ title?, body?, bodyWas?, tags?, kind?, priority?, app? }` (409 when `bodyWas` is not the description the card holds now) or move `{ toColumnId, toPosition, note?, brief? }` (`toPosition`: a place in the lane, 0 = top, or `"end"`; 404 when the lane is gone; a token gets the project's brief back unless `brief` is false) ·
+  `GET /api/cards/{id}` (with its briefing) · `GET /api/cards/{id}/text` → `{ title, content, updatedAt }` · `GET /api/boards/{id}` (`?list=1`: without the descriptions and `counts`) · `POST /api/cards/{id}/feedback` `{ note, rework?, toColumnId? }` (with `rework` the card moves back and the note is the reason of the move) · `GET /api/ref/{ref}`
 - `GET /api/projects/{id}/context?app=` — everything at once (project, sop, memory, recentLog, roadmap, boards, `openWork`, connected, git, frappeApps, rust)
 - `GET /api/resources?format=md` → the resource catalogue as one markdown digest (the server no longer writes into any skill folder).
 - `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` ·
@@ -473,7 +474,7 @@ interface Card { …existing…; kind: CardKind | null }
   `improvement`. `dir_ref` becomes a tag. **The item's `ref` (`task34`, `bug7`, `imp3`) becomes the
   card's `ref`**, so every `#task34` already written in a log, a memory or a note still resolves
   (`resolveRef`). `created_at` is preserved. The `project_items` table is left in place, unread.
-- "Open work" everywhere (briefing, project context, home) = cards not in the board's last lane.
+- "Open work" everywhere (briefing, project context, home) = cards that are neither in UAT nor in the board's last lane.
 
 ## 10. The server never reads the user's machine
 

@@ -357,8 +357,15 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - Targets ≥ 32px (≥ 40px on touch widths).
 - Overlays trap focus and restore it on close; Esc closes. An element with `tabindex="-1"` (a listbox
   option, an unselected tab) is not a Tab stop and is not counted as one by the trap.
-- Loading: keep the previous content and show a small `Spinner` in the header; skeletons only for
-  first paint of a long list. Never a full-page spinner.
+- Loading inside a page that is open: keep the previous content and show a small `Spinner` in the
+  header; skeletons only for first paint of a long list. Never a full-page spinner.
+- A press never looks lost. When the next page takes longer than 0.2 seconds, a line runs along the top
+  of the window and the old page fades until the new one is there (`shell/PageWait.tsx`). That covers
+  the menu, links, the search palette and Back. No page has a `loading.tsx`: React keeps such a frame for
+  at least 0.3 seconds, which makes a quick page slower.
+- A lane of a board draws its first 50 cards, then **Show 50 more**. Counts, search and filters cover all of them.
 - A page keeps current when its reader comes back to it, after their own changes and on a Refresh button. No
-  timer: anything on a timer runs only where live updates are on (`useRuntime().live`).
+  timer: anything on a timer runs only where live updates are on (`useRuntime().live`). The one
+  exception is a page shared with a guest. It asks once a minute whether its link still works, so
+  that it leaves the screen soon after the owner ends the access.
 - An update from outside must not steal focus, move the scroll position, or clobber a field being edited.

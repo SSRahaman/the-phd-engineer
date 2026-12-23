@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     const sessionId = typeof body.sessionId === "string" && /^[A-Za-z0-9._-]{8,120}$/.test(body.sessionId) ? body.sessionId : null;
     const app = typeof body.app === "string" && /^[a-z][a-z0-9_]*$/i.test(body.app) ? body.app : null;
     if (typeof body.deviceId === "string") touchDevice(body.deviceId);
-    const digest = await promptDigest(projectId, { app, sessionId, seenBy: briefedAs(p) });
+    const digest = await promptDigest(projectId, { app, sessionId, seenBy: briefedAs(p), signal: req.signal });
     if (digest === null) return fail("no such project", 404);
     // >>> Before the log entry below shows the session id to every reader: from here on only the
     // asking person's devices may send this session first (lib/claude/sync.ts, `claimSession`).

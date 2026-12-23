@@ -2,14 +2,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isOpen } from "@/lib/boardLanes";
 import { useLive } from "@/lib/useLive";
+import { LIMIT_MS } from "./api";
 import type { BoardData } from "./model";
 
 /**
  * The board's data, kept current.
  *
- * >>> Live, not polled: the board re-reads itself when the feed reports a change to cards or
- * boards (events for another project are filtered out by the hook). A burst of events — one move
- * publishes two or three — becomes ONE request.
+ * >>> Never polled: the board re-reads itself when its reader comes back to the tab and, with live
+ * updates on, when the feed reports a change to cards or boards (events for another project are
+ * filtered out by the hook). A burst of events — one move publishes two or three — becomes ONE request.
  * >>> A reload never lands in the middle of a drag: `hold()` defers it until `release()`, so the
  * card under the pointer cannot jump.
  * >>> Responses are applied in order: a slow, older response never overwrites a newer one.
@@ -32,7 +33,7 @@ export function useBoard(initial: BoardData) {
     const mine = ++seq.current;
     setLoading(true);
     try {
-      const res = await fetch(`/api/boards/${initial.id}`, { cache: "no-store" });
+      const res = await fetch(`/api/boards/${initial.id}?list=1`, { cache: "no-store", signal: AbortSignal.timeout(LIMIT_MS) });
       if (!res.ok) throw new Error("Board unavailable");
       const next: BoardData = await res.json();
       if (mine !== seq.current) return;

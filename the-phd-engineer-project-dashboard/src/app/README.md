@@ -3,13 +3,19 @@
 Server Components fetch from `lib/store` and render; interactive pieces are the
 client components in `src/components`.
 
+No page has a `loading.tsx`. While the next page is on its way the shell says so
+([`components/shell/PageWait.tsx`](../components/shell/PageWait.tsx) gives the reason).
+
+Next prepares every link that comes into view, and works out the title of the page behind it. So
+`generateMetadata` reads one row, or a board and its lanes, and never a list (`test/pageReads.test.ts`).
+
 | Route | Screen | Reads |
 |-------|--------|-------|
 | `/` | Home: what waits for a decision, what Claude is doing now, what happened, the projects. Bounded reads. | projects, boards, sessions |
 | `/projects` | Every project, most recently changed first; **New project**. | `listProjects` (one read) |
-| `/projects/[id]` | One project (`ProjectPage`): Overview, Board, SOP, Prompt, Sessions, Code, Knowledge, Files, Activity. Each tab reads its own list when opened. | `getProject`, then per tab |
-| `/boards` | The boards, one per project. Lists and opens; a board is made and removed with its project. | `listBoards` |
-| `/boards/[id]` | One board (`BoardView`): lanes To do → Working on it → Testing → UAT → Done. Back goes to the project. | `getBoard` |
+| `/projects/[id]` | One project (`ProjectPage`): Overview, Board, SOP, Prompt, Sessions, Code, Knowledge, Files, Activity. Each tab reads its own list when opened. | `getProject` and the board (`getBoardInfo`), then per tab |
+| `/boards` | The boards, one per project. Lists and opens; a board is made and removed with its project. | `listBoards`, then `getBoardInfo` for the 24 boards on the page |
+| `/boards/[id]` | One board (`BoardView`): lanes To do → Working on it → Testing → UAT → Done. Back goes to the project. | `getBoardInfo`: no descriptions |
 | `/sessions` | Claude Code sessions synced from every computer (`SessionList`): name, star, search. | client fetches |
 | `/sessions/[id]` | One session: its facts and the conversation, newest turns first, live. | session + turns |
 | `/devices` | Every computer that runs the agent, most recently seen first. | devices, projects, newest sessions (three reads) |

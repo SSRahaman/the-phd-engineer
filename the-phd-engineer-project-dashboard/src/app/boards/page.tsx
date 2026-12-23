@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getStore } from "@/lib/store";
-import { getBoardView } from "@/lib/boardWork";
-import { isOpen } from "@/lib/boardLanes";
+import { countLanes, isOpen } from "@/lib/boardLanes";
 import { plural } from "@/lib/fmt";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -32,7 +31,7 @@ export default async function BoardsPage({ searchParams }: { searchParams: Promi
   const boards = [...all].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const pages = Math.max(1, Math.ceil(boards.length / PER_PAGE));
   const page = Math.min(pages, Math.max(1, Math.floor(Number((await searchParams).page)) || 1));
-  const shown = (await Promise.all(boards.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((b) => getBoardView(store, b.id))))
+  const shown = (await Promise.all(boards.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((b) => store.getBoardInfo(b.id))))
     .filter((b) => b !== null);
   const projectName = new Map(projects.map((p) => [p.id, p.name]));
 
@@ -58,7 +57,7 @@ export default async function BoardsPage({ searchParams }: { searchParams: Promi
                       <span className="row-title">{b.title}</span>
                       <span className="row-meta">
                         {project && project !== b.title && <span>{project}</span>}
-                        {b.counts.map((l) => <span key={l.columnId}>{l.title} {l.total}</span>)}
+                        {countLanes(b.columns, b.cards).map((l) => <span key={l.columnId}>{l.title} {l.total}</span>)}
                       </span>
                     </span>
                     <span className="row-end">

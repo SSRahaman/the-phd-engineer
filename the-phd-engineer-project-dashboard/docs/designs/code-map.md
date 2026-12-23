@@ -1572,7 +1572,7 @@ Fixture repositories are written at test time with `test/helpers/fixtures.mjs` `
 
 ## 18. Documentation
 
-- **`ARCHITECTURE.md`: ADR-020** (exact; after clouddocs' ADR-016…019):
+- **`ARCHITECTURE.md`: the next free ADR number** (this design says ADR-020 throughout; that number was taken on 24 Dec 2026):
 
   > **ADR-020 — The code map is built on the device, ranked per question, and uploaded as names and line ranges only.**
   > *Context:* Claude reads whole files to find code, and cloud sessions without the checkout cannot navigate code at all. *Decision:* `phd map` builds a per-scope map of definitions, references, imports and component docs with web-tree-sitter (regex fallback) on the machine that has the code; it is ranked with personalised PageRank seeded by what the session is working on, and injected under strict budgets by hooks. The same content-addressed snapshot is uploaded (names, signature lines, doc first lines, locations; never bodies), validated field by field and re-hashed by the server, and answered by the same six MCP tools from one engine copied into the dashboard. *Rejected:* LSP daemons (cloud sessions cannot run them), embeddings (measured gain +0.006 NDCG), a persistent full-text index (a scan costs 10–208 ms plus 37–421 ms of reads on a warm cache), and any graph picture (removed with the Mind map, ADR-006). *Consequences:* references are name-based (96% precise on this codebase after the kind rule and the local-binding filter), so tools say "read a line to confirm"; the map can lag a checkout by a commit, so answers carry the commit.

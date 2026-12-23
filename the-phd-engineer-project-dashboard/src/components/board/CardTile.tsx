@@ -2,7 +2,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowRightLeft } from "lucide-react";
-import type { BoardColumn, Card } from "@/lib/store/types";
+import type { BoardColumn, CardInfo } from "@/lib/store/types";
 import { MenuButton } from "../ui/Menu";
 import { CardFace } from "./CardFace";
 
@@ -15,11 +15,11 @@ import { CardFace } from "./CardFace";
  * the sideways scroll of the lanes and the long-press that selects text.
  */
 export function CardTile({ card, lanes, selected, onOpen, onMove }: {
-  card: Card;
+  card: CardInfo;
   lanes: BoardColumn[];
   selected: boolean;
-  onOpen: (card: Card) => void;
-  onMove: (card: Card, toLaneId: string) => void;
+  onOpen: (card: CardInfo) => void;
+  onMove: (card: CardInfo, toLaneId: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({ id: card.id, transition: null });
   return (

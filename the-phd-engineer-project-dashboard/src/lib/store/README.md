@@ -69,6 +69,10 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
   `test/docstoreConformance.ts` run the same assertions against memory, SQLite, PostgreSQL (when
   `PHD_TEST_DATABASE_URL` is set) and the Firestore emulator. A new driver passes those before
   anything else.
+- **RULE: a list that is read often asks with `keep`** (`FindOpts.keep`), and always with the same columns:
+  `CARD_INFO` through `cardsIn`, `DOC_INFO` through `listDocInfo`. The Firestore driver then keeps it and reads only
+  what changed (`firestore/kept.ts`, ADR-020). The other drivers ignore the wish. A row must never be written past the
+  driver: a script that does leaves no `_at`, and its change is seen up to 15 minutes late.
 - **RULE: `listForSearch(kind, limit)` is the one whole-table read for the workspace search**
   (`SEARCH_READS` in `rowStore.ts`). Each entry orders by ONE plain column and filters nothing,
   so it needs no composite index; it omits the heavy columns; it reads `limit + 1` rows to say

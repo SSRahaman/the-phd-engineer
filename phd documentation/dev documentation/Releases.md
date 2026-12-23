@@ -22,6 +22,8 @@ The server still publishes change events to its own instances. Search and the fi
 
 Only an untouched visible tab without an editor, focused input, dialog or busy state can reload automatically. The session guard prevents rapid reloads. Other tabs offer **Reload dashboard** so the user can save first. The board **Refresh** button fetches board data independently.
 
+A page reads itself again when its reader comes back (`LiveRefresh`), but not while someone may be writing (`mayBeWriting` in `src/lib/useLive.ts`). After a release Next answers that request by loading the whole page. Until 24 December 2026 that took the text out of an open editor 0.3 seconds after the notice appeared. To check it: open a card, choose **Edit** and type, stay in another tab for more than 30 seconds while a release goes live, and come back. The text is still there, with the notice above it.
+
 Agents are user-installed. Devices and Connect compare the last reported stable version with the package served by the dashboard. Offer an update only to someone who can manage the device. Offline reports can be stale. The next registration refreshes the version. Leave the receiver and background sync preference alone.
 
 ## What an agent update changes on a computer

@@ -1,8 +1,9 @@
 import { StaleDoc } from "../rows";
 import "server-only";
-import { FieldPath, type CollectionReference, type DocumentData, type DocumentReference, type Timestamp, type Firestore, type Query } from "@google-cloud/firestore";
+import { FieldPath, FieldValue, Timestamp, type CollectionReference, type DocumentData, type DocumentReference, type Firestore, type Query, type QuerySnapshot, type Transaction } from "@google-cloud/firestore";
 import { loadConfig } from "../../config";
 import { firestore, collectionPrefix, tableCollection } from "./client";
+import { KeptRows } from "./kept";
 import { applyFindOpts, assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 
 /**
@@ -31,6 +32,10 @@ import { applyFindOpts, assertTable, pickColumns, pkOf, rowMatches, type FindOpt
  * and orders in memory, and remembers which index was wanted (`missingRowIndexes()`), so the app
  * keeps working and the self-check can say exactly what to create.
  *
+ * >>> KEPT LISTS (`_at`). A list asked for with `keep` stays in memory, and the next call reads only the
+ * rows written since (kept.ts). For that, every write to a table of KEPT also sets `_at`, the time
+ * Firestore took it in. It is this driver's own field: no row that is read carries it.
+ *
  * >>> COMMITS. A write is sent as one atomic batch when it fits (≤ 400 writes, ≤ 8 MB); a larger
  * one is committed in order, piece by piece — see the ordering rule in rowStore.ts.
  */
@@ -42,6 +47,9 @@ const BLOB_COLUMNS: Readonly<Record<string, readonly string[]>> = {
 };
 /** Tables whose rows may carry blobs at all (the ones with free-form text or JSON that can grow). */
 const BLOB_TABLES = new Set(["projects", "trash", "project_notes", "project_docs", "cards", "project_memory", "project_sop"]);
+/** The tables with kept lists, and the column that says which list a row is in. */
+const KEPT: Readonly<Record<string, string>> = { cards: "column_id", project_docs: "project_id" };
+const stamped = (table: string, data: DocumentData): DocumentData => (KEPT[table] ? { ...data, _at: FieldValue.serverTimestamp() } : data);
 /** A row document is kept comfortably under Firestore's 1 MiB. */
 const MAX_ROW_BYTES = 700_000;
 const PART_BYTES = 900_000;
@@ -127,7 +135,7 @@ export class FirestoreRows implements RowDriver {
       delete main[col];
     };
     for (const [col, raw] of Object.entries(columns)) {
-      if (raw === undefined || col === "_blobs") continue;
+      if (raw === undefined || col === "_blobs" || col === "_at") continue;
       const v = cell(raw);
       main[col] = v;
       if (typeof v === "string" && BLOB_COLUMNS[table]?.includes(col)) out(col, v);
@@ -145,14 +153,15 @@ export class FirestoreRows implements RowDriver {
     for (const col of Object.keys(columns)) delete counts[col];           // a column written now replaces its old parts
     for (const [col, parts] of blobs) counts[col] = parts.length;
     if (Object.keys(counts).length) main._blobs = counts;
-    return { main, blobs };
+    return { main: stamped(table, main), blobs };
   }
   /** Rows from documents, fetching the blob parts of every column that was not asked to be left out. */
   private async decode(docs: Array<{ ref: DocumentReference; data: DocumentData }>, opts?: Pick<FindOpts, "omit" | "only">): Promise<Row[]> {
     const skip = new Set(opts?.omit ?? []);
     const wanted: Array<{ row: number; col: string; refs: DocumentReference[] }> = [];
     const rows = docs.map(({ ref, data }, i) => {
-      const { _blobs, ...row } = data as DocumentData & { _blobs?: Record<string, number> };
+      const { _blobs, _at, ...row } = data as DocumentData & { _blobs?: Record<string, number> };
+      void _at;
       for (const [col, count] of Object.entries(_blobs ?? {})) {
         if (!skip.has(col) && (!opts?.only || opts.only.includes(col))) wanted.push({ row: i, col, refs: Array.from({ length: count }, (_, n) => FirestoreRows.partRef(ref, col, n)) });
       }
@@ -185,6 +194,11 @@ export class FirestoreRows implements RowDriver {
     if (lists.length > 1) throw new Error("find: at most one list filter per query");
     const list = lists[0];
     if (list && !list[1].length) return [];
+    if (opts?.keep && opts.only && list && entries.length === 1 && list[0] === KEPT[table]) {
+      try { return pickColumns(await this.keptRows(table, opts.only).find(list[1].map(String)), opts); }
+      // The ordinary query below answers instead. It is billed in full each time, so the log says it.
+      catch (e) { console.warn(`[firestore] the kept list of ${table} failed, reading all of it: ${explain(e, table).message}`); }
+    }
     const scalars = entries.filter(([, v]) => v !== null && !Array.isArray(v)) as Array<[string, string | number]>;
     const nulls = entries.filter(([, v]) => v === null).map(([k]) => k);
     /*
@@ -229,6 +243,34 @@ export class FirestoreRows implements RowDriver {
         : kept;
       return pickColumns(await this.decode(limited, opts), opts);
     } catch (e) { throw explain(e, table); }
+  }
+  private readonly keptLists = new Map<string, KeptRows>();
+  /** The kept rows of a table, one set for each choice of columns. */
+  private keptRows(table: string, only: readonly string[]): KeptRows {
+    const key = `${table}:${only.join()}`, column = KEPT[table];
+    const columns = [...new Set([...only, "id", column, "_blobs"])];
+    const inGroups = (groups: string[]) => Array.from({ length: Math.ceil(groups.length / IN_LIMIT) }, (_, i) => this.coll(table).where(column, "in", groups.slice(i * IN_LIMIT, (i + 1) * IN_LIMIT)));
+    // A read-only transaction is what makes several queries see one moment. It locks nothing.
+    const atOneMoment = <T>(ask: (tx: Transaction) => Promise<T>) => this.db.runTransaction(ask, { readOnly: true });
+    const answer = async (snaps: QuerySnapshot[]) => ({
+      rows: await this.decode(snaps.flatMap((s) => s.docs).map((d) => ({ ref: d.ref, data: d.data() })), { only }),
+      at: snaps[0].readTime.toMillis(),
+    });
+    if (!this.keptLists.has(key)) this.keptLists.set(key, new KeptRows(column, {
+      load: async (groups) => {
+        const queries = inGroups(groups).map((q) => q.select(...columns));
+        // One query sees one moment by itself, and the client goes on with it after a network error.
+        return answer(queries.length === 1 ? [await queries[0].get()] : await atOneMoment((tx) => Promise.all(queries.map((q) => tx.get(q)))));
+      },
+      look: async ({ since, groups, missing }) => {
+        const [snaps, counts] = await atOneMoment((tx) => Promise.all([
+          Promise.all([this.coll(table).where("_at", ">", Timestamp.fromMillis(since)), ...inGroups(missing)].map((q) => tx.get(q.select(...columns)))),
+          Promise.all(inGroups(groups).map((q) => tx.get(q.count()))),
+        ]));
+        return { ...(await answer(snaps)), count: counts.reduce((n, c) => n + c.data().count, 0) };
+      },
+    }));
+    return this.keptLists.get(key)!;
   }
   /** Order + limit BEFORE any blob part is fetched (a limit of 100 must not load 5,000 rows' parts). */
   private static orderDocs<T extends { data: DocumentData }>(docs: T[], opts: FindOpts | undefined): T[] {
@@ -310,7 +352,7 @@ export class FirestoreRows implements RowDriver {
         const patch = Object.fromEntries(Object.entries(op.patch).filter(([, v]) => v !== undefined).map(([k, v]) => [k, cell(v)]));
         const simple = !BLOB_TABLES.has(op.table)
           || (cur != null && !Object.keys(patch).some((c) => c in had || BLOB_COLUMNS[op.table]?.includes(c)) && sizeOf(patch) < 100_000);
-        if (simple) { prims.push({ kind: "update", ref, data: patch, bytes: sizeOf(patch) }); continue; }
+        if (simple) { prims.push({ kind: "update", ref, data: stamped(op.table, patch), bytes: sizeOf(patch) }); continue; }
         if (!cur) throw Object.assign(new Error("missing"), { code: 5 });
         // Re-pack the whole row: the patch brings or changes a big value.
         const { _blobs: _old, ...fields } = cur;

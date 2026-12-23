@@ -1,4 +1,4 @@
-import type { Board, BoardColumn, Card, CardKind } from "@/lib/store/types";
+import type { BoardColumn, BoardInfo, CardInfo, CardKind } from "@/lib/store/types";
 
 /*
   The board's data and the PURE operations on it — no React, no fetch — so filtering, ordering
@@ -8,8 +8,11 @@ import type { Board, BoardColumn, Card, CardKind } from "@/lib/store/types";
   card says what it is with `kind` ("task" | "bug" | null).
 */
 
-/** A board as `GET /api/boards/{id}` returns it. */
-export type BoardData = Board & { columns: BoardColumn[]; cards: Card[] };
+/** A board as `GET /api/boards/{id}?list=1` returns it: every card, without its description. */
+export type BoardData = BoardInfo;
+
+/** How many cards a lane draws at first, and how many more each time "Show more" is pressed. */
+export const LANE_STEP = 50;
 
 export type KindFilter = "all" | CardKind;
 
@@ -25,13 +28,13 @@ export interface BoardFilter { kind: KindFilter; app: string; query: string }
 export const KIND_LABEL: Record<CardKind, string> = { task: "Task", bug: "Bug" };
 export const PRIORITY_LABEL: Record<string, string> = { high: "High", medium: "Medium", low: "Low" };
 
-export const inApp = (card: Card, app: string): boolean => !app || (app === NO_APP ? !card.appRef : card.appRef === app);
+export const inApp = (card: CardInfo, app: string): boolean => !app || (app === NO_APP ? !card.appRef : card.appRef === app);
 
 /**
  * Does the card pass the toolbar's filters? The search matches the title, tags, the app and the
  * ref — so "card12", "#card12", "yoddha" or a word from the title all find it.
  */
-export function cardMatches(card: Card, f: BoardFilter): boolean {
+export function cardMatches(card: CardInfo, f: BoardFilter): boolean {
   if (f.kind !== "all" && card.kind !== f.kind) return false;
   if (!inApp(card, f.app)) return false;
   const q = f.query.trim().toLowerCase().replace(/^#/, "");
@@ -44,7 +47,7 @@ export function cardMatches(card: Card, f: BoardFilter): boolean {
 }
 
 /** Every card of a lane, in board order. */
-export function laneCards(board: BoardData, laneId: string): Card[] {
+export function laneCards(board: BoardData, laneId: string): CardInfo[] {
   return board.cards.filter((c) => c.columnId === laneId).sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt));
 }
 
@@ -56,7 +59,7 @@ export function laneCards(board: BoardData, laneId: string): Card[] {
  * index would drop the card in the wrong place among the hidden ones. It lands just before the
  * visible card it was dropped above; past the last visible card, just after that card.
  */
-export function fullIndex(all: Card[], visible: Card[], visibleIndex: number, movingId: string): number {
+export function fullIndex(all: CardInfo[], visible: CardInfo[], visibleIndex: number, movingId: string): number {
   const full = all.filter((c) => c.id !== movingId);
   const shown = visible.filter((c) => c.id !== movingId);
   if (shown.length === 0) return full.length;
@@ -75,6 +78,12 @@ export function withCardMoved(board: BoardData, cardId: string, toLaneId: string
     ...board,
     cards: board.cards.map((c) => (placed.has(c.id) ? { ...c, columnId: toLaneId, position: placed.get(c.id)! } : c)),
   };
+}
+
+/** The board with one card back where it was in `start`; what else has changed since stays. */
+export function withCardBack(board: BoardData, start: BoardData, cardId: string): BoardData {
+  const was = start.cards.find((c) => c.id === cardId);
+  return was ? withCardMoved(board, cardId, was.columnId, laneCards(start, was.columnId).findIndex((c) => c.id === cardId)) : board;
 }
 
 /** The lane a card goes back to for rework: where work happens — never UAT, never the last lane. */

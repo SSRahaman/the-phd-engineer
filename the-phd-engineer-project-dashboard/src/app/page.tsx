@@ -4,7 +4,7 @@ import { getStore } from "@/lib/store";
 import { currentWork } from "@/lib/boardWork";
 import { recentSessions } from "@/lib/claude/sessions";
 import { plural } from "@/lib/fmt";
-import type { Card, LogEntry, Project } from "@/lib/store/types";
+import type { CardInfo, LogEntry, Project } from "@/lib/store/types";
 import { actorName } from "@/components/board/model";
 import { NewProject } from "@/components/NewProject";
 import { Badge } from "@/components/ui/Badge";
@@ -75,7 +75,7 @@ export default async function Home() {
   }));
 
   // 1. Cards sitting in a review (UAT) lane — the longest wait first.
-  const waiting: { card: Card; project: Project; boardId: string; lane: string }[] = [];
+  const waiting: { card: CardInfo; project: Project; boardId: string; lane: string }[] = [];
   for (const { project, work } of facts) {
     for (const board of work.boards) {
       const review = new Map(board.columns.filter((c) => c.kind === "uat").map((c) => [c.id, c.title]));
@@ -188,7 +188,7 @@ export default async function Home() {
           </header>
           <ul className="list">
             {facts.map(({ project, work, log }) => {
-              const last = work.boards.flatMap((b) => b.cards).reduce((t, c) => later(t, c.updatedAt), later(touched(project), log[0]?.createdAt));
+              const last = work.boards.flatMap((b) => [b, ...b.cards]).reduce((t, x) => later(t, x.updatedAt), later(touched(project), log[0]?.createdAt));
               return (
                 <li key={project.id}>
                   <Link className="row" href={`/projects/${project.id}`}>

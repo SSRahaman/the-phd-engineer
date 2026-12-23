@@ -47,7 +47,7 @@ Before agent 0.3.4 the limit was 6 MB. A picture between 5.7 and 6 MB was sent a
 Firestore bills every page that a list returns.
 
 - Saving a new page reads a handful of documents, whatever the size of the project. `pathTaken` looks for another page with the same path by its id, which is made from the path. It reads the pages only for a file named like a page written in the dashboard (`page-ID.md`). Before that, a first upload of 1,350 pages read about 900,000 of them.
-- Asking for the list reads every page and every card of the project once. The list and the context share both. A run asks once, and once more if something moved.
+- Asking for the list reads every page and every card of the project once. The list and the context share both. Pages written in the dashboard under an app of a bench are read a second time, for the context of that app. A run asks once, and once more if something moved.
 - The rules for every other request are in [Database reads](Database%20reads.md).
 
 ## Tests

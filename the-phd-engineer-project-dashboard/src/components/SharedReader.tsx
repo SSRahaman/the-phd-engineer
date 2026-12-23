@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useSearchParams } from "next/navigation";
 import { Download, Folder, FileText, GraduationCap } from "lucide-react";
 import { DOC_AUDIENCES, DocPageList } from "./DocPageList";
@@ -26,7 +26,9 @@ export function SharedReader({ id }: { id: string }) {
   const [state, setState] = useState<{ url: string; item?: Item; status: number }>();
   const [md, setMd] = useState<{ title: string; value: string } | null>(null);
   const url = "/api/shared?id=" + id + (folder ? "&folder=" + encodeURIComponent(folder) : "");
-  const listUrl = url + "&list=1", checkUrl = "/api/shared?id=" + id + "&check=1";
+  const listUrl = url + "&list=1", checkUrl = url + "&check=1";
+  /** The documentation page on screen: the one in the address, or the first of the list. */
+  const shown = useRef("");
   const login = "/api/auth/google/start?next=" + encodeURIComponent("/shared" + (id ? "?id=" + id + (page && "&page=" + encodeURIComponent(page)) : ""));
   useEffect(() => {
     let active = true;
@@ -49,14 +51,15 @@ export function SharedReader({ id }: { id: string }) {
     // New pages show when the guest comes back to the tab or opens the link again.
     const check = async () => {
       if (document.hidden) return;
-      const r = await fetch(checkUrl, { cache: "no-store" }).catch(() => null);
+      const r = await fetch(checkUrl + (shown.current && "&page=" + shown.current), { cache: "no-store" }).catch(() => null);
       if (active && r?.status !== 204) void load();
     };
-    const timer = window.setInterval(() => void check(), 60000);
+    // The guest's own list of links holds nothing that can be taken away while it is read.
+    const timer = id ? window.setInterval(() => void check(), 60000) : undefined;
     window.addEventListener("pageshow", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => { active = false; clearInterval(timer); window.removeEventListener("pageshow", refresh); document.removeEventListener("visibilitychange", refresh); };
-  }, [url, listUrl, checkUrl]);
+  }, [id, url, listUrl, checkUrl]);
 
   async function signOut() {
     const res = await fetch("/api/shared", { method: "DELETE" }).catch(() => null);
@@ -94,7 +97,7 @@ export function SharedReader({ id }: { id: string }) {
           {item.items.length === 0 && <p>No items have been shared with this email.</p>}
           {item.items.map(g => <a key={g.id} className="link" href={"/shared?id=" + g.id}>{g.title} · {g.type}</a>)}
         </div>}
-        {item.type === "docs" && <SharedDocs item={item} id={id} />}
+        {item.type === "docs" && <SharedDocs item={item} id={id} shownRef={shown} />}
         {item.type === "project" && <>
           {item.description && <p>{item.description}</p>}
           {item.boards.map((board,i) => <section key={i} className="panel stack">
@@ -121,7 +124,7 @@ export function SharedReader({ id }: { id: string }) {
   </div>;
 }
 
-function SharedDocs({ item, id }: { item: Extract<Item, { type: "docs" }>; id: string }) {
+function SharedDocs({ item, id, shownRef }: { item: Extract<Item, { type: "docs" }>; id: string; shownRef: RefObject<string> }) {
   const [audience, setAudience] = useState("");
   const opened = useOpenPage("/shared?id=" + id);
   // >>> RULE: derive every choice and the open page from the latest grant response.
@@ -132,6 +135,7 @@ function SharedDocs({ item, id }: { item: Extract<Item, { type: "docs" }>; id: s
   const pages = item.pages.filter(p => p.kind === current?.value);
   const page = chosen ?? firstPage(buildPageTree(pages));
   const text = usePageText(page, "/api/shared?id=" + id + "&page=" + page?.id);
+  useEffect(() => { shownRef.current = page?.id ?? ""; }, [shownRef, page?.id]);
 
   return (
     <>

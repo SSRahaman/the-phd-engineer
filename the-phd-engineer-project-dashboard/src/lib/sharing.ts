@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { getDocStore, getObjectStore, getStore } from "./store";
 import { SHARES } from "./store/collections";
-import { docsFor, documentationZip, screenshotResponse, mapUploads, uploadResponse, withText } from "./docs/download";
+import { docsFor, documentationZip, selected, screenshotResponse, mapUploads, uploadResponse, withText } from "./docs/download";
 import type { Doc } from "./store/types";
 import { rewriteScreenshots } from "./docs/images";
 import { pagePath, screenshotPath } from "./docs/pageTree";
@@ -55,9 +55,8 @@ export async function readShared(email: string, q: URLSearchParams) {
   const g = await access.get<Grant>(SHARES, id);
   if (!g || g.email !== email) return missing();
   const store = await getStore();
-  // An open page asks this each minute: is it still shared? The answer must not cost a list (#card1354).
-  if (q.has("check")) return (g.type === "folder" ? await store.getDriveNode(g.targetId) : await store.getProject(g.targetId))
-    ? new Response(null, { status: 204 }) : missing();
+  // An open page asks this each minute: is what it shows still shared? The answer must not cost a list (#card1354).
+  const check = q.has("check"), stillShared = () => new Response(null, { status: 204 });
   const file = q.get("file");
   const folder = q.get("folder");
   const zip = q.has("zip");
@@ -74,6 +73,7 @@ export async function readShared(email: string, q: URLSearchParams) {
     if (new Set(path.map(n => n.id)).size !== path.length || path.slice(0,-1).some(n => n.kind !== "folder")) return missing();
     const node = path.at(-1)!;
     if (node.id !== nodeId) return missing();
+    if (check) return stillShared();
     if (file) {
       if (node.kind !== "file" || node.objectKey !== "drive/" + node.id) return missing();
       const bytes = await getObjectStore().get(node.objectKey);
@@ -88,6 +88,11 @@ export async function readShared(email: string, q: URLSearchParams) {
 
   const project = await store.getProject(g.targetId);
   if (!project) return missing();
+  if (check) {
+    const shown = g.type === "docs" ? g.pageId || q.get("page") : null;
+    const page = shown && await store.getDoc(shown);
+    return !shown || (page && selected(page, project.id, g.app, g.audience)) ? stillShared() : missing();
+  }
   if (g.type === "docs") {
     const docs = await docsFor(project.id, g.app, g.audience, g.pageId);
     if (!docs.length) return missing();
@@ -127,7 +132,7 @@ export async function readShared(email: string, q: URLSearchParams) {
   // private card bodies, credentials, checkout paths or Drive files.
   const boards = [];
   for (const b of await store.listBoards(project.id)) {
-    const board = await store.getBoard(b.id);
+    const board = await store.getBoardInfo(b.id);
     if (board?.projectId !== project.id) continue;
     boards.push({ title: board.title, columns: board.columns.map(c => ({
       title: c.title, cards: board.cards.filter(card => card.columnId === c.id).map(card => card.title),
