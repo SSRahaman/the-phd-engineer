@@ -24,6 +24,8 @@ Only an untouched visible tab without an editor, focused input, dialog or busy s
 
 A page reads itself again when its reader comes back (`LiveRefresh`), but not while someone may be writing (`mayBeWriting` in `src/lib/useLive.ts`). After a release Next answers that request by loading the whole page. Until 24 December 2026 that took the text out of an open editor 0.3 seconds after the notice appeared. To check it: open a card, choose **Edit** and type, stay in another tab for more than 30 seconds while a release goes live, and come back. The text is still there, with the notice above it.
 
+The read that was held back is owed: `LiveRefresh` makes it as soon as the person goes to another tab of the page or closes the card. Without that, **Overview** showed the project as it was before, and an edit there put old words back over newer ones (#card1430). A form sends only the fields the person changed (`src/lib/changedFields.ts`), so an old form cannot do it either.
+
 Agents are user-installed. Devices and Connect compare the last reported stable version with the package served by the dashboard. Offer an update only to someone who can manage the device. Offline reports can be stale. The next registration refreshes the version. Leave the receiver and background sync preference alone.
 
 ## What an agent update changes on a computer

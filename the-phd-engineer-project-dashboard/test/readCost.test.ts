@@ -156,6 +156,22 @@ test("a save says the description has changed, and nothing is lost", async () =>
   assert.equal((await save({ priority: "high" })).status, 200, "nothing else needs the description");
 });
 
+test("a stale save is explained whichever copy of the store's code answers", async () => {
+  /* A build holds rows.ts more than once, and the server's one store comes from one of them. The query loads a second copy here. */
+  const other = await import(new URL("../src/lib/store/rows.ts?copy", import.meta.url).href) as typeof import("../src/lib/store/rows");
+  const { isStaleDoc, StaleDoc } = await import("../src/lib/store/rows");
+  assert.equal(new other.StaleDoc() instanceof StaleDoc, false, "two copies, two classes");
+  assert.equal(isStaleDoc(new other.StaleDoc()), true);
+  assert.equal(isStaleDoc(new Error("something else")), false);
+  const store = await getStore();
+  store.updateCard = async () => { throw new other.StaleDoc(); };
+  try {
+    const r = await cardRoute.PATCH(request("PATCH", "/api/cards/x", { body: "<p>Mine</p>", bodyWas: "<p>Old</p>" }), at(waiting));
+    assert.equal(r.status, 409);
+    assert.match((await r.json()).error, /has changed. Keep your text/);
+  } finally { Reflect.deleteProperty(store, "updateCard"); }
+});
+
 test("only the first prompt of a session looks for notes, until a person leaves one", async () => {
   const prompt = () => answered(promptRoute.POST(request("POST", "/api/agent/prompt", { projectId: project, sessionId: "read-cost-session", prompt: "go on" })));
   const first = await readsOf(prompt);

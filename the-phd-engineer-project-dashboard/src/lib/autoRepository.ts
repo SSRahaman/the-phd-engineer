@@ -1,6 +1,6 @@
 import "server-only";
 import { getStore } from "./store";
-import { StaleDoc } from "./store/rows";
+import { isStaleDoc } from "./store/rows";
 import { normalizeRepoUrl, repoSlug } from "./repoUrl";
 import { forgeInfo, repoApiOrigin } from "./forge";
 import { assignmentError, credentialsWithOrigin } from "./forgeAuth";
@@ -37,7 +37,7 @@ export async function connectRemote(id:string, remote:unknown, who:Principal) {
     try {
       await store.updateProject(id,{repoUrl:project.repoUrl || target.webUrl,forgeCredentialId:credential},project.updatedAt);
     } catch (e) {
-      if (e instanceof StaleDoc) return "Repository settings changed during linking. Check Code.";
+      if (isStaleDoc(e)) return "Repository settings changed during linking. Check Code.";
       throw e;
     }
   }

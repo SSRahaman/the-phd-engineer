@@ -59,7 +59,16 @@ export type RowOp =
 
 /** A stale editor must lose the entire transaction, including any Bin entry. */
 export class StaleDoc extends Error {
-  constructor() { super("Documentation changed. Refresh the project and compare both copies."); }
+  constructor() { super("Documentation changed. Refresh the project and compare both copies."); this.name = "StaleDoc"; }
+}
+
+/**
+ * Is `err` a `StaleDoc`? By name, not `instanceof` (like `isKeyClash`): the build holds this file more than
+ * once, and the one store of a server comes from whichever copy was asked first. A page asked before an API
+ * route made every stale save a bare 500 (#card1431).
+ */
+export function isStaleDoc(err: unknown): err is StaleDoc {
+  return err instanceof Error && err.name === "StaleDoc";
 }
 
 export interface RowDriver {

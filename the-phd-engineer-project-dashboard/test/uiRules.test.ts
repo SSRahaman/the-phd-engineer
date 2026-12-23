@@ -62,7 +62,23 @@ test("while a page is on its way the shell says so, and no page has a frame of i
 test("a page does not read itself again over words that are not saved", () => {
   const source = stripComments(readFileSync(join(ROOT, "src/components/ui/LiveRefresh.tsx"), "utf8"));
   assert.equal(source.match(/router\.refresh\(\)/g)?.length, 1);
-  assert.match(source, /if \(!mayBeWriting\(\)\) router\.refresh\(\)/, "after a new release Next loads the whole page instead");
+  assert.match(source, /owed\.current = mayBeWriting\(\); if \(!owed\.current\) router\.refresh\(\)/, "after a new release Next loads the whole page instead");
+  assert.match(source, /if \(owed\.current\) refresh\(\); \}, \[address/, "a refresh that was held back is made on the next tab");
+});
+
+test("the project form sends what the person changed and nothing else", async () => {
+  const { changedFields } = await import("../src/lib/changedFields");
+  const opened = { name: "Shop", description: "Old words.", homepage: "" };
+  assert.deepEqual(changedFields(opened, { ...opened, homepage: " https://example.org " }), { homepage: "https://example.org" }, "newer words of Claude's stay");
+  assert.deepEqual(changedFields(opened, { ...opened, description: "" }), { description: "" }, "an emptied field is a change");
+  assert.deepEqual(changedFields(opened, { ...opened, name: "Shop " }), {}, "a space at the end is none");
+  assert.match(readFileSync(join(ROOT, "src/components/project/ProjectForm.tsx"), "utf8"), /changedFields\(opened\.form, form\)/);
+});
+
+test("an error from the store is known by its name", () => {
+  const code = readdirSync(join(ROOT, "src"), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
+  assert.ok(code.length > 200);
+  for (const f of code) assert.doesNotMatch(stripComments(readFileSync(join(ROOT, "src", f), "utf8")), /instanceof (StaleDoc|RestoreBlocked|ObjectKeyClash)/, `${f}: a build holds these classes more than once (isStaleDoc in lib/store/rows.ts)`);
 });
 
 /* Each rule broken on purpose, once: a check that never fails proves nothing. */

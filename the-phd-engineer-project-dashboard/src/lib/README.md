@@ -48,6 +48,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | Module | Role |
 |--------|------|
 | `search/` | one search across the workspace, the pure half: folding and plain text, the query, the ranking, the excerpt (its own README; design `docs/designs/search.md`). Nothing reads the store yet |
+| `changedFields.ts` (pure) | what a person changed in a form: the only fields its save sends |
 | `boardLanes.ts` (pure) · `boardWork.ts` | lane rules; the one definition of "what is on this board". `currentWork` leaves out finished cards, `projectWork` reads everything |
 | `files.ts` · `attachments.ts` · `assetKey.ts` | the Files list, where each upload is used, deleting, retention and the nightly clean-up |
 | `connections.ts` · `frappeApps.ts` · `projectPaths.ts` | links between projects; Frappe app facts; which folder a project's code is in |

@@ -1,7 +1,7 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { tell } from "@/lib/live";
 import { json, fail, guard } from "@/lib/api";
-import { RestoreBlocked } from "@/lib/store/trashErrors";
+import { isRestoreBlocked } from "@/lib/store/trashErrors";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -21,7 +21,7 @@ export async function POST(req: Request, ctx: Ctx) {
   try {
     entry = await (await getStore()).restoreTrash(id);
   } catch (e) {
-    if (e instanceof RestoreBlocked) return fail(e.message, e.status);
+    if (isRestoreBlocked(e)) return fail(e.message, e.status);
     throw e;
   }
   if (!entry) return fail("nothing to restore", 404);

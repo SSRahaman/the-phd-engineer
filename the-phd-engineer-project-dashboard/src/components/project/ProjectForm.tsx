@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { changedFields } from "@/lib/changedFields";
 import type { Project } from "@/lib/store/types";
 import { MarkdownEditor } from "../MarkdownEditor";
 import { BuiltOn } from "./BuiltOn";
@@ -25,8 +26,10 @@ const TEXT_FIELDS = ["name", "description", "framework", "repoUrl", "githubUrl",
 type Form = Record<(typeof TEXT_FIELDS)[number], string>;
 
 export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved }: { project: Project; canAssignAccounts?: boolean; open: boolean; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState<Form>(() => Object.fromEntries(TEXT_FIELDS.map((k) => [k, project[k] ?? ""])) as Form);
-  const [account, setAccount] = useState(project.forgeCredentialId ?? "");
+  // What the form opened with. Not `project`: the page may read itself again while the form is open.
+  const [opened] = useState(() => ({ form: Object.fromEntries(TEXT_FIELDS.map((k) => [k, project[k] ?? ""])) as Form, account: project.forgeCredentialId ?? "" }));
+  const [form, setForm] = useState<Form>(opened.form);
+  const [account, setAccount] = useState(opened.account);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k: keyof Form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -34,10 +37,11 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
   async function save() {
     if (!form.name.trim()) { setError("A project needs a name."); return; }
     if (form.brandColor && !/^#[0-9a-f]{3,8}$/i.test(form.brandColor.trim())) { setError("The brand colour must be a hex value such as #2f5bd3."); return; }
-    setBusy(true); setError("");
     // An empty string clears a field on the server; the name is never cleared.
-    const body = Object.fromEntries(TEXT_FIELDS.map((k) => [k, form[k].trim()]));
-    if (account !== (project.forgeCredentialId ?? "")) body.forgeCredentialId = account;
+    const body: Partial<Form> & { forgeCredentialId?: string } = changedFields(opened.form, form);
+    if (account !== opened.account) body.forgeCredentialId = account;
+    if (!Object.keys(body).length) { onClose(); return; }
+    setBusy(true); setError("");
     const res = await fetch(`/api/projects/${project.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {

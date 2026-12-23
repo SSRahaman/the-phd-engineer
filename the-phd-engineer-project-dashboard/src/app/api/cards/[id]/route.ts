@@ -3,7 +3,7 @@ import { json, fail, guard, laneGone, readJson, actorOf } from "@/lib/api";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
-import { StaleDoc } from "@/lib/store/rows";
+import { isStaleDoc } from "@/lib/store/rows";
 import { CARD_KINDS, type CardKind, type CardPatch } from "@/lib/store/types";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -73,7 +73,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const card = await store.updateCard(id, patch, actorOf(req), typeof b.bodyWas === "string" ? b.bodyWas : undefined);
     return card ? json(card) : fail("card not found", 404);
   } catch (e) {
-    if (e instanceof StaleDoc) return fail("The description has changed. Keep your text and open the latest version.", 409);
+    if (isStaleDoc(e)) return fail("The description has changed. Keep your text and open the latest version.", 409);
     throw e;
   }
 }

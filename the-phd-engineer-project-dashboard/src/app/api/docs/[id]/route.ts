@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson, withBody } from "@/lib/api";
-import { StaleDoc } from "@/lib/store/rows";
+import { isStaleDoc } from "@/lib/store/rows";
 import { removePage } from "@/lib/docs/projectSync";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -31,7 +31,7 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
     const saved = await store.updateDoc(id, patch, doc.updatedAt);
     return saved ? json(saved) : conflict();
   } catch (e) {
-    if (e instanceof StaleDoc) return conflict();
+    if (isStaleDoc(e)) return conflict();
     throw e;
   }
 }

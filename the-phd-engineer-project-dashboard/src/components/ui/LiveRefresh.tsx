@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { mayBeWriting, useLive } from "@/lib/useLive";
 
 /**
@@ -13,6 +13,8 @@ import { mayBeWriting, useLive } from "@/lib/useLive";
  * >>> RULE: it is not called while someone may be writing. When the answer comes from a newer release, or
  * does not come at all, Next loads the whole page instead, and the words are gone. A release goes live
  * while tabs are open, so this happened each time (#card1363).
+ * >>> RULE: a refresh that was held back is owed, and made as soon as the person goes on: to another tab, or
+ * out of a card. Without that the next tab showed old words, and an edit there put them back (#card1430).
  * >>> A burst of events (one card move publishes two or three) becomes ONE refresh.
  * >>> The `resync` that arrives right after the first connect is skipped: the page was rendered a
  * moment ago. A later one (the tab was hidden, the connection dropped) does refresh.
@@ -21,6 +23,10 @@ export function LiveRefresh({ areas, projectId }: { areas: readonly string[]; pr
   const router = useRouter();
   const settled = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const owed = useRef(false);
+  const refresh = useCallback(() => { owed.current = mayBeWriting(); if (!owed.current) router.refresh(); }, [router]);
+  const address = useSearchParams().toString();      // the tab and the open card are in it
+  useEffect(() => { if (owed.current) refresh(); }, [address, refresh]);
   useEffect(() => {
     const t = setTimeout(() => { settled.current = true; }, 3000);
     return () => { clearTimeout(t); if (timer.current) clearTimeout(timer.current); };
@@ -28,7 +34,7 @@ export function LiveRefresh({ areas, projectId }: { areas: readonly string[]; pr
   useLive({ areas, projectId }, (ev) => {
     if (ev.action === "resync" && !settled.current) return;
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => { if (!mayBeWriting()) router.refresh(); }, 250);
+    timer.current = setTimeout(refresh, 250);
   });
   return null;
 }

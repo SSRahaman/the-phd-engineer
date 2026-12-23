@@ -22,7 +22,7 @@ as a one-off inline style.
 | `RelativeTime` | `iso`, `className?` — the one way a time is shown |
 | `CopyButton` | `text`, `label?` (text button when set, icon button otherwise), `name?` |
 | `Pager` | `page`, `pages`, `hrefFor(page)`. Server-safe. |
-| `LiveRefresh` | `areas`, `projectId?` — reads a server-rendered page again when its reader comes back, and on each change with live updates on. Not while someone may be writing |
+| `LiveRefresh` | `areas`, `projectId?` — reads a server-rendered page again when its reader comes back, and on each change with live updates on. Not while someone may be writing: then it is made as soon as they go to another tab or close the card |
 | `Swatch` | `color?` — a project's brand colour (the one inline colour) |
 | `Spinner` | `label?` |
 | `Kbd` | `children` |

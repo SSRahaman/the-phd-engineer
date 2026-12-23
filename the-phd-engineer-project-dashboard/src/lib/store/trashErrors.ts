@@ -10,6 +10,11 @@ export class RestoreBlocked extends Error {
   constructor(message: string) { super(message); this.name = "RestoreBlocked"; }
 }
 
+/** Is `err` a `RestoreBlocked`? By name, not `instanceof`: the store may come from another copy of this file (see `isStaleDoc`). */
+export function isRestoreBlocked(err: unknown): err is RestoreBlocked {
+  return err instanceof Error && err.name === "RestoreBlocked";
+}
+
 /**
  * The bin entry is a thing the dashboard no longer has at all (see rawRows.ts — a mind-map deleted
  * before mind-maps were removed). There is nothing to wait for and nothing to move out of the way,
