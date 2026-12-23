@@ -3,7 +3,7 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 23 Dec 2026 — live updates off, a sync that shows its progress, and what the bill is made of (on `main`, not yet deployed; agent 0.3.4)
+## 23 Dec 2026 — live updates off, a sync that shows its progress, and what the bill is made of (live; agent 0.3.4)
 
 | Card | What changed | Where the reasons are |
 |---|---|---|
@@ -16,7 +16,7 @@ about once a minute by one computer's background downloads. Then the board reloa
 the first upload of 1,350 pages, where each new page read all the others (fixed with #card1356). Cloud Run: some request was open for 15.8 hours on 23 Dec, and for 0.5 without the live
 stream. **Still to fix on #card1354:** the sync check itself, and moving a card reads its whole lane.
 
-**Checked:** 1,364 tests, 0 failures, 62 skipped (they need a database server). Types, lint and the production build
+**Checked:** 1,365 tests, 0 failures, 62 skipped (they need a database server). Types, lint and the production build
 pass. In a browser, eight pages left open and visible for 64 seconds asked for nothing, while a second server with live
 updates on did. After coming back, the board showed a card that had been moved elsewhere. A tab from before the change
 learned of the release and then stopped reconnecting. The **Live** dot was removed from 33 guide pictures by filling its
@@ -25,6 +25,16 @@ area with the footer's own colour. The rest of each picture is unchanged.
 **The sync, checked in a real terminal** against the production build with an in-memory store: 1,506 files (26 MB) went
 up. Ctrl+C stopped one run after 545, and the next sent the other 957 (4 had arrived without an answer). It has not been
 run against Firestore with a large project.
+
+**Deployed on 23 Dec 2026** as `phd-engineer-00041-vic` from `c6f3ad2`, with 100% of the traffic since 17:51 UTC. On its
+own address it refused the eight private requests tried without signing in, and its settings matched the previous
+revision's. Traffic was moved once before that, for 19 seconds, and moved back, because the checking script itself
+failed to start. No request failed in either move. Signed in on the live address: `/api/live` names the release and
+ends, a tab from before gets a 204, and the new Guide is served. A board left open for 40 seconds asked for nothing.
+Devices offers 0.3.4 to both computers.
+
+**Not checked yet:** the bill itself (compare a full day's Firestore reads and Cloud Run time with the numbers above),
+and uploading a new page to this revision. The sync run after the release had nothing to send.
 
 **Next:** the read costs left on #card1354, then the backup, #card1351 to #card1353.
 
