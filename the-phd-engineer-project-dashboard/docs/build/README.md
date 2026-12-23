@@ -13,6 +13,9 @@ Commit `50f9fe5`, revision `phd-engineer-00051-tuz`, agent **0.3.5**. To go back
 | #card1365 | `phd_save_skill`, a local MCP tool: Claude writes a skill in `~/.claude/skills/<name>` and sends it. The version waits for the owner | `the-phd-engineer/lib/skillsSave.mjs`, `test/skills-save.test.mjs` |
 | #card1366 | The skills used in a project's sessions are remembered and named in its prompt, before the work and again after it. The Prompt tab shows the list, with **Remove** and **Add back** | `src/lib/skills/used.ts`, `src/lib/skills/refs.ts`, `test/skillsUsed.test.ts` |
 
+**Real test, stopped half way (#card1436).** Done and open points: `phd documentation/dev documentation/Skills.md`. The test skill
+`phd-release-check` waits in the live library; the owner can delete it.
+
 **Known and not fixed.** A paused computer is told to sign in again: the token check answers 401 before the upload route can say
 "Resume it in Devices" (`src/lib/auth/authenticate.ts`). A session that was linked to a project later does not add the skills it used before.
 

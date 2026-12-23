@@ -77,7 +77,7 @@ For a quick preview on macOS or Linux, run `phd skills status | head -8`. To see
 
 ## Let Claude write a skill for you
 
-With phd installed on this computer, ask Claude Code to create or change a skill. It writes the files in `~/.claude/skills`, keeps a copy of every file it replaces, and sends the new version to the library. A file you added to that folder yourself stays on this computer, and Claude tells you its name. The version waits on the **Skills** page until the owner publishes it, and Claude Code loads the skill in its next session. Claude cannot add commands that run when a skill loads, hooks or `allowed-tools` this way: you add those by hand.
+With phd installed on this computer, ask Claude Code to create or change a skill. It writes the files in `~/.claude/skills`, keeps a copy of every file it replaces, and sends the new version to the library. A file you added to that folder yourself stays on this computer, and Claude tells you its name. The version waits on the **Skills** page until the owner publishes it, and Claude Code loads the skill in its next session. If Claude saves several times before you publish, only the newest version matters. Claude cannot add commands that run when a skill loads, hooks or `allowed-tools` this way: you add those by hand.
 
 ## Sync one skill in both directions
 
