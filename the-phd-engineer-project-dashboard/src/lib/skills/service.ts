@@ -102,6 +102,7 @@ async function refreshSkill(name: string, who: Who): Promise<StoredSkill> {
     updatedBy: who.name,
   };
   await docs.patch(SKILLS, name, patch);
+  resetPublishedSkillNames();
   const row = await skillRow(name);
   if (!row) throw skillError("not_found");
   return row;
@@ -416,6 +417,7 @@ export async function deleteSkill(name: string, who: Who): Promise<void> {
   requireOwner(who);
   const skill = await liveSkill(name);
   await (await getDocStore()).patch(SKILLS, skill.name, { deletedAt: nowIso(), deletedBy: who.name });
+  resetPublishedSkillNames();
   audit("skill.delete", { actor: who.name, userId: who.userId, detail: skill.name });
   tell({ area: "skills", by: who.by, entityId: skill.name, text: `The skill "${skill.name}" was deleted. It can be restored for ${SKILL_LIMITS.deletedDays} days.` });
 }
@@ -426,6 +428,7 @@ export async function restoreSkill(name: string, who: Who): Promise<SkillSummary
   if (!row || !row.deletedAt) throw skillError("not_found");
   if (Date.now() - Date.parse(row.deletedAt) > SKILL_LIMITS.deletedDays * 86_400_000) throw skillError("not_found");
   await (await getDocStore()).patch(SKILLS, row.name, { deletedAt: null, deletedBy: null, updatedAt: nowIso(), updatedBy: who.name });
+  resetPublishedSkillNames();
   audit("skill.restore", { actor: who.name, userId: who.userId, detail: row.name });
   tell({ area: "skills", by: who.by, entityId: row.name, text: `The skill "${row.name}" was restored.` });
   return summaryOf((await skillRow(row.name))!, true);
@@ -474,6 +477,26 @@ async function installCounts(): Promise<Map<string, { digests: string[] }>> {
     by.set(r.name, e);
   }
   return by;
+}
+
+const NAMES_MS = 60_000;
+let namesKept: { docs: unknown; at: number; names: string[] } | null = null;
+/** Called where a skill's published version can change, so this server's next prompt knows it. */
+export const resetPublishedSkillNames = (): void => { namesKept = null; };
+
+/**
+ * The names of the published skills, in order.
+ * >>> WHY kept for a minute: every composed prompt and every card Claude moves asks for them, and
+ * the database bills each skill in the library each time. Another server's change can be missing
+ * for that minute; the prompt says what to do with a skill that cannot be loaded.
+ */
+export async function publishedSkillNames(): Promise<string[]> {
+  const docs = await getDocStore();
+  if (namesKept?.docs === docs && Date.now() - namesKept.at < NAMES_MS) return namesKept.names;
+  const rows = await docs.query<StoredSkill>(SKILLS, { limit: 2000 });
+  const names = rows.filter((s) => s.published && !isDeleted(s)).map((s) => s.name).sort();
+  namesKept = { docs, at: Date.now(), names };
+  return names;
 }
 
 export async function listSkills(opts: { q?: string; tag?: string; state?: string }, viewer: Viewer): Promise<SkillsList> {

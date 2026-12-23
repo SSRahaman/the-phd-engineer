@@ -71,9 +71,37 @@ For a quick preview on macOS or Linux, run `phd skills status | head -8`. To see
 - To pause automatic skill checks on this computer, including at Claude startup, run `phd skills auto off` in any Terminal folder. Run `phd skills auto on` to allow them again. To keep startup checks and skip recurring downloads, [pause background sync](05-connect-mac.md#control-background-sync).
 - If you used `phd skills remove website-notes`, reinstall it manually when you want it back on that computer.
 - A matching folder can join auto-sync. If files differ, run `phd skills status` and review them. Save your work in a separate folder before replacing anything. If you want to keep your local version, leave it in place.
-- Auto-sync brings down published changes to your global skills folder. Copies in individual projects stay manual. The computer never uploads a local edit automatically. To send a folder for review yourself, use **Add skill** or run `phd skills push ~/.claude/skills/website-notes`. To download a single skill manually, use `phd skills install website-notes --full`.
+- Auto-sync brings down published changes to your global skills folder. Copies in individual projects stay manual. The computer never uploads a local edit automatically. To send your changes yourself, use **Add skill** or [sync the one skill](#sync-one-skill-in-both-directions). To download a single skill manually, use `phd skills install website-notes --full`.
 
 ![Mobile view with two auto-sync badges and the controls to disable future updates](screen%20shots/bulk-mobile.png)
+
+## Let Claude write a skill for you
+
+With phd installed on this computer, ask Claude Code to create or change a skill. It writes the files in `~/.claude/skills`, keeps a copy of every file it replaces, and sends the new version to the library. A file you added to that folder yourself stays on this computer, and Claude tells you its name. The version waits on the **Skills** page until the owner publishes it, and Claude Code loads the skill in its next session. Claude cannot add commands that run when a skill loads, hooks or `allowed-tools` this way: you add those by hand.
+
+## Sync one skill in both directions
+
+Use this when you changed a skill on this computer, or when you are not sure which copy is newer.
+
+1. Update phd first on this computer: open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) and run its command. This command needs version 0.3.5 or later. Check with `phd --version`.
+2. See what would happen. Nothing is changed or sent. Replace `website-notes` with your skill’s name.
+
+```sh
+phd skills sync website-notes --check
+```
+
+3. Run it.
+
+```sh
+phd skills sync website-notes --note "What I changed"
+```
+
+- If the dashboard has the newer version, it is downloaded.
+- If your copy is newer, it is sent. It waits on the **Skills** page until the owner publishes it.
+- If both changed, nothing is touched. Terminal lists the files and the command for each choice.
+- Files you added to the folder are sent only if you say yes or add `--add`. Files you deleted come back, unless you add `--delete`.
+
+`phd skills sync` without a name only downloads the skills marked for auto-sync.
 
 ## Make a change or undo it
 

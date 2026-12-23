@@ -41,7 +41,7 @@ test("every phd command in the Guide is one the agent has", () => {
 
 test("the last section lists exactly the tools Claude has", () => {
   const listed = new Set([...GUIDE.find((s) => s.id === "tools")!.body.matchAll(/`(phd_[a-z_]+)`/g)].map((m) => m[1]));
-  for (const local of ["phd_index_project", "phd_git_sync", "phd_sync_session"]) assert.ok(listed.delete(local), local);
+  for (const local of ["phd_index_project", "phd_git_sync", "phd_sync_session", "phd_save_skill"]) assert.ok(listed.delete(local), local);
   assert.deepEqual([...listed].sort(), buildTools({ origin: "http://dashboard", headers: {} }).map((t) => t.name).sort());
 });
 

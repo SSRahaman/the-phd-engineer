@@ -11,15 +11,15 @@ Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Don
 | Open a board | 3,839 | 1,310 | 9 |
 | The Boards page | 3,840 | 1,311 | 10 |
 | The list of pages in Docs, for the owner or a guest | 1,350 | 1,350 | 3 |
-| Claude moves a card | 3,991 | 76 | 76 |
+| Claude moves a card | 3,991 | 78 | 77 |
 | Claude adds a card | 3,889 | 52 | 14 |
 | A person accepts a card into Done | 1,322 | 8 | 8 |
 | A person drops a card between two others in Done | 2,492 | 1,208 | 13 |
 | First prompt of a Claude Code session | 5,278 | 1,385 | 83 |
 | Every next prompt, with no new note from a person | 5,278 | 4 | 4 |
-| A Claude Code session starts | 5,277 | 1,433 | 131 |
-| `phd_project_context` | 5,344 | 1,500 | 197 |
-| A documentation sync check | 8,177 | 2,983 | 2,983 |
+| A Claude Code session starts | 5,277 | 1,434 | 132 |
+| `phd_project_context` | 5,344 | 1,502 | 198 |
+| A documentation sync check | 8,177 | 2,985 | 2,984 |
 
 A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes three: the card, its history and the time of the board. A comment from a person adds two for the counter described below.
 
@@ -58,6 +58,7 @@ The 15 minutes are there because the release before 24 Dec 2026 writes no `_at`.
 - **No card history on the board.** `listCardMoves` reads the history of one card, when it is opened.
 - **A move writes one card.** Its neighbours keep their numbers. When there is no number left between two of them, up to 64 cards on each side get new ones.
 - **The name of a page in the browser tab reads one row.** Next works it out for every link in view (`test/pageReads.test.ts`).
+- **A composed prompt reads one row more:** the list of skills used in the project (`usedSkills`). The names of the published skills are kept for a minute (`publishedSkillNames`), because each skill in the library is a billed row. The first prompt in that minute reads them all. `phd_move_card`, `phd_project_context` and the sync check compose a prompt too, and a session start reads the list. The table counts these reads by adding them to the measured numbers, for a library without skills. `contextSnapshot` reads the skills once for all apps.
 - **A prompt gets `promptDigest`, not the whole brief.** It runs each time a person types.
 - **No timer may ask for a list.** An open guest tab asks for `check=1`, which answers only whether the link, and the page it shows, still work.
 

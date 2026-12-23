@@ -94,10 +94,13 @@ end to end; anything only written is listed under **Not verified**.
   size (only the files the library lacks travel, a large one in parts), the one-click **Update
   all**, deleted skills to restore. `/skills/<name>`: the rendered `SKILL.md`, the files as a
   tree, versions with Publish / Reject / go back, devices, settings.
-- On a computer: `phd skills list / install / update / remove / status / auto / push / fetch`
+- On a computer: `phd skills list / install / update / remove / status / sync / auto / push / fetch`
   (`../the-phd-engineer`). An update downloads only what changed and never replaces a file you
   edited. Installed skills update by themselves when a Claude Code session starts; a skill
   marked "install on every linked device" arrives the same way.
+- `phd skills sync <name>` (agent 0.3.5) makes one skill the same on a computer and in the
+  library: it downloads the newer version, or sends the folder as a version that waits for the
+  owner, and stops when both sides changed.
 - The daily clean-up closes uploads nobody finished, removes a deleted skill's records after
   thirty days, then removes the files no version uses. It removes nothing when it cannot read
   every record first.

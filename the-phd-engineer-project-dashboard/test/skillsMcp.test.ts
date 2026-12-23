@@ -233,6 +233,12 @@ test("the start brief's skills block: names and a clipped line each, inside its 
   assert.ok(shown >= 5 && shown < 80);
   assert.equal(block.split("\n").at(-1), `…and ${80 - shown} more: phd_list_skills`);
 
+  // What this project works with comes first, and once.
+  const own = skillsBriefBlock(many, SKILL_LIMITS.briefChars, ["skill-70", "not-published"]);
+  assert.match(own.split("\n")[2], /^- skill-70:/);
+  assert.equal(own.split("- skill-70:").length, 2);
+  assert.doesNotMatch(own, /not-published/);
+
   // Too little room for even one skill: nothing, never half a line.
   assert.equal(skillsBriefBlock(many, 150), "");
   assert.equal(skillsBriefBlock(many, 0), "");

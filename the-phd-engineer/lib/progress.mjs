@@ -31,6 +31,26 @@ export function timeLeft(done, of, elapsedMs) {
 }
 
 const DRAW_GAP_MS = 80;      // faster than this nobody reads, and a slow remote terminal falls behind
+
+/** Files of a skill on their way, up or down (`onProgress` of lib/skillsSync.mjs and lib/skillsPush.mjs): one line. */
+export function skillProgress(out = process.stderr, now = Date.now) {
+  const line = liveLine(out);
+  let step = null, since = 0, drawnAt = -DRAW_GAP_MS;
+  return {
+    show(e) {
+      if (e.step !== step) { step = e.step; since = now(); drawnAt = -DRAW_GAP_MS; }
+      const who = e.name ? `${printable(e.name)}  ` : "";
+      if (step === "compare") return line.show(`  ${who}comparing this computer with the library…`);
+      const done = e.done ?? e.sent;
+      if (done < e.of && now() - drawnAt < DRAW_GAP_MS) return;
+      drawnAt = now();
+      const left = timeLeft(e.bytes, e.ofBytes, now() - since);
+      line.show(`  ${who}${step === "send" ? "sending" : "downloading"} ${Math.min(done + 1, e.of)} of ${plural(e.of, "file")}  ${bytes(e.bytes)} of ${bytes(e.ofBytes)}${left ? `  ${left}` : ""}`);
+    },
+    clear() { line.clear(); step = null; },
+  };
+}
+
 /** The stages of a documentation sync (`onProgress` of lib/documentation.mjs), in plain words. */
 export function syncProgress(out = process.stderr, now = Date.now) {
   const line = liveLine(out);

@@ -323,6 +323,8 @@ If a part could not be searched, the box says so.`,
 
 Claude sees the list of published skills and opens the one a task needs. To ask for one by name, type \`//\` in the **Prompt** tab of a project and choose it.
 
+The skills Claude used in a project are listed in its **Prompt** tab, and the prompt tells Claude to read them before the next work. Choose **Remove** if one does not belong there. **Add back** brings it back.
+
 If a skill is missing, Claude says so and offers to write it.
 
 ### Approve changes
@@ -342,6 +344,7 @@ A skill sent by Claude, by a computer or by a team member waits under **Update r
 - A deleted skill can be restored for 30 days under **Deleted**.
 - A large skill needs an \`index.md\` that lists its topics, so Claude opens only the pages it needs.
 - \`phd skills install <name>\` puts one skill on one computer. \`phd skills push <folder>\` sends a folder from your computer to this page for review.
+- To make one skill the same on this computer and here, run \`phd skills sync <name>\`. It gets the newer version, or sends yours for the owner to publish. If both sides changed, it stops and lists the files. The command is new in 0.3.5, so update \`phd\` first on this computer: open [Connect](/connect).
 - A skill copy that you changed on your computer is never overwritten. \`phd skills status\` lists such copies.`,
   },
   {
@@ -558,6 +561,7 @@ In [Devices](/devices), **Mark offline** stops all sync from a computer until yo
 | \`phd context show\` | Project folder | Shows the last copy of the project's rules, cards and notes, also without internet |
 | \`phd context stop\`, \`phd context start\` | Any folder | Turns background sync off or on |
 | \`phd skills status\` | Any folder | Lists skills that are behind or that you changed |
+| \`phd skills sync <name>\` | Any folder | Makes one skill the same here and in the dashboard. Add \`--check\` to only see what would happen. Update \`phd\` first on this computer: open [Connect](/connect) |
 
 Change the words between \`<\` and \`>\` and leave the signs out. If Terminal says that \`phd\` cannot be found, see [When something goes wrong](/guide?section=help).`,
   },
@@ -713,7 +717,7 @@ A token with **read** scope sees only the read tools. Nothing that manages acces
 - **App global skills:** \`phd_list_skills\`, \`phd_get_skill\`, \`phd_read_skill_file\`, \`phd_search_skill\`, \`phd_publish_skill\`, which saves an update request that waits for the owner. Only published versions are served.
 - **Sessions:** \`phd_list_sessions\`, \`phd_get_session\`.
 - **Git:** \`phd_git_status\`, \`phd_git_prs\`, \`phd_git_create_pr\`, \`phd_git_merge_pr\`. Merging is the person's call.
-- **On this computer, from the agent:** \`phd_index_project\`, \`phd_git_sync\`, \`phd_sync_session\`.
+- **On this computer, from the agent:** \`phd_index_project\`, \`phd_git_sync\`, \`phd_sync_session\`, and \`phd_save_skill\`, which writes a skill in this computer's skills folder and sends it to the library, where it waits for the owner.
 
 A project is named by its id or its reference (\`#proj3\`), a card by its id or \`#card12\`, and a lane by its title.
 

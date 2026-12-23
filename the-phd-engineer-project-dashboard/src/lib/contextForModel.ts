@@ -31,7 +31,7 @@ const short = <T extends string | null>(text: T, most = LONGEST) => (text && tex
 export function contextForModel(ctx: Context, room = MAX_RESULT_CHARS) {
   const { docs, dirTree, libraries, depGraph, ...facts } = ctx.project;
   const project = Object.fromEntries(Object.entries(facts).map(([name, value]) => [name, typeof value === "string" ? short(value, LONGEST_TEXT) : value]));
-  const workPrompt = ctx.workPrompt && { before: short(ctx.workPrompt.before, LONGEST_PROMPT), after: short(ctx.workPrompt.after, LONGEST_PROMPT) };
+  const workPrompt = ctx.workPrompt && { before: short(ctx.workPrompt.before, LONGEST_PROMPT), skills: ctx.workPrompt.skills, after: short(ctx.workPrompt.after, LONGEST_PROMPT) };
   const { log, changed, committedDiff, ...repo } = (ctx.git?.repo ?? {}) as Partial<GitRepoState>;
   const leftOut: Record<string, string> = {
     boards: "the cards: phd_get_board. One card with its description: phd_get_card",

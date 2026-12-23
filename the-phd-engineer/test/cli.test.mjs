@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createApi } from "../lib/api.mjs";
+import { ApiError, createApi, explain } from "../lib/api.mjs";
 import { normalizeUrl, readConfigFile } from "../lib/config.mjs";
 import { deviceLogin } from "../lib/login.mjs";
 import { detectFramework } from "../lib/project.mjs";
@@ -94,7 +94,7 @@ test("login → link → index → git → sync → status → doctor → logout
   assert.equal(statSync(path.join(box.configDir, "config.json")).mode & 0o777, 0o600);
   assert.deepEqual(Object.keys(cfg).sort(), ["deviceId", "deviceName", "token", "url"]);
   const dev = fake.devices.get(cfg.deviceId);
-  assert.deepEqual([dev.name, dev.platform, dev.agentVersion], ["Test laptop", process.platform, "0.3.4"]);
+  assert.deepEqual([dev.name, dev.platform, dev.agentVersion], ["Test laptop", process.platform, "0.3.5"]);
 
   // a token as an ARGUMENT is refused outright
   r = await run(["login", "--token", "phd_dev_whatever"]);
@@ -240,4 +240,16 @@ test("a Frappe bench: link at the bench root, per-app git, the frappe facet, the
   const facet = fake.facets.get(`${p.id}:frappe`).data;
   assert.deepEqual(facet.apps.map((a) => [a.name, a.core, a.version]), [["frappe", true, "15.0.0"], ["shop", false, "0.1.0"]]);
   assert.equal(fake.index.get(p.id).root, path.join(bench, "apps", "shop"), "the one app that is the team's own is what gets indexed");
+});
+
+test("the package and the Claude Code plugin name the same version", () => {
+  // The plugin's file was forgotten at 0.2.0 while the package went on to 0.3.4.
+  const version = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")).version;
+  assert.equal(version("../.claude-plugin/plugin.json"), version("../package.json"));
+});
+
+test("a paused device is told to resume, not to sign in again", () => {
+  const refused = (error) => explain(new ApiError("POST /api/skills/uploads → 403", { status: 403, body: { error } }));
+  assert.equal(refused("Device is offline. Resume it in Devices."), "Device is offline. Resume it in Devices.");
+  assert.match(refused("write permission needed"), /^write permission needed — sign in again with `phd login`/);
 });

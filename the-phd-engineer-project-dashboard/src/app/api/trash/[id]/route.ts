@@ -1,6 +1,7 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { tell } from "@/lib/live";
 import { json, fail, guard } from "@/lib/api";
+import { forgetPurgedProjects } from "@/lib/deviceData";
 import { isRestoreBlocked } from "@/lib/store/trashErrors";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -33,7 +34,10 @@ export async function POST(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const keys = await (await getStore()).purgeTrash(id);
+  const store = await getStore();
+  const entry = (await store.listTrash(2000)).filter((t) => t.id === id);
+  const keys = await store.purgeTrash(id);
+  await forgetPurgedProjects(entry);
   for (const k of keys) await getObjectStore().delete(k).catch(() => {});
   return json({ ok: true, objectsRemoved: keys.length });
 }

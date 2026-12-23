@@ -25,6 +25,16 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 4. Start Claude Code in the [linked folder](05-connect-mac.md). Paste the prompt, review it and send it. Copying by itself does not start a job.
 5. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
 
+## Choose the skills Claude reads first
+
+A copied prompt has a short list called **Load these skills before you start**. It holds the skills your prompt names, the skills Claude used in this project and the skills that fit its technology. Only published skills are listed, eight at most.
+
+1. Open **Prompt** and look at **Skills used in this project**.
+2. Choose **Remove** next to a skill that does not belong there. It stays off the list, even when Claude uses it again.
+3. Choose **Add back** if you change your mind.
+
+To ask for one skill by name, type `//` in the request and choose it. When Claude learns something a skill does not hold, the prompt asks it to send a new version. That version waits for the owner.
+
 ## Continue a request on another computer
 
 1. In **Prompt → 2. Request**, type your request. Leave out passwords and keys.

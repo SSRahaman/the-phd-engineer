@@ -106,7 +106,7 @@ export function skillTemplate(o: { name?: string; subject?: string } = {}): Temp
     "## Keeping this skill current",
     "",
     "- Facts come from the official sources listed in `index.md`, each with the date it was checked.",
-    "- When you learn something new while working, propose an update with `phd_publish_skill` (mode merge): change the topic file, add a row to `index.md` for a new topic, and say in the note what changed and the source it came from. It is an update request: the owner publishes it.",
+    "- When you learn something new while working, propose an update with `phd_save_skill`, or with `phd_publish_skill` (mode merge) where that tool is not offered: change the topic file, add a row to `index.md` for a new topic, and say in the note what changed and the source it came from. It is an update request: the owner publishes it.",
     "",
   ].join("\n");
 

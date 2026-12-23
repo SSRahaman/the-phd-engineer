@@ -36,9 +36,9 @@ export function summarizeTools(tools: readonly McpTool[]): ToolSummary {
 
 /**
  * How many tools the agent on a computer adds to the list (`the-phd-engineer/lib/mcp.mjs`,
- * LOCAL_TOOLS: index this checkout, send git state, upload sessions).
+ * LOCAL_TOOLS: index this checkout, send git state, upload sessions, save a skill).
  *
  * >>> WHY a number here: the agent is a separate package the dashboard cannot import.
  * `test/mcpSummary.test.ts` reads the agent's file and fails when this number is wrong.
  */
-export const AGENT_LOCAL_TOOLS = 3;
+export const AGENT_LOCAL_TOOLS = 4;

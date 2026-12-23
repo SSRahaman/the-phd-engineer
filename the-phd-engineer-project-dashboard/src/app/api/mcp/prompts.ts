@@ -80,7 +80,7 @@ export function buildPrompts(via: Via): McpPrompt[] {
           "2. Research the subject at its official sources: the project's own documentation, specification and release notes. Note each address and the date you checked it. Where sources disagree, say so in the topic file; never invent a fact.",
           "3. Write the skill in the layout below. index.md lists EVERY topic file and every part of the guide, so Claude can read the index and then only the file a task needs.",
           "4. Check it against the standard below, and fix what fails.",
-          "5. Send it: phd_publish_skill { name, files, mode: \"replace\", note } — the note says what the skill covers and the main sources. The answer lists what the dashboard's own checks found: fix those too and send again. Tell the person it waits for the owner to publish it on the App global skills page; you cannot publish it.",
+          "5. Send it: phd_save_skill { name, files, note } when that tool is offered (it also writes the skill on this computer), else phd_publish_skill { name, files, mode: \"replace\", note }. The note says what the skill covers and the main sources. The answer lists what the dashboard's own checks found: fix those too and send again. Tell the person it waits for the owner to publish it on the App global skills page; you cannot publish it.",
           "",
           SKILL_PROTOCOL_TEXT,
           "",

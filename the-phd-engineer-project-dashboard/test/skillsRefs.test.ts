@@ -2,7 +2,7 @@ import { SKILL_LAYOUT_TEXT, SKILL_PROTOCOL_TEXT } from "../src/lib/skills/layout
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MISSING_SKILL, listForModel, skillForModel } from "../src/lib/skills/forModel";
-import { skillRefsIn, skillRefText, skillsToLoad } from "../src/lib/skills/refs";
+import { NO_PROMPT_SKILLS, PROMPT_SKILLS_MAX, SKILL_UPDATE_LINE, promptSkillNames, skillRefsIn, skillRefText, skillsToLoad, withSkillUpdate } from "../src/lib/skills/refs";
 import type { SkillDetail, SkillSummary } from "../src/lib/skills/contract";
 
 /*
@@ -31,12 +31,35 @@ test("refs: inserted as inline code in markdown, bare inside code; and found aga
   assert.deepEqual(skillRefsIn("<p>Use <code>skill:nextjs</code></p>".replace(/<[^>]+>/g, " ")), ["nextjs"]);
 });
 
-test("refs: the load block names each skill once with the exact call, and is empty when none is named", () => {
-  assert.equal(skillsToLoad("nothing here"), "");
-  const block = skillsToLoad("`skill:nextjs` … `skill:tailwind` … `skill:nextjs`");
-  assert.match(block, /^## Skills this prompt names\n\n/);
-  assert.match(block, /phd_get_skill \{ name: "nextjs" \}, phd_get_skill \{ name: "tailwind" \}\./);
+test("the load block is one list: named, used and fitting the stack, once each, by name", () => {
+  const known = { used: ["tailwind", "nextjs"], removed: [], stack: ["react", "nextjs"], published: ["nextjs", "react", "tailwind", "aws", "the-phd-engineer"] };
+  const block = skillsToLoad("`skill:nextjs`, `skill:aws` and `skill:the-phd-engineer`", known);
+  assert.match(block, /^## Load these skills before you start\n\n- `aws`\n- `nextjs`\n- `react`\n- `tailwind`\n\n/, "sorted, and without the working method itself");
+  assert.match(block, /with the Skill tool\. Otherwise call `phd_get_skill`/);
   assert.match(block, /index\.md first/);
+  assert.equal(skillsToLoad("skill:aws skill:nextjs", { ...known, used: [...known.used].reverse() }), block, "the order of use changes nothing");
+});
+
+test("the load block holds published skills only, and is empty when there is none", () => {
+  assert.equal(skillsToLoad("nothing here", NO_PROMPT_SKILLS), "");
+  assert.equal(skillsToLoad("skill:waiting", { used: ["gone"], removed: [], stack: ["react"], published: ["aws"] }), "");
+  assert.equal(withSkillUpdate("Part 3", ""), "Part 3", "nothing to update, no sentence");
+  const done = withSkillUpdate("Part 3", "a list");
+  assert.equal(done, `Part 3\n\n${SKILL_UPDATE_LINE}`);
+  assert.equal(withSkillUpdate(done, "a list"), done, "a part 3 that was saved with the sentence does not get it twice");
+});
+
+test("a removed skill is not brought back by the stack, only by a person who names it", () => {
+  const known = { used: [], removed: ["react"], stack: ["react"], published: ["react"] };
+  assert.deepEqual(promptSkillNames("", known), []);
+  assert.deepEqual(promptSkillNames("Use skill:react", known), ["react"]);
+});
+
+test("with too many skills, the named ones stay, then the used ones", () => {
+  const used = Array.from({ length: 12 }, (_, i) => `b${String(i).padStart(2, "0")}`);
+  const names = promptSkillNames("skill:z-named", { used, removed: [], stack: ["a-stack"], published: ["z-named", "a-stack", ...used] });
+  assert.equal(names.length, PROMPT_SKILLS_MAX);
+  assert.ok(names.includes("z-named") && !names.includes("a-stack"), names.join());
 });
 
 const summary = (name: string): SkillSummary => ({
@@ -71,7 +94,7 @@ test("no skill fits: Claude offers to write one, researches at official sources,
   assert.equal(empty.next, MISSING_SKILL);
   assert.match(MISSING_SKILL, /tell the person which skill is missing and offer to write it/);
   assert.match(MISSING_SKILL, /official sources/);
-  assert.match(MISSING_SKILL, /check it against the standard that follows, and send it with phd_publish_skill\. It is an update request: it waits until the owner publishes it\./);
+  assert.match(MISSING_SKILL, /check it against the standard that follows, and send it with phd_save_skill, which also keeps it on this computer, or with phd_publish_skill where that tool is not offered\. It is an update request: it waits until the owner publishes it\./);
   // The standard it is told to check against is really there, after the layout: every numbered line of it.
   assert.ok(MISSING_SKILL.indexOf(SKILL_PROTOCOL_TEXT) > MISSING_SKILL.indexOf(SKILL_LAYOUT_TEXT), "the layout, then the standard");
   for (const part of ["index.md", "topics/", "learn/"]) assert.ok(MISSING_SKILL.includes(part), part);

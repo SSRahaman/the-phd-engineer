@@ -40,8 +40,9 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdi
 import path from "node:path";
 import { ApiError } from "./api.mjs";
 import { sameDashboard, writeJsonFile } from "./config.mjs";
+import { waitLock } from "./lock.mjs";
 import { printable } from "./log.mjs";
-import { claudeDir } from "./paths.mjs";
+import { claudeDir, lockDir } from "./paths.mjs";
 import { readRegular } from "./safeFiles.mjs";
 import { checkManifest, checkSkillName, checkSkillPath, EMPTY_SHA256, isSha256, liteSkips, SKILL_LIMITS, SKILL_MARKER_FILE } from "./skillPaths.mjs";
 
@@ -52,6 +53,22 @@ const STAGING_PREFIX = ".phd-staging-";
 /** A skill that cannot be touched, with the reason in words for the person. Never a crash. */
 export class Refused extends Error {
   constructor(why, paths = []) { super(why); this.name = "Refused"; this.paths = paths; }
+}
+
+/** Another phd is changing skill folders on this machine. */
+export class SkillsBusy extends Refused {
+  constructor() { super("another phd is installing or updating skills right now"); this.name = "SkillsBusy"; }
+}
+
+/**
+ * Run `fn(lock)` while no other phd changes a skill folder here: an update a session start runs, one
+ * typed by hand and a skill Claude saves must not write the same folder at once. Throws SkillsBusy.
+ */
+export async function withSkillsLock(env, fn) {
+  const lock = await waitLock(path.join(lockDir(env), "skills.lock"), { staleMs: 15 * 60_000, waitMs: 30_000 });
+  if (!lock) throw new SkillsBusy();
+  const beat = setInterval(() => lock.touch(), 60_000);      // one large file can take longer than the lock's stale time
+  try { return await fn(lock); } finally { clearInterval(beat); lock.release(); }
 }
 
 const lstatOrNull = (p) => { try { return lstatSync(p); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`cannot be read (${e?.code ?? "error"})`); } };
@@ -144,6 +161,18 @@ export function readMarker(dir) {
 }
 
 /**
+ * The marker of a folder that holds `files` of one version of the library.
+ * @param {{ library: string, name: string, version: { seq: number, label: string, digest: string }, files: { path: string, size: number, sha256: string }[], lite?: boolean }} o
+ */
+export function markerFor({ library, name, version, files, lite = false }) {
+  const kept = lite ? files.filter((f) => liteSkips(f)).map((f) => f.path) : [];
+  return { library, name, seq: version.seq, label: version.label, digest: version.digest, lite, files: Object.fromEntries(files.map((f) => [f.path, f.sha256])), ...(kept.length ? { kept } : {}) };
+}
+
+/** Write a folder's marker. Atomic, and never through a link: a rename replaces the link itself. */
+export const writeMarker = (dir, marker) => writeJsonFile(path.join(dir, SKILL_MARKER_FILE), marker);
+
+/**
  * Skills the agent installed under `root` (folders that carry a marker naming themselves).
  * @returns {{ name: string, dir: string, marker: NonNullable<ReturnType<typeof readMarker>> }[]}
  */
@@ -223,11 +252,20 @@ export async function fetchManifest(api, name, { known = null } = {}) {
   return { seq: data.seq, label: typeof data.label === "string" && data.label ? printable(data.label).slice(0, 40) : `v${data.seq}`, digest: m.digest, files: m.files, bytes: m.bytes };
 }
 
+/** Several downloads told as one movement: files done, bytes arrived. A 500 MB file must not look like a stopped program. */
+function tally(files, onProgress) {
+  const ofBytes = files.reduce((sum, f) => sum + f.size, 0);
+  let done = 0, got = 0;
+  const tell = () => onProgress?.({ step: "download", done, of: files.length, bytes: got, ofBytes });
+  if (files.length) tell();
+  return { chunk(n) { got += n; tell(); }, file() { done++; tell(); } };
+}
+
 /** Download one file into `dest` (a new file), hashing as it arrives. Throws unless size and SHA-256 match. */
-async function download(api, name, seq, file, dest) {
+async function download(api, name, seq, file, dest, count) {
   const fd = openSync(dest, "wx", 0o644);
   try {
-    if (file.size === 0 && file.sha256 === EMPTY_SHA256) return;
+    if (file.size === 0 && file.sha256 === EMPTY_SHA256) { count.file(); return; }
     // the signed address a large file redirects to is another origin: fetch drops the bearer there
     const res = await api.request("GET", `/api/skills/${name}/file`, { query: { path: file.path, seq, published: 1 }, raw: true, timeoutMs: 900_000, headers: { accept: "application/octet-stream" } });
     if (!res.ok || !res.body) {
@@ -241,9 +279,11 @@ async function download(api, name, seq, file, dest) {
       if (got > file.size) { await res.body.cancel().catch(() => {}); throw new Refused("a file arrived larger than the dashboard said it is"); }
       hash.update(chunk);
       writeSync(fd, chunk);
+      count.chunk(chunk.length);
     }
     if (got !== file.size) throw new Refused("a file arrived shorter than the dashboard said it is");
     if (hash.digest("hex") !== file.sha256) throw new Refused("a file arrived with different bytes than its SHA-256 says");
+    count.file();
   } finally {
     closeSync(fd);
   }
@@ -285,9 +325,12 @@ function removeFile(dir, rel) {
  * @param {boolean} [o.check]    say what would happen; change nothing
  * @param {boolean} [o.matchExisting]  allow registration of matching global files
  * @param {boolean} [o.install]  false: only update a skill that is already installed
+ * @param {ReturnType<typeof readMarker>} [o.as]  the marker to go by instead of the one on disk (`skillsSync.mjs` works one out)
+ * @param {object | null} [o.manifest]  the published file list, when the caller fetched it a moment ago
+ * @param {(e: { step: "download", done: number, of: number, bytes: number, ofBytes: number }) => void} [o.onProgress]
  * @returns {Promise<{ name: string, outcome: "installed" | "updated" | "current" | "skipped" | "gone" | "absent", from?: string, to?: string, why?: string, paths?: string[], written?: number, removed?: number, cloud?: number, bytes?: number, lite?: boolean, pending?: boolean }>}
  */
-export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true, matchExisting = false }) {
+export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true, matchExisting = false, as = null, manifest = null, onProgress }) {
   const n = checkSkillName(name);
   if (!n.ok) return { name: printable(String(name)).slice(0, 64), outcome: "skipped", why: n.message };
   try {
@@ -297,7 +340,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     if (st) {
       if (st.isSymbolicLink()) throw new Refused("that folder is a symbolic link (phd never writes through a link)");
       if (!st.isDirectory()) throw new Refused("a file with that name is in the way");
-      marker = readMarker(dir);
+      marker = as ?? readMarker(dir);
       if (marker ? marker.name !== name : !matchExisting || lstatOrNull(path.join(dir, SKILL_MARKER_FILE))) throw new Refused(`that folder is your own (it has no ${SKILL_MARKER_FILE}): phd leaves it alone`);
       if (marker && !sameDashboard(marker.library, api.url)) throw new Refused("it was installed from another dashboard");
     } else if (!install) return { name, outcome: "absent" };
@@ -306,7 +349,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     const wantLite = mode ? mode === "lite" : marker ? marker.lite : null;
     // a 304 is only an answer when nothing here needs repair and the lite choice stays as it is
     const canSkip = marker && !local.changed.length && !local.missing.length && (wantLite === null || wantLite === marker.lite);
-    let m = await fetchManifest(api, name, { known: canSkip ? marker.digest : null });
+    const m = manifest ?? await fetchManifest(api, name, { known: canSkip ? marker.digest : null });
     if (m.notModified) return { name, outcome: "current", to: marker.label, lite: marker.lite };
     if (m.gone) return { name, outcome: "gone", why: m.why, from: marker?.label };
 
@@ -362,14 +405,14 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     const bytes = toWrite.reduce((sum, f) => sum + f.size, 0);
     if (check) return { name, outcome, pending: true, from: marker?.label, to: m.label, written: toWrite.length, removed: toRemove.length, cloud, bytes, lite };
 
-    const kept = lite ? wanted.filter((f) => liteSkips(f)).map((f) => f.path) : [];
-    const record = { library: api.url, name, seq: m.seq, label: m.label, digest: m.digest, lite, files: Object.fromEntries(wanted.map((f) => [f.path, f.sha256])), ...(kept.length ? { kept } : {}) };
+    const record = markerFor({ library: api.url, name, version: m, files: wanted, lite });
 
     // 1 · download and verify everything into a staging folder beside the skills
     const staging = path.join(root, STAGING_PREFIX + randomBytes(6).toString("hex"));
     mkdirSync(staging, { mode: 0o700 });
     try {
-      for (let i = 0; i < toWrite.length; i++) await download(api, name, m.seq, toWrite[i], path.join(staging, String(i)));
+      const count = tally(toWrite, onProgress);
+      for (let i = 0; i < toWrite.length; i++) await download(api, name, m.seq, toWrite[i], path.join(staging, String(i)), count);
 
       if (!st) {
         // 2a · a NEW install: the whole folder is built here (ours alone, made a moment ago under a
@@ -381,7 +424,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
           const parent = walkDown(tree, parts.slice(0, -1), { create: true });
           renameSync(path.join(staging, String(i)), path.join(parent, parts.at(-1)));
         }
-        writeJsonFile(path.join(tree, SKILL_MARKER_FILE), record);
+        writeMarker(tree, record);
         try { renameSync(tree, dir); }
         catch (e) {
           // something took the name while the files were downloading: it is not ours to replace
@@ -419,7 +462,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
         renameSync(path.join(staging, String(i)), file);
       }
       pruneEmpty(dir, toRemove);
-      writeJsonFile(path.join(dir, SKILL_MARKER_FILE), record);
+      writeMarker(dir, record);
       return { name, outcome, from: marker?.label, to: m.label, written: toWrite.length, removed, cloud, bytes, lite };
     } finally {
       rmSync(staging, { recursive: true, force: true });
@@ -444,7 +487,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
  *
  * @returns {Promise<{ name: string, outcome: "fetched" | "listed" | "absent" | "gone" | "skipped", why?: string, label?: string, cloud?: { path: string, size: number }[], files?: { path: string, outcome: "fetched" | "here" | "skipped", size?: number, why?: string }[] }>}
  */
-export async function fetchFiles({ api, root, name, paths = [], force = false }) {
+export async function fetchFiles({ api, root, name, paths = [], force = false, onProgress }) {
   const n = checkSkillName(name);
   if (!n.ok) return { name: printable(String(name)).slice(0, 64), outcome: "skipped", why: n.message };
   try {
@@ -494,17 +537,18 @@ export async function fetchFiles({ api, root, name, paths = [], force = false })
       const now = { ...marker.files };
       for (const f of landed) now[f.path] = f.sha256;
       const kept = marker.lite ? [...new Set([...marker.kept, ...landed.filter((f) => liteSkips(f)).map((f) => f.path)])] : [];
-      writeJsonFile(path.join(dir, SKILL_MARKER_FILE), { library: marker.library, name, seq: marker.seq, label: marker.label, digest: marker.digest, lite: marker.lite, files: now, ...(kept.length ? { kept } : {}) });
+      writeMarker(dir, { library: marker.library, name, seq: marker.seq, label: marker.label, digest: marker.digest, lite: marker.lite, files: now, ...(kept.length ? { kept } : {}) });
     };
     if (!todo.length) record();
     else {
       const staging = path.join(root, STAGING_PREFIX + randomBytes(6).toString("hex"));
       mkdirSync(staging, { mode: 0o700 });
+      const count = tally(todo, onProgress);
       try {
         for (let i = 0; i < todo.length; i++) {
           const f = todo[i];
           try {
-            await download(api, name, m.seq, f, path.join(staging, String(i)));
+            await download(api, name, m.seq, f, path.join(staging, String(i)), count);
             const file = place(f, true);
             const t = lstatOrNull(file);
             if (t && !t.isFile()) throw new Refused("something that is not a regular file is in its place");

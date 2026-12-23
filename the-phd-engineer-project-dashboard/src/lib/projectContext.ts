@@ -6,7 +6,8 @@ import { getBoardView, openWork, projectWork, type OpenWork } from "@/lib/boardW
 import { servedProject } from "./projectIndex";
 import { connectedRefs } from "@/lib/connections";
 import { recommendSkills } from "@/lib/stackSkills";
-import { getTemplate } from "@/lib/promptTemplate";
+import { getTemplate, promptSkills, type PromptTemplate } from "@/lib/promptTemplate";
+import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
 import { getFrappeFacet, getIndexStamp, getRustFacet, listGitSnapshots, repoIn } from "@/lib/deviceData";
 
 
@@ -17,6 +18,16 @@ import { joinSop, sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
 import type { Doc } from "./store/types";
 
+
+/**
+ * A project's or an app's prompt, as a session gets it.
+ * >>> WHY `skills` stands beside `before` and not in it: `before` can be saved back as part 1, and
+ * the list would then stay as it was on that day.
+ */
+function promptFor(t: PromptTemplate, project: Parameters<typeof withStandingRules>[1]) {
+  const skills = skillsToLoad(`${t.before}\n${t.after}`, t.skills);
+  return { before: t.before, skills, after: withSkillUpdate(withStandingRules(t.after, project), skills) };
+}
 
 /** `list`: the boards come without the cards' descriptions, which costs a few reads in place of one for each card. */
 export async function projectContext(id:string, app:string|null = null, { list = false } = {}) {
@@ -30,7 +41,7 @@ export async function projectContext(id:string, app:string|null = null, { list =
   const allWork: Promise<OpenWork> = list ? projectWork(store, id) : wholeBoards();
   const [sop, workPrompt, recentLog, memory, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     sopInForce(store, id, app).then((s) => s.all),
-    getTemplate(id, app).then((t) => ({ before: t.before, after: withStandingRules(t.after, project) })).catch(() => null),
+    getTemplate(id, app).then((t) => promptFor(t, project)).catch(() => null),
     store.listLog(id, 25),
     memoryInForce(store, id, app).then((m) => [...m.own, ...m.shared]),
     store.listRoadmap(id),
@@ -119,13 +130,15 @@ export async function contextSnapshot(id:string, known?:Doc[]) {
   ]);
   if (!ctx) return null;
   const apps = [];
+  let skills: ReturnType<typeof promptSkills> | undefined;   // read once for every app, and only when there is one
   for (const app of facet?.apps ?? []) {
     if (app.core || !/^[a-z][a-z0-9_]*$/i.test(app.name)) continue;
+    skills ??= promptSkills(ctx.project);
     const [sop, prompt, memory, notes, docs, assets, links] = await Promise.all([
-      store.listSop(id,app.name),getTemplate(id,app.name),store.listMemory(id,app.name),store.listNotes(id,app.name),
+      store.listSop(id,app.name),getTemplate(id,app.name,skills),store.listMemory(id,app.name),store.listNotes(id,app.name),
       store.listDocs(id,undefined,app.name),store.listAssets(id,undefined,app.name),connectedRefs({...ctx.project,forgeCredentialId:null},app.name),
     ]);
-    apps.push({name:app.name,sop:joinSop(steps,sop),prompt:prompt && {before:prompt.before,after:withStandingRules(prompt.after, ctx.project)},memory,notes,docs,assets,links});
+    apps.push({name:app.name,sop:joinSop(steps,sop),prompt:prompt && promptFor(prompt, ctx.project),memory,notes,docs,assets,links});
   }
   const context = {...ctx, notes, assets, folders, cheatsheets, sessions, gitDevices:git, apps, icons, connections,
     pages:pages.map(d=>({id:d.id,kind:d.kind,title:d.title,updatedAt:d.updatedAt})),

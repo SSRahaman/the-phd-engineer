@@ -37,7 +37,7 @@ before(async () => { fake = await startFakeDashboard(); });
 after(async () => { await fake.close(); cleanup(); });
 beforeEach(() => {
   box = sandbox();
-  fake.reset(); fake.devices.clear(); fake.skills.clear(); fake.pending.clear(); fake.uploads.clear(); fake.bucketPuts.length = 0; fake.failNext.length = 0;
+  fake.reset(); fake.devices.clear(); fake.skills.clear(); fake.pending.clear(); fake.history.clear(); fake.uploads.clear(); fake.bucketPuts.length = 0; fake.failNext.length = 0;
   fake.partBytes = 8_000_000; fake.directUpload = false; fake.signedUrl = null; fake.bucketFails = 0; fake.dropOnce.clear(); fake.extraMissing = []; fake.pushPublishes = false; fake.pushFlags = [];
   fake.devices.set(DEVICE, { id: DEVICE, name: "desk", paths: {}, token: TEST_TOKEN });
   saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: DEVICE, deviceName: "desk" }, box.env);
@@ -178,7 +178,7 @@ test("a dishonest answer: an address that is not http(s), or carries a login, is
   const outside = path.join(box.root, "id_key");
   writeFileSync(outside, "private\n");
   for (const bad of ["file:///etc/hosts", "ftp://127.0.0.1/x", `http://user:pw@127.0.0.1:${fake.port}/__bucket/aaaaaaaaaaaa/${sha(big)}`, "not a url"]) {
-    fake.reset(); fake.pending.clear(); fake.uploads.clear(); fake.bucketPuts.length = 0;
+    fake.reset(); fake.pending.clear(); fake.history.clear(); fake.uploads.clear(); fake.bucketPuts.length = 0;
     fake.signedUrl = () => bad;
     fake.extraMissing = [{ sha256: sha("private\n"), size: 8 }, { sha256: "nope", size: 1 }, null];
     const r = await push([folder]);
@@ -205,7 +205,7 @@ test("a hiccup on one file (503) is tried once more; a second one ends the push,
   assert.equal(once.code, 0, once.stderr);
   assert.ok(fake.pending.has("field-notes"));
 
-  fake.reset(); fake.pending.clear(); fake.uploads.clear();
+  fake.reset(); fake.pending.clear(); fake.history.clear(); fake.uploads.clear();
   fake.failNext.push({ match: /^PUT \/api\/skills\/uploads\/.+\/blobs\//, status: 503, times: 2 });
   const twice = await push([folder]);
   assert.equal(twice.code, 1);

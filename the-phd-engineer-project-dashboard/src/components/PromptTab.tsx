@@ -3,11 +3,12 @@ import { standingRules, withStandingRules } from "@/lib/standingRules";
 import { useEffect, useState } from "react";
 import { Pencil, RotateCcw } from "lucide-react";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
-import { skillsToLoad } from "@/lib/skills/refs";
+import { skillsToLoad, withSkillUpdate, type PromptSkills } from "@/lib/skills/refs";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { StandingRules } from "./StandingRules";
+import { UsedSkillsPanel } from "./UsedSkillsPanel";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { CopyButton } from "./ui/CopyButton";
@@ -32,11 +33,12 @@ import { useFetched } from "./ui/useFetched";
 
   >>> Every part a person writes takes "//" to name a skill from the App global skills
   (`skillPicker`). What it inserts, `skill:<name>`, is plain markdown; every copy and the composed
-  work prompt list the skills named, so Claude loads them (lib/skills/refs.ts).
+  work prompt list the skills named, so Claude loads them (lib/skills/refs.ts). The same list holds
+  the skills used in the project (UsedSkillsPanel) and those that fit its stack.
 */
 
 interface TemplateState {
-  before: string; after: string; connected: string; generated: boolean;
+  before: string; after: string; connected: string; skills: PromptSkills; generated: boolean;
   /** The code path of the scoped app, resolved by the server. The header uses this, never rootPath. */
   path: string | null;
   project: { ref: string; name: string; rootPath: string | null; framework: string | null; frappeApp: string | null };
@@ -93,9 +95,10 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
 
   const conn = t.connected ? `\n${t.connected}\n` : "";
   const path = t.path ?? t.project.rootPath;
-  // The skills the prompt names (`skill:<name>`, inserted with //) are listed once, so Claude loads them.
-  const load = skillsToLoad(`${t.before}\n${request}\n${t.after}`);
-  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${withStandingRules(t.after, t.project)}\n${conn}`;
+  // One list of skills for Claude to load: named in the prompt (`skill:<name>`, inserted with //), used here, or fitting the stack.
+  const load = skillsToLoad(`${t.before}\n${request}\n${t.after}`, t.skills);
+  const done = withSkillUpdate(withStandingRules(t.after, t.project), load);
+  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${done}\n${conn}`;
 
   const part = (which: Part, title: string, text: string, copyText: string) => (
     <section className="panel" aria-label={title}>
@@ -144,6 +147,8 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
           : <p className="muted">Nothing is connected{app ? ` to ${app}` : ""}. Connections are made under {app ? "Code, Frappe" : "Overview"}.</p>}
       </section>
 
+      <UsedSkillsPanel projectId={projectId} fitting={t.skills.stack.filter((n) => t.skills.published.includes(n))} onChange={reload} />
+
       <section className="panel" aria-labelledby="prompt-request">
         <header className="panel-header">
           <h2 id="prompt-request" className="section-title">2. Request</h2>
@@ -164,7 +169,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
       </section>
 
       <StandingRules rules={standingRules(t.project).filter((rule) => !t.after.includes(rule))} />
-      {part("after", "3. When work is done", t.after, `${withStandingRules(t.after, t.project)}\n${conn}`)}
+      {part("after", "3. When work is done", t.after, `${done}\n${conn}`)}
     </div>
   );
 }

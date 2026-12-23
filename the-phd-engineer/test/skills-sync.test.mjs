@@ -1,0 +1,449 @@
+/**
+ * `phd skills sync <name>` — one skill, the same on this machine and in the library, whichever side
+ * is newer.
+ *
+ * Run as a person runs it, over real HTTP against the fake dashboard, whose versions wait, get
+ * published, rejected and passed over as in the real library. What is proven:
+ *
+ *  - the DIRECTION is right in every situation of the table at the top of lib/skillsSync.mjs;
+ *  - NOTHING IS LOST: when both sides changed, or nobody can tell, not one file and not one version
+ *    moves, and the person is told what differs and both ways on;
+ *  - what a person did not say is not assumed: a file of their own stays private, a missing file is
+ *    not taken out of the skill;
+ *  - `--check` says all of it and does none of it.
+ */
+import test, { after, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { saveConfig } from "../lib/config.mjs";
+import { SKILL_MARKER_FILE } from "../lib/skillPaths.mjs";
+import { cleanup, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+
+const DEVICE = "dev_dddddddddddddddddddddddd";
+const md = (text = "# Notes", name = "field-notes") => `---\nname: ${name}\ndescription: Notes from the field.\n---\n${text}\n`;
+const V1 = { "SKILL.md": md(), "references/guide.md": "guide one\n", "old.md": "old\n" };
+const V2 = { "SKILL.md": md("# Notes, second"), "references/guide.md": "guide two\n", "scripts/run.sh": "echo two\n" };
+
+let fake, box, root, folder;
+const sync = (...args) => runCli(["skills", "sync", ...args], { env: box.env, cwd: box.root });
+const at = (...p) => path.join(folder, ...p);
+const put = (files, dir = folder) => writeTree(dir, files);
+const marker = (dir = folder) => JSON.parse(readFileSync(path.join(dir, SKILL_MARKER_FILE), "utf8"));
+const uploads = () => fake.calls("/api/skills/uploads", "POST");
+const puts = () => fake.requests.filter((q) => q.method === "PUT" && q.path.includes("/blobs/"));
+const downloads = () => fake.requests.filter((q) => q.path.endsWith("/file"));
+/** Every file of a folder with its bytes, marker included: what "nothing was touched" is measured with. */
+const everything = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name)).sort().map((f) => [path.relative(dir, f), readFileSync(f, "utf8")]));
+const waiting = () => Object.fromEntries(Object.entries(fake.pending.get("field-notes")?.files ?? {}).map(([p, b]) => [p, b.toString("utf8")]));
+const publishV = (seq, files) => { fake.arrive("field-notes", { seq, label: `v${seq}`, files: { ...files } }); fake.publish("field-notes"); };
+async function installed(files = V1) {
+  publishV(1, files);
+  assert.equal((await sync("field-notes")).code, 0);
+  assert.equal(marker().seq, 1);
+  fake.reset();
+}
+
+before(async () => { fake = await startFakeDashboard(); });
+after(async () => { await fake.close(); cleanup(); });
+beforeEach(() => {
+  box = sandbox();
+  fake.reset(); fake.devices.clear(); fake.skills.clear(); fake.pending.clear(); fake.history.clear(); fake.uploads.clear();
+  fake.partBytes = 8_000_000; fake.pushPublishes = false; fake.pushFlags = [];
+  fake.devices.set(DEVICE, { id: DEVICE, name: "desk", paths: {}, token: TEST_TOKEN });
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: DEVICE, deviceName: "desk" }, box.env);
+  root = path.join(box.root, "claude", "skills");
+  box.env.CLAUDE_CONFIG_DIR = path.join(box.root, "claude");
+  folder = path.join(root, "field-notes");
+});
+
+test("a skill that is only here is sent whole; said again, nothing is sent; once published, the folder is recorded without a download", async () => {
+  put({ ...V1, ".DS_Store": "x" });
+  let r = await sync("field-notes", "--note", "first cut");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /field-notes\s+sent v1\s+3 files/);
+  assert.match(r.stdout, /left out: \.DS_Store \(system file\)/);
+  assert.match(r.stdout, /The owner opens Skills on the dashboard and publishes it there/);
+  assert.deepEqual(waiting(), V1);
+  assert.equal(uploads()[0].body.note, "first cut");
+  assert.ok(!existsSync(at(SKILL_MARKER_FILE)), "a waiting version is not what this folder was installed from");
+
+  fake.reset();
+  r = await sync("field-notes");
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /sent already v1\. It waits for the owner/);
+  assert.equal(uploads().length + puts().length, 0);
+
+  fake.publish("field-notes"); fake.reset();
+  r = await sync("field-notes");
+  assert.match(r.stdout, /the same here and in the library v1/);
+  assert.equal(r.code, 0);
+  assert.equal(marker().seq, 1);
+  assert.equal(downloads().length + uploads().length, 0);
+  assert.deepEqual(fake.installs.get(DEVICE).map((i) => [i.name, i.seq, i.scope]), [["field-notes", 1, "user"]], "the dashboard hears what this machine holds");
+});
+
+test("an edit here becomes a new version: only the changed file travels, the marker waits for the owner, and editing goes on meanwhile", async () => {
+  await installed();
+  put({ "SKILL.md": md("# Notes, better") });
+  let r = await sync("field-notes");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /sent v2\s+1 changed\s+1 file sent/);
+  assert.match(r.stdout, /changed: SKILL\.md/);
+  assert.equal(puts().length, 1);
+  assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Notes, better") });
+  assert.equal(marker().seq, 1, "until it is published, an update must still know these files as edited");
+
+  put({ "SKILL.md": md("# Notes, better still") });                         // the work goes on while v2 waits
+  r = await sync("field-notes");
+  assert.match(r.stdout, /sent v3/);
+  assert.doesNotMatch(r.stdout, /somewhere else/, "v2 was this folder's own request");
+
+  put({ "references/guide.md": "guide, after sending\n" });                  // and after v3 was sent
+  fake.publish("field-notes");
+  r = await sync("field-notes");
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /sent v4\s+1 changed/);
+  assert.match(r.stdout, /changed: references\/guide\.md/);
+  assert.equal(marker().seq, 3, "what was sent from here and published is what the folder comes from now");
+  assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Notes, better still"), "references/guide.md": "guide, after sending\n" });
+});
+
+test("a folder phd never installed, sent once and edited since: its own version was published, so the edit is simply sent", async () => {
+  put(V1);
+  assert.equal((await runCli(["skills", "push", folder], { env: box.env, cwd: box.root })).code, 0);
+  fake.publish("field-notes");
+  put({ "SKILL.md": md("# Notes, more") });
+  const r = await sync("field-notes");
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /sent v2\s+1 changed/);
+});
+
+test("the library moved and nothing changed here: the new version comes, a dropped file goes, a private file stays", async () => {
+  await installed();
+  put({ "private.txt": "mine\n" });
+  publishV(2, V2);
+  const r = await sync("field-notes");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /v1 → v2/);
+  assert.deepEqual({ ...everything(folder), [SKILL_MARKER_FILE]: null }, { ...V2, "private.txt": "mine\n", [SKILL_MARKER_FILE]: null });
+  assert.equal(uploads().length, 0);
+  assert.equal((await runCli(["skills", "status"], { env: box.env, cwd: box.root })).code, 0);
+});
+
+test("a version that only DROPS a file reaches an untouched copy, installed by phd or not: the file is not taken for one of the person's own", async () => {
+  const { "old.md": _gone, ...rest } = V1;
+  await installed();
+  put({ "private.txt": "mine\n" });
+  publishV(2, rest);
+  let r = await sync("field-notes");
+  assert.match(r.stdout, /v1 → v2/);
+  assert.ok(!existsSync(at("old.md")));
+  assert.equal(readFileSync(at("private.txt"), "utf8"), "mine\n");
+  assert.equal(marker().seq, 2);
+
+  rmSync(folder, { recursive: true });
+  put(V1);                                                                   // the same copy without a marker
+  r = await sync("field-notes");
+  assert.match(r.stdout, /v1 → v2/);
+  assert.ok(!existsSync(at("old.md")));
+});
+
+test("no folder here: installed; on neither side: said, and exit 1", async () => {
+  publishV(1, V1);
+  let r = await sync("field-notes");
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /field-notes\s+installed v1/);
+  assert.deepEqual(Object.keys(everything(folder)).sort(), [...Object.keys(V1), SKILL_MARKER_FILE].sort());
+  r = await sync("nobody-has-this");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /neither in .*skills nor published in the library/);
+});
+
+test("changed here AND in the library: nothing moves on either side; both lists and both ways on are printed", async () => {
+  await installed();
+  put({ "SKILL.md": md("# Mine") });
+  publishV(2, V2);
+  const before = everything(folder);
+  const r = await sync("field-notes");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /changed here AND in the library since v1, so nothing was touched/);
+  assert.match(r.stdout, /changed here: SKILL\.md/);
+  assert.match(r.stdout, /changed in v2: SKILL\.md, references\/guide\.md/);
+  assert.match(r.stdout, /new in v2: scripts\/run\.sh/);
+  assert.match(r.stdout, /gone in v2: old\.md/);
+  assert.match(r.stdout, new RegExp(`phd skills push ${folder.replaceAll("/", "\\/")}`));
+  assert.match(r.stdout, /phd skills update field-notes --force/);
+  assert.deepEqual(everything(folder), before);
+  assert.equal(uploads().length + downloads().length, 0);
+});
+
+test("the same change on both sides is not a conflict", async () => {
+  await installed();
+  put({ "SKILL.md": V2["SKILL.md"] });
+  publishV(2, V2);
+  const r = await sync("field-notes");
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal(marker().seq, 2);
+  assert.equal(downloads().length, 2, "SKILL.md is here already");
+});
+
+test("a folder phd did not install that differs from the library: nobody can tell which is newer, so nothing moves", async () => {
+  publishV(1, V1);
+  put({ ...V1, "SKILL.md": md("# Mine"), "mine.md": "mine\n" });
+  rmSync(at("old.md"));
+  const before = everything(folder);
+  const r = await sync("field-notes");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /cannot tell which one is newer/);
+  assert.match(r.stdout, /different: SKILL\.md/);
+  assert.match(r.stdout, /only here: mine\.md/);
+  assert.match(r.stdout, /only in the library: old\.md/);
+  assert.match(r.stdout, /phd skills install field-notes/);
+  assert.deepEqual(everything(folder), before);
+  assert.equal(uploads().length, 0);
+});
+
+test("an old copy phd never installed is recognised by its bytes and brought up to date; a request the owner passed over is not an old copy", async () => {
+  publishV(1, V1); publishV(2, V2);
+  put(V1);
+  let r = await sync("field-notes");
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /v1 → v2/);
+  assert.ok(!existsSync(at("old.md")));
+
+  // v3 was sent from here and never published: v4 took its place. These files are a change nobody accepted.
+  put({ "SKILL.md": md("# Mine") });
+  assert.match((await sync("field-notes")).stdout, /sent v3/);
+  publishV(4, { ...V2, "references/guide.md": "guide four\n" });
+  const before = everything(folder);
+  r = await sync("field-notes");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /changed here AND in the library since v2/);
+  assert.deepEqual(everything(folder), before);
+});
+
+test("a file added to an installed skill stays private until the person says so", async () => {
+  await installed();
+  put({ "new.md": "new\n" });
+  let r = await sync("field-notes");
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /the same here and in the library/);
+  assert.match(r.stdout, /only here, not part of the skill: new\.md/);
+
+  put({ "SKILL.md": md("See new.md") });
+  rmSync(at("old.md"));
+  const before = everything(folder);
+  r = await sync("field-notes");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /nothing was sent: 1 file here is not part of the skill/);
+  assert.match(r.stdout, /phd skills sync field-notes --add/);
+  assert.equal(uploads().length, 0);
+  assert.deepEqual(everything(folder), before, "a stop changes nothing, not even a missing file");
+
+  r = await sync("field-notes", "--add");
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /sent v2\s+1 changed, 1 added/);
+  assert.match(r.stdout, /put back, missing here: old\.md/);
+  assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("See new.md"), "new.md": "new\n" });
+});
+
+test("a file missing here is put back, and leaves the skill only with --delete", async () => {
+  await installed();
+  rmSync(at("old.md"));
+  let r = await sync("field-notes");
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /put back 1 missing file: old\.md/);
+  assert.equal(readFileSync(at("old.md"), "utf8"), "old\n");
+  assert.equal(uploads().length, 0);
+
+  rmSync(at("old.md"));
+  r = await sync("field-notes", "--delete");
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /sent v2\s+1 removed/);
+  assert.ok(!existsSync(at("old.md")));
+  const { "old.md": _gone, ...rest } = V1;
+  assert.deepEqual(waiting(), rest);
+
+  rmSync(at("SKILL.md"));
+  r = await sync("field-notes", "--delete");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /SKILL\.md cannot leave a skill/);
+  assert.equal((await sync("field-notes")).code, 0);
+  assert.equal(readFileSync(at("SKILL.md"), "utf8"), V1["SKILL.md"], "the guide itself is put back like any other file");
+});
+
+test("a lite install: an edit is sent with the large files the cloud holds, which are neither fetched nor lost", async () => {
+  const big = "x".repeat(300_000);
+  publishV(1, { ...V1, "data/big.txt": big });
+  assert.equal((await runCli(["skills", "install", "field-notes", "--lite"], { env: box.env, cwd: box.root })).code, 0);
+  assert.ok(!existsSync(at("data")));
+  assert.match((await sync("field-notes")).stdout, /the same here and in the library/);
+  put({ "SKILL.md": md("# Edited lite") });
+  fake.reset();
+  const r = await sync("field-notes");
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /sent v2\s+1 changed\s+1 file sent/);
+  assert.equal(waiting()["data/big.txt"], big);
+  assert.equal(downloads().length, 0);
+  fake.publish("field-notes");
+  assert.equal((await sync("field-notes")).code, 0);
+  assert.deepEqual([marker().seq, marker().lite, "data/big.txt" in marker().files], [2, true, false]);
+});
+
+test("a link in the place of a library file or folder: refused both ways, with --delete too", async () => {
+  await installed();
+  rmSync(at("references"), { recursive: true });
+  put({ "guide.md": "elsewhere\n" }, path.join(box.root, "elsewhere"));
+  symlinkSync(path.join(box.root, "elsewhere"), at("references"));
+  for (const more of [[], ["--delete"]]) {
+    const r = await sync("field-notes", ...more);
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /in the place of a library file/);
+    assert.match(r.stdout, /references\/guide\.md/);
+  }
+  assert.equal(uploads().length, 0);
+  assert.deepEqual(readdirSync(path.join(box.root, "elsewhere")), ["guide.md"]);
+});
+
+test("folders phd must not touch: each says why, and nothing is asked of the library", async () => {
+  const cases = [
+    ["a link", /is a symbolic link/, () => { put(V1, path.join(box.root, "real")); mkdirSync(root, { recursive: true }); symlinkSync(path.join(box.root, "real"), folder); }],
+    ["a file", /a file with that name is in the way/, () => { mkdirSync(root, { recursive: true }); writeFileSync(folder, "x"); }],
+    ["phd setup's own", /phd setup installed this skill/, () => put({ ...V1, ".phd-bundled": "Installed by phd setup." })],
+    ["a damaged marker", /is damaged/, () => put({ ...V1, [SKILL_MARKER_FILE]: "{ not json" })],
+    ["another dashboard's", /installed from another dashboard/, () => put({ ...V1, [SKILL_MARKER_FILE]: JSON.stringify({ library: "https://other.example", name: "field-notes", seq: 1, label: "v1", digest: "a".repeat(64), lite: false, files: {} }) })],
+  ];
+  for (const [what, says, arrange] of cases) {
+    rmSync(root, { recursive: true, force: true }); arrange(); fake.reset();
+    const r = await sync("field-notes");
+    assert.equal(r.code, 1, what);
+    assert.match(r.stdout, says, what);
+    assert.equal(fake.requests.filter((q) => q.path.startsWith("/api/skills/field-notes") || q.path.startsWith("/api/skills/uploads")).length, 0, what);
+  }
+});
+
+test("a folder copied from an installed skill to start a new one is a new skill, whatever its old marker says", async () => {
+  await installed();
+  const copy = path.join(root, "field-notes-two");
+  cpSync(folder, copy, { recursive: true });
+  let r = await sync("field-notes-two");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /SKILL\.md would not be accepted, so nothing was sent/);
+  assert.match(r.stdout, /name: field-notes.*"field-notes-two"/);
+  assert.equal(uploads().length, 0, "what the library would refuse is refused before a byte travels");
+  put({ "SKILL.md": md("# Two", "field-notes-two") }, copy);
+  r = await sync("field-notes-two");
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /field-notes-two\s+sent v1/);
+  fake.publish("field-notes-two");
+  assert.equal((await sync("field-notes-two")).code, 0);
+  assert.equal(marker(copy).name, "field-notes-two");
+});
+
+test("deleted in the library: the copy stays and is not sent behind the owner's back", async () => {
+  await installed();
+  fake.skills.get("field-notes").deleted = true;
+  put({ "SKILL.md": md("# Mine") });
+  let r = await sync("field-notes");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /not in the library any more\. Your copy \(v1\) stays where it is/);
+  assert.equal(uploads().length, 0);
+  rmSync(at(SKILL_MARKER_FILE));
+  r = await sync("field-notes");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /A skill with this name was deleted/, "the library's own sentence");
+});
+
+test("a version the owner rejected is not sent again; one that waits from somewhere else is named", async () => {
+  await installed();
+  put({ "SKILL.md": md("# Mine") });
+  assert.equal((await sync("field-notes")).code, 0);
+  fake.reject("field-notes"); fake.reset();
+  let r = await sync("field-notes");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /has exactly these files as v2, and the owner did not choose them\. v1 is in use/);
+  assert.equal(uploads().length, 0);
+
+  fake.arrive("field-notes", { seq: 3, label: "v3", files: { ...V1, "claude.md": "from Claude\n" } });
+  put({ "SKILL.md": md("# Mine again") });
+  r = await sync("field-notes");
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /sent v4/);
+  assert.match(r.stdout, /v3, sent from somewhere else, waits for the owner too/);
+});
+
+test("--check says every one of these and does none of it", async () => {
+  const quiet = async (says, ...more) => {
+    const before = existsSync(folder) ? everything(folder) : null;
+    const state = readFileSync(path.join(box.env.XDG_CONFIG_HOME, "phd", "state.json"), "utf8");
+    fake.reset();
+    const r = await sync("field-notes", "--check", ...more);
+    assert.equal(r.code, 1, `${says}: ${r.stdout}`);
+    assert.match(r.stdout, says);
+    assert.deepEqual(existsSync(folder) ? everything(folder) : null, before);
+    assert.equal(readFileSync(path.join(box.env.XDG_CONFIG_HOME, "phd", "state.json"), "utf8"), state);
+    assert.ok(fake.requests.every((q) => q.method === "GET"), "only questions are asked");
+    assert.equal(downloads().length, 0);
+  };
+  await sync("nobody-has-this");                                             // state.json exists from here on
+  rmSync(root, { recursive: true, force: true });
+  publishV(1, V1);
+  await quiet(/would be installed/);
+  put(V1);
+  publishV(2, V2);
+  await quiet(/v1 → v2.*not applied: --check/);                              // an old copy without a marker
+  assert.equal((await sync("field-notes")).code, 0);
+  put({ "SKILL.md": md("# Mine"), "new.md": "n\n" });
+  await quiet(/would be sent as a new version.*1 changed, 1 added/, "--add");
+  rmSync(at("new.md")); put({ "SKILL.md": V2["SKILL.md"] }); rmSync(at("scripts"), { recursive: true });
+  await quiet(/would put back 1 missing file: scripts\/run\.sh/);
+  rmSync(folder, { recursive: true }); fake.skills.clear(); fake.history.clear();
+  put(V1);
+  await quiet(/would be sent as a new skill/);
+  fake.arrive("field-notes", { seq: 1, label: "v1", files: { ...V1 } });
+  const r = await sync("field-notes", "--check");
+  assert.equal(r.code, 0, "it is where it can be from here");
+  assert.match(r.stdout, /sent already v1/);
+});
+
+test("the folder's path is taken for its name; a folder elsewhere, a bad name and options without a name are refused with the way on", async () => {
+  put(V1);
+  let r = await sync(folder);
+  assert.match(r.stdout, /field-notes\s+sent v1/);
+  r = await sync(path.join(box.root, "work", "field-notes"));
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /is not a skill in .*phd skills push <folder>/s);
+  r = await sync("cs teacher - 1");
+  assert.match(r.stderr, /is not a skill name/);
+  fake.reset();
+  r = await sync("--check");
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /name the skill these options are for/);
+  assert.equal(fake.requests.length, 0);
+});
+
+test("several names: one that cannot be done does not stop the others; the exit code says so", async () => {
+  put(V1);
+  put({ "SKILL.md": md("# B", "other") }, path.join(root, "other"));
+  writeFileSync(path.join(root, "broken"), "a file");
+  const r = await sync("field-notes", "broken", "other");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /field-notes\s+sent v1/);
+  assert.match(r.stdout, /broken\s+a file with that name is in the way/);
+  assert.match(r.stdout, /other\s+sent v1/);
+});
+
+test("a dashboard that names an older version with other files cannot make phd overwrite a folder", async () => {
+  publishV(1, V1);
+  put({ ...V1, "SKILL.md": md("# Mine") });
+  const lie = createHash("sha256").update("not this folder").digest("hex");
+  fake.history.set("field-notes", [{ seq: 1, label: "v1", files: { ...V1 }, state: "superseded", wasPublished: true, digest: lie }]);
+  const before = everything(folder);
+  const r = await sync("field-notes");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /cannot tell which one is newer/);
+  assert.deepEqual(everything(folder), before);
+});

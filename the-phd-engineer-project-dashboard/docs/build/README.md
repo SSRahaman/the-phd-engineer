@@ -3,6 +3,24 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
+## 24 Dec 2026 — skills: one command, one tool, and the prompt names them
+
+Built and tested. Agent **0.3.5**. The release is the first revision after `phd-engineer-00049-vay`; to go back, use that one.
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card1364 | `phd skills sync <name>` brings one skill to the same state here and in the library. When both sides changed it writes nothing and names the files | `the-phd-engineer/lib/skillsSync.mjs`, `test/skills-sync.test.mjs` |
+| #card1365 | `phd_save_skill`, a local MCP tool: Claude writes a skill in `~/.claude/skills/<name>` and sends it. The version waits for the owner | `the-phd-engineer/lib/skillsSave.mjs`, `test/skills-save.test.mjs` |
+| #card1366 | The skills used in a project's sessions are remembered and named in its prompt, before the work and again after it. The Prompt tab shows the list, with **Remove** and **Add back** | `src/lib/skills/used.ts`, `src/lib/skills/refs.ts`, `test/skillsUsed.test.ts` |
+
+**Known and not fixed.** A paused computer is told to sign in again: the token check answers 401 before the upload route can say
+"Resume it in Devices" (`src/lib/auth/authenticate.ts`). A session that was linked to a project later does not add the skills it used before.
+
+## 24 Dec 2026 — two faults of the release before (live)
+
+Commit `7d52232`, revision `phd-engineer-00049-vay`. #card1430: a page left open could write a project's old words over newer
+ones. #card1431: a save that came too late answered with an error in place of an explanation.
+
 ## 24 Dec 2026 — fewer reads, a board that opens at once (live)
 
 Commit `f94530d`, revision `phd-engineer-00047-pij`. To go back: `phd-engineer-00041-vic`. Reload open tabs after going back.

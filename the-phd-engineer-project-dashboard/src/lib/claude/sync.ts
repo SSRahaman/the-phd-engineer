@@ -9,7 +9,8 @@ import { DEVICE_ID, cleanPath, getDevice, isWorkspaceOwner, resolveProject, touc
 import { authRequired } from "../runtime";
 import type { Principal } from "../auth/principal";
 import type { ClaudeSession } from "./sessions";
-import { endsOnLineBoundary, parseChunk } from "./transcript";
+import { noteUsedSkills } from "../skills/used";
+import { MAX_SESSION_SKILLS, endsOnLineBoundary, parseChunk } from "./transcript";
 
 /**
  * Receive a piece of a Claude Code transcript from a device and make it readable everywhere.
@@ -86,6 +87,11 @@ export type SessionDoc = Omit<ClaudeSession, "id"> & {
    * (then read from the session's stored pieces, which record their device and time).
    */
   deviceSince?: Record<string, string>;
+  /**
+   * The skills this session used that its project's list already knows (lib/skills/used.ts), so a
+   * later piece naming them again costs nothing. At most MAX_SESSION_SKILLS.
+   */
+  skillNames?: string[];
 };
 
 const pad = (n: number, width: number) => String(n).padStart(width, "0");
@@ -275,6 +281,22 @@ function attachmentIdsOf(rows: Array<{ data: Record<string, unknown> }>): string
   return out;
 }
 
+/**
+ * Add skills to the project's list of used skills. False when that failed.
+ * >>> RULE: never throws. The transcript is what the device came to store; this list is an extra,
+ * and a failure in it must not make the device send the piece again.
+ */
+async function rememberSkills(projectId: string, names: string[], at: string): Promise<boolean> {
+  if (!names.length) return true;
+  try {
+    await noteUsedSkills(projectId, names, at);
+    return true;
+  } catch (e) {
+    console.error("[claude sync] used skills:", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
 export async function applySync(input: SyncInput, who: Principal): Promise<SyncResult> {
   const sessionId = typeof input.sessionId === "string" && SESSION_ID.test(input.sessionId) ? input.sessionId : null;
   if (!sessionId) return { ok: false, status: 400, error: "sessionId is required" };
@@ -410,6 +432,12 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
     lastUploadAt: now,
     ...(indexed ? { attachmentIds: indexed, attachmentIdsAt: firstSeq + rows.length } : {}),
   };
+  // >>> WHY only names that were recorded go on the row: after a failure, or while the session has no
+  // project, the name stays "new", and the next piece that uses the skill tries again.
+  const seen = projectId && existing?.projectId === projectId ? existing.skillNames ?? [] : [];
+  const used = projectId ? parsed.skills.filter((n) => !seen.includes(n)).slice(0, MAX_SESSION_SKILLS - seen.length) : [];
+  const skillNames = projectId && (await rememberSkills(projectId, used, now)) ? [...seen, ...used] : seen;
+  if (skillNames.length) doc.skillNames = skillNames;
   await docs.set(CLAUDE_SESSIONS, sessionId, { ...doc });
   publish({ area: "claude", action: event ? "end" : "sync", projectId, entityId: sessionId, by: device.name });
   if (rows.some((r) => (r.data.attachments as string[]).length)) publish({ area: "attachments", action: "create", projectId, entityId: null, by: device.name });

@@ -1,4 +1,4 @@
-/** `phd mcp`: a stdio JSON-RPC proxy to POST /api/mcp, with the bearer attached and three local tools merged in. */
+/** `phd mcp`: a stdio JSON-RPC proxy to POST /api/mcp, with the bearer attached and four local tools merged in. */
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -53,7 +53,7 @@ test("initialize, tools/list (server tools + local tools), tools/call forwarded 
 
   const list = await c.request("tools/list");
   const names = list.result.tools.map((t) => t.name);
-  assert.deepEqual(names, ["phd_health", "phd_list_projects", "phd_add_card", "phd_index_project", "phd_git_sync", "phd_sync_session"]);
+  assert.deepEqual(names, ["phd_health", "phd_list_projects", "phd_add_card", "phd_index_project", "phd_git_sync", "phd_sync_session", "phd_save_skill"]);
   assert.ok(list.result.tools.every((t) => t.inputSchema?.type === "object" && t.description));
 
   const call = await c.request("tools/call", { name: "phd_add_card", arguments: { title: "Fix rounding", kind: "bug" } });
@@ -85,7 +85,7 @@ test("initialize, tools/list (server tools + local tools), tools/call forwarded 
   assert.equal(posts[3].body.params.name, "phd_add_card", "forwarded as it came");
 });
 
-test("the three local tools run on this machine and push to the dashboard", async () => {
+test("the three local tools of a project run on this machine and push to the dashboard", async () => {
   const { text } = writeTranscript(box.claudeDir, { cwd: repo, count: 3 });
   const ctx = { env: { ...box.env, CLAUDE_PROJECT_DIR: repo }, cwd: repo };
   const call = async (name, args = {}) => JSON.parse((await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, ctx)).result.content[0].text);
@@ -131,6 +131,7 @@ test("dashboard unreachable, token refused, not signed in: the proxy still start
     phd_index_project: { title: "Index this checkout", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     phd_git_sync: { title: "Send git state", readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     phd_sync_session: { title: "Upload Claude Code sessions", readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    phd_save_skill: { title: "Save a skill here and send it", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   });
   for (const t of LOCAL_TOOLS) assert.equal(t.title, t.annotations.title, t.name);
   assert.equal(await handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, ctx), null, "a notification never gets an answer");

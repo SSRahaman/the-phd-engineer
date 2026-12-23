@@ -1,3 +1,5 @@
+import { checkSkillName } from "../skills/contract";
+
 /**
  * Read a piece of a Claude Code transcript (JSONL) into the turns a person wants to see.
  *
@@ -47,10 +49,14 @@ export interface ParsedChunk {
   title: string | null;
   firstTs: string | null;
   lastTs: string | null;
+  /** library-style names of the skills Claude loaded in this piece, in first-use order */
+  skills: string[];
 }
 
 export const MAX_TURN_TEXT = 16_000;
 const MAX_TOOLS = 40;
+/** The most skill names read from one piece, and kept for one session (sync.ts). */
+export const MAX_SESSION_SKILLS = 50;
 const MAX_IMAGES_PER_TURN = 8;
 /** ~10 MB of image once decoded */
 const MAX_IMAGE_B64 = 14_000_000;
@@ -80,7 +86,7 @@ function clamp(text: string): string {
   return text.length > MAX_TURN_TEXT ? `${text.slice(0, MAX_TURN_TEXT)}\n… (${text.length - MAX_TURN_TEXT} more characters in the raw transcript)` : text;
 }
 
-interface Block { type?: unknown; text?: unknown; name?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
+interface Block { type?: unknown; text?: unknown; name?: unknown; input?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
 
 function readUser(content: unknown): { text: string; images: ParsedImage[]; toolResultOnly: boolean } {
   if (typeof content === "string") return { text: cleanPrompt(content), images: [], toolResultOnly: false };
@@ -120,13 +126,32 @@ function readAssistant(content: unknown): { text: string; tools: string[] } {
 }
 
 /**
+ * The skills an assistant message loaded: Claude Code's own `Skill` tool, or the library's
+ * `phd_get_skill` (its full name depends on how the server was connected, so only the end counts).
+ * >>> WHY a plug-in's skill ("plugin:name") is left out: it belongs to that plug-in, not to the
+ * library, and the library's name check refuses the colon.
+ */
+function skillsIn(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  const out: string[] = [];
+  for (const b of content as Block[]) {
+    if (!b || typeof b !== "object" || b.type !== "tool_use" || !b.input || typeof b.input !== "object") continue;
+    const tool = str(b.name);
+    const input = b.input as { skill?: unknown; name?: unknown };
+    const check = checkSkillName(tool === "Skill" ? input.skill : tool.endsWith("phd_get_skill") ? input.name : null);
+    if (check.ok) out.push(check.name);
+  }
+  return out;
+}
+
+/**
  * Parse `chunk` — WHOLE lines of a transcript.
  * >>> Consecutive assistant events are one turn: the model's answer to a single prompt arrives as
  * many lines (say something, call a tool, say more), and showing each as its own bubble would bury
  * the conversation under its own plumbing.
  */
 export function parseChunk(chunk: string): ParsedChunk {
-  const out: ParsedChunk = { turns: [], lines: 0, badLines: 0, cwd: null, gitBranch: null, model: null, title: null, firstTs: null, lastTs: null };
+  const out: ParsedChunk = { turns: [], lines: 0, badLines: 0, cwd: null, gitBranch: null, model: null, title: null, firstTs: null, lastTs: null, skills: [] };
   let summary: string | null = null;
   let firstPrompt: string | null = null;
 
@@ -142,9 +167,13 @@ export function parseChunk(chunk: string): ParsedChunk {
     if (str(e.cwd)) out.cwd = str(e.cwd).slice(0, 1000);
     if (str(e.gitBranch)) out.gitBranch = str(e.gitBranch).slice(0, 200);
     if (e.type === "summary" && str(e.summary)) { summary = str(e.summary).slice(0, 200); continue; }
+    const message = e.message as { role?: unknown; content?: unknown; model?: unknown } | undefined;
+    // Before the side-chain check: a skill a sub-agent loaded was used in this project all the same.
+    if (e.type === "assistant") {
+      for (const s of skillsIn(message?.content)) if (!out.skills.includes(s) && out.skills.length < MAX_SESSION_SKILLS) out.skills.push(s);
+    }
     if (e.isSidechain === true || e.isMeta === true) continue;
 
-    const message = e.message as { role?: unknown; content?: unknown; model?: unknown } | undefined;
     if (!message || typeof message !== "object") continue;
     const uuid = str(e.uuid).slice(0, 80) || null;
 

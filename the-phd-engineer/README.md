@@ -104,6 +104,8 @@ phd skills update --check       # say what is behind, change nothing (exit 1 whe
 phd skills status | head -8     # preview the first eight lines on macOS or Linux
 phd skills status               # behind? changed by you? missing files? what the last automatic update did
 phd skills remove <name>
+phd skills sync                 # download the skills marked for auto-sync now
+phd skills sync <name>          # one skill, the same here and in the library (--check: only say what would happen)
 phd skills auto off             # this machine updates nothing by itself (on again: phd skills auto on)
 phd skills push ./my-skill      # send a skill folder to the library, any size (--check: only show what would go)
 phd skills fetch <name>         # a lite install: which large files are still in the cloud
@@ -162,6 +164,29 @@ phd skills which                # what this folder is built on, and the guides t
   inside it.
 - After each change the dashboard is told what this machine holds (`POST /api/skills/sync`), so
   its Skills page can say which devices are behind.
+
+**One skill, both ways: `phd skills sync <name>`.** New in 0.3.5: update `phd` first on this computer
+(open **Connect** in the dashboard). It looks at `~/.claude/skills/<name>` and at the library, and
+does what is needed:
+
+- **The library is newer:** the published version is downloaded. A file that is missing here is put back.
+- **Your folder is newer, or only here:** it is sent as a new version, which waits until the owner
+  publishes it on the Skills page. `--note "…"` says what changed.
+- **Both changed, or `phd` cannot tell which is newer:** nothing is touched. It names the files of
+  each side and the command for each way on.
+- **Files you added** to an installed skill are sent only with `--add` (in a terminal it asks).
+  **Files you deleted** leave the skill only with `--delete`.
+- `--check` says what would happen and changes nothing. The exit code is 1 when something is left to do.
+
+Without a name, `phd skills sync` only downloads the marked skills. It never sends anything.
+
+**Claude saves a skill: `phd_save_skill`.** The fourth local tool of `phd mcp`. Ask Claude to write or
+change a skill: it writes the files in `~/.claude/skills/<name>` and sends them to the library, where the
+version waits for the owner. Old files are copied to `skill-backups/` in the phd config folder first. It
+writes text only, and refuses hooks, plugin files, `.mcp.json`,
+`allowed-tools` and commands that run when a skill loads: you add those by hand. A file of your own in that
+folder is not sent; the answer names it.
+Signed out or offline, it writes the files here and says that they were not sent.
 
 **Sending a skill up: `phd skills push <folder>`.** The folder that holds `SKILL.md` becomes a new
 version in the library. This is the way in for a large skill: the dashboard's `.zip` upload stops

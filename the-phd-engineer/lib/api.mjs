@@ -98,6 +98,9 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 })
 export function explain(e) {
   if (!(e instanceof ApiError)) return e?.message || String(e);
   if (e.status === 401) return "the dashboard did not accept this machine's token — run `phd login`";
+  // >>> WHY before the general 403: a paused device is refused whatever its token may do. Told to
+  // sign in again, a person would do so and be refused again; only Resume in Devices helps.
+  if (e.status === 403 && /^device is offline\b/i.test(e.body?.error ?? "")) return printable(e.body.error).slice(0, 300);
   if (e.status === 403) return `${printable(e.body?.error).slice(0, 300) || "this token is not allowed to do that"} — sign in again with \`phd login\` (it asks for read + write)`;
   if (e.status === 404 && /unknown device/i.test(e.body?.error ?? "")) return "the dashboard does not know this device — run `phd login`";
   if (e.code === "network" || e.code === "timeout") return `cannot reach the dashboard (${e.message}) — check the URL with \`phd doctor\``;

@@ -76,7 +76,7 @@ export function listForModel(list: SkillsList): SkillListForModel {
  */
 export const MISSING_SKILL = [
   "No published skill in the App global skills matches.",
-  "If the task needs one, tell the person which skill is missing and offer to write it. When they agree, or when writing it is the task: research the subject at its official sources (note each address and the date you checked it), write the skill in the layout below, check it against the standard that follows, and send it with phd_publish_skill. It is an update request: it waits until the owner publishes it.",
+  "If the task needs one, tell the person which skill is missing and offer to write it. When they agree, or when writing it is the task: research the subject at its official sources (note each address and the date you checked it), write the skill in the layout below, check it against the standard that follows, and send it with phd_save_skill, which also keeps it on this computer, or with phd_publish_skill where that tool is not offered. It is an update request: it waits until the owner publishes it.",
   SKILL_LAYOUT_TEXT,
   SKILL_PROTOCOL_TEXT,
 ].join("\n");
@@ -197,14 +197,18 @@ export function commitForModel(r: SkillCommitResult): Record<string, unknown> {
  * session whether or not a skill is needed. A hundred characters is enough to recognise "this task
  * matches that skill"; the skill itself is loaded with `phd_get_skill` only when one does. That is
  * what keeps a large library free until it is used.
- * >>> RULE: published skills only (the caller passes them), in name order, and never more than
+ * >>> RULE: published skills only (the caller passes them), those `usedHere` in the project first, each
+ * group in name order, and never more than
  * `budget` characters — when the list does not fit, it ends with how many are left and the tool
  * that lists them. Too little room for even one skill → no block at all, never half a line.
  * >>> RESTRICTION: a description is text someone wrote into a SKILL.md. It is flattened to one
  * line and clipped here, so no skill can push its own instructions into the brief.
  */
-export function skillsBriefBlock(skills: readonly { name: string; description: string }[], budget: number = SKILL_LIMITS.briefChars): string {
+export function skillsBriefBlock(skills: readonly { name: string; description: string }[], budget: number = SKILL_LIMITS.briefChars, usedHere: readonly string[] = []): string {
   if (!skills.length) return "";
+  // First, because a long library does not fit: the skills this project works with must be the ones that do.
+  const own = new Set(usedHere);
+  skills = [...skills.filter((s) => own.has(s.name)), ...skills.filter((s) => !own.has(s.name))];
   const head = "## App global skills\nLoad one only when the task matches it: phd_get_skill { name }. Read its index.md first when it has one.";
   const lineOf = (s: { name: string; description: string }): string =>
     `- ${s.name}: ${cut(s.description.replace(/\s+/g, " ").trim(), SKILL_LIMITS.briefDescriptionChars)}`;

@@ -78,6 +78,29 @@ export async function startFakeDashboard(opts = {}) {
      * (a commit publishes at once, as a signed-in person's does); `pushFlags`.
      */
     pending: new Map(), uploads: new Map(), bucketPuts: [],
+    /**
+     * Versions that are neither the published nor the newest waiting one: name → [{ seq, label, files,
+     * state, wasPublished }]. `publish(name)` and `reject(name)` are the owner's click on the newest
+     * waiting version, with what the real library does to the others (src/lib/skills/service.ts).
+     */
+    history: new Map(),
+    /** A version arrives and waits; one that waited before it stays in the list. */
+    arrive(name, v) {
+      if (fake.pending.has(name)) fake.history.set(name, [...(fake.history.get(name) ?? []), { ...fake.pending.get(name), state: "pending" }]);
+      fake.pending.set(name, v);
+    },
+    publish(name) {
+      const v = fake.pending.get(name), now = fake.skills.get(name);
+      const old = (fake.history.get(name) ?? []).map((x) => (x.state === "pending" ? { ...x, state: "superseded" } : x));
+      if (now) old.push({ ...now, state: "superseded", wasPublished: true });
+      fake.history.set(name, old);
+      fake.skills.set(name, { ...now, ...v });
+      fake.pending.delete(name);
+    },
+    reject(name) {
+      fake.history.set(name, [...(fake.history.get(name) ?? []), { ...fake.pending.get(name), state: "rejected" }]);
+      fake.pending.delete(name);
+    },
     partBytes: 8_000_000, directUpload: false, signedUrl: null, bucketFails: 0, dropOnce: new Set(), extraMissing: [],
     pushPublishes: false, pushFlags: [],
     /**
@@ -373,6 +396,23 @@ export async function startFakeDashboard(opts = {}) {
     const skillFiles = (sk) => Object.entries(sk.files).map(([p, v]) => { const buf = Buffer.isBuffer(v) ? v : Buffer.from(v); return { path: p, size: buf.length, sha256: createHash("sha256").update(buf).digest("hex"), buf }; });
     // the canonical manifest, written independently of the agent's lib: files ordered by their UTF-8 bytes
     const skillDigest = (name, files) => createHash("sha256").update(`{"schema":"phd-skill-manifest/1","name":${JSON.stringify(name)},"files":[${[...files].sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path))).map((f) => `{"path":${JSON.stringify(f.path)},"size":${f.size},"sha256":"${f.sha256}"}`).join(",")}]}`).digest("hex");
+    /** every version, newest first, as GET /api/skills/{name} lists them to a token that may write */
+    const versionsOf = (name) => {
+      const row = (v, state) => ({ seq: v.seq, label: v.label ?? `v${v.seq}`, digest: skillDigest(name, skillFiles(v)), state, by: "ai", createdAt: "2026-12-20T10:00:00.000Z", ...(state === "published" || v.wasPublished ? { publishedAt: "2026-12-20T11:00:00.000Z" } : {}) });
+      const now = fake.skills.get(name), waits = fake.pending.get(name);
+      return [...(fake.history.get(name) ?? []).map((v) => row(v, v.state)), ...(now ? [row(now, "published")] : []), ...(waits ? [row(waits, "pending")] : [])].sort((a, b) => b.seq - a.seq);
+    };
+    const summaryOf = (name) => {
+      const all = versionsOf(name), ref = (v) => (v ? { seq: v.seq, label: v.label, digest: v.digest, at: v.createdAt, by: "someone" } : null);
+      const published = all.find((v) => v.state === "published"), pending = all.find((v) => v.state === "pending" && (!published || v.seq > published.seq));
+      return { name, title: name, published: ref(published), pending: ref(pending), versions: all.length };
+    };
+    const one = /^\/api\/skills\/([a-z0-9][a-z0-9-]{0,63})$/.exec(path);
+    if (one && !["uploads", "sync", "import"].includes(one[1]) && req.method === "GET") {
+      const versions = versionsOf(one[1]);
+      if (!versions.length || fake.skills.get(one[1])?.deleted) return fail(res, 404, "No skill with that name is in the library.", { code: "not_found" });
+      return send(res, 200, { skill: summaryOf(one[1]), versions, files: [], skillMd: "", installs: [], canPublish: false });
+    }
     if (path === "/api/skills" && req.method === "GET") {
       const skills = [...fake.skills.entries()].filter(([, sk]) => !sk.deleted).map(([name, sk]) => {
         const files = skillFiles(sk), bytes = files.reduce((n, f) => n + f.size, 0);
@@ -397,9 +437,10 @@ export async function startFakeDashboard(opts = {}) {
     }
     /* sending a skill up — written from the dashboard's src/lib/skills/uploads.ts, not from the agent's lib */
     const sha256Of = (buf) => createHash("sha256").update(buf).digest("hex");
+    const everyVersion = () => [...fake.skills.values(), ...fake.pending.values(), ...[...fake.history.values()].flat()];
     const held = () => {
       const have = new Set();
-      for (const sk of [...fake.skills.values(), ...fake.pending.values()]) for (const f of skillFiles(sk)) have.add(f.sha256);
+      for (const sk of everyVersion()) for (const f of skillFiles(sk)) have.add(f.sha256);
       return have;
     };
     if (path === "/api/skills/uploads" && req.method === "POST") {
@@ -409,10 +450,9 @@ export async function startFakeDashboard(opts = {}) {
       if (!Array.isArray(body.files) || !body.files.length) return bad("files is a list of { path, size, sha256 }.");
       for (const f of body.files) if (typeof f?.path !== "string" || !Number.isSafeInteger(f.size) || f.size < 0 || !/^[0-9a-f]{64}$/.test(f.sha256 ?? "")) return bad("files is a list of { path, size, sha256 }.");
       if (!body.files.some((f) => f.path === "SKILL.md")) return bad("A skill needs a SKILL.md at its top.");
-      const now = fake.skills.get(body.name);
-      if (now && !now.deleted && skillDigest(body.name, skillFiles(now)) === skillDigest(body.name, body.files)) {
-        return send(res, 200, { unchanged: true, skill: { name: body.name, published: { seq: now.seq, label: now.label ?? `v${now.seq}` }, pending: null } });
-      }
+      if (fake.skills.get(body.name)?.deleted) return fail(res, 409, "A skill with this name was deleted. Restore it first, or choose another name.", { code: "conflict" });
+      // compared with the NEWEST version, waiting or published, as the real library does
+      if (versionsOf(body.name)[0]?.digest === skillDigest(body.name, body.files)) return send(res, 200, { unchanged: true, skill: summaryOf(body.name) });
       const id = randomBytes(18).toString("base64url"), sig = randomBytes(8).toString("hex"), have = held();
       fake.uploads.set(id, { name: body.name, note: body.note ?? "", files: body.files, parts: new Map(), whole: new Map(), sig, open: true, commits: 0 });
       const missing = [], seen = new Set();
@@ -457,15 +497,16 @@ export async function startFakeDashboard(opts = {}) {
             bytesOf.set(f.path, buf);
           } else if (have.has(f.sha256)) {
             // already in the library: the bytes come from the skill that holds them
-            for (const sk of [...fake.skills.values(), ...fake.pending.values()]) for (const x of skillFiles(sk)) if (x.sha256 === f.sha256) bytesOf.set(f.path, x.buf);
+            for (const sk of everyVersion()) for (const x of skillFiles(sk)) if (x.sha256 === f.sha256) bytesOf.set(f.path, x.buf);
           } else if (!missing.some((m) => m.sha256 === f.sha256)) missing.push({ sha256: f.sha256, size: f.size });
         }
         if (missing.length) return fail(res, 409, `${missing.length} file(s) have not arrived yet. Send them, then commit again.`, { code: "incomplete", missing });
         up.open = false;
-        const now = fake.skills.get(up.name), seq = Math.max(now?.seq ?? 0, fake.pending.get(up.name)?.seq ?? 0) + 1;
+        const now = fake.skills.get(up.name), seq = (versionsOf(up.name)[0]?.seq ?? 0) + 1;
         const version = { seq, label: `v${seq}`, note: up.note, description: now?.description ?? "", files: Object.fromEntries(bytesOf) };
-        if (fake.pushPublishes) { fake.skills.set(up.name, { ...now, ...version }); fake.pending.delete(up.name); } else fake.pending.set(up.name, version);
-        return send(res, 200, { skill: { name: up.name }, version: { seq, label: version.label }, published: fake.pushPublishes, flags: fake.pushFlags, unchanged: false });
+        fake.arrive(up.name, version);
+        if (fake.pushPublishes) fake.publish(up.name);
+        return send(res, 200, { skill: summaryOf(up.name), version: versionsOf(up.name)[0], published: fake.pushPublishes, flags: fake.pushFlags, unchanged: false });
       }
     }
 

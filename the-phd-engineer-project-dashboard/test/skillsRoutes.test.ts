@@ -29,7 +29,8 @@ process.env.PHD_AUTH = "required";
 delete process.env.PHD_GCS_BUCKET;
 
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
-const { resetStores } = await import("../src/lib/store");
+const { getDocStore, resetStores } = await import("../src/lib/store");
+const { DEVICES, DEVICE_PAUSES, SKILL_UPLOADS } = await import("../src/lib/store/collections");
 const { SKILL_LIMITS, APP_SKILL_NAMES, checkSkillName } = await import("../src/lib/skills/contract");
 const { maxBodyFor, MAX_UPLOAD_BODY, MAX_JSON_BODY } = await import("../src/lib/auth/policy");
 const { writeZip, listZip } = await import("../src/lib/skills/zip");
@@ -407,4 +408,19 @@ test("a token the owner made is not the owner: what it sends waits, and it can d
     assert.equal((await body(res)).code, "person_required", what);
   }
   assert.equal((await R.one.GET(req("reader", "GET", "/api/skills/from-laptop"), named("from-laptop"))).status, 404);
+});
+
+test("a computer paused in Devices opens no upload session until it is resumed", async () => {
+  const docs = await getDocStore();
+  await docs.set(DEVICES, "dev_owner", { name: "Laptop", lastSeenAt: new Date().toISOString(), paths: {} });
+  await docs.set(DEVICE_PAUSES, "dev_owner", { at: new Date().toISOString() });
+  const text = md("from-paused");
+  const send = () => R.uploads.POST(req("owner-token", "POST", "/api/skills/uploads", { name: "from-paused", files: [{ path: "SKILL.md", size: Buffer.byteLength(text), sha256: sha(text) }] }));
+  const before = (await docs.query(SKILL_UPLOADS)).length;
+  const refused = await send();
+  assert.equal(refused.status, 403);
+  assert.equal((await body(refused)).error, "Device is offline. Resume it in Devices.");
+  assert.equal((await docs.query(SKILL_UPLOADS)).length, before, "nothing was opened");
+  await docs.delete(DEVICE_PAUSES, "dev_owner");
+  assert.equal((await send()).status, 201);
 });

@@ -8,6 +8,7 @@ import {
   ATTACHMENT_ID, attachmentUrl, deleteAttachment, getAttachment, getFileSettings, listAttachments, reconcileAttachments, setAttachmentProject,
 } from "./attachments";
 import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } from "./claude/sync";
+import { forgetPurgedProjects } from "./deviceData";
 import { sweepSkills, type SkillsSweepReport } from "./skills/gc";
 import type { DataStore, DriveNode, Project } from "./store/types";
 
@@ -614,7 +615,9 @@ export async function runHousekeeping(): Promise<HousekeepingReport> {
     const objects = getObjectStore();
     for (const entry of await store.listTrash(2000)) {
       if (entry.deletedAt > cutoff) continue;
-      const keys = await store.purgeTrash(entry.id).catch(() => [] as string[]);
+      const keys = await store.purgeTrash(entry.id).catch(() => null);
+      if (!keys) continue;   // still in the bin; the next run tries again
+      await forgetPurgedProjects([entry]);
       for (const k of keys) await objects.delete(k).catch(() => {});
       bin.purged++;
       bin.objects += keys.length;

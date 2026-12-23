@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { SKILL_LIMITS } from "./skills/contract";
 import { skillsBriefBlock } from "./skills/forModel";
 import { listSkills } from "./skills/service";
+import { usedSkills } from "./skills/used";
 import { getDocStore, getStore } from "./store";
 import { AGENT_STATE } from "./store/collections";
 import { ACCEPTED } from "./boardLanes";
@@ -329,7 +330,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   const reading = projectWork(store, projectId, app).catch(() => null);
   let notes: Promise<HumanFeedback[]> | null = null;
   const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, ALL_NOTES, w?.boards)));
-  const [sop, memory, work, news, refs, sessions, skills] = await Promise.all([
+  const [sop, memory, work, news, refs, sessions, skills, usedHere] = await Promise.all([
     // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
     // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.
     sopInForce(store, projectId, app),
@@ -340,6 +341,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
     listSessions({ projectId, limit: 6 }).catch(() => []),
     // Published skills only — what a read-only caller sees. A skill that still waits for the owner is never named to a model.
     listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
+    usedSkills(projectId).then((u) => u.skills.map((s) => s.name)).catch(() => []),
   ]);
   const feedback = await readFeedback().catch(() => [] as HumanFeedback[]);
   await news.told(event === "prompt" ? DIGEST_NOTES : BRIEF_NOTES);
@@ -417,7 +419,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   // LAST and lowest priority: the names of the published skills. It only ever takes room that is
   // left over — it is sized to what remains, so it can never push anything above it out of the brief.
   const skillsRoom = Math.min(SKILL_LIMITS.briefChars, TEXT_BUDGET - text.length - 2);
-  const skillsBlock = skillsRoom > 0 ? skillsBriefBlock(skills, skillsRoom) : "";
+  const skillsBlock = skillsRoom > 0 ? skillsBriefBlock(skills, skillsRoom, usedHere) : "";
   if (skillsBlock) text += `\n\n${skillsBlock}`;
   if (text.length > TEXT_BUDGET) text = `${text.slice(0, TEXT_BUDGET - CUT_NOTE_ROOM).trimEnd()}\n… (cut to fit — phd_project_context has the rest)`;
 

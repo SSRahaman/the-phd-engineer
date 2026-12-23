@@ -112,6 +112,10 @@ async function main() {
     phd skills remove <name>…         take one off this machine (files you changed are kept)
     phd skills status                 what is behind, what you changed locally
     phd skills sync                   download missing or changed global skills marked for auto-sync now
+    phd skills sync <name>… [--check] [--note "…"] [--add] [--delete]
+                                      one skill, the same here and in the library: gets the newer version, or sends yours
+                                      for the owner to publish; stops when both changed (--check: only say what would happen;
+                                      --add: also send files you added; --delete: files missing here leave the skill)
     phd skills auto [on | off]        check marked global skills in the background and at session start
     phd skills push <folder> [--name n] [--note "…"] [--check]
                                       send a skill folder to the library, any size (--check: only show what would go)
@@ -120,7 +124,7 @@ async function main() {
 
   ${b("Run by Claude Code")}
     phd hook <Event>                  SessionStart · UserPromptSubmit · PostToolUse · PreCompact · Stop · SessionEnd
-    phd mcp                           MCP server on stdio (a proxy to the dashboard + 3 local tools)
+    phd mcp                           MCP server on stdio (a proxy to the dashboard + 4 local tools)
 
   ${dim("State: ~/.config/phd/{config.json,state.json}   Env: PHD_URL, PHD_TOKEN, PHD_DEBUG=1")}
 `;

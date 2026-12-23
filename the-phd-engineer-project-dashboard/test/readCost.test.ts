@@ -185,6 +185,34 @@ test("only the first prompt of a session looks for notes, until a person leaves 
   assert.ok((await readsOf(prompt)).total < 15, "and then nothing is looked up again");
 });
 
+test("a composed prompt reads the project's skills once and the library's names at most once a minute", async () => {
+  const { composePrompt } = await import("../src/lib/promptTemplate");
+  const { buildBriefing } = await import("../src/lib/briefing");
+  const { SKILLS } = await import("../src/lib/store/collections");
+  const { noteUsedSkills } = await import("../src/lib/skills/used");
+  const docs = await getDocStore();
+  for (let i = 0; i < 30; i++) await docs.set(SKILLS, "lib-" + i, { name: "lib-" + i, title: "Lib " + i, description: "Use when testing.", tags: [], files: 1, bytes: 1, versions: 1, published: { seq: 1 }, deletedAt: null });
+  await noteUsedSkills(project, ["lib-7", "not-in-library"], new Date().toISOString());
+  const { resetPublishedSkillNames } = await import("../src/lib/skills/service");
+  resetPublishedSkillNames();
+  const compose = () => composePrompt(project, "Use skill:lib-7 here");
+  const first = await readsOf(compose), next = await readsOf(compose);
+  assert.ok(first.total - next.total >= 30, `${first.total} then ${next.total}`);
+  assert.ok(!Object.keys(next.by).some((k) => k === SKILLS), JSON.stringify(next.by));
+  for (const text of [await compose(), (await buildBriefing(project))!.markdown]) {
+    assert.equal(text.split("## Load these skills before you start").length, 2, "the block stands there once");
+    assert.equal(text.split("- `lib-7`").length, 2, "and names the skill once");
+    assert.doesNotMatch(text, /not-in-library|skills that fit this stack/);
+  }
+  // A part 1 saved while it still held the list for the stack loses that list, and nothing else.
+  const { saveTemplate, getTemplate } = await import("../src/lib/promptTemplate");
+  await saveTemplate(project, { before: "Mine\n\n**Load the skills that fit this stack** (best practice of each is mandatory)\n- `react`\n- `nextjs`\n\n**Next**\n- `kept`" });
+  assert.equal((await getTemplate(project)).before, "Mine\n\n**Next**\n- `kept`");
+  await saveTemplate(project, { before: "" });
+  const { projectContext } = await import("../src/lib/projectContext");
+  assert.match((await projectContext(project, null, { list: true }))!.workPrompt!.skills, /- `lib-7`/);
+});
+
 test("a session start and a sync check read each card and each page once", async () => {
   const start = await readsOf(() => answered(briefRoute.GET(request("GET", "/api/agent/briefing?event=start&project=" + project))));
   assert.ok(start.by.cards < FINISHED + 10, JSON.stringify(start.by));

@@ -77,12 +77,13 @@ const ACTIVE_MS = 3 * 60_000;
   device reports (the SessionEnd hook).
 */
 function withStatus(row: ClaudeSession): ClaudeSession {
-  // The list of images a session shows, and when each device first sent it, are bookkeeping
+  // The images a session shows, its skills, and when each device first sent it are bookkeeping
   // (sync.ts), not part of the session a reader is sent.
-  const s = { ...row } as ClaudeSession & { attachmentIds?: unknown; attachmentIdsAt?: unknown; deviceSince?: unknown };
+  const s = { ...row } as ClaudeSession & { attachmentIds?: unknown; attachmentIdsAt?: unknown; deviceSince?: unknown; skillNames?: unknown };
   delete s.attachmentIds;
   delete s.attachmentIdsAt;
   delete s.deviceSince;
+  delete s.skillNames;
   if (s.status === "ended") return s;
   const age = Date.now() - Date.parse(s.lastActivityAt);
   const fresh = age >= -60_000 && age < ACTIVE_MS;

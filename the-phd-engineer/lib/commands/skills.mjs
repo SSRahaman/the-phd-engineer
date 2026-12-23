@@ -6,6 +6,8 @@
  *   phd skills update [<name>…] [--check]     every installed skill → its published version
  *   phd skills remove <name>…                 [--project] [--force]
  *   phd skills status                         what is behind, what you changed locally
+ *   phd skills sync                           download the marked global skills now
+ *   phd skills sync <name>…                   [--check] [--note "…"] [--add] [--delete]  one skill, the same here and in the library
  *   phd skills auto [on | off]                the update a Claude Code session start runs by itself
  *   phd skills push <folder>                  [--name n] [--note "…"] [--check]  send a skill folder to the library
  *   phd skills fetch <name> [<path>…]         [--project] [--force]  a large file a lite install left in the cloud
@@ -23,21 +25,21 @@ import { loadConfig, saveConfig } from "../config.mjs";
 import { ApiError } from "../api.mjs";
 import { existsSync, statSync } from "node:fs";
 import { ago, b, bad, bytes, dim, Fail, ok, printable, say, terminalJson, warn } from "../log.mjs";
-import { installedSkillDir, lockDir, PACKAGE_ROOT } from "../paths.mjs";
+import { claudeDir, installedSkillDir, PACKAGE_ROOT } from "../paths.mjs";
 import { detectProjectStacks, detectRoot, knownLinks } from "../project.mjs";
 import { skillPaths } from "../stacks.mjs";
 import { loadRegistry } from "../stacksRegistry.mjs";
-import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
+import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, SkillsBusy, sweepStaging, withSkillsLock } from "../skillsLibrary.mjs";
 import { checkSkillName } from "../skillPaths.mjs";
 import { PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
-import { liveLine, plural } from "../progress.mjs";
+import { rememberSent, syncSkill } from "../skillsSync.mjs";
+import { liveLine, plural, skillProgress } from "../progress.mjs";
 import { readState, updateState } from "../state.mjs";
-import { waitLock } from "../lock.mjs";
 import path from "node:path";
-import { signedIn, withDevice } from "./context.mjs";
+import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
 const SCOPE_WORD = { user: "for you", project: "in this project" };
-const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | sync | auto [on|off] | push <folder> | fetch <name> [<path>…] | which [--json]";
+const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | sync [<name>…] | auto [on|off] | push <folder> | fetch <name> [<path>…] | which [--json]";
 
 /** The skills folders this command works in: `{ user, project }` (project: null when this folder has none). */
 async function rootsFor(ctx, { create = null } = {}) {
@@ -67,6 +69,9 @@ function names(args, what) {
   return list;
 }
 
+/** The first few of a list of files, and how many more there are. */
+const some = (paths) => `${paths.slice(0, 8).map((p) => printable(p)).join(", ")}${paths.length > 8 ? ` and ${paths.length - 8} more` : ""}`;
+
 /** One line per result; → how many were skipped. */
 function printResults(results, { check = false } = {}) {
   let skipped = 0;
@@ -81,7 +86,7 @@ function printResults(results, { check = false } = {}) {
     else if (r.outcome === "absent") say(`  ${dim("·")} ${name}  is not installed${where}`);
     else if (r.outcome === "removed") {
       say(`  ${ok("✓")} ${name}  removed${where}${!r.kept?.length && !r.folderGone ? dim("  (the folder stays: it holds files of your own)") : ""}`);
-      if (r.kept?.length) say(`      kept, because you changed ${r.kept.length === 1 ? "it" : "them"}: ${r.kept.slice(0, 8).map((p) => printable(p)).join(", ")}${r.kept.length > 8 ? ` and ${r.kept.length - 8} more` : ""}`);
+      if (r.kept?.length) say(`      kept, because you changed ${r.kept.length === 1 ? "it" : "them"}: ${some(r.kept)}`);
     } else if (r.outcome === "gone" && r.from) { skipped++; say(`  ${warn("!")} ${name}  is not in the library any more${where}${dim("  (your copy stays where it is)")}`); }
     else if (r.outcome === "gone") {
       // >>> WHY not "any more" when nothing was installed here: an install asks only for PUBLISHED
@@ -95,18 +100,15 @@ function printResults(results, { check = false } = {}) {
     else {
       skipped++;
       say(`  ${bad("✗")} ${name}  skipped${where}: ${printable(r.why ?? "")}`);
-      if (r.paths?.length) say(`      ${r.paths.slice(0, 8).map((p) => printable(p)).join(", ")}${r.paths.length > 8 ? ` and ${r.paths.length - 8} more` : ""}\n      ${dim("to replace them with the library's files: add --force")}`);
+      if (r.paths?.length) say(`      ${some(r.paths)}\n      ${dim("to replace them with the library's files: add --force")}`);
     }
   }
   return skipped;
 }
 
 async function locked(ctx, fn) {
-  // an update started by a session hook and one typed by hand must not write the same folder at once
-  const lock = await waitLock(path.join(lockDir(ctx.env), "skills.lock"), { staleMs: 15 * 60_000, waitMs: 30_000 });
-  if (!lock) throw new Fail("another phd is installing or updating skills right now", { fix: "try again in a moment" });
-  const beat = setInterval(() => lock.touch(), 60_000);      // one large file can take longer than the lock's stale time
-  try { return await fn(lock); } finally { clearInterval(beat); lock.release(); }
+  try { return await withSkillsLock(ctx.env, fn); }
+  catch (e) { throw e instanceof SkillsBusy ? new Fail(e.message, { fix: "try again in a moment" }) : e; }
 }
 
 /**
@@ -249,6 +251,126 @@ export async function syncSelected(ctx, { background = false } = {}) {
   if (result.skipped.length) process.exitCode = 1;
 }
 
+/**
+ * `phd skills sync <name>…`: one skill, the same here and in the library, whichever side is newer.
+ * lib/skillsSync.mjs decides and does it; this asks the one question a person can be asked, and says
+ * what happened.
+ *
+ * >>> RULE: only with a NAME does this send anything. `phd skills sync` alone downloads the marked
+ * skills, and the receiver runs that by itself: it must never put a file of this computer online.
+ */
+async function syncNamed(given, args, ctx) {
+  const wanted = [...new Set(given.map((g) => skillNamed(g, ctx)))];
+  const note = shortNote(args), check = !!args.check;
+  const { cfg, api } = signedIn(ctx);
+  const roots = await rootsFor(ctx, { create: check ? null : "user" });
+  const root = roots.user ?? path.join(claudeDir(ctx.env), "skills");
+  const line = skillProgress();
+  const once = async (name, add) => {
+    const go = () => syncSkill({ api, env: ctx.env, root, name, note, check, add, remove: !!args.delete, onProgress: (e) => line.show({ ...e, name }) });
+    try { return await (check ? go() : locked(ctx, () => { sweepStaging(root); return go(); })); } finally { line.clear(); }
+  };
+  const results = [];
+  say("");
+  for (const name of wanted) {
+    let r = await once(name, !!args.add);
+    // >>> the question is asked with the lock given back: a person may take their time
+    if (r.outcome === "added" && !check && interactive() && await sendToo(r)) r = await once(name, true);
+    printSynced(r, { folder: path.join(root, name) });
+    results.push(r);
+  }
+  const settled = (r) => ["same", "installed", "updated", "restored", "sent", "waiting"].includes(r.outcome);
+  if (!check) {
+    decline(ctx, cfg, { drop: results.filter(settled).map((r) => r.name) });
+    await report(ctx, cfg, api, roots.projectRoot);
+    if (results.some((r) => ["installed", "updated", "restored"].includes(r.outcome))) say(`\n  ${dim("Claude Code picks up a new or changed skill in its next session.")}`);
+  }
+  say("");
+  if (results.some((r) => r.pending || !settled(r))) process.exitCode = 1;
+}
+
+/** The skill a person means: its name, or the path of its folder in `~/.claude/skills`. */
+function skillNamed(given, ctx) {
+  let name = given;
+  if (/[\\/]/.test(given)) {
+    const folder = path.resolve(ctx.cwd, given), skillsDir = path.join(claudeDir(ctx.env), "skills");
+    if (![skillsDir, skillsRoot("user", { env: ctx.env })].includes(path.dirname(folder))) {
+      throw new Fail(`${printable(folder)} is not a skill in ${printable(skillsDir)}, where Claude Code looks for your own skills`, { fix: "phd skills push <folder>     (send a folder from anywhere to the library)" });
+    }
+    name = path.basename(folder);
+  }
+  const c = checkSkillName(name);
+  if (!c.ok) throw new Fail(`${JSON.stringify(printable(name).slice(0, 80))} is not a skill name. ${c.message}`, { fix: "phd skills list" });
+  return c.name;
+}
+
+async function sendToo(r) {
+  say(`  ${b(printable(r.name))}  ${plural(r.added.length, "file")} here ${r.added.length === 1 ? "is" : "are"} not part of the skill in the library: ${some(r.added)}`);
+  return /^y(es)?$/i.test(await ask(`  Send ${r.added.length === 1 ? "it" : "them"} too? [y/N] `));
+}
+
+/** One result of `phd skills sync <name>`, in words. A stop names the files of each side and both ways on. */
+function printSynced(r, { folder }) {
+  const name = b(printable(r.name)), to = printable(r.to ?? ""), label = printable(r.label ?? "");
+  const push = `phd skills push ${/\s/.test(folder) ? JSON.stringify(folder) : folder}`;
+  const list = (what, paths) => { if (paths?.length) say(`      ${what} ${some(paths)}`); };
+  const newFiles = () => { if (r.added?.length) say(dim(`      only here, not part of the skill: ${some(r.added)}\n      send ${r.added.length === 1 ? "it" : "them"} too: phd skills sync ${r.name} --add`)); };
+  switch (r.outcome) {
+    case "installed": case "updated":
+      return void printResults([r], { check: !!r.pending });
+    case "same":
+      say(`  ${ok("✓")} ${name}  the same here and in the library ${dim(to)}`);
+      return newFiles();
+    case "restored":
+      say(`  ${r.pending ? warn("○") : ok("✓")} ${name}  ${dim(to)}  ${r.pending ? "would put back" : "put back"} ${plural(r.paths.length, "missing file")}: ${some(r.paths)}`);
+      say(dim(`      to take ${r.paths.length === 1 ? "it" : "them"} out of the skill instead: delete ${r.paths.length === 1 ? "it" : "them"} again, then phd skills sync ${r.name} --delete`));
+      return newFiles();
+    case "waiting":
+      return say(`  ${warn("○")} ${name}  sent already ${dim(label)}. It waits for the owner, who publishes it on the dashboard's ${b("Skills")} page.`);
+    case "sent": {
+      const what = r.isNew ? `${plural(r.files, "file")}, ${bytes(r.bytes)}` : [r.changed.length && `${r.changed.length} changed`, r.added.length && `${r.added.length} added`, r.removed.length && `${r.removed.length} removed`].filter(Boolean).join(", ");
+      say(`  ${r.pending ? warn("○") : ok("✓")} ${name}  ${r.pending ? `would be sent as a ${r.isNew ? "new skill" : "new version"}` : `sent ${label}`}  ${dim(what)}${r.pending ? dim("  (nothing was sent: --check)") : dim(`  ${movedText(r)}`)}`);
+      if (!r.isNew) { list("changed:", r.changed); list("added:", r.added); list("removed:", r.removed); }
+      if (r.restored) list(r.pending ? "would put back, missing here:" : "put back, missing here:", r.restored);
+      if (r.leftOut.length) say(dim(`      left out: ${some(r.leftOut.map((s) => `${s.path} (${s.why})`))}`));
+      if (r.alsoWaiting.length) say(`      ${warn("!")} ${r.alsoWaiting.map((v) => printable(v)).join(", ")}, sent from somewhere else, ${r.alsoWaiting.length === 1 ? "waits" : "wait"} for the owner too. This one does not hold ${r.alsoWaiting.length === 1 ? "its" : "their"} changes: look at both before one is published.`);
+      if (r.pending) return;
+      if (r.published) return say(dim("      Published: other computers get it at their next update."));
+      say(`  ${warn("○")} It is an update request now. The owner opens ${b("Skills")} on the dashboard and publishes it there.`);
+      if (r.flags.length) say(dim(`      it will point out: ${r.flags.map((f) => printable(f)).join(", ")}`));
+      return say(dim("      Until then only this computer has the change."));
+    }
+    case "added":
+      say(`  ${bad("✗")} ${name}  nothing was sent: ${plural(r.added.length, "file")} here ${r.added.length === 1 ? "is" : "are"} not part of the skill in the library`);
+      list("not part of it:", r.added);
+      return say(`      ${dim(`send ${r.added.length === 1 ? "it" : "them"} too:`)} phd skills sync ${r.name} --add     ${dim(`or move ${r.added.length === 1 ? "it" : "them"} out of the folder and run this again`)}`);
+    case "both":
+      say(`  ${bad("✗")} ${name}  changed here AND in the library since ${printable(r.from)}, so nothing was touched`);
+      list("changed here:", r.here.changed); list("missing here:", r.here.missing); list("only here:", r.here.added);
+      list(`changed in ${to}:`, r.there.changed); list(`new in ${to}:`, r.there.added); list(`gone in ${to}:`, r.there.missing);
+      say(`      ${dim("keep yours:")}         ${push}     ${dim(`(a new version; ${to} stays in its history)`)}`);
+      return say(`      ${dim("take the library's:")} phd skills update ${r.name} --force     ${dim("(replaces what you changed: copy the folder first)")}`);
+    case "unknown":
+      say(`  ${bad("✗")} ${name}  differs from the library's ${to}, and phd cannot tell which one is newer, so nothing was touched`);
+      list("different:", r.changed); list("only here:", r.added); list("only in the library:", r.missing);
+      say(`      ${dim("keep yours:")}         ${push}     ${dim(`(a new version; ${to} stays in its history)`)}`);
+      return say(`      ${dim("take the library's:")} move the folder somewhere else, then phd skills install ${r.name}`);
+    case "unused":
+      say(`  ${warn("!")} ${name}  the library has exactly these files as ${label}, and the owner did not choose them${r.to ? `. ${to} is in use` : ""}.`);
+      return say(dim(`      They can still publish ${label} on the Skills page.`));
+    case "gone":
+      say(`  ${warn("!")} ${name}  is not in the library any more. Your copy ${dim(`(${printable(r.from)})`)} stays where it is.`);
+      return say(`      ${dim("send it again:")} ${push}`);
+    case "nowhere":
+      say(`  ${bad("✗")} ${name}  is neither in ${printable(path.dirname(folder))} nor published in the library`);
+      return say(dim("      A skill that waits for the owner can be installed once it is published. phd skills list shows what is."));
+    default:
+      say(`  ${bad("✗")} ${name}  ${printable(r.why ?? "")}`);
+      for (const reason of (r.reasons ?? []).slice(0, 8)) say(`      - ${printable(reason).replace(/\s+/g, " ").slice(0, 300)}`);
+      return list("", r.paths);
+  }
+}
+
 async function auto(argv, ctx) {
   const args = parseArgs(argv, {});
   const want = args._[1];
@@ -280,8 +402,8 @@ async function status(ctx) {
     const state = !now ? warn("not in the library any more") : now.published.digest === s.marker.digest ? ok("up to date") : warn(`behind: ${printable(s.marker.label)} → ${printable(now.published.label ?? "")}`);
     if (now && now.published.digest !== s.marker.digest) behind++;
     say(`  ${b(printable(s.name))}  ${state}  ${dim(`${SCOPE_WORD[s.scope]}${s.marker.lite ? " · lite" : ""} · ${plural(Object.keys(s.marker.files).length, "file")}`)}`);
-    if (changed.length) say(`      ${warn("changed by you:")} ${changed.slice(0, 8).map((p) => printable(p)).join(", ")}${changed.length > 8 ? ` and ${changed.length - 8} more` : ""}`);
-    if (missing.length) say(dim(`      missing here (the next update puts ${missing.length === 1 ? "it" : "them"} back): ${missing.slice(0, 8).map((p) => printable(p)).join(", ")}`));
+    if (changed.length) say(`      ${warn("changed by you:")} ${some(changed)}`);
+    if (missing.length) say(dim(`      missing here (the next update puts ${missing.length === 1 ? "it" : "them"} back): ${some(missing)}`));
   }
   say(behind ? `\n  ${plural(behind, "skill")} behind.  ${dim("update:")} phd skills update\n` : "");
   tail();
@@ -334,6 +456,16 @@ function withReasons(head, reasons) {
   return `${printable(head).slice(0, 400)}${shown}${list.length > 8 ? `\n         and ${list.length - 8} more` : ""}`;
 }
 
+/** `--note`: what a version says about itself. */
+function shortNote(args) {
+  const note = typeof args.note === "string" ? args.note.trim() : "";
+  if (note.length > 200 || /[\r\n]/.test(note)) throw new Fail("--note is one short line, 200 characters at most");
+  return note;
+}
+
+/** How much of a version had to travel. */
+const movedText = (r) => (r.sent ? `${plural(r.sent, "file")} sent (${bytes(r.sentBytes)})${r.reused ? `, ${r.reused} already in the library` : ""}` : "no file had to be sent: the library already holds every one");
+
 /** What a refused push says, with the paths it is about (at most 12 printed). */
 function refusal(e) {
   if (!(e instanceof PushRefused)) return e;
@@ -351,8 +483,7 @@ async function push(argv, ctx) {
   const args = parseArgs(argv, { string: ["name", "note"], boolean: ["check"] });
   const folder = args._[1];
   if (!folder || args._.length > 2) throw new Fail("name ONE folder to send — the folder that holds SKILL.md", { fix: "phd skills push ./my-skill" });
-  const note = typeof args.note === "string" ? args.note.trim() : "";
-  if (note.length > 200 || /[\r\n]/.test(note)) throw new Fail("--note is one short line, 200 characters at most");
+  const note = shortNote(args);
   let read, name;
   try {
     read = readFolder(path.resolve(ctx.cwd, folder));
@@ -372,10 +503,10 @@ async function push(argv, ctx) {
 
   const { api } = signedIn(ctx);
   // a line of progress for a person at a terminal; a script's output stays as it is
-  const line = liveLine();
+  const line = skillProgress();
   let r;
   try {
-    r = await pushSkill({ api, name, note, files: read.files, onProgress: (p) => line.show(`  sending ${p.sent} of ${p.of}  ${bytes(p.bytes)} of ${bytes(p.ofBytes)}`) });
+    r = await pushSkill({ api, name, note, files: read.files, onProgress: (p) => line.show({ step: "send", ...p }) });
   } catch (e) {
     line.clear();
     if (e instanceof ApiError && e.code === "sha_mismatch") throw new Fail("a file changed while it was being sent — run the push again when nothing is writing to that folder");
@@ -389,11 +520,14 @@ async function push(argv, ctx) {
     throw refusal(e);
   }
   line.clear();
+  rememberSent(ctx.env, read.root, { library: api.url, name, digest: r.digest, label: r.label, seq: r.seq });
 
   const label = r.label ? ` ${printable(r.label)}` : "";
-  const moved = r.sent ? `${plural(r.sent, "file")} sent (${bytes(r.sentBytes)})${r.reused ? `, ${r.reused} already in the library` : ""}` : "no file had to be sent: the library already holds every one";
-  if (r.unchanged) say(`\n  ${ok("✓")} The library already holds exactly this folder${label ? ` as${label}` : ""}. Nothing was sent.\n`);
-  else if (r.published) say(`\n  ${ok("✓")} Published${label}  ${dim(moved)}\n  ${dim("Claude loads it from now on; computers that installed it update at their next session start.")}\n`);
+  const moved = movedText(r);
+  if (r.unchanged) {
+    say(`\n  ${ok("✓")} The library already holds exactly this folder${label ? ` as${label}` : ""}. Nothing was sent.`);
+    say(r.state === "pending" ? `  ${warn("○")} It still waits for the owner, who publishes it on the dashboard's ${b("Skills")} page.\n` : r.state === "unused" ? dim("      The owner chose another version since. They can publish this one on the Skills page.\n") : "");
+  } else if (r.state === "published") say(`\n  ${ok("✓")} Published${label}  ${dim(moved)}\n  ${dim("Claude loads it from now on; computers that installed it update at their next session start.")}\n`);
   else {
     say(`\n  ${ok("✓")} Sent${label}  ${dim(moved)}`);
     // It is an update request: only the workspace's owner publishes, whoever's token sent it.
@@ -489,7 +623,12 @@ export async function skills(argv, ctx) {
     case "update": case "upgrade": return update(argv, ctx);
     case "remove": case "rm": case "uninstall": return remove(argv, ctx);
     case "status": parseArgs(argv.slice(1), {}); return status(ctx);
-    case "sync": parseArgs(argv.slice(1), {}); return syncSelected(ctx);
+    case "sync": {
+      const args = parseArgs(argv.slice(1), { string: ["note"], boolean: ["check", "add", "delete"] });
+      if (args._.length) return syncNamed(args._, args, ctx);
+      if (Object.keys(args).length > 1) throw new Fail("name the skill these options are for", { fix: "phd skills sync <name> [--check] [--note \"…\"] [--add] [--delete]\n       phd skills sync                (download the skills marked for auto-sync)" });
+      return syncSelected(ctx);
+    }
     case "auto": return auto(argv, ctx);
     case "push": case "upload": case "publish": return push(argv, ctx);
     case "fetch": case "get": return fetchCmd(argv, ctx);

@@ -153,12 +153,14 @@ export default async function SkillPage({ params, searchParams }: Params) {
         <dl className="facts">
           <dt>In Claude</dt>
           <dd>Once Claude is connected to this dashboard, ask for the skill by name. Claude reads <span className="mono">SKILL.md</span> first and opens the other files only when the task needs them, so a large skill costs nothing until it is used.</dd>
+          <dt>Sync this skill</dt>
+          <dd><code>phd skills sync {skill.name}</code> gets the newer version, or sends your changes for the owner to publish. If both sides changed, it stops and lists the files. Update phd first on this computer: open <Link href="/connect">Connect</Link>.</dd>
           <dt>Download manually</dt>
           <dd><code>phd skills install {skill.name} --full</code></dd>
           <dt>Upload manually</dt>
           <dd><code>phd skills push ~/.claude/skills/{skill.name}</code> sends your changes for review.</dd>
           <dt>Auto-sync</dt>
-          <dd>{skill.autoInstall ? "Enabled" : "Off"} · Run <code>phd skills sync</code> to check selected global skills now. <code>phd skills status</code> shows skipped edits. Project folders stay separate.</dd>
+          <dd>{skill.autoInstall ? "Enabled" : "Off"} · Run <code>phd skills sync</code> to download the selected global skills now. <code>phd skills status</code> shows skipped edits. Project folders stay separate.</dd>
           <dt>In claude.ai</dt>
           <dd>Download the .zip above and add it under Skills in Claude&apos;s settings.</dd>
         </dl>

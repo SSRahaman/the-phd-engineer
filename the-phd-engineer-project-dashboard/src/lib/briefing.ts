@@ -5,7 +5,7 @@ import { getTemplate } from "@/lib/promptTemplate";
 import { connectedRefs, connectedBlock, type ConnectedRef } from "@/lib/connections";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { sopInForce } from "@/lib/projectSop";
-import { skillsToLoad } from "@/lib/skills/refs";
+import { NO_PROMPT_SKILLS, skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
 
 /**
  * THE BRIEFING — everything the AI must not be working without, attached to the moment it picks
@@ -60,19 +60,20 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
   const bench = benchRoot(project);
   const path = scoped && bench ? `${bench.replace(/[/\\]+$/, "")}/apps/${scoped}` : codeRoot(project);
 
+  const load = skillsToLoad(`${before}\n${after}`, template?.skills ?? NO_PROMPT_SKILLS);
   const markdown = [
     `# ${project.name}${scoped ? ` · ${scoped}` : ""} — your mission`,
     path ? `Path: \`${path}\`` : null,
     bench && bench !== path ? `Bench: \`${bench}\`` : null,
     ``,
     before || null,
-    skillsToLoad(`${before}\n${after}`) || null,
+    load ? `\n${load}` : null,
     sop.length ? [
       ``, `_____`, `## SOP — the standing method here`, ``,
       ...sop.map((s, i) => `${i + 1}. ${s.text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()}${s.dirRef ? `  _(${s.dirRef})_` : ""}${s.skillRef ? `  _skill: ${s.skillRef}_` : ""}`),
     ].join("\n") : null,
     connectedText || null,
-    ``, `_____`, withStandingRules(after, project),
+    ``, `_____`, withSkillUpdate(withStandingRules(after, project), load),
   ].filter((x): x is string => !!x).join("\n");
 
   return {

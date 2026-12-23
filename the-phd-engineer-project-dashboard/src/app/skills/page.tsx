@@ -84,7 +84,9 @@ export default async function SkillsPage({ searchParams }: { searchParams: Promi
         {list.totals.skills > 0 && (
           <p className="page-intro">
             Auto-sync downloads missing skills and published changes to <code>~/.claude/skills</code> on signed-in devices.
-            Uploads are always manual. Select skills below or open a skill to change its settings.
+            Nothing is uploaded by itself: to send your changes to one skill, run <code>phd skills sync &lt;name&gt;</code>.
+            For that command, update phd first on this computer: open <Link href="/connect">Connect</Link>.
+            Select skills below or open a skill to change its settings.
           </p>
         )}
       </PageHeader>

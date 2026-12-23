@@ -2,12 +2,14 @@ import "server-only";
 import { DOC_RULE } from "./docs/rules";
 import { withStandingRules } from "./standingRules";
 import { getObjectStore, getStore } from "@/lib/store";
-import { recommendSkills } from "@/lib/stackSkills";
+import { recommendSkills, STACK_SKILLS } from "@/lib/stackSkills";
 import { connectedBlockFor } from "@/lib/connections";
 import { appCodeRoot, benchRoot } from "@/lib/projectPaths";
 import { memoryInForce } from "@/lib/projectMemory";
 import { sopInForce } from "@/lib/projectSop";
-import { skillsToLoad } from "@/lib/skills/refs";
+import { NO_PROMPT_SKILLS, skillsToLoad, withSkillUpdate, type PromptSkills } from "@/lib/skills/refs";
+import { publishedSkillNames } from "@/lib/skills/service";
+import { usedSkills } from "@/lib/skills/used";
 import type { Project } from "@/lib/store/types";
 
 /*
@@ -43,6 +45,8 @@ export interface PromptTemplate {
    * connected to, composed live on every read so it can never go stale. Appended to every copy.
    */
   connected: string;
+  /** What the project knows about skills, read with the prompt and never stored in it (skills/refs.ts). */
+  skills: PromptSkills;
   /** §3 — the full section text (markdown) */
   after: string;
   /** the freshly generated standard for each section — the baseline "Re-generate" restores */
@@ -102,8 +106,6 @@ export async function generateTemplate(project: Project, app?: string | null): P
     composed by connectedBlockFor in getTemplate): shown separately, copyable on its own, and
     appended to the whole-prompt copy. §1 stays about how to work, not who you're connected to.
   */
-  const stack = (project.libraries ?? []).map((l) => l.name);
-  const skills = recommendSkills(stack.length ? stack : [project.name, project.description ?? ""]).map((s) => s.skill);
   // The folder the work actually happens in: the chosen app's code for a Frappe bench in
   // app-scope (<bench>/apps/<app>), otherwise the project's own code root.
   const workPath = appCodeRoot(project, scopeApp);
@@ -172,9 +174,6 @@ export async function generateTemplate(project: Project, app?: string | null): P
     `- **Why** — the problem it solves, or the report it came from`,
     `- **How you'll know it's right** — the acceptance check, written before the work`,
     `- Anything the reviewer needs: the area, the risk, what it deliberately excludes`,
-    ``,
-    `**Load the skills that fit this stack** (best practice of each is mandatory)`,
-    skills.length ? skills.map((s) => `- \`${s}\``).join("\n") : `- \`the-phd-engineer\` (the working protocol + the bundled DevOps / programming / database families)`,
     ``,
     `**Consistency is NOT negotiable — UI and architecture alike**`,
     ``,
@@ -275,8 +274,24 @@ export async function generateTemplate(project: Project, app?: string | null): P
   return { before, after };
 }
 
+/**
+ * What a project's prompt knows about skills. One read of the project's list and one of the library.
+ * A prompt without this block still works, so a failed read gives an empty list, not a failed prompt.
+ */
+export async function promptSkills(project: Pick<Project, "id" | "name" | "description" | "libraries">): Promise<PromptSkills> {
+  const stack = (project.libraries ?? []).map((l) => l.name);
+  const [own, published] = await Promise.all([
+    usedSkills(project.id).catch(() => ({ skills: [], removed: [] })),
+    publishedSkillNames().catch(() => NO_PROMPT_SKILLS.published),
+  ]);
+  return {
+    used: own.skills.map((s) => s.name), removed: own.removed, published,
+    stack: recommendSkills(stack.length ? stack : [project.name, project.description ?? ""]).map((s) => s.skill),
+  };
+}
+
 /** Read a project's template: each section is the user's saved edit, or the generated standard. */
-export async function getTemplate(projectId: string, app?: string | null): Promise<PromptTemplate & { project: Project; app: string | null; path: string | null }> {
+export async function getTemplate(projectId: string, app?: string | null, known?: Promise<PromptSkills>): Promise<PromptTemplate & { project: Project; app: string | null; path: string | null }> {
   const store = await getStore();
   const project = await store.getProject(projectId);
   if (!project) throw new Error("project not found");
@@ -303,21 +318,22 @@ export async function getTemplate(projectId: string, app?: string | null): Promi
     months ago would go stale silently. Returned separately, it is always today's answer — and
     every copy of the prompt carries it.
   */
-  const connected = await connectedBlockFor(project, app);
+  // `known`: a caller that composes the prompt of every app reads the skills once and hands them on.
+  const [connected, skills] = await Promise.all([connectedBlockFor(project, app), known ?? promptSkills(project)]);
 
   // >>> Clean legacy pollution (user directive): older SAVED §1 overrides froze the inline
   // "Connected projects — these share services…" block into their text back when §1 embedded it.
   // Strip it on read so an existing edited §1 stops carrying a stale path list — the connections
   // now live only in the `connected` section above. Bounded to exactly that block; a §1 that
   // never had it is untouched.
-  before = stripInlineConnected(before);
+  before = stripStackSkills(stripInlineConnected(before));
   // Also keep the derived CODE PATH live: a saved §1 froze whatever the code root was when it was
   // edited, so if the Project app changed since, its path went stale. Refresh just that one line to
   // today's app path (bounded to "- The codebase at `…`"); an edited §1 keeps everything else.
   before = refreshCodebasePath(before, appCodeRoot(project, app));
 
   return {
-    before, after, connected,
+    before, after, connected, skills,
     beforeGenerated: gen.before, afterGenerated: gen.after,
     generated: !overrode,
     // The resolved code path for the scoped app — the ONE authority for the prompt's `# Path:`
@@ -333,6 +349,20 @@ function stripInlineConnected(before: string): string {
     .replace(/\*\*Connected projects — these share services with this one\.\*\*[\s\S]*?(?=\n\*\*Pick up the work)/, "")
     .replace(/\n{3,}/g, "\n\n");
 }
+
+/**
+ * Remove the list of skills for the stack that a §1 saved before 24 December 2026 still carries. The
+ * same skills are now in "Load these skills before you start", and one list must not say it twice.
+ * >>> RULE: only the lines the dashboard wrote itself. A line the person added under that heading stays, with the
+ * heading: this text goes back into the stored prompt when they save it.
+ */
+function stripStackSkills(before: string): string {
+  return before.replace(/(\*\*Load the skills that fit this stack\*\* \(best practice of each is mandatory\)\n)((?:- [^\n]*(?:\n|$))+)\n?/, (_all, heading: string, lines: string) => {
+    const own = lines.split("\n").filter((l) => l.trim() && !GENERATED_SKILL_LINE.has(l.replace(/ \(the working protocol.*\)$/, "").trim()));
+    return own.length ? `${heading}${own.join("\n")}\n\n` : "";
+  });
+}
+const GENERATED_SKILL_LINE = new Set(["the-phd-engineer", ...STACK_SKILLS.map((s) => s.skill)].map((name) => `- \`${name}\``));
 
 /** Refresh the derived "- The codebase at `…`" line in a saved §1 to today's app path (see getTemplate). */
 function refreshCodebasePath(before: string, livePath: string | null): string {
@@ -373,9 +403,9 @@ export async function composePrompt(projectId: string, requirement: string, app?
   const p = t.project;
   // Header path follows the app in scope, so a copied Frappe prompt names the app's own folder.
   const headerPath = appCodeRoot(p, t.app);
-  // Skills the prompt names as `skill:<name>` (the `//` picker inserts them): said once, plainly,
-  // so a reference in §1, §2 or §3 is loaded and not only read past.
-  const load = skillsToLoad(`${t.before}\n${requirement}\n${t.after}`);
+  // One list: the skills §1, §2 or §3 name as `skill:<name>` (the `//` picker inserts them), those
+  // used in this project and those that fit its stack.
+  const load = skillsToLoad(`${t.before}\n${requirement}\n${t.after}`, t.skills);
   return [
     `# ${p.name}${t.app ? ` · ${t.app}` : ""}  ·  Standing Prompt`,
     headerPath ? `# Path: ${headerPath}` : null,
@@ -390,7 +420,7 @@ export async function composePrompt(projectId: string, requirement: string, app?
     requirement.trim() || "_(nothing specified yet)_",
     ``,
     `_____`,
-    withStandingRules(t.after, p),
+    withSkillUpdate(withStandingRules(t.after, p), load),
     t.connected || null,
   ].filter((l) => l !== null).join("\n");
 }

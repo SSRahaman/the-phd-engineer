@@ -32,7 +32,7 @@ import path from "node:path";
 import { ApiError } from "./api.mjs";
 import { skillDescriptor } from "./claudeFiles.mjs";
 import { parseSkillFrontMatter } from "./skillFormat.mjs";
-import { checkSkillName, checkSkillPath, ingestSkip, isSha256, skillPathKey } from "./skillPaths.mjs";
+import { checkSkillName, checkSkillPath, ingestSkip, isSha256, manifestDigest, skillPathKey } from "./skillPaths.mjs";
 
 const PART_BYTES = 8_000_000;
 const NOFOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
@@ -65,13 +65,13 @@ function fingerprint(file) {
 }
 
 /**
- * Read a skill folder: every file that would be sent, and everything left out with the reason.
- * Nothing is sent from here; `phd skills push --check` prints exactly this.
+ * The files of a skill folder: every one that would be sent, and everything left out with the reason.
+ * Nothing is sent from here.
  *
  * @param {string} folder
- * @returns {{ root: string, files: { path: string, size: number, sha256: string, abs: string }[], bytes: number, skipped: { path: string, why: string }[], skillMd: string | null }}
+ * @returns {{ root: string, files: { path: string, size: number, sha256: string, abs: string }[], bytes: number, skipped: { path: string, why: string }[] }}
  */
-export function readFolder(folder) {
+export function listFolder(folder) {
   let root;
   try { root = realpathSync(folder); } catch { throw new PushRefused("that folder does not exist"); }
   if (!lstatSync(root).isDirectory()) throw new PushRefused("that is a file, not a folder — point at the folder that holds SKILL.md");
@@ -112,14 +112,26 @@ export function readFolder(folder) {
       if (clash) throw new PushRefused("one name is a file and, in other capital letters, a folder — on macOS and Windows that cannot exist", [clash, f.path]);
     }
   }
-  const top = files.find((f) => f.path === "SKILL.md");
+  return { root, files, bytes: files.reduce((n, f) => n + f.size, 0), skipped };
+}
+
+/** The text of SKILL.md for the checks below. Null: far too large to be one, so nobody reads it. */
+export function skillText(file) {
+  if (file.size > 1_000_000) return null;
+  const fd = openSync(file.abs, NOFOLLOW);
+  try { const buf = Buffer.alloc(file.size); readSync(fd, buf, 0, file.size, 0); return buf.toString("utf8"); } finally { closeSync(fd); }
+}
+
+/**
+ * Read a folder that must be a skill (`listFolder`, and SKILL.md is there). `phd skills push --check`
+ * prints exactly this.
+ * @returns {ReturnType<typeof listFolder> & { skillMd: string | null }}
+ */
+export function readFolder(folder) {
+  const list = listFolder(folder);
+  const top = list.files.find((f) => f.path === "SKILL.md");
   if (!top) throw new PushRefused("there is no SKILL.md at the top of that folder — that file is what makes a folder a skill");
-  let skillMd = null;
-  if (top.size <= 1_000_000) {
-    const fd = openSync(top.abs, NOFOLLOW);
-    try { const buf = Buffer.alloc(top.size); readSync(fd, buf, 0, top.size, 0); skillMd = buf.toString("utf8"); } finally { closeSync(fd); }
-  }
-  return { root, files, bytes: files.reduce((n, f) => n + f.size, 0), skipped, skillMd };
+  return { ...list, skillMd: skillText(top) };
 }
 
 /** The name a push uses: `--name`, else the front matter's `name`, else the folder's own name. */
@@ -189,7 +201,7 @@ const transient = (e) => e instanceof ApiError && (e.code === "network" || e.cod
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** One file through the app: whole when it fits one part, else part 1…N. A hiccup is tried once more. */
-async function sendThroughApp(api, uploadId, file, partBytes) {
+async function sendThroughApp(api, uploadId, file, partBytes, moved = () => {}) {
   const parts = Math.max(1, Math.ceil(file.size / partBytes));
   for (let part = 1; part <= parts; part++) {
     const at = (part - 1) * partBytes;
@@ -198,6 +210,7 @@ async function sendThroughApp(api, uploadId, file, partBytes) {
     let r;
     try { r = await put(); } catch (e) { if (!transient(e)) throw e; await pause(800); r = await put(); }
     if (r?.already) return;                 // the bucket has it after all (another upload finished meanwhile)
+    moved(bytes.length);
   }
 }
 
@@ -205,7 +218,7 @@ async function sendThroughApp(api, uploadId, file, partBytes) {
  * One file straight to a signed address, streamed with its exact length.
  * >>> No bearer, no cookie, no header the dashboard did not name — see the RESTRICTION above.
  */
-function sendToBucket(url, headers, file) {
+function sendToBucket(url, headers, file, moved = () => {}) {
   return new Promise((resolve, reject) => {
     const h = { "content-length": String(file.size) };
     for (const [k, v] of Object.entries(headers ?? {})) if (SIGNED_HEADER.test(k) && typeof v === "string" && !/[\r\n]/.test(v)) h[k.toLowerCase()] = v;
@@ -220,6 +233,7 @@ function sendToBucket(url, headers, file) {
     req.setTimeout(120_000, () => req.destroy(new Error("the storage stopped answering")));
     req.on("error", (e) => settle(reject, e));
     body.on("error", (e) => req.destroy(e));
+    body.on("data", (chunk) => moved(chunk.length));
     body.pipe(req);
   });
 }
@@ -235,19 +249,27 @@ function signedTarget(api, raw) {
 }
 
 /**
- * Send the folder `readFolder` described as a new version of `name`.
+ * Send these files as a new version of `name`.
+ *
+ * A file may come without `abs` when the library holds its bytes already and this machine does not (a
+ * large file a lite install left in the cloud): it belongs to the version and is never read here.
+ *
+ * `state` is what the owner made of the version that now holds these files. "published": Claude and
+ * the devices get it. "pending": it waits for the owner. "unused": the library had these files before,
+ * and the owner rejected that version or chose another one since.
  *
  * @param {object} o
  * @param {ReturnType<import("./api.mjs").createApi>} o.api
  * @param {string} o.name
  * @param {string | null} [o.note]
- * @param {{ path: string, size: number, sha256: string, abs: string }[]} o.files
+ * @param {{ path: string, size: number, sha256: string, abs?: string }[]} o.files
  * @param {(e: { sent: number, of: number, bytes: number, ofBytes: number }) => void} [o.onProgress]
- * @returns {Promise<{ unchanged: boolean, published: boolean, label: string | null, flags: string[], sent: number, sentBytes: number, reused: number }>}
+ * @returns {Promise<{ unchanged: boolean, state: "published" | "pending" | "unused", label: string | null, seq: number | null, digest: string, flags: string[], sent: number, sentBytes: number, reused: number }>}
  */
 export async function pushSkill({ api, name, note = null, files, onProgress }) {
   onProgress ??= () => {};
   const list = files.map(({ path: p, size, sha256 }) => ({ path: p, size, sha256 }));
+  const digest = manifestDigest(name, list);
   // Same paging protocol as the dashboard picker. Only the final response
   // opens a blob upload, after the combined list has been validated.
   const pageSize = 1000;
@@ -269,26 +291,41 @@ export async function pushSkill({ api, name, note = null, files, onProgress }) {
     throw e;
   }
   const labelOf = (v) => (typeof v?.label === "string" ? v.label.slice(0, 40) : null);
-  if (start?.unchanged) return { unchanged: true, published: !!start.skill?.published, label: labelOf(start.skill?.published ?? start.skill?.pending), flags: [], sent: 0, sentBytes: 0, reused: files.length };
+  const seqOf = (v) => (Number.isSafeInteger(v?.seq) ? v.seq : null);
+  if (start?.unchanged) {
+    // >>> WHY by digest: a skill can have a published version AND one that waits. "Some version is
+    // published" said "already published" to the person whose change was still waiting.
+    const { published, pending } = start.skill ?? {};
+    const held = [pending, published].find((v) => v?.digest === digest);
+    return { unchanged: true, state: !held ? "unused" : held === pending ? "pending" : "published", label: labelOf(held), seq: seqOf(held), digest, flags: [], sent: 0, sentBytes: 0, reused: files.length };
+  }
 
   const uploadId = start?.uploadId;
   if (typeof uploadId !== "string" || !UPLOAD_ID.test(uploadId)) throw new PushRefused("the dashboard's answer could not be understood (no upload id) — is it up to date?");
   const partBytes = Number.isInteger(start.partBytes) && start.partBytes >= 1_000_000 && start.partBytes <= 64_000_000 ? start.partBytes : PART_BYTES;
   const byHash = new Map(files.map((f) => [f.sha256, f]));
+  for (const f of files) if (f.abs) byHash.set(f.sha256, f);      // the same bytes under two names: read the copy that is here
   // only files of THIS push are ever sent, whatever the answer lists
   const wanted = (entries) => (Array.isArray(entries) ? entries : []).filter((m) => isSha256(m?.sha256) && byHash.has(m.sha256));
   const missing = wanted(start.missing);
   const ofBytes = missing.reduce((n, m) => n + byHash.get(m.sha256).size, 0);
   let sent = 0, sentBytes = 0;
 
-  const sendOne = async (m) => {
+  const here = (m) => {
     const file = byHash.get(m.sha256);
+    if (!file.abs) throw new PushRefused("the library asks for a file that is not on this machine. Bring it here first, with `phd skills fetch`", [file.path]);
+    return file;
+  };
+  const sendOne = async (m) => {
+    const file = here(m);
     const direct = file.size > partBytes ? signedTarget(api, m.url) : null;
-    let viaApp = !direct;
-    if (direct) { try { await sendToBucket(direct, m.headers, file); } catch { viaApp = true; } }   // the app takes it in parts instead
-    if (viaApp) await sendThroughApp(api, uploadId, file, partBytes);
-    sent++; sentBytes += file.size;
-    onProgress({ sent, of: missing.length, bytes: sentBytes, ofBytes });
+    let viaApp = !direct, part = 0;
+    const tell = () => onProgress({ sent, of: missing.length, bytes: sentBytes + part, ofBytes });
+    const moved = (n) => { part = Math.min(part + n, file.size); tell(); };
+    if (direct) { try { await sendToBucket(direct, m.headers, file, moved); } catch { viaApp = true; part = 0; } }   // the app takes it in parts instead
+    if (viaApp) await sendThroughApp(api, uploadId, file, partBytes, moved);
+    sent++; sentBytes += file.size; part = 0;
+    tell();
   };
   const commit = () => api.post(`/api/skills/uploads/${uploadId}/commit`, undefined, { timeoutMs: 600_000 });
 
@@ -300,13 +337,14 @@ export async function pushSkill({ api, name, note = null, files, onProgress }) {
       // 409 incomplete: a file did not (all) arrive. Send exactly those once more, then commit again.
       const again = e instanceof ApiError && e.status === 409 ? wanted(e.body?.missing) : [];
       if (!again.length) throw e;
-      for (const m of again) await sendThroughApp(api, uploadId, byHash.get(m.sha256), partBytes);
+      for (const m of again) await sendThroughApp(api, uploadId, here(m), partBytes);
       done = await commit();
     }
     // "already in the library": files WITH bytes that did not have to travel (an empty file is neither)
     const asked = new Set(missing.map((m) => m.sha256));
     const reused = files.filter((f) => f.size > 0 && !asked.has(f.sha256)).length;
-    return { unchanged: !!done?.unchanged, published: !!done?.published, label: labelOf(done?.version), flags: Array.isArray(done?.flags) ? done.flags.filter((f) => typeof f === "string").slice(0, 12) : [], sent, sentBytes, reused };
+    const unused = ["rejected", "superseded"].includes(done?.version?.state);
+    return { unchanged: !!done?.unchanged, state: done?.published ? "published" : unused ? "unused" : "pending", label: labelOf(done?.version), seq: seqOf(done?.version), digest, flags: Array.isArray(done?.flags) ? done.flags.filter((f) => typeof f === "string").slice(0, 12) : [], sent, sentBytes, reused };
   } catch (e) {
     await api.del(`/api/skills/uploads/${uploadId}`, { timeoutMs: 10_000 }).catch(() => {});      // leave nothing staged behind
     throw e;

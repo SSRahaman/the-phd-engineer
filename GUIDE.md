@@ -255,6 +255,7 @@ dashboard's object store (your Google Cloud bucket, S3, or a folder on your Mac 
 | Approve changes | A version sent by Claude or by a computer waits for you, with a note of what changed and where it came from. Open **Skills** and press **Update all**. A version that needs a closer look is shown to you first. |
 | Get the newest version on a computer | Nothing: it arrives when the next Claude Code session starts. To do it now: `phd skills update`. |
 | Go back to an older version | Open the skill, choose the version, and publish it again. |
+| Make one skill the same on a computer and here | `phd skills sync <name>`. It gets the newer version, or sends yours for you to publish. If both changed, it stops and lists the files. Update `phd` first on this computer: open **Connect**. |
 | Remove a skill | Delete it on its page. For 30 days it can be restored from **Skills → Deleted**. |
 
 ---

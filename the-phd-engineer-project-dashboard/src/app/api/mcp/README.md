@@ -58,7 +58,7 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
   - `idempotentHint` is claimed for no tool.
   A hint may be wrong only in the cautious direction, and it grants nothing: the route decides.
   `test/mcp.test.ts` lists the additive and the open-world tools by name, so changing one is a
-  decision someone reads in a diff. The agent's three local tools follow the same words
+  decision someone reads in a diff. The agent's four local tools follow the same words
   (`the-phd-engineer/lib/mcp.mjs`).
 - **A tool failing is a result, not a protocol error.** "No such card" comes back with
   `isError: true` so the model reads it and corrects itself.

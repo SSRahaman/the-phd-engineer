@@ -336,12 +336,14 @@ test("a skill named in the project prompt as skill:<name> is listed for Claude t
   const saved = await tool("phd_set_work_prompt", { projectId: billing.id, before: "## Before\n\nFollow `skill:demo` and skill:rust-errors. Not myskill:other." });
   assert.equal(saved.isError, false, saved.text);
   const composed = (await tool("phd_work_prompt", { projectId: billing.id, requirement: "Fix the invoice total. See `skill:demo` again, and `skill:alpha`." })).text;
-  const block = /## Skills this prompt names\n\n(.*)/.exec(composed);
+  const block = /## Load these skills before you start\n\n((?:- .*\n)+)/.exec(composed);
   assert.ok(block, composed.slice(0, 400));
-  assert.match(block[1], /^Load each from the App global skills before you start: phd_get_skill \{ name: "demo" \}, phd_get_skill \{ name: "rust-errors" \}, phd_get_skill \{ name: "alpha" \}\./);
-  assert.ok(composed.indexOf("## Skills this prompt names") < composed.indexOf("## 2 — Requirements"), "said before the ask, with part 1");
+  assert.equal(block[1], "- `alpha`\n- `demo`\n", "rust-errors is not published, so Claude is not sent to it");
+  assert.equal(composed.split("## Load these skills").length, 2, "one list, once");
+  assert.ok(composed.indexOf("update that skill with a note") > composed.indexOf("When Work Is Done"), "said after part 3");
+  assert.ok(composed.indexOf("## Load these skills before you start") < composed.indexOf("## 2 — Requirements"), "said before the ask, with part 1");
   // A prompt that names none gets no such block.
-  assert.doesNotMatch((await tool("phd_work_prompt", { projectId: atlas.id, requirement: "Nothing named." })).text, /Skills this prompt names/);
+  assert.doesNotMatch((await tool("phd_work_prompt", { projectId: atlas.id, requirement: "Nothing named." })).text, /Load these skills/);
 });
 
 test("reading a brief as a resource records nothing: it is asked for without a session", async () => {
