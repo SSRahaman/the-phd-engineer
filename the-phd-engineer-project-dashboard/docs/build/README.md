@@ -3,17 +3,20 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 24 Dec 2026 — fewer reads, a board that opens at once (not live yet)
+## 24 Dec 2026 — fewer reads, a board that opens at once (live)
+
+Commit `f94530d`, revision `phd-engineer-00047-pij`. To go back: `phd-engineer-00041-vic`. Reload open tabs after going back.
 
 | Card | What changed | Where the reasons are |
 |---|---|---|
 | #card1354 | A request reads what it needs and no more. Claude moving a card: 76 billed reads in place of 3,991. A sync check: 2,983 in place of 8,177 | `phd documentation/dev documentation/Database reads.md`, `test/readCost.test.ts` |
+| #card1412 | Claude's first call brought only the file index on both real projects. Now it has the notes, the SOP, the open cards and the memory, within what one answer may hold | `src/lib/contextForModel.ts`, `Database reads.md` |
 | #card1363 | The server keeps the cards of a board and the list of a project's pages, and asks only for what changed. A board travels without descriptions and draws 50 cards of a lane. A sign shows when the next page takes longer than 0.2 s | `phd documentation/dev documentation/Speed.md`, ADR-020 in `ARCHITECTURE.md`, `docs/board.md` |
 
 **Reads per request, before → first time → after that,** counted with Claude's own token on the Firestore
 driver over a stand-in with a board of 1,320 cards: open a board 3,839 → 1,310 → 9. Boards 3,840 → 1,311 → 10.
 Claude adds a card 3,889 → 52 → 14. Accept into Done 1,322 → 8. The first prompt of a session 5,278 → 1,385 → 83,
-each next prompt 5,278 → 4.
+each next prompt 5,278 → 4. Claude's first call, `phd_project_context`, 5,344 → 1,500 → 197.
 
 **Times on one Mac,** from the press until the page is there: the large board 457 → 46 ms, the page of its project
 231 → 30 ms. With 80 ms on the line 395 → 118 and 202 → 111.
@@ -25,7 +28,7 @@ A note to Claude could be marked as shown without having reached Claude. Now eac
 lost one. After two cards were sent back, only the last note arrived. On a board of about 30 cards Claude's first call lost the person's note and the totals. A card whose move
 failed stayed in the wrong lane. A new release took the text out of an open editor.
 
-**Checked:** 1,392 tests, 0 failures, 62 skipped (they need a database server). Types, lint and the production build
+**Checked:** 1,401 tests, 0 failures, 62 skipped (they need a storage emulator or a database). Types, lint and the production build
 pass. In a browser on the production build: dragging with the mouse and the keyboard, with a search, past the 50th
 card and without a connection; the panel's text through late, failed and repeated answers; a release while an editor
 is open; the sign on a phone, in the dark, in high contrast and with reduced motion.
@@ -36,7 +39,12 @@ about 12 hours, with its test, `Database reads.md` and ADR-020.
 
 **Filed, not fixed:** #card1368 (Files needs 13 to 20 s), #card1369 (the sync status), #card1370 (without a connection
 six tabs say "nothing here"), #card1371 (dragging over an empty lane), #card1372 (words typed in a card can be lost),
-#card1373 (screen reader and keyboard on the board).
+#card1373 (screen reader and keyboard on the board), #card1407 (a newly linked computer checks the whole project once a
+minute), #card1408 (a repeated call stores everything twice), #card1409 (a late move or edit wins over a newer one),
+#card1410 (`phd` loses things on a bad line), #card1411 (a project text saved during an index push is undone).
+
+**Not finished:** the review of the screens after a release had not reported when this went live. The skills work
+(#card1364) is on the branch `skills-sync`; the card says what is left.
 
 ## 23 Dec 2026 — live updates off, a sync that shows its progress, and what the bill is made of (live; agent 0.3.4)
 

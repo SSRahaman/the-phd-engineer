@@ -13,7 +13,7 @@ what it takes and what it answers.
 | `projects/` · `projects/[id]/` | list · create (unique name, auto-board) · get · update · delete |
 | `projects/[id]/context/` | GET — **one-call situational awareness** (resume cold): project+philosophies, SOP, session-stamped log, memory, open cards, boards, roadmap, UAT `humanFeedback`. `?list=1` leaves the cards' descriptions out |
 | `projects/[id]/index/` | PUT the index a computer made (size, tech, folders, features, libraries, pages) · GET when it was made and by which computer |
-| `projects/[id]/git/` | GET local status · POST `{action}`: fetch/pull/push (ambient auth) · **checkout** (version travel) · **pr-create/pr-merge** (forge token from env) |
+| `projects/[id]/git/` | GET the state each device last reported · POST `{action}`: **pr-create/pr-merge** (a forge call, never this machine) · `git/prs` GET open pull requests · `git/report` GET the GitHub report · `git/snapshot` PUT what a device reports |
 | `projects/[id]/memory/` · `memory/[id]/` | project cloud memory: list · add · delete |
 | `projects/[id]/roadmap/` · `roadmap/[id]/` | roadmap: list · add · set status · delete |
 | `projects/[id]/log/` | AI/human working log: list · append (markdown, any language; `sessionId`-stamped — AI logs every small change) |
