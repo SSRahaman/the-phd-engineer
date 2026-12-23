@@ -10,6 +10,8 @@ export interface ClientRuntime {
   revision: string | null;
   mode: "local" | "hosted";
   authRequired: boolean;
+  /** Do open pages change by themselves? (`liveUpdatesOn` in lib/runtime.ts) */
+  live: boolean;
   db: string;
   objects: string;
   /** Is there a Machine screen on this server? (`machineViewOn` in lib/runtime.ts) */
@@ -17,7 +19,7 @@ export interface ClientRuntime {
   user: { id: string | null; name: string; email: string | null; role: "owner" | "member" | null } | null;
 }
 
-const fallback: ClientRuntime = { mode: "local", revision: null, authRequired: false, db: "firestore", objects: "gcs", machine: false, user: null };
+const fallback: ClientRuntime = { mode: "local", revision: null, authRequired: false, live: false, db: "firestore", objects: "gcs", machine: false, user: null };
 const Ctx = createContext<ClientRuntime>(fallback);
 
 export function RuntimeProvider({ value, children }: { value: ClientRuntime; children: React.ReactNode }) {

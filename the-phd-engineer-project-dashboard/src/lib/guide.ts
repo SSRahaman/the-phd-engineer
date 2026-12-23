@@ -167,7 +167,7 @@ You can also ask Claude to add a card.
 
 ### Good to know
 
-- The board changes by itself while it is open. Choose **Refresh** to check at once. Your search and filters stay as they are.
+- An open board does not change by itself when Claude works on it. Switch to another tab or app and come back, or choose **Refresh**. Your search and filters stay as they are.
 - **All**, **Tasks** and **Bugs** count the cards in **To do**, **Working on it** and **Testing**. Cards in **UAT** and **Done** are still there and can be searched.
 - The **History** of a card shows each move, who made it and why.
 - Every card has a short name such as \`#card12\`, and every project one such as \`#proj3\`. You can use them when you write to Claude.
@@ -444,7 +444,7 @@ If the project's files are not on this computer yet, get them with Git first. Yo
 
 ### Update a computer
 
-The website updates itself. If you see **Dashboard update available**, save your work and choose **Reload dashboard**.
+The website gets its updates for you. When you come back to an open tab, it checks for a new version. If you see **Dashboard update available**, save your work and choose **Reload dashboard**.
 
 The helper is updated by you.
 

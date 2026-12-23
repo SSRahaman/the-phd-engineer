@@ -17,7 +17,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `auth/` | who is calling — [README](auth/README.md) |
 | `store/` | the storage seam — [README](store/README.md) |
 | `host/` | the machine this dashboard runs on, when it is hosted on the owner's own: load, memory, disk, busiest programs, listening ports, running Claude Code programs. No package; a program's arguments are never shown — [README](host/README.md) |
-| `live.ts` · `useLive.ts` (client) | the live change feed: "something changed, re-read it", across instances and devices |
+| `live.ts` · `liveConnection.ts`, `useLive.ts` (client) | the change feed: "something changed, re-read it", across instances. Open pages follow it only with `PHD_LIVE_UPDATES=1`. Otherwise they are told once, when the reader comes back |
 | `secret.ts` | AES-256-GCM for secrets that must be recovered (stored git credentials); the key is `PHD_SECRET` |
 | `ui/rules.ts` (pure) | the UI spec's five mechanical rules as a check (inline style, native select, native dialog, hex colour, key glyph) and its two lists of exceptions; `test/uiRules.test.ts` runs it over every screen |
 | `sanitize.ts` | allowlist HTML sanitizer for rich text; SVG scrubber for uploads |

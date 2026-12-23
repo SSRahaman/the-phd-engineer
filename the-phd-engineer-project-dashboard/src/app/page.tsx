@@ -31,7 +31,8 @@ export const metadata: Metadata = { title: "Home" };
   >>> "Recently touched" is the later of the project's own last change and its last Claude session
   — both already in hand, so ranking costs no extra read.
 
-  >>> The page is server-rendered and kept current by the live feed (LiveRefresh) — no polling.
+  >>> The page is server-rendered and read again when the person comes back to it (LiveRefresh) — no
+  polling. With live updates on, it also follows each change.
 */
 const PROJECT_LIMIT = 12;
 const LOG_PER_PROJECT = 6;

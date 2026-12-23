@@ -76,7 +76,7 @@ A list of pages holds titles, folders and dates. The text of a page comes when a
 - The owner can edit a page once the version in the list is loaded. A draft starts from that copy, so a save cannot undo a change nobody saw.
 - Without `list=1` both lists still hold the text. `phd_list_docs` reads it there, and so does a tab that was open while a release went live.
 - In Firestore, `listDocInfo` names the fields it wants (`only` in `src/lib/store/rows.ts`), so the text does not leave the database. `omit` is not enough: it drops a column after it was read.
-- `ProjectSyncPanel` asks for the sync status once a minute while the tab is visible, and on **Refresh status**. Only those two checks may ask for the list again, and only when `docsStamp` differs between the status and the list on screen. The check that runs when the panel appears must not: while a sync uploads, that would read the list back to back. Keep both rules when you change either request.
+- `ProjectSyncPanel` asks for the sync status when the reader comes back to the tab, and on **Refresh status**. With `PHD_LIVE_UPDATES=1` it also asks once a minute while the tab is visible. One status check reads every page of the project twice, so it must never run on a timer by default. Only these checks may ask for the list again, and only when `docsStamp` differs between the status and the list on screen. The check that runs when the panel appears must not: while a sync uploads, that would read the list back to back. Keep both rules when you change either request.
 
 ## Verify changes
 

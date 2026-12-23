@@ -59,6 +59,7 @@ while the app runs live in the DocStore collection `settings`.
 | `PHD_PG_SCHEMA` | postgres: the schema the tables live in. Default `phd`. A lower-case letter, then up to 40 lower-case letters, digits or `_`; anything else is refused at start. Created on first use, with its number in `meta`; migrated on start (`store/postgres/pool.ts`); a schema written by a newer build, or holding someone else's tables, is refused |
 | `PHD_DISK_DURABLE` | `1` \| `0` (default `0`). `1` says this machine's disk outlives the process (a Mac mini, a server with a real disk). Only then may a hosted dashboard keep its database in a SQLite file, and `fs` becomes the hosted default for files when no bucket is set. Any other spelling is refused at start. Never set it on Cloud Run, where the disk is memory |
 | `PHD_PLATFORM` | `macmini` when the Mac mini kit (`deploy/macmini/setup.sh`) wrote the settings. Only changes what a self-check tells the owner to do: run that script again, not the Google deploy script |
+| `PHD_LIVE_UPDATES` | `1` lets open pages hold a connection to the server and change by themselves. Anything else, or not set: off. Off by default because Cloud Run bills an instance for as long as a request is open (`liveUpdatesOn` in `src/lib/runtime.ts`) |
 | `PHD_BACKUP_DIR` | a folder of nightly copies on this machine (the Mac mini kit sets `/opt/phd/backups`). Settings → Cloud then shows the newest finished copy's age (folder names `YYYYMMDDTHHMMSSZ`; a `.partial` folder never counts) and warns after 36 hours. The app only reads folder names |
 | `PHD_OBJECTS_BACKEND` | `gcs` \| `s3` \| `fs` (default: `s3` when `PHD_S3_BUCKET` is set, else `gcs` when `PHD_GCS_BUCKET` is set or when hosted without `PHD_DISK_DURABLE=1`, else `fs`). Required when both bucket variables are set: the app refuses to guess |
 | `PHD_GCP_PROJECT` (fallback `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT`) | GCP project id |
@@ -325,12 +326,16 @@ export function subscribe(fn: (ev: LiveEvent) => void): () => void;
 - `getStore()` returns the DataStore wrapped so every successful mutating call publishes one event.
 - Firestore backend: events are also written to DocStore `live` (with `expireAt` for a TTL policy)
   and each instance holds one `watch` listener, so a change on instance A reaches SSE clients on B.
-- `GET /api/live` — SSE (`event: change`, JSON data; heartbeat comment every 25 s; server closes
+- `GET /api/live` with live updates off (the default): `id: off`, `event: release` with the serving release, and the end
+  of the answer. A request with `Last-Event-ID: off` gets a 204, so a browser stops reconnecting.
+- `GET /api/live` with `PHD_LIVE_UPDATES=1` — SSE (`event: change`, JSON data; heartbeat comment every 25 s; server closes
   after ~10 min; the client reconnects, and disconnects while the tab is hidden).
   `HEAD /api/live` answers with the feed's headers and no body, and subscribes to nothing. It is
   written out on purpose: a route that streams from a push source exports its own HEAD, or each
   HEAD would hold a stream open that nobody reads (`test/streamingHead.test.ts`).
-- Client: `src/lib/useLive.ts` → `useLive({ areas?, projectId? }, cb)`; one shared EventSource per tab.
+- Client: `src/lib/useLive.ts` → `useLive({ areas?, projectId? }, cb)`, on `src/lib/liveConnection.ts`. Off: nothing is
+  held open, and `cb` gets one `resync` when the person comes back to the page (at most every 30 s). On: one
+  shared EventSource per tab.
 
 ## 5. Devices + Claude Code session sync
 

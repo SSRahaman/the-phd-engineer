@@ -57,7 +57,7 @@ data; these are the parts that need the browser.
 | `shell/SidebarNav.tsx` | The navigation's markup, with the Search button on top. |
 | `shell/CommandPalette.tsx` | The command palette (Ctrl K, Cmd K on a Mac): draws the box and the rows, asks `GET /api/search`, keeps the recent list in this browser. Also `useMac()` and `clearRecents()`. |
 | `shell/paletteModel.ts` | Every decision of the palette, pure: rows and their order, key moves, the opening key, what may be a link, how a match is marked, how the server's answer is read, what a screen reader is told. Held by `test/paletteModel.test.ts`. |
-| `shell/UserMenu.tsx`, `LiveIndicator.tsx`, `BrandMark.tsx` | Who is signed in and the way out (which also clears the palette's recent list); the live dot; the mark. |
+| `shell/UserMenu.tsx`, `LiveIndicator.tsx`, `BrandMark.tsx` | Who is signed in and the way out (which also clears the palette's recent list); the live dot (only with live updates on); the mark. |
 
 `>>> RULE:` a rule of the palette goes in `paletteModel.ts` with a test, never in
 `CommandPalette.tsx`. Nobody can look at the palette on a machine without a browser, so what is

@@ -9,8 +9,13 @@ import { LIVE } from "./store/collections";
  * >>> WHY it exists: the dashboard is open on several devices at once (a laptop, a phone, a second
  * machine running Claude Code) while Claude itself writes to it through the API. Before this, a
  * card Claude moved only appeared after a reload, and the one "live" surface re-fetched a whole
- * list every three seconds. Now every mutation publishes ONE small event, and every open tab
- * holds ONE EventSource (`GET /api/live`) that tells it which slice to refresh.
+ * list every three seconds. Now every mutation publishes ONE small event. With live updates on
+ * (`liveUpdatesOn` in lib/runtime.ts) every open tab holds ONE EventSource (`GET /api/live`) that
+ * tells it which slice to refresh.
+ *
+ * >>> WHY events are published and relayed while live updates are off: the server listens too. What
+ * search holds in memory (lib/search/corpus.ts) and the file totals (lib/files.ts) are dropped by
+ * these events, on every instance. Without them a deleted card stays findable for two minutes.
  *
  * >>> An event says WHAT changed, never the new data. The client re-reads through the normal,
  * authorised API — so the feed can never leak a field the reader's scope would not have shown,

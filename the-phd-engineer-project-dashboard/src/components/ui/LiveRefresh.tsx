@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useLive } from "@/lib/useLive";
 
 /**
- * Keeps a SERVER-rendered page current: when the live feed reports a change in one of `areas`
- * (optionally for one project) the page's data is fetched again. Renders nothing.
+ * Keeps a SERVER-rendered page current: its data is fetched again when the person comes back to the
+ * page and, with live updates on, when the feed reports a change in one of `areas` (optionally for
+ * one project). Renders nothing.
  *
  * >>> `router.refresh()` re-reads the server components and merges the result into what is on
  * screen — focus, scroll position and anything being typed are left alone.

@@ -10,9 +10,9 @@ import { useFetched } from "../ui/useFetched";
 /*
   Activity — what was asked and what was done on this project, newest first.
 
-  >>> WHY the live feed instead of the old three-second poll: the log route announces every new
-  entry on the feed, and the feed sends a `resync` after any reconnect, so the list is both
-  current and cheap. A prompt logged from a terminal shows up here without a reload.
+  >>> WHY the feed's `resync` instead of the old three-second poll: it comes when the reader comes back
+  to the page, so a prompt logged from a terminal is here when they look, and nothing is asked while
+  nobody does. With live updates on, the log route also announces each new entry.
 */
 
 const IS_CLAUDE = /^(ai|claude|assistant|bot)$/i;
@@ -23,7 +23,7 @@ export function ActivityTab({ projectId }: { projectId: string }) {
 
   if (data === undefined) return <Spinner label="Loading activity" />;
   const log = data ?? [];
-  if (log.length === 0) return <div className="panel"><EmptyState title="Nothing logged yet." body="Prompts and the work done on them appear here as they happen." /></div>;
+  if (log.length === 0) return <div className="panel"><EmptyState title="Nothing logged yet." body="Prompts and the work done on them appear here." /></div>;
   return (
     <ol className="list card" aria-live="polite">
       {log.map((e) => {

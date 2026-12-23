@@ -174,11 +174,11 @@ Sidebar (`--sidebar-w`, surface, right hairline), top to bottom:
    - Claude: Sessions `/sessions` · Devices `/devices` · Machine `/machine` (only where the server has a machine view: `navVisible.ts`) · Skills `/skills` · Connect `/connect`
    - Library: Drive `/drive` · Files `/files` · Guide `/guide`
 3. Bottom: Access `/access` (shown when sign-in is on) · Settings `/settings` · Bin `/bin`, then a footer row:
-   live indicator (`.dot` + "Live" / "Reconnecting"), theme toggle (icon button), user menu (name → Sign out).
+   live indicator (`.dot` + "Live" / "Reconnecting"; not drawn while live updates are off, the default), theme toggle (icon button), user menu (name → Sign out).
 Active item via `usePathname()`. Abbreviations move INTO Settings. `/claude` becomes `/sessions`.
 
 ≤ 880px: the sidebar is off-canvas; a 48px top bar shows a menu button, the page title, a Search
-button and the live dot.
+button and, with live updates on, the live dot.
 The menu button opens the sidebar as a `.drawer` from the left. See §4b for the full phone/tablet rules.
 
 Theme: `data-theme` is set by a tiny inline script in `<head>` BEFORE paint (localStorage `phd-theme`,
@@ -191,7 +191,7 @@ Three layouts, driven by width only (no user-agent sniffing). Breakpoints live i
 
 | | phone ≤ 640px | tablet 641–1024px | desktop > 1024px |
 |---|---|---|---|
-| navigation | 48px top bar (menu button, page title, live dot); sidebar is a left drawer | same as phone in portrait (≤ 880px); from 881px a 64px icon rail with tooltips | full sidebar |
+| navigation | 48px top bar (menu button, page title, Search); sidebar is a left drawer | same as phone in portrait (≤ 880px); from 881px a 64px icon rail with tooltips | full sidebar |
 | page padding | `--s-4` | `--s-5` | `--s-5 --s-6` |
 | page header | title on its own line, actions wrap below (primary action full-width) | one line | one line |
 | tab bars | one row, horizontal scroll with edge fade, active tab scrolled into view | same | same |
@@ -291,7 +291,7 @@ Project page (`/projects/[id]`) — ONE row of primary tabs, URL-synced (`?tab=`
 | Code | what the index knows | Features · Stack · Directory · Git · Frappe (bench only) · Rust (Rust only) |
 | Knowledge | written context | Memory · Docs · Notes · Roadmap |
 | Files | binary things | Attachments · Assets |
-| Activity | the AI log, live | — |
+| Activity | the AI log | — |
 
 Header: back link, brand swatch, project name (`.page-title`, ink — NOT brand-coloured), `#ref` in mono muted.
 
@@ -359,4 +359,6 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   option, an unselected tab) is not a Tab stop and is not counted as one by the trap.
 - Loading: keep the previous content and show a small `Spinner` in the header; skeletons only for
   first paint of a long list. Never a full-page spinner.
-- A live update must not steal focus, move the scroll position, or clobber a field being edited.
+- A page keeps current when its reader comes back to it, after their own changes and on a Refresh button. No
+  timer: anything on a timer runs only where live updates are on (`useRuntime().live`).
+- An update from outside must not steal focus, move the scroll position, or clobber a field being edited.

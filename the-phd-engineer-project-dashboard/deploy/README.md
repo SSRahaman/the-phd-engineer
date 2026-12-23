@@ -148,8 +148,9 @@ second copy: about 64 MiB at the peak. So for upload-heavy use the memory of an 
 cover `--concurrency` × 64 MiB, plus room for the app itself: for example `--concurrency 12` at
 `1Gi`, or `--memory 4Gi` with the default `--concurrency 40` (4Gi is the most Cloud Run allows
 with the one CPU the script sets). The defaults (`1Gi`, 40) suit ordinary use: most requests are
-small, only signed-in people can send large uploads, and each open browser tab keeps one
-long-lived request for the live feed, so a much lower concurrency starts more instances.
+small, and only signed-in people can send large uploads. With live updates on
+(`PHD_LIVE_UPDATES=1`, off by default) each open browser tab also keeps one long-lived request, so a
+much lower concurrency starts more instances.
 The confirmation screen shows both numbers.
 
 ## Updating

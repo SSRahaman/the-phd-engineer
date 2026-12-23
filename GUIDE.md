@@ -178,7 +178,7 @@ The command updates `phd` and the PhD Engineer skill that Claude Code uses. Look
 
 ### Read the board
 
-When Claude changes a card, the visible board updates automatically. Choose **Refresh** beside the search box to check immediately. Switch away from the tab to pause its live connection. Return to catch up.
+An open board does not change by itself when Claude moves a card. Switch to another tab or app and come back, or choose **Refresh** beside the search box.
 
 **All**, **Tasks** and **Bugs** count open work in To do, Working on it and Testing. UAT and Done remain visible for review and history. A card counts again when you request rework.
 

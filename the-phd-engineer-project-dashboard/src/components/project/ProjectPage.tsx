@@ -28,8 +28,8 @@ import { standingRules } from "@/lib/standingRules";
   holds several things (`?sub=`). A reload or a shared link lands on the same tab.
 
   >>> The project itself comes from the server on every render (it is never copied into state):
-  after a change the page asks the server again (`router.refresh()`), and the live feed does the
-  same when a device pushes a new index. One source, so two tabs can never disagree about it.
+  after a change the page asks the server again (`router.refresh()`), and LiveRefresh does the
+  same when the reader comes back to it. One source, so two tabs can never disagree about it.
 */
 
 export interface IndexInfo { deviceName: string | null; at: string; fileCount: number }

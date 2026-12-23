@@ -22,7 +22,7 @@ import { useFetched } from "./ui/useFetched";
   >>> WHY there is no fetch / pull / push / checkout / commit here: those run `git` in a working
   tree, and the working tree is on your machine, not on this server. Claude does them in the
   terminal it already has; the device then pushes a fresh snapshot (the Claude Code hooks do it
-  after every turn), and this tab follows the live feed. What stays here is the part of git that
+  after every turn), and this tab reads it when you come back to it. What stays here is the part of git that
   lives on the network: opening and merging pull requests.
 
   >>> One block per device, each with its age. The same project is checked out on several machines

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Search, Star, X } from "lucide-react";
 import type { ClaudeSession } from "@/lib/claude/sessions";
 import { useLive } from "@/lib/useLive";
+import { useRuntime } from "@/components/RuntimeProvider";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Spinner } from "@/components/ui/Spinner";
@@ -14,9 +15,10 @@ import { StatusDot } from "@/components/ui/StatusDot";
   project's sessions only (and the rows stop repeating the project's name).
 
   >>> A session's title is the name the person gave it, else the first thing they asked.
-  >>> Live: a sync from any device re-reads the list. "Active" is derived on the server from the
-  last upload, so the list is also re-read once a minute while a row says Active — otherwise a
-  session whose machine went to sleep would stay Active until the next event.
+  >>> The list is read again when the reader comes back to the page. With live updates on, a sync from
+  any device re-reads it too. "Active" is derived on the server from the last upload, so there it is
+  also re-read once a minute while a row says Active — otherwise a session whose machine went to
+  sleep would stay Active until the next event.
 */
 
 export type SessionRow = ClaudeSession & { name: string | null; starred: boolean };
@@ -31,6 +33,7 @@ async function fetchSessions(query: string): Promise<SessionRow[] | null> {
 }
 
 export function SessionList({ projectId }: { projectId?: string }) {
+  const { live } = useRuntime();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const [data, setData] = useState<Loaded | null>(null);
@@ -44,7 +47,7 @@ export function SessionList({ projectId }: { projectId?: string }) {
   }, [text]);
 
   const query = new URLSearchParams({ ...(projectId ? { project: projectId } : {}), ...(q ? { q } : {}) }).toString();
-  // Read again whenever the search changes or `tick` moves (a live event, the once-a-minute check).
+  // Read again whenever the search changes or `tick` moves (the reader came back, a live event, the once-a-minute check).
   const load = useCallback(() => setTick((t) => t + 1), []);
   useEffect(() => {
     let current = true;
@@ -59,10 +62,10 @@ export function SessionList({ projectId }: { projectId?: string }) {
 
   const anyActive = data?.sessions.some((s) => s.status === "active") ?? false;
   useEffect(() => {
-    if (!anyActive) return;
+    if (!live || !anyActive) return;
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
-  }, [anyActive, load]);
+  }, [live, anyActive, load]);
 
   useEffect(() => {
     if (projectId) return;

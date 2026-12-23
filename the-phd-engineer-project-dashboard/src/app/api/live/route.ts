@@ -1,5 +1,5 @@
 import { subscribe, type LiveEvent } from "@/lib/live";
-import { dashboardRevision } from "@/lib/runtime";
+import { dashboardRevision, liveUpdatesOn } from "@/lib/runtime";
 import { getDocStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -8,9 +8,26 @@ export const runtime = "nodejs";
 /** How long one connection is kept before the server ends it and the browser reconnects. */
 const MAX_AGE_MS = 9 * 60_000;
 const HEARTBEAT_MS = 25_000;
+const HEADERS = { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform" };
+/** The event id that says "live updates are off". A browser that reconnects sends it back. */
+const OFF = "off";
 
 /**
- * The live feed as Server-Sent Events. `?project=<id>` narrows it to one project's events (plus
+ * Live updates are off (`liveUpdatesOn`): name the release that is serving, and end the answer.
+ *
+ * >>> WHY the feed still answers: a page asks here once when its reader comes back, to learn of a
+ * new release. And a tab opened before live updates were turned off still wants a stream. It gets the
+ * release, so it offers its reload like any other tab, and its browser then reconnects.
+ * >>> WHY 204 for that reconnect: it is the one answer after which an EventSource stops trying.
+ * Any other would bring the old tab back every three seconds.
+ */
+function releaseOnly(req: Request): Response {
+  if (req.headers.get("last-event-id") === OFF) return new Response(null, { status: 204 });
+  return new Response(`id: ${OFF}\nevent: release\ndata: ${dashboardRevision() ?? ""}\n\n`, { headers: HEADERS });
+}
+
+/**
+ * The live feed as Server-Sent Events, when live updates are on. `?project=<id>` narrows it to one project's events (plus
  * workspace-wide ones). Each message is `event: change` with a LiveEvent as JSON data.
  *
  * >>> WHY SSE and not WebSockets: the feed is one-way (server → browser) and Cloud Run streams
@@ -36,10 +53,11 @@ const HEARTBEAT_MS = 25_000;
  * (test/streamingHead.test.ts holds every route to it).
  */
 export function HEAD() {
-  return new Response(null, { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform" } });
+  return new Response(null, { status: 200, headers: HEADERS });
 }
 
 export async function GET(req: Request) {
+  if (!liveUpdatesOn()) return releaseOnly(req);
   const project = new URL(req.url).searchParams.get("project");
   await getDocStore().catch(() => null);     // building the doc store is what attaches the cross-instance relay
 
@@ -78,8 +96,7 @@ export async function GET(req: Request) {
 
   return new Response(stream, {
     headers: {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
+      ...HEADERS,
       connection: "keep-alive",
       "x-accel-buffering": "no",
     },

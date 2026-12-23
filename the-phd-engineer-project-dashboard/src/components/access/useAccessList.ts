@@ -6,9 +6,10 @@ import { explain, request } from "../auth/api";
 /**
  * One list of the Access page (GET `url`), kept current.
  *
- * >>> Live, not polled: every change to access publishes an `access` event, so a token revoked on
- * another device or an invitation accepted elsewhere shows up here without a reload. A burst of
- * events becomes one request, and a slow older answer never overwrites a newer one.
+ * >>> Never polled: the list is read again when the person comes back to the page. With live updates
+ * on, every change to access publishes an `access` event, so a token revoked on another device shows
+ * up here without a reload. A burst of events becomes one request, and a slow older answer never
+ * overwrites a newer one.
  * >>> A failed reload keeps what is on screen and says so — an empty list would read as
  * "nothing has access", which is the one thing this page must never get wrong.
  */

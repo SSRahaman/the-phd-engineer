@@ -1,7 +1,7 @@
 # the-phd-engineer-project-dashboard
 
 The single source of truth for a programmer working with Claude Code: every project's board,
-SOP, memory, log, files, code index and Claude sessions — hosted on Google Cloud and live on
+SOP, memory, log, files, code index and Claude sessions — hosted on Google Cloud and the same on
 every device, phone included. Its other half is **`phd`**, the device agent in
 [`../the-phd-engineer`](../the-phd-engineer), which connects each computer and keeps the
 project's SOP in front of Claude.

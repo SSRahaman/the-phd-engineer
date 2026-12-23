@@ -5,6 +5,7 @@ import { Cloud, Laptop, RefreshCw } from "lucide-react";
 import { CopyButton } from "../ui/CopyButton";
 import { canManageDevice } from "../devices/canManage";
 import { useRuntime } from "../RuntimeProvider";
+import { useLive } from "@/lib/useLive";
 import { toast } from "../Toaster";
 import { useFetched } from "../ui/useFetched";
 
@@ -47,13 +48,18 @@ function Device({d, data, refresh}:{d:DeviceReport; data:Status; refresh:()=>voi
 
 export function ProjectSyncPanel({id,shown,onRefresh}:{id:string;shown?:string;onRefresh:()=>void}) {
   const {data,reload} = useFetched<Status>("/api/projects/"+id+"/docs/sync");
-  // Set when a check should also bring the pages up to date: each minute, and on the button.
+  const { live } = useRuntime();
+  // Set when a check should also bring the pages up to date: on the button, when the reader comes back
+  // to the tab, and each minute where live updates are on.
   const due = useRef(false);
   const refresh = useCallback(() => { due.current = true; reload(); },[reload]);
+  useLive({},(ev)=>{ if (!live && ev.action === "resync") refresh(); });
   useEffect(()=>{
+    // >>> WHY only then: one check reads every page of the project, twice (#card1354).
+    if (!live) return;
     const timer = setInterval(()=>{ if (!document.hidden) refresh(); },60000);
     return ()=>clearInterval(timer);
-  },[refresh]);
+  },[live,refresh]);
   // >>> WHY the pages are asked for again only when they differ from what the dashboard holds: a bench
   // with a thousand files is a thousand reads in the database, and an open tab asked each minute with
   // nothing changed.

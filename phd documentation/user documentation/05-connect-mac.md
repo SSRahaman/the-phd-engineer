@@ -101,7 +101,7 @@ Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md` so Claude c
 
 ### Dashboard in your browser
 
-If the tab has been open since before update notices were added, save your work and reload it once. After that, each open dashboard checks for a new release when it connects. A visible tab normally reconnects within about nine minutes. To check sooner, switch to a different browser tab and come back.
+If the tab has been open since before update notices were added, save your work and reload it once. After that, an open dashboard checks for a new release when you come back to it. To check now, switch to a different browser tab, wait 30 seconds and come back.
 
 An untouched page can reload by itself. After you interact with the dashboard, look for **Dashboard update available**. Save your edits, then choose **Reload dashboard**. The smaller **Refresh** button beside board search only checks for card changes.
 

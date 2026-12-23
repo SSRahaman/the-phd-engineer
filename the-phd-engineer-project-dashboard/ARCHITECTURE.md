@@ -1,7 +1,7 @@
 # Architecture — the-phd-engineer-project-dashboard
 
 The single source of truth for a programmer working with Claude Code: each project's index,
-board, SOP, memory, log, files and Claude sessions — hosted, and live on every device. Paired
+board, SOP, memory, log, files and Claude sessions — hosted, and the same on every device. Paired
 with `phd`, the device agent in `../the-phd-engineer`.
 
 ## Shape
@@ -21,8 +21,9 @@ with `phd`, the device agent in `../the-phd-engineer`.
   (which calls the route handlers in-process) hit one set of handlers with one set of rules.
 - **The server never reads a user's machine.** What only a computer knows — its code, its git
   state, its Claude Code sessions — is pushed by the agent on that computer.
-- **Stateless instances.** All state is in Firestore and the bucket; live updates between
-  devices go through the database, so any instance can serve any request.
+- **Stateless instances.** All state is in Firestore and the bucket; change events between
+  instances go through the database, so any instance can serve any request. Open pages follow them
+  only with `PHD_LIVE_UPDATES=1` (off by default: an open connection is a billed instance).
 
 ## Decisions (ADRs)
 

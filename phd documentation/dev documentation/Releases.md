@@ -2,7 +2,23 @@
 
 ## What reaches each device
 
-The dashboard receives the serving revision on the existing authenticated `/api/live` stream. A tab compares it with the revision it loaded. Hidden tabs disconnect and check on return. Visible streams reconnect after about nine minutes. The check adds no polling. For the first rollout, users with earlier code must reload those tabs once.
+A tab learns which revision is serving when its reader comes back to it: it asks the authenticated `/api/live` once, at most every 30 seconds, and the server answers with the revision and hangs up. It compares the answer with the revision it loaded. A tab nobody returns to asks for nothing.
+
+A tab opened before live updates were turned off still expects a stream. Its first request gets the revision, so it shows the update notice. The browser then reconnects by itself with `Last-Event-ID: off` and gets a 204, the one answer after which an `EventSource` stops trying. Keep both answers in `src/app/api/live/route.ts`.
+
+### Live updates are off by default
+
+| `PHD_LIVE_UPDATES` | An open, visible tab |
+| --- | --- |
+| not set, or anything but `1` | Holds no connection. Pages are read again when the reader comes back, after the reader's own changes, and on **Refresh** |
+| `1` | Holds one stream open and changes by itself. The **Live** dot is shown |
+
+**Why.** Cloud Run bills an instance for as long as a request is open. On 23 December 2026 a request was open for 15.8 hours with the stream and for 0.5 hours without it. Each change also made every open board read all its cards again. The owner turned the feature off that day.
+
+**To turn it on again,** set the variable on the server and restart it. On Cloud Run: `gcloud run services update phd-engineer --region REGION --update-env-vars PHD_LIVE_UPDATES=1`. `deploy.sh` keeps it on later deployments. It suits a server that costs the same whether it is busy or not.
+
+The server still publishes change events to its own instances. Search and the file totals use them to drop what they hold in memory. `test/liveUpdates.test.ts` holds these rules.
+
 
 Only an untouched visible tab without an editor, focused input, dialog or busy state can reload automatically. The session guard prevents rapid reloads. Other tabs offer **Reload dashboard** so the user can save first. The board **Refresh** button fetches board data independently.
 

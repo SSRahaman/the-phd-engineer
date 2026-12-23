@@ -12,9 +12,11 @@ For example, with 14 cards in Done and one bug in Testing, you see **All 1**, **
 
 ## See changes from Claude
 
-Keep the board visible to see changes as you or Claude make them. The cards and counts update together. Switch to another browser tab to pause the live connection. When you come back, the board catches up.
+Your own changes show at once. Changes from Claude or another device show when you come back to the board from another tab or app. The board checks at most once every 30 seconds.
 
 Choose **Refresh** beside **Search cards** to check immediately. Your search and filters stay in place. If the refresh fails, the last board stays on screen. Check your connection and choose **Refresh** again.
+
+Other pages work the same way. Come back to the page, or reload it in your browser, to see what is new. An open page that nobody uses asks the server for nothing, which keeps the hosting bill low.
 
 This works in your browser even when background sync on your laptop is off.
 

@@ -83,6 +83,19 @@ export function machineViewOn(): boolean {
   return hostViewAvailable() && authRequired();
 }
 
+/**
+ * May an open page hold a connection to this server and change by itself? Only with PHD_LIVE_UPDATES=1.
+ *
+ * >>> WHY off unless asked for: Cloud Run bills an instance for as long as a request is open, and
+ * an open page kept one open all day. Measured on 23 Dec 2026: some request was open for 15.8 hours of
+ * the day, and for 0.5 hours when the live feed is left out. Each change also made every open board
+ * read all its cards again. The owner turned it off that day (#card1355). On a machine that costs the same whether it is busy or not, it can be on.
+ * >>> RULE: anything a page does on a timer to stay current asks this first (`useRuntime().live`).
+ */
+export function liveUpdatesOn(): boolean {
+  return (process.env.PHD_LIVE_UPDATES || "").trim() === "1";
+}
+
 /** Compare releases without exposing infrastructure names in the dashboard. */
 export function dashboardRevision(): string | null {
   const revision = process.env.K_REVISION;
@@ -93,6 +106,8 @@ export interface PublicRuntime {
   revision: string | null;
   mode: RuntimeMode;
   authRequired: boolean;
+  /** Do open pages change by themselves? (`liveUpdatesOn` above) */
+  live: boolean;
   /** backend NAMES only — never a connection detail */
   db: string;
   objects: string;
@@ -110,6 +125,7 @@ export function publicRuntime(): PublicRuntime {
     mode,
     revision: dashboardRevision(),
     authRequired: authRequired(),
+    live: liveUpdatesOn(),
     db: cfg.db.backend,
     objects: cfg.objects.backend,
     machine: machineViewOn(),

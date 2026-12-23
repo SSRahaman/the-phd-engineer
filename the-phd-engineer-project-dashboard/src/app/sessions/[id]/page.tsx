@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Session" };
   One Claude Code session: its facts and the conversation.
 
   >>> The page renders the LATEST turns only (a long session has thousands); the view pages
-  backwards on request and forwards from the live feed.
+  backwards on request, and forwards when the reader comes back to it.
   >>> WHY the number is not shared with the view: a constant exported from a client module is a
   reference on the server, not its value.
 */

@@ -52,8 +52,9 @@ function Shell({ pathname, children }: { pathname: string; children: ReactNode }
   const openSearch = () => { setMenuOpen(false); setSearchOpen(true); };
 
   /*
-    >>> The shell keeps the live feed open on EVERY page, for two reasons: the indicator must tell
-    the truth wherever you are, and this is where a change made by Claude is announced. Only card
+    >>> The shell listens on EVERY page, for two reasons: coming back to any page must also tell it of
+    a new release (DashboardUpdate), and with live updates on this is where a change made by Claude
+    is announced and the indicator tells the truth wherever you are. Only card
     events are announced (a card filed, a card moved to UAT): Claude logs every small step, and a
     toast per log line would bury the page.
     Your own actions are not announced — the control you used already confirmed them.
