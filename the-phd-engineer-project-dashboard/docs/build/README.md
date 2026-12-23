@@ -43,8 +43,12 @@ six tabs say "nothing here"), #card1371 (dragging over an empty lane), #card1372
 minute), #card1408 (a repeated call stores everything twice), #card1409 (a late move or edit wins over a newer one),
 #card1410 (`phd` loses things on a bad line), #card1411 (a project text saved during an index push is undone).
 
-**Not finished:** the review of the screens after a release had not reported when this went live. The skills work
-(#card1364) is on the branch `skills-sync`; the card says what is left.
+**Found while it went live, to fix first:** #card1430 (after coming back to a tab with the cursor in a field, an edit on
+Overview can put a project's old words back; a tested repair exists) and #card1431 (a stale save of a card's
+description answers 500 in place of 409; the text stays in the editor). Until then: reload before editing on Overview.
+
+**Not finished:** the last review was stopped with the computer at 04:08. The skills work (#card1364) is on the branch
+`skills-sync`; the card says what is left.
 
 ## 23 Dec 2026 — live updates off, a sync that shows its progress, and what the bill is made of (live; agent 0.3.4)
 
