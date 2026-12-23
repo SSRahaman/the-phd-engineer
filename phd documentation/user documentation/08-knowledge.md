@@ -155,7 +155,7 @@ phd documentation/
 5. Run `phd docs sync` in the linked Git folder. Open **Knowledge → Docs**. Choose each audience and check its page. Use **Refresh status** to see the latest device reports.
 6. Open the same project on another linked computer. Background downloads check for changes about once a minute while running. Use `phd docs pull` to check immediately.
 
-Use Markdown text and PNG, JPEG, GIF or WebP screenshots. Keep each page under 100,000 characters and each picture under 6 MB. Remove sensitive details from pictures first.
+Use Markdown text and PNG, JPEG, GIF or WebP screenshots. Keep each page under 100,000 characters and each picture under 5.5 MB. A larger file is left out and named, and the others still sync. Remove sensitive details from pictures first.
 
 ## Link one page to another
 
@@ -186,7 +186,7 @@ Use `phd pull` to continue a full conversation. Use Git to move source code betw
 1. Run `phd docs status`. Copy any local text you want to keep to a safe place outside the project.
 2. Compare the named file with the page in **Knowledge → Docs**. Older files and conflicting changes cannot silently replace the newer cloud version.
 3. To take the cloud versions for **all** conflicts, run `phd docs pull --accept-cloud`. Terminal prints the backup location for files it replaces or removes. Merge any edits you still need into the current pages.
-4. Run `phd docs sync` again. Look for **Fully synced**.
+4. Run `phd docs sync` again. Look for **Synced** in Terminal and **Fully synced** in the dashboard.
 5. To remove a page, delete its local file and run `phd docs sync`. Review **all** pending removals. Run `phd docs sync --delete` only when you want every listed removal to reach the cloud. The dashboard moves removed pages to the **Bin**. Other computers back up unchanged copies before removing them.
 
 If Git reports a branch change or you have checked out older work, return to the linked branch and review the differences first.

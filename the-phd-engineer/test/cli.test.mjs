@@ -94,7 +94,7 @@ test("login → link → index → git → sync → status → doctor → logout
   assert.equal(statSync(path.join(box.configDir, "config.json")).mode & 0o777, 0o600);
   assert.deepEqual(Object.keys(cfg).sort(), ["deviceId", "deviceName", "token", "url"]);
   const dev = fake.devices.get(cfg.deviceId);
-  assert.deepEqual([dev.name, dev.platform, dev.agentVersion], ["Test laptop", process.platform, "0.3.3"]);
+  assert.deepEqual([dev.name, dev.platform, dev.agentVersion], ["Test laptop", process.platform, "0.3.4"]);
 
   // a token as an ARGUMENT is refused outright
   r = await run(["login", "--token", "phd_dev_whatever"]);

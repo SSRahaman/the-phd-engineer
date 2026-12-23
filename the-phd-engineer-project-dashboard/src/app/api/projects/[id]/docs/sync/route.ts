@@ -5,7 +5,7 @@ import { StaleDoc } from "@/lib/store/rows";
 import { reportingDevice } from "@/lib/deviceData";
 import { getDevice, listDevices } from "@/lib/devices";
 import { publish } from "@/lib/live";
-import { deleted, digest, docPath, entry, fileId, imageKey, manifest, matchesImage, parseFile, removePage, reports } from "@/lib/docs/projectSync";
+import { deleted, digest, docPath, entry, fileId, imageKey, manifest, matchesImage, parseFile, pathTaken, removePage, reports } from "@/lib/docs/projectSync";
 
 type Ctx = { params: Promise<{ id: string }> };
 const validTime = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v)) && Date.parse(v) <= Date.now() + 60000;
@@ -93,7 +93,7 @@ async function reportDevice(req: Request, ctx: Ctx, save: boolean) {
     } else {
       if (b.base !== null || b.id !== null || b.remove) return conflict();
       if (await docs.get(deleted(id), syncId)) return fail("Deleted in the dashboard. Restore the page from the Bin or choose a new file name.",409);
-      if ((await store.listDocs(id)).some(d => docPath(d).toLowerCase() === path.toLowerCase())) return conflict();
+      if (await pathTaken(id, path)) return conflict();
     }
     try {
       if (b.remove === true && old) {

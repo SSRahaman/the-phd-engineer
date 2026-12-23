@@ -8,6 +8,7 @@ Thin: parse flags, call the lib modules, print. No protocol logic lives here.
 | `link.mjs` | `phd link` |
 | `push.mjs` | `phd index`, `phd git`, `phd sync` |
 | `pull.mjs` | `phd pull` (alias `phd resume`) |
+| `docs.mjs` | `phd context` and `phd docs` (one command, two names): `sync [--delete]`, `status`, `pull [--accept-cloud]`, `show`, `start`, `stop`, `watch`. `syncByHand()` shows the steps, answers Ctrl+C and is what `phd link` uses for its first download |
 | `skills.mjs` | `phd skills` (`list`, `install`, `update [--check]`, `remove`, `status`, `auto [on\|off]`, `push <folder> [--name] [--note] [--check]`, `fetch <name> [<path>…]`; `--project`, `--lite` / `--full`, `--force`). `remove` remembers the name in the config (`skillsDeclined`) so the automatic install never brings it back; `install` forgets it. |
 | `setup.mjs` | `phd setup` (`--update`, `--remove`, `--stdio`, `--no-mcp`, `--no-skill`, `--no-design`, `--refresh-families`) |
 | `status.mjs` | `phd status`, `phd doctor` |

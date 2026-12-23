@@ -8,8 +8,8 @@ import path from "node:path";
 import { ApiError } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { pushGit } from "../push.mjs";
-import { setupDocs, syncDocs } from "../documentation.mjs";
-import { startReceiver } from "./docs.mjs";
+import { setupDocs } from "../documentation.mjs";
+import { startReceiver, syncByHand } from "./docs.mjs";
 import { repoRoot, remoteOf } from "../git.mjs";
 import { benchContext } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
@@ -103,7 +103,7 @@ export async function link(argv, ctx) {
   setupDocs(root);
   if (remoteUrl) await pushGit({api,cfg,env,root,projectId:project.id}).catch(e=>say(warn(printable(e.message))));
   try {
-    const docs = await syncDocs({api,cfg,env,root,projectId:project.id,mode:"receive"});
+    const docs = await syncByHand({api,cfg,env,root,projectId:project.id,mode:"receive"});
     say("  Project context and documentation · " + docs.status + " · phd docs sync to publish local changes");
     if (startReceiver(env,cfg)) say("  Cloud downloads enabled · phd docs stop to turn them off");
   } catch (e) { say(warn("  Check documentation with phd docs status • " + printable(e.message))); }

@@ -482,7 +482,7 @@ Another program that supports MCP can use the dashboard directly. Its address is
 
 1. Open Terminal in your linked project. On a Mac, you can type \`cd\` followed by a space, drag the project folder from Finder into Terminal and press Return.
 2. Run \`phd status\`. Check the project name and folder before continuing. If you see the wrong project, change folders.
-3. Run \`phd context sync\`. Review the uploaded and downloaded file counts. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check. Background downloads stay off.
+3. Run \`phd context sync\` and wait for the result. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check. Background downloads stay off.
 
 For example, if your linked folder is called **My website** on the Desktop, start here.
 
@@ -497,13 +497,29 @@ After confirming the project name, run this command.
 phd context sync
 \`\`\`
 
+**While it runs**, Terminal shows each step. A project with thousands of pages takes some minutes the first time. After that only changed files are sent.
+
+\`\`\`text
+  ✓ Read 1,350 files on this computer
+  ✓ Compared: 1,230 files already the same, 120 files to send (31.0 MB)
+  Syncing 45 of 120  37%  11.2 MB of 31.0 MB  about 2 min left
+\`\`\`
+
+| What happens | What to do |
+| --- | --- |
+| It says **Synced** | Nothing. Both copies are the same |
+| You want to stop | Press **Control + C**. Nothing is left half done. Run the command again later and it goes on from there |
+| The internet drops | Wait. It tries again by itself. If it gives up, run the command again when you are online |
+| It lists files under a heading | Read the line below the names. It says what to do. All other files are done |
+| A file is too large | Make the picture smaller than 5.5 MB, or split a page of more than 100,000 characters |
+
 **To resume regular checks**, run \`phd context start\`. While running, the agent checks for project changes about once a minute and marked skills about every five minutes. After a restart, run the start command again if you want regular checks.
 
 **To skip skill checks even when Claude starts**, run \`phd skills auto off\` from any folder. Use \`phd skills auto on\` to allow them again. You can always check marked skills once with \`phd skills sync\`.
 
 ### If two copies differ
 
-If you and the dashboard both changed a page, the sync stops and names the file. Nothing is overwritten.
+If you and the dashboard both changed a page, the sync leaves that file alone and names it. The other files are done.
 
 1. Save your own text in another file.
 2. In the project folder, run \`phd docs pull --accept-cloud\`. The replaced files are kept outside the project.

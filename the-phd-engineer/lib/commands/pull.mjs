@@ -14,6 +14,7 @@ import { requireGit } from "./context.mjs";
 import { parseArgs } from "../args.mjs";
 import { ago, b, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { defaultSession, FIRST_PAGE, localTranscriptPath, MOST, ownerOf, ownership, pullSession, remoteSessions, sessionsToChooseFrom, signedInUserId } from "../pull.mjs";
+import { plural } from "../progress.mjs";
 import { existsSync } from "node:fs";
 import { linked, signedIn } from "./context.mjs";
 
@@ -21,7 +22,6 @@ import { linked, signedIn } from "./context.mjs";
 const label = (s) => printable(s.name || s.title || "(untitled session)");
 const device = (s) => printable(s?.deviceName ?? "unknown device");
 const OWNER = { mine: "yours", theirs: "another person's", unknown: "owner not recorded" };
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /** "3 older sessions by other people", "2 older sessions with no owner recorded", or both — never one count for the two. */
 function hiddenLine(hidden, myId) {
   const theirs = hidden.filter((s) => ownership(s, myId) === "theirs").length;

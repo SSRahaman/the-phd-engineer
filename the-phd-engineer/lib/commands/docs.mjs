@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
 import path from "node:path";
+import { constants } from "node:os";
 import { signedIn, linked, withDevice, requireGit } from "./context.mjs";
 import { configDir, CLI_PATH, lockDir } from "../paths.mjs";
 import { readJsonFile, writeJsonFile } from "../config.mjs";
@@ -8,7 +9,8 @@ import { readState } from "../state.mjs";
 import { knownLinks } from "../project.mjs";
 import { tryLock } from "../lock.mjs";
 import { cachedContext, syncDocs } from "../documentation.mjs";
-import { Fail, say, printable } from "../log.mjs";
+import { b, dim, err, Fail, say, printable, warn } from "../log.mjs";
+import { plural, syncProgress } from "../progress.mjs";
 
 const control = env => path.join(configDir(env),"docs-watch.json");
 const enabled = env => env.PHD_DOCS_WATCH !== "0" && readJsonFile(control(env))?.enabled !== false;
@@ -67,6 +69,54 @@ async function watch(ctx) {
   } finally { clearInterval(beat); lock.release(); }
 }
 
+const SIGNALS = ["SIGINT","SIGTERM","SIGHUP"];
+/** A sync that a person started: each step is shown, and Ctrl+C says where it stopped.
+ * >>> WHY exit at once and wait for nothing: Node runs this between two steps, never inside one, so no
+ * file is half written, and syncDocs saves its journal on the way out (see there). */
+export async function syncByHand(options) {
+  const shown = syncProgress();
+  const stop = signal => {
+    shown.end();
+    const at = shown.reached();
+    err(`\n  ${warn("○")} Stopped${at ? ` after ${at.done} of ${at.of} changes` : ""}. Both copies are whole. Run the same command again to go on from there.\n`);
+    process.exit(128 + constants.signals[signal]);
+  };
+  for (const s of SIGNALS) process.once(s,stop);
+  try {
+    return await syncDocs({...options,onProgress:shown.onProgress});
+  } catch (e) {
+    // syncDocs explains itself in plain Errors. Any other kind is a bug, and keeps its stack.
+    throw e?.constructor === Error ? new Fail(e.message) : e;
+  } finally {
+    for (const s of SIGNALS) process.off(s,stop);
+    shown.end();
+  }
+}
+
+const TAKE = "phd docs pull --accept-cloud";
+const KEPT = "It replaces every file that differs from the dashboard, and saves your copies first.";
+/** What a person can do about each kind of issue (`compare` in lib/documentation.mjs). */
+const DECIDE = [
+  ["both","Changed here and in the dashboard",`To use the dashboard's version, run ${TAKE}. ${KEPT}`],
+  ["older","Older here than in the dashboard",`To send your version, save the file again and sync. To use the dashboard's version, run ${TAKE}. ${KEPT}`],
+  ["removed","Removed here, still in the dashboard","To remove all of these there too, run phd docs sync --delete. They go to the Bin."],
+  ["large","Too large to sync","Make the picture smaller or split the page, then sync again."],
+  ["failed","Could not be synced","Run the command again. If a file fails again, its line says why."],
+];
+const SHOWN = 10;
+function sayIssues(issues) {
+  for (const [kind,title,step] of DECIDE) {
+    const some = issues.filter(i => i.kind === kind);
+    if (!some.length) continue;
+    say(`\n  ${b(title)} (${some.length})`);
+    // a script or Claude gets every name; a person at a terminal gets a list they can read
+    const list = process.stdout.isTTY ? some.slice(0,SHOWN) : some;
+    for (const i of list) say("    " + printable(["large","failed"].includes(kind) ? i.text : i.path));
+    if (list.length < some.length) say(dim(`    and ${some.length - list.length} more. Add | cat to the command to list them all`));
+    say("    " + step);
+  }
+}
+
 export async function docs(argv,ctx) {
   const [mode="sync", ...flags] = argv;
   if (flags.some(f => !(mode==="sync" && f==="--delete") && !(mode==="pull" && f==="--accept-cloud")))
@@ -92,12 +142,14 @@ export async function docs(argv,ctx) {
   if (!["sync","status","pull"].includes(mode)) throw new Fail("Use phd docs sync, status, pull, start, watch or stop.");
   const l = linked(ctx,initial);
   const cfg = await withDevice(ctx,initial,api);
-  const result = await syncDocs({api,cfg,env:ctx.env,root:l.root,projectId:l.project,mode,
+  const result = await syncByHand({api,cfg,env:ctx.env,root:l.root,projectId:l.project,mode,
     remove:flags.includes("--delete"),accept:flags.includes("--accept-cloud")});
-  say(`${result.status} · ${result.count} files · ${result.uploaded} uploaded · ${result.downloaded} downloaded`);
+  say(`${result.status} · ${result.count} files · ${result.uploaded} uploaded · ${result.downloaded} downloaded${result.removed ? ` · ${result.removed} removed from the dashboard` : ""}`);
   say(`Local ${result.localAt || "—"} · Cloud ${result.cloudAt || "—"} · ${printable(l.root)}`);
   if (result.contextAt) say("Context " + result.contextAt + " · " + printable(result.contextPath));
   if (result.backup) say("Previous copies saved in " + printable(result.backup));
-  for (const issue of result.issues) say("  " + printable(issue));
-  if (result.issues.length) throw new Fail("Review the affected files. To keep the cloud versions and back up your copies, run phd docs pull --accept-cloud.");
+  const {send,take} = result.waiting;
+  if (send || take) say([send && `${plural(send,"file")} to send`, take && `${plural(take,"change")} to download`].filter(Boolean).join(" · ") + " · run phd context sync");
+  sayIssues(result.issues);
+  if (result.issues.length) throw new Fail(`${plural(result.issues.length,"file")} ${result.issues.length === 1 ? "needs" : "need"} a decision. The lines above say what to do. Everything else is done.`);
 }

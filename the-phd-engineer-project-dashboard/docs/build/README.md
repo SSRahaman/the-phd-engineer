@@ -3,16 +3,17 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 23 Dec 2026 — live updates off, and what the bill is made of (on `main`, not yet deployed)
+## 23 Dec 2026 — live updates off, a sync that shows its progress, and what the bill is made of (on `main`, not yet deployed; agent 0.3.4)
 
 | Card | What changed | Where the reasons are |
 |---|---|---|
 | #card1355 | An open dashboard page holds no connection and asks for nothing until its reader comes back. `PHD_LIVE_UPDATES=1` turns the old behaviour on again | `phd documentation/dev documentation/Releases.md`, `src/lib/liveConnection.ts` |
+| #card1356 | `phd context sync` shows each step with a count, goes on after a dropped connection or Ctrl+C, names a file that is too large and does the others. Saving a new page no longer reads all the others | `phd documentation/dev documentation/Documentation sync.md` |
 
 **Measured first (#card1354).** Firestore: 12.25 million reads in the 24 hours to 22 Dec 22:41 IST, 3.26 million in the
 next 24. About half came from the documentation sync check, which reads every page of a project twice and was asked
 about once a minute by one computer's background downloads. Then the board reloading, a script on the MCP server, and
-the first upload of 1,350 pages. Cloud Run: some request was open for 15.8 hours on 23 Dec, and for 0.5 without the live
+the first upload of 1,350 pages, where each new page read all the others (fixed with #card1356). Cloud Run: some request was open for 15.8 hours on 23 Dec, and for 0.5 without the live
 stream. **Still to fix on #card1354:** the sync check itself, and moving a card reads its whole lane.
 
 **Checked:** 1,364 tests, 0 failures, 62 skipped (they need a database server). Types, lint and the production build
@@ -21,7 +22,11 @@ updates on did. After coming back, the board showed a card that had been moved e
 learned of the release and then stopped reconnecting. The **Live** dot was removed from 33 guide pictures by filling its
 area with the footer's own colour. The rest of each picture is unchanged.
 
-**Next:** #card1356 (`phd context sync` shows progress and copes with any size), then the backup, #card1351 to #card1353.
+**The sync, checked in a real terminal** against the production build with an in-memory store: 1,506 files (26 MB) went
+up. Ctrl+C stopped one run after 545, and the next sent the other 957 (4 had arrived without an answer). It has not been
+run against Firestore with a large project.
+
+**Next:** the read costs left on #card1354, then the backup, #card1351 to #card1353.
 
 ## 22 Dec 2026 — the four cards that were left (live)
 

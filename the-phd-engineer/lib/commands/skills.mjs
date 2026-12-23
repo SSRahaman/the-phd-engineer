@@ -30,12 +30,12 @@ import { loadRegistry } from "../stacksRegistry.mjs";
 import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, sweepStaging } from "../skillsLibrary.mjs";
 import { checkSkillName } from "../skillPaths.mjs";
 import { PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
+import { liveLine, plural } from "../progress.mjs";
 import { readState, updateState } from "../state.mjs";
 import { waitLock } from "../lock.mjs";
 import path from "node:path";
 import { signedIn, withDevice } from "./context.mjs";
 
-const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const SCOPE_WORD = { user: "for you", project: "in this project" };
 const USAGE = "phd skills list | install <name>… | update [<name>…] | remove <name>… | status | sync | auto [on|off] | push <folder> | fetch <name> [<path>…] | which [--json]";
 
@@ -372,12 +372,12 @@ async function push(argv, ctx) {
 
   const { api } = signedIn(ctx);
   // a line of progress for a person at a terminal; a script's output stays as it is
-  const live = !!process.stderr.isTTY;
+  const line = liveLine();
   let r;
   try {
-    r = await pushSkill({ api, name, note, files: read.files, onProgress: live ? (p) => process.stderr.write(`\r  sending ${p.sent} of ${p.of}  ${bytes(p.bytes)} of ${bytes(p.ofBytes)}   `) : undefined });
+    r = await pushSkill({ api, name, note, files: read.files, onProgress: (p) => line.show(`  sending ${p.sent} of ${p.of}  ${bytes(p.bytes)} of ${bytes(p.ofBytes)}`) });
   } catch (e) {
-    if (live) process.stderr.write("\r\x1b[K");
+    line.clear();
     if (e instanceof ApiError && e.code === "sha_mismatch") throw new Fail("a file changed while it was being sent — run the push again when nothing is writing to that folder");
     // the dashboard's own words for a refusal (SKILL.md breaks a rule, the library is full, …)
     // >>> WHY the reasons are printed too: a refused SKILL.md answers "The reasons say what to
@@ -388,7 +388,7 @@ async function push(argv, ctx) {
     }
     throw refusal(e);
   }
-  if (live) process.stderr.write("\r\x1b[K");
+  line.clear();
 
   const label = r.label ? ` ${printable(r.label)}` : "";
   const moved = r.sent ? `${plural(r.sent, "file")} sent (${bytes(r.sentBytes)})${r.reused ? `, ${r.reused} already in the library` : ""}` : "no file had to be sent: the library already holds every one";

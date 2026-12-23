@@ -80,6 +80,13 @@ export async function startFakeDashboard(opts = {}) {
     pending: new Map(), uploads: new Map(), bucketPuts: [],
     partBytes: 8_000_000, directUpload: false, signedUrl: null, bucketFails: 0, dropOnce: new Set(), extraMissing: [],
     pushPublishes: false, pushFlags: [],
+    /**
+     * Documentation sync: path → { id, path, hash, updatedAt, sourceTime, data }.
+     * Knobs: `hangUp(entry, when)` drops the connection when it returns true — `when` is "before"
+     * (nothing was done) or "after" (it WAS done, and only the answer is lost).
+     * `docsBusiest` is the most uploads and downloads that were under way at one moment.
+     */
+    docs: new Map(), docReports: [], hangUp: () => false, docsNow: 0, docsBusiest: 0,
     close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
     /** requests to one path, optionally one method */
     calls: (path, method) => fake.requests.filter((q) => q.path === path && (!method || q.method === method)),
@@ -222,6 +229,43 @@ export async function startFakeDashboard(opts = {}) {
       fake.links.push({ deviceId: device.id, projectId: body.projectId, path: body.path });
       const { token: _t, ...shown } = device;
       return send(res, 200, { ok: true, device: shown });
+    }
+    const docsOf = /^\/api\/projects\/([^/]+)\/docs\/sync$/.exec(path);
+    if (docsOf) {
+      const project = fake.projects.find((p) => p.id === docsOf[1]);
+      if (!project) return fail(res, 404, "Project not found");
+      if (fake.hangUp(entry, "before")) return req.socket.destroy();
+      if (rawBytes.length > 8_000_000) return fail(res, 413, "body too large — the request was not saved (limit 8 MB)");
+      const answer = (status, data) => (fake.hangUp(entry, "after") ? req.socket.destroy() : send(res, status, data));
+      if (req.method === "POST") { fake.docReports.push(body); return answer(200, { ok: true }); }
+      const shown = ({ data, ...file }) => file;
+      if (req.method === "GET" && url.searchParams.has("manifest")) {
+        const files = [...fake.docs.values()].map(shown);
+        const context = { project: { id: project.id, name: project.name }, pages: files.length };
+        const contextVersion = createHash("sha256").update(JSON.stringify(context)).digest("hex");
+        const version = createHash("sha256").update(JSON.stringify(files.map((f) => [f.path, f.hash, f.updatedAt]))).digest("hex");
+        return answer(200, { files, latest: null, version, contextVersion, context: url.searchParams.get("context") === contextVersion ? undefined : context });
+      }
+      fake.docsNow++;
+      fake.docsBusiest = Math.max(fake.docsBusiest, fake.docsNow);
+      await new Promise((r) => setTimeout(r, 2));      // long enough for a second request to be seen beside it
+      fake.docsNow--;
+      if (req.method === "GET") {
+        const file = [...fake.docs.values()].find((f) => f.id === url.searchParams.get("file"));
+        if (!file) return fail(res, 404, "Page not found");
+        if (fake.hangUp(entry, "after")) return req.socket.destroy();
+        res.writeHead(200, { "content-type": "text/plain" });
+        return res.end(file.data);
+      }
+      const old = fake.docs.get(body.path);
+      if (old ? old.updatedAt !== body.base || old.id !== body.id : body.base !== null || body.remove) return fail(res, 409, "The cloud copy changed or is newer. Review both copies before syncing.");
+      if (body.remove) { fake.docs.delete(body.path); return answer(200, { removed: true }); }
+      const data = Buffer.from(body.data, "base64");
+      if (createHash("sha256").update(data).digest("hex") !== body.hash) return fail(res, 400, "File did not arrive intact");
+      if (/\.md$/.test(body.path) && data.length > 100_000) return fail(res, 413, "Use UTF-8 Markdown up to 100,000 characters per page.");
+      const saved = { id: old?.id ?? "file-" + randomBytes(8).toString("hex"), path: body.path, hash: body.hash, updatedAt: new Date().toISOString(), sourceTime: body.mtime, data };
+      fake.docs.set(body.path, saved);
+      return answer(old ? 200 : 201, shown(saved));
     }
     if (path === "/api/agent/briefing" && req.method === "GET") {
       const project = fake.projects.find((p) => p.id === url.searchParams.get("project"));

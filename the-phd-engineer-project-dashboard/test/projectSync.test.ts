@@ -102,3 +102,31 @@ test("GitHub and GitLab remotes omit credentials and a different device cannot r
   await connectRemote(p.id,"git@gitlab.com:other/app.git",localPrincipal());
   assert.equal((await store.getProject(p.id))?.repoUrl,"https://github.com/team/web");
 });
+
+test("saving a new page does not read the project's other pages, and still cannot take a path that is in use",async()=>{
+  const { PUT } = await import("../src/app/api/projects/[id]/docs/sync/route");
+  const { digest } = await import("../src/lib/docs/projectSync");
+  const store = await getStore();
+  const p = await store.createProject({name:"Many pages",slug:"many-pages"});
+  await registerDevice({id:"mac-many"},localPrincipal());
+  const { linkDevicePath } = await import("../src/lib/devices");
+  await linkDevicePath("mac-many",p.id,"/work/many");
+  let clock = Date.now()-60000;
+  const put = async(path:string,text="# "+path)=>{
+    const body = {deviceId:"mac-many",root:"/work/many",git:true,path,base:null,id:null,remove:false,mtime:new Date(clock+=10).toISOString(),hash:digest(text),data:Buffer.from(text).toString("base64")};
+    return (await PUT(new Request("http://localhost/api/projects/"+p.id+"/docs/sync",{method:"PUT",headers:{"sec-fetch-site":"same-origin","content-type":"application/json"},body:JSON.stringify(body)}),{params:Promise.resolve({id:p.id})})).status;
+  };
+  const written = await store.createDoc({projectId:p.id,kind:"dev",title:"Written in the dashboard",content:"a"});
+  const lists = {n:0}, real = [store.listDocs,store.listDocInfo] as const;
+  store.listDocs = (...a) => { lists.n++; return real[0].apply(store,a); };
+  store.listDocInfo = (...a) => { lists.n++; return real[1].apply(store,a); };
+  try {
+    for (const n of [1,2,3]) assert.equal(await put("dev documentation/new "+n+".md"),201);
+    assert.equal(lists.n,0);
+    assert.equal(await put("dev documentation/NEW 1.md"),409,"the same name in other letters is the same file on a Mac");
+    assert.equal(await put("dev documentation/page-"+written.id+".md"),409);
+    assert.equal(await put("dev documentation/PAGE-"+written.id.toUpperCase()+".md"),409);
+    assert.equal(await put("dev documentation/page-about-us.md"),201);
+  } finally { [store.listDocs,store.listDocInfo] = real; }
+  assert.equal((await manifest(p.id)).files.length,5);
+});

@@ -16,6 +16,21 @@ export function docPath(doc: DocInfo) {
   return doc.syncPath || (doc.kind === "dev" ? "dev" : "user") + " documentation/page-" + doc.id + ".md";
 }
 
+/**
+ * Does another page already have this path? For a file the project has no synced page for yet.
+ *
+ * >>> WHY this does not list the project's pages: Firestore bills each page a list returns, so a first
+ * upload of 1,350 pages read 900,000 of them (#card1354). A page that came from a sync is found by its
+ * id, which is made from its path (`fileId`), and the caller has looked there. What is left is a page
+ * written in the dashboard. Its file is named after its id (`docPath`), and only a file with such a
+ * name can meet it, so only then are the pages read.
+ * >>> RULE: a new way to give a page a path must use `fileId` for its id, or be looked up here.
+ */
+export async function pathTaken(projectId: string, path: string): Promise<boolean> {
+  if (!/^(dev|user) documentation\/page-[^/]+$/i.test(path)) return false;
+  return (await (await getStore()).listDocInfo(projectId)).some(d => docPath(d).toLowerCase() === path.toLowerCase());
+}
+
 export function parseFile(raw: unknown) {
   const p = checkDocPath(raw);
   if (!p.ok || p.segments.some(s => s.startsWith(".")) || p.segments.length < 2) return null;
