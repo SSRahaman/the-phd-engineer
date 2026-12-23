@@ -56,8 +56,9 @@ export function entry(doc: Doc) {
     updatedAt: doc.updatedAt, sourceTime: doc.sourceTime || doc.updatedAt, title: doc.title };
 }
 
-export async function manifest(projectId: string) {
-  const files = (await (await getStore()).listDocs(projectId)).map(entry).sort((a,b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+/** `pages` = the project's pages (`listDocs(projectId)`) when the caller has read them. */
+export async function manifest(projectId: string, pages?: Doc[]) {
+  const files = (pages ?? await (await getStore()).listDocs(projectId)).map(entry).sort((a,b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const removed = await (await getDocStore()).query<{at: string}>(deleted(projectId));
   const latest = [...files.map(f => f.updatedAt), ...removed.map(r => r.at)].sort().at(-1) ?? null;
   return { files, latest, version: digest(JSON.stringify(files.map(f => [f.path,f.hash,f.updatedAt]))) };

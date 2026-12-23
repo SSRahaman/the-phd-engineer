@@ -55,6 +55,9 @@ export async function readShared(email: string, q: URLSearchParams) {
   const g = await access.get<Grant>(SHARES, id);
   if (!g || g.email !== email) return missing();
   const store = await getStore();
+  // An open page asks this each minute: is it still shared? The answer must not cost a list (#card1354).
+  if (q.has("check")) return (g.type === "folder" ? await store.getDriveNode(g.targetId) : await store.getProject(g.targetId))
+    ? new Response(null, { status: 204 }) : missing();
   const file = q.get("file");
   const folder = q.get("folder");
   const zip = q.has("zip");
@@ -106,9 +109,8 @@ export async function readShared(email: string, q: URLSearchParams) {
       const [doc] = await withText([page]);
       return doc ? json({ title: doc.title, updatedAt: doc.updatedAt, content: text(doc) }) : missing();
     }
-    // >>> RULE: with `list` the answer holds no text. An open tab asks each minute whether the owner
-    // still shares this, and a thousand pages are 19 MB. A tab that was open while this version was
-    // released asks without it and reads the text here.
+    // >>> RULE: with `list` the answer holds no text: a thousand pages are 19 MB. A tab from before
+    // 22 Dec 2026 asks without it and reads the text here.
     const texts = q.has("list") ? null : new Map((await withText(pages)).map(d => [d.id, text(d)]));
     return json({ email, type: g.type, title: g.pageId ? docs[0].title : g.title, download: g.download,
       // >>> RESTRICTION: a one-page link does not show which folder the page or its pictures came from.

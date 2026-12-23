@@ -1,6 +1,6 @@
 import "server-only";
-import type { DataStore, Board, BoardColumn, Card } from "@/lib/store/types";
-import { countLanes, isOpen, type LaneCount } from "@/lib/boardLanes";
+import type { DataStore, Card, FullBoard } from "@/lib/store/types";
+import { countLanes, doneLane, isOpen, type LaneCount } from "@/lib/boardLanes";
 
 /**
  * Boards as every reader sees them — the one place "what is on this board" and "what is still
@@ -11,7 +11,7 @@ import { countLanes, isOpen, type LaneCount } from "@/lib/boardLanes";
  * disagreed — one of them showed a board with half its work missing. Add a reader, call this.
  */
 
-export type BoardView = Board & { columns: BoardColumn[]; cards: Card[]; counts: LaneCount[] };
+export type BoardView = FullBoard & { counts: LaneCount[] };
 
 /** One board, complete: lanes, cards, and per-lane totals. */
 export async function getBoardView(store: DataStore, boardId: string): Promise<BoardView | null> {
@@ -23,8 +23,8 @@ export async function getBoardView(store: DataStore, boardId: string): Promise<B
 /** A card that still needs work, with the name of the lane it is in. */
 export type OpenCard = Card & { lane: string; boardId: string };
 
-export interface OpenWork {
-  boards: BoardView[];
+export interface OpenWork<B extends FullBoard = BoardView> {
+  boards: B[];
   /** Active cards outside UAT and Done, oldest lane first. */
   open: OpenCard[];
   tasks: number;
@@ -39,7 +39,24 @@ export interface OpenWork {
  */
 export async function projectWork(store: DataStore, projectId: string, app?: string | null): Promise<OpenWork> {
   const list = await store.listBoards(projectId);
-  const boards = (await Promise.all(list.map((b) => getBoardView(store, b.id)))).filter((b): b is BoardView => b !== null);
+  const boards = (await Promise.all(list.map((b) => getBoardView(store, b.id)))).filter((b) => b !== null);
+  return openWork(boards, app);
+}
+
+/**
+ * The same, with no finished cards on the boards: what is open and what waits in UAT.
+ * >>> WHY: finished cards are most of an old board, and Firestore bills each one read. A reader that
+ * shows none of them asks here. The boards carry no `counts`, because the last lane was not read.
+ */
+export async function currentWork(store: DataStore, projectId: string, app?: string | null): Promise<OpenWork<FullBoard>> {
+  const list = await store.listBoards(projectId);
+  const unfinished = (columns: FullBoard["columns"]) => columns.filter((c) => c.id !== doneLane(columns)?.id);
+  const boards = (await Promise.all(list.map((b) => store.getBoard(b.id, unfinished)))).filter((b) => b !== null);
+  return openWork(boards, app);
+}
+
+/** The open cards of boards that are already read. */
+export function openWork<B extends FullBoard>(boards: B[], app?: string | null): OpenWork<B> {
   const scope = app?.trim() || null;
   const open: OpenCard[] = [];
   for (const b of boards) {

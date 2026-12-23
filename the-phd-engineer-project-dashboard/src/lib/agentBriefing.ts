@@ -133,7 +133,7 @@ export function sopFile(project: Pick<Project, "name" | "ref"> & RuledProject, s
   ].join("\n");
 }
 
-interface AgentState { feedbackSeenAt?: string; expireAt?: string }
+interface AgentState { feedbackSeenAt?: string; /** `countHumanNotes()` when this was written */ notes?: number; expireAt?: string }
 
 /**
  * Who is being briefed, as the key its "already shown" state is kept under — or null when this
@@ -156,23 +156,71 @@ const stateId = (sessionId: string, seenBy: string): string =>
 /**
  * Feedback the person left on cards that this session has not been shown yet. When `seenBy` is
  * given, marks it shown for that caller; without it nothing is written.
+ *
+ * >>> WHY `read` is a function: finding the feedback reads every card of the project, and this runs
+ * on every prompt. Nobody has left a note since the last prompt when the count of notes is the same,
+ * and then nothing is read (#card1354).
+ * >>> RULE: the count is taken BEFORE the feedback is read. A note that arrives in between is then
+ * read twice at worst. The other way round it would be counted as seen and never shown.
+ * >>> RULE: when the read fails nothing is recorded, so the next prompt asks again.
  */
-async function freshFeedback(projectId: string, sessionId: string | null, seenBy: string | null, all: HumanFeedback[]): Promise<HumanFeedback[]> {
-  if (!sessionId || !/^[A-Za-z0-9._-]{8,120}$/.test(sessionId)) return all.slice(0, 3);
+async function freshFeedback(projectId: string, sessionId: string | null, seenBy: string | null, read: () => Promise<HumanFeedback[]>): Promise<HumanFeedback[]> {
+  if (!sessionId || !/^[A-Za-z0-9._-]{8,120}$/.test(sessionId)) return (await read().catch(() => [])).slice(0, 3);
   const docs = await getDocStore();
   const id = seenBy ? stateId(sessionId, seenBy) : null;
-  const state = id ? await docs.get<AgentState>(AGENT_STATE, id).catch(() => null) : null;
+  const [state, notes] = await Promise.all([
+    id ? docs.get<AgentState>(AGENT_STATE, id).catch(() => null) : null,
+    (await getStore()).countHumanNotes().catch(() => null),
+  ]);
+  if (state && notes !== null && state.notes === notes) return [];
+  const all = await read().catch(() => null);
+  if (!all) return [];
   // A session that has never been briefed sees the last day's feedback, not the project's whole history.
   const since = state?.feedbackSeenAt ?? new Date(Date.now() - 86_400_000).toISOString();
   const fresh = all.filter((f) => f.createdAt > since);
   const newest = all[0]?.createdAt;
-  if (id && (!state || (newest && newest > since))) {
-    await docs.set(AGENT_STATE, id, { projectId, sessionId, feedbackSeenAt: newest && newest > since ? newest : since, expireAt: new Date(Date.now() + 30 * 86_400_000).toISOString() }).catch(() => {});
+  if (id && (!state || state.notes !== notes || (newest && newest > since))) {
+    await docs.set(AGENT_STATE, id, { projectId, sessionId, notes: notes ?? undefined, feedbackSeenAt: newest && newest > since ? newest : since, expireAt: new Date(Date.now() + 30 * 86_400_000).toISOString() }).catch(() => {});
   }
   return fresh;
 }
 
 const feedbackLine = (f: HumanFeedback, max: number): string => `- on "${oneLine(f.cardTitle, 60)}": ${oneLine(f.note, max)}`;
+
+/** What every prompt gets: the steps as one-liners, and what the person wrote since the last one. */
+function digestOf(project: Project, steps: SopStep[], fresh: HumanFeedback[]): string {
+  let digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
+  const digestTail = fresh.length
+    ? `\nNew from the person:\n${fresh.slice(0, 2).map((f) => feedbackLine(f, 140)).join("\n")}`
+    : "";
+  let sopRoom = DIGEST_BUDGET - digestHead.length - digestTail.length - 2;
+  // The reminder gives way to the steps and to what the person just wrote: `.phd/SOP.md` holds the full rule.
+  const reminder = benchReminder(project);
+  if (reminder && sopRoom - reminder.length - 1 >= steps.length * (MIN_STEP + STEP_FRAME)) {
+    digestHead += `\n${reminder}`;
+    sopRoom -= reminder.length + 1;
+  }
+  return (steps.length
+    ? `${digestHead}\n${sopBlock(steps, Math.max(120, sopRoom))}${digestTail}`
+    : `[PhD Engineer] ${project.name} (#${project.ref}) — track work as board cards (phd_add_card / phd_move_card) and log what you do (phd_log).\n${DOC_RULE}${digestTail}`
+  ).slice(0, DIGEST_BUDGET);
+}
+
+/**
+ * The digest alone, for the hook that runs on every prompt. Null when there is no such project.
+ * >>> RESTRICTION: read nothing here that the digest does not show. The whole brief reads every card
+ * of the project, and on a large one each prompt cost 5,000 billed reads (#card1354).
+ */
+export async function promptDigest(projectId: string, opts: { app?: string | null; sessionId?: string | null; seenBy?: string | null } = {}): Promise<string | null> {
+  const store = await getStore();
+  const project = await store.getProject(projectId);
+  if (!project) return null;
+  const [sop, fresh] = await Promise.all([
+    sopInForce(store, projectId, opts.app?.trim() || null),
+    freshFeedback(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, 20)),
+  ]);
+  return digestOf(project, sop.all, fresh);
+}
 
 /**
  * `seenBy` — from `briefedAs(caller)`: given, the feedback shown now is recorded as seen by that
@@ -185,40 +233,27 @@ export async function agentBriefing(projectId: string, opts: { app?: string | nu
   const app = opts.app?.trim() || null;
   const event = opts.event ?? "start";
 
-  const [sop, memory, work, feedbackAll, refs, sessions, skills] = await Promise.all([
+  const reading = projectWork(store, projectId, app).catch(() => null);
+  let notes: Promise<HumanFeedback[]> | null = null;
+  const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, 20, w?.boards)));
+  const [sop, memory, work, fresh, refs, sessions, skills] = await Promise.all([
     // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
     // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.
     sopInForce(store, projectId, app),
     memoryInForce(store, projectId, app).catch(() => ({ own: [], shared: [] })),
-    projectWork(store, projectId, app).catch(() => null),
-    store.listHumanFeedback(projectId, 20).catch(() => [] as HumanFeedback[]),
+    reading,
+    freshFeedback(projectId, opts.sessionId ?? null, opts.seenBy ?? null, readFeedback),
     connectedRefs(project, app).catch(() => []),
     listSessions({ projectId, limit: 6 }).catch(() => []),
     // Published skills only — what a read-only caller sees. A skill that still waits for the owner is never named to a model.
     listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
   ]);
-  const feedback = [...feedbackAll].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const fresh = await freshFeedback(projectId, opts.sessionId ?? null, opts.seenBy ?? null, feedback);
+  const feedback = await readFeedback().catch(() => [] as HumanFeedback[]);
   const steps = sop.all;
   // The file is one per checkout and a bench has many apps, so both follow the shared part only.
   const sopHash = sopHashOf(sop.shared, project);
 
-  /* ── digest: every prompt ── */
-  let digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
-  const digestTail = fresh.length
-    ? `\nNew from the person:\n${fresh.slice(0, 2).map((f) => feedbackLine(f, 140)).join("\n")}`
-    : "";
-  let sopRoom = DIGEST_BUDGET - digestHead.length - digestTail.length - 2;
-  // The reminder gives way to the steps and to what the person just wrote: `.phd/SOP.md` holds the full rule.
-  const reminder = benchReminder(project);
-  if (reminder && sopRoom - reminder.length - 1 >= steps.length * (MIN_STEP + STEP_FRAME)) {
-    digestHead += `\n${reminder}`;
-    sopRoom -= reminder.length + 1;
-  }
-  const digest = (steps.length
-    ? `${digestHead}\n${sopBlock(steps, Math.max(120, sopRoom))}${digestTail}`
-    : `[PhD Engineer] ${project.name} (#${project.ref}) — track work as board cards (phd_add_card / phd_move_card) and log what you do (phd_log).\n${DOC_RULE}${digestTail}`
-  ).slice(0, DIGEST_BUDGET);
+  const digest = digestOf(project, steps, fresh);
 
   /* ── text: session start / resume / after compaction ── */
   const parts: string[] = [];

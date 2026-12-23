@@ -175,16 +175,20 @@ async function cardIdOf(value: string): Promise<string> {
   throw new ToolError(`No card "${value}". Call phd_get_board to see the cards and their refs.`);
 }
 
-/** A lane of the card's own board, by title ("Working on it") or by column id. */
+/**
+ * A lane of the card's own board, by title ("Working on it") or by column id.
+ * >>> RULE: read the lanes, never the board. This runs on every move Claude makes, and with the
+ * cards each one cost 4,000 billed reads on a large board (#card1354).
+ */
 async function laneIdFor(cardId: string, lane: string): Promise<string> {
   const store = await getStore();
   const card = await store.getCard(cardId);
   const where = card?.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
-  const board = where?.type === "card" && where.boardId ? await store.getBoard(where.boardId) : null;
-  if (!board) return lane; // let the route say what is wrong with it
+  const lanes = where?.type === "card" && where.boardId ? await store.listColumns(where.boardId) : [];
+  if (!lanes.length) return lane; // let the route say what is wrong with it
   const want = lane.trim().toLowerCase();
-  const col = board.columns.find((c) => c.id === lane) ?? board.columns.find((c) => c.title.toLowerCase() === want);
-  if (!col) throw new ToolError(`No lane "${lane}" on that board. Lanes are: ${board.columns.map((c) => c.title).join(", ")}.`);
+  const col = lanes.find((c) => c.id === lane) ?? lanes.find((c) => c.title.toLowerCase() === want);
+  if (!col) throw new ToolError(`No lane "${lane}" on that board. Lanes are: ${lanes.map((c) => c.title).join(", ")}.`);
   return col.id;
 }
 

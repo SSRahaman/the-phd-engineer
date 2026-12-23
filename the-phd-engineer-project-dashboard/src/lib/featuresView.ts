@@ -1,6 +1,6 @@
 import "server-only";
 import { getStore, getObjectStore } from "./store";
-import { projectWork } from "./boardWork";
+import { currentWork } from "./boardWork";
 import { getFrappeFacet } from "./deviceData";
 import type { Project } from "./store/types";
 
@@ -72,7 +72,7 @@ export async function featuresView(project: Project, app?: string | null): Promi
   const scoped = app?.trim() || null;
   const [docs, work] = await Promise.all([
     getFeatureDocs(project.id, scoped),
-    projectWork(store, project.id, scoped).catch(() => null),
+    currentWork(store, project.id, scoped).catch(() => null),
   ]);
   const features = scoped ? await appFeatures(project, scoped) : (project.features ?? []);
   const open = work?.open ?? [];

@@ -31,11 +31,11 @@ export async function POST(req: Request) {
   if (!columnId) {
     const boardId = b.boardId?.trim() || (b.projectId ? (await store.listBoards(b.projectId.trim()))[0]?.id : "");
     if (!boardId) return fail(b.projectId ? "that project has no board" : "say where the card goes: columnId, or projectId (optionally with lane)");
-    const board = await store.getBoard(boardId);
-    if (!board) return fail("board not found", 404);
+    const lanes = await store.listColumns(boardId);
+    if (!lanes.length && !(await store.listBoards()).some((x) => x.id === boardId)) return fail("board not found", 404);
     const want = b.lane?.trim().toLowerCase();
-    const lane = want ? board.columns.find((c) => c.title.toLowerCase() === want) : backlogLane(board.columns);
-    if (!lane) return fail(want ? `no lane called "${b.lane}" — lanes are: ${board.columns.map((c) => c.title).join(", ")}` : "that board has no lanes");
+    const lane = want ? lanes.find((c) => c.title.toLowerCase() === want) : backlogLane(lanes);
+    if (!lane) return fail(want ? `no lane called "${b.lane}" — lanes are: ${lanes.map((c) => c.title).join(", ")}` : "that board has no lanes");
     columnId = lane.id;
   }
 

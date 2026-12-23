@@ -55,7 +55,7 @@ export function ProjectSyncPanel({id,shown,onRefresh}:{id:string;shown?:string;o
   const refresh = useCallback(() => { due.current = true; reload(); },[reload]);
   useLive({},(ev)=>{ if (!live && ev.action === "resync") refresh(); });
   useEffect(()=>{
-    // >>> WHY only then: one check reads every page of the project, twice (#card1354).
+    // >>> WHY only then: one check reads every page and every card of the project (#card1354).
     if (!live) return;
     const timer = setInterval(()=>{ if (!document.hidden) refresh(); },60000);
     return ()=>clearInterval(timer);

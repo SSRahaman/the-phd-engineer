@@ -1,6 +1,7 @@
 import { hasFramework } from "@/lib/frameworks";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { getStore } from "@/lib/store";
 import { getBoardView } from "@/lib/boardWork";
 import { StandaloneBoard } from "@/components/board/BoardView";
@@ -9,15 +10,18 @@ export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }> };
 
+// >>> WHY: the tab title and the page both need the board. Without this it was read twice for one opening.
+const readBoard = cache(async (id: string) => getBoardView(await getStore(), id));
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const board = await (await getStore()).getBoard((await params).id);
+  const board = await readBoard((await params).id);
   return { title: board?.title ?? "Board" };
 }
 
 export default async function BoardPage({ params }: Props) {
   const { id } = await params;
   const store = await getStore();
-  const board = await getBoardView(store, id);
+  const board = await readBoard(id);
   if (!board) notFound();
 
   /*

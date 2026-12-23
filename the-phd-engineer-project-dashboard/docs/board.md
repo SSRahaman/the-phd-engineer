@@ -13,3 +13,7 @@ With `PHD_LIVE_UPDATES=1` the board also follows the shared `/api/live` stream. 
 Refresh cancels any queued reload and reads immediately. Only the latest request can replace the board, after parsing and outside a drag. Keep the last snapshot on failure and show a retry message. Search, app scope and kind filters stay local.
 
 To test, move a card to UAT from a second client. Verify the badge decreases and the card remains visible. Restore a deleted card and check it reappears. Move a card from a second client, wait 30 seconds, switch to another tab and back, and check that the card has moved. Block the board request, use Refresh, then unblock and retry. Check that an idle visible board makes no periodic board requests.
+
+## Where a moved card lands
+
+`toPosition` is a place in the lane, not counting the card itself: 0 is the top, `"end"` is the end. One card is written. The stored `position` only sorts: it can have gaps, be negative or be a fraction, and `getBoard` turns it into 0, 1, 2… for every reader. The top and the end of another lane are taken from the clock, so that lane is not read. Send `"end"`, not a number, when a card goes last. See `moveCard` in `src/lib/store/rowStore.ts`.

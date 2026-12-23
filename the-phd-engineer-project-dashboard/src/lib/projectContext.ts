@@ -2,7 +2,7 @@ import { DOC_RULE } from "@/lib/docs/rules";
 import { benchRule, withStandingRules } from "@/lib/standingRules";
 import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
-import { projectWork } from "@/lib/boardWork";
+import { openWork, projectWork } from "@/lib/boardWork";
 import { servedProject } from "./projectIndex";
 import { connectedRefs } from "@/lib/connections";
 import { recommendSkills } from "@/lib/stackSkills";
@@ -15,6 +15,7 @@ import { sopFile, sopHashOf } from "./agentBriefing";
 import { memoryInForce } from "./projectMemory";
 import { joinSop, sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
+import type { Doc } from "./store/types";
 
 
 export async function projectContext(id:string, app:string|null = null) {
@@ -22,14 +23,16 @@ export async function projectContext(id:string, app:string|null = null) {
   const project = await store.getProject(id);
   if (!project) return null;
 
-  const [sop, workPrompt, recentLog, memory, roadmap, work, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
+  // >>> WHY one read of the boards for everything below: each card is a billed read (#card1354).
+  const allWork = projectWork(store, id);
+  const [sop, workPrompt, recentLog, memory, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     sopInForce(store, id, app).then((s) => s.all),
     getTemplate(id, app).then((t) => ({ before: t.before, after: withStandingRules(t.after, project) })).catch(() => null),
     store.listLog(id, 25),
     memoryInForce(store, id, app).then((m) => [...m.own, ...m.shared]),
     store.listRoadmap(id),
-    projectWork(store, id, app),
-    store.listHumanFeedback(id, 20),
+    allWork,
+    allWork.then((w) => store.listHumanFeedback(id, 20, w.boards)),
     listGitSnapshots(id).catch(() => []),
     getFrappeFacet(id).catch(() => null),
     getRustFacet(id).catch(() => null),
@@ -40,7 +43,7 @@ export async function projectContext(id:string, app:string|null = null) {
     deliberately scoped (that is what the app picker means), but a count of 0 beside a board
     plainly showing five open bugs is a contradiction inside one response.
   */
-  const all = app ? await projectWork(store, id) : work;
+  const work = openWork(all.boards, app);
   const recommendedSkills = recommendSkills([...project.techStack.map((t) => t.name), ...project.libraries.map((l) => l.name)]);
 
   const groupFull = project.groupId ? await store.getGroup(project.groupId) : null;
@@ -102,10 +105,11 @@ export async function projectContext(id:string, app:string|null = null) {
 
 // The revision covers the contents of each section, including deletions. No device
 // heartbeat or local checkout path participates in the project revision.
-export async function contextSnapshot(id:string) {
+// `known` = the project's pages (`listDocs(id)`) when the caller has read them.
+export async function contextSnapshot(id:string, known?:Doc[]) {
   const store = await getStore();
   const [ctx, pages, notes, assets, folders, cheatsheets, sessions, git, steps, facet, icons, connections] = await Promise.all([
-    projectContext(id), store.listDocs(id), store.listNotes(id), store.listAssets(id),
+    projectContext(id), known ?? store.listDocs(id), store.listNotes(id), store.listAssets(id),
     store.listFolders(id), store.listCheatsheets(id), listSessions({projectId:id,limit:500}),
     listGitSnapshots(id), store.listSop(id), getFrappeFacet(id), store.listIconConfig(id),store.listAppConnections(id),
   ]);

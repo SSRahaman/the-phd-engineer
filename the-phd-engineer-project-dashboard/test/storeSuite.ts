@@ -155,6 +155,62 @@ export function storeSuite(h: StoreHarness): void {
     await assert.rejects(store.createCard({ columnId: "no-such-lane", title: "x" }), /FOREIGN KEY|column/i);
   });
 
+  t("a moved card lands where it was put, and a reader sees places 0, 1, 2… in every lane", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const board = (await store.listBoards(p.id))[0].id;
+    const lanes = await store.listColumns(board);
+    assert.deepEqual(lanes, (await store.getBoard(board))!.columns, "the lanes alone are the lanes of the board");
+    const [todo, doing] = lanes;
+    const cards = new Map<string, string>();
+    for (const title of ["a", "b", "c", "d", "e", "f"]) cards.set(title, (await store.createCard({ columnId: todo.id, title })).id);
+    const move = (title: string, lane: string, to: number | "end") => store.moveCard(cards.get(title)!, lane, to);
+    const order = async (lane: string) => {
+      const here = (await store.getBoard(board))!.cards.filter((c) => c.columnId === lane);
+      assert.deepEqual(here.map((c) => c.position), here.map((_, i) => i));
+      return here.map((c) => c.title).join("");
+    };
+    await move("a", doing.id, 0);
+    await move("b", doing.id, 0);
+    assert.equal(await order(doing.id), "ba", "the newest move is on top");
+    await move("c", doing.id, "end");
+    await move("d", doing.id, "end");
+    assert.equal(await order(doing.id), "bacd");
+    await move("e", doing.id, 2);
+    assert.equal(await order(doing.id), "baecd", "between two cards");
+    await move("d", doing.id, 0);
+    assert.equal(await order(doing.id), "dbaec", "up inside its own lane");
+    await move("d", doing.id, "end");
+    await move("b", doing.id, 99);
+    assert.equal(await order(doing.id), "aecdb", "past the last is the end");
+    assert.equal(await order(todo.id), "f");
+    await move("a", todo.id, 1);
+    assert.equal(await order(todo.id), "fa");
+    // Halving the same gap runs out of numbers after about fifty times. The order must hold.
+    for (let i = 0; i < 70; i++) {
+      const moved = i % 2 ? "e" : "d";
+      await move(moved, doing.id, 1);
+      assert.equal(await order(doing.id), i % 2 ? "decb" : "edcb", "after " + (i + 1) + " moves");
+    }
+  });
+
+  t("the count of people's notes grows with each note, and only then", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const [todo, doing] = await store.listColumns((await store.listBoards(p.id))[0].id);
+    const card = await store.createCard({ columnId: todo.id, title: "x", by: "you" });
+    await store.moveCard(card.id, doing.id, 0, { note: "Claude says", by: "ai" });
+    await store.moveCard(card.id, todo.id, 0, { by: "you" });
+    await store.updateCard(card.id, { title: "y" }, "you");
+    await store.addCardFeedback({ cardId: card.id, note: "a finding", by: "ai" });
+    assert.equal(await store.countHumanNotes(), 0);
+    await store.moveCard(card.id, doing.id, "end", { note: "please redo", by: "you" });
+    await store.addCardFeedback({ cardId: card.id, note: "and this" });
+    assert.equal(await store.countHumanNotes(), 2);
+    await store.deleteCard(card.id);
+    await store.restoreTrash((await store.listTrash())[0].id);
+    assert.equal(await store.countHumanNotes(), 3, "notes that come back from the bin are looked for again");
+    assert.deepEqual((await store.listHumanFeedback(p.id)).map((f) => f.note), ["and this", "please redo"]);
+  });
+
   t("deleting a lane or a board takes its cards and their history with it", async (store) => {
     const p = await store.createProject({ name: "Atlas", slug: "atlas" });
     const extra = await store.createBoard({ projectId: p.id, title: "Spike" });

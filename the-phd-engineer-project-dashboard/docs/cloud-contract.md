@@ -406,7 +406,7 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `PUT  /api/projects/{id}/facets/{frappe|rust}` `{ deviceId?, deviceName?, data }` · `GET` → `{ facet }`
   (`GitRepoState`, `FrappeFacet`, `RustFacet`: exact shapes in `src/lib/deviceData.ts`)
 - Cards: `POST /api/cards` `{ projectId | boardId | columnId, lane?, title, body?, kind?, tags?, priority?, app? }` ·
-  `PATCH /api/cards/{id}` edit `{ title?, body?, tags?, kind?, priority?, app? }` or move `{ toColumnId, toPosition, note? }` ·
+  `PATCH /api/cards/{id}` edit `{ title?, body?, tags?, kind?, priority?, app? }` or move `{ toColumnId, toPosition, note? }` (`toPosition`: a place in the lane, 0 = top, or `"end"`) ·
   `GET /api/cards/{id}` (with its briefing) · `POST /api/cards/{id}/feedback` `{ note }` · `GET /api/ref/{ref}`
 - `GET /api/projects/{id}/context?app=` — everything at once (project, sop, memory, recentLog, roadmap, boards, `openWork`, connected, git, frappeApps, rust)
 - `GET /api/resources?format=md` → the resource catalogue as one markdown digest (the server no longer writes into any skill folder).

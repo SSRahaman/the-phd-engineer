@@ -6,7 +6,7 @@ import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
   IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DriveNode, ProjectGroup, GroupMember, TrashEntry,
-  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage,
+  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
 import {
@@ -82,6 +82,8 @@ const SEARCH_READS: { [K in keyof SearchRows]: SearchRead<K> } = {
   abbreviations: { table: "abbreviations", order: "created_at", map: toAbbr },
   drive: { table: "drive_nodes", order: "updated_at", map: toDrive },
 };
+/** The counter behind `countHumanNotes`. */
+const HUMAN_NOTES = "human_notes";
 /** The most rows one search read may ask for, whatever the caller passes. */
 const SEARCH_READ_MAX = 5000;
 
@@ -505,23 +507,33 @@ export class RowStore implements DataStore {
     return toLog(row);
   }
   /** Recent human UAT feedback/rework across this project's boards (the human→AI channel). */
-  async listHumanFeedback(projectId: string, limit = 20) {
-    const boards = await this.d.find("boards", { project_id: projectId });
-    if (!boards.length) return [];
-    const cols = await this.d.find("board_columns", { board_id: boards.map((b) => b.id as string) });
-    const cards = cols.length ? await this.d.find("cards", { column_id: cols.map((c) => c.id as string) }) : [];
-    if (!cards.length) return [];
+  async listHumanFeedback(projectId: string, limit = 20, boards?: FullBoard[]) {
+    const known = boards ?? (await Promise.all((await this.listBoards(projectId)).map((b) => this.getBoard(b.id)))).filter((b) => b !== null);
+    const cardById = new Map(known.flatMap((b) => b.cards.map((c) => [c.id, { title: c.title, boardId: b.id }] as const)));
+    if (!cardById.size) return [];
     // >>> Feedback is what a person SAID about a card: a note they left, or the remarks on a move
     // (sending it back from UAT). Their edits and the cards they created are history, not a
     // message to the AI — counting those made "3 pending" out of someone fixing a typo.
-    const moves = (await this.d.find("card_moves", { card_id: cards.map((c) => c.id as string), by: "you" }))
-      .filter((m) => (m.kind === "feedback" || m.kind === "move") && typeof m.note === "string" && m.note.trim() !== "");
-    const cardById = new Map(cards.map((c) => [c.id as string, c]));
-    const boardOfCol = new Map(cols.map((c) => [c.id as string, c.board_id as string]));
+    const moves = (await this.d.find("card_moves", { card_id: [...cardById.keys()], by: "you" })).filter(RowStore.isHumanNote);
     return sortRows(moves, ["created_at", "desc"]).slice(0, limit).map((m): HumanFeedback => {
       const card = cardById.get(m.card_id as string)!;
-      return { cardId: m.card_id as string, cardTitle: card.title as string, boardId: boardOfCol.get(card.column_id as string) ?? "", kind: m.kind as "move" | "feedback", note: (m.note as string) ?? null, createdAt: m.created_at as string };
+      return { cardId: m.card_id as string, cardTitle: card.title, boardId: card.boardId, kind: m.kind as "move" | "feedback", note: (m.note as string) ?? null, createdAt: m.created_at as string };
     });
+  }
+  private static isHumanNote(m: Row): boolean {
+    return m.by === "you" && (m.kind === "feedback" || m.kind === "move") && typeof m.note === "string" && m.note.trim() !== "";
+  }
+  async countHumanNotes() { return (await this.d.counter(HUMAN_NOTES)) ?? 0; }
+  /**
+   * Write a history row, and count it when a person said something in it.
+   * >>> RULE: every new row a person's note is in goes through here, and the count comes AFTER the
+   * write. `restoreTrash` does the same for notes that come back from the bin.
+   * Claude is told of a note when the count has changed (agentBriefing.ts). A note nobody counted is
+   * never delivered, and one counted before it is written can be missed.
+   */
+  private async writeEvent(ops: RowOp[], event: Row): Promise<void> {
+    await this.d.write([...ops, { op: "insert", table: "card_moves", row: event }]);
+    if (RowStore.isHumanNote(event)) await this.d.bump(HUMAN_NOTES);
   }
 
   // ── project SOP ──────────────────────────────────────────────────────────────
@@ -652,6 +664,7 @@ export class RowStore implements DataStore {
     } catch (e) {
       throw new RestoreBlocked(explainRestoreFailure(e, t));
     }
+    if ((snap.card_moves ?? []).some(RowStore.isHumanNote)) await this.d.bump(HUMAN_NOTES);
     await this.rejoinGroups(snap.projects ?? []);
     return toTrash(t);
   }
@@ -1020,15 +1033,27 @@ export class RowStore implements DataStore {
   async listBoards(projectId?: string) {
     return sortRows(await this.d.find("boards", projectId ? { project_id: projectId } : undefined), ["updated_at", "desc"]).map(toBoard);
   }
-  async getBoard(bid: string) {
+  async listColumns(boardId: string) {
+    return sortRows(await this.d.find("board_columns", { board_id: boardId }), ["position", "asc"]).map(toColumn);
+  }
+  /*
+    >>> RESTRICTION: no card history here. Firestore bills every row, and a board of 1,300 cards has
+    several thousand history rows, so each opening of the board cost three times its cards (#card1354).
+    `listCardMoves` reads the history of one card when it is opened.
+  */
+  async getBoard(bid: string, lanes?: (columns: BoardColumn[]) => BoardColumn[]): Promise<FullBoard | null> {
     const b = await this.d.get("boards", bid);
     if (!b) return null;
-    const columns = sortRows(await this.d.find("board_columns", { board_id: bid }), ["position", "asc"]).map(toColumn);
-    const cardRows = columns.length ? await this.d.find("cards", { column_id: columns.map((c) => c.id) }) : [];
-    // Each card carries how many times it has shifted lanes ('move' rows only — create/edit never count).
-    const shifts = new Map<string, number>();
-    if (cardRows.length) for (const m of await this.d.find("card_moves", { card_id: cardRows.map((c) => c.id as string), kind: "move" })) shifts.set(m.card_id as string, (shifts.get(m.card_id as string) ?? 0) + 1);
-    const cards = sortRows(cardRows, ["position", "asc"], ["created_at", "asc"]).map((r) => ({ ...toCard(r), moveCount: shifts.get(r.id as string) ?? 0 }));
+    const columns = await this.listColumns(bid);
+    const wanted = lanes ? lanes(columns) : columns;
+    const rows = wanted.length ? await this.d.find("cards", { column_id: wanted.map((c) => c.id) }) : [];
+    // The stored position only sorts (see `moveCard`). A reader gets the place in the lane.
+    const next = new Map<string, number>();
+    const cards = sortRows(rows, ["position", "asc"], ["created_at", "asc"]).map((r) => {
+      const place = next.get(r.column_id as string) ?? 0;
+      next.set(r.column_id as string, place + 1);
+      return { ...toCard(r), position: place };
+    });
     return { ...toBoard(b), columns, cards };
   }
   async createBoard(input: { projectId?: string | null; title: string }): Promise<Board> {
@@ -1074,7 +1099,7 @@ export class RowStore implements DataStore {
   /*
     >>> RULE (user directive): a card's history logs its whole life — CREATED, EDITED and shifted
     — each a card_moves row with a timestamp. Only 'move' rows count as shifts, so create/edit
-    never inflate the shift badge. An edit with no real change writes nothing.
+    are told apart from them by `kind`. An edit with no real change writes nothing.
   */
   private eventRow(cardId: string, kind: CardMove["kind"], fromCol: string | null, toCol: string | null, note: string | null, by: string): Row {
     return { id: id(), card_id: cardId, kind, from_col: fromCol, to_col: toCol, note, by, created_at: now() };
@@ -1107,28 +1132,41 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "update", table: "cards", id: cid, patch: set }, ...(note ? this.ins("card_moves", [this.eventRow(cid, "edit", null, null, note, by ?? "ai")]) : [])]);
     return toCard({ ...r, ...set });
   }
-  /** Move a card to a lane at a position; both affected lanes are re-numbered 0..n. */
-  async moveCard(cid: string, toColumnId: string, toPosition: number, opts?: { note?: string | null; by?: string }) {
+  /**
+   * Move a card to a place in a lane. One card is written, and its neighbours stay as they are.
+   *
+   * >>> WHY positions are not kept as 0, 1, 2…: putting a card on top of a lane of 1,200 rewrote all
+   * 1,200, and Firestore bills each one three times (found, read again, written). A position only has
+   * to sort, so the lane a card leaves keeps its gap, and a card between two others gets a number
+   * between theirs. `getBoard` turns them into places.
+   * >>> WHY the clock at both ends: Claude moves to the top of another lane, and a person who accepts
+   * a card moves it to the end of Done. The time of the move sorts after every position given out
+   * before it, and its negative sorts before them, so that lane need not be read at all.
+   */
+  async moveCard(cid: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string }) {
     const card = await this.d.get("cards", cid);
     if (!card) return;
     const fromColumnId = card.column_id as string;
-    const target = sortRows((await this.d.find("cards", { column_id: toColumnId })).filter((r) => r.id !== cid), ["position", "asc"], ["created_at", "asc"]);
-    const order = target.map((r) => r.id as string);
-    order.splice(Math.max(0, Math.min(toPosition, order.length)), 0, cid);
-    const posNow = new Map<string, number>([...target.map((r) => [r.id as string, Number(r.position)] as [string, number]), [cid, fromColumnId === toColumnId ? Number(card.position) : -1]]);
+    const changesLane = fromColumnId !== toColumnId;
     const ops: RowOp[] = [];
-    order.forEach((rid, i) => {
-      const patch: Row = rid === cid ? { column_id: toColumnId, position: i, updated_at: now() } : { position: i };
-      if (rid === cid || posNow.get(rid) !== i) ops.push({ op: "update", table: "cards", id: rid, patch });
-    });
-    if (fromColumnId !== toColumnId) {
-      sortRows((await this.d.find("cards", { column_id: fromColumnId })).filter((r) => r.id !== cid), ["position", "asc"], ["created_at", "asc"])
-        .forEach((r, i) => { if (Number(r.position) !== i) ops.push({ op: "update", table: "cards", id: r.id as string, patch: { position: i } }); });
-      // Log the shift with lane TITLES (snapshots, so history survives a later rename/delete).
-      const [from, to] = await Promise.all([this.d.get("board_columns", fromColumnId), this.d.get("board_columns", toColumnId)]);
-      ops.push({ op: "insert", table: "card_moves", row: this.eventRow(cid, "move", str(from?.title), str(to?.title), opts?.note ?? null, opts?.by ?? "ai") });
+    const moved = (position: number) => ops.push({ op: "update", table: "cards", id: cid, patch: { column_id: toColumnId, position, updated_at: now() } });
+    if (changesLane && (toPosition === "end" || toPosition <= 0)) moved(Date.parse(now()) * (toPosition === "end" ? 1 : -1));
+    else {
+      const lane = sortRows((await this.d.find("cards", { column_id: toColumnId })).filter((r) => r.id !== cid), ["position", "asc"], ["created_at", "asc"]);
+      const at = toPosition === "end" ? lane.length : Math.max(0, Math.min(Math.floor(toPosition), lane.length));
+      const above = at > 0 ? Number(lane[at - 1].position) : null, below = at < lane.length ? Number(lane[at].position) : null;
+      const between = above === null ? (below ?? 1) - 1 : below === null ? above + 1 : (above + below) / 2;
+      // Two cards can hold the same number, or be too close for one between them. Then this lane is numbered afresh.
+      if ((above === null || above < between) && (below === null || between < below)) moved(between);
+      else {
+        lane.forEach((r, i) => ops.push({ op: "update", table: "cards", id: r.id as string, patch: { position: i < at ? i : i + 1 } }));
+        moved(at);
+      }
     }
-    await this.d.write(ops);
+    if (!changesLane) { await this.d.write(ops); return; }
+    // Log the shift with lane TITLES (snapshots, so history survives a later rename/delete).
+    const [from, to] = await Promise.all([this.d.get("board_columns", fromColumnId), this.d.get("board_columns", toColumnId)]);
+    await this.writeEvent(ops, this.eventRow(cid, "move", str(from?.title), str(to?.title), opts?.note ?? null, opts?.by ?? "ai"));
   }
   async deleteCard(cid: string) {
     const card = await this.d.get("cards", cid);
@@ -1144,7 +1182,7 @@ export class RowStore implements DataStore {
   /** UAT note — the human carve-out (also usable by the AI to annotate). */
   async addCardFeedback(input: { cardId: string; note: string; by?: string }) {
     const row = this.eventRow(input.cardId, "feedback", null, null, input.note, input.by ?? "you");
-    await this.d.write([{ op: "insert", table: "card_moves", row }]);
+    await this.writeEvent([], row);
     await this.patch("cards", input.cardId, { updated_at: now() });
     return toCardMove(row);
   }

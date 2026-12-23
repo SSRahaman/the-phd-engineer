@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getStore } from "@/lib/store";
-import { projectWork } from "@/lib/boardWork";
+import { currentWork } from "@/lib/boardWork";
 import { recentSessions } from "@/lib/claude/sessions";
 import { plural } from "@/lib/fmt";
 import type { Card, LogEntry, Project } from "@/lib/store/types";
@@ -70,7 +70,7 @@ export default async function Home() {
   const recent = [...projects].sort((a, b) => touched(b).localeCompare(touched(a))).slice(0, PROJECT_LIMIT);
 
   const facts = await Promise.all(recent.map(async (project) => {
-    const [work, log] = await Promise.all([projectWork(store, project.id), store.listLog(project.id, LOG_PER_PROJECT)]);
+    const [work, log] = await Promise.all([currentWork(store, project.id), store.listLog(project.id, LOG_PER_PROJECT)]);
     return { project, work, log };
   }));
 

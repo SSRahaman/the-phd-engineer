@@ -358,12 +358,13 @@ export interface Card {
   priority: string | null;
   /** "task" | "bug" | null — see CardKind. */
   kind: CardKind | null;
+  /** Sorts the cards of one lane. From `getBoard` it is the place in the lane: 0, 1, 2… Elsewhere it may have gaps or be negative. */
   position: number;
   createdAt: string;
   updatedAt: string;
-  /** How many times this card has shifted columns (count of 'move' history rows). Populated by getBoard. */
-  moveCount?: number;
 }
+/** A board with everything on it. */
+export type FullBoard = Board & { columns: BoardColumn[]; cards: Card[] };
 /**
  * A short "what changed" note for a card edit — null when nothing actually changed, so a
  * no-op PATCH writes no history row. Shared by both store adapters (DRY: one definition of
@@ -609,7 +610,13 @@ export interface DataStore {
   listLog(projectId: string, limit?: number): Promise<LogEntry[]>;
   addLog(input: { projectId: string; actor: string; action: string; sessionId?: string | null }): Promise<LogEntry>;
   /** Recent human UAT feedback/rework across the project's boards — the human→AI channel. */
-  listHumanFeedback(projectId: string, limit?: number): Promise<HumanFeedback[]>;
+  /** `boards` = this project's boards when the caller has read them: finding the cards again costs one billed read each. */
+  listHumanFeedback(projectId: string, limit?: number, boards?: FullBoard[]): Promise<HumanFeedback[]>;
+  /**
+   * How many notes people have left on cards, in the whole workspace. One read. A caller that finds the
+   * number it saw last time knows there is nothing new to list. Read it BEFORE the notes.
+   */
+  countHumanNotes(): Promise<number>;
 
   // project SOP (numbered steps to read before touching the code)
   /** `app` scopes to one app in a Frappe bench; omit for the project's own SOP. */
@@ -700,7 +707,10 @@ export interface DataStore {
 
   // boards + columns + cards (kanban)
   listBoards(projectId?: string): Promise<Board[]>;
-  getBoard(id: string): Promise<(Board & { columns: BoardColumn[]; cards: Card[] }) | null>;
+  /** A board with its lanes and cards. `lanes` picks the lanes whose cards are read; without it, all of them. */
+  getBoard(id: string, lanes?: (columns: BoardColumn[]) => BoardColumn[]): Promise<FullBoard | null>;
+  /** The lanes of a board in order, without a single card. To find a lane, ask this and not `getBoard`. */
+  listColumns(boardId: string): Promise<BoardColumn[]>;
   createBoard(input: { projectId?: string | null; title: string }): Promise<Board>;
   /** Rename a board (its title). Returns null when the board does not exist. */
   updateBoard(id: string, patch: { title: string }): Promise<Board | null>;
@@ -723,8 +733,10 @@ export interface DataStore {
   /**
    * Move a card to a column at a position — the drag-and-drop primitive.
    * A cross-column move records a 'move' history row (its purpose/remarks + who).
+   * `toPosition` is a place in the lane, not counting the card itself. 0 is the top. The top and "end"
+   * of another lane need no read of that lane, so a caller that means the end says so.
    */
-  moveCard(id: string, toColumnId: string, toPosition: number, opts?: { note?: string | null; by?: string }): Promise<void>;
+  moveCard(id: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string }): Promise<void>;
   deleteCard(id: string): Promise<void>;
   /** Append a UAT note to a card's trail (kind 'feedback'). The human carve-out. */
   addCardFeedback(input: { cardId: string; note: string; by?: string }): Promise<CardMove>;

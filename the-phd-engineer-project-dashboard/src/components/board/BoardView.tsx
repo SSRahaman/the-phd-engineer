@@ -149,7 +149,7 @@ function Board({ state, isBench = false }: BoardProps) {
   }, [lanes, board.cards]);
 
   /** Send a move the screen already shows; on failure put the truth back. */
-  const commit = useCallback(async (cardId: string, toLaneId: string, toPosition: number, note?: string): Promise<boolean> => {
+  const commit = useCallback(async (cardId: string, toLaneId: string, toPosition: number | "end", note?: string): Promise<boolean> => {
     const reply = await send("PATCH", `/api/cards/${cardId}`, { toColumnId: toLaneId, toPosition, note });
     if (!reply.ok) toast(failure("The card was not moved.", reply), "error");
     void reload();
@@ -159,10 +159,9 @@ function Board({ state, isBench = false }: BoardProps) {
   /** Move a card to the end of a lane — "Move to…", the drawer's Lane field, Accept, Reopen. */
   const moveTo = useCallback((card: Card, toLaneId: string, note?: string): Promise<boolean> => {
     if (card.columnId === toLaneId) return Promise.resolve(true);
-    const position = laneCards(board, toLaneId).length;
-    setBoard((b) => withCardMoved(b, card.id, toLaneId, position));
-    return commit(card.id, toLaneId, position, note);
-  }, [board, setBoard, commit]);
+    setBoard((b) => withCardMoved(b, card.id, toLaneId, laneCards(b, toLaneId).length));
+    return commit(card.id, toLaneId, "end", note);
+  }, [setBoard, commit]);
 
   const sensors = useSensors(
     useSensor(MousePenSensor, { activationConstraint: { distance: 6 } }),

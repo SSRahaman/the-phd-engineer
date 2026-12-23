@@ -173,9 +173,13 @@ test("a guest's list holds no text, and one page's text is read only through a g
   assert.equal((await view(single+"&page="+next.id)).status,404);
   assert.equal((await view(full+"&page="+next.id,"another@example.com")).status,404);
   for (const suffix of ["&list=1","&page="+start.id]) assert.doesNotMatch(await (await view(single+suffix)).text(),/secret/i);
+  // An open tab asks this each minute. It says whether the link still works, and nothing else.
+  const check = await view(full+"&check=1");
+  assert.deepEqual([check.status,await check.text()],[204,""]);
+  assert.equal((await view(full+"&check=1","another@example.com")).status,404);
   // The next request after a change of access already follows it.
   await admin.DELETE(request(undefined,full));
-  for (const suffix of ["&list=1","&page="+next.id]) assert.equal((await view(full+suffix)).status,404);
+  for (const suffix of ["&list=1","&check=1","&page="+next.id]) assert.equal((await view(full+suffix)).status,404);
   await store.deleteDoc(start.id);
   for (const suffix of ["&list=1","&page="+start.id]) assert.equal((await view(single+suffix)).status,404);
 });
@@ -193,8 +197,9 @@ test("folder links cannot reach parents, siblings, moved files or deleted folder
   assert.equal((await view(link+"&folder="+parent.id)).status,404);
   await store.updateDriveNode(node.id,{parentId:parent.id});
   assert.equal((await view(link+"&file="+node.id)).status,404);
+  assert.equal((await view(link+"&check=1")).status,204);
   await store.deleteDriveNode(root.id);
-  assert.equal((await view(link)).status,404);
+  for (const suffix of ["","&check=1"]) assert.equal((await view(link+suffix)).status,404);
 });
 
 test("project view contains board titles but no workspace data or other project",async()=>{

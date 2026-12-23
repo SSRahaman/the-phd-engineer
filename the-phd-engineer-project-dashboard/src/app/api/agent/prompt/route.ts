@@ -1,6 +1,6 @@
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { getStore } from "@/lib/store";
-import { agentBriefing, briefedAs } from "@/lib/agentBriefing";
+import { briefedAs, promptDigest } from "@/lib/agentBriefing";
 import { touchDevice } from "@/lib/devices";
 import { claimSession } from "@/lib/claude/sync";
 
@@ -24,8 +24,8 @@ export async function POST(req: Request) {
     const sessionId = typeof body.sessionId === "string" && /^[A-Za-z0-9._-]{8,120}$/.test(body.sessionId) ? body.sessionId : null;
     const app = typeof body.app === "string" && /^[a-z][a-z0-9_]*$/i.test(body.app) ? body.app : null;
     if (typeof body.deviceId === "string") touchDevice(body.deviceId);
-    const b = await agentBriefing(projectId, { app, sessionId, event: "prompt", seenBy: briefedAs(p) });
-    if (!b) return fail("no such project", 404);
+    const digest = await promptDigest(projectId, { app, sessionId, seenBy: briefedAs(p) });
+    if (digest === null) return fail("no such project", 404);
     // >>> Before the log entry below shows the session id to every reader: from here on only the
     // asking person's devices may send this session first (lib/claude/sync.ts, `claimSession`).
     // >>> RULE: if the hold cannot be written (a store hiccup), the log entry goes WITHOUT the id —
@@ -37,6 +37,6 @@ export async function POST(req: Request) {
       const text = prompt.length > 2000 ? `${prompt.slice(0, 2000)}…` : prompt;
       await (await getStore()).addLog({ projectId, actor: "you", action: `Asked Claude: ${text}`, sessionId: held ? sessionId : null }).catch(() => {});
     }
-    return json({ ok: true, digest: b.digest });
+    return json({ ok: true, digest });
   });
 }

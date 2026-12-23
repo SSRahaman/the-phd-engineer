@@ -26,7 +26,7 @@ export function SharedReader({ id }: { id: string }) {
   const [state, setState] = useState<{ url: string; item?: Item; status: number }>();
   const [md, setMd] = useState<{ title: string; value: string } | null>(null);
   const url = "/api/shared?id=" + id + (folder ? "&folder=" + encodeURIComponent(folder) : "");
-  const listUrl = url + "&list=1";
+  const listUrl = url + "&list=1", checkUrl = "/api/shared?id=" + id + "&check=1";
   const login = "/api/auth/google/start?next=" + encodeURIComponent("/shared" + (id ? "?id=" + id + (page && "&page=" + encodeURIComponent(page)) : ""));
   useEffect(() => {
     let active = true;
@@ -44,11 +44,19 @@ export function SharedReader({ id }: { id: string }) {
     }
     void load();
     const refresh = () => { if (!document.hidden) void load(); };
-    const timer = window.setInterval(refresh, 60000);
+    // >>> WHY the minute only asks whether this is still shared: a guest must lose the page soon after
+    // the owner ends it, and the list costs a billed read for each page of the project (#card1354).
+    // New pages show when the guest comes back to the tab or opens the link again.
+    const check = async () => {
+      if (document.hidden) return;
+      const r = await fetch(checkUrl, { cache: "no-store" }).catch(() => null);
+      if (active && r?.status !== 204) void load();
+    };
+    const timer = window.setInterval(() => void check(), 60000);
     window.addEventListener("pageshow", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => { active = false; clearInterval(timer); window.removeEventListener("pageshow", refresh); document.removeEventListener("visibilitychange", refresh); };
-  }, [url, listUrl]);
+  }, [url, listUrl, checkUrl]);
 
   async function signOut() {
     const res = await fetch("/api/shared", { method: "DELETE" }).catch(() => null);

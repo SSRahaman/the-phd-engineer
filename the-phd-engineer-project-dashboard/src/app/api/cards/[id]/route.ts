@@ -12,8 +12,9 @@ type Ctx = { params: Promise<{ id: string }> };
  * Body for edit: { title?, body?, tags?, kind?, priority?, app? } — kind ∈ task|bug|null (untyped);
  * priority ∈ high|medium|low|"" (none);
  * `app` is the Frappe bench app this card's work belongs to ("" = the bench itself).
- * Body for move: { toColumnId, toPosition, note? } — a cross-column move records
- * a history entry carrying `note` (the purpose/remarks) and who moved it.
+ * Body for move: { toColumnId, toPosition, note? } — `toPosition` is a place in the lane (0 = top)
+ * or "end". A cross-column move records a history entry carrying `note` (the purpose/remarks) and
+ * who moved it.
  *
  * >>> `app` means a different thing in each branch, deliberately: EDITING a card sets which app
  * it belongs to; MOVING one only scopes the briefing that comes back — and it now defaults to the
@@ -27,12 +28,12 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ title?: string; body?: string; tags?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number; note?: string; app?: string }>(req);
+  const b = await readJson<{ title?: string; body?: string; tags?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; note?: string; app?: string }>(req);
   if (b.toColumnId !== undefined) {
     const by = actorOf(req);
     const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : null;
     const card = await store.getCard(id);
-    await store.moveCard(id, b.toColumnId, Number(b.toPosition) || 0, { note, by });
+    await store.moveCard(id, b.toColumnId, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, by });
     if (card) {
       const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
       const lane = where?.type === "card" ? where.lane : null;
