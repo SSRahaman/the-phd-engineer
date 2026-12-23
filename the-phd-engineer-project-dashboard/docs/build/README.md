@@ -3,9 +3,9 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 24 Dec 2026 — skills: one command, one tool, and the prompt names them
+## 24 Dec 2026 — skills: one command, one tool, and the prompt names them (live)
 
-Built and tested. Agent **0.3.5**. The release is the first revision after `phd-engineer-00049-vay`; to go back, use that one.
+Commit `50f9fe5`, revision `phd-engineer-00051-tuz`, agent **0.3.5**. To go back: `phd-engineer-00049-vay`. Reload open tabs after going back.
 
 | Card | What changed | Where the reasons are |
 |---|---|---|
