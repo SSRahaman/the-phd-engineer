@@ -40,6 +40,8 @@
  * >>> RULE (what a person did not say, phd does not assume):
  *   · A file somebody put into an installed skill is theirs. It is sent only with `add`, or when `add` names it:
  *     what Claude wrote may go, a note of the person's beside it stays here and is reported.
+ *     Said once is enough: what a version sent from here brought in goes with the next one too, while that version
+ *     waits for the owner (`stillWaiting`). The owner publishes the newest version, and it must not lack the first file.
  *   · A library file that is missing here is put back. It leaves the skill only with `remove`.
  * A skill that is only here is sent whole: that is how a skill gets into the library.
  */
@@ -54,7 +56,7 @@ import { listFolder, PushRefused, pushSkill, skillMdProblems, skillText } from "
 import { readState, updateState } from "./state.mjs";
 
 const BUNDLED_MARK = ".phd-bundled";          // lib/install.mjs: a skill `phd setup` put here
-const SENT_KEPT = 300;
+const SENT_KEPT = 300, EARLIER_KEPT = 30;
 
 const there = (file) => { try { return lstatSync(file); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`cannot be read (${e?.code ?? "error"})`); } };
 
@@ -67,7 +69,8 @@ export function rememberSent(env, folder, { library, name, digest, label, seq })
   try {
     updateState((s) => {
       const all = s.skillsSent && typeof s.skillsSent === "object" && !Array.isArray(s.skillsSent) ? s.skillsSent : {};
-      all[folder] = { library, name, digest, label, seq, at: new Date().toISOString() };
+      const earlier = sentBefore(all[folder], { library, name }).filter((d) => d !== digest).slice(0, EARLIER_KEPT);
+      all[folder] = { library, name, digest, label, seq, at: new Date().toISOString(), ...(earlier.length ? { earlier } : {}) };
       s.skillsSent = Object.fromEntries(Object.entries(all).sort((a, b) => String(b[1]?.at).localeCompare(String(a[1]?.at))).slice(0, SENT_KEPT));
     }, env);
   } catch { /* the rule above */ }
@@ -76,7 +79,13 @@ export function rememberSent(env, folder, { library, name, digest, label, seq })
 /** The version this folder was last sent as from here, or null. */
 export function lastSent(env, folder, { library, name }) {
   const v = readState(env).skillsSent?.[folder];
-  return v && v.name === name && isSha256(v.digest) && sameDashboard(v.library, library) ? v : null;
+  return v && v.name === name && isSha256(v.digest) && sameDashboard(v.library, library) ? { ...v, all: new Set(sentBefore(v, { library, name })) } : null;
+}
+
+/** The digests of every version one note of `skillsSent` knows of, the last one first. */
+function sentBefore(v, { library, name }) {
+  if (!v || v.name !== name || !isSha256(v.digest) || !sameDashboard(v.library, library)) return [];
+  return [v.digest, ...(Array.isArray(v.earlier) ? v.earlier.filter(isSha256) : [])];
 }
 
 /** The folder as phd may use it: its marker (null when it has none that counts). Null: there is no folder. */
@@ -209,21 +218,36 @@ async function bring(c) {
   if (libraryMoved) return download(c, from);
 
   const { changed, missing, added } = now;
-  const toSend = changed.length > 0 || (remove && missing.length > 0) || joining(c, added).length > 0;
+  c.waits = added.length ? await stillWaiting(c) : null;
+  const joined = joining(c, added), own = added.filter((p) => !joined.includes(p));
+  const settled = !!c.waits && nextVersion(c, now).digest === c.waits.digest;       // all there is to send waits for the owner already
+  const toSend = !settled && (changed.length > 0 || (remove && missing.length > 0) || joined.length > 0);
   // >>> WHY a new file stops everything, before one file moves: SKILL.md may already name it, and a
   // version whose guide points at a file that stayed behind is worse than none.
-  if (toSend && added.length && !add) return { name, outcome: "added", to: pub.label, ...now };
+  if (toSend && own.length && !add) return { name, outcome: "added", to: pub.label, ...now, added: own };
   const restored = remove ? [] : missing;
   if (restored.length && !check) await putBack(c, restored);
   if (toSend) return { ...(await send(c, now)), ...(restored.length ? { restored } : {}) };
-  if (restored.length) return { name, outcome: "restored", to: pub.label, paths: restored, added, ...would(c) };
+  if (restored.length) return { name, outcome: "restored", to: pub.label, paths: restored, added: own, ...would(c) };
+  if (settled) return { ...known(c, c.waits), added: own };
   return { name, outcome: "same", to: pub.label, recorded: from !== marker, added };
 }
 
 const would = (c) => (c.check ? { pending: true } : {});
 
-/** Those of the files that are here and not in the skill which this call may send. */
-const joining = ({ add }, added) => (add instanceof Set ? added.filter((p) => add.has(skillPathKey(p))) : add ? added : []);
+/** Those of the files that are here and not in the skill which this call may send: what `add` says, and what waits for the owner already. */
+const joining = ({ add, waits }, added) => added.filter((p) => { const key = skillPathKey(p); return (add instanceof Set ? add.has(key) : add) || !!waits?.files.has(key); });
+
+/**
+ * The newest version sent from this folder that waits for the owner, with its files. Null: none does.
+ * A version the owner turned down or passed over says nothing about what may be sent.
+ */
+async function stillWaiting(c) {
+  if (!c.sent || c.sent.digest === c.pub.digest) return null;
+  const v = (await c.versions()).find((x) => x.state === "pending" && x.seq > c.pub.seq && c.sent.all.has(x.digest));
+  const m = v && await fetchManifest(c.api, c.name, { seq: v.seq });
+  return m && !m.gone && m.digest === v.digest ? { ...v, files: new Set(m.files.map((f) => skillPathKey(f.path))) } : null;
+}
 
 /** The library's version with exactly the files of this folder, whatever became of it. */
 async function exactly(c) {
@@ -292,13 +316,19 @@ async function download(c, as = null) {
   return r;
 }
 
-/** The folder becomes the library's next version: the published files, with what changed here in their place. */
-async function send(c, { changed, missing, added }) {
-  const { api, env, name, pub, here, check, remove } = c;
-  const next = new Map(c.theirs), dropped = remove ? missing : [], joined = joining(c, added), joins = new Set(joined.map(skillPathKey));
+/** The library's next version, seen from this folder: the published files, with what changed here in their place. */
+function nextVersion({ name, pub, here, theirs, remove, ...c }, { missing, added }) {
+  const next = new Map(theirs), dropped = remove ? missing : [], joined = joining(c, added), joins = new Set(joined.map(skillPathKey));
   for (const p of dropped) next.delete(skillPathKey(p));
   for (const [key, f] of here) if (!pub || joins.has(key) || next.has(key)) next.set(key, { ...f, path: next.get(key)?.path ?? f.path });
   const files = [...next.values()];
+  return { next, files, digest: manifestDigest(name, files), dropped, joined };
+}
+
+/** The folder becomes the library's next version. */
+async function send(c, now) {
+  const { api, env, name, pub, check } = c, { changed, added } = now;
+  const { next, files, digest, dropped, joined } = nextVersion(c, now);
 
   const guide = next.get(skillPathKey("SKILL.md"));
   if (guide?.path !== "SKILL.md") throw new Refused(dropped.length && pub ? "SKILL.md cannot leave a skill: that file is what makes a folder one" : "there is no SKILL.md at the top of that folder — that file is what makes a folder a skill");
@@ -306,13 +336,13 @@ async function send(c, { changed, missing, added }) {
   const reasons = guide.abs ? skillMdProblems({ name, skillMd: skillText(guide), size: guide.size }) : [];
   if (reasons.length) return { name, outcome: "refused", why: "SKILL.md would not be accepted, so nothing was sent. The reasons say what to change.", reasons };
 
-  const digest = manifestDigest(name, files), versions = await c.versions();
+  const versions = await c.versions();
   if (versions[0]?.digest === digest) return known(c, versions[0]);
   const facts = {
     name, outcome: "sent", isNew: !pub, changed, added: joined, stayed: added.filter((p) => !joined.includes(p)), removed: dropped, leftOut: c.folder.skipped,
     files: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0),
     // Somebody else's request that nobody decided yet. The Skills page shows the newest one, so the person must hear of it here.
-    alsoWaiting: versions.filter((v) => v.state === "pending" && v.seq > (pub?.seq ?? 0) && v.digest !== c.sent?.digest).map((v) => v.label),
+    alsoWaiting: versions.filter((v) => v.state === "pending" && v.seq > (pub?.seq ?? 0) && !c.sent?.all.has(v.digest)).map((v) => v.label),
   };
   if (check) return { ...facts, pending: true };
   const r = await pushSkill({ api, name, note: c.note, files, onProgress: (p) => c.onProgress({ step: "send", ...p }) });

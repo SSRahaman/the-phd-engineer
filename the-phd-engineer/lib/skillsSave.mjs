@@ -22,7 +22,7 @@ import { printable } from "./log.mjs";
 import { configDir } from "./paths.mjs";
 import { parseSkillFrontMatter } from "./skillFormat.mjs";
 import { checkManifest, checkSkillName, checkSkillPath, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
-import { fetchManifest, hashFile, readMarker, Refused, skillsRoot, withSkillsLock } from "./skillsLibrary.mjs";
+import { fetchManifest, hashFile, pruneEmpty, readMarker, Refused, skillsRoot, withSkillsLock } from "./skillsLibrary.mjs";
 import { listFolder, PushRefused, skillMdProblems, skillText } from "./skillsPush.mjs";
 import { lastSent, syncSkill } from "./skillsSync.mjs";
 
@@ -173,6 +173,7 @@ function carryOut(dir, name, steps, env) {
     const why = e instanceof Refused ? e.message : `A file could not be written (${e?.code ?? "error"})`;
     throw new Refused(`${why}. ${done.length ? `Already changed: ${done.join(", ")}` : "No file was changed"}${kept ? `. Copies of the old files: ${backup}` : ""}. Nothing was sent`);
   } finally { for (const t of temps) rmSync(t, { force: true }); }
+  pruneEmpty(dir, steps.filter((s) => s.bytes === null).map((s) => s.path));
   return kept ? backup : null;
 }
 

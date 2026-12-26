@@ -94,10 +94,48 @@ test("a second save while the first one waits is sent too; a file of the person'
   writeFileSync(path.join(folder, "mine.txt"), "SECRET\n");
   const r = await save({ files: list({ "topics/b.md": "b\n" }) });
   assert.ok(!r.error, r.text);
-  assert.deepEqual(Object.keys(waiting()).sort(), [...Object.keys(V1), "topics/b.md"].sort(), "only what the library has and this call wrote");
+  assert.deepEqual(Object.keys(waiting()).sort(), [...Object.keys(V1), "topics/a.md", "topics/b.md"].sort(), "what the library has and what Claude wrote, never the person's own file");
   assert.equal(here()["mine.txt"], "SECRET\n");
-  assert.match(r.text, /Not sent, because the skill does not have them: .*mine\.txt/);
+  assert.match(r.text, /Not sent, because the skill does not have them: mine\.txt\./);
   assert.match(r.text, /phd skills sync field-notes --add/);
+});
+
+test("a file that waits for the owner is not left out by the next save: the newest version holds everything Claude wrote", async () => {
+  await installed();
+  for (const f of ["a", "b", "c"]) assert.ok(!(await save({ files: list({ [`topics/${f}.md`]: `${f}\n` }) })).error);
+  assert.deepEqual(waiting(), { ...V1, "topics/a.md": "a\n", "topics/b.md": "b\n", "topics/c.md": "c\n" });
+  const r = await save({ files: list({ "topics/a.md": "a, better\n" }) });
+  assert.deepEqual(waiting(), { ...V1, "topics/a.md": "a, better\n", "topics/b.md": "b\n", "topics/c.md": "c\n" });
+  assert.doesNotMatch(r.text, /Another version waits/, "the earlier versions are this computer's own");
+  assert.deepEqual(here(), waiting(), "the folder is exactly the version that waits");
+});
+
+test("a file that only waits is removed again: the next version is without it and keeps the others", async () => {
+  await installed();
+  await save({ files: list({ "topics/a.md": "a\n", "topics/b.md": "b\n" }) });
+  const r = await save({ remove: ["topics/a.md"] });
+  assert.ok(!r.error, r.text);
+  assert.match(r.text, /Sent to the library as v3/);
+  assert.deepEqual(waiting(), { ...V1, "topics/b.md": "b\n" });
+});
+
+test("a version the owner turned down does not come back with the next save", async () => {
+  await installed();
+  await save({ files: list({ "topics/a.md": "a\n" }) });
+  fake.reject(NAME);
+  const r = await save({ files: list({ "topics/b.md": "b\n" }) });
+  assert.deepEqual(waiting(), { ...V1, "topics/b.md": "b\n" });
+  assert.match(r.text, /Not sent, because the skill does not have them: topics\/a\.md/);
+});
+
+test("the last file of a subfolder is removed: the empty subfolder goes too, one with a file of the person's stays", async () => {
+  await installed();
+  await save({ files: list({ "topics/deep/a.md": "a\n", "more/b.md": "b\n" }) });
+  writeFileSync(path.join(folder, "more", "mine.txt"), "mine\n");
+  const r = await save({ remove: ["topics/deep/a.md", "more/b.md"] });
+  assert.ok(!r.error, r.text);
+  assert.ok(!existsSync(path.join(folder, "topics")));
+  assert.equal(readFileSync(path.join(folder, "more", "mine.txt"), "utf8"), "mine\n");
 });
 
 test("a removal that waits for the owner is not undone by the next save", async () => {

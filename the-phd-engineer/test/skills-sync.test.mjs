@@ -273,6 +273,36 @@ test("the owner published what was sent from here: --add and --delete work at on
   assert.deepEqual(waiting(), { "SKILL.md": md("# Notes, better"), "references/guide.md": "guide one\n", "new.md": "new\n" });
 });
 
+test("--add is said once: while that version waits, the next one keeps the file, an edit to it is sent, and a file of the person's still stops", async () => {
+  await installed();
+  put({ "new.md": "new\n" });
+  await sync("field-notes", "--add");
+  fake.reset();
+  let r = await sync("field-notes");
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /sent already v2\. It waits for the owner/);
+  assert.equal(uploads().length, 0);
+
+  put({ "SKILL.md": md("See new.md"), "new.md": "new, better\n" });
+  r = await sync("field-notes");
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /sent v3\s+1 changed, 1 added/);
+  assert.doesNotMatch(r.stdout, /somewhere else/);
+  assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("See new.md"), "new.md": "new, better\n" });
+
+  put({ "mine.txt": "SECRET\n" });
+  r = await sync("field-notes");
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /1 file here is not part of the skill: mine\.txt|only here, not part of the skill: mine\.txt/);
+  assert.doesNotMatch(r.stdout, /new\.md, mine|mine\.txt, new/);
+  put({ "SKILL.md": md("Once more") });
+  fake.reset();
+  r = await sync("field-notes");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /nothing was sent: 1 file here is not part of the skill/);
+  assert.equal(uploads().length, 0);
+});
+
 test("an update taken back while it waited is not taken for the published version: nothing is sent that would undo it", async () => {
   await installed();
   put({ "SKILL.md": md("# Notes, better") });

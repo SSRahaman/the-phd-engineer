@@ -326,7 +326,8 @@ function printSynced(r, { folder }) {
       say(dim(`      to take ${r.paths.length === 1 ? "it" : "them"} out of the skill instead: delete ${r.paths.length === 1 ? "it" : "them"} again, then phd skills sync ${r.name} --delete`));
       return newFiles();
     case "waiting":
-      return say(`  ${warn("○")} ${name}  sent already ${dim(label)}. It waits for the owner, who publishes it on the dashboard's ${b("Skills")} page.`);
+      say(`  ${warn("○")} ${name}  sent already ${dim(label)}. It waits for the owner, who publishes it on the dashboard's ${b("Skills")} page.`);
+      return newFiles();
     case "sent": {
       const what = r.isNew ? `${plural(r.files, "file")}, ${bytes(r.bytes)}` : [r.changed.length && `${r.changed.length} changed`, r.added.length && `${r.added.length} added`, r.removed.length && `${r.removed.length} removed`].filter(Boolean).join(", ");
       say(`  ${r.pending ? warn("○") : ok("✓")} ${name}  ${r.pending ? `would be sent as a ${r.isNew ? "new skill" : "new version"}` : `sent ${label}`}  ${dim(what)}${r.pending ? dim("  (nothing was sent: --check)") : dim(`  ${movedText(r)}`)}`);

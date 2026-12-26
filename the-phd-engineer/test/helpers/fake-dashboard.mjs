@@ -512,7 +512,9 @@ export async function startFakeDashboard(opts = {}) {
 
     const skillRoute = /^\/api\/skills\/([a-z0-9][a-z0-9-]{0,63})\/(manifest|file)$/.exec(path);
     if (skillRoute && req.method === "GET") {
-      const sk = fake.skills.get(skillRoute[1]);
+      // `seq` without `published=1`: any version, for a token that may write (viewerFor in src/lib/skills/http.ts)
+      const seq = url.searchParams.get("published") === "1" ? null : Number(url.searchParams.get("seq")) || null, name = skillRoute[1];
+      const sk = seq ? [fake.skills.get(name), fake.pending.get(name), ...(fake.history.get(name) ?? [])].find((v) => v?.seq === seq) : fake.skills.get(name);
       if (!sk || sk.deleted) return fail(res, 404, "No skill with that name is in the library.", { code: "not_found" });
       const files = skillFiles(sk), digest = skillDigest(skillRoute[1], files);
       if (skillRoute[2] === "manifest") {

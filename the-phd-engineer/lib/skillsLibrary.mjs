@@ -228,13 +228,14 @@ export async function fetchLibrary(api) {
 
 /**
  * The published file list of a skill, checked. `known`: the digest this machine holds — the
- * dashboard answers 304 when that is still the published one.
+ * dashboard answers 304 when that is still the published one. `seq`: the list of that version instead, to compare
+ * names and bytes with. >>> RULE: never to install from: a version that is not published is nobody's yet.
  * @returns {Promise<{ notModified: true } | { gone: true, why: string } | { seq: number, label: string, digest: string, files: { path: string, size: number, sha256: string }[], bytes: number }>}
  */
-export async function fetchManifest(api, name, { known = null } = {}) {
+export async function fetchManifest(api, name, { known = null, seq = null } = {}) {
   let res;
   try {
-    res = await api.request("GET", `/api/skills/${name}/manifest`, { query: { published: 1 }, raw: true, timeoutMs: 30_000, headers: known ? { "if-none-match": `"${known}"` } : {} });
+    res = await api.request("GET", `/api/skills/${name}/manifest`, { query: seq ? { seq } : { published: 1 }, raw: true, timeoutMs: 30_000, headers: known ? { "if-none-match": `"${known}"` } : {} });
   } catch (e) { throw e; }
   if (res.status === 304 && known) return { notModified: true };
   const text = await res.text().catch(() => "");
@@ -290,7 +291,7 @@ async function download(api, name, seq, file, dest, count) {
 }
 
 /** Remove now-empty folders from the deepest up, never the folder `stop` itself unless `andStop`. */
-function pruneEmpty(dir, relPaths, { andStop = false } = {}) {
+export function pruneEmpty(dir, relPaths, { andStop = false } = {}) {
   const folders = new Set();
   for (const p of relPaths) {
     const parts = p.split("/");

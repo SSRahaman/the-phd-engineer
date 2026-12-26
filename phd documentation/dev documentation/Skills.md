@@ -16,7 +16,7 @@ Live since 24 December 2026: commit `50f9fe5`, agent 0.3.5. For the steps a pers
 
 - A version sent by a computer or by Claude waits for the owner. Only the owner publishes, rejects or deletes.
 - When both sides changed, nothing is written. The answer names the files of each side.
-- A file a person put into an installed skill is theirs. It is sent only with `--add`, or when Claude wrote it in that call.
+- A file a person put into an installed skill is theirs. It is sent only with `--add`, or when Claude wrote it in that call. Said once is enough: while that version waits for the owner, the next one keeps the file (`stillWaiting` in `skillsSync.mjs`, from `phd` 0.3.6).
 - The tool writes text only. It refuses links, hooks, `allowed-tools`, plug-in files and commands that run when a skill loads, because the text may come from a web page.
 - A failure to record a used skill never fails the upload of the session.
 
@@ -42,8 +42,3 @@ Run with the package that **Connect** serves, against the live library, in a sep
 | An outdated skill with 3,293 files | First install 10.8 s, update of three changed files 0.5 s |
 
 The run with two computers found a fault: in the first run after a publication, `phd skills sync <name> --add` sent nothing and `--delete` stopped. It is fixed in `phd` 0.3.6.
-
-## Known faults
-
-- After a third save the answer says "Another version waits there too" about the person's own earlier versions. Only the last one sent is remembered (`skillsSent` in `state.json`).
-- When the last file of a subfolder is removed, the empty subfolder stays.
