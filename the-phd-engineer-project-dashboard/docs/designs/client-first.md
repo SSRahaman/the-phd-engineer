@@ -103,6 +103,16 @@ What a copy would gain, measured on the live server from 24 to 26 Dec 2026:
 Claude thinks for seconds between two calls, so nobody would notice the first line. What stays is work without a connection. Step 5 brings
 the first piece of it: at the start of a session Claude gets the saved copy, its age first, when the server does not answer.
 
+**A copy that is trusted for 24 hours** was the second wording: Claude calls the API, and the API decides between the file on the Mac and the cloud, to
+save Firestore reads. The answer is no, for two reasons:
+
+- The API decides already, in the cloud, for every computer and the browser at once. It keeps the lists and asks Firestore only for what changed. On a
+  board of 1,320 cards the first call of a session costs 197 reads in place of 5,344, a later prompt 4 in place of 5,278.
+- For 24 hours Claude would work with old cards and old feedback. Asking whether something changed costs the same few reads as now.
+
+What a file on the Mac would still save is the first call after the server slept: about 1,500 reads, 35 times in the three days measured. Google gives
+50,000 reads a day for free. **Decided on 27 Dec 2026:** nothing is built now. Look at the reads again after one normal working week.
+
 **If it is built one day** (the owner often works on a bad line, or step 7 shows it):
 
 - `phd mcp` is the place. It runs on the computer for Claude already and passes every call on. It would answer the reads from one file for each sign-in.
