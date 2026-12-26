@@ -286,7 +286,8 @@ board and the list of a project's pages in memory (`FindOpts.keep`, `store/fires
 reader it asks for the rows written since the last question and for the number of rows, both at one
 moment. No answer is older than its question, on any server, and no timer runs. Consequences: every
 write of those two tables carries `_at`, the time Firestore took it in; a row written past the driver is
-seen after up to 15 minutes; a server that has just started reads each list in full once. Rejected: a
+seen after up to 12 hours (15 minutes until 27 Dec 2026, while a release that writes no `_at` could still
+serve); a server that has just started reads each list in full once. Rejected: a
 copy synced on a timer (between two rounds it is wrong, and a round that compares everything costs as
 much as the list); SQLite on Cloud Run (its disk is memory and goes with the server); an answer that is
 simply allowed to be old, as the search has (a card just moved would jump back); the list stored as one

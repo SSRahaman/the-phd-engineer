@@ -46,10 +46,11 @@ Keep these rules when you change it:
 - **Nobody joins a question that is already on its way.** It may have been answered before a change this reader was told is saved. Everyone who arrives meanwhile shares the next one.
 - **It looks two minutes further back** than the last answer. A write gets its time when it arrives and is visible only when it is finished. The client waits up to a minute for that.
 - **When a question fails or takes ten seconds, every reader sends the ordinary query.** Nobody sees an error, and a line in the log says that a list was read in full.
-- **Write cards and pages through the driver.** A change typed into the Firebase console has no `_at` and is seen after up to 15 minutes, when the lists are read in full.
-- **A new table joins** with one entry in `KEPT` in `firestore/rows.ts`. Release that first and use `keep` one release later: until every server writes `_at`, a change can be missed for up to 15 minutes.
+- **Write cards and pages through the driver.** A change typed into the Firebase console, or brought in with `gcloud firestore import`, has no new `_at`. It is seen after up to 12 hours, when the lists are read in full. To see it at once, deploy a new revision: a server that has just started keeps nothing.
+- **A new table joins** with one entry in `KEPT` in `firestore/rows.ts`. Release that first and use `keep` one release later: until every server writes `_at`, a change can be missed for up to 12 hours.
+- **What is kept is limited by its size,** ten million characters for each choice of columns. Past that all of it is let go, and only the list that is asked for is read again.
 
-The 15 minutes are there because the release before 24 Dec 2026 writes no `_at`. Once that release can no longer serve, the limit can go up to half a day. Most full reads that are left come from it.
+The limit was 15 minutes until 27 Dec 2026, because the releases before 24 Dec write no `_at`. If one of those has to serve again, see `Releases.md`.
 
 `test/keptRows.test.ts` plays 400 random runs with three servers and five people. Every question and every write waits its turn by lot, some writes take 100 seconds, and one question in twelve fails. Each answer must have been true at some moment between question and answer. Breaking any one of the rules above makes a test fail.
 

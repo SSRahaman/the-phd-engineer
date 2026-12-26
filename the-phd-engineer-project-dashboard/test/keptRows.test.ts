@@ -196,7 +196,7 @@ test("a full reading of one lane says nothing about the others", async () => {
   assert.ok(names(await list(one, "uat")).includes("uat/renamed meanwhile"));
 });
 
-test("a write that leaves no time, by hand or by an older release, is seen within a quarter of an hour", async (t) => {
+test("a day of looks costs a few reads each, and a write that leaves no time is seen after twelve hours", async (t) => {
   const { db, one } = await servers(board(30));
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
@@ -204,7 +204,9 @@ test("a write that leaves no time, by hand or by an older release, is seen withi
   const path = "phd_cards/c3", doc = db.docs.get(path)!;
   db.docs.set(path, { ...doc, data: { ...doc.data, title: "typed in the console" } });
   assert.ok(!names(await list(one, "todo")).includes("todo/typed in the console"), "nothing tells the server");
-  now += 15 * 60_000 + 1;
+  now += 12 * 3_600_000 - 1;
+  assert.equal(await costs(db, () => list(one, "todo")), 2, "the list is not read in full before that");
+  now += 2;
   assert.ok(names(await list(one, "todo")).includes("todo/typed in the console"));
 });
 
