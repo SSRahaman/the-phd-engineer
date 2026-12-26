@@ -1,6 +1,6 @@
 /**
  * `phd context sync` run by a person: any number of files, a file too large to send, a connection that
- * drops, Ctrl+C, and what the terminal shows. Over real HTTP against the fake dashboard.
+ * drops, a dashboard that hangs, Ctrl+C, and what the terminal shows. Over real HTTP against the fake dashboard.
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -97,7 +97,7 @@ test("a dropped connection is tried again, and a page whose answer was lost is n
 test("when the dashboard is gone the run stops soon, and the next one sends only what is left", async () => {
   const t = await project(200);
   t.fake.hangUp = (r) => r.method === "PUT" && t.fake.docs.size >= 50;
-  await assert.rejects(t.sync(), (e) => /stopped answering after \d+ of 200 files/.test(e.message) && /run the same command again/.test(e.fix));
+  await assert.rejects(t.sync(), (e) => /stopped answering after \d+ of 200 files/.test(e.message) && /run the same command again/.test(e.fix) && e.issues.length > 100);
   const asked = t.puts().length;
   assert.ok(asked < 50 + 4 * 5 + 5, `${asked} requests: it must not try every file against a dead connection`);
   const there = new Set(t.fake.docs.keys());
@@ -106,6 +106,52 @@ test("when the dashboard is gone the run stops soon, and the next one sends only
   const r = await t.sync();
   assert.deepEqual([r.status, r.issues, t.fake.docs.size], ["Synced", [], 200]);
   assert.ok(t.puts().every((p) => !there.has(p)), "a finished file was sent twice");
+});
+
+/** The end of a run that got no more answers: what it says, and how long that took. */
+async function lost(run) {
+  const from = Date.now();
+  const e = await run.then(() => assert.fail("it must not succeed"), (x) => x);
+  return { e, ms: Date.now() - from, open: (e.issues ?? []).map((i) => i.path).sort() };
+}
+
+test("a dashboard that hangs ends the whole run after one limit: what was done, and by name what was not", async () => {
+  const t = await project(12);
+  t.fake.down = true;
+  const start = await lost(t.sync({ silenceMs: 400 }));
+  assert.match(start.e.message, /^The dashboard did not answer \(.*no answer in time\)\. Nothing was changed, here or there$/);
+  assert.match(start.e.fix, /run the same command again/);
+  assert.ok(start.ms < 5000, `${start.ms} ms: all tries and the last report share one limit`);
+
+  // in the middle of the files
+  t.fake.down = false;
+  t.fake.hangUp = () => { t.fake.down = t.fake.docs.size >= 5; return false; };
+  const middle = await lost(t.sync({ silenceMs: 400 }));
+  const there = [...t.fake.docs.keys()];
+  assert.ok(there.length >= 5 && there.length < 12, `${there.length} arrived`);
+  assert.equal(middle.e.message, `The dashboard stopped answering after ${there.length} of 12 files. Done: ${there.length} uploaded`);
+  assert.deepEqual(middle.open, Array.from({ length: 12 }, (_, i) => pageName(i)).filter((p) => !there.includes(p)).sort());
+  assert.ok(middle.ms < 5000, `${middle.ms} ms`);
+
+  // after the last file
+  t.fake.down = false;
+  t.fake.hangUp = (r, when) => { t.fake.down = when === "after" && t.fake.docs.size === 12; return false; };
+  const end = await lost(t.sync({ silenceMs: 400 }));
+  assert.equal(end.e.message, `The dashboard stopped answering before the last check. Done: ${12 - there.length} uploaded`);
+  assert.deepEqual(end.open, []);
+
+  t.fake.down = false;
+  t.fake.hangUp = () => false;
+  assert.deepEqual([(await t.sync()).status, t.fake.docs.size], ["Synced", 12]);
+});
+
+test("a slow dashboard is not a silent one: the run goes on as long as answers come", async () => {
+  const t = await project(32);
+  t.fake.slowPaths.set("/api/projects/p_shop/docs/sync", 300);
+  const from = Date.now();
+  const r = await t.sync({ silenceMs: 2000 });
+  assert.deepEqual([r.status, r.uploaded], ["Synced", 32]);
+  assert.ok(Date.now() - from > 2000, "longer than the limit in all");
 });
 
 test("in the background one attempt is made at one file at a time", async () => {

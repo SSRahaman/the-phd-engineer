@@ -63,7 +63,7 @@ async function watch(ctx) {
 }
 
 const SIGNALS = ["SIGINT","SIGTERM","SIGHUP"];
-/** A sync that a person started: each step is shown, and Ctrl+C says where it stopped.
+/** A sync that a person started: each step is shown, and Ctrl+C and a lost connection say where it stopped.
  * >>> WHY exit at once and wait for nothing: Node runs this between two steps, never inside one, so no
  * file is half written, and syncDocs saves its journal on the way out (see there). */
 export async function syncByHand(options) {
@@ -78,6 +78,8 @@ export async function syncByHand(options) {
   try {
     return await syncDocs({...options,onProgress:shown.onProgress});
   } catch (e) {
+    shown.end();
+    if (e.issues) sayIssues(e.issues);
     // syncDocs explains itself in plain Errors. Any other kind is a bug, and keeps its stack.
     throw e?.constructor === Error ? new Fail(e.message) : e;
   } finally {
@@ -95,6 +97,7 @@ const DECIDE = [
   ["removed","Removed here, still in the dashboard","To remove all of these there too, run phd docs sync --delete. They go to the Bin."],
   ["large","Too large to sync","Make the picture smaller or split the page, then sync again."],
   ["failed","Could not be synced","Run the command again. If a file fails again, its line says why."],
+  ["open","Not done","The next run goes on from here."],
 ];
 const SHOWN = 10;
 function sayIssues(issues) {

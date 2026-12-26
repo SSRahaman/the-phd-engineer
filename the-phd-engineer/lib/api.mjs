@@ -73,10 +73,10 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0, r
    * `raw`: hand the answer over as it is, also a refusal. `"text"` and `"bytes"` read it whole
    * (→ `{ ok, status, headers, body }`), `true` leaves the reading to the caller.
    */
-  async function once(method, endpoint, { body, bytes, form, query, timeoutMs: t, headers = {}, raw = false, auth = true } = {}) {
+  async function once(method, endpoint, { body, bytes, form, query, timeoutMs: t, deadline: until = deadline, headers = {}, raw = false, auth = true } = {}) {
     if (!base) throw new ApiError("no dashboard URL configured", { code: "config" });
     let budget = t ?? timeoutMs;
-    if (deadline) budget = Math.min(budget, deadline - Date.now());
+    if (until) budget = Math.min(budget, until - Date.now());
     if (budget <= 0) throw new ApiError(`${method} ${endpoint}: out of time`, { code: "timeout", neverLeft: true });
 
     const qs = query ? "?" + new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => [k, String(v)])) : "";

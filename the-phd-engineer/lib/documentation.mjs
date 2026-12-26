@@ -25,6 +25,9 @@ const BY_HAND = {tries:5, parallel:4, timeoutMs:120_000};
 /** >>> WHY less in the background: Claude's hook stops its worker after a fixed time, and the next
  * turn carries on. One attempt leaves the most time for the other files. */
 const UNATTENDED = {tries:1, parallel:1, timeoutMs:undefined};
+/** The longest a run waits without one answer, all its tries and files together (#card1410: it was eleven minutes).
+ * >>> WHY less than two minutes: Claude runs this too, and its shell ends a command then, before it can say how far it got. */
+const SILENCE_MS = 100_000;
 const LOST_AFTER = 3;        // files in a row without an answer: it is the connection, not the file
 const SAVE_GAP_MS = 1000;
 
@@ -151,12 +154,12 @@ export function forgetContexts(env) {
 export const passing = e => e instanceof ApiError && (["network","timeout"].includes(e.code) || [408,429,500,502,503,504].includes(e.status));
 
 /** Run a request again while its failure can pass: after 2, 4, 8 and 16 seconds, or when the server says. */
-async function persist(run, {tries, retryMs, onProgress, stopped = () => false}) {
+async function persist(run, {tries, retryMs, onProgress, left, stopped = () => false}) {
   for (let n = 1; ; n++) {
     try { return await run(); }
     catch (e) {
-      if (n >= tries || !passing(e) || stopped()) throw e;
       const wait = Math.max(retryMs * 2 ** n, Math.min(e.retryAfter,60) * 1000);
+      if (n >= tries || !passing(e) || stopped() || wait >= left()) throw e;
       onProgress({step:"retry",seconds:Math.ceil(wait / 1000)});
       await sleep(wait);
     }
@@ -173,6 +176,16 @@ async function eachOf(jobs, width, work) {
     }
   }));
   if (failure) throw failure;
+}
+
+/** The end of a run that got no more answers: what it did until then, and as `issues` what it did not. */
+function lost(e, {of, open, uploaded, downloaded, removed}) {
+  const done = [uploaded && uploaded + " uploaded", downloaded && downloaded + " downloaded", removed && removed + " removed from the dashboard"].filter(Boolean);
+  const where = open.size ? " after " + (of - open.size) + " of " + of + " files" : " before the last check";
+  const said = of === null ? "did not answer (" + e.message + "). Nothing was changed, here or there"
+    : "stopped answering" + where + (done.length ? ". Done: " + done.join(", ") : "");
+  return Object.assign(new Fail("The dashboard " + said,{fix:"check your connection, then run the same command again. Finished files are not sent twice"}),
+    {issues:[...open].map(path => ({kind:"open",path,text:path}))});
 }
 
 /** Three-way comparison against the last common version. Changes nothing on either side.
@@ -205,7 +218,7 @@ function compare({local, large, remote, known, remove, accept}) {
  * interrupt, the dashboard checks each page's hash before it keeps it, and the next run finds what is
  * already the same by comparing hashes. The journal only saves it from asking about the rest.
  */
-export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=false,accept=false,auto=false,onProgress=()=>{},retryMs=1000}) {
+export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=false,accept=false,auto=false,onProgress=()=>{},retryMs=1000,silenceMs=SILENCE_MS}) {
   const key = checkoutKey(cfg,projectId,root);
   const lock = await waitLock(path.join(lockDir(env),"docs-" + key),{waitMs:auto && mode === "receive" ? 0 : 8000, staleMs:120000});
   if (!lock) {
@@ -215,7 +228,14 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
   const beat = setInterval(() => lock.touch(),30000);     // one slow file can take longer than the lock's stale time
   beat.unref();
   const {tries,parallel,timeoutMs} = auto ? UNATTENDED : BY_HAND;
-  const retry = {tries,retryMs,onProgress};
+  let heard = 0;               // when the dashboard last answered, or this computer was last busy itself
+  const left = () => heard + silenceMs - Date.now();
+  const retry = {tries,retryMs,onProgress,left};
+  /** >>> RULE: every request goes through here. That makes the limit one for the whole run, and not one for each file. */
+  const ask = (request,how = retry) => persist(async () => {
+    try { const answer = await request({timeoutMs,deadline:heard + silenceMs}); heard = Date.now(); return answer; }
+    catch (e) { if (!passing(e)) heard = Date.now(); throw e; }
+  },how);
   const location = path.join(copiesDir(env),key);
   const journal = path.join(location,"versions.json");
   const backup = path.join(location,"backups",randomUUID());
@@ -225,6 +245,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
   const state = previous || {files:{}};
   const report = {deviceId,root,git:false,status:"Review needed",count:0,localAt:state.localAt || null};
   let issues = [], uploaded = 0, downloaded = 0, removed = 0, savedAt = 0;
+  let of = null, open = new Set();        // how many files this run has to move, and which are not done yet
   // >>> WHY not after every file: the journal lists every page, so writing it each time costs the square
   // of their number. What a stop loses is found again by hash (above).
   const save = () => { writeJsonFile(journal,state,0o600); savedAt = Date.now(); };
@@ -237,13 +258,18 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     const contextPath = path.join(location,"context.json");
     const savedContext = readJsonFile(contextPath);
     const priorVersion = savedContext && sha(JSON.stringify(savedContext)) === state.contextVersion ? state.contextVersion : "new";
-    const getManifest = () => persist(() => api.get(url,{query:{manifest:1,deviceId,context:priorVersion},timeoutMs}),retry);
+    const getManifest = () => ask(o => api.get(url,{query:{manifest:1,deviceId,context:priorVersion},...o}));
     onProgress({step:"ask"});
+    heard = Date.now();
     let summary = await getManifest();
     if (summary.registeredRoot && summary.registeredRoot !== root) throw new Error("Another folder is linked on this device. Check Devices before relinking.");
     let remote = cloudFiles(summary);
     const base = setupDocs(root, !previous || mode === "pull");
-    const readFolder = () => scan(base,files => { if (files % 25 === 0) { lock.touch(); onProgress({step:"read",files}); } });
+    const readFolder = () => {
+      const found = scan(base,files => { if (files % 25 === 0) { lock.touch(); onProgress({step:"read",files}); } });
+      heard = Date.now();
+      return found;
+    };
     let {files:local,large,others} = readFolder();
     const oldFingerprint = state.fingerprint;
 
@@ -256,17 +282,19 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     issues = found.issues.filter(i => i.kind !== "removed" || mode === "sync");
     const take = mode === "status" ? [] : found.take, send = mode === "sync" ? found.send : [];
     const jobs = [...take,...send], ofBytes = send.reduce((n,j) => n + (j.here?.size ?? 0),0);
+    of = jobs.length;
+    open = new Set(jobs.map(j => j.p));
     onProgress({step:"plan",files:local.size + large.size,others,same:found.same.filter(f => f.there).length,
       send:send.filter(j => j.here).length,sendBytes:ofBytes,take:take.length,remove:send.filter(j => !j.here).length});
 
-    const download = async there => {
-      const r = await api.get(url,{query:{file:there.id,version:there.updatedAt,deviceId},raw:"bytes",timeoutMs});
+    const download = async (there,o) => {
+      const r = await api.get(url,{query:{file:there.id,version:there.updatedAt,deviceId},raw:"bytes",...o});
       if (!r.ok) throw new ApiError("Download changed or unavailable",{status:r.status,retryAfter:Number(r.headers.get("retry-after")) || 0});
       if (sha(r.body) !== there.hash) throw new Error("Download verification failed");
       return r.body;
     };
     const receive = async ({p,here,there},again) => {
-      replaceFile(base,p,there ? await persist(() => download(there),again) : null,here,backup);
+      replaceFile(base,p,there ? await ask(o => download(there,o),again) : null,here,backup);
       if (there) state.files[p] = there;
       else delete state.files[p];
       downloaded++;
@@ -276,8 +304,8 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
       if (!here && stat(file)) throw new Error("File reappeared");
       const current = here && read(file);
       if (here && current.hash !== here.hash) throw new Error("Edited while syncing");
-      const result = await persist(() => api.put(url,{deviceId,root,git:true,path:p,base:last?.updatedAt ?? null,id:last?.id ?? null,
-        mtime:here?.mtime || now(),remove:!here,hash:here?.hash,data:current?.bytes.toString("base64")},{timeoutMs}),again);
+      const result = await ask(o => api.put(url,{deviceId,root,git:true,path:p,base:last?.updatedAt ?? null,id:last?.id ?? null,
+        mtime:here?.mtime || now(),remove:!here,hash:here?.hash,data:current?.bytes.toString("base64")},o),again);
       if (here) { state.files[p] = result; uploaded++; }
       else { delete state.files[p]; removed++; }
     };
@@ -289,13 +317,13 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
         const again = {...retry,stopped,onProgress:e => { if (!job.take) unsure.add(job.p); onProgress(e); }};
         try {
           await (job.take ? receive(job,again) : publish(job,again));
+          open.delete(job.p);
           silent = 0;
         } catch (e) {
           if (e.status === 401 || e.status === 403) throw e;
           if (passing(e)) {
             if (!job.take) unsure.add(job.p);
-            if (++silent >= LOST_AFTER) throw new Fail("The dashboard stopped answering after " + (uploaded + downloaded + removed) + " of " + jobs.length + " files.",
-              {fix:"check your connection, then run the same command again. Finished files are not sent twice"});
+            if (++silent >= LOST_AFTER || left() <= 2 * retryMs) throw e;       // no time for one more try
           } else silent = 0;
           issues.push({kind:"failed",path:job.p,text:job.p + " — " + printable(e.body?.error ?? e.message)});
         }
@@ -341,10 +369,11 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     Object.assign(report,{localAt,count:local.size,version:summary.version,
       status:issues.length ? "Review needed" : equal ? "Synced" : "Pending",
       detail:issues.map(i => i.text).join(" · ").slice(0,500)});
-    await persist(() => api.post(url,report,{timeoutMs}),retry);
+    await ask(o => api.post(url,report,o));
     return {...report,contextPath,cloudAt:summary.latest,uploaded,downloaded,removed,issues,backup:stat(backup) ? backup : null,
       waiting:{send:found.send.length - send.length,take:found.take.length - take.length}};
   } catch (e) {
+    if (passing(e)) throw lost(e,{of,open,uploaded,downloaded,removed});      // nobody is there to be told
     if (![401,403,404].includes(e.status)) await api.post(url,{...report,status:"Review needed",detail:e.message}).catch(()=>{});
     throw e;
   } finally { clearInterval(beat); lock.release(); }
