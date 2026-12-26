@@ -379,6 +379,7 @@ tar -xzf "$B/files.tar.gz" -C the-phd-engineer-project-dashboard/data
 | What you see | What to do |
 |---|---|
 | Claude says "unauthorized" | Run `phd login` on that computer. |
+| "Device is offline. Resume it in Devices." | Someone chose **Mark offline** for that computer. Open **Devices** and choose **Resume device**. Signing in again does not help. |
 | Claude does not know the project | Run `phd link` in the project folder. |
 | Claude does not know the PhD Engineer skill on a new computer | Do the steps under "Once per Mac or Linux computer" in section 4. `phd setup` installs the skill. |
 | Anything else on a computer | Run `phd doctor` and follow what it prints. |
