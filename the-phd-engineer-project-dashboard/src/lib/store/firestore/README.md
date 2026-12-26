@@ -140,8 +140,8 @@ Every test uses its own random collection prefix and deletes what it wrote. With
 randomized run prints its seed; repeat it with `PHD_TEST_SEED=<seed>`.
 
 The row driver (`rows.ts`, `kept.ts`) is tested twice: on the emulator (`test/store.firestore.test.ts`), and in
-every `npm test` over `test/firestoreStandIn.ts`, a stand-in for the client that needs no Java, counts reads as
-Firestore bills them and can hold a query or a commit back. The emulator remains the proof that the driver and
+every `npm test` over `test/firestoreStandIn.ts`, a stand-in for the client that needs no Java, counts reads and
+writes as Firestore bills them and can hold a query or a commit back. The emulator remains the proof that the driver and
 Firestore agree.
 
 The emulator does not enforce composite indexes — which is why the fallback is forced through the

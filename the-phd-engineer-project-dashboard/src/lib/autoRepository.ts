@@ -35,7 +35,7 @@ export async function connectRemote(id:string, remote:unknown, who:Principal) {
   }
   if (!project.repoUrl || credential !== project.forgeCredentialId) {
     try {
-      await store.updateProject(id,{repoUrl:project.repoUrl || target.webUrl,forgeCredentialId:credential},project.updatedAt);
+      if (!await store.updateProject(id,{repoUrl:project.repoUrl || target.webUrl,forgeCredentialId:credential},project.updatedAt)) return null;
     } catch (e) {
       if (isStaleDoc(e)) return "Repository settings changed during linking. Check Code.";
       throw e;

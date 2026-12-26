@@ -6,8 +6,8 @@ import { resetConfigCache } from "../src/lib/config";
 
   >>> WHY, when store.firestore.test.ts already runs on the emulator: the emulator needs Java, so on a
   computer without it the Firestore driver ran in no test at all. This one runs in every `npm test`.
-  It also does two things the emulator does not: it counts reads the way Firestore bills them, and it
-  can hold a query or a commit back, so that two of them overlap on purpose.
+  It also does two things the emulator does not: it counts reads and writes the way Firestore bills them,
+  and it can hold a query or a commit back, so that two of them overlap on purpose.
   >>> RESTRICTION: it knows the rules listed here and no others. The emulator remains the proof that the
   driver and Firestore agree; run both before a release that changes the driver.
 

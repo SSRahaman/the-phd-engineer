@@ -25,6 +25,8 @@ const columns = await import("../src/app/api/columns/[id]/route");
 const projects = await import("../src/app/api/projects/[id]/route");
 const logo = await import("../src/app/api/projects/[id]/logo/route");
 const palette = await import("../src/app/api/projects/[id]/palette/route");
+const { connectRemote } = await import("../src/lib/autoRepository");
+const { localPrincipal } = await import("../src/lib/auth/principal");
 after(() => resetStores());
 
 type Handler = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
@@ -42,7 +44,7 @@ const entry = () => store.addMemory({ projectId, content: "Remember", author: "a
 const other = async () => { const n = await count("projects"); return store.createProject({ name: `Borealis ${n}`, slug: `borealis-${n}` }); };
 
 /** Run `change`, with somebody else who deletes this row right before the change is written. */
-async function deletedMeanwhile(table: string, id: string, change: () => Promise<Response>): Promise<Response> {
+async function deletedMeanwhile<T>(table: string, id: string, change: () => Promise<T>): Promise<T> {
   const rows = MemoryRows.prototype, write = rows.write;
   rows.write = async function (ops) { await write.call(this, [{ op: "delete", table, id }]); return write.call(this, ops); };
   try { return await change(); } finally { rows.write = write; }
@@ -86,4 +88,10 @@ test("deleting what somebody else has just deleted is no error, and it is in the
   assert.equal((await deletedMeanwhile("project_docs", p.id, () => send(docs.DELETE, "DELETE", p.id))).status, 200);
   assert.equal((await deletedMeanwhile("project_memory", m.id, () => send(memory.DELETE, "DELETE", m.id))).status, 200);
   assert.equal(await count("trash"), binned);
+});
+
+test("a checkout is not called linked to the repository of a project that is deleted in that moment", async () => {
+  const { id } = await other(), link = () => connectRemote(id, "https://github.com/team/web", localPrincipal());
+  assert.equal(await deletedMeanwhile("projects", id, link), null);
+  assert.equal(await link(), null, "the same as when it was gone before");
 });
