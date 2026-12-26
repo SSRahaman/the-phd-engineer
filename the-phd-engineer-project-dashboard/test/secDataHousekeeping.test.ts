@@ -36,7 +36,7 @@ const { applySync, forgetSession } = await import("../src/lib/claude/sync");
 const { saveDoc } = await import("../src/lib/resources");
 const { saveTemplate } = await import("../src/lib/promptTemplate");
 const { saveFeatureDocs } = await import("../src/lib/featuresView");
-const { listFiles, cleanAttachments, deleteFiles, runHousekeeping, usageIndex, forgetUsage, UsageUnknown } = await import("../src/lib/files");
+const { listFiles, cleanAttachments, deleteFiles, runHousekeeping, usageIndex, UsageUnknown } = await import("../src/lib/files");
 const driveDoc = await import("../src/app/api/drive/doc/route");
 const filesRoute = await import("../src/app/api/files/route");
 import type { Row } from "../src/lib/store/rows";
@@ -103,14 +103,14 @@ test("setup: an old image in every place content can show one", async () => {
   await registerDevice({ id: "dev-hk-0001", name: "laptop" }, localPrincipal());
   const S = "77777777-2222-3333-4444-555555555555";
   assert.ok((await applySync({ deviceId: "dev-hk-0001", sessionId: S, offset: 0, chunk: pasted(S, pngVariant(1)), projectId: pid }, localPrincipal())).ok);
-  shown.session = [...(await usageIndex(true)).entries()].find(([, u]) => u.some((x) => x.id === S))![0];
+  shown.session = [...(await usageIndex()).places].find(([, u]) => u.some((x) => x.id === S))![0];
 
   // The same screenshot pasted into two sessions is one file; forgetting the first must not take it from the second.
   const A = "88888888-2222-3333-4444-555555555555", B = "99999999-2222-3333-4444-555555555555";
   assert.ok((await applySync({ deviceId: "dev-hk-0001", sessionId: A, offset: 0, chunk: pasted(A, pngVariant(2)) }, localPrincipal())).ok);
   assert.ok((await applySync({ deviceId: "dev-hk-0001", sessionId: B, offset: 0, chunk: pasted(B, pngVariant(2)) }, localPrincipal())).ok);
   assert.equal(await forgetSession(A), true);
-  shown.sharedPaste = [...(await usageIndex(true)).entries()].find(([, u]) => u.some((x) => x.id === B))![0];
+  shown.sharedPaste = [...(await usageIndex()).places].find(([, u]) => u.some((x) => x.id === B))![0];
 
   // A session synced before sessions kept their image list: its turns are read (and the list is then kept).
   const L = "66666666-2222-3333-4444-555555555555";
@@ -119,7 +119,7 @@ test("setup: an old image in every place content can show one", async () => {
   const row = (await docs.get<Record<string, unknown>>(CLAUDE_SESSIONS, L))!;
   delete row.attachmentIds; delete row.attachmentIdsAt;
   await docs.set(CLAUDE_SESSIONS, L, row);
-  shown.legacySession = [...(await usageIndex(true)).entries()].find(([, u]) => u.some((x) => x.id === L))![0];
+  shown.legacySession = [...(await usageIndex()).places].find(([, u]) => u.some((x) => x.id === L))![0];
   assert.deepEqual((await docs.get<{ attachmentIds: string[] }>(CLAUDE_SESSIONS, L))?.attachmentIds, [shown.legacySession], "kept, so its turns are read once");
 
   unused = (await image("nobody")).id;
@@ -188,7 +188,6 @@ test("if any part of the workspace cannot be read, nothing is deleted", async ()
     assert.match(report.attachments.error ?? "", /project log table failed \(deadline exceeded\)\. Nothing was deleted/);
     await assert.rejects(cleanAttachments({ olderThanDays: 0 }), UsageUnknown);
     await assert.rejects(deleteFiles([{ kind: "attachment", id: victim }], false), UsageUnknown);
-    forgetUsage(); // the page reuses a complete answer for 30 s; past that it must scan again
     const page = await filesRoute.GET(new Request("http://x/api/files?kind=attachment", { headers: { [PRINCIPAL_HEADER]: WRITER } }));
     assert.equal(page.status, 503);
     assert.match((await page.json()).error, /Could not check where files are still shown/);

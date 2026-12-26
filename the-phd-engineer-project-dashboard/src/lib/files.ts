@@ -9,6 +9,7 @@ import {
 } from "./attachments";
 import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } from "./claude/sync";
 import { forgetPurgedProjects } from "./deviceData";
+import { eachLimit } from "./skills/pool";
 import { sweepSkills, type SkillsSweepReport } from "./skills/gc";
 import type { DataStore, DriveNode, Project } from "./store/types";
 
@@ -88,20 +89,21 @@ export class UsageUnknown extends Error {
   }
 }
 
-type UsageMap = Map<string, UsedIn[]>;
-interface Usage { at: number; map: UsageMap }
+type Places = ReadonlyMap<string, UsedIn[]>;
+/** Where each attachment is shown, and the title of every Claude Code session that was looked through. */
+export interface Usage { places: Places; titles: ReadonlyMap<string, string | null> }
 const g = globalThis as unknown as {
-  __phdFileUsage?: Usage; __phdFileUsageWatch?: boolean;
+  __phdFileUsage?: { at: number; places: Places }; __phdFileUsageWatch?: boolean;
   /** bumped whenever content changes — a scan that started before a bump does not become the remembered answer */
   __phdFileUsageGen?: number;
-  /** the scan running now, and the one queued behind it for callers that need a fresh answer */
-  __phdUsageRunning?: Promise<UsageMap>; __phdUsageNext?: Promise<UsageMap>;
+  /** the scan running now, and the one queued behind it for everyone who asks meanwhile */
+  __phdUsageRunning?: Promise<Usage>; __phdUsageNext?: Promise<Usage>;
 };
 
 /*
-  The remembered answer is dropped the moment any content that can show a file changes — on this
-  instance or (through the live relay) any other. Without this, an image pasted into a card would
-  be listed as "unused" for half a minute, which is exactly when someone tidying up would see it.
+  The remembered answer (`rememberedUsage`) is dropped the moment any content that can show a file
+  changes — on this instance or (through the live relay) any other. Without this, someone who took a
+  picture out of a card and then deletes the file would be told for half a minute that the card shows it.
 */
 const CONTENT_AREAS = new Set(["projects", "cards", "notes", "docs", "memory", "sop", "log", "boards", "trash", "roadmap", "drive", "claude", "settings"]);
 function watchContent(): void {
@@ -111,13 +113,13 @@ function watchContent(): void {
 }
 
 /** Start a scan; its answer is remembered only if no content changed while it ran. */
-function startScan(): Promise<UsageMap> {
+function startScan(): Promise<Usage> {
   const gen = g.__phdFileUsageGen ?? 0;
   const at = Date.now();
-  const run: Promise<UsageMap> = scanUsage()
-    .then((map) => {
-      if ((g.__phdFileUsageGen ?? 0) === gen) g.__phdFileUsage = { at, map };
-      return map;
+  const run: Promise<Usage> = scanUsage()
+    .then((usage) => {
+      if ((g.__phdFileUsageGen ?? 0) === gen) g.__phdFileUsage = { at, places: usage.places };
+      return usage;
     })
     .finally(() => { if (g.__phdUsageRunning === run) g.__phdUsageRunning = undefined; });
   g.__phdUsageRunning = run;
@@ -125,26 +127,22 @@ function startScan(): Promise<UsageMap> {
 }
 
 /**
- * attachment id → the places that show it. Remembered for 30 seconds (a Files page that re-sorts
- * must not re-read the workspace).
- * >>> ONE SCAN AT A TIME per instance, shared: callers that arrive while a scan runs wait for it
- * (`fresh` ones for the next, which all of them share) instead of starting their own — the scan
- * reads the whole workspace, and twenty-five people (or one script) opening Files at once must
- * cost one scan, not twenty-five.
- * >>> Anything that DELETES based on this passes `fresh: true`: a file pasted a second ago must
- * never be removed on the strength of a half-minute-old answer — nor of a scan that had already
- * started when it was asked for.
+ * Where each attachment is shown. One that has no entry is shown nowhere.
+ * >>> RULE: every caller gets a scan that BEGAN AFTER it asked. "Unused" deletes a file for good, so a
+ * text saved a second ago must count. No remembered answer can promise that: product docs, feature notes
+ * and prompt templates are saved without a live event, and another server's event may come late or never
+ * (#card1368).
+ * >>> ONE SCAN AT A TIME per instance, shared: callers that arrive while a scan runs wait for the next,
+ * which all of them share — the scan reads the whole workspace, and twenty-five people (or one
+ * script) opening Files at once must cost two, not twenty-five.
  * >>> Throws `UsageUnknown` when any part of the workspace could not be read. A listing that failed
  * is NOT an empty listing: treating it as one is how every image of a project gets deleted after
  * one transient error.
  */
-export async function usageIndex(fresh = false): Promise<UsageMap> {
+export async function usageIndex(): Promise<Usage> {
   watchContent();
-  const kept = g.__phdFileUsage;
-  if (!fresh && kept && Date.now() - kept.at < 30_000) return kept.map;
   const running = g.__phdUsageRunning;
   if (!running) return startScan();
-  if (!fresh) return running;
   g.__phdUsageNext ??= running.then(() => undefined, () => undefined).then(() => {
     g.__phdUsageNext = undefined;
     return g.__phdUsageRunning ?? startScan();   // one started since then also started after these callers asked
@@ -152,10 +150,13 @@ export async function usageIndex(fresh = false): Promise<UsageMap> {
   return g.__phdUsageNext;
 }
 
-/** The remembered answer while it is still current (no content changed since it was taken, under 30 s old), else null. */
-function rememberedUsage(): UsageMap | null {
+/**
+ * The places of the last scan while they are still current (no content changed since, under 30 s old), else null.
+ * >>> RULE: good only to say that a file IS used, which deletes nothing. See `usageIndex`.
+ */
+function rememberedUsage(): Places | null {
   const kept = g.__phdFileUsage;
-  return kept && Date.now() - kept.at < 30_000 ? kept.map : null;
+  return kept && Date.now() - kept.at < 30_000 ? kept.places : null;
 }
 
 export function forgetUsage(): void {
@@ -169,8 +170,8 @@ export function forgetUsage(): void {
     1. every table of the data store, every row, every text column — cards and their history and
        feedback, notes, docs, memory (removed entries too: they can be restored), SOP, the whole
        log, roadmap, cheatsheets, connection notes, groups, shortcuts, and the bin's snapshots
-       (a restored card must come back with its pictures). A table added later is read too;
-       only the counters and the stored secrets are never opened;
+       (a restored card must come back with its pictures). A table added later is read too; what
+       holds no text at all is left out (`NOT_CONTENT`, `NO_TEXT`);
     2. documents kept in the object store: project prompt templates, feature notes, the product
        (resource) docs, and every text file in the Drive;
     3. Claude Code sessions: the images each one's turns show (see `attachmentIds` in claude/sync.ts).
@@ -180,20 +181,32 @@ export function forgetUsage(): void {
   so nothing is read twice and no skipped row is billed. Plus one object read per template,
   feature-notes file, product doc and Drive text file — at most the first MAX_TEXT_BYTES of each —,
   one read per Claude session (and its turns once, for a session synced before its image list was
-  kept). Memory stays at one page of rows. It runs once a day (housekeeping, and only when some
-  file is old enough to be removed), before a delete of a file that exists (not when the remembered
-  answer already shows every named file in use), and when someone opens Files (one scan at a time,
-  shared, reused for 30 s unless content changes).
+  kept). Several are read side by side (`READS_AT_ONCE`, `TEXTS_AT_ONCE`), and no more than that is
+  in memory at a time. It runs once a day (housekeeping, and only when some file is old enough to be
+  removed), before a delete of a file that exists (not when the remembered answer already shows every
+  named file in use), and each time someone opens Files.
   >>> RESTRICTION: a file reference past the first MAX_TEXT_BYTES of a text file does not count
   as a use. A Drive file can be up to 32 MB, read once per scan; a markdown file that shows a
   pasted image tens of megabytes in is not a case worth that.
 */
 
-/** Never opened by the scan: counters hold numbers, the other two hold credentials. */
-const NOT_CONTENT = new Set(["counters", "api_keys", "forge_credentials"]);
-/** Rows per page. Smaller where one row can be large (a project's file index, a bin snapshot, a long doc). */
-const PAGE: Record<string, number> = { projects: 20, trash: 50, project_notes: 100, project_docs: 200, project_cheatsheets: 100, cards: 500 };
+/** Never opened by the scan: counters hold numbers, the next two credentials, the last the names of asset folders. */
+const NOT_CONTENT = new Set(["counters", "api_keys", "forge_credentials", "project_folders"]);
+/**
+ * Columns the scan leaves behind: what the indexer worked out from the code (`cleanIndex`), so names, paths and
+ * numbers. They are the largest there are, and Firestore bills every part of them.
+ * >>> RULE: only a column that no person or Claude writes a text into. A picture shown there would be deleted.
+ */
+const NO_TEXT: Record<string, readonly string[]> = { projects: ["tree_json", "dep_json", "docs_json"] };
+/** Rows per page. Smaller where one row can be large (a bin snapshot, a long doc). */
+const PAGE: Record<string, number> = { projects: 100, trash: 50, project_notes: 100, project_docs: 200, project_cheatsheets: 100, cards: 500 };
 const DEFAULT_PAGE = 1000;
+/**
+ * How many are read side by side: pages of rows (and the sessions), and stored texts.
+ * >>> WHY not all: each is held in memory while it is searched, on a server of 512 MB, and one text can be 2 MB.
+ */
+const READS_AT_ONCE = 5;
+const TEXTS_AT_ONCE = 8;
 /** A listing that comes back this full may be cut short — and a cut-short listing cannot prove "unused". */
 const LIST_MAX = 20_000;
 const SESSION_PAGE = 200;
@@ -201,7 +214,7 @@ const TURN_PAGE = 500;
 /** How much of one stored text file the scan reads (see WHAT IT COSTS). */
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
-interface WholeTables { rawTables(): Promise<string[]>; rawReadAfter(table: string, after: string | null, limit: number): Promise<Row[]> }
+interface WholeTables { rawTables(): Promise<string[]>; rawReadAfter(table: string, after: string | null, limit: number, opts?: { omit?: readonly string[] }): Promise<Row[]> }
 
 const text = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));
 
@@ -214,7 +227,7 @@ const text = (v: unknown): string => (typeof v === "string" ? v : v == null ? ""
 async function* tableRows(store: WholeTables, table: string): AsyncGenerator<Row> {
   const page = PAGE[table] ?? DEFAULT_PAGE;
   for (let after: string | null = null; ; ) {
-    const rows = await store.rawReadAfter(table, after, page);
+    const rows = await store.rawReadAfter(table, after, page, { omit: NO_TEXT[table] });
     for (const r of rows) yield r;
     if (rows.length < page) return;
     const last = text(rows[rows.length - 1].id ?? rows[rows.length - 1].name);
@@ -223,10 +236,8 @@ async function* tableRows(store: WholeTables, table: string): AsyncGenerator<Row
   }
 }
 
-type Place = Omit<UsedIn, "id"> & { id: string };
-
 /** Where a row of `table` is shown, in the words of the Files page. Cards are resolved to their project after the scan. */
-function placeOf(table: string, r: Row): Place {
+function placeOf(table: string, r: Row): UsedIn {
   const id = text(r.id);
   const projectId = text(r.project_id) || null;
   switch (table) {
@@ -251,22 +262,24 @@ function placeOf(table: string, r: Row): Place {
 const isTextFile = (contentType: string, name: string): boolean =>
   /^(text\/|application\/json)/i.test(contentType) || /\.(md|markdown|txt)$/i.test(name);
 
-async function scanUsage(): Promise<Map<string, UsedIn[]>> {
-  const map = new Map<string, UsedIn[]>();
-  const note = (value: unknown, where: Place) => {
-    const s = text(value);
-    if (!s.includes("/api/uploads/")) return;
-    for (const m of s.matchAll(UPLOAD_REF)) {
-      const list = map.get(m[1]) ?? [];
-      if (!list.some((u) => u.type === where.type && u.id === where.id)) list.push(where);
-      map.set(m[1], list);
-    }
-  };
+/** The uploads these texts show, each once. */
+function shownIn(texts: readonly unknown[]): string[] {
+  const ids = new Set<string>();
+  for (const t of texts) if (typeof t === "string" && t.includes("/api/uploads/")) for (const m of t.matchAll(UPLOAD_REF)) ids.add(m[1]);
+  return [...ids];
+}
+
+/** One place and what it shows. `card`: the card it belongs to, whose board says which project that is. */
+interface Found { ids: string[]; place: UsedIn; card?: string }
+
+async function scanUsage(): Promise<Usage> {
+  // After a failure nothing new is read: the answer is lost, and every row is billed.
+  let stopped = false;
   const step = async <T>(where: string, fn: () => Promise<T>): Promise<T> => {
-    try { return await fn(); } catch (e) { throw e instanceof UsageUnknown ? e : new UsageUnknown(where, e); }
+    try { return await fn(); } catch (e) { stopped = true; throw e instanceof UsageUnknown ? e : new UsageUnknown(where, e); }
   };
 
-  /* 1. the data store, table by table */
+  /* 1. the data store */
   const store = (await step("the data store", () => getStore())) as DataStore & Partial<WholeTables>;
   if (typeof store.rawTables !== "function" || typeof store.rawReadAfter !== "function") throw new UsageUnknown("the data store", "it cannot be read table by table");
   const whole = store as DataStore & WholeTables;
@@ -274,81 +287,102 @@ async function scanUsage(): Promise<Map<string, UsedIn[]>> {
   const boardProject = new Map<string, string | null>();
   const laneBoard = new Map<string, string>();
   const cardInfo = new Map<string, { label: string; lane: string }>();
-  const cardPlaces: Array<{ place: Place; card: string }> = [];
-  const textFiles: Array<{ key: string; name: string; id: string; size: number }> = [];
-  for (const table of await step("the list of tables", () => whole.rawTables())) {
-    if (NOT_CONTENT.has(table)) continue;
-    await step(`the ${table.replace(/_/g, " ")} table`, async () => {
-      for await (const r of tableRows(whole, table)) {
-        const id = text(r.id);
-        if (table === "projects") projectName.set(id, text(r.name));
-        else if (table === "boards") boardProject.set(id, text(r.project_id) || null);
-        else if (table === "board_columns") laneBoard.set(id, text(r.board_id));
-        else if (table === "cards") cardInfo.set(id, { label: placeOf(table, r).label, lane: text(r.column_id) });
-        else if (table === "drive_nodes" && r.kind === "file" && typeof r.object_key === "string" && isTextFile(text(r.content_type), text(r.name))) {
-          textFiles.push({ key: r.object_key, name: text(r.name), id, size: Number(r.size) || 0 });
-        }
-        let place: Place | null = null;
-        for (const v of Object.values(r)) {
-          if (typeof v !== "string" || !v.includes("/api/uploads/")) continue;
-          if (!place) {
-            place = placeOf(table, r);
-            if (table === "cards") cardPlaces.push({ place, card: id });
-            else if (table === "card_moves") cardPlaces.push({ place, card: text(r.card_id) });
-          }
-          note(v, place);
-        }
+  const textFiles: Array<{ key: string; what: string; place: UsedIn }> = [];
+  const inTables = new Map<string, Found[]>();
+  const readTable = (table: string) => step(`the ${table.replace(/_/g, " ")} table`, async () => {
+    const found: Found[] = [];
+    inTables.set(table, found);
+    for await (const r of tableRows(whole, table)) {
+      if (stopped) return;
+      const id = text(r.id);
+      if (table === "projects") projectName.set(id, text(r.name));
+      else if (table === "boards") boardProject.set(id, text(r.project_id) || null);
+      else if (table === "board_columns") laneBoard.set(id, text(r.board_id));
+      else if (table === "cards") cardInfo.set(id, { label: placeOf(table, r).label, lane: text(r.column_id) });
+      else if (table === "drive_nodes" && r.kind === "file" && typeof r.object_key === "string" && isTextFile(text(r.content_type), text(r.name))) {
+        textFiles.push({ key: r.object_key, what: `the Drive file "${text(r.name)}"`, place: { type: "drive", id, label: `Drive: ${short(text(r.name))}`, projectId: null } });
       }
-    });
-  }
-  // A card's project is its board's; its history is labelled with the card.
-  for (const { place, card } of cardPlaces) {
-    const c = cardInfo.get(card);
-    if (place.label === "card history") place.label = c ? `${c.label} — history` : "a removed card's history";
-    place.projectId = c ? boardProject.get(laneBoard.get(c.lane) ?? "") ?? null : null;
-  }
+      const ids = shownIn(Object.values(r));
+      if (ids.length) found.push({ ids, place: placeOf(table, r), card: table === "cards" ? id : table === "card_moves" ? text(r.card_id) : undefined });
+    }
+  });
 
   /* 2. documents in the object store — at most the first MAX_TEXT_BYTES of each */
   const objects = getObjectStore();
-  // >>> Always a bounded read, whatever size the listing says: a Drive file's recorded size is
-  // written before its bytes, so two uploads under one name can leave a small size beside a large object.
-  const readText = (key: string) => objects.getHead(key, MAX_TEXT_BYTES);
-  for (const f of textFiles) {
-    const buf = await step(`the Drive file "${f.name}"`, () => readText(f.key));
-    if (buf) note(buf.toString("utf8"), { type: "drive", id: f.id, label: `Drive: ${short(f.name)}`, projectId: null });
-  }
-  const stored: Array<{ prefix: string; place: (rest: string) => Place }> = [
+  /** What each of these texts shows, in their order. */
+  const readTexts = async (texts: ReadonlyArray<{ key: string; what: string }>): Promise<string[][]> => {
+    const found: string[][] = texts.map(() => []);
+    await eachLimit([...texts.keys()], TEXTS_AT_ONCE, async (i) => {
+      if (stopped) return;
+      // >>> Always a bounded read, whatever size the listing says: a Drive file's recorded size is
+      // written before its bytes, so two uploads under one name can leave a small size beside a large object.
+      const buf = await step(texts[i].what, () => objects.getHead(texts[i].key, MAX_TEXT_BYTES));
+      if (buf) found[i] = shownIn([buf.toString("utf8")]);
+    });
+    return found;
+  };
+  const folders: Array<{ prefix: string; place: (rest: string) => UsedIn }> = [
     { prefix: "prompt-templates/", place: (rest) => { const [pid, app] = rest.replace(/\.json$/, "").split("__app-"); return { type: "doc", id: `prompt:${rest}`, label: `Prompt template — ${short(projectName.get(pid) ?? pid)}${app ? ` (${app})` : ""}`, projectId: projectName.has(pid) ? pid : null }; } },
     { prefix: "feature-docs/", place: (rest) => { const [pid, app] = rest.replace(/\.json$/, "").split("__"); return { type: "doc", id: `features:${rest}`, label: `Feature notes — ${short(projectName.get(pid) ?? pid)}${app ? ` (${app})` : ""}`, projectId: projectName.has(pid) ? pid : null }; } },
     { prefix: "gcp-docs/", place: (rest) => ({ type: "product", id: `resource:${rest}`, label: `Product doc: ${rest.replace(/\.md$/, "")}`, projectId: null }) },
   ];
-  for (const { prefix, place } of stored) {
-    const listed = await step(`the stored ${prefix.slice(0, -1)}`, () => objects.list(prefix, LIST_MAX));
-    if (listed.length >= LIST_MAX) throw new UsageUnknown(`the stored ${prefix.slice(0, -1)}`, `more than ${LIST_MAX} files`);
-    for (const o of listed) {
-      const buf = await step(o.key, () => readText(o.key));
-      if (buf) note(buf.toString("utf8"), place(o.key.slice(prefix.length)));
+  const stored: Array<{ key: string; what: string; place: () => UsedIn }> = [];
+  let inStored: string[][] = [], inDrive: string[][] = [];
+  const readStored = async () => {
+    for (const { prefix, place } of folders) {
+      const listed = await step(`the stored ${prefix.slice(0, -1)}`, async () => {
+        const all = await objects.list(prefix, LIST_MAX);
+        if (all.length >= LIST_MAX) throw new Error(`more than ${LIST_MAX} files`);
+        return all;
+      });
+      for (const { key } of listed) stored.push({ key, what: key, place: () => place(key.slice(prefix.length)) });
     }
-  }
+    inStored = await readTexts(stored);
+  };
 
   /* 3. Claude Code sessions — walked by document id: unique, so no page can be all ties */
-  await step("the Claude Code sessions", async () => {
+  const inSessions: Found[] = [];
+  const titles = new Map<string, string | null>();
+  const readSessions = () => step("the Claude Code sessions", async () => {
     const docs = await getDocStore();
-    for (let after = ""; ; ) {
+    for (let after = ""; !stopped; ) {
       const page = await docs.query<SessionDoc>(CLAUDE_SESSIONS, { afterId: after, limit: SESSION_PAGE });
       for (const s of page) {
-        const where: Place = { type: "session", id: s.id, label: `Claude Code session: ${short(s.title)}`, projectId: s.projectId ?? null };
-        for (const id of await sessionImages(docs, s)) {
-          const list = map.get(id) ?? [];
-          if (!list.some((u) => u.id === s.id)) list.push(where);
-          map.set(id, list);
-        }
+        titles.set(s.id, s.title ?? null);
+        inSessions.push({ ids: await sessionImages(docs, s), place: { type: "session", id: s.id, label: `Claude Code session: ${short(s.title)}`, projectId: s.projectId ?? null } });
       }
-      if (page.length < SESSION_PAGE) break;
+      if (page.length < SESSION_PAGE) return;
       after = page[page.length - 1].id;
     }
   });
-  return map;
+
+  const tables = (await step("the list of tables", () => whole.rawTables())).filter((t) => t !== "trash" && !NOT_CONTENT.has(t));
+  await eachLimit([readSessions, readStored, ...tables.map((t) => () => readTable(t))], READS_AT_ONCE, (read) => read());
+  /*
+    >>> RULE: the bin is read when every other table has been. A row that is deleted while the scan runs
+    moves into it. Read side by side, that row could be missing from both, and its pictures would count
+    as unused. For the same reason the bin is read even when it was empty at the start.
+  */
+  await eachLimit([() => readTable("trash"), async () => { inDrive = await readTexts(textFiles); }], 2, (read) => read());
+
+  /* Put together in one fixed order, whichever answer came first: the place a file names first must not change from one look to the next. */
+  const places = new Map<string, UsedIn[]>();
+  const add = ({ ids, place }: Found) => { for (const id of ids) { const list = places.get(id); if (list) list.push(place); else places.set(id, [place]); } };
+  for (const table of [...inTables.keys()].sort()) {
+    for (const f of inTables.get(table)!) {
+      // A card's project is its board's; its history is labelled with the card.
+      if (f.card !== undefined) {
+        const c = cardInfo.get(f.card);
+        if (table === "card_moves") f.place.label = c ? `${c.label} — history` : "a removed card's history";
+        f.place.projectId = c ? boardProject.get(laneBoard.get(c.lane) ?? "") ?? null : null;
+      }
+      add(f);
+    }
+  }
+  textFiles.forEach((f, i) => add({ ids: inDrive[i], place: f.place }));
+  stored.forEach((d, i) => add({ ids: inStored[i], place: d.place() }));
+  inSessions.forEach(add);
+  return { places, titles };
 }
 
 /**
@@ -426,13 +460,14 @@ export async function listFiles(query: FileQuery = {}): Promise<FileList> {
   const rows: FileRow[] = [];
 
   if (!query.kind || query.kind === "attachment") {
-    const [attachments, usage] = await Promise.all([listAttachments(), usageIndex()]);
+    const attachments = await listAttachments();
+    const usage = await usageIndex();
     const sessionIds = [...new Set(attachments.map((a) => a.sessionId).filter((s): s is string => Boolean(s)))].slice(0, 200);
     const docs = await getDocStore();
     const titles = new Map<string, string | null>();
     await Promise.all(sessionIds.map(async (id) => { titles.set(id, (await docs.get<{ title?: string | null }>(CLAUDE_SESSIONS, id).catch(() => null))?.title ?? null); }));
     for (const a of attachments) {
-      const usedIn = usage.get(a.id) ?? [];
+      const usedIn = usage.places.get(a.id) ?? [];
       // A paste made before the editor knew its project is filed where its content lives.
       const projectId = a.projectId ?? inferProject(usedIn);
       if (!a.projectId && projectId) void setAttachmentProject(a.id, projectId).catch(() => {});
@@ -508,13 +543,13 @@ export async function deleteFiles(ids: unknown, force: boolean): Promise<DeleteR
     const id = typeof x?.id === "string" ? x.id : "";
     if (x?.kind === "attachment" && ATTACHMENT_ID.test(id) && !present.has(id) && (await getAttachment(id))) present.add(id);
   }
-  // >>> A FRESH scan is needed only to say "unused" — that is what deletes. When the remembered
+  // >>> A scan is needed only to say "unused" — that is what deletes. When the remembered
   // answer already shows every named file in use, they are skipped on its strength: a stale "in
   // use" deletes nothing, and naming a used file (GET /api/files lists them all) must not buy a
   // whole-workspace scan per request.
   const kept = present.size && !force ? rememberedUsage() : null;
   const allShown = kept !== null && [...present].every((id) => (kept.get(id)?.length ?? 0) > 0);
-  const usage = present.size && !force ? (allShown ? kept : await usageIndex(true)) : null;
+  const usage = present.size && !force ? (allShown ? kept : (await usageIndex()).places) : null;
   for (const x of list) {
     const id = typeof x?.id === "string" ? x.id : "";
     const kind = x?.kind as FileKind;
@@ -563,11 +598,11 @@ export async function cleanAttachments(opts: { projectId?: string | null; olderT
   const candidates = (await listAttachments()).filter((a) => (opts.projectId === undefined || a.projectId === opts.projectId) && a.createdAt <= cutoff);
   // Nothing old enough to remove — no need to read the whole workspace to find that out.
   if (!candidates.length) return { deleted: 0, bytes: 0 };
-  const usage = await usageIndex(true);
+  const { places } = await usageIndex();
   const docs = await getDocStore();
   let deleted = 0, bytes = 0;
   for (const a of candidates) {
-    if ((usage.get(a.id)?.length ?? 0) > 0) continue;
+    if ((places.get(a.id)?.length ?? 0) > 0) continue;
     // Its createdAt is the transcript's own time, so a session uploaded today can bring "old"
     // images — and the scan may have run just before its row was written.
     if (a.sessionId && (await sessionKept(docs, a.sessionId))) continue;

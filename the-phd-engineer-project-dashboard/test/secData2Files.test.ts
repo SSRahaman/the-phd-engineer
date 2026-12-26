@@ -71,44 +71,27 @@ test("D6: sessions that share a start time are all read — the scan pages by do
       attachmentIds: n === 249 ? [i.id] : [], attachmentIdsAt: 1, deviceId: "dev-x", devices: ["dev-x"], userId: null,
     });
   }
-  forgetUsage();
-  const usage = await usageIndex(true);
-  assert.deepEqual(usage.get(i.id), [{ type: "session", id: sid(249), label: "Claude Code session: Fix the checkout", projectId: null }]);
+  const { places } = await usageIndex();
+  assert.deepEqual(places.get(i.id), [{ type: "session", id: sid(249), label: "Claude Code session: Fix the checkout", projectId: null }]);
 
-  forgetUsage();
   const page = await filesRoute.GET(new Request("http://x/api/files?kind=attachment", { headers: { [PRINCIPAL_HEADER]: WRITER } }));
   assert.equal(page.status, 200, "the Files page opens although 250 sessions share one start time");
   const row = ((await page.json()) as { files: Array<{ id: string; usedIn: unknown[] }> }).files.find((f) => f.id === i.id);
   assert.equal(row?.usedIn.length, 1);
 });
 
-test("D7: twenty-five Files pages opened at once cost one scan", async () => {
-  forgetUsage();
-  const scans = await countScans();
-  try {
-    const maps = await Promise.all(Array.from({ length: 25 }, () => usageIndex()));
-    assert.equal(scans.n, 1);
-    assert.ok(maps.every((m) => m === maps[0]), "every caller got the one shared answer");
-
-    forgetUsage();
-    const pages = await Promise.all(Array.from({ length: 25 }, () => filesRoute.GET(new Request("http://x/api/files?kind=attachment", { headers: { [PRINCIPAL_HEADER]: WRITER } }))));
-    assert.ok(pages.every((r) => r.status === 200));
-    assert.equal(scans.n, 2, "25 concurrent GET /api/files — one more scan, not 25");
-  } finally {
-    scans.stop();
-  }
-});
-
-test("D7: callers that need a FRESH answer while a scan runs share one scan started after they asked", async () => {
-  forgetUsage();
+test("D7: twenty-five Files pages opened at once cost two scans, and nobody gets one that started before they asked", async () => {
   const scans = await countScans();
   try {
     const first = usageIndex();
-    const fresh = await Promise.all(Array.from({ length: 10 }, () => usageIndex(true)));
-    const old = await first;
-    assert.equal(scans.n, 2, "the running scan, then ONE more for every fresh caller");
-    assert.ok(fresh.every((m) => m === fresh[0]));
-    assert.notEqual(fresh[0], old, "a fresh caller never gets the answer of a scan that started before it asked");
+    const others = await Promise.all(Array.from({ length: 24 }, () => usageIndex()));
+    assert.equal(scans.n, 2, "the running scan, then ONE more for everyone who asked while it ran");
+    assert.ok(others.every((u) => u === others[0]));
+    assert.notEqual(others[0], await first);
+
+    const pages = await Promise.all(Array.from({ length: 25 }, () => filesRoute.GET(new Request("http://x/api/files?kind=attachment", { headers: { [PRINCIPAL_HEADER]: WRITER } }))));
+    assert.ok(pages.every((r) => r.status === 200));
+    assert.ok(scans.n <= 4, `25 concurrent GET /api/files — two more scans, not 25 (${scans.n - 2})`);
   } finally {
     scans.stop();
   }
@@ -161,11 +144,10 @@ test(`D7: a Drive text file is read up to ${MAX_TEXT_BYTES} bytes — a referenc
   objects.get = async (k) => { whole.push(k); return get(k); };
   objects.getHead = async (k, n) => { heads.push([k, n]); return getHead(k, n); };
   try {
-    forgetUsage();
-    const usage = await usageIndex(true);
-    assert.deepEqual(usage.get(early.id)?.map((u) => [u.type, u.label, u.projectId]), [["drive", "Drive: big-head.md", null]]);
-    assert.equal(usage.get(late.id), undefined, "past the first 2 MB is not read — the documented restriction");
-    assert.deepEqual(usage.get(small.id)?.map((u) => u.type), ["drive"]);
+    const { places } = await usageIndex();
+    assert.deepEqual(places.get(early.id)?.map((u) => [u.type, u.label, u.projectId]), [["drive", "Drive: big-head.md", null]]);
+    assert.equal(places.get(late.id), undefined, "past the first 2 MB is not read — the documented restriction");
+    assert.deepEqual(places.get(small.id)?.map((u) => u.type), ["drive"]);
     assert.ok(!whole.includes(keys.get("big-head.md")!) && !whole.includes(keys.get("big-tail.md")!), "a big file is never downloaded whole");
     assert.deepEqual(heads.filter(([k]) => k === keys.get("big-head.md") || k === keys.get("big-tail.md")).map(([, n]) => n), [MAX_TEXT_BYTES, MAX_TEXT_BYTES]);
   } finally {
@@ -193,17 +175,16 @@ test("D9: places outside a project are labelled as what they are, not as a proje
   i = await image("product"); await saveDoc("gcp:cloud-run", `Use it for web apps.\n\n${i.md}`);
   want.push({ id: i.id, type: "product", label: /^Product doc: gcp:cloud-run$/, projectId: null });
 
-  forgetUsage();
-  const usage = await usageIndex(true);
+  const { places } = await usageIndex();
   for (const w of want) {
-    const places = usage.get(w.id) ?? [];
-    assert.equal(places.length, 1, `${w.type}: ${JSON.stringify(places)}`);
-    assert.equal(places[0].type, w.type);
-    assert.match(places[0].label, w.label);
-    assert.equal(places[0].projectId, w.projectId);
+    const at = places.get(w.id) ?? [];
+    assert.equal(at.length, 1, `${w.type}: ${JSON.stringify(at)}`);
+    assert.equal(at[0].type, w.type);
+    assert.match(at[0].label, w.label);
+    assert.equal(at[0].projectId, w.projectId);
   }
   // the Drive and a session, checked above
-  assert.equal(usage.get(lastSessionImage)?.[0].type, "session");
+  assert.equal(places.get(lastSessionImage)?.[0].type, "session");
 });
 
 /* ── Round three ──────────────────────────────────────────────────────────────────────────
@@ -252,10 +233,9 @@ test("R3 D7: a Drive file is never read whole, whatever size its row records", a
   const whole: string[] = [];
   objects.get = async (k) => { whole.push(k); return get(k); };
   try {
-    forgetUsage();
-    const usage = await usageIndex(true);
+    const { places } = await usageIndex();
     assert.ok(!whole.includes(node.objectKey!), "read with getHead, never downloaded whole");
-    assert.equal(usage.get(late.id), undefined, "past the first 2 MB, as documented");
+    assert.equal(places.get(late.id), undefined, "past the first 2 MB, as documented");
   } finally {
     delete (objects as Partial<typeof objects>).get;
   }
