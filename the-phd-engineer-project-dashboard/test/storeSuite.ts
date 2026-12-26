@@ -238,6 +238,14 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual([kinds.filter((k) => k === "edit").length, kinds.filter((k) => k === "move").length], [40, 40], "each is in the history once");
   });
 
+  t("a session's name and its star, set at the same time, are both kept", async (store) => {
+    await store.setClaudeSessionName("session-1", "Login");
+    await Promise.all([store.setClaudeSessionName("session-1", "Login on Safari"), store.setClaudeSessionStar("session-1", true)]);
+    assert.deepEqual((await store.listClaudeSessionMarks()).map((m) => [m.name, m.starred]), [["Login on Safari", true]]);
+    await Promise.all([store.setClaudeSessionStar("session-1", false), store.setClaudeSessionName("session-1", "Login again")]);
+    assert.deepEqual((await store.listClaudeSessionMarks()).map((m) => [m.name, m.starred]), [["Login again", false]]);
+  });
+
   t("the project's board stays the same one, whichever board a card moves on", async (store) => {
     const p = await store.createProject({ name: "Two boards", slug: "two-boards" });
     const first = (await store.listBoards(p.id))[0].id, second = (await store.createBoard({ projectId: p.id, title: "Second" })).id;

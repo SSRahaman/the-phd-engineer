@@ -916,12 +916,15 @@ export class RowStore implements DataStore {
       if (cur) await this.d.write([{ op: "delete", table: "claude_session_names", id: cur.id as string }]);
       return null;
     }
-    const set = { name, starred: starred ? 1 : 0, updated_at: now() };
     if (cur) {
+      // Only the mark that was set. The other one may have changed since the row was read.
+      const set: Row = { updated_at: now() };
+      if (patch.name !== undefined) set.name = name;
+      if (patch.starred !== undefined) set.starred = starred ? 1 : 0;
       await this.d.write([{ op: "update", table: "claude_session_names", id: cur.id as string, patch: set }]);
       return toSessionMark({ ...cur, ...set });
     }
-    const row: Row = { id: id(), session_id: sid, ...set };
+    const row: Row = { id: id(), session_id: sid, name, starred: starred ? 1 : 0, updated_at: now() };
     await this.d.write([{ op: "insert", table: "claude_session_names", row }]);
     return toSessionMark(row);
   }
