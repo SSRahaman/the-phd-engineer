@@ -58,6 +58,14 @@ test("what the person did not type is left out: reminders, meta notes, sub-agent
   assert.equal(p.title, "Login fix and tests", "Claude's own summary wins over the first prompt");
 });
 
+test("a notice of Claude Code is no turn and does not name the session", () => {
+  const notice = "<task-notification>\n<task-id>b1x2</task-id>\n<summary>Background command completed</summary>\n</task-notification>";
+  const p = parseChunk(
+    line({ ...base, type: "user", message: { role: "user", content: notice } }) +
+    line({ ...base, type: "user", message: { role: "user", content: "Add a test" } }));
+  assert.deepEqual([p.title, p.turns.map((t) => t.text)], ["Add a test", ["Add a test"]]);
+});
+
 test("an image pasted into the prompt is carried with the turn", () => {
   const chunk = line({ ...base, type: "user", uuid: "u1", message: { role: "user", content: [
     { type: "text", text: "Why is this misaligned?" },

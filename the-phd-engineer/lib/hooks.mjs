@@ -132,6 +132,20 @@ const within = (promise, ms) => new Promise((resolve) => {
   promise.then((v) => { clearTimeout(t); resolve(v); });
 });
 
+const PASTE_MARK = /^<(\/?)pasted_content id="([^"\n]*)">(?:\n|$)/gm;
+/**
+ * What the person typed of a prompt, for the project's log. "" for a notice of Claude Code itself: it sends those
+ * ("a background task ended") as prompts too. It puts a pasted text between two lines of its own, and they go.
+ */
+function typed(prompt) {
+  if (prompt.trimStart().startsWith("<task-notification>")) return "";
+  const marks = { "": new Set(), "/": new Set() };
+  for (const [, slash, id] of prompt.matchAll(PASTE_MARK)) marks[slash].add(id);
+  const words = prompt.replace(PASTE_MARK, (line, _, id) => (marks[""].has(id) && marks["/"].has(id) ? "" : line));
+  // the dashboard takes words that begin with "/" for a command and logs none: better with the two lines than not at all
+  return words.trimStart().startsWith("/") ? prompt : words;
+}
+
 /** The transcript of this session: the path Claude Code gave, else where it would be. */
 function transcriptOf(input, env) {
   const given = typeof input.transcript_path === "string" ? input.transcript_path : "";
@@ -212,7 +226,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   }
 
   if (event === "UserPromptSubmit") {
-    const prompt = typeof input?.prompt === "string" ? input.prompt.slice(0, 8000) : "";
+    const prompt = typeof input?.prompt === "string" ? typed(input.prompt).slice(0, 8000) : "";
     const { app } = await benchScope(root, cwd);
     const r = await api.post("/api/agent/prompt", { projectId, sessionId: sessionId ?? undefined, prompt, deviceId: cfg.deviceId || undefined, app: app ?? undefined });
     const digest = typeof r?.digest === "string" ? r.digest.trim() : "";

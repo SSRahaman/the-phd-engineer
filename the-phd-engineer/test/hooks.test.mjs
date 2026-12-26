@@ -127,6 +127,35 @@ test("UserPromptSubmit: logs the prompt and prints the digest (≤ 900 chars), i
   assert.equal(fake.calls("/api/agent/prompt").length, 1, "one request");
 });
 
+test("UserPromptSubmit: the log gets what the person typed, not the notices and paste marks of Claude Code", async () => {
+  const logged = async (prompt) => {
+    fake.prompts.length = 0;
+    const r = await hook("UserPromptSubmit", { prompt });
+    assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /standing SOP/, "Claude gets its reminder either way");
+    return fake.prompts.map((p) => p.prompt);
+  };
+  const notice = "<task-notification>\n<task-id>b1x2</task-id>\n<status>completed</status>\n<summary>Background command \"Run the tests\" completed (exit code 0)</summary>\n</task-notification>";
+  assert.deepEqual(await logged(notice), [], "a notice is nobody's prompt");
+  assert.deepEqual(await logged(`${notice}\n${notice}`), []);
+
+  const paste = (id, text) => `<pasted_content id="${id}">\n${text}\n</pasted_content id="${id}">`;
+  assert.deepEqual(await logged(`Why does this fail?\n${paste("1", "Error: no such file\n  at line 3")}\nand this\n${paste("2", "exit 1")}`), ["Why does this fail?\nError: no such file\n  at line 3\nand this\nexit 1"]);
+  assert.deepEqual(await logged(paste("1", "only pasted")), ["only pasted"]);
+  assert.deepEqual(await logged(`${paste("1", "x".repeat(9000))}\ntyped`), ["x".repeat(8000)], "the lines are gone before the text is cut");
+  // the dashboard takes words that begin with "/" for a command, and keeps none of those
+  assert.deepEqual(await logged(paste("1", "/work/shop/a.txt")), [paste("1", "/work/shop/a.txt")], "a pasted path is not lost");
+
+  for (const same of [
+    "fix the rounding", "what is a <task-notification> for?", 'why is <pasted_content id="1"> in the log?', 'the line\n<pasted_content id="1">\nstands there alone',
+  ]) assert.deepEqual(await logged(same), [same]);
+  assert.deepEqual(await logged("/compact keep the card"), [], "a slash command is not a request");
+  assert.equal(fake.calls("/api/agent/prompt").at(-1).body.prompt, "/compact keep the card", "the dashboard decides that, as before");
+
+  const many = '<pasted_content id="1">\n'.repeat(40_000);
+  const { ms } = await hook("UserPromptSubmit", { prompt: many });
+  assert.ok(ms < 15_000, `${ms} ms: a million characters of open marks do not hold Claude up`);
+});
+
 test("UserPromptSubmit: an over-long digest is clamped to the budget", async () => {
   fake.sop.push("x".repeat(3000));
   const r = await hook("UserPromptSubmit", { prompt: "hello" });
