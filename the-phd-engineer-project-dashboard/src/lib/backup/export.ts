@@ -50,7 +50,7 @@ const UNKNOWN = "this version of the dashboard does not know it", MAX_STRANGERS 
 interface WholeTables { rawTables(): Promise<string[]>; rawReadAfter(table: string, after: string | null, limit: number): Promise<Row[]> }
 
 /** A whole list, page by page. Each page starts after the last key of the one before: lib/files.ts says why not by offset. */
-async function* pages<T>(limit: number, key: (item: T) => unknown, read: (after: string | null, limit: number) => Promise<T[]>): AsyncGenerator<T[]> {
+export async function* pages<T>(limit: number, key: (item: T) => unknown, read: (after: string | null, limit: number) => Promise<T[]>): AsyncGenerator<T[]> {
   for (let after: string | null = null; ; ) {
     const page: T[] = await read(after, limit);
     if (page.length) yield page;
