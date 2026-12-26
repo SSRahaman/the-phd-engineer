@@ -78,6 +78,11 @@ export interface DocStore {
   /** Delete every document that matches (all of them when `q` is omitted). Resolves how many were deleted. */
   deleteWhere(coll: string, q?: DocQuery): Promise<number>;
   /**
+   * OPTIONAL: the name of every collection that holds something, without its partitions. A backup says which
+   * of them this version of the app does not know (lib/backup).
+   */
+  names?(): Promise<string[]>;
+  /**
    * OPTIONAL — only backends with server push (Firestore) implement it. Calls `onDocs` with every
    * document whose `field` is greater than `after`, as they are written, until the returned
    * function is called. Used by the live bus so a change on instance A reaches browsers on B.

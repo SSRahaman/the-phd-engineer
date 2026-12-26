@@ -257,6 +257,7 @@ export class PgDocStore implements DocStore {
     });
   }
 
+  async names(): Promise<string[]> { return [...new Set((await this.collections()).map((c) => parseColl(c).name))]; }
   /** Every collection key that holds documents (`name` and `name/partition`). */
   async collections(): Promise<string[]> {
     const db = await this.db();

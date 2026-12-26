@@ -229,6 +229,7 @@ export class SqliteDocStore implements DocStore {
     });
   }
 
+  async names(): Promise<string[]> { return [...new Set((await this.collections()).map((c) => parseColl(c).name))]; }
   /** Every collection key that holds documents (`name` and `name/partition`). */
   async collections(): Promise<string[]> {
     return (await this.db()).all<{ coll: string }>("SELECT DISTINCT coll FROM docs ORDER BY coll").map((r) => r.coll);
