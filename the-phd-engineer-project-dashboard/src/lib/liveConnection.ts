@@ -57,16 +57,18 @@ function setStatus(next: LiveStatus) {
   changed();
 }
 
+/** Tell every listener to read again what it shows. */
+function resync() {
+  const ev: LiveEvent = { id: `resync-${Date.now()}`, ts: new Date().toISOString(), area: "*", projectId: null, entityId: null, action: "resync", by: null };
+  for (const fn of [...listeners]) fn(ev);
+}
+
 function open() {
   if (source || typeof window === "undefined" || document.hidden || listeners.size === 0) return;
   setStatus("connecting");
   const es = new EventSource("/api/live");
   source = es;
-  es.onopen = () => {
-    setStatus("live");
-    const resync: LiveEvent = { id: `resync-${Date.now()}`, ts: new Date().toISOString(), area: "*", projectId: null, entityId: null, action: "resync", by: null };
-    for (const fn of [...listeners]) fn(resync);
-  };
+  es.onopen = () => { setStatus("live"); resync(); };
   es.onerror = () => {
     // Off: the server has answered and hung up. Closing here is what stops the browser's own retry.
     if (!standing) { if (es === source) close(); return; }
@@ -94,6 +96,16 @@ function close() {
 /** Off: the person is back at this page. Ask once, unless it was read a moment ago. */
 function comeBack() {
   if (standing || document.hidden || Date.now() - lastRead < RETURN_GAP_MS) return;
+  lastRead = Date.now();
+  open();
+}
+
+/**
+ * The browser's Back put a page on the screen as it was on an earlier visit. Ask now, whenever the last read was: that
+ * one was for another page. Listeners hear it only when the server answers, or at once over a line that stands.
+ */
+export function readAgain() {
+  if (status === "live") { resync(); return; }
   lastRead = Date.now();
   open();
 }

@@ -31,8 +31,8 @@ export const metadata: Metadata = { title: "Home" };
   >>> "Recently touched" is the later of the project's own last change and its last Claude session
   — both already in hand, so ranking costs no extra read.
 
-  >>> The page is server-rendered and read again when the person comes back to it (LiveRefresh) — no
-  polling. With live updates on, it also follows each change.
+  >>> The page is server-rendered and read again when the person comes back to it, to the tab or with the
+  browser's Back (LiveRefresh) — no polling. With live updates on, it also follows each change.
 */
 const PROJECT_LIMIT = 12;
 const LOG_PER_PROJECT = 6;
@@ -97,7 +97,7 @@ export default async function Home() {
 
   return (
     <div className="page">
-      <LiveRefresh areas={["cards", "boards", "projects", "log", "claude"]} />
+      <LiveRefresh areas={["cards", "boards", "projects", "log", "claude"]} afterBack />
       <PageHeader title="Home" />
       <div className="split">
         <section className="panel" aria-labelledby="home-waiting">

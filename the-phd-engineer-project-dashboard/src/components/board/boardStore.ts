@@ -19,7 +19,7 @@ export function boardStore(initial: BoardData) {
   let state: BoardState = { board: initial, loading: false, failed: false };
   let answer = initial;
   let moves: (Move & { saved: boolean })[] = [];
-  let asked = 0, held = false, wanted = false;
+  let asked = 0, held = false, wanted = false, left = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const readers = new Set<() => void>();
   const turn = new Map<string, Promise<Reply>>(); // the last move of each card on its way to the server
@@ -88,7 +88,11 @@ export function boardStore(initial: BoardData) {
     state: () => state,
     subscribe(read: () => void) {
       readers.add(read);
-      return () => { readers.delete(read); if (!readers.size) clearTimeout(timer); };
+      if (left) { left = false; schedule(); } // back on the screen: things may have changed while nobody looked
+      return () => {
+        readers.delete(read);
+        if (!readers.size) { left = true; clearTimeout(timer); }
+      };
     },
     reload, schedule, move,
     /** A card is in the hand: the board stands still under it until `release`. */

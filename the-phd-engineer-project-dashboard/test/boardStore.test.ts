@@ -11,6 +11,8 @@ import type { CardInfo } from "../src/lib/store/types";
 interface Request { line: string; body: { toColumnId?: string; toPosition?: number | "end" } | null; answer(status: number, data?: unknown): Promise<void>; drop(): Promise<void> }
 let sent: Request[] = [];
 const settle = () => new Promise<void>((r) => { setImmediate(r); });
+/** Longer than the board waits for more events before it asks. */
+const wait = () => new Promise<void>((r) => { setTimeout(r, 200); });
 globalThis.fetch = ((url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
   sent.push({
     line: `${init?.method ?? "GET"} ${url}`, body: init?.body ? JSON.parse(String(init.body)) : null,
@@ -106,7 +108,7 @@ test("while a card is in the hand the board stands still, and what came meanwhil
   void store.move(to("a1", "work"));
   store.release();
   assert.equal(now(), "a2 | a1 | a3");
-  await new Promise((r) => { setTimeout(r, 200); });
+  await wait();
   assert.deepEqual(lines(), ["GET boards/b", "PATCH cards/a1"], "the move will ask when it is saved");
   await last().answer(200);
   assert.equal(lines().filter((l) => l === "GET boards/b").length, 2);
@@ -124,4 +126,22 @@ test("only the newest question counts, and a page that was left asks for nothing
   await last().answer(200);
   assert.equal(sent.length, 3, "saved, and nobody looks");
   assert.equal(now(), "a3 | a2 | a1", "it is known when the person comes back");
+});
+
+test("after the browser's Back the board shows the moves made on the first visit, and asks once what has changed since", async () => {
+  const { store, leave, now } = open();
+  await wait();
+  assert.equal(sent.length, 0, "the page came with its board: a first visit asks for nothing");
+  void store.move(to("a1", "work"));
+  leave();
+  await sent[0].answer(200);
+  assert.equal(sent.length, 1);
+  store.subscribe(() => {});
+  assert.equal(now(), "a2 a3 | a1 | ", "at once, before any answer");
+  await wait();
+  assert.deepEqual(lines(), ["PATCH cards/a1", "GET boards/b"]);
+  await last().answer(200, withMoves(start, [to("a1", "test"), to("a2", "work")]));
+  assert.equal(now(), "a3 | a2 | a1");
+  await wait();
+  assert.equal(sent.length, 2, "once");
 });
