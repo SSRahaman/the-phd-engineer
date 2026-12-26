@@ -98,7 +98,7 @@ function useFiles(projectId?: string) {
     places: (pasted) => answer(`/api/files/places${pasted ? "" : "?pasted=0"}`, SEARCH_LIMIT_MS),
   }), [projectId]);
   useEffect(() => feed.open(), [feed]);
-  useLive({ areas: ["attachments", "assets", "drive", "trash", "projects"], projectId }, (ev) => void feed.read(ev.action === "resync"));
+  useLive({ areas: ["attachments", "assets", "drive", "trash", "projects"], projectId }, (ev) => void (ev.action === "resync" ? feed.back() : feed.read()));
   return { feed, ...useSyncExternalStore(feed.watch, feed.state, feed.state) };
 }
 

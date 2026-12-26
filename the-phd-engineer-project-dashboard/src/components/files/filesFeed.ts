@@ -1,3 +1,4 @@
+import { RETURN_GAP_MS } from "@/lib/liveConnection";
 import { withPlaces, type FileInfoList, type FilePlaces, type ListedFile, type ShownFile, type UsedIn } from "@/lib/fileList";
 
 /*
@@ -8,8 +9,8 @@ import { withPlaces, type FileInfoList, type FilePlaces, type ListedFile, type S
   >>> RULE: a search that has ended speaks only for the files that were in the list when it was asked for.
   A file that came in later may stand in a text the search had already passed. It is "not known yet", and
   never "not used": that word lets a person delete a file for good.
-  >>> RULE: one search at a time, and only when it is needed: the reader opens the page or comes back to it,
-  or a file has not been looked up. It reads every row of the workspace.
+  >>> RULE: one search at a time, and only when it is needed: the reader opens the page or comes back to it
+  after a while, or a file has not been looked up. It reads every row of the workspace.
 
   >>> WHY this is not inside the component: these rules can only be tested without React (test/filesFeed.test.ts).
 */
@@ -41,6 +42,7 @@ export function filesFeed(ask: Ask) {
   let found: Search | null = null;               // the last search that ended
   let running: ReadonlySet<string> | null = null; // the files the search now under way will speak for
   let needed = false;                            // another one has to follow
+  let askedAt = 0;                               // when the last search began
   let turn = 0;
   let closed = false;
 
@@ -58,6 +60,7 @@ export function filesFeed(ask: Ask) {
     const askedFor = new Set(list.files.filter((f) => f.kind === "attachment").map((f) => f.id));
     running = askedFor;
     needed = false;
+    askedAt = Date.now();
     show({ ...change, looking: askedFor.size > 0, lookFailed: false });
     const answer = await ask.places(askedFor.size > 0);
     running = null;
@@ -89,6 +92,11 @@ export function filesFeed(ask: Ask) {
     /** The page is open. Returns the way out: after it nothing more is asked. */
     open(): () => void { closed = false; void read(true); return () => { closed = true; }; },
     read,
+    /**
+     * The reader is back at the page, or a live connection has opened: read the list. Look up again only if the last search is old enough.
+     * >>> WHY: with live updates on, the first connection says so right after the page has opened, and a person can come back every few seconds.
+     */
+    back: () => read(Date.now() - askedAt >= RETURN_GAP_MS),
     /** Look up again after it failed. */
     retry: () => look(),
   };

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { filesFeed, type Ask } from "../src/components/files/filesFeed";
+import { RETURN_GAP_MS } from "../src/lib/liveConnection";
 import { isUnused, type FileInfoList, type FilePlaces, type ListedFile } from "../src/lib/fileList";
 
 /*
@@ -55,7 +56,7 @@ test("a search speaks only for the files that were in the list when it was asked
   assert.deepEqual(s.says(), { a: "used", new: "not used" });
 });
 
-test("a change to the list alone does not search again, coming back does, and what was known stays meanwhile", async () => {
+test("a change to the list alone does not search again, and what was known stays while another search runs", async () => {
   const s = server();
   s.feed.open();
   await s.list(file("a"), file("b"), file("c"));
@@ -64,7 +65,7 @@ test("a change to the list alone does not search again, coming back does, and wh
   await s.list(file("a"), file("b"));
   assert.equal(s.searches.length, 0);
   assert.deepEqual(s.says(), { a: "used", b: "not used" });
-  void s.feed.read(true);                  // the reader is back
+  void s.feed.read(true);                  // what the page says is out of date
   await s.list(file("a"), file("b"));
   assert.deepEqual(s.says(), { a: "used", b: "not used" });
   void s.feed.read(true); void s.feed.read(true);
@@ -75,6 +76,25 @@ test("a change to the list alone does not search again, coming back does, and wh
   assert.equal(s.searches.length, 1, "asked twice while it ran, searched once more");
   await s.found("a", "b");
   assert.equal(s.searches.length, 0);
+});
+
+test("coming back reads the list, and searches again at most every 30 seconds", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const s = server();
+  s.feed.open();
+  await s.list(file("a"));
+  void s.feed.back();                      // with live updates on, the first connection says "read again" at once
+  await s.list(file("a"));
+  await s.found("a");
+  assert.equal(s.searches.length, 0, "opening the page costs one search, not two");
+  t.mock.timers.tick(RETURN_GAP_MS - 1);
+  void s.feed.back();
+  await s.list(file("a"));
+  assert.equal(s.searches.length, 0);
+  t.mock.timers.tick(1);
+  void s.feed.back();
+  await s.list(file("a"));
+  assert.equal(s.searches.length, 1);
 });
 
 test("a search that fails leaves the list, says so and can be tried again", async () => {
