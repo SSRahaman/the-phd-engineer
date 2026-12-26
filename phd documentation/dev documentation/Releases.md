@@ -26,7 +26,7 @@ A page reads itself again when its reader comes back (`LiveRefresh`), but not wh
 
 The read that was held back is owed: `LiveRefresh` makes it as soon as the person goes to another tab of the page or closes the card. Without that, **Overview** showed the project as it was before, and an edit there put old words back over newer ones (#card1430). The project form sends only the fields the person changed (`src/lib/changedFields.ts`), so an old form leaves the others alone. With them goes what each was when the person began (`was`). When one holds other words by now, nothing is saved, and the person chooses between the two texts (#card1562, `test/projectForm.test.ts`). A tab of a release before sends no `was` and is served as before.
 
-Agents are user-installed. Devices and Connect compare the last reported stable version with the package served by the dashboard. Offer an update only to someone who can manage the device. Offline reports can be stale. The next registration refreshes the version. Leave the receiver and background sync preference alone.
+Agents are user-installed. Devices and Connect compare the last reported stable version with the package served by the dashboard. Offer an update only to someone who can manage the device. Offline reports can be stale. The next registration refreshes the version. The choice of background sync belongs to the person, so leave it alone. Agent 0.3.6 made one exception, once: it switches off what an older release had switched on by itself ([Documentation sync](Documentation%20sync.md#who-asks-and-when)).
 
 ## What an agent update changes on a computer
 
@@ -42,6 +42,7 @@ The install command on Connect ends with `phd setup --update` (`src/lib/agentIns
 | A copy from a newer release | Leaves the copy and its hooks as they are and says so. |
 | A link, for the whole folder or for something inside it | Leaves it as it is and names it. |
 | A copy that is only the skill | Updates the skill. Adds no hooks and no dashboard tools. |
+| Background sync that a release before 0.3.6 ran without being asked | Switches it off and says so once, with the command that switches it on. What a person chose stays. |
 | No skill copy and no hooks | Changes nothing. Prints the sign-in and setup commands. |
 
 It then reports the version to Devices, if the computer is signed in. It never registers the MCP server, signs in, links a project or starts background sync. `phd doctor` reports a skill copy or hooks that are behind and gives the same command as the fix.
@@ -56,7 +57,7 @@ The project briefing and the context snapshot share `sopMarkdown` and `sopHash`.
 
 `SKILL_RULE` in `src/lib/standingRules.ts` tells Claude what to do on a computer that has the project but not the skill. The hash covers the project name, the steps and every standing rule, so a change to one writes `.phd/SOP.md` once more in each linked checkout at its next session. Commit that file in each repository. `test/standingRules.test.ts` holds the expected hash, so this cannot happen by accident.
 
-An enabled receiver checks linked projects roughly once a minute. With the receiver paused, `phd context pull` inside a linked Git checkout receives the current rules and documentation once. Use a fresh Claude Code session to load them. Never assume a device has applied a release solely because a user is logged in.
+The next Claude Code session in a linked checkout receives the current rules and pages. `phd context pull` inside the checkout does it at once. Where a person switched background sync on, the computer looks for them every minute. Use a fresh Claude Code session to load them. Never assume a device has applied a release solely because a user is logged in.
 
 ## Verify each release
 

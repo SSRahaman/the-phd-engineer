@@ -1,13 +1,30 @@
 # Documentation sync
 
-`phd context sync` and `phd docs sync` are the same command. It compares the `phd documentation` folder of a checkout with the pages in the dashboard, moves what changed in each direction, and saves the project context. Claude's hooks and the background receiver call the same function.
+`phd context sync` and `phd docs sync` are the same command. It compares the `phd documentation` folder of a checkout with the pages in the dashboard, moves what changed in each direction, and saves the project context. Claude's hooks and background sync call the same function.
 
 | Part | File |
 | --- | --- |
 | Compare, send, download, finish | `the-phd-engineer/lib/documentation.mjs` |
 | What a person sees while it runs | `the-phd-engineer/lib/progress.mjs` |
 | The command, its result and Ctrl+C | `the-phd-engineer/lib/commands/docs.mjs` |
+| Background sync: who switches it on, how it starts and ends | `the-phd-engineer/lib/receiver.mjs` |
+| The saved copy, when a session starts without the dashboard | `the-phd-engineer/lib/offlineBrief.mjs` |
 | The server's side | `src/app/api/projects/[id]/docs/sync/route.ts`, `src/lib/docs/projectSync.ts` |
+
+## Who asks, and when
+
+| Who | When | Direction |
+| --- | --- | --- |
+| A person | `phd context sync` | Both |
+| A Claude Code session | Once when it starts, and once when it ends | Downloads |
+| | After each answer of Claude | Both |
+| Background sync, **off** unless a person switched it on | Every minute, also while nobody works | Downloads |
+
+**Only `phd context start` switches background sync on** (#card1407, agent 0.3.6). The choice is in `docs-watch.json` in the config folder, and only `phd context start` and `phd context stop` write it. Before, signing in, linking a folder, `phd setup` and every session start ran it wherever nobody had switched it off. So each linked computer asked about its whole projects once a minute, day and night.
+
+**An update from an older agent** (`endUnaskedSync`): a computer with a note keeps what the person chose. One without a note is switched off and told so once, with the command that switches it on. The old process ends within seconds, because it looks at the note every 5 seconds. A background process that a person wanted goes on, with the old code until the computer restarts.
+
+`phd status`, `phd doctor` and **Devices** say whether it is on. The check at the start of a session runs in a process of its own, so nobody waits for it.
 
 ## How one run goes
 
@@ -21,7 +38,8 @@
 | --- | --- | --- |
 | Files at one time | 4 | 1 |
 | Attempts for each request | 5, waiting 2, 4, 8 and 16 seconds | 1 |
-| Longest wait for an answer | 2 minutes | 20 seconds |
+| Longest wait for one answer | 100 seconds | 20 or 30 seconds |
+| Without any answer the whole run ends after | 100 seconds | 100 seconds |
 
 The hook's worker is stopped after a fixed time, so it makes one attempt and leaves the rest to the next turn.
 
@@ -30,8 +48,16 @@ The hook's worker is stopped after a fixed time, so it makes one attempt and lea
 - **It can stop at any moment.** A file is written beside its place and renamed, and Node runs a signal handler between two steps, never inside one. The dashboard checks the hash of a page before it keeps it.
 - **The next run needs no journal to go on.** Equal hashes mean equal files. The journal is therefore written about once a second and at the end. Writing it after each file would cost the square of the number of pages.
 - **A lost answer is not a conflict.** If a page arrived and only the answer was lost, the second attempt gets a 409. After the run both sides are compared again, and a page that is now the same is counted as sent.
-- **A dead connection ends the run.** After three files in a row without an answer the run stops and says how many are done. It does not try every remaining file.
+- **A dead connection ends the run.** After three files in a row without an answer, or 100 seconds without any (`SILENCE_MS`), it stops with exit code 1, says how many files are done and names the others. A dashboard that took requests and never answered used to hold it for eleven minutes (#card1410). Only silence counts, so a slow line and any number of files go on. The limit is under two minutes because Claude's shell ends a command then, before it can say how far it got.
 - **Progress goes to stderr, and only to a terminal.** Scripts, pipes and Claude read stdout, which holds the result and every name.
+
+## The copy on this computer
+
+The last sync leaves the project context in `documentation/<key>/context.json` in the config folder. `phd context show` prints it, and a session that starts while the dashboard does not answer begins with it ([Claude session sync](Claude%20session%20sync.md#a-session-that-starts-without-the-dashboard)).
+
+- **Its age comes first**, as `asOf` and as a line for the person. It is the time of the last check that found it current, not of the last change: a check without news sets the file's time.
+- **It goes with the sign-in that brought it.** `phd logout`, a new `phd login` and any request that is refused with 401 delete it, for every project (`forgetContexts`, called from `lib/client.mjs`). So every request with this computer's sign-in goes through `clientFor`.
+- `versions.json` beside it stays. It holds paths and hashes, no text, and without it every page is a question after the next sign-in.
 
 ## Limits
 
@@ -79,6 +105,6 @@ The first check of a project after the release that brought this reads each text
 
 ## Tests
 
-From `the-phd-engineer`: `node --test test/documentation.test.mjs test/documentation-size.test.mjs`. The second one runs 2,500 pages, a file over the limit, a dropped connection, a dead one, Ctrl+C on the real command, and the output in a pipe and in a terminal.
+From `the-phd-engineer`: `node --test test/documentation.test.mjs test/documentation-size.test.mjs`. The second one runs 2,500 pages, a file over the limit, a dropped connection, a dead one, Ctrl+C on the real command, and the output in a pipe and in a terminal. `test/background-sync.test.mjs` counts the questions of a computer where nobody works. `test/bad-line.test.mjs` plays a dashboard that answers late, breaks off or is gone.
 
 From the dashboard: `node --import ./test/resolve-ts.mjs --test test/projectSync.test.ts`. It counts the page lists that saving a new page asks for, which must be none, and compares each answer of a check with one made from the texts of the pages. `test/docHashes.test.ts` plays saves, deletions and checks at the same moment on two servers.

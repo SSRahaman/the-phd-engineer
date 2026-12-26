@@ -2,13 +2,57 @@
 
 **Check the project, the device and the transcript independently.** An installed hook is evidence of configuration. It cannot replay a session that ended before the folder was linked.
 
+| Part | File, in `the-phd-engineer` |
+| --- | --- |
+| What each hook does, and its worker | `lib/hooks.mjs` |
+| Upload of a transcript, and what still waits | `lib/sessions.mjs` |
+| The start without the dashboard | `lib/offlineBrief.mjs` |
+
+## A session that ended without a connection
+
+It is sent when the next one starts (#card1410, agent 0.3.6). Before, only `phd sync` in the same folder sent it, and Claude Code deletes its file after 30 days.
+
+- **The note comes first.** A hook writes down that a session has something to send before its first request (`expectUpload`, `waits` in `state.json`). So nothing is lost when the worker is killed. A finished upload removes the note.
+- **When:** at the next start of a session in any linked folder, in the background, or at once with `phd sync`. The newest sessions go first, 20 at a time.
+- **Never twice.** The dashboard keeps how many bytes it has, and a hook asks nothing for a session that is complete.
+- **Not for somebody else.** A session waits for the sign-in and the folder it belongs to. It stays while another person is signed in, and while its folder is not linked.
+- **A computer that is marked offline** in Devices keeps its sessions until it is resumed. The first refusal ends the run (`isPaused`).
+
+`phd status` says how many wait.
+
+## A session that starts without the dashboard
+
+Claude begins with the copy on this computer: the open cards, what people wrote, the memory and the last log entries (`offlineBrief`). Its first line is the age of the copy. Then it says that nothing is recorded there now, and to call `phd_briefing` once before starting, because the dashboard may only have been asleep. The person sees one line.
+
+- **It costs no time.** The request for the brief has the same limit as before, about 3.6 seconds, and the copy is read in 5 milliseconds (measured with 3.5 MB).
+- **No copy, no words.** Without one, or after a refused sign-in, the start says nothing, as before.
+
+## An answer that breaks off
+
+It counts as a failed request, never as an empty answer (`lib/api.mjs`). By itself `phd` repeats only what is safe to repeat: reads, and what the dashboard compares with what it has (`repeat`). When the answer to a tool call is lost, `lib/mcp.mjs` tells Claude which of the three it is:
+
+| The call | What Claude reads |
+| --- | --- |
+| Adds something | The dashboard may have carried this out. Send the same call again within 10 minutes: it counts once |
+| Moves or edits | First read the card. Send it again only if the change is not there |
+| Never left the computer | Nothing was changed |
+
+`phd setup` connects Claude to the dashboard directly, without this proxy. There the same rule comes from the dashboard's own instructions and from `SKILL.md`.
+
+## What the log gets from a prompt
+
+The prompt hook sends what the person typed (`typed` in `lib/hooks.mjs`):
+
+- **A notice of Claude Code** (`<task-notification>`) is not logged and names no session. Claude still gets its digest.
+- **Pasted text** goes without the two lines around it, `<pasted_content id="…">` and its end. They are removed only when both are there with the same id.
+
 ## Diagnose a gap
 
-1. Run `phd doctor` and `phd status` from the affected Git checkout. Confirm the dashboard, project, write access, device and six hooks. Check **Devices** for a pause.
+1. Run `phd doctor` and `phd status` from the affected Git checkout. Confirm the dashboard, project, write access, device and six hooks. `phd status` also says whether sessions still wait to be sent. Check **Devices** for a pause.
 2. `lib/sessions.mjs` looks under Claude Code’s projects directory. Folder names can collide, so it checks the recorded working directory or the pull mapping. The installed CLI under `~/.claude/skills/the-phd-engineer` is the hook executable. Skills and project context sync do not supply transcripts.
 3. Compare the local count and upload offsets. From the intended project, `phd sync --no-files` retries incremental transcript uploads without the separate Claude files report. Transcripts can contain private material. Avoid uploading unlinked histories or resetting a remote copy during diagnosis.
 4. Check the same session, project and device in `GET /api/claude/sessions?project=<id>`. Compare counts without printing prompts, titles or transcript data. A file with only metadata can be fully uploaded with zero conversation turns.
 
 ## Verification
 
-From `the-phd-engineer` run `node --test test/hooks.test.mjs test/sync.test.mjs test/pull.test.mjs test/sync-skills.test.mjs`. For integration checks, use a temporary home, signed-in test dashboard, Git checkout and synthetic transcript. Trigger `SessionEnd` through the installed hook. Verify the turn count and device in the project session list and remove the fixture.
+From `the-phd-engineer` run `node --test test/hooks.test.mjs test/bad-line.test.mjs test/sync.test.mjs test/pull.test.mjs test/sync-skills.test.mjs`. For integration checks, use a temporary home, signed-in test dashboard, Git checkout and synthetic transcript. Trigger `SessionEnd` through the installed hook. Verify the turn count and device in the project session list and remove the fixture.
