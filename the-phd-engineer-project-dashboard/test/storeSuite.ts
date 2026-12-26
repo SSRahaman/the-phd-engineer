@@ -4,6 +4,7 @@ import { RowStore } from "../src/lib/store/rowStore";
 import { StaleDoc, type Row, type RowDriver, type RowOp } from "../src/lib/store/rows";
 import { RestoreBlocked } from "../src/lib/store/trashErrors";
 import type { DirNode, ProjectIndex } from "../src/lib/store/types";
+import { createHash } from "node:crypto";
 
 /*
   The DATA STORE suite — one set of scenarios, run against every row driver.
@@ -29,6 +30,7 @@ export interface StoreHarness {
 }
 
 const ISO = "2026-01-05T10:00:00.000Z";
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** What a mind-map row looked like while the `flows` table existed. */
 const oldFlowRow = (projectId: string | null): Row => ({
@@ -582,6 +584,48 @@ export function storeSuite(h: StoreHarness): void {
     assert.equal((await store.listDocInfo(p.id)).length, 3);
     assert.equal((await store.listDocInfo(p.id, "user", "sales_app"))[0].id, inApp.id);
     assert.equal((await store.getDoc(synced.id))?.content, "text of Refund");
+  });
+
+  t("the fingerprint of a page's text is stored with it, and counts only for the version it was made for", async (store, driver) => {
+    const p = await store.createProject({ name: "Prints", slug: "prints" });
+    const add = (title: string, content: string, more = {}) => store.createDoc({ projectId: p.id, title, kind: "user", content, ...more });
+    // Every reading of a page with its text. A list asks for named columns, and the text is not one of them.
+    let texts: string[] = [];
+    const find = driver.find;
+    driver.find = async (table, where, opts) => {
+      const rows = await find.call(driver, table, where, opts);
+      if (table === "project_docs" && !opts?.only) texts.push(...rows.map((r) => String(r.title)));
+      return rows;
+    };
+    const look = async () => {
+      texts = [];
+      const all = await store.listDocs(p.id);
+      texts = [];
+      const seen = await store.listDocHashes(p.id);
+      assert.deepEqual(seen, all.map(({ content, ...page }) => ({ ...page, hash: page.imageHash ?? sha256(content) })), "as if every text had been read");
+      return texts.sort();
+    };
+    const plain = await add("Plain", "Größe “M” \u{1f600}\r\n"), empty = await add("Empty", ""), picture = await add("Picture", "", { imageHash: "a".repeat(64) });
+    await add("In an app", "x", { appRef: "sales_app" });
+    assert.deepEqual(await look(), [], "a page saved here brings its fingerprint");
+    await store.updateDoc(plain.id, { content: "new text" }, plain.updatedAt);
+    await store.updateDoc(empty.id, { title: "Still empty" }, empty.updatedAt);
+    await store.updateDoc(picture.id, { content: "", imageHash: "b".repeat(64) }, picture.updatedAt);
+    assert.deepEqual(await look(), [], "with a new text, with a new title alone, and with a new picture");
+    // The release before this one goes on saving pages while both run. It knows nothing of the fingerprint.
+    const later = new Date(Date.now() + 60_000).toISOString();
+    await driver.write([
+      { op: "update", table: "project_docs", id: plain.id, patch: { content: "saved by the older release", updated_at: later, source_time: null } },
+      { op: "insert", table: "project_docs", row: { id: "old1", project_id: p.id, kind: "dev", title: "Old", content: "from before", app_ref: null, updated_at: ISO, sync_path: null, source_time: null, image_hash: null } },
+    ]);
+    assert.deepEqual(await look(), ["Old", "Plain"], "these two are read");
+    assert.deepEqual(await look(), [], "once, and then remembered");
+    assert.deepEqual([(await store.getDoc("old1"))?.updatedAt, (await store.getDoc(plain.id))?.updatedAt], [ISO, later], "and the pages are as old as they were");
+    await store.updateDoc(empty.id, { title: "No text given, no version named" });
+    assert.deepEqual(await look(), ["No text given, no version named"], "nobody can say which text that save kept, so it is read");
+    await store.deleteDoc("old1");
+    await store.restoreTrash((await store.listTrash())[0].id);
+    assert.deepEqual(await look(), [], "a page back from the Bin still has it");
   });
 
   t("the log returns the newest entries first, however many there are", async (store) => {

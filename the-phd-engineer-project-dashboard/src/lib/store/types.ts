@@ -294,6 +294,8 @@ export interface Doc extends DocSyncFields {
 }
 /** A page without its text: what a list of pages needs. */
 export type DocInfo = Omit<Doc, "content">;
+/** The same with the SHA-256 of its file: of its picture, or of its text. What a sync compares. */
+export type DocHash = DocInfo & { hash: string };
 
 /** A node in the workspace Drive (a file manager over the ObjectStore). */
 export interface DriveNode {
@@ -707,6 +709,8 @@ export interface DataStore {
   listDocs(projectId: string, kind?: "dev" | "user", app?: string | null): Promise<Doc[]>;
   /** The same rows without the text. A bench with a thousand pages is 19 MB with it. */
   listDocInfo(projectId: string, kind?: "dev" | "user", app?: string | null): Promise<DocInfo[]>;
+  /** The project's own pages (none of an app), each with its fingerprint. No text is loaded, but for a page that has none stored yet. */
+  listDocHashes(projectId: string): Promise<DocHash[]>;
   getDoc(id: string): Promise<Doc | null>;
   createDoc(input: DocSyncFields & { syncId?: string; projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc>;
   updateDoc(id: string, patch: DocSyncFields & { title?: string; content?: string }, expectedUpdatedAt?: string): Promise<Doc | null>;

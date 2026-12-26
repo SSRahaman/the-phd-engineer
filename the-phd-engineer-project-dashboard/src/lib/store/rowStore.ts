@@ -1,17 +1,18 @@
 import { hasFramework } from "../frameworks";
 import "server-only";
+import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
-  IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DriveNode, ProjectGroup, GroupMember, TrashEntry,
+  IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DocHash, DriveNode, ProjectGroup, GroupMember, TrashEntry,
   NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo, AddedKind,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
 import {
   toProject, toGroup, toLog, toSop, toNote, toAppConnection, toTrash, toFolder, toAsset, toIcon,
-  toCheatsheet, toDoc, toDocInfo, DOC_INFO, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
+  toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
 import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
@@ -51,6 +52,16 @@ const now = (): string => {
 
 const trimOrNull = (v: string | null | undefined): string | null => v?.trim() || null;
 const str = (v: unknown): string | null => (v == null ? null : String(v));
+
+/**
+ * The fingerprint (SHA-256) of a page's text and the `updated_at` it was made for, as two columns of the page.
+ * A sync check compares these, and loading every text to work them out again cost 19 MB each time (#card1369).
+ * >>> RULE: every save of a page writes both. They count only while the time is still the page's own (`docHash`):
+ * the release before this one goes on saving pages without them while both run, and so may an import.
+ */
+const textHash = (content: unknown, updatedAt: unknown): Row => ({ content_hash: createHash("sha256").update(String(content ?? "")).digest("hex"), content_hash_at: updatedAt });
+/** So many texts are held at one time while missing fingerprints are made, and so many are stored in one write. */
+const HASH_BATCH = 200;
 
 /** Columns a project LIST leaves behind — the per-project index blobs can run to megabytes. */
 const PROJECT_HEAVY = ["tree_json", "dep_json", "docs_json"] as const;
@@ -988,15 +999,59 @@ export class RowStore implements DataStore {
     const rows = await this.d.find("project_docs", { project_id: projectId, app_ref: trimOrNull(app), ...(kind ? { kind } : {}) });
     return RowStore.docOrder(rows, kind).map(toDoc);
   }
-  /** Asks for ALL pages of the project, because that is the list the driver keeps (FindOpts.keep), and picks from it. */
-  async listDocInfo(projectId: string, kind?: "dev" | "user", app?: string | null) {
+  /** The rows of a list without text. Asks for ALL pages of the project, because that is the list the driver keeps (FindOpts.keep), and picks from it. */
+  private async docRows(projectId: string, kind?: "dev" | "user", app?: string | null): Promise<Row[]> {
     const rows = await this.d.find("project_docs", { project_id: [projectId] }, { only: DOC_INFO, keep: true });
-    return RowStore.docOrder(rows.filter((r) => rowMatches(r, { app_ref: trimOrNull(app), ...(kind ? { kind } : {}) })), kind).map(toDocInfo);
+    return rows.filter((r) => rowMatches(r, { app_ref: trimOrNull(app), ...(kind ? { kind } : {}) }));
+  }
+  async listDocInfo(projectId: string, kind?: "dev" | "user", app?: string | null) {
+    return RowStore.docOrder(await this.docRows(projectId, kind, app), kind).map(toDocInfo);
+  }
+  async listDocHashes(projectId: string): Promise<DocHash[]> {
+    return RowStore.docOrder(await this.withHashes(await this.docRows(projectId))).map((r) => ({ ...toDocInfo(r), hash: docHash(r)! }));
+  }
+  /** Pages that are being read for a missing fingerprint, by id and version, each with the batch it is in. */
+  private readonly hashing = new Map<string, Promise<Map<unknown, Row>>>();
+  /**
+   * These pages, each with a fingerprint. The text of a page is read only when it has none, and once: people who
+   * look at the same moment share the reading. A page that is gone by then is left out.
+   */
+  private async withHashes(rows: Row[]): Promise<Row[]> {
+    const version = (r: Row) => `${r.id} ${r.updated_at}`;
+    const bare = rows.filter((r) => !docHash(r) && !this.hashing.has(version(r)));
+    let batch = Promise.resolve(new Map<unknown, Row>());
+    for (let i = 0; i < bare.length; i += HASH_BATCH) {
+      const some = bare.slice(i, i + HASH_BATCH);
+      batch = batch.then(() => this.hashTexts(some.map((r) => r.id as string)));
+      for (const r of some) this.hashing.set(version(r), batch);
+    }
+    const forget = () => { for (const r of bare) this.hashing.delete(version(r)); };
+    batch.then(forget, forget);
+    const found = await Promise.all(rows.map(async (r) => (docHash(r) ? r : (await this.hashing.get(version(r)))!.get(r.id))));
+    return found.filter((r) => r !== undefined);
+  }
+  /**
+   * Read these pages as they are now, and store the fingerprints they lack.
+   * >>> RULE: the write leaves `updated_at` alone, because a sync compares it, and it names no version it expects.
+   * When a page is saved at the same moment, this pair lands on a newer text. Its time then differs, so it does not
+   * count, and the page is read once more. With a condition, one such page would refuse the whole batch.
+   */
+  private async hashTexts(ids: string[]): Promise<Map<unknown, Row>> {
+    const found = new Map<unknown, Row>(), missing: RowOp[] = [];
+    for (const { content, ...r } of await this.d.find("project_docs", { id: ids })) {
+      const made = docHash(r) ? {} : textHash(content, r.updated_at);
+      if (!docHash(r)) missing.push({ op: "update", table: "project_docs", id: r.id as string, patch: made });
+      found.set(r.id, { ...r, ...made });
+    }
+    // The answer is right without it, so a write that fails costs one more reading and is no error on someone's screen.
+    await this.d.write(missing).catch((e) => console.warn(`[store] ${missing.length} fingerprints of pages were not stored, so these pages are read again: ${e instanceof Error ? e.message : e}`));
+    return found;
   }
   async getDoc(did: string) { const r = await this.d.get("project_docs", did); return r ? toDoc(r) : null; }
   async createDoc(input: DocSyncFields & { syncId?: string; projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc> {
-    const row: Row = { id: input.syncId ?? id(), project_id: input.projectId, kind: input.kind, title: input.title, content: input.content, app_ref: trimOrNull(input.appRef), updated_at: now(),
-      sync_path: input.syncPath ?? null, source_time: input.sourceTime ?? null, image_hash: input.imageHash ?? null };
+    const ts = now();
+    const row: Row = { id: input.syncId ?? id(), project_id: input.projectId, kind: input.kind, title: input.title, content: input.content, app_ref: trimOrNull(input.appRef), updated_at: ts,
+      sync_path: input.syncPath ?? null, source_time: input.sourceTime ?? null, image_hash: input.imageHash ?? null, ...textHash(input.content, ts) };
     await this.d.write([{ op: "insert", table: "project_docs", row }]);
     return toDoc(row);
   }
@@ -1007,6 +1062,9 @@ export class RowStore implements DataStore {
     if (patch.imageHash) set.image_hash = patch.imageHash;
     if (patch.title != null) set.title = patch.title;
     if (patch.content != null) set.content = patch.content;
+    // A save without a text keeps the one that is there. Only a save that names its version knows which one that is.
+    const text = patch.content ?? (expectedUpdatedAt === undefined ? null : (await this.d.get("project_docs", did))?.content);
+    if (text != null) Object.assign(set, textHash(text, set.updated_at));
     if (expectedUpdatedAt !== undefined) {
       return this.unlessGone("project_docs", did, async () => {
         await this.d.write([{ op: "update", table: "project_docs", id: did, patch: set, expectedUpdatedAt }]);
