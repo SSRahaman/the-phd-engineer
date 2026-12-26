@@ -2,7 +2,7 @@
 
 | File | What it is |
 | --- | --- |
-| `client.ts` | The ONE Firestore client of the process (`firestore()`), and the collection naming (`tableCollection`, `docCollection`, `collectionPrefix`). |
+| `client.ts` | The ONE Firestore client of the process (`firestore()`), and the collection naming (`tableCollection`, `docCollection`, `collectionPrefix`). **A test cannot open the real database here:** inside a test run it needs the emulator, or `PHD_TEST_REAL_FIRESTORE=1`. |
 | `rows.ts`, `dataStore.ts` | The domain `DataStore` on Firestore: one collection per table (`<prefix>_<table>`). They document themselves. |
 | `kept.ts` | Lists the driver keeps in memory between requests, the cards of a board and the pages of a project. A second reading costs three rows. **How it stays exact, and the rules for changing it:** `phd documentation/dev documentation/Database reads.md`. Decision: ADR-020. |
 | `docs.ts` | The `DocStore` (keyed JSON documents — the contract is in `../docs.ts`) on Firestore. **The rest of this page is about this file.** |

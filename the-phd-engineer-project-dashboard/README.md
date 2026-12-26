@@ -115,7 +115,7 @@ tracks, your `~/.claude/skills`, or anything in a cloud.
 ## Checks
 
 ```sh
-npm test            # unit + route tests on the in-memory store
+npm test            # unit + route tests on the in-memory store. A test that names no database is refused, never sent to the real one
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npm test                      # the same suites on the Firestore emulator
 npx tsc --noEmit -p . && npm run lint
 npm run indexes     # regenerate deploy/firestore.indexes.json after changing a query

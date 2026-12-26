@@ -19,15 +19,26 @@ import { loadConfig } from "../../config";
  *
  * >>> `ignoreUndefinedProperties`: rows are built from optional fields; an `undefined` must be
  * dropped (JSON semantics, same as every other backend) instead of throwing mid-write.
+ *
+ * >>> RESTRICTION: a test never opens the real database. Firestore is the default backend, so a test
+ * that forgot `PHD_DB_BACKEND=memory` used to work on the workspace of whoever ran it. On 24 Dec 2026
+ * only an expired sign-in stopped one (#card1432). The guard is here and not in the test loader,
+ * because every way to the database passes this function, also from a program that a test starts.
  */
 
 interface Held { db: Firestore; key: string }
 const g = globalThis as unknown as { __phdFirestore?: Held };
 
+/** `node --test` (its child processes inherit the variable), the same without isolation, or a test file started by hand. */
+const inTest = () => Boolean(process.env.NODE_TEST_CONTEXT) || process.execArgv.includes("--test") || /\.test\.[cm]?[jt]s$/.test(process.argv[1] ?? "");
+
 export function firestore(): Firestore {
   const { projectId, databaseId } = loadConfig().db;
   const key = `${projectId ?? ""}|${databaseId ?? ""}|${process.env.FIRESTORE_EMULATOR_HOST ?? ""}`;
   if (g.__phdFirestore?.key === key) return g.__phdFirestore.db;
+  if (inTest() && !process.env.FIRESTORE_EMULATOR_HOST && process.env.PHD_TEST_REAL_FIRESTORE !== "1") {
+    throw new Error("This test was about to open the real Firestore database. Set PHD_DB_BACKEND=memory before the store is opened, or FIRESTORE_EMULATOR_HOST for the emulator. PHD_TEST_REAL_FIRESTORE=1 says that the real database is meant.");
+  }
   const db = new Firestore({
     ...(projectId ? { projectId } : {}),
     ...(databaseId && databaseId !== "(default)" ? { databaseId } : {}),
