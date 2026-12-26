@@ -175,6 +175,7 @@ export function getObjectStore(): ObjectStore {
     getHead: async (key, maxBytes) => (await real()).getHead(key, maxBytes),
     delete: async (key) => (await real()).delete(key),
     list: async (prefix, limit) => (await real()).list(prefix, limit),
+    listAfter: async (prefix, after, limit) => (await real()).listAfter(prefix, after, limit),
     stat: async (key) => (await real()).stat(key),
     touch: async (key) => (await real()).touch(key),
     deleteIfOlder: async (key, before) => (await real()).deleteIfOlder(key, before),

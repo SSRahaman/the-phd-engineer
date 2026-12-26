@@ -10,7 +10,7 @@ For [prompt drafts](../../../docs/prompt-drafts.md), `DocStore.patch` can requir
 | `DataStore` (`types.ts`) | the domain: projects, boards, cards, notes, log, SOP, bin… | `rowStore.ts` — one implementation, over a `RowDriver` |
 | `RowDriver` (`rows.ts`) | tables of rows: get, find, write (a batch), counters, and a whole-table walk by key (`readAfter`) | `firestore/rows.ts` · `memoryRows.ts` · `sqlite/rows.ts` · `postgres/rows.ts` |
 | `DocStore` (`docs.ts`) | keyed JSON documents for everything cross-device: users, tokens, devices, Claude sessions, live feed | `firestore/docs.ts` · `docsMemory.ts` · `sqlite/docs.ts` · `postgres/docs.ts` |
-| `ObjectStore` (`types.ts`) | file bytes by key — whole (`get`), only the first bytes (`getHead`), or never held whole: `stat`, `getRange`, `openRead`, `putStream`, `copy`, `compose`, signed upload / download URLs (`signedPutUrl`, `signedGetUrl`; null where the backend cannot sign), `publicAccess` (what someone with no key can do to the bucket, asked with three unsigned requests; only S3 answers, the other two return null because a setting or the machine itself decides), and the two the sweep of unused files rests on: `touch` (the object looks just changed, bytes untouched) and `deleteIfOlder` (look and delete in one step, so a `touch` or `put` that lands meanwhile always wins; only for keys in the swept folders, `SWEPT_PREFIXES` in `objectKey.ts`) | `gcsObjects.ts` · `s3Objects.ts` · `fsObjects.ts` |
+| `ObjectStore` (`types.ts`) | file bytes by key — whole (`get`), only the first bytes (`getHead`), by folder (`list`; `listAfter` walks a whole folder page by page), or never held whole: `stat`, `getRange`, `openRead`, `putStream`, `copy`, `compose`, signed upload / download URLs (`signedPutUrl`, `signedGetUrl`; null where the backend cannot sign), `publicAccess` (what someone with no key can do to the bucket, asked with three unsigned requests; only S3 answers, the other two return null because a setting or the machine itself decides), and the two the sweep of unused files rests on: `touch` (the object looks just changed, bytes untouched) and `deleteIfOlder` (look and delete in one step, so a `touch` or `put` that lands meanwhile always wins; only for keys in the swept folders, `SWEPT_PREFIXES` in `objectKey.ts`) | `gcsObjects.ts` · `s3Objects.ts` · `fsObjects.ts` |
 
 | File | Role |
 |------|------|
@@ -95,7 +95,8 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
   order; not combinable with `orderBy` or an inequality) start each page after the last key of the
   one before. An offset is billed for every row it skips (~N²/(2·page) reads for N rows) and slides
   past a row when one before it is deleted mid-walk; a page of ties on a caller-written field never
-  moves. `test/secData2Store.test.ts` holds both backends to it.
+  moves. `test/secData2Store.test.ts` holds both backends to it. For files it is
+  `ObjectStore.listAfter(prefix, afterKey, limit)`; `test/objects.test.ts` holds all three stores to it.
 - **RESTRICTION: read a text file you only search with `getHead(key, maxBytes)`**, not `get` —
   `get` downloads the whole object into memory. Do not choose between them by a size recorded
   elsewhere (a Drive row's `size`): it is written before the bytes and can disagree with them.

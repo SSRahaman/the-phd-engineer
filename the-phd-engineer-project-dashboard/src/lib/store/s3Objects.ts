@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { PassThrough, Readable } from "node:stream";
 import { loadConfig } from "../config";
+import { compareStrings } from "./docs";
 import {
   assertSignable, assertSweepable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix, isSweptKey, SWEEP_MARKER_PREFIX,
 } from "./objectKey";
@@ -396,13 +397,17 @@ export class S3ObjectStore implements ObjectStore {
     this.bucketSeenAt = Date.now();
   }
 
-  /** One page after another of everything whose name starts with `fullPrefix`, in key order, with the service's own clock. */
-  private async *pages(action: string, fullPrefix: string): AsyncGenerator<{ items: Listed[]; serverNow: number }> {
+  /**
+   * One page after another of everything whose name starts with `fullPrefix` (and comes after the
+   * name `startAfter`), in key order, with the service's own clock.
+   */
+  private async *pages(action: string, fullPrefix: string, startAfter = ""): AsyncGenerator<{ items: Listed[]; serverNow: number }> {
     let token: string | null = null;
     do {
       const query: Array<readonly [string, string]> = [["list-type", "2"], ["encoding-type", "url"], ["max-keys", String(PAGE_SIZE)]];
       if (fullPrefix) query.push(["prefix", fullPrefix]);
       if (token) query.push(["continuation-token", token]);
+      else if (startAfter) query.push(["start-after", startAfter]);
       const res = await this.send(action, { method: "GET", query });
       if (res.status !== 200) throw await this.fail(action, res);
       const xml = await res.text();
@@ -481,21 +486,28 @@ export class S3ObjectStore implements ObjectStore {
     await this.missing(action, res);   // already gone is fine, as long as the bucket is real
   }
 
+  async list(prefix: string, limit = 1000): Promise<ObjectListing[]> {
+    return this.listAfter(prefix, null, limit);
+  }
+
   /**
    * >>> WHY three kinds of name are skipped: a zero-byte object whose name ends in "/" is how a
    * web console draws a folder, `.keep` is how `ensureBucketLayout` does it, and `.sweeps/…`
    * holds this adapter's own sweep markers. None is something a caller stored, and the
    * filesystem adapter has no equivalent, so returning them would make the backends disagree.
+   * >>> WHY every key is compared with `after` again: a smaller service may ignore `start-after`
+   * and answer from the first key. A walk that trusted it would never end.
    */
-  async list(prefix: string, limit = 1000): Promise<ObjectListing[]> {
+  async listAfter(prefix: string, after: string | null, limit: number): Promise<ObjectListing[]> {
     const full = this.root + cleanObjectPrefix(prefix);
     const out: ObjectListing[] = [];
     if (limit <= 0) return out;
-    for await (const page of this.pages(`list ${JSON.stringify(prefix)}`, full)) {
+    for await (const page of this.pages(`list ${JSON.stringify(prefix)}`, full, after ? this.root + after : "")) {
       for (const item of page.items) {
         const key = item.name.slice(this.root.length);
         if (!item.name.startsWith(this.root) || !key) continue;
         if (key.endsWith("/") || key === ".keep" || key.endsWith("/.keep") || key.startsWith(SWEEP_MARKER_PREFIX)) continue;
+        if (after && compareStrings(key, after) <= 0) continue;
         out.push({ key, size: item.size, updatedAt: new Date(Number.isFinite(item.modified) ? item.modified : 0).toISOString() });
         if (out.length >= limit) return out;
       }

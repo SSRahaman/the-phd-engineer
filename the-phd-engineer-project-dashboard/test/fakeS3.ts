@@ -206,7 +206,7 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
       if (method !== "GET" || query.get("list-type") !== "2") return error(405, "MethodNotAllowed");
       const prefix = query.get("prefix") ?? "";
       const max = Math.min(1000, Math.max(0, Number(query.get("max-keys") ?? 1000)));
-      const after = query.has("continuation-token") ? Buffer.from(query.get("continuation-token")!, "base64url").toString("utf8") : null;
+      const after = query.has("continuation-token") ? Buffer.from(query.get("continuation-token")!, "base64url").toString("utf8") : query.get("start-after") ?? null;
       const names = [...objects.keys()].filter((n) => n.startsWith(prefix) && (after === null || bytewise(n, after) > 0)).sort(bytewise);
       const page = names.slice(0, max);
       const truncated = names.length > page.length;

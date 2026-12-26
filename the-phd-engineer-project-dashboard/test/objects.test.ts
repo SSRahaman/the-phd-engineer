@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readdir, rename, rm, stat, unlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rename, rm, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -14,6 +14,7 @@ import { GcsObjectStore, MAX_OBJECT_BYTES, makeGcsObjectStore } from "../src/lib
 import { assertSignable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix, SIGNED_GET_PREFIX, SIGNED_PUT_PREFIX } from "../src/lib/store/objectKey";
 import { makeS3ObjectStore, S3ObjectStore } from "../src/lib/store/s3Objects";
 import type { ObjectStore } from "../src/lib/store/types";
+import { startFakeGcs } from "./fakeGcs";
 import { startFakeS3 } from "./fakeS3";
 
 /*
@@ -26,7 +27,8 @@ import { startFakeS3 } from "./fakeS3";
   same way — otherwise a workspace copied between the two backends silently loses files.
 
   Run it:   STORAGE_EMULATOR_HOST=http://127.0.0.1:4443 node … --test test/objects.test.ts
-  Without the variable the Cloud Storage half is SKIPPED — `npm test` needs no emulator.
+  Without the variable the Cloud Storage half is SKIPPED — `npm test` needs no emulator. Only its walk
+  over a folder (`listAfter`) runs everywhere, against test/fakeGcs.ts.
   The S3 half always runs: its stand-in is a file of this repository, not a download.
 */
 
@@ -76,12 +78,15 @@ const drain = async (s: Readable | null): Promise<Buffer | null> => (s === null 
 const inChunks = (bytes: Buffer, chunk: number): Readable =>
   Readable.from((function* () { for (let at = 0; at < bytes.length; at += chunk) yield bytes.subarray(at, at + chunk); })());
 
+const runner = (h: Harness) => (name: string, fn: (m: Made) => Promise<void>) =>
+  test(`${h.name}: ${name}`, { skip: h.skip }, async () => {
+    const made = await h.make();
+    try { await fn(made); } finally { await made.close(); }
+  });
+
 function objectConformance(h: Harness): void {
-  const t = (name: string, fn: (m: Made) => Promise<void>) =>
-    test(`${h.name}: ${name}`, { skip: h.skip }, async () => {
-      const made = await h.make();
-      try { await fn(made); } finally { await made.close(); }
-    });
+  const t = runner(h);
+  walkConformance(h);
 
   t("put / get / delete round-trip; a missing key is null; delete is idempotent", async ({ store }) => {
     assert.equal(await store.get("rich/missing.txt"), null);
@@ -457,6 +462,81 @@ function objectConformance(h: Harness): void {
   });
 }
 
+/**
+ * The walk over a whole folder (`listAfter`), on its own so that the Cloud Storage adapter runs it
+ * everywhere: against test/fakeGcs.ts, which knows only what a walk needs.
+ */
+function walkConformance(h: Harness): void {
+  const t = runner(h);
+
+  t("listAfter: walks every key once, page by page, in the order `list` gives — also while keys come and go", async ({ store }) => {
+    const names = [
+      "rich.txt", "rich/a.png", "rich/sub.txt", "rich/sub/b.png", "rich/sub/deep/c.png", "rich/sub0", "rich/z", "richard.txt",
+      "u/z", "u/\u00e9", "u/\u4e2d", "u/\uff61", "u/\u{1f600}",
+    ];
+    for (const k of [...names].reverse()) await store.put(k, k);
+    /** The whole walk, `limit` keys at a time. `between` runs after each page with the last key seen. */
+    const walk = async (prefix: string, limit: number, between?: (last: string, page: number) => Promise<void>): Promise<string[]> => {
+      const seen: string[] = [];
+      for (let after: string | null = null, page = 1; ; page++) {
+        const next: string[] = (await store.listAfter(prefix, after, limit)).map((o) => o.key);
+        seen.push(...next);
+        assert.ok(next.length <= limit);
+        assert.equal(new Set(seen).size, seen.length, "no key is met twice");   // a walk that turns in circles would never end
+        if (next.length < limit) return seen;   // fewer than asked for means: nothing follows
+        after = next[next.length - 1];
+        await between?.(after, page);
+      }
+    };
+    for (const limit of [1, 2, 3, 5, 13, 1000]) {
+      assert.deepEqual(await walk("", limit), await keys(store, ""), `the whole store, ${limit} at a time`);
+      assert.deepEqual(await walk("rich/", limit), await keys(store, "rich/"), `one folder, ${limit} at a time`);
+    }
+    assert.deepEqual(await walk("missing/", 10), []);
+    // The cursor is a place in the order, not a key that has to exist (it may have been deleted since).
+    const after = async (key: string | null, prefix = "", limit = 1000) => (await store.listAfter(prefix, key, limit)).map((o) => o.key);
+    assert.deepEqual(await after("rich/sub/"), ["rich/sub/b.png", "rich/sub/deep/c.png", "rich/sub0", "rich/z", "richard.txt", ...names.slice(8)]);
+    assert.deepEqual(await after("rich/sub0", "rich/"), ["rich/z"]);
+    assert.deepEqual(await after("rich0", "", 2), ["richard.txt", "u/z"], "a whole folder is jumped over by the character after its slash");
+    assert.deepEqual(await after("rich/sub/b.png", "rich/sub/"), ["rich/sub/deep/c.png"]);
+    assert.deepEqual(await after("a", "rich/", 1), ["rich/a.png"], "a cursor before the folder starts at its first key");
+    assert.deepEqual(await after("z", "rich/"), [], "a cursor behind the folder finds nothing in it");
+    assert.deepEqual(await after("u/\uff61"), ["u/\u{1f600}"], "code-point order, not UTF-16 order");
+    // What the listing says about a key is what `list` says.
+    const [one] = await store.listAfter("rich/", "rich/sub.txt", 1);
+    assert.deepEqual([one.key, one.size], ["rich/sub/b.png", 14]);
+    assert.equal(new Date(one.updatedAt).toISOString(), one.updatedAt);
+    // Keys that go and come while the walk runs: none that stays is skipped, none is met twice.
+    const seen = await walk("", 3, async (last, page) => {
+      if (page !== 1) return;
+      await store.delete(last);              // the cursor's own key
+      await store.delete("rich/a.png");      // one before it
+      await store.put("aaa", "x");           // a new one before it: the walk is past it
+      await store.put("rich/sub/new", "x");  // and one that is still to come
+    });
+    assert.deepEqual(seen, [...names.slice(0, 5), "rich/sub/new", ...names.slice(5)]);
+  });
+
+  t("listAfter: markers, and what the store keeps for itself, are never listed", async ({ store }) => {
+    await ensureBucketLayout(store);
+    assert.deepEqual(await store.listAfter("", null, 5), []);
+    await store.put("rich/real.png", "x");
+    await store.put("skills/blobs/ab/cd", "x");
+    assert.deepEqual((await store.listAfter("", null, 1)).map((o) => o.key), ["rich/real.png"], "a marker does not count towards the limit");
+    assert.deepEqual((await store.listAfter("", "rich/real.png", 1)).map((o) => o.key), ["skills/blobs/ab/cd"]);
+  });
+
+  t("listAfter: more keys than one answer of the service holds", async ({ store }) => {
+    const names = Array.from({ length: 1203 }, (_, i) => `many/k${String(i).padStart(4, "0")}`);
+    for (let i = 0; i < names.length; i += 100) await Promise.all(names.slice(i, i + 100).map((k) => store.put(k, "x")));
+    const listed = async (after: string | null, limit: number) => (await store.listAfter("many/", after, limit)).map((o) => o.key);
+    assert.deepEqual(await listed(null, 1000), names.slice(0, 1000));
+    assert.deepEqual(await listed(names[99], 1000), names.slice(100, 1100), "full, although the first answer of the service also names the cursor itself");
+    assert.deepEqual(await listed(names[999], 1000), names.slice(1000));
+    assert.deepEqual(await listed(null, 1203), names);
+  });
+}
+
 /* ── pure helpers ── */
 
 test("objectKey: cleanObjectKey and cleanObjectPrefix", () => {
@@ -715,6 +795,51 @@ test("fs touch: a file the sweep deletes while its time is being set is not repo
     assert.equal(await new SweptWhileTimeIsSet(root).touch(key), false, "the caller is told to store the bytes again");
     assert.equal(await new FsObjectStore(root).stat(key), null);
   } finally { await done(); }
+});
+
+/* ── the Cloud Storage adapter's walk, on the stand-in that needs no download ── */
+
+const gcsWalk = (name: string, prefix?: string): Harness => ({
+  name,
+  async make() {
+    const fake = await startFakeGcs(prefix);
+    return {
+      store: fake.store,
+      contentTypeOf: null,
+      async close() {
+        await fake.close();
+        assert.ok([...fake.objects.keys()].every((k) => k.startsWith(prefix ? `${prefix}/` : "")), "every object lives under the configured prefix");
+      },
+    };
+  },
+});
+walkConformance(gcsWalk("gcs (stand-in)"));
+walkConformance(gcsWalk("gcs (stand-in, prefix)", "workspaces/ws-1"));
+
+test("gcs listAfter: an outage in the middle of a walk throws; it never reads as the end", async () => {
+  const fake = await startFakeGcs();
+  try {
+    for (let i = 0; i < 30; i++) await fake.store.put(`many/k${i}`, "x");
+    fake.before = (request) => (request.includes("/o?") ? 403 : undefined);
+    await assert.rejects(() => fake.store.listAfter("many/", "many/k1", 5), /Cloud Storage refused to list "many\/"/);
+  } finally { await fake.close(); }
+});
+
+test("fs listAfter: a folder this process may not read throws, where `list` counts it as empty", { skip: process.getuid?.() === 0 ? "root may read everything" : undefined }, async () => {
+  const { root, done } = await fsRoot();
+  const closed = path.join(root, "rich/closed");
+  try {
+    const store = new FsObjectStore(root);
+    assert.deepEqual(await store.listAfter("", null, 5), [], "no folder at all yet: nothing is stored");
+    for (const k of ["assets/a", "rich/a", "rich/closed/b", "rich/z"]) await store.put(k, "x");
+    await chmod(closed, 0o000);
+    assert.deepEqual(await keys(store, "rich/"), ["rich/a", "rich/z"]);
+    await assert.rejects(() => store.listAfter("rich/", null, 5), /EACCES/);
+    assert.deepEqual((await store.listAfter("rich/", "rich/d", 5)).map((o) => o.key), ["rich/z"], "a folder behind the cursor is not opened again");
+  } finally {
+    await chmod(closed, 0o700).catch(() => {});
+    await done();
+  }
 });
 
 /* ── the Cloud Storage adapter, on fake-gcs-server ── */

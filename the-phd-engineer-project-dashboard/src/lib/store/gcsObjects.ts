@@ -197,21 +197,32 @@ export class GcsObjectStore implements ObjectStore {
     }
   }
 
+  async list(prefix: string, limit = 1000): Promise<ObjectListing[]> {
+    return this.listAfter(prefix, null, limit);
+  }
+
   /**
    * >>> WHY folder markers and `.keep` files are skipped: a bucket has no folders. The Cloud
    * Console draws one for a zero-byte object whose name ends in "/", and `ensureBucketLayout`
    * writes `<prefix>.keep` for the same purpose. Neither is something a caller stored, and the
    * filesystem adapter has no equivalent — returning them would make the two backends disagree.
+   * >>> WHY `after` itself is skipped: `startOffset` includes the key it names. A walk that got its
+   * last key back would never end.
    */
-  async list(prefix: string, limit = 1000): Promise<ObjectListing[]> {
+  async listAfter(prefix: string, after: string | null, limit: number): Promise<ObjectListing[]> {
     const full = this.root + cleanObjectPrefix(prefix);
     const out: ObjectListing[] = [];
-    let page: GetFilesOptions | null = { prefix: full, autoPaginate: false, maxResults: PAGE_SIZE, fields: this.emulator ? "items(name,size,updated,metadata),nextPageToken" : "items(name,size,updated),nextPageToken" };
+    let page: GetFilesOptions | null = {
+      prefix: full, autoPaginate: false, maxResults: PAGE_SIZE,
+      ...(after ? { startOffset: this.root + after } : {}),
+      fields: this.emulator ? "items(name,size,updated,metadata),nextPageToken" : "items(name,size,updated),nextPageToken",
+    };
     try {
       while (page && out.length < limit) {
         const [files, next]: GetFilesResponse = await this.bucket.getFiles(page);
         for (const f of files) {
           if (f.name.endsWith("/") || f.name === ".keep" || f.name.endsWith("/.keep")) continue;
+          if (after && f.name === this.root + after) continue;
           // >>> with `fields` set, the SDK (v9) hands back the bare API item instead of a File with
           // `.metadata` — the declared type does not say so. Read whichever shape arrived.
           const meta = "updated" in f ? f as { size?: string | number; updated?: string; metadata?: Record<string, unknown> } : f.metadata;

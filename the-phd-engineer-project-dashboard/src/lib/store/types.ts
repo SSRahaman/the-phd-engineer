@@ -840,6 +840,14 @@ export interface ObjectStore {
    * never on a request's hot path.
    */
   list(prefix: string, limit?: number): Promise<ObjectListing[]>;
+  /**
+   * The keys under a FOLDER-style prefix that come after the key `after` (null: from the first), in
+   * key order, at most `limit`. Fewer than `limit` means that nothing follows. `after` is a place in
+   * the order and need not exist. It is how a whole folder is walked (the backup): `list` always
+   * starts at the first key, so it can only be cut short.
+   * >>> RULE: a part that cannot be read throws. A short answer would read as "that was all".
+   */
+  listAfter(prefix: string, after: string | null, limit: number): Promise<ObjectListing[]>;
 
   /*
     ── objects that are never held whole ──

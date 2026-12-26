@@ -135,43 +135,61 @@ export class FsObjectStore implements ObjectStore {
 
   /**
    * Keys under `prefix` (a FOLDER-style prefix such as "rich/" or "claude/sessions/abc/"), in key
-   * order. Walks only the directory the prefix names, never the whole object root.
+   * order. Walks only the directory the prefix names, never the whole object root. A folder that
+   * cannot be read counts as empty here; `listAfter` refuses it.
+   */
+  async list(prefix: string, limit = 1000): Promise<ObjectListing[]> {
+    return this.walk(prefix, null, limit, () => null);
+  }
+
+  async listAfter(prefix: string, after: string | null, limit: number): Promise<ObjectListing[]> {
+    return this.walk(prefix, after, limit, (err) => {
+      if (errCode(err) === "ENOENT" || errCode(err) === "ENOTDIR") return null;   // nothing there, or gone since
+      throw err;
+    });
+  }
+
+  /**
+   * The walk behind both listings. `unread` says what a folder or file that cannot be read means:
+   * it answers null (nothing there) or throws.
    *
    * >>> The prefix goes through the same path-guard as a key, so it cannot escape the root either.
+   * `after` is only ever compared, never made into a path.
    *
    * >>> WHY a folder sorts as `name/`: a bucket has no folders — it lists whole keys in code-point
    * order, where "a.txt" comes BEFORE "a/b" ("." < "/"). Sorting each directory's entries by the
    * key they contribute gives the identical order here, so `limit` cuts the same keys on a laptop
    * and in the cloud — without first walking everything under the prefix.
    */
-  async list(prefix: string, limit = 1000): Promise<ObjectListing[]> {
+  private async walk(prefix: string, after: string | null, limit: number, unread: (err: unknown) => null): Promise<ObjectListing[]> {
     const clean = cleanObjectPrefix(prefix);
     const dirPart = clean.endsWith("/") ? clean.slice(0, -1) : clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/")) : "";
     const namePart = clean.endsWith("/") ? "" : clean.slice(clean.lastIndexOf("/") + 1);
     const root = dirPart ? this.resolve(dirPart) : this.dir;
     const out: ObjectListing[] = [];
-    const walk = async (abs: string, rel: string): Promise<void> => {
-      let dirents: Dirent[];
-      try { dirents = await readdir(abs, { withFileTypes: true }); } catch { return; }   // no such folder → nothing stored under it
-      const entries: { name: string; p: string; isDir: boolean }[] = [];
+    const into = async (abs: string, rel: string): Promise<void> => {
+      const dirents: Dirent[] | null = await readdir(abs, { withFileTypes: true }).catch(unread);
+      if (!dirents) return;
+      const entries: { at: string; p: string; isDir: boolean }[] = [];
       for (const d of dirents) {
         if (rel === dirPart && namePart && !d.name.startsWith(namePart)) continue;
         const p = path.join(abs, d.name);
         // a symlink is whatever it points at (the object root may live on another disk)
         const isDir = d.isSymbolicLink() ? ((await stat(p).catch(() => null))?.isDirectory() ?? false) : d.isDirectory();
-        entries.push({ name: d.name, p, isDir });
+        const at = `${rel ? `${rel}/` : ""}${d.name}${isDir ? "/" : ""}`;
+        // Behind the cursor. A folder is, unless the cursor stands inside it.
+        if (after !== null && compareStrings(at, after) <= 0 && !(isDir && after.startsWith(at))) continue;
+        entries.push({ at, p, isDir });
       }
-      const sortKey = (e: { name: string; isDir: boolean }) => (e.isDir ? `${e.name}/` : e.name);
-      entries.sort((a, b) => compareStrings(sortKey(a), sortKey(b)));
+      entries.sort((a, b) => compareStrings(a.at, b.at));
       for (const e of entries) {
         if (out.length >= limit) return;
-        const key = rel ? `${rel}/${e.name}` : e.name;
-        if (e.isDir) { await walk(e.p, key); continue; }
-        const st = await stat(e.p).catch(() => null);
-        if (st) out.push({ key, size: st.size, updatedAt: st.mtime.toISOString() });
+        if (e.isDir) { await into(e.p, e.at.slice(0, -1)); continue; }
+        const st = await stat(e.p).catch(unread);
+        if (st) out.push({ key: e.at, size: st.size, updatedAt: st.mtime.toISOString() });
       }
     };
-    await walk(root, dirPart);
+    await into(root, dirPart);
     return out;
   }
 
