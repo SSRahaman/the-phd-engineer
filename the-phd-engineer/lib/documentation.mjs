@@ -250,13 +250,10 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
       send:send.filter(j => j.here).length,sendBytes:ofBytes,take:take.length,remove:send.filter(j => !j.here).length});
 
     const download = async there => {
-      const r = await api.get(url,{query:{file:there.id,version:there.updatedAt,deviceId},raw:true,timeoutMs});
+      const r = await api.get(url,{query:{file:there.id,version:there.updatedAt,deviceId},raw:"bytes",timeoutMs});
       if (!r.ok) throw new ApiError("Download changed or unavailable",{status:r.status,retryAfter:Number(r.headers.get("retry-after")) || 0});
-      let data;
-      try { data = Buffer.from(await r.arrayBuffer()); }
-      catch { throw new ApiError("The download was cut short",{code:"network"}); }
-      if (sha(data) !== there.hash) throw new Error("Download verification failed");
-      return data;
+      if (sha(r.body) !== there.hash) throw new Error("Download verification failed");
+      return r.body;
     };
     const receive = async ({p,here,there},again) => {
       replaceFile(base,p,there ? await persist(() => download(there),again) : null,here,backup);

@@ -21,7 +21,7 @@ import { REMINDER } from "./documentation.mjs";
  * Code is open is picked up) and sent only in the Authorization header to the configured URL.
  */
 import path from "node:path";
-import { agentVersion, ApiError, createApi, explain } from "./api.mjs";
+import { agentVersion, ApiError, brokeOff, createApi, explain } from "./api.mjs";
 import { loadConfig } from "./config.mjs";
 import { registerDevice, isRegistered } from "./device.mjs";
 import { activeLink } from "./project.mjs";
@@ -53,19 +53,35 @@ const LOCAL = new Set(LOCAL_TOOLS.map((t) => t.name));
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 const text = (value, isError = false) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }], ...(isError ? { isError: true } : {}) });
 
-/** POST one JSON-RPC payload to the dashboard. → the parsed answer, or null for 202 / an empty body. */
-async function forward(cfg, payload) {
+/** POST one JSON-RPC message to the dashboard. → the parsed answer, or null for 202 (a notification). `repeat`: it only reads. */
+async function forward(cfg, payload, repeat) {
   const api = createApi({ url: cfg.url, token: cfg.token, timeoutMs: 120_000 });
-  const res = await api.request("POST", "/api/mcp", { body: payload, raw: true, headers: { accept: "application/json, text/event-stream" } });
-  const body = await res.text();
+  const res = await api.request("POST", "/api/mcp", { body: payload, raw: "text", repeat, headers: { accept: "application/json, text/event-stream" } });
+  const body = (res.body ?? "").trim();
   if (res.status === 401) throw new ApiError("unauthorized", { status: 401 });
-  if (!res.ok && !body.trim().startsWith("{") && !body.trim().startsWith("[")) throw new ApiError(`POST /api/mcp → ${res.status}`, { status: res.status });
-  if (!body.trim()) return null;
-  if ((res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+  if (!res.ok && !body.startsWith("{") && !body.startsWith("[")) throw new ApiError(`POST /api/mcp → ${res.status}`, { status: res.status });
+  if (res.status === 202) return null;
+  try {
+    if (!(res.headers.get("content-type") ?? "").includes("text/event-stream")) return JSON.parse(body);
     const data = body.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).filter(Boolean);
-    return data.length ? JSON.parse(data[data.length - 1]) : null;
-  }
-  return JSON.parse(body);
+    return JSON.parse(data.at(-1) ?? "");
+  } catch (e) { throw brokeOff(e, "POST /api/mcp"); }
+}
+
+/**
+ * What Claude reads when a tool call got no answer. `hints` is what the dashboard's own list says about the tool.
+ *
+ * >>> RULE: never "it failed". The dashboard may have carried the call out, and a second one of the same kind was a
+ * second card (#card1408). "It counts once" holds for a call that adds: the dashboard keeps its first answer for
+ * 10 minutes. A move or an edit is not kept: what the card says by then may be a person's.
+ */
+function unanswered(e, name, hints) {
+  if (e.neverLeft) return `This call never left the computer, so nothing was changed on the dashboard: ${explain(e)}.`;
+  if (hints?.readOnlyHint) return `The dashboard's answer did not arrive (${e.message}). This call only reads, so send it again.`;
+  const may = `The dashboard may have carried this out, but its answer did not arrive (${e.message}).`;
+  return hints?.destructiveHint === false && !name.includes("_move_")
+    ? `${may} Send the same call again within 10 minutes: it counts once.`
+    : `${may} First read the card, or whatever else this call changes. Send the call again only if the change is not there.`;
 }
 
 async function callLocal(name, args, { env, cwd }) {
@@ -104,6 +120,7 @@ async function callLocal(name, args, { env, cwd }) {
 
 /**
  * Answer one JSON-RPC message (not a batch). → the response object, or null for a notification.
+ * `ctx.hints` is filled here: tool name → the annotations of the dashboard's last list.
  */
 export async function handleMessage(msg, ctx) {
   const isRequest = msg && typeof msg === "object" && msg.id !== undefined && msg.id !== null;
@@ -113,16 +130,21 @@ export async function handleMessage(msg, ctx) {
 
   const cfg = loadConfig({ env: ctx.env, cwd: ctx.cwd });
   const signedIn = !!(cfg.url && cfg.token);
+  const tool = msg.method === "tools/call" ? String(msg.params?.name ?? "") : null, hints = ctx.hints?.get(tool);
   let answer = null, problem = null;
   if (signedIn) {
-    try { answer = await forward(cfg, msg); }
-    catch (e) { problem = e instanceof ApiError && e.status === 401 ? "the dashboard did not accept this machine's token — in a terminal run: phd login" : explain(e); }
+    try { answer = await forward(cfg, msg, tool === null || hints?.readOnlyHint === true); }
+    catch (e) {
+      if (isRequest && tool !== null && (e.status === 0 || e.status >= 500)) return { jsonrpc: "2.0", id: msg.id, result: text(unanswered(e, tool, hints), true) };
+      problem = e instanceof ApiError && e.status === 401 ? "the dashboard did not accept this machine's token — in a terminal run: phd login" : explain(e);
+    }
   } else problem = "this machine is not signed in to the dashboard — in a terminal run: phd login";
   if (!isRequest) return null;
 
   if (msg.method === "tools/list") {
     // local tools are always offered — they are the ones that still work with the dashboard unreachable
     const remote = Array.isArray(answer?.result?.tools) ? answer.result.tools.filter((t) => !LOCAL.has(t?.name)) : [];
+    if (remote.length) ctx.hints = new Map(remote.map((t) => [t.name, t.annotations]));
     if (answer?.result) return { ...answer, result: { ...answer.result, tools: [...remote, ...LOCAL_TOOLS] } };
     if (problem) process.stderr.write(`[phd mcp] ${problem}\n`);
     return { jsonrpc: "2.0", id: msg.id, result: { tools: LOCAL_TOOLS } };

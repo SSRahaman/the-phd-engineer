@@ -20,7 +20,7 @@ function fixture() {
   let bytes = "First draft", uploads = 0;
   const api = {
     get:async (_,o)=>{
-      if (o.raw) return new Response(bytes);
+      if (o.raw) return {ok:true,status:200,headers:new Headers(),body:Buffer.from(bytes)};
       const sha = hash(bytes);
       return {files:[{path:page,id:"doc",hash:sha,updatedAt:"2020-01-01T00:00:00.000Z"}],
         version:sha, contextVersion:hash(JSON.stringify(context)),context};

@@ -48,7 +48,8 @@ export async function startFakeDashboard(opts = {}) {
     delayMs: 0,              // added to every answer
     slowPaths: new Map(),    // path → ms: ONE route answers late while the others are quick
     down: false,             // answer nothing at all (socket left hanging) — "the server is unreachable"
-    failNext: [],            // [{ match: RegExp, status, body, times, skip? }]
+    failNext: [],            // [{ match: RegExp, status, body, times, skip? }]; `text` instead of `body` is sent as it is
+    cutNext: [],             // [{ match: RegExp, times }]: the request IS carried out, and its answer breaks off half way
     busyOnce: new Set(),     // session ids whose next upload is answered `409 { busy: true }`
     slowDownOnce: false,     // the next token poll is answered `slow_down`
     mcpTools: [
@@ -157,10 +158,19 @@ export async function startFakeDashboard(opts = {}) {
     res.on("finish", () => { entry.status = res.statusCode; });
     const late = fake.slowPaths.get(path);
     if (late) await new Promise((r) => setTimeout(r, late));
+    const cut = fake.cutNext.find((f) => f.match.test(`${req.method} ${path}`) && f.times > 0);
+    if (cut) {
+      cut.times--;
+      res.end = (body = "") => { const bytes = Buffer.from(body); res.flushHeaders(); res.write(bytes.subarray(0, bytes.length >> 1), () => setTimeout(() => req.socket.destroy(), 20)); };
+    }
 
     const planned = fake.failNext.find((f) => f.match.test(`${req.method} ${path}`) && f.times > 0);
     if (planned && planned.skip > 0) planned.skip--;      // `skip: n` lets the first n matching requests through
-    else if (planned) { planned.times--; return send(res, planned.status, planned.body ?? { error: "planned failure" }); }
+    else if (planned) {
+      planned.times--;
+      if (planned.text !== undefined) { res.writeHead(planned.status); return res.end(planned.text); }
+      return send(res, planned.status, planned.body ?? { error: "planned failure" });
+    }
 
     /* ── public: OAuth device flow ── */
     if (req.method === "POST" && path === "/api/oauth/device/code") {

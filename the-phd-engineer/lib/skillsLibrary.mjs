@@ -38,7 +38,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import path from "node:path";
-import { ApiError } from "./api.mjs";
+import { ApiError, brokeOff } from "./api.mjs";
 import { sameDashboard, writeJsonFile } from "./config.mjs";
 import { waitLock } from "./lock.mjs";
 import { printable } from "./log.mjs";
@@ -233,14 +233,10 @@ export async function fetchLibrary(api) {
  * @returns {Promise<{ notModified: true } | { gone: true, why: string } | { seq: number, label: string, digest: string, files: { path: string, size: number, sha256: string }[], bytes: number }>}
  */
 export async function fetchManifest(api, name, { known = null, seq = null } = {}) {
-  let res;
-  try {
-    res = await api.request("GET", `/api/skills/${name}/manifest`, { query: seq ? { seq } : { published: 1 }, raw: true, timeoutMs: 30_000, headers: known ? { "if-none-match": `"${known}"` } : {} });
-  } catch (e) { throw e; }
+  const res = await api.request("GET", `/api/skills/${name}/manifest`, { query: seq ? { seq } : { published: 1 }, raw: "text", timeoutMs: 30_000, headers: known ? { "if-none-match": `"${known}"` } : {} });
   if (res.status === 304 && known) return { notModified: true };
-  const text = await res.text().catch(() => "");
   let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  try { data = res.body ? JSON.parse(res.body) : null; } catch { data = null; }
   if (res.status === 404) return { gone: true, why: (typeof data?.error === "string" && printable(data.error).slice(0, 200)) || "it is not in the library" };
   if (!res.ok) throw new ApiError(`GET /api/skills/${name}/manifest → ${res.status}${typeof data?.error === "string" ? `: ${printable(data.error).slice(0, 300)}` : ""}`, { status: res.status, body: data, code: typeof data?.code === "string" ? data.code : "http" });
   if (!data || data.name !== name) throw new Refused("the dashboard answered for another skill");
@@ -264,26 +260,38 @@ function tally(files, onProgress) {
 
 /** Download one file into `dest` (a new file), hashing as it arrives. Throws unless size and SHA-256 match. */
 async function download(api, name, seq, file, dest, count) {
-  const fd = openSync(dest, "wx", 0o644);
-  try {
-    if (file.size === 0 && file.sha256 === EMPTY_SHA256) { count.file(); return; }
+  const fd = openSync(dest, "wx", 0o644), endpoint = `/api/skills/${name}/file`;
+  let got = 0;
+  const receive = async () => {
     // the signed address a large file redirects to is another origin: fetch drops the bearer there
-    const res = await api.request("GET", `/api/skills/${name}/file`, { query: { path: file.path, seq, published: 1 }, raw: true, timeoutMs: 900_000, headers: { accept: "application/octet-stream" } });
+    const res = await api.request("GET", endpoint, { query: { path: file.path, seq, published: 1 }, raw: true, timeoutMs: 900_000, headers: { accept: "application/octet-stream" } });
     if (!res.ok || !res.body) {
       await res.body?.cancel().catch(() => {});
       throw new Refused(`a file could not be downloaded (the dashboard answered ${res.status})`);
     }
-    const hash = createHash("sha256");
-    let got = 0;
-    for await (const chunk of res.body) {
-      got += chunk.length;
-      if (got > file.size) { await res.body.cancel().catch(() => {}); throw new Refused("a file arrived larger than the dashboard said it is"); }
-      hash.update(chunk);
-      writeSync(fd, chunk);
-      count.chunk(chunk.length);
+    const hash = createHash("sha256"), reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read().catch((e) => { throw brokeOff(e, `GET ${endpoint}`); });
+      if (done) break;
+      if (got + value.length > file.size) { await reader.cancel().catch(() => {}); throw new Refused("a file arrived larger than the dashboard said it is"); }
+      hash.update(value);
+      writeSync(fd, value, 0, value.length, got);
+      got += value.length;
+      count.chunk(value.length);
     }
     if (got !== file.size) throw new Refused("a file arrived shorter than the dashboard said it is");
     if (hash.digest("hex") !== file.sha256) throw new Refused("a file arrived with different bytes than its SHA-256 says");
+  };
+  try {
+    if (file.size !== 0 || file.sha256 !== EMPTY_SHA256) {
+      try { await receive(); }
+      catch (e) {
+        // once more, like every read (lib/api.mjs): one cut must not throw away a skill of a thousand files
+        if (e.code !== "network" || !got) throw e;
+        count.chunk(-got); got = 0;
+        await receive();
+      }
+    }
     count.file();
   } finally {
     closeSync(fd);
@@ -648,7 +656,7 @@ export function everyInstall({ env = process.env, projectRoots = [] } = {}) {
  * @returns {Promise<{ updates: object[], autoInstall: object[], removed: string[] }>}
  */
 export async function reportInstalls(api, { deviceId, installed, timeoutMs = 20_000 }) {
-  const r = await api.post("/api/skills/sync", { deviceId, installed }, { timeoutMs });
+  const r = await api.post("/api/skills/sync", { deviceId, installed }, { timeoutMs, repeat: true });
   const items = (list) => (Array.isArray(list) ? list.filter((s) => s && checkSkillName(s.name).ok) : []);
   return { updates: items(r?.updates), autoInstall: items(r?.autoInstall), removed: Array.isArray(r?.removed) ? r.removed.filter((n) => checkSkillName(n).ok) : [] };
 }

@@ -63,7 +63,7 @@ export async function link(argv, ctx) {
     project = await create(api, args.create, { root, bench, remoteUrl, framework: args.framework });
     via = "created";
   } else {
-    const r = await api.post("/api/agent/resolve", { cwd: root, deviceId: cfg.deviceId, remoteUrl: remoteUrl ?? undefined });
+    const r = await api.post("/api/agent/resolve", { cwd: root, deviceId: cfg.deviceId, remoteUrl: remoteUrl ?? undefined }, { repeat: true });
     if (r?.project) { project = r.project; via = r.via; }
     else {
       const projects = await api.get("/api/projects");

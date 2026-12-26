@@ -104,13 +104,14 @@ export async function ownerOf(api, id) {
 export async function fetchTranscript(api, id) {
   const endpoint = `/api/claude/sessions/${encodeURIComponent(id)}/raw`;
   // generous: a long session is many megabytes
-  const res = await api.request("GET", endpoint, { raw: true, timeoutMs: 300_000, headers: { accept: "application/x-ndjson, application/json" } });
+  const res = await api.request("GET", endpoint, { raw: "bytes", timeoutMs: 300_000, headers: { accept: "application/x-ndjson, application/json" } });
   if (res.status === 404) throw new Fail(`the dashboard has no session ${id}`, { fix: "phd pull --list     (the sessions it has for this project)" });
   if (!res.ok) {
-    const data = await res.json().catch(() => null);
+    let data = null;
+    try { data = JSON.parse(res.body.toString("utf8")); } catch { /* the status says enough */ }
     throw new ApiError(`GET ${endpoint} → ${res.status}${typeof data?.error === "string" ? `: ${data.error.slice(0, 300)}` : ""}`, { status: res.status, code: typeof data?.code === "string" ? data.code : "http", body: data });
   }
-  const bytes = Buffer.from(await res.arrayBuffer());
+  const bytes = res.body;
   // >>> A sign-in page or a proxy's error answered with 200 must never land in ~/.claude as a "transcript".
   if (bytes.length === 0) throw new Fail(`the dashboard's copy of session ${id} is empty — nothing to pull`, { fix: "on the machine that has it: phd sync" });
   if (bytes[0] !== 0x7b || bytes[bytes.length - 1] !== 0x0a) throw new Fail(`the dashboard did not answer with a transcript for session ${id} — nothing was written`, { fix: "phd doctor" });

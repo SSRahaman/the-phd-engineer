@@ -5,6 +5,10 @@
  * a CLI command that never returns is no better. A caller with a hard budget passes `deadline`
  * (epoch ms) and each request is given only what is left of it.
  *
+ * >>> RULE: an answer that breaks off is a failed request, never an empty answer. Read as an empty one it
+ * said "done, and nothing to tell": Claude got no brief, and a sync stopped with a TypeError (#card1410).
+ * Only a request that is safe to repeat is sent again by itself: a read, or what the caller marks `repeat`.
+ *
  * >>> RESTRICTION: the bearer token goes in the Authorization header and nowhere else — not in
  * a URL, not in an error. `ApiError.message` is built from the server's own `{ error }` text and
  * the path, never from request headers.
@@ -27,15 +31,35 @@ export function agentVersion() {
 }
 
 export class ApiError extends Error {
-  /** @param {number} status HTTP status, or 0 when no response arrived (`code` says why). */
-  constructor(message, { status = 0, code = "http", body = null, retryAfter = 0 } = {}) {
+  /**
+   * @param {number} status HTTP status, or 0 when no whole answer arrived (`code` says why).
+   * @param {boolean} neverLeft  sure that the dashboard has not seen it. Otherwise it may have carried it out.
+   */
+  constructor(message, { status = 0, code = "http", body = null, retryAfter = 0, neverLeft = false } = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.body = body;
     this.retryAfter = retryAfter;
+    this.neverLeft = neverLeft;
   }
+}
+
+/** No network, no such address, nobody there, or a certificate this computer does not accept. */
+const NEVER_LEFT = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ENETDOWN|UND_ERR_CONNECT_TIMEOUT)$|CERT/;
+
+/** The failure of a `fetch`, as an ApiError. `what` says which request it was. */
+function noAnswer(e, what) {
+  const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError", cause = e?.cause?.code || "";
+  const why = timedOut ? "no answer in time" : cause || e?.cause?.message || e?.message || "network error";
+  return new ApiError(`${what}: ${why}`, { code: timedOut ? "timeout" : "network", neverLeft: NEVER_LEFT.test(cause) });
+}
+
+/** The failure of reading an answer that had begun: cut on the way, too slow, or not the dashboard's (the sign-in page of a hotel's Wi-Fi). */
+export function brokeOff(e, what) {
+  if (e?.name === "TimeoutError" || e?.name === "AbortError") return noAnswer(e, what);
+  return new ApiError(`${what}: ${e instanceof SyntaxError ? "the answer was cut, or was not the dashboard's" : "the answer broke off"}`, { code: "network" });
 }
 
 /**
@@ -44,11 +68,15 @@ export class ApiError extends Error {
 export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 }) {
   const base = String(url || "").replace(/\/+$/, "");
 
-  async function request(method, endpoint, { body, bytes, form, query, timeoutMs: t, headers = {}, raw = false, auth = true } = {}) {
+  /**
+   * `raw`: hand the answer over as it is, also a refusal. `"text"` and `"bytes"` read it whole
+   * (→ `{ ok, status, headers, body }`), `true` leaves the reading to the caller.
+   */
+  async function once(method, endpoint, { body, bytes, form, query, timeoutMs: t, headers = {}, raw = false, auth = true } = {}) {
     if (!base) throw new ApiError("no dashboard URL configured", { code: "config" });
     let budget = t ?? timeoutMs;
     if (deadline) budget = Math.min(budget, deadline - Date.now());
-    if (budget <= 0) throw new ApiError(`${method} ${endpoint}: out of time`, { code: "timeout" });
+    if (budget <= 0) throw new ApiError(`${method} ${endpoint}: out of time`, { code: "timeout", neverLeft: true });
 
     const qs = query ? "?" + new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => [k, String(v)])) : "";
     const h = { accept: "application/json", "user-agent": `phd-agent/${agentVersion()} (node ${process.versions.node}; ${process.platform})`, ...headers };
@@ -61,15 +89,17 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 })
     let res;
     try {
       res = await fetch(base + endpoint + qs, { method, headers: h, body: payload, signal: AbortSignal.timeout(Math.max(1, budget)), redirect: "follow" });
-    } catch (e) {
-      const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
-      const why = timedOut ? `no answer within ${Math.round(budget)} ms` : (e?.cause?.code || e?.cause?.message || e?.message || "network error");
-      throw new ApiError(`${method} ${endpoint}: ${why}`, { code: timedOut ? "timeout" : "network" });
-    }
-    if (raw) return res;
-    const text = await res.text().catch(() => "");
+    } catch (e) { throw noAnswer(e, `${method} ${endpoint}`); }
+    if (raw === true) return res;
     let data = null;
-    if (text) { try { data = JSON.parse(text); } catch { data = null; } }
+    try {
+      data = raw === "bytes" ? Buffer.from(await res.arrayBuffer()) : await res.text();
+      if (!raw) data = res.status === 204 ? null : JSON.parse(data);
+    } catch (e) {
+      if (res.ok) throw brokeOff(e, `${method} ${endpoint}`);
+      data = null;                                    // a refusal is one, whatever became of its words
+    }
+    if (raw) return { ok: res.ok, status: res.status, headers: res.headers, body: data };
     if (!res.ok) {
       const said = data && typeof data === "object" ? (data.error_description || data.error || data.message) : null;
       // `code`: the server's own machine code (`unauthorized`, `forbidden`), or an OAuth error word
@@ -78,6 +108,15 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 })
       throw new ApiError(`${method} ${endpoint} → ${res.status}${said ? `: ${printable(said).slice(0, 300)}` : ""}`, { status: res.status, code, body: data, retryAfter: Number(res.headers.get("retry-after")) || 0 });
     }
     return data;
+  }
+
+  async function request(method, endpoint, { repeat = method === "GET", ...how } = {}) {
+    try { return await once(method, endpoint, how); }
+    catch (e) {
+      // a line that broke is tried once more, at once; a computer without a network, or a silent dashboard, is not
+      if (!repeat || e.code !== "network" || e.neverLeft) throw e;
+      return await once(method, endpoint, how);
+    }
   }
 
   return {
@@ -103,6 +142,7 @@ export function explain(e) {
   if (e.status === 403 && /^device is offline\b/i.test(e.body?.error ?? "")) return printable(e.body.error).slice(0, 300);
   if (e.status === 403) return `${printable(e.body?.error).slice(0, 300) || "this token is not allowed to do that"} — sign in again with \`phd login\` (it asks for read + write)`;
   if (e.status === 404 && /unknown device/i.test(e.body?.error ?? "")) return "the dashboard does not know this device — run `phd login`";
-  if (e.code === "network" || e.code === "timeout") return `cannot reach the dashboard (${e.message}) — check the URL with \`phd doctor\``;
+  if (e.neverLeft) return `cannot reach the dashboard (${e.message}) — check the URL with \`phd doctor\``;
+  if (e.code === "network" || e.code === "timeout") return `the dashboard's answer did not arrive (${e.message}) — try again; \`phd doctor\` checks the connection`;
   return e.message;
 }

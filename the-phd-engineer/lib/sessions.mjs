@@ -238,7 +238,8 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
       }
       let res;
       try {
-        res = await api.post("/api/claude/sync", body, { timeoutMs: piece.oversize ? 240_000 : 90_000 });
+        // the dashboard compares the offset, so a piece it has already is not stored twice
+        res = await api.post("/api/claude/sync", body, { timeoutMs: piece.oversize ? 240_000 : 90_000, repeat: true });
       } catch (e) {
         if (!(e instanceof ApiError)) throw e;
         if (e.status === 409) {
