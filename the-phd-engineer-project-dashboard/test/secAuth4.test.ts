@@ -290,6 +290,7 @@ test("the self-check reports the Sessions list's index when Firestore refuses it
 
 const STUBS: Record<string, string> = {
   "./useAccessList": "export function useAccessList(url) { return { data: globalThis.__a4Lists?.[url] ?? null, error: '', loaded: true, reload() {} }; }",
+  "next/navigation": "export function useRouter() { return { refresh() {} }; }",
   "next/link": "import { createElement } from 'react'; export default function Link(p) { return createElement('a', { href: p.href, className: p.className }, p.children); }",
   "@/components/ui/LiveRefresh": "export function LiveRefresh() { return null; }",
   "@/components/devices/DeviceRow": "export function DeviceRow() { return null; }",
@@ -310,6 +311,8 @@ const ui = await (async () => {
         import { AppsTab } from "@/components/access/AppsTab";
         export { default as DevicesPage } from "@/app/devices/page";
         export { DeviceRow } from "@/components/devices/DeviceRow";
+        import { DeviceRow as RealRow } from "./src/components/devices/DeviceRow";
+        export const deviceRow = (device) => renderToStaticMarkup(createElement(RealRow, { device }));
         export const tokensTab = () => renderToStaticMarkup(createElement(TokensTab, { canAdmin: false }));
         export const appsTab = () => renderToStaticMarkup(createElement(AppsTab));`,
       resolveDir: root, loader: "tsx", sourcefile: "secAuth4-ui.tsx",
@@ -325,7 +328,7 @@ const ui = await (async () => {
   const file = path.join(DATA, "secAuth4-ui.cjs");
   writeFileSync(file, out.outputFiles[0].text);
   return createRequire(import.meta.url)(file) as {
-    tokensTab(): string; appsTab(): string; DevicesPage(): Promise<unknown>; DeviceRow: unknown;
+    tokensTab(): string; appsTab(): string; DevicesPage(): Promise<unknown>; DeviceRow: unknown; deviceRow(device: unknown): string;
   };
 })();
 const g = globalThis as unknown as { __a4Lists: Record<string, unknown>; __a4Page: { projects: unknown[]; devices: unknown[] } };
@@ -344,7 +347,7 @@ test("Access → Tokens and Connected apps say when the list was cut short, and 
 
 test("the Devices page tells each row whose device it is, so a member is not offered Rename / Remove on someone else's", async () => {
   const device = (id: string, userId: string | null) => ({ id, name: id, hostname: null, platform: null, agentVersion: null, userId, tokenId: null, createdAt: nowIso, lastSeenAt: nowIso, paths: {} });
-  g.__a4Page = { projects: [], devices: [{ ...device("owners-laptop", "u_owner"), agentVersion: "0.3.1" }, device("old-box", null)] };
+  g.__a4Page = { projects: [], devices: [{ ...device("owners-laptop", "u_owner"), agentVersion: "0.3.1", backgroundSync: true }, device("old-box", null)] };
   const rows: Array<Record<string, unknown>> = [];
   const walk = (n: unknown): void => {
     if (Array.isArray(n)) { n.forEach(walk); return; }
@@ -357,4 +360,8 @@ test("the Devices page tells each row whose device it is, so a member is not off
   assert.equal(rows.length, 2);
   assert.deepEqual(rows.map((d) => d.userId), ["u_owner", null]);
   assert.deepEqual(rows.map((d) => d.update), ["0.3.2", null]);
+  // …and whether that computer looks for changes while nobody works (#card1407): one that does not say so gets no line
+  const words = rows.map((d) => /<span[^>]*>(Background sync \w+)<\/span>/.exec(ui.deviceRow(d))?.[1]);
+  assert.deepEqual(words, ["Background sync on", undefined]);
+  assert.match(ui.deviceRow({ ...rows[0], backgroundSync: false }), />Background sync off<\/span>/);
 });

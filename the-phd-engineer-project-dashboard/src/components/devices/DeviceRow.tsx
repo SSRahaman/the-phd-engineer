@@ -30,6 +30,8 @@ export interface DeviceRowData {
   hostname: string | null;
   platform: string | null;
   agentVersion: string | null;
+  /** Does it look for changes while nobody works? null (or left out) = it did not say, so nothing is shown. */
+  backgroundSync?: boolean | null;
   update: string | null;
   lastSeenAt: string;
   /** Sessions this device wrote to, among the newest the page looked at. */
@@ -85,6 +87,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
           {d.hostname && d.hostname !== d.name && <span>{d.hostname}</span>}
           {d.sessions !== null && <span>{plural(d.sessions, "session")}</span>}
           {d.agentVersion && <span>Agent {d.agentVersion}</span>}
+          {typeof d.backgroundSync === "boolean" && <span>{d.backgroundSync ? "Background sync on" : "Background sync off"}</span>}
           {canManage && d.update && <Link href="/connect#agent" className="link">Update to {d.update} in Connect</Link>}
         </span>
         {d.folders.length === 0 ? <span className="meta row-detail">No folder linked to a project.</span> : (

@@ -36,6 +36,8 @@ export interface DeviceDoc {
   /** public id of the token it registered with */
   tokenId: string | null;
   agentVersion: string | null;
+  /** Does it look for changes while nobody works? null: `phd` before 0.3.6 does not say. */
+  backgroundSync: boolean | null;
   createdAt: string;
   lastSeenAt: string;
   /** projectId → absolute path of the checkout on this machine */
@@ -88,7 +90,7 @@ export function isWorkspaceOwner(who: Principal): boolean {
  * behind it cannot re-register a person's device. The agent answers a 403 here by registering
  * under a fresh id (the-phd-engineer/lib/device.mjs), so a refused login still completes.
  */
-export async function registerDevice(input: { id?: unknown; name?: unknown; hostname?: unknown; platform?: unknown; agentVersion?: unknown }, who: Principal): Promise<Device | { error: string; status: number }> {
+export async function registerDevice(input: { id?: unknown; name?: unknown; hostname?: unknown; platform?: unknown; agentVersion?: unknown; backgroundSync?: unknown }, who: Principal): Promise<Device | { error: string; status: number }> {
   const id = typeof input.id === "string" && DEVICE_ID.test(input.id) ? input.id : null;
   if (!id) return { error: "a device id is required (6–80 characters: letters, digits, . _ -)", status: 400 };
   const docs = await getDocStore();
@@ -109,6 +111,7 @@ export async function registerDevice(input: { id?: unknown; name?: unknown; host
     userId: who.userId ?? existing?.userId ?? null,
     tokenId: who.tokenId ?? existing?.tokenId ?? null,
     agentVersion: clean(input.agentVersion, 40) ?? existing?.agentVersion ?? null,
+    backgroundSync: typeof input.backgroundSync === "boolean" ? input.backgroundSync : null,
     createdAt: existing?.createdAt ?? now,
     lastSeenAt: now,
     paths: existing?.paths ?? {},

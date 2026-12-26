@@ -71,6 +71,21 @@ test("devices: register, link a folder, resolve a working directory to its proje
   assert.deepEqual([byPath?.project.id, byPath?.via], [other.id, "path"]);
 });
 
+test("a computer says whether background sync is on, and one that does not say so stays unknown (#card1407)", async () => {
+  const id = "dev-background-01";
+  const says = async (backgroundSync?: unknown) => {
+    const d = await registerDevice({ id, name: "Background", backgroundSync }, localPrincipal());
+    assert.ok(!("error" in d));
+    assert.equal((await getDevice(id))?.backgroundSync, d.backgroundSync);
+    return d.backgroundSync;
+  };
+  assert.equal(await says(true), true);
+  assert.equal(await says(false), false);
+  assert.equal(await says(), null, "phd 0.3.5 and older send no such field: what a newer one said before is not true any more");
+  assert.equal(await says("yes"), null);
+  assert.equal(await removeDevice(id), true);
+});
+
 test("a device token is bound to its device, and removing the device revokes it", async () => {
   const { raw } = await mintToken({ kind: "device", name: "phd on desktop", userId: null, scopes: ["write"] });
   const who = (await principalForToken(raw))!;
