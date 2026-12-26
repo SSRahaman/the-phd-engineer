@@ -201,8 +201,8 @@ There are no separate "tasks", "issues" or "items" any more. **Every** piece of 
 |---|---|
 | find the board / a card | `phd_get_board` (lanes, cards, per-lane counts) · `phd_get_card` · `phd_card_history` |
 | create | `phd_add_card` — title = the outcome, `kind`, a real description, `app` on a Frappe bench |
-| edit | `phd_update_card` (title, description, kind, app…) |
-| move | `phd_move_card { card, lane, note }` — `lane` is a lane title or id; `note` says why |
+| edit | `phd_update_card` (title, description, kind, app…) — a new description goes with the `bodyVersion` you read |
+| move | `phd_move_card { card, lane, from, note }` — `lane` and `from` are a lane title or id; `from` is the lane you saw it in; `note` says why |
 | read what the person said | `phd_card_feedback`, and the `feedback` in the brief / digest |
 
 Before you touch anything:
