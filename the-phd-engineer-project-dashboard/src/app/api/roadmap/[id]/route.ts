@@ -10,8 +10,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const b = await readJson<{ status?: string }>(req);
   if (!STATUS.includes(b.status as typeof STATUS[number])) return fail("status must be planned, in_progress, or done");
-  await (await getStore()).setRoadmapStatus(id, b.status as typeof STATUS[number]);
-  return json({ ok: true });
+  const item = await (await getStore()).setRoadmapStatus(id, b.status as typeof STATUS[number]);
+  return item ? json({ ok: true }) : fail("roadmap item not found", 404);
 }
 
 export async function DELETE(req: Request, ctx: Ctx) {

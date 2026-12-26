@@ -69,6 +69,9 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
   `test/docstoreConformance.ts` run the same assertions against memory, SQLite, PostgreSQL (when
   `PHD_TEST_DATABASE_URL` is set) and the Firestore emulator. A new driver passes those before
   anything else.
+- **RULE: a method that changes one row by its id answers null when the row is gone**, also when it was deleted
+  between the read and the write (the driver then throws `MissingRow`, or `StaleDoc` for a guarded write). `patch()` in
+  `rowStore.ts` does that. A write with more in it goes through `unlessGone()`. The route answers 404 (#card1435).
 - **RULE: a list that is read often asks with `keep`** (`FindOpts.keep`), and always with the same columns:
   `CARD_INFO` through `cardsIn`, `DOC_INFO` through `listDocInfo`. The Firestore driver then keeps it and reads only
   what changed (`firestore/kept.ts`, ADR-020). The other drivers ignore the wish. A row must never be written past the

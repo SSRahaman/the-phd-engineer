@@ -1,7 +1,7 @@
-import { StaleDoc } from "../rows";
+import { MissingRow, StaleDoc } from "../rows";
 import "server-only";
 import { assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
-import { assertRowKey, colExpr, missingRow, rowForStorage, uniqueFailed } from "../sqlShared";
+import { assertRowKey, colExpr, rowForStorage, uniqueFailed } from "../sqlShared";
 import { createRowTable, rowTableName, type SqliteDb, type SqlValue } from "./db";
 
 /**
@@ -130,7 +130,7 @@ export class SqliteRows implements RowDriver {
           }
         } else if (op.op === "update") {
           const cur = db.get<{ data: string }>(`SELECT data FROM ${name} WHERE id = ?`, op.id);
-          if (!cur) throw missingRow(op.table, op.id);
+          if (!cur) throw new MissingRow(`${op.table}/${op.id}`);
           const merged = { ...SqliteRows.parse(cur), ...rowForStorage(op.patch) };
           db.run(`UPDATE ${name} SET data = ? WHERE id = ?`, JSON.stringify(merged), op.id);
         } else {

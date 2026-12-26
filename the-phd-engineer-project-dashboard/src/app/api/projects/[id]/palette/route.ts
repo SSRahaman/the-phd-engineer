@@ -14,6 +14,6 @@ export async function POST(req: Request, ctx: Ctx) {
     .filter((c) => c && HEX.test(String(c.color)))
     .slice(0, 40)
     .map((c) => ({ name: String(c.name || "").slice(0, 40), color: String(c.color) }));
-  await (await getStore()).setProjectPalette(id, palette);
-  return json({ ok: true, palette });
+  const project = await (await getStore()).setProjectPalette(id, palette);
+  return project ? json({ ok: true, palette }) : fail("project not found", 404);
 }

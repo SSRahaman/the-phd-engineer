@@ -1,4 +1,4 @@
-import { StaleDoc } from "../rows";
+import { MissingRow, StaleDoc } from "../rows";
 import "server-only";
 import { FieldPath, FieldValue, Timestamp, type CollectionReference, type DocumentData, type DocumentReference, type Firestore, type Query, type QuerySnapshot, type Transaction } from "@google-cloud/firestore";
 import { loadConfig } from "../../config";
@@ -81,9 +81,9 @@ function explain(e: unknown, what: string): Error {
   const code = grpcCode(e);
   const raw = e instanceof Error ? e.message : String(e);
   if (code === 6) return new Error(`UNIQUE constraint failed: ${what} already exists`);
-  if (code === 5 && /No document to update/i.test(raw)) return new Error(`update of a missing row: ${what}`);
+  if (code === 5 && /No document to update/i.test(raw)) return new MissingRow(what);
   if (code === 5 && /database/i.test(raw)) return new Error(`The Firestore database was not found — create it (the deploy script does) or set PHD_FIRESTORE_DATABASE. (${what})`);
-  if (code === 5) return new Error(`update of a missing row: ${what}`);
+  if (code === 5) return new MissingRow(what);
   if (code === 7) {
     // >>> The deploy grants the role on ONE database, through an IAM condition — a project-wide grant reaches every database in the project.
     const { projectId, databaseId } = loadConfig().db;

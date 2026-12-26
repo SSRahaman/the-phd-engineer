@@ -16,7 +16,7 @@ import {
 } from "./rowMap";
 import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
-import { compareCells, pkOf, rowMatches, sortRows, StaleDoc, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
+import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
 /**
  * The DataStore — every domain rule of the dashboard, on top of a row driver (Firestore; see
@@ -179,8 +179,21 @@ export class RowStore implements DataStore {
     const cur = await this.d.get(table, rid);
     if (!cur) return null;
     if (!rowMatches(cur, was)) throw new StaleDoc();
-    await this.d.write([{ op: "update", table, id: rid, patch, expectedUpdatedAt: was && ((cur.updated_at as string) ?? null) }]);
-    return { ...cur, ...patch };
+    return this.unlessGone(table, rid, async () => {
+      await this.d.write([{ op: "update", table, id: rid, patch, expectedUpdatedAt: was && ((cur.updated_at as string) ?? null) }]);
+      return { ...cur, ...patch };
+    });
+  }
+  /**
+   * What `write` answers, or null when the row it is about is gone. Somebody can delete a row between the read
+   * and the write, and that is "not found" for the caller, not a failure of the server (#card1435).
+   * >>> WHY it looks again: the write can hold other rows too, and a missing one of those is a failure.
+   */
+  private async unlessGone<T>(table: string, rid: string, write: () => Promise<T>): Promise<T | null> {
+    try { return await write(); } catch (e) {
+      if ((isMissingRow(e) || isStaleDoc(e)) && !(await this.d.get(table, rid))) return null;
+      throw e;
+    }
   }
   private del = (table: string, rows: Row[]): RowOp[] => rows.map((r) => ({ op: "delete" as const, table, id: String(r[pkOf(table)]) }));
   private ins = (table: string, rows: Row[]): RowOp[] => rows.map((row) => ({ op: "insert" as const, table, row }));
@@ -356,8 +369,7 @@ export class RowStore implements DataStore {
       ops.push(...this.del("project_group_members", await this.d.find("project_group_members", { project_id: pid })));
       if (next.group_id) ops.push({ op: "insert", table: "project_group_members", row: { id: id(), group_id: next.group_id, project_id: pid, role: next.group_role ?? null, app_ref: next.group_app_ref ?? null, created_at: now() } });
     }
-    await this.d.write(ops);
-    return toProject(next);
+    return this.unlessGone("projects", pid, async () => { await this.d.write(ops); return toProject(next); });
   }
   async saveProjectIndex(pid: string, index: ProjectIndex) {
     const ts = now();
@@ -468,9 +480,12 @@ export class RowStore implements DataStore {
   }
   async deleteMemory(mid: string) {
     const cur = await this.d.get("project_memory", mid);
-    if (cur && cur.deleted_at == null) await this.d.write([{ op: "update", table: "project_memory", id: mid, patch: { deleted_at: now() } }]);
+    if (cur && cur.deleted_at == null) await this.unlessGone("project_memory", mid, () => this.d.write([{ op: "update", table: "project_memory", id: mid, patch: { deleted_at: now() } }]));
   }
-  async reviveMemory(mid: string) { await this.patch("project_memory", mid, { deleted_at: null }); }
+  async reviveMemory(mid: string) {
+    const next = await this.patch("project_memory", mid, { deleted_at: null });
+    return next ? toMemory(next) : null;
+  }
 
   // ── roadmap ──────────────────────────────────────────────────────────────────
   /* `app` scopes to one app of a Frappe bench; omitted = the project's own roadmap. */
@@ -486,7 +501,10 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "project_roadmap", row }]);
     return toRoadmap(row);
   }
-  async setRoadmapStatus(rid: string, status: RoadmapItem["status"]) { await this.patch("project_roadmap", rid, { status }); }
+  async setRoadmapStatus(rid: string, status: RoadmapItem["status"]) {
+    const next = await this.patch("project_roadmap", rid, { status });
+    return next ? toRoadmap(next) : null;
+  }
   async deleteRoadmapItem(rid: string) {
     const r = await this.d.get("project_roadmap", rid);
     if (!r) return;
@@ -868,11 +886,10 @@ export class RowStore implements DataStore {
     return toAsset(row);
   }
   async updateAsset(aid: string, patch: { tags?: string[] }) {
-    const cur = await this.d.get("project_assets", aid);
-    if (!cur) return null;
-    const set = { tags: JSON.stringify(patch.tags ?? toAsset(cur).tags), updated_at: now() };
-    await this.d.write([{ op: "update", table: "project_assets", id: aid, patch: set }]);
-    return toAsset({ ...cur, ...set });
+    const set: Row = { updated_at: now() };
+    if (patch.tags !== undefined) set.tags = JSON.stringify(patch.tags);
+    const next = await this.patch("project_assets", aid, set);
+    return next ? toAsset(next) : null;
   }
   async moveAsset(aid: string, toFolderPath: string, newKey: string) {
     const next = await this.patch("project_assets", aid, { folder: toFolderPath, object_key: newKey, updated_at: now() });
@@ -885,8 +902,14 @@ export class RowStore implements DataStore {
     if (!r) return;
     await this.d.write([this.trashOp("asset", aid, String(r.name || "Asset"), str(r.project_id), `${r.folder}${r.app_ref ? ` · ${r.app_ref}` : ""}`, { project_assets: [r] }), { op: "delete", table: "project_assets", id: aid }]);
   }
-  async setProjectLogo(projectId: string, assetId: string | null) { await this.patch("projects", projectId, { logo_asset_id: assetId }); }
-  async setProjectPalette(projectId: string, palette: PaletteColor[]) { await this.patch("projects", projectId, { palette_json: JSON.stringify(palette) }); }
+  async setProjectLogo(projectId: string, assetId: string | null) {
+    const next = await this.patch("projects", projectId, { logo_asset_id: assetId });
+    return next ? toProject(next) : null;
+  }
+  async setProjectPalette(projectId: string, palette: PaletteColor[]) {
+    const next = await this.patch("projects", projectId, { palette_json: JSON.stringify(palette) });
+    return next ? toProject(next) : null;
+  }
 
   // ── icon configs ─────────────────────────────────────────────────────────────
   async listIconConfig(projectId: string) { return sortRows(await this.d.find("project_icons", { project_id: projectId }), ["scope", "asc"], ["key", "asc"]).map(toIcon); }
@@ -978,8 +1001,10 @@ export class RowStore implements DataStore {
     if (patch.title != null) set.title = patch.title;
     if (patch.content != null) set.content = patch.content;
     if (expectedUpdatedAt !== undefined) {
-      await this.d.write([{ op: "update", table: "project_docs", id: did, patch: set, expectedUpdatedAt }]);
-      return this.getDoc(did);
+      return this.unlessGone("project_docs", did, async () => {
+        await this.d.write([{ op: "update", table: "project_docs", id: did, patch: set, expectedUpdatedAt }]);
+        return this.getDoc(did);
+      });
     }
     const next = await this.patch("project_docs", did, set);
     return next ? toDoc(next) : null;
@@ -987,7 +1012,7 @@ export class RowStore implements DataStore {
   async deleteDoc(did: string, expectedUpdatedAt?: string) {
     const r = await this.d.get("project_docs", did);
     if (!r) return;
-    await this.d.write([this.trashOp("doc", did, String(r.title || "Doc"), str(r.project_id), `${r.kind} doc`, { project_docs: [r] }), { op: "delete", table: "project_docs", id: did, expectedUpdatedAt }]);
+    await this.unlessGone("project_docs", did, () => this.d.write([this.trashOp("doc", did, String(r.title || "Doc"), str(r.project_id), `${r.kind} doc`, { project_docs: [r] }), { op: "delete", table: "project_docs", id: did, expectedUpdatedAt }]));
   }
 
   // ── Drive (workspace file manager) ───────────────────────────────────────────
@@ -1125,7 +1150,10 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "board_columns", row }]);
     return toColumn(row);
   }
-  async renameColumn(cid: string, title: string) { await this.patch("board_columns", cid, { title }); }
+  async renameColumn(cid: string, title: string) {
+    const next = await this.patch("board_columns", cid, { title });
+    return next ? toColumn(next) : null;
+  }
   async deleteColumn(cid: string) {
     // A lane takes every card in it — so it goes to the bin WITH them, like a board.
     const col = await this.d.get("board_columns", cid);
@@ -1175,8 +1203,10 @@ export class RowStore implements DataStore {
     if (patch.kind !== undefined) set.kind = toCardKind(patch.kind);
     const note = cardEditNote(cur, patch);
     const expectedUpdatedAt = bodyWas === undefined ? undefined : String(r.updated_at);
-    await this.d.write([{ op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt }, ...(note ? this.ins("card_moves", [this.eventRow(cid, "edit", null, null, note, by ?? "ai")]) : [])]);
-    return toCard({ ...r, ...set });
+    return this.unlessGone("cards", cid, async () => {
+      await this.d.write([{ op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt }, ...(note ? this.ins("card_moves", [this.eventRow(cid, "edit", null, null, note, by ?? "ai")]) : [])]);
+      return toCard({ ...r, ...set });
+    });
   }
   /**
    * Move a card to a place in a lane. One card is written, and its neighbours stay as they are.
@@ -1193,7 +1223,7 @@ export class RowStore implements DataStore {
    */
   async moveCard(cid: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string; from?: string }) {
     const card = await this.d.get("cards", cid);
-    if (!card) return;
+    if (!card) return null;
     const fromColumnId = card.column_id as string;
     if (opts?.from !== undefined && opts.from !== fromColumnId) throw new StaleDoc();
     const expectedUpdatedAt = opts?.from === undefined ? undefined : String(card.updated_at);
@@ -1201,7 +1231,8 @@ export class RowStore implements DataStore {
     const [from, to] = changesLane ? await Promise.all([this.d.get("board_columns", fromColumnId), this.d.get("board_columns", toColumnId)]) : [];
     if (changesLane && !to) throw new Error("FOREIGN KEY constraint failed: cards.column_id");
     const ops: RowOp[] = [];
-    const moved = (position: number) => ops.push({ op: "update", table: "cards", id: cid, patch: { column_id: toColumnId, position, updated_at: now() }, expectedUpdatedAt });
+    let set: Row = {};
+    const moved = (position: number) => { set = { column_id: toColumnId, position, updated_at: now() }; ops.push({ op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt }); };
     if (changesLane && (toPosition === "end" || toPosition <= 0)) moved(Date.parse(now()) * (toPosition === "end" ? 1 : -1));
     else {
       const lane = sortRows((await this.cardsIn([toColumnId])).filter((r) => r.id !== cid), ["position", "asc"], ["created_at", "asc"]);
@@ -1217,16 +1248,17 @@ export class RowStore implements DataStore {
       }
     }
     const note = opts?.note?.trim() ? opts.note : null, by = opts?.by ?? "ai";
-    if (!changesLane) {
-      // It was in this lane already, moved from another tab or by Claude. What was said about it is kept.
-      if (note) await this.writeEvent(ops, this.eventRow(cid, "feedback", null, null, note, by));
-      else await this.d.write(ops);
-      return;
-    }
     // The board's own time, for the readers that leave finished cards out (currentWork).
-    ops.push({ op: "update", table: "boards", id: to!.board_id as string, patch: { updated_at: now() } });
+    if (to) ops.push({ op: "update", table: "boards", id: to.board_id as string, patch: { updated_at: now() } });
     // Log the shift with lane TITLES (snapshots, so history survives a later rename/delete).
-    await this.writeEvent(ops, this.eventRow(cid, "move", str(from?.title), str(to!.title), note, by));
+    const event = to ? this.eventRow(cid, "move", str(from?.title), str(to.title), note, by)
+      // It was in this lane already, moved from another tab or by Claude. What was said about it is kept.
+      : note ? this.eventRow(cid, "feedback", null, null, note, by) : null;
+    return this.unlessGone("cards", cid, async () => {
+      if (event) await this.writeEvent(ops, event);
+      else await this.d.write(ops);
+      return toCard({ ...card, ...set });
+    });
   }
   /**
    * New numbers for the cards around place `at`, with one free for the card that goes there.
@@ -1260,10 +1292,13 @@ export class RowStore implements DataStore {
   }
   /** UAT note — the human carve-out (also usable by the AI to annotate). */
   async addCardFeedback(input: { cardId: string; note: string; by?: string }) {
+    if (!(await this.d.get("cards", input.cardId))) return null;
     const row = this.eventRow(input.cardId, "feedback", null, null, input.note, input.by ?? "you");
-    await this.writeEvent([], row);
-    await this.patch("cards", input.cardId, { updated_at: now() });
-    return toCardMove(row);
+    // The card in the same write: a note on one that is gone would be stored where nobody sees it.
+    return this.unlessGone("cards", input.cardId, async () => {
+      await this.writeEvent([{ op: "update", table: "cards", id: input.cardId, patch: { updated_at: row.created_at } }], row);
+      return toCardMove(row);
+    });
   }
   async listCardMoves(cardId: string) { return sortRows(await this.d.find("card_moves", { card_id: cardId }), ["created_at", "desc"]).map(toCardMove); }
 

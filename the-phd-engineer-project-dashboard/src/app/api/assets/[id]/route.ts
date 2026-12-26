@@ -45,10 +45,14 @@ export async function PATCH(req: Request, ctx: Ctx) {
         catch (err) { if (isKeyClash(err)) return fail(err.message, 409); throw err; }
         await getObjectStore().delete(asset.key);
       }
-      return json(await store.moveAsset(id, folder, newKey));
+      const moved = await store.moveAsset(id, folder, newKey);
+      return moved ? json(moved) : fail("asset not found", 404);
     }
   }
-  if (Array.isArray(b.tags)) return json(await store.updateAsset(id, { tags: b.tags.slice(0, 30).map((t) => String(t).slice(0, 40)) }));
+  if (Array.isArray(b.tags)) {
+    const saved = await store.updateAsset(id, { tags: b.tags.slice(0, 30).map((t) => String(t).slice(0, 40)) });
+    return saved ? json(saved) : fail("asset not found", 404);
+  }
   return json(asset);
 }
 

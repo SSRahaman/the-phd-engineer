@@ -27,7 +27,8 @@
  * - `write` applies its ops IN ORDER. A small write is all-or-nothing; a very large one may be
  *   committed in several pieces, so callers order ops to be safe if cut short (see rowStore.ts).
  *   An `insert` of a key that exists FAILS (message contains "UNIQUE constraint failed") — it
- *   never overwrites. An `update` of a missing row is an error — check first.
+ *   never overwrites. An `update` of a missing row FAILS with `MissingRow`, also when the row was
+ *   there a moment ago and somebody has deleted it since.
  */
 
 export type Row = Record<string, unknown>;
@@ -70,6 +71,15 @@ export class StaleDoc extends Error {
  */
 export function isStaleDoc(err: unknown): err is StaleDoc {
   return err instanceof Error && err.name === "StaleDoc";
+}
+
+/** An `update` found no row. `what` is "table/id" (on Firestore the first one of the write, which can be another). */
+export class MissingRow extends Error {
+  constructor(what: string) { super(`update of a missing row: ${what}`); this.name = "MissingRow"; }
+}
+/** By name, for the same reason. */
+export function isMissingRow(err: unknown): err is MissingRow {
+  return err instanceof Error && err.name === "MissingRow";
 }
 
 export interface RowDriver {

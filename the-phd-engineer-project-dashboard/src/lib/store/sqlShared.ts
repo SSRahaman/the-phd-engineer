@@ -65,7 +65,6 @@ export function rowForStorage(row: Row): Row {
 
 /** The message callers match when a key already exists (`rows.ts`: it must contain these words). */
 export const uniqueFailed = (table: string): Error => new Error(`UNIQUE constraint failed: ${table}.${pkOf(table)}`);
-export const missingRow = (table: string, id: string): Error => new Error(`update of a missing row: ${table}/${id}`);
 
 /**
  * The columns the domain store filters on (read off every `find` in `rowStore.ts`).

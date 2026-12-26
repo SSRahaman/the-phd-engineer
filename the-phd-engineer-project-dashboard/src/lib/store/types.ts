@@ -563,6 +563,10 @@ export interface TrashEntry {
 /** What a call of Claude's can add (`McpTool.adds`). "feedback" is a note on a card, "drive" a folder there. */
 export type AddedKind = "project" | "board" | "card" | "feedback" | "log" | "sop" | "memory" | "roadmap" | "doc" | "folder" | "drive" | "connection";
 
+/*
+  >>> RULE: a method that changes one row by its id answers null when that row is not there, also when somebody
+  deleted it while the change was on its way. The route then answers 404 (#card1435). Deleting what is gone is no error.
+*/
 export interface DataStore {
   readonly backend: string;
   /** Create tables / indexes / collections if missing. Idempotent. */
@@ -598,13 +602,13 @@ export interface DataStore {
   listDeletedMemory(projectId: string): Promise<MemoryEntry[]>;    // removed, revivable
   addMemory(input: { projectId: string; content: string; author: string; appRef?: string | null }): Promise<MemoryEntry>;
   deleteMemory(id: string): Promise<void>;                         // soft — sets deleted_at
-  reviveMemory(id: string): Promise<void>;                         // clears deleted_at
+  reviveMemory(id: string): Promise<MemoryEntry | null>;           // clears deleted_at
 
   // roadmap / planning / upcoming
   /** `app` scopes to one app of a Frappe bench; omit for the project's own roadmap. */
   listRoadmap(projectId: string, app?: string | null): Promise<RoadmapItem[]>;
   addRoadmapItem(input: { projectId: string; title: string; detail?: string | null; status?: RoadmapItem["status"]; appRef?: string | null }): Promise<RoadmapItem>;
-  setRoadmapStatus(id: string, status: RoadmapItem["status"]): Promise<void>;
+  setRoadmapStatus(id: string, status: RoadmapItem["status"]): Promise<RoadmapItem | null>;
   deleteRoadmapItem(id: string): Promise<void>;
 
   /** Is this thing still there? One row. A memory note that was removed can come back, and counts as gone. */
@@ -676,8 +680,8 @@ export interface DataStore {
   /** Move an asset to another folder (the caller has already moved the object bytes to newKey). */
   moveAsset(id: string, toFolder: string, newKey: string): Promise<Asset | null>;
   deleteAsset(id: string): Promise<void>;
-  setProjectLogo(projectId: string, assetId: string | null): Promise<void>;
-  setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<void>;
+  setProjectLogo(projectId: string, assetId: string | null): Promise<Project | null>;
+  setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<Project | null>;
 
   // icon configs (module / section / option → an uploaded icon)
   listIconConfig(projectId: string): Promise<IconConfig[]>;
@@ -735,7 +739,7 @@ export interface DataStore {
   deleteBoard(id: string): Promise<void>;
 
   createColumn(input: { boardId: string; title: string; color?: string | null; kind?: string | null }): Promise<BoardColumn>;
-  renameColumn(id: string, title: string): Promise<void>;
+  renameColumn(id: string, title: string): Promise<BoardColumn | null>;
   deleteColumn(id: string): Promise<void>;
 
   createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[]; appRef?: string | null; kind?: CardKind | null; priority?: string | null; by?: string }): Promise<Card>;
@@ -758,10 +762,10 @@ export interface DataStore {
    * With `from`, the lane the caller saw the card in, it throws `StaleDoc` when the card is in another one, or is
    * written by someone else at the same moment.
    */
-  moveCard(id: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string; from?: string }): Promise<void>;
+  moveCard(id: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string; from?: string }): Promise<Card | null>;
   deleteCard(id: string): Promise<void>;
   /** Append a UAT note to a card's trail (kind 'feedback'). The human carve-out. */
-  addCardFeedback(input: { cardId: string; note: string; by?: string }): Promise<CardMove>;
+  addCardFeedback(input: { cardId: string; note: string; by?: string }): Promise<CardMove | null>;
   /** A card's full lifecycle trail (moves + feedback), newest first. */
   listCardMoves(cardId: string): Promise<CardMove[]>;
 

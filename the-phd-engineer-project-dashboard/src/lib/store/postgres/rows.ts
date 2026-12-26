@@ -1,7 +1,7 @@
-import { StaleDoc } from "../rows";
+import { MissingRow, StaleDoc } from "../rows";
 import "server-only";
 import { assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
-import { assertRowKey, missingRow, rowForStorage, uniqueFailed } from "../sqlShared";
+import { assertRowKey, rowForStorage, uniqueFailed } from "../sqlShared";
 import { createRowTable, fieldKey, matchable, pgJson, pgText, type PgDb, type Sql, type SqlParam } from "./pool";
 
 /**
@@ -160,7 +160,7 @@ export class PgRows implements RowDriver {
         } else if (op.op === "update") {
           const patch = pgJson(rowForStorage(op.patch), `${op.table} row`);
           const n = matchable(op.id) ? await q.run(`UPDATE ${name} SET data = data || $2::jsonb WHERE id = $1`, op.id, patch) : 0;
-          if (n === 0) throw missingRow(op.table, op.id);
+          if (n === 0) throw new MissingRow(`${op.table}/${op.id}`);
         } else if (matchable(op.id)) {
           await q.run(`DELETE FROM ${name} WHERE id = $1`, op.id);
         }

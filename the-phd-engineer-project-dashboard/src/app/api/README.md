@@ -7,6 +7,9 @@ hosted). Every mutating route calls `await guard(req)` (auth) and validates its 
 lock-step with them whenever one changes. The others are described where they are: each `route.ts` begins with
 what it takes and what it answers.
 
+A change of one thing by its id answers 404 when that thing is gone, also when somebody deletes it while the change is
+on its way. `test/lateEdits.test.ts` holds the routes to it.
+
 | Route dir | Endpoints |
 |-----------|-----------|
 | `health/` | GET — reachability + live backends |

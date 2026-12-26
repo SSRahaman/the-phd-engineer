@@ -49,7 +49,9 @@ const parts = (db: FirestoreStandIn, table: string) => [...db.docs.keys()].filte
 test("a project deleted while its index is on the way stays deleted, and nothing of the index is left", async () => {
   const { db, store, project } = await workspace();
   await store.saveProjectIndex(project, indexOf(9_000));
-  await assert.rejects(whileSaving(db, () => store.saveProjectIndex(project, indexOf(30_000)), () => store.deleteProject(project)), /update of a missing row/);
+  let answer: unknown;
+  await whileSaving(db, async () => { answer = await store.saveProjectIndex(project, indexOf(30_000)); }, () => store.deleteProject(project));
+  assert.equal(answer, null, "the computer is told that the project is not there");
   assert.deepEqual([...db.docs.keys()].filter((path) => path.startsWith("phd_projects/")), []);
 });
 

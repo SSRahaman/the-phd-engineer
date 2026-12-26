@@ -29,7 +29,7 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
       patch.content = b.content;
     }
     const saved = await store.updateDoc(id, patch, doc.updatedAt);
-    return saved ? json(saved) : conflict();
+    return saved ? json(saved) : fail("Page not found",404);
   } catch (e) {
     if (isStaleDoc(e)) return conflict();
     throw e;

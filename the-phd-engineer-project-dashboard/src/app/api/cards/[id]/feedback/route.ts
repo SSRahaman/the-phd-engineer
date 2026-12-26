@@ -24,8 +24,8 @@ export async function POST(req: Request, ctx: Ctx) {
 
   if (b.rework && !b.toColumnId) return fail("toColumnId is required to request rework");
   // The panel empties its field on success, so an answer that nothing was stored must not be one.
-  if (!await store.getCard(id)) return fail("card not found", 404);
   const feedback = b.rework ? undefined : await store.addCardFeedback({ cardId: id, note, by });
+  if (feedback === null) return fail("card not found", 404);
   const gone = b.rework && await laneGone(() => store.moveCard(id, b.toColumnId!, 0, { note, by }));
   if (gone) return gone;
   tell({ by, text: b.rework ? "requested rework on a UAT card" : "left UAT feedback on a card", area: "cards" });

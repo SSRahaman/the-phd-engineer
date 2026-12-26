@@ -1,4 +1,4 @@
-import { StaleDoc } from "./rows";
+import { MissingRow, StaleDoc } from "./rows";
 import { compareStrings } from "./docs";
 import { applyFindOpts, assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -54,7 +54,7 @@ export class MemoryRows implements RowDriver {
         if (has(op.table, key)) throw new Error(`UNIQUE constraint failed: ${op.table}.${pkOf(op.table)}`);
         seen.set(`${op.table}\u0000${key}`, true);
       } else if (op.op === "update") {
-        if (!has(op.table, key)) throw new Error(`update of a missing row: ${op.table}/${key}`);
+        if (!has(op.table, key)) throw new MissingRow(`${op.table}/${key}`);
       } else seen.set(`${op.table}\u0000${key}`, false);
     }
     for (const op of ops) {

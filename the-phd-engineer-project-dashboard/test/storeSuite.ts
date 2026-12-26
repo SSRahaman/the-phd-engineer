@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RowStore } from "../src/lib/store/rowStore";
-import { StaleDoc, type Row, type RowDriver } from "../src/lib/store/rows";
+import { StaleDoc, type Row, type RowDriver, type RowOp } from "../src/lib/store/rows";
 import { RestoreBlocked } from "../src/lib/store/trashErrors";
 import type { DirNode, ProjectIndex } from "../src/lib/store/types";
 
@@ -54,6 +54,13 @@ const indexOf = (dirTree: DirNode): ProjectIndex => ({
   docs: { files: ["README.md"], undocumentedDirs: ["src/importer"] },
   depGraph: { nodes: [{ feature: "Importer", tag: "importer", files: 4, size: 900 }], edges: [], sourceFiles: 4, parsedAt: ISO },
 });
+
+/** `driver`, with somebody else on it who deletes this row right before the next write arrives. */
+const deletedBeforeWrite = (driver: RowDriver, table: string, id: string): RowDriver => new Proxy(driver, { get(d, key) {
+  if (key === "write") return async (ops: RowOp[]) => { await d.write([{ op: "delete", table, id }]); return d.write(ops); };
+  const value: unknown = Reflect.get(d, key);
+  return typeof value === "function" ? value.bind(d) : value;
+} });
 
 export function storeSuite(h: StoreHarness): void {
   const t = (name: string, fn: (store: RowStore, driver: RowDriver) => Promise<void>, seed?: (driver: RowDriver) => Promise<void>) =>
@@ -244,6 +251,45 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual((await store.listClaudeSessionMarks()).map((m) => [m.name, m.starred]), [["Login on Safari", true]]);
     await Promise.all([store.setClaudeSessionStar("session-1", false), store.setClaudeSessionName("session-1", "Login again")]);
     assert.deepEqual((await store.listClaudeSessionMarks()).map((m) => [m.name, m.starred]), [["Login again", false]]);
+  });
+
+  t("a change of something that is deleted in the same moment finds nothing, and nothing of it is stored", async (store, driver) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" }), projectId = p.id;
+    const [board] = await store.listBoards(projectId), lanes = await store.listColumns(board.id);
+    const idOf = async (made: Promise<{ id: string }>) => (await made).id;
+    const card = () => idOf(store.createCard({ columnId: lanes[0].id, title: "x", body: "old" }));
+    const newPage = () => store.createDoc({ projectId, kind: "dev", title: "Page", content: "# Page" }), page = await newPage();
+    const late: Array<[table: string, id: string, change: (s: RowStore, id: string) => Promise<unknown>]> = [
+      ["cards", await card(), (s, id) => s.updateCard(id, { title: "y" }, "you")],
+      ["cards", await card(), (s, id) => s.updateCard(id, { body: "new" }, "you", "old")],
+      ["cards", await card(), (s, id) => s.moveCard(id, lanes[1].id, 0, { note: "Go on", by: "you" })],
+      ["cards", await card(), (s, id) => s.moveCard(id, lanes[0].id, 1)],
+      ["cards", await card(), (s, id) => s.moveCard(id, lanes[0].id, "end", { note: "Here already", by: "you" })],
+      ["cards", await card(), (s, id) => s.addCardFeedback({ cardId: id, note: "One more thing" })],
+      ["project_docs", page.id, (s, id) => s.updateDoc(id, { content: "new" }, page.updatedAt)],
+      ["project_docs", (await newPage()).id, (s, id) => s.updateDoc(id, { content: "new" })],
+      ["project_notes", await idOf(store.createNote({ projectId, title: "Note", content: "old" })), (s, id) => s.updateNote(id, { content: "new" })],
+      ["project_sop", await idOf(store.addSopStep({ projectId, text: "Read first" })), (s, id) => s.updateSopStep(id, { text: "Read twice" })],
+      ["project_roadmap", await idOf(store.addRoadmapItem({ projectId, title: "Search" })), (s, id) => s.setRoadmapStatus(id, "done")],
+      ["project_memory", await idOf(store.addMemory({ projectId, content: "Remember", author: "ai" })), (s, id) => s.reviveMemory(id)],
+      ["project_assets", await idOf(store.upsertAsset({ projectId, folder: "assets", name: "a.png", key: "k", contentType: "image/png", size: 1 })), (s, id) => s.updateAsset(id, { tags: ["logo"] })],
+      ["board_columns", lanes[4].id, (s, id) => s.renameColumn(id, "Finished")],
+      ["projects", await idOf(store.createProject({ name: "Borealis", slug: "borealis" })), (s, id) => s.updateProject(id, { description: "new" })],
+    ];
+    const rows = async () => [await driver.count("card_moves"), await driver.count("trash")], before = await rows();
+    for (const [table, id, change] of late) {
+      const answer = await change(new RowStore(deletedBeforeWrite(driver, table, id)), id).catch((e: Error) => `${e.name}: ${e.message}`);
+      assert.equal(answer, null, `${table}: ${change}`);
+      assert.equal(await change(store, id), null, `and later the same: ${table}`);
+    }
+    assert.deepEqual(await rows(), before, "no history of a card that is gone");
+    // Who deletes what is already gone has got what they asked for, and the Bin holds it once.
+    const twice = await newPage(), entry = await store.addMemory({ projectId, content: "Forget", author: "ai" });
+    await new RowStore(deletedBeforeWrite(driver, "project_docs", twice.id)).deleteDoc(twice.id, twice.updatedAt);
+    await new RowStore(deletedBeforeWrite(driver, "project_memory", entry.id)).deleteMemory(entry.id);
+    assert.deepEqual(await rows(), before);
+    // The project is still there, so this is a failure and not "not found".
+    await assert.rejects(new RowStore(deletedBeforeWrite(driver, "boards", board.id)).updateProject(projectId, { name: "Atlas 2" }), /update of a missing row/);
   });
 
   t("the project's board stays the same one, whichever board a card moves on", async (store) => {

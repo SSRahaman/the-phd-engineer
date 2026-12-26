@@ -78,7 +78,7 @@ test("the project form sends what the person changed and nothing else", async ()
 test("an error from the store is known by its name", () => {
   const code = readdirSync(join(ROOT, "src"), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
   assert.ok(code.length > 200);
-  for (const f of code) assert.doesNotMatch(stripComments(readFileSync(join(ROOT, "src", f), "utf8")), /instanceof (StaleDoc|RestoreBlocked|ObjectKeyClash)/, `${f}: a build holds these classes more than once (isStaleDoc in lib/store/rows.ts)`);
+  for (const f of code) assert.doesNotMatch(stripComments(readFileSync(join(ROOT, "src", f), "utf8")), /instanceof (StaleDoc|MissingRow|RestoreBlocked|ObjectKeyClash)/, `${f}: a build holds these classes more than once (isStaleDoc in lib/store/rows.ts)`);
 });
 
 /* Each rule broken on purpose, once: a check that never fails proves nothing. */
