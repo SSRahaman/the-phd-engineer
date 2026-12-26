@@ -27,6 +27,20 @@ it. Then it comes to `main` and this table moves up:
 | `part-k-skills` (on top of `part-e-agent`) | #card1559, #card1560, #card1561 | syncing and saving a skill: nothing unasked goes, nothing is lost without a word |
 | `part-l-review` (on top of `part-a-calls`) | #card1562, #card1563, #card1564, #card1565 | an old project form, a project deleted for good, used skills, a long line that stops the server |
 
+**>>> Stopped on 27 Dec, about 03:35 IST, because the usage limit was reached. Nothing of these parts is live.** All branches are on the owner's Mac.
+
+| Part | State |
+|---|---|
+| A, B, C, D | Built. **Joined on the branch `integrate`** with every conflict solved: 1,560 tests pass, 0 fail, 62 skipped. The second reader had not finished on any of them |
+| E, F, G, H, I | Not finished. The last commit of each branch ("Unfinished: ...") is untested work in progress |
+| J (restore, #card1353) | Not started. It follows I on the same branch |
+| K, L | Just begun, no commit of their own. K stands on `main` with E's first ten commits, L on `main` with A |
+
+To resume: read the builders' reports first, then finish E to I, let a second reader look at each part, take K before E's skills files, join the rest on
+`integrate`, run both suites, types, lint and build, then release as in `Releases.md`. Briefs, reports, scripts and the reader's tests lie in the session's
+folder under `~/.claude/projects` (`brief/`, `scripts/`, `review-24dec/`); `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs`
+makes the documentation's pictures.
+
 **What the releases of 23 and 24 Dec did to the bill (#card1354).** Firestore reads in 24 hours, each ending 01:45 IST: 23 Dec 12.2 million, 24 Dec
 3.6 million, 25 Dec 1.0 million, 26 Dec 203,000, 27 Dec 17,000. Cloud Run seconds: 75,232, 75,673, 1,850, 453, 101. The computers were off for part
 of the last two days, so look again after a full working day.
