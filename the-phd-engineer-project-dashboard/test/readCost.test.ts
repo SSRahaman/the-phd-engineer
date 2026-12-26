@@ -33,6 +33,8 @@ const filesRoute = await import("../src/app/api/files/route");
 const placesRoute = await import("../src/app/api/files/places/route");
 
 const FINISHED = 400, PAGES = 300, NOTES = 20;
+/** 14 KB, as long as a page of a real project is. */
+const pageText = (i: number) => `# Page ${i}\n\n`.padEnd(14_000, "Made-up words of a page. ");
 const origin = "http://localhost", headers = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
 // With a token, as Claude calls them: some answers hold more for Claude than for a browser.
 const { raw } = await mintToken({ kind: "api", name: "claude", userId: null, scopes: ["write"] });
@@ -53,7 +55,7 @@ before(async () => {
     await store.moveCard(c.id, lanes.Done, "end", { note: "done" });
   }
   for (let i = 0; i < NOTES; i++) await store.addMemory({ projectId: p.id, content: "Remember " + i, author: "ai" });
-  for (let i = 0; i < PAGES; i++) await store.createDoc({ projectId: p.id, kind: "dev", title: "Page " + i, content: "# Page", syncPath: `dev documentation/p${i}.md` });
+  for (let i = 0; i < PAGES; i++) await store.createDoc({ projectId: p.id, kind: "dev", title: "Page " + i, content: pageText(i), syncPath: `dev documentation/p${i}.md` });
   card = (await store.createCard({ columnId: lanes["To do"], title: "Open one", kind: "task" })).ref!;
   waiting = (await store.createCard({ columnId: lanes.UAT, title: "Waiting", kind: "task" })).id;
 });
@@ -233,6 +235,7 @@ test("a session start and a sync check read each card and each page once", async
   assert.ok(start.by.cards < FINISHED + 10, JSON.stringify(start.by));
   const check = await readsOf(() => answered(syncRoute.GET(request("GET", "/api/projects/x/docs/sync?manifest=1&context=new"), at(project))));
   assert.equal(check.by.project_docs, PAGES);
+  assert.ok(check.text.project_docs < PAGES * 400, `${check.text.project_docs} characters of pages: a check compares stored fingerprints and loads no text (#card1369)`);
   assert.ok(check.by.cards < FINISHED + 10, JSON.stringify(check.by));
 });
 

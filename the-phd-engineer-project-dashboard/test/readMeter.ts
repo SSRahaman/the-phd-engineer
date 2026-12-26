@@ -1,6 +1,6 @@
 import { MemoryRows } from "../src/lib/store/memoryRows";
 import { MemoryDocStore } from "../src/lib/store/docsMemory";
-import { pkOf, type FindOpts, type RowOp, type RowWhere } from "../src/lib/store/rows";
+import { pkOf, type FindOpts, type Row, type RowOp, type RowWhere } from "../src/lib/store/rows";
 import type { DocQuery } from "../src/lib/store/docs";
 
 /*
@@ -9,14 +9,18 @@ import type { DocQuery } from "../src/lib/store/docs";
   a row that is read, and read and written when it goes up. A filter
   on "has no value" beside another filter runs in memory (firestore/rows.ts), so the rows it drops
   are still billed. Document-store collections are counted under "x:<name>".
+  `text` is the length of what the rows brought along: a list that needs no text must not load it.
 */
-export interface Reads { total: number; by: Record<string, number>; writes: number }
+export interface Reads { total: number; by: Record<string, number>; text: Record<string, number>; writes: number }
 
 let meter: Reads | null = null;
 const add = (table: string, n: number) => { if (meter) { meter.total += n; meter.by[table] = (meter.by[table] ?? 0) + n; } };
+const brought = (table: string, found: (Row | null)[]) => {
+  if (meter) meter.text[table] = found.reduce((n, r) => n + Object.values(r ?? {}).reduce<number>((m, v) => m + String(v ?? "").length, 0), meter.text[table] ?? 0);
+};
 
 const rows = MemoryRows.prototype, find = rows.find, get = rows.get, readAfter = rows.readAfter, write = rows.write;
-rows.get = function (table: string, id: string) { add(table, 1); return get.call(this, table, id); };
+rows.get = async function (table: string, id: string) { add(table, 1); const row = await get.call(this, table, id); brought(table, [row]); return row; };
 rows.find = async function (table: string, where?: RowWhere, opts?: FindOpts) {
   if (meter) {
     const all = Object.entries(where ?? {}), sent = all.filter(([, v]) => v !== null);
@@ -28,11 +32,14 @@ rows.find = async function (table: string, where?: RowWhere, opts?: FindOpts) {
       add(table, Math.max(limited, list ? Math.ceil(new Set(list).size / 30) : 1));
     }
   }
-  return find.call(this, table, where, opts);
+  const found = await find.call(this, table, where, opts);
+  brought(table, found);
+  return found;
 };
 rows.readAfter = async function (table: string, after: string | null, limit: number, opts?: Pick<FindOpts, "omit">) {
   const found = await readAfter.call(this, table, after, limit, opts);
   add(table, Math.max(1, found.length));
+  brought(table, found);
   return found;
 };
 const counter = rows.counter, bump = rows.bump;
@@ -50,7 +57,7 @@ docs.query = async function <T>(coll: string, q?: DocQuery) {
 
 /** Run `f` and say what it read. */
 export async function readsOf(f: () => Promise<unknown>): Promise<Reads> {
-  const mine: Reads = (meter = { total: 0, by: {}, writes: 0 });
+  const mine: Reads = (meter = { total: 0, by: {}, text: {}, writes: 0 });
   try { await f(); } finally { meter = null; }
   return mine;
 }

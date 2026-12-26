@@ -16,7 +16,7 @@ import { sopFile, sopHashOf } from "./agentBriefing";
 import { memoryInForce } from "./projectMemory";
 import { joinSop, sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
-import type { Doc } from "./store/types";
+import type { DocInfo } from "./store/types";
 
 
 /**
@@ -120,11 +120,11 @@ export async function projectContext(id:string, app:string|null = null, { list =
 
 // The revision covers the contents of each section, including deletions. No device
 // heartbeat or local checkout path participates in the project revision.
-// `known` = the project's pages (`listDocs(id)`) when the caller has read them.
-export async function contextSnapshot(id:string, known?:Doc[]) {
+// `known` = the project's pages when the caller has read them.
+export async function contextSnapshot(id:string, known?:DocInfo[]) {
   const store = await getStore();
   const [ctx, pages, notes, assets, folders, cheatsheets, sessions, git, steps, facet, icons, connections] = await Promise.all([
-    projectContext(id), known ?? store.listDocs(id), store.listNotes(id), store.listAssets(id),
+    projectContext(id), known ?? store.listDocInfo(id), store.listNotes(id), store.listAssets(id),
     store.listFolders(id), store.listCheatsheets(id), listSessions({projectId:id,limit:500}),
     listGitSnapshots(id), store.listSop(id), getFrappeFacet(id), store.listIconConfig(id),store.listAppConnections(id),
   ]);

@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getDocStore, getStore } from "@/lib/store";
-import type { Doc, DocInfo } from "@/lib/store/types";
+import type { Doc, DocHash, DocInfo } from "@/lib/store/types";
 import { checkDocPath } from "./paths";
 import { StaleDoc } from "../store/rows";
 
@@ -51,14 +51,14 @@ export function matchesImage(buf: Buffer, mime: string) {
   return /^52494646.{8}57454250/.test(head);
 }
 
-export function entry(doc: Doc) {
-  return { id: doc.id, path: docPath(doc), hash: doc.imageHash || digest(doc.content),
+export function entry(doc: Doc | DocHash) {
+  return { id: doc.id, path: docPath(doc), hash: "hash" in doc ? doc.hash : doc.imageHash || digest(doc.content),
     updatedAt: doc.updatedAt, sourceTime: doc.sourceTime || doc.updatedAt, title: doc.title };
 }
 
-/** `pages` = the project's pages (`listDocs(projectId)`) when the caller has read them. */
-export async function manifest(projectId: string, pages?: Doc[]) {
-  const files = (pages ?? await (await getStore()).listDocs(projectId)).map(entry).sort((a,b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+/** `pages` = the project's pages (`listDocHashes(projectId)`) when the caller has read them. */
+export async function manifest(projectId: string, pages?: DocHash[]) {
+  const files = (pages ?? await (await getStore()).listDocHashes(projectId)).map(entry).sort((a,b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const removed = await (await getDocStore()).query<{at: string}>(deleted(projectId));
   const latest = [...files.map(f => f.updatedAt), ...removed.map(r => r.at)].sort().at(-1) ?? null;
   return { files, latest, version: digest(JSON.stringify(files.map(f => [f.path,f.hash,f.updatedAt]))) };

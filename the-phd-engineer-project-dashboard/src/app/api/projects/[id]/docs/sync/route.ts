@@ -38,9 +38,10 @@ export async function GET(req: Request, ctx: Ctx) {
     if (!buf) return fail("File not found",404);
     return new Response(new Uint8Array(buf), { headers: { "Content-Type": info.mime || "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" } });
   }
-  // >>> RULE: read the pages once and hand them on. Firestore bills each one, and a sync check with a
-  // second list and a second set of cards cost 11,000 reads on the largest project (#card1354).
-  const pages = await store.listDocs(id);
+  // >>> RULE: read the pages once, without their text, and hand them on. Firestore bills each one, and a check
+  // with a second list and a second set of cards cost 11,000 reads on the largest project (#card1354). Their
+  // text is 19 MB there, and all a check needs of it is the fingerprint stored with each page (#card1369).
+  const pages = await store.listDocHashes(id);
   const summary = await manifest(id, pages);
   if (q.has("manifest") && !q.has("context")) return json(summary);
   const snap = await contextSnapshot(id, pages);

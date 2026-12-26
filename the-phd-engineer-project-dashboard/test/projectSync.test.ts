@@ -130,3 +130,55 @@ test("saving a new page does not read the project's other pages, and still canno
   } finally { [store.listDocs,store.listDocInfo] = real; }
   assert.equal((await manifest(p.id)).files.length,5);
 });
+
+test("a sync check answers byte for byte what the texts of the pages would give, and reads only the texts it has no fingerprint of",async()=>{
+  const { GET } = await import("../src/app/api/projects/[id]/docs/sync/route");
+  const { digest, docPath } = await import("../src/lib/docs/projectSync");
+  const { contextSnapshot } = await import("../src/lib/projectContext");
+  const { readsOf } = await import("./readMeter");
+  const store = await getStore(), docs = await getDocStore();
+  const rows = (globalThis as unknown as {__phdStores:{data:{d:import("../src/lib/store/rows").RowDriver}}}).__phdStores.data.d;
+  const p = await store.createProject({name:"Same answer",slug:"same-answer"});
+  const path = (s:string)=>({syncPath:s,syncId:fileId(p.id,s)});
+  const add = (title:string,content:string,more={})=>store.createDoc({projectId:p.id,kind:"user",title,content,...more});
+  const plain = await add("Plain","# Größe\r\n\n“text” \u{1f600}",path("user documentation/plain.md"));
+  await add("Empty","",path("user documentation/a/empty.md"));
+  await add("Panel","",{...path("user documentation/screen shots/panel.png"),imageHash:"c".repeat(64),sourceTime:"2026-02-01T00:00:00.000Z"});
+  await add("Written in the dashboard","no path of its own");
+  await add("One app","only there",{appRef:"sales_app"});
+  await docs.set(deleted(p.id),fileId(p.id,"user documentation/gone.md"),{at:"2026-03-01T00:00:00.000Z"});
+  // What every release before this one answered: a fingerprint of each text, worked out again.
+  const fromTexts = async()=>{
+    const pages = await store.listDocs(p.id);
+    const files = pages.map(d=>({id:d.id,path:docPath(d),hash:d.imageHash||digest(d.content),updatedAt:d.updatedAt,sourceTime:d.sourceTime||d.updatedAt,title:d.title}))
+      .sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+    const removed = await docs.query<{at:string}>(deleted(p.id));
+    const list = {files,latest:[...files.map(f=>f.updatedAt),...removed.map(r=>r.at)].sort().at(-1)??null,version:digest(JSON.stringify(files.map(f=>[f.path,f.hash,f.updatedAt])))};
+    const { context, version } = (await contextSnapshot(p.id,pages))!;
+    return {list,context,version};
+  };
+  const ask = async(query:string)=>{
+    let text = "";
+    const cost = await readsOf(async()=>{ text = await (await GET(new Request("http://localhost/api/projects/"+p.id+"/docs/sync"+query,{headers:{"sec-fetch-site":"same-origin"}}),{params:Promise.resolve({id:p.id})})).text(); });
+    return {text,read:cost.by.project_docs};
+  };
+  const same = async()=>{
+    const was = await fromTexts();
+    const first = await ask("?manifest=1");
+    assert.equal(first.text,JSON.stringify(was.list));
+    assert.equal((await ask("?manifest=1&context=new")).text,JSON.stringify({...was.list,contextVersion:was.version,context:was.context}));
+    assert.equal((await ask("?manifest=1&context="+was.version)).text,JSON.stringify({...was.list,contextVersion:was.version}));
+    const status = JSON.parse((await ask("")).text);
+    assert.deepEqual([status.version,status.contextVersion,status.files.length],[was.list.version,was.version,was.list.files.length]);
+    return first.read;
+  };
+  const list = 5; // the rows of the project, the app's page among them
+  assert.equal(await same(),list,"no text is read");
+  // The release before this one saves a page, and a page from before it is still there: neither has a fingerprint that counts.
+  await rows.write([
+    {op:"update",table:"project_docs",id:plain.id,patch:{content:"changed by the older release",title:"Plain 2",updated_at:new Date(Date.now()+1000).toISOString()}},
+    {op:"insert",table:"project_docs",row:{id:"older",project_id:p.id,kind:"dev",title:"Older",content:"from before",app_ref:null,updated_at:"2026-01-01T00:00:00.000Z",sync_path:null,source_time:null,image_hash:null}},
+  ]);
+  assert.equal(await same(),list+1+2,"two texts are read once");
+  assert.equal(await same(),list+1,"and never again");
+});
