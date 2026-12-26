@@ -30,6 +30,10 @@ const EVENT: Record<string, string> = {
   "oauth.consent": "Connected an app",
   "oauth.disconnect": "Disconnected an app",
   "oauth.refresh_reuse": "Revoked an app's grant",
+  "backup.download": "Started a backup download",
+  "backup.done": "Finished a backup download",
+  "backup.broken": "A backup download broke off",
+  "backup.credentials": "Made a credentials file",
 };
 const LIMIT = 200;
 
