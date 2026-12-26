@@ -73,9 +73,13 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
   between the read and the write (the driver then throws `MissingRow`, or `StaleDoc` for a guarded write). `patch()` in
   `rowStore.ts` does that. A write with more in it goes through `unlessGone()`. The route answers 404 (#card1435).
 - **RULE: a list that is read often asks with `keep`** (`FindOpts.keep`), and always with the same columns:
-  `CARD_INFO` through `cardsIn`, `DOC_INFO` through `listDocInfo`. The Firestore driver then keeps it and reads only
-  what changed (`firestore/kept.ts`, ADR-020). The other drivers ignore the wish. A row must never be written past the
+  `CARD_INFO` through `cardsIn`, the same with the text through `getBoard(id, { keep: true })`, `DOC_INFO` through
+  `listDocInfo` and `listDocHashes`. The Firestore driver then keeps it and reads only what changed
+  (`firestore/kept.ts`, ADR-020). The other drivers ignore the wish. A row must never be written past the
   driver: a script that does leaves no `_at`, and its change is seen up to 12 hours late.
+- **RULE: every save of a page writes the fingerprint of its text** (`textHash` in `rowStore.ts`) with the
+  `updated_at` it belongs to. A sync check compares these and loads no text (`listDocHashes`). They count only while
+  that time is still the page's own. More: `phd documentation/dev documentation/Documentation sync.md`.
 - **RULE: `listForSearch(kind, limit)` is the one whole-table read for the workspace search**
   (`SEARCH_READS` in `rowStore.ts`). Each entry orders by ONE plain column and filters nothing,
   so it needs no composite index; it omits the heavy columns; it reads `limit + 1` rows to say

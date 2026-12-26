@@ -47,11 +47,38 @@ Before agent 0.3.4 the limit was 6 MB. A picture between 5.7 and 6 MB was sent a
 Firestore bills every page that a list returns.
 
 - Saving a new page reads a handful of documents, whatever the size of the project. `pathTaken` looks for another page with the same path by its id, which is made from the path. It reads the pages only for a file named like a page written in the dashboard (`page-ID.md`). Before that, a first upload of 1,350 pages read about 900,000 of them.
-- Asking for the list reads every page and every card of the project once. The list and the context share both. Pages written in the dashboard under an app of a bench are read a second time, for the context of that app. A run asks once, and once more if something moved.
+- **Asking for the list loads no text.** Each page carries the fingerprint of its text (next section), and the server keeps the list of pages and the cards between two checks. Before 27 Dec 2026 each check loaded the text of every page, 19 MB on the largest project, to work the fingerprints out again (#card1369).
+- **The project context is made anew for each check that asks for it** (`contextSnapshot`), because its version is worked out from everything in it. The project, its rules, its notes and its group are read once for all apps of a bench, and the apps side by side.
+- A run asks once, and once more if something moved.
 - The rules for every other request are in [Database reads](Database%20reads.md).
+
+Counted on a made-up project with 1,350 pages of 14 KB and 1,304 cards of 2 KB, nothing to send. The second row is the same project as a Frappe bench, with five apps of its own, a file tree of 12,000 folders, a group and three connections:
+
+| | Before | Now, a server that has just started | Now, after that |
+| --- | --- | --- | --- |
+| A check | 2,980 rows, 22 MB | 2,936 rows, 3.5 MB | 287 rows, 0.05 MB |
+| A check of the bench | 3,567 rows, 79 MB | 3,018 rows, 4.9 MB | 369 rows, 1.5 MB |
+| Only the list of pages, without the context | 1,352 rows, 19 MB | 1,352 rows, 0.5 MB | 5 rows |
+
+With 25 ms for each question to the database, a check of the bench went from 3.2 s to 0.6 s.
+
+**What is left of a check** is the context: the project's sessions (up to 500 rows), what people wrote on its cards, the memory, the log, and the file tree of the project (up to 2 MB).
+
+## The fingerprint of a page
+
+The SHA-256 of a page's text is stored with the page (`content_hash`), together with the `updated_at` it was made for (`content_hash_at`). A picture needs none, its hash is in `image_hash`.
+
+- **It counts only while the two times are the same.** A release that does not know the two columns gives the page a new `updated_at` when it saves, so the old fingerprint no longer counts. Two releases can therefore run side by side, and going back is safe.
+- **Every save writes both,** in `createDoc` and `updateDoc` of `rowStore.ts`, the one place all saves go through, for every database.
+- **A page without a valid one is read once and then remembered** (`listDocHashes`), 200 pages at a time. People who look at the same moment share that reading.
+- **Storing it never changes `updated_at`,** because a sync compares that. When the page is saved at the same moment, the save wins: its time is newer, and the late fingerprint does not count.
+- **A save is not refused because of it.** Firestore refuses a save when anything was written to the page meanwhile, also a fingerprint. So a refused save is sent once more with the same condition (`writePage`). When someone has really changed the page, it is refused again.
+- **A text typed into the Firebase console** keeps its old fingerprint, so no sync sees the change unless you set a new `updated_at` as well. Even then it can take 12 hours ([Database reads](Database%20reads.md)). Edit pages in the dashboard.
+
+The first check of a project after the release that brought this reads each text once. On a project of that size that is about 5,600 billed reads and 1,350 writes, one time. The checks in the minutes after it read the list of pages once more.
 
 ## Tests
 
 From `the-phd-engineer`: `node --test test/documentation.test.mjs test/documentation-size.test.mjs`. The second one runs 2,500 pages, a file over the limit, a dropped connection, a dead one, Ctrl+C on the real command, and the output in a pipe and in a terminal.
 
-From the dashboard: `node --import ./test/resolve-ts.mjs --test test/projectSync.test.ts`. It counts the page lists that saving a new page asks for, which must be none.
+From the dashboard: `node --import ./test/resolve-ts.mjs --test test/projectSync.test.ts`. It counts the page lists that saving a new page asks for, which must be none, and compares each answer of a check with one made from the texts of the pages. `test/docHashes.test.ts` plays saves, deletions and checks at the same moment on two servers.

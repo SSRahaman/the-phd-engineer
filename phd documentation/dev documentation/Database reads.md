@@ -18,8 +18,8 @@ Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Don
 | First prompt of a Claude Code session | 5,278 | 1,385 | 83 |
 | Every next prompt, with no new note from a person | 5,278 | 4 | 4 |
 | A Claude Code session starts | 5,277 | 1,434 | 132 |
-| `phd_project_context` | 5,344 | 1,502 | 198 |
-| A documentation sync check | 8,177 | 2,985 | 2,984 |
+| `phd_project_context` | 5,344 | 1,458 | 154 |
+| A documentation sync check | 8,177 | 2,936 | 287 |
 
 A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes three: the card, its history and the time of the board. A comment from a person adds two for the counter described below. A call of Claude’s that adds something reads one row and writes two more, so that it counts once when it arrives again ([Claude’s calls](Claude%20calls.md)).
 
@@ -27,11 +27,13 @@ An edit of a card or a note on it writes the time of the board as well, and read
 
 Files is not in the table. It reads every row of the workspace to find where each file is used: 13,089 rows each time it is opened, in a workspace of about that size with 2,000 files. See [Files](Files.md).
 
-The counts come from the Firestore driver over a stand-in for the database (`test/firestoreStandIn.ts`), by the rules Firestore bills by. They are not taken from an invoice.
+A sync check used to load the text of every page as well, 19 MB. It now compares a fingerprint stored with each page: [Documentation sync](Documentation%20sync.md#what-it-costs).
+
+The counts come from the Firestore driver over a stand-in for the database (`test/firestoreStandIn.ts`), by the rules Firestore bills by. They are not taken from an invoice. The last two rows were counted again on 27 Dec 2026.
 
 ## Lists the server keeps
 
-A board is opened again and again, and hardly anything has changed in between. So the server keeps the cards of a board and the list of a project’s pages in memory, without their text, and asks only for what is new (`src/lib/store/firestore/kept.ts`). A reader asks for it with `keep: true`. `getBoardInfo` and `listDocInfo` do.
+A board is opened again and again, and hardly anything has changed in between. So the server keeps the cards of a board and the list of a project’s pages in memory, without their text, and asks only for what is new (`src/lib/store/firestore/kept.ts`). A reader asks for it with `keep: true`. `getBoardInfo`, `listDocInfo` and `listDocHashes` do. The project context that every linked computer asks for holds whole cards, so for it `getBoard` keeps the descriptions too, as a list of its own.
 
 Each time it asks the database two questions:
 
@@ -57,9 +59,10 @@ The limit was 15 minutes until 27 Dec 2026, because the releases before 24 Dec w
 ## Rules
 
 - **To find a lane, ask `listColumns`.** `getBoard` brings every card with its description.
-- **A list of cards asks `getBoardInfo`, a list of pages `listDocInfo`.** They read the kept list. `getBoard` and `listDocs` are for an answer that holds the text.
+- **A list of cards asks `getBoardInfo`, a list of pages `listDocInfo`.** They read the kept list. `getBoard` and `listDocs` are for an answer that holds the text. To compare pages, ask `listDocHashes`: the same list with the fingerprint of each text.
+- **To see that a project exists, or to name it, ask `getProjectInfo`.** It is one row. `getProject` brings the file tree and the code graph, up to 2 MB in several rows.
 - **A screen that shows no finished cards asks `currentWork`** in `src/lib/boardWork.ts`, as Home and Features do. Cards in UAT are read: Home lists them. When something happens to a finished card, such a screen sees it in the time of the board (`updatedAt`), which `writeEvent` in `rowStore.ts` sets with every line of a card’s history.
-- **Read once and hand on.** `listHumanFeedback` takes the boards the caller already has. `manifest` and `contextSnapshot` take the pages. `phd_move_card` moves with `brief: false`, because the card it reads next brings the brief.
+- **Read once and hand on.** `listHumanFeedback` takes the boards the caller already has. `manifest` and `contextSnapshot` take the pages. A prompt takes the project, its rules, its notes and its connections (`PromptFacts`). `phd_move_card` moves with `brief: false`, because the card it reads next brings the brief.
 - **No card history on the board.** `listCardMoves` reads the history of one card, when it is opened.
 - **A move writes one card.** Its neighbours keep their numbers. When there is no number left between two of them, up to 64 cards on each side get new ones.
 - **The name of a page in the browser tab reads one row.** Next works it out for every link in view (`test/pageReads.test.ts`).
@@ -83,10 +86,10 @@ The limit was 15 minutes until 27 Dec 2026, because the releases before 24 Dec w
 
 ## Check it
 
-`test/readMeter.ts` counts the reads of a piece of code. `test/readCost.test.ts` holds the limits, on a project with 400 finished cards and 300 pages. From the dashboard:
+`test/readMeter.ts` counts the reads of a piece of code. `test/readCost.test.ts` holds the limits, on a project with 400 finished cards and 300 pages, and for a sync check in rows and bytes on one with 1,350 pages. From the dashboard:
 
 ```sh
-node --import ./test/resolve-ts.mjs --test test/readCost.test.ts test/pageReads.test.ts test/keptRows.test.ts
+node --import ./test/resolve-ts.mjs --test test/readCost.test.ts test/pageReads.test.ts test/keptRows.test.ts test/docHashes.test.ts
 ```
 
 Add a case there for every new request that runs on a timer, on a prompt or on a card move.

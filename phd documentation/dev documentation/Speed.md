@@ -29,6 +29,7 @@ Some of the time went to work nobody had asked for. Next prepares every link in 
 - **Files shows the names first.** Where each file is used follows in a second answer, and the search for it reads the tables side by side (#card1368). See [Files](Files.md).
 - **The name in the browser tab reads one row,** and for a board its lanes as well. So does everything else Next prepares.
 - **A server answers before it has loaded every page.** See “After a sleep”.
+- **The sync status loads no page text** (27 Dec 2026, #card1369). It compares a fingerprint stored with each page, and reads the apps of a bench side by side. On a made-up bench of the largest project’s size, with 25 ms for each question to the database, it went from 3.3 s to 0.6 s. See [Documentation sync](Documentation%20sync.md#what-it-costs).
 
 Measured on one Mac with a made-up board of 1,320 cards, from the press until the page is there:
 
@@ -65,5 +66,4 @@ Until 23 Dec an open tab kept the server awake. Live updates are off since then,
 
 ## What is left
 
-- **The sync status** loads the text of every page to compare it (#card1369).
 - **Coming back to a project page asks for the board twice,** once with the page and once by itself. Nobody waits for it, because the old board stays on screen, and with the kept lists it is about 18 rows. Using one answer for both would need a rule which of two copies is newer.
