@@ -25,6 +25,19 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 4. Start Claude Code in the [linked folder](05-connect-mac.md). Paste the prompt, review it and send it. Copying by itself does not start a job.
 5. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
 
+## Change a card while Claude works on it
+
+You can move a card or rewrite its text at any time. Claude cannot undo it by accident.
+
+| You | Claude, a moment later | What happens |
+| --- | --- | --- |
+| Move a card to **Done** | Moves it to **Testing** | The card stays in **Done**. Claude is told where it is and who moved it. |
+| Rewrite a description, or a step in **SOP** | Sends a text it began before yours | Your text stays. Claude is given it and asked to add its part. |
+
+This covers the lane, the description and the steps in **SOP**. For the title, the tags and the priority, the last change counts.
+
+**If the connection drops** while Claude adds a card or a note, Claude may send it again. Within 10 minutes the dashboard keeps it once. To see what happened to a card, open it and read **History**.
+
 ## Choose the skills Claude reads first
 
 A copied prompt has a short list called **Load these skills before you start**. It holds the skills your prompt names, the skills Claude used in this project and the skills that fit its technology. Only published skills are listed, eight at most.

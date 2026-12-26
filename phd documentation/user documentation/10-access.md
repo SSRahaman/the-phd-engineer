@@ -41,7 +41,7 @@ Signing out browsers, disconnecting an app and revoking a device are separate ac
 ## Pause just one computer
 
 1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) or **Knowledge → Docs** in the project. Check the computer name and folder carefully.
-2. Choose **Mark offline**. The pause applies to that device across its projects. The local copies stay on the computer. Your other computers can keep working.
+2. Choose **Mark offline**. The pause applies to that device across its projects. The local copies stay on the computer. Your other computers can keep working. Until you resume it, `phd` on that computer says **Device is offline. Resume it in Devices.** Signing in again does not help.
 3. Choose **Resume device**. For an immediate check, run `phd context sync` in the linked project folder. To resume regular downloads on that computer, run `phd context start` from any folder.
 
 Use **Remove** if you want to revoke access to a lost computer. A pause is reversible.

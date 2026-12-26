@@ -1,0 +1,68 @@
+# Claude’s calls
+
+Claude changes the dashboard through the tools at `/api/mcp`. An answer can get lost, a call can arrive late, and a person can change the same card in between. So a call that adds something counts once, and a move or an edit names what it started from (since 27 Dec 2026).
+
+| Part | File |
+| --- | --- |
+| A repeated call counts once | `src/lib/mcp/once.ts`, and `adds` in `src/app/api/mcp/tools.ts` |
+| Moves and edits | `src/app/api/mcp/edits.ts` |
+| The same check in the write itself | `moveCard`, `updateCard` and `updateSopStep` in `src/lib/store/rowStore.ts` |
+| A computer that is marked offline | `principalForToken` in `src/lib/auth/authenticate.ts`, `pausedStatus` in `policy.ts` beside it |
+
+## A call that adds something
+
+Before, an answer that got lost meant two cards: Claude read that the dashboard could not be reached, and sent the call again. Now the same call from the same sign-in within **10 minutes** gets the first result, and a sentence that says so. The same means the tool and all its arguments, in any order. Two Claude sessions on one computer share its sign-in.
+
+| The first call | The same call again gets |
+| --- | --- |
+| Has answered | Its result |
+| Failed | A real attempt, at once |
+| Is still running | Its result, or after 20 seconds that it is still being carried out |
+| Never finished, because its server stopped | After 2 minutes, once: that it may be stored or not, and where to look. Then a real attempt |
+| Added something that is deleted by now | A real attempt |
+
+Each such call keeps one document in `mcpCalls`. Its id is a hash of the sign-in, the tool and the arguments, and only one `create()` of an id succeeds, also between two servers. The code checks the time. `expireAt` only clears away what is over. It costs one read and two writes for each adding call.
+
+**Only a tool that adds counts once.** A tool that sets something must not: “set A, set B, set A” has to end with A, and there the third call is the same as the first. A new write tool either says `adds`, or goes on the list in `test/mcpOnce.test.ts`.
+
+## A move or an edit
+
+| Call | Names | Where Claude has it from |
+| --- | --- | --- |
+| `phd_move_card` | `from`, the lane it saw the card in | Any look at the card or the board |
+| `phd_update_card` with a new `body` | `bodyVersion` | Every answer that shows one card |
+| `phd_update_sop` with a new `text` | `textVersion` | `phd_list_sop`, or the answer of the last change |
+
+A version is twelve characters of the SHA-256 of the text. When things have changed, nothing is written. The answer says where the card is, who moved it last and when. For a text it holds the present one and its version, so Claude can put both together and send the call again.
+
+The tool looks first. The route compares once more in the write (`fromColumnId`, `bodyWas`, `textWas`), because a person can be quicker by a moment. Its 409 means: look again.
+
+- **A card that is in the new lane already is no fault,** and neither is a text that is there already. The note is kept once, and the order of the lane stays.
+- **Not checked:** title, kind, tags, priority and app. There the last change counts.
+
+## An older client
+
+The list of tools comes from the dashboard, so `phd` needs no update. A session that began before the release keeps the old list until it is started again:
+
+- A move without `from` works as before, except that it takes no card out of the last lane.
+- A new description or step without its version is refused. The answer names the field and holds the present text.
+
+## When no answer comes
+
+Claude is told at the start of a session (`MCP_INSTRUCTIONS`): send exactly the same call again when it adds something, and read the card or the SOP first when it moves or edits. A tool that breaks in the middle of a write says that it may have been carried out. It never says that nothing was changed.
+
+## A computer that is marked offline
+
+It gets 403 with “Device is offline. Resume it in Devices.” and not 401, because signing in again does not help. An MCP call gets that as a JSON-RPC error with the id of the call: `phd mcp` hands it to Claude Code as it is, and an answer without the id reaches no call.
+
+`POST /api/devices` and `POST /api/claude/sync` say the same with **423**. Every `phd` up to 0.3.5 keeps a 403 there for good: it takes a new device id, or never offers that session again, also after **Resume device**.
+
+`phd` 0.3.2 to 0.3.4 add “sign in again with `phd login`” to every 403. That comes from the program on that computer and ends with its update.
+
+## Check it
+
+```sh
+node --import ./test/resolve-ts.mjs --test test/mcpOnce.test.ts test/mcpMoves.test.ts test/devicePause.test.ts
+```
+
+By hand, in a practice project: ask Claude to add a card and to send exactly the same call again. There is one card. Move a card to **Done** while Claude works on it, and let Claude move it to **Testing**. It stays in **Done**, and Claude says so.

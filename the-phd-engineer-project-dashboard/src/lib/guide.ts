@@ -535,7 +535,7 @@ If you and the dashboard both changed a page, the sync leaves that file alone an
 
 ### Pause everything from one computer
 
-In [Devices](/devices), **Mark offline** stops all sync from a computer until you choose **Resume device**. \`phd context start\` does not undo it.`,
+In [Devices](/devices), **Mark offline** stops all sync from a computer until you choose **Resume device**. Until then \`phd\` there says **Device is offline. Resume it in Devices.** Neither \`phd context start\` nor signing in again undoes it.`,
   },
   {
     id: "commands",
@@ -675,6 +675,7 @@ The Bin does not help if the database itself is lost. Turn on Google Cloud's own
 | **Git is required to link this project** | Terminal is in the wrong folder, or the project is not kept with Git yet. See **Once for each project folder** in [Connect a computer](/guide?section=connect) |
 | The download command fails with 401 | It is older than 15 minutes. Reload [Connect](/connect) and copy it again |
 | **Unauthorized** in Claude or Terminal | Run \`phd login\` with the address shown on [Connect](/connect) |
+| **Device is offline** in Claude or Terminal | Someone chose **Mark offline** for this computer. Open [Devices](/devices) and choose **Resume device**. Signing in again does not help |
 | Claude does not know the project | Run \`phd status\` in its folder. If it is not linked, run \`phd link\` and choose the existing project |
 | Claude does not know the PhD Engineer skill | Run \`phd setup\` once on that computer |
 | [Devices](/devices) still shows an old version | Run the first command from [Connect](/connect) on that computer, then restart Claude Code |
@@ -699,7 +700,7 @@ The Bin does not help if the database itself is lost. Turn on Google Cloud's own
 2. Put the work on the board first: one card in **Working on it**, with what, why and how to know it is right.
 3. Log each step with \`phd_log\`: the request in the person's words, then what was done and why.
 4. Save what the code cannot tell with \`phd_add_memory\`.
-5. Move the card to **Testing** with what you ran, then to **UAT** with how to check it. Never move a card to **Done**.
+5. Move the card to **Testing** with what you ran, then to **UAT** with how to check it. Name the lane you saw it in as \`from\`. Never move a card to **Done**.
 
 If this session ended now, the next one should be able to continue from the board, the log and the memory alone.
 
@@ -722,6 +723,11 @@ A token with **read** scope sees only the read tools. Nothing that manages acces
 A project is named by its id or its reference (\`#proj3\`), a card by its id or \`#card12\`, and a lane by its title.
 
 To link a folder without questions, run \`phd link --project <reference>\`, or \`phd link --create "<name>"\` for a new project.
+
+### When a call is refused, or no answer comes
+
+- **A person moved the card or changed the text while you worked.** Your move or edit is refused and nothing of theirs is lost. The answer says where the card is, or holds the present text and its version. Put your change into that text and send the call again.
+- **No answer came.** The dashboard may have carried the call out all the same. If it adds something, send exactly the same call again within 10 minutes: it counts once. If it moves or edits, read the card or the SOP first.
 
 ### What a person can add to a conversation
 

@@ -12,7 +12,7 @@ Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Don
 | The Boards page | 3,840 | 1,311 | 10 |
 | The list of pages in Docs, for the owner or a guest | 1,350 | 1,350 | 3 |
 | Claude moves a card | 3,991 | 78 | 77 |
-| Claude adds a card | 3,889 | 52 | 14 |
+| Claude adds a card | 3,889 | 53 | 15 |
 | A person accepts a card into Done | 1,322 | 8 | 8 |
 | A person drops a card between two others in Done | 2,492 | 1,208 | 13 |
 | First prompt of a Claude Code session | 5,278 | 1,385 | 83 |
@@ -21,7 +21,7 @@ Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Don
 | `phd_project_context` | 5,344 | 1,502 | 198 |
 | A documentation sync check | 8,177 | 2,985 | 2,984 |
 
-A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes three: the card, its history and the time of the board. A comment from a person adds two for the counter described below.
+A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes three: the card, its history and the time of the board. A comment from a person adds two for the counter described below. A call of Claude’s that adds something reads one row and writes two more, so that it counts once when it arrives again ([Claude’s calls](Claude%20calls.md)).
 
 The counts come from the Firestore driver over a stand-in for the database (`test/firestoreStandIn.ts`), by the rules Firestore bills by. They are not taken from an invoice.
 
