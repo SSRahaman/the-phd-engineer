@@ -135,7 +135,6 @@ test("a sync check answers byte for byte what the texts of the pages would give,
   const { GET } = await import("../src/app/api/projects/[id]/docs/sync/route");
   const { digest, docPath } = await import("../src/lib/docs/projectSync");
   const { contextSnapshot } = await import("../src/lib/projectContext");
-  const { readsOf } = await import("./readMeter");
   const store = await getStore(), docs = await getDocStore();
   const rows = (globalThis as unknown as {__phdStores:{data:{d:import("../src/lib/store/rows").RowDriver}}}).__phdStores.data.d;
   const p = await store.createProject({name:"Same answer",slug:"same-answer"});
@@ -157,10 +156,13 @@ test("a sync check answers byte for byte what the texts of the pages would give,
     const { context, version } = (await contextSnapshot(p.id,pages))!;
     return {list,context,version};
   };
+  let texts = 0; // pages that were read with their text, on any database
+  const find = rows.find;
+  rows.find = async(table,where,opts)=>{ const found = await find.call(rows,table,where,opts); if (table === "project_docs" && !opts?.only) texts += found.length; return found; };
   const ask = async(query:string)=>{
-    let text = "";
-    const cost = await readsOf(async()=>{ text = await (await GET(new Request("http://localhost/api/projects/"+p.id+"/docs/sync"+query,{headers:{"sec-fetch-site":"same-origin"}}),{params:Promise.resolve({id:p.id})})).text(); });
-    return {text,read:cost.by.project_docs};
+    texts = 0;
+    const text = await (await GET(new Request("http://localhost/api/projects/"+p.id+"/docs/sync"+query,{headers:{"sec-fetch-site":"same-origin"}}),{params:Promise.resolve({id:p.id})})).text();
+    return {text,texts};
   };
   const same = async()=>{
     const was = await fromTexts();
@@ -170,15 +172,15 @@ test("a sync check answers byte for byte what the texts of the pages would give,
     assert.equal((await ask("?manifest=1&context="+was.version)).text,JSON.stringify({...was.list,contextVersion:was.version}));
     const status = JSON.parse((await ask("")).text);
     assert.deepEqual([status.version,status.contextVersion,status.files.length],[was.list.version,was.version,was.list.files.length]);
-    return first.read;
+    return first.texts;
   };
-  const list = 5; // the rows of the project, the app's page among them
-  assert.equal(await same(),list,"no text is read");
+  assert.equal(await same(),0,"no text is read");
   // The release before this one saves a page, and a page from before it is still there: neither has a fingerprint that counts.
   await rows.write([
     {op:"update",table:"project_docs",id:plain.id,patch:{content:"changed by the older release",title:"Plain 2",updated_at:new Date(Date.now()+1000).toISOString()}},
     {op:"insert",table:"project_docs",row:{id:"older",project_id:p.id,kind:"dev",title:"Older",content:"from before",app_ref:null,updated_at:"2026-01-01T00:00:00.000Z",sync_path:null,source_time:null,image_hash:null}},
   ]);
-  assert.equal(await same(),list+1+2,"two texts are read once");
-  assert.equal(await same(),list+1,"and never again");
+  assert.equal(await same(),2,"two texts are read once");
+  assert.equal(await same(),0,"and never again");
+  rows.find = find;
 });

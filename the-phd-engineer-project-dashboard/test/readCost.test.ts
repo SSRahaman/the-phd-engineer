@@ -10,6 +10,7 @@ import path from "node:path";
   reads 4,000 of them to find the id of one lane. It shows on the bill weeks later. The project here
   has 400 finished cards and 300 pages, so a second list, or a list where none is needed, fails.
 */
+delete process.env.PHD_TEST_DB_BACKEND; // the reads are counted on the memory driver (readMeter.ts), also in `npm run test:sqlite`
 process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
