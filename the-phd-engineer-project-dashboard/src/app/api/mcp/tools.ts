@@ -267,6 +267,7 @@ export const MCP_INSTRUCTIONS = [
   "When you start on a project, call phd_project_context (or phd_briefing for just the rules). Read the SOP it returns before you touch code.",
   "Work is tracked as CARDS on the project's board. Before starting something, find its card or add one with phd_add_card (kind = task or bug). Move it with phd_move_card as you go: Working on it, then Testing, then UAT. Never move a card to Done yourself — a person does that after checking it.",
   "Log each change with phd_log as you make it (what and why, one or two sentences, with your session id). Save non-obvious facts with phd_add_memory.",
+  "When no answer to a call arrives, the dashboard may have carried it out all the same. A call that adds something: send exactly the same call again within 10 minutes. It counts once, and you get the first result. A call that moves or edits: read the card or the SOP first.",
   "If a person left feedback on a card, phd_card_history shows it. Act on it before anything else.",
   "A project argument takes an id or a ref (#proj7); a card argument takes an id or a ref (#card12).",
   "git commands, builds and file edits happen in your own terminal. This server never touches the working tree.",
@@ -592,11 +593,15 @@ export function buildTools(via: Via): McpTool[] {
   // >>> RULE: a tool that changes data says here whether it only ADDS (`destructive: false`) or can
   // replace or remove something that is then gone (`true`). The type makes that a decision nobody
   // can forget: a client is told the cautious thing unless the tool says otherwise (lib/mcp/rpc.ts).
+  // >>> RULE: a tool that would add a second thing when the same call arrives twice also says `adds`, and
+  // then counts once (lib/mcp/once.ts). One that sets something must not: setting it again can be meant.
+  // test/mcpOnce.test.ts names every tool without it, so a new one is a decision as well.
   const write: (Omit<McpTool, "scope"> & { destructive: boolean })[] = [
     {
       name: "phd_create_project",
       title: "Create a project",
       destructive: false,
+      adds: { kind: "project", look: "phd_list_projects" },
       description: "Create a project. It gets a board with the standard lanes. The name must be unique. Returns the project.",
       inputSchema: schema({
         name: s.str("the project's name"),
@@ -628,6 +633,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_create_board",
       title: "Create a board",
       destructive: false,
+      adds: { kind: "board", look: "phd_list_boards" },
       description: "Create a board with the standard lanes (To do, Working on it, Testing, UAT, Done). A project gets one automatically; use this for a board that belongs to no project, or a second one.",
       inputSchema: schema({ title: s.str("the board's name"), projectId: PROJECT }, ["title"]),
       run: async (a) => call(createBoard, "POST", "/api/boards", { body: { title: need(a, "title"), projectId: opt(a, "projectId") ? await pid(a) : undefined } }),
@@ -636,6 +642,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_add_card",
       title: "Add a card",
       destructive: false,
+      adds: { kind: "card", look: "phd_get_board" },
       description: "Add a card: the one way work is filed here. Set kind to \"bug\" or \"task\" to say what it is. It goes to the project's To do lane unless you name another lane. `body` is the description (markdown or simple HTML). Returns the card with its ref.",
       inputSchema: schema({
         projectId: PROJECT, title: s.str("one line saying what needs doing or what is wrong"), body: s.str("the detail: steps to reproduce, what is expected, links"),
@@ -687,6 +694,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_card_feedback",
       title: "Note on a card",
       destructive: false,
+      adds: { kind: "feedback", look: "phd_card_history" },
       description: "Leave a note on a card's history without moving it: a question for the person, a finding, what is blocking it. They see it on the card.",
       inputSchema: schema({ card: CARD, note: s.str("the note") }, ["card", "note"]),
       run: async (a) => { const id = await cid(a); return call(cardFeedback, "POST", `/api/cards/${id}/feedback`, { params: { id }, body: { note: need(a, "note") } }); },
@@ -695,6 +703,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_log",
       title: "Add a log entry",
       destructive: false,
+      adds: { kind: "log", look: "phd_list_log" },
       description: "Add an entry to the project's working log. Log EVERY change as you make it: what and why, in a sentence or two. This is how a person sees progress from another device and how a later session resumes. Always pass your Claude session id.",
       inputSchema: schema({ projectId: PROJECT, action: s.str("what changed and why (markdown)"), sessionId: s.str("your Claude session id") }, ["projectId", "action"]),
       run: async (a) => { const id = await pid(a); return call(addLog, "POST", `/api/projects/${id}/log`, { params: { id }, body: { action: need(a, "action"), actor: "ai", sessionId: opt(a, "sessionId") } }); },
@@ -703,6 +712,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_add_sop",
       title: "Add an SOP step",
       destructive: false,
+      adds: { kind: "sop", look: "phd_list_sop" },
       description: "Add a numbered step to the project's SOP: a rule to follow before touching its code. `text` is markdown. From then on every Claude session on this project is given it automatically.",
       inputSchema: schema({ projectId: PROJECT, text: s.str("the rule (markdown)"), dirRef: s.str("the directory it concerns"), skillRef: s.str("the skill it needs"), app: APP }, ["projectId", "text"]),
       run: async (a) => { const id = await pid(a); return call(addSop, "POST", `/api/projects/${id}/sop`, { params: { id }, body: { text: need(a, "text"), dirRef: opt(a, "dirRef"), skillRef: opt(a, "skillRef"), app: opt(a, "app") } }); },
@@ -739,6 +749,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_add_memory",
       title: "Save a memory note",
       destructive: false,
+      adds: { kind: "memory", look: "phd_list_memory" },
       description: "Save a durable note to the project's memory: a fact that is not obvious from the code and that a later session would otherwise have to rediscover. Do it as you learn it.",
       inputSchema: schema({ projectId: PROJECT, content: s.str("the note (markdown)"), app: APP }, ["projectId", "content"]),
       run: async (a) => { const id = await pid(a); return call(addMemory, "POST", `/api/projects/${id}/memory`, { params: { id }, body: { content: need(a, "content"), author: "ai", app: opt(a, "app") } }); },
@@ -763,6 +774,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_add_roadmap",
       title: "Add a roadmap item",
       destructive: false,
+      adds: { kind: "roadmap", look: "phd_project_context" },
       description: "Add an item to the project's roadmap: something planned that is not work yet. (Work to do now is a card.)",
       inputSchema: schema({ projectId: PROJECT, title: s.str("the feature or milestone"), detail: s.str("what it involves"), status: s.oneOf("where it stands (default planned)", ["planned", "in_progress", "done"]), app: APP }, ["projectId", "title"]),
       run: async (a) => { const id = await pid(a); return call(addRoadmap, "POST", `/api/projects/${id}/roadmap`, { params: { id }, body: { title: need(a, "title"), detail: opt(a, "detail"), status: opt(a, "status"), app: opt(a, "app") } }); },
@@ -771,6 +783,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_add_doc",
       title: "Add a documentation page",
       destructive: false,
+      adds: { kind: "doc", look: "phd_list_docs" },
       description: "Add a documentation page to the project. kind = dev (for developers) or user (for the people who use the product). Write user documentation as you build a feature.",
       inputSchema: schema({ projectId: PROJECT, kind: s.oneOf("who it is for", ["dev", "user"]), title: s.str("the page title"), content: s.str("the page (markdown)"), app: APP }, ["projectId", "kind", "title", "content"]),
       run: async (a) => { const id = await pid(a); return call(addDoc, "POST", `/api/projects/${id}/docs`, { params: { id }, body: { kind: need(a, "kind"), title: need(a, "title"), content: need(a, "content"), app: opt(a, "app") } }); },
@@ -802,6 +815,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_add_folder",
       title: "Create an asset folder",
       destructive: false,
+      adds: { kind: "folder", look: "phd_list_folders" },
       description: "Create an asset folder in a project.",
       inputSchema: schema({ projectId: PROJECT, path: s.str("the folder path, like \"icons/social\"") }, ["projectId", "path"]),
       run: async (a) => { const id = await pid(a); return call(addFolder, "POST", `/api/projects/${id}/folders`, { params: { id }, body: { path: need(a, "path") } }); },
@@ -838,6 +852,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_drive_folder",
       title: "Create a Drive folder",
       destructive: false,
+      adds: { kind: "drive", look: "phd_list_drive" },
       description: "Create a folder in the workspace Drive (leave parentId out for the top).",
       inputSchema: schema({ name: s.str("the folder's name"), parentId: s.str("the id of the folder to create it in") }, ["name"]),
       run: (a) => call(driveFolder, "POST", "/api/drive/folder", { body: { name: need(a, "name"), parentId: opt(a, "parentId") ?? null } }),
@@ -878,6 +893,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_connect_app",
       title: "Record an app connection",
       destructive: false,
+      adds: { kind: "connection", look: "phd_connections" },
       description: "Frappe bench projects only: record that one app of the bench works with another project (and, when that project is a bench too, which of its apps). `role` says what the other one is to this app; `note` says what they share. The connection then travels with every brief.",
       inputSchema: schema({
         projectId: PROJECT, app: s.str("the app of this bench"), connectedId: s.str("the other project's id or ref"),

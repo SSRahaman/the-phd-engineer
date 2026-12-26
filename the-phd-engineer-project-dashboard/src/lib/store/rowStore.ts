@@ -6,7 +6,7 @@ import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
   IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DriveNode, ProjectGroup, GroupMember, TrashEntry,
-  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo,
+  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo, AddedKind,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
 import {
@@ -125,6 +125,12 @@ const UNIQUES: Record<string, string[][]> = {
   project_icons: [["project_id", "scope", "key"]],
   project_cheatsheets: [["project_id", "library"]],
   app_connections: [["project_id", "app_ref", "connected_id", "connected_app"]],
+};
+
+/** Where a thing of each kind is kept (`isThere`). */
+const TABLE_OF: Record<AddedKind, string> = {
+  project: "projects", board: "boards", card: "cards", feedback: "card_moves", log: "project_log", sop: "project_sop", memory: "project_memory",
+  roadmap: "project_roadmap", doc: "project_docs", folder: "project_folders", drive: "drive_nodes", connection: "app_connections",
 };
 
 /** Tables whose rows belong to a project and go with it (bin snapshot + delete). */
@@ -480,6 +486,11 @@ export class RowStore implements DataStore {
     const r = await this.d.get("project_roadmap", rid);
     if (!r) return;
     await this.d.write([this.trashOp("roadmap", rid, String(r.title || "Roadmap item"), str(r.project_id), str(r.status), { project_roadmap: [r] }), { op: "delete", table: "project_roadmap", id: rid }]);
+  }
+
+  async isThere(kind: AddedKind, id: string) {
+    const r = await this.d.get(TABLE_OF[kind], id);
+    return !!r && !r.deleted_at;
   }
 
   // ── refs (#proj7 / #card12 / the legacy #task34 · #bug7 · #imp3) ──────────────

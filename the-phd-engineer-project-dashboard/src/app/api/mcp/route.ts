@@ -1,5 +1,6 @@
 import { BodyError, caller, readJson } from "@/lib/api";
-import { hasScope, PRINCIPAL_HEADER, signPrincipal } from "@/lib/auth/principal";
+import { hasScope, PRINCIPAL_HEADER, signInKey, signPrincipal } from "@/lib/auth/principal";
+import { onceFor } from "@/lib/mcp/once";
 import { handlePayload, protocolHeaderProblem } from "@/lib/mcp/rpc";
 import { authRequired, publicOrigin } from "@/lib/runtime";
 import { buildTools, MCP_INSTRUCTIONS, serverCard, type Via } from "./tools";
@@ -81,6 +82,7 @@ export async function POST(req: Request) {
     resources: buildResources(via),
     prompts: buildPrompts(via),
     canWrite: hasScope(who, "write"),
+    once: onceFor(signInKey(who)),
     serverInfo: serverCard(via.origin),
     instructions: MCP_INSTRUCTIONS,
   });

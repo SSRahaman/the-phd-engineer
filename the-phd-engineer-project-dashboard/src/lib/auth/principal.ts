@@ -53,6 +53,11 @@ export function hasScope(p: Principal | null, need: Scope): boolean {
   return Boolean(p && p.scopes.includes(need));
 }
 
+/** One sign-in, as the key of what is remembered for it: the token, else the person, else the open local dashboard. */
+export function signInKey(p: Principal): string {
+  return p.tokenId ? `token:${p.tokenId}` : p.userId ? `user:${p.userId}` : p.kind;
+}
+
 /** The principal of the OPEN local dashboard: the owner sitting at their own machine. */
 export function localPrincipal(): Principal {
   return { kind: "local", userId: null, name: "you", email: null, role: "owner", scopes: ["read", "write", "admin"], tokenId: null, deviceId: null };

@@ -22,6 +22,7 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
 | `prompts.ts` | What a person can start like a command: `use_skill`, `start_work`, `write_skill`. |
 | `../../../lib/mcp/uris.ts` | The `phd://` addresses, built and taken apart in one place. Pure. |
 | `../../../lib/mcp/rpc.ts` | The protocol itself. Pure — no I/O — so it is unit-tested without a server. |
+| `../../../lib/mcp/once.ts` | A call that adds something counts once, however often it arrives. It needs the database, so `route.ts` hands it to the protocol. |
 | `../../../lib/mcp/summary.ts` | The tools counted for a person, from the same hints `tools/list` sends. The Connect screen (`/connect`) shows it. |
 
 ## Rules
@@ -55,13 +56,20 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
     the type in `tools.ts` will not compile without it;
   - *open world* is a tool that reaches a system the dashboard does not own. Only the three
     that talk to the git host do.
-  - `idempotentHint` is claimed for no tool.
+  - `idempotentHint` is claimed for no tool. A repeated edit writes a second history entry, and a
+    call that adds counts once for ten minutes only.
   A hint may be wrong only in the cautious direction, and it grants nothing: the route decides.
   `test/mcp.test.ts` lists the additive and the open-world tools by name, so changing one is a
   decision someone reads in a diff. The agent's four local tools follow the same words
   (`the-phd-engineer/lib/mcp.mjs`).
+- **A call that adds something counts once.** The same call from the same sign-in within 10 minutes
+  gets the first result back. A second text beside the result says so, and the result itself reads
+  as before. Every write tool either says `adds` in `tools.ts` or stands in the list in
+  `test/mcpOnce.test.ts`. The dev page `Claude calls.md` has the whole behaviour.
 - **A tool failing is a result, not a protocol error.** "No such card" comes back with
   `isError: true` so the model reads it and corrects itself.
+- **A write that broke is never called undone.** It can break after it stored something, so the
+  answer says that it may have been carried out, and to look before sending it again.
 - **Results are capped** (60,000 characters) with a note saying how much was cut, so one large
   board cannot flood a context window.
 - **Stateless.** No session id, no server-sent stream. Cloud Run may answer consecutive requests

@@ -1,4 +1,5 @@
 import { DOC_FETCH } from "../docs/rules";
+import type { AddedKind } from "../store/types";
 /**
  * The Model Context Protocol, server side — JSON-RPC 2.0 over one HTTP POST ("Streamable HTTP",
  * stateless form: a request in, a JSON response out; no session, no server-initiated stream).
@@ -28,8 +29,16 @@ export interface McpTool {
   destructive?: boolean;
   /** true for a tool that reaches a system outside the dashboard (a git forge). Everything else works on the dashboard's own data. */
   openWorld?: boolean;
+  /**
+   * Set on a tool that adds a thing, and would add a second one when the same call arrives twice. Such a call
+   * counts once (`McpDeps.once`). `kind` is what it adds, `look` the tool that shows whether it is there.
+   */
+  adds?: { kind: AddedKind; look: string };
   run(args: Record<string, unknown>): Promise<unknown>;
 }
+
+/** What a tool call answers: the result, and a sentence about it when there is one to say. */
+export interface ToolAnswer { text: string; note?: string }
 
 /**
  * What a client is told about a tool besides its name and its schema.
@@ -42,8 +51,9 @@ export interface McpTool {
  * every time stops reading the question.
  *
  * >>> RULE: a hint may only ever be wrong in the cautious direction. `destructiveHint` is false
- * only for a tool that adds. `idempotentHint` is claimed for no tool (a repeated call writes a
- * second history entry, and that is an effect), so it stays at the protocol's default, false.
+ * only for a tool that adds. `idempotentHint` is claimed for no tool: a repeated edit writes a second
+ * history entry, and an adding call counts once for ten minutes only. It stays at the protocol's
+ * default, false.
  *
  * >>> RESTRICTION: these are hints for a client's interface and nothing else. The lock is the
  * route's own permission check; nothing here grants or refuses a call.
@@ -181,6 +191,11 @@ export interface McpDeps {
   resources?: McpResources;
   /** what a person can start; left out or empty = none */
   prompts?: McpPrompt[];
+  /**
+   * Carries out a call to a tool that adds (`McpTool.adds`) once, however often it arrives (once.ts).
+   * It is handed in, because only a database can say which copy came first. Left out, every call runs.
+   */
+  once?(tool: McpTool, args: Record<string, unknown>): Promise<ToolAnswer>;
 }
 
 interface RpcRequest { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown }
@@ -197,6 +212,16 @@ export function toolText(value: unknown): string {
   const text = typeof value === "string" ? value : JSON.stringify(value, null, 1) ?? "null";
   if (text.length <= MAX_RESULT_CHARS) return text;
   return `${text.slice(0, MAX_RESULT_CHARS)}\n… (cut: ${text.length - MAX_RESULT_CHARS} more characters. Ask for less — a narrower tool, a filter, or a limit.)`;
+}
+
+/**
+ * What to say when a tool broke in the middle.
+ * >>> RULE: never "nothing was changed" of a tool that writes. It can break after it stored something,
+ * and Claude, told that nothing was stored, sent it again (#card1408).
+ */
+function brokeOff(t: McpTool): string {
+  if (t.scope === "read") return `${t.name} failed on the server. Nothing was changed.`;
+  return `${t.name} broke off on the server. It may have been carried out or not. Look${t.adds ? ` with ${t.adds.look}` : ""} before you send it again.`;
 }
 
 function visibleTools(deps: McpDeps): McpTool[] {
@@ -245,14 +270,17 @@ export async function handleMessage(msg: unknown, deps: McpDeps): Promise<RpcRes
       if (tool.scope === "write" && !deps.canWrite) return fail(`${name} changes data, and this connection is read-only. Reconnect with a token that has the write permission.`);
       const args = (params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {}) as Record<string, unknown>;
       try {
-        const content = [{ type: "text", text: toolText(await tool.run(args)) }];
+        const answer: ToolAnswer = tool.adds && deps.once ? await deps.once(tool, args) : { text: toolText(await tool.run(args)) };
+        const content = [{ type: "text", text: answer.text }];
+        // Beside the result and not in it: what reads the result as JSON still can.
+        if (answer.note) content.push({ type: "text", text: answer.note });
         if (tool.scope === "read" && name.startsWith("phd_")) content.push({ type: "text", text: DOC_FETCH });
         return ok(id, { content });
       } catch (e) {
         if (e instanceof ToolError) return fail(e.message);
         // An unexpected failure: say that it failed, not how — internals stay in the server log.
         console.error(`[mcp] ${name} failed:`, e);
-        return fail(`${name} failed on the server. Nothing was changed by this call unless a previous message said so.`);
+        return fail(brokeOff(tool));
       }
     }
     // Asked for by some clients at start-up even when the capability was not offered: an empty

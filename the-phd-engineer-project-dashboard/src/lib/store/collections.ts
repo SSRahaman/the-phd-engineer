@@ -70,6 +70,12 @@ export const CLAUDE_CLAIMS = "claudeClaims";
  */
 export const AGENT_STATE = "agentState";
 
+/**
+ * A call of Claude's that adds something, so that the same call sent again counts once (lib/mcp/once.ts).
+ * id = SHA-256 of the sign-in, the tool and its arguments. Holds the answer for ten minutes, then expires.
+ */
+export const MCP_CALLS = "mcpCalls";
+
 /** Files attached through a prompt / rich-text editor. id = the object's file name under `rich/`. */
 export const ATTACHMENTS = "attachments";
 
@@ -95,9 +101,9 @@ export const SKILL_INSTALLS = "skillInstalls";
 /** Every un-partitioned collection — used by backup/export and by the cloud-setup self-check. */
 export const FLAT_COLLECTIONS = [
   USERS, SESSIONS, TOKENS, INVITES, OAUTH_CLIENTS, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT,
-  SETTINGS, LIVE, PROMPT_DRAFTS, SHARES, DEVICES, DEVICE_PAUSES, CLAUDE_SESSIONS, CLAUDE_CLAIMS, ATTACHMENTS, AGENT_STATE,
+  SETTINGS, LIVE, PROMPT_DRAFTS, SHARES, DEVICES, DEVICE_PAUSES, CLAUDE_SESSIONS, CLAUDE_CLAIMS, ATTACHMENTS, AGENT_STATE, MCP_CALLS,
   SKILLS, SKILL_UPLOADS, SKILL_INSTALLS,
 ] as const;
 
 /** Collections whose documents carry `expireAt` and should have a Firestore TTL policy. */
-export const TTL_COLLECTIONS = [SESSIONS, TOKENS, INVITES, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT, LIVE, AGENT_STATE, SKILL_UPLOADS] as const;
+export const TTL_COLLECTIONS = [SESSIONS, TOKENS, INVITES, OAUTH_CODES, DEVICE_CODES, RATE_LIMITS, AUDIT, LIVE, AGENT_STATE, MCP_CALLS, SKILL_UPLOADS] as const;

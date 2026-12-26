@@ -15,7 +15,7 @@ import { memoryInForce, newestNotes } from "./projectMemory";
 import { sopInForce } from "./projectSop";
 import { listSessions } from "./claude/sessions";
 import { frameworkLabel } from "./frameworks";
-import { hasScope, type Principal } from "./auth/principal";
+import { hasScope, signInKey, type Principal } from "./auth/principal";
 import type { HumanFeedback, Project, SopStep } from "./store/types";
 
 /**
@@ -167,8 +167,7 @@ const TRUST_COUNT_MS = 15 * 60_000;
  * the one the session's own hooks read.
  */
 export function briefedAs(p: Principal): string | null {
-  if (!hasScope(p, "write")) return null;
-  return p.tokenId ? `token:${p.tokenId}` : p.userId ? `user:${p.userId}` : p.kind;
+  return hasScope(p, "write") ? signInKey(p) : null;
 }
 
 /** Document id of one caller's state for one session in one project (a digest: the parts are free text). */

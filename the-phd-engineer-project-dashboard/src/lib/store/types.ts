@@ -560,6 +560,9 @@ export interface TrashEntry {
   deletedAt: string;
 }
 
+/** What a call of Claude's can add (`McpTool.adds`). "feedback" is a note on a card, "drive" a folder there. */
+export type AddedKind = "project" | "board" | "card" | "feedback" | "log" | "sop" | "memory" | "roadmap" | "doc" | "folder" | "drive" | "connection";
+
 export interface DataStore {
   readonly backend: string;
   /** Create tables / indexes / collections if missing. Idempotent. */
@@ -603,6 +606,9 @@ export interface DataStore {
   addRoadmapItem(input: { projectId: string; title: string; detail?: string | null; status?: RoadmapItem["status"]; appRef?: string | null }): Promise<RoadmapItem>;
   setRoadmapStatus(id: string, status: RoadmapItem["status"]): Promise<void>;
   deleteRoadmapItem(id: string): Promise<void>;
+
+  /** Is this thing still there? One row. A memory note that was removed can come back, and counts as gone. */
+  isThere(kind: AddedKind, id: string): Promise<boolean>;
 
   /*
     Human-friendly refs — `#proj7` names a project, anything else a card (`#card12`, and the
