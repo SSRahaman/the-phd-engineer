@@ -56,11 +56,16 @@ const PART_BYTES = 900_000;
 const BATCH_WRITES = 400;
 const BATCH_BYTES = 8_000_000;
 const IN_LIMIT = 30;
+/** Firestore's answer when a row is no longer the one that was read. */
+const CHANGED = 9;
+/** How often a write is tried then. Each refusal means that somebody else's was stored. */
+const MAX_TRIES = 10;
 
+/** `since`: only when the row has not changed since that moment. */
 type Prim =
   | { kind: "create" | "set"; ref: DocumentReference; data: DocumentData; bytes: number }
-  | { kind: "update"; ref: DocumentReference; data: DocumentData; bytes: number }
-  | { kind: "delete"; ref: DocumentReference; bytes: number };
+  | { kind: "update"; ref: DocumentReference; data: DocumentData; bytes: number; since?: Timestamp }
+  | { kind: "delete"; ref: DocumentReference; bytes: number; since?: Timestamp };
 
 interface MissingIndex { table: string; fields: string[]; url: string | null }
 const gi = globalThis as unknown as { __phdMissingRowIndexes?: Map<string, MissingIndex> };
@@ -303,82 +308,95 @@ export class FirestoreRows implements RowDriver {
   async write(ops: RowOp[]) {
     if (!ops.length) return;
     try {
-      // What is already stored as blobs matters for an update or a delete of a row that may have any.
-      const touched = new Map<string, DocumentReference>();
-      for (const op of ops) {
-        if (op.op !== "insert" && BLOB_TABLES.has(op.table)) { const ref = this.coll(op.table).doc(assertKey(op.table, op.id)); touched.set(ref.path, ref); }
+      // A refused commit has stored nothing, and a write with a condition fits in one. So nothing is stored twice.
+      for (let tries = 1; ; tries++) {
+        const prims = await this.pack(ops);
+        try { return await this.commit(prims); }
+        catch (e) { if (grpcCode(e) !== CHANGED || tries === MAX_TRIES) throw e; }
       }
-      const stored = new Map<string, DocumentData | null>();
-      const stamps = new Map<string, Timestamp>();
-      const refs = [...touched.values()];
-      for (let i = 0; i < refs.length; i += 200) {
-        for (const s of await this.db.getAll(...refs.slice(i, i + 200))) {
-          stored.set(s.ref.path, s.exists ? s.data()! : null);
-          if (s.updateTime) stamps.set(s.ref.path, s.updateTime);
-        }
-      }
-      const guards = new Map<string, Timestamp>();
-      const prims: Prim[] = [];
-      const setParts = (row: DocumentReference, blobs: Map<string, Buffer[]>) => {
-        for (const [col, parts] of blobs) parts.forEach((v, n) => prims.push({ kind: "set", ref: FirestoreRows.partRef(row, col, n), data: { v }, bytes: v.length + 64 }));
-      };
-      const dropParts = (row: DocumentReference, had: Record<string, number>, now: Record<string, number>) => {
-        for (const [col, count] of Object.entries(had)) {
-          for (let n = now[col] ?? 0; n < count; n++) prims.push({ kind: "delete", ref: FirestoreRows.partRef(row, col, n), bytes: 64 });
-        }
-      };
-      for (const op of ops) {
-        if (op.op === "insert") {
-          const key = assertKey(op.table, op.row[pkOf(op.table)]);
-          const ref = this.coll(op.table).doc(key);
-          const { main, blobs } = FirestoreRows.split(op.table, key, op.row);
-          setParts(ref, blobs);                                        // parts first: a row is visible only once whole
-          prims.push({ kind: "create", ref, data: main, bytes: sizeOf(main) });
-          continue;
-        }
-        const ref = this.coll(op.table).doc(assertKey(op.table, op.id));
-        const cur = stored.get(ref.path);
-        if (op.expectedUpdatedAt !== undefined) {
-          const time = stamps.get(ref.path);
-          if (!time || (cur?.updated_at ?? null) !== op.expectedUpdatedAt) throw new StaleDoc();
-          guards.set(ref.path, time);
-        }
-        const had = (cur?._blobs ?? {}) as Record<string, number>;
-        if (op.op === "delete") {
-          prims.push({ kind: "delete", ref, bytes: 64 });
-          dropParts(ref, had, {});
-          continue;
-        }
-        const patch = Object.fromEntries(Object.entries(op.patch).filter(([, v]) => v !== undefined).map(([k, v]) => [k, cell(v)]));
-        const simple = !BLOB_TABLES.has(op.table)
-          || (cur != null && !Object.keys(patch).some((c) => c in had || BLOB_COLUMNS[op.table]?.includes(c)) && sizeOf(patch) < 100_000);
-        if (simple) { prims.push({ kind: "update", ref, data: stamped(op.table, patch), bytes: sizeOf(patch) }); continue; }
-        if (!cur) throw Object.assign(new Error("missing"), { code: 5 });
-        // Re-pack the whole row: the patch brings or changes a big value.
-        const { _blobs: _old, ...fields } = cur;
-        void _old;
-        const { main, blobs } = FirestoreRows.split(op.table, op.id, { ...fields, ...patch }, had);
-        // Columns that stay in the document were re-read from it; only blob columns the patch did
-        // not touch keep their parts (split() carried their counts over via `had`).
-        setParts(ref, blobs);
-        prims.push({ kind: "set", ref, data: main, bytes: sizeOf(main) });
-        dropParts(ref, had, (main._blobs ?? {}) as Record<string, number>);
-      }
-      await this.commit(prims, guards);
     } catch (e) {
-      if (ops.some(o => o.op !== "insert" && o.expectedUpdatedAt !== undefined) && [5, 9].includes(Number(grpcCode(e)))) throw new StaleDoc();
-      const first = ops[0];
-      throw explain(e, `${first.table}/${first.op === "insert" ? String(first.row[pkOf(first.table)]) : first.id}`);
+      const code = grpcCode(e), first = ops[0];
+      if (ops.some((o) => o.op !== "insert" && o.expectedUpdatedAt !== undefined) && (code === CHANGED || code === 5)) throw new StaleDoc();
+      const what = `${first.table}/${first.op === "insert" ? String(first.row[pkOf(first.table)]) : first.id}`;
+      if (code === CHANGED) throw new Error(`${what} was not saved: it was changed by someone else each time it was about to be stored. Try again.`);
+      throw explain(e, what);
     }
   }
-  private async commit(prims: Prim[], guards = new Map<string, Timestamp>()) {
+  /**
+   * The writes that `ops` come down to, with the rows as they are now.
+   *
+   * >>> RULE: a row that is packed again as a whole is stored only if nobody has changed it since it was read
+   * (`since`), and `write` starts again when somebody has. Storing an index of 3 MB takes long enough for a
+   * person to save a text, and the row from the older copy undid it without a word (#card1411).
+   * An ordinary update carries no condition: it sends the fields it names and no others.
+   */
+  private async pack(ops: RowOp[]): Promise<Prim[]> {
+    // What is already stored as blobs matters for an update or a delete of a row that may have any.
+    const touched = new Map<string, DocumentReference>();
+    for (const op of ops) {
+      if (op.op !== "insert" && BLOB_TABLES.has(op.table)) { const ref = this.coll(op.table).doc(assertKey(op.table, op.id)); touched.set(ref.path, ref); }
+    }
+    const stored = new Map<string, DocumentData | null>();
+    const stamps = new Map<string, Timestamp>();
+    const refs = [...touched.values()];
+    for (let i = 0; i < refs.length; i += 200) {
+      for (const s of await this.db.getAll(...refs.slice(i, i + 200))) {
+        stored.set(s.ref.path, s.exists ? s.data()! : null);
+        if (s.updateTime) stamps.set(s.ref.path, s.updateTime);
+      }
+    }
+    const prims: Prim[] = [];
+    const setParts = (row: DocumentReference, blobs: Map<string, Buffer[]>) => {
+      for (const [col, parts] of blobs) parts.forEach((v, n) => prims.push({ kind: "set", ref: FirestoreRows.partRef(row, col, n), data: { v }, bytes: v.length + 64 }));
+    };
+    const dropParts = (row: DocumentReference, had: Record<string, number>, now: Record<string, number>) => {
+      for (const [col, count] of Object.entries(had)) {
+        for (let n = now[col] ?? 0; n < count; n++) prims.push({ kind: "delete", ref: FirestoreRows.partRef(row, col, n), bytes: 64 });
+      }
+    };
+    for (const op of ops) {
+      if (op.op === "insert") {
+        const key = assertKey(op.table, op.row[pkOf(op.table)]);
+        const ref = this.coll(op.table).doc(key);
+        const { main, blobs } = FirestoreRows.split(op.table, key, op.row);
+        setParts(ref, blobs);                                        // parts first: a row is visible only once whole
+        prims.push({ kind: "create", ref, data: main, bytes: sizeOf(main) });
+        continue;
+      }
+      const ref = this.coll(op.table).doc(assertKey(op.table, op.id));
+      const cur = stored.get(ref.path), read = stamps.get(ref.path);
+      if (op.expectedUpdatedAt !== undefined && (!read || (cur?.updated_at ?? null) !== op.expectedUpdatedAt)) throw new StaleDoc();
+      const since = op.expectedUpdatedAt === undefined ? undefined : read;
+      const had = (cur?._blobs ?? {}) as Record<string, number>;
+      if (op.op === "delete") {
+        prims.push({ kind: "delete", ref, bytes: 64, since });
+        dropParts(ref, had, {});
+        continue;
+      }
+      const patch = Object.fromEntries(Object.entries(op.patch).filter(([, v]) => v !== undefined).map(([k, v]) => [k, cell(v)]));
+      const simple = !BLOB_TABLES.has(op.table)
+        || (cur != null && !Object.keys(patch).some((c) => c in had || BLOB_COLUMNS[op.table]?.includes(c)) && sizeOf(patch) < 100_000);
+      if (simple) { prims.push({ kind: "update", ref, data: stamped(op.table, patch), bytes: sizeOf(patch), since }); continue; }
+      if (!cur) throw Object.assign(new Error("missing"), { code: 5 });
+      // Re-pack the whole row: the patch brings or changes a big value. A column in parts that it does not name
+      // keeps them (split() carries the counts over via `had`), and an older text left beside them does not come back.
+      const inRow = Object.fromEntries(Object.entries(cur).filter(([c]) => !(c in had)));
+      const { main, blobs } = FirestoreRows.split(op.table, op.id, { ...inRow, ...patch }, had);
+      // `set` takes no condition, and an `update` keeps every field it does not name. So what left the row is named.
+      const gone = Object.fromEntries(Object.keys(cur).filter((c) => !(c in main)).map((c) => [c, FieldValue.delete()]));
+      setParts(ref, blobs);
+      prims.push({ kind: "update", ref, data: { ...main, ...gone }, bytes: sizeOf(main), since: read });
+      dropParts(ref, had, (main._blobs ?? {}) as Record<string, number>);
+    }
+    return prims;
+  }
+  private async commit(prims: Prim[]) {
     let batch = this.db.batch(), count = 0, bytes = 0;
     const flush = async () => { if (count) { await batch.commit(); batch = this.db.batch(); count = 0; bytes = 0; } };
     for (const p of prims) {
       if (count >= BATCH_WRITES || (count && bytes + p.bytes > BATCH_BYTES)) await flush();
-      const time = guards.get(p.ref.path);
-      if (time && p.kind === "delete") batch.delete(p.ref, { lastUpdateTime: time });
-      else if (time && (p.kind === "update" || p.kind === "set")) batch.update(p.ref, p.data, { lastUpdateTime: time });
+      if (p.kind === "delete" && p.since) batch.delete(p.ref, { lastUpdateTime: p.since });
+      else if (p.kind === "update" && p.since) batch.update(p.ref, p.data, { lastUpdateTime: p.since });
       else if (p.kind === "create") batch.create(p.ref, p.data);
       else if (p.kind === "set") batch.set(p.ref, p.data);
       else if (p.kind === "update") batch.update(p.ref, p.data);

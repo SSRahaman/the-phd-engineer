@@ -203,6 +203,41 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual([await at(), await moves()], [both[0].status === "fulfilled" ? working.id : testing.id, 3]);
   });
 
+  // ── two at the same time ───────────────────────────────────────────────────
+
+  /** Both at once. The quick one starts a little later in each round, so it meets the slow one at every point of its way. */
+  async function meanwhile(round: number, slow: () => Promise<unknown>, quick: () => Promise<unknown>) {
+    const late = async () => { for (let n = 0; n < round % 8; n++) await new Promise(setImmediate); return quick(); };
+    await Promise.all([slow(), late()]);
+  }
+
+  t("a text saved while a computer sends its index is there afterwards, 40 times of 40", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" }), tree = bigTree(), undone: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const words = `written by a person in round ${i}`;
+      await meanwhile(i, () => store.saveProjectIndex(p.id, { ...indexOf(tree), fileCount: i }), () => store.updateProject(p.id, { description: words, setupGuide: words, aiPhilosophy: words }));
+      const [now] = await store.listProjects();
+      assert.equal(now.fileCount, i, "the index is stored as well");
+      if ([now.description, now.setupGuide, now.aiPhilosophy].some((text) => text !== words)) undone.push(i);
+    }
+    assert.deepEqual(undone, [], "rounds in which the text was silently undone");
+    assert.deepEqual((await store.getProject(p.id))?.dirTree, tree);
+  });
+
+  t("a card moved while a very long text is saved stays where it was put, 40 times of 40", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" }), lanes = await store.listColumns((await store.listBoards(p.id))[0].id);
+    const card = await store.createCard({ columnId: lanes[0].id, title: "Long one" }), undone: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const body = String.fromCodePoint(0x915 + i).repeat(40_000), to = lanes[(i + 1) % 4].id; // 120 KB, the most a card takes from this script
+      await meanwhile(i, () => store.updateCard(card.id, { body }, "ai"), () => store.moveCard(card.id, to, 0, { by: "you" }));
+      const now = await store.getCard(card.id);
+      if (now?.columnId !== to || now.body !== body) undone.push(i);
+    }
+    assert.deepEqual(undone, [], "rounds in which the card went back or the text was lost");
+    const kinds = (await store.listCardMoves(card.id)).map((m) => m.kind);
+    assert.deepEqual([kinds.filter((k) => k === "edit").length, kinds.filter((k) => k === "move").length], [40, 40], "each is in the history once");
+  });
+
   t("the project's board stays the same one, whichever board a card moves on", async (store) => {
     const p = await store.createProject({ name: "Two boards", slug: "two-boards" });
     const first = (await store.listBoards(p.id))[0].id, second = (await store.createBoard({ projectId: p.id, title: "Second" })).id;

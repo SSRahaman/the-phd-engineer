@@ -13,6 +13,19 @@ an IAM condition, `resource.name == "projects/<project>/databases/<database>"`, 
 read or write any other database in the project. A `PERMISSION_DENIED` says exactly that — the
 role, the database and the condition — because a project-wide grant is the wrong fix.
 
+## Writing a row (`rows.ts`)
+
+- **An ordinary save sends the fields it names** and no others, so two people who change different fields never
+  undo each other. Where a value may lie in parts, the row is read once before the write.
+- **A large value makes the whole row be packed again:** a project's index, a save of more than 100 KB, a column
+  that lies in parts. Such a row is stored only if nobody has changed it since it was read. When somebody has, it
+  is read and packed again, up to ten times, and then the caller gets an error that says it was not saved. Without
+  the condition, a text saved while a computer sent its index came back in its old form, without an error (#card1411).
+- **`expectedUpdatedAt` is the caller's own condition.** The answer is `StaleDoc` as soon as the row has another time.
+- Of the client's calls only `update` and `delete` take a condition. An `update` keeps the fields it does not
+  name, so a value that moved from the row to its parts, or back, is taken away with `FieldValue.delete()`.
+- **What fits one commit is stored whole or not at all** (400 writes, 8 MB). The largest index the agent sends, 7 MB, fits.
+
 ## Where a document lives
 
 ```

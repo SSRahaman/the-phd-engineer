@@ -14,8 +14,9 @@ import { resetConfigCache } from "../src/lib/config";
   Rules it keeps, because the driver exists to deal with them:
   - `== null` matches a field written as null, never one that is absent
   - an inequality and an order skip documents without the field, and an inequality one with another type
-  - at most 30 values in `in`, 500 writes in a commit, 1 MiB in a document
+  - at most 30 values in `in`, 500 writes and 10 MiB in a commit, 1 MiB in a document
   - a commit is all or nothing: 6 = exists already, 5 = nothing to update, 9 = changed since it was read
+  - an update keeps the fields it does not name. `FieldValue.delete()` takes one away, in an update only
   - `serverTimestamp()` is the moment a commit REACHES the server. It becomes visible later
   - when the answer to a commit gets lost, the client sends that commit again, and a transaction runs again as a whole
 */
@@ -38,13 +39,16 @@ function compare(a: unknown, b: unknown): number {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 const sizeOf = (d: Data) => Object.entries(d).reduce((n, [k, v]) => n + k.length + 1 + (typeof v === "string" ? Buffer.byteLength(v) + 1 : Buffer.isBuffer(v) ? v.length : 8), 32);
+const takesAway = (v: unknown) => v instanceof FieldValue && v.isEqual(FieldValue.delete());
 
 export class FirestoreStandIn {
   readonly docs = new Map<string, Version>();
   /** Documents read, as Firestore bills them: every match, at least one a query, one a key, one for each 1,000 counted. */
   reads = 0;
-  /** Waits before a query is answered and before a commit becomes visible. Zero steps unless a test sets it. */
-  pause: (what: "query" | "commit") => Promise<void> = async () => {};
+  /** Documents written or deleted, in the commits that were accepted. */
+  writes = 0;
+  /** Waits before a query is answered and before a commit of so many bytes becomes visible. Zero steps unless a test sets it. */
+  pause: (what: "query" | "commit", bytes: number) => Promise<void> = async () => {};
   /** True for a commit that is stored, but whose answer gets lost. */
   loses: (paths: string[]) => boolean = () => false;
   /** Told of every document a commit changes, with the time the change became visible (null = deleted). */
@@ -62,7 +66,7 @@ export class FirestoreStandIn {
   collection(path: string): Coll { return new Coll(this, path, {}); }
   async listCollections() { return [...new Set([...this.docs.keys()].map((k) => k.split("/")[0]))].map((id) => ({ id })); }
   async getAll(...refs: Ref[]) {
-    await this.pause("query");
+    await this.pause("query", 0);
     this.reads += refs.length;
     return refs.map((r) => this.snap(r));
   }
@@ -72,29 +76,37 @@ export class FirestoreStandIn {
   }
   batch() {
     const ops: Array<(at: number, next: Map<string, Version | null>) => void> = [];
+    let bytes = 0;
+    const add = (op: (typeof ops)[number], data: Data = {}) => { ops.push(op); bytes += sizeOf(data); return batch; };
+    const whole = (data: Data) => { if (Object.values(data).some(takesAway)) throw fail(3, "FieldValue.delete() can only be used in an update"); return data; };
     const current = (path: string, next: Map<string, Version | null>) => (next.has(path) ? next.get(path) : this.docs.get(path)) ?? null;
     const guard = (cur: Version | null, pre?: { lastUpdateTime?: Timestamp }) => {
       if (pre?.lastUpdateTime && (!cur || cur.updated !== microsOf(pre.lastUpdateTime))) throw fail(cur ? 9 : 5, "the document has changed since it was read");
     };
     const put = (ref: Ref, data: Data, base: Data, at: number, next: Map<string, Version | null>) => {
       const merged: Data = { ...base };
-      for (const [k, v] of Object.entries(data)) if (v !== undefined) merged[k] = v instanceof FieldValue ? stamp(at) : v;
+      for (const [k, v] of Object.entries(data)) {
+        if (takesAway(v)) delete merged[k];
+        else if (v !== undefined) merged[k] = v instanceof FieldValue ? stamp(at) : v;
+      }
       if (sizeOf(merged) > 1_048_576) throw fail(3, "a document may not be larger than 1 MiB");
       next.set(ref.path, { data: merged, updated: 0 });
     };
     const batch = {
-      create: (ref: Ref, data: Data) => { ops.push((at, next) => { if (current(ref.path, next)) throw fail(6, "already exists"); put(ref, data, {}, at, next); }); return batch; },
-      set: (ref: Ref, data: Data) => { ops.push((at, next) => put(ref, data, {}, at, next)); return batch; },
-      update: (ref: Ref, data: Data, pre?: { lastUpdateTime?: Timestamp }) => { ops.push((at, next) => { const cur = current(ref.path, next); guard(cur, pre); if (!cur) throw fail(5, "No document to update"); put(ref, data, cur.data, at, next); }); return batch; },
-      delete: (ref: Ref, pre?: { lastUpdateTime?: Timestamp }) => { ops.push((_at, next) => { guard(current(ref.path, next), pre); next.set(ref.path, null); }); return batch; },
+      create: (ref: Ref, data: Data) => add((at, next) => { if (current(ref.path, next)) throw fail(6, "already exists"); put(ref, data, {}, at, next); }, whole(data)),
+      set: (ref: Ref, data: Data) => add((at, next) => put(ref, data, {}, at, next), whole(data)),
+      update: (ref: Ref, data: Data, pre?: { lastUpdateTime?: Timestamp }) => add((at, next) => { const cur = current(ref.path, next); guard(cur, pre); if (!cur) throw fail(5, "No document to update"); put(ref, data, cur.data, at, next); }, data),
+      delete: (ref: Ref, pre?: { lastUpdateTime?: Timestamp }) => add((_at, next) => { guard(current(ref.path, next), pre); next.set(ref.path, null); }),
       commit: async () => { if (await batch.send()) await batch.send(); },
       /** Stores the writes. True when the answer gets lost. */
       send: async () => {
         if (ops.length > 500) throw fail(3, "at most 500 writes in one commit");
+        if (bytes > 10 * 1_048_576) throw fail(3, "at most 10 MiB in one commit");
         const arrived = this.now();
-        await this.pause("commit");
+        await this.pause("commit", bytes);
         const next = new Map<string, Version | null>();
         for (const op of ops) op(arrived, next);
+        this.writes += ops.length;
         const at = this.now();
         for (const [path, v] of next) {
           if (v) this.docs.set(path, { ...v, updated: at }); else this.docs.delete(path);
@@ -113,9 +125,9 @@ export class FirestoreStandIn {
       return fn({
         get: async (r) => {
           const began = first;
-          first ??= this.pause("query").then(() => ({ docs: new Map(this.docs), at: this.now() }));
+          first ??= this.pause("query", 0).then(() => ({ docs: new Map(this.docs), at: this.now() }));
           const moment = await first;
-          if (began) await this.pause("query");
+          if (began) await this.pause("query", 0);
           return r instanceof Ref ? r.get() : r.get(moment);
         },
         set: () => { throw fail(3, "a read-only transaction cannot write"); },
@@ -174,7 +186,7 @@ class Coll {
 
   private async now(moment?: Moment): Promise<Moment> {
     if (moment) return moment;
-    await this.db.pause("query");
+    await this.db.pause("query", 0);
     return { docs: this.db.docs, at: this.db.now() };
   }
   private matches(docs: ReadonlyMap<string, Version>): Array<{ ref: Ref; data: Data; updated: number }> {

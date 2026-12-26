@@ -1,6 +1,11 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { FirestoreRows } from "../src/lib/store/firestore/rows";
+import { RowStore } from "../src/lib/store/rowStore";
+import { isStaleDoc } from "../src/lib/store/rows";
+import type { ProjectIndex } from "../src/lib/store/types";
 import { storeSuite } from "./storeSuite";
-import { standInForFirestore } from "./firestoreStandIn";
+import { standInForFirestore, type FirestoreStandIn } from "./firestoreStandIn";
 
 /*
   The data store on the FIRESTORE driver, over a stand-in for the Firestore client. It runs
@@ -10,5 +15,136 @@ import { standInForFirestore } from "./firestoreStandIn";
 
 storeSuite({
   name: "firestore driver",
-  async make() { standInForFirestore(); return { driver: new FirestoreRows(), close: async () => {} }; },
+  async make() {
+    const db = standInForFirestore();
+    // A commit takes longer the more it holds, as on a network. So two writes of a scenario really overlap.
+    db.pause = async (what, bytes) => { if (what === "commit") for (let n = 0; n <= bytes / 50_000; n++) await new Promise(setImmediate); };
+    return { driver: new FirestoreRows(), close: async () => {} };
+  },
+});
+
+/*
+  What only this driver has to deal with: a large value lies in parts beside its row, and the row is
+  written from a copy that was read a moment before. Between the two someone else can save (#card1411).
+*/
+async function workspace() {
+  const db = standInForFirestore(), driver = new FirestoreRows(), store = new RowStore(driver);
+  await store.init();
+  const project = (await store.createProject({ name: "Atlas", slug: "atlas" })).id;
+  return { db, driver, store, project, lanes: await store.listColumns((await store.listBoards(project))[0].id) };
+}
+/** Run `save`. The moment its first commit is on the way, `other` happens from beginning to end. */
+async function whileSaving<T>(db: FirestoreStandIn, save: () => Promise<T>, other: () => Promise<unknown>): Promise<T> {
+  let first = true;
+  db.pause = async (what) => { if (what === "commit" && first) { first = false; await other(); } };
+  try { return await save(); } finally { db.pause = async () => {}; }
+}
+/** An index with this many files, about 100 bytes each. */
+const indexOf = (files: number): ProjectIndex => ({
+  sizeBytes: files, fileCount: files, techStack: [], features: [], libraries: [], docs: { files: [], undocumentedDirs: [] }, depGraph: { nodes: [], edges: [], sourceFiles: 0, parsedAt: "" },
+  dirTree: { name: "root", path: "", size: 1, files, children: Array.from({ length: files }, (_, i) => ({ name: `File${i}.tsx`, path: `src/components/area${i % 300}/File${i}.tsx`, size: i, files: 1, children: [] })) },
+});
+const parts = (db: FirestoreStandIn, table: string) => [...db.docs.keys()].filter((path) => path.startsWith(`phd_${table}/`) && path.includes("/blobs/"));
+
+test("a project deleted while its index is on the way stays deleted, and nothing of the index is left", async () => {
+  const { db, store, project } = await workspace();
+  await store.saveProjectIndex(project, indexOf(9_000));
+  await assert.rejects(whileSaving(db, () => store.saveProjectIndex(project, indexOf(30_000)), () => store.deleteProject(project)), /update of a missing row/);
+  assert.deepEqual([...db.docs.keys()].filter((path) => path.startsWith("phd_projects/")), []);
+});
+
+test("two computers send their index at the same moment: one is stored whole, with no part of the other", async () => {
+  const { db, store, project } = await workspace();
+  await store.saveProjectIndex(project, indexOf(20_000));
+  for (const [slow, quick] of [[9_000, 30_000], [30_000, 9_000]]) {
+    await whileSaving(db, () => store.saveProjectIndex(project, indexOf(slow)), () => store.saveProjectIndex(project, indexOf(quick)));
+    assert.deepEqual((await store.getProject(project))?.dirTree, indexOf(slow).dirTree);
+    const tree = Buffer.byteLength(JSON.stringify(indexOf(slow).dirTree));
+    assert.equal(parts(db, "projects").filter((path) => path.includes("/tree_json.")).length, Math.ceil(tree / 900_000));
+  }
+});
+
+test("a text that outgrows its row and shrinks again reads as it was saved, with its version or without", async () => {
+  const { db, store, project } = await workspace();
+  const page = await store.createDoc({ projectId: project, kind: "dev", title: "Long", content: "short" });
+  const note = await store.createNote({ projectId: project, title: "Long", content: "", format: "doc" });
+  for (const text of ["x".repeat(800_000), "short again", "y".repeat(1_900_000), "z".repeat(800_000), "the end"]) {
+    await store.updateDoc(page.id, { content: text }, (await store.getDoc(page.id))!.updatedAt);
+    assert.equal((await store.listDocs(project))[0].content, text);
+    const doc = { tabs: [{ id: "t", title: "Tab", pages: [{ id: "p", html: text }] }] };
+    await store.updateNote(note.id, { doc });
+    assert.deepEqual((await store.listNotes(project))[0].doc, doc);
+    // The value is in the row or in the parts, never in both.
+    for (const [table, id, column] of [["project_docs", page.id, "content"], ["project_notes", note.id, "doc_json"]]) {
+      const { [column]: inRow, _blobs } = db.docs.get(`phd_${table}/${id}`)!.data as { [column: string]: unknown; _blobs?: Record<string, number> };
+      assert.equal(typeof inRow === "string", text.length < 700_000, `${column} in its row`);
+      assert.equal(_blobs?.[column] ?? 0, parts(db, table).length);
+    }
+  }
+});
+
+test("a text in parts is not replaced by an older one left in its row", async () => {
+  // A page that outgrew its row and was saved with its version kept the short text there until 27 Dec 2026.
+  const { db, driver, store, project } = await workspace(), long = "x".repeat(800_000);
+  const page = await store.createDoc({ projectId: project, kind: "dev", title: "Long", content: long });
+  const row = db.docs.get(`phd_project_docs/${page.id}`)!;
+  db.docs.set(`phd_project_docs/${page.id}`, { ...row, data: { ...row.data, content: "short" } });
+  await driver.write([{ op: "update", table: "project_docs", id: page.id, patch: { title: "t".repeat(100_000) } }]);
+  assert.equal((await store.getDoc(page.id))?.content, long);
+});
+
+test("a description is not refused because its card got another place meanwhile", async () => {
+  const { db, driver, store, lanes } = await workspace();
+  const card = await store.createCard({ columnId: lanes[0].id, title: "Login", body: "first" });
+  const saved = await whileSaving(db, () => store.updateCard(card.id, { body: "second" }, "you", "first"), () => driver.write([{ op: "update", table: "cards", id: card.id, patch: { position: 7 } }]));
+  assert.equal(saved?.body, "second");
+  const now = await store.getCard(card.id);
+  assert.deepEqual([now?.body, now?.position], ["second", 7]);
+});
+
+test("the largest index the agent sends goes in one commit, beside a full row, also the second time", async () => {
+  const { db, store, project } = await workspace(), letters = String.fromCodePoint(0x915).repeat(20_000); // what the form takes, three bytes each
+  await store.updateProject(project, { description: letters, setupGuide: letters, aiPhilosophy: letters, uiPhilosophy: letters });
+  const index = indexOf(62_000), size = Buffer.byteLength(JSON.stringify(index));
+  assert.ok(size > 6_500_000 && size < 7_000_000, `the agent sends at most 7,000,000 bytes, this is ${size}`);
+  const commits: number[] = [];
+  let first = true;
+  db.pause = async (what, bytes) => {
+    if (what !== "commit") return;
+    commits.push(bytes);
+    if (first) { first = false; await store.updateProject(project, { homepage: "https://example.com" }); }
+  };
+  await store.saveProjectIndex(project, index);
+  assert.deepEqual(commits.map((bytes) => bytes > size), [true, false, true], "the index, what was saved meanwhile, the index again");
+  const now = await store.getProject(project);
+  assert.deepEqual([now?.homepage, now?.setupGuide === letters, now?.fileCount], ["https://example.com", true, index.fileCount]);
+});
+
+test("a save that is turned away again and again gives up and says so", async () => {
+  const { db, store, project } = await workspace();
+  let tries = 0, others = false;
+  db.pause = async (what) => {
+    if (what !== "commit" || others) return;
+    others = true;
+    await store.updateProject(project, { description: `saved ${++tries}` });
+    others = false;
+  };
+  await assert.rejects(store.saveProjectIndex(project, indexOf(10)), (e) => {
+    assert.match(String(e), /was not saved/);
+    return !isStaleDoc(e);
+  });
+  assert.ok(tries > 1 && tries <= 10, `${tries} tries`);
+  db.pause = async () => {};
+  const now = await store.getProject(project);
+  assert.deepEqual([now?.description, now?.fileCount], [`saved ${tries}`, null], "what the others saved is there, and nothing of the index");
+});
+
+test("an ordinary save reads and writes no more than before", async () => {
+  const { db, store, project, lanes } = await workspace();
+  const card = (await store.createCard({ columnId: lanes[0].id, title: "Login", body: "first" })).id;
+  const costs = async (save: () => Promise<unknown>) => { const { reads, writes } = db; await save(); return [db.reads - reads, db.writes - writes]; };
+  assert.deepEqual(await costs(() => store.updateCard(card, { title: "Sign in" }, "you")), [2, 2], "the card, read once more by the driver, and its history");
+  assert.deepEqual(await costs(() => store.updateCard(card, { body: String.fromCodePoint(0x915).repeat(40_000) })), [2, 2], "a very long text costs the same");
+  assert.deepEqual(await costs(() => store.moveCard(card, lanes[1].id, 0)), [4, 3]);
+  assert.deepEqual(await costs(() => store.updateProject(project, { description: "words" })), [2, 1]);
 });
