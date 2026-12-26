@@ -139,12 +139,11 @@ test("setup --update brings the skill copy and the hooks to this version, and to
   r = await runCli(["doctor"], { env: box.env, cwd: box.root });
   assert.match(r.stdout, new RegExp(`✗ the skill in .* is 0\\.3\\.1, phd is ${PACKAGE.version.replaceAll(".", "\\.")}\\n\\s+fix: phd setup --update`));
 
-  // a stand-in `claude` that must not be called, and background sync allowed: an update starts neither
+  // a stand-in `claude` that must not be called: an update starts neither it nor background sync
   const bin = path.join(box.root, "bin"), called = path.join(box.root, "claude-was-called");
   mkdirSync(bin);
   writeFileSync(path.join(bin, "claude"), `#!/bin/sh\ntouch "${called}"\n`, { mode: 0o755 });
   const env = { ...box.env, PATH: `${bin}${path.delimiter}${box.env.PATH}` };
-  delete env.PHD_DOCS_WATCH;
   r = await runCli(["setup", "--update"], { env, cwd: box.root });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, new RegExp(`skill: 0\\.3\\.1 → ${PACKAGE.version.replaceAll(".", "\\.")} in `));

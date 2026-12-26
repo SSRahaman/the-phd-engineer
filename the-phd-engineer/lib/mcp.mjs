@@ -82,7 +82,7 @@ async function callLocal(name, args, { env, cwd }) {
   const api = createApi({ url: cfg.url, token: cfg.token });
   try {
     await requireGit(link.root);
-    if (!isRegistered(readState(env), cfg)) await registerDevice(api, env);
+    if (!isRegistered(readState(env), cfg, env)) await registerDevice(api, env);
     const live = loadConfig({ env, cwd });
     if (name === "phd_index_project") {
       const r = await pushIndex({ api, cfg: live, env, root: link.root, projectId: link.project, app: typeof args?.app === "string" ? args.app : null });

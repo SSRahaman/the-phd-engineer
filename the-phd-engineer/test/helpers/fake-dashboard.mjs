@@ -213,7 +213,7 @@ export async function startFakeDashboard(opts = {}) {
       if (typeof body?.id !== "string" || !DEVICE_ID.test(body.id)) return fail(res, 400, "a device id is required (6–80 characters: letters, digits, . _ -)");
       const prev = fake.devices.get(body.id);
       if (prev?.foreign) return fail(res, 403, "that device is registered to someone else");
-      const d = { id: body.id, name: body.name || prev?.name || body.hostname || "Device", hostname: body.hostname ?? null, platform: body.platform ?? null, agentVersion: body.agentVersion ?? null, paths: prev?.paths ?? {}, token, lastSeenAt: new Date().toISOString() };
+      const d = { id: body.id, name: body.name || prev?.name || body.hostname || "Device", hostname: body.hostname ?? null, platform: body.platform ?? null, agentVersion: body.agentVersion ?? null, backgroundSync: body.backgroundSync ?? null, paths: prev?.paths ?? {}, token, lastSeenAt: new Date().toISOString() };
       fake.devices.set(d.id, d);
       const { token: _t, ...shown } = d;
       return send(res, 200, shown);

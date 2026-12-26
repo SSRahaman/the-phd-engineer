@@ -6,7 +6,8 @@
  *
  * What is proven here, because nobody watches this code run on a person's machine:
  *  · the brief is printed whatever the skills question does (slow, failing, turned off);
- *  · the worker starts only when something is behind — a normal session start spawns nothing;
+ *  · skills are touched only when something is behind — a normal session start looks for new pages and
+ *    leaves them alone;
  *  · an unattended update never replaces the person's edits, and never brings back a skill they
  *    removed by hand;
  *  · an update that was cut short between its first file and its marker finishes next time
@@ -20,7 +21,7 @@ import path from "node:path";
 import { readConfigFile, saveConfig } from "../lib/config.mjs";
 import { SKILL_MARKER_FILE } from "../lib/skillPaths.mjs";
 import { readState } from "../lib/state.mjs";
-import { cleanup, makeRepo, runCli, sandbox, sleep, until } from "./helpers/fixtures.mjs";
+import { cleanup, makeRepo, runCli, sandbox, until } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
 
@@ -42,6 +43,13 @@ const fileCalls = (name = "demo-skill") => fake.calls(`/api/skills/${name}/file`
 const worker = () => readState(box.env).lastWorker ?? null;
 /** The worker of `kind` that finished after `since` (an ISO time, or null for "any"). */
 const workerDone = (kind, since = null) => until(() => { const w = worker(); return w && w.kind === kind && w.at !== since ? w : null; });
+/** The worker of the last session start looked for new pages and did nothing about skills. */
+const onlyPages = async (since, why) => {
+  const w = await workerDone("docs", since);
+  assert.ok(w?.ok, why);
+  assert.deepEqual(w.did, [], why);
+  return w.at;
+};
 const brief = (r) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
 
 before(async () => { fake = await startFakeDashboard(); });
@@ -66,7 +74,7 @@ async function known() {
   return w.at;
 }
 
-test("nothing behind: the brief is printed, the dashboard learns what is installed, and NO worker starts", async () => {
+test("nothing behind: the brief is printed, the dashboard learns what is installed, and no skill is touched", async () => {
   await skills(["install", "demo-skill"]);
   const before = await known();
   const r = await start();
@@ -75,8 +83,7 @@ test("nothing behind: the brief is printed, the dashboard learns what is install
   assert.match(brief(r), /Standing operating procedure|SOP|shop/i);
   assert.equal(syncCalls(), 1, "one question, asked beside the brief");
   assert.deepEqual(fake.installs.get(DEVICE).map((i) => [i.name, i.seq, i.scope]), [["demo-skill", 1, "user"]]);
-  await sleep(700);
-  assert.equal(worker().at, before, "no worker ran: nothing was behind");
+  await onlyPages(before, "nothing was behind");
   assert.deepEqual(fileCalls(), []);
 });
 
@@ -148,8 +155,7 @@ test("install-on-every-computer: the skill arrives for the person; removed by ha
   fake.reset();
   assert.equal((await start()).code, 0);
   assert.equal(syncCalls(), 1);
-  await sleep(700);
-  assert.equal(worker().at, w.at, "no worker: the only skill on offer is one this person removed");
+  await onlyPages(w.at, "the only skill on offer is one this person removed");
   assert.equal(existsSync(userDir("house-rules")), false);
   assert.match((await skills(["status"])).stdout, /because you removed it: house-rules/);
 
@@ -182,9 +188,8 @@ test("phd skills auto off: a session start asks nothing about skills and updates
 
   const r = await start();
   assert.ok(brief(r).length > 20);
-  await sleep(600);
+  await onlyPages(before);
   assert.equal(syncCalls(), 0);
-  assert.equal(worker().at, before);
   assert.equal(marker("demo-skill").seq, 1);
 
   // by hand still works while it is off
@@ -212,8 +217,7 @@ test("the brief never waits for, or breaks on, the skills answer: a slow one is 
   assert.equal(r.stderr, "");
   assert.ok(brief(r).length > 20);
   assert.ok(took < 2300, `the hook printed the brief without waiting for the slow answer (${took} ms)`);
-  await sleep(300);
-  assert.equal(worker().at, before, "an answer that came too late starts nothing — the next session start asks again");
+  const at = await onlyPages(before, "an answer that came too late starts nothing — the next session start asks again");
 
   fake.slowPaths.clear();
   fake.failNext.push({ match: /^POST \/api\/skills\/sync$/, status: 500, times: 1 });
@@ -221,8 +225,7 @@ test("the brief never waits for, or breaks on, the skills answer: a slow one is 
   assert.equal(r.code, 0);
   assert.equal(r.stderr, "");
   assert.ok(brief(r).length > 20);
-  await sleep(400);
-  assert.equal(worker().at, before);
+  await onlyPages(at);
   assert.equal(marker("demo-skill").seq, 1);
 });
 
@@ -325,17 +328,23 @@ test("a dashboard without explicit auto-sync consent cannot trigger automatic up
   assert.ok(!existsSync(userDir("manual")));
 });
 
-test("receiver installs a marked skill without a project link and stops on request", async () => {
+test("background sync installs a marked skill without a project link and stops on request", async () => {
   assert.equal((await skills(["sync"], {cwd:box.root})).code,0);
   fake.skills.get("demo-skill").autoInstall = true;
-  const env = {...box.env, PHD_DOCS_WATCH:"1"};
-  const child = runCli(["docs","watch"],{env,cwd:box.root,timeoutMs:15000});
+  const phd = (...args) => runCli(["context",...args],{env:box.env,cwd:box.root});
+  const lock = path.join(box.configDir,"locks","docs-watch");
+  assert.equal((await phd("start")).code,0);
   try {
     await until(() => existsSync(userDir("demo-skill",SKILL_MARKER_FILE)),{timeoutMs:5000});
     assert.equal(marker("demo-skill").seq,1);
   } finally {
-    await runCli(["docs","stop"],{env,cwd:box.root});
-    const r = await child;
-    assert.equal(r.code,0,r.stderr);
+    await phd("stop");
+    await until(() => !existsSync(lock));
   }
+  assert.ok(!existsSync(lock));
+});
+
+test("`phd skills auto on` is about skills at session start: it does not switch background sync on", async () => {
+  assert.match((await skills(["auto","on"])).stdout,/only marked global skills update, when a session starts\)?\n/);
+  assert.ok(!existsSync(path.join(box.configDir,"locks","docs-watch")));
 });

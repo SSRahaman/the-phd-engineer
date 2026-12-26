@@ -34,6 +34,7 @@ import { checkSkillName } from "../skillPaths.mjs";
 import { PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
 import { rememberSent, syncSkill } from "../skillsSync.mjs";
 import { liveLine, plural, skillProgress } from "../progress.mjs";
+import { backgroundSync, startReceiver } from "../receiver.mjs";
 import { readState, updateState } from "../state.mjs";
 import path from "node:path";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
@@ -213,7 +214,8 @@ async function remove(argv, ctx) {
 
 /** What the update at session start is set to here, and what its last run did. */
 function autoLines(ctx, cfg) {
-  const out = [`  ${dim("at session start:")} ${cfg.skillsAuto ? `${ok("on")} ${dim("— only marked global skills update at session start and every five minutes while the receiver runs")}` : `${warn("off")} ${dim("— nothing is updated by itself on this machine  (phd skills auto on)")}`}`];
+  const often = backgroundSync(ctx.env) ? "when a session starts, and every five minutes by background sync" : "when a session starts";
+  const out = [`  ${dim("at session start:")} ${cfg.skillsAuto ? `${ok("on")} ${dim(`— only marked global skills update, ${often}`)}` : `${warn("off")} ${dim("— nothing is updated by itself on this machine  (phd skills auto on)")}`}`];
   const run = readState(ctx.env).skillsRun;
   if (run && typeof run === "object") {
     const list = (a) => (Array.isArray(a) ? a.filter((n) => typeof n === "string").slice(0, 12).map((n) => printable(n)).join(", ") : "");
@@ -379,7 +381,7 @@ async function auto(argv, ctx) {
   if (want) saveConfig({ skillsAuto: want === "off" ? false : null }, ctx.env);
   if (want === "on") {
     const cfg = loadConfig({ env: ctx.env, cwd: ctx.cwd });
-    if (cfg.token) (await import("./docs.mjs")).startReceiver(ctx.env, cfg);
+    startReceiver(ctx.env, cfg);         // it had ended if skills were all it could look for
   }
   say("");
   for (const line of autoLines(ctx, loadConfig({ env: ctx.env, cwd: ctx.cwd }))) say(line);

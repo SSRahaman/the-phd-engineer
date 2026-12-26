@@ -96,7 +96,8 @@ async function main() {
     phd docs sync [--delete]          sync documentation, optionally confirm local removals
     phd docs status                    compare this checkout and the dashboard
     phd docs pull [--accept-cloud]     download changes, optionally resolve conflicts with backups
-    phd docs start | stop | watch      background downloads or foreground watch
+    phd context start | stop           background sync: look for changes every minute, also while nobody works
+    phd docs watch                     the same in this terminal, until Ctrl+C
     phd git [--fetch]                 send the git state (never fetches unless --fetch)
     phd sync [--all] [--session <id>] upload Claude Code transcripts + the .claude files report
     phd pull [<session id>] [--list [--all]] [--force]
@@ -116,7 +117,7 @@ async function main() {
                                       one skill, the same here and in the library: gets the newer version, or sends yours
                                       for the owner to publish; stops when both changed (--check: only say what would happen;
                                       --add: also send files you added; --delete: files missing here leave the skill)
-    phd skills auto [on | off]        check marked global skills in the background and at session start
+    phd skills auto [on | off]        update marked global skills when a Claude session starts
     phd skills push <folder> [--name n] [--note "…"] [--check]
                                       send a skill folder to the library, any size (--check: only show what would go)
     phd skills fetch <name> [<path>…] bring a large file a lite install left in the cloud (no path: list them)

@@ -19,6 +19,7 @@
  *   stdout SessionStart / UserPromptSubmit: one JSON object
  *            { "hookSpecificOutput": { "hookEventName": "<Event>", "additionalContext": "<text>" } }
  *          (capped by Claude Code at 10,000 characters — clamped here to stay under it).
+ *          SessionStart may add "systemMessage": "<one line>", which is shown to the person.
  *          PreCompact / Stop / SessionEnd / PostToolUse: NOTHING. PreCompact's stdout would be
  *          read as extra compaction instructions; PostToolUse's JSON could block the tool result or
  *          add context; the other two ignore it.
@@ -39,9 +40,12 @@
  * >>> RESTRICTION: the token never enters the worker's argv or payload — the worker loads the
  * config file itself.
  *
+ * Where background sync is off, a SessionStart also starts a worker that looks for changed pages, once:
+ * nothing else does before Claude's first answer is done.
+ *
  * Library skills (`phd skills …`) are kept current from here too: SessionStart tells the dashboard
- * what this machine has installed — alongside the brief, never ahead of it — and starts the worker
- * only when something is behind. The worker does the downloading; see `autoUpdate` in
+ * what this machine has installed — alongside the brief, never ahead of it — and has the worker look
+ * at them only when something is behind. The worker does the downloading; see `autoUpdate` in
  * lib/skillsLibrary.mjs for what an unattended update may and may not touch. `phd skills auto off`
  * turns all of it off for a machine. The skills code is imported only on these two paths: a
  * UserPromptSubmit, which runs at every prompt, never loads it.
@@ -85,7 +89,10 @@ export function budgetMs(env = process.env) {
 }
 
 const clamp = (s, max) => (s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s);
-const context = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
+/** What a hook prints: `text` for Claude, `line` for the person. */
+const context = (event, text, line = "") => (text || line) && JSON.stringify({
+  ...(line && { systemMessage: line }), ...(text && { hookSpecificOutput: { hookEventName: event, additionalContext: text } }),
+});
 
 /** Start the detached worker. It gets a description of the job — never a credential. */
 function detach(payload, env) {
@@ -138,7 +145,7 @@ function transcriptOf(input, env) {
  * @returns {Promise<string>} what to print on stdout ("" = nothing)
  */
 import { REMINDER, syncDocs } from "./documentation.mjs";
-import { startReceiver } from "./commands/docs.mjs";
+import { backgroundSync, endUnaskedSync, startReceiver, SWITCHED_OFF } from "./receiver.mjs";
 import { repoRoot, remoteOf } from "./git.mjs";
 export async function handleHook(eventArg, input, { env = process.env, started = Date.now() } = {}) {
   const event = typeof input?.hook_event_name === "string" ? input.hook_event_name : eventArg;
@@ -166,25 +173,32 @@ export async function handleHook(eventArg, input, { env = process.env, started =
 
   if (fetchReminder && (!live || !sessionId)) return context(event,REMINDER);
   if (event === "SessionStart") {
-    if (cfg.sources?.token === "config") startReceiver(env,cfg);
+    // An update can come without `phd setup`, as the plugin's does. Asked before the worker starts: it tells
+    // Devices about this release, and then nothing here shows that an older one was in use.
+    const line = endUnaskedSync(env, cfg) ? SWITCHED_OFF.join(" ") : "";
+    startReceiver(env, cfg);                              // only where a person switched background sync on
     const { app } = await benchScope(root, cwd);
     const state = readState(env);
     // housekeeping that must not cost the hook anything: make sure the dashboard knows this device and this checkout
-    const unknown = !isRegistered(state, cfg) || state.links?.[root]?.projectId !== projectId || !state.links[root].posted;
+    const unknown = !isRegistered(state, cfg, env) || state.links?.[root]?.projectId !== projectId || !state.links[root].posted;
     if (unknown) detach({ ...job, kind: "start" }, env);      // that worker looks at the skills as well, once the device exists
     // >>> The skills question travels WITH the brief request, not before it: the brief is what the
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
     const skills = !unknown && cfg.skillsAuto ? skillsBehind(api, cfg, env, root, state) : null;
-    const brief = await api.get("/api/agent/briefing", { query: { project: projectId, app, session: sessionId, event: START_EVENT[input?.source] ?? "start" } });
+    let brief;
+    try { brief = await api.get("/api/agent/briefing", { query: { project: projectId, app, session: sessionId, event: START_EVENT[input?.source] ?? "start" } }); }
+    catch (e) { debug("brief:", e?.message); return context(event, "", line); }
     applySop(root, projectId, brief, env);
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills" }, env);
+    // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
+    else if (!unknown && !backgroundSync(env)) detach({ ...job, kind: "docs" }, env);
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
-    if (!text) return "";
+    if (!text) return context(event, "", line);
     // >>> The note is about THIS disk, so the dashboard cannot send it. The brief gives way to it, never the other way round.
     // It points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
     const note = !text.includes("Memory on this bench") ? "" : memoryNote(await missingMemory(root, app ?? brief.project?.frappeApp ?? null).catch(() => []));
-    return context("SessionStart", note ? `${clamp(text, CONTEXT_CAP - note.length - 2)}\n\n${note}` : clamp(text, CONTEXT_CAP));
+    return context(event, note ? `${clamp(text, CONTEXT_CAP - note.length - 2)}\n\n${note}` : clamp(text, CONTEXT_CAP), line);
   }
 
   if (event === "UserPromptSubmit") {
@@ -226,7 +240,7 @@ export async function runWorker(env = process.env) {
   const log = (...a) => { if (debugOn(env)) logTo(debugLogFile(env), "[worker]", ...a); };
   let job;
   try { job = JSON.parse(env.PHD_HOOK_PAYLOAD || ""); } catch { return; }
-  const forSkills = job?.kind === "start" || job?.kind === "skills";
+  const forSkills = job?.kind === "start" || job?.kind === "skills", atStart = forSkills || job?.kind === "docs";
   const hardStop = setTimeout(() => process.exit(0), forSkills ? SKILLS_CAP_MS : WORKER_CAP_MS);
   hardStop.unref();
   const done = { kind: job.kind, projectId: job.projectId, at: new Date().toISOString(), ok: true, did: [] };
@@ -237,7 +251,7 @@ export async function runWorker(env = process.env) {
     const api = createApi({ url: cfg.url, token: cfg.token, timeoutMs: 30_000 });
 
     const register = async () => { await registerDevice(api, env); cfg = loadConfig({ env, cwd: job.root }); done.did.push("device"); };
-    if (!isRegistered(readState(env), cfg)) await register();
+    if (!isRegistered(readState(env), cfg, env)) await register();
 
     const link = readState(env).links?.[job.root];
     if (link?.projectId !== job.projectId || !link.posted) {
@@ -248,7 +262,7 @@ export async function runWorker(env = process.env) {
       done.did.push("link");
     }
 
-    if (!forSkills && job.sessionId && job.transcript) {
+    if (!atStart && job.sessionId && job.transcript) {
       if (job.kind === "stop" || job.kind === "live") await sleep(400);       // the last line (of the turn, of the tool result) may still be on its way to disk
       // >>> WHY a "live" upload does not wait for the lock: another process is uploading this session
       // right now, so what is on disk is on its way already — and a Stop that follows must find the
@@ -266,6 +280,16 @@ export async function runWorker(env = process.env) {
       log("sync", job.sessionId, r.status, r.sent, r.reason ?? "");
     }
 
+    if ((job.kind === "stop" || job.kind === "end") && claimSlot(job.projectId, "gitAt", GIT_GAP_MS, env)) {
+      const g = await pushGit({ api, cfg, env, root: job.root, projectId: job.projectId });
+      done.did.push(`git:${g.repos.length}`);
+    }
+    if (atStart || job.kind === "stop" || job.kind === "end") {
+      try {
+        await syncDocs({api,cfg,env,root:job.root,projectId:job.projectId,mode:job.kind==="stop"?"sync":"receive",auto:true});
+        if (job.kind === "start") startReceiver(env,cfg);      // the first link here: one started before it had nothing to look at
+      } catch (e) { log("docs",e.message); }
+    }
     if (forSkills && cfg.skillsAuto) {
       // one skills job at a time on a machine: a `phd skills update` typed by hand holds the same lock
       const lock = await waitLock(path.join(lockDir(env), "skills.lock"), { staleMs: 15 * 60_000, waitMs: 5_000 });
@@ -289,17 +313,7 @@ export async function runWorker(env = process.env) {
       } else log("skills: another phd is installing or updating right now");
     }
 
-    if ((job.kind === "stop" || job.kind === "end") && claimSlot(job.projectId, "gitAt", GIT_GAP_MS, env)) {
-      const g = await pushGit({ api, cfg, env, root: job.root, projectId: job.projectId });
-      done.did.push(`git:${g.repos.length}`);
-    }
-    if (["start","stop","end"].includes(job.kind)) {
-      try {
-        await syncDocs({api,cfg,env,root:job.root,projectId:job.projectId,mode:job.kind==="stop"?"sync":"receive",auto:true});
-        if (job.kind === "start") startReceiver(env,cfg);
-      } catch (e) { log("docs",e.message); }
-    }
-    if (!forSkills && claimSlot("_device", "filesAt", FILES_GAP_MS, env)) {
+    if (!atStart && claimSlot("_device", "filesAt", FILES_GAP_MS, env)) {
       const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });
       done.did.push(`files:${f.saved}`);
     }

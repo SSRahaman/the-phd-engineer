@@ -1,31 +1,16 @@
-import { spawn } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
-import path from "node:path";
 import { constants } from "node:os";
 import { signedIn, linked, withDevice, requireGit } from "./context.mjs";
-import { configDir, CLI_PATH, lockDir } from "../paths.mjs";
-import { readJsonFile, writeJsonFile } from "../config.mjs";
+import { createApi } from "../api.mjs";
+import { loadConfig } from "../config.mjs";
+import { registerDevice } from "../device.mjs";
 import { readState } from "../state.mjs";
 import { knownLinks } from "../project.mjs";
 import { tryLock } from "../lock.mjs";
 import { cachedContext, syncDocs } from "../documentation.mjs";
 import { b, dim, err, Fail, say, printable, warn } from "../log.mjs";
 import { plural, syncProgress } from "../progress.mjs";
-
-const control = env => path.join(configDir(env),"docs-watch.json");
-const enabled = env => env.PHD_DOCS_WATCH !== "0" && readJsonFile(control(env))?.enabled !== false;
-
-export function startReceiver(env,cfg,manual=false) {
-  if (manual) writeJsonFile(control(env),{enabled:true},0o600);
-  if (!enabled(env) || (!manual && cfg.sources.token !== "config")) return false;
-  // No credentials on the command line. A single receiver handles all verified links.
-  const child = spawn(process.execPath,[CLI_PATH,"docs","watch"],{
-    detached:true,stdio:"ignore",cwd:configDir(env),env,windowsHide:true
-  });
-  child.on("error",()=>{});
-  child.unref();
-  return true;
-}
+import { backgroundSync, chooseBackgroundSync, receiverLock, RECEIVER_STALE_MS, startReceiver } from "../receiver.mjs";
 
 export async function receiveAll(ctx) {
   const {env} = ctx;
@@ -46,13 +31,20 @@ export async function receiveAll(ctx) {
   return checked;
 }
 
+/** Between two checks. A test sets it short, to watch many of these minutes in a second. */
+const everyMs = env => Number(env.PHD_DOCS_WATCH_MS) >= 100 ? Number(env.PHD_DOCS_WATCH_MS) : 60_000;
+
+/** Look for changes until background sync is switched off. In a terminal it is the person's own run: until Ctrl+C. */
 async function watch(ctx) {
-  const lock = tryLock(path.join(lockDir(ctx.env),"docs-watch"),{staleMs:180000});
-  if (!lock) return;
+  const here = process.stdout.isTTY === true, goesOn = () => here || backgroundSync(ctx.env);
+  if (!goesOn()) return say("Background sync is off on this computer. phd context start switches it on.");
+  const lock = tryLock(receiverLock(ctx.env),{staleMs:RECEIVER_STALE_MS});
+  if (!lock) return say("Another phd on this computer looks for changes already.");
+  if (here) say("Looking for changes every minute. Ctrl+C ends it.");
   const beat = setInterval(()=>lock.touch(),30000);
   try {
     let nextSkills = 0;
-    while (enabled(ctx.env)) {
+    while (goesOn()) {
       const { cfg } = signedIn(ctx);
       const auto = cfg.skillsAuto && cfg.deviceId && cfg.sources.token === "config";
       const projects = await receiveAll(ctx);
@@ -64,7 +56,8 @@ async function watch(ctx) {
         } catch { /* Retry even if another install held the lock or the device is offline. */ }
         nextSkills = Date.now() + 300_000;
       }
-      for (let i=0; i<12 && enabled(ctx.env); i++) await wait(5000);
+      // the switch is looked at in between, so that `phd context stop` is heard within 5 seconds
+      for (const next = Date.now() + everyMs(ctx.env); goesOn() && Date.now() < next;) await wait(Math.min(5000,next - Date.now()));
     }
   } finally { clearInterval(beat); lock.release(); }
 }
@@ -117,13 +110,21 @@ function sayIssues(issues) {
   }
 }
 
+/** Devices in the dashboard says whether background sync is on. Without an answer the next session tells it. */
+async function tellDevices(ctx) {
+  const cfg = loadConfig(ctx);
+  if (!cfg.url || !cfg.token) return;
+  try { await registerDevice(createApi({url:cfg.url,token:cfg.token,timeoutMs:4000}),ctx.env); } catch { /* see above */ }
+}
+
 export async function docs(argv,ctx) {
   const [mode="sync", ...flags] = argv;
   if (flags.some(f => !(mode==="sync" && f==="--delete") && !(mode==="pull" && f==="--accept-cloud")))
     throw new Fail("Use phd docs sync [--delete] or phd docs pull [--accept-cloud]");
   if (mode === "stop") {
-    writeJsonFile(control(ctx.env),{enabled:false},0o600);
-    return say("Background downloads stopped. Claude can still sync after a turn.");
+    chooseBackgroundSync(ctx.env,false);
+    say("Background sync is off on this computer. Rules and pages still arrive while you work in Claude Code.");
+    return tellDevices(ctx);
   }
   if (mode === "watch") return watch(ctx);
   const {cfg:initial,api} = signedIn(ctx);
@@ -136,8 +137,10 @@ export async function docs(argv,ctx) {
   }
   if (mode === "start") {
     if (!initial.skillsAuto && !knownLinks(readState(ctx.env),initial).length) throw new Fail("Link a Git project with phd link first.");
+    chooseBackgroundSync(ctx.env,true);
     startReceiver(ctx.env,initial,true);
-    return say("Background downloads enabled for linked projects and auto-sync skills. Check Knowledge → Docs for the last report.");
+    say("Background sync is on. This computer looks for changes in linked projects every minute, and for marked skills every five, also while nobody works. phd context stop switches it off.");
+    return tellDevices(ctx);
   }
   if (!["sync","status","pull"].includes(mode)) throw new Fail("Use phd docs sync, status, pull, start, watch or stop.");
   const l = linked(ctx,initial);

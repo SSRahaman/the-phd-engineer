@@ -125,8 +125,8 @@ phd skills which                # what this folder is built on, and the guides t
   program still gets the exact text.
 
 - **Choose which skills sync.** In Skills, check the published skills you trust or filter the list
-  and choose **Select all shown**, then **Enable auto-sync**. The signed-in receiver checks at
-  startup and about every five minutes. A linked Claude Code session also checks at startup.
+  and choose **Select all shown**, then **Enable auto-sync**. A linked Claude Code
+  session checks when it starts. With background sync on, this computer also checks about every five minutes.
   New downloads go to `~/.claude/skills`. Local uploads and project copies stay manual.
   Run `phd skills sync` for an immediate check or `phd skills status` to see skipped skills.
 - **Stop updates.** Choose **Disable auto-sync** to keep existing copies without updating them.
@@ -226,16 +226,23 @@ its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
 
 | event | what it does | prints |
 |---|---|---|
-| **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. On a Frappe bench, names the `.claude` memory that is missing on this machine for the app and for the bench (it creates nothing). Beside that request: `POST /api/skills/sync` — what library skills this machine holds; when one is behind, a detached process updates it (see `phd skills`). | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}` |
+| **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. On a Frappe bench, names the `.claude` memory that is missing on this machine for the app and for the bench (it creates nothing). Beside that request: `POST /api/skills/sync` — what library skills this machine holds; when one is behind, a detached process updates it (see `phd skills`). That process also looks for changed documentation pages, once. | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}` |
 | **UserPromptSubmit** | `POST /api/agent/prompt` — the dashboard logs what you asked; the reply is the SOP digest (≤ 900 chars) + anything new you wrote on a card. | same shape, `hookEventName: "UserPromptSubmit"` |
 | **PostToolUse** (after every tool call, no matcher) | detached, **at most once every 20 s per session**: upload the transcript so far — whole lines only, so a session is on the dashboard *while* a long turn runs, not only when it ends. No end mark, no git snapshot. If another upload of the session is running it leaves at once. | nothing |
 | **PreCompact** | uploads the transcript before it is compacted | nothing (stdout would become compaction instructions) |
-| **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project); `.claude` files report (at most every 10 min) | nothing |
+| **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project); documentation sync, both ways; `.claude` files report (at most every 10 min) | nothing |
 | **SessionEnd** | detached: final upload with `event: "end"` | nothing |
 
 **A hook never blocks or breaks Claude Code:** ~4 s budget, every request has a timeout, every
 failure is swallowed (exit 0, silent unless `PHD_DEBUG=1`), slow work runs in a detached process,
 and a folder that is not linked is a no-op.
+
+**Nothing asks the dashboard while you do not work.** One process can: background sync, which looks for
+changed pages and rules every minute, and for marked skills every five. It is off until somebody types
+`phd context start`, and `phd context stop` ends it. `phd status`, `phd doctor` and Devices in the
+dashboard say which it is. Before 0.3.6 it came on by itself with `phd login`, `phd link` and each session.
+The first `phd setup --update`, or the first session with the updated plugin, switches that off and says so
+once. A computer where somebody typed the command keeps it. The reasons are in `lib/receiver.mjs`.
 
 **What the hook after every tool call costs.** It runs far more often than the others, so it is
 answered before the hook code is loaded: the CLI reads one file's time (`<config dir>/live/s-<session id>`,

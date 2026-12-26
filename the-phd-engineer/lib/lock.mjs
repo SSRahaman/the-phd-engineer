@@ -26,6 +26,11 @@ function holderGone(file) {
   } catch { return false; }
 }
 
+/** Is somebody holding this lock now? Takes nothing. */
+export function lockHeld(file, { staleMs = 60_000 } = {}) {
+  try { return Date.now() - statSync(file).mtimeMs <= staleMs && !holderGone(file); } catch { return false; }
+}
+
 /** Take the lock now or return null. The returned handle has `release()` and `touch()`. */
 export function tryLock(file, { staleMs = 60_000 } = {}) {
   mkdirSync(path.dirname(file), { recursive: true });
@@ -41,9 +46,7 @@ export function tryLock(file, { staleMs = 60_000 } = {}) {
       };
     } catch (e) {
       if (e.code !== "EEXIST") return null;
-      let stale = false;
-      try { stale = Date.now() - statSync(file).mtimeMs > staleMs || holderGone(file); } catch { stale = true; }
-      if (!stale) return null;
+      if (lockHeld(file, { staleMs })) return null;
       try { unlinkSync(file); } catch { /* someone else cleared it first */ }
     }
   }

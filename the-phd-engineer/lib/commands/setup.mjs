@@ -17,7 +17,7 @@ import { HOOK_EVENTS, hooksStatus, installHooks, uninstallHooks } from "../setti
 
 import { repoRoot } from "../git.mjs";
 import { setupDocs } from "../documentation.mjs";
-import { startReceiver } from "./docs.mjs";
+import { endUnaskedSync, startReceiver, SWITCHED_OFF } from "../receiver.mjs";
 
 /**
  * Write the hooks, and say what happened.
@@ -46,13 +46,14 @@ function putHooks(env, cli) {
  *
  * >>> RESTRICTION: it runs on every install and update from Connect, so it changes nothing the
  * person did not already have. It adds no skill, hook or MCP registration, and leaves sign-in,
- * linked projects and background sync as they are. A computer that was never set up is only told
- * what to run next.
+ * linked projects and a person's choice about background sync as they are. A computer that was never
+ * set up is only told what to run next.
  */
 async function update(env, cfg) {
   const now = agentVersion();
   const skill = installedSkill(env);
   const hooks = hooksStatus(env);
+  if (endUnaskedSync(env, cfg)) say(warn(`  ! ${SWITCHED_OFF.join("\n    ")}`));
   if (!skill && !hooks.installed.length) {
     say(`  phd ${now} is installed. To use it in Claude Code on this computer: ${cfg.token ? "" : `${b(`phd login --url ${cfg.url || "https://<your dashboard>"}`)}, then `}${b("phd setup")}`);
     if (!hooks.valid) say(warn(`  ! ${hooks.file} ${hooks.why}. Repair it before phd setup`));
@@ -117,7 +118,8 @@ export async function setup(argv, { env, cwd }) {
 
   const projectRoot = await repoRoot(cwd);
   if (projectRoot) say("  Documentation folders ready in " + setupDocs(projectRoot));
-  if (cfg.token) startReceiver(env,cfg);
+  if (endUnaskedSync(env, cfg)) say(warn(`  ! ${SWITCHED_OFF.join("\n    ")}`));
+  startReceiver(env, cfg);
   // 1. the skill
   let cli = CLI_PATH;
   if (args.refreshFamilies) {

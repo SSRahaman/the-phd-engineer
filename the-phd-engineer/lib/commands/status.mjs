@@ -13,6 +13,7 @@ import { findOnPath, installedSkill, mcpRegistered, olderVersion, versionOfCli }
 import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
 import { activeLink } from "../project.mjs";
+import { backgroundSync, receiverRuns } from "../receiver.mjs";
 import { transcriptsForRoot } from "../sessions.mjs";
 import { hooksStatus, HOOK_EVENTS } from "../settings.mjs";
 import { importState, SOP_REL } from "../sop.mjs";
@@ -26,6 +27,15 @@ function unpairedTokenNote(env, cfg) {
   const file = readConfigFile(env);
   if (cfg.token || typeof file.token !== "string" || !file.token || cfg.sources.url === "config") return "";
   return `\n              (config.json holds a sign-in for ${shownUrl(file.url)}, which is not ${cfg.url || "the dashboard named for this run"}; it is only sent there. Set PHD_TOKEN as well, or run phd login)`;
+}
+
+/** Does this computer ask for changes while nobody works? `odd`: what was chosen and what runs differ. */
+function backgroundWords(env) {
+  const on = backgroundSync(env), runs = receiverRuns(env);
+  if (on && runs) return { text: "sync is on", more: "this computer looks for changes every minute, also while nobody works. To switch it off: phd context stop" };
+  if (on) return { text: "sync is on, but it is not running", more: "it starts again with the next Claude session in a linked folder, or with phd context start", odd: true };
+  if (runs) return { text: "sync is off, but a phd still looks for changes every minute", more: "it is phd docs watch in a terminal, or an older version that switched it on by itself. To end the older one: phd setup --update", odd: true };
+  return { text: "sync is off", more: "rules and pages arrive while you work in Claude Code. To look for them every minute too: phd context start" };
 }
 
 export async function status(argv, { env, cwd }) {
@@ -43,6 +53,8 @@ export async function status(argv, { env, cwd }) {
   try { me = await createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { problem = explain(e); }
   say(`  signed in   ${me ? `${ok("yes")} — ${whoIs(me)}${me.user?.email && me.user?.name ? dim(` <${printable(me.user.email)}>`) : ""}` : bad(problem)}  ${dim(`(${describeToken(cfg.token)}${cfg.sources.token !== "config" ? `, ${cfg.sources.token}` : ""}${me ? `; ${printable((me.scopes ?? []).join(" + "))}` : ""})`)}`);
   say(`  device      ${cfg.deviceName}  ${dim(cfg.deviceId || "not registered yet")}`);
+  const background = backgroundWords(env);
+  say(`  background  ${background.text}  ${dim(`(${background.more})`)}`);
 
   const { link, reason, found } = activeLink(cwd, cfg);
   if (!link) {
@@ -98,8 +110,12 @@ export async function doctor(argv, { env, cwd }) {
       try { me = await createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { why = explain(e); }
       line(!!me, me ? `the token is valid (${describeToken(cfg.token)}; ${printable(me.user?.email || me.name)}; ${printable((me.scopes ?? []).join(" + "))})` : `the token was not accepted: ${why}`, "phd login");
       if (me && !(me.scopes ?? []).includes("write")) note("the token is read-only — hooks cannot log prompts or upload sessions. Sign in again: phd login");
-      line(isRegistered(readState(env), cfg), `device registered: ${cfg.deviceName}`, "phd login     (or any of: phd link / phd sync — they register the device)");
+      line(isRegistered(readState(env), cfg, env), `device registered: ${cfg.deviceName}`, "phd login     (or any of: phd link / phd sync — they register the device)");
     }
+  }
+  if (cfg.token) {
+    const { text, more, odd } = backgroundWords(env);
+    (odd ? note : (what) => line(true, what))(`background ${text}: ${more}`);
   }
   const legacyKey = cfg.token ? null : findLegacyKeyFile(cwd);
   if (legacyKey) note(`${legacyKey} is ignored: a key file in a folder never chooses the dashboard or signs this machine in — use phd login`);

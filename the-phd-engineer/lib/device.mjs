@@ -1,6 +1,6 @@
 /**
  * This machine, as the dashboard knows it: `POST /api/devices { id, name, hostname, platform,
- * agentVersion }`. The id is minted once by the agent (lib/config.mjs) and survives sign-outs, so
+ * agentVersion, backgroundSync }`. The id is minted once by the agent (lib/config.mjs) and survives sign-outs, so
  * the Devices page keeps showing ONE laptop.
  *
  * >>> The server binds a device to the person who registered it: another account's token gets
@@ -12,11 +12,13 @@ import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
 import { agentVersion, ApiError } from "./api.mjs";
 import { ensureDeviceIdentity, saveConfig } from "./config.mjs";
+import { backgroundSync } from "./receiver.mjs";
 import { updateState } from "./state.mjs";
 
 export async function registerDevice(api, env = process.env, { name, timeoutMs } = {}) {
   let { deviceId, deviceName } = ensureDeviceIdentity(env, name);
-  const body = () => ({ id: deviceId, name: deviceName, hostname: hostname().slice(0, 120), platform: process.platform, agentVersion: agentVersion() });
+  const says = { agentVersion: agentVersion(), backgroundSync: backgroundSync(env) };
+  const body = () => ({ id: deviceId, name: deviceName, hostname: hostname().slice(0, 120), platform: process.platform, ...says });
   let device, reminted = false;
   try {
     device = await api.post("/api/devices", body(), { timeoutMs });
@@ -27,12 +29,12 @@ export async function registerDevice(api, env = process.env, { name, timeoutMs }
     reminted = true;
     device = await api.post("/api/devices", body(), { timeoutMs });
   }
-  updateState((s) => { s.registered = { url: api.url, deviceId, agentVersion: agentVersion(), at: new Date().toISOString() }; }, env);
+  updateState((s) => { s.registered = { url: api.url, deviceId, ...says, at: new Date().toISOString() }; }, env);
   return { deviceId, deviceName: device?.name ?? deviceName, device, reminted };
 }
 
-/** Has this device been registered with THIS dashboard by THIS version of the agent? (cheap, local) */
-export function isRegistered(state, cfg) {
+/** Does THIS dashboard know this device as it is now: this version of the agent, background sync on or off? (cheap, local) */
+export function isRegistered(state, cfg, env = process.env) {
   const r = state.registered;
-  return !!r && r.url === cfg.url && r.deviceId === cfg.deviceId && r.agentVersion === agentVersion();
+  return !!r && r.url === cfg.url && r.deviceId === cfg.deviceId && r.agentVersion === agentVersion() && r.backgroundSync === backgroundSync(env);
 }

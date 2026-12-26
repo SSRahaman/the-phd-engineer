@@ -16,7 +16,7 @@ export function signedIn({ env, cwd }) {
 
 /** Make sure the dashboard knows this device (a token from PHD_TOKEN never went through `phd login`). → fresh cfg */
 export async function withDevice({ env, cwd }, cfg, api) {
-  if (!cfg.deviceId || !isRegistered(readState(env), cfg)) await registerDevice(api, env);
+  if (!cfg.deviceId || !isRegistered(readState(env), cfg, env)) await registerDevice(api, env);
   return loadConfig({ env, cwd });
 }
 
