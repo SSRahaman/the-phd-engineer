@@ -9,6 +9,17 @@ import { Toaster } from "@/components/Toaster";
 import { AppContextMenu } from "@/components/AppContextMenu";
 import { THEME_COLOR, THEME_KEY } from "@/components/ui/tokens";
 
+/*
+  >>> RULE: every page is rendered for the person who asks, never in advance. This frame tells the browser
+  who is signed in, whether this server asks for sign-in and which release it runs, and the browser keeps
+  that while it moves from page to page. Next.js builds a page that reads nothing on the server during the
+  image build, where sign-in is off and nobody is signed in. Sessions was such a page until 27 Dec 2026:
+  after a reload there, the whole tab had no Access page and no name, missed every new release, and the
+  server refused the words typed in the Prompt tab (#card1555).
+  Said here it holds for every page below, a new one and the not-found page too. `test/pageFrame.test.ts`.
+*/
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: { default: "PhD Engineer", template: "%s · PhD Engineer" },
   description: APP_DESCRIPTION,

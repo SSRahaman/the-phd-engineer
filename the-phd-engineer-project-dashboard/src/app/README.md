@@ -44,6 +44,7 @@ renamed or removed without this table changing in the same commit.
 - `layout.tsx` — the shell around every screen (`AppShell`: sidebar, tablet rail, phone drawer),
   the toaster, and the theme chosen before the first paint; `globals.css` — the design system
   (`docs/ui-spec.md` is its specification).
-- Pages that read data are `force-dynamic` (data is per request).
+- No page is built in advance: `layout.tsx` is `force-dynamic`, because the frame around every page says who is
+  signed in. A page need not say it again.
 
 What is planned and not built is in [`../../ROADMAP.md`](../../ROADMAP.md).
