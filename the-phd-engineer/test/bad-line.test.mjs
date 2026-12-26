@@ -394,15 +394,30 @@ test("`phd sync` sends what waits from other folders too, with its end", async (
   assert.equal(waiting(), 0);
 });
 
-test("a paused computer keeps its sessions for later, and its name in Devices", async () => {
-  await linkedAlready();
-  const paused = { match: /^POST \/api\/(claude\/sync|devices)$/, status: 403, body: { error: "Device is offline. Resume it in Devices." }, times: 9 };
-  fake.failNext.push(paused);
-  assert.equal((await andWorker("SessionEnd", { reason: "exit" })).ok, false);
-  updateState((s) => { s.registered.agentVersion = "0.3.5"; }, box.env);      // an update that comes during the pause
-  await phd(["sync"]);
-  assert.equal(readConfigFile(box.env).deviceId, DEVICE, "a new id would show a second computer");
-  paused.times = 0;
-  await startAnother();
-  assert.equal(fake.sessions.get(SESSION_A)?.status, "ended");
-});
+// 403 is what the dashboard said until December 2026; since then these two routes say 423 (#card1433).
+for (const status of [403, 423]) {
+  test(`a paused computer keeps its sessions for later, and its name in Devices (${status})`, async () => {
+    await linkedAlready();
+    const paused = { match: /^POST \/api\/(claude\/sync|devices)$/, status, body: { error: "Device is offline. Resume it in Devices.", code: "device_paused" }, times: 99 };
+    fake.failNext.push(paused);
+    assert.equal((await andWorker("SessionEnd", { reason: "exit" })).ok, false);
+    const second = writeTranscript(box.claudeDir, { cwd: repo, sessionId: otherSession(50) });
+    await andWorker("SessionEnd", { reason: "exit", session_id: otherSession(50), transcript_path: second.file });
+    assert.equal(waiting(), 2);
+
+    const before = uploads().length;
+    await startAnother();
+    assert.equal(uploads().length - before, 1, "the second one would be refused as well");
+
+    updateState((s) => { s.registered.agentVersion = "0.3.5"; }, box.env);      // an update that comes during the pause
+    const r = await phd(["sync"]);
+    assert.match(r.stdout + r.stderr, /Device is offline\. Resume it in Devices\./);
+    assert.doesNotMatch(r.stdout + r.stderr, /phd login/, "signing in again does not help");
+    assert.equal(readConfigFile(box.env).deviceId, DEVICE, "a new id would show a second computer");
+
+    paused.times = 0;
+    await startAnother();
+    assert.equal(fake.sessions.get(SESSION_A)?.status, "ended");
+    assert.equal(fake.sessions.get(otherSession(50))?.status, "ended");
+  });
+}
