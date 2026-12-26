@@ -9,7 +9,7 @@ import { SETTINGS } from "../store/collections";
 import type { DataStore, ObjectListing, ObjectStore } from "../store/types";
 import { withoutSecrets } from "../repoUrl";
 import { COMPLETE, FORMAT, INDEX, PART, README, SUMMARY, WITHHELD_MARK, type Complete, type IndexLine, type Part, type Summary } from "./format";
-import { COLLECTION_PLAN, FOLDER_PLAN, settingLeftOut, TABLE_PLAN, WITHHELD, type Owner } from "./plan";
+import { COLLECTION_PLAN, FOLDER_PLAN, isCheckResult, TABLE_PLAN, WITHHELD, type Owner } from "./plan";
 import { TAR_END, tarHeader, tarPadding } from "./tar";
 
 /*
@@ -167,8 +167,7 @@ export async function* backupArchive({ store, docs, objects, dashboard }: Backup
       for await (const page of pages<DocRow>(PAGE[name] ?? DEFAULT_PAGE, (d) => d.id, (after, limit) => docs.query(coll, after === null ? { limit } : { afterId: after, limit }))) {
         const kept: { id: string; d: DocData }[] = [];
         for (const { id, ...d } of page) {
-          const why = name === SETTINGS ? settingLeftOut(id) : null;
-          if (why) { summary.leftOut.push({ what: `the settings entry ${id}`, why }); continue; }
+          if (name === SETTINGS && isCheckResult(id)) continue;
           if (owner[name]) owners[owner[name]].add(id);
           kept.push({ id, d: withhold(d, secrets) });
         }

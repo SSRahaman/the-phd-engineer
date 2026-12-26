@@ -86,8 +86,8 @@ test("the plan comes first and the proof last, and the file explains itself", ()
   assert.deepEqual(JSON.parse(String(whole.get("meta/part.json"))).plan.collections, COLLECTION_PLAN);
   const text = String(whole.get("README.txt"));
   for (const words of ["npm run backup:check", "Everyone signs in again", "credentials file", "https://phd.example.com"]) assert.ok(text.includes(words), words);
-  const left = JSON.parse(String(whole.get("meta/summary.json"))).leftOut.map((l: { what: string }) => l.what);
-  assert.ok(left.includes("the settings entry selfcheck") && left.some((w: string) => w.startsWith("the settings entry github-status-")), String(left));
+  assert.deepEqual(JSON.parse(String(whole.get("meta/summary.json"))).leftOut, [], "what the plan leaves out is not news");
+  assert.deepEqual(lines(whole.get("data/docs/settings/000001.ndjson")).map((l) => l.id), ["files"], "without the results of the checks");
 });
 
 test("a Mac's tar opens it", () => {

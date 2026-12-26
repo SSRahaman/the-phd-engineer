@@ -57,7 +57,7 @@ export const COLLECTION_PLAN: Record<string, { in: string; per?: Owner } | { out
   deviceCodes: { out: "one-time codes, good for minutes" },
   rateLimits: { out: "counters of sign-in attempts, good for minutes" },
   audit: { in: "the audit log of the last 180 days" },
-  settings: { in: "the settings of the workspace" },
+  settings: { in: "the settings of the workspace, without the last results of its own checks" },
   live: { out: "news for open pages, good for minutes" },
   devices: { in: "connected computers. Each one signs in again" },
   devicePauses: { in: "which computers are paused" },
@@ -96,13 +96,8 @@ export const FOLDER_PLAN: Record<string, Choice> = {
   "skills/staging/": { out: "uploads that were not finished" },
 };
 
-/** Why one row of `settings` stays out, or null when it is in. */
-export function settingLeftOut(id: string): string | null {
-  if (id === "selfcheck") return "a test entry of this dashboard's own check";
-  // It holds a hash of the sealed token (lib/githubHealth.ts), and is asked again after a day.
-  if (id.startsWith("github-status-")) return "the last check of a git sign-in";
-  return null;
-}
+/** Rows of `settings` that are the last result of a check. They are made again, and the one of a git sign-in holds a hash of its sealed token (lib/githubHealth.ts). */
+export const isCheckResult = (settingId: string): boolean => settingId === "selfcheck" || settingId.startsWith("github-status-");
 
 /**
  * Credentials that sit inside something the backup holds. The main file has `withheld()` in their place, the

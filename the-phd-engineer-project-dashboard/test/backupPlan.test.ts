@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { COLLECTION_PLAN, FOLDER_PLAN, TABLE_PLAN, WITHHELD, settingLeftOut } from "../src/lib/backup/plan";
+import { COLLECTION_PLAN, FOLDER_PLAN, isCheckResult, TABLE_PLAN, WITHHELD } from "../src/lib/backup/plan";
 import { ENVIRONMENT } from "../src/lib/backup/environment";
 import { BUCKET_LAYOUT } from "../src/lib/store/bucketLayout";
 import * as registry from "../src/lib/store/collections";
@@ -44,8 +44,7 @@ test("what can expire or lets someone in stays out", () => {
   for (const name of registry.TTL_COLLECTIONS) assert.equal(out(name), name !== registry.AUDIT, name);
   assert.ok(out(registry.OAUTH_CLIENTS) && out(registry.CLAUDE_CLAIMS));
   assert.ok("out" in TABLE_PLAN.api_keys && "out" in FOLDER_PLAN["skills/staging/"]);
-  assert.ok(settingLeftOut("selfcheck") && settingLeftOut("github-status-c1"));
-  assert.equal(settingLeftOut("files"), null);
+  assert.deepEqual(["selfcheck", "github-status-c1", "files"].map(isCheckResult), [true, true, false]);
 });
 
 test("each withheld field belongs to something that is in the backup", () => {
