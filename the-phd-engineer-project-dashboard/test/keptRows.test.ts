@@ -72,6 +72,29 @@ test("the list of a project's pages is kept too, whoever writes a page", async (
   assert.ok(!("content" in (await store.listDocInfo(p.id))[0]));
 });
 
+test("the whole cards of a project's snapshot are kept too, a very long description among them", async () => {
+  const { db, one, two } = await servers([]), store = new RowStore(one), elsewhere = new RowStore(two);
+  const p = await store.createProject({ name: "Bench", slug: "bench" });
+  const b = (await store.listBoards(p.id))[0].id, [todo, , , , done] = await store.listColumns(b);
+  const cards = []; for (let i = 0; i < 40; i++) cards.push(await store.createCard({ columnId: done.id, title: "Card " + i, body: i % 9 ? "text " + i : null }));
+  await store.updateCard(cards[7].id, { body: "x".repeat(800_000) }); // too long for the row, so it lies beside it
+  db.pass(5 * 60_000);
+  const kept = () => store.getBoard(b, { keep: true });
+  assert.deepEqual(await kept(), await store.getBoard(b));
+  assert.equal(await costs(db, kept), 1 + 5 + 2, "the board, its lanes, and two for the cards");
+  await elsewhere.updateCard(cards[7].id, { body: "short again" }); await elsewhere.updateCard(cards[8].id, { body: "y".repeat(900_000) });
+  await elsewhere.moveCard(cards[9].id, todo.id, 0); await elsewhere.deleteCard(cards[10].id);
+  assert.deepEqual(await kept(), await store.getBoard(b), "whatever another server has changed");
+});
+
+test("a server holds ten million characters of one kind of list, and starts again with what is asked for", async () => {
+  const rows = (lane: string, n: number, chars: number) => Array.from({ length: n }, (_, i) => ({ ...card(lane + i, lane), body: "x".repeat(chars) }));
+  const { db, one } = await servers([...rows("long", 16, 600_000), ...rows("short", 12, 40_000)]);
+  const whole = (lane: string) => costs(db, () => one.find("cards", { column_id: [lane] }, { only: [...ONLY, "body"], keep: true }));
+  assert.deepEqual([await whole("long"), await whole("short"), await whole("short")], [16, 1 + 1 + 12, 12], "with the second list it is over the limit, and lets go of both");
+  assert.equal(await whole("short"), 2, "the one that is asked for is kept again");
+});
+
 test("a card that leaves for a lane nobody asked for costs one row, not a full read", async () => {
   const { db, one, two } = await servers(board(300));
   await list(one, "todo", "uat");

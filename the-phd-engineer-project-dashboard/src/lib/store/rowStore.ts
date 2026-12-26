@@ -1165,8 +1165,8 @@ export class RowStore implements DataStore {
     several thousand history rows, so each opening of the board cost three times its cards (#card1354).
     `listCardMoves` reads the history of one card when it is opened.
   */
-  async getBoard(bid: string): Promise<FullBoard | null> {
-    return this.readBoard(bid, toCard, (lanes) => this.d.find("cards", { column_id: lanes }));
+  async getBoard(bid: string, { keep }: { keep?: true } = {}): Promise<FullBoard | null> {
+    return this.readBoard(bid, toCard, (lanes) => this.d.find("cards", { column_id: lanes }, keep && { only: [...CARD_INFO, "body"], keep }));
   }
   async getBoardInfo(bid: string, lanes?: (columns: BoardColumn[]) => BoardColumn[]): Promise<BoardInfo | null> {
     return this.readBoard(bid, toCardInfo, (ids) => this.cardsIn(ids), lanes);

@@ -37,8 +37,14 @@ export interface KeptSource {
 const OVERLAP_MS = 120_000;
 /** Bounds how long a write WITHOUT `_at` can stay unseen: one made by hand in the console, or by a release older than this. */
 const MAX_AGE_MS = 15 * 60_000;
-/** About 10 MB. Past it everything is let go, and only what is asked for is read again. */
-const MAX_ROWS = 20_000;
+/** So many characters of text in one kept set. Past it everything is let go, and only what is asked for is read again. */
+const MAX_CHARS = 10_000_000;
+/** What rows hold, roughly. A number counts as one character: it takes no room worth counting. */
+const charsIn = (rows: ReadonlyMap<string, Row>) => {
+  let n = 0;
+  for (const r of rows.values()) for (const v of Object.values(r)) n += typeof v === "string" ? v.length : 1;
+  return n;
+};
 /** A look that hangs is given up after this long: its readers ask by themselves, and the next look starts beside it. */
 const PATIENCE_MS = 10_000;
 const inTime = <T>(look: Promise<T>): Promise<T> => Promise.race([look, new Promise<never>((_, fail) => {
@@ -81,7 +87,7 @@ export class KeptRows {
 
   private async look(groups: string[]): Promise<ReadonlyMap<string, Row>> {
     const held = this.held;
-    if (!held || Date.now() - held.since > MAX_AGE_MS || held.rows.size > MAX_ROWS) return this.load(groups, null);
+    if (!held || Date.now() - held.since > MAX_AGE_MS || charsIn(held.rows) > MAX_CHARS) return this.load(groups, null);
     const missing = groups.filter((g) => !held.groups.has(g));
     const seen = await this.source.look({ since: held.at - OVERLAP_MS, groups, missing });
     const now = { rows: new Map(held.rows), groups: new Set([...held.groups, ...missing]), at: seen.at, since: held.since };

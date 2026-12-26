@@ -733,7 +733,8 @@ export interface DataStore {
 
   // boards + columns + cards (kanban)
   listBoards(projectId?: string): Promise<Board[]>;
-  getBoard(id: string): Promise<FullBoard | null>;
+  /** `keep`: for a reader that comes back often. The store may keep the cards and ask only for what changed (FindOpts.keep). */
+  getBoard(id: string, opts?: { keep?: true }): Promise<FullBoard | null>;
   /**
    * The same board without the descriptions. A board of 1,300 cards is 3 MB with them and half a megabyte without.
    * `lanes` picks the lanes whose cards are read; without it, all of them.

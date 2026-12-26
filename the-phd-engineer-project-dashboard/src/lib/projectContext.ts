@@ -36,8 +36,9 @@ export async function projectContext(id:string, app:string|null = null, { list =
   if (!project) return null;
 
   // >>> WHY one read of the boards for everything below: each card is a billed read (#card1354).
-  // The snapshot on a computer holds whole cards, so it alone needs the descriptions.
-  const wholeBoards = async () => openWork((await Promise.all((await store.listBoards(id)).map((b) => getBoardView(store, b.id)))).filter((b) => b !== null));
+  // The snapshot on a computer holds whole cards, so it alone needs the descriptions. It is asked for again
+  // and again by every linked computer, so they are kept between two checks (#card1369).
+  const wholeBoards = async () => openWork((await Promise.all((await store.listBoards(id)).map((b) => getBoardView(store, b.id, { keep: true })))).filter((b) => b !== null));
   const allWork: Promise<OpenWork> = list ? projectWork(store, id) : wholeBoards();
   const [sop, workPrompt, recentLog, memory, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     sopInForce(store, id, app).then((s) => s.all),

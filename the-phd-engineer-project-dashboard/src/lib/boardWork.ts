@@ -15,8 +15,8 @@ import { countLanes, doneLane, isOpen, type LaneCount } from "@/lib/boardLanes";
 export type BoardView = FullBoard & { counts: LaneCount[] };
 
 /** One board, complete: lanes, cards, and per-lane totals. */
-export async function getBoardView(store: DataStore, boardId: string): Promise<BoardView | null> {
-  const board = await store.getBoard(boardId);
+export async function getBoardView(store: DataStore, boardId: string, opts?: { keep?: true }): Promise<BoardView | null> {
+  const board = await store.getBoard(boardId, opts);
   if (!board) return null;
   return { ...board, counts: countLanes(board.columns, board.cards) };
 }
