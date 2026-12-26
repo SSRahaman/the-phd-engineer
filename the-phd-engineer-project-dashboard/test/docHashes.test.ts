@@ -66,6 +66,17 @@ test("the texts of a large project are read once, however many people look, and 
   assert.deepEqual(await costs(() => hashes(one)), [2, 0], "and a check that finds nothing costs two reads");
 });
 
+test("a page too long for one document gets its fingerprint with one write, and its text stays whole", async () => {
+  const { db, drivers, one, two, costs } = await servers(0), long = "Größe “M” ".repeat(80_000);
+  await drivers[1].write([insert(older("long", long))]);
+  db.pass(5 * 60_000);
+  assert.ok(db.docs.has("phd_project_docs/long/blobs/content.0"), "its text is in documents of its own");
+  const [, writes] = await costs(async () => assert.equal((await hashes(one)).long, sha256(long)));
+  assert.equal(writes, 1, "the row, and no part of the text");
+  assert.equal((await two.getDoc("long"))!.content, long);
+  assert.equal(stored(db, "long").content_hash, sha256(long));
+});
+
 test("a page that is saved while its fingerprint is being stored keeps its new text, and the late fingerprint does not count", async () => {
   const { db, one, two } = await servers(3);
   const look = await untilCommit(db, () => hashes(one));
