@@ -15,7 +15,7 @@ export interface Reads { total: number; by: Record<string, number>; writes: numb
 let meter: Reads | null = null;
 const add = (table: string, n: number) => { if (meter) { meter.total += n; meter.by[table] = (meter.by[table] ?? 0) + n; } };
 
-const rows = MemoryRows.prototype, find = rows.find, get = rows.get, write = rows.write;
+const rows = MemoryRows.prototype, find = rows.find, get = rows.get, readAfter = rows.readAfter, write = rows.write;
 rows.get = function (table: string, id: string) { add(table, 1); return get.call(this, table, id); };
 rows.find = async function (table: string, where?: RowWhere, opts?: FindOpts) {
   if (meter) {
@@ -29,6 +29,11 @@ rows.find = async function (table: string, where?: RowWhere, opts?: FindOpts) {
     }
   }
   return find.call(this, table, where, opts);
+};
+rows.readAfter = async function (table: string, after: string | null, limit: number, opts?: Pick<FindOpts, "omit">) {
+  const found = await readAfter.call(this, table, after, limit, opts);
+  add(table, Math.max(1, found.length));
+  return found;
 };
 const counter = rows.counter, bump = rows.bump;
 rows.counter = function (name: string) { add("counters", 1); return counter.call(this, name); };

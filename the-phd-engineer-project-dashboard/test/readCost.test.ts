@@ -13,13 +13,15 @@ import path from "node:path";
 process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
+// The daily clean-up runs beside the first request to Files and would add reads of its own.
+(globalThis as unknown as { __phdHousekeptDay?: string }).__phdHousekeptDay = new Date().toISOString().slice(0, 10);
 const { readsOf } = await import("./readMeter");
 const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
 const { buildTools } = await import("../src/app/api/mcp/tools");
 const { mintToken } = await import("../src/lib/auth/tokens");
 const { currentWork } = await import("../src/lib/boardWork");
 const { readShared } = await import("../src/lib/sharing");
-const { SHARES } = await import("../src/lib/store/collections");
+const { ATTACHMENTS, SHARES } = await import("../src/lib/store/collections");
 const boardRoute = await import("../src/app/api/boards/[id]/route");
 const cardRoute = await import("../src/app/api/cards/[id]/route");
 const textRoute = await import("../src/app/api/cards/[id]/text/route");
@@ -27,6 +29,8 @@ const feedbackRoute = await import("../src/app/api/cards/[id]/feedback/route");
 const syncRoute = await import("../src/app/api/projects/[id]/docs/sync/route");
 const promptRoute = await import("../src/app/api/agent/prompt/route");
 const briefRoute = await import("../src/app/api/agent/briefing/route");
+const filesRoute = await import("../src/app/api/files/route");
+const placesRoute = await import("../src/app/api/files/places/route");
 
 const FINISHED = 400, PAGES = 300, NOTES = 20;
 const origin = "http://localhost", headers = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
@@ -262,4 +266,27 @@ test("a guest's open page asks each minute without reading a list of pages", asy
   await ask("b".repeat(32));
   await share("c".repeat(32), "project");
   await ask("c".repeat(32));
+});
+
+test("opening Files reads the names without the texts, and then every row once", async () => {
+  const FILES = 60, UNFILED = 5, store = await getStore(), docs = await getDocStore();
+  const other = await store.createProject({ name: "Shop", slug: "shop" });
+  const projectOf = (i: number) => (i < UNFILED ? null : i % 2 ? project : other.id);
+  for (let i = 0; i < FILES; i++) await docs.set(ATTACHMENTS, `read-cost-${i}.png`, { key: `rich/read-cost-${i}.png`, projectId: projectOf(i), name: `Picture ${i}.png`, contentType: "image/png", size: 1, source: "paste", sessionId: null, uploadedBy: "you", createdAt: new Date().toISOString() });
+  const list = (more = "") => answered(filesRoute.GET(request("GET", "/api/files?list=1" + more)));
+  const places = () => answered(placesRoute.GET(request("GET", "/api/files/places")));
+  await places();   // the look for files without a record is done: it runs once an hour
+
+  const names = await readsOf(() => list()), projects = (await store.listProjects()).length;
+  assert.ok(names.total <= FILES + projects + 5, JSON.stringify(names.by));
+  for (const table of ["cards", "card_moves", "project_docs", "project_log"]) assert.equal(names.by[table], undefined, "the names wait for no text");
+  const inProject = Array.from({ length: FILES }, (_, i) => projectOf(i)).filter((p) => p === project).length;
+  const tab = await readsOf(() => list("&project=" + project));
+  assert.equal(tab.by["x:" + ATTACHMENTS], inProject + UNFILED, "a project's tab reads its own files, and those filed nowhere: one may be used there");
+
+  const search = await readsOf(places), tables = store as unknown as { rawReadAfter(table: string, after: null, limit: number): Promise<unknown[]> };
+  for (const [table, n] of Object.entries(search.by)) if (!table.startsWith("x:")) assert.ok(n <= Math.max(1, (await tables.rawReadAfter(table, null, 10_000)).length), `${table} was read more than once: ${n}`);
+  assert.equal(search.by["x:" + ATTACHMENTS], undefined, "the page has the files already");
+  const whole = await readsOf(() => answered(filesRoute.GET(request("GET", "/api/files"))));
+  assert.ok(whole.total <= names.total + search.total, `Claude's answer reads ${whole.total}, the page's two ${names.total} + ${search.total}`);
 });
