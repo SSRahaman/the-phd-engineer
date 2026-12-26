@@ -309,7 +309,7 @@ Three memories, three promises. Do not use one for the other's purpose:
 | `src/lib/store/` | the storage seam: rows, documents, objects; Firestore, memory, GCS, fs — [README](src/lib/store/README.md) |
 | `src/lib/claude/` · `src/lib/devices.ts` | session sync, transcripts, devices |
 | `src/lib/agentBriefing.ts` | the standing brief and the per-prompt digest |
-| `src/lib/files.ts` · `src/lib/attachments.ts` | the Files list, usage, retention |
+| `src/lib/files.ts` · `src/lib/fileList.ts` · `src/lib/attachments.ts` | the Files list, usage, retention |
 | `src/lib/cloudStatus.ts` | the deployment self-check and repair |
 | `src/lib/skills/` | the skills library: the contract, the checks, uploads, reading, publishing, clean-up — [README](src/lib/skills/README.md) |
 | `src/app/skills/` · `src/components/skills/` | the Skills screens — [README](src/components/skills/README.md) |

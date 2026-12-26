@@ -26,6 +26,7 @@ Some of the time went to work nobody had asked for. Next prepares every link in 
 - **A press never looks lost.** When the next page takes longer than 0.2 s, a line runs along the top of the window and the old page fades (`shell/PageWait.tsx`). Before, nothing moved until the page was there.
 - **Less to send and to draw.** A board travels without descriptions, and a lane draws 50 cards. See [Board totals](Board.md).
 - **Less to read.** The server keeps the cards of a board and the list of a project’s pages, and asks only for what changed. See [Database reads](Database%20reads.md).
+- **Files shows the names first.** Where each file is used follows in a second answer, and the search for it reads the tables side by side (#card1368). See [Files](Files.md).
 - **The name in the browser tab reads one row,** and for a board its lanes as well. So does everything else Next prepares.
 - **A server answers before it has loaded every page.** See “After a sleep”.
 
@@ -64,6 +65,5 @@ Until 23 Dec an open tab kept the server awake. Live updates are off since then,
 
 ## What is left
 
-- **Files** waits until the whole workspace has been searched for where each file is used (#card1368).
 - **The sync status** loads the text of every page to compare it (#card1369).
 - **Coming back to a project page asks for the board twice,** once with the page and once by itself. Nobody waits for it, because the old board stays on screen, and with the kept lists it is about 18 rows. Using one answer for both would need a rule which of two copies is newer.

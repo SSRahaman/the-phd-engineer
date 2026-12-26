@@ -51,7 +51,8 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `search/` | one search across the workspace, the pure half: folding and plain text, the query, the ranking, the excerpt (its own README; design `docs/designs/search.md`). Nothing reads the store yet |
 | `changedFields.ts` (pure) | what a person changed in a form: the only fields its save sends |
 | `boardLanes.ts` (pure) · `boardWork.ts` | lane rules; the one definition of "what is on this board". `currentWork` leaves out finished cards, `projectWork` reads everything |
-| `files.ts` · `attachments.ts` · `assetKey.ts` | the Files list, where each upload is used, deleting, retention and the nightly clean-up |
+| `files.ts` · `attachments.ts` · `assetKey.ts` | the Files list, where each upload is used, deleting, retention and the nightly clean-up. Its rules: `Files.md` in `phd documentation/dev documentation` |
+| `fileList.ts` (shared) | a file as the list shows it, when it counts as unused, and the filters. The server's whole answer and the page are built from the same functions |
 | `connections.ts` · `frappeApps.ts` · `projectPaths.ts` | links between projects; Frappe app facts; which folder a project's code is in |
 | `forge.ts` · `forgeAuth.ts` · `repoUrl.ts` | GitHub / GitLab REST for pull requests; resolving the stored credential; remote URL → browsable URL (credentials stripped) |
 | `resources.ts` · `stackSkills.ts` · `cheatsheets.ts` | the resource catalogue and its digest; stack → companion skills; bundled cheatsheets |

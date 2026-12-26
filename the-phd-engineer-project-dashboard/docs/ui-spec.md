@@ -302,12 +302,16 @@ The card opens in a `Drawer`.
 
 Files (`/files`, and the project's Files tab pre-filtered to that project) — every uploaded file in one
 list, whatever put it there: pasted into a prompt or a card, dropped into the Drive, attached to a project.
-`GET /api/files?project=&kind=&q=`. Toolbar: project filter, kind filter (All · Pasted · Assets · Drive),
-"Unused only", search. Rows: thumbnail (images) or type icon, name, project, where it is used ("Card #card12",
-or "Not used" in muted), who added it and how (`source`), size, `RelativeTime`. Row checkbox + a bulk bar:
-"Delete N files". Deleting a file that is still used asks once, naming where. A summary line above the
-list: "214 files · 96 MB · 31 unused (12 MB)" and, when a retention is set, "Unused pasted files are removed
-after 30 days" with a link to the setting. An image row opens a `Dialog` preview.
+The names come at once (`GET /api/files?list=1`), where each file is used some seconds later
+(`GET /api/files/places`). Until then the summary line ends with a `Spinner` and "Looking up where each file is
+used", and no row, count or filter says "unused". If it fails, a `.notice` above the summary says so and offers
+"Try again"; the list stays. Toolbar: project filter, kind filter (All · Pasted · Assets · Drive),
+"Unused only", search; all of them narrow down the list the page already has. Rows: thumbnail (images) or type
+icon, name, project, where it is used ("Card #card12", or "Not used" in muted), who added it and how (`source`),
+size, `RelativeTime`. Row checkbox + a bulk bar: "Delete N files". Deleting a file that is still used asks once,
+naming where, and says so when it is not known yet. A summary line above the list: "214 files · 96 MB · 31 unused
+(12 MB)" and, when a retention is set, "Unused pasted files are removed after 30 days" with a link to the setting.
+An image row opens a `Dialog` preview.
 
 Skills (`/skills`) — the App global skills. ONE segmented control says which list is showing: **All skills** ·
 **Update requests** (`?show=waiting`) · **Deleted** (`?show=deleted`, only when there are any), each with its

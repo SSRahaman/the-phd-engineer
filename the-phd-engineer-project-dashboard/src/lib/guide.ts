@@ -250,9 +250,9 @@ To put a picture in a text, drop it into the editor, paste it or choose **Insert
 
 ### See and tidy everything
 
-[Files](/files) lists every upload in one place, with its size, who added it and where it is used.
+[Files](/files) lists every upload in one place, with its size, who added it and where it is used. The names are there at once. Where each file is used can take some seconds more, because the dashboard looks through everything ever written.
 
-- Filter by project or kind, or show only files that nothing uses.
+- Filter by project or kind, or show only files that nothing uses. That filter fills once every file has been looked up.
 - Select one or several files to delete them. If a card or note still shows a file, you see where before you confirm. If you go on, the picture is missing there.
 - Pasted pictures that nothing uses are removed after a while. Choose how long under **Settings → Files**.
 - Assets and Drive files go to the **Bin** first, so you can bring them back. Pasted pictures do not. They are deleted for good.`,

@@ -25,6 +25,8 @@ A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. 
 
 An edit of a card or a note on it writes the time of the board as well, and reads the card’s lane to know the board: one row more to read and one more to write than before 27 Dec 2026. Home needs that time. It reads no finished cards, so an edit of one of them did not show in the project’s last time.
 
+Files is not in the table. It reads every row of the workspace to find where each file is used: 13,089 rows each time it is opened, in a workspace of about that size with 2,000 files. See [Files](Files.md).
+
 The counts come from the Firestore driver over a stand-in for the database (`test/firestoreStandIn.ts`), by the rules Firestore bills by. They are not taken from an invoice.
 
 ## Lists the server keeps
@@ -62,6 +64,8 @@ The 15 minutes are there because the release before 24 Dec 2026 writes no `_at`.
 - **The name of a page in the browser tab reads one row.** Next works it out for every link in view (`test/pageReads.test.ts`).
 - **A composed prompt reads one row more:** the list of skills used in the project (`usedSkills`). The names of the published skills are kept for a minute (`publishedSkillNames`), because each skill in the library is a billed row. The first prompt in that minute reads them all. `phd_move_card`, `phd_project_context` and the sync check compose a prompt too, and a session start reads the list. The table counts these reads by adding them to the measured numbers, for a library without skills. `contextSnapshot` reads the skills once for all apps.
 - **A prompt gets `promptDigest`, not the whole brief.** It runs each time a person types.
+- **A list of files asks `listFileInfo`.** It reads one row for each file and no text. Only a caller that must know what is unused starts the search through all tables (`usageIndex` in `src/lib/files.ts`).
+- **A walk over a whole table leaves behind the columns it does not need** (`omit` in `readAfter`). A big column lies in parts of its own, and each part is a billed row.
 - **No timer may ask for a list.** An open guest tab asks for `check=1`, which answers only whether the link, and the page it shows, still work.
 
 ## How a prompt knows there is nothing new

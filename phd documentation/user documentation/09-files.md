@@ -28,10 +28,22 @@ To write a file here, choose **New markdown file**, enter `Contact instructions.
 
 1. If you remember the folder, return to **Drive**. Otherwise try **Search the whole drive** and part of the name.
 2. For a file attached to work, open [Files](https://phd-engineer-322707862847.asia-south1.run.app/files). Clear old filters before trying a new search.
-3. Open the matching result. **Used in** helps you find where it appears. Choose **Open original** to open the file itself, or download a copy if needed.
-4. Inside a project, look in **Files → Attachments** for files added to work and **Assets** for project resources.
+3. The names are there at once. Where each file is used can take some seconds more, because the dashboard looks through everything ever written. Meanwhile a line above the list says **Looking up where each file is used**. You can already search, filter and open files.
+4. Open the matching result. **Used in** helps you find where it appears. Choose **Open original** to open the file itself, or download a copy if needed.
+5. Inside a project, look in **Files → Attachments** for files added to work and **Assets** for project resources.
 
 For a folder of instructions and examples that Claude should use, follow [Upload a skill](04-skills.md).
+
+## Delete pasted files that nothing uses
+
+1. Open [Files](https://phd-engineer-322707862847.asia-south1.run.app/files). Wait until the line above the list says how many files are unused. Before that the dashboard does not know it, and says nothing about it.
+2. Choose **Unused only** to look at them. A pasted file is unused when nothing in the dashboard shows it: no card, note, document or conversation, and nothing in the Bin.
+3. Choose **Clean up unused** to delete them all. To delete only some, tick them and choose **Delete**. Pasted files are deleted for good.
+4. The dashboard looks each file up once more before it deletes it. A file that is used by now stays. If you had ticked it, you see where it is used and are asked again.
+
+If the page says **Where the files are used could not be looked up**, choose **Try again**. The list stays, and nothing was deleted.
+
+![Files of an example workspace with where each one is used, and the button to clean up unused files](screen%20shots/files.png)
 
 ## Recover something you deleted
 

@@ -14,8 +14,8 @@ import { LIVE } from "./store/collections";
  * tells it which slice to refresh.
  *
  * >>> WHY events are published and relayed while live updates are off: the server listens too. What
- * search holds in memory (lib/search/corpus.ts) and the file totals (lib/files.ts) are dropped by
- * these events, on every instance. Without them a deleted card stays findable for two minutes.
+ * search holds in memory (lib/search/corpus.ts) and where files were last seen in use (lib/files.ts)
+ * are dropped by these events, on every instance. Without them a deleted card stays findable for two minutes.
  *
  * >>> An event says WHAT changed, never the new data. The client re-reads through the normal,
  * authorised API — so the feed can never leak a field the reader's scope would not have shown,
