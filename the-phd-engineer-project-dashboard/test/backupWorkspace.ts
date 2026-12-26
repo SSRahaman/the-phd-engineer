@@ -28,21 +28,26 @@ export type RawStore = DataStore & {
 const random = (end = "") => `${randomBytes(20).toString("hex")}${end}`;
 export const PASSWORD = "correct horse battery";
 
-export interface Filled {
+const AT = new Date("2026-12-01T10:00:00Z").toISOString();
+
+export interface FilledCredentials {
   store: RawStore;
   /** What must not be in the main file, by what it is: the values themselves, their hashes and their sealed form. */
   secrets: Record<string, string>;
   /** The git sign-ins' tokens as a person typed them, by label. */
   gitTokens: Record<string, string>;
   passwordHash: string;
+}
+export interface Filled extends FilledCredentials {
   projectId: string;
   /** Every stored file, by its key. */
   files: Map<string, Buffer>;
 }
 
-export async function fillWorkspace(): Promise<Filled> {
-  const store = (await getStore()) as RawStore, docs = await getDocStore(), objects = getObjectStore();
-  const secrets: Record<string, string> = {}, at = new Date("2026-12-01T10:00:00Z").toISOString();
+/** People, their ways to sign in, tokens, codes and git sign-ins. It writes no file. */
+export async function fillCredentials(): Promise<FilledCredentials> {
+  const store = (await getStore()) as RawStore, docs = await getDocStore();
+  const secrets: Record<string, string> = {};
 
   /* people, and every way to sign in */
   const passwordHash = await hashPassword(PASSWORD);
@@ -58,7 +63,7 @@ export async function fillWorkspace(): Promise<Filled> {
   const device = await startDeviceFlow({ clientName: "phd", scope: "write", origin: "http://localhost", ip: null });
   Object.assign(secrets, { "device code": String(device.device_code), "device code hash": sha256hex(String(device.device_code)), "code to type": String(device.user_code) });
   const code = random();
-  await docs.set("oauthCodes", sha256hex(code), { clientId: "c1", userId: owner.id, expiresAt: at });
+  await docs.set("oauthCodes", sha256hex(code), { clientId: "c1", userId: owner.id, expiresAt: AT });
   Object.assign(secrets, { "one-time code": code, "one-time code hash": sha256hex(code) });
 
   /* git sign-ins: sealed as today, and as before the origin was kept with the token */
@@ -70,10 +75,14 @@ export async function fillWorkspace(): Promise<Filled> {
     if (!i) { await rememberVerified(cred.id, sealed[i]); secrets[`${label} hash of the sealed token`] = sha256hex(sealed[i]); }
   }
   const legacy = random();
-  await store.rawWrite("api_keys", [{ id: "k1", name: "old key", key_hash: sha256hex(legacy), created_at: at }]);
+  await store.rawWrite("api_keys", [{ id: "k1", name: "old key", key_hash: sha256hex(legacy), created_at: AT }]);
   Object.assign(secrets, { "old API key": legacy, "old API key hash": sha256hex(legacy) });
+  return { store, secrets, gitTokens, passwordHash };
+}
 
-  /* a workspace with something in it */
+export async function fillWorkspace(): Promise<Filled> {
+  const credentials = await fillCredentials(), { store, secrets } = credentials;
+  const docs = await getDocStore(), objects = getObjectStore();
   const project = await store.createProject({ name: "Bench – Übersicht 東京", slug: "bench" });
   const other = await store.createProject({ name: "Old one", slug: "old-one" });
   // Before the app refused them, a token could stand in a repository address. One is in the bin by now.
@@ -91,14 +100,14 @@ export async function fillWorkspace(): Promise<Filled> {
   for (let i = 0; i < 3; i++) await store.createDoc({ projectId: project.id, kind: "dev", title: `Page ${i}`, content: `# Page ${i}\n\nLine two`, syncPath: `dev documentation/p${i}.md` });
   await store.deleteProject(other.id);
   // Whatever no function above has filled gets a row, so that no table is empty.
-  for (const table of TABLES) if (!(await store.rawCount(table))) await store.rawWrite(table, [{ id: `${table}-1`, project_id: project.id, name: `a row of ${table}`, card_id: card.id, created_at: at }]);
+  for (const table of TABLES) if (!(await store.rawCount(table))) await store.rawWrite(table, [{ id: `${table}-1`, project_id: project.id, name: `a row of ${table}`, card_id: card.id, created_at: AT }]);
 
   const ofOwner = { project: project.id, session: "11111111-2222-4333-8444-555555555555", computer: "dev_1", skill: "release-check" };
   await docs.set("claudeSessions", ofOwner.session, { title: "A session", projectId: project.id });
-  await docs.set("devices", ofOwner.computer, { name: "a-mac", lastSeenAt: at });
+  await docs.set("devices", ofOwner.computer, { name: "a-mac", lastSeenAt: AT });
   await docs.set("skills", ofOwner.skill, { description: "Checks a release" });
   await docs.set("settings", "files", { binRetentionDays: 30 });
-  await docs.set("settings", "selfcheck", { at });
+  await docs.set("settings", "selfcheck", { at: AT });
   // What a computer sent about the project that is in the bin now comes back with it.
   await docs.set(`gitSnapshots/${other.id}`, ofOwner.computer, { of: "the project in the bin" });
   for (const [name, choice] of Object.entries(COLLECTION_PLAN)) {
@@ -112,5 +121,5 @@ export async function fillWorkspace(): Promise<Filled> {
   files.set(`assets/${project.id}/Müller – ${"long ".repeat(30)}name 東京.png`, randomBytes(70_000));
   files.set("drive/deep/er/and/deeper.bin", randomBytes(512));
   for (const [key, body] of files) await objects.put(key, body);
-  return { store, secrets, gitTokens, passwordHash, projectId: project.id, files };
+  return { ...credentials, projectId: project.id, files };
 }
