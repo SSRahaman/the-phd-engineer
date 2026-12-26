@@ -40,6 +40,12 @@ per request (when sign-in is required), and hands the route handlers a signed an
 - **RULE: a route never authenticates by itself.** It calls `guard()` / `caller()` / `person()`
   from `lib/api.ts`, which read the principal the proxy signed (or, in open local mode, apply the
   local rules). A new route is protected by `policy.ts` before its code runs.
+- **RULE: a computer that is marked offline in Devices is told so** (#card1433), and not that its token
+  is unknown: signing in again does not help, only Resume does. `principalForToken` knows it and gives
+  it no scopes (`paused`). The proxy and `guard()` answer 403 with `DEVICE_PAUSED` (`policy.ts`). Two
+  calls get 423 instead: from a 403 on `POST /api/devices` an installed `phd` takes a new device id, and
+  from one on `/api/claude/sync` it never offers that session again, also after Resume (tried with 0.3.2
+  to 0.3.5). An unknown, expired or revoked token stays 401. `test/devicePause.test.ts` runs it all.
 - **RESTRICTION: nothing that manages access is reachable with a bearer token** — tokens, people,
   sessions and settings need a signed-in person (`person()`), so a leaked API token cannot mint
   another one.

@@ -2,7 +2,7 @@ import "server-only";
 import { authRequired } from "./runtime";
 import { bearerOf, principalForToken } from "./auth/authenticate";
 import { hasScope, localPrincipal, readPrincipal, type Principal, type Scope } from "./auth/principal";
-import { MAX_JSON_BODY, maxBodyFor, sizeLabel } from "./auth/policy";
+import { DEVICE_PAUSED, MAX_JSON_BODY, maxBodyFor, pausedStatus, sizeLabel } from "./auth/policy";
 import { isStaleDoc } from "./store/rows";
 
 /**
@@ -50,15 +50,19 @@ export async function guard(req: Request, need: Scope = "write"): Promise<Respon
   if (authRequired()) {
     const p = readPrincipal(req);
     if (!p) return fail("unauthorized — sign in, or send an access token as 'Authorization: Bearer <token>'", 401);
-    if (!hasScope(p, need)) return json({ error: `forbidden — this needs the "${need}" permission`, code: "forbidden" }, 403);
-    return null;
+    return refusal(req, p, need);
   }
   if (req.headers.get("sec-fetch-site") === "same-origin" && !req.headers.get("authorization")) return null;
   const raw = bearerOf(req.headers.get("authorization"));
   const p = raw ? await principalForToken(raw) : null;
   if (!p) return fail("unauthorized — run `phd login`, or create a token in the dashboard (Access) and send it as 'Authorization: Bearer <token>'", 401);
-  if (!hasScope(p, need)) return json({ error: `forbidden — this needs the "${need}" permission`, code: "forbidden" }, 403);
-  return null;
+  return refusal(req, p, need);
+}
+
+/** Null when this caller holds `need`; if not, why. */
+function refusal(req: Request, p: Principal, need: Scope): Response | null {
+  if (p.paused) return json(DEVICE_PAUSED, pausedStatus(new URL(req.url).pathname));
+  return hasScope(p, need) ? null : json({ error: `forbidden — this needs the "${need}" permission`, code: "forbidden" }, 403);
 }
 
 /**

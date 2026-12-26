@@ -206,6 +206,16 @@ export interface RpcResponse { jsonrpc: "2.0"; id: RpcId; result?: unknown; erro
 const ok = (id: RpcId, result: unknown): RpcResponse => ({ jsonrpc: "2.0", id, result });
 const err = (id: RpcId, code: number, message: string): RpcResponse => ({ jsonrpc: "2.0", id, error: { code, message } });
 
+/**
+ * One refusal for a whole request: the caller may not come in at all.
+ * >>> RULE: it carries the id of the call. `phd mcp` hands it to Claude Code as it is, and there an answer
+ * without the id belongs to no call: Claude waits for it until the time runs out. A batch has no one id.
+ */
+export function refused(payload: unknown, message: string): RpcResponse {
+  const id = (payload as RpcRequest | null)?.id;
+  return err(typeof id === "string" || typeof id === "number" ? id : null, -32000, message);
+}
+
 /** One tool result is one message the model reads; a board with 300 cards must not flood its context. */
 export const MAX_RESULT_CHARS = 60_000;
 

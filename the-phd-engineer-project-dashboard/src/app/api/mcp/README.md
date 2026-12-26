@@ -71,6 +71,9 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
   card's description, `textVersion` for an SOP step. If that is not how things are now, nothing is
   written and the answer says how they are. The tool looks first, and the route compares once more as
   it writes, because someone can write in between.
+- **A refusal of the whole request carries the id of the call** (`refused` in `lib/mcp/rpc.ts`). A
+  computer that is marked offline gets 403 with a JSON-RPC error: `phd mcp` hands it to Claude Code as
+  it is, and an answer without the id reaches no call. Only a 401 points to the sign-in.
 - **A tool failing is a result, not a protocol error.** "No such card" comes back with
   `isError: true` so the model reads it and corrects itself.
 - **A write that broke is never called undone.** It can break after it stored something, so the

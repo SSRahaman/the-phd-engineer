@@ -73,6 +73,17 @@ export function isSafeMethod(method: string): boolean {
   return SAFE_METHODS.has(method.toUpperCase());
 }
 
+/** What a computer that is marked offline in Devices is told, whatever it asks for (#card1433). `phd` shows the sentence as it is. */
+export const DEVICE_PAUSED = Object.freeze({ error: "Device is offline. Resume it in Devices.", code: "device_paused" });
+
+/**
+ * With which status. >>> WHY not 403 on these two: every installed `phd` (0.3.2 to 0.3.5) keeps a 403 there for good.
+ * It takes a new device id (`POST /api/devices`), or never offers that session again (`/api/claude/sync`), also after Resume.
+ */
+export function pausedStatus(pathname: string): 403 | 423 {
+  return pathname === "/api/devices" || pathname === "/api/claude/sync" ? 423 : 403;
+}
+
 /**
  * Largest request body accepted, by path — counted on the bytes that ARRIVE, not on what
  * Content-Length says (src/proxy.ts and readJson both count).

@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { allowedLocalHosts, authRequired, publicOrigin } from "@/lib/runtime";
 import { authenticateRequest, bearerOf, principalForToken } from "@/lib/auth/authenticate";
-import { PRINCIPAL_HEADER, hasScope, signPrincipal } from "@/lib/auth/principal";
-import { csrfOk, HOST_REFUSED, isOpenPreflight, isPublicPath, isSafeMethod, localRequestOk, maxBodyFor, requiredScope, sizeLabel } from "@/lib/auth/policy";
+import { PRINCIPAL_HEADER, hasScope, signPrincipal, type Principal } from "@/lib/auth/principal";
+import { csrfOk, DEVICE_PAUSED, HOST_REFUSED, isOpenPreflight, isPublicPath, isSafeMethod, localRequestOk, maxBodyFor, pausedStatus, requiredScope, sizeLabel } from "@/lib/auth/policy";
 
 /**
  * The one gate in front of EVERY request (pages and API).
@@ -149,6 +149,17 @@ function hostRefused(pathname: string): Response {
 }
 
 /**
+ * A computer that is marked offline in Devices is refused here (#card1433).
+ * >>> WHY its MCP calls go on to the route: that answer needs the id of the call, or Claude never sees it, and only
+ * the route reads the body. It carries no scopes, so the route can do nothing else for it.
+ */
+function paused(headers: Headers, p: Principal, pathname: string): Headers | Response {
+  if (pathname !== "/api/mcp") return NextResponse.json(DEVICE_PAUSED, { status: pausedStatus(pathname) });
+  headers.set(PRINCIPAL_HEADER, signPrincipal(p));
+  return headers;
+}
+
+/**
  * Jobs 2, 3 and 4: who is calling, and may they. Returns the request headers to pass on (the
  * client's principal header removed, ours added), or the refusal to send.
  */
@@ -172,7 +183,8 @@ async function admit(req: NextRequest): Promise<Headers | Response> {
     // >>> Pages take no token, so a page request is always held to the name rule.
     if (isApi(pathname)) {
       const raw = bearerOf(req.headers.get("authorization"));
-      if (raw && (await principalForToken(raw))) return headers;
+      const p = raw ? await principalForToken(raw) : null;
+      if (p) return p.paused ? paused(headers, p, pathname) : headers;
     }
     return hostRefused(pathname);
   }
@@ -193,6 +205,7 @@ async function admit(req: NextRequest): Promise<Headers | Response> {
     const next = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
     return NextResponse.redirect(`${origin}/login${next}`);
   }
+  if (auth.principal.paused) return paused(headers, auth.principal, pathname);
 
   if (auth.via === "cookie" && !isSafeMethod(req.method)) {
     const host = req.headers.get("x-forwarded-host") || req.headers.get("host");

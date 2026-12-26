@@ -35,6 +35,8 @@ export interface Principal {
   tokenId: string | null;
   /** the device a device-token belongs to; null otherwise */
   deviceId: string | null;
+  /** its computer is marked offline in Devices: known, with no scopes, so it may do nothing, and told why (`DEVICE_PAUSED`) */
+  paused?: true;
 }
 
 export const PRINCIPAL_HEADER = "x-phd-principal";

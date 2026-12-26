@@ -18,7 +18,7 @@ import { getUser, scopesForRole } from "./users";
  *
  * >>> RULE: this function only answers "who is this?". It never decides whether they may do the
  * thing (the proxy checks scope + CSRF) and it never throws for a bad credential — an unknown,
- * expired or revoked credential is simply `null`.
+ * expired or revoked credential is simply `null`. A computer marked offline is known: `paused`.
  * >>> RULE: when a bearer token is present the cookie is IGNORED, even if the token is bad. A
  * request must not quietly fall back from "the credential I presented" to "whatever my browser
  * happens to hold" — that would let a script with a wrong token act as the signed-in person.
@@ -48,11 +48,17 @@ function touch(entry: CachedCredential, fn: (docId: string) => Promise<unknown>)
   fn(entry.docId).catch(() => { /* a missed "last used" stamp is not worth failing a request */ });
 }
 
-/** Who a raw bearer token is, or null. Cached for 30 s (see credentialCache.ts). */
+/**
+ * Who a raw bearer token is, or null. Cached for 30 s (see credentialCache.ts).
+ *
+ * >>> WHY a paused computer is not null: answered like a stranger, `phd` told its owner to sign in again,
+ * and only Resume in Devices helps (#card1433). It has no scopes, so whoever checks them refuses it.
+ * >>> RULE: a caller that asks only "is it somebody?" must look at `paused` too.
+ */
 export async function principalForToken(raw: string): Promise<Principal | null> {
   const p = await tokenIdentity(raw);
   // Check after the credential cache, on every instance. A dashboard pause is reversible.
-  if (p?.deviceId && await (await getDocStore()).get(DEVICE_PAUSES, p.deviceId)) return null;
+  if (p?.deviceId && await (await getDocStore()).get(DEVICE_PAUSES, p.deviceId)) return { ...p, scopes: [], paused: true };
   return p;
 }
 

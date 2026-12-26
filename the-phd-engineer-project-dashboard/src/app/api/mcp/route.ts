@@ -1,7 +1,7 @@
 import { BodyError, caller, readJson } from "@/lib/api";
 import { hasScope, PRINCIPAL_HEADER, signInKey, signPrincipal } from "@/lib/auth/principal";
 import { onceFor } from "@/lib/mcp/once";
-import { handlePayload, protocolHeaderProblem } from "@/lib/mcp/rpc";
+import { handlePayload, protocolHeaderProblem, refused } from "@/lib/mcp/rpc";
 import { authRequired, publicOrigin } from "@/lib/runtime";
 import { buildTools, MCP_INSTRUCTIONS, serverCard, type Via } from "./tools";
 import { buildResources } from "./resources";
@@ -52,13 +52,13 @@ function viaFor(req: Request, signed: string | null): Via {
 
 export async function POST(req: Request) {
   const who = await caller(req, "read");
-  if (who instanceof Response) {
+  if (who instanceof Response && who.status === 401) {
     // >>> The `WWW-Authenticate` pointer is how an MCP client finds the OAuth server to sign in
     // with (RFC 9728). Without it Claude Code reports "unauthorized" and stops.
     const meta = `${publicOrigin(req)}/.well-known/oauth-protected-resource`;
     const headers = new Headers(who.headers);
     for (const [k, v] of Object.entries(CORS)) headers.set(k, v);
-    if (who.status === 401) headers.set("www-authenticate", `Bearer resource_metadata="${meta}"`);
+    headers.set("www-authenticate", `Bearer resource_metadata="${meta}"`);
     return new Response(who.body, { status: who.status, headers });
   }
 
@@ -69,6 +69,10 @@ export async function POST(req: Request) {
     }
     return reply({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
+
+  // Known, but it may not: a computer that is marked offline in Devices (#card1433).
+  // >>> RULE: no `WWW-Authenticate` here. Signing in again would change nothing.
+  if (who instanceof Response) return reply(refused(payload, ((await who.json()) as { error: string }).error), who.status);
 
   // >>> RULE (the transport): a revision this server does not speak, named in the header, is a
   // 400. `initialize` is the one request let through; protocolHeaderProblem says why.

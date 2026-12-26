@@ -287,7 +287,7 @@ Public (`/api/auth/*`, each does its own checks; cookie-setting POSTs verify `cs
 - `POST /api/auth/logout`
 - `GET  /api/auth/{google|github}/start?next=` → 302 to the provider (state + PKCE verifier in a short-lived signed, HttpOnly cookie)
 - `GET  /api/auth/{google|github}/callback` → accepts the sign-in when (a) a user with that VERIFIED email exists (links the provider id), or (b) an invite for it exists, or (c) `PHD_ALLOWED_EMAILS` lists it (creates a member), or (d) no user exists yet and the flow was started from `/setup` with a valid setup code (creates the owner). Otherwise `/login?error=not_invited`.
-- `GET  /api/auth/me` → `{ user, kind, name, scopes, tokenId, deviceId }` or 401 (works for a cookie and for a token — the CLI uses it)
+- `GET  /api/auth/me` → `{ user, kind, name, scopes, tokenId, deviceId }` or 401 (works for a cookie and for a token — the CLI uses it), 403 `device_paused` for a computer that is marked offline (§5)
 - `GET  /api/auth/join?code=` → `{ email, role, expiresAt }` · `POST /api/auth/join` `{ code, name, password }` — accept an invitation by its link (`/setup?invite=<code>`); creates the person and signs them in. Throttled.
 
 Private (`/api/access/*` — the Access portal's API):
@@ -347,6 +347,9 @@ interface Device { id: string; name: string; hostname: string | null; platform: 
 interface ClaudeSession { id: string /* Claude's session uuid */; projectId: string | null; deviceId: string | null; deviceName: string | null; devices: string[]; cwd: string | null; gitBranch: string | null; title: string | null; model: string | null; startedAt: string; lastActivityAt: string; status: "active" | "idle" | "ended"; turnCount: number; lineCount: number; byteCount: number; parts: number }
 interface ClaudeTurn { seq: number; role: "user" | "assistant"; text: string; tools: string[]; ts: string | null; uuid: string | null; attachments: string[] }
 ```
+A computer that is marked offline (`devicePauses`) gets 403 `{ error: "Device is offline. Resume it in Devices.", code: "device_paused" }`
+from every route, and 423 with the same body from `/api/devices` and `/api/claude/sync` (`pausedStatus` in `src/lib/auth/policy.ts` says why).
+
 Routes (all need a principal; POST/PUT/DELETE need `write`):
 - `POST /api/devices` `{ id?, name, hostname, platform, agentVersion }` → Device (upsert by id; binds the calling token)
 - `GET /api/devices` · `PATCH /api/devices/{id}` `{ name?, paths? }` · `DELETE /api/devices/{id}`
@@ -408,7 +411,7 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
 - `PUT  /api/projects/{id}/facets/{frappe|rust}` `{ deviceId?, deviceName?, data }` · `GET` → `{ facet }`
   (`GitRepoState`, `FrappeFacet`, `RustFacet`: exact shapes in `src/lib/deviceData.ts`)
 - Cards: `POST /api/cards` `{ projectId | boardId | columnId, lane?, title, body?, kind?, tags?, priority?, app? }` ·
-  `PATCH /api/cards/{id}` edit `{ title?, body?, bodyWas?, tags?, kind?, priority?, app? }` (409 when `bodyWas` is not the description the card holds now) or move `{ toColumnId, toPosition, note?, brief? }` (`toPosition`: a place in the lane, 0 = top, or `"end"`; 404 when the lane is gone; a token gets the project's brief back unless `brief` is false) ·
+  `PATCH /api/cards/{id}` edit `{ title?, body?, bodyWas?, tags?, kind?, priority?, app? }` (409 when `bodyWas` is not the description the card holds now) or move `{ toColumnId, toPosition, fromColumnId?, note?, brief? }` (`toPosition`: a place in the lane, 0 = top, or `"end"`; 404 when the lane is gone, 409 when the card is not in `fromColumnId` any more; a token gets the project's brief back unless `brief` is false) ·
   `GET /api/cards/{id}` (with its briefing) · `GET /api/cards/{id}/text` → `{ title, content, updatedAt }` · `GET /api/boards/{id}` (`?list=1`: without the descriptions and `counts`) · `POST /api/cards/{id}/feedback` `{ note, rework?, toColumnId? }` (with `rework` the card moves back and the note is the reason of the move; 404 when the card or the lane is gone) · `GET /api/ref/{ref}`
 - `GET /api/projects/{id}/context?app=` — everything at once (project, sop, memory, recentLog, roadmap, boards, `openWork`, connected, git, frappeApps, rust). `&list=1`: the boards without the cards' descriptions. `phd_project_context` gives a part of it, sized for one answer (`contextForModel.ts`)
 - `GET /api/resources?format=md` → the resource catalogue as one markdown digest (the server no longer writes into any skill folder).
@@ -428,7 +431,11 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
   Every tool carries a `title` and its `readOnlyHint` / `destructiveHint` / `openWorldHint`. Resources are
   `phd://guide`, `phd://projects/{id}/brief`, `phd://skills/{name}`, `phd://skills/{name}/{+path}`; an unknown
   one is error `-32002` with `data.uri`. Prompts are `use_skill`, `start_work` and `write_skill`. All three only read (`write_skill` gives the method and the template; and the standard to check it against first; the skill is then sent with `phd_publish_skill` as an update request and waits for the owner).
+  A call to a tool that adds something counts once: the same call from the same sign-in within 10 minutes gets the first result
+  (DocStore `mcpCalls`, one for each such call, expiring). `phd_move_card` names the lane it saw the card in (`from`),
+  `phd_update_card` and `phd_update_sop` the version of the text they began with (`bodyVersion`, `textVersion`).
   Unauthenticated → `401` + `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
+  A computer that is marked offline → `403` with a JSON-RPC error under the id of the call, and no `WWW-Authenticate`.
 
 ## 8. Removed for good (product decisions — do not re-introduce, do not leave stubs)
 
