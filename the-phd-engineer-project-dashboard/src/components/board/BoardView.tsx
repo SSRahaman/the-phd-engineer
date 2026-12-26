@@ -2,10 +2,9 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, useSensor, useSensors,
+  DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors,
   type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent, type UniqueIdentifier,
 } from "@dnd-kit/core";
-import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { RefreshCw, Search, X } from "lucide-react";
 import type { CardInfo, CardKind } from "@/lib/store/types";
 import { plural } from "@/lib/fmt";
@@ -20,6 +19,7 @@ import { CardDrawer } from "./CardDrawer";
 import { CardFace } from "./CardFace";
 import { Lane } from "./Lane";
 import { failure, send } from "./api";
+import { byArrow, laneThenCard } from "./drag";
 import { LANE_STEP, NO_APP, cardMatches, fullIndex, inApp, laneCards, withCardBack, withCardMoved, type BoardData, type KindFilter } from "./model";
 import { useBoard } from "./useBoard";
 
@@ -195,7 +195,7 @@ function Board({ state, isBench = false }: BoardProps) {
   const sensors = useSensors(
     useSensor(MousePenSensor, { activationConstraint: { distance: 6 } }),
     // Space picks up and drops; Enter is left alone so it still opens the card.
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
+    useSensor(KeyboardSensor, { coordinateGetter: byArrow, keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
   );
 
   function onDragStart(e: DragStartEvent) {
@@ -333,7 +333,7 @@ function Board({ state, isBench = false }: BoardProps) {
 
       {/* `id` keeps the ids dnd-kit generates the same on the server and in the browser (it counts otherwise). */}
       <DndContext
-        id="board" sensors={sensors} collisionDetection={closestCorners}
+        id="board" sensors={sensors} collisionDetection={laneThenCard}
         onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={onDragCancel}
         accessibility={{
           announcements,

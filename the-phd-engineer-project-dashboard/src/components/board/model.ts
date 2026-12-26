@@ -51,6 +51,28 @@ export function laneCards(board: BoardData, laneId: string): CardInfo[] {
   return board.cards.filter((c) => c.columnId === laneId).sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt));
 }
 
+/** Where a lane stands on the screen, from its left to its right edge. */
+export interface LaneBox { id: string; left: number; right: number }
+
+/**
+ * The lane at `x`, or the nearest one. Lanes stand side by side, so nothing else is asked.
+ *
+ * >>> RULE: the lanes and the pointer say which lane it is, never the cards. The nearest corner used to say it, and
+ * the cards beside an empty lane are nearer than the corners of that lane: the card was saved there. Exactly between
+ * two lanes the card was as far from its own new place as from the nearest card on the other side. It went over, found
+ * the same again and went back, until React stopped the page: "This page couldn't load" (#card1371).
+ */
+export function laneAt(x: number, lanes: readonly LaneBox[]): string | null {
+  const gap = (l: LaneBox) => Math.max(l.left - x, x - l.right, 0);
+  return lanes.reduce<LaneBox | null>((near, l) => (near && gap(near) <= gap(l) ? near : l), null)?.id ?? null;
+}
+
+/** The lane to the left (-1) or to the right (1) of a lane. There is none beside the first and the last. */
+export function laneBeside(laneId: string, step: -1 | 1, lanes: readonly LaneBox[]): string | null {
+  const row = [...lanes].sort((a, b) => a.left - b.left);
+  return row[row.findIndex((l) => l.id === laneId) + step]?.id ?? null;
+}
+
 /**
  * Where a card dropped at `visibleIndex` among a lane's VISIBLE cards belongs among ALL of the
  * lane's cards — the `toPosition` the API takes (an index that does not count the card itself).
