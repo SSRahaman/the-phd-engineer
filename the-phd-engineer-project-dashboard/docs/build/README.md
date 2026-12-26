@@ -3,6 +3,36 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
+## 27 Dec 2026 — the open cards, in parts (one part live, the others being built)
+
+**Live:** commit `132b482`, revision `phd-engineer-00053-cez`, agent 0.3.5. To go back: `phd-engineer-00051-tuz`. #card1555: whoever opened
+**Sessions** by its address, or reloaded there, lost **Access** and their name in the menu, and the Prompt tab saved in that browser only. The
+page had been drawn once, in the image build, where nobody is signed in. Every page is drawn for the person who asks now
+(`src/app/layout.tsx`, `test/pageFrame.test.ts`). #card1432: a test can no longer open the real database.
+
+**Being built, each on its own local branch** (not on GitHub; `git branch --list 'part-*'`). A part is finished when a second person tried to break
+it. Then it comes to `main` and this table moves up:
+
+| Branch | Cards | What it is about |
+|---|---|---|
+| `part-a-calls` | #card1408, #card1409, #card1433 | a repeated call, a late move or edit, a paused computer |
+| `part-b-store` | #card1411, #card1435 | a project's words saved during an index push; an edit of something deleted |
+| `part-c-sync` | #card1369 | the sync check without the pages' text |
+| `part-d-files` | #card1368 | Files opens with the list, places of use come after |
+| `part-e-agent` | #card1437, #card1407, #card1410 | agent 0.3.6: the log of requests, fewer checks, a bad line |
+| `part-f-board` | #card1371, half of #card1373 | dragging |
+| `part-g-words` | #card1372, parts of #card1370 and #card1373 | words typed in a field |
+| `part-h-pages` | parts of #card1370, #card1434 | a page that could not load says so |
+| `part-i-backup` | #card1351, #card1352, then #card1353 | the backup file and its restore |
+
+**What the releases of 23 and 24 Dec did to the bill (#card1354).** Firestore reads in 24 hours, each ending 01:45 IST: 23 Dec 12.2 million, 24 Dec
+3.6 million, 25 Dec 1.0 million, 26 Dec 203,000, 27 Dec 17,000. Cloud Run seconds: 75,232, 75,673, 1,850, 453, 101. The computers were off for part
+of the last two days, so look again after a full working day.
+
+**The real test of #card1436** was finished on 27 Dec: a real Claude Code session saved a skill, a used skill appeared in the project's list, two tabs
+could not overwrite each other on the live site, and two computers shared a skill of 3,293 files over a local production server. It found #card1557
+(`phd skills sync --add` right after a publication), fixed in `c294090`.
+
 ## 24 Dec 2026 — skills: one command, one tool, and the prompt names them (live)
 
 Commit `50f9fe5`, revision `phd-engineer-00051-tuz`, agent **0.3.5**. To go back: `phd-engineer-00049-vay`. Reload open tabs after going back.
@@ -13,8 +43,8 @@ Commit `50f9fe5`, revision `phd-engineer-00051-tuz`, agent **0.3.5**. To go back
 | #card1365 | `phd_save_skill`, a local MCP tool: Claude writes a skill in `~/.claude/skills/<name>` and sends it. The version waits for the owner | `the-phd-engineer/lib/skillsSave.mjs`, `test/skills-save.test.mjs` |
 | #card1366 | The skills used in a project's sessions are remembered and named in its prompt, before the work and again after it. The Prompt tab shows the list, with **Remove** and **Add back** | `src/lib/skills/used.ts`, `src/lib/skills/refs.ts`, `test/skillsUsed.test.ts` |
 
-**Real test, stopped half way (#card1436).** Done and open points: `phd documentation/dev documentation/Skills.md`. The test skill
-`phd-release-check` waits in the live library; the owner can delete it.
+**Real test (#card1436),** begun that night and finished on 27 Dec, above. The test skill `phd-release-check` waits in the live library; the
+owner can delete it.
 
 **Known and not fixed.** A paused computer is told to sign in again: the token check answers 401 before the upload route can say
 "Resume it in Devices" (`src/lib/auth/authenticate.ts`). A session that was linked to a project later does not add the skills it used before.

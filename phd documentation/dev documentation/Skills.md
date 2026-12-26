@@ -32,7 +32,16 @@ Run with the package that **Connect** serves, against the live library, in a sep
 | Sync: a new skill, sent again, edited while it waits | v1, "sent already", v2 |
 | `phd_save_skill` through a real `phd mcp` process | Change, repeat, add and remove work. A hook, a path out of the folder and a misspelled argument are refused |
 
-**Not finished:** a real Claude Code session saving a skill (it connected, and the time limit ended it before it called the tool), a used skill appearing in a project's list, the live pages in a browser, and the update of an outdated skill with 3,293 files (stopped after about two minutes).
+**Finished on 27 December 2026:**
+
+| Checked | Result |
+| --- | --- |
+| A real Claude Code session, told in plain words to add a file to a skill | It called `phd_save_skill`. The file was written and a new version waits on the Skills page. 14 seconds |
+| A skill used in a session | It appears in the project's list at the second it was loaded |
+| Two computers and an owner who publishes, on a local production server | New skill, change on the other computer, a conflict that stops, a version turned down: as described above |
+| An outdated skill with 3,293 files | First install 10.8 s, update of three changed files 0.5 s |
+
+The run with two computers found a fault: in the first run after a publication, `phd skills sync <name> --add` sent nothing and `--delete` stopped. It is fixed in `phd` 0.3.6.
 
 ## Known faults
 
