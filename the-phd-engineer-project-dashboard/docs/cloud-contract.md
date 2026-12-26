@@ -380,13 +380,21 @@ DocStore `attachments` (id = the object's file name under `rich/`) records paste
 interface Attachment { id: string; key: string; projectId: string | null; name: string; contentType: string; size: number; source: "paste" | "drop" | "pick" | "api" | "claude"; sessionId: string | null; uploadedBy: string; createdAt: string }
 ```
 - `POST /api/uploads?name=&project=&source=&session=` (stores the bytes, records the row) · `GET /api/uploads/{key}` (unchanged URL shape, so content saved earlier still renders)
-- `GET /api/files?project=<id|_none>&kind=&q=&limit=` — ONE list over all three sources:
+- `GET /api/files?project=<id|_none>&kind=&q=&unused=1&limit=` — ONE list over all three sources:
   ```ts
   interface FileRow { id: string; kind: "attachment" | "asset" | "drive"; name: string; contentType: string; size: number; projectId: string | null; projectName: string | null; url: string; source: string; uploadedBy: string | null; createdAt: string; usedIn: { type: "card" | "note" | "doc" | "memory" | "sop" | "log"; id: string; label: string }[] }
   ```
   → `{ files: FileRow[], totals: { count, bytes, unused, unusedBytes }, retentionDays }`
   (`usedIn` is computed for attachments by scanning rich text for the file's URL; assets and drive files are "used" by existing.)
-- `DELETE /api/files` `{ ids: [{ kind, id }], force? }` → `{ deleted, skipped: [{ id, reason }] }`. An attachment still referenced by content is skipped unless `force`. Assets and drive files go to the bin (restorable); attachments are deleted for good.
+  The scan reads the whole workspace, so this answer takes seconds. The page asks in two parts (#card1368):
+  - `GET /api/files?list=1[&project=<id|_none>]` → `{ files, projects: [{ id, name, brandColor }], retentionDays }`: every file of
+    that view at once, not cut short, without `usedIn`, `projectName`, `sessionTitle` and totals. A project's list also holds the pasted
+    files that are filed nowhere: one of them may turn out to be used in that project only, and then belongs to it. `unused=1` with it is 400.
+  - `GET /api/files/places` → `{ places: { [attachmentId]: usedIn }, titles: { [sessionId]: title }, added }`, or 503 when the workspace
+    could not be read in full. A file without an entry is shown nowhere, **if it was in a list read before this was asked**. For any other
+    file nothing is known. `added` > 0: files without a record turned up, read the list again. `?pasted=0`: the list holds no pasted file,
+    so nothing is scanned.
+- `DELETE /api/files` `{ ids: [{ kind, id }], force? }` → `{ deleted, skipped: [{ id, reason }] }`. An attachment still referenced by content is skipped unless `force`; the server scans again to know that. Assets and drive files go to the bin (restorable); attachments are deleted for good.
 - `PATCH /api/attachments/{id}` `{ projectId }` (file an unassigned upload under a project)
 - `POST /api/files/clean` `{ project?, olderThanDays? }` → deletes attachments that nothing references and that are older than the cut-off.
 - Workspace settings `attachmentRetentionDays` and `binRetentionDays` (default 30 each, 0 = never): `GET /api/files/settings` · `PUT /api/files/settings` (admin). Unreferenced attachments older than the first are removed by housekeeping; bin entries older than the second are purged.

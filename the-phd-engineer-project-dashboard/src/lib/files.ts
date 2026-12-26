@@ -11,7 +11,11 @@ import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } fro
 import { forgetPurgedProjects } from "./deviceData";
 import { eachLimit } from "./skills/pool";
 import { sweepSkills, type SkillsSweepReport } from "./skills/gc";
-import type { DataStore, DriveNode, Project } from "./store/types";
+import type { DataStore } from "./store/types";
+import {
+  filterFiles, inferProject, isUnused, sumOf, withPlaces,
+  type FileFilter, type FileInfoList, type FileKind, type FilePlaces, type FileRow, type ListedFile, type UsedIn,
+} from "./fileList";
 
 /**
  * FILES — one list of everything that was ever uploaded, wherever it came in:
@@ -31,43 +35,6 @@ import type { DataStore, DriveNode, Project } from "./store/types";
  * an attachment is deleted for good — it is a copy of something that was pasted, and the content
  * that shows it is the thing worth keeping.
  */
-
-export type FileKind = "attachment" | "asset" | "drive";
-
-export interface UsedIn {
-  /**
-   * What kind of place. The first six are a project's content, and the Files page puts its word for
-   * the kind before `label` (components/files/FilesList.tsx, `USED_AS`). The others name themselves
-   * in `label` ("Drive: notes.md") — most are outside any project, where "Doc" would be wrong:
-   * roadmap = a roadmap item · drive = a Drive text file · product = a product (resource) doc ·
-   * setting = a workspace setting (a project group, a shortcut) · session = a Claude Code session ·
-   * bin = something in the bin.
-   */
-  type: "card" | "note" | "doc" | "memory" | "sop" | "log" | "roadmap" | "drive" | "product" | "setting" | "session" | "bin";
-  id: string;
-  label: string;
-  /** null = shown outside any project (the Drive, a product doc, a setting, a session filed under no project) */
-  projectId: string | null;
-}
-
-export interface FileRow {
-  id: string;
-  kind: FileKind;
-  name: string;
-  contentType: string;
-  size: number;
-  projectId: string | null;
-  projectName: string | null;
-  url: string;
-  /** attachment: paste | drop | pick | api | claude · asset: the folder · drive: "drive" */
-  source: string;
-  uploadedBy: string | null;
-  createdAt: string;
-  usedIn: UsedIn[];
-  /** attachment from a Claude Code session: which one */
-  sessionId: string | null;
-  sessionTitle: string | null;
-}
 
 /* ── where is each attachment shown? ──────────────────────────────────────────────────── */
 
@@ -92,6 +59,8 @@ export class UsageUnknown extends Error {
 type Places = ReadonlyMap<string, UsedIn[]>;
 /** Where each attachment is shown, and the title of every Claude Code session that was looked through. */
 export interface Usage { places: Places; titles: ReadonlyMap<string, string | null> }
+/** There is no pasted file, so there was nothing to look up. */
+const NO_USAGE: Usage = { places: new Map(), titles: new Map() };
 const g = globalThis as unknown as {
   __phdFileUsage?: { at: number; places: Places }; __phdFileUsageWatch?: boolean;
   /** bumped whenever content changes — a scan that started before a bump does not become the remembered answer */
@@ -419,13 +388,77 @@ async function sessionImages(docs: DocStore, s: DocRow<SessionDoc>): Promise<str
 
 /* ── the list ─────────────────────────────────────────────────────────────────────────── */
 
-export interface FileQuery {
+/** A project id, "_none" (filed under no project), or nothing for everything: as a request names it. */
+const asProject = (v: string | null | undefined): string | null | undefined => (v === "_none" ? null : v || undefined);
+
+/** Bounded, so a huge Drive cannot stall the page. */
+const DRIVE_MAX = 5000;
+
+/**
+ * The files a view of `project` can show, newest first, and the projects of the workspace.
+ * >>> RULE: nothing here looks up where a file is used. The names must not wait for that (#card1368).
+ */
+async function listed(project: string | null | undefined, kind?: FileKind | null) {
+  const store = await getStore();
+  const want = (k: FileKind) => !kind || kind === k;
+  const [projects, pasted, unfiled, assets, drive] = await Promise.all([
+    store.listProjects(),
+    want("attachment") ? listAttachments(project) : [],
+    // A paste that is filed nowhere may turn out to belong to this project (`inferProject`).
+    want("attachment") && project ? listAttachments(null) : [],
+    want("asset") && project !== null ? (project ? store.listAssets(project) : store.listAllAssets()) : [],
+    want("drive") && project === undefined ? store.listDriveFiles(DRIVE_MAX) : [],
+  ]);
+  const known = new Set(projects.map((p) => p.id));
+  // By id: a file that is given a project between the two queries is in both.
+  const attachments = new Map([...pasted, ...unfiled].map((a) => [a.id, a]));
+  const files: ListedFile[] = [
+    ...[...attachments.values()].map((a): ListedFile => ({
+      id: a.id, kind: "attachment", name: a.name, contentType: a.contentType, size: a.size, projectId: a.projectId,
+      url: attachmentUrl(a.id), source: a.source, uploadedBy: a.uploadedBy, createdAt: a.createdAt, sessionId: a.sessionId,
+    })),
+    ...assets.filter((a) => known.has(a.projectId)).map((a): ListedFile => ({
+      id: a.id, kind: "asset", name: a.name, contentType: a.contentType, size: a.size, projectId: a.projectId,
+      url: `/api/assets/${a.id}`, source: a.folder || "assets", uploadedBy: null, createdAt: a.createdAt, sessionId: null,
+    })),
+    ...drive.map((n): ListedFile => ({
+      id: n.id, kind: "drive", name: n.name, contentType: n.contentType ?? "application/octet-stream", size: n.size, projectId: null,
+      url: `/api/drive/${n.id}/raw`, source: "drive", uploadedBy: n.addedBy, createdAt: n.createdAt, sessionId: null,
+    })),
+  ];
+  return { files: files.sort((a, b) => b.createdAt.localeCompare(a.createdAt)), projects };
+}
+
+/** The list without where each file is used: all of it, for the page to narrow down. */
+export async function listFileInfo(project?: string | null): Promise<FileInfoList> {
+  const [{ files, projects }, settings] = await Promise.all([listed(asProject(project)), getFileSettings()]);
+  return { files, projects: projects.map(({ id, name, brandColor }) => ({ id, name, brandColor })), retentionDays: settings.attachmentRetentionDays };
+}
+
+/** File each paste that was made before the editor knew its project where its content lives. */
+function fileUnfiled(ids: readonly string[], places: Places): void {
+  for (const id of ids) {
+    const projectId = inferProject(places.get(id) ?? []);
+    if (projectId) void setAttachmentProject(id, projectId).catch(() => {});
+  }
+}
+
+/**
+ * Where every file is used, for a page that has the list. Throws `UsageUnknown` like `usageIndex`.
+ * `pasted` false: the list holds no pasted file, so there is nothing to look up.
+ */
+export async function filePlaces(pasted: boolean): Promise<FilePlaces> {
+  const records = reconcileAttachments().catch(() => ({ added: 0, unfiled: [] }));
+  const { places, titles } = pasted ? await usageIndex() : NO_USAGE;
+  const { added, unfiled } = await records;
+  fileUnfiled(unfiled, places);
+  const sessions = new Set([...places.values()].flat().filter((u) => u.type === "session").map((u) => u.id));
+  return { places: Object.fromEntries(places), titles: Object.fromEntries([...sessions].map((id) => [id, titles.get(id) ?? null])), added };
+}
+
+export interface FileQuery extends Omit<FileFilter, "project"> {
   /** a project id, "_none" (filed under no project), or undefined for everything */
   project?: string | null;
-  kind?: FileKind | null;
-  q?: string | null;
-  /** only attachments that nothing shows */
-  unused?: boolean;
   limit?: number;
 }
 
@@ -435,91 +468,25 @@ export interface FileList {
   retentionDays: number;
 }
 
-async function driveFiles(): Promise<DriveNode[]> {
-  // The Drive is a tree; walk it breadth-first. Bounded, so a huge Drive cannot stall the page.
-  const store = await getStore();
-  const out: DriveNode[] = [];
-  const queue: (string | null)[] = [null];
-  let folders = 0;
-  while (queue.length && folders < 400 && out.length < 5000) {
-    const parent = queue.shift() as string | null;
-    folders++;
-    for (const n of await store.listDrive(parent)) {
-      if (n.kind === "folder") queue.push(n.id); else out.push(n);
-    }
-  }
-  return out;
-}
-
+/**
+ * The whole answer at once, narrowed down by the server: for Claude (`phd_list_files`), scripts, and a
+ * page that was opened before the list came in two answers.
+ */
 export async function listFiles(query: FileQuery = {}): Promise<FileList> {
-  await reconcileAttachments().catch(() => 0);
-  const store = await getStore();
-  const projects = await store.listProjects();
-  const nameOf = new Map(projects.map((p) => [p.id, p.name]));
-  const wantProject = query.project === "_none" ? null : query.project || undefined;
-  const rows: FileRow[] = [];
-
-  if (!query.kind || query.kind === "attachment") {
-    const attachments = await listAttachments();
-    const usage = await usageIndex();
-    const sessionIds = [...new Set(attachments.map((a) => a.sessionId).filter((s): s is string => Boolean(s)))].slice(0, 200);
-    const docs = await getDocStore();
-    const titles = new Map<string, string | null>();
-    await Promise.all(sessionIds.map(async (id) => { titles.set(id, (await docs.get<{ title?: string | null }>(CLAUDE_SESSIONS, id).catch(() => null))?.title ?? null); }));
-    for (const a of attachments) {
-      const usedIn = usage.places.get(a.id) ?? [];
-      // A paste made before the editor knew its project is filed where its content lives.
-      const projectId = a.projectId ?? inferProject(usedIn);
-      if (!a.projectId && projectId) void setAttachmentProject(a.id, projectId).catch(() => {});
-      rows.push({
-        id: a.id, kind: "attachment", name: a.name, contentType: a.contentType, size: a.size, projectId, projectName: projectId ? nameOf.get(projectId) ?? null : null,
-        url: attachmentUrl(a.id), source: a.source, uploadedBy: a.uploadedBy, createdAt: a.createdAt, usedIn,
-        sessionId: a.sessionId, sessionTitle: a.sessionId ? titles.get(a.sessionId) ?? null : null,
-      });
-    }
-  }
-  if (!query.kind || query.kind === "asset") {
-    const wanted: Project[] = wantProject ? projects.filter((p) => p.id === wantProject) : wantProject === null ? [] : projects;
-    for (const p of wanted) {
-      for (const a of await store.listAssets(p.id).catch(() => [])) {
-        rows.push({
-          id: a.id, kind: "asset", name: a.name, contentType: a.contentType, size: a.size, projectId: p.id, projectName: p.name,
-          url: `/api/assets/${a.id}`, source: a.folder || "assets", uploadedBy: null, createdAt: a.createdAt, usedIn: [], sessionId: null, sessionTitle: null,
-        });
-      }
-    }
-  }
-  if ((!query.kind || query.kind === "drive") && wantProject === undefined) {
-    for (const n of await driveFiles()) {
-      rows.push({
-        id: n.id, kind: "drive", name: n.name, contentType: n.contentType ?? "application/octet-stream", size: n.size, projectId: null, projectName: null,
-        url: `/api/drive/${n.id}/raw`, source: "drive", uploadedBy: n.addedBy, createdAt: n.createdAt, usedIn: [], sessionId: null, sessionTitle: null,
-      });
-    }
-  }
-
-  const needle = (query.q ?? "").trim().toLowerCase();
-  const isUnused = (f: FileRow) => f.kind === "attachment" && f.usedIn.length === 0;
-  let files = rows.filter((f) => {
-    if (wantProject !== undefined && f.kind !== "drive" && f.projectId !== wantProject) return false;
-    if (needle && ![f.name, f.projectName, f.sessionTitle, f.source].some((v) => v?.toLowerCase().includes(needle))) return false;
-    if (query.unused && !isUnused(f)) return false;
-    return true;
-  });
-  files.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const totals = {
-    count: files.length,
-    bytes: files.reduce((n, f) => n + f.size, 0),
-    unused: files.filter(isUnused).length,
-    unusedBytes: files.filter(isUnused).reduce((n, f) => n + f.size, 0),
+  await reconcileAttachments().catch(() => null);
+  const project = asProject(query.project);
+  const { files: found, projects } = await listed(project, query.kind);
+  const pasted = found.filter((f) => f.kind === "attachment");
+  const { places, titles } = pasted.length ? await usageIndex() : NO_USAGE;
+  fileUnfiled(pasted.filter((f) => !f.projectId).map((f) => f.id), places);
+  const rows = withPlaces(found, (f) => places.get(f.id) ?? [], new Map(projects.map((p) => [p.id, p.name])), titles);
+  const files = filterFiles(rows, { ...query, project });
+  const all = sumOf(files), unused = sumOf(files.filter(isUnused));
+  return {
+    files: files.slice(0, Math.min(Math.max(query.limit ?? 500, 1), 2000)),
+    totals: { ...all, unused: unused.count, unusedBytes: unused.bytes },
+    retentionDays: (await getFileSettings()).attachmentRetentionDays,
   };
-  files = files.slice(0, Math.min(Math.max(query.limit ?? 500, 1), 2000));
-  return { files, totals, retentionDays: (await getFileSettings()).attachmentRetentionDays };
-}
-
-function inferProject(usedIn: UsedIn[]): string | null {
-  const ids = [...new Set(usedIn.map((u) => u.projectId).filter((p): p is string => Boolean(p)))];
-  return ids.length === 1 ? ids[0] : null;
 }
 
 /* ── deleting ─────────────────────────────────────────────────────────────────────────── */
@@ -631,7 +598,7 @@ export interface HousekeepingReport {
  */
 export async function runHousekeeping(): Promise<HousekeepingReport> {
   const settings = await getFileSettings();
-  await reconcileAttachments(true).catch(() => 0);
+  await reconcileAttachments(true).catch(() => null);
   let attachments: HousekeepingReport["attachments"] = { deleted: 0, bytes: 0 };
   if (settings.attachmentRetentionDays > 0) {
     try {

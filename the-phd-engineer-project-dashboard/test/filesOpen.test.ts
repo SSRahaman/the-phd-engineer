@@ -23,19 +23,28 @@ delete process.env.PHD_GCS_BUCKET;
 // The daily clean-up would add a search of its own.
 (globalThis as unknown as { __phdHousekeptDay?: string }).__phdHousekeptDay = new Date().toISOString().slice(0, 10);
 
-const { getStore, resetStores } = await import("../src/lib/store");
+const { getStore, getDocStore, getObjectStore, resetStores } = await import("../src/lib/store");
+const { CLAUDE_SESSIONS } = await import("../src/lib/store/collections");
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
-const { saveAttachment, attachmentUrl } = await import("../src/lib/attachments");
+const { saveAttachment, attachmentUrl, getAttachment } = await import("../src/lib/attachments");
 const { saveDoc } = await import("../src/lib/resources");
 const { usageIndex } = await import("../src/lib/files");
+const { filterFiles, withPlaces } = await import("../src/lib/fileList");
 const filesRoute = await import("../src/app/api/files/route");
+const placesRoute = await import("../src/app/api/files/places/route");
+import type { FileFilter, FileInfoList, FilePlaces } from "../src/lib/fileList";
+import type { FileList } from "../src/lib/files";
 import type { Row, RowOp } from "../src/lib/store/rows";
 
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
 const READER = signPrincipal({ kind: "token", userId: "u_reader", name: "reader", email: null, role: "member", scopes: ["read"], tokenId: "tok_reader", deviceId: null });
 const ask = (url: string) => new Request("http://x" + url, { headers: { [PRINCIPAL_HEADER]: READER } });
-const open = async (url: string) => { const r = await filesRoute.GET(ask(url)); assert.equal(r.status, 200, `${r.status} ${await r.clone().text()}`); return r.json(); };
+const answered = async (r: Response) => { assert.equal(r.status, 200, `${r.status} ${await r.clone().text()}`); return r.json(); };
+const open = async (url: string): Promise<FileList> => answered(await filesRoute.GET(ask(url)));
+const list = async (project = ""): Promise<FileInfoList> => answered(await filesRoute.GET(ask("/api/files?list=1" + project)));
+const places = async (query = ""): Promise<FilePlaces> => answered(await placesRoute.GET(ask("/api/files/places" + query)));
+const names = (l: { files: Array<{ name: string }> }) => l.files.map((f) => f.name).sort();
 
 const tick = () => new Promise((r) => setImmediate(r));
 
@@ -56,25 +65,94 @@ async function reading<T>(hook: (read: ReadAfter, ...args: Parameters<ReadAfter>
   try { return await f(); } finally { delete (data as Partial<Raw>).rawReadAfter; }
 }
 
+test("the names come without the search for where each file is used", async () => {
+  const store = await getStore();
+  const project = await store.createProject({ name: "Shop", slug: "shop" });
+  const shown = await image("shown", project.id);
+  await image("loose");
+  await store.createNote({ projectId: project.id, title: "Login", content: shown.md });
+  // The search cannot be done at all. The names must come all the same.
+  await reading(async () => { throw new Error("deadline exceeded"); }, async () => {
+    const quick = await list();
+    assert.deepEqual(names(quick), ["loose", "shown"]);
+    assert.ok(!("totals" in quick) && quick.files.every((f) => !("usedIn" in f)), "nothing in it looks like an answer about where files are used");
+    assert.equal((await filesRoute.GET(ask("/api/files?list=1&unused=1"))).status, 400, "it cannot say which are unused, and does not pretend to");
+    const slow = await placesRoute.GET(ask("/api/files/places"));
+    assert.equal(slow.status, 503);
+    assert.match((await slow.json()).error, /Could not check where files are still shown/);
+  });
+  assert.deepEqual((await places()).places[shown.id].map((u) => u.label), ["Login"]);
+});
+
+test("the list and the places put together are the full answer, in every view", async () => {
+  const store = await getStore(), docs = await getDocStore();
+  const [shop] = await store.listProjects(), other = await store.createProject({ name: "Billing", slug: "billing" });
+  const session = "00000000-0000-4000-8000-000000000001";
+  const pasted = await saveAttachment({ bytes: Buffer.from("GIF89a-session"), ext: "gif", name: "from a session", uploadedBy: "laptop", source: "claude", sessionId: session, projectId: other.id });
+  await docs.set(CLAUDE_SESSIONS, session, { title: "Fix the invoice", startedAt: "2026-01-01T00:00:00.000Z", projectId: other.id, turnCount: 1, attachmentIds: [pasted.id], attachmentIdsAt: 1 });
+  await docs.set(CLAUDE_SESSIONS, "00000000-0000-4000-8000-000000000002", { title: "Shows nothing", startedAt: "2026-01-01T00:00:00.000Z", projectId: null, turnCount: 1, attachmentIds: [], attachmentIdsAt: 1 });
+  await image("only in billing", other.id);
+  // Filed nowhere, and used in one project and in two.
+  const one = await image("in one project"), two = await image("in two projects");
+  await store.addMemory({ projectId: other.id, content: one.md + two.md, author: "ai" });
+  await store.createNote({ projectId: shop.id, title: "Both", content: two.md });
+  await store.upsertAsset({ projectId: other.id, folder: "assets", name: "logo.png", key: "k", contentType: "image/png", size: 3 });
+  await store.upsertDriveFile({ parentId: (await store.createDriveFolder({ parentId: null, name: "Specs" })).id, name: "plan.md", contentType: "text/markdown", size: 4 });
+
+  // The page's side first: the full answer files "in one project" under Billing.
+  const found = await places(), read = new Map<string, FileInfoList>();
+  for (const view of ["", "&project=" + other.id, "&project=_none"]) read.set(view, await list(view));
+  assert.deepEqual(names(read.get("&project=" + other.id)!), ["from a session", "in one project", "in two projects", "logo.png", "loose", "only in billing"], "its own files, and those that may turn out to be");
+  assert.deepEqual(names(read.get("&project=_none")!), ["in one project", "in two projects", "loose"]);
+  assert.deepEqual(found.titles, { [session]: "Fix the invoice" }, "only of sessions that show a file");
+  const page = (view: string, filter: FileFilter) => {
+    const l = read.get(view)!;
+    return filterFiles(withPlaces(l.files, (f) => found.places[f.id] ?? [], new Map(l.projects.map((p) => [p.id, p.name])), new Map(Object.entries(found.titles))), filter);
+  };
+  const views: Array<[string, string, FileFilter]> = [
+    ["", "", {}], ["", "unused=1", { unused: true }], ["", "kind=asset", { kind: "asset" }], ["", "kind=drive", { kind: "drive" }], ["", "q=invoice", { q: "invoice" }], ["", "q=Billing", { q: "Billing" }],
+    ["&project=" + other.id, "", { project: other.id }], ["&project=" + other.id, "unused=1", { project: other.id, unused: true }], ["&project=_none", "", { project: null }], ["", "project=" + other.id, { project: other.id }],
+  ];
+  for (const [view, query, filter] of views) {
+    const full = await open(`/api/files?${view.slice(1)}&${query}`);
+    const byId = (files: Array<{ id: string }>) => [...files].sort((a, b) => (a.id < b.id ? -1 : 1));
+    assert.ok(full.files.length > 0, `${view} ${query} compares nothing`);
+    assert.deepEqual(byId(page(view, filter)), byId(full.files), `${view} ${query}`);
+  }
+  assert.equal((await getAttachment(one.id))?.projectId, other.id, "filed where it is used");
+  assert.equal((await getAttachment(two.id))?.projectId, null);
+});
+
+test("without a pasted file nothing is searched, and a file without a record is reported", async () => {
+  let reads = 0;
+  const count = (f: () => Promise<unknown>) => reading((read, ...args) => { reads++; return read(...args); }, f);
+  await count(() => places("?pasted=0"));
+  assert.equal(reads, 0);
+  await getObjectStore().put("rich/uploadedBeforeRecords.png", Buffer.from("GIF89a"), "image/png");
+  delete (globalThis as { __phdAttachReconciled?: number }).__phdAttachReconciled;   // an hour later
+  assert.equal((await places("?pasted=0")).added, 1);
+  assert.ok(names(await list()).includes("uploadedBeforeRecords.png"));
+  assert.equal((await places("?pasted=0")).added, 0);
+});
+
 test("a picture put into a text a second ago counts as used", async () => {
-  await (await getStore()).createProject({ name: "Shop", slug: "shop" });
   const late = await image("late");
   await usageIndex();                               // somebody looked just now
   await saveDoc("gcp:cloud-run", `Use it for web apps.\n\n${late.md}`);
-  assert.deepEqual((await open("/api/files?kind=attachment")).files.find((f: { id: string }) => f.id === late.id).usedIn.map((u: { label: string }) => u.label), ["Product doc: gcp:cloud-run"]);
+  assert.deepEqual((await open("/api/files?kind=attachment")).files.find((f) => f.id === late.id)?.usedIn.map((u) => u.label), ["Product doc: gcp:cloud-run"]);
 });
 
 test("also when another server saved the text", async () => {
   const far = await image("far"), data = await raw();
   await usageIndex();
   await data.d.write([{ op: "insert", table: "project_notes", row: { id: "note-far", project_id: null, title: "Saved elsewhere", content: far.md } }]);
-  assert.equal((await open("/api/files?kind=attachment")).files.find((f: { id: string }) => f.id === far.id).usedIn.length, 1);
+  assert.equal((await open("/api/files?kind=attachment")).files.find((f) => f.id === far.id)?.usedIn.length, 1);
 });
 
 test("who asks while a search runs gets one that began afterwards", async () => {
   const store = await getStore(), project = (await store.listProjects())[0];
   const mid = await image("mid", project.id);
-  let first: Promise<unknown> | null = null, second: Promise<unknown> | null = null;
+  let second: Promise<FileList> | null = null;
   // The notes have been read when somebody saves one and opens Files. The first search goes on meanwhile.
   await reading(async (read, table, ...rest) => {
     const rows = await read(table, ...rest);
@@ -84,8 +162,8 @@ test("who asks while a search runs gets one that began afterwards", async () => 
       await tick();
     }
     return rows;
-  }, async () => { first = usageIndex(); await first; await second; });
-  const row = ((await second!) as { files: Array<{ id: string; usedIn: unknown[] }> }).files.find((f) => f.id === mid.id);
+  }, async () => { await usageIndex(); await second; });
+  const row = (await second!).files.find((f) => f.id === mid.id);
   assert.equal(row?.usedIn.length, 1, "the answer of the search that had already read the notes is not good enough");
 });
 
@@ -107,11 +185,11 @@ test("something deleted while the search runs is found in the bin", async () => 
 test("after a failure nothing more is read", async () => {
   const rows = Array.from({ length: 1200 }, (_, i) => ({ id: `log-${i}`, project_id: null, actor: "ai", action: "a step" }));
   await (await raw()).d.write(rows.map((row): RowOp => ({ op: "insert", table: "project_log", row })));
-  let inLog = false, failed = false, late = 0;
+  let inLog = false, known = false, late = 0;
   await assert.rejects(reading(async (read, table, ...rest) => {
-    if (failed) late++;
-    if (table === "project_log") { inLog = true; while (!failed) await tick(); }   // in the middle of a table of two pages
-    else if (inLog) { failed = true; throw new Error("deadline exceeded"); }
+    if (known) late++;
+    if (table === "project_log") { inLog = true; while (!known) await tick(); }   // in the middle of a table of two pages
+    else if (inLog) { setImmediate(() => { known = true; }); throw new Error("deadline exceeded"); }
     return read(table, ...rest);
   }, () => usageIndex()), /table failed \(deadline exceeded\)/);
   assert.equal(late, 0, "the answer is lost, and every row is billed");

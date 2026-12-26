@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ellipsis, File as FileIcon, FileText, FolderInput, Search, Trash2, X } from "lucide-react";
-import type { DeleteResult, FileKind, FileList, FileRow, UsedIn } from "@/lib/files";
+import type { DeleteResult, FileList } from "@/lib/files";
+import type { FileKind, FileRow, UsedIn } from "@/lib/fileList";
 import { humanBytes, plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { failure, send } from "@/components/board/api";

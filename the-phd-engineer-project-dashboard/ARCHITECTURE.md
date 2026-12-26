@@ -298,7 +298,7 @@ Three memories, three promises. Do not use one for the other's purpose:
 | Memory | Its promise |
 |--------|-------------|
 | `store/firestore/kept.ts` — cards of a board, list of pages | as true as a query sent now |
-| `lib/files.ts` — where each file is used | up to 30 seconds old, dropped when content changes; a delete looks again |
+| `lib/files.ts` — where each file is used | up to 30 seconds old, dropped when content changes. It only serves to say that a file is STILL used; whoever wants to know what is unused gets a new look (#card1368) |
 | `lib/search/corpus.ts` — the text the search looks through | up to 2 minutes old, dropped when that kind changes |
 
 ## Where things live

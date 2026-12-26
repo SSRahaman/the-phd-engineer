@@ -127,7 +127,7 @@ export async function importWorkspace(opts) {
     }
     log(`  ${String(result.objects.copied).padStart(6)}  files copied (${(result.objects.bytes / 1e6).toFixed(1)} MB), ${result.objects.already} already there, ${result.objects.skipped} not needed`);
     // Files pasted into prompts and notes get their record, so they show up under Files.
-    if (!opts.dryRun) result.attachments = await reconcileAttachments(true);
+    if (!opts.dryRun) result.attachments = (await reconcileAttachments(true)).added;
   }
   return result;
 }

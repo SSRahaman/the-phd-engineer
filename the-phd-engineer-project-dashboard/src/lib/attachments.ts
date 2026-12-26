@@ -187,17 +187,18 @@ export async function deleteAttachment(id: string): Promise<boolean> {
  * existed, or brought over by the import). Runs at most once an hour per instance.
  * >>> Without this the Files page would be honest about new uploads and silent about the old
  * ones — which are exactly the ones the owner wants to clean up.
+ * `unfiled`: the files under no project, which it has read anyway.
  */
 const g = globalThis as unknown as { __phdAttachReconciled?: number };
 
-export async function reconcileAttachments(force = false): Promise<number> {
+export async function reconcileAttachments(force = false): Promise<{ added: number; unfiled: string[] }> {
   const now = Date.now();
-  if (!force && now - (g.__phdAttachReconciled ?? 0) < 3_600_000) return 0;
+  if (!force && now - (g.__phdAttachReconciled ?? 0) < 3_600_000) return { added: 0, unfiled: [] };
   g.__phdAttachReconciled = now;
   const docs = await getDocStore();
   const objects = await getObjectStore().list("rich/", 5000).catch(() => []);
-  if (!objects.length) return 0;
-  const known = new Set((await allAttachments()).map((d) => d.id));
+  if (!objects.length) return { added: 0, unfiled: [] };
+  const records = await allAttachments(), known = new Set(records.map((d) => d.id));
   let added = 0;
   for (const o of objects) {
     const id = o.key.slice("rich/".length);
@@ -206,7 +207,7 @@ export async function reconcileAttachments(force = false): Promise<number> {
     const doc: AttachmentDoc = { key: o.key, projectId: null, name: id, contentType: imageTypeFor(ext) ?? OCTET, size: o.size, source: "paste", sessionId: null, uploadedBy: "unknown", createdAt: o.updatedAt };
     if (await docs.create(ATTACHMENTS, id, { ...doc })) added++;
   }
-  return added;
+  return { added, unfiled: records.filter((d) => !d.projectId).map((d) => d.id) };
 }
 
 /* ── the workspace's retention setting ────────────────────────────────────────────────── */
