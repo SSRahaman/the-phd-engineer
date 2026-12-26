@@ -171,6 +171,23 @@ test("a run that was given up and finishes after all still counts as the first",
   assert.deepEqual(await cards(), ["Late"]);
 });
 
+test("firestore: a run whose own claim was stored, but never confirmed, does not wait for itself", async (t) => {
+  const { db, project, store, claude } = await dashboard("firestore"), time = clock(t);
+  // The connection breaks after the write. The client sends it again and reads that somebody was quicker.
+  const line = { projectId: project.id, action: "Moved the rounding" };
+  const log = async () => {
+    let stored = 0;
+    db!.loses = (paths) => paths.some((p) => p.includes(MCP_CALLS)) && ++stored === 1;
+    const { value } = await time.until(claude("phd_log", line));
+    assert.equal(stored, 2, "the claim, whose answer was lost, and the result");
+    return [value.failed, value.said];
+  };
+  assert.deepEqual(await log(), [false, ""], "a new call");
+  time.pass(COUNTS_ONCE_MS);
+  assert.deepEqual(await log(), [false, ""], "one that takes over from an older one");
+  assert.equal((await store.listLog(project.id)).length, 2);
+});
+
 test("firestore: the copies reach three servers, and each one asks the database", async () => {
   const { db, project, store, claude } = await dashboard("firestore");
   // Cloud Run runs several servers. Every look at the stores is answered by the next one of three.

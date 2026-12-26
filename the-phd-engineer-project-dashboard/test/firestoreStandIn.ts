@@ -17,6 +17,7 @@ import { resetConfigCache } from "../src/lib/config";
   - at most 30 values in `in`, 500 writes in a commit, 1 MiB in a document
   - a commit is all or nothing: 6 = exists already, 5 = nothing to update, 9 = changed since it was read
   - `serverTimestamp()` is the moment a commit REACHES the server. It becomes visible later
+  - when the answer to a commit gets lost, the client sends that commit again, and a transaction runs again as a whole
 */
 
 type Data = Record<string, unknown>;
@@ -44,6 +45,8 @@ export class FirestoreStandIn {
   reads = 0;
   /** Waits before a query is answered and before a commit becomes visible. Zero steps unless a test sets it. */
   pause: (what: "query" | "commit") => Promise<void> = async () => {};
+  /** True for a commit that is stored, but whose answer gets lost. */
+  loses: (paths: string[]) => boolean = () => false;
   /** Told of every document a commit changes, with the time the change became visible (null = deleted). */
   onChange: (path: string, data: Data | null, at: number) => void = () => {};
   /** The live queries (`onSnapshot`). They look again after each commit. */
@@ -84,7 +87,9 @@ export class FirestoreStandIn {
       set: (ref: Ref, data: Data) => { ops.push((at, next) => put(ref, data, {}, at, next)); return batch; },
       update: (ref: Ref, data: Data, pre?: { lastUpdateTime?: Timestamp }) => { ops.push((at, next) => { const cur = current(ref.path, next); guard(cur, pre); if (!cur) throw fail(5, "No document to update"); put(ref, data, cur.data, at, next); }); return batch; },
       delete: (ref: Ref, pre?: { lastUpdateTime?: Timestamp }) => { ops.push((_at, next) => { guard(current(ref.path, next), pre); next.set(ref.path, null); }); return batch; },
-      commit: async () => {
+      commit: async () => { if (await batch.send()) await batch.send(); },
+      /** Stores the writes. True when the answer gets lost. */
+      send: async () => {
         if (ops.length > 500) throw fail(3, "at most 500 writes in one commit");
         const arrived = this.now();
         await this.pause("commit");
@@ -96,6 +101,7 @@ export class FirestoreStandIn {
           this.onChange(path, v && v.data, at);
         }
         for (const look of this.live) look();
+        return this.loses([...next.keys()]);
       },
     };
     return batch;
@@ -117,10 +123,11 @@ export class FirestoreStandIn {
     }
     // One at a time: enough for a counter, which is all the driver uses it for.
     const turn = this.turn.then(async () => {
-      const batch = this.batch();
-      const out = await fn({ get: (r) => r.get(), set: (r, d) => { batch.set(r, d); } });
-      await batch.commit();
-      return out;
+      for (;;) {
+        const batch = this.batch();
+        const out = await fn({ get: (r) => r.get(), set: (r, d) => { batch.set(r, d); } });
+        if (!await batch.send()) return out;
+      }
     });
     this.turn = turn.catch(() => {});
     return turn;

@@ -94,6 +94,9 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
         if (await docs.create(MCP_CALLS, id, { ...held() })) return carryOut();
         continue;
       }
+      // >>> WHY: when the answer to a write gets lost, the database's own client sends it again. It then reads
+      // that the document is there, or has changed. It is this run that is first, and it would wait for itself.
+      if (first.revision === me) return carryOut();
       const age = Math.max(0, Date.now() - Date.parse(first.at));
       const over = age >= COUNTS_ONCE_MS || first.state === "free"
         || (first.state === "done" && first.made !== null && !(await (await getStore()).isThere(first.made.kind, first.made.id)));
