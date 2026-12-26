@@ -155,20 +155,35 @@ export function storeSuite(h: StoreHarness): void {
     await assert.rejects(store.createCard({ columnId: "no-such-lane", title: "x" }), /FOREIGN KEY|column/i);
   });
 
+  t("neither are a title and tags", async (store) => {
+    const p = await store.createProject({ name: "Orbit", slug: "orbit" });
+    const lane = (await store.listColumns((await store.listBoards(p.id))[0].id))[0].id;
+    const card = await store.createCard({ columnId: lane, title: "Login", tags: ["auth"] });
+    await store.updateCard(card.id, { title: "Login on Safari", tags: ["auth", "safari"] }, "ai");
+    await assert.rejects(store.updateCard(card.id, { title: "Sign in" }, "you", { title: "Login" }), StaleDoc);
+    await assert.rejects(store.updateCard(card.id, { tags: ["login"] }, "you", { tags: ["auth"] }), StaleDoc);
+    const kept = (await store.getCard(card.id))!;
+    assert.deepEqual([kept.title, kept.tags], ["Login on Safari", ["auth", "safari"]]);
+    assert.equal((await store.updateCard(card.id, { title: "Sign in on Safari" }, "you", { title: "Login on Safari" }))!.title, "Sign in on Safari");
+    assert.deepEqual((await store.updateCard(card.id, { tags: ["login", "safari"] }, "you", { tags: ["auth", "safari"] }))!.tags, ["login", "safari"]);
+    assert.equal((await store.updateCard(card.id, { title: "Sign in on Safari" }, "you", { title: "Login on Safari" }))!.title, "Sign in on Safari", "sent again because the answer was lost");
+  });
+
   t("a description is not replaced by someone who has not seen the latest one", async (store) => {
     const p = await store.createProject({ name: "Orbit", slug: "orbit" });
     const lanes = await store.listColumns((await store.listBoards(p.id))[0].id);
     const card = await store.createCard({ columnId: lanes[0].id, title: "Login", body: "first" });
     await store.updateCard(card.id, { body: "Claude's text" }, "ai");
-    await assert.rejects(store.updateCard(card.id, { body: "mine" }, "you", "first"), StaleDoc);
+    await assert.rejects(store.updateCard(card.id, { body: "mine" }, "you", { body: "first" }), StaleDoc);
     assert.equal((await store.getCard(card.id))!.body, "Claude's text");
     await store.moveCard(card.id, lanes[1].id, 0); // a move is no other description
-    assert.equal((await store.updateCard(card.id, { body: "both" }, "you", "Claude's text"))!.body, "both");
+    assert.equal((await store.updateCard(card.id, { body: "both" }, "you", { body: "Claude's text" }))!.body, "both");
+    assert.equal((await store.updateCard(card.id, { body: "both" }, "you", { body: "Claude's text" }))!.body, "both", "sent again because the answer was lost: it is there already");
     const empty = await store.createCard({ columnId: lanes[0].id, title: "No text yet" });
-    assert.equal((await store.updateCard(empty.id, { body: "added" }, "you", ""))!.body, "added");
+    assert.equal((await store.updateCard(empty.id, { body: "added" }, "you", { body: "" }))!.body, "added");
     assert.equal((await store.updateCard(card.id, { body: "from a tool" }))!.body, "from a tool");
     const held = (await store.getCard(card.id))!.body!;
-    const both = await Promise.allSettled([store.updateCard(card.id, { body: "of Claude" }, "ai", held), store.updateCard(card.id, { body: "of a person" }, "you", held)]);
+    const both = await Promise.allSettled([store.updateCard(card.id, { body: "of Claude" }, "ai", { body: held }), store.updateCard(card.id, { body: "of a person" }, "you", { body: held })]);
     assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"], "two saves that began with the same text: one is refused, none is lost without a word");
   });
 
@@ -260,6 +275,20 @@ export function storeSuite(h: StoreHarness): void {
     // Notes that come back from the bin are looked for again.
     await grows(async () => store.restoreTrash((await store.listTrash())[0].id));
     assert.deepEqual((await store.listHumanFeedback(p.id)).map((f) => f.note), ["and this", "please redo"]);
+  });
+
+  t("a note is not replaced by someone who has not seen the latest one", async (store) => {
+    const p = await store.createProject({ name: "Orbit", slug: "orbit" });
+    const note = await store.createNote({ projectId: p.id, title: "Plan", content: "first", format: "md", tags: ["later"] });
+    const saved = (await store.updateNote(note.id, { title: "Plan", content: "from one tab" }, note.updatedAt))!;
+    await assert.rejects(store.updateNote(note.id, { title: "Plan", content: "from another tab" }, note.updatedAt), StaleDoc);
+    assert.deepEqual(await store.findNote(note.id), saved);
+    assert.deepEqual(await store.updateNote(note.id, { title: "Plan", content: "from one tab", tags: ["later"], pageNumbers: false }, note.updatedAt), saved, "sent again because the answer was lost: it is there already");
+    assert.equal((await store.updateNote(note.id, { content: "from a tab of the release before" }))!.content, "from a tab of the release before");
+    const held = (await store.findNote(note.id))!.updatedAt;
+    const both = await Promise.allSettled(["one", "two"].map((content) => store.updateNote(note.id, { content }, held)));
+    assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+    assert.equal(await store.updateNote("gone", { content: "x" }, held), null);
   });
 
   t("deleting a lane or a board takes its cards and their history with it", async (store) => {

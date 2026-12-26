@@ -2,17 +2,21 @@ import { getStore } from "@/lib/store";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { normalizeDoc } from "@/lib/noteDoc";
 import { json, fail, guard, readJson } from "@/lib/api";
+import { isStaleDoc } from "@/lib/store/rows";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /** A heading is TEXT — never markup, whatever the caller sent. */
 const stripTags = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
-/** Edit a note. Body: { title?, content?, pinned? }. */
+/**
+ * Edit a note. Body: { title?, content?, pinned?, doc?, header?, footer?, tags?, pageNumbers?, base? }.
+ * `base` is the note's `updatedAt` the edit started from: 409, and nothing saved, when the note has changed since.
+ */
 export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ title?: string; content?: string; pinned?: boolean; doc?: unknown; header?: string; footer?: string; tags?: string[]; pageNumbers?: boolean }>(req);
+  const b = await readJson<{ title?: string; content?: string; pinned?: boolean; doc?: unknown; header?: string; footer?: string; tags?: string[]; pageNumbers?: boolean; base?: string }>(req);
   /*
     The doc structure is user HTML per page. normalizeDoc() settles the SHAPE (and upcasts a legacy
     doc); this pass settles TRUST — every page's HTML is sanitized and every field capped. An index
@@ -40,7 +44,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const existing = b.content !== undefined ? await (await getStore()).findNote(id) : null;
   const content = b.content === undefined ? undefined
     : (existing?.format === "md" ? b.content : sanitizeHtml(b.content));
-  const note = await (await getStore()).updateNote(id, {
+  const patch = {
     ...(b.title !== undefined ? { title: b.title.slice(0, 200) } : {}),
     ...(content !== undefined ? { content: content.slice(0, 200_000) } : {}),
     ...(b.pinned !== undefined ? { pinned: !!b.pinned } : {}),
@@ -49,8 +53,14 @@ export async function PATCH(req: Request, ctx: Ctx) {
     ...(b.footer !== undefined ? { footer: sanitizeHtml(b.footer).slice(0, 2000) } : {}),
     ...(b.tags !== undefined ? { tags: b.tags.slice(0, 20).map((t) => String(t).slice(0, 40)) } : {}),
     ...(b.pageNumbers !== undefined ? { pageNumbers: !!b.pageNumbers } : {}),
-  });
-  return note ? json(note) : fail("note not found", 404);
+  };
+  try {
+    const note = await (await getStore()).updateNote(id, patch, b.base);
+    return note ? json(note) : fail("note not found", 404);
+  } catch (e) {
+    if (isStaleDoc(e)) return fail("The note has changed. Keep your text and open the latest version.", 409);
+    throw e;
+  }
 }
 
 /** Delete a note — it goes to the BIN, restorable. */

@@ -10,10 +10,10 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * Update a card OR move it (the drag-and-drop primitive).
- * Body for edit: { title?, body?, bodyWas?, tags?, kind?, priority?, app? } — kind ∈ task|bug|null (untyped);
+ * Body for edit: { title?, body?, tags?, kind?, priority?, app?, titleWas?, bodyWas?, tagsWas? } — kind ∈ task|bug|null (untyped);
  * priority ∈ high|medium|low|"" (none);
  * `app` is the Frappe bench app this card's work belongs to ("" = the bench itself).
- * `bodyWas` is the description the edit started from: 409, and nothing saved, when it is another one by now.
+ * `titleWas`, `bodyWas` and `tagsWas` are what the edit started from: 409, and nothing saved, when the card holds something else by now.
  * Body for move: { toColumnId, toPosition, note? } — `toPosition` is a place in the lane (0 = top)
  * or "end". A cross-column move records a history entry carrying `note` (the purpose/remarks) and
  * who moved it. When the card is in that lane already, the note is kept as feedback.
@@ -32,7 +32,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ title?: string; body?: string; bodyWas?: string; tags?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; note?: string; app?: string; brief?: boolean }>(req);
+  const b = await readJson<{ title?: string; titleWas?: string; body?: string; bodyWas?: string; tags?: string[]; tagsWas?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; note?: string; app?: string; brief?: boolean }>(req);
   if (b.toColumnId !== undefined) {
     const by = actorOf(req);
     const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : null;
@@ -70,10 +70,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
     patch.appRef = app;
   }
   try {
-    const card = await store.updateCard(id, patch, actorOf(req), typeof b.bodyWas === "string" ? b.bodyWas : undefined);
+    const card = await store.updateCard(id, patch, actorOf(req), { title: b.titleWas, body: b.bodyWas, tags: b.tagsWas });
     return card ? json(card) : fail("card not found", 404);
   } catch (e) {
-    if (isStaleDoc(e)) return fail("The description has changed. Keep your text and open the latest version.", 409);
+    if (isStaleDoc(e)) return fail("The card has changed. Keep your text and open the latest version.", 409);
     throw e;
   }
 }

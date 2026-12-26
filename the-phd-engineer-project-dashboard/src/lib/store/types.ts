@@ -376,6 +376,8 @@ export type BoardInfo = Board & { columns: BoardColumn[]; cards: CardInfo[] };
  */
 /** The fields of a card that an edit may change. */
 export type CardPatch = Partial<Pick<Card, "title" | "body" | "tags" | "priority" | "appRef" | "kind">>;
+/** What a person saw in the fields they are changing. */
+export type CardWas = Partial<Pick<Card, "title" | "body" | "tags">>;
 
 /** A `#ref` resolved to what it names. A card carries where it lives, so a caller can link to it. */
 export type ResolvedRef =
@@ -642,7 +644,8 @@ export interface DataStore {
   deleteAppConnection(id: string): Promise<void>;
 
   createNote(input: { projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; tags?: string[] }): Promise<Note>;
-  updateNote(id: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }): Promise<Note | null>;
+  /** With `base`, the `updatedAt` the edit started from, it throws `StaleDoc` when the note is another one by now. */
+  updateNote(id: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }, base?: string): Promise<Note | null>;
   deleteNote(id: string): Promise<void>;
 
   // the bin — deletes land here; restore puts them back exactly where they were
@@ -736,10 +739,11 @@ export interface DataStore {
    * (policy 2026-07-26), and every card that predates app scope carries none — if the app could
    * only be set at creation, an existing board could never be categorised at all. The change lands
    * in the card's history like any other edit.
-   * `bodyWas` is the description the edit started from. When the card holds another one by now, nothing
+   * `was` is what the edit started from. When the card holds another title, text or tags by now, nothing
    * is written and StaleDoc is thrown. Not the card's `updatedAt`: that changes with every move.
+   * What is there already is no conflict: a save whose answer was lost is sent again.
    */
-  updateCard(id: string, patch: CardPatch, by?: string, bodyWas?: string): Promise<Card | null>;
+  updateCard(id: string, patch: CardPatch, by?: string, was?: CardWas): Promise<Card | null>;
   /**
    * Move a card to a column at a position — the drag-and-drop primitive.
    * A cross-column move records a 'move' history row (its purpose/remarks + who).

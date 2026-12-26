@@ -21,12 +21,15 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
     }
     if (doc.imageHash) return fail("Replace the screenshot from your Git checkout.");
     const b = await readJson<{base?: string; title?: string; content?: string}>(req);
-    if (b.base !== undefined && b.base !== doc.updatedAt) return conflict();
     const patch: { title?: string; content?: string } = {};
     if (typeof b.title === "string") patch.title = b.title.slice(0,200);
     if (typeof b.content === "string") {
       if (b.content.length > 100000) return fail("Split the page into shorter sections.",413);
       patch.content = b.content;
+    }
+    if (b.base !== undefined && b.base !== doc.updatedAt) {
+      // A save whose answer was lost is sent again. What is there already is no conflict.
+      return (patch.title ?? doc.title) === doc.title && (patch.content ?? doc.content) === doc.content ? json(doc) : conflict();
     }
     const saved = await store.updateDoc(id, patch, doc.updatedAt);
     return saved ? json(saved) : conflict();
