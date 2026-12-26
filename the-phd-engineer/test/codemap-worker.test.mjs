@@ -21,6 +21,9 @@ after(cleanup);
 
 const WORKER_URL = pathToFileURL(path.join(PACKAGE_ROOT, "lib", "codemap", "worker.mjs")).href;
 
+/** For a file that hangs. The pool counts the start of a new worker as well, and on a busy computer that alone took over 300 ms. */
+const LIMIT_MS = 3000;
+
 /** A worker that behaves like the real one except on files whose names say otherwise. */
 function fakeWorker({ rss = 0 } = {}) {
   const dir = tempDir("phd-cm-worker-");
@@ -64,12 +67,12 @@ test("the real worker gives exactly the in-process record", async () => {
 
 test("a worker that hangs is killed at the deadline; the next file gets a new worker", async () => {
   const root = files(1, { "hang.ts": "export const x = 1;\n" });
-  const pool = createPool({ workerPath: fakeWorker(), fileTimeoutMs: 300 });
+  const pool = createPool({ workerPath: fakeWorker(), fileTimeoutMs: LIMIT_MS });
   try {
     const t = Date.now();
     const hung = await pool.run(job(root, "hang.ts"));
     assert.deepEqual([hung.ok, hung.error], [false, "timeout"]);
-    assert.ok(Date.now() - t < 5000);
+    assert.ok(Date.now() - t < 10_000, "this pool's limit, not the default of 10 s");
     const next = await pool.run(job(root, "f0.ts"));
     assert.equal(next.ok, true);
     assert.equal(pool.stats.timedOut, 1);
@@ -113,7 +116,7 @@ test("workers are recycled after N files, and when they report an RSS over the l
 test("a refresh through misbehaving workers still maps every file, with regex in-process", async () => {
   const root = files(3, { "hang.ts": "export function hung() {}\n", "crash.ts": "export function crashed() {}\n" });
   const store = openStore({ root, dir: path.join(tempDir("phd-cm-wstore-"), "s") });
-  const r = await refresh({ scope: "repo", root }, { store, useWorker: true, pool: { workerPath: fakeWorker(), fileTimeoutMs: 300 } });
+  const r = await refresh({ scope: "repo", root }, { store, useWorker: true, pool: { workerPath: fakeWorker(), fileTimeoutMs: LIMIT_MS } });
   assert.equal(r.status, "built", r.error);
   assert.equal(r.manifest.counts.files, 5);
   assert.equal(r.state.stats.workerFailures, 2);

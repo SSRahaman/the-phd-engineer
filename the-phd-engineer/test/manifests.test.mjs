@@ -612,21 +612,23 @@ const HOSTILE = {
 
 /**
  * >>> WHY a time limit is a test: a pattern that backtracks is a way to hang `phd index` with one
- * crafted file in a repository someone cloned. 200 ms is the design's limit (stacks.md §5.3). A
- * reader over it is run twice more and judged on its best time, so a busy machine does not fail
- * the build; a quadratic pattern is tens of seconds and fails all three.
+ * crafted file in a repository someone cloned. 200 ms is the design's limit (stacks.md §5.3). What
+ * counts is the processor time of the reader, not the clock, which also runs while other programs
+ * have the processor. A reader over it is run twice more and judged on its best time; the slowest
+ * one takes about 70 ms, and a quadratic pattern is tens of seconds and fails all three.
  */
-test("every reader finishes a hostile half-megabyte input inside 200 ms", { timeout: 120_000 }, () => {
+test("every reader finishes a hostile half-megabyte input inside 200 ms of processor time", { timeout: 120_000 }, () => {
   const LIMIT = 200;
+  const used = (since) => { const { user, system } = process.cpuUsage(since); return (user + system) / 1000; };
   for (const [hostile, make] of Object.entries(HOSTILE)) {
     const text = make();
     assert.ok(text.length <= N, `${hostile} is over the cap and would not be read`);
     for (const [name, read] of READERS) {
       let best = Infinity;
       for (let run = 0; run < 3 && best > LIMIT; run++) {
-        const t0 = performance.now();
+        const from = process.cpuUsage();
         const r = read(text);
-        best = Math.min(best, performance.now() - t0);
+        best = Math.min(best, used(from));
         assert.ok(Array.isArray(r.deps));
       }
       assert.ok(best <= LIMIT, `${name} took ${best.toFixed(0)} ms on "${hostile}"`);
