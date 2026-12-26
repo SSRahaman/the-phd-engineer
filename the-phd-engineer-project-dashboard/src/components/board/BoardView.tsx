@@ -1,8 +1,8 @@
 "use client";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors,
+  DndContext, DragOverlay, KeyboardSensor, useSensor, useSensors,
   type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent, type UniqueIdentifier,
 } from "@dnd-kit/core";
 import { RefreshCw, Search, X } from "lucide-react";
@@ -19,8 +19,8 @@ import { CardDrawer } from "./CardDrawer";
 import { CardFace } from "./CardFace";
 import { Lane } from "./Lane";
 import { failure, send } from "./api";
-import { byArrow, laneThenCard } from "./drag";
-import { LANE_STEP, NO_APP, cardMatches, fullIndex, inApp, laneCards, withCardBack, withCardMoved, type BoardData, type KindFilter } from "./model";
+import { byArrow, laneThenCard, MousePenSensor, under } from "./drag";
+import { LANE_STEP, NO_APP, cardMatches, fullIndex, inApp, laneCards, placeOver, withCardBack, withCardMoved, type BoardData, type KindFilter } from "./model";
 import { useBoard } from "./useBoard";
 
 /*
@@ -45,14 +45,6 @@ import { useBoard } from "./useBoard";
 */
 
 const KIND_TABS = [{ id: "all", label: "All" }, { id: "task", label: "Tasks" }, { id: "bug", label: "Bugs" }] as const;
-
-/** Mouse and pen only — see the note on touch above. */
-class MousePenSensor extends PointerSensor {
-  static activators = [{
-    eventName: "onPointerDown" as const,
-    handler: ({ nativeEvent: e }: ReactPointerEvent) => e.isPrimary && e.button === 0 && e.pointerType !== "touch",
-  }];
-}
 
 /** `?card=` — the open card. Opening adds a history entry so Back closes it (a full-screen sheet on a phone). */
 function useCardParam(): [string | null, (id: string | null) => void] {
@@ -194,8 +186,9 @@ function Board({ state, isBench = false }: BoardProps) {
 
   const sensors = useSensors(
     useSensor(MousePenSensor, { activationConstraint: { distance: 6 } }),
-    // Space picks up and drops; Enter is left alone so it still opens the card.
-    useSensor(KeyboardSensor, { coordinateGetter: byArrow, keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
+    // Space picks up and drops; Enter is left alone so it still opens the card. No smooth scrolling: the next arrow
+    // key starts from where the lane has scrolled to so far, and a key held down lost steps.
+    useSensor(KeyboardSensor, { coordinateGetter: byArrow, scrollBehavior: "auto", keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
   );
 
   function onDragStart(e: DragStartEvent) {
@@ -229,16 +222,12 @@ function Board({ state, isBench = false }: BoardProps) {
   function onDragEnd(e: DragEndEvent) {
     const id = String(e.active.id);
     const start = before.current;
-    const to = laneOf(e.over?.id);
+    const over = under(e);
     endDrag();
     if (!start) return;
-    if (!to) { setBoard(start); return; }
-    const shown = drawnIn(to);
-    const overAt = shown.findIndex((c) => c.id === e.over?.id);
-    // Dropped on the lane itself (not on a card): keep the place the card already has there, else the end.
-    const mineAt = shown.findIndex((c) => c.id === id);
-    const visibleIndex = overAt >= 0 ? overAt : mineAt >= 0 ? mineAt : shown.length;
-    const position = fullIndex(laneCards(board, to), shown, visibleIndex, id);
+    if (!over) { setBoard(start); return; }
+    const to = over.laneId, shown = drawnIn(to);
+    const position = fullIndex(laneCards(board, to), shown, placeOver(shown, over, id), id);
     showUpTo(to, shown.length); // a card dropped below the last one stays on screen
     const was = laneCards(start, to).findIndex((c) => c.id === id);
     const cameFrom = start.cards.find((c) => c.id === id)?.columnId;

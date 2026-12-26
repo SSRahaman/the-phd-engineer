@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closestCorners, type CollisionDetection, type DroppableContainer, type KeyboardCoordinateGetter } from "@dnd-kit/core";
-import { byArrow, laneThenCard } from "../src/components/board/drag";
+import { closestCorners, type CollisionDetection, type DroppableContainer, type KeyboardCoordinateGetter, type PointerSensorProps } from "@dnd-kit/core";
+import { byArrow, laneThenCard, MousePenSensor } from "../src/components/board/drag";
 import { laneAt } from "../src/components/board/model";
 
 /*
@@ -134,4 +134,29 @@ test("the arrow keys go one place or one lane, also into an empty lane, and Down
   assert.equal(press(lanes, "D6", "ArrowLeft", "ArrowLeft"), "1 0");
   assert.equal(press(lanes, "D2", "ArrowRight", "ArrowDown"), "4 3");
   assert.equal(press(lanes, "E1", "ArrowRight"), "4 1", "there is no lane after the last one");
+});
+
+/** What the board hears of a press at 100, 100 and what follows it. The page is two plain event targets. */
+function hears(...events: [type: string, x: number, y: number][]): string[] {
+  const document = Object.assign(new EventTarget(), { getSelection: () => null }), window = new EventTarget(), heard: string[] = [];
+  Object.assign(globalThis, { document, window });
+  const say = (what: string) => (at?: unknown) => {
+    const place = at as { x: number; y: number } | undefined;
+    heard.push(place?.x === undefined ? what : `${what} ${place.x},${place.y}`);
+  };
+  try {
+    new MousePenSensor({
+      active: "A0", options: { activationConstraint: { distance: 6 } }, event: Object.assign(new Event("pointerdown"), { clientX: 100, clientY: 100 }),
+      onStart: say("picked up"), onMove: say("at"), onEnd: say("let go"), onCancel: say("cancelled"), onAbort() {}, onPending() {},
+    } as unknown as PointerSensorProps);
+    for (const [type, clientX, clientY] of events) document.dispatchEvent(Object.assign(new Event(type), { clientX, clientY, code: "Escape" }));
+  } finally { Reflect.deleteProperty(globalThis, "document"); Reflect.deleteProperty(globalThis, "window"); }
+  return heard;
+}
+
+test("a card is dropped where the button was let go, also when the hand was quicker than the screen", () => {
+  assert.deepEqual(hears(["pointermove", 110, 100], ["pointermove", 300, 200], ["pointerup", 320, 210]), ["picked up 100,100", "at 300,200", "at 320,210", "let go"]);
+  assert.deepEqual(hears(["pointermove", 400, 100], ["pointerup", 400, 100]), ["picked up 100,100", "at 400,100", "let go"], "one single move");
+  assert.deepEqual(hears(["pointermove", 110, 100], ["pointermove", 300, 200], ["keydown", 0, 0]), ["picked up 100,100", "at 300,200", "at 300,200", "cancelled"], "Escape in the same moment");
+  assert.deepEqual(hears(["pointerup", 100, 100]), ["let go"], "a plain click has no place");
 });

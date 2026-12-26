@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cardMatches, fullIndex, LANE_STEP, laneCards, withCardBack, withCardMoved, type BoardData } from "../src/components/board/model";
+import { cardMatches, fullIndex, LANE_STEP, laneCards, placeOver, withCardBack, withCardMoved, type BoardData } from "../src/components/board/model";
 import type { CardInfo } from "../src/lib/store/types";
 
 /*
@@ -61,6 +61,18 @@ test("a lane draws its first 50 cards, counts them all and offers the rest", () 
   assert.match(html, /aria-label="To do, 1 card"/);
   assert.match(html, />1 open card</, "a card in UAT is not open work");
   assert.doesNotMatch(render({ ...board, cards: board.cards.slice(10) }), /Show \d+ more/, "50 cards need no button");
+});
+
+test("a card takes the place of the card under it, and under the last one the place after it", () => {
+  const shown = lane.slice(0, 3), over = (id: string, below = false) => ({ id, laneId: "uat", below });
+  assert.equal(placeOver(shown, over("c1"), "c0"), 1, "down in its own lane: c1 moves up");
+  assert.equal(placeOver(shown, over("c0"), "c2"), 0, "up in its own lane");
+  assert.equal(placeOver(shown, over("c2", true), "c0"), 2, "below the last card of its own lane");
+  assert.equal(placeOver(shown, over("c1"), "c1"), 1, "over its own place");
+  assert.equal(placeOver(shown, over("c1"), "c99"), 1, "from another lane, before c1");
+  assert.equal(placeOver(shown, over("c2"), "c99"), 2);
+  assert.equal(placeOver(shown, over("c2", true), "c99"), 3, "a quick hand let go in the free space under the last card");
+  assert.equal(placeOver([], over("uat"), "c99"), 0, "a lane that shows no card");
 });
 
 test("a card dropped after the last drawn card lands there, not at the end of the lane", () => {

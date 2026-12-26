@@ -73,6 +73,20 @@ export function laneBeside(laneId: string, step: -1 | 1, lanes: readonly LaneBox
   return row[row.findIndex((l) => l.id === laneId) + step]?.id ?? null;
 }
 
+/** What lies under the card in the hand: a card, or a lane that shows none. `below`: the card hangs lower than that card. */
+export interface Under { id: string; laneId: string; below: boolean }
+
+/**
+ * How many of the cards a lane shows lie above the card in the hand.
+ * In the lane it lies in, it takes the place of the card under it. In another lane it goes before that card, or after
+ * it when it hangs below: under the last card, only that says that the end is meant.
+ */
+export function placeOver(shown: readonly CardInfo[], over: Under, cardId: string): number {
+  const at = shown.findIndex((c) => c.id === over.id);
+  if (at < 0) return shown.filter((c) => c.id !== cardId).length;
+  return at + (over.below && !shown.some((c) => c.id === cardId) ? 1 : 0);
+}
+
 /**
  * Where a card dropped at `visibleIndex` among a lane's VISIBLE cards belongs among ALL of the
  * lane's cards — the `toPosition` the API takes (an index that does not count the card itself).

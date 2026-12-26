@@ -1,6 +1,11 @@
-import { closestCorners, type CollisionDetection, type DroppableContainer, type KeyboardCoordinateGetter } from "@dnd-kit/core";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import { flushSync } from "react-dom";
+import {
+  closestCorners, PointerSensor,
+  type CollisionDetection, type DragEndEvent, type DroppableContainer, type KeyboardCoordinateGetter, type PointerSensorProps,
+} from "@dnd-kit/core";
 import { hasSortableData, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { laneAt, laneBeside, type LaneBox } from "./model";
+import { laneAt, laneBeside, type LaneBox, type Under } from "./model";
 
 /*
   What dnd-kit asks while a card is in the hand. The rules are in model.ts; this file hands it the measured boxes.
@@ -32,6 +37,50 @@ export const laneThenCard: CollisionDetection = (args) => {
   const x = pointerCoordinates ? pointerCoordinates.x : collisionRect.left + collisionRect.width / 2;
   return closestCorners({ ...args, droppableContainers: placesIn(laneAt(x, laneBoxes(all, droppableRects)), all) });
 };
+
+/**
+ * What lies under the card in the hand.
+ * >>> WHY not the event's `over`: dnd-kit fills it in after the screen was drawn, so at the drop it is one step old.
+ */
+export function under({ active, collisions }: Pick<DragEndEvent, "active" | "collisions">): Under | null {
+  const target = collisions?.[0]?.data?.droppableContainer as DroppableContainer | undefined;
+  if (!target) return null;
+  const card = active.rect.current.translated, box = target.rect.current;
+  return { id: String(target.id), laneId: laneOf(target), below: !!card && !!box && card.top + card.height / 2 > box.bottom };
+}
+
+/**
+ * Mouse and pen, not a finger (BoardView says why).
+ *
+ * >>> WHY it draws the last place before it lets go: dnd-kit drops the card where it last DREW it. A quick hand lets
+ * go in the same moment as its last move, and the card was saved where it had been before. A click that slipped by six
+ * pixels was over before the card was drawn in the hand. Then dnd-kit reports no end at all, and the board waited for
+ * one: no card opened and Refresh asked nothing until the page was loaded again (#card1371).
+ */
+export class MousePenSensor extends PointerSensor {
+  static activators = [{
+    eventName: "onPointerDown" as const,
+    handler: ({ nativeEvent: e }: ReactPointerEvent) => e.isPrimary && e.button === 0 && e.pointerType !== "touch",
+  }];
+
+  constructor(props: PointerSensorProps) {
+    let last: { x: number; y: number } | null = null; // none while it may still be a plain click
+    const follow = (e: PointerEvent) => { if (last) last = { x: e.clientX, y: e.clientY }; };
+    const drawn = (end: () => void) => () => {
+      document.removeEventListener("pointerup", follow, true);
+      const at = last;
+      if (at) flushSync(() => props.onMove(at));
+      end();
+    };
+    document.addEventListener("pointerup", follow, true); // before the library hears it
+    super({
+      ...props,
+      onStart: (at) => { last = at; props.onStart(at); },
+      onMove: (at) => { last = at; props.onMove(at); },
+      onEnd: drawn(props.onEnd), onCancel: drawn(props.onCancel),
+    });
+  }
+}
 
 /**
  * Where an arrow key takes the card: up and down to the next place in its lane, left and right to the lane beside it.
