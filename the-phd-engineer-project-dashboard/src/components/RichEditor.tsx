@@ -54,11 +54,14 @@ export function invalidateAbbrCache() { abbrCache = null; }
 interface MenuState { from: number; items: AbbrItem[]; top: number; left: number }
 interface Spot { from: number; top: number; left: number }
 
-export function RichEditor({ value, onChange, placeholder, projectId }: {
+export function RichEditor({ value, onChange, placeholder, projectId, autoFocus = false }: {
   value: string;
+  /** Called for what a person changed, never for a value the owner gave. */
   onChange: (html: string) => void;
   placeholder?: string;
   projectId?: string | null;
+  /** Put the caret behind the text at once: the person pressed a button to write here. */
+  autoFocus?: boolean;
 }) {
   const [abbrs, setAbbrs] = useState<AbbrItem[]>([]);
   useEffect(() => { void loadAbbrs().then(setAbbrs); }, []);
@@ -69,6 +72,8 @@ export function RichEditor({ value, onChange, placeholder, projectId }: {
   const [linkUrl, setLinkUrl] = useState<string | null>(null);   // null = the link row is closed
   const frame = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** The text in the editor, as the owner gave it or was told of it last. */
+  const shown = useRef(value);
 
   /*
     >>> Tiptap keeps the handlers it was created with, so they read what is current through this
@@ -136,9 +141,18 @@ export function RichEditor({ value, onChange, placeholder, projectId }: {
       Image.configure({ inline: true, allowBase64: false, HTMLAttributes: { class: "phd-rich-img" } }),
     ],
     content: value || "",
-    onUpdate: ({ editor: ed }) => { live.current.onChange(ed.getHTML()); detect(ed); },
+    autofocus: autoFocus ? "end" : false,
+    onUpdate: ({ editor: ed, transaction }) => {
+      // >>> WHY the question: behind a list or a quote the editor adds an empty line as soon as the caret is set.
+      // Nobody typed that, and it is not to be kept as unsaved words.
+      if (transaction.docChanged) { shown.current = ed.getHTML(); live.current.onChange(shown.current); }
+      detect(ed);
+    },
     editorProps: {
       attributes: { class: "phd-rich" },
+      // >>> WHY: the editor keeps every Esc for itself, so a panel around it never heard one (ui/useModal.ts). True
+      // means "leave it alone". Only its own menu takes the key.
+      handleDOMEvents: { keydown: (_v, e) => e.key === "Escape" && !live.current.menu },
       handlePaste: (_v, e) => {
         const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith("image/"));
         if (!files.length) return false;
@@ -160,9 +174,12 @@ export function RichEditor({ value, onChange, placeholder, projectId }: {
 
   useEffect(() => { live.current = { abbrs, menu, idx, onChange, projectId, editor }; });
 
-  // The owner cleared the field (after a save): clear the editor too.
+  // The owner has another text: the words were saved or thrown away, or somebody else changed them.
+  // An empty list the person has just begun is as empty as no text, and stays.
   useEffect(() => {
-    if (editor && value === "" && editor.getHTML() !== "<p></p>") editor.commands.clearContent();
+    if (!editor || value === shown.current || (!value && editor.isEmpty)) return;
+    shown.current = value;
+    editor.commands.setContent(value, { emitUpdate: false });
   }, [value, editor]);
 
   if (!editor) return <div className="editor"><div className="editor-body muted">Loading the editor</div></div>;
