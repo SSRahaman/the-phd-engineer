@@ -56,55 +56,63 @@ function endPath(p: Project, app: string | null): string | null {
   return codeRoot(p);
 }
 
+/** These projects, in this order; null for one that is gone. Only names and folders are used, so their file trees stay behind. */
+const farEnds = async (ids: string[]) => {
+  const store = await getStore();
+  return Promise.all(ids.map((id) => store.getProjectInfo(id).catch(() => null)));
+};
+
+/** The other projects of this project's group (every framework). The same for every app of a bench. */
+export async function groupPeers(project: Project): Promise<ConnectedRef[]> {
+  if (!project.groupId) return [];
+  const group = await (await getStore()).getGroup(project.groupId).catch(() => null);
+  const members = (group?.members ?? []).filter((m) => m.id !== project.id);
+  const ends = await farEnds(members.map((m) => m.id));
+  return members.flatMap((m, i): ConnectedRef[] => {
+    const sp = ends[i];
+    return sp ? [{
+      source: "group", fromApp: null, direction: "peer",
+      projectId: sp.id, name: sp.name, ref: sp.ref, framework: sp.framework,
+      app: m.app ?? null, path: endPath(sp, m.app ?? null), benchPath: benchRoot(sp),
+      role: m.role ?? null, note: group?.description ?? null,
+    }] : [];
+  });
+}
+
 /**
  * Every connection this project takes part in, from both mechanisms and both directions.
  * `app` narrows the APP-WISE half to one app of this bench; group siblings are unaffected by it
- * because a group is a property of the whole project.
+ * because a group is a property of the whole project. A caller that asks for several apps reads those
+ * once and hands them on as `peers`.
  */
-export async function connectedRefs(project: Project, app?: string | null): Promise<ConnectedRef[]> {
+export async function connectedRefs(project: Project, app?: string | null, peers: Promise<ConnectedRef[]> = groupPeers(project)): Promise<ConnectedRef[]> {
   const store = await getStore();
-  const out: ConnectedRef[] = [];
-
-  // ── project groups (every framework) ──
-  if (project.groupId) {
-    const group = await store.getGroup(project.groupId).catch(() => null);
-    for (const m of group?.members ?? []) {
-      if (m.id === project.id) continue;
-      const sp = await store.getProject(m.id).catch(() => null);
-      if (!sp) continue;
-      out.push({
-        source: "group", fromApp: null, direction: "peer",
-        projectId: sp.id, name: sp.name, ref: sp.ref, framework: sp.framework,
-        app: m.app ?? null, path: endPath(sp, m.app ?? null), benchPath: benchRoot(sp),
-        role: m.role ?? null, note: group?.description ?? null,
-      });
-    }
-  }
+  const [siblings, links] = await Promise.all([peers, store.listAppConnections(project.id, app).catch(() => [])]);
 
   // ── app-wise connections (a Frappe bench on one side) ──
-  for (const c of await store.listAppConnections(project.id, app).catch(() => [])) {
-    const far = await store.getProject(c.inbound ? c.projectId : c.connectedId).catch(() => null);
-    if (!far) continue;
+  const ends = await farEnds(links.map((c) => (c.inbound ? c.projectId : c.connectedId)));
+  const linked = links.flatMap((c, i): ConnectedRef[] => {
+    const far = ends[i];
     // Outbound: OUR app points at them. Inbound: THEIR app points at us.
     const theirApp = c.inbound ? c.appRef : c.connectedApp;
-    out.push({
+    return far ? [{
       source: "app",
       fromApp: c.inbound ? (c.connectedApp ?? null) : c.appRef,
       direction: c.inbound ? "inbound" : "outbound",
       projectId: far.id, name: far.name, ref: far.ref, framework: far.framework,
       app: theirApp ?? null, path: endPath(far, theirApp ?? null), benchPath: benchRoot(far),
       role: c.role, note: c.note,
-    });
-  }
+    }] : [];
+  });
 
   // Same far end reached twice (a group AND an app link) is not a duplicate — the app link is
   // more specific, so it wins and the vaguer group row is dropped.
-  const specific = new Set(out.filter((r) => r.source === "app").map((r) => `${r.projectId}:${r.app ?? ""}`));
-  return out.filter((r) => r.source === "app" || !specific.has(`${r.projectId}:${r.app ?? ""}`));
+  const specific = new Set(linked.map((r) => `${r.projectId}:${r.app ?? ""}`));
+  return [...siblings.filter((r) => !specific.has(`${r.projectId}:${r.app ?? ""}`)), ...linked];
 }
 
 /**
- * The connected-projects block appended to every copied prompt and SOP.
+ * The connected-projects block appended to every copied prompt and SOP. Empty when nothing is connected.
  *
  * Written as instructions, not as a table: the AI is being told what to do about these paths —
  * read before changing, and SAY when a change here needs a matching change there.
@@ -137,9 +145,4 @@ export function connectedBlock(refs: ConnectedRef[], forApp?: string | null): st
     `file, and what would break without it. Do not edit a connected project without being asked;`,
     `propose it, and let the human decide.`,
   ].join("\n");
-}
-
-/** The block for a project id, composed fresh. Empty string when nothing is connected. */
-export async function connectedBlockFor(project: Project, app?: string | null): Promise<string> {
-  return connectedBlock(await connectedRefs(project, app), app ?? null);
 }

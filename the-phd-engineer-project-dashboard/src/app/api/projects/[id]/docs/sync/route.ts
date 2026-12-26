@@ -17,7 +17,8 @@ export async function GET(req: Request, ctx: Ctx) {
   if (who instanceof Response) return who;
   const { id } = await ctx.params;
   const store = await getStore();
-  if (!await store.getProject(id)) return fail("Project not found", 404);
+  const project = await store.getProjectInfo(id);
+  if (!project) return fail("Project not found", 404);
   const q = new URL(req.url).searchParams;
   let registeredRoot: string | undefined;
   if (q.has("deviceId")) {
@@ -56,7 +57,7 @@ export async function GET(req: Request, ctx: Ctx) {
     return { ...last, recent: !!last && Date.now()-Date.parse(String(last.checkedAt)) < 180000, userId:d.userId, offline: d.offline, hostname: d.hostname, name: d.name, id: d.id, root: d.paths[id],
       status: !last ? "No report" : last.status !== "Synced" ? last.status : last.version === summary.version && last.contextVersion === snap.version ? "Synced" : "Cloud changed" };
   });
-  return json({ ...summary, contextVersion:snap.version, devices: rows, ref: (await store.getProject(id))?.ref });
+  return json({ ...summary, contextVersion:snap.version, devices: rows, ref: project.ref });
 }
 
 async function reportDevice(req: Request, ctx: Ctx, save: boolean) {
@@ -71,7 +72,7 @@ async function reportDevice(req: Request, ctx: Ctx, save: boolean) {
     const root = (await getDevice(deviceId))?.paths[id];
     if (!root || b.root !== root) return fail("Link this checkout on this device with phd link.", 403);
     const store = await getStore();
-    if (!await store.getProject(id)) return fail("Project not found",404);
+    if (!await store.getProjectInfo(id)) return fail("Project not found",404);
     const docs = await getDocStore();
     if (!save) {
       const status = b.git !== true ? "Git required" : b.status === "Synced" ? "Synced" : b.status === "Pending" ? "Pending" : "Review needed";

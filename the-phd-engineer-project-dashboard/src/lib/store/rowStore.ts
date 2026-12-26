@@ -316,6 +316,10 @@ export class RowStore implements DataStore {
     const r = await this.d.get("projects", pid);
     return r ? toProject(r) : null;
   }
+  async getProjectInfo(pid: string) {
+    const [r] = await this.d.find("projects", { id: [pid] }, { omit: PROJECT_HEAVY });
+    return r ? toProject(r) : null;
+  }
   private async assertFree(table: string, row: Row, exceptId?: string) {
     for (const cols of UNIQUES[table] ?? []) {
       const where = Object.fromEntries(cols.map((c) => [c, (row[c] ?? null) as string | number | null]));

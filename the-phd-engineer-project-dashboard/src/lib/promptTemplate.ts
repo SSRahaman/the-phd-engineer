@@ -3,14 +3,14 @@ import { DOC_RULE } from "./docs/rules";
 import { withStandingRules } from "./standingRules";
 import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills, STACK_SKILLS } from "@/lib/stackSkills";
-import { connectedBlockFor } from "@/lib/connections";
+import { connectedBlock, connectedRefs, type ConnectedRef } from "@/lib/connections";
 import { appCodeRoot, benchRoot } from "@/lib/projectPaths";
 import { memoryInForce } from "@/lib/projectMemory";
 import { sopInForce } from "@/lib/projectSop";
 import { NO_PROMPT_SKILLS, skillsToLoad, withSkillUpdate, type PromptSkills } from "@/lib/skills/refs";
 import { publishedSkillNames } from "@/lib/skills/service";
 import { usedSkills } from "@/lib/skills/used";
-import type { Project } from "@/lib/store/types";
+import type { MemoryEntry, Project, SopStep } from "@/lib/store/types";
 
 /*
   THE STANDING PROMPT TEMPLATE — one per project, in three parts.
@@ -57,6 +57,19 @@ export interface PromptTemplate {
   updatedAt: string | null;
 }
 
+/**
+ * What a caller has read already and hands on. The snapshot of a bench holds the prompt of every app, and each
+ * app read the project with its file tree, the SOP and the memory again (#card1369).
+ */
+export interface PromptFacts {
+  project?: Project;
+  skills?: Promise<PromptSkills>;
+  /** The steps and the notes in force for this app: `sopInForce`, `memoryInForce`. */
+  sop?: Promise<SopStep[]>;
+  memory?: Promise<MemoryEntry[]>;
+  connected?: Promise<ConnectedRef[]>;
+}
+
 /*
   >>> WHY the WHOLE section is editable and stored (design decision, user directive
   2026-07-24 — "user can edit whole §1/§3 text not only add new texts"): §1 and §3 are
@@ -92,18 +105,18 @@ const KEY = (projectId: string, app?: string | null) =>
  * the bench-wide connections, and switching apps changed nothing visible. When `app` is in
  * scope, §1 must point at THAT app's code (`<bench>/apps/<app>`) and only ITS connections.
  */
-export async function generateTemplate(project: Project, app?: string | null): Promise<{ before: string; after: string }> {
+export async function generateTemplate(project: Project, app?: string | null, known: PromptFacts = {}): Promise<{ before: string; after: string }> {
   const store = await getStore();
   const scopeApp = app?.trim() || null;
   const [sop, memory] = await Promise.all([
-    sopInForce(store, project.id, scopeApp).then((s) => s.all).catch(() => []),
-    memoryInForce(store, project.id, scopeApp).then((m) => [...m.own, ...m.shared]).catch(() => []),
+    (known.sop ?? sopInForce(store, project.id, scopeApp).then((s) => s.all)).catch(() => []),
+    (known.memory ?? memoryInForce(store, project.id, scopeApp).then((m) => [...m.own, ...m.shared])).catch(() => []),
   ]);
   /*
     >>> RULE (user directive): the CONNECTED-PROJECTS list is NOT embedded in §1. Connections
     change over time, so baking them into §1's editable text would freeze a stale path list into
     the saved markdown — polluting it. They live in their OWN live section instead (`connected`,
-    composed by connectedBlockFor in getTemplate): shown separately, copyable on its own, and
+    composed by connectedBlock in getTemplate): shown separately, copyable on its own, and
     appended to the whole-prompt copy. §1 stays about how to work, not who you're connected to.
   */
   // The folder the work actually happens in: the chosen app's code for a Frappe bench in
@@ -291,12 +304,11 @@ export async function promptSkills(project: Pick<Project, "id" | "name" | "descr
 }
 
 /** Read a project's template: each section is the user's saved edit, or the generated standard. */
-export async function getTemplate(projectId: string, app?: string | null, known?: Promise<PromptSkills>): Promise<PromptTemplate & { project: Project; app: string | null; path: string | null }> {
-  const store = await getStore();
-  const project = await store.getProject(projectId);
+export async function getTemplate(projectId: string, app?: string | null, known: PromptFacts = {}): Promise<PromptTemplate & { project: Project; app: string | null; path: string | null }> {
+  const project = known.project ?? await (await getStore()).getProject(projectId);
   if (!project) throw new Error("project not found");
 
-  const gen = await generateTemplate(project, app);
+  const gen = await generateTemplate(project, app, known);
   let before = gen.before, after = gen.after, overrode = false, updatedAt: string | null = null;
   try {
     const buf = await getObjectStore().get(KEY(projectId, app));
@@ -318,8 +330,8 @@ export async function getTemplate(projectId: string, app?: string | null, known?
     months ago would go stale silently. Returned separately, it is always today's answer — and
     every copy of the prompt carries it.
   */
-  // `known`: a caller that composes the prompt of every app reads the skills once and hands them on.
-  const [connected, skills] = await Promise.all([connectedBlockFor(project, app), known ?? promptSkills(project)]);
+  const [refs, skills] = await Promise.all([known.connected ?? connectedRefs(project, app), known.skills ?? promptSkills(project)]);
+  const connected = connectedBlock(refs, app);
 
   // >>> Clean legacy pollution (user directive): older SAVED §1 overrides froze the inline
   // "Connected projects — these share services…" block into their text back when §1 embedded it.

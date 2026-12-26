@@ -118,6 +118,7 @@ export function storeSuite(h: StoreHarness): void {
     const [listed] = await store.listProjects();
     assert.equal(listed.dirTree, null, "a list never carries megabytes of tree per project");
     assert.equal(listed.fileCount, 24_300, "…but it still has the numbers a card shows");
+    assert.deepEqual([await store.getProjectInfo(p.id), await store.getProjectInfo("nobody")], [listed, null], "one project, read as the list has it");
     // a second, smaller index replaces the first — no stale parts of the big one may survive
     const small = { name: "root", path: "", size: 10, files: 1, children: [] };
     await store.saveProjectIndex(p.id, indexOf(small));

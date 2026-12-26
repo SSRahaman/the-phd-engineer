@@ -584,6 +584,11 @@ export interface DataStore {
   // projects
   listProjects(): Promise<Project[]>;
   getProject(id: string): Promise<Project | null>;
+  /**
+   * The same without the file tree, the dependency graph and the documentation index (empty), like a row of
+   * `listProjects`. One read; those three are up to a dozen and 2 MB. Enough to see that a project exists.
+   */
+  getProjectInfo(id: string): Promise<Project | null>;
   /** Creating a project ALSO auto-creates its linked board (user directive). */
   createProject(input: { name: string; slug: string; rootPath?: string | null; repoUrl?: string | null; forgeCredentialId?: string | null }): Promise<Project>;
   updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>, expectedUpdatedAt?: string): Promise<Project | null>;

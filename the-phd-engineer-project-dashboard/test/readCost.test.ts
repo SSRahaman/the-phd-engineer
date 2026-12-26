@@ -239,6 +239,67 @@ test("a session start and a sync check read each card and each page once", async
   assert.ok(check.by.cards < FINISHED + 10, JSON.stringify(check.by));
 });
 
+test("the snapshot of a bench reads the project, its rules and its connections once, however many apps it has", async () => {
+  const { contextSnapshot } = await import("../src/lib/projectContext");
+  const { projectFacets } = await import("../src/lib/store/collections");
+  const store = await getStore(), docs = await getDocStore();
+  const bench = async (slug: string, apps: string[]) => {
+    const p = await store.createProject({ name: slug, slug }), far = await store.createProject({ name: slug + " phone", slug: slug + "-phone" });
+    const group = await store.createGroup({ name: slug });
+    for (const id of [p.id, far.id]) await store.updateProject(id, { groupId: group.id, framework: "frappe" });
+    for (let i = 0; i < 30; i++) await store.addMemory({ projectId: p.id, content: "Note " + i, author: "ai" });
+    for (let i = 0; i < 9; i++) await store.addSopStep({ projectId: p.id, text: "Step " + i });
+    await docs.set(projectFacets(p.id), "frappe", { deviceId: null, deviceName: null, at: "2026-12-01T00:00:00.000Z", apps: apps.map((name) => ({ name, version: null, branch: null, core: false })), sites: [] });
+    await contextSnapshot(p.id); // the skills library is read and remembered
+    let snap: Awaited<ReturnType<typeof contextSnapshot>> = null;
+    const cost = await readsOf(async () => { snap = await contextSnapshot(p.id); });
+    assert.deepEqual(snap!.context.apps.map((a: { name: string }) => a.name), apps, "in the order the device sent");
+    assert.match(snap!.context.apps[0].prompt.before, /SOP \(9 entries\)[^]*Project memory \(30 notes\)/);
+    return cost.by;
+  };
+  const one = await bench("one-app", ["app_a"]), five = await bench("five-apps", ["app_b", "app_c", "app_d", "app_e", "app_a"]);
+  for (const [table, more] of Object.entries({ projects: 0, project_groups: 0, project_group_members: 0, project_memory: 4, project_sop: 4 }))
+    assert.equal(five[table] - one[table], more, `${table}: ${one[table]} for one app, ${five[table]} for five`);
+});
+
+test("a sync check on the largest project loads no page and no card that has not changed (#card1369)", async () => {
+  // On Firestore's rules, where lists are kept between two requests: 1,350 pages of 14 KB and 1,300 cards of 2 KB.
+  const { standInForFirestore } = await import("./firestoreStandIn"), { FirestoreRows } = await import("../src/lib/store/firestore/rows"), { RowStore } = await import("../src/lib/store/rowStore");
+  const held = (globalThis as unknown as { __phdStores: { data: unknown; dataInit: Promise<unknown> } }).__phdStores, kept = { ...held };
+  const cloud = standInForFirestore();
+  /** As after a deployment, or an hour without a request: a server that keeps nothing yet. */
+  const start = () => { held.data = new RowStore(new FirestoreRows()); held.dataInit = Promise.resolve(held.data); cloud.pass(5 * 60_000); };
+  start();
+  try {
+    const store = await getStore(), p = await store.createProject({ name: "Largest", slug: "largest" });
+    await store.saveProjectIndex(p.id, { sizeBytes: 1, fileCount: 1, techStack: [], dirTree: { name: "x".repeat(1_500_000), path: "", size: 1, files: 1, children: [] }, features: [], libraries: [], docs: { files: [], undocumentedDirs: [] }, depGraph: { nodes: [], edges: [], sourceFiles: 0, parsedAt: "" } });
+    const [, , , , done] = await store.listColumns((await store.listBoards(p.id))[0].id), rows = new FirestoreRows();
+    const many = async (table: string, n: number, row: (i: number) => Record<string, string | number | null>) => { for (let i = 0; i < n; i += 100) await rows.write(Array.from({ length: Math.min(100, n - i) }, (_, k) => ({ op: "insert", table, row: row(i + k) }))); };
+    await many("cards", 1300, (i) => ({ id: "c" + i, ref: null, column_id: done.id, app_ref: null, title: "Card " + i, body: "made up ".repeat(250), tags: "[]", priority: null, kind: "task", position: i, created_at: "", updated_at: "" }));
+    // As the release before this one stored them: without a fingerprint.
+    await many("project_docs", 1350, (i) => ({ id: "d" + i, project_id: p.id, kind: "dev", title: "Page " + i, content: pageText(i), app_ref: null, updated_at: "2026-12-01T00:00:00.000Z", sync_path: `dev documentation/p${i}.md`, source_time: null, image_hash: null }));
+    const ask = async (query: string) => {
+      const reads = cloud.reads, sent = cloud.sent;
+      let answer: { files: unknown[]; contextVersion?: string; context?: unknown } | null = null;
+      const other = await readsOf(async () => { answer = await answered(syncRoute.GET(request("GET", "/api/projects/x/docs/sync?manifest=1" + query), at(p.id))); });
+      return { ...answer!, reads: cloud.reads - reads + other.total, sent: cloud.sent - sent };
+    };
+    const first = await ask("&context=new");
+    assert.ok(first.sent > 1350 * 14_000, "the first look after the update reads each text, to make its fingerprint");
+    start();
+    const cold = await ask("&context=" + first.contextVersion);
+    assert.equal(cold.context, undefined, "nothing has changed");
+    assert.ok(cold.reads < 1350 + 1300 + 100 && cold.sent < 8e6, `a server that just started: ${cold.reads} reads, ${cold.sent} bytes`);
+    cloud.pass(60_000);
+    const next = await ask("&context=" + first.contextVersion);
+    assert.equal(next.context, undefined);
+    assert.ok(next.reads < 100 && next.sent < 1.6e6, `a minute later: ${next.reads} reads, ${next.sent} bytes, and nearly all of these are the project's file tree`);
+    const pages = await ask("");
+    assert.equal(pages.files.length, 1350);
+    assert.ok(pages.reads <= 5 && pages.sent < 5_000, `only the pages: ${pages.reads} reads, ${pages.sent} bytes`);
+  } finally { Object.assign(held, kept); }
+});
+
 /** A project of its own, with some cards and no note from a person, and the hook that runs at each prompt. */
 async function quietProject(slug: string) {
   const store = await getStore(), p = await store.createProject({ name: slug, slug });

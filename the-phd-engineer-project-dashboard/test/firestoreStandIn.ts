@@ -6,8 +6,8 @@ import { resetConfigCache } from "../src/lib/config";
 
   >>> WHY, when store.firestore.test.ts already runs on the emulator: the emulator needs Java, so on a
   computer without it the Firestore driver ran in no test at all. This one runs in every `npm test`.
-  It also does two things the emulator does not: it counts reads and writes the way Firestore bills them,
-  and it can hold a query or a commit back, so that two of them overlap on purpose.
+  It also does two things the emulator does not: it counts reads and writes the way Firestore bills them, and the
+  bytes it sends, and it can hold a query or a commit back, so that two of them overlap on purpose.
   >>> RESTRICTION: it knows the rules listed here and no others. The emulator remains the proof that the
   driver and Firestore agree; run both before a release that changes the driver.
 
@@ -47,6 +47,8 @@ export class FirestoreStandIn {
   reads = 0;
   /** Documents written or deleted, in the commits that were accepted. */
   writes = 0;
+  /** Bytes of the documents it sent, only the fields that were asked for. */
+  sent = 0;
   /** Waits before a query is answered and before a commit of so many bytes becomes visible. Zero steps unless a test sets it. */
   pause: (what: "query" | "commit", bytes: number) => Promise<void> = async () => {};
   /** True for a commit that is stored, but whose answer gets lost. */
@@ -68,6 +70,7 @@ export class FirestoreStandIn {
   async getAll(...refs: Ref[]) {
     await this.pause("query", 0);
     this.reads += refs.length;
+    for (const r of refs) this.sent += sizeOf(this.docs.get(r.path)?.data ?? {});
     return refs.map((r) => this.snap(r));
   }
   snap(ref: Ref) {
@@ -214,7 +217,7 @@ class Coll {
     const all = this.matches(docs).slice(0, offset + limit);
     this.db.reads += Math.max(1, all.length);
     const pick = (d: Data) => (fields ? Object.fromEntries(Object.entries(d).filter(([k]) => fields.includes(k))) : { ...d });
-    return { readTime: stamp(at), docs: all.slice(offset).map((d) => { const data = pick(d.data); return { ref: d.ref, id: d.ref.id, data: () => data }; }) };
+    return { readTime: stamp(at), docs: all.slice(offset).map((d) => { const data = pick(d.data); this.db.sent += sizeOf(data); return { ref: d.ref, id: d.ref.id, data: () => data }; }) };
   }
   /** Tells of the documents that match now, and later of each one that has come to match. Of nothing else, because `watch` asks for no more. */
   onSnapshot(next: (snap: { docChanges(): Array<{ type: "added"; doc: { id: string; data(): Data } }> }) => void): () => void {

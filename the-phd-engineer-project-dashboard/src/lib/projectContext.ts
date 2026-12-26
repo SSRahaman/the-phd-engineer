@@ -4,7 +4,7 @@ import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { getBoardView, openWork, projectWork, type OpenWork } from "@/lib/boardWork";
 import { servedProject } from "./projectIndex";
-import { connectedRefs } from "@/lib/connections";
+import { connectedRefs, groupPeers, type ConnectedRef } from "@/lib/connections";
 import { recommendSkills } from "@/lib/stackSkills";
 import { getTemplate, promptSkills, type PromptTemplate } from "@/lib/promptTemplate";
 import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
@@ -16,7 +16,7 @@ import { sopFile, sopHashOf } from "./agentBriefing";
 import { memoryInForce } from "./projectMemory";
 import { joinSop, sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
-import type { DocInfo } from "./store/types";
+import type { DocInfo, Project } from "./store/types";
 
 
 /**
@@ -29,10 +29,13 @@ function promptFor(t: PromptTemplate, project: Parameters<typeof withStandingRul
   return { before: t.before, skills, after: withSkillUpdate(withStandingRules(t.after, project), skills) };
 }
 
-/** `list`: the boards come without the cards' descriptions, which costs a few reads in place of one for each card. */
-export async function projectContext(id:string, app:string|null = null, { list = false } = {}) {
+/**
+ * `list`: the boards come without the cards' descriptions, which costs a few reads in place of one for each card.
+ * `known`: the project, when the caller has read it. It comes with its file tree, up to 2 MB.
+ */
+export async function projectContext(id:string, app:string|null = null, { list = false, project: known }: { list?: boolean; project?: Project } = {}) {
   const store = await getStore();
-  const project = await store.getProject(id);
+  const project = known ?? await store.getProject(id);
   if (!project) return null;
 
   // >>> WHY one read of the boards for everything below: each card is a billed read (#card1354).
@@ -40,11 +43,18 @@ export async function projectContext(id:string, app:string|null = null, { list =
   // and again by every linked computer, so they are kept between two checks (#card1369).
   const wholeBoards = async () => openWork((await Promise.all((await store.listBoards(id)).map((b) => getBoardView(store, b.id, { keep: true })))).filter((b) => b !== null));
   const allWork: Promise<OpenWork> = list ? projectWork(store, id) : wholeBoards();
-  const [sop, workPrompt, recentLog, memory, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
-    sopInForce(store, id, app).then((s) => s.all),
-    getTemplate(id, app).then((t) => promptFor(t, project)).catch(() => null),
+  // The prompt needs these three as well. Each is asked for once and handed on.
+  const steps = sopInForce(store, id, app).then((s) => s.all);
+  const remembered = memoryInForce(store, id, app).then((m) => [...m.own, ...m.shared]);
+  // >>> Connected projects/apps — the same resolver the prompt and the briefing use, so all three agree.
+  const links = connectedRefs(project, app).catch((): ConnectedRef[] => []);
+  const [sop, workPrompt, recentLog, memory, connected, groupFull, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
+    steps,
+    getTemplate(id, app, { project, sop: steps, memory: remembered, connected: links }).then((t) => promptFor(t, project)).catch(() => null),
     store.listLog(id, 25),
-    memoryInForce(store, id, app).then((m) => [...m.own, ...m.shared]),
+    remembered,
+    links,
+    project.groupId ? store.getGroup(project.groupId) : null,
     store.listRoadmap(id),
     allWork,
     allWork.then((w) => store.listHumanFeedback(id, 20, w.boards)),
@@ -61,7 +71,6 @@ export async function projectContext(id:string, app:string|null = null, { list =
   const work = openWork(all.boards, app);
   const recommendedSkills = recommendSkills([...project.techStack.map((t) => t.name), ...project.libraries.map((l) => l.name)]);
 
-  const groupFull = project.groupId ? await store.getGroup(project.groupId) : null;
   const group = groupFull ? {
     id: groupFull.id, ref: groupFull.ref, name: groupFull.name, description: groupFull.description,
     role: project.groupRole,
@@ -84,8 +93,6 @@ export async function projectContext(id:string, app:string|null = null, { list =
     };
   }
 
-  // >>> Connected projects/apps — the same resolver the prompt and the briefing use, so all three agree.
-  const connected = await connectedRefs(project, app).catch(() => []);
   const latest = snapshots[0] ?? null;
 
   return {
@@ -124,25 +131,30 @@ export async function projectContext(id:string, app:string|null = null, { list =
 // `known` = the project's pages when the caller has read them.
 export async function contextSnapshot(id:string, known?:DocInfo[]) {
   const store = await getStore();
-  const [ctx, pages, notes, assets, folders, cheatsheets, sessions, git, steps, facet, icons, connections] = await Promise.all([
-    projectContext(id), known ?? store.listDocInfo(id), store.listNotes(id), store.listAssets(id),
+  const project = await store.getProject(id);
+  if (!project) return null;
+  const [ctx, pages, notes, assets, folders, cheatsheets, sessions, git, facet, icons, connections] = await Promise.all([
+    projectContext(id,null,{project}), known ?? store.listDocInfo(id), store.listNotes(id), store.listAssets(id),
     store.listFolders(id), store.listCheatsheets(id), listSessions({projectId:id,limit:500}),
-    listGitSnapshots(id), store.listSop(id), getFrappeFacet(id), store.listIconConfig(id),store.listAppConnections(id),
+    listGitSnapshots(id), getFrappeFacet(id), store.listIconConfig(id),store.listAppConnections(id),
   ]);
   if (!ctx) return null;
-  const apps = [];
-  let skills: ReturnType<typeof promptSkills> | undefined;   // read once for every app, and only when there is one
-  for (const app of facet?.apps ?? []) {
-    if (app.core || !/^[a-z][a-z0-9_]*$/i.test(app.name)) continue;
-    skills ??= promptSkills(ctx.project);
-    const [sop, prompt, memory, notes, docs, assets, links] = await Promise.all([
-      store.listSop(id,app.name),getTemplate(id,app.name,skills),store.listMemory(id,app.name),store.listNotes(id,app.name),
-      store.listDocs(id,undefined,app.name),store.listAssets(id,undefined,app.name),connectedRefs({...ctx.project,forgeCredentialId:null},app.name),
+  const own = (facet?.apps ?? []).filter((a) => !a.core && /^[a-z][a-z0-9_]*$/i.test(a.name));
+  const bench = {...ctx.project,forgeCredentialId:null};
+  // Read once for every app, and only when there is one.
+  const [skills, peers] = own.length ? [promptSkills(bench), groupPeers(bench)] : [];
+  // >>> WHY side by side: one after the other, five apps were most of the wait for a sync check (#card1369).
+  const apps = await Promise.all(own.map(async ({name}) => {
+    // Its prompt needs the first three as well, together with what holds for the whole bench.
+    const steps = store.listSop(id,name).then((s) => joinSop(ctx.sop,s)), remembered = store.listMemory(id,name), refs = connectedRefs(bench,name,peers);
+    const [sop, memory, links, prompt, notes, docs, assets] = await Promise.all([
+      steps, remembered, refs, getTemplate(id,name,{project,skills,sop:steps,memory:remembered.then((m) => [...m,...ctx.memory]),connected:refs}),
+      store.listNotes(id,name),store.listDocs(id,undefined,name),store.listAssets(id,undefined,name),
     ]);
-    apps.push({name:app.name,sop:joinSop(steps,sop),prompt:prompt && promptFor(prompt, ctx.project),memory,notes,docs,assets,links});
-  }
+    return {name,sop,prompt:promptFor(prompt, ctx.project),memory,notes,docs,assets,links};
+  }));
   const context = {...ctx, notes, assets, folders, cheatsheets, sessions, gitDevices:git, apps, icons, connections,
     pages:pages.map(d=>({id:d.id,kind:d.kind,title:d.title,updatedAt:d.updatedAt})),
-    sopMarkdown:sopFile(ctx.project,steps),sopHash:sopHashOf(steps, ctx.project)};
+    sopMarkdown:sopFile(ctx.project,ctx.sop),sopHash:sopHashOf(ctx.sop, ctx.project)};
   return { context, version:digest(JSON.stringify(context)) };
 }
