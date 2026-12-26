@@ -170,6 +170,7 @@ function carryOut(dir, name, steps, env) {
       if (s.bytes === null) unlinkSync(s.file); else renameSync(s.tmp, s.file);
       done.push(s.path);
     }
+    pruneEmpty(dir, steps.filter((s) => s.bytes === null).map((s) => s.path));
   } catch (e) {
     const why = e instanceof Refused ? e.message : `A file could not be written (${e?.code ?? "error"})`;
     throw new Refused(`${why}. ${done.length ? `Already changed: ${done.join(", ")}` : "No file was changed"}${kept ? `. Copies of the old files: ${backup}` : ""}. Nothing was sent`);
@@ -199,12 +200,14 @@ async function bringUpToDate({ api, env, root, name, marker, writes, removes }) 
   }
   if (r.outcome === "refused" && !r.reasons) throw new Refused(`${r.why}${r.paths?.length ? `: ${r.paths.join(", ")}` : ""}`);
   // >>> RULE: a file that is missing here is not put back without a word, and `remove` of the sync takes out EVERY
-  // missing file. When the folder is exactly what was sent from here, the removal waits for the owner with that
+  // missing file. When the version last sent from here left it out, the removal waits for the owner with that
   // version, and the next one leaves the file out too. Anything else is for the person to say.
-  const lost = (r.outcome === "restored" ? r.paths : r.restored ?? []).filter((p) => !removes.has(skillPathKey(p)) && !writes.has(skillPathKey(p)));
+  const lost = (r.outcome === "restored" ? r.paths : r.restored ?? r.missing ?? []).filter((p) => !removes.has(skillPathKey(p)) && !writes.has(skillPathKey(p)));
   if (lost.length) {
-    const dir = path.join(root, name);
-    if (lastSent(env, dir, { library: api.url, name })?.digest !== manifestDigest(name, listFolder(dir).files)) throw conflict(name, `Files of this skill are missing here: ${lost.join(", ")}.`);
+    const dir = path.join(root, name), sent = lastSent(env, dir, { library: api.url, name });
+    // a note from before 0.3.6 has no `dropped`: then the folder must be exactly what was sent
+    const waits = lost.every((p) => sent?.dropped?.includes(p)) || sent?.digest === manifestDigest(name, listFolder(dir).files);
+    if (!waits || r.outcome === "updated") throw conflict(name, `Files of this skill are missing here: ${lost.join(", ")}.`);
     return { first: null, gone: true };
   }
   if (!["installed", "updated", "restored", "same"].includes(r.outcome)) return { first: null, gone: false };

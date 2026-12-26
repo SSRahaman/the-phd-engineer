@@ -158,6 +158,72 @@ test("a file the person deleted is not put back without a word: nothing is writt
   assert.equal(here()["references/guide.md"], "guide one\n");
 });
 
+test("deleted by the person beside an edit and a file of their own: the file neither comes back nor leaves the skill unsaid", async () => {
+  await installed();
+  writeFileSync(path.join(folder, "SKILL.md"), md("# Mine"));
+  writeFileSync(path.join(folder, "mine.txt"), "SECRET\n");
+  rmSync(path.join(folder, "old.md"));
+  const before = here();
+  for (const call of [{ files: list({ "topics/new.md": "new\n" }) }, { remove: ["references/guide.md"] }]) {
+    const r = await save(call);
+    assert.ok(r.error, r.text);
+    assert.match(r.text, /missing here: old\.md\. Nothing was written/);
+    assert.deepEqual(here(), before);
+    assert.equal(fake.pending.has(NAME), false, "nothing was sent");
+  }
+});
+
+test("a removal that waits for the owner stays one beside a file of the person's own", async () => {
+  await installed();
+  writeFileSync(path.join(folder, "mine.txt"), "SECRET\n");
+  assert.ok(!(await save({ files: list({ "references/guide.md": "guide two\n" }), remove: ["old.md"] })).error);
+  const r = await save({ files: list({ "topics/new.md": "new\n" }) });
+  assert.ok(!r.error, r.text);
+  assert.deepEqual(waiting(), { "SKILL.md": md(), "references/guide.md": "guide two\n", "topics/new.md": "new\n" });
+  assert.ok(!("old.md" in here()), "old.md is not back");
+});
+
+test("a file the person deleted does not come back with the library's newer version", async () => {
+  await installed();
+  rmSync(path.join(folder, "old.md"));
+  publishV(2, { ...V1, "references/guide.md": "guide two\n" });
+  const r = await save({ files: list({ "topics/new.md": "new\n" }) });
+  assert.ok(r.error, r.text);
+  assert.match(r.text, /missing here: old\.md\. Nothing was written/);
+  assert.ok(!("old.md" in here()));
+});
+
+test("saved three times in a row: your own earlier versions are not another version, somebody else's is", async () => {
+  await installed();
+  for (const n of [1, 2, 3, 4]) {
+    const r = await save({ files: list({ "references/guide.md": `guide ${n}\n` }) });
+    assert.ok(!r.error, r.text);
+    assert.match(r.text, new RegExp(`Sent to the library as v${n + 1}\\.`));
+    assert.doesNotMatch(r.text, /[Aa]nother version/);
+  }
+  fake.arrive(NAME, { seq: 6, label: "v6", files: { ...V1, "theirs.md": "from another computer\n" } });
+  const r = await save({ files: list({ "references/guide.md": "guide five\n" }) });
+  assert.match(r.text, /^Another version waits there too: v6$/m);
+});
+
+test("a version whose answer was lost on the way back is your own as well, once these files were sent again", async () => {
+  await installed();
+  fake.cutNext.push({ match: /^POST .*\/commit$/, times: 1 });
+  assert.match((await save({ files: list({ "references/guide.md": "guide two\n" }) })).text, /NOT sent to the library: .*did not arrive/);
+  assert.match((await save({ files: list({ "references/guide.md": "guide two\n" }) })).text, /sent before as v2\. That version waits/);
+  assert.doesNotMatch((await save({ files: list({ "references/guide.md": "guide three\n" }) })).text, /[Aa]nother version/);
+});
+
+test("the last file of a subfolder is removed, and the empty folder goes with it", async () => {
+  publishV(1, { ...V1, "topics/deep/one.md": "one\n" });
+  assert.equal((await runCli(["skills", "sync", NAME], { env: box.env, cwd: box.root })).code, 0);
+  mkdirSync(path.join(folder, "topics", "mine"));      // an empty folder of the person's own beside it
+  const r = await save({ remove: ["references/guide.md", "topics/deep/one.md"] });
+  assert.ok(!r.error, r.text);
+  assert.deepEqual([existsSync(path.join(folder, "references")), existsSync(path.join(folder, "topics", "deep"))], [false, false]);
+  assert.ok(existsSync(path.join(folder, "topics", "mine")));
+});
+
 test("a command that runs when the skill loads is refused", async () => {
   for (const body of ["Status: !`touch x`", "```!\nid\n```"]) {
     const r = await save({ files: list({ "SKILL.md": md(body) }) });

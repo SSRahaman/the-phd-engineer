@@ -116,7 +116,7 @@ test("a large file goes in exact parts, numbered from 1, and arrives byte for by
   assert.ok(puts().filter((q) => !q.path.endsWith(sha(big))).every((q) => q.query.part === undefined), "a file that fits one part is one plain request");
 });
 
-test("what a real disk carries is left out and named: git data, packages, .env, system files, the install marker — and a symbolic link is never followed", async () => {
+test("what a real disk carries is left out and named: git data, packages, .env, system files — and a symbolic link is never followed", async () => {
   const secretPieces = ["TOP", "SECRET", "42"];
   const outside = path.join(box.root, "outside.txt");
   writeFileSync(outside, secretPieces.join("-"));
@@ -133,7 +133,8 @@ test("what a real disk carries is left out and named: git data, packages, .env, 
   assert.equal(r.code, 0, r.stderr);
   const sent = starts()[0].body.files.map((f) => f.path).sort();
   assert.deepEqual(sent, [".gitignore", ...Object.keys(BASE)].sort(), ".gitignore is an ordinary file; nothing else was added");
-  for (const why of ["git data", "installed packages", "environment file", "system file", "install marker", "symbolic link"]) assert.match(r.stdout, new RegExp(why), why);
+  for (const why of ["git data", "installed packages", "environment file", "system file", "symbolic link"]) assert.match(r.stdout, new RegExp(why), why);
+  assert.doesNotMatch(r.stdout, /phd-skill|install marker/, "phd's own note is left out without a word");
   assert.match(r.stdout, /linked\.txt/);
   assert.match(r.stdout, /linked-dir/);
   const wire = JSON.stringify(fake.requests.map((q) => q.body));

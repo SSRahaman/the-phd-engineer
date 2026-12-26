@@ -17,6 +17,9 @@ Live since 24 December 2026: commit `50f9fe5`, agent 0.3.5. For the steps a pers
 - A version sent by a computer or by Claude waits for the owner. Only the owner publishes, rejects or deletes.
 - When both sides changed, nothing is written. The answer names the files of each side.
 - A file a person put into an installed skill is theirs. It is sent only with `--add`, or when Claude wrote it in that call. Said once is enough: while that version waits for the owner, the next one keeps the file (`stillWaiting` in `skillsSync.mjs`, from `phd` 0.3.6).
+- A library file that is missing here is not put back without a word, and does not leave the skill without one. `phd_save_skill` stops and names it. The one exception: the version last sent from this folder already leaves the file out, so its removal waits for the owner (`dropped` in the note, below).
+- The answer names a waiting version only when it was sent from somewhere else. `state.json` keeps, for each folder, what it was sent as: the last version, the ones before it (`earlier`) and the library files the last one leaves out (`dropped`). Losing the note costs a question, never a file.
+- A subfolder whose last file is removed goes too.
 - The tool writes text only. It refuses links, hooks, `allowed-tools`, plug-in files and commands that run when a skill loads, because the text may come from a web page.
 - A failure to record a used skill never fails the upload of the session.
 - **A skill counts as used when it was loaded** (#card1564). A call that is answered with an error, such as “Unknown skill”, does not count. A session is sent in pieces, so the error can come with a later piece than the call. Then the name does count: to wait for each answer would need a memory of open calls, and such a name does no harm. It is in no library, so no prompt names it, the panel says so, and a person can remove it.
@@ -45,4 +48,15 @@ Run with the package that **Connect** serves, against the live library, in a sep
 | Two computers and an owner who publishes, on a local production server | New skill, change on the other computer, a conflict that stops, a version turned down: as described above |
 | An outdated skill with 3,293 files | First install 10.8 s, update of three changed files 0.5 s |
 
-The run with two computers found a fault: in the first run after a publication, `phd skills sync <name> --add` sent nothing and `--delete` stopped. It is fixed in `phd` 0.3.6.
+## Mended with agent 0.3.6
+
+| Fault | Cause | Test (`test/skills-save.test.mjs`) |
+| --- | --- | --- |
+| A third save named the person's own earlier version as "another version" | Only the last version sent from a folder was remembered | "saved three times in a row" |
+| The empty subfolder stayed after its last file was removed | Nothing looked at the folder | "the last file of a subfolder is removed" |
+| A file the person had deleted came back, or left the skill, when the folder also held an edit and a file of their own | That answer of the sync was not looked at for missing files | "deleted by the person beside an edit and a file of their own" |
+| It also came back together with a newer version of the library | The same | "a file the person deleted does not come back with the library's newer version" |
+| A removal that waited for the owner was undone by the next save when the folder held a file of the person's own | The whole folder was compared with what was sent | "a removal that waits for the owner stays one beside a file of the person's own" |
+| `phd skills push --check` listed `.phd-skill.json` as left out | It is phd's own note about the folder | `test/skills-push.test.mjs` |
+| In the first run after a publication, `phd skills sync <name> --add` sent nothing and `--delete` stopped | The run was spent on moving the marker | `test/skills-sync.test.mjs` |
+| Claude's second save before a publication left out the first save's new file | A file that waits was taken for the person's own | `test/skills-save.test.mjs`, `test/skills-sync.test.mjs` |

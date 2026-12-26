@@ -62,15 +62,17 @@ const there = (file) => { try { return lstatSync(file); } catch (e) { if (e?.cod
 
 /**
  * Remember which version a folder was sent as. Called after every push, also `phd skills push <folder>`.
+ * `dropped`: the library's files this version leaves out. What the folder was sent as before is kept beside it
+ * (`earlier`), or a person's own second-last version is shown to them as somebody else's (#card1437).
  * >>> RULE: never throws. The version is in the library by now, and losing this note costs one question. An
  * error from here made a finished upload look like a failed one.
  */
-export function rememberSent(env, folder, { library, name, digest, label, seq }) {
+export function rememberSent(env, folder, { library, name, digest, label, seq, dropped = [] }) {
   try {
     updateState((s) => {
       const all = s.skillsSent && typeof s.skillsSent === "object" && !Array.isArray(s.skillsSent) ? s.skillsSent : {};
       const earlier = sentBefore(all[folder], { library, name }).filter((d) => d !== digest).slice(0, EARLIER_KEPT);
-      all[folder] = { library, name, digest, label, seq, at: new Date().toISOString(), ...(earlier.length ? { earlier } : {}) };
+      all[folder] = { library, name, digest, label, seq, dropped, earlier, at: new Date().toISOString() };
       s.skillsSent = Object.fromEntries(Object.entries(all).sort((a, b) => String(b[1]?.at).localeCompare(String(a[1]?.at))).slice(0, SENT_KEPT));
     }, env);
   } catch { /* the rule above */ }
@@ -215,7 +217,7 @@ async function bring(c) {
       : { name, outcome: "unknown", to: pub.label, ...compare(pub.files, c.here) };
   }
   if (!check && from !== marker) writeMarker(c.dir, from);
-  if (libraryMoved) return download(c, from);
+  if (libraryMoved) return { ...(await download(c, from)), missing: now.missing };
 
   const { changed, missing, added } = now;
   c.waits = added.length ? await stillWaiting(c) : null;
@@ -337,7 +339,11 @@ async function send(c, now) {
   if (reasons.length) return { name, outcome: "refused", why: "SKILL.md would not be accepted, so nothing was sent. The reasons say what to change.", reasons };
 
   const versions = await c.versions();
-  if (versions[0]?.digest === digest) return known(c, versions[0]);
+  if (versions[0]?.digest === digest) {
+    // also a version whose answer was lost on the way back: from now on it is known as this folder's
+    if (!check) rememberSent(env, c.dir, { library: api.url, name, ...versions[0], dropped });
+    return known(c, versions[0]);
+  }
   const facts = {
     name, outcome: "sent", isNew: !pub, changed, added: joined, stayed: added.filter((p) => !joined.includes(p)), removed: dropped, leftOut: c.folder.skipped,
     files: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0),
@@ -346,7 +352,7 @@ async function send(c, now) {
   };
   if (check) return { ...facts, pending: true };
   const r = await pushSkill({ api, name, note: c.note, files, onProgress: (p) => c.onProgress({ step: "send", ...p }) });
-  rememberSent(env, c.dir, { library: api.url, name, digest: r.digest, label: r.label, seq: r.seq });
+  rememberSent(env, c.dir, { library: api.url, name, digest: r.digest, label: r.label, seq: r.seq, dropped });
   if (r.unchanged) return known(c, r);
   return { ...facts, label: r.label, seq: r.seq, published: r.state === "published", flags: r.flags, sent: r.sent, sentBytes: r.sentBytes, reused: r.reused };
 }

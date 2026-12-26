@@ -197,8 +197,9 @@ at 32 MB, a push takes 512 MB a file.
   sends nothing. A large file goes in parts of 8 MB, or straight to the storage bucket when the
   dashboard hands out a signed address for it.
 - **What is not the skill stays home**, and is named: `.git`, `node_modules`, `__pycache__`,
-  `.venv`, `.env` and `.env.*`, system files (`.DS_Store`, `Thumbs.db`), the install marker. A
-  symbolic link is never followed — it could point anywhere on this disk.
+  `.venv`, `.env` and `.env.*`, system files (`.DS_Store`, `Thumbs.db`). A
+  symbolic link is never followed — it could point anywhere on this disk. `phd`'s own `.phd-skill.json`
+  stays home too, without a word.
 - **A folder the library would refuse is refused here first**, before one byte leaves: no
   `SKILL.md` at the top, a file name it does not take (the path is named), two names that differ
   only in capital letters (one file on macOS and Windows), and a `SKILL.md` the library would

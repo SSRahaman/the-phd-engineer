@@ -32,7 +32,7 @@ import path from "node:path";
 import { ApiError } from "./api.mjs";
 import { skillDescriptor } from "./claudeFiles.mjs";
 import { parseSkillFrontMatter } from "./skillFormat.mjs";
-import { checkSkillName, checkSkillPath, ingestSkip, isSha256, manifestDigest, skillPathKey } from "./skillPaths.mjs";
+import { checkSkillName, checkSkillPath, ingestSkip, isSha256, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
 
 const PART_BYTES = 8_000_000;
 const NOFOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
@@ -65,7 +65,8 @@ function fingerprint(file) {
 }
 
 /**
- * The files of a skill folder: every one that would be sent, and everything left out with the reason.
+ * The files of a skill folder: every one that would be sent, and everything left out with the reason
+ * (but for phd's own marker, which is nothing to tell a person about).
  * Nothing is sent from here.
  *
  * @param {string} folder
@@ -83,6 +84,7 @@ export function listFolder(folder) {
     for (const e of entries) {
       const relPath = rel ? `${rel}/${e.name}` : e.name;
       const abs = path.join(dir, e.name);
+      if (skillPathKey(e.name) === SKILL_MARKER_FILE) continue;
       const why = ingestSkip(relPath);
       if (why) { skipped.push({ path: relPath, why }); continue; }               // a skipped folder is not walked at all
       if (e.isSymbolicLink()) { skipped.push({ path: relPath, why: "symbolic link (never followed)" }); continue; }
