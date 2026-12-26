@@ -63,9 +63,10 @@ export function brokeOff(e, what) {
 }
 
 /**
- * @param {{ url: string, token?: string, timeoutMs?: number, deadline?: number }} opts
+ * With this computer's sign-in use `clientFor` (lib/client.mjs), which says what follows when it is refused.
+ * @param {{ url: string, token?: string, timeoutMs?: number, deadline?: number, refused?: () => void }} opts
  */
-export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 }) {
+export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0, refused = () => {} }) {
   const base = String(url || "").replace(/\/+$/, "");
 
   /**
@@ -90,6 +91,7 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 })
     try {
       res = await fetch(base + endpoint + qs, { method, headers: h, body: payload, signal: AbortSignal.timeout(Math.max(1, budget)), redirect: "follow" });
     } catch (e) { throw noAnswer(e, `${method} ${endpoint}`); }
+    if (res.status === 401 && token && auth) refused();
     if (raw === true) return res;
     let data = null;
     try {
@@ -128,8 +130,6 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0 })
     put: (p, body, o) => request("PUT", p, { ...o, body }),
     patch: (p, body, o) => request("PATCH", p, { ...o, body }),
     del: (p, o) => request("DELETE", p, o),
-    /** A copy bound to a hard deadline (hooks). */
-    withDeadline: (d) => createApi({ url: base, token, timeoutMs, deadline: d }),
   };
 }
 

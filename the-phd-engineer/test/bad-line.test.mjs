@@ -7,7 +7,7 @@
  */
 import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, utimesSync } from "node:fs";
 import path from "node:path";
 import { ApiError, createApi } from "../lib/api.mjs";
 import { saveConfig } from "../lib/config.mjs";
@@ -161,4 +161,108 @@ test("a tool call that breaks off tells Claude what may have happened, and what 
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /^This call never left the computer, so nothing was changed/);
   assert.doesNotMatch(result.content[0].text, /may have/);
+});
+
+/* ── the copy on this computer ───────────────────────────────────────────────────────────── */
+
+const PROJECT = {
+  openWork: [{ ref: "card12", kind: "bug", title: "Checkout rounding", lane: "Working on it", priority: "high" }, { ref: "card13", kind: "task", title: "Print a receipt", lane: "To do", priority: null }],
+  humanFeedback: [{ cardTitle: "Checkout rounding", note: "<p>Round &amp; show two digits</p>" }],
+  memory: [{ content: "Prices are kept in <b>paise</b>." }],
+  recentLog: [{ createdAt: "2026-12-20T09:00:00.000Z", action: "Asked Claude: fix the rounding" }],
+};
+/** Every copy of a project that is on this computer. */
+const copies = () => {
+  const dir = path.join(box.configDir, "documentation");
+  return existsSync(dir) ? readdirSync(dir).map((key) => path.join(dir, key, "context.json")).filter((f) => existsSync(f)) : [];
+};
+const hoursOld = (hours) => { const then = new Date(Date.now() - hours * 3600_000); for (const f of copies()) utimesSync(f, then, then); };
+const says = (r) => (r.stdout ? JSON.parse(r.stdout) : null);
+
+test("a session that starts while the dashboard is asleep or gone gets the copy on this computer: its age first", async () => {
+  fake.context = PROJECT;
+  assert.equal((await phd(["context", "sync"])).code, 0);
+  hoursOld(3);
+  const checked = (r, why) => {
+    const { systemMessage: line, hookSpecificOutput: { additionalContext: text } } = says(r);
+    assert.match(text.split("\n")[0], /copy on this computer, from 3 h ago/, why);
+    assert.match(text, /# Shop \(#proj1\)/);
+    assert.match(text, /- #card12 \[bug, high\] \(Working on it\) Checkout rounding\n- #card13 \[task\] \(To do\) Print a receipt/);
+    assert.match(text, /Round & show two digits/);
+    assert.match(text, /Prices are kept in paise/);
+    assert.match(text, /fix the rounding/);
+    assert.ok(text.length < 3000, `${text.length} characters`);
+    assert.match(line, /^PhD Engineer: the dashboard did not answer\. Claude starts with the copy on this computer, from 3 h ago\.$/);
+  };
+
+  fake.failNext.push({ match: /briefing/, status: 503, times: 1 });
+  checked(await hook("SessionStart", { source: "startup" }), "a server that is starting");
+  hoursOld(3);
+  fake.down = true;
+  const r = await hook("SessionStart", { source: "resume" }, { env: { PHD_HOOK_BUDGET_MS: "1500" } });
+  checked(r, "a server that hangs");
+  assert.ok(r.ms < 1500 + 1000, `within the budget of a hook (plus node starting), took ${r.ms} ms`);
+  fake.down = false;
+  hoursOld(3);
+  await fake.close();
+  checked(await hook("SessionStart", { source: "startup" }), "no connection at all");
+});
+
+test("without a copy, or when the dashboard says no, a session starts as before", async () => {
+  fake.failNext.push({ match: /briefing/, status: 503, times: 1 });
+  assert.equal(says(await hook("SessionStart", { source: "startup" })), null);
+  assert.equal((await phd(["context", "sync"])).code, 0);
+  for (const status of [403, 404]) {
+    fake.failNext.push({ match: /briefing/, status, times: 1 });
+    assert.equal(says(await hook("SessionStart", { source: "startup" })), null, `${status}`);
+  }
+  assert.equal(copies().length, 1, "a paused computer keeps its copy");
+});
+
+test("`phd context show` says how old the copy is", async () => {
+  fake.context = PROJECT;
+  await phd(["context", "sync"]);
+  hoursOld(30);
+  await fake.close();
+  const r = await phd(["context", "show"]);
+  assert.equal(r.code, 0, r.stderr);
+  const shown = JSON.parse(r.stdout);
+  assert.equal(shown.openWork.length, 2, "the whole copy, for a script");
+  assert.ok(Math.abs(Date.parse(shown.asOf) - (Date.now() - 30 * 3600_000)) < 60_000, shown.asOf);
+  assert.match(r.stderr, /1 d ago.*phd context sync/);
+});
+
+test("a check that finds nothing new makes the copy new again", async () => {
+  await phd(["context", "sync"]);
+  hoursOld(30);
+  await phd(["context", "sync"]);
+  assert.match((await phd(["context", "show"])).stderr, /\ds ago/);
+});
+
+test("the copies go with the sign-in: after `phd logout`, and when the dashboard refuses it, for every project", async () => {
+  const lab = makeRepo(path.join(box.root, "lab"), box.env, { "README.md": "# lab\n", ".phd.json": JSON.stringify({ project: "p_lab", url: fake.url }) });
+  fake.projects.push({ id: "p_lab", ref: "proj2", name: "Lab", framework: null, frappeApp: null });
+  const both = async () => {
+    fake.tokens.add(TEST_TOKEN);
+    saveConfig({ token: TEST_TOKEN }, box.env);
+    for (const cwd of [repo, lab]) assert.equal((await phd(["context", "sync"], { cwd })).code, 0);
+    assert.equal(copies().length, 2);
+  };
+  const refused = async (why, run) => {
+    await both();
+    fake.tokens.delete(TEST_TOKEN);
+    await run();
+    assert.deepEqual(copies(), [], why);
+  };
+
+  await both();
+  assert.equal((await phd(["logout"])).code, 0);
+  assert.deepEqual(copies(), []);
+  assert.equal(readdirSync(path.join(box.configDir, "documentation")).filter((key) => existsSync(path.join(box.configDir, "documentation", key, "versions.json"))).length, 2, "what both sides last had in common stays: without it every page is a question");
+
+  await refused("a session start", async () => assert.equal(says(await hook("SessionStart", { source: "startup" })), null));
+  await refused("a prompt", () => hook("UserPromptSubmit", { prompt: "hello" }));
+  await refused("a command", () => phd(["context", "sync"]));
+  await refused("phd status", () => phd(["status"]));
+  await refused("a tool of Claude's", () => handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_health", arguments: {} } }, { env: box.env, cwd: repo }));
 });

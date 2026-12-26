@@ -11,6 +11,7 @@ import { createApi, explain } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { describeToken, loadConfig, normalizeUrl, readConfigFile, saveConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
+import { forgetContexts } from "../documentation.mjs";
 import { readStdin } from "../hooks.mjs";
 import { b, dim, Fail, ok, say } from "../log.mjs";
 import { deviceLogin, openBrowser, printable } from "../login.mjs";
@@ -87,6 +88,7 @@ export async function login(argv, { env, cwd }) {
   catch (e) { throw new Fail(`that token was not accepted by ${url}: ${explain(e)}`, { fix: "phd login" }); }
 
   saveConfig({ url, token }, env);
+  forgetContexts(env);                   // they came with the sign-in before this one (lib/client.mjs)
   const { deviceId, deviceName, reminted } = await registerDevice(api, env, { name: args.name || approvedName });   // --name wins, then the name given at approval
   const saved = loadConfig({ env, cwd });
   startReceiver(env, saved);             // it ended with the last sign-out, where a person had switched it on
@@ -109,6 +111,7 @@ export async function logout(argv, { env }) {
   let revoked = false;
   if (ownUrl) { try { await createApi({ url: ownUrl, timeoutMs: 8000 }).request("POST", "/api/oauth/revoke", { form: { token: file.token }, auth: false }); revoked = true; } catch { /* offline */ } }
   saveConfig({ token: null }, env);
+  forgetContexts(env);
   say(`  ${ok("✓")} Signed out${revoked ? " — the token was revoked on the dashboard" : " locally (the dashboard could not be reached; remove the device under Access there)"}.`);
   say(dim("    The device id is kept, so signing in again shows up as the same device."));
 }

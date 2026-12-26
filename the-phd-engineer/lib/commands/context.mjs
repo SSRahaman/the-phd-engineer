@@ -1,7 +1,7 @@
 import { repoRoot } from "../git.mjs";
 /** What most commands start with: a signed-in client, the linked folder, a question on the terminal. */
 import { createInterface } from "node:readline";
-import { createApi } from "../api.mjs";
+import { clientFor } from "../client.mjs";
 import { loadConfig, requireLogin, shownUrl } from "../config.mjs";
 import { isRegistered, registerDevice } from "../device.mjs";
 import { Fail } from "../log.mjs";
@@ -11,7 +11,7 @@ import { readState } from "../state.mjs";
 /** → `{ cfg, api }`, or a Fail that says exactly what to run. */
 export function signedIn({ env, cwd }) {
   const cfg = requireLogin(loadConfig({ env, cwd }));
-  return { cfg, api: createApi({ url: cfg.url, token: cfg.token }) };
+  return { cfg, api: clientFor(cfg, env) };
 }
 
 /** Make sure the dashboard knows this device (a token from PHD_TOKEN never went through `phd login`). → fresh cfg */

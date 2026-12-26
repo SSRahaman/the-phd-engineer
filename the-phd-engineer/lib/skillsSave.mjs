@@ -16,7 +16,8 @@
 import { chmodSync, copyFileSync, lstatSync, mkdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
-import { ApiError, createApi, explain } from "./api.mjs";
+import { ApiError, explain } from "./api.mjs";
+import { clientFor } from "./client.mjs";
 import { sameDashboard } from "./config.mjs";
 import { printable } from "./log.mjs";
 import { configDir } from "./paths.mjs";
@@ -241,7 +242,7 @@ export async function saveSkill({ env, cfg, args }) {
       const seen = skillsRoot("user", { env });
       let marker = seen ? checkFolder(path.join(seen, name), name, cfg.url) : null;
       if (seen) for (const p of [...removes.values(), ...[...writes.values()].map((f) => f.path)]) target(path.join(seen, name), p);
-      const api = cfg.url && cfg.token ? createApi({ url: cfg.url, token: cfg.token }) : null;
+      const api = cfg.url && cfg.token ? clientFor(cfg, env) : null;
       let offline = api ? null : "this computer is not signed in (phd login)", first = null, gone = false;
       if (api) {
         try { ({ first, gone } = await bringUpToDate({ api, env, root: seen ?? skillsRoot("user", { env, create: true }), name, marker, writes, removes })); }

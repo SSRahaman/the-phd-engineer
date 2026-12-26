@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { agentVersion, createApi, explain } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
+import { clientFor } from "../client.mjs";
 import { describeToken, findLegacyKeyFile, loadConfig, readConfigFile, shownUrl } from "../config.mjs";
 import { isRegistered } from "../device.mjs";
 import { findOnPath, installedSkill, mcpRegistered, olderVersion, versionOfCli } from "../install.mjs";
@@ -50,7 +51,7 @@ export async function status(argv, { env, cwd }) {
     return;
   }
   let me = null, problem = null;
-  try { me = await createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { problem = explain(e); }
+  try { me = await clientFor(cfg, env, { timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { problem = explain(e); }
   say(`  signed in   ${me ? `${ok("yes")} — ${whoIs(me)}${me.user?.email && me.user?.name ? dim(` <${printable(me.user.email)}>`) : ""}` : bad(problem)}  ${dim(`(${describeToken(cfg.token)}${cfg.sources.token !== "config" ? `, ${cfg.sources.token}` : ""}${me ? `; ${printable((me.scopes ?? []).join(" + "))}` : ""})`)}`);
   say(`  device      ${cfg.deviceName}  ${dim(cfg.deviceId || "not registered yet")}`);
   const background = backgroundWords(env);
@@ -107,7 +108,7 @@ export async function doctor(argv, { env, cwd }) {
     if (!cfg.token) line(false, `this machine is not signed in${unpairedTokenNote(env, cfg)}`, `phd login --url ${cfg.url}`);
     else if (typeof reach === "number") {
       let me = null, why = "";
-      try { me = await createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { why = explain(e); }
+      try { me = await clientFor(cfg, env, { timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { why = explain(e); }
       line(!!me, me ? `the token is valid (${describeToken(cfg.token)}; ${printable(me.user?.email || me.name)}; ${printable((me.scopes ?? []).join(" + "))})` : `the token was not accepted: ${why}`, "phd login");
       if (me && !(me.scopes ?? []).includes("write")) note("the token is read-only — hooks cannot log prompts or upload sessions. Sign in again: phd login");
       line(isRegistered(readState(env), cfg, env), `device registered: ${cfg.deviceName}`, "phd login     (or any of: phd link / phd sync — they register the device)");

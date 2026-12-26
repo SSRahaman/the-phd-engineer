@@ -53,8 +53,9 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ApiError, createApi } from "./api.mjs";
+import { ApiError } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
+import { clientFor } from "./client.mjs";
 import { loadConfig } from "./config.mjs";
 import { isRegistered, registerDevice } from "./device.mjs";
 import { debug, debugOn, logTo } from "./log.mjs";
@@ -144,7 +145,8 @@ function transcriptOf(input, env) {
  * @param {object} input      the JSON Claude Code wrote to stdin
  * @returns {Promise<string>} what to print on stdout ("" = nothing)
  */
-import { REMINDER, syncDocs } from "./documentation.mjs";
+import { passing, REMINDER, syncDocs } from "./documentation.mjs";
+import { offlineBrief } from "./offlineBrief.mjs";
 import { backgroundSync, endUnaskedSync, startReceiver, SWITCHED_OFF } from "./receiver.mjs";
 import { repoRoot, remoteOf } from "./git.mjs";
 export async function handleHook(eventArg, input, { env = process.env, started = Date.now() } = {}) {
@@ -168,7 +170,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   if (!await repoRoot(root)) return event === "SessionStart" ? context(event,"PhD Engineer requires Git. Open the linked Git checkout.") : "";
   const sessionId = typeof input?.session_id === "string" && SESSION_ID.test(input.session_id) ? input.session_id : null;
   const deadline = started + budgetMs(env) - 400;      // leave time to print and exit
-  const api = createApi({ url: cfg.url, token: cfg.token, deadline });
+  const api = clientFor(cfg, env, { deadline });
   const job = { root, projectId, sessionId, cwd, transcript: sessionId ? transcriptOf(input, env) : null };
 
   if (fetchReminder && (!live || !sessionId)) return context(event,REMINDER);
@@ -188,7 +190,11 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     const skills = !unknown && cfg.skillsAuto ? skillsBehind(api, cfg, env, root, state) : null;
     let brief;
     try { brief = await api.get("/api/agent/briefing", { query: { project: projectId, app, session: sessionId, event: START_EVENT[input?.source] ?? "start" } }); }
-    catch (e) { debug("brief:", e?.message); return context(event, "", line); }
+    catch (e) {
+      debug("brief:", e?.message);
+      const copy = passing(e) ? offlineBrief({ cfg, projectId, root, env, app }) : null;
+      return context(event, clamp(copy?.text ?? "", CONTEXT_CAP), [line, copy?.line].filter(Boolean).join(" "));
+    }
     applySop(root, projectId, brief, env);
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills" }, env);
     // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
@@ -248,7 +254,7 @@ export async function runWorker(env = process.env) {
     if (!await repoRoot(job.root)) return;
     let cfg = loadConfig({ env, cwd: job.root });
     if (!cfg.url || !cfg.token) return;
-    const api = createApi({ url: cfg.url, token: cfg.token, timeoutMs: 30_000 });
+    const api = clientFor(cfg, env, { timeoutMs: 30_000 });
 
     const register = async () => { await registerDevice(api, env); cfg = loadConfig({ env, cwd: job.root }); done.did.push("device"); };
     if (!isRegistered(readState(env), cfg, env)) await register();

@@ -110,6 +110,7 @@ export async function startFakeDashboard(opts = {}) {
      * (nothing was done) or "after" (it WAS done, and only the answer is lost).
      * `docsBusiest` is the most uploads and downloads that were under way at one moment.
      */
+    context: {},             // what a computer's copy of a project holds besides its name (`GET …/docs/sync?manifest`)
     docs: new Map(), docReports: [], hangUp: () => false, docsNow: 0, docsBusiest: 0,
     close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
     /** requests to one path, optionally one method */
@@ -274,7 +275,7 @@ export async function startFakeDashboard(opts = {}) {
       const shown = ({ data, ...file }) => file;
       if (req.method === "GET" && url.searchParams.has("manifest")) {
         const files = [...fake.docs.values()].map(shown);
-        const context = { project: { id: project.id, name: project.name }, pages: files.length };
+        const context = { project: { id: project.id, name: project.name, ref: project.ref }, pages: files.length, ...fake.context };
         const contextVersion = createHash("sha256").update(JSON.stringify(context)).digest("hex");
         const version = createHash("sha256").update(JSON.stringify(files.map((f) => [f.path, f.hash, f.updatedAt]))).digest("hex");
         return answer(200, { files, latest: null, version, contextVersion, context: url.searchParams.get("context") === contextVersion ? undefined : context });

@@ -1,14 +1,14 @@
 import { setTimeout as wait } from "node:timers/promises";
 import { constants } from "node:os";
 import { signedIn, linked, withDevice, requireGit } from "./context.mjs";
-import { createApi } from "../api.mjs";
+import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
 import { readState } from "../state.mjs";
 import { knownLinks } from "../project.mjs";
 import { tryLock } from "../lock.mjs";
-import { cachedContext, syncDocs } from "../documentation.mjs";
-import { b, dim, err, Fail, say, printable, warn } from "../log.mjs";
+import { cachedAt, cachedContext, syncDocs } from "../documentation.mjs";
+import { ago, b, dim, err, Fail, say, printable, warn } from "../log.mjs";
 import { plural, syncProgress } from "../progress.mjs";
 import { backgroundSync, chooseBackgroundSync, receiverLock, RECEIVER_STALE_MS, startReceiver } from "../receiver.mjs";
 
@@ -114,7 +114,7 @@ function sayIssues(issues) {
 async function tellDevices(ctx) {
   const cfg = loadConfig(ctx);
   if (!cfg.url || !cfg.token) return;
-  try { await registerDevice(createApi({url:cfg.url,token:cfg.token,timeoutMs:4000}),ctx.env); } catch { /* see above */ }
+  try { await registerDevice(clientFor(cfg,ctx.env,{timeoutMs:4000}),ctx.env); } catch { /* see above */ }
 }
 
 export async function docs(argv,ctx) {
@@ -133,7 +133,9 @@ export async function docs(argv,ctx) {
     await requireGit(l.root);
     const saved = cachedContext(initial,l.project,l.root,ctx.env);
     if (!saved) throw new Fail("Run phd context sync in this checkout first.");
-    return say(JSON.stringify(saved,null,2));
+    const asOf = cachedAt(initial,l.project,l.root,ctx.env);
+    say(JSON.stringify({asOf,...saved},null,2));
+    return err(`  ${warn("○")} This is the copy on this computer, from ${ago(asOf)}. To bring it up to date: phd context sync`);
   }
   if (mode === "start") {
     if (!initial.skillsAuto && !knownLinks(readState(ctx.env),initial).length) throw new Fail("Link a Git project with phd link first.");

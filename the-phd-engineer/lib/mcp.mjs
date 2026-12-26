@@ -21,7 +21,8 @@ import { REMINDER } from "./documentation.mjs";
  * Code is open is picked up) and sent only in the Authorization header to the configured URL.
  */
 import path from "node:path";
-import { agentVersion, ApiError, brokeOff, createApi, explain } from "./api.mjs";
+import { agentVersion, ApiError, brokeOff, explain } from "./api.mjs";
+import { clientFor } from "./client.mjs";
 import { loadConfig } from "./config.mjs";
 import { registerDevice, isRegistered } from "./device.mjs";
 import { activeLink } from "./project.mjs";
@@ -54,9 +55,8 @@ const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error
 const text = (value, isError = false) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }], ...(isError ? { isError: true } : {}) });
 
 /** POST one JSON-RPC message to the dashboard. → the parsed answer, or null for 202 (a notification). `repeat`: it only reads. */
-async function forward(cfg, payload, repeat) {
-  const api = createApi({ url: cfg.url, token: cfg.token, timeoutMs: 120_000 });
-  const res = await api.request("POST", "/api/mcp", { body: payload, raw: "text", repeat, headers: { accept: "application/json, text/event-stream" } });
+async function forward(cfg, env, payload, repeat) {
+  const res = await clientFor(cfg, env, { timeoutMs: 120_000 }).request("POST", "/api/mcp", { body: payload, raw: "text", repeat, headers: { accept: "application/json, text/event-stream" } });
   const body = (res.body ?? "").trim();
   if (res.status === 401) throw new ApiError("unauthorized", { status: 401 });
   if (!res.ok && !body.startsWith("{") && !body.startsWith("[")) throw new ApiError(`POST /api/mcp → ${res.status}`, { status: res.status });
@@ -95,7 +95,7 @@ async function callLocal(name, args, { env, cwd }) {
   const dir = path.resolve(typeof args?.path === "string" && args.path ? args.path : env.CLAUDE_PROJECT_DIR || cwd);
   const { link, reason } = activeLink(dir, cfg);
   if (!link) return text(reason === "other-dashboard" ? `${dir} is linked to a different dashboard than the one this machine is signed in to.` : `${dir} is not linked to a dashboard project. In a terminal run: phd link`, true);
-  const api = createApi({ url: cfg.url, token: cfg.token });
+  const api = clientFor(cfg, env);
   try {
     await requireGit(link.root);
     if (!isRegistered(readState(env), cfg, env)) await registerDevice(api, env);
@@ -133,7 +133,7 @@ export async function handleMessage(msg, ctx) {
   const tool = msg.method === "tools/call" ? String(msg.params?.name ?? "") : null, hints = ctx.hints?.get(tool);
   let answer = null, problem = null;
   if (signedIn) {
-    try { answer = await forward(cfg, msg, tool === null || hints?.readOnlyHint === true); }
+    try { answer = await forward(cfg, ctx.env, msg, tool === null || hints?.readOnlyHint === true); }
     catch (e) {
       if (isRequest && tool !== null && (e.status === 0 || e.status >= 500)) return { jsonrpc: "2.0", id: msg.id, result: text(unanswered(e, tool, hints), true) };
       problem = e instanceof ApiError && e.status === 401 ? "the dashboard did not accept this machine's token — in a terminal run: phd login" : explain(e);

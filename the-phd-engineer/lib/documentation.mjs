@@ -133,12 +133,22 @@ function replaceFile(base, p, bytes, local, backup) {
 }
 
 const checkoutKey = (cfg, projectId, root) => sha(JSON.stringify([cfg.url,cfg.deviceId,projectId,root]));
-export function cachedContext(cfg, projectId, root, env) {
-  return readJsonFile(path.join(configDir(env),"documentation",checkoutKey(cfg,projectId,root),"context.json"));
+const copiesDir = env => path.join(configDir(env),"documentation");
+const copyFile = (cfg, projectId, root, env) => path.join(copiesDir(env),checkoutKey(cfg,projectId,root),"context.json");
+/** The project as the dashboard last gave it to this checkout, or null. */
+export const cachedContext = (cfg, projectId, root, env) => readJsonFile(copyFile(cfg,projectId,root,env));
+/** When that copy was last the same as the dashboard's: the time of the file. */
+export const cachedAt = (cfg, projectId, root, env) => stat(copyFile(cfg,projectId,root,env))?.mtime.toISOString() ?? null;
+/** Delete the copy of every project (lib/client.mjs says when).
+ * >>> RULE: never versions.json or backups/ beside it. Without the first every page is a question to the
+ * person, and the second are the person's own files. */
+export function forgetContexts(env) {
+  if (!stat(copiesDir(env))) return;
+  for (const key of fs.readdirSync(copiesDir(env))) fs.rmSync(path.join(copiesDir(env),key,"context.json"),{force:true});
 }
 
 /** Did the request fail in a way that can pass by itself: no answer, a busy or restarting server? */
-const passing = e => e instanceof ApiError && (["network","timeout"].includes(e.code) || [408,429,500,502,503,504].includes(e.status));
+export const passing = e => e instanceof ApiError && (["network","timeout"].includes(e.code) || [408,429,500,502,503,504].includes(e.status));
 
 /** Run a request again while its failure can pass: after 2, 4, 8 and 16 seconds, or when the server says. */
 async function persist(run, {tries, retryMs, onProgress, stopped = () => false}) {
@@ -206,7 +216,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
   beat.unref();
   const {tries,parallel,timeoutMs} = auto ? UNATTENDED : BY_HAND;
   const retry = {tries,retryMs,onProgress};
-  const location = path.join(configDir(env),"documentation",key);
+  const location = path.join(copiesDir(env),key);
   const journal = path.join(location,"versions.json");
   const backup = path.join(location,"backups",randomUUID());
   const url = "/api/projects/" + encodeURIComponent(projectId) + "/docs/sync";
@@ -321,7 +331,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
       if (summary.context || priorVersion === "new") {
         writeJsonFile(contextPath,context,0o600);
         state.contextAt = now();
-      }
+      } else fs.utimesSync(contextPath,new Date(),new Date());     // the same as ever, and that is known again now
       state.contextVersion = summary.contextVersion;
       applySop(root,projectId,context,env);
       Object.assign(report,{contextVersion:state.contextVersion,contextAt:state.contextAt});

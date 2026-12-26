@@ -6,7 +6,8 @@
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { agentVersion, createApi, explain } from "../api.mjs";
+import { agentVersion, explain } from "../api.mjs";
+import { clientFor } from "../client.mjs";
 import { parseArgs } from "../args.mjs";
 import { loadConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
@@ -89,7 +90,7 @@ async function update(env, cfg) {
   }
 
   if (current && cfg.token) {
-    try { await registerDevice(createApi({ url: cfg.url, token: cfg.token, timeoutMs: 8000 }), env); say(`  ${ok("✓")} Devices shows ${now} for this computer`); }
+    try { await registerDevice(clientFor(cfg, env, { timeoutMs: 8000 }), env); say(`  ${ok("✓")} Devices shows ${now} for this computer`); }
     catch (e) { say(warn(`  ! Devices was not told about ${now}: ${explain(e)}`)); }
   }
   if (current) say(`  Restart Claude Code to use ${now}.`);
