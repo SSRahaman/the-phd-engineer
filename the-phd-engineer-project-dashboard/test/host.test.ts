@@ -377,7 +377,8 @@ test("the sampler: starting twice is once, it adds points by itself, and it stop
   const timer = state.timer;
   startHostSampler(5, () => src, state);
   assert.equal(state.timer, timer, "the second start changed nothing");
-  await new Promise((r) => setTimeout(r, 80));
+  // Until two points are there, not for a fixed time: on a busy computer a 5 ms timer can be 80 ms late.
+  for (const until = Date.now() + 5_000; state.history.length < 2 && Date.now() < until;) await new Promise((r) => setTimeout(r, 5));
   stopHostSampler(state);
   assert.equal(state.timer, null);
   const had = state.history.length;
