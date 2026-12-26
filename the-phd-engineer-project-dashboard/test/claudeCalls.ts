@@ -44,7 +44,7 @@ export async function dashboard(backend: (typeof BACKENDS)[number]) {
   return { db, store, project, board, cards, claude: await signIn("claude") };
 }
 
-/** One signed-in caller. `text` is the result, `said` what stands beside it, `data` the result read as JSON. */
+/** One signed-in caller. `text` is the result, `said` what stands beside it, `data` the result read as JSON; null when it is no JSON (words, or a long answer that was cut). */
 export async function signIn(name: string) {
   const { raw } = await mintToken({ kind: "api", name, userId: null, scopes: ["write"] });
   return async (tool: string, args: Record<string, unknown>) => {
@@ -54,9 +54,11 @@ export async function signIn(name: string) {
     }));
     const { isError, content } = (await res.json()).result as { isError?: boolean; content: { text: string }[] };
     const [text, said = ""] = content.map((c) => c.text);
-    return { failed: isError === true, text, said, data: isError ? null : JSON.parse(text) };
+    return { failed: isError === true, text, said, data: isError ? null : read(text) };
   };
 }
+
+function read(text: string) { try { return JSON.parse(text); } catch { return null; } }
 
 type Route = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
 /** What a person at the dashboard does: a PATCH from its own page, through the route that page calls. Refused = the test stops, unless it asks for that status. */

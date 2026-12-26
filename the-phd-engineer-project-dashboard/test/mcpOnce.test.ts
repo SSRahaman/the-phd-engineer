@@ -98,7 +98,7 @@ for (const backend of BACKENDS) {
     const broken = await outside(() => claude("phd_add_card", args)) as Awaited<ReturnType<typeof claude>>;
     store.createCard = createCard;
     assert.equal(broken.failed, true);
-    assert.equal(broken.text, "phd_add_card broke off on the server. It may have been carried out or not. Look with phd_get_board before you send it again.");
+    assert.equal(broken.text, "phd_add_card broke off on the server. It may have been carried out or not. Look with phd_search before you send it again.");
     assert.equal((await claude("phd_add_card", args)).said, "");
     assert.deepEqual(await cards(), ["Once"]);
   });
@@ -129,7 +129,7 @@ for (const backend of BACKENDS) {
     const early = await time.until(claude("phd_add_card", args));
     assert.equal(early.value.failed, true);
     assert.ok(early.ms >= WAIT_MS && early.ms < WAIT_MS + 4000, `it waited ${early.ms} ms`);
-    assert.match(early.value.text, /^The first phd_add_card call, 2\d seconds ago, is still being carried out\. This one added nothing\. .*phd_get_board\.$/);
+    assert.match(early.value.text, /^The first phd_add_card call, 2\d seconds ago, is still being carried out\. This one added nothing\. .*phd_search\.$/);
     const waiting = claude("phd_add_card", args);
     go();
     const [a, b] = [await first, (await time.until(waiting)).value];
@@ -148,7 +148,7 @@ for (const backend of BACKENDS) {
     time.pass(LOST_MS);
     const told = await claude("phd_add_card", args);
     assert.equal(told.failed, true);
-    assert.equal(told.text, "The first phd_add_card call, 2 minutes ago, was never finished: the server that had it has probably stopped. It may have been carried out or not. Look with phd_get_board. If it is not there, send the same call again, and it will be carried out.");
+    assert.equal(told.text, "The first phd_add_card call, 2 minutes ago, was never finished: the server that had it has probably stopped. It may have been carried out or not. Look with phd_search. If it is not there, send the same call again, and it will be carried out.");
     const next = await claude("phd_add_card", args);
     assert.deepEqual([next.failed, next.said, await cards()], [false, "", ["Cut off"]]);
   });
@@ -273,6 +273,49 @@ test("a tool that sets something runs every time, and where to look is a tool th
   const set = (content: string) => claude("phd_set_cheatsheet", { projectId: project.id, library: "vite", content });
   await set("A"); await set("B"); await set("A");
   assert.equal((await store.getCheatsheet(project.id, "vite"))!.content, "A");
+});
+
+test("the tool Claude is told to look with shows what was added, however large the project is", async () => {
+  const { store, project, board, claude } = await dashboard("memory"), projectId = project.id;
+  const [todo] = await store.listColumns(board), other = await store.createProject({ name: "Payments", slug: "payments" });
+  await store.updateProject(projectId, { framework: "frappe" });
+  for (let i = 0; i < 300; i++) {
+    const n = String(i).padStart(3, "0");
+    await store.createCard({ columnId: todo.id, title: `Card ${n} of the backlog` });
+    await store.createDoc({ projectId, kind: "dev", title: `Page ${n}`, content: "Words. ".repeat(60) });
+    await store.addMemory({ projectId, content: `Fact ${n}. ` + "Words. ".repeat(40), author: "ai" });
+    await store.addRoadmapItem({ projectId, title: `Item ${n}`, detail: "Words. ".repeat(10) });
+    await store.addLog({ projectId, actor: "ai", action: `Step ${n}. ` + "Words. ".repeat(80) });
+    if (i < 100) await store.addSopStep({ projectId, text: `Rule ${n}. ` + "Words. ".repeat(100) });
+    if (i < 100) await store.createProject({ name: `Project ${n}`, slug: `project-${n}` });
+    if (i < 100) await store.createFolder({ projectId, path: `icons/${n}` });
+    if (i < 100) await store.createDriveFolder({ parentId: null, name: `Folder ${n}` });
+  }
+  const card = (await store.getBoard(board))!.cards[0].id;
+  // What is added, and what Claude knows of it when it looks: the project, or the words themselves.
+  const ADD: Record<string, [Record<string, unknown>, Record<string, unknown>?]> = {
+    phd_create_project: [{ name: "Zebra" }], phd_create_board: [{ title: "Zebra" }, {}], phd_add_card: [{ projectId, title: "Zebra" }], phd_card_feedback: [{ card, note: "Zebra" }, { card }],
+    phd_log: [{ projectId, action: "Zebra" }], phd_add_sop: [{ projectId, text: "Zebra" }], phd_add_memory: [{ projectId, content: "Zebra" }], phd_add_roadmap: [{ projectId, title: "Zebra" }],
+    phd_add_doc: [{ projectId, kind: "dev", title: "Zebra", content: "c" }], phd_add_folder: [{ projectId, path: "Zebra" }], phd_drive_folder: [{ name: "Zebra" }], phd_connect_app: [{ projectId, app: "zebra", connectedId: other.id }],
+  };
+  const hidden: string[] = [];
+  for (const t of writers()) if (t.adds) {
+    const [args, look = { projectId }] = ADD[t.name], made = await claude(t.name, args);
+    const { text } = await claude(t.adds.look, t.adds.look === "phd_search" ? { query: "zebra", projectId } : look);
+    if (!text.includes(made.data.ref ?? made.data.feedback?.id ?? made.data.id)) hidden.push(`${t.name}: ${t.adds.look}`);
+  }
+  assert.deepEqual(hidden, []);
+});
+
+test("firestore: a card that was stored by a call that broke is found by the search Claude is told to look with", async () => {
+  const { db, project, cards, claude } = await dashboard("firestore"), args = { projectId: project.id, title: "Round the totals" };
+  const search = async () => (await claude("phd_search", { query: args.title })).text;
+  assert.match(await search(), /^No results/); // what it read is held for two minutes
+  db!.loses = (paths) => paths.some((p) => p.includes("_cards/"));
+  const broken = await outside(() => claude("phd_add_card", args)) as Awaited<ReturnType<typeof claude>>;
+  assert.match(broken.text, /may have been carried out or not\. Look with phd_search before you send it again\.$/);
+  assert.deepEqual(await cards(), [args.title], "the write arrived, only its answer did not");
+  assert.match(await search(), /^1 result .*\n\n- #card\d+ card: Round the totals/);
 });
 
 test("what is kept for a call says nothing about it in its name, goes away by itself, and costs two writes and a read", async () => {

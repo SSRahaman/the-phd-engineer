@@ -32,6 +32,8 @@ export interface McpTool {
   /**
    * Set on a tool that adds a thing, and would add a second one when the same call arrives twice. Such a call
    * counts once (`McpDeps.once`). `kind` is what it adds, `look` the tool that shows whether it is there.
+   * >>> RULE for `look`: a list that begins with the newest, or `phd_search`. A long answer is cut at its end, and
+   * there the new card of a large board was. Claude, told to send the call again if it is not there, did.
    */
   adds?: { kind: AddedKind; look: string };
   run(args: Record<string, unknown>): Promise<unknown>;

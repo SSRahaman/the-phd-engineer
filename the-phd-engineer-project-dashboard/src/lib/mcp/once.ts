@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
+import { resetSearchCorpus } from "../search/corpus";
 import { getDocStore, getStore } from "../store";
 import { MCP_CALLS } from "../store/collections";
 import type { AddedKind } from "../store/types";
@@ -83,6 +84,8 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
         return { text };
       } catch (e) {
         await docs.patch(MCP_CALLS, id, { state: "free" }, me).catch(() => {});
+        // It can be stored all the same, and then no event said so. Claude is sent to look: search must read afresh.
+        if (!(e instanceof ToolError)) resetSearchCorpus();
         throw e;
       }
     };
