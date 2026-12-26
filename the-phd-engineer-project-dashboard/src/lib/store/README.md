@@ -98,7 +98,8 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
   order; not combinable with `orderBy` or an inequality) start each page after the last key of the
   one before. An offset is billed for every row it skips (~N²/(2·page) reads for N rows) and slides
   past a row when one before it is deleted mid-walk; a page of ties on a caller-written field never
-  moves. `test/secData2Store.test.ts` holds both backends to it.
+  moves. `test/secData2Store.test.ts` holds both backends to it. `readAfter` takes `omit`, as `find` does:
+  Firestore keeps a project's file index in parts of its own and bills each part that is read.
 - **RESTRICTION: read a text file you only search with `getHead(key, maxBytes)`**, not `get` —
   `get` downloads the whole object into memory. Do not choose between them by a size recorded
   elsewhere (a Drive row's `size`): it is written before the bytes and can disagree with them.

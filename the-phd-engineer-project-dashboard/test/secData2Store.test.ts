@@ -147,6 +147,7 @@ for (const b of rowBackends) {
       assert.deepEqual((await d.readAfter("project_log", "log-01232", 10)).map((r) => r.id), ["log-01233"]);
       assert.deepEqual(await d.readAfter("project_log", "log-99999", 10), []);
       assert.deepEqual(await d.readAfter("no_such_table", null, 10), []);
+      assert.deepEqual(await d.readAfter("project_log", "log-01232", 10, { omit: ["action", "created_at"] }), [{ id: "log-01233", project_id: "p1", actor: "ai", session_id: null }]);
     } finally {
       await close();
     }

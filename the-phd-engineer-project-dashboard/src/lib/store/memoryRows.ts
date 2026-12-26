@@ -1,6 +1,6 @@
 import { MissingRow, StaleDoc } from "./rows";
 import { compareStrings } from "./docs";
-import { applyFindOpts, assertTable, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
+import { applyFindOpts, assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
 /**
  * The row contract, held in memory — the REFERENCE implementation every other driver is
@@ -81,10 +81,10 @@ export class MemoryRows implements RowDriver {
     const keys = [...this.table(table).keys()].sort();
     return keys.slice(offset, offset + limit).map((k) => MemoryRows.copy(this.table(table).get(k)!));
   }
-  async readAfter(table: string, after: string | null, limit: number) {
+  async readAfter(table: string, after: string | null, limit: number, opts?: Pick<FindOpts, "omit">) {
     // Code-point order (= UTF-8 byte order), the order Firestore walks document ids in.
     const keys = [...this.table(table).keys()].filter((k) => after === null || compareStrings(k, after) > 0).sort(compareStrings);
-    return keys.slice(0, Math.max(1, Math.floor(limit))).map((k) => MemoryRows.copy(this.table(table).get(k)!));
+    return pickColumns(keys.slice(0, Math.max(1, Math.floor(limit))).map((k) => MemoryRows.copy(this.table(table).get(k)!)), opts);
   }
   async writeAll(table: string, rows: Row[]) {
     for (const row of rows) {

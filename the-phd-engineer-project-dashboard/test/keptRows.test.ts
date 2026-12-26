@@ -206,6 +206,16 @@ test("the time Firestore took a write in stays inside the driver", async () => {
   assert.ok(!("_at" in db.docs.get("phd_boards/b1")!.data), "only where a list is kept");
 });
 
+test("a walk over a table does not pay for the big columns it leaves out", async () => {
+  const { db, one } = await servers([]);
+  const index = { tree_json: "x".repeat(1_900_000), dep_json: "{}", docs_json: "{}" };
+  await one.write([{ op: "insert", table: "projects", row: { id: "p1", name: "Bench", setup_guide: "Read me", ...index } }]);
+  assert.equal(await costs(db, () => one.readAfter("projects", null, 9)), 1 + 3 + 1 + 1, "the row, and each part of its index");
+  let rows: Row[] = [];
+  assert.equal(await costs(db, async () => { rows = await one.readAfter("projects", null, 9, { omit: Object.keys(index) }); }), 1);
+  assert.deepEqual(rows, [{ id: "p1", name: "Bench", setup_guide: "Read me" }]);
+});
+
 /** Small, seeded and good enough: the same seed gives the same run. */
 function dice(seed: number) {
   let s = seed + 0x6d2b79f5;

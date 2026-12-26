@@ -435,12 +435,12 @@ export class FirestoreRows implements RowDriver {
     const snap = await this.coll(table).orderBy(FieldPath.documentId()).offset(offset).limit(limit).get();
     return this.decode(snap.docs.map((d) => ({ ref: d.ref, data: d.data() })));
   }
-  async readAfter(table: string, after: string | null, limit: number) {
+  async readAfter(table: string, after: string | null, limit: number, opts?: Pick<FindOpts, "omit">) {
     try {
       let q = this.coll(table).orderBy(FieldPath.documentId());
       if (after !== null) q = q.startAfter(assertKey(table, after));
       const snap = await q.limit(Math.max(1, Math.floor(limit))).get();
-      const rows = await this.decode(snap.docs.map((d) => ({ ref: d.ref, data: d.data() })));
+      const rows = pickColumns(await this.decode(snap.docs.map((d) => ({ ref: d.ref, data: d.data() })), opts), opts);
       // The document id IS the key; a row whose key column went missing still has to be a cursor.
       const pk = pkOf(table);
       return rows.map((r, i) => (r[pk] == null || r[pk] === "" ? { ...r, [pk]: snap.docs[i].id } : r));

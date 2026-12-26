@@ -591,6 +591,16 @@ export function storeSuite(h: StoreHarness): void {
     assert.equal((await store.listLog(p.id)).length, 12);
   });
 
+  t("the assets of all projects in one query are those of each project", async (store) => {
+    const add = (projectId: string, name: string, appRef: string | null = null) => store.upsertAsset({ projectId, folder: "assets", name, key: "k/" + name, contentType: "image/png", size: 1, appRef });
+    const [a, b] = [await store.createProject({ name: "Atlas", slug: "atlas" }), await store.createProject({ name: "Book", slug: "book" })];
+    for (const [p, name] of [[a, "logo.png"], [a, "icon.png"], [b, "cover.png"]] as const) await add(p.id, name);
+    await add(a.id, "of-an-app.png", "sales_app");
+    const each = [...(await store.listAssets(a.id)), ...(await store.listAssets(b.id))];
+    assert.deepEqual((await store.listAllAssets()).map((x) => x.id).sort(), each.map((x) => x.id).sort());
+    assert.equal(each.length, 3);
+  });
+
   t("a drive folder is deleted with everything under it, and files are found by name", async (store) => {
     const root = await store.createDriveFolder({ parentId: null, name: "Specs" });
     const sub = await store.createDriveFolder({ parentId: root.id, name: "2026" });
@@ -599,6 +609,8 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual((await store.drivePath(file.id)).map((n) => n.name), ["Specs", "2026", "Importer design.md"]);
     assert.deepEqual((await store.searchDrive("importer")).map((n) => n.id), [file.id]);
     assert.deepEqual((await store.listDrive(null)).map((n) => n.name), ["Specs", "loose.txt"], "folders first, then files");
+    assert.deepEqual((await store.listDriveFiles(9)).map((n) => n.name).sort(), ["Importer design.md", "loose.txt"], "every file, from every folder");
+    assert.equal((await store.listDriveFiles(1)).length, 1);
     await store.deleteDriveNode(root.id);
     assert.equal(await store.getDriveNode(file.id), null);
     assert.deepEqual((await store.listDrive(null)).map((n) => n.name), ["loose.txt"]);

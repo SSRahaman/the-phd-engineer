@@ -111,8 +111,9 @@ export interface RowDriver {
    * rows by offset costs ~N²/(2·page) reads, and a row deleted mid-walk slides the next page past
    * one it never returns. The key cursor costs N reads and cannot skip a row that was there all
    * along. Every row returned carries its key column.
+   * `omit` leaves columns out as in `find`: Firestore keeps a big one in parts of its own, and bills each.
    */
-  readAfter(table: string, after: string | null, limit: number): Promise<Row[]>;
+  readAfter(table: string, after: string | null, limit: number, opts?: Pick<FindOpts, "omit">): Promise<Row[]>;
   writeAll(table: string, rows: Row[]): Promise<void>;
   count(table: string): Promise<number>;
 }

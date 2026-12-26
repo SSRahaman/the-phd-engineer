@@ -16,7 +16,7 @@ import {
 } from "./rowMap";
 import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
-import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
+import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
 /**
  * The DataStore — every domain rule of the dashboard, on top of a row driver (Firestore; see
@@ -870,6 +870,9 @@ export class RowStore implements DataStore {
     const where = { project_id: projectId, app_ref: trimOrNull(app), ...(folder ? { folder } : {}) };
     return sortRows(await this.d.find("project_assets", where), ["created_at", "desc"]).map(toAsset);
   }
+  async listAllAssets() {
+    return sortRows((await this.d.find("project_assets")).filter((r) => r.app_ref == null), ["created_at", "desc"]).map(toAsset);
+  }
   async getAsset(aid: string) { const r = await this.d.get("project_assets", aid); return r ? toAsset(r) : null; }
   /**
    * >>> WHY id-stable: re-uploading a file (a new logo) must KEEP the same asset id so every
@@ -1026,6 +1029,7 @@ export class RowStore implements DataStore {
     return [...rows].sort((a, b) => (a.kind === "file" ? 1 : 0) - (b.kind === "file" ? 1 : 0) || compareCells(key(a), key(b)) || compareCells(a.id, b.id));
   }
   async listDrive(parentId: string | null) { return RowStore.driveOrder(await this.d.find("drive_nodes", { parent_id: parentId })).map(toDrive); }
+  async listDriveFiles(limit: number) { return (await this.d.find("drive_nodes", { kind: "file" }, { limit })).map(toDrive); }
   async searchDrive(query: string, limit = 200) {
     const q = query.toLowerCase();
     return RowStore.driveOrder((await this.d.find("drive_nodes")).filter((r) => String(r.name ?? "").toLowerCase().includes(q))).slice(0, limit).map(toDrive);
@@ -1388,7 +1392,7 @@ export class RowStore implements DataStore {
   rawTables(): Promise<string[]> { return this.d.tables(); }
   rawRead(table: string, offset: number, limit: number): Promise<Row[]> { return this.d.readAll(table, offset, limit); }
   /** A page of a whole-table walk by key — see `RowDriver.readAfter` (the usage scan in lib/files.ts). */
-  rawReadAfter(table: string, after: string | null, limit: number): Promise<Row[]> { return this.d.readAfter(table, after, limit); }
+  rawReadAfter(table: string, after: string | null, limit: number, opts?: Pick<FindOpts, "omit">): Promise<Row[]> { return this.d.readAfter(table, after, limit, opts); }
   rawWrite(table: string, rows: Row[]): Promise<void> { return this.d.writeAll(table, rows); }
   rawCount(table: string): Promise<number> { return this.d.count(table); }
 

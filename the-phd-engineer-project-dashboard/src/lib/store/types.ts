@@ -673,6 +673,8 @@ export interface DataStore {
   createFolder(input: { projectId: string; path: string }): Promise<AssetFolder>;
   deleteFolder(id: string): Promise<void>;
   listAssets(projectId: string, folder?: string, app?: string | null): Promise<Asset[]>;
+  /** What `listAssets` gives for each project, in one query for all of them. */
+  listAllAssets(): Promise<Asset[]>;
   getAsset(id: string): Promise<Asset | null>;
   /** Upsert on (projectId, folder, name): re-uploading a file KEEPS its id, bumps updatedAt. */
   upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }): Promise<Asset>;
@@ -712,6 +714,8 @@ export interface DataStore {
 
   // Drive — a workspace file manager (folders + files) over the ObjectStore
   listDrive(parentId: string | null): Promise<DriveNode[]>;
+  /** The files of the whole Drive, at most `limit`, in no order. No folder is read. */
+  listDriveFiles(limit: number): Promise<DriveNode[]>;
   /** Search the WHOLE drive by name (type filtering + sort are applied client-side). */
   searchDrive(query: string, limit?: number): Promise<DriveNode[]>;
   getDriveNode(id: string): Promise<DriveNode | null>;

@@ -198,7 +198,7 @@ export class PgRows implements RowDriver {
     if (!this.has(table)) return [];
     return (await db.all<{ data: Row }>(`SELECT data FROM ${db.table(table)} ORDER BY id LIMIT $1 OFFSET $2`, Math.max(0, Math.floor(limit)), Math.max(0, Math.floor(offset)))).map((r) => r.data);
   }
-  async readAfter(table: string, after: string | null, limit: number) {
+  async readAfter(table: string, after: string | null, limit: number, opts?: Pick<FindOpts, "omit">) {
     const db = await this.db();
     if (!this.has(table)) return [];
     const n = Math.max(1, Math.floor(limit));
@@ -206,7 +206,7 @@ export class PgRows implements RowDriver {
     const rows = after === null
       ? await db.all<{ data: Row }>(`SELECT data FROM ${name} ORDER BY id LIMIT $1`, n)
       : await db.all<{ data: Row }>(`SELECT data FROM ${name} WHERE id > $1 ORDER BY id LIMIT $2`, pgText(after, "cursor"), n);
-    return rows.map((r) => r.data);
+    return pickColumns(rows.map((r) => r.data), opts);
   }
   async writeAll(table: string, rows: Row[]) {
     const db = await this.db();

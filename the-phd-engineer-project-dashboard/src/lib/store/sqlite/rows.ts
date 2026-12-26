@@ -165,7 +165,7 @@ export class SqliteRows implements RowDriver {
     if (!this.has(table)) return [];
     return db.all<{ data: string }>(`SELECT data FROM ${rowTableName(table)} ORDER BY id LIMIT ? OFFSET ?`, Math.max(0, Math.floor(limit)), Math.max(0, Math.floor(offset))).map(SqliteRows.parse);
   }
-  async readAfter(table: string, after: string | null, limit: number) {
+  async readAfter(table: string, after: string | null, limit: number, opts?: Pick<FindOpts, "omit">) {
     const db = await this.db();
     if (!this.has(table)) return [];
     const n = Math.max(1, Math.floor(limit));
@@ -173,7 +173,7 @@ export class SqliteRows implements RowDriver {
     const rows = after === null
       ? db.all<{ data: string }>(`SELECT data FROM ${name} ORDER BY id LIMIT ?`, n)
       : db.all<{ data: string }>(`SELECT data FROM ${name} WHERE id > ? ORDER BY id LIMIT ?`, after, n);
-    return rows.map(SqliteRows.parse);
+    return pickColumns(rows.map(SqliteRows.parse), opts);
   }
   async writeAll(table: string, rows: Row[]) {
     const db = await this.db();
