@@ -141,12 +141,15 @@ test("a save that is turned away again and again gives up and says so", async ()
   assert.deepEqual([now?.description, now?.fileCount], [`saved ${tries}`, null], "what the others saved is there, and nothing of the index");
 });
 
-test("an ordinary save reads and writes no more than before", async () => {
+test("an ordinary save reads and writes a few rows and no list", async () => {
   const { db, store, project, lanes } = await workspace();
   const card = (await store.createCard({ columnId: lanes[0].id, title: "Login", body: "first" })).id;
   const costs = async (save: () => Promise<unknown>) => { const { reads, writes } = db; await save(); return [db.reads - reads, db.writes - writes]; };
-  assert.deepEqual(await costs(() => store.updateCard(card, { title: "Sign in" }, "you")), [2, 2], "the card, read once more by the driver, and its history");
-  assert.deepEqual(await costs(() => store.updateCard(card, { body: String.fromCodePoint(0x915).repeat(40_000) })), [2, 2], "a very long text costs the same");
+  // Read: the card, its lane, and the card once more by the driver. Written: the card, its history, the time of its board.
+  assert.deepEqual(await costs(() => store.updateCard(card, { title: "Sign in" }, "you")), [3, 3]);
+  assert.deepEqual(await costs(() => store.updateCard(card, { body: String.fromCodePoint(0x915).repeat(40_000) })), [3, 3], "a very long text costs the same");
+  assert.deepEqual(await costs(() => store.addCardFeedback({ cardId: card, note: "Looked at it", by: "ai" })), [3, 3]);
+  assert.deepEqual(await costs(() => store.updateCard(card, { title: "Sign in" }, "you")), [2, 1], "nothing changed, so there is nothing to tell the board");
   assert.deepEqual(await costs(() => store.moveCard(card, lanes[1].id, 0)), [4, 3]);
   assert.deepEqual(await costs(() => store.updateProject(project, { description: "words" })), [2, 1]);
 });

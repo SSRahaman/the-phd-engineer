@@ -559,16 +559,20 @@ export class RowStore implements DataStore {
   }
   async countHumanNotes() { return (await this.d.counter(HUMAN_NOTES)) ?? 0; }
   /**
-   * Write a history row, and count it when a person said something in it.
+   * Write a history row with the change it tells of (`ops`), set the time of the card's board, and count
+   * the row when a person said something in it. `lane` is the lane the card is in now.
+   * >>> WHY the board's time: Home reads no finished cards (currentWork), so an edit of one or a note on it
+   * shows in the project's last time only through its board (#card1435).
    * >>> RULE: every new row a person's note is in goes through here. Claude is told of a note when the
    * count has changed (agentBriefing.ts), so the note is counted on both sides of the write. Before it:
    * when counting fails nothing is stored, and the person can try again. After it: a prompt between the
    * two has seen the new count and not the note. `restoreTrash` counts the notes that come back.
    */
-  private async writeEvent(ops: RowOp[], event: Row): Promise<void> {
+  private async writeEvent(ops: RowOp[], event: Row, lane: Row | null): Promise<void> {
     const says = RowStore.isHumanNote(event);
     if (says) await this.d.bump(HUMAN_NOTES);
-    await this.d.write([...ops, { op: "insert", table: "card_moves", row: event }]);
+    const board: RowOp[] = lane ? [{ op: "update", table: "boards", id: lane.board_id as string, patch: { updated_at: event.created_at } }] : [];
+    await this.d.write([...ops, ...board, { op: "insert", table: "card_moves", row: event }]);
     if (says) await this.d.bump(HUMAN_NOTES).catch(() => {});
   }
 
@@ -1185,7 +1189,7 @@ export class RowStore implements DataStore {
       body: input.body ?? null, tags: JSON.stringify(input.tags ?? []), priority: input.priority ?? null, kind: toCardKind(input.kind),
       position: RowStore.nextPos(await this.cardsIn([input.columnId])), created_at: ts, updated_at: ts,
     };
-    await this.d.write([{ op: "insert", table: "cards", row }, { op: "insert", table: "card_moves", row: this.eventRow(row.id as string, "create", null, str(lane.title), null, input.by ?? "ai") }]);
+    await this.writeEvent([{ op: "insert", table: "cards", row }], this.eventRow(row.id as string, "create", null, str(lane.title), null, input.by ?? "ai"), lane);
     return toCard(row);
   }
   async getCard(cid: string) { const r = await this.d.get("cards", cid); return r ? toCard(r) : null; }
@@ -1201,10 +1205,11 @@ export class RowStore implements DataStore {
     if (patch.priority !== undefined) set.priority = patch.priority;
     if (patch.appRef !== undefined) set.app_ref = trimOrNull(patch.appRef);
     if (patch.kind !== undefined) set.kind = toCardKind(patch.kind);
-    const note = cardEditNote(cur, patch);
-    const expectedUpdatedAt = bodyWas === undefined ? undefined : String(r.updated_at);
+    const note = cardEditNote(cur, patch), lane = note ? await this.d.get("board_columns", r.column_id as string) : null;
+    const edit: RowOp = { op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt: bodyWas === undefined ? undefined : String(r.updated_at) };
     return this.unlessGone("cards", cid, async () => {
-      await this.d.write([{ op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt }, ...(note ? this.ins("card_moves", [this.eventRow(cid, "edit", null, null, note, by ?? "ai")]) : [])]);
+      if (note) await this.writeEvent([edit], this.eventRow(cid, "edit", null, null, note, by ?? "ai"), lane);
+      else await this.d.write([edit]);
       return toCard({ ...r, ...set });
     });
   }
@@ -1248,14 +1253,13 @@ export class RowStore implements DataStore {
       }
     }
     const note = opts?.note?.trim() ? opts.note : null, by = opts?.by ?? "ai";
-    // The board's own time, for the readers that leave finished cards out (currentWork).
-    if (to) ops.push({ op: "update", table: "boards", id: to.board_id as string, patch: { updated_at: now() } });
     // Log the shift with lane TITLES (snapshots, so history survives a later rename/delete).
     const event = to ? this.eventRow(cid, "move", str(from?.title), str(to.title), note, by)
       // It was in this lane already, moved from another tab or by Claude. What was said about it is kept.
       : note ? this.eventRow(cid, "feedback", null, null, note, by) : null;
+    const lane = to ?? (event ? await this.d.get("board_columns", toColumnId) : null);
     return this.unlessGone("cards", cid, async () => {
-      if (event) await this.writeEvent(ops, event);
+      if (event) await this.writeEvent(ops, event, lane);
       else await this.d.write(ops);
       return toCard({ ...card, ...set });
     });
@@ -1292,11 +1296,13 @@ export class RowStore implements DataStore {
   }
   /** UAT note — the human carve-out (also usable by the AI to annotate). */
   async addCardFeedback(input: { cardId: string; note: string; by?: string }) {
-    if (!(await this.d.get("cards", input.cardId))) return null;
+    const card = await this.d.get("cards", input.cardId);
+    if (!card) return null;
+    const lane = await this.d.get("board_columns", card.column_id as string);
     const row = this.eventRow(input.cardId, "feedback", null, null, input.note, input.by ?? "you");
     // The card in the same write: a note on one that is gone would be stored where nobody sees it.
     return this.unlessGone("cards", input.cardId, async () => {
-      await this.writeEvent([{ op: "update", table: "cards", id: input.cardId, patch: { updated_at: row.created_at } }], row);
+      await this.writeEvent([{ op: "update", table: "cards", id: input.cardId, patch: { updated_at: row.created_at } }], row, lane);
       return toCardMove(row);
     });
   }

@@ -23,6 +23,8 @@ Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Don
 
 A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes three: the card, its history and the time of the board. A comment from a person adds two for the counter described below. A call of Claude’s that adds something reads one row and writes two more, so that it counts once when it arrives again ([Claude’s calls](Claude%20calls.md)).
 
+An edit of a card or a note on it writes the time of the board as well, and reads the card’s lane to know the board: one row more to read and one more to write than before 27 Dec 2026. Home needs that time. It reads no finished cards, so an edit of one of them did not show in the project’s last time.
+
 The counts come from the Firestore driver over a stand-in for the database (`test/firestoreStandIn.ts`), by the rules Firestore bills by. They are not taken from an invoice.
 
 ## Lists the server keeps
@@ -53,7 +55,7 @@ The 15 minutes are there because the release before 24 Dec 2026 writes no `_at`.
 
 - **To find a lane, ask `listColumns`.** `getBoard` brings every card with its description.
 - **A list of cards asks `getBoardInfo`, a list of pages `listDocInfo`.** They read the kept list. `getBoard` and `listDocs` are for an answer that holds the text.
-- **A screen that shows no finished cards asks `currentWork`** in `src/lib/boardWork.ts`, as Home and Features do. Cards in UAT are read: Home lists them.
+- **A screen that shows no finished cards asks `currentWork`** in `src/lib/boardWork.ts`, as Home and Features do. Cards in UAT are read: Home lists them. When something happens to a finished card, such a screen sees it in the time of the board (`updatedAt`), which `writeEvent` in `rowStore.ts` sets with every line of a card’s history.
 - **Read once and hand on.** `listHumanFeedback` takes the boards the caller already has. `manifest` and `contextSnapshot` take the pages. `phd_move_card` moves with `brief: false`, because the card it reads next brings the brief.
 - **No card history on the board.** `listCardMoves` reads the history of one card, when it is opened.
 - **A move writes one card.** Its neighbours keep their numbers. When there is no number left between two of them, up to 64 cards on each side get new ones.

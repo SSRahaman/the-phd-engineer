@@ -23,6 +23,7 @@ const { SHARES } = await import("../src/lib/store/collections");
 const boardRoute = await import("../src/app/api/boards/[id]/route");
 const cardRoute = await import("../src/app/api/cards/[id]/route");
 const textRoute = await import("../src/app/api/cards/[id]/text/route");
+const feedbackRoute = await import("../src/app/api/cards/[id]/feedback/route");
 const syncRoute = await import("../src/app/api/projects/[id]/docs/sync/route");
 const promptRoute = await import("../src/app/api/agent/prompt/route");
 const briefRoute = await import("../src/app/api/agent/briefing/route");
@@ -61,6 +62,15 @@ test("Claude moves and adds a card without reading the board", async () => {
   assert.equal(move.writes, 3, "the card, its history and the time on the board, and no other card");
   const add = await readsOf(() => tools.get("phd_add_card")!.run({ projectId: project, title: "New", kind: "bug" }));
   assert.ok(add.total < 30, `adding read ${add.total}: ${JSON.stringify(add.by)}`);
+});
+
+test("an edit of a finished card and a note on it read no list", async () => {
+  const store = await getStore(), c = await store.createCard({ columnId: lanes.Done, title: "Finished before", kind: "task" });
+  const edit = await readsOf(() => answered(cardRoute.PATCH(request("PATCH", "/api/cards/x", { title: "Finished again" }), at(c.id))));
+  assert.deepEqual([edit.by, edit.writes], [{ cards: 1, board_columns: 1 }, 3], "written: the card, its history and the time on the board");
+  const note = await readsOf(() => answered(feedbackRoute.POST(request("POST", "/api/cards/x/feedback", { note: "The total is wrong" }), at(c.id))));
+  assert.deepEqual([note.by, note.writes], [{ cards: 1, board_columns: 1, counters: 2 }, 5], "and the counter of notes, twice");
+  await store.deleteCard(c.id);
 });
 
 test("a move to the top of a full lane does not read it, and one between two cards writes one card", async () => {

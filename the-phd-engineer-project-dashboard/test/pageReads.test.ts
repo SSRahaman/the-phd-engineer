@@ -69,6 +69,22 @@ before(async () => {
 after(() => stores.resetStores());
 const at = (id: string) => ({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) });
 
+/** The time that stands beside a project on Home. */
+async function lastOnHome(id: string): Promise<string> {
+  const times: string[] = [];
+  const walk = (node: unknown, inside: boolean): void => {
+    if (Array.isArray(node)) { for (const n of node) walk(n, inside); return; }
+    const props = (node as { props?: { href?: string; iso?: string; children?: unknown } } | null)?.props;
+    if (!props) return;
+    const here = inside || props.href === "/projects/" + id;
+    if (here && props.iso) times.push(props.iso);
+    walk(props.children, here);
+  };
+  walk(await pages.home.default({}), false);
+  assert.equal(times.length, 1, "one row, one time");
+  return times[0];
+}
+
 test("the title of a page behind a link reads no cards", async () => {
   let title: unknown;
   const cost = await readsOf(async () => { title = (await pages.board.generateMetadata!(at(board))).title; });
@@ -86,4 +102,27 @@ test("each page reads a card once, and Home leaves the finished ones", async () 
   assert.equal(await cards(pages.project, at(project)), OPEN + FINISHED);
   assert.equal(await cards(pages.boards, at("")), OPEN + FINISHED);
   assert.equal(await cards(pages.home, {}), OPEN);
+});
+
+test("Home shows when a finished card was edited or commented on, and still reads none of them", async () => {
+  const store = await stores.getStore(), done = (await store.listColumns(board))[4].id;
+  const { id } = await store.createCard({ columnId: done, title: "Login", body: "<p>Old</p>" });
+  const news: Record<string, () => Promise<unknown>> = {
+    "an edit": () => store.updateCard(id, { title: "Sign in" }, "you"),
+    "a new description": () => store.updateCard(id, { body: "<p>New</p>" }, "you", "<p>Old</p>"),
+    "a person's note": () => store.addCardFeedback({ cardId: id, note: "The total is wrong", by: "you" }),
+    "a note from Claude": () => store.addCardFeedback({ cardId: id, note: "Looked at it", by: "ai" }),
+    "a comment on accepting it twice": () => store.moveCard(id, done, "end", { note: "Good", by: "you" }),
+    "a card that is added as finished": () => store.createCard({ columnId: done, title: "Done long ago" }),
+  };
+  for (const [what, change] of Object.entries(news)) {
+    const before = await lastOnHome(project);
+    await change();
+    assert.ok(await lastOnHome(project) > before, what);
+  }
+  const before = await lastOnHome(project);
+  await store.moveCard(id, done, 0);
+  await store.updateCard(id, { title: "Sign in" }, "you");
+  assert.equal(await lastOnHome(project), before, "another place in the lane, or a save that changes nothing, is no news");
+  assert.equal((await readsOf(() => pages.home.default({}))).by.cards, OPEN);
 });

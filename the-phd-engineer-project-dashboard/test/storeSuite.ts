@@ -349,15 +349,23 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual((await store.listCardMoves(card.id)).map((m) => m.kind), ["create"]);
   });
 
-  t("a board says when a card last changed lane, and a review lane is never the finished one", async (store) => {
+  t("a board says when one of its cards last got a line in its history", async (store) => {
     const p = await store.createProject({ name: "Orbit", slug: "orbit" });
-    const board = (await store.listBoards(p.id))[0], lanes = await store.listColumns(board.id);
-    const card = await store.createCard({ columnId: lanes[0].id, title: "Login" });
-    await store.moveCard(card.id, lanes[4].id, "end");
-    const after = (await store.listBoards(p.id))[0];
-    assert.ok(after.updatedAt > board.updatedAt);
-    await store.moveCard(card.id, lanes[4].id, 0);
-    assert.equal((await store.listBoards(p.id))[0].updatedAt, after.updatedAt, "a new place in the same lane is no news");
+    const [board] = await store.listBoards(p.id), lanes = await store.listColumns(board.id), other = await store.createBoard({ projectId: p.id, title: "Other" });
+    const time = async (id = board.id) => (await store.listBoards(p.id)).find((b) => b.id === id)!.updatedAt;
+    const news = async (change: () => Promise<unknown>) => { const was = await time(); await change(); return await time() > was; };
+    const { id } = await store.createCard({ columnId: lanes[0].id, title: "Login", body: "old" });
+    for (const change of [
+      () => store.moveCard(id, lanes[4].id, "end"),
+      () => store.updateCard(id, { title: "Sign in" }),
+      () => store.updateCard(id, { body: "new" }, "you", "old"),
+      () => store.addCardFeedback({ cardId: id, note: "One more thing" }),
+      () => store.moveCard(id, lanes[4].id, "end", { note: "Good", by: "you" }),
+      () => store.createCard({ columnId: lanes[4].id, title: "Filed as done" }),
+    ]) assert.equal(await news(change), true, String(change));
+    for (const change of [() => store.moveCard(id, lanes[4].id, 0), () => store.updateCard(id, { title: "Sign in" })])
+      assert.equal(await news(change), false, `another place, or a save that changes nothing, is no news: ${change}`);
+    assert.equal(await time(other.id), other.updatedAt, "and no other board is touched");
   });
 
   t("the count of people's notes grows with each note, and only then", async (store) => {
