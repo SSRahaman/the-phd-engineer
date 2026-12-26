@@ -20,7 +20,7 @@ import { CardFace } from "./CardFace";
 import { Lane } from "./Lane";
 import { failure, send } from "./api";
 import { byArrow, laneThenCard, MousePenSensor, under } from "./drag";
-import { LANE_STEP, NO_APP, cardMatches, fullIndex, inApp, laneCards, placeOver, withCardBack, withCardMoved, type BoardData, type KindFilter } from "./model";
+import { LANE_STEP, NO_APP, cardMatches, dropMove, fullIndex, inApp, laneCards, placeOver, withCardBack, withCardMoved, type BoardData, type KindFilter } from "./model";
 import { useBoard } from "./useBoard";
 
 /*
@@ -109,11 +109,8 @@ function Board({ state, isBench = false }: BoardProps) {
   // >>> Counts describe open work. Keep every lane searchable, including UAT and Done.
   const inScope = useMemo(() => openCards.filter((c) => inApp(c, app)), [openCards, app]);
   const tabs = KIND_TABS.map((t) => ({ ...t, count: t.id === "all" ? inScope.length : inScope.filter((c) => c.kind === t.id).length }));
-  const visible = useMemo(() => {
-    const by = new Map<string, CardInfo[]>();
-    for (const l of lanes) by.set(l.id, laneCards(board, l.id).filter((c) => cardMatches(c, filter)));
-    return by;
-  }, [board, lanes, filter]);
+  const visibleIn = useCallback((b: BoardData, laneId: string) => laneCards(b, laneId).filter((c) => cardMatches(c, filter)), [filter]);
+  const visible = useMemo(() => new Map(lanes.map((l) => [l.id, visibleIn(board, l.id)])), [board, lanes, visibleIn]);
 
   /*
     >>> WHY a lane draws only its first cards: each one is a drag target with a menu of its own. A
@@ -180,7 +177,7 @@ function Board({ state, isBench = false }: BoardProps) {
   /** Move a card to the end of a lane — "Move to…", the drawer's Lane field, Accept, Reopen. */
   const moveTo = useCallback((card: CardInfo, toLaneId: string, note?: string): Promise<boolean> => {
     if (card.columnId === toLaneId) return Promise.resolve(true);
-    setBoard((b) => withCardMoved(b, card.id, toLaneId, laneCards(b, toLaneId).length));
+    setBoard((b) => withCardMoved(b, card.id, toLaneId, "end"));
     return commit(board, card.id, toLaneId, "end", note);
   }, [board, setBoard, commit]);
 
@@ -227,15 +224,11 @@ function Board({ state, isBench = false }: BoardProps) {
     if (!start) return;
     if (!over) { setBoard(start); return; }
     const to = over.laneId, shown = drawnIn(to);
-    const position = fullIndex(laneCards(board, to), shown, placeOver(shown, over, id), id);
+    const move = dropMove(start, visibleIn(start, to), id, to, placeOver(shown, over, id));
     showUpTo(to, shown.length); // a card dropped below the last one stays on screen
-    const was = laneCards(start, to).findIndex((c) => c.id === id);
-    const cameFrom = start.cards.find((c) => c.id === id)?.columnId;
-    if (cameFrom === to && was === position) { setBoard(start); return; }
-    setBoard((b) => withCardMoved(b, id, to, position));
-    // As a number, the last place makes the server read the whole lane to find it.
-    const last = position === laneCards(board, to).filter((c) => c.id !== id).length;
-    void commit(start, id, to, last ? "end" : position);
+    if (!move) { setBoard(start); return; }
+    setBoard((b) => withCardMoved(b, id, to, move.at));
+    void commit(start, id, to, move.at);
   }
   function onDragCancel() {
     const start = before.current;

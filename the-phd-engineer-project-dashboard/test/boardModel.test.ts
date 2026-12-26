@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cardMatches, fullIndex, LANE_STEP, laneCards, placeOver, withCardBack, withCardMoved, type BoardData } from "../src/components/board/model";
+import { cardMatches, dropMove, fullIndex, LANE_STEP, laneCards, placeOver, withCardBack, withCardMoved, type BoardData } from "../src/components/board/model";
 import type { CardInfo } from "../src/lib/store/types";
 
 /*
@@ -83,10 +83,28 @@ test("a card dropped after the last drawn card lands there, not at the end of th
   assert.equal(fullIndex(lane, [], 0, "c99"), 60, "a lane whose cards are all filtered out");
 });
 
-test("with a filter on, a card lands beside the one it was dropped at", () => {
-  const shown = lane.filter((c) => cardMatches(c, { kind: "all", app: "", query: "card 5" })); // 5, 50…59
-  assert.deepEqual(shown.map((c) => c.id).slice(0, 2), ["c5", "c50"]);
-  assert.equal(fullIndex(lane, shown, 1, "c99"), 50);
+const found = lane.filter((c) => cardMatches(c, { kind: "all", app: "", query: "card 5" })); // 5, 50…59
+
+test("with a filter on, a card lands right after the visible card above it", () => {
+  assert.deepEqual(found.map((c) => c.id).slice(0, 2), ["c5", "c50"]);
+  assert.equal(fullIndex(lane, found, 1, "c99"), 6, "between c5 and c50 are 44 cards that the person cannot see");
+  assert.equal(fullIndex(lane, found, 0, "c99"), 5, "at the top: right before the first visible one");
+  assert.equal(fullIndex(lane, found, 11, "c99"), 60);
+});
+
+test("a card that is put back in its place is not moved, whatever is hidden around it", () => {
+  assert.equal(dropMove(board, found, "c5", "uat", 0), null, "it went behind the 44 hidden cards after it");
+  assert.equal(dropMove(board, found, "c50", "uat", 1), null);
+  assert.equal(dropMove(board, lane, "c50", "uat", 50), null);
+  assert.deepEqual(dropMove(board, found, "c50", "uat", 0), { cardId: "c50", laneId: "uat", at: 5 });
+  assert.deepEqual(dropMove(board, found, "c5", "uat", 1), { cardId: "c5", laneId: "uat", at: 50 }, "after c50, which moves up by one");
+  assert.deepEqual(dropMove(board, found, "c99", "uat", 1), { cardId: "c99", laneId: "uat", at: 6 }, "the same place in another lane is a move");
+});
+
+test("the last place is sent as the end: as a number the server reads the whole lane to find it", () => {
+  assert.deepEqual(dropMove(board, lane, "c7", "uat", 59), { cardId: "c7", laneId: "uat", at: "end" });
+  assert.deepEqual(dropMove(board, [], "c7", "todo", 0), { cardId: "c7", laneId: "todo", at: "end" }, "no card of the lane passes the filter");
+  assert.deepEqual(dropMove(board, lane, "c99", "uat", 50), { cardId: "c99", laneId: "uat", at: 50 }, "after the last drawn card of a longer lane");
 });
 
 test("the screen shows a moved card in its new lane and place at once", () => {
