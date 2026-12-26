@@ -55,7 +55,10 @@ const USED_AS: Record<UsedIn["type"], string> = {
 };
 /** Rows drawn at once. The counts and the filters are about all of them. */
 const DRAWN = 500;
-/** The search reads everything ever written: seconds, and longer when the server has just started. A line that hangs gives no error of its own. */
+/**
+ * The search reads everything ever written: seconds, and longer when the server has just started. A line that hangs gives no error of its own.
+ * It is the limit for a delete too: the server searches again before it deletes.
+ */
 const SEARCH_LIMIT_MS = 120_000;
 const HOW: Record<string, string> = { paste: "Pasted", drop: "Dropped", pick: "Picked", api: "Uploaded through the API" };
 
@@ -163,7 +166,7 @@ export function FilesList({ projectId }: { projectId?: string }) {
     // >>> RULE: `force` only for what the question named as used. The server looks at all others once more.
     for (const [group, force] of [[others, false], [named, true]] as const) {
       if (group.length === 0) continue;
-      const reply = await send<DeleteResult>("DELETE", "/api/files", { ids: group.map((f) => ({ kind: f.kind, id: f.id })), force });
+      const reply = await send<DeleteResult>("DELETE", "/api/files", { ids: group.map((f) => ({ kind: f.kind, id: f.id })), force }, SEARCH_LIMIT_MS);
       if (!reply.ok || !reply.data) {
         setBusy(false);
         toast(failure(deleted > 0 ? "Some of the files were not deleted." : "The files were not deleted.", reply), "error");
@@ -189,7 +192,7 @@ export function FilesList({ projectId }: { projectId?: string }) {
 
   async function clean(expected: number) {
     setBusy(true);
-    const reply = await send<{ deleted: number; bytes: number }>("POST", "/api/files/clean", { olderThanDays: 0, ...(scope ? { project: scope } : {}) });
+    const reply = await send<{ deleted: number; bytes: number }>("POST", "/api/files/clean", { olderThanDays: 0, ...(scope ? { project: scope } : {}) }, SEARCH_LIMIT_MS);
     setBusy(false);
     if (!reply.ok || !reply.data) { toast(failure("The unused files were not deleted.", reply), "error"); return; }
     setCleaning(null);
@@ -374,7 +377,7 @@ export function FilesList({ projectId }: { projectId?: string }) {
 
       <Dialog open={asking !== null} onClose={() => setAsking(null)} title={asking ? `Delete ${plural(asking.files.length, "file")}?` : ""}
         footer={asking && <>
-          <button type="button" className="btn btn-danger-solid" disabled={busy} onClick={() => void remove(asking)}>Delete {plural(asking.files.length, "file")}</button>
+          <button type="button" className="btn btn-danger-solid" disabled={busy} onClick={() => void remove(asking)}>{busy ? "Deleting" : `Delete ${plural(asking.files.length, "file")}`}</button>
           <button type="button" className="btn" data-autofocus onClick={() => setAsking(null)}>Cancel</button>
         </>}>
         {asking && (
@@ -402,7 +405,7 @@ export function FilesList({ projectId }: { projectId?: string }) {
 
       <Dialog open={cleaning !== null} onClose={() => setCleaning(null)} title="Clean up unused files"
         footer={cleaning && <>
-          <button type="button" className="btn btn-danger-solid" disabled={busy} onClick={() => void clean(cleaning.count)}>Delete {plural(cleaning.count, "unused file")}</button>
+          <button type="button" className="btn btn-danger-solid" disabled={busy} onClick={() => void clean(cleaning.count)}>{busy ? "Deleting" : `Delete ${plural(cleaning.count, "unused file")}`}</button>
           <button type="button" className="btn" data-autofocus onClick={() => setCleaning(null)}>Cancel</button>
         </>}>
         {cleaning && <p>{plural(cleaning.count, "pasted file")} that no card, note or doc shows ({humanBytes(cleaning.bytes)}){scopeName ? ` in ${scopeName}` : ""} will be deleted for good. Every file is looked up once more first, so the number can change.</p>}

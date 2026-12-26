@@ -8,13 +8,14 @@ export const LIMIT_MS = 30_000;
 
 export interface Reply<T = unknown> { ok: boolean; status: number; data: T | null; error: string | null }
 
-export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<Reply<T>> {
+/** `limit`: longer where the server has much to do first. Given up too early, a delete is called failed and happens all the same. */
+export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown, limit = LIMIT_MS): Promise<Reply<T>> {
   try {
     const res = await fetch(url, {
       method,
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(LIMIT_MS),
+      signal: AbortSignal.timeout(limit),
     });
     const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
     return { ok: res.ok, status: res.status, data: res.ok ? data : null, error: res.ok ? null : data?.error ?? null };
