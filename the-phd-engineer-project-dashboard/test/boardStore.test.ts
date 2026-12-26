@@ -1,0 +1,127 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { boardStore } from "../src/components/board/boardStore";
+import { laneCards, withMoves, type BoardData, type Move } from "../src/components/board/model";
+import type { CardInfo } from "../src/lib/store/types";
+
+/*
+  What the board shows while moves and answers cross each other (#card1371). The server is a stand-in that answers when
+  the test says so, in any order: that is what a slow line and a quick hand do.
+*/
+interface Request { line: string; body: { toColumnId?: string; toPosition?: number | "end" } | null; answer(status: number, data?: unknown): Promise<void>; drop(): Promise<void> }
+let sent: Request[] = [];
+const settle = () => new Promise<void>((r) => { setImmediate(r); });
+globalThis.fetch = ((url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+  sent.push({
+    line: `${init?.method ?? "GET"} ${url}`, body: init?.body ? JSON.parse(String(init.body)) : null,
+    answer: (status, data = {}) => { resolve(new Response(JSON.stringify(data), { status })); return settle(); },
+    drop: () => { reject(new TypeError("Failed to fetch")); return settle(); },
+  });
+})) as typeof fetch;
+const lines = () => sent.map((r) => r.line.replace("/api/", "").replace("?list=1", ""));
+const last = () => sent[sent.length - 1];
+
+const card = (id: string, columnId: string, position: number): CardInfo => ({
+  id, ref: id, columnId, appRef: null, title: id, tags: [], priority: null, kind: "task", position, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z",
+});
+const start: BoardData = {
+  id: "b", projectId: "p", title: "Board", createdAt: "", updatedAt: "",
+  columns: ["todo", "work", "test"].map((id, position) => ({ id, boardId: "b", title: id, position, color: null, kind: null })),
+  cards: ["a1", "a2", "a3"].map((id, i) => card(id, "todo", i)),
+};
+const to = (cardId: string, laneId: string, at: Move["at"] = "end"): Move => ({ cardId, laneId, at });
+const lanes = (b: BoardData) => b.columns.map((c) => laneCards(b, c.id).map((k) => k.id).join(" ")).join(" | ");
+
+/** A store that somebody looks at, and everything it showed. */
+function open(read = true) {
+  sent = [];
+  const store = boardStore(start), seen: string[] = [];
+  const leave = read ? store.subscribe(() => { const now = lanes(store.state().board); if (now !== seen.at(-1)) seen.push(now); }) : () => {};
+  return { store, seen, leave, now: () => lanes(store.state().board) };
+}
+
+test("two quick moves: the answer to the first does not take the second back, and the board is asked for once", async () => {
+  const { store, seen, now } = open();
+  void store.move(to("a1", "work"));
+  void store.move(to("a2", "test"));
+  assert.equal(now(), "a3 | a1 | a2", "shown at once");
+  await sent[0].answer(200);
+  assert.deepEqual(lines(), ["PATCH cards/a1", "PATCH cards/a2"], "an answer could not know of the second move: nothing is asked yet");
+  await sent[1].answer(200);
+  assert.deepEqual(lines().slice(2), ["GET boards/b"]);
+  await last().answer(200, withMoves(start, [to("a1", "work"), to("a2", "test")]));
+  assert.deepEqual(seen, ["a2 a3 | a1 | ", "a3 | a1 | a2"], "no card went back at any moment");
+  assert.equal(sent.length, 3);
+});
+
+test("an answer that was asked for before a move does not undo it", async () => {
+  const { store, seen, now } = open();
+  void store.reload();
+  void store.move(to("a1", "work"));
+  await sent[0].answer(200, { ...start, cards: [...start.cards, card("new", "test", 0)] });
+  assert.equal(now(), "a2 a3 | a1 | new", "what is new in the answer is shown, and the move stays on top of it");
+  await sent[1].answer(200);
+  await last().answer(200, withMoves(start, [to("a1", "test")]));
+  assert.equal(now(), "a2 a3 |  | a1", "asked for after the move was saved, the answer counts: somebody else moved the card on");
+  assert.deepEqual(seen, ["a1 a2 a3 |  | ", "a2 a3 | a1 | ", "a2 a3 | a1 | new", "a2 a3 |  | a1"]);
+});
+
+test("a refused move takes back its own card, and no other", async () => {
+  const { store, now } = open();
+  const first = store.move(to("a1", "work")), second = store.move(to("a2", "test"));
+  await sent[0].answer(500);
+  assert.equal((await first).ok, false);
+  assert.equal(now(), "a1 a3 |  | a2");
+  await sent[1].drop();
+  assert.equal((await second).status, 0);
+  assert.equal(now(), "a1 a2 a3 |  | ");
+  await last().drop();
+  assert.equal(now(), "a1 a2 a3 |  | ", "with no connection there is no answer, and the card is back all the same");
+  assert.deepEqual([store.state().failed, store.state().loading], [true, false]);
+});
+
+test("a card that is moved twice ends where it was let go last", async () => {
+  const { store, seen, now } = open();
+  void store.move(to("a1", "work"));
+  void store.move(to("a1", "test"));
+  void store.move(to("a2", "work"));
+  assert.deepEqual(lines(), ["PATCH cards/a1", "PATCH cards/a2"], "the second waits: overtaken on the way, the first would win on the server");
+  await sent[0].answer(500);
+  assert.deepEqual([last().line, last().body?.toColumnId], ["PATCH /api/cards/a1", "test"]);
+  assert.equal(now(), "a3 | a2 | a1", "the first was refused, the second counts");
+  await sent[1].answer(200);
+  await sent[2].answer(200);
+  assert.deepEqual(lines().slice(3), ["GET boards/b"]);
+  assert.equal(seen.filter((s) => s.startsWith("a1")).length, 0);
+});
+
+test("while a card is in the hand the board stands still, and what came meanwhile is shown after the drop", async () => {
+  const { store, now } = open();
+  void store.reload();
+  store.hold();
+  await sent[0].answer(200, withMoves(start, [to("a3", "test")]));
+  assert.equal(now(), "a1 a2 a3 |  | ");
+  void store.reload();
+  assert.equal(sent.length, 1, "nothing is asked during a drag");
+  void store.move(to("a1", "work"));
+  store.release();
+  assert.equal(now(), "a2 | a1 | a3");
+  await new Promise((r) => { setTimeout(r, 200); });
+  assert.deepEqual(lines(), ["GET boards/b", "PATCH cards/a1"], "the move will ask when it is saved");
+  await last().answer(200);
+  assert.equal(lines().filter((l) => l === "GET boards/b").length, 2);
+});
+
+test("only the newest question counts, and a page that was left asks for nothing", async () => {
+  const { store, leave, now } = open();
+  void store.reload(); void store.reload();
+  await sent[1].answer(200, withMoves(start, [to("a1", "test")]));
+  await sent[0].answer(200, start);
+  assert.equal(now(), "a2 a3 |  | a1");
+  leave();
+  void store.move(to("a2", "work", 0));
+  assert.deepEqual(last().body, { toColumnId: "work", toPosition: 0 });
+  await last().answer(200);
+  assert.equal(sent.length, 3, "saved, and nobody looks");
+  assert.equal(now(), "a3 | a2 | a1", "it is known when the person comes back");
+});

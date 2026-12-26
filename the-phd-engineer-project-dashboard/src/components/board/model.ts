@@ -132,11 +132,8 @@ export function withCardMoved(board: BoardData, cardId: string, toLaneId: string
   };
 }
 
-/** The board with one card back where it was in `start`; what else has changed since stays. */
-export function withCardBack(board: BoardData, start: BoardData, cardId: string): BoardData {
-  const was = start.cards.find((c) => c.id === cardId);
-  return was ? withCardMoved(board, cardId, was.columnId, laneCards(start, was.columnId).findIndex((c) => c.id === cardId)) : board;
-}
+/** The board with these moves made on it, the oldest first. */
+export const withMoves = (board: BoardData, moves: readonly Move[]): BoardData => moves.reduce((b, m) => withCardMoved(b, m.cardId, m.laneId, m.at), board);
 
 /** The lane a card goes back to for rework: where work happens — never UAT, never the last lane. */
 export function reworkLane(columns: BoardColumn[]): BoardColumn | null {

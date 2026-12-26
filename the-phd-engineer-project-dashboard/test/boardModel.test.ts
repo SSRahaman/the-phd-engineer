@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cardMatches, dropMove, fullIndex, LANE_STEP, laneCards, placeOver, withCardBack, withCardMoved, type BoardData } from "../src/components/board/model";
+import { cardMatches, dropMove, fullIndex, LANE_STEP, laneCards, placeOver, withCardMoved, type BoardData } from "../src/components/board/model";
 import type { CardInfo } from "../src/lib/store/types";
 
 /*
@@ -113,16 +113,6 @@ test("the screen shows a moved card in its new lane and place at once", () => {
   assert.equal(order(after).length, 61);
   assert.equal(laneCards(after, "todo").length, 0);
   assert.equal(after.cards.length, board.cards.length);
-});
-
-test("a card whose move failed goes back to its place, and what else changed stays", () => {
-  const moved = withCardMoved(board, "c7", "todo", 0);
-  const meanwhile = withCardMoved(moved, "c20", "todo", 0);
-  const back = withCardBack(meanwhile, board, "c7");
-  assert.equal(order(back)[7], "c7");
-  assert.deepEqual(laneCards(back, "todo").map((c) => c.id), ["c20", "c99"]);
-  assert.deepEqual(order(withCardBack(moved, board, "c7")), order(board));
-  assert.equal(withCardBack(board, board, "unknown"), board);
 });
 
 test("a text saved here is the newest one until the list names a later version", () => {
