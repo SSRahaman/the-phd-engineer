@@ -66,7 +66,7 @@ export async function lock(content: Credentials, passphrase: string): Promise<st
 /** Whether these are the first letters of a credentials file, of any version. */
 export const looksLocked = (start: string): boolean => /^\{"format":"phd-credentials\//.test(start);
 
-/** The content, or a `BackupError`. A wrong passphrase and a changed file look the same, and the message says both. */
+/** The content, or a `BackupError`. Nobody can tell a wrong passphrase from a changed file, so the message says both. */
 export async function unlock(file: string, passphrase: string): Promise<Credentials> {
   const [first, body, ...rest] = file.split("\n");
   const { kdf, cipher } = readHeader(first);
@@ -82,7 +82,7 @@ export async function unlock(file: string, passphrase: string): Promise<Credenti
   try {
     text = Buffer.concat([open.update(locked.subarray(0, -SEAL)), open.final()]).toString("utf8");
   } catch {
-    throw new BackupError("damaged", "It cannot be opened: the passphrase is not right, or the file was changed.");
+    throw new BackupError("locked", "It cannot be opened: the passphrase is not right, or the file was changed.");
   }
   return JSON.parse(text) as Credentials;
 }

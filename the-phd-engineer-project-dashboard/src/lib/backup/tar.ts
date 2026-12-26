@@ -9,9 +9,12 @@
   computer that has no dashboard (scripts/backup-check.mjs).
 */
 
-/** "cut": the file ends too early. "damaged": something in it is not what was written. "other": not a backup, or one of a newer format. */
+/**
+ * "cut": the file ends too early. "damaged": something in it is not what was written. "other": not a backup, or
+ * one of a newer format. "locked": a credentials file that this passphrase does not open.
+ */
 export class BackupError extends Error {
-  readonly kind: "cut" | "damaged" | "other";
+  readonly kind: "cut" | "damaged" | "other" | "locked";
   constructor(kind: BackupError["kind"], message: string) { super(message); this.name = "BackupError"; this.kind = kind; }
 }
 
@@ -114,7 +117,7 @@ export async function* readTar(source: AsyncIterable<Uint8Array>): AsyncGenerato
       const digits = (at: number, length: number) => /^[0-7]+(?=[\0 ]*$)/.exec(h.toString("latin1", at, at + length))?.[0];
       const check = digits(148, 8), bytes = digits(124, 12);
       if (!check || !bytes || parseInt(check, 8) !== sum(h) || h.toString("latin1", 257, 265) !== "ustar\0" + "00") {
-        throw new BackupError(last ? "damaged" : "other", last ? `A header cannot be read ${where}.` : "This header cannot be read: the file is not a backup, or its start is damaged.");
+        throw new BackupError(last ? "damaged" : "other", last ? `A header cannot be read ${where}.` : "This is not a backup of PhD Engineer, or its start is damaged.");
       }
       const size = parseInt(bytes, 8), type = String.fromCharCode(h[156]);
       if (type === "x" && long === null && size <= MAX_NAME + 32) {

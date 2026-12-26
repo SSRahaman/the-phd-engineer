@@ -100,7 +100,7 @@ test("a changed header, filled-up bytes that are not empty, and bytes after the 
   await refused(flip(1024 + 130), "damaged", /header cannot be read after "a"/);
   await refused(flip(512 + 100), "damaged", /something after "a"/);
   // The very first header tells what kind of file this is.
-  await refused(flip(0), "other", /not a backup, or its start is damaged/);
+  await refused(flip(0), "other", /not a backup of PhD Engineer, or its start is damaged/);
   await refused(Buffer.from("PK\u0003\u0004".padEnd(4000, "x")), "other", /not a backup/);
   await refused(flip(b.length - 1), "damaged", /after the end/);
   await refused(Buffer.concat([b, Buffer.from("more")]), "damaged", /after the end/);

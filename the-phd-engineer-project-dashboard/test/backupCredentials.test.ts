@@ -69,7 +69,7 @@ test("two files of one passphrase have nothing in common", async () => {
 
 test("only the passphrase opens it", async () => {
   for (const wrong of ["", PASSPHRASE.slice(0, -1), PASSPHRASE.toUpperCase(), `${PASSPHRASE} `]) {
-    await assert.rejects(unlock(made.file, wrong), (e: Error) => e instanceof BackupError && /passphrase is not right, or the file/.test(e.message) && !e.message.includes(PASSPHRASE), wrong);
+    await assert.rejects(unlock(made.file, wrong), (e: Error) => e instanceof BackupError && e.kind === "locked" && /passphrase is not right, or the file/.test(e.message) && !e.message.includes(PASSPHRASE), wrong);
   }
   // A Mac and Windows send an "ü" in two ways. It is the same letter to the person who types it.
   assert.deepEqual(await unlock(made.file, PASSPHRASE.normalize("NFD")), inside);

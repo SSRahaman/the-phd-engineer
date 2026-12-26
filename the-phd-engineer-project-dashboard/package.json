@@ -15,7 +15,8 @@
     "indexes": "node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/gen-indexes.mjs",
     "deploy": "./deploy/deploy.sh",
     "screens": "node scripts/screens.mjs",
-    "import-sqlite": "node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/import-sqlite.mjs"
+    "import-sqlite": "node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs scripts/import-sqlite.mjs",
+    "backup:check": "node --no-warnings --import ./test/resolve-ts.mjs scripts/backup-check.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
