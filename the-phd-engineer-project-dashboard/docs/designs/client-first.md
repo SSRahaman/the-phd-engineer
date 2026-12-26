@@ -21,7 +21,7 @@ what changed (ADR-020 in [`ARCHITECTURE.md`](../../ARCHITECTURE.md)). A board th
 
 | Proposed | Verdict |
 |---|---|
-| Install or update SQLite with `phd` | **Not needed.** [Node brings SQLite](https://nodejs.org/api/sqlite.html) from version 22.5, and `phd` still runs on Node 18. Plain files are enough. SQLite has no long-term version |
+| Install or update SQLite with `phd` | **Not needed.** [Node brings SQLite](https://nodejs.org/api/sqlite.html), without a switch since 22.13 and 23.4, and `phd` still runs on Node 18. Plain files are enough |
 | The first request comes from the server and is kept | **Right.** Always show how old the copy is |
 | Components read from the copy | **For `phd` and Claude only** |
 | Sync every 5 minutes | **Only once a check asks "what changed since".** Today each check reads the whole project: 288 checks a day are about 860,000 reads for one computer on the largest project |
@@ -83,11 +83,34 @@ without a connection. Server changes reach every computer at once. A new `phd` h
 
 **Smallest first step:** number 2. It ends the double entries for every computer, with no new `phd`.
 
-**Not to build:** SQLite on each computer, writing to both places at once, pages that open without a line, a waiting list for
+**Not to build now:** SQLite on each computer (below). **Not to build:** writing to both places at once, pages that open without a line, a waiting list for
 moves and edits, a sync engine.
 
 **A cost for the owner to decide:** one server that never sleeps ends the wait of 5 to 9 s after a quiet time. At
 [Google's default rate](https://cloud.google.com/run/pricing) it is about $13 a month for 1 CPU and 1 GiB, plus the time it works.
+
+## Asked again on 27 Dec 2026: one SQLite file on each Mac, and every read from it
+
+**The answer: the right direction for Claude and `phd`, not worth the full build now.** The pages cannot use it, and saving stays with the server.
+
+What a copy would gain, measured on the live server from 24 to 26 Dec 2026:
+
+| | From the server | From a file on the Mac |
+|---|---|---|
+| A call by Claude, server awake | 0.16 s in the middle of 765 calls, 0.5 s for nine in ten | 0.003 s for 1,300 cards |
+| The first call after a quiet time | 3.5 s in the middle of 35 | the same 0.003 s |
+
+Claude thinks for seconds between two calls, so nobody would notice the first line. What stays is work without a connection. Step 5 brings
+the first piece of it: at the start of a session Claude gets the saved copy, its age first, when the server does not answer.
+
+**If it is built one day** (the owner often works on a bad line, or step 7 shows it):
+
+- `phd mcp` is the place. It runs on the computer for Claude already and passes every call on. It would answer the reads from one file for each sign-in.
+- It asks the server "what changed since" first, deletions included, and answers from the file when no answer comes within a second and a half, with the age.
+- A change goes to the server, and its answer goes into the file.
+- No check around the clock: at the start of a session, at a prompt, after a change, and every 5 minutes while a session is open.
+- The file goes at sign-out, after a refused sign-in, and for a project the person may no longer read.
+- SQLite only where Node has it. Another computer goes on reading from the server.
 
 ## Not known
 
