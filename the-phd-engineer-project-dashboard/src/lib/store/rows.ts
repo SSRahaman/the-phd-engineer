@@ -54,7 +54,8 @@ export interface FindOpts {
 
 export type RowOp =
   | { op: "insert"; table: string; row: Row }
-  | { op: "update"; table: string; id: string; patch: Row; expectedUpdatedAt?: string }
+  /** `expectedUpdatedAt` null: the row was never stamped (an SOP step from before 27 Dec 2026). */
+  | { op: "update"; table: string; id: string; patch: Row; expectedUpdatedAt?: string | null }
   | { op: "delete"; table: string; id: string; expectedUpdatedAt?: string };
 
 /** A stale editor must lose the entire transaction, including any Bin entry. */

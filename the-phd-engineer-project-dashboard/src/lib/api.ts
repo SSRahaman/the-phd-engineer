@@ -3,6 +3,7 @@ import { authRequired } from "./runtime";
 import { bearerOf, principalForToken } from "./auth/authenticate";
 import { hasScope, localPrincipal, readPrincipal, type Principal, type Scope } from "./auth/principal";
 import { MAX_JSON_BODY, maxBodyFor, sizeLabel } from "./auth/policy";
+import { isStaleDoc } from "./store/rows";
 
 /**
  * Shared Route-Handler helpers.
@@ -198,11 +199,12 @@ export async function withBody(fn: () => Promise<Response>): Promise<Response> {
   }
 }
 
-/** Moves a card. When its new lane was deleted meanwhile, this is the answer to give; null when it moved. */
+/** Moves a card; null when it moved. If not, the answer to give: its new lane was deleted, or it is not in the lane the caller saw it in. */
 export async function laneGone(move: () => Promise<void>): Promise<Response | null> {
   try { await move(); return null; }
   catch (e) {
     if (/FOREIGN KEY/.test(String(e))) return fail("That lane no longer exists. Open the board again.", 404);
+    if (isStaleDoc(e)) return fail("The card is in another lane by now. Open the board again.", 409);
     throw e;
   }
 }

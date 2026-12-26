@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson, actorOf } from "@/lib/api";
-import { sanitizeHtml } from "@/lib/sanitize";
+import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { backlogLane } from "@/lib/boardLanes";
 import { CARD_KINDS, type CardKind } from "@/lib/store/types";
@@ -47,7 +47,7 @@ export async function POST(req: Request) {
   const kind = (b.kind || null) as CardKind | null;
   const tags = Array.isArray(b.tags) ? b.tags.slice(0, 20).map((t) => String(t).slice(0, 60)) : [];
   // >>> RESTRICTION: card body is rich text from an untrusted caller — sanitize on store (keeps <img> refs).
-  const body = b.body ? sanitizeHtml(b.body).slice(0, 40000) : null;
+  const body = b.body ? cardText(b.body) : null;
   const actor = actorOf(req);
   const card = await store.createCard({
     columnId, title: title.slice(0, 300), body, tags, appRef: app, kind,

@@ -30,7 +30,7 @@ To test, use a board with more than 50 cards in one lane. Drag a card below the 
 
 ## Two people write one description
 
-A draft remembers the text it began with and sends it along (`bodyWas`). When the card holds another text by then, usually Claude’s, the answer is 409 and nothing is saved. The editor stays open with what was typed, and a message says what to do. A move of the card in the meantime does not matter. A caller that sends no `bodyWas`, like `phd_update_card`, replaces the text as before.
+A draft remembers the text it began with and sends it along (`bodyWas`). When the card holds another text by then, usually Claude’s, the answer is 409 and nothing is saved. The editor stays open with what was typed, and a message says what to do. A move of the card in the meantime does not matter. `phd_update_card` is held to the same: Claude names the version of the text it began with (see [Claude’s calls](Claude%20calls.md)). A caller that sends no `bodyWas` replaces the text as before.
 
 ## Where a moved card lands
 
@@ -39,6 +39,8 @@ A draft remembers the text it began with and sends it along (`bodyWas`). When th
 Cards dropped on the same spot again and again leave no number between two neighbours, after 14 to 53 of them. Then up to 64 cards on each side get new numbers (`makeRoom`), in one commit. The whole lane is never rewritten: Firestore commits 400 rows at a time, and a lane cut in two came out scrambled.
 
 A lane or a card that does not exist is refused with 404, for **Request rework** as well: its panel empties the text on success, so an answer that nothing was stored must not be one. A move to another lane also sets the board’s `updatedAt`. When a card is already in the lane, for example because another tab moved it, the comment is kept as feedback. See `moveCard` in `src/lib/store/rowStore.ts`.
+
+A caller can send `fromColumnId`, the lane it saw the card in. When the card is in another one by now, the answer is 409 and nothing is moved. Claude’s moves send it. The board does not yet: a person drags the card they see.
 
 When a move fails, the card goes back to its old place at once (`withCardBack`), and a message says so. The board is read again as well, but that fails too when the connection is gone. A request that gets no answer is given up after 30 seconds (`LIMIT_MS`). If only the answer was lost, the next read shows the card in its new lane.
 

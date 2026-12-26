@@ -116,7 +116,7 @@ export class SqliteRows implements RowDriver {
         const name = this.ensure(db, op.table);
         if (op.op !== "insert" && op.expectedUpdatedAt !== undefined) {
           const row = db.get<{data:string}>(`SELECT data FROM ${name} WHERE id = ?`, op.id);
-          if (!row || SqliteRows.parse(row).updated_at !== op.expectedUpdatedAt) throw new StaleDoc();
+          if (!row || (SqliteRows.parse(row).updated_at ?? null) !== op.expectedUpdatedAt) throw new StaleDoc();
         }
         if (op.op === "insert") {
           const pk = pkOf(op.table);

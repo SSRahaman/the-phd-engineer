@@ -632,8 +632,12 @@ export interface DataStore {
   /** `app` scopes to one app in a Frappe bench; omit for the project's own SOP. */
   listSop(projectId: string, app?: string | null): Promise<SopStep[]>;
   addSopStep(input: { projectId: string; text: string; dirRef?: string | null; skillRef?: string | null; appRef?: string | null }): Promise<SopStep>;
-  /** Edit a step in place — a SOP is refined as the project's standard changes. */
-  updateSopStep(id: string, patch: { text?: string; dirRef?: string | null; skillRef?: string | null }): Promise<SopStep | null>;
+  getSopStep(id: string): Promise<SopStep | null>;
+  /**
+   * Edit a step in place — a SOP is refined as the project's standard changes.
+   * With `textWas`, the text the edit started from, it throws `StaleDoc` when the step holds another one by now.
+   */
+  updateSopStep(id: string, patch: { text?: string; dirRef?: string | null; skillRef?: string | null }, textWas?: string): Promise<SopStep | null>;
   deleteSopStep(id: string): Promise<void>;
 
   // notes (the user's own writing surface, per project · app-scoped)
@@ -751,8 +755,10 @@ export interface DataStore {
    * A cross-column move records a 'move' history row (its purpose/remarks + who).
    * `toPosition` is a place in the lane, not counting the card itself. 0 is the top. The top and "end"
    * of another lane need no read of that lane, so a caller that means the end says so.
+   * With `from`, the lane the caller saw the card in, it throws `StaleDoc` when the card is in another one, or is
+   * written by someone else at the same moment.
    */
-  moveCard(id: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string }): Promise<void>;
+  moveCard(id: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string; from?: string }): Promise<void>;
   deleteCard(id: string): Promise<void>;
   /** Append a UAT note to a card's trail (kind 'feedback'). The human carve-out. */
   addCardFeedback(input: { cardId: string; note: string; by?: string }): Promise<CardMove>;

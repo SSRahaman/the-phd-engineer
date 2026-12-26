@@ -16,7 +16,7 @@ import {
 } from "./rowMap";
 import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
-import { compareCells, pkOf, rowMatches, sortRows, StaleDoc, type Row, type RowDriver, type RowOp } from "./rows";
+import { compareCells, pkOf, rowMatches, sortRows, StaleDoc, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
 /**
  * The DataStore — every domain rule of the dashboard, on top of a row driver (Firestore; see
@@ -170,11 +170,16 @@ export class RowStore implements DataStore {
   // ── small helpers ────────────────────────────────────────────────────────────
   /** Next sequential human-friendly ref for a prefix, e.g. nextRef("card") → "card34". */
   private async nextRef(prefix: string): Promise<string> { return `${prefix}${await this.d.bump(prefix)}`; }
-  /** Update a row that must exist; null when it does not (a driver's update of a missing row is an error). */
-  private async patch(table: string, rid: string, patch: Row): Promise<Row | null> {
+  /**
+   * Update a row that must exist; null when it does not (a driver's update of a missing row is an error).
+   * `was` holds what the caller saw in the row: `StaleDoc` when it is something else by now, or when somebody
+   * writes the row at the same moment.
+   */
+  private async patch(table: string, rid: string, patch: Row, was?: RowWhere): Promise<Row | null> {
     const cur = await this.d.get(table, rid);
     if (!cur) return null;
-    await this.d.write([{ op: "update", table, id: rid, patch }]);
+    if (!rowMatches(cur, was)) throw new StaleDoc();
+    await this.d.write([{ op: "update", table, id: rid, patch, expectedUpdatedAt: was && ((cur.updated_at as string) ?? null) }]);
     return { ...cur, ...patch };
   }
   private del = (table: string, rows: Row[]): RowOp[] => rows.map((r) => ({ op: "delete" as const, table, id: String(r[pkOf(table)]) }));
@@ -561,18 +566,19 @@ export class RowStore implements DataStore {
     // code). It is capped generously (SOP_MAX_TEXT) — a short cap silently truncated real steps.
     const row: Row = {
       id: id(), project_id: input.projectId, position: RowStore.nextPos(await this.d.find("project_sop", { project_id: input.projectId, app_ref: a })),
-      text: input.text.slice(0, SOP_MAX_TEXT), dir_ref: input.dirRef ?? null, skill_ref: input.skillRef ?? null, app_ref: a, created_at: now(),
+      text: input.text.slice(0, SOP_MAX_TEXT), dir_ref: input.dirRef ?? null, skill_ref: input.skillRef ?? null, app_ref: a, created_at: now(), updated_at: now(),
     };
     await this.d.write([{ op: "insert", table: "project_sop", row }]);
     return toSop(row);
   }
+  async getSopStep(sid: string) { const r = await this.d.get("project_sop", sid); return r ? toSop(r) : null; }
   /** Edit a step in place (text / dirRef / skillRef) — a SOP is refined over time. */
-  async updateSopStep(sid: string, patch: { text?: string; dirRef?: string | null; skillRef?: string | null }) {
-    const set: Row = {};
+  async updateSopStep(sid: string, patch: { text?: string; dirRef?: string | null; skillRef?: string | null }, textWas?: string) {
+    const set: Row = { updated_at: now() };
     if (patch.text !== undefined) set.text = patch.text.slice(0, SOP_MAX_TEXT);
     if (patch.dirRef !== undefined) set.dir_ref = patch.dirRef;
     if (patch.skillRef !== undefined) set.skill_ref = patch.skillRef;
-    const next = await this.patch("project_sop", sid, set);
+    const next = await this.patch("project_sop", sid, set, textWas === undefined ? undefined : { text: textWas });
     return next ? toSop(next) : null;
   }
   async deleteSopStep(sid: string) {
@@ -1182,15 +1188,17 @@ export class RowStore implements DataStore {
    * >>> RULE: a lane that does not exist is refused. A card in it would be on no board, not in the bin
    * and not found by search.
    */
-  async moveCard(cid: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string }) {
+  async moveCard(cid: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string; from?: string }) {
     const card = await this.d.get("cards", cid);
     if (!card) return;
     const fromColumnId = card.column_id as string;
+    if (opts?.from !== undefined && opts.from !== fromColumnId) throw new StaleDoc();
+    const expectedUpdatedAt = opts?.from === undefined ? undefined : String(card.updated_at);
     const changesLane = fromColumnId !== toColumnId;
     const [from, to] = changesLane ? await Promise.all([this.d.get("board_columns", fromColumnId), this.d.get("board_columns", toColumnId)]) : [];
     if (changesLane && !to) throw new Error("FOREIGN KEY constraint failed: cards.column_id");
     const ops: RowOp[] = [];
-    const moved = (position: number) => ops.push({ op: "update", table: "cards", id: cid, patch: { column_id: toColumnId, position, updated_at: now() } });
+    const moved = (position: number) => ops.push({ op: "update", table: "cards", id: cid, patch: { column_id: toColumnId, position, updated_at: now() }, expectedUpdatedAt });
     if (changesLane && (toPosition === "end" || toPosition <= 0)) moved(Date.parse(now()) * (toPosition === "end" ? 1 : -1));
     else {
       const lane = sortRows((await this.cardsIn([toColumnId])).filter((r) => r.id !== cid), ["position", "asc"], ["created_at", "asc"]);

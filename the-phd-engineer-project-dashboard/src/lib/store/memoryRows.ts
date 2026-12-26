@@ -44,7 +44,10 @@ export class MemoryRows implements RowDriver {
     const seen = new Map<string, boolean>();
     const has = (table: string, key: string) => seen.get(`${table}\u0000${key}`) ?? this.table(table).has(key);
     for (const op of ops) {
-      if (op.op !== "insert" && op.expectedUpdatedAt !== undefined && this.table(op.table).get(op.id)?.updated_at !== op.expectedUpdatedAt) throw new StaleDoc();
+      if (op.op !== "insert" && op.expectedUpdatedAt !== undefined) {
+        const cur = this.table(op.table).get(op.id);
+        if (!cur || (cur.updated_at ?? null) !== op.expectedUpdatedAt) throw new StaleDoc();
+      }
       const key = op.op === "insert" ? String(op.row[pkOf(op.table)] ?? "") : op.id;
       if (op.op === "insert") {
         if (!key) throw new Error(`insert into ${op.table} without a ${pkOf(op.table)}`);

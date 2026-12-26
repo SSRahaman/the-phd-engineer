@@ -1,16 +1,25 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson } from "@/lib/api";
+import { isStaleDoc } from "@/lib/store/rows";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Edit a SOP step. Body: { text?, dirRef?, skillRef? } — a SOP is refined as the standard changes. */
+/**
+ * Edit a SOP step. Body: { text?, textWas?, dirRef?, skillRef? } — a SOP is refined as the standard changes.
+ * `textWas` is the text the edit started from: 409, and nothing saved, when it is another one by now.
+ */
 export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ text?: string; dirRef?: string | null; skillRef?: string | null }>(req);
+  const b = await readJson<{ text?: string; textWas?: string; dirRef?: string | null; skillRef?: string | null }>(req);
   if (b.text !== undefined && !b.text.trim()) return fail("text cannot be empty");
-  const step = await (await getStore()).updateSopStep(id, b);
-  return step ? json(step) : fail("SOP step not found", 404);
+  try {
+    const step = await (await getStore()).updateSopStep(id, b, typeof b.textWas === "string" ? b.textWas : undefined);
+    return step ? json(step) : fail("SOP step not found", 404);
+  } catch (e) {
+    if (isStaleDoc(e)) return fail("This step has changed. Keep your text and open the latest version.", 409);
+    throw e;
+  }
 }
 
 export async function DELETE(req: Request, ctx: Ctx) {

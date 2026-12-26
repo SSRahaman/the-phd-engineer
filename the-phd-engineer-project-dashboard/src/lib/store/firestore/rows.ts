@@ -340,7 +340,7 @@ export class FirestoreRows implements RowDriver {
         const cur = stored.get(ref.path);
         if (op.expectedUpdatedAt !== undefined) {
           const time = stamps.get(ref.path);
-          if (!time || cur?.updated_at !== op.expectedUpdatedAt) throw new StaleDoc();
+          if (!time || (cur?.updated_at ?? null) !== op.expectedUpdatedAt) throw new StaleDoc();
           guards.set(ref.path, time);
         }
         const had = (cur?._blobs ?? {}) as Record<string, number>;

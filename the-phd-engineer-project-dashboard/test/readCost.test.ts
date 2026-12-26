@@ -55,7 +55,7 @@ before(async () => {
 after(() => resetStores());
 
 test("Claude moves and adds a card without reading the board", async () => {
-  const move = await readsOf(() => tools.get("phd_move_card")!.run({ card: "#" + card, lane: "Working on it", note: "started" }));
+  const move = await readsOf(() => tools.get("phd_move_card")!.run({ card: "#" + card, from: "To do", lane: "Working on it", note: "started" }));
   assert.ok(move.total < 60, `a move read ${move.total}: ${JSON.stringify(move.by)}`);
   assert.equal(move.by.project_memory, NOTES, "the brief that comes back is composed once");
   assert.equal(move.writes, 3, "the card, its history and the time on the board, and no other card");
@@ -148,7 +148,8 @@ test("the board screen gets no descriptions, and opening a card reads that card 
 
 test("a save says the description has changed, and nothing is lost", async () => {
   const save = (body: object) => cardRoute.PATCH(request("PATCH", "/api/cards/x", body), at(waiting));
-  await tools.get("phd_update_card")!.run({ card: waiting, body: "<p>Claude's text</p>" });
+  const { bodyVersion } = await tools.get("phd_get_card")!.run({ card: waiting }) as { bodyVersion: string };
+  await tools.get("phd_update_card")!.run({ card: waiting, body: "<p>Claude's text</p>", bodyVersion });
   const late = await save({ body: "<p>Mine</p>", bodyWas: "<p>Why it waits</p>" });
   assert.equal(late.status, 409);
   assert.equal((await answered(textRoute.GET(request("GET", "/api/cards/x/text"), at(waiting)))).content, "<p>Claude's text</p>");

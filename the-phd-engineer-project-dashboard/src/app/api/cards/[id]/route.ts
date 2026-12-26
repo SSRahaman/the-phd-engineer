@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, laneGone, readJson, actorOf } from "@/lib/api";
-import { sanitizeHtml } from "@/lib/sanitize";
+import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
 import { isStaleDoc } from "@/lib/store/rows";
@@ -14,8 +14,9 @@ type Ctx = { params: Promise<{ id: string }> };
  * priority ∈ high|medium|low|"" (none);
  * `app` is the Frappe bench app this card's work belongs to ("" = the bench itself).
  * `bodyWas` is the description the edit started from: 409, and nothing saved, when it is another one by now.
- * Body for move: { toColumnId, toPosition, note? } — `toPosition` is a place in the lane (0 = top)
- * or "end". A cross-column move records a history entry carrying `note` (the purpose/remarks) and
+ * Body for move: { toColumnId, toPosition, note?, fromColumnId? } — `toPosition` is a place in the lane
+ * (0 = top) or "end". `fromColumnId` is the lane the caller saw the card in: 409, and nothing moved, when
+ * it is in another one by now. A cross-column move records a history entry carrying `note` (the purpose/remarks) and
  * who moved it. When the card is in that lane already, the note is kept as feedback.
  * An AI caller gets the project's brief back, unless `brief` is false: `phd_move_card` reads the card
  * next, which brings the same brief, and composing it twice cost 55 billed reads a move.
@@ -32,13 +33,13 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ title?: string; body?: string; bodyWas?: string; tags?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; note?: string; app?: string; brief?: boolean }>(req);
+  const b = await readJson<{ title?: string; body?: string; bodyWas?: string; tags?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; fromColumnId?: string; note?: string; app?: string; brief?: boolean }>(req);
   if (b.toColumnId !== undefined) {
     const by = actorOf(req);
-    const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : null;
+    const note = b.note ? cardText(b.note) : null;
     const card = await store.getCard(id);
     if (!card) return fail("card not found", 404);
-    const gone = await laneGone(() => store.moveCard(id, b.toColumnId!, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, by }));
+    const gone = await laneGone(() => store.moveCard(id, b.toColumnId!, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, by, from: b.fromColumnId }));
     if (gone) return gone;
     const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
     const lane = where?.type === "card" ? where.lane : null;
@@ -57,7 +58,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   const patch: CardPatch = {};
   if (b.title !== undefined) patch.title = b.title.slice(0, 300);
-  if (b.body !== undefined) patch.body = b.body ? sanitizeHtml(b.body).slice(0, 40000) : null;
+  if (b.body !== undefined) patch.body = b.body ? cardText(b.body) : null;
   if (Array.isArray(b.tags)) patch.tags = b.tags.slice(0, 20).map((t) => String(t).slice(0, 60));
   if (b.kind !== undefined) {
     if (b.kind !== null && b.kind !== "" && !CARD_KINDS.includes(b.kind as CardKind)) return fail(`kind must be one of: ${CARD_KINDS.join(", ")} (or null)`);

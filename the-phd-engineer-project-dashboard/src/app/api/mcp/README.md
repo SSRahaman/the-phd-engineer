@@ -18,6 +18,7 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
 |---|---|
 | `route.ts` | The HTTP side: authorise, parse, hand over to the protocol, answer. |
 | `tools.ts` | The tool table. Each tool is a thin call into an existing route handler. Also what is said once, at `initialize`: the instructions, and the server's card (`serverCard`). |
+| `edits.ts` | Moves and edits that name what they started from: the lane Claude saw the card in, the text it began with. |
 | `resources.ts` | What a person can attach: the guide, a project's brief, a published skill, a skill's file. |
 | `prompts.ts` | What a person can start like a command: `use_skill`, `start_work`, `write_skill`. |
 | `../../../lib/mcp/uris.ts` | The `phd://` addresses, built and taken apart in one place. Pure. |
@@ -66,6 +67,10 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
   gets the first result back. A second text beside the result says so, and the result itself reads
   as before. Every write tool either says `adds` in `tools.ts` or stands in the list in
   `test/mcpOnce.test.ts`. The dev page `Claude calls.md` has the whole behaviour.
+- **A move or an edit names what it started from** (`edits.ts`): `from` for a move, `bodyVersion` for a
+  card's description, `textVersion` for an SOP step. If that is not how things are now, nothing is
+  written and the answer says how they are. The tool looks first, and the route compares once more as
+  it writes, because someone can write in between.
 - **A tool failing is a result, not a protocol error.** "No such card" comes back with
   `isError: true` so the model reads it and corrects itself.
 - **A write that broke is never called undone.** It can break after it stored something, so the

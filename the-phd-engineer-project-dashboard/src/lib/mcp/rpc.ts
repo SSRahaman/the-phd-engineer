@@ -74,9 +74,10 @@ export function listedTool(t: McpTool): Record<string, unknown> {
   return { name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: toolAnnotations(t) };
 }
 
-/** Thrown by a tool for a failure the MODEL should read (bad argument, not found, refused). */
+/** Thrown by a tool for a failure the MODEL should read (bad argument, not found, refused). `status` is the route's, when a route refused. */
 export class ToolError extends Error {
-  constructor(message: string) { super(message); this.name = "ToolError"; }
+  readonly status?: number;
+  constructor(message: string, status?: number) { super(message); this.name = "ToolError"; this.status = status; }
 }
 
 /**

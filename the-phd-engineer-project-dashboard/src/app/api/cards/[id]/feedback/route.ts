@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
 import { json, fail, guard, laneGone, readJson, actorOf } from "@/lib/api";
-import { sanitizeHtml } from "@/lib/sanitize";
+import { cardText } from "@/lib/sanitize";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,7 +18,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const b = await readJson<{ note?: string; rework?: boolean; toColumnId?: string }>(req);
-  const note = b.note ? sanitizeHtml(b.note).slice(0, 40000) : "";
+  const note = b.note ? cardText(b.note) : "";
   if (!note.trim()) return fail("note is required");
   const by = actorOf(req);
 

@@ -1,10 +1,7 @@
-import { after, test, type TestContext } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import type { AddedKind } from "../src/lib/store/types";
-import { standInForFirestore, type FirestoreStandIn } from "./firestoreStandIn";
+import { BACKENDS, dashboard, held, signIn } from "./claudeCalls";
 
 /*
   A call that adds something counts once, however often it arrives (src/lib/mcp/once.ts, #card1408).
@@ -13,54 +10,12 @@ import { standInForFirestore, type FirestoreStandIn } from "./firestoreStandIn";
   Claude send `phd_add_card` again, and the board had two cards. The two calls can reach two servers,
   so what decides who is first is a write to the database, and each database has its own way.
 */
-const dir = mkdtempSync(path.join(tmpdir(), "phd-once-"));
-process.env.PHD_OBJECTS_BACKEND = "fs";
-process.env.PHD_DATA_DIR = dir;
-process.env.PHD_SECRET = "test-secret-for-once";
-process.env.PHD_MODE = "local";
-delete process.env.PHD_AUTH;
-delete process.env.PHD_PUBLIC_URL;
-
-const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
-const { resetConfigCache } = await import("../src/lib/config");
+const { getDocStore } = await import("../src/lib/store");
 const { MCP_CALLS } = await import("../src/lib/store/collections");
 const { TABLES } = await import("../src/lib/store/rows");
-const { mintToken } = await import("../src/lib/auth/tokens");
 const { COUNTS_ONCE_MS, LOST_MS, WAIT_MS } = await import("../src/lib/mcp/once");
-const { POST } = await import("../src/app/api/mcp/route");
 const { buildTools, MCP_INSTRUCTIONS } = await import("../src/app/api/mcp/tools");
-const held = globalThis as unknown as { __phdStores?: unknown };
-after(() => { delete held.__phdStores; resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
-const BACKENDS = ["memory", "firestore"] as const;
-/** An empty dashboard on this backend, with one project. */
-async function dashboard(backend: (typeof BACKENDS)[number]) {
-  delete held.__phdStores;
-  resetStores();
-  process.env.PHD_DB_BACKEND = backend;
-  let db: FirestoreStandIn | null = null;
-  if (backend === "firestore") db = standInForFirestore();
-  else resetConfigCache();
-  const store = await getStore();
-  const project = await store.createProject({ name: "Atlas", slug: "atlas" });
-  const board = (await store.listBoards(project.id))[0].id;
-  const cards = async () => (await store.getBoard(board))!.cards.map((c) => c.title);
-  return { db, store, project, board, cards, claude: await signIn("claude") };
-}
-
-/** One signed-in caller. */
-async function signIn(name: string) {
-  const { raw } = await mintToken({ kind: "api", name, userId: null, scopes: ["write"] });
-  return async (tool: string, args: Record<string, unknown>) => {
-    const res = await POST(new Request("http://127.0.0.1:4400/api/mcp", {
-      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + raw },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
-    }));
-    const { isError, content } = (await res.json()).result as { isError?: boolean; content: { text: string }[] };
-    const [text, said = ""] = content.map((c) => c.text);
-    return { failed: isError === true, text, said, data: isError ? null : JSON.parse(text) };
-  };
-}
 const REPEAT = /^This is the result of the first call, .+ ago\. Nothing was added again\.$/;
 const outside = async (f: () => Promise<unknown>) => { const { error } = console; console.error = () => {}; try { return await f(); } finally { console.error = error; } };
 

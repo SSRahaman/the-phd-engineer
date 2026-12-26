@@ -172,6 +172,37 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"], "two saves that began with the same text: one is refused, none is lost without a word");
   });
 
+  t("an SOP step is not replaced by someone who has not seen the latest text, nor is one that has no time of its own", async (store, driver) => {
+    const p = await store.createProject({ name: "Orbit", slug: "orbit" });
+    const step = await store.addSopStep({ projectId: p.id, text: "first" });
+    // As a release before 27 Dec 2026 wrote it: without `updated_at`.
+    await driver.writeAll("project_sop", [{ id: "old-step", project_id: p.id, position: 7, text: "first", dir_ref: null, skill_ref: null, app_ref: null, created_at: ISO }]);
+    for (const id of [step.id, "old-step"]) {
+      await assert.rejects(store.updateSopStep(id, { text: "mine" }, "another text"), StaleDoc);
+      const both = await Promise.allSettled([store.updateSopStep(id, { text: "of Claude" }, "first"), store.updateSopStep(id, { text: "of a person" }, "first")]);
+      assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"], "two edits that began with the same text: one is refused");
+      const held = (await store.getSopStep(id))!.text;
+      assert.equal((await store.updateSopStep(id, { text: "both" }, held))!.text, "both");
+      assert.equal((await store.updateSopStep(id, { text: "from the page", dirRef: "src" }))!.dirRef, "src");
+    }
+    assert.equal(await store.updateSopStep("gone", { text: "x" }, "first"), null);
+    assert.equal(await store.getSopStep("gone"), null);
+  });
+
+  t("a card is not moved out of a lane it has left", async (store) => {
+    const p = await store.createProject({ name: "Orbit", slug: "orbit" });
+    const [, working, testing, , done] = await store.listColumns((await store.listBoards(p.id))[0].id);
+    const card = await store.createCard({ columnId: working.id, title: "Login" });
+    const at = async () => (await store.getCard(card.id))!.columnId, moves = async () => (await store.listCardMoves(card.id)).filter((m) => m.kind === "move").length;
+    await store.moveCard(card.id, testing.id, 0, { by: "ai", from: working.id });
+    await store.moveCard(card.id, done.id, "end", { by: "you" }); // a person drags what they see
+    await assert.rejects(store.moveCard(card.id, testing.id, 0, { by: "ai", from: working.id }), StaleDoc);
+    assert.deepEqual([await at(), await moves()], [done.id, 2]);
+    const both = await Promise.allSettled([working, testing].map((to) => store.moveCard(card.id, to.id, 0, { by: "ai", from: done.id })));
+    assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"], "two moves out of one lane: one is refused");
+    assert.deepEqual([await at(), await moves()], [both[0].status === "fulfilled" ? working.id : testing.id, 3]);
+  });
+
   t("the project's board stays the same one, whichever board a card moves on", async (store) => {
     const p = await store.createProject({ name: "Two boards", slug: "two-boards" });
     const first = (await store.listBoards(p.id))[0].id, second = (await store.createBoard({ projectId: p.id, title: "Second" })).id;

@@ -57,7 +57,9 @@ import { LIMIT_DEFAULT, LIMIT_MAX, type SearchAnswer } from "@/lib/search/answer
 import { searchForModel } from "@/lib/search/forModel";
 import { activeFirst, countLanes } from "@/lib/boardLanes";
 import { contextForModel, type Context } from "@/lib/contextForModel";
-import type { BoardInfo } from "@/lib/store/types";
+import { SOP_MAX_TEXT, type BoardInfo, type SopStep } from "@/lib/store/types";
+import { cardText } from "@/lib/sanitize";
+import { moveCard, replaceText, textVersion } from "./edits";
 
 /**
  * The tools Claude gets over MCP — one table, each row a thin call into the SAME route handler
@@ -117,7 +119,7 @@ export function caller(via: Via) {
     if (isJson) { try { data = JSON.parse(text); } catch { /* keep the text */ } }
     if (!res.ok) {
       const said = data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string" ? (data as { error: string }).error : text.slice(0, 500);
-      throw new ToolError(said || `the dashboard answered ${res.status}`);
+      throw new ToolError(said || `the dashboard answered ${res.status}`, res.status);
     }
     return data;
   };
@@ -179,37 +181,22 @@ async function cardIdOf(value: string): Promise<string> {
 }
 
 /**
- * A lane of the card's own board, by title ("Working on it") or by column id.
- * >>> RULE: read the lanes, never the board. This runs on every move Claude makes, and with the
- * cards each one cost 4,000 billed reads on a large board (#card1354).
- * >>> RULE: a failed read stops the move. It used to pass the title on as if it were an id.
- */
-async function laneIdFor(cardId: string, lane: string): Promise<string> {
-  const store = await getStore();
-  const card = await store.getCard(cardId);
-  const where = card?.ref ? await store.resolveRef(card.ref) : null;
-  const lanes = where?.type === "card" && where.boardId ? await store.listColumns(where.boardId) : [];
-  if (!lanes.length) return lane; // let the route say what is wrong with it
-  const want = lane.trim().toLowerCase();
-  const col = lanes.find((c) => c.id === lane) ?? lanes.find((c) => c.title.toLowerCase() === want);
-  if (!col) throw new ToolError(`No lane "${lane}" on that board. Lanes are: ${lanes.map((c) => c.title).join(", ")}.`);
-  return col.id;
-}
-
-/**
  * One card as a model needs it.
  * A card route answers with the project's whole briefing object (the SOP as rows, the prompt in
  * parts, the connections, AND all of it again as markdown). A model needs it once: keep the markdown.
  * >>> `position` is left out: one card carries the stored number (0.5, or a large negative one), and
  * `position` of phd_move_card is a place in the lane. phd_get_board gives the places.
+ * >>> `bodyVersion` comes first: a long answer is cut at its end, and phd_update_card asks for it.
  */
 function leanCard(data: unknown): unknown {
   if (!data || typeof data !== "object") return data;
-  const card = { ...data } as { position?: unknown; briefing?: { markdown?: unknown } | null };
+  const card = { bodyVersion: textVersion((data as { body?: string | null }).body ?? null), ...data } as { position?: unknown; briefing?: { markdown?: unknown } | null };
   delete card.position;
   const brief = card.briefing;
   return brief && typeof brief === "object" && typeof brief.markdown === "string" ? { ...card, briefing: brief.markdown } : card;
 }
+/** An SOP step as a model needs it. phd_update_sop asks for `textVersion`. */
+const sopStep = (step: unknown) => ({ textVersion: textVersion((step as SopStep).text), ...(step as SopStep) });
 
 const list = (args: Args, key: string): string[] | undefined => {
   const v = args[key];
@@ -369,7 +356,7 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_get_card",
       title: "Get a card",
-      description: "One card in full: title, description, kind, tags, priority, the lane it is in, and the brief for the project it belongs to.",
+      description: "One card in full: title, description, kind, tags, priority, the lane it is in, and the brief for the project it belongs to. `bodyVersion` names the description you read: phd_update_card asks for it.",
       inputSchema: schema({ card: CARD }, ["card"]),
       run: async (a) => { const id = await cid(a); return leanCard(await call(getCard, "GET", `/api/cards/${id}`, { params: { id } })); },
     },
@@ -383,9 +370,9 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_list_sop",
       title: "Read the SOP",
-      description: "The project's SOP: the numbered steps to follow before touching its code. Each step may name the directory and the skill it concerns. With `app`, the bench's steps come first, then the ones that app adds (their appRef names it).",
+      description: "The project's SOP: the numbered steps to follow before touching its code. Each step may name the directory and the skill it concerns. With `app`, the bench's steps come first, then the ones that app adds (their appRef names it). `textVersion` names the text you read: phd_update_sop asks for it.",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
-      run: async (a) => { const id = await pid(a); return call(listSop, "GET", `/api/projects/${id}/sop`, { params: { id }, query: { app: opt(a, "app"), all: "1" } }); },
+      run: async (a) => { const id = await pid(a); return (await call(listSop, "GET", `/api/projects/${id}/sop`, { params: { id }, query: { app: opt(a, "app"), all: "1" } }) as SopStep[]).map(sopStep); },
     },
     {
       name: "phd_work_prompt",
@@ -656,9 +643,10 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_update_card",
       title: "Update a card",
       destructive: true,
-      description: "Change a card: its title, description, kind (task, bug, or \"none\" to clear it), priority, tags, or the app it belongs to. Only what you pass changes. To move it between lanes use phd_move_card. Returns the card.",
+      description: "Change a card: its title, description, kind (task, bug, or \"none\" to clear it), priority, tags, or the app it belongs to. Only what you pass changes. A new `body` replaces the whole description, so pass the `bodyVersion` of the text you began with: if the description has changed since, nothing is saved and you get the present text to put your change into. To move the card between lanes use phd_move_card. Returns the card.",
       inputSchema: schema({
         card: CARD, title: s.str("new title"), body: s.str("new description (replaces the old one)"),
+        bodyVersion: s.str("needed with `body`: the bodyVersion that came with the description you began with (phd_get_card)"),
         kind: s.oneOf("task, bug, or none to clear it", ["task", "bug", "none"]), priority: s.oneOf("high, medium, low, or none to clear it", ["high", "medium", "low", "none"]),
         tags: s.list("the full list of tags (replaces the old list)"), app: APP,
       }, ["card"]),
@@ -672,19 +660,30 @@ export function buildTools(via: Via): McpTool[] {
         if (Array.isArray(a.tags)) body.tags = list(a, "tags");
         if (typeof a.app === "string") body.app = a.app;
         if (!Object.keys(body).length) throw new ToolError("Pass at least one field to change.");
-        return leanCard(await call(patchCard, "PATCH", `/api/cards/${id}`, { params: { id }, body }));
+        const save = async (bodyWas?: string) => leanCard(await call(patchCard, "PATCH", `/api/cards/${id}`, { params: { id }, body: { ...body, bodyWas } }));
+        if (typeof a.body !== "string") return save();
+        return replaceText({
+          what: "The description", field: "bodyVersion", version: opt(a, "bodyVersion"), next: cardText(a.body), save,
+          present: async () => {
+            const card = await (await getStore()).getCard(id);
+            if (!card) throw new ToolError("card not found");
+            return card.body ?? "";
+          },
+        });
       },
     },
     {
       name: "phd_move_card",
       title: "Move a card",
       destructive: false,
-      description: "Move a card to another lane as the work advances: Working on it when you start, Testing when it is built, UAT when a person should check it. Always pass `note` saying why. It is recorded on the card. Returns the card and the project's brief (its SOP and standing prompt): READ IT, it is the mission for the work you just picked up. Do not move a card to Done; a person does that.",
-      inputSchema: schema({ card: CARD, lane: s.str("the lane to move to, by title (\"Working on it\") or column id"), note: s.str("why it is moving: what was done, what is left"), position: s.num("place in the lane, 0 = top (default 0)") }, ["card", "lane"]),
+      description: "Move a card to another lane as the work advances: Working on it when you start, Testing when it is built, UAT when a person should check it. Name the lane you saw it in as `from`: if the card is elsewhere by now, it stays there, and you are told where it is and who moved it. Always pass `note` saying why. It is recorded on the card. Returns the card and the project's brief (its SOP and standing prompt): READ IT, it is the mission for the work you just picked up. Do not move a card to Done; a person does that.",
+      inputSchema: schema({
+        card: CARD, lane: s.str("the lane to move to, by title (\"Working on it\") or column id"), from: s.str("the lane you saw the card in, by title or column id"),
+        note: s.str("why it is moving: what was done, what is left"), position: s.num("place in the new lane, 0 = top (the default)"),
+      }, ["card", "lane", "from"]),
       run: async (a) => {
         const id = await cid(a);
-        const toColumnId = await laneIdFor(id, need(a, "lane"));
-        await call(patchCard, "PATCH", `/api/cards/${id}`, { params: { id }, body: { toColumnId, toPosition: Number(a.position) || 0, note: opt(a, "note"), brief: false } });
+        await moveCard(call, id, a);
         // The card as it now stands, with the brief — whoever the caller is. (The route only adds the
         // brief for a token; a model connected some other way needs it just as much.)
         return leanCard(await call(getCard, "GET", `/api/cards/${id}`, { params: { id } }));
@@ -715,14 +714,14 @@ export function buildTools(via: Via): McpTool[] {
       adds: { kind: "sop", look: "phd_list_sop" },
       description: "Add a numbered step to the project's SOP: a rule to follow before touching its code. `text` is markdown. From then on every Claude session on this project is given it automatically.",
       inputSchema: schema({ projectId: PROJECT, text: s.str("the rule (markdown)"), dirRef: s.str("the directory it concerns"), skillRef: s.str("the skill it needs"), app: APP }, ["projectId", "text"]),
-      run: async (a) => { const id = await pid(a); return call(addSop, "POST", `/api/projects/${id}/sop`, { params: { id }, body: { text: need(a, "text"), dirRef: opt(a, "dirRef"), skillRef: opt(a, "skillRef"), app: opt(a, "app") } }); },
+      run: async (a) => { const id = await pid(a); return sopStep(await call(addSop, "POST", `/api/projects/${id}/sop`, { params: { id }, body: { text: need(a, "text"), dirRef: opt(a, "dirRef"), skillRef: opt(a, "skillRef"), app: opt(a, "app") } })); },
     },
     {
       name: "phd_update_sop",
       title: "Update an SOP step",
-      description: "Reword an SOP step, or change the directory or skill it points at. Only what you pass changes. Get the step id from phd_list_sop.",
+      description: "Reword an SOP step, or change the directory or skill it points at. Only what you pass changes. Get the step id from phd_list_sop. A new `text` replaces the whole step, so pass the `textVersion` of the text you began with: if the step has changed since, nothing is saved and you get the present text to put your change into.",
       destructive: true,
-      inputSchema: schema({ stepId: s.str("the SOP step's id"), text: s.str("the new wording (markdown)"), dirRef: s.str("the directory it concerns; \"\" to clear"), skillRef: s.str("the skill it needs; \"\" to clear") }, ["stepId"]),
+      inputSchema: schema({ stepId: s.str("the SOP step's id"), text: s.str("the new wording (markdown)"), textVersion: s.str("needed with `text`: the textVersion that came with the step (phd_list_sop)"), dirRef: s.str("the directory it concerns; \"\" to clear"), skillRef: s.str("the skill it needs; \"\" to clear") }, ["stepId"]),
       run: (a) => {
         const id = need(a, "stepId");
         const body: Record<string, unknown> = {};
@@ -730,7 +729,16 @@ export function buildTools(via: Via): McpTool[] {
         if (typeof a.dirRef === "string") body.dirRef = a.dirRef || null;
         if (typeof a.skillRef === "string") body.skillRef = a.skillRef || null;
         if (!Object.keys(body).length) throw new ToolError("Pass at least one field to change.");
-        return call(patchSop, "PATCH", `/api/sop/${id}`, { params: { id }, body });
+        const save = async (textWas?: string) => sopStep(await call(patchSop, "PATCH", `/api/sop/${id}`, { params: { id }, body: { ...body, textWas } }));
+        if (typeof a.text !== "string") return save();
+        return replaceText({
+          what: "The step", field: "textVersion", version: opt(a, "textVersion"), next: a.text.slice(0, SOP_MAX_TEXT), save,
+          present: async () => {
+            const step = await (await getStore()).getSopStep(id);
+            if (!step) throw new ToolError("SOP step not found");
+            return step.text;
+          },
+        });
       },
     },
     {

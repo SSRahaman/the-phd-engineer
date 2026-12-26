@@ -29,6 +29,9 @@ const SIZED = new Set(["td", "th", "col", "colgroup"]);
 /** A colour literal we are willing to echo back: hex, rgb()/rgba(), or a plain colour word. */
 const COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)|[a-z]{3,20})$/;
 
+/** A card's description, or a note on a card, as it is stored. */
+export const cardText = (html: string): string => sanitizeHtml(html).slice(0, 40000);
+
 export function sanitizeHtml(html: unknown): string {
   if (typeof html !== "string" || !html) return "";
   // 1) remove dangerous elements together with their content
