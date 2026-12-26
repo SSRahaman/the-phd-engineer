@@ -6,6 +6,7 @@ import { Download, Ellipsis, Pencil, Star, Trash2 } from "lucide-react";
 import type { StoredTurn } from "@/lib/claude/sync";
 import { plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
+import { usePageShown } from "@/lib/useRefresh";
 import { failure, send } from "@/components/board/api";
 import { toast } from "@/components/Toaster";
 import { Tooltip } from "@/components/Tooltip";
@@ -114,6 +115,7 @@ export function SessionView({ session: initial, project, initialTurns }: {
     if (ev.action === "update" || ev.action === "resync") void refreshMarks();
     if (ev.action !== "update") void pull();
   });
+  usePageShown(initialTurns, (kept) => { if (kept) { void refreshMarks(); void pull(); } });
 
   async function showEarlier() {
     const first = turns[0]?.seq ?? 0;

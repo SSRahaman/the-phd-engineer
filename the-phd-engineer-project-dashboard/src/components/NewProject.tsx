@@ -50,7 +50,6 @@ export function NewProject({ admin = false }: { admin?: boolean }) {
     const project = (await res.json()) as { id: string };
     // Stays "busy" until the project page replaces this one, so a second press cannot create a twin.
     router.push(`/projects/${project.id}?new=1`);
-    router.refresh();
   }
 
   return (

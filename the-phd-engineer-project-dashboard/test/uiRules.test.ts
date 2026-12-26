@@ -53,17 +53,10 @@ test("while a page is on its way the shell says so, and no page has a frame of i
   const window = new EventTarget(), heard: string[] = [];
   window.dispatchEvent = (e) => { heard.push(e.type); return true; };
   Object.assign(globalThis, { window });
-  try { onRouterTransitionStart(); } finally { Reflect.deleteProperty(globalThis, "window"); }
+  try { onRouterTransitionStart("/projects", "push"); } finally { Reflect.deleteProperty(globalThis, "window"); }
   assert.equal(heard.length, 1);
   assert.ok(readFileSync(join(ROOT, "src/components/shell/PageWait.tsx"), "utf8").includes(`addEventListener("${heard[0]}"`), "the sign listens to what is sent");
   assert.match(readFileSync(join(ROOT, "src/components/AppShell.tsx"), "utf8"), /<PageWait \/>/);
-});
-
-test("a page does not read itself again over words that are not saved", () => {
-  const source = stripComments(readFileSync(join(ROOT, "src/components/ui/LiveRefresh.tsx"), "utf8"));
-  assert.equal(source.match(/router\.refresh\(\)/g)?.length, 1);
-  assert.match(source, /owed\.current = mayBeWriting\(\); if \(!owed\.current\) router\.refresh\(\)/, "after a new release Next loads the whole page instead");
-  assert.match(source, /if \(owed\.current\) refresh\(\); \}, \[address/, "a refresh that was held back is made on the next tab");
 });
 
 test("the project form sends what the person changed and nothing else", async () => {

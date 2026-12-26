@@ -1,8 +1,8 @@
 "use client";
 import { ShareAccess } from "../ShareAccess";
-import { Suspense, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense } from "react";
 import type { Project } from "@/lib/store/types";
+import { useRefresh } from "@/lib/useRefresh";
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { useBoard } from "../board/useBoard";
 import { BoardView } from "../board/BoardView";
@@ -28,7 +28,7 @@ import { standingRules } from "@/lib/standingRules";
   holds several things (`?sub=`). A reload or a shared link lands on the same tab.
 
   >>> The project itself comes from the server on every render (it is never copied into state):
-  after a change the page asks the server again (`router.refresh()`), and LiveRefresh does the
+  after a change the page asks the server again (`useRefresh()`), and LiveRefresh does the
   same when the reader comes back to it. One source, so two tabs can never disagree about it.
 */
 
@@ -99,8 +99,7 @@ function Header({ project, children }: { project: Project; children?: React.Reac
 
 function Tabbed({ project, canAssignAccounts, board, index, hasRust }: ProjectTabs & { board?: ReturnType<typeof useBoard> }) {
   const openCards = board?.openCards.length ?? 0;
-  const router = useRouter();
-  const refresh = useCallback(() => router.refresh(), [router]);
+  const refresh = useRefresh();
   const [tab, setTab] = useTabParam<TabId>("tab", TABS, "overview");
   const [sessionTab, setSessionTab] = useTabParam("sub", SESSION_TABS, "sessions");
   const [fileTab, setFileTab] = useTabParam("sub", FILE_TABS, "attachments");

@@ -123,6 +123,10 @@ export function listen(fn: LiveListener, live: boolean): () => void {
   };
 }
 
+/** Is the server there? It answers this without reading anything (HEAD in app/api/live/route.ts). */
+export const serverAnswers = (): Promise<boolean> =>
+  fetch("/api/live", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
+
 /** Be told when `liveStatus()` or `liveRevision()` changes. */
 export function watchLive(fn: () => void): () => void {
   watchers.add(fn);

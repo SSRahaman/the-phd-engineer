@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Ellipsis, Trash2 } from "lucide-react";
+import { useRefresh } from "@/lib/useRefresh";
 import { toast } from "./Toaster";
 import { Dialog } from "./ui/Dialog";
 import { MenuButton } from "./ui/Menu";
@@ -32,7 +32,7 @@ export interface ProjectRowData {
 }
 
 export function ProjectRow({ project: p }: { project: ProjectRowData }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -47,7 +47,7 @@ export function ProjectRow({ project: p }: { project: ProjectRowData }) {
     }
     setAsking(false);
     toast(`${p.name} moved to the Bin.`, "success");
-    router.refresh();
+    refresh();
   }
 
   return (

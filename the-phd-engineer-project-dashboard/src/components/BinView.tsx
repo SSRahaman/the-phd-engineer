@@ -2,6 +2,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { TrashEntry } from "@/lib/store/types";
 import { useLive } from "@/lib/useLive";
+import { usePageShown } from "@/lib/useRefresh";
 import { plural } from "@/lib/fmt";
 import { actorName } from "./board/model";
 import { ConfirmButton } from "./ConfirmButton";
@@ -43,6 +44,7 @@ export function BinView({ initial }: { initial: Entry[] }) {
     setEntries((await res.json()) as Entry[]);
   }, []);
   useLive({ areas: ["trash"] }, () => void load());
+  usePageShown(initial, (kept) => { if (kept) void load(); });
 
   const drop = (id: string) => setEntries((list) => list.filter((e) => e.id !== id));
 

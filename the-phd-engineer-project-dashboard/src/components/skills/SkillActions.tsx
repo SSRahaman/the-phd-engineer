@@ -6,6 +6,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { toast } from "@/components/Toaster";
 import { Field } from "@/components/ui/Field";
 import { SKILL_LIMITS } from "@/lib/skills/contract";
+import { useRefresh } from "@/lib/useRefresh";
 
 /*
   The buttons on the Skills screens. Each one is ONE request to a route that checks the caller
@@ -18,17 +19,18 @@ import { SKILL_LIMITS } from "@/lib/skills/contract";
 
 function useAct() {
   const router = useRouter();
+  const refresh = useRefresh();
   const [busy, setBusy] = useState(false);
-  async function act(method: "POST" | "PATCH" | "DELETE", url: string, body: unknown, done: string, what: string, after?: () => void) {
+  async function act(method: "POST" | "PATCH" | "DELETE", url: string, body: unknown, done: string, what: string, open?: string) {
     setBusy(true);
     const reply = await send(method, url, body);
     setBusy(false);
     if (!reply.ok) { toast(failure(what, reply), "error"); return; }
     toast(done, "success");
-    after?.();
-    router.refresh();
+    if (open) router.push(open);      // another page is read from the server as it opens
+    else refresh();
   }
-  return { busy, act, router };
+  return { busy, act };
 }
 
 const at = (name: string, rest = "") => `/api/skills/${encodeURIComponent(name)}${rest}`;
@@ -57,10 +59,10 @@ export function RejectButton({ name, seq, label }: { name: string; seq: number; 
 
 /** Bring a deleted skill back (possible for 30 days). */
 export function RestoreSkill({ name }: { name: string }) {
-  const { busy, act, router } = useAct();
+  const { busy, act } = useAct();
   return (
     <button type="button" className="btn btn-sm" disabled={busy}
-      onClick={() => void act("POST", at(name, "/restore"), undefined, `${name} is back.`, `${name} was not restored.`, () => router.push(`/skills/${name}`))}>
+      onClick={() => void act("POST", at(name, "/restore"), undefined, `${name} is back.`, `${name} was not restored.`, `/skills/${name}`)}>
       {busy ? "Restoring…" : "Restore"}
     </button>
   );
@@ -68,7 +70,7 @@ export function RestoreSkill({ name }: { name: string }) {
 
 /** A skill's own settings: its tags, whether every device gets it, and deleting it. */
 export function SkillSettings({ name, tags, autoInstall }: { name: string; tags: string[]; autoInstall: boolean }) {
-  const { busy, act, router } = useAct();
+  const { busy, act } = useAct();
   const [text, setText] = useState(tags.join(", "));
   const next = [...new Set(text.split(/[,\s]+/).map((t) => t.trim().toLowerCase()).filter(Boolean))];
   const changed = next.join(",") !== tags.join(",");
@@ -95,7 +97,7 @@ export function SkillSettings({ name, tags, autoInstall }: { name: string; tags:
       <div>
         <ConfirmButton className="btn btn-sm btn-danger" disabled={busy} confirmLabel="Delete it"
           question={`Delete ${name}? Claude and every device stop getting it. It can be restored for ${SKILL_LIMITS.deletedDays} days.`}
-          onConfirm={() => void act("DELETE", at(name), undefined, `${name} was deleted. It can be restored for ${SKILL_LIMITS.deletedDays} days from the Skills page.`, `${name} was not deleted.`, () => router.push("/skills"))}>
+          onConfirm={() => void act("DELETE", at(name), undefined, `${name} was deleted. It can be restored for ${SKILL_LIMITS.deletedDays} days from the Skills page.`, `${name} was not deleted.`, "/skills")}>
           Delete skill
         </ConfirmButton>
       </div>

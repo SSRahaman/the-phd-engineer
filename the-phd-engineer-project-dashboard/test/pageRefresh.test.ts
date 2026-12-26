@@ -1,0 +1,90 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { stripComments } from "../src/lib/ui/rules";
+import { askForPage, isKept, oweRefresh, pageShown, partLeft, refreshOwed } from "../src/lib/pageRefresh";
+import { onRouterTransitionStart } from "../src/instrumentation-client";
+
+/*
+  Asking the server for the page on the screen once more (#card1434).
+
+  >>> WHY a rule about one word: `router.refresh()` looks right and works on the address the server drew.
+  On a tab, an open card or a page of documentation it leaves an empty page behind in Next's store. Seen in
+  a real browser on 27 Dec 2026: after Back no tab opened until a reload, a tab pressed too early loaded the
+  whole page again, and the reader was thrown to the top. No unit test can show that, so the word is held.
+*/
+
+const ROOT = join(import.meta.dirname, "..");
+const CODE = readdirSync(join(ROOT, "src"), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
+const source = (f: string) => stripComments(readFileSync(join(ROOT, "src", f), "utf8"));
+
+const HERE = "http://localhost/projects/P1?tab=sop&page=D1#steps-1";
+const page = { waiting: false, querySelector: (sel: string) => (sel === ".page-wait" && page.waiting ? {} : null) };
+const heard: string[] = [];
+Object.assign(globalThis, { window: { dispatchEvent: (e: Event) => heard.push(e.type) }, document: page, location: new URL(HERE) });
+
+test("nobody calls router.refresh(): useRefresh is the one way", () => {
+  assert.ok(CODE.length > 200);
+  const callers = CODE.filter((f) => /\brouter\s*\.\s*refresh\b|\brefresh\b[^=;]*=\s*useRouter\(\)/.test(source(f)));
+  assert.deepEqual(callers, [], "use useRefresh() from src/lib/useRefresh.ts. lib/pageRefresh.ts says why");
+});
+
+test("the page is asked for at the address in the window, and the reader's place stays", () => {
+  const asked: unknown[] = [];
+  askForPage({ replace: (href, options) => { asked.push([href, options]); } });
+  assert.deepEqual(asked, [["/projects/P1?tab=sop&page=D1#steps-1", { scroll: false }]]);
+});
+
+test("a page that is on its way is not called back", () => {
+  const asked: string[] = [];
+  page.waiting = true;
+  askForPage({ replace: (href) => { asked.push(href); } });
+  page.waiting = false;
+  assert.deepEqual(asked, [], "the click on the link would be lost");
+  assert.equal(refreshOwed(), true);
+});
+
+test("a page that asks for itself shows no line, every other start of a page does", () => {
+  const starts = (url: string, type: string) => { heard.length = 0; onRouterTransitionStart(url, type); return heard.length === 1; };
+  assert.equal(starts("/projects/P1?tab=sop&page=D1#steps-1", "replace"), false);
+  assert.equal(starts(HERE, "replace"), false);
+  assert.equal(starts("/projects/P1?tab=sop", "replace"), true);
+  assert.equal(starts("/projects/P1?tab=sop&page=D1#steps-1", "push"), true, "a link to this very page");
+  assert.equal(starts(HERE, "traverse"), true, "Back");
+});
+
+test("a page the browser had kept is known by what the server gave it", () => {
+  const first = ["projects"], second = ["projects"];
+  assert.equal(isKept(first), false, "drawn just now");
+  partLeft(first);
+  assert.equal(isKept(second), false, "a new answer is never a kept page, however equal it is");
+  assert.equal(isKept(first), true, "the same answer once more: Back or Forward");
+});
+
+test("every page that copies the server's answer into its own state reads again when it was kept", () => {
+  for (const f of ["components/BinView.tsx", "components/sessions/SessionView.tsx"]) assert.match(source(f), /usePageShown\(initial\w*, \(kept\) => \{ if \(kept\)/, f);
+  assert.match(source("components/ui/LiveRefresh.tsx"), /usePageShown\(areas, pageShown\);/);
+});
+
+test("what was asked for is owed until a new answer is on the screen", () => {
+  const NEW = false, KEPT = true;
+  pageShown(NEW);
+  assert.equal(refreshOwed(), false);
+  askForPage({ replace: () => {} });
+  assert.equal(refreshOwed(), true, "a press on a tab overtakes the answer, and the next tab has to ask again");
+  pageShown(NEW);
+  assert.equal(refreshOwed(), false);
+  oweRefresh();
+  assert.equal(refreshOwed(), true, "held back while somebody may be writing");
+  pageShown(NEW);
+  pageShown(KEPT);
+  assert.equal(refreshOwed(), true, "Back shows the page from before the answer");
+});
+
+test("what LiveRefresh owes is made on the next tab, never over words that are not saved", () => {
+  const live = source("components/ui/LiveRefresh.tsx");
+  assert.match(live, /if \(mayBeWriting\(\)\) oweRefresh\(\); else ask\(\);/, "after a new release Next loads the whole page instead");
+  assert.match(live, /if \(!refreshOwed\(\) \|\| mayBeWriting\(\)\) return;/);
+  assert.match(live, /\}, \[areas, address, refresh\]\);/, "the tab and the open card are in the address, a new answer brings new areas");
+});

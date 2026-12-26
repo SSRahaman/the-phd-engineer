@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { plural } from "@/lib/fmt";
+import { useRefresh } from "@/lib/useRefresh";
 import { failure, send } from "@/components/board/api";
 import { toast } from "@/components/Toaster";
 import { publishAllMessage } from "./skillView";
@@ -27,7 +27,7 @@ export function UpdatesBanner({ waiting, review, canPublish, filtered }: {
   /** the list below already shows only the waiting ones (so "Review" would lead where the person is) */
   filtered: boolean;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [busy, setBusy] = useState(false);
   const ready = waiting - review;
 
@@ -38,7 +38,7 @@ export function UpdatesBanner({ waiting, review, canPublish, filtered }: {
     if (!reply.ok || !reply.data) { toast(failure("The skills were not updated.", reply), "error"); return; }
     const said = publishAllMessage(reply.data);
     toast(said.text, said.type);
-    router.refresh();
+    refresh();
   }
 
   return (

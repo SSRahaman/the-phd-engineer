@@ -147,7 +147,6 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
     toast(text, type);
     setOpen(false); clear(); setNote("");
     router.push(`/skills/${name}`);
-    router.refresh();
   }
 
   async function addFolder(plan: OkPlan) {
