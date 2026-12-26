@@ -104,7 +104,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
 
   return (
     <div className="stack">
-      {!app && <ProjectSyncPanel key={stamp} id={projectId} shown={stamp} onRefresh={reload}/>}
+      {!app && <ProjectSyncPanel id={projectId} shown={stamp} onRefresh={reload}/>}
       <div className="toolbar">
         <AppScopePicker apps={apps} value={app} onChange={(v) => { close(); window.history.replaceState(null, "", docsAddress(projectId, v)); }} noun="docs" />
         <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={DOC_AUDIENCES} onChange={(v) => close(v)} />

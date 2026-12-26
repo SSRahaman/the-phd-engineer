@@ -63,13 +63,22 @@ export function ProjectSyncPanel({id,shown,onRefresh}:{id:string;shown?:string;o
   // >>> WHY the pages are asked for again only when they differ from what the dashboard holds: a bench
   // with a thousand files is a thousand reads in the database, and an open tab asked each minute with
   // nothing changed.
-  // >>> RESTRICTION: only for a check that is `due`. New pages remount this panel, which checks at
-  // once; acting on that check too downloads the whole list again and again while a sync uploads.
+  // >>> RESTRICTION: only for a check that is `due`. New pages on the screen are checked at once (below);
+  // acting on that check too downloads the whole list again and again while a sync uploads.
   useEffect(()=>{
     if (!data || shown === undefined || !due.current) return;
     due.current = false;
     if (docsStamp(data.files) !== shown) onRefresh();
   },[data,shown,onRefresh]);
+  // Another list of pages is on the screen, so the status is asked for again. >>> WHY not for the first list: it
+  // arrives a moment after this panel has asked, and each opening of Docs cost two checks (#card1369).
+  const listed = useRef(shown);
+  useEffect(()=>{
+    const first = listed.current === undefined;
+    if (listed.current === shown) return;
+    listed.current = shown;
+    if (!first) reload();
+  },[shown,reload]);
   return <section className="panel stack-sm" aria-label="Project sync">
     <div className="toolbar">
       <h2 className="section-title">Project sync {data?.ref && <span className="meta">#{data.ref}</span>}</h2>

@@ -29,7 +29,7 @@ Some of the time went to work nobody had asked for. Next prepares every link in 
 - **Files shows the names first.** Where each file is used follows in a second answer, and the search for it reads the tables side by side (#card1368). See [Files](Files.md).
 - **The name in the browser tab reads one row,** and for a board its lanes as well. So does everything else Next prepares.
 - **A server answers before it has loaded every page.** See “After a sleep”.
-- **The sync status loads no page text** (27 Dec 2026, #card1369). It compares a fingerprint stored with each page, and reads the apps of a bench side by side. On a made-up bench of the largest project’s size, with 25 ms for each question to the database, it went from 3.3 s to 0.6 s. See [Documentation sync](Documentation%20sync.md#what-it-costs).
+- **The sync status loads no page text** (27 Dec 2026, #card1369). It compares a fingerprint stored with each page, and reads the apps of a bench side by side. Opening Docs asks for it once. It was twice, and the first answer was thrown away when the list of pages arrived. On a made-up bench of the largest project’s size, with 25 ms for each question to the database, it went from 3.3 s to 0.6 s. See [Documentation sync](Documentation%20sync.md#what-it-costs).
 
 Measured on one Mac with a made-up board of 1,320 cards, from the press until the page is there:
 
