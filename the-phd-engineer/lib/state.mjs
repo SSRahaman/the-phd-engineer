@@ -1,10 +1,11 @@
 /**
- * `state.json` — machine-local bookkeeping: how far each transcript has been uploaded, when each
- * project last had its git snapshot / index pushed, what `phd setup` installed.
+ * `state.json` — machine-local bookkeeping: how far each transcript has been uploaded and which ones
+ * still wait to be sent, when each project last had its git snapshot / index pushed, what `phd setup` installed.
  *
  * >>> RULE: everything in here is a CACHE of something that can be recomputed or re-asked.
  * Deleting state.json must never lose data: transcript offsets are re-learned from the server
- * (`409 { expectedOffset }`), stamps just let the next run happen a little early. That is why a
+ * (`409 { expectedOffset }`), stamps just let the next run happen a little early, and a session that
+ * waited to be sent is still on this computer for `phd sync`. That is why a
  * lost lock or a last-writer-wins race here is acceptable, and why nothing secret is stored.
  */
 import { lockDir, stateFile } from "./paths.mjs";
@@ -37,7 +38,8 @@ export function updateState(fn, env = process.env) {
     const ids = Object.keys(state.sessions);
     if (ids.length > MAX_SESSIONS) {
       // Oldest uploads first: a session nobody has touched in months is re-learned from the server if it ever resumes.
-      ids.sort((a, b) => String(state.sessions[a].syncedAt ?? "").localeCompare(String(state.sessions[b].syncedAt ?? "")));
+      const last = (id) => String(state.sessions[id].waits?.since ?? state.sessions[id].syncedAt ?? "");
+      ids.sort((a, b) => last(a).localeCompare(last(b)));
       for (const id of ids.slice(0, ids.length - MAX_SESSIONS)) delete state.sessions[id];
     }
     writeJsonFile(stateFile(env), state, 0o600);

@@ -10,7 +10,7 @@ import { b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, knownLinks, rememberLink } from "../project.mjs";
 import { liveLine } from "../progress.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
-import { findTranscript, syncSession, transcriptsForRoot } from "../sessions.mjs";
+import { findTranscript, syncSession, transcriptsForRoot, waitingSessions } from "../sessions.mjs";
 import { readState, updateState } from "../state.mjs";
 import { linked, signedIn, withDevice } from "./context.mjs";
 
@@ -57,7 +57,8 @@ export async function sync(argv, ctx) {
   const { cfg: cfg0, api } = signedIn(ctx);
   const cfg = await withDevice(ctx, cfg0, api);
 
-  // which transcripts: one session · this folder's project · every linked project on this machine
+  // which transcripts: one session · this folder's project · every linked project on this machine,
+  // and with the last two what waits from any other folder: sessions that ended without a connection
   let jobs = [];
   if (args.session) {
     const t = findTranscript(env, args.session);
@@ -72,6 +73,7 @@ export async function sync(argv, ctx) {
     if (!links.length) { linked(ctx, cfg); }
     for (const l of links) await requireGit(l.root);
     for (const l of links) for (const t of transcriptsForRoot(env, l.root)) jobs.push({ ...t, projectId: l.projectId });
+    for (const w of waitingSessions(readState(env), cfg)) if (!jobs.some((t) => t.sessionId === w.sessionId)) jobs.push({ ...w, mtimeMs: 0, elsewhere: w.cwd });
   }
 
   let sent = 0, problems = 0;
@@ -84,7 +86,7 @@ export async function sync(argv, ctx) {
     const r = await syncSession({ api, env, deviceId: cfg.deviceId, sessionId: t.sessionId, file: t.file, cwd: t.cwd, projectId: t.projectId, lockWaitMs: 10_000, retryBlocked: true });
     sent += r.sent;
     const id = t.sessionId.slice(0, 8);
-    if (r.status === "ok") { if (r.sent || args.session) say(`  ${ok("✓")} ${id}  ${r.sent ? `+${bytes(r.sent)} in ${r.chunks} chunk${r.chunks === 1 ? "" : "s"}` : "up to date"}  ${dim(`${bytes(r.offset)} total${r.turnCount != null ? ` · ${r.turnCount} turns` : ""}`)}`); }
+    if (r.status === "ok") { if (r.sent || args.session) say(`  ${ok("✓")} ${id}  ${r.sent ? `+${bytes(r.sent)} in ${r.chunks} chunk${r.chunks === 1 ? "" : "s"}` : "up to date"}  ${dim(`${bytes(r.offset)} total${r.turnCount != null ? ` · ${r.turnCount} turns` : ""}${t.elsewhere ? ` · from ${printable(t.elsewhere)}` : ""}`)}`); }
     else {
       problems++;
       say(`  ${r.status === "busy" ? warn("…") : bad("✗")} ${id}  ${r.status}: ${r.reason ?? ""}`);

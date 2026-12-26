@@ -6,11 +6,12 @@
  * >>> The server binds a device to the person who registered it: another account's token gets
  * 403 for the same id. That happens legitimately when a second person signs in on the same OS
  * account — so on 403 the agent mints a fresh id and registers that instead of failing the login.
+ * A paused device gets 403 as well: it keeps its id, or the pause would leave a second computer in Devices.
  * Transcript offsets are re-learned from the server, so nothing local depends on the old id.
  */
 import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
-import { agentVersion, ApiError } from "./api.mjs";
+import { agentVersion, ApiError, isPaused } from "./api.mjs";
 import { ensureDeviceIdentity, saveConfig } from "./config.mjs";
 import { backgroundSync } from "./receiver.mjs";
 import { updateState } from "./state.mjs";
@@ -23,7 +24,7 @@ export async function registerDevice(api, env = process.env, { name, timeoutMs }
   try {
     device = await api.post("/api/devices", body(), { timeoutMs });
   } catch (e) {
-    if (!(e instanceof ApiError) || e.status !== 403) throw e;
+    if (!(e instanceof ApiError) || e.status !== 403 || isPaused(e)) throw e;
     deviceId = "dev_" + randomBytes(12).toString("hex");
     saveConfig({ deviceId }, env);
     reminted = true;

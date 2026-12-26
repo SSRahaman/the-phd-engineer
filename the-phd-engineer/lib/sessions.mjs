@@ -29,12 +29,14 @@
  * uploaded as bytes; nothing in it is interpreted here beyond finding line ends and two metadata
  * fields (`gitBranch`, `model`).
  */
-import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import path from "node:path";
-import { ApiError } from "./api.mjs";
+import { ApiError, isPaused } from "./api.mjs";
+import { sameDashboard } from "./config.mjs";
 import { waitLock } from "./lock.mjs";
 import { printable } from "./log.mjs";
 import { claudeProjectsDir, lockDir } from "./paths.mjs";
+import { activeLink } from "./project.mjs";
 import { readState, updateState } from "./state.mjs";
 
 /** A chunk of SEVERAL lines may be at most 4 MiB (4,194,304 bytes of UTF-8); stay clearly under it. */
@@ -180,8 +182,49 @@ export function nextChunk(fd, offset, limit = MAX_CHUNK_BYTES, lineLimit = MAX_L
   return { bytes, chunk, oversize };
 }
 
+/* ── sessions that wait to be sent ───────────────────────────────────────────────────── */
+
+/** In one run. After weeks without a connection a session start must not send for an hour: the next one goes on. */
+export const WAITING_AT_ONCE = 20;
+
 /**
- * Upload what is new in one transcript.
+ * Note that this session has something to send, and whether it has ended. `syncSession` takes the note away.
+ *
+ * >>> RULE: before the first request, never after one failed. No hook runs any more for a session that has
+ * ended, and the connection, this process or the computer may be gone a moment later (#card1410).
+ */
+export function expectUpload(env, cfg, { sessionId, file, cwd, root, projectId, ended = false }) {
+  updateState((s) => {
+    const known = s.sessions[sessionId];
+    const waits = { root, cwd, projectId, url: cfg.url, deviceId: cfg.deviceId, ended: ended || !!known?.waits?.ended, since: new Date().toISOString() };
+    s.sessions[sessionId] = { ...known, file, waits };
+  }, env);
+}
+
+/** The session runs again (`claude --resume`): what waits is still sent, but it has not ended. */
+export function goesOn(env, state, sessionId) {
+  if (state.sessions[sessionId]?.waits?.ended) updateState((s) => { const w = s.sessions[sessionId]?.waits; if (w) w.ended = false; }, env);
+}
+
+/**
+ * The sessions of this computer that wait to be sent, newest first, at most `most`. `except`: the one that is running.
+ *
+ * >>> RESTRICTION: only what a hook noted, never an old transcript that is merely there: it can be from before the
+ * folder was linked. And only to the dashboard and the sign-in it was noted for, while its folder is linked to that project.
+ */
+export function waitingSessions(state, cfg, { except = null, most = Infinity } = {}) {
+  const linked = (w) => !existsSync(w.root) || activeLink(w.root, cfg).link?.project === w.projectId;
+  const noted = Object.entries(state.sessions).filter(([id, s]) => s.waits && id !== except).sort(([, a], [, b]) => b.waits.since.localeCompare(a.waits.since));
+  const out = [];
+  for (const [sessionId, { file, waits: w }] of noted) {
+    if (out.length === most) break;
+    if (w.deviceId === cfg.deviceId && sameDashboard(w.url, cfg.url) && linked(w)) out.push({ sessionId, file, cwd: w.cwd, projectId: w.projectId });
+  }
+  return out;
+}
+
+/**
+ * Upload what is new in one transcript, and the end of a session that ended without a connection.
  *
  * @param {object} o
  * @param {object} o.api            from createApi (give it a deadline for a hook)
@@ -205,13 +248,19 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
 
   let fd = null;
   const remember = (patch) => updateState((s) => { s.sessions[sessionId] = { ...s.sessions[sessionId], file, ...patch }; }, env);
+  const state = readState(env);
+  const known = state.sessions[sessionId] ?? {};
+  event ??= known.waits?.ended ? "end" : null;
+  // Nothing waits any more: it was sent, or sending it again changes nothing. A note written since is another hook's.
+  const over = (answer) => {
+    if (known.waits) updateState((s) => { const e = s.sessions[sessionId]; if (e?.waits?.since === known.waits.since) delete e.waits; }, env);
+    return answer;
+  };
   try {
-    try { fd = openSync(file, "r"); } catch { return { ...result, status: "missing", reason: "the transcript file is gone" }; }
-    const state = readState(env);
-    const known = state.sessions[sessionId] ?? {};
+    try { fd = openSync(file, "r"); } catch { return over({ ...result, status: "missing", reason: "the transcript file is gone" }); }
     // refused by the dashboard (403): not again until this machine has signed in since, or by hand
     if (known.blocked?.refused && !retryBlocked && !((state.registered?.at ?? "") > (known.blocked.since ?? ""))) {
-      return { ...result, status: "blocked", reason: known.blocked.reason, offset: known.offset ?? 0 };
+      return over({ ...result, status: "blocked", reason: known.blocked.reason, offset: known.offset ?? 0 });
     }
     let size = fstatSync(fd).size;
     let offset = Number.isInteger(known.offset) && known.offset >= 0 && known.offset <= size && onLineBoundary(fd, known.offset) ? known.offset : 0;
@@ -222,9 +271,9 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
 
     for (;;) {
       const piece = nextChunk(fd, offset, chunkBytes, lineBytes);
-      if (piece.blocked) { remember({ offset, blocked: { at: offset, reason: piece.blocked } }); return { ...result, status: "blocked", reason: piece.blocked }; }
+      if (piece.blocked) { remember({ offset, blocked: { at: offset, reason: piece.blocked } }); return over({ ...result, status: "blocked", reason: piece.blocked }); }
       // the same bytes from the same offset were refused before (400/413): not again on every turn
-      if (known.blocked && !known.blocked.refused && known.blocked.at === offset && !retryBlocked) return { ...result, status: "blocked", reason: known.blocked.reason };
+      if (known.blocked && !known.blocked.refused && known.blocked.at === offset && !retryBlocked) return over({ ...result, status: "blocked", reason: known.blocked.reason });
       const last = piece.bytes === 0;
       if (last && (!event || endSent)) break;
 
@@ -234,7 +283,7 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
       if (piece.oversize && Buffer.byteLength(JSON.stringify(body)) > MAX_BODY_BYTES) {
         const reason = `one ${(piece.bytes / 1048576).toFixed(1)} MB transcript line makes a request over the dashboard's 32 MB limit`;
         remember({ offset, blocked: { at: offset, reason } });
-        return { ...result, status: "blocked", reason };
+        return over({ ...result, status: "blocked", reason });
       }
       let res;
       try {
@@ -250,7 +299,7 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
           if (!Number.isInteger(expected) || expected < 0 || expected > size || !onLineBoundary(fd, expected)) {
             const reason = `the dashboard's copy (${expected} bytes) does not line up with this file (${size} bytes)`;
             remember({ diverged: { expected, size, at: new Date().toISOString() } });
-            return { ...result, status: "diverged", reason };
+            return over({ ...result, status: "diverged", reason });
           }
           if (++conflicts > MAX_CONFLICTS) return { ...result, status: "busy", reason: "the dashboard kept moving the offset — another upload is running" };
           offset = expected; result.offset = offset;
@@ -260,12 +309,12 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
         if (e.status === 400 || e.status === 413) {
           const reason = piece.oversize ? `the dashboard refused one ${(piece.bytes / 1048576).toFixed(1)} MB transcript line (${printable(e.body?.error ?? `HTTP ${e.status}`).slice(0, 300)})` : e.message;
           remember({ offset, blocked: { at: offset, reason } });
-          return { ...result, status: "blocked", reason };
+          return over({ ...result, status: "blocked", reason });
         }
-        if (e.status === 403) {
+        if (e.status === 403 && !isPaused(e)) {
           const reason = printable(typeof e.body?.error === "string" ? e.body.error : "").slice(0, 300) || e.message;
           remember({ offset, blocked: { at: offset, reason, refused: true, since: new Date().toISOString() } });
-          return { ...result, status: "blocked", reason };
+          return over({ ...result, status: "blocked", reason });
         }
         if (e.code === "timeout" && result.sent > 0) return { ...result, status: "partial", reason: e.message };
         throw e;
@@ -280,7 +329,7 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
       onProgress?.({ sent: result.sent, offset, size });
     }
     if (result.sent === 0 && known.offset !== offset) remember({ offset });
-    return result;
+    return over(result);
   } finally {
     if (fd !== null) closeSync(fd);
     lock.release();

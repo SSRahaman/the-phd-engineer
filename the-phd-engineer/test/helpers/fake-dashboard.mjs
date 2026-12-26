@@ -113,6 +113,8 @@ export async function startFakeDashboard(opts = {}) {
     context: {},             // what a computer's copy of a project holds besides its name (`GET …/docs/sync?manifest`)
     docs: new Map(), docReports: [], hangUp: () => false, docsNow: 0, docsBusiest: 0,
     close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
+    /** After `close()`: there again, at the same address and with all it had. */
+    comeBack: () => new Promise((r) => server.listen(fake.port, "127.0.0.1", r)),
     /** requests to one path, optionally one method */
     calls: (path, method) => fake.requests.filter((q) => q.path === path && (!method || q.method === method)),
     reset: () => { fake.requests.length = 0; },

@@ -41,7 +41,8 @@
  * config file itself.
  *
  * Where background sync is off, a SessionStart also starts a worker that looks for changed pages, once:
- * nothing else does before Claude's first answer is done.
+ * nothing else does before Claude's first answer is done. The workers of a SessionStart also send the sessions
+ * that ended without a connection.
  *
  * Library skills (`phd skills …`) are kept current from here too: SessionStart tells the dashboard
  * what this machine has installed — alongside the brief, never ahead of it — and has the worker look
@@ -53,7 +54,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ApiError } from "./api.mjs";
+import { ApiError, isPaused } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
 import { clientFor } from "./client.mjs";
 import { loadConfig } from "./config.mjs";
@@ -64,7 +65,7 @@ import { memoryNote, missingMemory } from "./benchMemory.mjs";
 import { claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
 import { activeLink, benchScope, knownLinks, rememberLink } from "./project.mjs";
 import { pushGit } from "./push.mjs";
-import { encodeCwd, SESSION_ID, syncSession } from "./sessions.mjs";
+import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ONCE, waitingSessions } from "./sessions.mjs";
 import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop } from "./sop.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
@@ -184,6 +185,9 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // housekeeping that must not cost the hook anything: make sure the dashboard knows this device and this checkout
     const unknown = !isRegistered(state, cfg, env) || state.links?.[root]?.projectId !== projectId || !state.links[root].posted;
     if (unknown) detach({ ...job, kind: "start" }, env);      // that worker looks at the skills as well, once the device exists
+    goesOn(env, state, sessionId);
+    // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
+    const look = !unknown && (!backgroundSync(env) || waitingSessions(state, cfg, { except: sessionId, most: 1 }).length > 0);
     // >>> The skills question travels WITH the brief request, not before it: the brief is what the
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
@@ -192,13 +196,13 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     try { brief = await api.get("/api/agent/briefing", { query: { project: projectId, app, session: sessionId, event: START_EVENT[input?.source] ?? "start" } }); }
     catch (e) {
       debug("brief:", e?.message);
+      if (look && passing(e) && !e.neverLeft) detach({ ...job, kind: "docs" }, env);      // it may only be waking up, and a worker can wait
       const copy = passing(e) ? offlineBrief({ cfg, projectId, root, env, app }) : null;
       return context(event, clamp(copy?.text ?? "", CONTEXT_CAP), [line, copy?.line].filter(Boolean).join(" "));
     }
     applySop(root, projectId, brief, env);
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills" }, env);
-    // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
-    else if (!unknown && !backgroundSync(env)) detach({ ...job, kind: "docs" }, env);
+    else if (look) detach({ ...job, kind: "docs" }, env);
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return context(event, "", line);
     // >>> The note is about THIS disk, so the dashboard cannot send it. The brief gives way to it, never the other way round.
@@ -255,6 +259,8 @@ export async function runWorker(env = process.env) {
     let cfg = loadConfig({ env, cwd: job.root });
     if (!cfg.url || !cfg.token) return;
     const api = clientFor(cfg, env, { timeoutMs: 30_000 });
+    const uploads = !atStart && job.sessionId && job.transcript;
+    if (uploads) expectUpload(env, cfg, { ...job, file: job.transcript, ended: job.kind === "end" });
 
     const register = async () => { await registerDevice(api, env); cfg = loadConfig({ env, cwd: job.root }); done.did.push("device"); };
     if (!isRegistered(readState(env), cfg, env)) await register();
@@ -268,7 +274,7 @@ export async function runWorker(env = process.env) {
       done.did.push("link");
     }
 
-    if (!atStart && job.sessionId && job.transcript) {
+    if (uploads) {
       if (job.kind === "stop" || job.kind === "live") await sleep(400);       // the last line (of the turn, of the tool result) may still be on its way to disk
       // >>> WHY a "live" upload does not wait for the lock: another process is uploading this session
       // right now, so what is on disk is on its way already — and a Stop that follows must find the
@@ -295,6 +301,15 @@ export async function runWorker(env = process.env) {
         await syncDocs({api,cfg,env,root:job.root,projectId:job.projectId,mode:job.kind==="stop"?"sync":"receive",auto:true});
         if (job.kind === "start") startReceiver(env,cfg);      // the first link here: one started before it had nothing to look at
       } catch (e) { log("docs",e.message); }
+    }
+    if (atStart) for (const w of waitingSessions(readState(env), cfg, { except: job.sessionId, most: WAITING_AT_ONCE })) {
+      try {
+        const r = await syncSession({ api, env, deviceId: cfg.deviceId, ...w });
+        done.did.push(`sync:${r.status}:${r.sent}`);
+      } catch (e) {
+        log("sync", w.sessionId, e.message);
+        if (e.status === 0 || e.status === 401 || isPaused(e)) throw e;      // the others would fail the same way
+      }
     }
     if (forSkills && cfg.skillsAuto) {
       // one skills job at a time on a machine: a `phd skills update` typed by hand holds the same lock

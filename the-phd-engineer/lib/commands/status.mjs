@@ -15,7 +15,7 @@ import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
 import { activeLink } from "../project.mjs";
 import { backgroundSync, receiverRuns } from "../receiver.mjs";
-import { transcriptsForRoot } from "../sessions.mjs";
+import { transcriptsForRoot, waitingSessions } from "../sessions.mjs";
 import { hooksStatus, HOOK_EVENTS } from "../settings.mjs";
 import { importState, SOP_REL } from "../sop.mjs";
 import { readState } from "../state.mjs";
@@ -83,6 +83,8 @@ export async function status(argv, { env, cwd }) {
     for (const [id, s] of elsewhere.slice(0, 10)) say(warn(`      ${id.slice(0, 8)} ${printable(s.blocked.reason)}`));
     if (elsewhere.length > 10) say(dim(`      … and ${elsewhere.length - 10} more`));
   }
+  const waiting = waitingSessions(state, cfg).length;
+  if (waiting) say(`  waiting     ${waiting === 1 ? "1 session is" : `${waiting} sessions are`} not sent yet  ${dim(`(${waiting === 1 ? "it goes" : "they go"} with the next Claude session, or now: phd sync)`)}`);
   const w = state.lastWorker;
   if (w) say(`  last hook   ${w.kind} ${ago(w.at)} — ${w.ok ? ok("ok") : bad(printable(w.error ?? "failed"))}${w.did?.length ? dim(`  (${w.did.join(", ")})`) : ""}`);
   say("");

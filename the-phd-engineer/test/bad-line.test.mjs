@@ -7,12 +7,16 @@
  */
 import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, utimesSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ApiError, createApi } from "../lib/api.mjs";
-import { saveConfig } from "../lib/config.mjs";
+import { loadConfig, readConfigFile, saveConfig } from "../lib/config.mjs";
 import { handleMessage } from "../lib/mcp.mjs";
-import { cleanup, makeRepo, runCli, sandbox } from "./helpers/fixtures.mjs";
+import { chooseBackgroundSync } from "../lib/receiver.mjs";
+import { expectUpload } from "../lib/sessions.mjs";
+import { readState, updateState } from "../lib/state.mjs";
+import { CLI, cleanup, makeRepo, runCli, sandbox, until } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
 
@@ -265,4 +269,140 @@ test("the copies go with the sign-in: after `phd logout`, and when the dashboard
   await refused("a command", () => phd(["context", "sync"]));
   await refused("phd status", () => phd(["status"]));
   await refused("a tool of Claude's", () => handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_health", arguments: {} } }, { env: box.env, cwd: repo }));
+});
+
+/* ── sessions that ended without a connection ────────────────────────────────────────────── */
+
+const otherSession = (n) => `0a1b2c3d-2222-4333-8444-${String(n).padStart(12, "0")}`;
+const uploads = (id) => fake.calls("/api/claude/sync", "POST").filter((q) => !id || q.body.sessionId === id);
+/** Run a hook and wait until the worker it started is done. → what the worker did */
+async function andWorker(event, extra, opts) {
+  const before = readState(box.env).lastWorker?.at;
+  await hook(event, extra, opts);
+  const done = await until(() => { const w = readState(box.env).lastWorker; return w && w.at !== before ? w : null; });
+  assert.ok(done, `the worker of ${event} finished`);
+  return done;
+}
+/** This computer and this folder are known to the dashboard, as after a first day of work here. */
+const linkedAlready = () => andWorker("SessionStart", { source: "startup" });
+const startAnother = (n = 1, opts) => andWorker("SessionStart", { session_id: otherSession(n), transcript_path: undefined, source: "startup" }, opts);
+const waiting = () => Object.values(readState(box.env).sessions).filter((s) => s.waits).length;
+
+test("a session that ended without a connection is sent when any other one starts, with its end, and once", async () => {
+  await linkedAlready();
+  const lab = makeRepo(path.join(box.root, "lab"), box.env, { "README.md": "# lab\n", ".phd.json": JSON.stringify({ project: "p_lab", url: fake.url }) });
+  fake.projects.push({ id: "p_lab", ref: "proj2", name: "Lab", framework: null, frappeApp: null });
+  await fake.close();
+  assert.equal((await andWorker("SessionEnd", { reason: "exit" })).ok, false);
+  await fake.comeBack();
+  assert.equal(uploads().length, 0);
+  assert.match((await phd(["status"])).stdout, /1 session is not sent yet.*next Claude session.*phd sync/);
+
+  // the next session starts in another project
+  const inLab = { session_id: otherSession(1), transcript_path: undefined, cwd: lab, source: "startup" };
+  await hook("SessionStart", inLab, { env: { CLAUDE_PROJECT_DIR: lab } });
+  const sent = await until(() => (fake.sessions.get(SESSION_A)?.status === "ended" && !waiting() ? fake.sessions.get(SESSION_A) : null));
+  assert.equal(sent.raw, transcript.text);
+  assert.equal(sent.projectId, "p_shop");
+
+  const times = uploads(SESSION_A).length;
+  await startAnother(2);
+  assert.equal(uploads(SESSION_A).length, times, "nothing is left to send, so nothing is asked");
+  assert.doesNotMatch((await phd(["status"])).stdout, /not sent yet/);
+});
+
+test("it is sent as well when background sync is on, and when the dashboard was only asleep", async () => {
+  chooseBackgroundSync(box.env, true);
+  await linkedAlready();
+  await fake.close();
+  await andWorker("SessionEnd", { reason: "exit" });
+  await fake.comeBack();
+  // the first request wakes the server: the brief does not come in time, the worker waits for it
+  fake.slowPaths.set("/api/agent/briefing", 2500);
+  await startAnother(1, { env: { PHD_HOOK_BUDGET_MS: "1500" } });
+  assert.equal(fake.sessions.get(SESSION_A)?.raw, transcript.text);
+  await phd(["context", "stop"]);
+});
+
+test("the worker of a session's end is killed in the middle: the session is still sent", async () => {
+  await linkedAlready();
+  fake.down = true;
+  const job = { kind: "end", root: repo, projectId: "p_shop", sessionId: SESSION_A, cwd: repo, transcript: transcript.file };
+  const worker = spawn(process.execPath, [CLI, "hook", "--worker"], { env: { ...box.env, PHD_HOOK_PAYLOAD: JSON.stringify(job) }, stdio: "ignore" });
+  assert.ok(await until(waiting), "written down before anything is sent");
+  worker.kill("SIGKILL");
+  fake.down = false;
+  await startAnother();
+  assert.equal(fake.sessions.get(SESSION_A)?.status, "ended");
+});
+
+test("after weeks without a connection: the newest sessions first, twenty at a time", async () => {
+  await linkedAlready();
+  const cfg = loadConfig({ env: box.env });
+  for (let n = 1; n <= 23; n++) {
+    const { file } = writeTranscript(box.claudeDir, { cwd: repo, count: 2, sessionId: otherSession(n) });
+    expectUpload(box.env, cfg, { sessionId: otherSession(n), file, cwd: repo, root: repo, projectId: "p_shop", ended: true });
+    updateState((s) => { s.sessions[otherSession(n)].waits.since = new Date(Date.UTC(2026, 10, n)).toISOString(); }, box.env);
+  }
+  await startAnother(100);
+  assert.deepEqual([...fake.sessions.keys()].sort(), Array.from({ length: 20 }, (_, i) => otherSession(i + 4)));
+  await startAnother(101);
+  assert.equal(fake.sessions.size, 23);
+});
+
+test("a session is left alone when it goes on, when its folder was unlinked, and when somebody else signed in", async () => {
+  await linkedAlready();
+  await fake.close();
+  await andWorker("SessionEnd", { reason: "exit" });
+  await fake.comeBack();
+
+  // the same session is opened again: it is running, so its end is not told
+  await andWorker("SessionStart", { source: "resume" });
+  assert.equal(uploads(SESSION_A).length, 0);
+  await startAnother();
+  assert.equal(fake.sessions.get(SESSION_A).status, "active");
+  assert.equal(fake.sessions.get(SESSION_A).raw, transcript.text);
+
+  const left = async (n, why, change, back) => {
+    const { file } = writeTranscript(box.claudeDir, { cwd: repo, count: 2, sessionId: otherSession(n) });
+    expectUpload(box.env, loadConfig({ env: box.env }), { sessionId: otherSession(n), file, cwd: repo, root: repo, projectId: "p_shop", ended: true });
+    change();
+    const elsewhere = makeRepo(path.join(box.root, `other-${n}`), box.env, { "README.md": "# other\n", ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
+    await hook("SessionStart", { session_id: otherSession(100 + n), transcript_path: undefined, cwd: elsewhere, source: "startup" }, { env: { CLAUDE_PROJECT_DIR: elsewhere } });
+    await until(() => readState(box.env).links?.[elsewhere]?.posted && readState(box.env).lastWorker?.kind === "start");
+    assert.equal(fake.sessions.has(otherSession(n)), false, why);
+    back();
+    await startAnother(200 + n);
+    assert.equal(fake.sessions.has(otherSession(n)), true, `${why}: sent once that is over`);
+  };
+  const link = readFileSync(path.join(repo, ".phd.json"), "utf8");
+  await left(1, "unlinked", () => rmSync(path.join(repo, ".phd.json")), () => writeFileSync(path.join(repo, ".phd.json"), link));
+  await left(2, "another person's sign-in", () => saveConfig({ deviceId: "dev_aaaaaaaaaaaaaaaaaaaaaaaa" }, box.env), () => saveConfig({ deviceId: DEVICE }, box.env));
+});
+
+test("`phd sync` sends what waits from other folders too, with its end", async () => {
+  await linkedAlready();
+  const lab = makeRepo(path.join(box.root, "lab"), box.env, { "README.md": "# lab\n", ".phd.json": JSON.stringify({ project: "p_lab", url: fake.url }) });
+  fake.projects.push({ id: "p_lab", ref: "proj2", name: "Lab", framework: null, frappeApp: null });
+  await fake.close();
+  await andWorker("SessionEnd", { reason: "exit" });
+  await fake.comeBack();
+  const r = await phd(["sync", "--no-files"], { cwd: lab });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /0a1b2c3d {2}\+.*shop/);
+  assert.equal(fake.sessions.get(SESSION_A).status, "ended");
+  assert.equal(waiting(), 0);
+});
+
+test("a paused computer keeps its sessions for later, and its name in Devices", async () => {
+  await linkedAlready();
+  const paused = { match: /^POST \/api\/(claude\/sync|devices)$/, status: 403, body: { error: "Device is offline. Resume it in Devices." }, times: 9 };
+  fake.failNext.push(paused);
+  assert.equal((await andWorker("SessionEnd", { reason: "exit" })).ok, false);
+  updateState((s) => { s.registered.agentVersion = "0.3.5"; }, box.env);      // an update that comes during the pause
+  await phd(["sync"]);
+  assert.equal(readConfigFile(box.env).deviceId, DEVICE, "a new id would show a second computer");
+  paused.times = 0;
+  await startAnother();
+  assert.equal(fake.sessions.get(SESSION_A)?.status, "ended");
 });
