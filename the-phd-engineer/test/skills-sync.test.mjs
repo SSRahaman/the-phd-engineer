@@ -250,6 +250,42 @@ test("a file added to an installed skill stays private until the person says so"
   assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("See new.md"), "new.md": "new\n" });
 });
 
+test("the owner published what was sent from here: --add and --delete work at once, and the first run is not spent on the marker", async () => {
+  await installed();
+  put({ "SKILL.md": md("# Notes, better") });
+  await sync("field-notes");
+  fake.publish("field-notes"); fake.reset();                                 // v2 is this folder; its marker still says v1
+  put({ "new.md": "new\n" });
+  let r = await sync("field-notes", "--add", "--check");
+  assert.match(r.stdout, /would be sent as a new version.*1 added/);
+  assert.equal(marker().seq, 1, "--check writes nothing");
+  r = await sync("field-notes", "--add");
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /sent v3\s+1 added/);
+  assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Notes, better"), "new.md": "new\n" });
+  assert.equal(marker().seq, 2);
+
+  fake.publish("field-notes"); fake.reset();                                 // v3 is this folder; its marker says v2
+  rmSync(at("old.md"));
+  r = await sync("field-notes", "--delete");
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /sent v4\s+1 removed/);
+  assert.deepEqual(waiting(), { "SKILL.md": md("# Notes, better"), "references/guide.md": "guide one\n", "new.md": "new\n" });
+});
+
+test("an update taken back while it waited is not taken for the published version: nothing is sent that would undo it", async () => {
+  await installed();
+  put({ "SKILL.md": md("# Notes, better") });
+  await sync("field-notes");
+  put(V1);                                                                   // the old words again, by hand, before the owner decides
+  fake.publish("field-notes"); fake.reset();
+  const r = await sync("field-notes", "--add", "--delete");
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /v1 → v2/);
+  assert.equal(readFileSync(at("SKILL.md"), "utf8"), md("# Notes, better"));
+  assert.equal(uploads().length, 0);
+});
+
 test("a file missing here is put back, and leaves the skill only with --delete", async () => {
   await installed();
   rmSync(at("old.md"));

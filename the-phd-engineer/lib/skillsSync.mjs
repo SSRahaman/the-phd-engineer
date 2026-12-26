@@ -9,20 +9,25 @@
  * Everything hangs on one question: WHICH VERSION OF THE LIBRARY DOES THIS FOLDER COME FROM?
  * The first answer that holds is taken (`comesFrom`):
  *   1. its marker names the published version;
- *   2. its marker names an older version, and nothing here was changed since;
- *   3. the folder is exactly the published version;
- *   4. the folder is exactly a version that was published before (an old copy phd never installed);
- *   5. every published file is here, beside files of the person's own;
- *   6. this folder was sent from here, and that version is the published one now;
- *   7. its marker names an older version, and files here were changed since.
+ *   2. its marker names an older version, and all the library changed since is in this folder too;
+ *   3. its marker names an older version, and nothing here was changed since;
+ *   4. the folder is exactly the published version;
+ *   5. the folder is exactly a version that was published before (an old copy phd never installed);
+ *   6. every published file is here, beside files of the person's own;
+ *   7. this folder was sent from here, and that version is the published one now;
+ *   8. its marker names an older version, and files here were changed since.
  * With an answer the rest is plain: only the library moved → download. Only the folder moved → send.
  * Both moved → stop. With no answer, stop too: nobody can say which side is the newer one.
  *
- * >>> WHY 2 and 4 come before 5: a new version may only DROP a file. An untouched older copy then
- * holds every published file and one more. By 5 it would be up to date with "a file of your own",
+ * >>> WHY 3 and 5 come before 6: a new version may only DROP a file. An untouched older copy then
+ * holds every published file and one more. By 6 it would be up to date with "a file of your own",
  * and the dropped file would stay for ever.
  *
- * >>> WHY 6 needs a note on this machine (`state.json`, `skillsSent`): a version that was sent waits
+ * >>> WHY 2 comes before 3: what was sent from here and then published leaves the marker one version
+ * behind. By 3 the run would be spent on moving the marker: `--add` sent nothing and advised itself,
+ * and `--delete` stopped at "changed on both sides" because of this computer's own change.
+ *
+ * >>> WHY 7 needs a note on this machine (`state.json`, `skillsSent`): a version that was sent waits
  * for the owner, and the marker must not change until it is published. A marker that named a WAITING
  * version would make the next update replace the edits with the older published files.
  * The usual way of working passes through it: send, go on editing, the owner publishes, send again.
@@ -229,10 +234,12 @@ async function exactly(c) {
 /** Which version of the library this folder comes from, as a marker (the list at the top). Null: nobody can say. */
 async function comesFrom(c) {
   const { api, name, pub, marker, here } = c;
-  if (marker && (marker.digest === pub.digest || !edits(c, marker).length)) return marker;
+  if (marker?.digest === pub.digest) return marker;
   // a lite install leaves the large files in the cloud: that one of them is not here says nothing
   const wanted = marker?.lite ? pub.files.filter((f) => !liteSkips(f) || here.has(skillPathKey(f.path)) || f.path in marker.files) : pub.files;
   const published = markerFor({ library: api.url, name, version: pub, files: wanted, lite: !!marker?.lite });
+  if (marker && holdsAll(c, between(c, marker))) return published;
+  if (marker && !edits(c, marker).length) return marker;
   const { changed, missing, added } = compare(wanted, here), complete = !changed.length && !missing.length;
   if (complete && !added.length) return published;
   // >>> RULE: only a version that WAS published counts as an old copy. "superseded" is also what the
@@ -252,6 +259,11 @@ function edits(c, marker) {
 function between(c, marker) {
   const { changed, missing, added } = compare(filesOf(marker), c.theirs);
   return { changed, missing, added: marker.lite ? added.filter((p) => !liteSkips(c.theirs.get(skillPathKey(p)))) : added };
+}
+
+/** Is every one of the library's changes in this folder already? The files it changed or added are here with its bytes, and those it dropped are not. */
+function holdsAll({ here, theirs }, { changed, missing, added }) {
+  return [...changed, ...added].map(skillPathKey).every((key) => here.get(key)?.sha256 === theirs.get(key).sha256) && !missing.some((p) => here.has(skillPathKey(p)));
 }
 
 /**
