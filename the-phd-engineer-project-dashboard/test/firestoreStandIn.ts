@@ -46,6 +46,8 @@ export class FirestoreStandIn {
   pause: (what: "query" | "commit") => Promise<void> = async () => {};
   /** Told of every document a commit changes, with the time the change became visible (null = deleted). */
   onChange: (path: string, data: Data | null, at: number) => void = () => {};
+  /** The live queries (`onSnapshot`). They look again after each commit. */
+  readonly live = new Set<() => void>();
   private micros = START;
 
   now(): number { return ++this.micros; }
@@ -93,6 +95,7 @@ export class FirestoreStandIn {
           if (v) this.docs.set(path, { ...v, updated: at }); else this.docs.delete(path);
           this.onChange(path, v && v.data, at);
         }
+        for (const look of this.live) look();
       },
     };
     return batch;
@@ -133,6 +136,10 @@ class Ref {
   get id() { return this.path.slice(this.path.lastIndexOf("/") + 1); }
   collection(name: string) { return new Coll(this.db, `${this.path}/${name}`, {}); }
   async get() { return (await this.db.getAll(this))[0]; }
+  // One write by itself is a commit with one write in it.
+  create(data: Data) { return this.db.batch().create(this, data).commit(); }
+  set(data: Data) { return this.db.batch().set(this, data).commit(); }
+  delete() { return this.db.batch().delete(this).commit(); }
 }
 
 /** What a transaction sees: the documents as they were when it began. */
@@ -189,6 +196,20 @@ class Coll {
     this.db.reads += Math.max(1, all.length);
     const pick = (d: Data) => (fields ? Object.fromEntries(Object.entries(d).filter(([k]) => fields.includes(k))) : { ...d });
     return { readTime: stamp(at), docs: all.slice(offset).map((d) => { const data = pick(d.data); return { ref: d.ref, id: d.ref.id, data: () => data }; }) };
+  }
+  /** Tells of the documents that match now, and later of each one that has come to match. Of nothing else, because `watch` asks for no more. */
+  onSnapshot(next: (snap: { docChanges(): Array<{ type: "added"; doc: { id: string; data(): Data } }> }) => void): () => void {
+    const told = new Set<string>();
+    const look = () => {
+      const added = this.matches(this.db.docs).filter((d) => !told.has(d.ref.path));
+      if (!added.length) return;
+      this.db.reads += added.length;
+      for (const d of added) told.add(d.ref.path);
+      next({ docChanges: () => added.map((d) => ({ type: "added", doc: { id: d.ref.id, data: () => ({ ...d.data }) } })) });
+    };
+    look();
+    this.db.live.add(look);
+    return () => { this.db.live.delete(look); };
   }
   count(): Count {
     return {
