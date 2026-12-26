@@ -190,12 +190,14 @@ Bucket layout (the "folders" the deploy creates and the app maps):
 | `rich/` | files pasted / attached into prompts and rich text |
 | `assets/<projectId>/…` | project assets (logo, icons, images) |
 | `drive/` | the workspace Drive's file bytes |
+| `documentation/<projectId>/…` | pictures of synced documentation pages, named by their SHA-256 |
 | `claude/sessions/<sessionId>/` | raw Claude Code transcript parts (JSONL) |
 | `claude/files/<deviceId>/` | synced `.claude` memory files |
 | `prompt-templates/` | per-project prompt templates (JSON) |
 | `feature-docs/` | per-project (and per-app) feature prose (JSON) |
 | `gcp-docs/` | Google Cloud product notes (markdown) and their index |
 | `gcp-icons/` | custom Google Cloud icon overrides (SVG) |
+| `skills/blobs/`, `skills/manifests/`, `skills/staging/` | the skills library: files, file lists, uploads in progress |
 
 The list in code is `BUCKET_LAYOUT` (`src/lib/store/bucketLayout.ts`); the deploy and the cloud
 self-check create and report exactly these folders.

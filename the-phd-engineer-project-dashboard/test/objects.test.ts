@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { Storage } from "@google-cloud/storage";
 import { PassThroughClient } from "google-auth-library";
 import { resetConfigCache } from "../src/lib/config";
+import { imageKey } from "../src/lib/docs/projectSync";
 import { BUCKET_LAYOUT, ensureBucketLayout } from "../src/lib/store/bucketLayout";
 import { FsObjectStore } from "../src/lib/store/fsObjects";
 import { GcsObjectStore, MAX_OBJECT_BYTES, makeGcsObjectStore } from "../src/lib/store/gcsObjects";
@@ -584,6 +585,8 @@ test("bucketLayout: every prefix is a clean, unique folder path", () => {
     assert.ok(holds.length > 10, `${prefix} says what it holds`);
   }
   for (const needed of ["rich/", "assets/", "drive/", "claude/sessions/", "claude/files/", "prompt-templates/", "feature-docs/", "skills/blobs/", "skills/manifests/", "skills/staging/"]) assert.ok(prefixes.includes(needed), needed);
+  // #card1351: the pictures of synced documentation were stored in a folder the list did not name.
+  assert.ok(prefixes.some((p) => imageKey("p1", "ab").startsWith(p)), "documentation pictures");
 });
 
 test("gcs: a missing bucket name is a clear configuration error", () => {
