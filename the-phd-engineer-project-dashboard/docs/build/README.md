@@ -24,6 +24,8 @@ it. Then it comes to `main` and this table moves up:
 | `part-g-words` | #card1372, parts of #card1370 and #card1373 | words typed in a field |
 | `part-h-pages` | parts of #card1370, #card1434 | a page that could not load says so |
 | `part-i-backup` | #card1351, #card1352, then #card1353 | the backup file and its restore |
+| `part-k-skills` (on top of `part-e-agent`) | #card1559, #card1560, #card1561 | syncing and saving a skill: nothing unasked goes, nothing is lost without a word |
+| `part-l-review` (on top of `part-a-calls`) | #card1562, #card1563, #card1564, #card1565 | an old project form, a project deleted for good, used skills, a long line that stops the server |
 
 **What the releases of 23 and 24 Dec did to the bill (#card1354).** Firestore reads in 24 hours, each ending 01:45 IST: 23 Dec 12.2 million, 24 Dec
 3.6 million, 25 Dec 1.0 million, 26 Dec 203,000, 27 Dec 17,000. Cloud Run seconds: 75,232, 75,673, 1,850, 453, 101. The computers were off for part
@@ -32,6 +34,10 @@ of the last two days, so look again after a full working day.
 **The real test of #card1436** was finished on 27 Dec: a real Claude Code session saved a skill, a used skill appeared in the project's list, two tabs
 could not overwrite each other on the live site, and two computers shared a skill of 3,293 files over a local production server. It found #card1557
 (`phd skills sync --add` right after a publication), fixed in `c294090`.
+
+**>>> Do not release the agent from `main` before `part-k-skills` is in.** An independent reader looked at the skills releases of 24 Dec and at
+`c294090`, and proved 45 faults with a test each (#card1559 to #card1565). One is new in `c294090` and not live: on a small install, a plain
+`phd skills sync` can send a private file that lies where a large cloud file belongs.
 
 ## 24 Dec 2026 — skills: one command, one tool, and the prompt names them (live)
 
