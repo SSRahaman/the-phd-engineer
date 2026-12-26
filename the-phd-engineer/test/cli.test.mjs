@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { ApiError, createApi, explain } from "../lib/api.mjs";
-import { normalizeUrl, readConfigFile } from "../lib/config.mjs";
+import { normalizeUrl, readConfigFile, saveConfig } from "../lib/config.mjs";
 import { deviceLogin } from "../lib/login.mjs";
 import { detectFramework } from "../lib/project.mjs";
 import { CLI, cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
@@ -252,4 +252,21 @@ test("a paused device is told to resume, not to sign in again", () => {
   const refused = (error) => explain(new ApiError("POST /api/skills/uploads → 403", { status: 403, body: { error } }));
   assert.equal(refused("Device is offline. Resume it in Devices."), "Device is offline. Resume it in Devices.");
   assert.match(refused("write permission needed"), /^write permission needed — sign in again with `phd login`/);
+});
+
+test("every command of a computer that is marked offline says how it comes back, and none says to sign in", async () => {
+  const box = sandbox();
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test" }, box.env);
+  const repo = makeRepo(path.join(box.root, "shop"), box.env, { "README.md": "# shop\n", ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
+  // what the dashboard answers then: 423 where an older phd would keep a 403 for good (src/lib/auth/policy.ts there)
+  const refusal = (match, status) => ({ match, status, times: 999, body: { error: "Device is offline. Resume it in Devices.", code: "device_paused" } });
+  const refusals = [refusal(/^POST \/api\/(devices|claude\/sync)$/, 423), refusal(/^\w+ \/api\/(?!health)/, 403)];
+  fake.failNext.push(...refusals);
+  try {
+    for (const args of [["status"], ["doctor"], ["login", "--token-stdin"], ["sync"], ["git"], ["index"], ["docs", "sync"], ["skills", "list"], ["pull"]]) {
+      const r = await runCli(args, { env: box.env, cwd: repo, input: `${TEST_TOKEN}\n` });
+      assert.match(r.stdout + r.stderr, /Device is offline\. Resume it in Devices\./, args[0]);
+      assert.doesNotMatch(r.stdout + r.stderr, /phd login|sign in|not accepted/i, args[0]);
+    }
+  } finally { for (const f of refusals) f.times = 0; }
 });

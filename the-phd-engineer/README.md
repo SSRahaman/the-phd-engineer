@@ -354,6 +354,7 @@ On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never
 |---|---|
 | hooks do nothing | folder not linked (`phd link`), not signed in (`phd login`), or `.phd.json` names another dashboard. `PHD_DEBUG=1 phd hook SessionStart < /dev/null` shows why; the detached worker logs to `~/.config/phd/hook.log` when `PHD_DEBUG=1`. |
 | `unauthorized` | token revoked or expired → `phd login` |
+| `Device is offline. Resume it in Devices.` | somebody chose **Mark offline** for this computer → open **Devices** in the dashboard and choose **Resume device**. Signing in again does not help. Sessions that end in the meantime are sent afterwards, with the next Claude session or by `phd sync` |
 | `unknown device` | the dashboard forgot this device → `phd login` (or any `phd link` / `phd sync`) |
 | MCP "not registered — … inside a session" | Claude Code refuses registrations made from within a session → run `phd setup` in a normal terminal, or the printed manual step |
 | a session shows `blocked` | one transcript line is refused by the dashboard: over 24 MiB, or its request over 32 MB (a very large pasted image). A line up to 24 MiB is fine — it is sent alone. Everything before the refused line is uploaded; the hooks do not send it again, and `phd sync` offers it once more |

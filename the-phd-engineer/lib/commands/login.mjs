@@ -7,7 +7,7 @@
  *   · `PHD_TOKEN=… phd login` — a token already in the environment is checked and stored;
  *   · `phd login --token-stdin` — a token piped in (`pass show phd | phd login --token-stdin`).
  */
-import { createApi, explain } from "../api.mjs";
+import { createApi, explain, isPaused } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { describeToken, loadConfig, normalizeUrl, readConfigFile, saveConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
@@ -85,7 +85,7 @@ export async function login(argv, { env, cwd }) {
   const api = createApi({ url, token });
   let me;
   try { me = await api.get("/api/auth/me"); }
-  catch (e) { throw new Fail(`that token was not accepted by ${url}: ${explain(e)}`, { fix: "phd login" }); }
+  catch (e) { throw isPaused(e) ? e : new Fail(`that token was not accepted by ${url}: ${explain(e)}`, { fix: "phd login" }); }
 
   saveConfig({ url, token }, env);
   forgetContexts(env);                   // they came with the sign-in before this one (lib/client.mjs)

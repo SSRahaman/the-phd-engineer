@@ -136,6 +136,15 @@ test("dashboard unreachable, token refused, not signed in: the proxy still start
   for (const t of LOCAL_TOOLS) assert.equal(t.title, t.annotations.title, t.name);
   assert.equal(await handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, ctx), null, "a notification never gets an answer");
 
+  // a computer that is marked offline in Devices: refused with the dashboard's own sentence, as an answer to the call
+  saveConfig({ url: fake.url }, box.env);
+  const refusal = { jsonrpc: "2.0", id: 7, error: { code: -32000, message: "Device is offline. Resume it in Devices." } };
+  const paused = { match: /^POST \/api\/mcp$/, status: 403, body: refusal, times: 9 };
+  fake.failNext.push(paused);
+  assert.match((await req("initialize")).result.instructions, /\(Device is offline\. Resume it in Devices\.\)/);
+  assert.deepEqual(await req("tools/call", { name: "phd_add_card", arguments: {} }), refusal);
+  paused.times = 0;
+
   saveConfig({ token: null }, box.env);
   assert.match((await req("tools/call", { name: "phd_list_projects" })).error.message, /not signed in.*phd login/);
   assert.equal((await handleMessage({ id: 1, method: "x" }, ctx)).error.code, -32600);

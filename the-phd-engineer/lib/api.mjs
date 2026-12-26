@@ -135,9 +135,10 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0, r
 
 /**
  * Somebody marked this computer offline in Devices. It passes: nothing about the computer or its sessions is wrong.
- * The dashboard says it with 403, and with 423 where an older phd would keep a 403 for good (policy.ts, `pausedStatus`).
+ * The status says nothing: 403, or 423 where an older phd would keep a 403 for good (`pausedStatus` in the dashboard's
+ * policy.ts). Until December 2026 the dashboard sent the sentence alone, without the code.
  */
-export const isPaused = (e) => (e?.status === 403 || e?.status === 423) && /^device is offline\b/i.test(e.body?.error ?? "");
+export const isPaused = (e) => e?.code === "device_paused" || (e?.status === 403 && /^device is offline\b/i.test(e.body?.error ?? ""));
 
 /** Turn any failure into one short, token-free sentence with the next step. */
 export function explain(e) {

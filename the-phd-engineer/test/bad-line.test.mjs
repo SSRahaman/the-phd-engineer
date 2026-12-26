@@ -398,7 +398,7 @@ test("`phd sync` sends what waits from other folders too, with its end", async (
 for (const status of [403, 423]) {
   test(`a paused computer keeps its sessions for later, and its name in Devices (${status})`, async () => {
     await linkedAlready();
-    const paused = { match: /^POST \/api\/(claude\/sync|devices)$/, status, body: { error: "Device is offline. Resume it in Devices.", code: "device_paused" }, times: 99 };
+    const paused = { match: /^POST \/api\/(claude\/sync|devices)$/, status, body: { error: "Device is offline. Resume it in Devices.", ...(status === 423 ? { code: "device_paused" } : {}) }, times: 99 };
     fake.failNext.push(paused);
     assert.equal((await andWorker("SessionEnd", { reason: "exit" })).ok, false);
     const second = writeTranscript(box.claudeDir, { cwd: repo, sessionId: otherSession(50) });

@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { agentVersion, createApi, explain } from "../api.mjs";
+import { agentVersion, createApi, explain, isPaused } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { describeToken, findLegacyKeyFile, loadConfig, readConfigFile, shownUrl } from "../config.mjs";
@@ -109,11 +109,14 @@ export async function doctor(argv, { env, cwd }) {
     line(typeof reach === "number", typeof reach === "number" ? `the dashboard answers (HTTP ${reach})` : `the dashboard is not reachable: ${reach}`, `check the URL and your network; to change it: phd login --url <url>`);
     if (!cfg.token) line(false, `this machine is not signed in${unpairedTokenNote(env, cfg)}`, `phd login --url ${cfg.url}`);
     else if (typeof reach === "number") {
-      let me = null, why = "";
-      try { me = await clientFor(cfg, env, { timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { why = explain(e); }
-      line(!!me, me ? `the token is valid (${describeToken(cfg.token)}; ${printable(me.user?.email || me.name)}; ${printable((me.scopes ?? []).join(" + "))})` : `the token was not accepted: ${why}`, "phd login");
-      if (me && !(me.scopes ?? []).includes("write")) note("the token is read-only — hooks cannot log prompts or upload sessions. Sign in again: phd login");
-      line(isRegistered(readState(env), cfg, env), `device registered: ${cfg.deviceName}`, "phd login     (or any of: phd link / phd sync — they register the device)");
+      let me = null, why = null;
+      try { me = await clientFor(cfg, env, { timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { why = e; }
+      if (isPaused(why)) line(false, explain(why), `choose Resume device on ${cfg.url}/devices`);      // the token is good, and no command helps
+      else {
+        line(!!me, me ? `the token is valid (${describeToken(cfg.token)}; ${printable(me.user?.email || me.name)}; ${printable((me.scopes ?? []).join(" + "))})` : `the token was not accepted: ${explain(why)}`, "phd login");
+        if (me && !(me.scopes ?? []).includes("write")) note("the token is read-only — hooks cannot log prompts or upload sessions. Sign in again: phd login");
+        line(isRegistered(readState(env), cfg, env), `device registered: ${cfg.deviceName}`, "phd login     (or any of: phd link / phd sync — they register the device)");
+      }
     }
   }
   if (cfg.token) {

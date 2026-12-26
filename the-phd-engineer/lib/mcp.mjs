@@ -25,6 +25,7 @@ import { agentVersion, ApiError, brokeOff, explain } from "./api.mjs";
 import { clientFor } from "./client.mjs";
 import { loadConfig } from "./config.mjs";
 import { registerDevice, isRegistered } from "./device.mjs";
+import { printable } from "./log.mjs";
 import { activeLink } from "./project.mjs";
 import { pushGit, pushIndex } from "./push.mjs";
 import { saveSkill } from "./skillsSave.mjs";
@@ -140,6 +141,7 @@ export async function handleMessage(msg, ctx) {
     }
   } else problem = "this machine is not signed in to the dashboard — in a terminal run: phd login";
   if (!isRequest) return null;
+  if (answer?.error) problem = printable(answer.error.message).slice(0, 300);      // it answered, and said no: a computer that is marked offline
 
   if (msg.method === "tools/list") {
     // local tools are always offered — they are the ones that still work with the dashboard unreachable
