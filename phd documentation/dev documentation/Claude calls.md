@@ -13,6 +13,8 @@ Claude changes the dashboard through the tools at `/api/mcp`. An answer can get 
 
 Before, an answer that got lost meant two cards: Claude read that the dashboard could not be reached, and sent the call again. Now the same call from the same sign-in within **10 minutes** gets the first result, and a sentence that says so. The same means the tool and all its arguments, in any order. Two Claude sessions on one computer share its sign-in.
 
+This holds for the 12 tools that say `adds` in `tools.ts`. They add a project, a board, a card, a note on a card, a log entry, an SOP step, a memory note, a roadmap item, a page, an asset folder, a Drive folder or an app connection.
+
 | The first call | The same call again gets |
 | --- | --- |
 | Has answered | Its result |
@@ -21,7 +23,7 @@ Before, an answer that got lost meant two cards: Claude read that the dashboard 
 | Never finished, because its server stopped | After 2 minutes, once: that it may be stored or not, and where to look. Then a real attempt |
 | Added something that is deleted by now | A real attempt |
 
-Each such call keeps one document in `mcpCalls`. Its id is a hash of the sign-in, the tool and the arguments, and only one `create()` of an id succeeds, also between two servers. The code checks the time. `expireAt` only clears away what is over. It costs one read and two writes for each adding call.
+Each such call keeps one document in `mcpCalls`. Its id is a hash of the sign-in, the tool and the arguments, and only one `create()` of an id succeeds, also between two servers. The code checks the time. `expireAt` only clears away what is over. An adding call costs one read and two writes more than before, and a repeated one reads two rows and writes none.
 
 **Only a tool that adds counts once.** A tool that sets something must not: “set A, set B, set A” has to end with A, and there the third call is the same as the first. A new write tool either says `adds`, or goes on the list in `test/mcpOnce.test.ts`.
 
@@ -39,6 +41,7 @@ The tool looks first. The route compares once more in the write (`fromColumnId`,
 
 - **A card that is in the new lane already is no fault,** and neither is a text that is there already. The note is kept once, and the order of the lane stays.
 - **Not checked:** title, kind, tags, priority and app. There the last change counts.
+- **A late copy of a move is carried out** when the card is back in the lane it names. Nothing in the call tells the two apart.
 
 ## An older client
 
@@ -60,6 +63,8 @@ It gets 403 with “Device is offline. Resume it in Devices.” and not 401, bec
 `phd` 0.3.2 to 0.3.4 add “sign in again with `phd login`” to every 403. That comes from the program on that computer and ends with its update.
 
 ## Check it
+
+From the dashboard:
 
 ```sh
 node --import ./test/resolve-ts.mjs --test test/mcpOnce.test.ts test/mcpMoves.test.ts test/devicePause.test.ts
