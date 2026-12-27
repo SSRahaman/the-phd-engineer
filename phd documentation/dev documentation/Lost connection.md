@@ -24,6 +24,8 @@ A list that could not be loaded says so and offers **Try again**. Nothing on a p
 
 The browser's `online` event says only that there is a network. So does a request that reached nobody, the other way round. In both cases the page asks `/api/live`, at once or after 1, 2, 4, 8 and 15 seconds, and then stops. It starts again when the reader comes back to the page, when the browser finds a network, or with **Try again**. The first answer sends every listener one `resync` with `lost: true`.
 
+The browser reports a network that returns, so the page asks at once. Nothing reports a server that returns: it is found at the next look, up to 15 seconds later, and not by itself when it was away for longer than half a minute.
+
 `/api/live` reads nothing from the database. The lists read once each, and only those on the screen.
 
 ## Rules
