@@ -19,8 +19,6 @@ const WITHOUT = new Set([
   "words", "board",
   // Claude's rules, conversations and skills
   "sop", "sessions", "skills", "tools", "07-sessions.md",
-  // files and documents
-  "data",
   // computers and people
   "connect", "sync", "commands", "first-run", "deploy", "help", "11-help.md",
   // code and services

@@ -750,7 +750,16 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 ### If you delete something
 
-Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. You can put it back where it was. After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
+Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. To bring something back:
+
+1. Open the [Bin](/bin).
+2. Choose **Restore** beside it.
+
+![The Bin with a deleted card and a deleted file, each with its button Restore](/guide/bin-restore.webp)
+
+**You should see** a message that it was restored to where it was.
+
+After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
 
 A project that is removed for good takes everything that was kept for it along: its files, its prompt, requests nobody sent yet, the access you gave to guests, and what was deleted in it before and is still in the Bin. Conversations with Claude stay under **Sessions** until you remove them there.
 
@@ -758,9 +767,12 @@ A project that is removed for good takes everything that was kept for it along: 
 
 The Bin does not help if the dashboard itself is lost. An owner can download everything as one file and keep it somewhere else.
 
-1. Open [Settings → Backup](/settings?tab=backup) and choose **Download backup**.
-2. Leave the browser open until its list of downloads says that the file is finished. A large dashboard takes some minutes.
-3. Check the file with the command on that page.
+1. Open [Settings → Backup](/settings?tab=backup).
+2. Choose **Download backup**.
+3. Leave the browser open until its list of downloads says that the file is finished. A large dashboard takes some minutes.
+4. Check the file with the command on that page. The lines above the command say how.
+
+![The button Download backup, and below it the command that checks the file](/guide/backup-download.webp)
 
 **You should see** "This backup is complete", and how many projects, cards and files it holds.
 
@@ -774,15 +786,22 @@ A backup can start the dashboard on your own Mac mini, or take the place of one 
 
 1. Copy the backup and the credentials file into **Downloads** on the Mac mini.
 2. Open **Setup PhD Engineer** there. How you get it is in \`deploy/macmini/README.md\`.
-3. On the first page, choose **With a backup that I downloaded**. Type the names of the two files and the passphrase. Go through the other pages and choose **Install**.
-4. When it has finished, open the address it shows and sign in with your old password. Without the credentials file, the last lines say how you get in.
-5. Open [Access → People](/access?tab=people) and [Guest Portal](/access?tab=guest). Everybody who had access on the day of the backup has it again. If you removed somebody since, remove them once more.
-6. On each computer that uses \`phd\`, run \`phd login --url <address>\` with the new address. Then run \`phd link\` in the folder of each project.
-7. Open [Settings → Cloud](/settings?tab=cloud) in the new dashboard. It shows whether everything works.
+3. On the first page, choose **With a backup that I downloaded**.
+4. Type the names of the two files and the passphrase.
+5. Go through the other pages. On the last one, choose **Install**.
+
+![The first page of the setup on a Mac, with the names of the backup and the credentials file](/guide/mac-setup-backup.webp)
 
 **You should see** "The backup is loaded" and a list that shows the same numbers for the file and for the Mac.
 
 The whole file is checked before anything changes. If the Mac has a dashboard already, you type the word **replace** first. The backup then takes the place of all its data. Nothing is merged, and the old data is kept on the Mac.
+
+Then make the new dashboard yours:
+
+1. Open the address that the setup shows and sign in with your old password. Without the credentials file, the last lines say how you get in.
+2. Open [Access → People](/access?tab=people) and [Guest Portal](/access?tab=guest). Everybody who had access on the day of the backup has it again. If you removed somebody since, remove them once more.
+3. On each computer that uses \`phd\`, run \`phd login --url <address>\` with the new address. Then run \`phd link\` in the folder of each project.
+4. Open [Settings → Cloud](/settings?tab=cloud) in the new dashboard. It shows whether everything works.
 
 ### Automatic backups by Google Cloud
 
