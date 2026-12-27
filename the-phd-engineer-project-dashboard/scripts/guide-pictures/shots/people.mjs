@@ -7,7 +7,8 @@ const SIGNED_IN = [["\\d+ min ago", "just now"], ["127\\.0\\.0\\.1", "203.0.113.
 
 /** A dashboard as the deploy leaves it: online, checked, and nobody has signed in yet. Its data is in a file of the temporary folder. */
 const NEW_DASHBOARD = {
-  PHD_MODE: "hosted", PHD_DISK_DURABLE: "1", PHD_DB_BACKEND: "sqlite", PHD_SETUP_CODE: "made-up-setup-code", PHD_CRON_SECRET: "made-up", GOOGLE_OAUTH_CLIENT_ID: "", GOOGLE_OAUTH_CLIENT_SECRET: "",
+  PHD_MODE: "hosted", PHD_DISK_DURABLE: "1", PHD_DB_BACKEND: "sqlite", PHD_SETUP_CODE: "made-up-setup-code", PHD_CRON_SECRET: "made-up",
+  GOOGLE_OAUTH_CLIENT_ID: "", GOOGLE_OAUTH_CLIENT_SECRET: "", GITHUB_OAUTH_CLIENT_ID: "", GITHUB_OAUTH_CLIENT_SECRET: "",
 };
 async function fillSetup(s) {
   for (const [field, text] of [["Setup code", "made-up-setup-code"], ["Name", "Sample owner"], ["Email", "owner@example.com"], ["Password", PASSWORD]]) await s.type({ field }, text);
