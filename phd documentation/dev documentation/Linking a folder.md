@@ -98,6 +98,8 @@ A run can end at any moment: Ctrl+C, a closed laptop, a line that drops. The sam
 
 A new step needs such a sign too. Without one, a second run does it again and never says "Everything is linked already".
 
+The pages of a project belong to a branch (`syncDocs`). A submodule stands on no branch after every clone, so there the pages wait. The plan says so, and `leftFor` does not count their sign (`loose`). On another branch than the one the pages belong to, the end names `phd docs status`. Neither is a fault: the folder is linked.
+
 What a person set stays. The group, the role and the project app are sent with `was`, what they held when the plan was made. If somebody chose one meanwhile, the server answers 409 `changed` and theirs stays.
 
 ### The repository of the master folder

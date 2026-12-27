@@ -533,6 +533,39 @@ test("a service that took the project of the master folder gets its own, and the
   assert.equal(alone.placeOf(), alone.top);
 });
 
+test("a service without a branch, as Git leaves a submodule after a clone, is linked too, and its pages wait for one", async () => {
+  const pc = await computer(), { fake, run, at, env, service, named } = pc, library = service("library"), first = service("first");
+  git(first, env, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "shared"); git(first, env, "commit", "-q", "-m", "shared");
+  git(pc.box.root, env, "-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", first, at("Shop"));
+  const waits = /\n  shared: no branch is checked out there, as Git leaves a submodule\. Its pages come when you check one out, such as git switch main, and run this command again\.\n/;
+  let r = await run(["--all", "--yes"], at("Shop"));
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, waits);
+  assert.match(r.stdout, /✓ shared +Shop shared #proj1 · new project · its pages wait for a branch\n/);
+  assert.ok(existsSync(at("Shop/shared/.phd/SOP.md")), "the rules are there all the same");
+  fake.reset();
+  r = await run(["--all", "--yes"], at("Shop"));
+  assert.match(r.stdout, waits);
+  assert.match(r.stdout, /Everything is linked already\. Nothing was changed\./);
+  assert.deepEqual([r.code, writes(fake)], [0, []]);
+  git(at("Shop/shared"), env, "switch", "-q", "main");
+  r = await run(["--all", "--yes"], at("Shop"));
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /no branch|wait/);
+
+  // linked by hand on main, and the work goes on in another branch: the pages are main's, and that is no fault either
+  const web = service("Shop/web");
+  assert.equal((await run(["--create", "Web"], web)).code, 0);
+  git(web, env, "switch", "-q", "--orphan", "new-design");
+  r = await run(["--all", "--yes"], at("Shop"));
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ web +Web #proj\d · phd docs status in this folder says what to decide\n/);
+  assert.ok(fake.calls(`/api/projects/${named("Shop shared").id}/docs/sync`, "GET").length > 0);
+  fake.reset();
+  assert.match((await run(["--all", "--yes"], at("Shop"))).stdout, /Everything is linked already/);
+  assert.deepEqual(writes(fake), []);
+});
+
 test("one repository for everything is one project", async () => {
   const pc = await computer(), top = pc.service("Shop", { files: { "backend/package.json": "{}", "website/package.json": "{}", "website/admin/package.json": "{}" } });
   const r = await pc.run(["--all", "--yes"], top);

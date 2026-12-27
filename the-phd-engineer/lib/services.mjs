@@ -10,7 +10,7 @@
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { commonGitDir, remoteOf, repoRoot } from "./git.mjs";
+import { commonGitDir, documentationGit, remoteOf, repoRoot } from "./git.mjs";
 import { isBench, isCoreApp, scanBench } from "./index/frappe.mjs";
 import { IGNORE } from "./index/walk.mjs";
 import { Fail, printable } from "./log.mjs";
@@ -75,6 +75,9 @@ const program = manifestWanted();
 /** A page alone is a document as often as a website, so `index.html` is no sign of a program here. */
 const isProgram = (e, rel) => e.name !== "index.html" && program(e.name, rel ? `${rel}/${e.name}` : e.name, e.isDirectory());
 
+/** Is no branch checked out? So stands a submodule after every clone. The pages of a project belong to a branch, so they wait (`syncDocs`). */
+export const hasNoBranch = async (dir) => !(await documentationGit(dir))?.branch;
+
 /** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a repository, which are only named. */
 async function walk(root) {
   const repositories = [], programs = [], benches = [], links = [];
@@ -103,8 +106,8 @@ async function walk(root) {
 }
 
 /**
- * The services of a master folder.
- * → `{ services: [{ rel, dir, address }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
+ * The services of a master folder. `loose`: no branch is checked out.
+ * → `{ services: [{ rel, dir, address, loose }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
  *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else) or "closed" (Git does not open it).
  */
 export async function findServices({ root, repository }) {
@@ -114,7 +117,7 @@ export async function findServices({ root, repository }) {
     looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
       const dir = await repoRoot(path.join(root, rel));
       if (!dir || !sameFolder(dir, path.join(root, rel))) return { rel };
-      return { rel, dir, shared: await commonGitDir(dir), address: await remoteOf(dir), copy: !isDir(path.join(dir, ".git")) };
+      return { rel, dir, shared: await commonGitDir(dir), address: await remoteOf(dir), loose: await hasNoBranch(dir), copy: !isDir(path.join(dir, ".git")) };
     })));
   }
   const services = [], left = [], owner = new Map();
@@ -123,7 +126,7 @@ export async function findServices({ root, repository }) {
   for (const s of [...looked].sort((a, b) => (a.copy ? 1 : 0) - (b.copy ? 1 : 0))) {
     if (!s.dir) left.push({ rel: s.rel, why: "closed" });
     else if (owner.has(s.shared)) left.push({ rel: s.rel, why: "copy", of: owner.get(s.shared) });
-    else { owner.set(s.shared, s.rel); services.push({ rel: s.rel, dir: s.dir, address: s.address }); }
+    else { owner.set(s.shared, s.rel); services.push({ rel: s.rel, dir: s.dir, address: s.address, loose: s.loose }); }
   }
   services.sort((a, b) => repositories.indexOf(a.rel) - repositories.indexOf(b.rel));
   return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...programs.map((rel) => ({ rel, why: "none" }))] };

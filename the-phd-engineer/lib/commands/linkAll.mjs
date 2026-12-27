@@ -22,12 +22,13 @@ import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { appLinks, findApps, findServices, holds, holdsProgram, masterFolder, nameKey, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
+import { appLinks, findApps, findServices, hasNoBranch, holds, holdsProgram, masterFolder, nameKey, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
 
 const AGAIN = "run phd link --all again. It goes on from here, and what is done stays as it is";
+const DECIDE = "phd docs status in this folder says what to decide";
 const GUIDE = "The Guide in the dashboard has the steps: Several services in one folder";
 
 // names of folders and of projects come from somewhere else: printed only through printable()
@@ -81,7 +82,7 @@ async function look({ env, cwd }, cfg, api) {
     const exposed = [];      // benches with a repository of their own, linked by hand once: this command run in them closes it (#card1656)
     for (const s of services) if (await realBench(s.dir) && (await takesTooMuch(s.dir) || (await passwordsInGit(s.dir)).length)) exposed.push(s.rel);
     const inside = [...services, ...left.filter((l) => !l.part && l.why !== "link")].map((s) => s.rel);      // to Git a link is no folder
-    const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null }, ...services];
+    const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null, loose: master.repository && await hasNoBranch(master.root) }, ...services];
     return {
       env, cfg, master, apps, left, projects, groups, state, inside, exposed,
       folders: folders.map((f) => ({ ...f, own: ownLink(f.dir, cfg) })),
@@ -110,12 +111,13 @@ function nothingToConnect(master, left) {
 /**
  * What is left to do for one folder: "link" (the steps of `tieFolder`, which can be taken again) and "index". An empty list: nothing.
  * Each sign is written when its step is done: the dashboard was told, the pages came, the rules are in the folder, the state of Git went up.
+ * Without a branch no pages come (`syncDocs`), so there they are not waited for.
  */
 function leftFor(f, { cfg, env, state }) {
   if (f.does === "out") return [];
   if (f.does !== "linked") return ["link", "index"];
   const { id } = f.project, at = state.links?.[f.dir], known = state.projects[id] ?? {};
-  const linked = at?.posted && at.projectId === id && at.url === cfg.url && cachedAt(cfg, id, f.dir, env) && ruled(state, f) && known.gitPushedAt;
+  const linked = at?.posted && at.projectId === id && at.url === cfg.url && (f.loose || cachedAt(cfg, id, f.dir, env)) && ruled(state, f) && known.gitPushedAt;
   return [!linked && "link", !known.indexedAt && "index"].filter(Boolean);
 }
 /** Were the rules of the project written into this folder (`applySop`)? */
@@ -220,6 +222,7 @@ function show(seen, plan) {
   if (plan.app) more.push(`${printable(plan.app)} becomes the project app: the pull requests and the code index are its own.`);
   if (plan.group?.joins.length) more.push(`The projects are connected${plan.group.id ? ` in the group ${plan.group.name}` : ""}, so Claude knows that they belong together.`);
   if ([...plan.todo.values()].some((t) => t.length)) more.push("The code index and the state of Git of each folder are sent to the dashboard.");
+  for (const f of plan.folders) if (f.loose && f.does !== "out") more.push(`${nameOf(f)}: no branch is checked out there, as Git leaves a submodule. Its pages come when you check one out, such as git switch main, and run this command again.`);
   for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}.`);
   if (more.length) say(`\n  ${more.join("\n  ")}`);
   for (const rel of seen.exposed) say(warn(`\n  ! ${printable(rel)}: its Git repository does not leave out the passwords of this bench. Run phd link --all in that folder first.\n    It adds the lines that do, and says what to do if some are in it already.`));
@@ -329,9 +332,10 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
           f.linked = true;
           if (x.before && sameFolder(x.before.root, f.dir) && x.before.project !== f.project.id) notes.push("it had another project before");
           now("sending the state of Git, getting the rules and pages");
-        } else if (step === "docs") { if (x.status === "Review needed") notes.push("phd docs status in this folder says what to decide"); }
+        } else if (step === "docs") { if (x.status === "Review needed") notes.push(DECIDE); }
         else if (step === "rules") { if (x.importSkipped) notes.push(notImported(f.dir, x.importSkipped)); }
         else if (x.what === "git") trouble("the state of Git was not sent", x.error);
+        else if (x.what === "docs" && x.error?.code === "branch") notes.push(f.loose ? "its pages wait for a branch" : DECIDE);
         else if (x.what === "docs") trouble("the pages did not arrive", x.error);
         else if (!ruled(readState(env), f)) trouble("the rules did not arrive", x.error);      // they come with the pages as well
       });
