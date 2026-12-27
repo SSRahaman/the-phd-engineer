@@ -377,6 +377,15 @@ test("a bench with two apps of one's own asks which one, and Return leaves it op
   }
 });
 
+test("Ctrl+C or Ctrl+D at the question about the app changes nothing: only Return leaves it open", async () => {
+  const pc = await computer(), top = bench(pc, ["sales_app", "stock_app"]), before = photo(pc.box.root);
+  const r = await talkToCli(["link", "--all"], { env: pc.env, cwd: top, answers: ["y", null] });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Return to leave it open: [\s\S]*Nothing was changed\./);
+  assert.deepEqual(writes(pc.fake), []);
+  assert.deepEqual(photo(pc.box.root), before);
+});
+
 test("an app with a project of its own stays with it", async () => {
   const pc = await computer(), { fake, run, linkOf, named } = pc, top = bench(pc, ["sales_app", "stock_app"]);
   assert.equal((await run(["--create", "Stock"], path.join(top, "apps", "stock_app"))).code, 0);

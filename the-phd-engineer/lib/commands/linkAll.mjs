@@ -58,7 +58,8 @@ export async function linkAll({ check, yes }, ctx) {
       show(seen, plan);
     }
   }
-  const app = plan.app ?? (plan.askApp.length && !yes ? await chooseApp(plan.askApp) : null);
+  let app = plan.app;
+  if (plan.askApp.length && !yes && (app = await chooseApp(plan.askApp)) === STOPPED) return say("\n  Nothing was changed.\n");
   await carryOut(seen, plan, app, ctx, cfg, api);
 }
 
@@ -248,12 +249,14 @@ async function change(f, seen, plan, choices) {
   return true;
 }
 
+/** >>> RULE: Ctrl+C and Ctrl+D are never an answer. As Return ("leave it open") they carried out the whole plan. */
+const STOPPED = Symbol("stopped");
 async function chooseApp(names) {
   say("\n  Which app do you work on most? The project shows its pull requests and its code index.");
   names.forEach((name, i) => say(`    ${i + 1}  ${printable(name)}`));
   for (;;) {
-    const answer = await ask("  A number, or Return to leave it open: ", { ended: "" });
-    if (!answer) return null;
+    const answer = await ask("  A number, or Return to leave it open: ", { ended: STOPPED });
+    if (!answer || answer === STOPPED) return answer || null;
     const app = names[Number(answer) - 1] ?? names.find((n) => n === answer);
     if (app) return app;
     say("  Type one of the numbers, or press Return.");
