@@ -348,7 +348,9 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - Helper text only when a consequence is not obvious (destructive, irreversible, security-relevant,
   or "shown once"); one line, under the control.
 - Empty state = one sentence + one action ("No cards yet." [Add card]).
-- Errors: what happened + what to do next. Never a raw exception string.
+- Errors: what happened + what to do next. Never a raw exception string. "Try again" only where another try can
+  help. What is gone was deleted by somebody: "This was deleted meanwhile. Copy any text you need, then load the
+  page again." (`failure` in `board/api.ts`.)
 - Times are relative with the absolute time on hover; dates `13 Dec 2026`.
 - Numbers get units and context ("267 files · indexed 4 min ago by macbook").
 - Refs (`#card34`, `#proj1`) are mono, muted, copyable.
