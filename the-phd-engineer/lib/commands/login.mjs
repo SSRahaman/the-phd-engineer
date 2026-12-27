@@ -13,7 +13,7 @@ import { describeToken, loadConfig, normalizeUrl, readConfigFile, saveConfig } f
 import { registerDevice } from "../device.mjs";
 import { forgetContexts } from "../documentation.mjs";
 import { readStdin } from "../hooks.mjs";
-import { b, dim, Fail, ok, say } from "../log.mjs";
+import { b, dim, Fail, ok, say, warn } from "../log.mjs";
 import { deviceLogin, openBrowser, printable } from "../login.mjs";
 import { configFile } from "../paths.mjs";
 import { findLink } from "../project.mjs";
@@ -88,7 +88,7 @@ export async function login(argv, { env, cwd }) {
   catch (e) { throw isPaused(e) ? e : new Fail(`that token was not accepted by ${url}: ${explain(e)}`, { fix: "phd login" }); }
 
   saveConfig({ url, token }, env);
-  forgetContexts(env);                   // they came with the sign-in before this one (lib/client.mjs)
+  const left = forgetContexts(env);      // they came with the sign-in before this one (lib/client.mjs)
   const { deviceId, deviceName, reminted } = await registerDevice(api, env, { name: args.name || approvedName });   // --name wins, then the name given at approval
   const saved = loadConfig({ env, cwd });
   startReceiver(env, saved);             // it ended with the last sign-out, where a person had switched it on
@@ -96,6 +96,7 @@ export async function login(argv, { env, cwd }) {
   say(`\n  ${ok("✓")} Signed in to ${b(url)} as ${b(who)}  ${dim(`(${describeToken(token)}, ${how}; permissions: ${printable((me?.scopes ?? []).join(" + ")) || "unknown"})`)}`);
   say(`  ${ok("✓")} This device: ${b(printable(deviceName))}  ${dim(deviceId)}${reminted ? dim("  (new device id — the old one belongs to another account)") : ""}`);
   say(dim(`    stored in ${configFile(env)} (mode 0600)`));
+  nameLeft(left);
   say(`\n  Next:  ${b("phd setup")}   install the skill, the hooks and the MCP server into Claude Code\n         ${b("phd link")}    in each project folder\n`);
 }
 
@@ -111,7 +112,13 @@ export async function logout(argv, { env }) {
   let revoked = false;
   if (ownUrl) { try { await createApi({ url: ownUrl, timeoutMs: 8000 }).request("POST", "/api/oauth/revoke", { form: { token: file.token }, auth: false }); revoked = true; } catch { /* offline */ } }
   saveConfig({ token: null }, env);
-  forgetContexts(env);
+  const left = forgetContexts(env);
   say(`  ${ok("✓")} Signed out${revoked ? " — the token was revoked on the dashboard" : " locally (the dashboard could not be reached; remove the device under Access there)"}.`);
   say(dim("    The device id is kept, so signing in again shows up as the same device."));
+  nameLeft(left);
+}
+
+/** The copies of projects that phd may not delete: the person has to know that they are still there. */
+function nameLeft(files) {
+  for (const f of files) say(warn(`  ! A copy of a project from the last sign-in is still here, because phd may not delete it: ${f}\n    Delete it yourself.`));
 }

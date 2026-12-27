@@ -8,7 +8,7 @@
 import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ApiError, createApi } from "../lib/api.mjs";
 import { loadConfig, readConfigFile, saveConfig } from "../lib/config.mjs";
@@ -313,6 +313,33 @@ test("a file that macOS leaves beside the copies stops neither the sign-in nor t
   r = await phd(["logout"]);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(copies(), []);
+});
+
+test("a copy that phd may not delete is named, and hides neither the sign-in nor why a request was refused", { skip: process.platform === "win32" || process.getuid() === 0 }, async () => {
+  assert.equal((await phd(["context", "sync"])).code, 0);
+  const [copy] = copies(), named = (r) => { assert.equal(r.code, 0, r.stderr); assert.ok(r.stdout.includes(copy), r.stdout); };
+  chmodSync(path.dirname(copy), 0o500);                // as after `sudo phd`: the folder belongs to somebody else
+  try {
+    const r = await phd(["login", "--url", fake.url, "--token-stdin"], { input: TEST_TOKEN });
+    named(r);
+    assert.match(r.stdout, /Signed in[\s\S]*This device/);
+    fake.tokens.delete(TEST_TOKEN);
+    assert.match((await phd(["git"])).stderr, /did not accept this machine's token/);
+    named(await phd(["logout"]));
+  } finally { chmodSync(path.dirname(copy), 0o700); }
+});
+
+test("a copy that goes while a sync runs, with a sign-in in another window, does not stop the sync", async () => {
+  assert.equal((await phd(["context", "sync"])).code, 0);
+  fake.reset();
+  fake.slowPaths.set("/api/projects/p_shop/docs/sync", 600);
+  const running = phd(["context", "sync"]);
+  assert.ok(await until(() => fake.requests.some((q) => q.query.manifest)));
+  rmSync(copies()[0]);
+  const r = await running;
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fake.docReports.at(-1).status, "Synced");
+  assert.deepEqual(copies(), [], "and is not written again");
 });
 
 /* ── sessions that ended without a connection ────────────────────────────────────────────── */

@@ -142,13 +142,18 @@ const copyFile = (cfg, projectId, root, env) => path.join(copiesDir(env),checkou
 export const cachedContext = (cfg, projectId, root, env) => readJsonFile(copyFile(cfg,projectId,root,env));
 /** When that copy was last the same as the dashboard's: the time of the file. */
 export const cachedAt = (cfg, projectId, root, env) => stat(copyFile(cfg,projectId,root,env))?.mtime.toISOString() ?? null;
-/** Delete the copy of every project (lib/client.mjs says when).
+/** Delete the copy of every project (lib/client.mjs says when). → what could not be deleted: files of another user, as after `sudo phd`
  * >>> RULE: never versions.json or backups/ beside it. Without the first every page is a question to the
- * person, and the second are the person's own files. */
+ * person, and the second are the person's own files.
+ * >>> RULE: it does not throw. It runs in the middle of a sign-in, and of a request whose refusal the person has to read. */
 export function forgetContexts(env) {
-  if (!stat(copiesDir(env))) return;
-  for (const ent of fs.readdirSync(copiesDir(env),{withFileTypes:true}))
-    if (ent.isDirectory()) fs.rmSync(path.join(copiesDir(env),ent.name,"context.json"),{force:true});     // Finder leaves a file there
+  const dir = copiesDir(env), left = [];
+  const attempt = (at,run) => { try { return run(); } catch (e) { if (e.code !== "ENOENT") left.push(at); return []; } };
+  for (const ent of attempt(dir,() => fs.readdirSync(dir,{withFileTypes:true}))) {
+    const copy = path.join(dir,ent.name,"context.json");
+    if (ent.isDirectory()) attempt(copy,() => fs.rmSync(copy,{force:true}));     // Finder leaves a file there
+  }
+  return left;
 }
 
 /** Did the request fail in a way that can pass by itself: no answer, a busy or restarting server? */
@@ -360,7 +365,10 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
       if (summary.context || priorVersion === "new") {
         writeJsonFile(contextPath,context,0o600);
         state.contextAt = now();
-      } else fs.utimesSync(contextPath,new Date(),new Date());     // the same as ever, and that is known again now
+      } else {
+        try { fs.utimesSync(contextPath,new Date(),new Date()); }                // the same as ever, and that is known again now
+        catch (e) { if (e.code !== "ENOENT") throw e; }                          // it went with its sign-in while this ran
+      }
       state.contextVersion = summary.contextVersion;
       applySop(root,projectId,context,env);
       Object.assign(report,{contextVersion:state.contextVersion,contextAt:state.contextAt});
