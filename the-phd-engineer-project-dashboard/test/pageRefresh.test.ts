@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripComments } from "../src/lib/ui/rules";
 import { askForPage, isKept, oweRefresh, pageShown, partLeft, refreshOwed } from "../src/lib/pageRefresh";
-import { onRouterTransitionStart } from "../src/instrumentation-client";
 
 /*
   Asking the server for the page on the screen once more (#card1434).
@@ -21,8 +20,13 @@ const source = (f: string) => stripComments(readFileSync(join(ROOT, "src", f), "
 
 const HERE = "http://localhost/projects/P1?tab=sop&page=D1#steps-1";
 const page = { waiting: false, querySelector: (sel: string) => (sel === ".page-wait" && page.waiting ? {} : null) };
-const heard: string[] = [];
-Object.assign(globalThis, { window: { dispatchEvent: (e: Event) => heard.push(e.type) }, document: page, location: new URL(HERE) });
+const heard: string[] = [], named: unknown[][] = [], on: Record<string, (e: { state: unknown }) => void> = {};
+const window = {
+  dispatchEvent: (e: Event) => heard.push(e.type), addEventListener: (type: string, fn: () => void) => { on[type] = fn; },
+  history: { replaceState: (...args: unknown[]) => { named.push(args); } },
+};
+Object.assign(globalThis, { window, document: page, location: new URL(HERE) });
+const { onRouterTransitionStart } = await import("../src/instrumentation-client");
 
 test("nobody calls router.refresh(): useRefresh is the one way", () => {
   assert.ok(CODE.length > 200);
@@ -52,6 +56,13 @@ test("a page that asks for itself shows no line, every other start of a page doe
   assert.equal(starts("/projects/P1?tab=sop", "replace"), true);
   assert.equal(starts("/projects/P1?tab=sop&page=D1#steps-1", "push"), true, "a link to this very page");
   assert.equal(starts(HERE, "traverse"), true, "Back");
+});
+
+test("a link to a heading is followed by the browser alone, and Next is told of the new address", () => {
+  on.popstate({ state: null });
+  assert.deepEqual(named, [[null, "", HERE]], "or the page is not read again, and Back to it opens no tab");
+  on.popstate({ state: { __NA: true } });
+  assert.equal(named.length, 1, "Back and Forward are Next's own");
 });
 
 test("a page the browser had kept is known by what the server gave it", () => {
