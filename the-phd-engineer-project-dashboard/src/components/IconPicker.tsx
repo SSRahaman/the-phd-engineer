@@ -82,7 +82,7 @@ export function IconPicker({ onPick, onClose, style }: {
         <div className="icon-grid">
           {results.map((it, i) => (
             <button key={it.kind + it.code} type="button" className={`icon-cell${i === search.active ? " is-active" : ""}`}
-              aria-label={it.name} title={it.name} onClick={() => onPick(it)} onMouseEnter={() => setSearch((s) => ({ ...s, active: i }))}>
+              aria-label={it.name} title={it.name} onClick={() => onPick(it)} onMouseMove={() => { if (i !== search.active) setSearch((s) => ({ ...s, active: i })); }}>
               {it.kind === "gcp" ? <GcpGlyph code={it.code} size={22} title={it.name} /> : <PrimitiveGlyph code={it.code} />}
             </button>
           ))}

@@ -45,6 +45,7 @@ export function DocEditor({ value, onChange, placeholder, projectId }: {
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
+  const [uploads, setUploads] = useState(0), uploading = uploads > 0;
   const fileRef = useRef<HTMLInputElement>(null);
   const last = useRef(value);
   // What the handlers tiptap was created with must read fresh. Written in an effect, read after commit.
@@ -56,6 +57,7 @@ export function DocEditor({ value, onChange, placeholder, projectId }: {
   */
   async function insertImages(files: File[], via: UploadVia) {
     const { editor: ed, projectId } = live.current;
+    setUploads((n) => n + 1);
     for (const file of files) {
       const r = await uploadImage(file, { projectId, via });
       if ("error" in r) { toast(r.error, "error"); continue; }
@@ -65,6 +67,7 @@ export function DocEditor({ value, onChange, placeholder, projectId }: {
       ed.chain().focus().insertContentAt(ed.isActive("image") ? to : { from, to },
         { type: "image", attrs: { src: r.url, alt: file.name } }).run();
     }
+    setUploads((n) => n - 1);
   }
 
   const drop = useImageDrop((files) => void insertImages(files, "drop"));
@@ -116,51 +119,53 @@ export function DocEditor({ value, onChange, placeholder, projectId }: {
 
   return (
     <div className={drop.over ? "editor is-over" : "editor"} {...drop.handlers}>
-      <div className="editor-bar" role="toolbar" aria-label="Formatting">
-        <ToolButton label="Undo" onClick={() => cmd().undo().run()}><Undo2 size={16} /></ToolButton>
-        <ToolButton label="Redo" onClick={() => cmd().redo().run()}><Redo2 size={16} /></ToolButton>
-        <span className="editor-sep" aria-hidden />
-        <ToolButton label="Bold" pressed={on("bold")} onClick={() => cmd().toggleBold().run()}><Bold size={16} /></ToolButton>
-        <ToolButton label="Italic" pressed={on("italic")} onClick={() => cmd().toggleItalic().run()}><Italic size={16} /></ToolButton>
-        <ToolButton label="Strikethrough" pressed={on("strike")} onClick={() => cmd().toggleStrike().run()}><Strikethrough size={16} /></ToolButton>
-        <ToolButton label="Inline code" pressed={on("code")} onClick={() => cmd().toggleCode().run()}><Code size={16} /></ToolButton>
-        <span className="editor-sep" aria-hidden />
-        <ToolButton label="Heading 1" pressed={on("heading", { level: 1 })} onClick={() => cmd().toggleHeading({ level: 1 }).run()}><Heading1 size={16} /></ToolButton>
-        <ToolButton label="Heading 2" pressed={on("heading", { level: 2 })} onClick={() => cmd().toggleHeading({ level: 2 }).run()}><Heading2 size={16} /></ToolButton>
-        <ToolButton label="Bullet list" pressed={on("bulletList")} onClick={() => cmd().toggleBulletList().run()}><List size={16} /></ToolButton>
-        <ToolButton label="Numbered list" pressed={on("orderedList")} onClick={() => cmd().toggleOrderedList().run()}><ListOrdered size={16} /></ToolButton>
-        <ToolButton label="Checklist" pressed={on("taskList")} onClick={() => cmd().toggleTaskList().run()}><ListChecks size={16} /></ToolButton>
-        <ToolButton label="Quote" pressed={on("blockquote")} onClick={() => cmd().toggleBlockquote().run()}><Quote size={16} /></ToolButton>
-        <span className="editor-sep" aria-hidden />
-        <ToolButton label="Align left" pressed={editor.isActive({ textAlign: "left" })} onClick={() => cmd().setTextAlign("left").run()}><AlignLeft size={16} /></ToolButton>
-        <ToolButton label="Align centre" pressed={editor.isActive({ textAlign: "center" })} onClick={() => cmd().setTextAlign("center").run()}><AlignCenter size={16} /></ToolButton>
-        <ToolButton label="Align right" pressed={editor.isActive({ textAlign: "right" })} onClick={() => cmd().setTextAlign("right").run()}><AlignRight size={16} /></ToolButton>
-        <span className="editor-sep" aria-hidden />
-        <span className="row" role="group" aria-label="Text colour">
-          {TEXT_COLORS.map((c) => (
-            // A colour the writer picks for their own text: content, not a UI colour.
-            <button key={c} type="button" className="color-chip" aria-label={`Text colour ${c}`} style={{ background: c }}
-              onMouseDown={(e) => e.preventDefault()} onClick={() => cmd().setColor(c).run()} />
-          ))}
-        </span>
-        <ToolButton label="Highlight" pressed={on("highlight")} onClick={() => cmd().toggleHighlight({ color: HIGHLIGHT }).run()}><Highlighter size={16} /></ToolButton>
-        <span className="editor-sep" aria-hidden />
-        <ToolButton label="Insert table" onClick={() => cmd().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></ToolButton>
-        {on("table") && (
-          <>
-            <ToolButton label="Add row below" onClick={() => cmd().addRowAfter().run()}><ArrowDownToLine size={16} /></ToolButton>
-            <ToolButton label="Add column after" onClick={() => cmd().addColumnAfter().run()}><ArrowRightToLine size={16} /></ToolButton>
-            <ToolButton label="Delete row" danger onClick={() => cmd().deleteRow().run()}><Rows3 size={16} /></ToolButton>
-            <ToolButton label="Delete column" danger onClick={() => cmd().deleteColumn().run()}><Columns3 size={16} /></ToolButton>
-            <ToolButton label="Delete table" danger onClick={() => cmd().deleteTable().run()}><Trash2 size={16} /></ToolButton>
-          </>
-        )}
-        <span className="editor-sep" aria-hidden />
-        <ToolButton label="Link" pressed={on("link")} onClick={() => setLinkUrl((editor.getAttributes("link").href as string | undefined) || "")}><Link2 size={16} /></ToolButton>
-        <ToolButton label="Insert image" onClick={() => fileRef.current?.click()}><ImagePlus size={16} /></ToolButton>
-        <input ref={fileRef} type="file" hidden accept="image/*" multiple
-          onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void insertImages(files, "pick"); e.target.value = ""; }} />
-        <span className="editor-hint">Drop images here</span>
+      <div className="editor-head">
+        <div className="editor-bar" role="toolbar" aria-label="Formatting">
+          <ToolButton label="Undo" onClick={() => cmd().undo().run()}><Undo2 size={16} /></ToolButton>
+          <ToolButton label="Redo" onClick={() => cmd().redo().run()}><Redo2 size={16} /></ToolButton>
+          <span className="editor-sep" aria-hidden />
+          <ToolButton label="Bold" pressed={on("bold")} onClick={() => cmd().toggleBold().run()}><Bold size={16} /></ToolButton>
+          <ToolButton label="Italic" pressed={on("italic")} onClick={() => cmd().toggleItalic().run()}><Italic size={16} /></ToolButton>
+          <ToolButton label="Strikethrough" pressed={on("strike")} onClick={() => cmd().toggleStrike().run()}><Strikethrough size={16} /></ToolButton>
+          <ToolButton label="Inline code" pressed={on("code")} onClick={() => cmd().toggleCode().run()}><Code size={16} /></ToolButton>
+          <span className="editor-sep" aria-hidden />
+          <ToolButton label="Heading 1" pressed={on("heading", { level: 1 })} onClick={() => cmd().toggleHeading({ level: 1 }).run()}><Heading1 size={16} /></ToolButton>
+          <ToolButton label="Heading 2" pressed={on("heading", { level: 2 })} onClick={() => cmd().toggleHeading({ level: 2 }).run()}><Heading2 size={16} /></ToolButton>
+          <ToolButton label="Bullet list" pressed={on("bulletList")} onClick={() => cmd().toggleBulletList().run()}><List size={16} /></ToolButton>
+          <ToolButton label="Numbered list" pressed={on("orderedList")} onClick={() => cmd().toggleOrderedList().run()}><ListOrdered size={16} /></ToolButton>
+          <ToolButton label="Checklist" pressed={on("taskList")} onClick={() => cmd().toggleTaskList().run()}><ListChecks size={16} /></ToolButton>
+          <ToolButton label="Quote" pressed={on("blockquote")} onClick={() => cmd().toggleBlockquote().run()}><Quote size={16} /></ToolButton>
+          <span className="editor-sep" aria-hidden />
+          <ToolButton label="Align left" pressed={editor.isActive({ textAlign: "left" })} onClick={() => cmd().setTextAlign("left").run()}><AlignLeft size={16} /></ToolButton>
+          <ToolButton label="Align centre" pressed={editor.isActive({ textAlign: "center" })} onClick={() => cmd().setTextAlign("center").run()}><AlignCenter size={16} /></ToolButton>
+          <ToolButton label="Align right" pressed={editor.isActive({ textAlign: "right" })} onClick={() => cmd().setTextAlign("right").run()}><AlignRight size={16} /></ToolButton>
+          <span className="editor-sep" aria-hidden />
+          <span className="row" role="group" aria-label="Text colour">
+            {TEXT_COLORS.map((c) => (
+              // A colour the writer picks for their own text: content, not a UI colour.
+              <button key={c} type="button" className="color-chip" aria-label={`Text colour ${c}`} style={{ background: c }}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => cmd().setColor(c).run()} />
+            ))}
+          </span>
+          <ToolButton label="Highlight" pressed={on("highlight")} onClick={() => cmd().toggleHighlight({ color: HIGHLIGHT }).run()}><Highlighter size={16} /></ToolButton>
+          <span className="editor-sep" aria-hidden />
+          <ToolButton label="Insert table" onClick={() => cmd().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></ToolButton>
+          {on("table") && (
+            <>
+              <ToolButton label="Add row below" onClick={() => cmd().addRowAfter().run()}><ArrowDownToLine size={16} /></ToolButton>
+              <ToolButton label="Add column after" onClick={() => cmd().addColumnAfter().run()}><ArrowRightToLine size={16} /></ToolButton>
+              <ToolButton label="Delete row" danger onClick={() => cmd().deleteRow().run()}><Rows3 size={16} /></ToolButton>
+              <ToolButton label="Delete column" danger onClick={() => cmd().deleteColumn().run()}><Columns3 size={16} /></ToolButton>
+              <ToolButton label="Delete table" danger onClick={() => cmd().deleteTable().run()}><Trash2 size={16} /></ToolButton>
+            </>
+          )}
+          <span className="editor-sep" aria-hidden />
+          <ToolButton label="Link" pressed={on("link")} onClick={() => setLinkUrl((editor.getAttributes("link").href as string | undefined) || "")}><Link2 size={16} /></ToolButton>
+          <ToolButton label="Insert image" onClick={() => fileRef.current?.click()}><ImagePlus size={16} /></ToolButton>
+          <input ref={fileRef} type="file" hidden accept="image/*" multiple
+            onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void insertImages(files, "pick"); e.target.value = ""; }} />
+        </div>
+        <span className={uploading ? "editor-hint is-busy" : "editor-hint"} role="status">{uploading ? "Uploading image" : "Drop images here"}</span>
       </div>
       {linkUrl !== null && (
         <div className="editor-row">

@@ -738,7 +738,7 @@ button.row-title { text-align: left; }
 .phd-rich th { background: var(--sunken); font-weight: 600; }
 .phd-rich hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 .phd-rich code { background: var(--sunken); padding: .05rem .3rem; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: .9em; }
-.phd-rich pre { background: var(--sunken); padding: .6rem .8rem; border-radius: var(--radius); overflow-x: auto; font-size: var(--text-sm); }
+.phd-rich pre { margin: .5rem 0 .9rem; background: var(--sunken); padding: .6rem .8rem; border-radius: var(--radius); overflow-x: auto; font-size: var(--text-sm); }
 .phd-rich pre code { background: none; padding: 0; }
 .phd-rich blockquote { border-left: 2px solid var(--line-strong); padding-left: .7rem; margin: .3rem 0; color: var(--muted); }
 .phd-rich a { color: var(--accent); text-decoration: underline; }
@@ -980,13 +980,15 @@ button.color-chip { cursor: pointer; }
 /* Editors (rich text, markdown, document): one frame, a toolbar that scrolls sideways, the text. */
 .editor { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .editor.is-over { outline: 2px dashed var(--accent); outline-offset: -2px; }
-.editor.is-over .editor-bar { background: var(--accent-soft); }
-.editor-bar { display: flex; align-items: center; gap: 2px; flex: none; padding: var(--s-1); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.editor.is-over .editor-head { background: var(--accent-soft); }
+/* >>> The hint stands beside the tools where there is room and below them where there is not. Inside the bar it was cut off. */
+.editor-head { display: flex; flex-wrap: wrap; align-items: center; flex: none; border-bottom: 1px solid var(--line); }
+.editor-bar { display: flex; align-items: center; gap: 2px; max-width: 100%; padding: var(--s-1); overflow-x: auto; scrollbar-width: none; }
 .editor-bar::-webkit-scrollbar { display: none; }
 .editor-bar > * { flex: none; }
 .editor-bar .icon-btn[aria-pressed="true"] { background: var(--hover); color: var(--ink); }
 .editor-sep { width: 1px; height: 18px; margin: 0 var(--s-1); background: var(--line); }
-.editor-hint { padding: 0 var(--s-2); font-size: var(--text-xs); color: var(--muted); white-space: nowrap; }
+.editor-hint { padding: var(--s-1) var(--s-3); font-size: var(--text-xs); color: var(--muted); }
 .editor-body { padding: var(--s-3) var(--s-4); min-width: 0; }
 .editor-row { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2); border-bottom: 1px solid var(--line); }
 .editor-panes { display: flex; flex: 1 1 auto; min-height: 0; }
@@ -1072,7 +1074,7 @@ button.thumb:hover, .thumb.is-clickable:hover, .thumb.is-selected { border-color
   .w-search, .w-short { width: 100%; }
   .editor-panes { flex-direction: column; }
   .editor-pane + .editor-pane { border-left: 0; border-top: 1px solid var(--line); }
-  .editor-hint { display: none; }
+  .editor-hint:not(.is-busy) { display: none; }
   .dir-map { height: 340px; }
   .stats { gap: var(--s-3) var(--s-5); }
 }

@@ -116,7 +116,7 @@ export function MultiSelect({
                 <li
                   key={o.value} role="option" aria-selected={sel}
                   className={`phd-menu-item${i === active ? " is-active" : ""}`}
-                  onMouseEnter={() => setActive(i)}
+                  onMouseMove={() => { if (i !== active) setActive(i); }}
                   // mousedown, not click: the trigger's blur would close the menu first.
                   onMouseDown={(e) => { e.preventDefault(); toggle(o.value); }}
                 >

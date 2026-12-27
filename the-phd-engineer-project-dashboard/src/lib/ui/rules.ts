@@ -3,9 +3,10 @@
 
   >>> WHY this exists: docs/ui-spec.md says "never a one-off inline style", "never a native
   <select>", "never a native alert, confirm or prompt", "colour only from tokens", "keys in words",
-  "a form with a password says method post", "its button waits for the page's script" and "a screen
-  asks the server through the house helpers". Rules kept only in a document drift: one hurried
-  screen adds a hex colour and nobody notices. This file turns those eight rules into a function,
+  "a form with a password says method post", "its button waits for the page's script", "a screen
+  asks the server through the house helpers" and "a list follows the mouse only when it moves". Rules
+  kept only in a document drift: one hurried
+  screen adds a hex colour and nobody notices. This file turns those nine rules into a function,
   and test/uiRules.test.ts runs it over every screen.
 
   >>> RULE: the lists below are the whole set of exceptions. Each entry says why it is allowed.
@@ -18,7 +19,7 @@
 */
 
 export type RuleBreak = { file: string; line: number; rule: UiRule; text: string };
-export type UiRule = "inline-style" | "native-select" | "native-dialog" | "hex-colour" | "key-glyph" | "form-in-address" | "early-words" | "own-fetch";
+export type UiRule = "inline-style" | "native-select" | "native-dialog" | "hex-colour" | "key-glyph" | "form-in-address" | "early-words" | "own-fetch" | "resting-mouse";
 
 /* How many inline styles a file may hold, and why each is one. */
 export const INLINE_STYLE_ALLOWED: Readonly<Record<string, { count: number; why: string }>> = {
@@ -80,6 +81,10 @@ const WAITS = /<button\b[^>]*type="submit"[^>]*disabled=\{[^}]*!ready/;
 /* A request made by hand. `refetch(` and `store.fetch(` are not it. */
 const FETCH = /(?<![\w.$])fetch\(/g;
 
+/* A row that takes the highlight as soon as it is below the mouse. The tooltip only shows words, and nothing is chosen by it. */
+const MOUSE_ENTER = /\bonMouseEnter=/g;
+const TOOLTIP = "src/components/Tooltip.tsx";
+
 /*
   Comments are skipped so a rule can be discussed next to the code it governs.
   >>> RESTRICTION: this removes block comments and whole-line `//` comments only, and keeps every
@@ -96,7 +101,7 @@ function each(re: RegExp, code: string, hit: (index: number, text: string) => vo
   for (let m = re.exec(code); m; m = re.exec(code)) hit(m.index, m[0]);
 }
 
-/* Every break of the eight rules in one file. `file` is the path from the dashboard's root, with forward slashes. */
+/* Every break of the nine rules in one file. `file` is the path from the dashboard's root, with forward slashes. */
 export function findBreaks(file: string, source: string): RuleBreak[] {
   const code = stripComments(source);
   const lineOf = (index: number) => code.slice(0, index).split("\n").length;
@@ -115,6 +120,7 @@ export function findBreaks(file: string, source: string): RuleBreak[] {
   each(FORM, code, (index, text) => { if (PRIVATE_FIELD.test(text) && !text.includes('method="post"')) add("form-in-address")(index, "<form"); });
   if (!(file in NEVER_EARLY)) each(FORM, code, (index, text) => { if (PRIVATE_FIELD.test(text) && !WAITS.test(text)) add("early-words")(index, "<form"); });
   if (!(file in OWN_FETCH)) each(FETCH, code, add("own-fetch"));
+  if (file !== TOOLTIP) each(MOUSE_ENTER, code, add("resting-mouse"));
   for (const g of KEY_GLYPHS) {
     let at = code.indexOf(g);
     while (at !== -1) { add("key-glyph")(at, g); at = code.indexOf(g, at + 1); }
@@ -158,5 +164,6 @@ export const RULE_HELP: Readonly<Record<UiRule, string>> = {
   "key-glyph": "Write the key in words inside <Kbd>: Ctrl K, Enter, Esc.",
   "form-in-address": 'Add method="post". Sent before the page\'s script runs, the browser puts what was typed into the web address, and that is kept in the history and in the server\'s log.',
   "own-fetch": "Use send or sendFile (src/components/board/api.ts) or getJson (src/components/ui/useFetched.ts); on a page about access, request (src/components/auth/api.ts). They notice that the sign-in has ended, and `failure` and `refusal` say why something did not work. A file that needs its own goes into OWN_FETCH in src/lib/ui/rules.ts with the reason.",
+  "resting-mouse": "Use onMouseMove, and only when the row is not the current one. A list that opens below a mouse at rest takes the highlight from the current choice, and Enter picks the wrong row.",
   "early-words": "Use useEarlyWords (src/components/ui/useEarlyWords.ts): ref={form} on the form and disabled={busy || !ready} on its button. On a slow line the words are typed before the page's script runs, and would be lost. A form that only a click or an answer brings goes into NEVER_EARLY in src/lib/ui/rules.ts with the reason.",
 };

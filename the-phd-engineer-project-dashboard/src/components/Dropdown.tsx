@@ -97,7 +97,7 @@ export function Dropdown({
                 key={o.value} id={`${listId}-${i}`} role="option" aria-selected={sel}
                 className={`phd-menu-item${i === active ? " is-active" : ""}`}
                 // mousedown, not click: the trigger's blur would close the menu first.
-                onMouseEnter={() => setActive(i)} onMouseDown={(e) => { e.preventDefault(); choose(i); }}
+                onMouseMove={() => { if (i !== active) setActive(i); }} onMouseDown={(e) => { e.preventDefault(); choose(i); }}
               >
                 <span className="grow">{o.label}</span>
                 {sel && <Check size={14} aria-hidden />}

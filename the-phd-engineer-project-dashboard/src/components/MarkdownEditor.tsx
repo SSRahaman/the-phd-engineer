@@ -281,25 +281,27 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
           setSize("normal");
         }
       }} {...drop.handlers} className={`editor${drop.over ? " is-over" : ""}${size === "half" ? " is-half" : size === "full" ? " is-full" : ""}`}>
-      <div className="editor-bar" role="toolbar" aria-label="Markdown">
-        {MODES.map(({ id, label, Icon }) => (
-          <ToolButton key={id} label={label} pressed={mode === id} onClick={() => setMode(id)}><Icon size={16} /></ToolButton>
-        ))}
-        <span className="row">
-          <ToolButton label="Half the window" pressed={size === "half"} onClick={() => setSize((z) => (z === "half" ? "normal" : "half"))}><PanelBottom size={16} /></ToolButton>
-          <ToolButton label={size === "full" ? "Exit full screen" : "Full screen"} pressed={size === "full"} onClick={() => setSize((z) => (z === "full" ? "normal" : "full"))}>
-            {size === "full" ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-          </ToolButton>
-        </span>
-        <span className="editor-sep" aria-hidden />
-        {TOOLBAR.map((a) => (
-          <ToolButton key={a.id} label={a.label} onClick={() => apply(a)}>{a.Icon ? <a.Icon size={16} /> : a.hint.trim()}</ToolButton>
-        ))}
-        <ToolButton label="Insert image" disabled={mode === "preview" || uploading} onClick={() => fileRef.current?.click()}><ImagePlus size={16} /></ToolButton>
-        <input ref={fileRef} type="file" hidden accept="image/*" multiple
-          onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) void insertImages(files, "pick"); }} />
-        <ToolButton label="Insert icon" pressed={iconOpen} onClick={() => setIconOpen((v) => !v)}><Shapes size={16} /></ToolButton>
-        <span className="editor-hint" role="status">
+      <div className="editor-head">
+        <div className="editor-bar" role="toolbar" aria-label="Markdown">
+          {MODES.map(({ id, label, Icon }) => (
+            <ToolButton key={id} label={label} pressed={mode === id} onClick={() => setMode(id)}><Icon size={16} /></ToolButton>
+          ))}
+          <span className="row">
+            <ToolButton label="Half the window" pressed={size === "half"} onClick={() => setSize((z) => (z === "half" ? "normal" : "half"))}><PanelBottom size={16} /></ToolButton>
+            <ToolButton label={size === "full" ? "Exit full screen" : "Full screen"} pressed={size === "full"} onClick={() => setSize((z) => (z === "full" ? "normal" : "full"))}>
+              {size === "full" ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </ToolButton>
+          </span>
+          <span className="editor-sep" aria-hidden />
+          {TOOLBAR.map((a) => (
+            <ToolButton key={a.id} label={a.label} onClick={() => apply(a)}>{a.Icon ? <a.Icon size={16} /> : a.hint.trim()}</ToolButton>
+          ))}
+          <ToolButton label="Insert image" disabled={mode === "preview" || uploading} onClick={() => fileRef.current?.click()}><ImagePlus size={16} /></ToolButton>
+          <input ref={fileRef} type="file" hidden accept="image/*" multiple
+            onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) void insertImages(files, "pick"); }} />
+          <ToolButton label="Insert icon" pressed={iconOpen} onClick={() => setIconOpen((v) => !v)}><Shapes size={16} /></ToolButton>
+        </div>
+        <span className={uploading ? "editor-hint is-busy" : "editor-hint"} role="status">
           {uploading ? "Uploading image"
             : skill ? pickerStatus(library.load, skill.query, found, library.skills.length)
               : mode === "preview" ? "Choose Write to add images"
@@ -330,7 +332,7 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
                     </li>
                   ) : found.shown.map((s, i) => (
                     <li key={s.name} id={`${listId}-${i}`} role="option" aria-selected={i === pick} className={`menu-item${i === pick ? " is-active" : ""}`}
-                      onMouseEnter={() => setPick(i)} onMouseDown={(ev) => { ev.preventDefault(); insertSkill(s); }}>
+                      onMouseMove={() => { if (i !== pick) setPick(i); }} onMouseDown={(ev) => { ev.preventDefault(); insertSkill(s); }}>
                       <span className="grow skill-option">
                         <span className="truncate">{s.title}</span>
                         {s.description && <span className="meta truncate">{s.description}</span>}
@@ -340,7 +342,7 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
                   ))
                 ) : matches.map((a, i) => (
                   <li key={a.id} id={`${listId}-${i}`} role="option" aria-selected={i === pick} className={`menu-item${i === pick ? " is-active" : ""}`}
-                    onMouseEnter={() => setPick(i)} onMouseDown={(ev) => { ev.preventDefault(); runSlash(a); }}>
+                    onMouseMove={() => { if (i !== pick) setPick(i); }} onMouseDown={(ev) => { ev.preventDefault(); runSlash(a); }}>
                     <span className="grow">{a.label}</span>
                     <code className="meta">{a.hint.trim()}</code>
                   </li>

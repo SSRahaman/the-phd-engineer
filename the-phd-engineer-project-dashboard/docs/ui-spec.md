@@ -260,6 +260,12 @@ One box that finds anything in the workspace and jumps to any page. Design: `doc
   `aria-keyshortcuts`.
 - **Copy.** Keys are written in words (`Kbd`): "Up", "Down", "Enter", "Esc", "Ctrl K".
 
+## 4c2. Lists that open: the highlight follows the mouse only when it moves
+
+`Dropdown`, `MultiSelect`, the block menu, the skill list, the abbreviation menu and the icon picker mark one row, and
+Enter picks it. A list can open right below a mouse at rest. The row there must not take the mark from the current
+choice, so a row listens to `onMouseMove` and never to `onMouseEnter` (rule `resting-mouse` in `lib/ui/rules.ts`).
+
 ## 4d. The `//` skill picker (`MarkdownEditor.tsx` + `skills/skillPicker.ts`, globals.css `.skill-menu`)
 
 In the Prompt tab's parts (the editor's `skillPicker`), `//` names a skill from the App global skills.
@@ -380,6 +386,8 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - What was on the screen stays when it could not be read again, with one line that says so.
   A page that the server cannot draw at all says it in the same words, with the menu around it (`src/app/error.tsx`).
   An address that leads nowhere names the Bin, in the theme the person chose (`src/app/not-found.tsx`).
+- **The hint of an editor** (`.editor-hint`: "Drop images here", "Uploading image") stands beside the tools, and below
+  them where there is no room. On a phone it is shown only while a picture is on its way.
 - **An editor opens only when the stored text is known.** An empty one after a request that failed replaces what
   was written with the first words saved in it.
 - Errors: what happened + what to do next. Never a raw exception string. "Try again" only where another try can

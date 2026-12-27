@@ -72,6 +72,7 @@ export function RichEditor({ value, onChange, placeholder, projectId, autoFocus 
   const [idx, setIdx] = useState(0);
   const [iconAt, setIconAt] = useState<Spot | null>(null);
   const [linkUrl, setLinkUrl] = useState<string | null>(null);   // null = the link row is closed
+  const [uploads, setUploads] = useState(0), uploading = uploads > 0;
   const frame = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   /** The text in the editor, as the owner gave it or was told of it last. */
@@ -120,12 +121,14 @@ export function RichEditor({ value, onChange, placeholder, projectId, autoFocus 
 
   async function insertImages(files: File[], via: UploadVia) {
     const { editor: ed, projectId } = live.current;
+    setUploads((n) => n + 1);
     for (const f of files.filter((x) => x.type.startsWith("image/"))) {
       const r = await uploadImage(f, { projectId, via });
       if ("error" in r) { toast(r.error, "error"); continue; }
       if (!ed || ed.isDestroyed) return;
       ed.chain().focus().setImage({ src: r.url, alt: f.name }).run();
     }
+    setUploads((n) => n - 1);
   }
 
   const drop = useImageDrop((files) => insertImages(files, "drop"));
@@ -212,24 +215,26 @@ export function RichEditor({ value, onChange, placeholder, projectId, autoFocus 
 
   return (
     <div className={drop.over ? "editor is-over" : "editor"} ref={frame} {...drop.handlers}>
-      <div className="editor-bar" role="toolbar" aria-label="Formatting">
-        <ToolButton label="Bold" pressed={editor.isActive("bold")} onClick={run((e) => e.chain().focus().toggleBold().run())}><Bold size={16} /></ToolButton>
-        <ToolButton label="Italic" pressed={editor.isActive("italic")} onClick={run((e) => e.chain().focus().toggleItalic().run())}><Italic size={16} /></ToolButton>
-        <ToolButton label="Strikethrough" pressed={editor.isActive("strike")} onClick={run((e) => e.chain().focus().toggleStrike().run())}><Strikethrough size={16} /></ToolButton>
-        <ToolButton label="Inline code" pressed={editor.isActive("code")} onClick={run((e) => e.chain().focus().toggleCode().run())}><Code size={16} /></ToolButton>
-        <span className="editor-sep" aria-hidden />
-        <ToolButton label="Heading" pressed={editor.isActive("heading", { level: 2 })} onClick={run((e) => e.chain().focus().toggleHeading({ level: 2 }).run())}><Heading2 size={16} /></ToolButton>
-        <ToolButton label="Bullet list" pressed={editor.isActive("bulletList")} onClick={run((e) => e.chain().focus().toggleBulletList().run())}><List size={16} /></ToolButton>
-        <ToolButton label="Numbered list" pressed={editor.isActive("orderedList")} onClick={run((e) => e.chain().focus().toggleOrderedList().run())}><ListOrdered size={16} /></ToolButton>
-        <ToolButton label="Checklist" pressed={editor.isActive("taskList")} onClick={run((e) => e.chain().focus().toggleTaskList().run())}><ListChecks size={16} /></ToolButton>
-        <ToolButton label="Quote" pressed={editor.isActive("blockquote")} onClick={run((e) => e.chain().focus().toggleBlockquote().run())}><Quote size={16} /></ToolButton>
-        <span className="editor-sep" aria-hidden />
-        <ToolButton label="Link" pressed={editor.isActive("link")} onClick={() => setLinkUrl((editor.getAttributes("link").href as string | undefined) || "")}><Link2 size={16} /></ToolButton>
-        <ToolButton label="Insert image" onClick={() => fileRef.current?.click()}><ImagePlus size={16} /></ToolButton>
-        <ToolButton label="Insert icon" pressed={!!iconAt} onClick={toggleIconPicker}><Shapes size={16} /></ToolButton>
-        <input ref={fileRef} type="file" hidden accept="image/*" multiple
-          onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) insertImages(fs, "pick"); e.target.value = ""; }} />
-        <span className="editor-hint">Drop images here</span>
+      <div className="editor-head">
+        <div className="editor-bar" role="toolbar" aria-label="Formatting">
+          <ToolButton label="Bold" pressed={editor.isActive("bold")} onClick={run((e) => e.chain().focus().toggleBold().run())}><Bold size={16} /></ToolButton>
+          <ToolButton label="Italic" pressed={editor.isActive("italic")} onClick={run((e) => e.chain().focus().toggleItalic().run())}><Italic size={16} /></ToolButton>
+          <ToolButton label="Strikethrough" pressed={editor.isActive("strike")} onClick={run((e) => e.chain().focus().toggleStrike().run())}><Strikethrough size={16} /></ToolButton>
+          <ToolButton label="Inline code" pressed={editor.isActive("code")} onClick={run((e) => e.chain().focus().toggleCode().run())}><Code size={16} /></ToolButton>
+          <span className="editor-sep" aria-hidden />
+          <ToolButton label="Heading" pressed={editor.isActive("heading", { level: 2 })} onClick={run((e) => e.chain().focus().toggleHeading({ level: 2 }).run())}><Heading2 size={16} /></ToolButton>
+          <ToolButton label="Bullet list" pressed={editor.isActive("bulletList")} onClick={run((e) => e.chain().focus().toggleBulletList().run())}><List size={16} /></ToolButton>
+          <ToolButton label="Numbered list" pressed={editor.isActive("orderedList")} onClick={run((e) => e.chain().focus().toggleOrderedList().run())}><ListOrdered size={16} /></ToolButton>
+          <ToolButton label="Checklist" pressed={editor.isActive("taskList")} onClick={run((e) => e.chain().focus().toggleTaskList().run())}><ListChecks size={16} /></ToolButton>
+          <ToolButton label="Quote" pressed={editor.isActive("blockquote")} onClick={run((e) => e.chain().focus().toggleBlockquote().run())}><Quote size={16} /></ToolButton>
+          <span className="editor-sep" aria-hidden />
+          <ToolButton label="Link" pressed={editor.isActive("link")} onClick={() => setLinkUrl((editor.getAttributes("link").href as string | undefined) || "")}><Link2 size={16} /></ToolButton>
+          <ToolButton label="Insert image" onClick={() => fileRef.current?.click()}><ImagePlus size={16} /></ToolButton>
+          <ToolButton label="Insert icon" pressed={!!iconAt} onClick={toggleIconPicker}><Shapes size={16} /></ToolButton>
+          <input ref={fileRef} type="file" hidden accept="image/*" multiple
+            onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) insertImages(fs, "pick"); e.target.value = ""; }} />
+        </div>
+        <span className={uploading ? "editor-hint is-busy" : "editor-hint"} role="status">{uploading ? "Uploading image" : "Drop images here"}</span>
       </div>
       {linkUrl !== null && (
         <div className="editor-row">
@@ -245,7 +250,7 @@ export function RichEditor({ value, onChange, placeholder, projectId, autoFocus 
       {menu && (
         // Placed from the caret's own rectangle: the one position that cannot be a class.
         <ul className="menu" role="listbox" aria-label="Abbreviations" style={{ top: menu.top + 4, left: menu.left }}>
-          <AbbrRow active={idx === 0} label="None" hint="Keep typing" onPick={() => accept(0)} />
+          <AbbrRow active={idx === 0} label="None" hint="Keep typing" onHover={() => setIdx(0)} onPick={() => accept(0)} />
           {menu.items.map((it, i) => (
             <AbbrRow key={it.key} active={idx === i + 1} label={`$${it.key}`} hint={it.dynamic ? expand(it) : it.label}
               onHover={() => setIdx(i + 1)} onPick={() => accept(i + 1)} />
@@ -257,10 +262,10 @@ export function RichEditor({ value, onChange, placeholder, projectId, autoFocus 
   );
 }
 
-function AbbrRow({ active, label, hint, onPick, onHover }: { active: boolean; label: string; hint: string; onPick: () => void; onHover?: () => void }) {
+function AbbrRow({ active, label, hint, onPick, onHover }: { active: boolean; label: string; hint: string; onPick: () => void; onHover: () => void }) {
   return (
     <li role="option" aria-selected={active} className={`menu-item${active ? " is-active" : ""}`}
-      onMouseDown={(e) => { e.preventDefault(); onPick(); }} onMouseEnter={onHover}>
+      onMouseDown={(e) => { e.preventDefault(); onPick(); }} onMouseMove={() => { if (!active) onHover(); }}>
       <span className="mono">{label}</span>
       <span className="meta truncate push-end">{hint}</span>
     </li>
