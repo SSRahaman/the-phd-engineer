@@ -52,8 +52,9 @@ function putHooks(env, cli) {
  *
  * >>> RESTRICTION: it runs on every install and update from Connect, so it changes nothing the
  * person did not already have. It adds no skill, hook or MCP registration, and leaves sign-in,
- * linked projects and a person's choice about background sync as they are. A computer that was never
- * set up is only told what to run next.
+ * linked projects and a person's choice about background sync as they are. What it sends of a linked
+ * folder is what `phd index` there sent before (lib/upkeep.mjs). A computer that was never set up is
+ * only told what to run next.
  */
 async function update(env, cfg) {
   const now = agentVersion();

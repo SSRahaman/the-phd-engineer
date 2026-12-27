@@ -38,7 +38,7 @@ With several addresses the command says which one it took. For the second case i
 
 A folder can lie in a repository that leaves it out. `phd link --all` gives a bench such a repository. An app without a repository of its own then counts as having none, and the repository of the bench is not touched (`placeIn`).
 
-`phd git account --all` finds its folders with `masterFolder` and `findServices` in `lib/services.mjs`, as `phd link --all` does. A person links a master folder first and looks at its accounts next, so both have to speak of the same services. The rules for what is left out are in [Linking a folder](Linking%20a%20folder.md).
+`phd git account --all` finds its folders with `masterFolder` and `findServices` in `lib/services.mjs`, as `phd link --all` does. A person links a master folder first and looks at its accounts next, so both have to speak of the same services. The rules for what is left out are in [Linking a folder](Linking%20a%20folder.md). Of a bench in the folder of a product it shows the apps of one's own, such as `shop-bench/apps/shop_api`, because each has an account of its own. The bench itself has a line only when its own repository has an address.
 
 ## A folder without an address
 

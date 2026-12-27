@@ -44,6 +44,7 @@ The install command on Connect ends with `phd setup --update` (`src/lib/agentIns
 | A copy that is only the skill | Updates the skill. Adds no hooks and no dashboard tools. |
 | Background sync that a release before 0.3.6 ran without being asked | Switches it off and says so once, with the command that switches it on. What a person chose stays. |
 | No skill copy and no hooks | Changes nothing. Prints the sign-in and setup commands. |
+| A folder that is linked to a project | Sends what the dashboard does not have of it: a bench that changed, and the code index as this release reads it. One line says what was sent, or why nothing was. Nothing in the folder is changed ([Linking a folder](Linking%20a%20folder.md#a-bench-reports-itself)). |
 
 It then reports the version to Devices, if the computer is signed in. It never registers the MCP server, signs in, links a project or starts background sync. `phd doctor` reports a skill copy or hooks that are behind and gives the same command as the fix.
 
@@ -57,7 +58,7 @@ The project briefing and the context snapshot share `sopMarkdown` and `sopHash`.
 
 `SKILL_RULE` in `src/lib/standingRules.ts` tells Claude what to do on a computer that has the project but not the skill. The hash covers the project name, the steps and every standing rule, so a change to one writes `.phd/SOP.md` once more in each linked checkout at its next session. Commit that file in each repository. `test/standingRules.test.ts` holds the expected hash, so this cannot happen by accident.
 
-The next Claude Code session in a linked checkout receives the current rules and pages. `phd context pull` inside the checkout does it at once. Where a person switched background sync on, the computer looks for them every minute. Use a fresh Claude Code session to load them. Never assume a device has applied a release solely because a user is logged in.
+The next Claude Code session in a linked checkout receives the current rules and pages. It also sends what a newer agent reads differently: the report of a bench and the code index. `phd context pull` inside the checkout does it at once. Where a person switched background sync on, the computer looks for them every minute. Use a fresh Claude Code session to load them. Never assume a device has applied a release solely because a user is logged in.
 
 ## Verify each release
 
