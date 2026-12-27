@@ -1,6 +1,7 @@
 import type {
   Abbr, Board, BoardColumn, Card, Cheatsheet, Doc, DriveNode, MemoryEntry, Note, Project, RoadmapItem, SopStep,
 } from "@/lib/store/types";
+import { withoutSecrets } from "@/lib/repoUrl";
 import type { SearchItem } from "./rank";
 import { cut, plain } from "./text";
 import { words } from "./words";
@@ -63,7 +64,8 @@ const projectTab = (projectId: string, tab: string, sub?: string): string =>
 export function projectItems(rows: readonly Project[]): SearchItem[] {
   return rows.map((p) => ({
     kind: "project", id: p.id, ref: ref(p.ref), title: title(p.name, "Untitled project"),
-    body: body(p.description, p.slug, p.framework, p.repoUrl, p.githubUrl, p.gitlabUrl),
+    // an address saved long ago can hold a key, and everybody who searches reads this
+    body: body(p.description, p.slug, p.framework, ...[p.repoUrl, p.githubUrl, p.gitlabUrl].map(withoutSecrets)),
     projectId: null, url: `/projects/${enc(p.id)}`, updatedAt: p.updatedAt ?? null,
   }));
 }

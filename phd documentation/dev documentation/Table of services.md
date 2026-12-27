@@ -54,7 +54,7 @@ Keep these rules when you change it:
 - **An app is looked for in every report**, and in the list of the bench when no report has its address (`repoOf`). The newest computer can have the bench without this app, and its pull requests are not those of the project app then. An app whose address no computer has sent gets no pull requests at all, and neither does a mistyped name.
 - **A deleted account is taken from every app that used it**, and no other one takes its place. When the release before deleted it, the choice is still there, and the row says **Account deleted**.
 - **A renewed account must still reach every app that uses it.** Else the old one stays ([GitHub credential health](GitHub%20credential%20health.md)).
-- **Only the login name leaves the server.** Ids, the names in the vault and the last characters of a key go to an owner or an **Admin** key alone, from `/api/settings/forge`. The whole key goes to nobody.
+- **Only the login name leaves the server.** Ids, the names in the vault and the last characters of a key go to an owner or an **Admin** key alone, from `/api/settings/forge`. The whole key goes to nobody. So no answer holds a project as it is stored: `servedProject` takes the accounts out, and a key that somebody once typed into the address of a repository. That counts for the short name of a project too (`/api/ref`, `phd_resolve_ref`).
 
 ## On a small screen
 

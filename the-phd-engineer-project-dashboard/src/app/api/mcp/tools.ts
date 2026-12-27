@@ -50,6 +50,7 @@ import { GET as skillManifest } from "@/app/api/skills/[name]/manifest/route";
 import { GET as readSkillText, PUT as putSkillText } from "@/app/api/skills/[name]/text/route";
 import { GET as searchSkill } from "@/app/api/skills/[name]/search/route";
 import { GET as searchAll } from "@/app/api/search/route";
+import { GET as resolveRef } from "@/app/api/ref/[ref]/route";
 import { isTextPath, type SkillCommitResult, type SkillDetail, type SkillManifestResponse, type SkillsList, type SkillTextRead } from "@/lib/skills/contract";
 import { binaryFileForModel, commitForModel, fileTextForModel, listForModel, skillForModel } from "@/lib/skills/forModel";
 import { SEARCH_KINDS } from "@/lib/search/rank";
@@ -57,7 +58,7 @@ import { LIMIT_DEFAULT, LIMIT_MAX, type SearchAnswer } from "@/lib/search/answer
 import { searchForModel } from "@/lib/search/forModel";
 import { activeFirst, countLanes } from "@/lib/boardLanes";
 import { contextForModel, type Context } from "@/lib/contextForModel";
-import { SOP_MAX_TEXT, type BoardInfo, type SopStep } from "@/lib/store/types";
+import { SOP_MAX_TEXT, type BoardInfo, type ResolvedRef, type SopStep } from "@/lib/store/types";
 import { cardText } from "@/lib/sanitize";
 import { moveCard, replaceText, textVersion } from "./edits";
 
@@ -332,8 +333,10 @@ export function buildTools(via: Via): McpTool[] {
       description: "Look up a ref like #proj7 or #card12 and get the thing it names (a card comes with its project, board and lane).",
       inputSchema: schema({ ref: s.str("the ref, with or without the #") }, ["ref"]),
       run: async (a) => {
-        const hit = await (await getStore()).resolveRef(need(a, "ref"));
-        if (!hit) throw new ToolError(`Nothing has the ref "${need(a, "ref")}".`);
+        const ref = need(a, "ref");
+        const hit = await call(resolveRef, "GET", `/api/ref/${encodeURIComponent(ref)}`, { params: { ref: encodeURIComponent(ref) } }).catch((e) => {
+          throw e instanceof ToolError && e.status === 404 ? new ToolError(`Nothing has the ref "${ref}".`) : e;
+        }) as ResolvedRef;
         return hit.type === "card" ? { ...hit, entity: leanCard(hit.entity) } : hit;
       },
     },

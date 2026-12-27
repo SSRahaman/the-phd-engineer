@@ -36,6 +36,8 @@ const reportRoute = await import("../src/app/api/projects/[id]/git/report/route"
 const snapshotRoute = await import("../src/app/api/projects/[id]/git/snapshot/route");
 const vaultRoute = await import("../src/app/api/settings/forge/route");
 const vaultEntry = await import("../src/app/api/settings/forge/[id]/route");
+const refRoute = await import("../src/app/api/ref/[ref]/route");
+const { buildTools } = await import("../src/app/api/mcp/tools");
 after(() => resetStores());
 
 /* ── who is calling ───────────────────────────────────────────────────────────────────────── */
@@ -556,6 +558,8 @@ test("a member sees the login name of the chosen account, and nothing else of th
   await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: work.id });
   answerWith();
   const secrets = [work.id, spare.id, work.label, spare.label, "demo-spare", "ghp_", "appAccounts", "api.github.com"];
+  const { ref } = await project(id);
+  const byRef = (principal: () => string) => refRoute.GET(req(`/api/ref/${ref}`, principal), { params: Promise.resolve({ ref }) });
   for (const principal of [MEMBER, READER, MEMBER_LAPTOP]) {
     const texts = [
       JSON.stringify(await pulls(id, "school_app", principal)), JSON.stringify(await pulls(id, null, principal)),
@@ -565,7 +569,10 @@ test("a member sees the login name of the chosen account, and nothing else of th
       await (await briefing.GET(req(`/api/agent/briefing?project=${id}&app=school_app`, principal))).text(),
       await (await servicesRoute.GET(req(`/api/projects/${id}/services?of=apps`, principal), ctx(id))).text(),
       await (await contextRoute.GET(req(`/api/projects/${id}/context`, principal), ctx(id))).text(),
+      await (await byRef(principal)).text(),
+      JSON.stringify(await buildTools({ origin: ORIGIN, headers: { [PRINCIPAL_HEADER]: principal() } }).find((t) => t.name === "phd_resolve_ref")!.run({ ref: `#${ref}` })),
     ];
+    for (const at of [8, 9]) assert.equal(JSON.parse(texts[at]).entity.id, id, "the short name still gives the project");
     for (const s of secrets) texts.forEach((t, i) => assert.ok(!t.includes(s), `answer ${i} holds ${s}`));
     assert.match(texts[0], /demo-work/);
     assert.equal(JSON.parse(texts[6]).canChoose, false, "and the page shows them no button");
@@ -575,6 +582,7 @@ test("a member sees the login name of the chosen account, and nothing else of th
   }
   const own = (await (await projectRoute.GET(req(`/api/projects/${id}`, OWNER), ctx(id))).json()) as { appAccounts?: unknown };
   assert.deepEqual(own.appAccounts, { school_app: { repoUrl: SCHOOL, forgeCredentialId: work.id } });
+  assert.deepEqual((await (await byRef(OWNER)).json() as { entity: unknown }).entity, own, "an owner gets by the short name what the project itself answers");
 });
 
 test("a guest gets nothing: not the table, not the accounts, and not the way to choose one", async () => {

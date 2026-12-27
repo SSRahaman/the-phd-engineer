@@ -120,6 +120,10 @@ test("a project: its ref without the #, its words in the body", () => {
   assert.equal(p.title, "Shop");
   assert.equal(p.projectId, null);
   for (const word of ["The web shop", "shop", "next", "github.com/acme/shop"]) assert.ok(p.body.includes(word), word);
+  // Saved before the routes cleaned an address: everybody who can search would read the key.
+  const old = projectItems([project({ repoUrl: "https://someone:ghp_OLD_TYPED@github.com/acme/shop", githubUrl: "https://ghp_OLD_ALONE@github.com/acme/shop", gitlabUrl: "https://gitlab.com/acme/shop?private_token=glpat-OLD" })])[0];
+  assert.ok(old.body.includes("https://github.com/acme/shop"));
+  assert.doesNotMatch(old.body, /ghp_|glpat|someone/);
   assert.equal(projectItems([project({ name: "", ref: "" })])[0].title, "Untitled project");
   assert.equal(projectItems([project({ ref: "" })])[0].ref, null);
 });

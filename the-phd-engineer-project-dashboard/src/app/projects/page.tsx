@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { getStore } from "@/lib/store";
 import { frameworkLabel } from "@/lib/frameworks";
 import { plural } from "@/lib/fmt";
+import { withoutSecrets } from "@/lib/repoUrl";
 import { NewProject } from "@/components/NewProject";
 import { ProjectRow } from "@/components/ProjectRow";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -43,7 +44,7 @@ export default async function ProjectsPage() {
           {projects.map((p) => (
             <ProjectRow key={p.id} project={{
               id: p.id, name: p.name, projectRef: p.ref, brandColor: p.brandColor,
-              framework: frameworkLabel(p.framework), repo: repoName(p.repoUrl), updatedAt: p.updatedAt,
+              framework: frameworkLabel(p.framework), repo: repoName(withoutSecrets(p.repoUrl)), updatedAt: p.updatedAt,
             }} />
           ))}
         </ul>
