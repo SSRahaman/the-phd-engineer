@@ -1,0 +1,18 @@
+[2] $ phd status
+
+  phd 0.3.6
+  dashboard   https://your-dashboard.example.com
+  signed in   yes — owner@example.com  (device token; read + write)
+  device      Office Mac  dev_071df43df1b22ce30150c9aa
+  background  sync is off  (rules and pages arrive while you work in Claude Code
+. To look for them every minute too: phd context start)
+  this folder My website #proj1  /Users/alex/Projects/website
+    index       3 min ago
+    git state   3 min ago
+    sessions    1 on this machine, 0 fully uploaded · last upload 1 min ago
+
+[3] $ phd sync
+  ✓ 8c2e51d7  +899 B in 1 chunk  6.3 KB total · 14 turns
+  1 session checked · 899 B uploaded
+  .claude files reported: 1 memory file (with content), 3 skills (name + descrip
+tion only)

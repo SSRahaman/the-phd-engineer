@@ -17,8 +17,6 @@ const sections = GUIDE.map((s) => ({ name: s.id, text: shown(s.body) })), pages 
 const WITHOUT = new Set([
   // the board
   "words", "board",
-  // Claude's rules, conversations and skills
-  "07-sessions.md",
   // files and documents
   "files", "sharing", "search", "data",
   // computers and people

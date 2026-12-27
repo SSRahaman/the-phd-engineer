@@ -91,6 +91,8 @@ const claude = {
       marks: [{ target: "More options", number: 1, side: "right" }, { target: "Rename", number: 2 }],
       crop: { of: [{ css: "h1" }, "More options", { css: ".turns" }], by: 16 },
     },
+    // The conversation goes from the Office Mac to the Home Mac.
+    { name: "phd-sync", terminal: "phd-sync", rewrite: [["alex@home-mac", "alex@office-mac"]] },
     { name: "phd-pull", terminal: "phd-pull" },
     {
       name: "claude-log", open: (w) => `/projects/${w.site.id}?tab=activity`, size: [1040, 800],
