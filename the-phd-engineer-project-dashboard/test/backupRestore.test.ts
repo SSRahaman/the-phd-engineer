@@ -1,6 +1,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -20,12 +20,13 @@ const RESTORE = "scripts/backup-restore.mjs", DASHBOARD = "test/backupDashboard.
 
 type Env = Record<string, string>;
 interface Ran { code: number | null; out: string }
+const only = (env: Env) => ({ PATH: process.env.PATH!, HOME: dir, ...env }) as unknown as NodeJS.ProcessEnv;
 /** A program with this environment and nothing of ours. */
 function start(env: Env, script: string, args: string[], input?: string): Promise<Ran> {
-  const child = spawn(process.execPath, ["--no-warnings", "--import", "./test/resolve-ts.mjs", script, ...args], { cwd: root, env: { PATH: process.env.PATH!, HOME: dir, ...env } });
+  const child: ChildProcess = spawn(process.execPath, ["--no-warnings", "--import", "./test/resolve-ts.mjs", script, ...args], { cwd: root, env: only(env) });
   let out = "";
-  for (const from of [child.stdout, child.stderr]) from.setEncoding("utf8").on("data", (t: string) => { out += t; });
-  child.stdin.on("error", () => {}).end(input ?? "");
+  for (const from of [child.stdout!, child.stderr!]) from.setEncoding("utf8").on("data", (t: string) => { out += t; });
+  child.stdin!.on("error", () => {}).end(input ?? "");
   return new Promise((resolve) => child.on("close", (code) => resolve({ code, out })));
 }
 /** Where a dashboard on SQLite and a folder keeps its things. */
@@ -171,7 +172,7 @@ test("in a terminal the person types the passphrase, which is not shown, and the
   const untouched = await everything(env);
   const command = `spawn -noecho ${process.execPath} --no-warnings --import ./test/resolve-ts.mjs ${RESTORE} ${old.backup} --credentials ${old.credentials}`;
   const talk = (word: string) => spawnSync("/usr/bin/expect", ["-c", `set timeout 60; ${command}; expect "Passphrase"; send "$env(TYPED)\\r"; expect "Type the word"; send "${word}\\r"; expect eof; exit [lindex [wait] 3]`],
-    { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH!, HOME: dir, LC_ALL: "en_US.UTF-8", TERM: "dumb", TYPED: PASSPHRASE, ...env } });
+    { cwd: root, encoding: "utf8", env: only({ LC_ALL: "en_US.UTF-8", TERM: "dumb", TYPED: PASSPHRASE, ...env }) });
   const no = talk("yes");
   assert.equal(no.status, 2, no.stdout);
   assert.match(no.stdout, /Stopped\. Nothing was changed\./);
@@ -232,7 +233,7 @@ test("the program runs from a folder that holds the app's sources and nothing th
   // As deploy/macmini puts it into a release. With a bucket or PostgreSQL it takes the packages of the release.
   const release = path.join(dir, "release");
   for (const part of ["src/lib", "scripts/backup-check.mjs", "scripts/backup-restore.mjs", "test/resolve-ts.mjs"]) await cp(path.join(root, part), path.join(release, part), { recursive: true });
-  const env = at("fromRelease"), child = spawnSync(process.execPath, ["--no-warnings", "--import", "./test/resolve-ts.mjs", RESTORE, ...both()], { cwd: release, env: { PATH: process.env.PATH!, HOME: dir, ...env }, input: PASSPHRASE, encoding: "utf8" });
+  const env = at("fromRelease"), child = spawnSync(process.execPath, ["--no-warnings", "--import", "./test/resolve-ts.mjs", RESTORE, ...both()], { cwd: release, env: only(env), input: PASSPHRASE, encoding: "utf8" });
   assert.equal(child.status, 0, child.stdout + child.stderr);
   await assertSameWorkspace(env);
 });

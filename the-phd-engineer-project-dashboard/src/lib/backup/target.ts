@@ -303,7 +303,8 @@ function bucketPlace(objects: ObjectStore, name: string): FilesPlace {
         await objects.put(waits + CLEARED, "");
       }
       for (const key of waiting) { await objects.copy(key, key.slice(waits.length)); await objects.delete(key); }
-      for (const last of [CLEARED, BEGUN]) await objects.delete(waits + last);
+      // >>> RULE: BEGUN first. Without CLEARED beside it, the next run would take the new files for old ones and delete them.
+      for (const last of [BEGUN, CLEARED]) await objects.delete(waits + last);
       return kept.length ? `${keeps} in ${name}` : null;
     },
   };
