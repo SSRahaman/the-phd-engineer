@@ -6,7 +6,7 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 
 ## Find the right conversation
 
-1. Open [Sessions](https://phd-engineer-322707862847.asia-south1.run.app/sessions). It is in the menu on the left.
+1. Open [Sessions](https://phd-engineer-322707862847.asia-south1.run.app/sessions). It is in the menu on the left. On a phone, the three lines at the top open the menu.
 2. Type a word into **Search sessions**. The search looks at the name, the first question, the folder and the computer.
 3. Choose the conversation.
 
@@ -25,7 +25,7 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 
 ## If a conversation is missing
 
-1. On the Mac where you used Claude Code, open Terminal in the **project folder**.
+1. On the Mac where you used Claude Code, open Terminal in the **project folder**. To get there, type `cd` and a space, drag the folder from Finder into Terminal and press **Return**.
 2. Run `phd status`. Check the project beside **this folder**. The line **sessions** says how many conversations are on this machine, and how many of them are **fully uploaded**.
 3. If the second number is lower, run `phd sync --no-files`. This sends the project’s saved conversations, including any file contents in the messages. It skips the separate report about memory files and skills.
 4. Open **Projects → your project → Sessions** and look for your Mac.
@@ -64,7 +64,7 @@ This sends only the conversation. Bring the project files to the second Mac sepa
 
 [Connect the second Mac](05-connect-mac.md) first. If its copy of the project is not linked yet, run `phd link` in that folder and choose the **same existing project**.
 
-1. On the second Mac, open Terminal in the folder of the project.
+1. On the second Mac, open Terminal in the folder of the project. To get there, type `cd` and a space, drag the folder from Finder into Terminal and press **Return**.
 2. Run `phd pull`.
 3. Find the line that starts with `claude --resume`. Copy the **complete line**, paste it into the same window and press **Return**.
 4. Check that the last message is where you left off. Ask Claude to summarize the next step before making changes.
