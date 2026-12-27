@@ -125,8 +125,8 @@ function tryLater() {
   if (tries >= WAITS_S.length) return;
   nextTry = setTimeout(() => {
     nextTry = undefined; tries += 1; triedAt = Date.now();
-    if (document.hidden) lost = true;              // nobody looks: comeBack() asks when somebody does
-    else open();
+    lost = true;
+    if (!document.hidden) open();                  // nobody looks: comeBack() asks when somebody does
   }, WAITS_S[tries] * 1000);
 }
 

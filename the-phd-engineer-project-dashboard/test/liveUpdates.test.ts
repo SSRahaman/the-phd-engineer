@@ -213,12 +213,13 @@ test("a request of the page that finds nobody has the server looked for, never w
   const { listen, noAnswer, WAITS_S } = await import("../src/lib/liveConnection");
   FakeSource.made.length = 0;
   // One list that always fails, while the server itself answers: each answer has it read again, and it fails again.
-  const leave = listen(() => { setTimeout(noAnswer, 100); }, false);
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => { heard.push(ev.lost); setTimeout(noAnswer, 100); }, false);
   noAnswer(); noAnswer();
   t.mock.timers.tick(WAITS_S[0] * 1000);
   assert.equal(asked(), 1, "two lists that fail ask once");
   for (let i = 0; i < 100; i++) { const open = FakeSource.made.filter((es) => es.readyState !== FakeSource.CLOSED); for (const es of open) answers(es); t.mock.timers.tick(1000); }
   assert.equal(asked(), WAITS_S.length);
+  assert.ok(heard.length === WAITS_S.length && heard.every(Boolean), "also when the first look finds the server: the list was not read");
   leave();
 });
 
