@@ -39,8 +39,14 @@ export function useDraft<T>(thing: string) {
   };
 }
 
-/** What a person made of something that exists, and what it was when they began. */
-export interface Edit<V> { value: V; was: V }
+/** What a person made of something, and what it was when they began. */
+export interface Edit<V> {
+  value: V; was: V;
+  /** What a page or note that does not exist yet will be called. Every save of it says the same, so a second one makes no second page. */
+  id: string;
+}
+/** >>> WHY not `crypto.randomUUID`: a browser has it on https and localhost only, and a Mac mini is opened by its address at home. */
+const newId = () => `new-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, "0")).join("")}`;
 const equal = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -77,13 +83,13 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
     type: (next: V | ((now: V) => V)) => {
       const at = newest.current, begun = at.draft.read(), was = begun ? begun.was : at.there;
       const value = typeof next === "function" ? (next as (now: V) => V)(begun ? begun.value : was) : next;
-      at.draft.set(same(value, was) ? null : { value, was });
+      at.draft.set(same(value, was) ? null : { value, was, id: begun?.id ?? newId() });
     },
     discard: () => set(null),
     /** Go on with these words, over what is there now. */
-    keep: () => { if (words) set({ value: words.value, was: there }); },
+    keep: () => { if (words) set({ ...words, was: there }); },
     /** The server has `sent` (null: a part of it) and answered with `answer`. Returns whether nothing was typed since. */
-    saved: (sent: Edit<V> | null, answer: V, as?: string) => draft.saved(sent, (since) => ({ value: since.value, was: answer }), as),
+    saved: (sent: Edit<V> | null, answer: V, as?: string) => draft.saved(sent, (since) => ({ ...since, was: answer }), as),
   };
 }
 

@@ -1,7 +1,7 @@
 import { contextSnapshot } from "@/lib/projectContext";
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { getDocStore, getObjectStore, getStore } from "@/lib/store";
-import { isStaleDoc } from "@/lib/store/rows";
+import { isStaleDoc, isTaken } from "@/lib/store/rows";
 import { reportingDevice } from "@/lib/deviceData";
 import { getDevice, listDevices } from "@/lib/devices";
 import { publish } from "@/lib/live";
@@ -126,7 +126,7 @@ async function reportDevice(req: Request, ctx: Ctx, save: boolean) {
       if (!saved || entry(saved).hash !== b.hash) return conflict();
       return json(entry(saved),old ? 200 : 201);
     } catch (e) {
-      if (isStaleDoc(e) || /UNIQUE constraint failed/.test(String(e))) return conflict();
+      if (isStaleDoc(e) || isTaken(e)) return conflict();
       throw e;
     }
   });

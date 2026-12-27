@@ -1,7 +1,8 @@
 import { getStore } from "@/lib/store";
 import { newPageId } from "@/lib/noteDoc";
 import { noteFields, type NoteBody } from "@/lib/noteFields";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { isStaleDoc, isTaken } from "@/lib/store/rows";
+import { chosenId, json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -13,21 +14,28 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 /**
- * Write a note. Body: { title, content?, format?, tags?, app?, doc?, header?, footer?, pageNumbers? }.
+ * Write a note. Body: { title, content?, format?, tags?, app?, doc?, header?, footer?, pageNumbers?, id? }. `id`: see `chosenId`.
  * A document comes with its tabs and pages (`doc`). Without them it gets one page, which holds `content`.
  */
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<NoteBody & { app?: string; format?: string }>(req);
+  const b = await readJson<NoteBody & { app?: string; format?: string; id?: string }>(req);
   if (!b.title?.trim()) return fail("title is required");
   // >>> `format` is fixed HERE, at creation, and can never be patched later (a doc and a markdown
   // note are different documents — silently converting one into the other would lose structure).
   const format = b.format === "doc" ? "doc" : "md";
   const { title = "", content = "", doc, header, footer, pageNumbers, tags = [] } = noteFields(b, format);
-  const note = await (await getStore()).createNote({
-    projectId: id, appRef: b.app ?? null, format, title, content, tags, header, footer, pageNumbers,
+  const store = await getStore(), chosen = chosenId(b.id), words = {
+    title, content, tags, header, footer, pageNumbers,
     doc: format === "doc" ? doc ?? { tabs: [{ id: "t1", title: "Tab 1", pages: [{ id: newPageId(), html: content }] }] } : null,
-  });
-  return json(note, 201);
+  };
+  try {
+    return json(await store.createNote({ id: chosen, projectId: id, appRef: b.app ?? null, format, ...words }), 201);
+  } catch (e) {
+    if (!chosen || !isTaken(e)) throw e;
+    // An edit that names no version of the note: it answers the note when the words are the same, and is refused otherwise.
+    const made = (await store.findNote(chosen))?.projectId === id ? await store.updateNote(chosen, words, "").catch((stale) => { if (isStaleDoc(stale)) return null; throw stale; }) : null;
+    return made ? json(made) : fail("This note was saved before, with other words. Keep your text and open the note.", 409);
+  }
 }

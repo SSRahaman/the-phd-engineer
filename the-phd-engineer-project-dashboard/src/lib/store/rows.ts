@@ -73,6 +73,9 @@ export function isStaleDoc(err: unknown): err is StaleDoc {
   return err instanceof Error && err.name === "StaleDoc";
 }
 
+/** An `insert` found its key taken. */
+export const isTaken = (err: unknown): boolean => /UNIQUE constraint failed/.test(String(err));
+
 /** An `update` found no row. `what` is "table/id" (on Firestore the first one of the write, which can be another). */
 export class MissingRow extends Error {
   constructor(what: string) { super(`update of a missing row: ${what}`); this.name = "MissingRow"; }

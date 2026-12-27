@@ -36,6 +36,14 @@ export function fail(message: string, status = 400): Response {
 export const savedSince = (was: unknown, now: string, next: string): boolean => typeof was === "string" && was !== now && next !== now;
 
 /**
+ * The id a browser gave a new page or note (`Edit.id` in components/useDraft.ts), or undefined.
+ * >>> WHY it chooses one: the answer to a save can be late or lost. The person presses Save again, and there were two
+ * pages (#card1574). A second save under the same id is answered with the page that is there, or refused when that
+ * one holds other words.
+ */
+export const chosenId = (id: unknown): string | undefined => (typeof id === "string" && /^new-[0-9a-f]{24}$/.test(id) ? id : undefined);
+
+/**
  * Authorise a request. Returns null if allowed, a 401/403 Response otherwise.
  *
  * TWO POSTURES, chosen by `authRequired()` (lib/runtime.ts):

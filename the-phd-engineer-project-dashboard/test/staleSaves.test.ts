@@ -53,6 +53,27 @@ for (const [what, make] of [
   });
 }
 
+for (const [what, load, present] of [
+  ["page", async () => (await import("../src/app/api/projects/[id]/docs/route")).POST, async (id: string) => (await (await getStore()).listDocs(id)).map((d) => [d.id, d.content])],
+  ["note", async () => (await import("../src/app/api/projects/[id]/notes/route")).POST, async (id: string) => (await (await getStore()).listNotes(id)).map((d) => [d.id, d.content])],
+] as const) {
+  test(`a new ${what} that is saved twice is made once, and other words are not written over it`, async () => {
+    const store = await getStore(), { id } = await store.createProject({ name: `Twice ${what}`, slug: `twice-${what}` }), other = await store.createProject({ name: `Other ${what}`, slug: `other-${what}` });
+    const post = await load(), save = saver(post, id, "POST"), mine = { title: "Plan", content: "mine", id: `new-${"a1".repeat(12)}` };
+    const both = await Promise.all([save(mine), save(mine)]);
+    assert.deepEqual(both.map((r) => [r.status, r.body.id]).sort(), [[200, mine.id], [201, mine.id]]);
+    const late = await save({ ...mine, content: "typed since" });
+    assert.equal(late.status, 409);
+    assert.match(late.body.error, /saved before.* Keep your text/);
+    assert.equal((await saver(post, other.id, "POST")(mine)).status, 409, "an id of another project");
+    assert.deepEqual(await present(id), [[mine.id, "mine"]]);
+    assert.deepEqual(await present(other.id), []);
+    const made = await save({ ...mine, id: "file-of-somebody" });
+    assert.equal(made.status, 201);
+    assert.notEqual(made.body.id, "file-of-somebody", "only a name of this shape is taken");
+  });
+}
+
 test("a part of the prompt is not replaced by a save that began from an older one", async () => {
   const { id } = await (await getStore()).createProject({ name: "Nova", slug: "nova" });
   const save = saver(template.PUT, id, "PUT");
@@ -74,27 +95,6 @@ test("a part of the prompt is not replaced by a save that began from an older on
   assert.deepEqual([back.body.before, back.body.beforeSaved], [generated.before, ""], "saved empty, it is the generated text again");
 });
 
-/*
-  The other longer texts. Each save names the text it began from (`was`), and `there` reads what is stored.
-*/
-type Save = (text: string, was?: string) => Promise<{ status: number; body: { error?: string } }>;
-const others: [string, () => Promise<{ first: string; save: Save; there: () => Promise<string> }>][] = [
-  ["notes of a product", async () => {
-    const { PUT, GET } = await import("../src/app/api/resources/[code]/route");
-    const ctx = { params: Promise.resolve({ code: "gcp:cloud_run" }) }, url = "http://localhost/api/resources/gcp:cloud_run";
-    const there = async () => ((await (await GET(new Request(url), ctx)).json()) as { markdown: string }).markdown;
-    return { first: await there(), there, save: (markdown, was) => saver((req) => PUT(req, ctx), "", "PUT")({ markdown, was }) };
-  }],
-  ["cheatsheet", async () => {
-    const { POST, GET } = await import("../src/app/api/projects/[id]/cheatsheets/route");
-    const { id } = await (await getStore()).createProject({ name: "Sheets", slug: "sheets" });
-    const there = async () => ((await (await GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id }) })).json()) as { content: string }[])[0]?.content ?? "";
-    return { first: "", there, save: (content, was) => saver(POST, id, "POST")({ library: "left-pad", content, was }) };
-  }],
-  ["markdown file in the Drive", async () => {
-    const { POST } = await import("../src/app/api/drive/doc/route");
-    const { GET } = await import("../src/app/api/drive/[id]/route");
-    const save = saver((req) => POST(req), "", "POST"), made = await save({ name: "plan.md", content: "# Plan" });
 test("a save of one part of the prompt keeps the text that was added to the other part long ago", async () => {
   const { id } = await (await getStore()).createProject({ name: "Vega", slug: "vega" });
   const save = saver(template.PUT, id, "PUT");
@@ -130,6 +130,27 @@ test("a Drive file that was renamed or moved while somebody edited it is saved w
   assert.deepEqual([anew.parentId, await words(anew.id)], [null, "last"]);
 });
 
+/*
+  The other longer texts. Each save names the text it began from (`was`), and `there` reads what is stored.
+*/
+type Save = (text: string, was?: string) => Promise<{ status: number; body: { error?: string } }>;
+const others: [string, () => Promise<{ first: string; save: Save; there: () => Promise<string> }>][] = [
+  ["notes of a product", async () => {
+    const { PUT, GET } = await import("../src/app/api/resources/[code]/route");
+    const ctx = { params: Promise.resolve({ code: "gcp:cloud_run" }) }, url = "http://localhost/api/resources/gcp:cloud_run";
+    const there = async () => ((await (await GET(new Request(url), ctx)).json()) as { markdown: string }).markdown;
+    return { first: await there(), there, save: (markdown, was) => saver((req) => PUT(req, ctx), "", "PUT")({ markdown, was }) };
+  }],
+  ["cheatsheet", async () => {
+    const { POST, GET } = await import("../src/app/api/projects/[id]/cheatsheets/route");
+    const { id } = await (await getStore()).createProject({ name: "Sheets", slug: "sheets" });
+    const there = async () => ((await (await GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id }) })).json()) as { content: string }[])[0]?.content ?? "";
+    return { first: "", there, save: (content, was) => saver(POST, id, "POST")({ library: "left-pad", content, was }) };
+  }],
+  ["markdown file in the Drive", async () => {
+    const { POST } = await import("../src/app/api/drive/doc/route");
+    const { GET } = await import("../src/app/api/drive/[id]/route");
+    const save = saver((req) => POST(req), "", "POST"), made = await save({ name: "plan.md", content: "# Plan" });
     const there = async () => ((await (await GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id: made.body.id }) })).json()) as { content: string }).content;
     return { first: "# Plan", there, save: (content, was) => save({ id: made.body.id, name: "plan.md", content, was }) };
   }],

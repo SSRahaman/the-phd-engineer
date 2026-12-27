@@ -8,6 +8,7 @@ What a person types stays in their browser from the first key until the server h
 - **Shown again.** The field opens with the words and the line **Not saved yet.** Its second button says **Discard** instead of **Cancel**. While words are typed for the first time there is no line.
 - **Typed on while a save is under way.** The answer settles only the words that were sent. What was typed since stays and goes on from the text the server has now.
 - **Somebody saved another text meanwhile.** An edit remembers what it began with and sends that along. The server then answers 409 and saves nothing. The person sees both texts and chooses: **Keep my text** or **Use the other text**. The same words sent again are no conflict: the answer to the first save was lost.
+- **A new page or note is made once.** Its id is chosen in the browser with the first word (`Edit.id`), and every save names it. When an answer is late or lost and the person saves again, the server answers with the page that is there. With other words by then it answers 409, and the person chooses as above. Before, there were two pages (#card1574).
 - **A browser that cannot keep them** (storage full or forbidden): the typing goes on, the words stay on the page, the line says so, and the browser asks before the page is left.
 
 ## Whose they are, and how long
@@ -36,6 +37,7 @@ On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search box
 Use the hooks in `src/components/useDraft.ts`, never `localStorage` itself:
 
 - `useEdit(thing, there)` for something that exists. `there` is what the server has. Show `edit.value`, give each change to `edit.type`, and send `edit.read()` with what it began from (`was`). After a save call `edit.saved(sent, answer)`, after a refusal `edit.wait()`. After a 409 read the thing again as well: `edit.changed` is then true, and the field shows `OtherText` in place of the save.
+- For something new that a second save must not make twice, send `edit.read().id` as `id`. The route takes it with `chosenId` (`src/lib/api.ts`) and answers a taken one as `POST /api/projects/[id]/docs` does.
 - `useDraft(thing)` for something new, with `addWords` for a field that is used for the next one too.
 - `Unsaved` is the line. Do not write another one.
 - Open the editor when `edit.now` is there, so that a person finds the words without looking for them.
