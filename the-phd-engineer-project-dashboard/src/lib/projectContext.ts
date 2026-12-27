@@ -11,7 +11,7 @@ import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
 import { getFrappeFacet, getIndexStamp, getRustFacet, listGitSnapshots, repoIn } from "@/lib/deviceData";
 
 
-import { listSessions } from "./claude/sessions";
+import { listSessions, type ClaudeSession } from "./claude/sessions";
 import { sopFile, sopHashOf } from "./agentBriefing";
 import { memoryInForce } from "./projectMemory";
 import { joinSop, sopInForce } from "./projectSop";
@@ -127,8 +127,17 @@ export async function projectContext(id:string, app:string|null = null, { list =
   };
 }
 
+/**
+ * A conversation as the copy on a computer lists it: what it is, and nothing that its next piece or time changes.
+ * With its last activity in the copy, every piece made a new version, and each linked computer loaded all of it again (#card1568).
+ */
+const listed = ({ id, projectId, userId, deviceId, deviceName, devices, gitBranch, title, model, startedAt }: ClaudeSession) =>
+  ({ id, projectId, userId, deviceId, deviceName, devices, gitBranch, title, model, startedAt });
+
 // The revision covers the contents of each section, including deletions. No device
 // heartbeat or local checkout path participates in the project revision.
+// >>> RULE: what must not count is left out of the copy itself, never only of its version. Every `phd` since 0.3.1
+// works the version out again from the copy it was sent, and refuses a copy that does not fit.
 // `known` = the project's pages when the caller has read them.
 export async function contextSnapshot(id:string, known?:DocInfo[]) {
   const store = await getStore();
@@ -154,7 +163,9 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
     ]);
     return {name,sop,prompt:promptFor(prompt, ctx.project),memory,notes,docs,assets,links};
   }));
-  const context = {...ctx, notes, assets, folders, cheatsheets, sessions, gitDevices:git, apps, icons, connections,
+  const context = {...ctx, notes, assets, folders, cheatsheets, gitDevices:git, apps, icons, connections,
+    // The newest first. By activity, the order would change with every piece.
+    sessions:sessions.map(listed).sort((a,b) => a.startedAt === b.startedAt ? (a.id < b.id ? -1 : 1) : a.startedAt < b.startedAt ? 1 : -1),
     pages:pages.map(d=>({id:d.id,kind:d.kind,title:d.title,updatedAt:d.updatedAt})),
     sopMarkdown:sopFile(ctx.project,ctx.sop),sopHash:sopHashOf(ctx.sop, ctx.project)};
   return { context, version:digest(JSON.stringify(context)) };

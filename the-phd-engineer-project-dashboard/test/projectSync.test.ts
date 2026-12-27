@@ -1,4 +1,4 @@
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import assert from "node:assert/strict";
 
 process.env.PHD_DB_BACKEND = "memory";
@@ -79,6 +79,47 @@ test("a cloud SOP change updates the snapshot and all briefings carry the docume
   const next = await contextSnapshot(p.id);
   assert.notEqual(next?.version,first.version);
   assert.match(next!.context.sopMarkdown,/Check the label/);
+});
+
+test("a conversation that goes on leaves the copy on a computer as it is, and what a person changes does not (#card1568)",async()=>{
+  const { applySync, forgetSession } = await import("../src/lib/claude/sync");
+  const { digest } = await import("../src/lib/docs/projectSync");
+  const store = await getStore(), who = localPrincipal(), [older,newer] = ["talk-older-0001","talk-newer-0002"];
+  const p = await store.createProject({name:"Long talk",slug:"long-talk"});
+  await registerDevice({id:"mac-talk",name:"Studio"},who);
+  const sent = new Map<string,number>();
+  const piece = async(sessionId:string,ts:string,role:"user"|"assistant",content:string,more={})=>{
+    const chunk = JSON.stringify({type:role,timestamp:ts,message:{role,content}})+"\n", offset = sent.get(sessionId) ?? 0;
+    const r = await applySync({deviceId:"mac-talk",projectId:p.id,sessionId,offset,chunk,cwd:"/work/talk",...more},who);
+    assert.ok(r.ok,JSON.stringify(r));
+    sent.set(sessionId,r.byteCount);
+  };
+  const copy = async()=>{
+    const snap = (await contextSnapshot(p.id))!;
+    // Every `phd` since 0.3.1 works the version out again from the copy it was sent, and refuses a copy that does not fit.
+    assert.equal(digest(JSON.stringify(JSON.parse(JSON.stringify(snap.context)))),snap.version);
+    return snap;
+  };
+  await piece(older,"2026-12-01T10:00:00Z","user","Mend the sign-in");
+  await piece(newer,"2026-12-01T11:00:00Z","user","Draw the plan");
+  const first = await copy();
+  assert.deepEqual(first.context.sessions.map(s=>[s.id,s.title,s.deviceName]),[[newer,"Draw the plan","Studio"],[older,"Mend the sign-in","Studio"]]);
+
+  await piece(older,"2026-12-01T12:00:00Z","assistant","Done.",{cwd:"/work/talk/src"});
+  assert.equal((await copy()).version,first.version,"a further piece, which puts the older one first in every list");
+  await piece(newer,"2026-12-01T12:10:00Z","assistant","Here it is.",{event:"end"});
+  assert.equal((await copy()).version,first.version,"the end of a conversation");
+  mock.timers.enable({apis:["Date"],now:Date.now()+10*60_000});
+  try { assert.equal((await copy()).version,first.version,"ten minutes in which nothing happens"); } finally { mock.timers.reset(); }
+
+  const seen = new Set([first.version]);
+  for (const [what,change] of Object.entries({
+    "a new conversation":()=>piece("talk-third-0003","2026-12-01T13:00:00Z","user","One more thing"),
+    "a removed one":()=>forgetSession(newer),
+    "a note":()=>store.addMemory({projectId:p.id,content:"Keep it short",author:"you"}),
+    "a rule":()=>store.addSopStep({projectId:p.id,text:"Check the label"}),
+    "the project's name":()=>store.updateProject(p.id,{name:"Short talk"}),
+  })) { await change(); const { version } = await copy(); assert.ok(!seen.has(version),what); seen.add(version); }
 });
 
 test("registering a device again cannot resume a dashboard pause",async()=>{
