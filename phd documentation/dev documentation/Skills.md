@@ -9,7 +9,7 @@ Live since 24 December 2026: commit `50f9fe5`, agent 0.3.5. For the steps a pers
 | `phd skills sync <name>` | `the-phd-engineer/lib/skillsSync.mjs` | Finds the library version a folder comes from, then downloads, sends or stops |
 | `phd_save_skill` | `the-phd-engineer/lib/skillsSave.mjs` | Local MCP tool. Claude writes a skill in `~/.claude/skills/<name>` and sends it |
 | The note of a folder | `the-phd-engineer/lib/skillsNote.mjs` | What a folder was sent as, what that version brought in and left out, and which files an answer named |
-| Skills a project used | `src/lib/skills/used.ts`, `src/lib/claude/transcript.ts` | Read from the uploaded session and kept in `projectFacets/<projectId>/skillsUsed` |
+| Skills a project used | `src/lib/skills/used.ts`, `src/lib/claude/transcript.ts` | Read from the uploaded session and kept in `projectFacets/<projectId>/skillsUsed`. A conversation without a project keeps its names (`skillsWaiting`) and brings them along when its folder is linked (#card1655) |
 | The list in the prompt | `src/lib/skills/refs.ts`, `src/lib/promptTemplate.ts` | At most 8 published skills: named in the text, used in the project, fitting the stack |
 | **Remove** and **Add back** | `src/components/UsedSkillsPanel.tsx`, `/api/projects/[id]/skills` | A removed name stays removed until a person puts it back |
 

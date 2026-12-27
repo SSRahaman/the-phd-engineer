@@ -110,6 +110,35 @@ test("a failing store does not fail the upload, and the next piece tries again",
   assert.ok((await names()).includes("mongodb"));
 });
 
+test("a conversation that gets its project later brings the skills it used before (#card1655)", async () => {
+  const store = await getStore(), skills = async (id: string) => (await usedSkills(id)).skills.map((s) => s.name).sort();
+  const piece = (sessionId: string, offset: number, chunk: string, projectId?: string) => applySync({ deviceId: DEVICE, sessionId, projectId, offset, chunk }, localPrincipal());
+  const load = (skill: string) => call("Skill", { skill });
+  // The folder is linked afterwards, and nothing new was said in the conversation.
+  const later = await store.createProject({ name: "Linked later", slug: "linked-later" });
+  const one = await piece("session-used-0101", 0, load("react") + load("postgresql"));
+  assert.ok(one.ok && one.projectId === null);
+  assert.ok((await piece("session-used-0101", one.byteCount, "", later.id)).ok);
+  assert.deepEqual(await skills(later.id), ["postgresql", "react"]);
+  assert.ok(!Object.keys((await getSession("session-used-0101"))!).some((k) => k.startsWith("skill")), "the bookkeeping is not sent to a reader");
+  // Linked, and the conversation goes on.
+  const more = await store.createProject({ name: "Goes on", slug: "goes-on" });
+  const two = await piece("session-used-0102", 0, load("react"));
+  assert.ok(two.ok);
+  const w = await watchWrites();
+  try {
+    const next = await piece("session-used-0102", two.byteCount, load("typescript"), more.id);
+    assert.ok(next.ok);
+    assert.ok((await piece("session-used-0102", next.byteCount, load("react"), more.id)).ok);
+  } finally { w.stop(); }
+  assert.deepEqual(await skills(more.id), ["react", "typescript"]);
+  assert.equal(w.count(), 1, "one write for all of them, and none for a name that is known");
+  // The same conversation under another project: that one's list names them too.
+  const third = await store.createProject({ name: "Moved", slug: "moved" }), at = (await getSession("session-used-0102"))!.byteCount;
+  assert.ok((await piece("session-used-0102", at, "", third.id)).ok);
+  assert.deepEqual(await skills(third.id), ["react", "typescript"]);
+});
+
 test("a removed name stays removed when the skill is used again", async () => {
   await setUsedSkill(project.id, "nextjs", false);
   await noteUsedSkills(project.id, ["nextjs"], new Date().toISOString());

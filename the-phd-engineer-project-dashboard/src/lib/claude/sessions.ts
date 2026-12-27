@@ -79,11 +79,12 @@ const ACTIVE_MS = 3 * 60_000;
 function withStatus(row: ClaudeSession): ClaudeSession {
   // The images a session shows, its skills, and when each device first sent it are bookkeeping
   // (sync.ts), not part of the session a reader is sent.
-  const s = { ...row } as ClaudeSession & { attachmentIds?: unknown; attachmentIdsAt?: unknown; deviceSince?: unknown; skillNames?: unknown };
+  const s = { ...row } as ClaudeSession & { attachmentIds?: unknown; attachmentIdsAt?: unknown; deviceSince?: unknown; skillNames?: unknown; skillsWaiting?: unknown };
   delete s.attachmentIds;
   delete s.attachmentIdsAt;
   delete s.deviceSince;
   delete s.skillNames;
+  delete s.skillsWaiting;
   if (s.status === "ended") return s;
   const age = Date.now() - Date.parse(s.lastActivityAt);
   const fresh = age >= -60_000 && age < ACTIVE_MS;

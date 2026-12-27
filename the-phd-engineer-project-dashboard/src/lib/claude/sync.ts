@@ -93,6 +93,8 @@ export type SessionDoc = Omit<ClaudeSession, "id"> & {
    * later piece naming them again costs nothing. At most MAX_SESSION_SKILLS.
    */
   skillNames?: string[];
+  /** The ones it used that no project's list has: the session had no project yet, or the list could not be written. */
+  skillsWaiting?: string[];
 };
 
 const pad = (n: number, width: number) => String(n).padStart(width, "0");
@@ -297,6 +299,19 @@ async function rememberSkills(projectId: string, names: string[], at: string): P
   }
 }
 
+/**
+ * The skills of a session after this piece, which are noted for its project on the way.
+ * >>> WHY some wait: a folder is often linked after the first conversation in it. That project's list then lacked
+ * every skill that had been used before (#card1655). And after a failure the next piece tries again.
+ */
+async function skillsOf(was: SessionDoc | null, projectId: string | null, at: string, fresh: string[] = []): Promise<Pick<SessionDoc, "skillNames" | "skillsWaiting">> {
+  const known = projectId && was?.projectId === projectId ? was.skillNames ?? [] : [];
+  const waiting = [...new Set([...(was?.skillNames ?? []), ...(was?.skillsWaiting ?? []), ...fresh])].filter((n) => !known.includes(n)).slice(0, MAX_SESSION_SKILLS - known.length);
+  const noted = waiting.length > 0 && projectId !== null && (await rememberSkills(projectId, waiting, at));
+  const skillNames = noted ? [...known, ...waiting] : known, skillsWaiting = noted ? [] : waiting;
+  return { ...(skillNames.length || was?.skillNames ? { skillNames } : {}), ...(skillsWaiting.length || was?.skillsWaiting ? { skillsWaiting } : {}) };
+}
+
 export async function applySync(input: SyncInput, who: Principal): Promise<SyncResult> {
   const sessionId = typeof input.sessionId === "string" && SESSION_ID.test(input.sessionId) ? input.sessionId : null;
   if (!sessionId) return { ok: false, status: 400, error: "sessionId is required" };
@@ -351,7 +366,7 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
   if (!bytes) {
     // Nothing new to store — but "the session ended" (or a project that was linked since) is still news.
     if (existing && (event || projectId !== existing.projectId)) {
-      await docs.patch(CLAUDE_SESSIONS, sessionId, { ...(event ? { status: "ended" } : {}), projectId, userId, lastUploadAt: now });
+      await docs.patch(CLAUDE_SESSIONS, sessionId, { ...(event ? { status: "ended" } : {}), projectId, userId, lastUploadAt: now, ...(await skillsOf(existing, projectId, now)) });
       publish({ area: "claude", action: event ? "end" : "sync", projectId, entityId: sessionId, by: device.name });
     }
     return { ok: true, byteCount: have, turnCount: existing?.turnCount ?? 0, projectId, added: 0 };
@@ -433,13 +448,8 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
     parts: part + 1,
     lastUploadAt: now,
     ...(indexed ? { attachmentIds: indexed, attachmentIdsAt: firstSeq + rows.length } : {}),
+    ...(await skillsOf(existing, projectId, now, parsed.skills)),
   };
-  // >>> WHY only names that were recorded go on the row: after a failure, or while the session has no
-  // project, the name stays "new", and the next piece that uses the skill tries again.
-  const seen = projectId && existing?.projectId === projectId ? existing.skillNames ?? [] : [];
-  const used = projectId ? parsed.skills.filter((n) => !seen.includes(n)).slice(0, MAX_SESSION_SKILLS - seen.length) : [];
-  const skillNames = projectId && (await rememberSkills(projectId, used, now)) ? [...seen, ...used] : seen;
-  if (skillNames.length || existing?.skillNames) doc.skillNames = skillNames;
   /*
     >>> RULE: a row that is there is changed, never written anew. A person can remove the session while its
     piece is being stored. It then came back with a copy that lacked its beginning (#card1566). Now the piece
