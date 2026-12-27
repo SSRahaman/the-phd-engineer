@@ -24,6 +24,10 @@ export function readAppAccounts(raw: unknown): Record<string, AppAccount> {
 export const appAccount = (p: Pick<Project, "appAccounts">, app: string | null | undefined): AppAccount | null =>
   app && Object.hasOwn(p.appAccounts, app) ? p.appAccounts[app] : null;
 
+/** The address an owner or a member saved for this app, or for the project. For another app than the project's, the project's address is none. */
+export const savedRepo = (p: Pick<Project, "repoUrl" | "frappeApp" | "appAccounts">, app: string | null): string | null =>
+  appAccount(p, app || p.frappeApp)?.repoUrl ?? (!app || app === p.frappeApp ? p.repoUrl : null);
+
 /** Every account a project uses, its own one first (`app` null). Settings, the renewal and the table ask this, so that none is forgotten. */
 export function accountsInUse(p: Pick<Project, "repoUrl" | "githubUrl" | "forgeCredentialId" | "appAccounts">): { app: string | null; repoUrl: string | null; forgeCredentialId: string }[] {
   const own = p.forgeCredentialId ? [{ app: null, repoUrl: p.repoUrl || p.githubUrl, forgeCredentialId: p.forgeCredentialId }] : [];

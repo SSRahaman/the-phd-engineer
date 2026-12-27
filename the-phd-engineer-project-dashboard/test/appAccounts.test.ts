@@ -387,6 +387,8 @@ test("a computer that has the bench without an app does not bring another app's 
     assert.deepEqual(sent, [], "number 12 of sales_app is not merged for school_app");
   };
   await refused();
+  const state = async (app: string) => ((await (await gitRoute.GET(req(`/api/projects/${id}/git?app=${app}`, MEMBER), ctx(id))).json()) as { repo: { repoUrl: string | null; webUrl: string | null } }).repo;
+  assert.deepEqual([await state("school_app"), await state("sales_app")], [{ repoUrl: null, host: "github", webUrl: SCHOOL }, { repoUrl: SALES, host: "github", webUrl: SALES }], "phd_git_status names the repository of the app it was asked for");
   // An agent before 0.3.7 sends no address that is called `upstream`. The list of the bench has it.
   await report(id, OWNER_LAPTOP, "dev-owner-laptop", [{ app: "sales_app", root: "/bench/apps/sales_app", branch: "main", remoteUrl: SALES }, { app: "school_app", root: "/bench/apps/school_app", branch: "develop" }]);
   await saveFacet(id, "frappe", { data: { bench: "/bench", apps: [{ name: "sales_app", remoteUrl: SALES }, { name: "school_app", remoteUrl: SCHOOL }] } });

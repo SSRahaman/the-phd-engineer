@@ -2,7 +2,7 @@ import { getStore } from "@/lib/store";
 import { normalizeRepoUrl, withoutSecrets } from "@/lib/repoUrl";
 import { forgeInfo, createPR, mergePR, repoApiOrigin } from "@/lib/forge";
 import { ENV_TOKEN_NEEDS_ADMIN, forgeRepo, mayChangePrs, tokenForProject } from "@/lib/forgeAuth";
-import { appAccount } from "@/lib/appAccounts";
+import { savedRepo } from "@/lib/appAccounts";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
 import { needsApp, reportedRepo } from "@/lib/services";
 import { tell } from "@/lib/live";
@@ -30,7 +30,7 @@ export async function GET(req: Request, ctx: Ctx) {
   if (!p) return fail("project not found", 404);
   const snaps = await listGitSnapshots(id);
   const devices = snaps.map((s) => ({ deviceId: s.deviceId, deviceName: s.deviceName, at: s.at, repo: repoIn(s, app, p.frappeApp) })).filter((d) => d.repo);
-  const saved = appAccount(p, app || p.frappeApp)?.repoUrl ?? p.repoUrl;
+  const saved = savedRepo(p, app);
   const declared = normalizeRepoUrl(saved);
   const choose = needsApp(p, app, snaps);
   return json({
