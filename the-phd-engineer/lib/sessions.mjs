@@ -236,10 +236,12 @@ export function waitingSessions(state, cfg, { except = null, most = Infinity } =
  * @param {"end"|null} [o.event]    "end" marks the session ended (sent with an empty chunk once everything is up)
  * @param {number} [o.lockWaitMs]   how long to wait for another process uploading the same session
  * @param {boolean} [o.retryBlocked] offer a previously refused oversized line again
+ * @param {boolean} [o.ask]         ask also when this file has nothing new: a person may have deleted the dashboard's copy
  * @param {(p: { sent: number, offset: number, size: number }) => void} [o.onProgress]
- * @returns {Promise<{ status: "ok"|"busy"|"blocked"|"diverged"|"missing"|"partial"|"skipped", sent: number, chunks: number, offset: number, size: number, turnCount?: number, projectId?: string|null, reason?: string }>}
+ * @returns {Promise<{ status: "ok"|"busy"|"blocked"|"diverged"|"missing"|"partial"|"skipped", sent: number, chunks: number, offset: number, size: number, turnCount?: number, projectId?: string|null, reason?: string, behind?: boolean }>}
+ *   `behind`: the session went on at another computer, and every line of this file is there.
  */
-export async function syncSession({ api, env = process.env, deviceId, sessionId, file, cwd = null, projectId = null, event = null, lockWaitMs = 0, retryBlocked = false, onProgress, chunkBytes = MAX_CHUNK_BYTES, lineBytes = MAX_LINE_BYTES }) {
+export async function syncSession({ api, env = process.env, deviceId, sessionId, file, cwd = null, projectId = null, event = null, lockWaitMs = 0, retryBlocked = false, ask = false, onProgress, chunkBytes = MAX_CHUNK_BYTES, lineBytes = MAX_LINE_BYTES }) {
   const result = { status: "ok", sent: 0, chunks: 0, offset: 0, size: 0 };
   if (!SESSION_ID.test(sessionId)) return { ...result, status: "skipped", reason: "not a session id the dashboard accepts" };
 
@@ -264,7 +266,7 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
     }
     let size = fstatSync(fd).size;
     let offset = Number.isInteger(known.offset) && known.offset >= 0 && known.offset <= size && onLineBoundary(fd, known.offset) ? known.offset : 0;
-    let conflicts = 0, endSent = false;
+    let conflicts = 0, endSent = false, asked = !ask;
     result.size = size; result.offset = offset;
     result.projectId = known.projectId ?? projectId;
     result.turnCount = known.turnCount;
@@ -275,7 +277,7 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
       // the same bytes from the same offset were refused before (400/413): not again on every turn
       if (known.blocked && !known.blocked.refused && known.blocked.at === offset && !retryBlocked) return over({ ...result, status: "blocked", reason: known.blocked.reason });
       const last = piece.bytes === 0;
-      if (last && (!event || endSent)) break;
+      if (last && asked && (!event || endSent)) break;
 
       const chunk = last ? "" : piece.chunk;
       const body = { deviceId, sessionId, cwd: cwd ?? undefined, projectId: projectId ?? undefined, ...(last ? {} : chunkMeta(chunk)), offset, chunk, ...(last ? { event } : {}) };
@@ -296,6 +298,11 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
           // Someone else is storing this very piece right now. It will be there on the next run.
           if (e.body?.busy === true || expected === offset) return { ...result, status: "busy", reason: "the dashboard is storing this piece from another upload" };
           size = fstatSync(fd).size;
+          if (last && size === offset && expected > size) {
+            // Its end is not this computer's to say either.
+            remember({ diverged: null });
+            return over({ ...result, behind: true });
+          }
           if (!Number.isInteger(expected) || expected < 0 || expected > size || !onLineBoundary(fd, expected)) {
             const reason = `the dashboard's copy (${expected} bytes) does not line up with this file (${size} bytes)`;
             remember({ diverged: { expected, size, at: new Date().toISOString() } });
@@ -320,7 +327,8 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
         throw e;
       }
       lock.touch();
-      if (last) { endSent = true; result.projectId = res?.projectId ?? result.projectId; result.turnCount = res?.turnCount ?? result.turnCount; remember({ endedAt: new Date().toISOString(), projectId: result.projectId ?? null }); continue; }
+      asked = true;
+      if (last) { endSent = !!event; result.projectId = res?.projectId ?? result.projectId; result.turnCount = res?.turnCount ?? result.turnCount; remember({ ...(event ? { endedAt: new Date().toISOString() } : {}), projectId: result.projectId ?? null, diverged: null }); continue; }
       offset += piece.bytes;
       result.sent += piece.bytes; result.chunks++; result.offset = offset;
       result.projectId = res?.projectId ?? result.projectId; result.turnCount = res?.turnCount ?? result.turnCount;

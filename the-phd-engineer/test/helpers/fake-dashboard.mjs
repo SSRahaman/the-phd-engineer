@@ -407,7 +407,7 @@ export async function startFakeDashboard(opts = {}) {
       return setTimeout(() => { res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": `attachment; filename="${rawOf[1]}.jsonl"`, "x-content-type-options": "nosniff" }); res.end(v.raw); }, fake.delayMs);
     }
     const sess = /^\/api\/claude\/sessions\/([^/]+)$/.exec(path);
-    if (sess && req.method === "DELETE") return send(res, 200, { ok: fake.sessions.delete(sess[1]) });
+    if (sess && req.method === "DELETE") return fail(res, 403, "only a person at the dashboard can delete a synced session");
     if (sess && req.method === "GET") {
       const v = fake.sessions.get(sess[1]);
       if (!v) return fail(res, 404, "no such session");

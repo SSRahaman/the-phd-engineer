@@ -1,6 +1,6 @@
 import { requireGit } from "./context.mjs";
 /**
- * `phd index [--app <frappe app>]` · `phd git [--fetch]` · `phd sync [--all] [--session <id>] [--reset]`
+ * `phd index [--app <frappe app>]` · `phd git [--fetch]` · `phd sync [--all] [--session <id>]`
  * — compute on this machine, send to the dashboard (lib/push.mjs, lib/sessions.mjs).
  */
 import { REMINDER } from "../documentation.mjs";
@@ -11,7 +11,7 @@ import { activeLink, knownLinks, rememberLink } from "../project.mjs";
 import { liveLine } from "../progress.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { findTranscript, syncSession, transcriptsForRoot, waitingSessions } from "../sessions.mjs";
-import { readState, updateState } from "../state.mjs";
+import { readState } from "../state.mjs";
 import { linked, signedIn, withDevice } from "./context.mjs";
 
 export async function index(argv, ctx) {
@@ -52,7 +52,7 @@ export async function git(argv, ctx) {
 }
 
 export async function sync(argv, ctx) {
-  const args = parseArgs(argv, { string: ["session"], boolean: ["all", "reset", "no-files"] });
+  const args = parseArgs(argv, { string: ["session"], boolean: ["all", "no-files"] });
   const { env } = ctx;
   const { cfg: cfg0, api } = signedIn(ctx);
   const cfg = await withDevice(ctx, cfg0, api);
@@ -81,19 +81,20 @@ export async function sync(argv, ctx) {
 
   let sent = 0, problems = 0;
   for (const t of jobs) {
-    if (args.reset && !t.elsewhere) {
-      // the dashboard's copy and this file no longer line up: drop the synced copy and send the file again, with its end
-      await api.del(`/api/claude/sessions/${encodeURIComponent(t.sessionId)}`).catch(() => {});
-      updateState((s) => { const waits = s.sessions[t.sessionId]?.waits; if (waits) s.sessions[t.sessionId] = { file: t.file, waits }; else delete s.sessions[t.sessionId]; }, env);
-    }
-    const r = await syncSession({ api, env, deviceId: cfg.deviceId, sessionId: t.sessionId, file: t.file, cwd: t.cwd, projectId: t.projectId, lockWaitMs: 10_000, retryBlocked: true });
+    const ask = !!args.session || !!readState(env).sessions[t.sessionId]?.diverged;
+    const r = await syncSession({ api, env, deviceId: cfg.deviceId, sessionId: t.sessionId, file: t.file, cwd: t.cwd, projectId: t.projectId, lockWaitMs: 10_000, retryBlocked: true, ask });
     sent += r.sent;
     const id = t.sessionId.slice(0, 8);
-    if (r.status === "ok") { if (r.sent || args.session) say(`  ${ok("✓")} ${id}  ${r.sent ? `+${bytes(r.sent)} in ${r.chunks} chunk${r.chunks === 1 ? "" : "s"}` : "up to date"}  ${dim(`${bytes(r.offset)} total${r.turnCount != null ? ` · ${r.turnCount} turns` : ""}${t.elsewhere ? ` · from ${printable(t.elsewhere)}` : ""}`)}`); }
+    if (r.behind) say(`  ${ok("✓")} ${id}  went on at another computer, and every line of this file is there  ${dim(`phd pull ${t.sessionId}  brings the rest`)}`);
+    else if (r.status === "ok") { if (r.sent || args.session) say(`  ${ok("✓")} ${id}  ${r.sent ? `+${bytes(r.sent)} in ${r.chunks} chunk${r.chunks === 1 ? "" : "s"}` : "up to date"}  ${dim(`${bytes(r.offset)} total${r.turnCount != null ? ` · ${r.turnCount} turns` : ""}${t.elsewhere ? ` · from ${printable(t.elsewhere)}` : ""}`)}`); }
     else {
       problems++;
       say(`  ${r.status === "busy" ? warn("…") : bad("✗")} ${id}  ${r.status}: ${r.reason ?? ""}`);
-      if (r.status === "diverged") say(dim(`      to replace the dashboard's copy with this file:  phd sync --session ${t.sessionId} --reset`));
+      if (r.status === "diverged") {
+        // only a person signed in at the dashboard can delete a session, so phd says where instead of trying (#card1575)
+        say(dim(`      to keep this computer's:  open ${cfg.url}/sessions/${t.sessionId} → More options → Delete session, then  phd sync --session ${t.sessionId}`));
+        say(dim(`      to keep the dashboard's:  phd pull ${t.sessionId} --force  (yours stays beside it as a .bak file)`));
+      }
     }
   }
   say(`  ${jobs.length} session${jobs.length === 1 ? "" : "s"} checked · ${bytes(sent)} uploaded${problems ? ` · ${problems} not synced` : ""}`);

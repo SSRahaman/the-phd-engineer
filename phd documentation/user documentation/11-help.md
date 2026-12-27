@@ -29,6 +29,7 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 | “The dashboard did not answer” when Claude Code starts | You are offline, or the server was asleep. Claude works with [the copy on this computer](06-work-with-claude.md#start-claude-while-the-dashboard-does-not-answer). When you are online, ask Claude to read the project again. |
 | “The dashboard stopped answering after … files” | The files it counts are done. Check your connection and run the same command again. It goes on from there. |
 | “… not sent yet” in `phd status` | A conversation ended without a connection. Start Claude Code in a linked folder, or run `phd sync`. |
+| “diverged” in `phd status` or `phd sync` | One conversation went on in two places, so this computer and the dashboard each have lines the other lacks. `phd sync --session` with the number shown prints what to do for each choice: keep this computer’s, or keep the dashboard’s. |
 | “Background sync is off from now on” | An update ended a check that nobody had asked for. Rules and pages still arrive while you work. [To have it back, switch it on](05-connect-mac.md#control-background-sync). |
 | The project is missing languages | Run `phd index` in the linked folder. Check **Code → Languages** for the source and time. For GitHub, check the repository and account. |
 | GitHub and the device disagree | Check the branch and timestamps. Run `phd git --fetch` on that computer, then use **Code → Git → Check GitHub**. See [how to read the result](06-work-with-claude.md). |

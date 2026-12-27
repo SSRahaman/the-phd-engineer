@@ -21,6 +21,14 @@ It is sent when the next one starts (#card1410, agent 0.3.6). Before, only `phd 
 
 `phd status` says how many wait.
 
+## A session that went on at two computers
+
+- **Behind.** The dashboard has every line of this file and more. Nothing is missing here, so `phd` says so and marks nothing. Its end is not this computer’s to say. Before 0.3.6 closing such a window marked the session as diverged.
+- **Diverged.** Each side has lines the other lacks. The upload stops and nothing changes. `phd sync --session` with its number prints both ways out (#card1575):
+  - Keep this computer’s file: a person deletes the session on its page in the dashboard and runs the command again. `phd` cannot delete it. A computer’s sign-in and an access key may not, so that what Claude did stays on record until a person removes it.
+  - Keep the dashboard’s: `phd pull` with `--force`. The local file stays beside it.
+- **By hand, `phd` asks.** A hook with nothing new makes no request. `phd sync --session` asks the dashboard where its copy ends. So it notices that a person deleted the copy, and sends the file again.
+
 ## A session that starts without the dashboard
 
 Claude begins with the copy on this computer: the open cards, those in progress first, what people wrote, the memory and the last log entries (`offlineBrief`). Inside an app of a bench it gets that app's cards and the app's own rules, because `.phd/SOP.md` holds only what all apps share. Its first line is the age of the copy. Then it says that nothing is recorded there now, and to call `phd_briefing` once before starting, because the dashboard may only have been asleep. The person sees one line.

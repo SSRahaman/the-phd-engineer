@@ -6,7 +6,7 @@
  *   computer B   `phd pull` brings the session over → it goes on there → PostToolUse uploads
  *                only what B added, at the offset where A stopped
  *   computer A   goes on WITHOUT pulling → its upload is refused, nothing on the dashboard changes,
- *                and A is told how to put it right
+ *                and A is told how to put it right. Both ways it is told work
  *
  * Each computer is its own sandbox (its own home, config folder, Claude Code folder and device
  * token); the only thing they share is the dashboard — which is what "from any computer" means.
@@ -14,7 +14,7 @@
  */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { LIVE_GAP_MS } from "../lib/liveTick.mjs";
@@ -100,7 +100,7 @@ test("a session started on one computer goes on at another: live during the turn
   assert.equal(stored().deviceId, DEVICE_B);
 
   // ── computer A goes on without pulling first ──
-  appendLines(a.file, { count: 1, from: 30, cwd: a.repo });
+  appendLines(a.file, { count: 1, from: 3000, cwd: a.repo });      // not as long as B's line, as with real ones
   a.gapPassed();
   const last = readState(a.box.env).lastWorker.at;
   r = await a.hook("PostToolUse", TOOL);
@@ -111,6 +111,29 @@ test("a session started on one computer goes on at another: live during the turn
   assert.equal(readState(a.box.env).sessions[SESSION_A].diverged.expected, bytes(fromA + onB));
   r = await runCli(["status"], { env: a.box.env, cwd: a.repo });
   assert.match(r.stdout, /diverged from the dashboard's copy — phd sync --session /, "and A says what happened and what to do");
+
+  // ── what A is told works, word by word (#card1575). First: keep what is on A ──
+  const from = (box, line) => runCli(line.split(" ").slice(1), { env: box.box.env, cwd: box.repo });
+  r = await from(a, /phd sync --session \S+/.exec(r.stdout)[0]);
+  assert.equal(r.code, 1);
+  assert.ok(r.stdout.includes(`${fake.url}/sessions/${SESSION_A} `), r.stdout);
+  assert.match(r.stdout, /More options → Delete session/, "the names of the buttons on that page");
+  assert.equal(fake.requests.filter((q) => q.method === "DELETE").length, 0, "phd cannot delete it, so it does not try");
+  const [again, take] = [/then {2}(phd sync --session \S+)/, /(phd pull \S+ --force)/].map((w) => w.exec(r.stdout)[1]);
+  fake.sessions.delete(SESSION_A);                                                                  // the person, on that page
+  r = await from(a, again);
+  assert.deepEqual([r.code, stored().raw], [0, readFileSync(a.file, "utf8")], r.stdout);
+  assert.match((await runCli(["status"], { env: a.box.env, cwd: a.repo })).stdout, /1 fully uploaded · last upload \S+ ago\n(?! {6})/, "and nothing is left to say about it");
+
+  // …and now B's file is the one that differs. The other way: keep what the dashboard has
+  appendLines(b.file, { count: 1, from: 40, cwd: b.repo });
+  const mine = readFileSync(b.file, "utf8");
+  assert.equal((await from(b, again)).code, 1);
+  r = await from(b, take);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(readFileSync(b.file, "utf8"), stored().raw);
+  assert.ok(readdirSync(path.dirname(b.file)).some((f) => f.includes(".bak-") && readFileSync(path.join(path.dirname(b.file), f), "utf8") === mine), "B's own lines are kept beside it");
+  assert.equal((await from(b, again)).code, 0);
 
   // nothing but transcripts, the memory-files report and the git snapshot left either computer
   assert.ok(fake.claudeFiles.has(DEVICE_A), "the report on the .claude folder did run, so the next line means something");

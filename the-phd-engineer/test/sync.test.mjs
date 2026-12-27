@@ -169,6 +169,31 @@ test("diverged copies stop the upload instead of corrupting the stored transcrip
   assert.equal(fake.sessions.get(SESSION_A).byteCount, 17, "nothing was appended");
 });
 
+test("a session that went on at another computer is not \"diverged\" here: every line of this file is there", async () => {
+  const { file, text } = writeTranscript(box.claudeDir, { count: 4 });
+  await run(file);
+  const s = fake.sessions.get(SESSION_A), more = "x".repeat(300) + "\n";
+  Object.assign(s, { raw: s.raw + more, byteCount: s.byteCount + more.length });
+  const r = await run(file, { event: "end" });                       // the window that stood open here is closed
+  assert.deepEqual([r.status, r.behind], ["ok", true]);
+  assert.deepEqual([s.status, s.raw], ["active", text + more], "the end is not this computer's to say");
+  assert.equal(readState(box.env).sessions[SESSION_A].diverged ?? null, null);
+});
+
+test("asked for by hand, phd looks whether the dashboard still has the session (#card1575)", async () => {
+  const { file, text } = writeTranscript(box.claudeDir, { count: 4 });
+  await run(file);
+  fake.sessions.delete(SESSION_A);                                    // a person deleted it in the dashboard
+  fake.reset();
+  assert.equal((await run(file)).sent, 0);
+  assert.equal(posts().length, 0, "a hook with nothing new asks nothing");
+  assert.equal((await run(file, { ask: true })).sent, Buffer.byteLength(text));
+  assert.equal(fake.sessions.get(SESSION_A).raw, text);
+  fake.reset();
+  const again = await run(file, { ask: true });
+  assert.deepEqual([again.status, again.sent, posts().length], ["ok", 0, 1], "one small question when all is there");
+});
+
 test("event: \"end\" is sent as an empty chunk at the final offset, after the data", async () => {
   const { file, text } = writeTranscript(box.claudeDir, { count: 3 });
   const r = await run(file, { event: "end" });

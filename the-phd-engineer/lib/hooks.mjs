@@ -54,7 +54,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ApiError, isPaused } from "./api.mjs";
+import { ApiError, explain, isPaused } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
 import { clientFor } from "./client.mjs";
 import { ensureDeviceIdentity, loadConfig } from "./config.mjs";
@@ -213,7 +213,8 @@ export async function handleHook(eventArg, input, { env = process.env, started =
       debug("brief:", e?.message);
       if (look && passing(e) && !e.neverLeft) detach({ ...job, kind: "docs" }, env);      // it may only be waking up, and a worker can wait
       const copy = passing(e) ? offlineBrief({ cfg, projectId, root, env, app }) : null;
-      return context(event, clamp(copy?.text ?? "", CONTEXT_CAP), [line, copy?.line].filter(Boolean).join(" "));
+      const why = isPaused(e) ? `PhD Engineer: ${explain(e)}` : copy?.line;
+      return context(event, clamp(copy?.text ?? "", CONTEXT_CAP), [line, why].filter(Boolean).join(" "));
     }
     applySop(root, projectId, brief, env);
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills" }, env);

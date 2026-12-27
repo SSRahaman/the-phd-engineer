@@ -268,5 +268,8 @@ test("every command of a computer that is marked offline says how it comes back,
       assert.match(r.stdout + r.stderr, /Device is offline\. Resume it in Devices\./, args[0]);
       assert.doesNotMatch(r.stdout + r.stderr, /phd login|sign in|not accepted/i, args[0]);
     }
+    // Claude starts there without the brief, so the person reads why.
+    const start = await runCli(["hook", "SessionStart"], { env: { ...box.env, CLAUDE_PROJECT_DIR: repo }, cwd: repo, input: JSON.stringify({ session_id: SESSION_A, cwd: repo, hook_event_name: "SessionStart", source: "startup" }) });
+    assert.deepEqual([start.code, JSON.parse(start.stdout || "{}")], [0, { systemMessage: "PhD Engineer: Device is offline. Resume it in Devices." }]);
   } finally { for (const f of refusals) f.times = 0; }
 });

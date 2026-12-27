@@ -70,7 +70,7 @@ export async function status(argv, { env, cwd }) {
     const synced = mine.filter((t) => state.sessions[t.sessionId]?.offset >= t.size).length;
     const lastSync = mine.map((t) => state.sessions[t.sessionId]?.syncedAt).filter(Boolean).sort().pop();
     say(`    sessions    ${mine.length} on this machine, ${synced} fully uploaded${lastSync ? ` · last upload ${ago(lastSync)}` : ""}`);
-    for (const t of mine) { const s = state.sessions[t.sessionId]; if (s?.blocked || s?.diverged) say(warn(`      ${t.sessionId.slice(0, 8)} ${s.blocked ? `blocked: ${printable(s.blocked.reason)}` : "diverged from the dashboard's copy — phd sync --session " + t.sessionId + " --reset"}`)); }
+    for (const t of mine) { const s = state.sessions[t.sessionId]; if (s?.blocked || s?.diverged) say(warn(`      ${t.sessionId.slice(0, 8)} ${s.blocked ? `blocked: ${printable(s.blocked.reason)}` : "diverged from the dashboard's copy — phd sync --session " + t.sessionId + "  says what you can do"}`)); }
     // a 403 (refused) is lifted by signing in again; a 400/413 waits for `phd sync` by hand
     const held = mine.map((t) => state.sessions[t.sessionId]?.blocked).filter(Boolean);
     const refused = held.some((x) => x.refused), other = held.some((x) => !x.refused);

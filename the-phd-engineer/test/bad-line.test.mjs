@@ -532,7 +532,7 @@ test("`phd sync` sends what waits from other folders too, with its end", async (
   assert.equal(waiting(), 0);
 });
 
-test("`phd sync` sends them from any folder, after this folder's own, and `--reset` is for this folder only", async () => {
+test("`phd sync` sends them from any folder, after this folder's own", async () => {
   await linkedAlready();
   const waits = (n, count) => {
     const { file } = writeTranscript(box.claudeDir, { cwd: repo, count, sessionId: otherSession(n) });
@@ -556,14 +556,8 @@ test("`phd sync` sends them from any folder, after this folder's own, and `--res
   assert.equal((await phd(["sync", "--no-files"], { cwd: lab })).code, 1);
   assert.ok(fake.sessions.has(otherSession(3)), "the one that is too large for this line comes last");
   fake.carries = Infinity;
-
-  const dropped = () => fake.requests.filter((q) => q.method === "DELETE").map((q) => q.path.split("/").at(-1));
-  assert.equal((await phd(["sync", "--reset", "--no-files"], { cwd: lab })).code, 0);
-  assert.deepEqual(dropped(), [otherSession(3)]);
+  assert.equal((await phd(["sync", "--no-files"], { cwd: lab })).code, 0);
   assert.equal(fake.sessions.get(otherSession(2)).status, "ended");
-  waits(1, 2);
-  assert.equal((await phd(["sync", "--session", otherSession(1), "--reset", "--no-files"])).code, 0);
-  assert.equal(fake.sessions.get(otherSession(1)).status, "ended", "sent again, with its end");
 });
 
 test("every request with this computer's sign-in names the computer, so Mark offline stops one with an access key too (#card1569)", async () => {

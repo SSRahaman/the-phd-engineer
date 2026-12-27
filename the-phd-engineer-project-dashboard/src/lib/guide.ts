@@ -714,6 +714,7 @@ Google can also copy the database every day and keep earlier versions of the fil
 | [Devices](/devices) still shows an old version | Run the first command from [Connect](/connect) on that computer, then restart Claude Code |
 | **unknown option** in Terminal | \`phd\` on this computer is older than the instructions. Update it with the first command from [Connect](/connect), then try again |
 | Conversations are missing here | Run \`phd sync\` in the project folder. Before that, \`phd status\` says how many are **not sent yet** |
+| **diverged** in Terminal | One conversation went on in two places. \`phd sync\` prints how to keep this computer's lines, and how to keep the dashboard's |
 | **The dashboard did not answer** when Claude Code starts | You are offline, or the server was asleep. Claude works with the copy on this computer. See [Your rules](/guide?section=sop), under **If the dashboard does not answer** |
 | **The dashboard stopped answering after … files** | The files it counts are done. Check your connection and run the same command again. It goes on from there |
 | **Background sync is off from now on** | An update ended a check that nobody had asked for. Rules and pages still arrive while you work. To have it back, see [Control background sync](/guide?section=sync) |
