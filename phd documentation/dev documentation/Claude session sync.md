@@ -14,6 +14,7 @@ It is sent when the next one starts (#card1410, agent 0.3.6). Before, only `phd 
 
 - **The note comes first.** A hook writes down that a session has something to send before its first request (`expectUpload`, `waits` in `state.json`). So nothing is lost when the worker is killed. A finished upload removes the note.
 - **When:** at the next start of a session in any linked folder, in the background, or at once with `phd sync`. The newest sessions go first, 20 at a time.
+- **One that does not get through** (a large one on a bad line) holds up neither the older ones nor the update of the skills. After three in a row without an answer it is the line (`LOST_AFTER`), and the rest goes with the next start.
 - **Never twice.** The dashboard keeps how many bytes it has, and a hook asks nothing for a session that is complete.
 - **Not for somebody else.** A session waits for the sign-in and the folder it belongs to. It stays while another person is signed in, and while its folder is not linked.
 - **A computer that is marked offline** in Devices keeps its sessions until it is resumed. The first refusal ends the run (`isPaused`).

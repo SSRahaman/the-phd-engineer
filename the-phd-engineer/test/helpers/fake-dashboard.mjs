@@ -50,6 +50,7 @@ export async function startFakeDashboard(opts = {}) {
     down: false,             // answer nothing at all (socket left hanging) — "the server is unreachable"
     failNext: [],            // [{ match: RegExp, status, body, times, skip? }]; `text` instead of `body` is sent as it is
     cutNext: [],             // [{ match: RegExp, times }]: the request IS carried out, and its answer breaks off half way
+    carries: Infinity,       // a line too bad for a large request: one with more bytes never arrives, and the connection is gone
     busyOnce: new Set(),     // session ids whose next upload is answered `409 { busy: true }`
     slowDownOnce: false,     // the next token poll is answered `slow_down`
     mcpTools: [
@@ -155,6 +156,7 @@ export async function startFakeDashboard(opts = {}) {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const rawBytes = Buffer.concat(chunks);
+    if (rawBytes.length > fake.carries) return req.socket.destroy();
     const rawBody = rawBytes.toString("utf8");
     const type = req.headers["content-type"] ?? "";
     let body = null;

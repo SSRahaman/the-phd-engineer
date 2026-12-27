@@ -28,7 +28,7 @@ const UNATTENDED = {tries:1, parallel:1, timeoutMs:undefined};
 /** The longest a run waits without one answer, all its tries and files together (#card1410: it was eleven minutes).
  * >>> WHY less than two minutes: Claude runs this too, and its shell ends a command then, before it can say how far it got. */
 const SILENCE_MS = 100_000;
-const LOST_AFTER = 3;        // files in a row without an answer: it is the connection, not the file
+export const LOST_AFTER = 3; // files, or waiting sessions, in a row without an answer: it is the connection, not the file
 const SAVE_GAP_MS = 1000;
 
 function folder(dir, create) {

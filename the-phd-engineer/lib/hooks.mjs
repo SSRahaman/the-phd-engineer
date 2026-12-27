@@ -161,7 +161,7 @@ function transcriptOf(input, env) {
  * @param {object} input      the JSON Claude Code wrote to stdin
  * @returns {Promise<string>} what to print on stdout ("" = nothing)
  */
-import { passing, REMINDER, syncDocs } from "./documentation.mjs";
+import { LOST_AFTER, passing, REMINDER, syncDocs } from "./documentation.mjs";
 import { offlineBrief } from "./offlineBrief.mjs";
 import { backgroundSync, endUnaskedSync, startReceiver, SWITCHED_OFF } from "./receiver.mjs";
 import { repoRoot, remoteOf } from "./git.mjs";
@@ -269,6 +269,7 @@ export async function runWorker(env = process.env) {
   const hardStop = setTimeout(() => process.exit(0), forSkills ? SKILLS_CAP_MS : WORKER_CAP_MS);
   hardStop.unref();
   const done = { kind: job.kind, projectId: job.projectId, at: new Date().toISOString(), ok: true, did: [] };
+  const failed = (e) => { done.ok = false; done.error = String(e?.message ?? e).slice(0, 300); log("failed:", done.error); };
   try {
     if (!await repoRoot(job.root)) return;
     let cfg = loadConfig({ env, cwd: job.root });
@@ -321,13 +322,17 @@ export async function runWorker(env = process.env) {
         if (job.kind === "start") startReceiver(env,cfg);      // the first link here: one started before it had nothing to look at
       } catch (e) { log("docs",e.message); }
     }
+    let silent = 0;
     if (atStart) for (const w of waitingSessions(readState(env), cfg, { except: job.sessionId, most: WAITING_AT_ONCE })) {
       try {
         const r = await syncSession({ api, env, deviceId: cfg.deviceId, ...w });
         done.did.push(`sync:${r.status}:${r.sent}`);
+        silent = 0;
       } catch (e) {
-        log("sync", w.sessionId, e.message);
-        if (e.status === 0 || e.status === 401 || isPaused(e)) throw e;      // the others would fail the same way
+        if (e.neverLeft || e.status === 401 || isPaused(e)) throw e;         // the others would fail the same way
+        // One that is too large for this line is the first again next time. It holds up neither the others nor the skills.
+        failed(e);
+        if (e.status === 0 && ++silent === LOST_AFTER) break;
       }
     }
     if (forSkills && cfg.skillsAuto) {
@@ -357,11 +362,7 @@ export async function runWorker(env = process.env) {
       const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });
       done.did.push(`files:${f.saved}`);
     }
-  } catch (e) {
-    done.ok = false;
-    done.error = String(e?.message ?? e).slice(0, 300);
-    log("failed:", done.error);
-  } finally {
+  } catch (e) { failed(e); } finally {
     try { updateState((s) => { s.lastWorker = done; }, env); } catch { /* nothing left to tell */ }
     clearTimeout(hardStop);
   }

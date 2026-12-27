@@ -413,6 +413,35 @@ test("after weeks without a connection: the newest sessions first, twenty at a t
   assert.equal(fake.sessions.size, 23);
 });
 
+test("a session that is too large for this line holds up neither the older ones nor the skills", async () => {
+  await linkedAlready();
+  const cfg = loadConfig({ env: box.env });
+  /** Session `n` waits since day `n`. From the third on they are large. */
+  const waits = (n) => {
+    const { file } = writeTranscript(box.claudeDir, { cwd: repo, count: n > 2 ? 200 : 2, sessionId: otherSession(n) });
+    expectUpload(box.env, cfg, { sessionId: otherSession(n), file, cwd: repo, root: repo, projectId: "p_shop", ended: true });
+    updateState((s) => { s.sessions[otherSession(n)].waits.since = new Date(Date.UTC(2026, 10, n)).toISOString(); }, box.env);
+  };
+  for (const n of [1, 2, 3]) waits(n);
+  fake.skills.set("demo-skill", { description: "A demo.", seq: 1, label: "v1", autoInstall: true, files: { "SKILL.md": "---\nname: demo-skill\ndescription: A demo.\n---\n" } });
+  fake.carries = 20_000;
+  const w = await startAnother(100);
+  assert.deepEqual([...fake.sessions.keys()].sort(), [otherSession(1), otherSession(2)]);
+  assert.ok(existsSync(path.join(box.claudeDir, "skills", "demo-skill", "SKILL.md")));
+  assert.equal(w.ok, false, "and `phd status` says that something did not go through");
+  assert.match((await phd(["status"])).stdout, /1 session is not sent yet/);
+
+  // three in a row: then it is the line, and nothing more is tried this time
+  for (const n of [4, 5]) waits(n);
+  waits(0);
+  await startAnother(101);
+  assert.equal(fake.sessions.has(otherSession(0)), false);
+  fake.carries = Infinity;
+  await startAnother(102);
+  assert.equal(fake.sessions.size, 6);
+  assert.equal(waiting(), 0);
+});
+
 test("a session is left alone when it goes on, when its folder was unlinked, and when somebody else signed in", async () => {
   await linkedAlready();
   await fake.close();
