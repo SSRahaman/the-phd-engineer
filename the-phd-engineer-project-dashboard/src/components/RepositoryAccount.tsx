@@ -20,6 +20,8 @@ function placeOf(repo: string) {
   const github = host === "github" && /^https:\/\/(?:(?:www|ssh)\.)?github\.com\//i.test(webUrl ?? "");
   return { host, webUrl, github, origin: github ? "https://api.github.com" : host === "gitlab" && webUrl ? new URL(webUrl).origin : null };
 }
+/** Can a saved account be used on this repository at all? */
+export const takesAccount = (repo: string): boolean => placeOf(repo).origin !== null;
 /** The saved accounts that can be used on this repository. */
 export function accountsFor(repo: string, accounts: Account[]): Account[] {
   const { host, origin } = placeOf(repo);

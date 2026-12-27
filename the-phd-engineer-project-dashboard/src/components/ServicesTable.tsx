@@ -6,7 +6,7 @@ import type { ServiceRow, Services } from "@/lib/services";
 import { plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { Dropdown } from "./Dropdown";
-import { ACCOUNTS, accountsFor, bareUrl, nameOf, saveAccount, type Accounts } from "./RepositoryAccount";
+import { ACCOUNTS, accountsFor, bareUrl, nameOf, saveAccount, takesAccount, type Accounts } from "./RepositoryAccount";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { Field } from "./ui/Field";
@@ -28,10 +28,10 @@ import { useFetched } from "./ui/useFetched";
 
 export type ServicesAnswer = Services & { canChoose: boolean };
 
-/** The rows, read again when a computer reports about one of these projects. Null: nothing is asked. */
+/** The rows, read again when a computer reports about one of these projects, or somebody changes it. Null: nothing is asked. */
 export function useServices(projectId: string, of: Services["of"] | null) {
   const services = useFetched<ServicesAnswer>(of && `/api/projects/${projectId}/services?of=${of}`);
-  useLive({ areas: ["git"] }, (ev) => {
+  useLive({ areas: ["git", "projects"] }, (ev) => {
     if (ev.action === "resync" || services.data?.rows.some((r) => r.projectId === ev.projectId)) services.reload();
   });
   return services;
@@ -47,10 +47,10 @@ function notesOf(r: ServiceRow, canChoose: boolean): ReactNode[] {
   const notes: ReactNode[] = [];
   if (r.needsApp) notes.push(<>This bench has no project app yet. Open its <Link className="link" href={`/projects/${r.projectId}?tab=code&sub=frappe`}>Code → Frappe</Link> and choose <strong>Set as project app</strong>.</>);
   else if (!r.reported) notes.push(<>No computer has sent this folder yet. Run <Command>phd git</Command> there.</>);
-  else if (!r.isRepo) notes.push(<>This folder is not a Git repository. If it should be one, run <Command>git init</Command> there.</>);
+  else if (!r.isRepo) notes.push(<>This folder is not a Git repository. If it should be one, run <Command>git init</Command> there, then <Command>phd git</Command>.</>);
   else if (!r.webUrl) notes.push(<>This repository has no address on GitHub yet. Publish it there, then run <Command>phd git</Command> in the folder.</>);
   if (r.account.state === "gone") notes.push(<>The account that was chosen here is deleted. {canChoose ? "Choose another one." : "An owner can choose another one."}</>);
-  for (const o of r.others) notes.push(<>{o.computer} uses the account <strong>{o.login}</strong> in {o.folder ?? "this folder"}. Run <Command>{`phd git account ${r.account.login}`}</Command> there.</>);
+  for (const o of r.others) notes.push(<>{o.computer} uses the account <strong>{o.login}</strong> in {o.folder ?? "this folder"}. Run <Command>{`phd git account ${r.account.login}`}</Command> there, then <Command>phd git</Command>.</>);
   return notes;
 }
 
@@ -103,11 +103,11 @@ function AccountChoice({ row, onClose, onSaved }: { row: ServiceRow & { webUrl: 
 
 function AccountCell({ row, canChoose, focus, onOpen }: { row: ServiceRow; canChoose: boolean; focus: boolean; onOpen: () => void }) {
   if (row.stock) return null;
-  const { state, login } = row.account, chosen = state === "chosen";
+  const { state, login } = row.account, chosen = state === "chosen", possible = !row.webUrl || takesAccount(row.webUrl);
   return (
     <span className="cluster">
-      {chosen ? <span>{login ?? "Chosen, name not known"}</span> : state === "gone" ? <StatusDot tone="warn" label="Account deleted" /> : <span className="muted">No account</span>}
-      {canChoose && row.webUrl && (
+      {chosen ? <span>{login ?? "Chosen, name not known"}</span> : state === "gone" ? <StatusDot tone="warn" label="Account deleted" /> : <span className="muted">{possible ? "No account" : "Only for github.com and GitLab"}</span>}
+      {canChoose && row.webUrl && (possible || state !== "none") && (
         <button type="button" className="btn btn-sm" autoFocus={focus} aria-label={chosen ? `Change the account of ${row.name}` : `Choose account for ${row.name}`} onClick={onOpen}>{chosen ? "Change" : "Choose account"}</button>
       )}
     </span>
