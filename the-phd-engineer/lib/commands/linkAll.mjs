@@ -35,7 +35,7 @@ const DECIDE = "phd docs status in this folder says what to decide";
 const GUIDE = "The Guide in the dashboard has the steps: Several services in one folder";
 
 // names of folders and of projects come from somewhere else: printed only through printable()
-const nameOf = (f) => (f.rel ? printable(f.rel) : "This folder");
+const nameOf = (f) => (f.more ? plural(f.more, "more folder") : f.rel ? printable(f.rel) : "This folder");
 const shown = (p) => `${plainName(p.name)} #${printable(p.ref)}`;
 const listed = (names, most = 4) => {
   const some = names.length > most ? [...names.slice(0, most - 1), `${names.length - most + 1} more`] : names;
@@ -184,8 +184,18 @@ const WHY = {
   link: () => "a link to a folder somewhere else. Run phd link in that folder",
   deep: () => "more than three folders below this one. Run phd link in that folder",
 };
-const leftOut = (f) => `left out: ${WHY[f.why](f)}`;
-const leftOutOf = (seen, plan) => [...plan.folders.filter((f) => f.does === "out"), ...seen.left.filter((l) => !l.part)];
+const leftOut = (f) => (f.more ? "left out for the same reason" : `left out: ${WHY[f.why](f)}`);
+const FEW = 6;
+/** Of many folders with one reason, the first ones and a line for the others. Only for the eye: in `.gitignore` each has its line. */
+function few(left) {
+  const nth = new Map(), kind = (l) => `${l.why} ${!!l.part}`, count = (l) => left.filter((x) => kind(x) === kind(l)).length;
+  return left.flatMap((l) => {
+    const n = (nth.get(kind(l)) ?? 0) + 1, all = count(l);
+    nth.set(kind(l), n);
+    return all <= FEW || n < FEW ? [l] : n === FEW ? [{ why: l.why, part: l.part, more: all - FEW + 1 }] : [];
+  });
+}
+const leftOutOf = (seen, plan) => [...plan.folders.filter((f) => f.does === "out"), ...few(seen.left.filter((l) => !l.part))];
 const BY = { address: ", by its Git address", path: ", which was made for this folder", name: ", which has this name already", choice: ", as you chose" };
 
 function becomes(f, plan) {
@@ -233,7 +243,7 @@ function show(seen, plan) {
 
   const where = (address) => shortAddress(address) ?? "no address on GitHub yet";
   const rows = services.map((f, i) => ({ no: i + 1, name: nameOf(f), text: becomes(f, plan), where: where(f.address) }));
-  for (const l of left) rows.push({ name: nameOf(l), text: l.part ? "a part of this folder: it has no Git repository of its own" : leftOut(l) });
+  for (const l of few(left)) rows.push({ name: nameOf(l), text: !l.part ? leftOut(l) : l.more ? "a part of this folder too" : "a part of this folder: it has no Git repository of its own" });
   for (const a of own ?? []) {
     const project = seen.projects.find((p) => p.id === a.project);
     rows.push({ name: printable(a.name), text: a.project && !plan.leftover.includes(a.name) ? (project ? `has a project of its own, ${shown(project)}` : WHY.gone()) : "a part of this bench's project", where: where(a.address) });
@@ -438,7 +448,7 @@ function finish(seen, plan, { order, done, troubles, ended, cfg, env }) {
   const out = leftOutOf(seen, plan);
   if (out.length) {
     say(`\n  ${b("Left out")}`);
-    for (const f of out) say(`    ${nameOf(f)}: ${WHY[f.why](f)}${f.why === "none" ? `. ${GUIDE}` : ""}`);
+    for (const f of out) say(`    ${nameOf(f)}: ${f.more ? "for the same reason" : WHY[f.why](f)}${f.why === "none" && !f.more ? `. ${GUIDE}` : ""}`);
   }
   if (startReceiver(env, cfg)) say("\n  Background sync is on, so this computer looks for changes in these folders every minute too. phd context stop switches it off");
   if (troubles.length) {

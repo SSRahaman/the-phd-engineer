@@ -10,7 +10,7 @@
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { commonGitDir, documentationGit, remoteOf, repoRoot } from "./git.mjs";
+import { commonGitDir, documentationGit, remoteOf, repoRoot, submodulesAmong } from "./git.mjs";
 import { isBench, isCoreApp, scanBench } from "./index/frappe.mjs";
 import { IGNORE } from "./index/walk.mjs";
 import { Fail, printable } from "./log.mjs";
@@ -118,7 +118,8 @@ async function walk(root) {
 }
 
 /**
- * The services of a master folder. `loose`: no branch is checked out.
+ * The services of a master folder. `loose`: no branch is checked out. A submodule below the third folder is a library that this repository
+ * keeps on purpose, so it is not named.
  * → `{ services: [{ rel, dir, address, loose }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
  *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else), "deep" (a repository or a bench
  *   below the third folder) or "closed" (Git does not open it).
@@ -142,7 +143,8 @@ export async function findServices({ root, repository }) {
     else { owner.set(s.shared, s.rel); services.push({ rel: s.rel, dir: s.dir, address: s.address, loose: s.loose }); }
   }
   services.sort((a, b) => repositories.indexOf(a.rel) - repositories.indexOf(b.rel));
-  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.map((rel) => ({ rel, why: "deep" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
+  const kept = repository ? await submodulesAmong(root, deep) : [];
+  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.filter((rel) => !kept.includes(rel)).map((rel) => ({ rel, why: "deep" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
 }
 
 /**

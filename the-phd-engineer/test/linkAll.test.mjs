@@ -671,6 +671,28 @@ test("what lies more than three folders below is named, and stays out of the new
   assert.match(r.stderr, /No service with a Git repository of its own is in this folder\n +fix: run phd link --all in the folder that holds all services of your product, such as acme\/2026\/shop\. For this folder alone: phd link/);
 });
 
+test("many folders with one reason are a few lines, and a library deep in the repository is none of them", async () => {
+  const { at, run, service, env } = await computer(), top = service("Shop", { files: { "plan.md": "x" } }), lib = service("lib");
+  service("Shop/web");
+  git(top, env, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "third_party/c/libs/one");
+  git(top, env, "commit", "-qm", "a library");
+  for (let i = 0; i < 9; i++) makeRepo(at(`Shop/data/a/b/c${i}/d`), env, { a: "1" });
+  for (let i = 0; i < 8; i++) writeTree(at(`Shop/tools/t${i}`), { "package.json": "{}" });
+  const r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Shop holds 9 services\n/);
+  assert.doesNotMatch(r.stdout, /third_party/);
+  assert.equal(r.stdout.match(/data\/a\/b\/c\d\/d +left out: more than three folders below/g).length, 5);
+  assert.match(r.stdout, /\n {7}4 more folders +left out for the same reason\n/);
+  assert.equal(r.stdout.match(/tools\/t\d +a part of this folder: it has no Git repository of its own/g).length, 5);
+  assert.match(r.stdout, /\n {7}3 more folders +a part of this folder too\n/);
+  assert.match(r.stdout, /Left out\n(?: {4}data\/a\/b\/c\d\/d: more than three .*\n){5} {4}4 more folders: for the same reason\n/);
+  // each of them has its line all the same, and the library stays a part of the repository
+  assert.deepEqual(wouldAdd(top, env).filter((f) => /^(data|web|third_party)/.test(f)), []);
+  assert.doesNotMatch(readFileSync(path.join(top, ".gitignore"), "utf8"), /third_party/);
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything else is linked already/);
+});
+
 test("it refuses where no product can be, and asks the dashboard nothing", async () => {
   const pc = await computer(), { service, at, box, run, fake, env } = pc;
   const refused = async (cwd, message, fix) => { const r = await run(["--all", "--yes"], cwd); assert.equal(r.code, 1, r.stdout); assert.match(r.stderr, message); assert.match(r.stderr, fix); };
