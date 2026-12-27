@@ -94,7 +94,8 @@ export class GcsObjectStore implements ObjectStore {
     this.emulator = emulator;
     /*
       >>> WHY the count is in the rule: the SDK (v9) puts its rule where its HTTP client would count the tries. So
-      `maxRetries` alone is never looked at, and an unwell service was asked some 500 times a second, without end (#card1655).
+      `maxRetries` alone is never looked at. A stand-in that always answers 503 was asked about 3,000 times
+      in 6 seconds, and it went on (#card1655).
     */
     this.bucket = new Storage({
       retryOptions: { maxRetries: RETRIES, retryableErrorFn: (err) => RETRYABLE_ERR_FN_DEFAULT(err) && (err.config.retryConfig?.currentRetryAttempt ?? 0) < RETRIES },
