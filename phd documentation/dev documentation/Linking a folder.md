@@ -42,7 +42,7 @@ An app that was linked that way has a `.phd.json` that names the project of the 
 The dashboard keeps one folder of each computer for a project. `POST /api/agent/resolve` answers with the project of the nearest linked folder above, so until agent 0.3.6 `phd link` in a new service of a linked master folder linked it to the project of the master folder, and took its place in **Devices**, in the report of Git and in the code index (#card1610).
 
 - `phd link` there now asks the dashboard with the Git address alone. If no project has it, the person chooses, and the answer names `phd link --all` in the folder around. The project of that folder is not in the list.
-- In a bench that is not linked yet, inside a linked master folder, and in each app of it, the answer names `phd link --all` in the bench. The master folder leaves a bench out, so the command there would not help.
+- In a bench that is not linked yet, inside a linked master folder, and in each app of it, the answer names `phd link --all` in the master folder, which takes the bench along (#card1669). A bench that it does not take, such as one that lies deeper than three folders, is named itself (`whereToLink` in `lib/services.mjs`).
 - The question sends people to that command with Ctrl+C. So Ctrl+C and Ctrl+D end it with “Nothing was changed”. Until 0.3.6 Node printed a warning about its own code there.
 - `phd link --project` with the project of the folder around stops and writes nothing (`keepAround` in `link.mjs`).
 - `phd link --all` gives a service that was linked that way a project of its own, and the master folder its place back (`astray` in `planFolders`). A copy of the master folder's own repository stays what it is.
@@ -63,7 +63,8 @@ A master folder and its services, or a bench, linked by one command (#card1610).
 
 - In a bench it is always the bench, wherever in it the command runs. Else it is the top folder of the repository, or the folder itself when there is none.
 - A service is a folder with a Git repository of its own, at most three folders below. `node_modules`, folders that begin with a dot and what is inside a service are not looked at. A folder called `vendor` or `build` is not looked through, but with a repository of its own it is a service.
-- Left out and named: a folder that holds a program and has no repository, a second clone, a worktree or a copy of a service (`copy`), a bench inside the folder, a link to a repository somewhere else (no link is followed), a repository that Git does not open, a folder that `phd` may not read (`unread`).
+- A bench below the folder is a service too, with a repository or without one ([below](#a-bench-in-the-folder-of-a-product)). A folder that somebody made for one bench alone is no product: the command then names the bench.
+- Left out and named: a folder that holds a program and has no repository, a second clone, a worktree or a copy of a service (`copy`), a link to a repository somewhere else (no link is followed), a repository that Git does not open, a folder that `phd` may not read (`unread`).
 - A repository or a bench that lies deeper than three folders is named too (`deep`), and gets its line in `.gitignore`. A submodule so deep is a library that the repository keeps on purpose, so it is not named. A bench that nobody saw had the copies of its databases in the new repository. The look below the third folder ends after 4,000 folders, without a word. That is why `**/private/backups/` is also in the list of names that never go in.
 - Of more than six folders with one reason, the plan names five and counts the others (`few`). In `.gitignore` each has its line.
 - Each folder that is left out is named with the next step: `phd link` in it when its `.phd.json` names another dashboard or its project has another folder on this computer, the Bin when the project is gone.
@@ -101,7 +102,7 @@ A run can end at any moment: Ctrl+C, a closed laptop, a line that drops. The sam
 | The pages and the rules came | The copy of the project for this folder, and the mark that `applySop` leaves |
 | The state of Git and the code index went up | `gitPushedAt` and `indexedAt` in `state.json`. `gitAddress` is the address that went up: a service often gets one after it was linked, and then its state of Git is sent again. For a bench it is the address of its own repository |
 | The index of the master folder holds no service with a project of its own | `apart` in `state.json`: the folders that the last index left out. A service that got its project after that index is work for the next run. A second copy of the master folder in it is a part of the index, and nothing below a folder that was left out is looked at, so neither is news |
-| The dashboard has the apps of a bench as they are now | `benchApps` in `state.json`: the names and addresses that went up with the last index. An app that came, went or got an address since then is work for the next run |
+| The dashboard has the apps of a bench as they are now | `benchApps` in `state.json`: the names and addresses that went up last. An app that came, went or got an address since then is work for the next run |
 | The projects are connected | The group on each project. An empty group with the name of the product is taken again |
 
 A new step needs such a sign too. Without one, a second run does it again and never says "Everything is linked already".
@@ -119,13 +120,26 @@ What a person set stays. The group, the role and the project app are sent with `
 - **`.gitignore` is complete before `git init`.** The next thing somebody types may be `git add -A`.
 - **In a bench everything is left out**, and only the files of PhD Engineer are let in (#card1656). `sites` holds the passwords of the databases, and `bench drop-site` moves a removed site, with its password and a copy of its database, to `archived`. A list of folders to leave out forgets one sooner or later: the first list of page 13 did.
 - **A bench that has a repository already** is asked with made-up names whether it would take such a file (`takesTooMuch`). If so, the same lines are added below its own, and the later ones win. Who opened something below our lines did it on purpose, so it stays.
-- **A bench inside a master folder** that has a repository of its own is a service like the others. If that repository would keep passwords, or keeps some, the plan sends the person to the bench first.
-- Files with passwords that are in that repository already are named with the command that takes them out (`passwordsInGit`). `phd` does not run it.
+- **A bench inside a master folder** is asked the same and gets the same lines, before anything else happens to it.
+- Files with passwords that are in that repository already are named with the command that takes them out (`passwordsInGit`). `phd` does not run it. A bench without a repository can have them in the one of the folder around it. Then the command is for that folder.
 - In a master folder each service has a line, and so has a folder without a repository: it can hold an `.env`. Files with keys are left out by name, with the list that the code map never reads.
 - A file that is there is only added to, never through a link.
 - The Finder of a Mac stores "é" and the Bengali "ো" as two signs. Git reads them from the disk as one, but not from a pipe (`asGitReads` in `lib/git.mjs`). The lines in `.gitignore` have the one, and the lines in `.ignore` the letters of the disk, because ripgrep compares with those.
 - **`.ignore` beside it.** The search of Claude Code and of VS Code leaves out what `.gitignore` leaves out. Claude in the master folder would find not one line of the services. Ripgrep reads `.ignore` first, and Git does not know the file. The `.gitignore` inside each service still counts.
 - **A master folder whose `.gitignore` a person wrote** leaves the services out too, and nothing told them about the search. So each linked service that Git leaves out gets its line in `.ignore` (`notSearched`), and in a bench the folder `apps`. A line of the person about that folder stays the last word, whatever it says.
+
+### A bench in the folder of a product
+
+A phone app and the bench behind it lie in one folder. Until 28 Dec 2026 the plan left the bench out and sent the person into it, and nobody connected the two afterwards (#card1669). Now one question covers everything.
+
+- **What happens to the bench is what its own run does,** with the same code (`oneFolder` in `linkAll.mjs`). First its `.gitignore`, then the repository, the project, the link, the state of Git and the index. A run that ends in between leaves a bench that is closed, never one that is open.
+- **`-` leaves the bench out.** Nothing is written into it then. It keeps its line in the `.gitignore` of the master folder.
+- **One app of one's own becomes the project app.** Of several, the person is asked which one, after the yes. Return leaves the whole bench, and so does `--yes`.
+- **The group remembers the app** (`groupAppRef`). The bench is one project, but the others of the group build on one app of it. With that name the brief of the phone app, the table and the prompt say `<bench>/apps/<app>` (`endPath` in the dashboard's `src/lib/connections.ts`). A bench that was in the group before keeps what the group has.
+- **The search goes on.** The master folder gets a line for the bench in `.ignore`, and the bench one for `apps`, so Claude in the master folder finds the code of the apps. It finds nothing in `sites`.
+- `phd git account --all` shows the apps of one's own there, not the bench: an account belongs to each app.
+
+A bench somewhere else on the computer is connected in the dashboard, with **Overview → Connect a project**.
 
 ### What else follows from it
 
@@ -134,6 +148,35 @@ What a person set stays. The group, the role and the project app are sent with `
 - `bench update` writes an app without an address into `sites/excluded_apps.txt` and skips it from then on, also when it has an address. The plan names such an app, with `bench include-app`.
 - The name of a project keeps the letters of every script (`slugify` in `src/app/api/projects/route.ts`). Before, two names in Bengali letters both had an empty short form, and the second one was refused as taken.
 - A name is taken when a project has it now. A renamed project keeps the short form of its first name (`slug`), and a new project of that name gets the next free one, such as `backend-2`. Before, it was refused as taken, although no list showed a project of that name.
+
+## A bench reports itself
+
+A bench changes without anybody telling `phd`: an app is fetched, a branch or a version changes, a site is made. And a newer `phd` can read more than the one before. The list of the bench and the code index waited for a `phd index` by hand, and nobody ran one (#card1668). `lib/upkeep.mjs` compares what the dashboard was told with what is there, and sends what is missing.
+
+| What is missing | How it is known | What goes up |
+| --- | --- | --- |
+| The list of the bench: apps, versions, branches, addresses, sites | A mark of everything `scanBench` reads (`benchMark`) differs from the one of the last list | The list, one request |
+| The code index | A newer `phd` than the one that sent it. In a bench also: an app of one's own came or went, or somebody chose another project app in the dashboard | The code index, and in a bench the list with it |
+
+The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every command that sends something leaves them (`lib/push.mjs`), so nothing goes up twice. The file is a cache. Without it everything goes up once more.
+
+**When it looks:**
+
+- At a session start, after the pages. After an answer, with the state of Git, so once a minute at most. Both in the worker that the hooks start anyway.
+- At the end of `phd setup --update`, which the command on **Connect** runs. There each linked folder gets one line, and a person sees what was sent.
+- A session in the folder of a product also looks after the benches in it (`lookedAfter`). Nobody opens a session in the bench then.
+
+>>> RULE: no timer, no process that stays, nothing that starts background sync. Nothing changed means not one request.
+
+>>> RULE: a bench that is not there at the moment is never reported as empty. That is a folder without apps, with `sites/apps.txt` in it or with a link that leads nowhere, as when a disk is not plugged in (`away`).
+
+- **One folder speaks for a project.** With two on a computer, such as a second clone, by turns each would send its own report. The one that sent last goes on, until somebody runs `phd index` in the other (`speaker`). Up to 0.3.7 the marks named no folder. There the newest import cache tells where `phd index` ran last.
+- **Only a newer `phd` sends the index again,** never an older one. The hooks can run from an older copy than the command, and by turns both would send.
+- **An index that does not get through** is tried again after a day, or by hand (`indexTriedAt`). Else every answer would walk the code again.
+- **A folder that never sent a code index** gets none by itself.
+- **On two computers** the last report wins, as with `phd index` by hand.
+
+**What only a person decides is said, never done** (`openPoints`): passwords that are in the repository of the bench, a repository that would take them, and a `.phd.json` that is left over in an app. The line names `phd link --all`. It stands in `phd status`, in `phd doctor`, after `phd setup --update`, and once a day at a session start. That last look runs beside the brief and stops when the time of the hook is over, so it never holds up a session.
 
 ## A Frappe project is a bench or one app
 
@@ -172,6 +215,8 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 ## Tests
 
 `the-phd-engineer/test/linkAll.test.mjs` covers `phd link --all`. "a run that is cut off at any moment …" ends the run before and after every single write, and lets the next run finish it. `test/projectNames.test.ts` in the dashboard covers the names.
+
+`the-phd-engineer/test/upkeep.test.mjs` covers what a bench reports by itself: what is sent after which change and that nothing is sent without one, two folders of one project, a bench that is not there, no connection, a project in the Bin, signed out, an older `phd` after a newer one, two sessions at once, the folder of a product, and what is said to the person.
 
 `the-phd-engineer/test/cli.test.mjs`: "inside a repository, phd link never moves all of it to another project" covers two folders of one repository, a folder two levels down, a refresh, a folder that gets its own repository, and the move on purpose. "login → link → …" covers the first link from a folder inside, and "a Frappe bench …" the bench.
 

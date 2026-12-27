@@ -17,6 +17,7 @@ section, and each design's "Critic notes" or "Verifier notes" at the end overrid
 | `macmini.md` | The one-command Mac mini setup on your own domain, without Docker | Built as `deploy/macmini/`, which has newer versions and rules than this design |
 | `skills-library.md` | The skills library: big skills kept in the bucket, read by Claude on demand, published by a person in one click | Built (see ROADMAP, "Skills library") |
 | `services.md` | One product with several services, and a bench with several apps: one command that links them all, one table with their GitHub accounts, and the Git account of each folder | Built (27 Dec 2026) |
+| `frappe-product.md` | A linked Frappe project that adapts by itself after every update, and a mobile app that knows the functions of the Frappe app behind it | Being built (28 Dec 2026) |
 | `search.md` | One search across the workspace: the command palette on Ctrl K, `GET /api/search`, and Claude's `phd_search` | Built (see ROADMAP, "Search") |
 | `macmini-prototype/` | Removed on 19 Dec 2026: it became `deploy/macmini/` (see that folder's README) | Built |
 

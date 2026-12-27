@@ -539,16 +539,22 @@ test("phd git account --all speaks of the same folders as phd link --all, and sa
   symlinkSync(repo(path.join(box.root, "other")), at("linked"));
   mkdirSync(at("desktop app")); writeFileSync(at("desktop app", "package.json"), "{}");
   mkdirSync(at("server", "sites"), { recursive: true }); writeFileSync(at("server", "sites", "apps.txt"), "frappe\n"); repo(at("server", "apps", "frappe"));
+  // a bench is a service too, and its accounts are those of its apps. Its own repository is made by phd and has no address
+  const office = (...rel) => at("office-bench", ...rel);
+  repo(office(), null, "p_bench"); mkdirSync(office("sites")); writeFileSync(office("sites", "apps.txt"), "frappe\n"); repo(office("apps", "frappe"));
+  repo(office("apps", "sales_app"), "https://sam-private@github.com/demo-work/sales_app.git"); symlinkSync(path.join(box.root, "other"), office("apps", "crm_plus"));
 
   const r = await phd(top, "git", "account", "--all"), plan = await phd(top, "link", "--all", "--check");
   assert.deepEqual([r.code, plan.code], [0, 0], r.stderr + plan.stderr);
-  assert.match(r.stdout, /My product holds 2 services with a Git repository\n\n +– this folder +demo-work +github\.com\/demo-work\/everything\n +! backend [\s\S]*– vendor +demo-shop /);
+  assert.match(r.stdout, /My product holds 3 services and apps with a Git repository\n\n +– this folder +demo-work +github\.com\/demo-work\/everything\n +! backend [\s\S]*– vendor +demo-shop /);
+  assert.match(r.stdout, /\n +! office-bench\/apps\/sales_app +sam-private +github\.com\/demo-work\/sales_app\n +the project uses demo-work\. To use it there: cd office-bench\/apps\/sales_app && phd git account demo-work\n/);
+  assert.doesNotMatch(r.stdout, /office-bench {2}/, "nothing to choose for the repository of the bench itself");
   const left = r.stdout.split("Left out\n")[1].split("\n\n")[0].split("\n").map((l) => l.trim());
   assert.deepEqual(left.sort(), [
     "backend copy: another copy of backend, with the same account", "desktop app: it has no Git repository of its own", "linked: a link to a folder somewhere else",
-    "one/two/three/api: more than three folders below this one", "server: a Frappe bench. Run phd git account --all in it",
+    "office-bench/apps/crm_plus: a link to a folder somewhere else", "one/two/three/api: more than three folders below this one", "server: a Frappe bench with no app of your own",
   ]);
-  for (const name of ["backend", "vendor", ...left.map((l) => l.split(":")[0])]) assert.match(plan.stdout, new RegExp(`^ +(\\d {2})?${name} {3,}`, "m"), `${name}, in the plan`);
+  for (const name of ["backend", "vendor", "office-bench", ...left.map((l) => l.split(":")[0])]) assert.match(plan.stdout, new RegExp(`^ +(\\d {2})?${name} {3,}`, "m"), `${name}, in the plan`);
 
   // the words name the command that was typed
   for (const [cwd, says] of [[path.join(box.root, "home"), /and this is your home folder\n +fix: open the folder that holds the services of one product, and run phd git account --all there/], [at("docs"), /is a part of the repository .*\n +fix: run phd git account --all in that folder/]]) {
@@ -566,7 +572,7 @@ test("phd git account --all speaks of the same folders as phd link --all, and sa
   chmodSync(locked, 0o755);
   assert.equal(no.code, 1);
   assert.match(no.stdout, /Left out\n/);
-  assert.match(no.stdout, /\n {4}server: a Frappe bench\. Run phd git account --all in it\n/);
+  assert.match(no.stdout, /\n {4}server: a Frappe bench with no app of your own\n/);
   assert.match(no.stdout, /\n {4}private: phd may not look into it\./);
   assert.match(no.stdout, /(\n {4}t\d: it has no Git repository of its own){5}\n {4}3 more folders: for the same reason\n/);
   assert.match(no.stderr, /none holds no folder with a Git repository of its own\n +fix: Open the folder that holds the services or apps, then: phd git account --all/);

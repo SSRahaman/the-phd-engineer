@@ -1,6 +1,6 @@
 /**
- * Compute something about this checkout and PUT it to the dashboard. One place, three callers:
- * the commands (`phd index`, `phd git`), the Stop hook's worker, and the local MCP tools.
+ * Compute something about this checkout and PUT it to the dashboard. One place for all callers: the commands
+ * (`phd index`, `phd git`, `phd link --all`), the workers of the hooks (with lib/upkeep.mjs), and the local MCP tools.
  *
  * >>> RULE: the server never reads this machine (cloud-contract §10). Whatever the dashboard
  * shows about the code — tree, tech, crates, branch, changed files — was computed HERE and sent
@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { agentVersion } from "./api.mjs";
 import { sameDashboard } from "./config.mjs";
 import { projectRepos, remoteOf } from "./git.mjs";
 import { fewAtATime, reportedLogin } from "./gitAccount.mjs";
@@ -21,6 +22,24 @@ import { projectState, readState, updateState } from "./state.mjs";
 
 const who = (cfg) => ({ deviceId: cfg.deviceId, deviceName: cfg.deviceName });
 const stamp = (env, projectId, key) => updateState((s) => { projectState(s, projectId)[key] = new Date().toISOString(); }, env);
+
+/**
+ * What the dashboard was told, for lib/upkeep.mjs to compare: `projects[id].told` = `{ root, bench, phd, own, app }`. `bench` is the mark of
+ * the list that went up (`benchMark`), `phd` the version that sent the code index, `own` the apps of one's own and `app` the project app at
+ * that time.
+ * >>> RULE: it names the folder. A project can have two on one computer, and by turns each would send its own report.
+ */
+function told(env, projectId, root, what) {
+  updateState((s) => {
+    const known = projectState(s, projectId);
+    known.told = { ...(known.told?.root === root && known.told), root, ...what };
+  }, env);
+}
+/** Everything the report of a bench says, as one short word. */
+export const benchMark = ({ apps, sites }) => createHash("sha256").update(JSON.stringify([apps, sites])).digest("hex").slice(0, 24);
+export const ownApps = (facet) => facet.apps.filter((a) => !a.core).map((a) => a.name);
+/** `phd link --all` compares this with the apps it finds: one that came later is not linked already. */
+export const appsTold = (env, projectId, facet) => updateState((s) => { projectState(s, projectId).benchApps = facet.apps.map((a) => [a.name, a.remoteUrl]); }, env);
 
 /** The project app of a bench, as this computer last heard of it. */
 const projectApp = (env, projectId) => readState(env).projects[projectId]?.frappeApp ?? null;
@@ -73,6 +92,15 @@ async function indexTarget(root, { facet, app, frappeApp }) {
   };
 }
 
+/** The apps and sites of a bench, as `scanBench` read them. */
+export async function pushBench({ api, cfg, env = process.env, root, projectId, facet, timeoutMs = 120_000 }) {
+  heardApp(env, projectId, await api.put(`/api/projects/${encodeURIComponent(projectId)}/facets/frappe`, { ...who(cfg), data: facet }, { timeoutMs }));
+  told(env, projectId, root, { bench: benchMark(facet) });
+}
+
+/** The import cache of a project and the folder that was walked: in the agent's own cache dir, never inside the repo. */
+export const importCache = (env, projectId, target) => path.join(cacheDir(env), `imports-${createHash("sha256").update(`${projectId}\0${target}`).digest("hex").slice(0, 24)}.json`);
+
 /**
  * Walk the project and `PUT /api/projects/{id}/index`, with the facets that apply
  * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests).
@@ -82,7 +110,7 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   const facet = await scanBench(root);
   if (facet) {
     // The bench goes first: the answer names the project app of now, and that app is what is walked.
-    heardApp(env, projectId, await api.put(`/api/projects/${id}/facets/frappe`, { ...who(cfg), data: facet }, { timeoutMs }));
+    await pushBench({ api, cfg, env, root, projectId, facet, timeoutMs });
     sent.push("facets/frappe");
   }
   const frappeApp = projectApp(env, projectId);
@@ -96,8 +124,7 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
     return !!link && (link.project !== projectId || (!!link.url && !sameDashboard(link.url, cfg.url)));
   };
 
-  // the import cache: per project + folder, in the agent's own cache dir — never inside the repo
-  const cacheFile = path.join(cacheDir(env), `imports-${createHash("sha256").update(`${projectId}\0${t.target}`).digest("hex").slice(0, 24)}.json`);
+  const cacheFile = importCache(env, projectId, t.target);
   let cache = {};
   try { cache = JSON.parse(readFileSync(cacheFile, "utf8")); } catch { /* first run */ }
   const built = await buildProjectIndex(t.target, { cache, skipDirs: t.skipDirs, from: t.from, isApart, onPhase });
@@ -114,8 +141,9 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target, ...(t.bench && { bench: t.bench }) }, { timeoutMs });
   sent.push("index");
   if (built.rust) { await api.put(`/api/projects/${id}/facets/rust`, { ...who(cfg), data: built.rust }, { timeoutMs }); sent.push("facets/rust"); }
-  // `phd link --all` compares this with the apps it finds: one that came later is not linked already
-  if (facet) updateState((s) => { projectState(s, projectId).benchApps = facet.apps.map((a) => [a.name, a.remoteUrl]); }, env);
+  if (facet) appsTold(env, projectId, facet);
+  told(env, projectId, root, { phd: agentVersion(), ...(facet && { own: ownApps(facet), app: frappeApp }) });
+  updateState((s) => { delete projectState(s, projectId).indexTriedAt; }, env);      // it got through, so the next one waits for nothing (lib/upkeep.mjs)
   // and this with the services: one that got a project of its own since then is still in the index that went up
   updateState((s) => { projectState(s, projectId).apart = built.apart.map((rel) => rel.normalize("NFC")); }, env);      // the disk of a Mac can write a name in two ways
   stamp(env, projectId, "indexedAt");

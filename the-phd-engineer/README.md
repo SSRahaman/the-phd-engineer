@@ -46,7 +46,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link. It is for the whole repository: a folder inside one never moves a link that is there |
 | `phd link --all [--check] [--yes]` | a folder with several services, or a Frappe bench, in one go. It shows the plan and asks first — see below |
-| `phd setup --update` | bring the skill copy in `~/.claude` and the hooks to this version, where `setup` put them before; adds nothing, starts nothing. The install command on Connect ends with it |
+| `phd setup --update` | bring the skill copy in `~/.claude` and the hooks to this version, where `setup` put them before; adds nothing, starts nothing. Then it looks at each folder that is linked here and sends what the dashboard does not have, with one line for each. The install command on Connect ends with it |
 | `phd setup --remove` | take out exactly what `setup` added |
 | `phd logout` | forget and revoke this machine's token. An access key is only forgotten: revoke it in Access |
 
@@ -71,12 +71,30 @@ phd link --all              # shows the plan, asks, and does it
   work on several services at once.
 - **On a Frappe bench** there is one project for the whole bench. Its repository keeps only the files of PhD Engineer,
   because the folder `sites` holds the passwords of the databases. A bench that you linked before gets the lines for that too.
+- **A bench beside a phone app or a website** is a service like the others, and gets the same. With one app of your own,
+  that one becomes the project app. With several, you are asked for one. Claude in the phone app then hears which app it calls.
 - In the plan you can type the number of a folder to give it another name, to choose a project, or to leave it out.
 - Nothing is changed before you answer. The same command later links what is new, tells the dashboard when a service got
   its address on GitHub, or goes on after a run that was cut off. `--yes` does it without the question, for scripts.
 
 Nothing is committed for you. A folder without a repository of its own is left out and named, and so is one that lies more
 than three folders below this one.
+
+## What stays up to date by itself
+
+You link a folder once. After that `phd` compares what the dashboard has with what is there, at the start of a session, after
+an answer of Claude (once a minute at most) and at the end of `phd setup --update`:
+
+- **A Frappe bench:** its apps, versions, branches, addresses and sites, as soon as one of them changes.
+- **The code index:** after an update of `phd`. On a bench also when an app of your own came or went, and when somebody chose
+  another project app in the dashboard. After other changes of the code, run `phd index`.
+
+When nothing changed, nothing is sent. A bench on a disk that is not plugged in is not reported as empty. Of two folders of
+one project, the one that sent last goes on: run `phd index` in the other to change that.
+
+Passwords in the repository of a bench, a repository that would take them, and a `.phd.json` that is left over in an app are only
+named: in `phd status`, in `phd doctor`, after `phd setup --update` and once a day at the start of a session. `phd link --all` says what
+to do.
 
 ## Continue a session on another machine — `phd pull`
 
@@ -285,7 +303,8 @@ phd git account --all                                 # each service of a master
   it took: the one Git pushes to, else `origin`, `upstream` or the first.
 - **A folder without an address** gets the name and the e-mail address, and the steps to GitHub: make an empty repository,
   add its address with this account in it, and push the branch that is checked out. `phd` makes no repository itself.
-- **`--all` finds the same folders as `phd link --all`**, changes nothing, and says why a folder is left out.
+- **`--all` finds the same folders as `phd link --all`**, changes nothing, and says why a folder is left out. Of a bench in the
+  folder it shows the apps of your own, because each has an account of its own.
 - **`phd` never sees a key.** The first push with a new account is yours: Git asks for a password in your terminal, and
   that is a personal access token of the account. Sign in to GitHub as that account before you make it: GitHub goes by the
   token and not by the name in front of it. A Mac keeps it in Keychain. Git on Linux often keeps nothing and asks at every
@@ -305,13 +324,13 @@ phd git account --all                                 # each service of a master
 
 | event | what it does | prints |
 |---|---|---|
-| **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. On a Frappe bench, names the `.claude` memory that is missing on this machine for the app and for the bench (it creates nothing). Names the Git account in one line when a push from this folder would go out as another one than the project's. Beside that request: `POST /api/skills/sync` — what library skills this machine holds; when one is behind, a detached process updates it (see `phd skills`). That process also looks for changed documentation pages, once, asks once a day which Git accounts were chosen for the project and the services below its folder, and sends up to 20 sessions that ended without a connection. When the dashboard does not answer: the copy on this computer (open cards, feedback, memory, last log entries), with its age first. | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}`, and `systemMessage` with one line for the person when the copy is used |
+| **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. On a Frappe bench, names the `.claude` memory that is missing on this machine for the app and for the bench (it creates nothing). Names the Git account in one line when a push from this folder would go out as another one than the project's. Beside that request: `POST /api/skills/sync` — what library skills this machine holds; when one is behind, a detached process updates it (see `phd skills`). That process also looks for changed documentation pages, once, asks once a day which Git accounts were chosen for the project and the services below its folder, sends a bench or a code index that the dashboard does not have as it is (see above), and up to 20 sessions that ended without a connection. Once a day it says in one line when passwords of a bench are open. When the dashboard does not answer: the copy on this computer (open cards, feedback, memory, last log entries), with its age first. | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}`, and `systemMessage` with one line for the person when the copy is used, or when a bench has something to decide |
 | **UserPromptSubmit** | `POST /api/agent/prompt` — the dashboard logs what you typed: not a notice that Claude Code itself sends as a prompt, and a pasted text without the two lines around it. The reply is the SOP digest (≤ 900 chars) + anything new you wrote on a card. | same shape, `hookEventName: "UserPromptSubmit"` |
 | **PreToolUse** (before a `git push` of Claude, `if: "Bash(git *push*)"`) | compares the account Git would use with the one of the project, from what this machine knows: no request. Silent when they are the same, when one is not known, and when it cannot tell which folder the command pushes from | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"…"}}`, or nothing |
 | **PostToolUse** (after every tool call, no matcher) | detached, **at most once every 20 s per session**: upload the transcript so far — whole lines only, so a session is on the dashboard *while* a long turn runs, not only when it ends. No end mark, no git snapshot. If another upload of the session is running it leaves at once. | nothing |
 | **PreCompact** | uploads the transcript before it is compacted | nothing (stdout would become compaction instructions) |
-| **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project); documentation sync, both ways; `.claude` files report (at most every 10 min) | nothing |
-| **SessionEnd** | detached: final upload with `event: "end"`; git snapshot, changed documentation pages and the `.claude` files report, as after Stop | nothing |
+| **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project), and with it a bench that changed; documentation sync, both ways; `.claude` files report (at most every 10 min) | nothing |
+| **SessionEnd** | detached: final upload with `event: "end"`; git snapshot and a bench that changed, changed documentation pages and the `.claude` files report, as after Stop | nothing |
 
 **A hook never blocks or breaks Claude Code:** ~4 s budget, every request has a timeout, every
 failure is swallowed (exit 0, silent unless `PHD_DEBUG=1`), slow work runs in a detached process,

@@ -95,7 +95,8 @@ async function main() {
 
   ${b("Wire up Claude Code")}  ${dim("(once per machine)")}
     phd setup [--stdio] [--no-mcp]    install the skill, the hooks and the MCP server
-    phd setup --update                bring the installed skill and hooks to this version, and change nothing else
+    phd setup --update                bring the installed skill and hooks to this version, and send the dashboard
+                                      what it does not have yet of your linked folders
     phd setup --remove                take out exactly what setup added
 
   ${b("Per project")}

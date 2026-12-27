@@ -44,6 +44,9 @@
  * nothing else does before Claude's first answer is done. The workers of a SessionStart also send the sessions
  * that ended without a connection.
  *
+ * Each SessionStart has one worker, and it sends what the dashboard does not know yet about this folder or bench, as the one after
+ * an answer does (lib/upkeep.mjs). What only the person can put right about a bench is said to that person here, once a day.
+ *
  * Library skills (`phd skills …`) are kept current from here too: SessionStart tells the dashboard
  * what this machine has installed — alongside the brief, never ahead of it — and has the worker look
  * at them only when something is behind. The worker does the downloading; see `autoUpdate` in
@@ -54,13 +57,13 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ApiError, explain, GONE, isGone, isPaused } from "./api.mjs";
+import { ApiError, explain, GONE, hopeless, isGone, isPaused } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
 import { clientFor } from "./client.mjs";
 import { ensureDeviceIdentity, loadConfig } from "./config.mjs";
 import { isRegistered, registerDevice } from "./device.mjs";
 import { accountNote, accountsDue, askAccounts, fewAtATime } from "./gitAccount.mjs";
-import { debug, debugOn, logTo } from "./log.mjs";
+import { debug, debugOn, logTo, printable } from "./log.mjs";
 import { waitLock } from "./lock.mjs";
 import { memoryNote, missingMemory } from "./benchMemory.mjs";
 import { claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
@@ -70,6 +73,7 @@ import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ON
 import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop } from "./sop.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
+import { lookedAfter, openPoints, upkeep } from "./upkeep.mjs";
 
 export { readStdin } from "./stdin.mjs";
 
@@ -78,6 +82,7 @@ const CONTEXT_CAP = 9900;          // Claude Code cuts additionalContext at 10,0
 const DIGEST_CAP = 900;
 const GIT_GAP_MS = 60_000;         // Stop fires after every turn; one git snapshot a minute is plenty
 const FILES_GAP_MS = 10 * 60_000;
+const OPEN_GAP_MS = 24 * 3600_000;
 const WORKER_CAP_MS = 5 * 60_000;
 const SKILLS_CAP_MS = 30 * 60_000; // a worker that downloads skills: large files over a slow line
 const SKILLS_GRACE_MS = 800;       // how long a finished brief waits for the skills answer before it is printed anyway
@@ -221,18 +226,20 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // before a push nobody is asked (lib/gitAccount.mjs), so a worker brings the chosen accounts now
     const accounts = unknown ? [] : accountsDue(state, { root, projectId, links: knownLinks(state, cfg), project: brief?.project, app });
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills", accounts }, env);
-    else if (look) detach({ ...job, kind: "docs", accounts }, env);
-    else if (accounts.length) detach({ ...job, kind: "accounts", accounts }, env);
+    else if (!unknown) detach({ ...job, kind: look ? "docs" : "accounts", accounts }, env);
+    const inTime = (promise) => within(Promise.resolve(promise).catch((e) => debug("note:", e?.message)), deadline - Date.now());
+    const open = (async () => claimSlot(projectId, "openAt", OPEN_GAP_MS, env) && openPoints(root, projectId, cfg))();      // beside the notes, not after them
+    const forPerson = async () => { const o = await inTime(open); return [line, o && `PhD Engineer: ${o.what}. Run phd link --all in ${printable(o.bench)}. It says what to do.`].filter(Boolean).join(" "); };
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
-    if (!text) return context(event, "", line);
+    if (!text) return context(event, "", await forPerson());
     // >>> The notes are about THIS disk, so the dashboard cannot send them. The brief gives way to them, never the other way round.
     // The one about memory points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
     // >>> RULE: they get the time that is left. Git can be slow, and waiting for it once cost the whole brief (#card1612).
     const notes = (await Promise.all([
       accountNote({ api, env, root: app ? bench : root, app, projectId, project: brief.project }),
       text.includes("Memory on this bench") && missingMemory(root, app ?? brief.project?.frappeApp ?? null).then(memoryNote),
-    ].map((n) => within(Promise.resolve(n).catch((e) => debug("note:", e?.message)), deadline - Date.now())))).filter(Boolean).join("\n\n");
-    return context(event, notes ? `${clamp(text, CONTEXT_CAP - notes.length - 2)}\n\n${notes}` : clamp(text, CONTEXT_CAP), line);
+    ].map(inTime))).filter(Boolean).join("\n\n");
+    return context(event, notes ? `${clamp(text, CONTEXT_CAP - notes.length - 2)}\n\n${notes}` : clamp(text, CONTEXT_CAP), await forPerson());
   }
 
   if (event === "UserPromptSubmit") {
@@ -309,7 +316,13 @@ export async function runWorker(env = process.env) {
     const accounts = job.kind === "start" ? accountsDue(readState(env), { root: job.root, projectId: job.projectId, links: knownLinks(readState(env), cfg) }) : job.accounts ?? [];
     try { await fewAtATime(accounts, (projectId) => askAccounts({ api, env, projectId })); if (accounts.length) done.did.push(`accounts:${accounts.length}`); }
     catch (e) { log("accounts", e.message); }
-    if (job.kind === "accounts") return;
+    const lookAfter = async () => {
+      for (const folder of await lookedAfter({ cfg, env, root: job.root, projectId: job.projectId })) {
+        try { const { sent } = await upkeep({ api, cfg, env, ...folder }); if (sent) done.did.push(sent); }
+        catch (e) { log("upkeep", folder.root, e.message); if (hopeless(e)) return; }
+      }
+    };
+    if (job.kind === "accounts") return await lookAfter();
 
     if (uploads) {
       if (job.kind === "stop" || job.kind === "live") await sleep(400);       // the last line (of the turn, of the tool result) may still be on its way to disk
@@ -329,7 +342,8 @@ export async function runWorker(env = process.env) {
       log("sync", job.sessionId, r.status, r.sent, r.reason ?? "");
     }
 
-    if ((job.kind === "stop" || job.kind === "end") && claimSlot(job.projectId, "gitAt", GIT_GAP_MS, env)) {
+    const withGit = (job.kind === "stop" || job.kind === "end") && claimSlot(job.projectId, "gitAt", GIT_GAP_MS, env);
+    if (withGit) {
       const g = await pushGit({ api, cfg, env, root: job.root, projectId: job.projectId });
       done.did.push(`git:${g.repos.length}`);
     }
@@ -352,6 +366,7 @@ export async function runWorker(env = process.env) {
         if (e.status === 0 && ++silent === LOST_AFTER) break;
       }
     }
+    if (atStart) await lookAfter();      // after the pages: a code index can take minutes
     if (forSkills && cfg.skillsAuto) {
       // one skills job at a time on a machine: a `phd skills update` typed by hand holds the same lock
       const lock = await waitLock(path.join(lockDir(env), "skills.lock"), { staleMs: 15 * 60_000, waitMs: 5_000 });
@@ -379,6 +394,7 @@ export async function runWorker(env = process.env) {
       const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });
       done.did.push(`files:${f.saved}`);
     }
+    if (withGit) await lookAfter();
   } catch (e) { failed(e); } finally {
     try { updateState((s) => { s.lastWorker = done; }, env); } catch { /* nothing left to tell */ }
     clearTimeout(hardStop);

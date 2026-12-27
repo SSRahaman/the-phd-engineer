@@ -1,0 +1,112 @@
+/**
+ * Does the dashboard know this folder as it is, and as this `phd` reads it? What is missing goes up (#card1668).
+ *
+ * A bench changes without anybody telling `phd`: an app is fetched, a branch or a version changes, a site is made. And a newer `phd` can read
+ * more than the one before. Both waited for a `phd index` by hand, and nobody ran one.
+ *
+ * >>> RULE: no timer, no process that stays, nothing that starts background sync. It is asked by the workers that a session start and an
+ * answer start anyway (lib/hooks.mjs), and by `phd setup --update`. `upkeep` never runs in the hook itself: a disk can be slow. `openPoints`
+ * does, once a day, beside the brief and in the time that is left.
+ * >>> RULE: nothing changed, nothing sent. What was sent is noted in state.json (`told` in lib/push.mjs), by whatever command sent it.
+ */
+import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import { agentVersion } from "./api.mjs";
+import { isBench, scanBench } from "./index/frappe.mjs";
+import { olderVersion } from "./install.mjs";
+import { waitLock } from "./lock.mjs";
+import { printable } from "./log.mjs";
+import { passwordsInGit, sameFolder, takesTooMuch } from "./masterRepo.mjs";
+import { lockDir } from "./paths.mjs";
+import { knownLinks } from "./project.mjs";
+import { appsTold, benchMark, importCache, ownApps, pushBench, pushIndex } from "./push.mjs";
+import { holds, linkedBench, ownLink } from "./services.mjs";
+import { claimSlot, readState } from "./state.mjs";
+
+const DAY_MS = 24 * 3600_000;
+
+const appFolders = (bench) => { try { return readdirSync(path.join(bench, "apps"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(bench, "apps", d.name)); } catch { return []; } };
+const changedAt = (file) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
+const leadsNowhere = (file) => { try { return lstatSync(file).isSymbolicLink() && !existsSync(file); } catch { return false; } };
+/** Is this a bench whose apps are not there at the moment? */
+const away = (root) => existsSync(path.join(root, "sites", "apps.txt")) || ["apps", "sites"].some((name) => leadsNowhere(path.join(root, name)));
+
+/** The bench that `root` stands for, or null: the folder itself, or the one around an app that has the `.phd.json` of an older `phd` in it. */
+async function benchOf(root, projectId, cfg) {
+  if (await isBench(root)) return root;
+  const around = await linkedBench(root, cfg);
+  return around?.project === projectId ? around.root : null;
+}
+
+/**
+ * The folder on this computer whose report the dashboard shows for this project, or null when none was sent from here. Of two folders of
+ * one project (a second clone, a worktree) only that one speaks, until somebody runs `phd index` in the other.
+ * Up to 0.3.7 the marks named no folder. There the newest import cache tells where `phd index` ran last.
+ */
+async function speaker(env, cfg, projectId) {
+  const state = readState(env), roots = [];
+  for (const l of knownLinks(state, cfg)) if (l.projectId === projectId && (await linkedBench(l.root, cfg))?.project !== projectId) roots.push(l.root);
+  const { told, indexedAt } = state.projects[projectId] ?? {};
+  if (told && roots.includes(told.root)) return told.root;
+  const ran = (root) => Math.max(...[root, ...appFolders(root)].map((dir) => changedAt(importCache(env, projectId, dir))));
+  const last = roots.map((root) => ({ root, at: ran(root) })).filter((r) => r.at).sort((a, b) => b.at - a.at)[0];
+  return last?.root ?? (indexedAt && roots.length === 1 ? roots[0] : null);      // the folder was moved
+}
+
+/** The folders that a session in `root` looks after: this one, and the benches in it. Who works in the folder of a product opens no session in its bench (#card1669). */
+export async function lookedAfter({ cfg, env, root, projectId }) {
+  const folders = [{ root, projectId }];
+  for (const l of knownLinks(readState(env), cfg)) if (l.root !== root && holds(root, l.root) && await isBench(l.root)) folders.push(l);
+  return folders;
+}
+
+/**
+ * Look, and send what is missing: "list" (the apps and sites of a bench), "index" (the code index, and with it the list) or null.
+ * `byHand`: a person waits for the answer.
+ * → `{ sent }`, with `other` (the folder that speaks for the project), `never` (no index ever went up from here), `away` (a bench without its
+ *   apps) or `busy` (another `phd` is at it)
+ */
+export async function upkeep({ api, cfg, env = process.env, root: from, projectId, byHand = false, onPhase }) {
+  const bench = await benchOf(from, projectId, cfg), root = bench ?? from;
+  // two sessions that start in one moment would send everything twice
+  const lock = await waitLock(path.join(lockDir(env), `upkeep-${projectId}.lock`), { waitMs: byHand ? 30_000 : 0 });
+  if (!lock) return { sent: null, busy: true };
+  const beat = setInterval(() => lock.touch(), 30_000);
+  beat.unref();
+  try {
+    const speaks = await speaker(env, cfg, projectId);
+    if (speaks && !sameFolder(speaks, root)) return { sent: null, other: speaks };
+    const known = readState(env).projects[projectId] ?? {}, told = known.told?.root === speaks ? known.told : null;
+    const facet = bench && await scanBench(bench);
+    // >>> RULE: a bench that is not there at the moment, as on a disk that is not plugged in, is never reported as empty.
+    if (facet ? !facet.apps.length : told?.bench || away(root)) return { sent: null, away: true };
+    if (!facet && !speaks) return { sent: null, never: true };
+    // Only from an older `phd` to a newer one: the hooks run from a copy that can be older than the command, and by turns both would send.
+    // The index of a bench is that of its project app, or of all own apps. A person chooses the project app in the dashboard, and the answer
+    // to the state of Git names it (`heardApp`).
+    const due = olderVersion(told?.phd, agentVersion()) || (!!facet && (String(told.own) !== String(ownApps(facet)) || told.app !== (known.frappeApp ?? null)));
+    // >>> RULE: an index that fails is not walked and sent again at every answer. After a day, or by hand.
+    if (due && (byHand || claimSlot(projectId, "indexTriedAt", DAY_MS, env))) { await pushIndex({ api, cfg, env, root, projectId, onPhase }); return { sent: "index", bench: !!facet }; }
+    if (!facet || told?.bench === benchMark(facet)) return { sent: null };
+    await pushBench({ api, cfg, env, root, projectId, facet });
+    if (!due) appsTold(env, projectId, facet);
+    return { sent: "list" };
+  } finally { clearInterval(beat); lock.release(); }
+}
+
+/**
+ * What only a person decides about a bench: `{ bench, what }`, or null. `phd` says it and names the command, `phd link --all`.
+ * >>> RULE: nothing of it is done from here. A file of a person's repository is changed when that person says yes, and passwords that are in
+ * Git already need more than a command.
+ */
+export async function openPoints(root, projectId, cfg) {
+  const bench = await benchOf(root, projectId, cfg);
+  if (!bench) return null;
+  const [passwords, lets] = await Promise.all([passwordsInGit(bench), takesTooMuch(bench)]);
+  const left = appFolders(bench).filter((app) => ownLink(app, cfg)?.project === projectId).map((app) => printable(path.basename(app)));
+  const what = [
+    passwords.length ? "passwords of this bench are in its Git repository" : lets && "the Git repository of this bench does not leave out its passwords",
+    left.length && `${left.join(", ")} ${left.length === 1 ? "has a .phd.json that is" : "have a .phd.json each that is"} left over from an older phd`,
+  ].filter(Boolean).join(", and ");
+  return what ? { bench, what } : null;
+}

@@ -6,19 +6,23 @@
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { agentVersion, explain } from "../api.mjs";
+import { agentVersion, explain, hopeless } from "../api.mjs";
 import { clientFor } from "../client.mjs";
 import { parseArgs } from "../args.mjs";
 import { loadConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
 import { installBundledSkills, installedSkill, installSkill, manualMcpSteps, olderVersion, registerMcp, unregisterMcp, versionOfCli } from "../install.mjs";
-import { b, bad, dim, err, Fail, ok, printable, say, warn } from "../log.mjs";
+import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { CLI_PATH, PACKAGE_ROOT } from "../paths.mjs";
-import { findLink } from "../project.mjs";
+import { liveLine } from "../progress.mjs";
+import { findLink, knownLinks } from "../project.mjs";
+import { linkedBench } from "../services.mjs";
 import { HOOK_EVENTS, hooksStatus, installHooks, uninstallHooks } from "../settings.mjs";
 
 import { setupDocs } from "../documentation.mjs";
 import { endUnaskedSync, startReceiver, SWITCHED_OFF } from "../receiver.mjs";
+import { readState } from "../state.mjs";
+import { openPoints, upkeep } from "../upkeep.mjs";
 
 /**
  * Write the hooks, and say what happened.
@@ -47,8 +51,9 @@ function putHooks(env, cli) {
  *
  * >>> RESTRICTION: it runs on every install and update from Connect, so it changes nothing the
  * person did not already have. It adds no skill, hook or MCP registration, and leaves sign-in,
- * linked projects and a person's choice about background sync as they are. A computer that was never
- * set up is only told what to run next.
+ * linked projects and a person's choice about background sync as they are. What it sends of a linked
+ * folder is what `phd index` there sent before (lib/upkeep.mjs). A computer that was never set up is
+ * only told what to run next.
  */
 async function update(env, cfg) {
   const now = agentVersion();
@@ -89,11 +94,45 @@ async function update(env, cfg) {
     current = skill ? current : written;
   }
 
+  let answers = !!cfg.token;
   if (current && cfg.token) {
     try { await registerDevice(clientFor(cfg, env, { timeoutMs: 8000 }), env); say(`  ${ok("✓")} Devices shows ${now} for this computer`); }
-    catch (e) { say(warn(`  ! Devices was not told about ${now}: ${explain(e)}`)); }
+    catch (e) { answers = !hopeless(e); say(warn(`  ! Devices was not told about ${now}: ${explain(e)}`)); }
   }
+  if (answers) await linkedFolders(env, cfg);
   if (current) say(`  Restart Claude Code to use ${now}.`);
+}
+
+/** What the dashboard has of each linked folder is brought up to date: a newer phd can read more of one than the last (#card1668). One line for each. */
+async function linkedFolders(env, cfg) {
+  const links = [];
+  // an app with the `.phd.json` of its bench in it is no folder of its own: the bench has the line
+  for (const l of knownLinks(readState(env), cfg)) if ((await linkedBench(l.root, cfg))?.project !== l.projectId) links.push(l);
+  if (!links.length) return;
+  const api = clientFor(cfg, env), line = liveLine(), open = [];
+  const nameOf = (l) => printable(path.basename(l.root)), wide = Math.max(...links.map((l) => shownWidth(nameOf(l))));
+  say("  Your linked folders");
+  for (const l of links) {
+    const { root, projectId } = l, p = readState(env).projects[projectId] ?? {};
+    let mark = ok("✓"), text;
+    line.show(`  ${nameOf(l)}: looking…`);
+    try {
+      const r = await upkeep({ api, cfg, env, root, projectId, byHand: true, onPhase: (step) => line.show(`  ${nameOf(l)}: ${step}…`) });
+      if (r.other || r.never || r.away || r.busy) mark = "-";
+      text = r.sent === "index" ? `its ${r.bench ? "apps and its " : ""}code index ${r.bench ? "were" : "was"} sent` : r.sent ? "its apps were sent"
+        : r.other ? `the dashboard shows ${printable(r.other)} for this project`
+          : r.never ? "it has no code index in the dashboard yet. phd index in that folder sends one"
+            : r.away ? "its apps are not there at the moment" : r.busy ? "another phd is sending it at this moment" : "nothing has changed";
+    } catch (e) {
+      if (hopeless(e)) { line.clear(); return say(warn(`  ! The others were not looked at: ${explain(e)}`)); }
+      mark = warn("○"); text = `not sent: ${e?.status === 404 ? "its project is not in this dashboard. It can be in the Bin there" : explain(e)}`;
+    }
+    line.clear();
+    say(`  ${mark} ${nameOf(l)}${" ".repeat(wide - shownWidth(nameOf(l)))}   ${printable(p.name ?? projectId)}${p.ref ? ` #${printable(p.ref)}` : ""} · ${text}`);
+    const o = await openPoints(root, projectId, cfg);
+    if (o) open.push(o);
+  }
+  for (const o of open) say(warn(`  ! ${printable(path.basename(o.bench))}: ${o.what}.\n    Run phd link --all in ${printable(o.bench)}. It says what to do, and changes nothing before you say yes`));
 }
 
 export async function setup(argv, { env, cwd }) {

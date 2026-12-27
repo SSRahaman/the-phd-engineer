@@ -13,13 +13,13 @@ import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { closedRepository, commonGitDir, repoRoot, repoState } from "../git.mjs";
 import { addressFor, askAccounts, chosenFor, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken, whyAskedAgain } from "../gitAccount.mjs";
-import { benchContext, scanBench } from "../index/frappe.mjs";
+import { benchContext, isBench, scanBench } from "../index/frappe.mjs";
 import { findOnPath } from "../install.mjs";
 import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { activeLink, benchScope } from "../project.mjs";
-import { appLinks, few, findServices, holds, holdsServices, LEFT, masterFolder, wholeHome } from "../services.mjs";
+import { appLinks, few, findServices, holds, holdsServices, LEFT, masterFolder, whereToLink, wholeHome } from "../services.mjs";
 import { readState } from "../state.mjs";
 import { ask, interactive, notOpened } from "./context.mjs";
 
@@ -107,7 +107,7 @@ async function ofProject({ env, cwd }, dir, asked = { answers: new Map() }) {
   const app = at && sameFolder(path.join(bench, "apps", at), dir) ? at : null, above = activeLink(path.dirname(link.root), cfg).link;
   // a second working copy inside the project has the same link rightly
   const astray = !app && above?.project === id && await commonGitDir(link.root) !== await commonGitDir(above.root), linked = !astray && sameFolder(link.root, dir);
-  const apart = !app && bench && bench !== link.root && holds(link.root, bench) ? bench : null;      // a bench in a master folder that is not linked yet
+  const apart = !app && bench && bench !== link.root && holds(link.root, bench) ? await whereToLink(link.root, bench, env) : null;      // a bench in a master folder that is not linked yet
   const own = app ? Object.hasOwn(accounts.apps, app) : linked, name = app ?? (linked ? readState(env).projects[id]?.name : null) ?? null;
   return { app, own, around: app || linked ? null : apart ?? (astray ? above.root : link.root), apart: !!apart, name, chosen: app && !own ? null : chosenFor(accounts, app), old: accounts.old ?? null };
 }
@@ -268,32 +268,37 @@ async function missing(root, read, { name, email }) {
 
 /* ── phd git account --all ────────────────────────────────────────────────────────────── */
 
-const LEFT_OUT = { ...LEFT, bench: `${LEFT.bench}. Run ${ALL} in it` };
-
 /**
- * The folders whose account is shown: this one when it is a repository, then its services, or the own apps of a bench.
+ * The folders whose account is shown: this one when it is a repository, then its services. Of a bench they are its own apps, wherever it lies.
  * >>> RULE: they are found as `phd link --all` finds them (lib/services.mjs). A person links them first and looks here next.
  */
 async function foldersOf(ctx) {
-  const master = await masterFolder(ctx.cwd, ctx.env, ALL), at = (rel) => ({ rel, dir: path.join(master.root, rel) });
-  const { services, left, stock = [] } = master.bench ? await ownApps(master.root) : await findServices(master);
-  // One that Git does not open has an account too. Its line says what to do.
-  const closed = left.filter((l) => l.why === "closed");
-  return { ...master, folders: [...(master.repository ? [at("")] : []), ...[...services, ...closed].map((s) => at(s.rel))], left: left.filter((l) => !closed.includes(l)), stock };
-}
-async function ownApps(bench) {
-  const apps = (await scanBench(bench))?.apps ?? [];
-  return { services: apps.filter((a) => !a.core).map((a) => ({ rel: `apps/${a.name}` })), left: await appLinks(bench), stock: apps.filter((a) => a.core).map((a) => a.name) };
+  const master = await masterFolder(ctx.cwd, ctx.env, ALL), found = master.bench ? { services: [{ rel: "" }], left: [] } : await findServices(master);
+  const rels = master.repository ? [""] : [], left = [], stock = new Set();
+  let benches = 0;
+  for (const f of [...found.services, ...found.left]) {
+    // One that Git does not open has an account too. Its line says what to do.
+    if (f.why && !["bench", "closed"].includes(f.why)) { left.push(f); continue; }
+    if (!await isBench(path.join(master.root, f.rel))) { rels.push(f.rel); continue; }
+    // The repository of a bench is made for the files of phd, so there is nothing to choose for it before it has an address
+    if (f.address) rels.push(f.rel);
+    const apps = (await scanBench(path.join(master.root, f.rel))).apps, own = apps.filter((a) => !a.core), at = (rel) => path.posix.join(f.rel, rel);
+    rels.push(...own.map((a) => at(`apps/${a.name}`)));
+    left.push(...(await appLinks(path.join(master.root, f.rel))).map((l) => ({ why: "link", rel: at(l.rel) })), ...(own.length || master.bench ? [] : [{ rel: f.rel, why: "bench" }]));
+    for (const a of apps) if (a.core) stock.add(a.name);
+    benches++;
+  }
+  return { ...master, benches, folders: rels.map((rel) => ({ rel, dir: path.join(master.root, rel) })), left, stock: [...stock] };
 }
 
 /** What is left out, and why. */
 function sayLeft(left) {
   if (left.length) say(`\n  ${b("Left out")}`);
-  for (const l of few(left)) say(`    ${l.more ? `${plural(l.more, "more folder")}: for the same reason` : `${printable(l.rel)}: ${l.why === "copy" ? `another copy of ${l.of ? printable(l.of) : "this folder"}, with the same account` : LEFT_OUT[l.why]}`}`);
+  for (const l of few(left)) say(`    ${l.more ? `${plural(l.more, "more folder")}: for the same reason` : `${printable(l.rel)}: ${l.why === "copy" ? `another copy of ${l.of ? printable(l.of) : "this folder"}, with the same account` : LEFT[l.why]}`}`);
 }
 
 async function showAll(ctx) {
-  const { root: top, bench, folders, left, stock } = await foldersOf(ctx), below = folders.filter((f) => f.rel).length;
+  const { root: top, bench, benches, folders, left, stock } = await foldersOf(ctx), below = folders.filter((f) => f.rel).length;
   if (!folders.length) sayLeft(left);
   if (!folders.length) throw new Fail(`${printable(top)} holds no ${bench ? "app of your own" : "folder with a Git repository of its own"}`, { fix: `Open the folder that holds the services or apps, then: ${ALL}` });
 
@@ -304,7 +309,7 @@ async function showAll(ctx) {
     return { dir, folder: printable(rel) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key", silent: !read };
   });
   const wide = (what) => Math.max(...rows.map((r) => shownWidth(r[what]))) + 3, column = (r, what) => r[what] + " ".repeat(wide(what) - shownWidth(r[what]));
-  say(`\n  ${b(printable(path.basename(top)))} ${bench ? `holds ${plural(below, "app")} of your own` : below ? `holds ${plural(below, "service")} with a Git repository` : "is one Git repository for everything"}\n`);
+  say(`\n  ${b(printable(path.basename(top)))} ${bench ? `holds ${plural(below, "app")} of your own` : below ? `holds ${benches ? plural(below, "app", "services and apps") : plural(below, "service")} with a Git repository` : "is one Git repository for everything"}\n`);
   for (const r of rows) {
     say(`  ${r.other || r.key || r.silent ? warn("!") : r.same ? ok("✓") : dim("–")} ${column(r, "folder")}${column(r, "short")}${dim(r.repository)}`);
     const there = path.relative(ctx.cwd, r.dir).replace(/^-/, "./-"), go = there ? `cd ${spoken(printable(there))} && ` : "";

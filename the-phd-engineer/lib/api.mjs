@@ -142,6 +142,8 @@ export function createApi({ url, token = "", device = "", timeoutMs = 20_000, de
  * policy.ts). Until December 2026 the dashboard sent the sentence alone, without the code.
  */
 export const isPaused = (e) => e?.code === "device_paused" || (e?.status === 403 && /^device is offline\b/i.test(e.body?.error ?? ""));
+/** With one of these there is no use in asking for the next folder. */
+export const hopeless = (e) => e?.status === 401 || isPaused(e) || e?.neverLeft === true;
 
 /**
  * What the disk of this computer answers, in words. Node says "EACCES: permission denied, open '…'". A Mac answers EPERM as well when the

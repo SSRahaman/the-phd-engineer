@@ -21,7 +21,7 @@ import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FIL
 import { applySop, removeImport, removeSop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
-import { holds, holdsServices, linkedBench, ownLink } from "../services.mjs";
+import { holds, holdsServices, linkedBench, ownLink, whereToLink } from "../services.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
 const HELP = `
@@ -135,7 +135,7 @@ export async function link(argv, ctx) {
     removeLink(root); removeImport(root); forgetLink(env, root);
     if (home) {
       removeSop(root);
-      updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about this folder
+      updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt", "told"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about this folder
       const [here, there, report] = await isBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
       return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this ${here} is gone, and the ${there} has its place back\n  Now run phd link --all in ${printable(home)}. It sends ${report} again`);
     }
@@ -176,14 +176,14 @@ export async function link(argv, ctx) {
     if (r?.project) { project = r.project; via = r.via; }
     else {
       const projects = (await api.get("/api/projects")).filter((p) => p.id !== above?.project);
-      // a master folder leaves a bench out, so one that is not linked yet, or an app of it, has its way there
-      const apart = above && bench && bench.bench !== above.root && holds(above.root, bench.bench) ? bench.bench : null, itself = !bench?.app;
-      const suggestion = path.basename(root), wider = apart ? `phd link --all in ${printable(apart)}     this folder is ${itself ? "a Frappe bench. It makes one project for it" : "an app of that bench. It makes one project for the bench"} with all its apps` : await allThere(env, above);
+      // a bench that is not linked yet, inside a linked folder, or an app of it: the bench gets the project, and not the app
+      const apart = above && bench && bench.bench !== above.root && holds(above.root, bench.bench) ? bench.bench : null, itself = !bench?.app, there = apart && await whereToLink(above.root, apart, env);
+      const suggestion = path.basename(root), wider = apart ? `phd link --all in ${printable(there)}     this folder is ${itself ? "a Frappe bench. It makes one project for it" : `an app of the bench ${printable(path.basename(apart))}. It makes one project for the bench`} with all its apps` : await allThere(env, above);
       if (!interactive()) {
         throw new Fail("the dashboard does not know this folder yet", { fix: `${wider ? `${wider}\n       ` : ""}phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "${suggestion}"` });
       }
       say(`\n  Which project is ${b(root)}?`);
-      if (apart) say(`  It is ${itself ? "a Frappe bench. To make one project for it" : `an app of the bench ${b(printable(path.basename(apart)))}. To make one project for the bench`} with all its apps, press Ctrl+C and run phd link --all in ${printable(apart)}`);
+      if (apart) say(`  It is ${itself ? "a Frappe bench. To make one project for it" : `an app of the bench ${b(printable(path.basename(apart)))}. To make one project for the bench`} with all its apps, press Ctrl+C and run phd link --all in ${printable(there)}`);
       else if (wider) say(`  It is in ${nameAround(env, above)}. To link every new folder in it at once, and connect them, press Ctrl+C and run phd link --all in ${printable(above.root)}`);
       say("");
       projects.forEach((p, i) => say(`    ${String(i + 1).padStart(2)}. ${label(p)}${p.framework ? dim(`  ${printable(p.framework)}`) : ""}`));
