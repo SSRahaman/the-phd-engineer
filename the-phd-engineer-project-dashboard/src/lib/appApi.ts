@@ -131,21 +131,23 @@ export async function saveAppApi(project: Project, sent: NonNullable<ReturnType<
     app: list.app, branch: list.branch, functions: list.functions.length, docTypes: list.docTypes.length, left: list.left,
     commitAt, deviceId: by.deviceId, deviceName: by.deviceName, at: new Date().toISOString(), id, hash, commit: commits[0] ?? null,
   };
-  const there = (await docs.get<Lists>(coll, LISTS))?.lists.find(of) ?? null;
-  const other = there && there.deviceId !== by.deviceId && there.commit && commits.length ? there : null, pulled = commits.slice(1).includes(other?.commit ?? "");
-  const behind = !!other && !pulled && !!commitAt && !!other.commitAt && commitAt < other.commitAt;
-  if (there?.hash === hash) {
-    if (!behind) await changeDoc<Lists>(docs, coll, LISTS, (row) => (row?.lists.some((l) => l.id === there.id) ? { lists: [{ ...entry, id: there.id }, ...row.lists.filter((l) => !of(l))] } : null));
-    return null;
-  }
-  if (there && behind) return there;
+  const pulled = (l: Listed) => l.deviceId === by.deviceId || !l.commit || !commits.length || commits.slice(1).includes(l.commit);
+  const older = (l: Listed) => !pulled(l) && !!commitAt && !!l.commitAt && commitAt < l.commitAt;
+  // The same list again, as after most answers: only who sent it last, and from which commit.
+  const row = await changeDoc<Lists>(docs, coll, LISTS, (now) => {
+    const l = now?.lists.find(of);
+    return now && l?.hash === hash && !older(l) ? { lists: [{ ...entry, id: l.id }, ...now.lists.filter((x) => x !== l)] } : null;
+  });
+  const there = row?.lists.find(of) ?? null;
+  if (there?.hash === hash) return null;
+  if (there && older(there)) return there;
   const was = there && await docs.get<List>(coll, there.id), changes = was ? changesOf(was, list) : [];
-  if (other && !pulled && changes.some((c) => c.breaks) && Date.now() - Date.parse(other.at) < HOLD_MS) return other;
+  if (there && !pulled(there) && changes.some((c) => c.breaks) && Date.now() - Date.parse(there.at) < HOLD_MS) return there;
 
   await docs.set(coll, id, { ...list });      // before anything names it
   let dropped: Listed[] | null = null;
-  await changeDoc<Lists>(docs, coll, LISTS, (row) => {
-    const lists = row?.lists ?? [], rest = lists.filter((l) => !of(l));
+  await changeDoc<Lists>(docs, coll, LISTS, (now) => {
+    const lists = now?.lists ?? [], rest = lists.filter((l) => !of(l));
     if ((lists.find(of)?.id ?? null) !== (there?.id ?? null)) { dropped = null; return null; }
     const ofApp = rest.filter((l) => l.app === list.app).slice(0, MAX_BRANCHES - 1);
     const kept = [entry, ...rest.filter((l) => l.app !== list.app || ofApp.includes(l))].slice(0, MAX_LISTS);
@@ -214,6 +216,9 @@ export function appsForBrief(project: Project, app: string | null, { refs, news 
   ];
 }
 
+/** An entry without what only the store needs. */
+const told = (l: Listed): ApiEntry => ({ app: l.app, branch: l.branch, commitAt: l.commitAt, functions: l.functions, docTypes: l.docTypes, left: l.left, deviceId: l.deviceId, deviceName: l.deviceName, at: l.at });
+
 export interface AppApiAnswer {
   /** Every list there is, the newest first. */
   lists: ApiEntry[];
@@ -227,8 +232,7 @@ export async function readAppApi(project: Project, ask: { app?: string | null; b
   const own = listed.find((l) => l.app === project.frappeApp) ?? listed[0], name = app || own?.app.toLowerCase();
   const one = listed.find((l) => l.app.toLowerCase() === name && (!ask.branch || l.branch === ask.branch));
   const list = one && await docs.get<List>(coll, one.id);
-  const lists = listed.map(({ id: _id, hash: _hash, commit: _commit, ...l }) => l);
-  return { lists, api: one && list ? { app: one.app, branch: one.branch, commitAt: one.commitAt, at: one.at, deviceId: one.deviceId, deviceName: one.deviceName, left: one.left, functions: list.functions, docTypes: list.docTypes } : null };
+  return { lists: listed.map(told), api: one && list ? { ...told(one), functions: list.functions, docTypes: list.docTypes } : null };
 }
 
 /** The Frappe apps this project is connected to, for somebody who asks for the list of the phone app itself. */

@@ -40,6 +40,7 @@ const briefRoute = await import("../src/app/api/agent/briefing/route");
 const claudeSyncRoute = await import("../src/app/api/claude/sync/route");
 const filesRoute = await import("../src/app/api/files/route");
 const placesRoute = await import("../src/app/api/files/places/route");
+const appApiRoute = await import("../src/app/api/projects/[id]/app-api/route");
 
 const FINISHED = 400, PAGES = 300, NOTES = 20;
 /** 14 KB, as long as a page of a real project is. */
@@ -406,4 +407,27 @@ test("opening Files reads the names without the texts, and then every row once",
   assert.equal(search.by["x:" + ATTACHMENTS], undefined, "the page has the files already");
   const whole = await readsOf(() => answered(filesRoute.GET(request("GET", "/api/files"))));
   assert.ok(whole.total <= names.total + search.total, `Claude's answer reads ${whole.total}, the page's two ${names.total} + ${search.total}`);
+});
+
+test("a Frappe app and the phone app in front of it cost one read more at a session start, and an unchanged list costs two (#card1670)", async () => {
+  const store = await getStore(), group = await store.createGroup({ name: "Shop" });
+  const make = async (name: string, more: object) => (await store.updateProject((await store.createProject({ name, slug: name })).id, more))!.id;
+  const backend = await make("cost-backend", { framework: "frappe", frappeApp: "shop_api" }), phone = await make("cost-phone", { framework: "flutter" });
+  const start = (id: string) => readsOf(() => answered(briefRoute.GET(request("GET", `/api/agent/briefing?event=start&project=${id}`))));
+  const list = (n: number) => ({ app: "shop_api", branch: "main", commitAt: null, commits: [], functions: Array.from({ length: n }, (_, i) => ({ name: `shop_api.api.f${i}`, args: [], guest: false, methods: [], about: null, file: "shop_api/api.py", line: i + 1 })), docTypes: [], left: { functions: 0, docTypes: 0 } });
+  const send = (n: number) => readsOf(() => answered(appApiRoute.PUT(request("PUT", `/api/projects/${backend}/app-api`, { data: list(n) }), at(backend))));
+  await start(phone);
+  const alone = await start(phone);
+  for (const id of [backend, phone]) await store.updateProject(id, { groupId: group.id });
+  await start(phone);
+  const connected = await start(phone), facets = "x:projectFacets";
+  assert.equal(connected.by[facets], (alone.by[facets] ?? 0) + 1, "what changed lately, in one row");
+  await send(300);
+  // After most answers of Claude in the app: a file changed, and what the app offers did not.
+  const same = await send(300);
+  assert.equal(same.total, 2, JSON.stringify(same.by));
+  const changed = await send(299);
+  assert.ok(changed.total <= 13, `one connected project: ${JSON.stringify(changed.by)}`);
+  const page = await readsOf(() => answered(appApiRoute.GET(request("GET", `/api/projects/${backend}/app-api`), at(backend))));
+  assert.equal(page.total, 3, "the project, which lists there are, and one of them");
 });
