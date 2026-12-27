@@ -35,6 +35,8 @@ export interface Ask {
 
 interface Search { places: ReadonlyMap<string, UsedIn[]>; titles: ReadonlyMap<string, string | null>; askedFor: ReadonlySet<string> }
 
+const pastedIn = (l: FileInfoList): Set<string> => new Set(l.files.filter((f) => f.kind === "attachment").map((f) => f.id));
+
 export function filesFeed(ask: Ask) {
   let state: FilesState = { files: null, projects: [], retentionDays: 0, listFailed: false, looking: false, lookFailed: false };
   const watchers = new Set<() => void>();
@@ -57,15 +59,16 @@ export function filesFeed(ask: Ask) {
 
   async function look(change: Partial<FilesState> = {}): Promise<void> {
     if (running || !list) return;
-    const askedFor = new Set(list.files.filter((f) => f.kind === "attachment").map((f) => f.id));
-    running = askedFor;
+    const pasted = pastedIn(list);
+    running = pasted;
     needed = false;
     askedAt = Date.now();
-    show({ ...change, looking: askedFor.size > 0, lookFailed: false });
-    const answer = await ask.places(askedFor.size > 0);
+    show({ ...change, looking: pasted.size > 0, lookFailed: false });
+    const answer = await ask.places(pasted.size > 0);
+    const askedFor = running;   // without the files that have left the list meanwhile
     running = null;
     if (closed) return;
-    if (!answer) { needed = false; show({ looking: false, lookFailed: askedFor.size > 0 }); return; }
+    if (!answer) { needed = false; show({ looking: false, lookFailed: pasted.size > 0 }); return; }
     found = { places: new Map(Object.entries(answer.places)), titles: new Map(Object.entries(answer.titles)), askedFor };
     if (answer.added > 0) void read();
     if (needed) await look(); else show({ looking: false });
@@ -80,8 +83,13 @@ export function filesFeed(ask: Ask) {
     if (closed || mine !== turn) return;   // a slow, older answer never replaces a newer one
     if (!answer) { show({ listFailed: true }); return; }
     list = answer;
+    const pasted = pastedIn(answer);
+    // A file that has left the list is forgotten. If it comes back it is new: a picture from Claude Code has its id from its content.
+    const listed = (ids: ReadonlySet<string>) => new Set([...ids].filter((id) => pasted.has(id)));
+    if (running) running = listed(running);
+    if (found) found = { ...found, askedFor: listed(found.askedFor) };
     const known = running ?? found?.askedFor;
-    if (answer.files.some((f) => f.kind === "attachment" && !known?.has(f.id))) needed = true;
+    if ([...pasted].some((id) => !known?.has(id))) needed = true;
     const change = { projects: answer.projects, retentionDays: answer.retentionDays };
     if (needed && !running) await look(change); else show(change);
   }

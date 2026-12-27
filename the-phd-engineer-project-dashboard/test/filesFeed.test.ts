@@ -56,6 +56,22 @@ test("a search speaks only for the files that were in the list when it was asked
   assert.deepEqual(s.says(), { a: "used", new: "not used" });
 });
 
+test("a file that left the list and came back is looked up again", async () => {
+  // A picture from Claude Code has its id from its content: deleted and pasted once more, it is the same id in a new text.
+  const s = server();
+  s.feed.open();
+  await s.list(file("a"), file("b"), file("c"));
+  void s.feed.read(); await s.list(file("a"), file("c"));
+  void s.feed.read(); await s.list(file("a"), file("b"), file("c"));
+  await s.found();
+  assert.deepEqual(s.says(), { a: "not used", b: "not known", c: "not used" }, "it was away while the search ran");
+  await s.found();
+  void s.feed.read(); await s.list(file("a"), file("b"));
+  void s.feed.read(); await s.list(file("a"), file("b"), file("c"));
+  assert.deepEqual(s.says(), { a: "not used", b: "not used", c: "not known" }, "it was away after the search");
+  assert.equal(s.searches.length, 1);
+});
+
 test("a change to the list alone does not search again, and what was known stays while another search runs", async () => {
   const s = server();
   s.feed.open();
