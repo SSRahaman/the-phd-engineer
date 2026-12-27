@@ -841,7 +841,7 @@ You need three things.
 
 - **A bench.** If you have none, follow [the installation of Frappe](https://docs.frappe.io/framework/user/en/installation) up to the command \`bench init\`. On Windows, Frappe runs inside Ubuntu, and so does everything on this page.
 - **The helper \`phd\`** on the same computer. Do **Once for each computer** in [Connect a computer](/guide?section=connect), then come back here. An older \`phd\` does not know every command of this page: update it in [Connect](/connect#agent) first.
-- **A token of your GitHub account.** [Code and GitHub accounts](/guide?section=code) shows how to get one, and how to save the account here. If your apps belong to several accounts, do both for each.
+- **A token of your GitHub account.** [Code and GitHub accounts](/guide?section=code) shows how to get one, and how to save the account here. If your apps belong to several accounts, do both for each. Will you make a new app? Then choose **All repositories** under **Repository access**, because a new app has no place on GitHub yet that you could choose.
 
 Then see whether everything is ready.
 
@@ -948,7 +948,7 @@ Do this for your own apps only. A stock app has its place already.
 
 **You should see** a last line that begins with \`branch\`, and the files of your app on GitHub. Do the same in the folder of \`hr_tools\`. It can use another account.
 
-- **On Linux**, Terminal also shows a line with \`credential.helper\`. Type it before you send the app. Then Git remembers the token for ten hours, and Claude can send code too. A Mac remembers it without that line.
+- **Does Terminal also show a line with \`credential.helper\`?** Type it before you send the app. Then Git remembers the token, on Linux for ten hours, and Claude can send code too. Without such a line, Git remembers it by itself.
 - **A check mark in place of the three steps** means that the app has its place already. Type this line once and paste the token.
 
   \`\`\`

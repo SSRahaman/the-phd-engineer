@@ -15,7 +15,7 @@
 [5]   Go on? y for yes, n for no, or a number to change one: 0
 
   This folder: a new name, the short name of a project such as #proj7, or - to
-  leave this folder out.
+  leave this folder out. Return goes back.
   Type it here: #proj1
 
   my-bench is a Frappe bench with 1 app of your own

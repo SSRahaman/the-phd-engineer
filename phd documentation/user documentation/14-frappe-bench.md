@@ -36,7 +36,7 @@ You need three things.
 
 - **A bench.** If you have none, follow [the installation of Frappe](https://docs.frappe.io/framework/user/en/installation) up to the command `bench init`. On Windows, Frappe runs inside Ubuntu, and so does everything on this page.
 - **The helper `phd`** on the same computer. [Connect a Mac or Linux computer](05-connect-mac.md) shows how to get it. An older `phd` does not know every command of this page: [update it](05-connect-mac.md#update-an-existing-agent) first.
-- **A token of your GitHub account.** [GitHub accounts](03-github.md) shows how to get one, and how to save the account in the dashboard. If your apps belong to several accounts, do both for each.
+- **A token of your GitHub account.** [GitHub accounts](03-github.md) shows how to get one, and how to save the account in the dashboard. If your apps belong to several accounts, do both for each. Will you make a new app? Then choose **All repositories** under **Repository access**, because a new app has no place on GitHub yet that you could choose.
 
 Then see whether everything is ready.
 
@@ -164,7 +164,8 @@ Do this for your own apps only. A stock app has its place already.
 
 **You should see** a last line that begins with `branch`, and the files of your app on GitHub. Do the same in the folder of `hr_tools`. It can use another account.
 
-- **On Linux**, Terminal also shows a line with `credential.helper`. Type it before you send the app. Then Git remembers the token for ten hours, and Claude can send code too. After that, do one `git push` yourself. A Mac remembers the token without that line.
+- **Does Terminal also show a line with `credential.helper`?** That happens on Linux, and on a Mac with the program `gh` of GitHub. Type the line before you send the app. Then Git remembers the token, and Claude can send code too. On Linux it forgets the token after ten hours: then do one `git push` yourself. Without such a line, Git remembers it by itself.
+- **Is your token only for chosen repositories?** Then it cannot open the new one. After the first of the three steps, open [Fine-grained tokens](https://github.com/settings/personal-access-tokens), choose the token and add the repository under **Repository access**.
 - **A check mark in place of the three steps** means that the app has its place already. Type this line once and paste the token.
 
   ```sh
@@ -434,7 +435,7 @@ One board is right for one team. If another team works on an app, or not everybo
 | `Git is required to link this project` | You typed `phd link` in the folder of the bench. Type `phd link --all`. Do not type `git init` |
 | `unknown option --all` | `phd` on this computer is an older one. [Update it](05-connect-mac.md#update-an-existing-agent) |
 | `Invalid username or token` | The token has ended or was not pasted whole. Type the same line again and paste a new one |
-| `Repository not found` | The repository is not on GitHub yet, its name is another one, or this account may not open it |
+| `Repository not found` | The repository is not on GitHub yet, its name is another one, or this account or its token may not open it |
 | Claude cannot push | Git waits for the token, and only you can paste it. Do one `git push` yourself in the folder of the app |
 | **Code → Frappe** does not show a new app | Type `phd link --all` in the folder of the bench |
 | **Code → Frappe** shows an old state | Type `phd git` in the folder of the bench |
