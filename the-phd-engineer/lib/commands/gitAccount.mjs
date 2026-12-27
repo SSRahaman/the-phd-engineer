@@ -12,7 +12,7 @@ import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { repoRoot, repoState } from "../git.mjs";
-import { addressFor, appIn, askAccounts, chosenFor, closedRepository, fewAtATime, isLogin, keepsPasswords, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
+import { addressFor, appIn, askAccounts, chosenFor, closedRepository, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken, whyAskedAgain } from "../gitAccount.mjs";
 import { benchContext, scanBench } from "../index/frappe.mjs";
 import { findOnPath } from "../install.mjs";
 import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
@@ -166,16 +166,23 @@ const pushThere = (read) => `git push ${spoken(printable(read.remote))}`;
  * What to do when Git asks for a password at this address.
  * >>> RULE: say as whom to sign in. GitHub goes by the token and not by the name in front of it, so a token made while the
  * browser is signed in as somebody else sends the push out as the wrong account again.
- * >>> RULE: never say who keeps it without a look. A Mac has Keychain. Git on Linux often has nothing, and there the helper that
- * comes with Git can keep it: in memory, and for this repository only.
+ * >>> RULE: never say who keeps it without a look, see `whyAskedAgain`. The line that is shown helps for this repository only.
  */
 async function aboutPassword(root, login, a) {
   const owner = a.path.split("/")[1] ?? "", another = owner && owner.toLowerCase() !== login.toLowerCase();
   return `  When Git asks for a password, put in a personal access token of ${login}, not the password of the website.\n`
     + (a.host === "github.com" ? `  To make one, sign in to GitHub as ${login} and open https://github.com/settings/personal-access-tokens\n  Choose ${another ? `${printable(owner)} under Resource owner, then this repository` : "this repository there"}, and Contents: Read and write.\n` : "")
     + "  phd and Claude never see it."
-    + (await keepsPasswords(root, a) ? "" : `\n\n  ${warn("!")} Git on this computer keeps no password, so it asks at every push, and Claude cannot push.\n    With this it keeps it for up to ten hours, in memory only. Run it in this folder before the push:\n      ${b('git config credential.helper "cache --timeout=36000"')}`);
+    + (AGAIN[await whyAskedAgain(root, a)] ?? "");
 }
+const IN_MEMORY = ['"cache --timeout=36000"', "With this it keeps it for up to ten hours, in memory only."];
+/** The program that comes with Git and keeps a password on this computer. */
+const KEEPER = { darwin: ["osxkeychain", "With this Keychain keeps it."], win32: ["manager", "With this Windows keeps it."] }[process.platform] ?? IN_MEMORY;
+const again = (why, [program, result]) => `\n\n  ${warn("!")} ${why}\n    ${result} Run it in this folder before the push:\n      ${b(`git config credential.helper ${program}`)}`;
+const AGAIN = {
+  none: again("Git on this computer keeps no password, so it asks at every push, and Claude cannot push.", IN_MEMORY),
+  gh: again("The GitHub program gh answers Git on this computer, but only for the account that is active in it.\n    It keeps no token of another one. Git then asks at every push, and Claude cannot push.", KEEPER),
+};
 
 /** The login name could not be set: why, and each step to where it can. */
 async function notSet(ctx, root, login, read) {
