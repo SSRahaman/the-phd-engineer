@@ -393,10 +393,11 @@ test("sent, and the answer got lost: the next run knows the version as this comp
   }
 });
 
+/** The notes as agent 0.3.5 wrote them. It kept the version alone: no list of what it brought in or left out. */
+const asBefore = () => updateState((st) => { for (const [k, n] of Object.entries(st.skillsSent)) st.skillsSent[k] = { library: n.library, name: n.name, digest: n.digest, label: n.label, seq: n.seq, at: n.at }; }, box.env);
+
 test("a note that agent 0.3.5 wrote is still read: what waits is neither sent again, nor called the person's own, nor undone", async () => {
   await installed();
-  // that agent kept the version alone: no list of what it brought in or left out
-  const asBefore = () => updateState((st) => { for (const [k, n] of Object.entries(st.skillsSent)) st.skillsSent[k] = { library: n.library, name: n.name, digest: n.digest, label: n.label, seq: n.seq, at: n.at }; }, box.env);
   put({ "references/guide.md": "mine\n", "new.md": "new\n" });
   assert.match((await sync("field-notes", "--add")).stdout, /sent v2/);
   asBefore();
@@ -412,6 +413,14 @@ test("a note that agent 0.3.5 wrote is still read: what waits is neither sent ag
   fake.publish("field-notes");
   assert.match((await sync("field-notes")).stdout, /the same here and in the library/);
   assert.deepEqual(here(), { "SKILL.md": V1["SKILL.md"], "new.md": "new\n", "references/guide.md": "mine\n" });
+});
+
+test("a removal that agent 0.3.5 sent: once the sync has looked at it, phd skills update leaves the file away too (#card1560)", async () => {
+  await installed();
+  rmSync(at("old.md")); await sync("field-notes", "--delete"); asBefore();
+  assert.match((await sync("field-notes")).stdout, /sent already v2/);
+  await runCli(["skills", "update", "field-notes"], { env: box.env, cwd: box.root });
+  assert.equal(existsSync(at("old.md")), false);
 });
 
 test("a file that gets shorter while it is sent: nothing counts as sent, and the answer says what to do (#card1561)", async () => {

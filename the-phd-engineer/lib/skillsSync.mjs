@@ -237,7 +237,11 @@ async function bring(c) {
     return { ...r, ...names, ...(r.outcome === "sent" ? {} : still), ...(restored.length ? { restored } : {}) };
   }
   if (restored.length) return { name, outcome: "restored", to: pub.label, paths: restored, ...names, ...still, ...would(c) };
-  if (settled) return { ...(await known(c, c.waits)), ...names };
+  if (settled) {
+    // a note from before 0.3.6 has no lists, and an update goes by the note alone: it put back what that version leaves out
+    if (!check && !c.sent.dropped) rememberSent(c.env, c.dir, { library: c.library, name, ...c.waits, dropped: c.waits.out });
+    return { ...(await known(c, c.waits)), ...names };
+  }
   return { name, outcome: "same", to: pub.label, recorded: from !== marker, ...names, ...still };
 }
 
