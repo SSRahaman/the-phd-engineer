@@ -105,6 +105,7 @@ function accountWords(a) {
   if (a?.kind === "key") return warn("not shown, because a key stands in the address");
   if (a?.kind === "ssh") return "the SSH key on this computer decides it";
   if (a?.kind !== "https") return "none yet, because this folder has no address on GitHub or GitLab";
+  if (a.named && !a.login) return "not known, because something else stands in the address where the login name belongs";
   return a.login ? b(a.login) : `not set, so Git takes the one this computer has kept for ${a.host}, or asks`;
 }
 
@@ -247,7 +248,7 @@ async function showAll(ctx) {
   const asked = { answers: new Map() };
   const rows = await fewAtATime(folders.slice(0, MOST_FOLDERS), async (dir) => {
     const read = await readAccount(dir), project = await ofProject(ctx, dir, asked), a = read?.addresses[0], chosen = project?.chosen;
-    const short = !read ? "Git gave no answer" : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? "not set" : "no address";
+    const short = !read ? "Git gave no answer" : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? (a.named ? "not known" : "not set") : "no address";
     return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key", silent: !read };
   });
   const wide = (what) => Math.max(...rows.map((r) => r[what].length)) + 3;

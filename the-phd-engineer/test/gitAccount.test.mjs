@@ -150,12 +150,14 @@ test("where Git itself has no address to push to, phd takes one and knows that i
 
 // ---------------------------------------------------------------- names and keys
 
+/** What else stands there: names that tools write beside a key, and an e-mail address. None is a key, and none says whose account it is. */
+const NOBODY = ["git", "token", "oauth2", "x-access-token", "x-token-auth", "sam.office%40example.com", "sam.office@example.com"];
 /** Made up: each looks like a real one, and none is. */
-const KEYS = ["ghp_MADEUPmadeup0123456789", "gho_MADEUP0123456789", "github_pat_11MADEUP_0123456789abcdef", "glpat-MADEUP0123456789", "0123456789abcdef0123456789abcdef01234567", "x-access-token"];
+const KEYS = ["ghp_MADEUPmadeup0123456789", "gho_MADEUP0123456789", "github_pat_11MADEUP_0123456789abcdef", "glpat-MADEUP0123456789", "0123456789abcdef0123456789abcdef01234567"];
 
 test("a login name is told from a key", () => {
-  for (const name of ["demo-work", "sam", "Demo_Work", "sam.office", "a", "x1", "glass-demo", "ghost", "github-fan"]) assert.ok(isLogin(name), name);
-  for (const no of [...KEYS, "", null, undefined, 7, "-demo", "demo work", "sam.office@example.com", "a".repeat(40), "demo\nwork", "demo\u001b[2J"]) assert.ok(!isLogin(no), String(no));
+  for (const name of ["demo-work", "sam", "Demo_Work", "_sam", "sam.office", "a", "x1", "glass-demo", "ghost", "github-fan", "git-fan", "tokens"]) assert.ok(isLogin(name), name);
+  for (const no of [...KEYS, ...NOBODY, "", null, undefined, 7, "-demo", "demo work", "sam.office@example.com", "a".repeat(40), "demo\nwork", "demo\u001b[2J"]) assert.ok(!isLogin(no), String(no));
 });
 
 test("an address is taken apart, and what may be a key is not repeated", () => {
@@ -169,6 +171,18 @@ test("an address is taken apart, and what may be a key is not repeated", () => {
     const parts = addressParts(`https://${before}@github.com/a/b.git`);
     assert.deepEqual([parts.kind, parts.login, parts.host], ["key", null, "github.com"], before);
     assert.ok(!JSON.stringify(parts).includes(before), before);
+  }
+});
+
+test("a name in the address that is nobody's and no key: Git asks for it, the account is not known, and it is changed like any other", async () => {
+  const url = "http://git@github.com/demo-work/backend.git";
+  assert.equal(await askedByGit(repo("as Git does it", [origin(url), ["credential.http://github.com.username", "demo-shop"]]), []), "git", "the address wins, so the setting must not be told");
+  for (const name of NOBODY) {
+    const { dir } = repo("nobody", [origin(`https://${name}@github.com/demo-work/backend.git`), ["credential.https://github.com.username", "demo-shop"]]), read = await readAccount(dir);
+    assert.deepEqual([read.login, read.addresses[0].kind, read.addresses[0].repository], [null, "https", "github.com/demo-work/backend"], name);
+    assert.ok(!JSON.stringify(read).includes(`${name}@`), name);
+    const { set, now } = await setAccount(dir, { login: "demo-work" });
+    assert.deepEqual([set, now.login, local(dir, "remote.origin.url")], [true, "demo-work", "https://demo-work@github.com/demo-work/backend.git"], name);
   }
 });
 

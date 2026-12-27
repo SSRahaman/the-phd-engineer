@@ -39,12 +39,17 @@ export async function fewAtATime(list, work) {
 
 /* ── names and addresses ──────────────────────────────────────────────────────────────── */
 
+/** Names that tools write in front of a key, or in its place. GitHub goes by the key alone then, so they say nothing about the account. */
+const NOBODY = /^(?:git|token|oauth2|private-token|x-(?:access-token|token-auth|oauth-basic))$/i;
 /** A login name as GitHub, GitLab and Bitbucket have them. >>> Whatever looks like a key is none: it would be shown and sent. */
-export const isLogin = (s) => typeof s === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,37}[A-Za-z0-9_-])?$/.test(s) && !KEY.test(s);
+export const isLogin = (s) => typeof s === "string" && /^[A-Za-z0-9_](?:[A-Za-z0-9._-]{0,37}[A-Za-z0-9_-])?$/.test(s) && !KEY.test(s) && !NOBODY.test(s);
+/** No login name, and no key either. With a `:` in it there is a password behind the name. */
+const saysNobody = (s) => NOBODY.test(s) || (/^[^\s:@]+@[^\s:@]+\.[^\s:@]+$/.test(s) && !KEY.test(s));
 
 /**
- * The parts of a remote's address. → `{ kind, login, protocol, host, path }`, where `kind` is
+ * The parts of a remote's address. → `{ kind, login, named, protocol, host, path }`, where `kind` is
  * "https" (or http: Git asks for a login name and a key), "key" (one stands in the address), "ssh" or "other" (a folder).
+ * `named`: a name stands in front of the host. Git goes by it whatever the settings say, also where it is no login name.
  * >>> RULE: an `@` behind the host means that the address was put together wrongly. A key can stand anywhere in it, so nothing of it is told.
  */
 export function addressParts(url) {
@@ -55,7 +60,7 @@ export function addressParts(url) {
     const at = web[2].lastIndexOf("@"), before = web[2].slice(0, Math.max(at, 0));
     let name = before;
     try { name = decodeURIComponent(before); } catch { /* then it is no login name */ }
-    return { kind: at > 0 && !isLogin(name) ? "key" : "https", login: isLogin(name) ? name : null, protocol: web[1].toLowerCase(), host: web[2].slice(at + 1).toLowerCase(), path: web[3] ?? "" };
+    return { kind: at > 0 && !isLogin(name) && !saysNobody(name) ? "key" : "https", login: isLogin(name) ? name : null, named: at > 0, protocol: web[1].toLowerCase(), host: web[2].slice(at + 1).toLowerCase(), path: web[3] ?? "" };
   }
   const ssh = /^(?:ssh|git\+ssh|ssh\+git):\/\/(?:[^@/\s]*@)?([^/:\s]+)(?::\d+)?\/(\S+)$/i.exec(s) ?? /^(?:[^@/:\s]+@)?([A-Za-z0-9._-]{2,}):(?!\/\/)(\S+)$/.exec(s);
   if (ssh && !ssh[2].includes("@")) return { kind: "ssh", login: null, protocol: "ssh", host: ssh[1].toLowerCase(), path: `/${ssh[2].replace(/^\/+/, "")}` };
@@ -131,7 +136,7 @@ async function pushAddresses(dir, conf, remote) {
  * stands in for the password, or Git would ask a person for it.
  */
 async function loginAt(dir, conf, a) {
-  if (a.kind !== "https" || a.login) return a.login;
+  if (a.kind !== "https" || a.named) return a.login;
   if (!conf.some(([k]) => /^credential\.(?:[^]*\.)?username$/.test(k))) return null;
   const out = await git(dir, ["-c", "credential.helper=", "-c", "credential.helper=!echo password=none", "credential", "fill"], { input: `url=${a.protocol}://${a.host}${a.path}\n\n` });
   const name = /^username=(.*)$/m.exec(out ?? "")?.[1];
@@ -172,7 +177,7 @@ export async function keepsPasswords(dir, { protocol, host, path: at }) {
 /**
  * The account of a push from `dir`.
  * @param {string | null} [remote]   a remote's name or an address; null for the one `git push` takes by itself
- * @returns {Promise<null | { remote: string | null, remotes: string[], guessed: boolean, setting: string | null, pushUrl: boolean, byRule: boolean, addresses: { kind: string, login: string | null, inAddress: boolean, host: string | null,
+ * @returns {Promise<null | { remote: string | null, remotes: string[], guessed: boolean, setting: string | null, pushUrl: boolean, byRule: boolean, addresses: { kind: string, login: string | null, named: boolean, host: string | null,
  *   path: string | null, protocol: string | null, repository: string | null }[], login: string | null, name: string | null, email: string | null }>}
  *   null: `dir` is in no repository. `login` is the one of the first address. `remote` is a name: where an address stands in its
  *   place, as after `git push -u https://…`, it is null and `setting` says where that stands. `remotes` are the names of all, and
@@ -185,7 +190,7 @@ export async function readAccount(dir, { remote = null } = {}) {
   const { to, said, remotes, guessed } = remote ? { to: remote, said: null, remotes: [], guessed: false } : usualRemote(conf, head.trim());
   const written = writtenFor(conf, to), named = written.length > 0 || addressParts(to).kind === "other";
   const parts = (await pushAddresses(dir, conf, to)).map(addressParts);
-  const addresses = await Promise.all(parts.map(async (a) => ({ ...a, inAddress: !!a.login, login: await loginAt(dir, conf, a), repository: repositoryOf(a) })));
+  const addresses = await Promise.all(parts.map(async (a) => ({ ...a, named: a.kind === "https" && a.named, login: await loginAt(dir, conf, a), repository: repositoryOf(a) })));
   return { remote: named ? to : null, remotes, guessed, setting: named ? null : said, pushUrl: values(conf, `remote.${to}.pushurl`).length > 0, byRule: ![to, ...written].some((url) => addressParts(url).kind === "key"), addresses, login: addresses[0]?.login ?? null, name: last(conf, "user.name"), email: last(conf, "user.email") };
 }
 
@@ -233,10 +238,10 @@ export async function setAccount(root, { login = null, name = null, email = null
   if (set) {
     const conf = await settings(root), key = (what) => `remote.${before.remote}.${what}`;
     const pushed = before.setting ?? (before.pushUrl ? key("pushurl") : key("url")), written = values(conf, pushed);
-    for (const [n, a] of before.addresses.entries()) if (a.host === main.host && a.inAddress && written[n]) await put(pushed, addressFor(login, a), written[n]);
+    for (const [n, a] of before.addresses.entries()) if (a.host === main.host && a.named && written[n]) await put(pushed, addressFor(login, a), written[n]);
     // fetching asks for a name as well: an old one there would bring the other account back
-    if (before.pushUrl) for (const old of values(conf, key("url"))) { const a = addressParts(old); if (a.host === main.host && a.login) await put(key("url"), addressFor(login, a), old); }
-    if (before.addresses.some((a) => a.host === main.host && !a.inAddress)) await put(`credential.${main.protocol}://${main.host}.username`, login);
+    if (before.pushUrl) for (const old of values(conf, key("url"))) { const a = addressParts(old); if (a.host === main.host && a.kind === "https" && a.named) await put(key("url"), addressFor(login, a), old); }
+    if (before.addresses.some((a) => a.host === main.host && !a.named)) await put(`credential.${main.protocol}://${main.host}.username`, login);
   }
   if (name) await put("user.name", name);
   if (email) await put("user.email", email);

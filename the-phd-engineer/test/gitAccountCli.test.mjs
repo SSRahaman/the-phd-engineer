@@ -499,6 +499,14 @@ test("before a push as another account the person is asked, with both names and 
     git(dir, box.env, "remote", "set-url", "origin", url);
     assert.equal(word(await push(dir, "git push")), "", url);
   }
+  // a name that is nobody's: GitHub goes by the key, so there is no account to compare, and nothing that must be deleted
+  for (const url of ["https://git@github.com/demo-work/backend.git", "https://sam.office%40example.com@github.com/demo-work/backend.git"]) {
+    git(dir, box.env, "remote", "set-url", "origin", url);
+    assert.equal(word(await push(dir, "git push")), "", url);
+    const r = await phd(dir, "git", "account");
+    assert.match(r.stdout, /account +not known, because something else stands in the address where the login name belongs\n +project +demo-work\n[\s\S]*To use demo-work in this folder: phd git account demo-work\n/);
+    assert.doesNotMatch(r.stdout, /key|sam\.office/);
+  }
   // the name that Git takes from its general settings
   git(dir, box.env, "remote", "set-url", "origin", "https://github.com/demo-work/backend.git");
   appendFileSync(box.env.GIT_CONFIG_GLOBAL, '[credential "https://github.com"]\n\tusername = sam-private\n');
