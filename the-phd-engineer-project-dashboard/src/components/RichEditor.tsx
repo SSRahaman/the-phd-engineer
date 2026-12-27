@@ -45,8 +45,8 @@ async function loadAbbrs(): Promise<AbbrItem[]> {
   try {
     const rows = (await (await fetch("/api/abbreviations")).json()) as { key: string; value: string }[];
     abbrCache = rows.map((a) => ({ key: a.key, value: a.value, label: a.value.slice(0, 40) }));
-  } catch { abbrCache = []; }
-  return abbrCache;
+    return abbrCache;
+  } catch { return []; }                             // not kept: the next editor that opens asks again
 }
 /** Call after an abbreviation is added or removed. */
 export function invalidateAbbrCache() { abbrCache = null; }

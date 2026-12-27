@@ -48,11 +48,10 @@ export function ResourcesTab() {
 
   async function addProduct(name: string) {
     if (!name?.trim()) return;
-    const res = await fetch("/api/resources", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
-    const j = await res.json();
-    if (!res.ok) return toast(j.error ?? "The product was not added. Try again.", "error");
+    const reply = await send<{ code: string; name: string }>("POST", "/api/resources", { name });
+    if (!reply.data) return toast(reply.error ?? failure("The product was not added.", reply), "error");
     reload();
-    setOpen({ code: j.code, name: j.name, origin: "custom", hasDoc: false });
+    setOpen({ code: reply.data.code, name: reply.data.name, origin: "custom", hasDoc: false });
   }
 
   if (open) return <ResourceDoc entry={open} onBack={() => { setOpen(null); reload(); }} />;

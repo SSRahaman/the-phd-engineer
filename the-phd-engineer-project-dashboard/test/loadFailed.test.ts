@@ -305,6 +305,11 @@ test("the button at the top of the page says that it is looking", async (t) => {
   await line.leave(); await list.leave();
 });
 
+test("abbreviations that could not be read are not kept as an empty list", () => {
+  const editor = readFileSync(path.join(root, "src/components/RichEditor.tsx"), "utf8");
+  assert.match(editor, /\} catch \{ return \[\]; \}/, "one request that failed, and none worked in this tab until it was loaded again");
+});
+
 test("the sentence says what could not be loaded and why, with the button", () => {
   const failed = { stale: false, status: 0, busy: false, onRetry() {} };
   const all = ui.html({ what: "The memory", ...failed });
