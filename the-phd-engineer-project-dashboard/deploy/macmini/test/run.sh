@@ -918,6 +918,8 @@ restore_run() { # label stdin args… : as run_setup, for a new or an installed 
 rows() { sqlite3 "$PR/data/phd-store.sqlite" "SELECT (SELECT count(*) FROM r_projects) || ' ' || (SELECT count(*) FROM r_cards) || ' ' || (SELECT count(*) FROM docs WHERE coll='users')"; }
 restore_run rsnone "" --restore-from "$FX/not-there.tar.gz"
 [ "$RC" != 0 ] && grep -q "there is no file $FX/not-there.tar.gz" "$WORK/out-rsnone.txt" && [ ! -e "$PR" ] && pass "a file that is not there stops the setup before anything" || fail "missing backup (exit $RC)"
+restore_run rsswap "" --restore-from "$CR" --restore-credentials "$BK"
+[ "$RC" != 0 ] && grep -q "phd-credentials-1.txt is a credentials file" "$WORK/out-rsswap.txt" && [ ! -e "$PR" ] && pass "the two files in the wrong order stop the setup before anything" || { fail "files in the wrong order (exit $RC)"; tail -3 "$WORK/out-rsswap.txt"; }
 restore_run rsflag "" --replace-data
 [ "$RC" != 0 ] && grep -q "go with --restore-from FILE" "$WORK/out-rsflag.txt" && pass "--replace-data alone is refused" || fail "--replace-data alone (exit $RC)"
 restore_run rsdry "" --restore-from "$BK" --dry-run

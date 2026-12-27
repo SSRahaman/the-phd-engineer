@@ -520,6 +520,8 @@ validate_restore() {
     eval "$k=\$f"
   done
   [ "$(basename "$RESTORE_FROM")" != "$(basename "$RESTORE_CREDENTIALS")" ] || die "the backup and the credentials file must be two files"
+  # The check of step 2b takes a credentials file as well, asks for its passphrase and is content.
+  ! head -c 99 "$RESTORE_FROM" | grep -aq '^{"format":"phd-credentials/' || die "${RESTORE_FROM##*/} is a credentials file. Give the backup with --restore-from: its name begins with phd-backup"
   [ -z "$RESTORE_SETTINGS" ] || [ -n "$RESTORE_CREDENTIALS" ] || die "--restore-settings needs --restore-credentials FILE"
   for k in $(printf '%s' "$RESTORE_SETTINGS" | tr ',' ' '); do
     case "$k" in google|github|emails) ;; *) die "--restore-settings takes google, github and emails (it was: $k)";; esac
@@ -1560,7 +1562,7 @@ summary() {
 $RESTORE_NEXT$LEFT"
     case "$RESTORE_NEXT" in *"phdctl setup-code"*) ;; *) show_code="" ;; esac
   elif [ -z "$DRY_RUN" ] && has_secret PHD_SETUP_CODE; then
-    left "claim the workspace: open https://$DOMAIN/setup and type the one-time setup code (sudo /opt/phd/bin/phdctl setup-code shows it)"
+    left "a new dashboard: claim the workspace at https://$DOMAIN/setup with the one-time setup code (sudo /opt/phd/bin/phdctl setup-code shows it)"
   fi
   left "Google Drive backup: follow deploy/README.md \"Backups\" — this Mac already calls it hourly"
   [ -z "$LEFT" ] || { printf '\n%sWhat is left for you:%s%s\n' "$B" "$Z" "$LEFT"; }
