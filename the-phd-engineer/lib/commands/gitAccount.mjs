@@ -166,13 +166,18 @@ async function set(ctx, root, inside, { login, name, email }) {
 const pushThere = (read) => `git push ${spoken(printable(read.remote))}`;
 /**
  * What to do when Git asks for a password at this address.
+ * >>> RULE: say as whom to sign in. GitHub goes by the token and not by the name in front of it, so a token made while the
+ * browser is signed in as somebody else sends the push out as the wrong account again.
  * >>> RULE: never say who keeps it without a look. A Mac has Keychain. Git on Linux often has nothing, and there the helper that
  * comes with Git can keep it: in memory, and for this repository only.
  */
-const aboutPassword = async (root, login, a) => `  When Git asks for a password, put in a personal access token of ${login}, not the password of the website.\n`
-  + (a.host === "github.com" ? "  You make one at https://github.com/settings/personal-access-tokens, with Contents: Read and write.\n" : "")
-  + "  phd and Claude never see it."
-  + (await keepsPasswords(root, a) ? "" : `\n\n  ${warn("!")} Git on this computer keeps no password, so it asks at every push, and Claude cannot push.\n    With this it keeps it for up to ten hours, in memory only. Run it in this folder before the push:\n      ${b('git config credential.helper "cache --timeout=36000"')}`);
+async function aboutPassword(root, login, a) {
+  const owner = a.path.split("/")[1] ?? "", another = owner && owner.toLowerCase() !== login.toLowerCase();
+  return `  When Git asks for a password, put in a personal access token of ${login}, not the password of the website.\n`
+    + (a.host === "github.com" ? `  To make one, sign in to GitHub as ${login} and open https://github.com/settings/personal-access-tokens\n  Choose ${another ? `${printable(owner)} under Resource owner, then this repository` : "this repository there"}, and Contents: Read and write.\n` : "")
+    + "  phd and Claude never see it."
+    + (await keepsPasswords(root, a) ? "" : `\n\n  ${warn("!")} Git on this computer keeps no password, so it asks at every push, and Claude cannot push.\n    With this it keeps it for up to ten hours, in memory only. Run it in this folder before the push:\n      ${b('git config credential.helper "cache --timeout=36000"')}`);
+}
 
 /** The login name could not be set: why, and each step to where it can. */
 async function notSet(ctx, root, login, read) {
@@ -181,7 +186,7 @@ async function notSet(ctx, root, login, read) {
   if (a?.kind === "ssh") {
     const to = a.host.includes(".") ? `${a.host}${a.path}` : (await ofProject(ctx, root))?.chosen?.repository ?? "github.com/<owner>/<repository>.git";
     say(`${why("an address with an SSH key, and that key decides it")}.\n    With an address like this one, the login name decides:\n      ${b(`git remote ${read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${to}`))}`)}\n`);
-    return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: "" })}\n`);
+    return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: a.host.includes(".") ? a.path : "" })}\n`);
   }
   const known = (await ofProject(ctx, root))?.chosen?.repository, own = known ?? `github.com/${login}/${nameOnline(root)}`;
   const host = own.split("/")[0], at = own.slice(host.length + 1), site = host === "github.com" ? "GitHub" : host;

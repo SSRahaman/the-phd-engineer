@@ -74,7 +74,8 @@ test("phd git account shows what Git uses here and what the project uses; with a
 
   r = await phd(dir, "git", "account", "@demo-work", "--name", "Sam Office", "--email", "sam.office@example.com");
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /✓ Git now uses demo-work in this folder[\s\S]*Only this folder was changed\.\n.*first push with this account yourself[\s\S]*personal access token of demo-work/);
+  // GitHub goes by the token and not by the name in front of it: made while signed in as somebody else, it is the wrong account again
+  assert.match(r.stdout, /✓ Git now uses demo-work in this folder[\s\S]*Only this folder was changed\.\n.*first push with this account yourself[\s\S]*personal access token of demo-work, not the password of the website\.\n +To make one, sign in to GitHub as demo-work and open https:\/\/github\.com\/settings\/personal-access-tokens\n +Choose this repository there, and Contents: Read and write\./);
   assert.deepEqual(account(dir), ["remote.origin.url https://demo-work@github.com/demo-work/backend.git"]);
   assert.equal(readFileSync(box.env.GIT_CONFIG_GLOBAL, "utf8"), GENERAL, "the general settings are the same, byte for byte");
   assert.equal(readState(box.env).projects.p_backend.gitAccounts.project.account, "demo-work", "the hook knows it from now on");
@@ -84,6 +85,7 @@ test("phd git account shows what Git uses here and what the project uses; with a
   assert.doesNotMatch(r.stdout, /To use/);
   r = await phd(dir, "git", "account", "sam-private");
   assert.match(r.stdout, /! The dashboard has demo-work for this project\. If sam-private is right, an owner\n +chooses it there, under Overview, Edit\./);
+  assert.match(r.stdout, /Choose demo-work under Resource owner, then this repository, and Contents: Read and write\./, "the repository is not one of the account's own");
 });
 
 test("phd git account without a sign-in, without a link, and with a dashboard that does not know the question", async () => {
