@@ -770,7 +770,7 @@ export class RowStore implements DataStore {
     still remembers. Purging that entry would then delete the LIVE file's bytes. Anything another
     row — or another bin entry — still points at is therefore never handed back for deletion.
   */
-  private async unreferenced(keys: string[]): Promise<string[]> {
+  async unreferenced(keys: string[]): Promise<string[]> {
     const unique = [...new Set(keys)];
     if (!unique.length) return [];
     const binned = (await this.d.find("trash")).map((t) => String(t.snapshot ?? ""));
@@ -889,6 +889,10 @@ export class RowStore implements DataStore {
     return sortRows((await this.d.find("project_assets")).filter((r) => r.app_ref == null), ["created_at", "desc"]).map(toAsset);
   }
   async getAsset(aid: string) { const r = await this.d.get("project_assets", aid); return r ? toAsset(r) : null; }
+  async getAssetAt(projectId: string, folder: string, name: string, app?: string | null) {
+    const r = (await this.d.find("project_assets", { project_id: projectId, folder, name, app_ref: trimOrNull(app) }, { limit: 1 }))[0];
+    return r ? toAsset(r) : null;
+  }
   /**
    * >>> WHY id-stable: re-uploading a file (a new logo) must KEEP the same asset id so every
    * reference to it (project.logoAssetId, icon configs) stays valid. So this upserts on
@@ -913,8 +917,8 @@ export class RowStore implements DataStore {
     const next = await this.patch("project_assets", aid, set);
     return next ? toAsset(next) : null;
   }
-  async moveAsset(aid: string, toFolderPath: string, newKey: string) {
-    const next = await this.patch("project_assets", aid, { folder: toFolderPath, object_key: newKey, updated_at: now() });
+  async moveAsset(aid: string, toFolderPath: string, newKey: string, copiedKey: string) {
+    const next = await this.patch("project_assets", aid, { folder: toFolderPath, object_key: newKey, updated_at: now() }, { object_key: copiedKey });
     return next ? toAsset(next) : null;
   }
   async deleteAsset(aid: string) {

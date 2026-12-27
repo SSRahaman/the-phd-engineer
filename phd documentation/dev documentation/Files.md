@@ -32,6 +32,19 @@ A pasted file that is called unused can be deleted for good, by a person or by t
 - **A new table is searched without anyone thinking of it.** Left out are four tables that cannot show a picture (`NOT_CONTENT`) and three columns with the paths of a project’s code (`NO_TEXT`). Never add one that a person or Claude writes a text into.
 - **`force` goes only with files that the question named as used.** The server looks up all others once more before it deletes them.
 
+## An asset that is moved
+
+The key of an asset’s file is made of its folder and name, so a move to another folder also moves the file. The order protects it (`PATCH` in `src/app/api/assets/[id]/route.ts`, #card1566):
+
+1. Is there another file of this name in the new folder? Then the answer is 409. The move would replace that file.
+2. Store a copy under the new key.
+3. Write down the new place, if the asset still has the file that was copied.
+4. Delete the old copy.
+
+When step 3 fails, or somebody deletes or moves the asset in that moment, only a copy goes that no asset, no Drive file and nothing in the Bin names (`unreferenced` in `rowStore.ts`). Until 27 Dec 2026 step 4 came before step 3, and the asset or the entry in the Bin was left without its file.
+
+Drive has no such step. The key there is made of the id, and a file that is renamed or moved keeps it.
+
 ## Cost and memory
 
 - The search runs when Files is opened, when the reader comes back to the open page (at most every 30 seconds), when a file has not been looked up yet, when the page learns that what it shows is out of date, and before a delete. The daily clean-up runs it when a pasted file is old enough to be removed. **No open page runs it on a timer.** Every time it reads all rows again.
@@ -41,7 +54,7 @@ A pasted file that is called unused can be deleted for good, by a person or by t
 ## Check it
 
 ```sh
-node --import ./test/resolve-ts.mjs --test test/filesOpen.test.ts test/filesFeed.test.ts test/secData2Files.test.ts test/readCost.test.ts
+node --import ./test/resolve-ts.mjs --test test/filesOpen.test.ts test/filesFeed.test.ts test/secData2Files.test.ts test/assetMove.test.ts test/readCost.test.ts
 ```
 
-`filesOpen` holds the care of the search and the two answers, `filesFeed` what the page says and asks, `secData2Files` deleting, and `readCost` the limit on reads.
+`filesOpen` holds the care of the search and the two answers, `filesFeed` what the page says and asks, `secData2Files` deleting, `assetMove` the move of an asset, and `readCost` the limit on reads.

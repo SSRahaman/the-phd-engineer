@@ -674,6 +674,8 @@ export interface DataStore {
   purgeTrash(id: string): Promise<string[]>;
   /** Empty the bin. Returns every object-store key to delete. */
   emptyTrash(): Promise<string[]>;
+  /** Those of these object-store keys that no asset, no Drive file and nothing in the bin names. Reads the whole bin. */
+  unreferenced(keys: string[]): Promise<string[]>;
 
   // asset folders + assets (object-storage backed)
   listFolders(projectId: string): Promise<AssetFolder[]>;
@@ -683,11 +685,16 @@ export interface DataStore {
   /** What `listAssets` gives for each project, in one query for all of them. */
   listAllAssets(): Promise<Asset[]>;
   getAsset(id: string): Promise<Asset | null>;
+  /** The asset with this name in this folder. One row. Its file's key is made of the place, so there must not be two. */
+  getAssetAt(projectId: string, folder: string, name: string, app?: string | null): Promise<Asset | null>;
   /** Upsert on (projectId, folder, name): re-uploading a file KEEPS its id, bumps updatedAt. */
   upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }): Promise<Asset>;
   updateAsset(id: string, patch: { tags?: string[] }): Promise<Asset | null>;
-  /** Move an asset to another folder (the caller has already moved the object bytes to newKey). */
-  moveAsset(id: string, toFolder: string, newKey: string): Promise<Asset | null>;
+  /**
+   * Write down that an asset is in another folder. The caller has copied its file from `copiedKey` to `newKey`,
+   * and deletes the old copy afterwards. Throws `StaleDoc` when the asset has another file by now.
+   */
+  moveAsset(id: string, toFolder: string, newKey: string, copiedKey: string): Promise<Asset | null>;
   deleteAsset(id: string): Promise<void>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<Project | null>;
   setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<Project | null>;

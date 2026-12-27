@@ -31,4 +31,4 @@ Open **Project → Knowledge → Notes** and choose **New document**. Type a tit
 
 ![The highlighted box beside Replace icon](screen%20shots/drop-resource.png)
 
-Check the destination before dropping. An asset with the same name in the same project folder replaces the existing file. Use **Skills** for a whole skill folder. In Drive and Assets, select the files inside the folder instead.
+Check the destination before dropping. An asset with the same name in the same project folder replaces the existing file. To move an asset to another folder, choose the folder button under its picture. If that folder already has a file with this name, nothing is moved, and a message says so. Use **Skills** for a whole skill folder. In Drive and Assets, select the files inside the folder instead.
