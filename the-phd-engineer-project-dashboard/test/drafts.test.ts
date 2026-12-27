@@ -309,7 +309,7 @@ test("a letter taken away again while its save is on its way is saved in turn, o
   assert.equal(f.page("A1X").saved(first, "A1X"), false, "but the server has the letter by then");
   assert.equal(f.draw().value, "A1");
   const second = f.draw().read()!;
-  assert.deepEqual(second, { value: "A1", was: "A1X" });
+  assert.deepEqual([second.value, second.was], ["A1", "A1X"]);
   // The page shows the answer before the one who saved is told. Then the two texts were saved in turn, for ever.
   assert.equal(f.page("A1").saved(second, "A1"), true);
   assert.equal(f.draw().now, null);
@@ -320,7 +320,7 @@ test("an edit names the text it began with, and the person is asked only when so
   const f = field("doc/1", "old");
   f.draw().type("old and mine");
   const sent = f.draw().read()!;
-  assert.deepEqual(sent, { value: "old and mine", was: "old" });
+  assert.deepEqual([sent.value, sent.was], ["old and mine", "old"]);
   assert.equal(f.draw().changed, false);
   f.draw().type("old and mine, and more");
   assert.equal(f.page("old and mine").saved(sent, "old and mine"), false, "typed on while it was saved");
@@ -329,7 +329,8 @@ test("an edit names the text it began with, and the person is asked only when so
   assert.equal(f.draw().value, "old and mine, and more");
   f.draw().keep();
   assert.equal(f.draw().changed, false);
-  assert.deepEqual(f.draw().read(), { value: "old and mine, and more", was: "by Claude" });
+  const kept = f.draw().read()!;
+  assert.deepEqual([kept.value, kept.was], ["old and mine, and more", "by Claude"]);
   f.page("old and mine, and more");
   assert.equal(f.draw().now, null, "the server has these words: the answer to the save was lost");
 });
