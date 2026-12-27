@@ -18,10 +18,10 @@ import { repoRoot, remoteOf } from "../git.mjs";
 import { benchContext } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
-import { applySop, removeImport, SOP_REL } from "../sop.mjs";
+import { applySop, removeImport, removeSop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
-import { holdsServices } from "../services.mjs";
+import { holdsServices, linkedBench, ownLink, realBench } from "../services.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
 const HELP = `
@@ -61,12 +61,27 @@ function insideOf(root, cwd) {
  * documents, to the newest project. So from a folder inside, a link that is there is never moved. In the top folder
  * the same command still moves it: there a person names all of it.
  */
-function keepLink(env, { inside, root, prior, wanted = null }) {
+async function keepLink(env, { inside, root, prior, wanted = null }) {
   if (!inside || prior?.root !== root || prior.project === wanted) return;
   const known = readState(env).projects[prior.project];
+  // never "git init" in a bench: the folder sites holds the passwords of its databases (#card1656)
+  if (await realBench(root)) throw new Fail(`${printable(inside)} is a part of the bench ${printable(root)}, which is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
+    fix: 'only an app can have a project of its own. Run the same command in the folder of the app, such as apps/sales_app',
+  });
   throw new Fail(`${printable(inside)} has no Git repository of its own, and ${printable(root)} is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
     fix: `make this folder a repository first (git init), then it can have a project of its own. The Guide in the dashboard has the steps: Several services in one folder\n       to move all of the repository to another project, run the same command in ${printable(root)}`,
   });
+}
+
+/**
+ * `phd link` in an app of a bench that is linked (#card1657): there is nothing to link. It would take the place of the bench in Devices,
+ * in the report of Git and in the code index, and the files it writes into the app stop `bench update`.
+ */
+function belongs(env, root, { project, root: bench }, leftover) {
+  const known = readState(env).projects[project], app = path.basename(root);
+  say(`\n  This app belongs to the bench ${known?.name ? label(known) : b(printable(path.basename(bench)))}, which is linked. ${leftover ? "Its own .phd.json is left over, and takes the place of the bench in the dashboard." : "There is nothing to do here."}`);
+  if (leftover) say("  To put that right:             phd link --unlink");
+  say(`  For a project of its own:      phd link --create "${printable(app.charAt(0).toUpperCase() + app.slice(1).replace(/[_-]+/g, " "))}"\n`);
 }
 
 export async function link(argv, ctx) {
@@ -86,8 +101,14 @@ export async function link(argv, ctx) {
   if (args.unlink) {
     const cur = findLink(root);
     if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
-    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: null }); } catch { /* the local unlink still stands */ }
+    const home = await linkedBench(root, cfg0), bench = home?.project === cur.project ? home.root : null;      // an app that took the place of its bench gives it back
+    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: bench }); } catch { /* the local unlink still stands */ }
     removeLink(root); removeImport(root); forgetLink(env, root);
+    if (bench) {
+      removeSop(root);
+      updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about the app
+      return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this app is gone, and the bench has its place back\n  Now run phd link --all in ${printable(bench)}. It sends the report of the whole bench again`);
+    }
     say(`  ${ok("✓")} Unlinked ${root} ${dim(`(${SOP_REL} is left in place — delete it if you no longer want it)`)}`);
     return;
   }
@@ -95,6 +116,8 @@ export async function link(argv, ctx) {
   if (!await repoRoot(root)) throw new Fail("Git is required to link this project.", {fix: await holdsServices(cwd, env)
     ? "phd link --all     links this folder and what is in it. It shows the plan and asks first"
     : "Open a Git checkout or initialise this project with git init, then run phd link."});
+  const around = await linkedBench(root, cfg0), own = around && ownLink(root, cfg0)?.project;
+  if (around && !args.project && args.create === undefined && (!own || own === around.project)) return belongs(env, root, around, !!own);
   const cfg = await withDevice(ctx, cfg0, api);
   const remoteUrl = await remoteOf(root);
   const bench = await benchContext(root);
@@ -109,10 +132,11 @@ export async function link(argv, ctx) {
     const projects = await api.get("/api/projects");
     project = pick(projects, args.project);
     if (!project) throw new Fail(`no project matches "${args.project}"`, { fix: `phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "<name>"` });
-    keepLink(env, { inside, root, prior, wanted: project.id });
+    await keepLink(env, { inside, root, prior, wanted: project.id });
+    if (project.id === around?.project) return belongs(env, root, around, own === project.id);
     via = "chosen";
   } else if (args.create !== undefined) {
-    keepLink(env, { inside, root, prior });
+    await keepLink(env, { inside, root, prior });
     project = await create(api, args.create, { root, bench, remoteUrl, framework: args.framework });
     via = "created";
   } else {

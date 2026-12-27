@@ -17,12 +17,12 @@ import { cachedAt, LOST_AFTER, passing, syncDocs } from "../documentation.mjs";
 import { leftOutAmong, remoteOf } from "../git.mjs";
 import { benchContext } from "../index/frappe.mjs";
 import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
-import { leaveOut, makeRepository, notLeftOut, openPasswords, sameFolder } from "../masterRepo.mjs";
+import { leaveOut, makeRepository, notLeftOut, passwordsInGit, sameFolder, takesTooMuch } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { findApps, findServices, holdsProgram, masterFolder, nameKey, ownLink, plainName, planFolders, planGroup, shortAddress } from "../services.mjs";
+import { findApps, findServices, holds, holdsProgram, masterFolder, nameKey, ownLink, plainName, planFolders, planGroup, shortAddress } from "../services.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
@@ -83,11 +83,13 @@ async function look({ env, cwd }, cfg, api) {
       env, cfg, master, apps, left, projects, groups, state, inside,
       folders: folders.map((f) => ({ ...f, own: ownLink(f.dir, cfg) })),
       open: master.repository && !apps ? await notLeftOut(master.root, inside) : [],
-      passwords: master.repository && apps ? await openPasswords(master.root) : [],
+      tooMuch: !!apps && master.repository && await takesTooMuch(master.root),
+      passwords: master.repository && apps ? await passwordsInGit(master.root) : [],
       elsewhere(project, dir) {
         const at = state.links?.[dir];
         if (at?.posted && at.projectId === project) return null;
-        return links.find((l) => l.projectId === project && !sameFolder(l.root, dir))?.root ?? null;
+        // an app that is linked to the project of its bench is no other folder: `leftover` names it
+        return links.find((l) => l.projectId === project && !(apps ? holds(dir, l.root) : sameFolder(l.root, dir)))?.root ?? null;
       },
     };
   } finally { line.clear(); }
@@ -120,16 +122,19 @@ function planOf(seen, choices) {
   const { product, folders } = planFolders({ ...seen, choices }), [master] = folders, here = master.does !== "out";
   const group = seen.apps ? null : planGroup({ product, folders, groups: seen.groups });
   const todo = new Map(folders.map((f) => [f, leftFor(f, seen)]));
-  // An app that somebody gave a project of its own is that project's, not the bench's.
-  const own = here && seen.apps && !master.project?.frappeApp ? seen.apps.own.filter((a) => !a.project).map((a) => a.name) : [];
+  // An app that somebody gave a project of its own is that project's, not the bench's. A link to the project of the bench itself gives it none (#card1657).
+  const leftover = (a) => !!a.project && a.project === master.project?.id;
+  const own = here && seen.apps && !master.project?.frappeApp ? seen.apps.filter((a) => !a.core && (!a.project || leftover(a))).map((a) => a.name) : [];
   const plan = {
     product, folders, group, todo,
     repository: here && !seen.master.repository,
     lines: here ? seen.open : [],
+    shut: here && seen.tooMuch,
+    leftover: (seen.apps ?? []).filter(leftover).map((a) => a.name),
     app: own.length === 1 ? own[0] : null,
     askApp: own.length > 1 && todo.get(master).length ? own : [],
   };
-  plan.work = plan.repository || plan.lines.length > 0 || !!plan.app || !!group?.joins.length || [...todo.values()].some((t) => t.length > 0);
+  plan.work = plan.repository || plan.shut || plan.lines.length > 0 || !!plan.app || !!group?.joins.length || [...todo.values()].some((t) => t.length > 0);
   return plan;
 }
 
@@ -185,36 +190,39 @@ function wrapped(text, width) {
 }
 
 function show(seen, plan) {
-  const [master, ...services] = plan.folders, { apps, left } = seen;
+  const [master, ...services] = plan.folders, { apps, left } = seen, own = apps?.filter((a) => !a.core), stock = apps?.filter((a) => a.core).map((a) => printable(a.name));
   const title = b(plainName(seen.master.root.split(/[\\/]/).at(-1)));
   const without = left.filter((l) => l.why === "none"), oneForAll = seen.master.repository && !services.length && !apps;
-  say(`\n  ${title} ${apps ? `is a Frappe bench with ${apps.own.length ? plural(apps.own.length, "app") : "no app"} of your own`
+  say(`\n  ${title} ${apps ? `is a Frappe bench with ${own.length ? plural(own.length, "app") : "no app"} of your own`
     : oneForAll ? "is one Git repository for everything" : `holds ${plural(services.length + without.length, "service")}`}\n`);
 
   const where = (address) => shortAddress(address) ?? "no address on GitHub yet";
   const rows = services.map((f, i) => ({ no: i + 1, name: nameOf(f), text: becomes(f, plan), where: where(f.address) }));
   for (const l of left) rows.push({ name: nameOf(l), text: l.part ? "a part of this folder: it has no Git repository of its own" : leftOut(l) });
-  for (const a of apps?.own ?? []) {
-    const own = seen.projects.find((p) => p.id === a.project);
-    rows.push({ name: printable(a.name), text: a.project ? `has a project of its own${own ? `, ${shown(own)}` : ""}` : "a part of this bench's project", where: where(a.address) });
+  for (const a of own ?? []) {
+    const project = seen.projects.find((p) => p.id === a.project);
+    rows.push({ name: printable(a.name), text: a.project && !plan.leftover.includes(a.name) ? `has a project of its own${project ? `, ${shown(project)}` : ""}` : "a part of this bench's project", where: where(a.address) });
   }
   let text = becomes(master, plan);
   if (plan.repository) text += apps ? ". It gets a Git repository that leaves out everything except the files of PhD Engineer" : ". It gets a Git repository that leaves out the services";
+  else if (plan.shut) text += ". Its .gitignore gets lines that let in only the files of PhD Engineer";
   else if (plan.lines.length) text += `. Its .gitignore gets a line for ${listed(plan.lines.map((rel) => printable(rel)))}`;
   rows.push({ no: 0, name: "This folder", text, where: master.address ? where(master.address) : null, gap: rows.length > 0 });
   table(rows);
 
   const more = [];
-  if (apps?.stock.length) more.push(`${listed(apps.stock.map(printable), 6)} ${apps.stock.length === 1 ? "comes" : "come"} from Frappe and ${apps.stock.length === 1 ? "stays as it is" : "stay as they are"}.`);
+  if (plan.shut) more.push("Git would keep more than that today. A site that you remove goes to the folder archived, with its password and a copy of its database.");
+  if (stock?.length) more.push(`${listed(stock, 6)} ${stock.length === 1 ? "comes" : "come"} from Frappe and ${stock.length === 1 ? "stays as it is" : "stay as they are"}.`);
   if (plan.app) more.push(`${printable(plan.app)} becomes the project app: the pull requests and the code index are its own.`);
   if (plan.group?.joins.length) more.push(`The projects are connected${plan.group.id ? ` in the group ${plan.group.name}` : ""}, so Claude knows that they belong together.`);
   if ([...plan.todo.values()].some((t) => t.length)) more.push("The code index and the state of Git of each folder are sent to the dashboard.");
   for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}.`);
   if (more.length) say(`\n  ${more.join("\n  ")}`);
-  for (const { folder, file, tracked } of seen.passwords) {
-    say(warn(`\n  ! ${printable(file)} holds passwords, and ${tracked ? "it is in the Git repository of this bench" : "the Git repository of this bench does not leave it out"}.`));
-    say(warn(tracked ? `    Add the line /${folder}/ to .gitignore, run git rm -r --cached ${folder} and commit. The files stay on this computer.\n    Older versions in Git still hold them: if you sent this repository to GitHub, change those passwords`
-      : `    Add the line /${folder}/ to .gitignore before you commit`));
+  for (const name of plan.leftover) say(warn(`\n  ! ${printable(name)}: its own .phd.json is left over. It names the project of the bench, and takes the place of the bench in the dashboard.\n    Run phd link --unlink in the folder apps/${printable(name)}, then phd link --all here again.`));
+  for (const a of own ?? []) if (a.skipped) say(warn(`\n  ! bench update skips ${printable(a.name)}. It is in sites/excluded_apps.txt, where bench puts an app that has no address.\n    To update it again, run bench include-app ${printable(a.name)}`));
+  if (seen.passwords.length) {
+    const folders = seen.passwords.map((x) => x.folder).join(" ");
+    say(warn(`\n  ! Passwords of this bench are in its Git repository already, such as ${printable(seen.passwords[0].file)}.\n    Run git rm -r --cached ${folders} and commit. The files stay on this computer.\n    Older versions in Git still hold them: if you sent this repository to GitHub, change those passwords.`));
   }
   say("");
 }
@@ -294,11 +302,11 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
   /** From the project to the code index. Throws when the folder could not be linked; what fails after that goes to `trouble`. */
   async function oneFolder(f, { now, trouble, notes }) {
     const todo = plan.todo.get(f), choosing = !f.rel && !!app;      // the state of Git names the project app first, so it waits for the choice
-    if (!f.rel && (plan.repository || plan.lines.length)) {
+    if (!f.rel && (plan.repository || plan.shut || plan.lines.length)) {
       now(plan.repository ? "making a Git repository" : "adding to .gitignore");
       await leaveOut(f.dir, { bench: !!seen.apps, repository: seen.master.repository, folders: seen.inside });
       if (plan.repository) { f.dir = await makeRepository(f.dir); notes.push("new Git repository"); }
-      else notes.push(`.gitignore leaves out ${listed(plan.lines.map((rel) => printable(rel)))} too`);
+      else notes.push(plan.shut ? ".gitignore lets in only the files of PhD Engineer" : `.gitignore leaves out ${listed(plan.lines.map((rel) => printable(rel)))} too`);
     }
     if (!f.project) { now("making the project"); f.project = await newProject(f); notes.unshift("new project"); }
     const where = { api, cfg, env, root: f.dir, projectId: f.project.id };
@@ -382,7 +390,7 @@ function finish(seen, plan, { order, done, troubles, ended, cfg, env }) {
     ? [["All apps in one table", `${page}  under Code, Frappe`], ["The GitHub account of an app", "choose it in that table"], ["Start Claude Code", "in the folder of the app you work on, or here for the whole bench"]]
     : [page && plan.group && ["All services in one table", page], ["The GitHub account of a service", page && plan.group ? "choose it in that table" : "choose it on the page of its project, under Code, Git"],
       ["Start Claude Code", "here to work on several services, or in the folder of one service"]];
-  next.push(["Commit", `the new files ${seen.apps ? "here" : "in each folder"}, such as .phd.json and CLAUDE.md, for your other computers`]);
+  next.push(["Commit", seen.apps ? "the new files here, such as .gitignore and .phd.json, for your other computers" : "the new files in each folder, such as .phd.json and CLAUDE.md, for your other computers"]);
   const wide = Math.max(...next.filter(Boolean).map(([what]) => what.length));
   say(`\n  ${b("Next")}`);
   for (const [what, how] of next.filter(Boolean)) say(`    ${what.padEnd(wide)}   ${how}`);

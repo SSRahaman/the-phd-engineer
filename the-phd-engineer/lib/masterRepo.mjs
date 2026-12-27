@@ -7,6 +7,9 @@
  * thing somebody types may be `git add -A`. `sites/common_site_config.json` and `sites/<site>/site_config.json` of a bench hold the
  * passwords of its databases, and a service without a repository of its own can hold an `.env`.
  *
+ * >>> RULE (#card1656): the repository of a bench names what it lets in, never what it leaves out. The list of page 13 named five folders,
+ * and `bench drop-site` puts a removed site into a sixth, with its password and a copy of its database.
+ *
  * >>> RULE: a file that is there is only added to, at its end. What a person wrote in it stays, byte for byte.
  *
  * >>> WHY `.ignore` beside `.gitignore`: the search of Claude Code and of VS Code (ripgrep) leaves out what `.gitignore`
@@ -14,9 +17,9 @@
  * Ripgrep reads `.ignore` first, Git does not know it, and the `.gitignore` inside each service still counts.
  */
 import { execFile } from "node:child_process";
-import { appendFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { appendFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { gitEnv, leftOutAmong, repoRoot, SAFE_CONFIG, submodulesAmong, trackedAmong } from "./git.mjs";
+import { gitEnv, leftOutAmong, repoRoot, SAFE_CONFIG, submodulesAmong, trackedBelow } from "./git.mjs";
 import { Fail, printable } from "./log.mjs";
 import { fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
 
@@ -82,7 +85,8 @@ node_modules/
 `;
 
 /** What phd itself writes into the top folder of a bench, and nothing else. `.claude/settings*.json` can hold keys, so it is not in the list. */
-const BENCH = `# Written by phd link --all.
+const BENCH_TITLE = "# Written by phd link --all.";
+const BENCH = `${BENCH_TITLE}
 # Everything in this bench is left out, because the folder sites holds the passwords of its databases.
 # Only the files of PhD Engineer are kept. Each app has a Git repository of its own.
 /*
@@ -131,14 +135,26 @@ export async function notLeftOut(root, services) {
 }
 
 /**
- * Leave the services out. `repository`: there is one already, and only what is missing is added. In a bench that has one,
- * nothing: its `.gitignore` is the work of a person.
+ * What the repository of a bench must not take. The names are made up: the folder can come later, and then nobody looks.
+ * Older versions of Frappe use `archived_sites`, and version 16 makes `flow-server`.
+ */
+const NEVER = ["sites/common_site_config.json", "sites/x/site_config.json", "archived/sites/x/site_config.json", "archived_sites/x/site_config.json", "flow-server/x"];
+
+/** Would the repository of this bench take one of these? Once our lines are there it is not asked: who opened something below them did it on purpose. */
+export async function takesTooMuch(bench) {
+  if (linesOf(readOwnFile(path.join(bench, ".gitignore"), bench) ?? "").has(BENCH_TITLE)) return false;
+  // one by one: about a path behind a link Git says nothing, and nothing about the others either
+  return (await Promise.all(NEVER.map((rel) => leftOutAmong(bench, [rel])))).some((out) => out?.length === 0);
+}
+
+/**
+ * Leave the services out, or in a bench everything but the files of PhD Engineer. `repository`: there is one already, and only what is
+ * missing is added.
  * → was anything written?
  */
 export async function leaveOut(root, { bench = false, repository = false, folders = [] }) {
-  if (bench && repository) return false;
   const now = textOf(root, ".gitignore"), search = textOf(root, ".ignore");      // both are looked at before one is written
-  const out = repository ? await notLeftOut(root, folders) : folders;
+  const out = repository && !bench ? await notLeftOut(root, folders) : folders;
   let more;
   if (bench) more = now.includes(BENCH) ? "" : BENCH;
   else more = missing(now, OWN_REPOSITORIES, out.map(forGit)) + (repository || now.includes(PRIVATE) ? "" : PRIVATE);
@@ -147,22 +163,15 @@ export async function leaveOut(root, { bench = false, repository = false, folder
   return add(root, ".gitignore", now, more) || found;
 }
 
-/** `bench drop-site` moves a site with its password and a copy of its database to one of the last two. The older versions of Frappe use the last. */
-const SITES = ["sites", "archived/sites", "archived_sites"];
+/** The passwords of a site and the copies of its database, where the site lies and where `bench drop-site` moves it. */
+const SECRET = /^(sites\/common_site_config\.json$|(sites|archived\/sites|archived_sites)\/[^/]+\/(site_config\.json$|private\/backups\/))/;
 
-/** The files of a bench that hold passwords and that its repository would take, or has already: one for each folder at the top. */
-export async function openPasswords(bench) {
-  const files = ["sites/common_site_config.json"];
-  for (const sites of SITES) {
-    try { files.push(...readdirSync(path.join(bench, sites), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => `${sites}/${e.name}/site_config.json`)); } catch { /* no such folder */ }
-  }
-  const there = files.filter((rel) => existsSync(path.join(bench, rel)));
-  const out = await leftOutAmong(bench, there, { unlessTracked: true });
-  if (out === null) return [];
-  const kept = await trackedAmong(bench, there), found = new Map();
-  for (const file of there.filter((rel) => !out.includes(rel))) {
-    const folder = file.split("/")[0], tracked = kept.includes(file);
-    if (!found.has(folder) || (tracked && !found.get(folder).tracked)) found.set(folder, { folder, file, tracked });
+/** Files with passwords that are in the repository of this bench already: `[{ folder, file }]`, one for each folder at its top. No line in `.gitignore` takes them out. */
+export async function passwordsInGit(bench) {
+  const found = new Map();
+  for (const file of await trackedBelow(bench, ["sites", "archived", "archived_sites"])) {
+    const folder = file.split("/")[0];
+    if (SECRET.test(file) && !found.has(folder)) found.set(folder, { folder, file });
   }
   return [...found.values()];
 }

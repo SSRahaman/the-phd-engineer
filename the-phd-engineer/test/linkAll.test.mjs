@@ -11,6 +11,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symli
 import path from "node:path";
 import { isNeverRead } from "../lib/codemap/engine/secrets.mjs";
 import { planFolders, planGroup } from "../lib/services.mjs";
+import { applySop } from "../lib/sop.mjs";
+import { updateState } from "../lib/state.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { CLI, cleanup, git, makeRepo, runCli, sandbox, talkToCli, writeTree } from "./helpers/fixtures.mjs";
 
@@ -230,31 +232,120 @@ test("a bench with a .gitignore of its own keeps every line, and its passwords s
   assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
 });
 
-test("a bench that has a repository already keeps its .gitignore, and hears of passwords that are not left out", async () => {
-  const pc = await computer(), { run, env } = pc, top = bench(pc);
+const PAGE_13 = "\n/apps/\n/sites/\n/env/\n/logs/\n/config/\n";      // the lines of the user page until 27 December 2026
+/** A removed site, as `bench drop-site` leaves it. */
+const dropSite = (top, folder = "archived/sites") => writeTree(path.join(top, folder, "old.test"), { "site_config.json": '{"db_password":"made-up"}', "private/backups/1-old_test-database.sql.gz": "everything" });
+const ignoreOf = (top) => readFileSync(path.join(top, ".gitignore"), "utf8");
+
+test("a bench that was linked with the older lines gets the ones that let in only the files of PhD Engineer", async () => {
+  const pc = await computer(), { run, env, fake } = pc, top = bench(pc);
+  writeFileSync(path.join(top, ".gitignore"), PAGE_13);
   git(top, env, "init", "-q");
-  writeFileSync(path.join(top, ".gitignore"), "/apps/\n/env/\n");
+  assert.equal((await run(["--create", "My bench"], top)).code, 0);
+  dropSite(top); writeTree(top, { "flow-server/package.json": "{}" });
+  assert.ok(wouldAdd(top, env).some((f) => /archived.*database/.test(f)), "this is what those lines did");
+  const before = photo(top);
+  let r = await run(["--all", "--check"], top);
+  assert.match(r.stdout, /This folder +is linked to My bench #proj1\. Its \.gitignore gets lines that let in only the files of PhD Engineer\n/);
+  assert.match(r.stdout, /Git would keep more than that today\. A site that you remove goes to the folder archived, with its password and a copy of its database\./);
+  assert.deepEqual(photo(top), before);
+
+  r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ This folder +My bench #proj1 · \.gitignore lets in only the files of PhD Engineer/);
+  assert.ok(ignoreOf(top).startsWith(PAGE_13), "nothing of it is taken away");
+  assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
+  fake.reset();
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything is linked already/);
+  assert.deepEqual(writes(fake), []);
+
+  writeFileSync(path.join(top, ".gitignore"), `${ignoreOf(top)}!/flow-server/\n`);
+  const mine = ignoreOf(top);
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything is linked already/, "what is opened below our lines was opened on purpose");
+  assert.equal(ignoreOf(top), mine);
+});
+
+test("a bench whose own .gitignore leaves out enough keeps it as it is", async () => {
+  for (const mine of ["/*\n!/.gitignore\n!/.phd.json\n!/.phd/\n!/CLAUDE.md\n!/.claude/\n!/phd documentation/\n", "/apps\nsites/\narchived*/\nflow-server/\n"]) {
+    const pc = await computer(), top = bench(pc);
+    writeFileSync(path.join(top, ".gitignore"), mine);
+    git(top, pc.env, "init", "-q");
+    const r = await pc.run(["--all", "--yes"], top);
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stdout, /\.gitignore gets|password/i);
+    assert.equal(ignoreOf(top), mine);
+  }
+});
+
+test("passwords that are in the repository of a bench already are named with the way out, and phd takes nothing out", async () => {
+  const pc = await computer(), { run, env } = pc, top = bench(pc);
+  writeFileSync(path.join(top, ".gitignore"), PAGE_13);
+  git(top, env, "init", "-q"); dropSite(top); dropSite(top, "archived_sites"); git(top, env, "add", "-A"); git(top, env, "commit", "-q", "-m", "x");
   let r = await run(["--all", "--yes"], top);
   assert.equal(r.code, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /! sites\/common_site_config\.json holds passwords, and the Git repository of this bench does not leave it out/);
-  assert.equal(readFileSync(path.join(top, ".gitignore"), "utf8"), "/apps/\n/env/\n");
-  assert.equal(existsSync(path.join(top, ".ignore")), false);
-  // bench drop-site: the site with its password lies in another folder now, and page 13 did not name that one at first
-  for (const old of ["archived/sites", "archived_sites"]) writeTree(path.join(top, old, "old.test"), { "site_config.json": '{"db_password":"made-up"}' });
-  writeFileSync(path.join(top, ".gitignore"), "/apps/\n/env/\n/sites/\n");
+  const said = /! Passwords of this bench are in its Git repository already, such as archived\/sites\/old\.test\/[^\n]+\.\n +Run git rm -r --cached archived archived_sites and commit\. The files stay on this computer\.\n +Older versions in Git still hold them: if you sent this repository to GitHub, change those passwords\./;
+  assert.match(r.stdout, said);
+  assert.match((await run(["--all", "--check"], top)).stdout, said, "until somebody does it");
+  assert.match(git(top, env, "ls-files", "archived"), /site_config\.json/);
+  git(top, env, "rm", "-r", "-q", "--cached", "archived", "archived_sites");
+  r = await run(["--all", "--check"], top);
+  assert.doesNotMatch(r.stdout, /password/i);
+  assert.ok(existsSync(path.join(top, "archived/sites/old.test/site_config.json")));
+});
+
+test("an app that bench update skips is named, once it has an address", async () => {
+  const pc = await computer(), top = bench(pc, ["sales_app", "stock_app"]);
+  makeRepo(path.join(top, "apps", "new_app"), pc.env, { "new_app/hooks.py": "", "new_app/__init__.py": "" });
+  writeTree(top, { "sites/excluded_apps.txt": "sales_app\r\nnew_app\n" });
+  const r = await pc.run(["--all", "--check"], top);
+  assert.match(r.stdout, /! bench update skips sales_app\. It is in sites\/excluded_apps\.txt, where bench puts an app that has no address\.\n +To update it again, run bench include-app sales_app\n/);
+  assert.doesNotMatch(r.stdout, /skips (new|stock)_app/);
+});
+
+test("phd link in an app whose bench is linked stops, and an app that took the place of its bench gives it back", async () => {
+  const pc = await computer(), { run, env, fake, named } = pc, top = bench(pc, ["sales_app", "stock_app"]), app = path.join(top, "apps", "stock_app");
+  assert.equal((await run(["--all", "--yes"], top)).code, 0);
+  const { id } = named("sales-bench"), before = photo(top);
+  fake.reset();
+  for (const args of [[], ["--project", "sales-bench"]]) {
+    const r = await run(args, app);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /This app belongs to the bench sales-bench #proj1, which is linked\. There is nothing to do here\.\n +For a project of its own: +phd link --create "Stock app"\n/);
+  }
+  const inSites = await run(["--create", "Shop"], path.join(top, "sites", "shop.test"));
+  assert.equal(inSites.code, 1);
+  assert.match(inSites.stderr, /shop\.test is a part of the bench .*, which is linked to sales-bench #proj1\. Nothing was changed/);
+  assert.doesNotMatch(inSites.stderr, /git init/, "in this folder that would put the passwords into Git");
+  assert.deepEqual(writes(fake), []);
+  assert.deepEqual(photo(top), before);
+
+  // what phd 0.3.6 and older did there
+  writeFileSync(path.join(app, ".phd.json"), JSON.stringify({ project: id, url: fake.url }));
+  updateState((s) => { s.links[app] = { projectId: id, url: fake.url, posted: true }; }, env);
+  applySop(app, id, { sopMarkdown: "# The rules of the bench", sopHash: "h" }, env);
+  assert.match(git(app, env, "status", "--short"), /\.phd\.json[\s\S]*CLAUDE\.md/);
+  let r = await run(["--all", "--check"], top);
+  assert.match(r.stdout, /stock_app +a part of this bench's project/);
+  assert.match(r.stdout, /! stock_app: its own \.phd\.json is left over\. It names the project of the bench, and takes the place of the bench in the dashboard\.\n +Run phd link --unlink in the folder apps\/stock_app, then phd link --all here again\./);
+  r = await run([], app);
+  assert.match(r.stdout, /Its own \.phd\.json is left over, and takes the place of the bench in the dashboard\.\n +To put that right: +phd link --unlink\n/);
+  assert.deepEqual(writes(fake), []);
+  r = await run(["--unlink"], app);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /What phd wrote into this app is gone, and the bench has its place back\n +Now run phd link --all in .*sales-bench\. It sends the report of the whole bench again/);
+  assert.equal(git(app, env, "status", "--short"), "", "bench update stops at a file that is not committed");
+  assert.equal(fake.requests.at(-1).body.path, top, "the bench has its place in Devices back");
+  fake.reset();
   r = await run(["--all", "--yes"], top);
-  assert.doesNotMatch(r.stdout, /! sites/);
-  assert.match(r.stdout, /! archived\/sites\/old\.test\/site_config\.json holds passwords, and the Git repository of this bench does not leave it out\.\n +Add the line \/archived\/ to \.gitignore before you commit/);
-  assert.match(r.stdout, /! archived_sites\/old\.test\/site_config\.json holds/);
-  // it is in the repository already: a line in .gitignore alone does not take it out
-  git(top, env, "add", "archived");
-  writeFileSync(path.join(top, ".gitignore"), "/apps/\n/env/\n/sites/\n/archived/\n/archived_sites/\n");
-  r = await run(["--all", "--yes"], top);
-  assert.match(r.stdout, /! archived\/sites\/old\.test\/site_config\.json holds passwords, and it is in the Git repository of this bench\.\n +Add the line \/archived\/ to \.gitignore, run git rm -r --cached archived and commit/);
-  assert.doesNotMatch(r.stdout, /archived_sites/);
-  git(top, env, "rm", "-r", "-q", "--cached", "archived");
-  r = await run(["--all", "--yes"], top);
-  assert.doesNotMatch(r.stdout, /passwords/);
+  assert.ok([`PUT /api/projects/${id}/git/snapshot`, `PUT /api/projects/${id}/index`].every((w) => writes(fake).includes(w)), writes(fake).join());
+  fake.reset();
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything is linked already/);
+  assert.deepEqual(writes(fake), []);
+
+  // a project of its own is still one command away, and the bench keeps its own
+  assert.equal((await run(["--create", "Stock app"], app)).code, 0);
+  assert.match((await run([], app)).stdout, /Stock app #proj2/);
+  assert.match((await run(["--all", "--check"], top)).stdout, /stock_app +has a project of its own, Stock app #proj2/);
 });
 
 test("a bench with two apps of one's own asks which one, and Return leaves it open", async () => {

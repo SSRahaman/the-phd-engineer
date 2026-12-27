@@ -241,23 +241,20 @@ export async function commonGitDir(root) {
 // A Mac keeps the name of a folder as it was typed, and Git answers with the composed letters: "é" can be one sign or two.
 const among = (paths, found) => { const names = new Set(found.map((p) => p.normalize("NFC"))); return paths.filter((p) => names.has(p.normalize("NFC"))); };
 
-/** Of these files below `root`, the ones that are in its repository. */
-export async function trackedAmong(root, paths, mode = "") {
+/** What the repository at `root` holds at or below these paths. `mode`: only entries of this kind. */
+export async function trackedBelow(root, paths, mode = "") {
   if (!paths.length) return [];
   const out = await git(root, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...paths], { raw: true });
-  return among(paths, (out ?? "").split("\0").filter((line) => line.startsWith(mode)).map((line) => line.slice(line.indexOf("\t") + 1)));
+  return (out ?? "").split("\0").filter((line) => line && line.startsWith(mode)).map((line) => line.slice(line.indexOf("\t") + 1));
 }
 /** Of these folders below `root`, the ones its repository keeps as a commit of another repository: its submodules. */
-export const submodulesAmong = (root, folders) => trackedAmong(root, folders, "160000 ");
+export const submodulesAmong = async (root, folders) => among(folders, await trackedBelow(root, folders, "160000 "));
 
-/**
- * Of these paths below `root`, the ones a `.gitignore` leaves out. Null: Git does not say.
- * `unlessTracked`: a file that is in the repository already is not left out, whatever `.gitignore` says.
- */
-export async function leftOutAmong(root, paths, { unlessTracked = false } = {}) {
+/** Of these paths below `root`, the ones a `.gitignore` leaves out, also when they are in the repository already. Null: Git does not say. */
+export async function leftOutAmong(root, paths) {
   if (!paths.length) return [];
   // "./" in front: a name can begin with ":", which means something else to Git
-  const out = await git(root, ["check-ignore", ...(unlessTracked ? [] : ["--no-index"]), "--stdin", "-z"], { raw: true, emptyOn: [1], input: paths.map((p) => `./${p}\0`).join("") });
+  const out = await git(root, ["check-ignore", "--no-index", "--stdin", "-z"], { raw: true, emptyOn: [1], input: paths.map((p) => `./${p}\0`).join("") });
   return out === null ? null : among(paths, out.split("\0").map((p) => p.slice(2)));
 }
 

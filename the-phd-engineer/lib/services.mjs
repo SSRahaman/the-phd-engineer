@@ -18,6 +18,7 @@ import { sameFolder } from "./masterRepo.mjs";
 import { home } from "./paths.mjs";
 import { activeLink } from "./project.mjs";
 import { describeRemote } from "./remoteUrl.mjs";
+import { readOwnFile } from "./safeFiles.mjs";
 import { manifestWanted } from "./stacks.mjs";
 
 const DEPTH = 3;              // folders below the master folder
@@ -30,14 +31,14 @@ const RUN_THERE = "open the folder that holds the services of one product, and r
 
 const isDir = (p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
 /** Is `dir` the folder `inner`, or one above it? Compared on the disk. */
-function holds(dir, inner) {
+export function holds(dir, inner) {
   for (let cur = inner; ; cur = path.dirname(cur)) {
     if (sameFolder(dir, cur)) return true;
     if (path.dirname(cur) === cur) return false;
   }
 }
 /** A bench always has the framework among its apps. A repository of several programs can have `apps` and a `Procfile` too. */
-const realBench = async (dir) => await isBench(dir) && isDir(path.join(dir, "apps", "frappe"));
+export const realBench = async (dir) => await isBench(dir) && isDir(path.join(dir, "apps", "frappe"));
 async function benchAround(dir) {
   for (let cur = dir; ; cur = path.dirname(cur)) {
     if (await realBench(cur)) return cur;
@@ -123,14 +124,29 @@ export async function findServices({ root, repository }) {
   return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
 }
 
-/** The apps of a bench: the team's own, each with the project it was given by hand, and the ones of Frappe. */
+/**
+ * The apps of a bench: the team's own and the ones of Frappe (`core`), each with the project that its own `.phd.json` names.
+ * `skipped`: it has an address, and `bench update` still leaves it out. bench writes an app without an address into this file, and it
+ * stays there after the address came.
+ */
 export async function findApps(bench, cfg) {
-  const facet = await scanBench(bench);
-  const own = facet.apps.filter((a) => !a.core).map((a) => {
-    const dir = path.join(bench, "apps", a.name), { link } = activeLink(dir, cfg);
-    return { name: a.name, dir, address: a.remoteUrl, project: link && sameFolder(link.root, dir) ? link.project : null };
-  });
-  return { own, stock: facet.apps.filter((a) => a.core).map((a) => a.name) };
+  const skipped = (readOwnFile(path.join(bench, "sites", "excluded_apps.txt"), bench) ?? "").split(/\r?\n/).map((l) => l.trim());
+  return (await scanBench(bench)).apps.map((a) => ({
+    name: a.name, core: a.core, address: a.remoteUrl, project: ownLink(path.join(bench, "apps", a.name), cfg)?.project ?? null,
+    skipped: !!a.remoteUrl && skipped.includes(a.name),
+  }));
+}
+
+/**
+ * The bench around an app, when the bench itself is linked: `{ root, project }`, else null.
+ * >>> RULE (#card1657): such an app belongs to the project of its bench. A link to that same project in the app takes the place of
+ * the bench in Devices, in the report of Git and in the code index.
+ */
+export async function linkedBench(app, cfg) {
+  const apps = path.dirname(app), bench = path.dirname(apps);
+  if (path.basename(apps) !== "apps" || !await realBench(bench)) return null;
+  const project = ownLink(bench, cfg)?.project;
+  return project ? { root: bench, project } : null;
 }
 
 /** Does this folder itself hold a program, beside the ones in the folders below? */
