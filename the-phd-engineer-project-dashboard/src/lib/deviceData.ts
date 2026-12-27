@@ -118,8 +118,10 @@ function cleanCommit(v: unknown): GitCommit | null {
   >>> RESTRICTION: a login name, and nothing that can be a key. In an address the key can stand where the name belongs
   (`https://ghp_…@github.com`), and everybody who can open the project reads this. So a text that begins like a key, forty
   hexadecimal digits (an old GitHub key), the names that go with a key, and anything a login name cannot hold are dropped whole.
+  >>> The beginnings are listed one by one, because `glenn-smith` is a login name. The agent has the same list (its
+  lib/gitAccount.mjs): change both together.
 */
-const KEY_LIKE = /^(?:gh[a-z]_|github_pat_|gl[a-z]{2,}-)|^[0-9a-f]{40}$|^(?:x-access-token|x-oauth-basic|x-token-auth|oauth2|token)$/i;
+const KEY_LIKE = /^(?:gh[opsur]_|github_pat_|gl(?:pat|oas|dt|rt|cbt|ptt|ft|imt|agent|wt|soat|ffct)-|ATBB|ATATT|(?:x-access-token|x-token-auth|x-oauth-basic|oauth2|private-token|token)$|[0-9a-f]{40}$)/i;
 const loginName = (v: unknown): string | null => {
   const s = typeof v === "string" ? v.trim() : "";
   return /^[a-z0-9][a-z0-9._-]{0,99}$/i.test(s) && !KEY_LIKE.test(s) ? s : null;
