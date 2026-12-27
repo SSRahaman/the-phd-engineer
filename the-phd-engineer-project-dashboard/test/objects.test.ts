@@ -877,6 +877,27 @@ test("gcs change: two servers at the same moment, and an outage never reads as a
   }
 });
 
+test("gcs: a service that is unwell is asked four times and no more, also for a change (#card1655)", async () => {
+  const fake = await startFakeGcs();
+  try {
+    await fake.store.put("feature-docs/p.json", "[1]");
+    for (const [status, what, run] of [
+      [503, "GET", () => fake.store.get("feature-docs/p.json")],
+      [429, "POST", () => fake.store.change("feature-docs/p.json", () => "[2]")],
+    ] as const) {
+      let asked = 0;
+      // The client asked without end. 403 is never tried again, so it ends the test in that case.
+      fake.before = (request) => (!request.startsWith(what) ? undefined : ++asked > 20 ? 403 : status);
+      await assert.rejects(run(), new RegExp(`HTTP ${status}`));
+      assert.equal(asked, 4, `${what} with ${status}`);
+    }
+    let failures = 2;
+    fake.before = (request) => (request.startsWith("POST") && failures-- > 0 ? 503 : undefined);
+    await fake.store.change("feature-docs/p.json", () => "[2]");
+    assert.equal(await text(fake.store, "feature-docs/p.json"), "[2]", "a short outage is not noticed");
+  } finally { await fake.close(); }
+});
+
 test("fs change: a file that cannot be read is an error, and stays as it is (#card1655)", { skip: process.getuid?.() === 0 ? "root may read everything" : false }, async () => {
   const { root, done } = await fsRoot(), store = new FsObjectStore(root), file = path.join(root, "feature-docs/p.json");
   try {

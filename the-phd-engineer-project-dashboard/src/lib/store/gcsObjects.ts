@@ -1,5 +1,5 @@
 import "server-only";
-import { Storage, type Bucket, type GetFilesOptions, type GetFilesResponse } from "@google-cloud/storage";
+import { RETRYABLE_ERR_FN_DEFAULT, Storage, type Bucket, type GetFilesOptions, type GetFilesResponse } from "@google-cloud/storage";
 import { PassThroughClient } from "google-auth-library";
 import { PassThrough, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -42,6 +42,8 @@ const PAGE_SIZE = 1000;
 const COMPOSE_MAX_SOURCES = 32;
 /** After a failed signing, how long both `signed*` methods answer null without trying again. */
 const SIGN_OFF_MS = 10 * 60_000;
+/** How often a request is sent again when the service is unwell, over about two seconds. */
+const RETRIES = 3;
 
 /** A file name that is safe inside a Content-Disposition header: plain ASCII, no quotes, no path. */
 function downloadName(name: string | undefined): string {
@@ -90,7 +92,12 @@ export class GcsObjectStore implements ObjectStore {
     */
     const emulator = Boolean(process.env.STORAGE_EMULATOR_HOST);
     this.emulator = emulator;
+    /*
+      >>> WHY the count is in the rule: the SDK (v9) puts its rule where its HTTP client would count the tries. So
+      `maxRetries` alone is never looked at, and an unwell service was asked some 500 times a second, without end (#card1655).
+    */
     this.bucket = new Storage({
+      retryOptions: { maxRetries: RETRIES, retryableErrorFn: (err) => RETRYABLE_ERR_FN_DEFAULT(err) && (err.config.retryConfig?.currentRetryAttempt ?? 0) < RETRIES },
       ...(opts.projectId ? { projectId: opts.projectId } : emulator ? { projectId: "demo-local" } : {}),
       ...(emulator ? { authClient: new PassThroughClient() } : {}),
     }).bucket(opts.bucket);
