@@ -63,6 +63,9 @@ async function deletedAt(at: string, ...entries: string[]) {
   const rows = (await store.rawRead("trash", 0, 10_000)).filter((r) => entries.includes(String(r.id)));
   await store.rawWrite("trash", rows.map((r) => ({ ...r, deleted_at: at })));
 }
+/** So many deleted notes, written at once: deleted one by one they take half a minute on the stand-in. */
+const notesInBin = (count: number, at: string) => store.rawWrite("trash", Array.from({ length: count }, (_, i) =>
+  ({ id: `bin-${++n}`, kind: "note", entity_id: `note-${n}`, project_id: null, label: `N${i}`, origin: null, snapshot: "{}", deleted_by: "you", deleted_at: at })));
 /** A session on the laptop, in which Claude loads a skill. */
 const loadSkill = (sessionId: string, projectId: string, skill: string, offset = 0) => applySync({
   deviceId: DEVICE, sessionId, projectId, offset,
@@ -280,8 +283,8 @@ test("a server that stops as soon as the entries are out of the Bin: the next ni
 
 test("removing one entry reads a few rows, however full the Bin is", async () => {
   await empty();
-  const p = await makeProject(), q = await makeProject();
-  for (let i = 0; i < 300; i++) await store.deleteNote((await store.createNote({ projectId: q.id, title: `N${i}`, content: "x" })).id);
+  const p = await makeProject();
+  await notesInBin(300, daysAgo(1));
   const asset = async (projectId: string, name: string) => {
     const a = await store.upsertAsset({ projectId, folder: "docs", name, key: `assets/${projectId}/docs/${name}`, contentType: "text/plain", size: 5 });
     await objects.put(a.key, "bytes", "text/plain");
@@ -331,11 +334,11 @@ test("a documentation picture deleted for good takes its file along, unless anot
 
 test("the nightly run starts at the oldest entry, and a night with nothing to do reads a handful of rows", async () => {
   await empty();
-  const old = await makeProject(), busy = await makeProject();
+  const old = await makeProject();
   await noteUsedSkills(old.id, ["field-notes"], AT);
   await store.deleteProject(old.id);
   await deletedAt(daysAgo(40), await entryOf(old.id));
-  for (let i = 0; i < 520; i++) await store.deleteNote((await store.createNote({ projectId: busy.id, title: `N${i}`, content: "x" })).id);
+  await notesInBin(520, daysAgo(1));
   assert.deepEqual(await cleanBin(0), { purged: 0, objects: 0 }, "0 days: the Bin is only emptied by hand");
   assert.equal((await cleanBin(30)).purged, 1);
   assert.deepEqual([...(await heldBy([old.id])).keys()], []);
@@ -346,10 +349,8 @@ test("the nightly run starts at the oldest entry, and a night with nothing to do
 
 test("an entry that cannot be removed does not hold up the older ones, and one night has an end", async () => {
   await empty();
-  const busy = await makeProject();
-  for (let i = 0; i < 530; i++) await store.deleteNote((await store.createNote({ projectId: busy.id, title: `N${i}`, content: "x" })).id);
+  await notesInBin(530, daysAgo(40));
   const all = (await store.rawRead("trash", 0, 10_000)).map((r) => String(r.id));
-  await deletedAt(daysAgo(40), ...all);
   const { RowStore } = await import("../src/lib/store/rowStore");
   const real = RowStore.prototype.purgeTrash, stuck = new Set(all.slice(0, 30));
   const broken = mock.method(RowStore.prototype, "purgeTrash", function (this: InstanceType<typeof RowStore>, id: string) {
