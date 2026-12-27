@@ -1,18 +1,24 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 /*
-  What a save of a note, a page or a part of the standing prompt answers when somebody saved the same thing
-  meanwhile (#card1372). The card's own fields are tested in storeSuite.ts and readCost.test.ts.
+  What a save of a note, a page or another longer text answers when somebody saved the same thing meanwhile
+  (#card1372). The card's own fields are tested in storeSuite.ts and readCost.test.ts.
 */
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "phd-stale-"));
 process.env.PHD_DB_BACKEND = "memory";
+process.env.PHD_OBJECTS_BACKEND = "fs";
+process.env.PHD_DATA_DIR = dir;
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 const { getStore, resetStores } = await import("../src/lib/store");
 const note = await import("../src/app/api/notes/[id]/route");
 const page = await import("../src/app/api/docs/[id]/route");
 const template = await import("../src/app/api/projects/[id]/template/route");
-after(() => resetStores());
+after(async () => { await resetStores(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 type Route = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
 const saver = (route: Route, id: string, method = "PATCH") => async (body: object) => {
@@ -67,3 +73,50 @@ test("a part of the prompt is not replaced by a save that began from an older on
   const back = await save({ before: "", beforeWas: "from a tab that names no text" });
   assert.deepEqual([back.body.before, back.body.beforeSaved], [generated.before, ""], "saved empty, it is the generated text again");
 });
+
+/*
+  The other longer texts. Each save names the text it began from (`was`), and `there` reads what is stored.
+*/
+type Save = (text: string, was?: string) => Promise<{ status: number; body: { error?: string } }>;
+const others: [string, () => Promise<{ first: string; save: Save; there: () => Promise<string> }>][] = [
+  ["notes of a product", async () => {
+    const { PUT, GET } = await import("../src/app/api/resources/[code]/route");
+    const ctx = { params: Promise.resolve({ code: "gcp:cloud_run" }) }, url = "http://localhost/api/resources/gcp:cloud_run";
+    const there = async () => ((await (await GET(new Request(url), ctx)).json()) as { markdown: string }).markdown;
+    return { first: await there(), there, save: (markdown, was) => saver((req) => PUT(req, ctx), "", "PUT")({ markdown, was }) };
+  }],
+  ["cheatsheet", async () => {
+    const { POST, GET } = await import("../src/app/api/projects/[id]/cheatsheets/route");
+    const { id } = await (await getStore()).createProject({ name: "Sheets", slug: "sheets" });
+    const there = async () => ((await (await GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id }) })).json()) as { content: string }[])[0]?.content ?? "";
+    return { first: "", there, save: (content, was) => saver(POST, id, "POST")({ library: "left-pad", content, was }) };
+  }],
+  ["markdown file in the Drive", async () => {
+    const { POST } = await import("../src/app/api/drive/doc/route");
+    const { GET } = await import("../src/app/api/drive/[id]/route");
+    const save = saver((req) => POST(req), "", "POST"), made = await save({ name: "plan.md", content: "# Plan" });
+    const there = async () => ((await (await GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id: made.body.id }) })).json()) as { content: string }).content;
+    return { first: "# Plan", there, save: (content, was) => save({ id: made.body.id, name: "plan.md", content, was }) };
+  }],
+  ["description of a project", async () => {
+    const { PATCH } = await import("../src/app/api/projects/[id]/route");
+    const { id } = await (await getStore()).createProject({ name: "Form", slug: "form" });
+    await (await getStore()).updateProject(id, { description: "The first words" });
+    const there = async () => (await (await getStore()).getProject(id))!.description ?? "";
+    return { first: "The first words", there, save: (description, was) => saver(PATCH, id)({ description, ...(was === undefined ? {} : { was: { description: was } }) }) };
+  }],
+];
+for (const [what, make] of others) {
+  test(`the ${what}: not replaced by a save that began from an older text`, async () => {
+    const { first, save, there } = await make();
+    assert.ok((await save("mine", first)).status < 300);
+    assert.ok((await save("mine", first)).status < 300, "the answer was lost and the same words came again");
+    const late = await save("of another tab", first);
+    assert.equal(late.status, 409);
+    assert.match(late.body.error ?? "", /changed/);
+    assert.equal(await there(), "mine");
+    assert.ok((await save("both", "mine")).status < 300);
+    assert.ok((await save("from Claude or an older tab, which name no text")).status < 300);
+    assert.equal(await there(), "from Claude or an older tab, which name no text");
+  });
+}

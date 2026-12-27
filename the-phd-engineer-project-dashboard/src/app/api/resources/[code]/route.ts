@@ -1,6 +1,6 @@
 import { getDoc, saveDoc, resolveName, docTemplate, removeCustom, isValidCode, safeCode } from "@/lib/resources";
 import { GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
-import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, savedSince } from "@/lib/api";
 import { tell } from "@/lib/live";
 
 type Ctx = { params: Promise<{ code: string }> };
@@ -25,7 +25,10 @@ export async function GET(req: Request, ctx: Ctx) {
   return json({ code, name, markdown, hasDoc: stored !== null, builtin: GCP_ICON_BY_CODE.has(code) });
 }
 
-/** Save the notes. Body: { markdown }. An empty body clears them. */
+/**
+ * Save the notes. Body: { markdown, was? }. An empty body clears them. `was` is the text the edit began from: 409,
+ * and nothing saved, when somebody saved another one since.
+ */
 export async function PUT(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { code: raw } = await ctx.params;
@@ -34,11 +37,13 @@ export async function PUT(req: Request, ctx: Ctx) {
   const name = await resolveName(code);
   if (!name) return fail("unknown product code", 404);
 
-  const b = await readJson<{ markdown?: string }>(req);
+  const b = await readJson<{ markdown?: string; was?: string }>(req);
   if (typeof b.markdown !== "string") return fail("markdown is required");
+  if (b.was !== undefined && savedSince(b.was, (await getDoc(code)) ?? docTemplate(name), b.markdown)) return fail("These notes have changed. Keep your text and open the latest version.", 409);
   await saveDoc(code, b.markdown);
   tell({ by: actorOf(req), text: `${b.markdown.trim() ? "updated" : "cleared"} use-case notes for "${name}"`, area: "settings" });
-  return json({ code, name, saved: true });
+  // What GET answers from now on: the next edit begins from it.
+  return json({ code, name, saved: true, markdown: b.markdown.trim() ? b.markdown.slice(0, 200_000) : docTemplate(name) });
 }
 
 /** Remove a user-added product (built-in catalog entries can't be deleted). */

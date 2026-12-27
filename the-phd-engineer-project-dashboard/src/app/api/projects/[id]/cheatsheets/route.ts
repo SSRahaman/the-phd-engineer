@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, readJson, savedSince } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -9,12 +9,17 @@ export async function GET(_req: Request, ctx: Ctx) {
   return json(await (await getStore()).listCheatsheets(id));
 }
 
-/** Upsert a library's custom cheatsheet. Body: { library, content(markdown), version? }. */
+/**
+ * Upsert a library's custom cheatsheet. Body: { library, content(markdown), version?, was? }. `was` is the custom
+ * one the edit began from, or "" for none: 409, and nothing saved, when there is another one by now.
+ */
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ library?: string; content?: string; version?: string }>(req);
+  const b = await readJson<{ library?: string; content?: string; version?: string; was?: string }>(req);
   if (!b.library || !b.content) return fail("library and content are required");
-  const cs = await (await getStore()).setCheatsheet({ projectId: id, library: b.library.slice(0, 120), content: b.content.slice(0, 40000), version: b.version ?? null });
+  const store = await getStore(), library = b.library.slice(0, 120), content = b.content.slice(0, 40000);
+  if (b.was !== undefined && savedSince(b.was, (await store.listCheatsheets(id)).find((c) => c.library === library)?.content ?? "", content)) return fail("This cheatsheet has changed. Keep your text and open the latest version.", 409);
+  const cs = await store.setCheatsheet({ projectId: id, library, content, version: b.version ?? null });
   return json(cs, 201);
 }

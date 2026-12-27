@@ -24,6 +24,16 @@ export function fail(message: string, status = 400): Response {
 }
 
 /**
+ * Did somebody save another text after this edit began? `was` is the text it began from, `now` the stored one and
+ * `next` the new one. The same words sent again are no conflict: the answer to the first save was lost.
+ *
+ * >>> WHY this is asked before the write and not inside it, as for a card, a note or a page: product notes and Drive
+ * files are kept as whole objects without a transaction, and two people saving one of these texts within the same
+ * moment is rare. An edit that was open for an hour is not.
+ */
+export const savedSince = (was: unknown, now: string, next: string): boolean => typeof was === "string" && was !== now && next !== now;
+
+/**
  * Authorise a request. Returns null if allowed, a 401/403 Response otherwise.
  *
  * TWO POSTURES, chosen by `authRequired()` (lib/runtime.ts):
