@@ -239,7 +239,20 @@ test("a bench that has a repository already keeps its .gitignore, and hears of p
   assert.match(r.stdout, /! sites\/common_site_config\.json holds passwords, and the Git repository of this bench does not leave it out/);
   assert.equal(readFileSync(path.join(top, ".gitignore"), "utf8"), "/apps/\n/env/\n");
   assert.equal(existsSync(path.join(top, ".ignore")), false);
+  // bench drop-site: the site with its password lies in another folder now, and page 13 did not name that one at first
+  for (const old of ["archived/sites", "archived_sites"]) writeTree(path.join(top, old, "old.test"), { "site_config.json": '{"db_password":"made-up"}' });
   writeFileSync(path.join(top, ".gitignore"), "/apps/\n/env/\n/sites/\n");
+  r = await run(["--all", "--yes"], top);
+  assert.doesNotMatch(r.stdout, /! sites/);
+  assert.match(r.stdout, /! archived\/sites\/old\.test\/site_config\.json holds passwords, and the Git repository of this bench does not leave it out\.\n +Add the line \/archived\/ to \.gitignore before you commit/);
+  assert.match(r.stdout, /! archived_sites\/old\.test\/site_config\.json holds/);
+  // it is in the repository already: a line in .gitignore alone does not take it out
+  git(top, env, "add", "archived");
+  writeFileSync(path.join(top, ".gitignore"), "/apps/\n/env/\n/sites/\n/archived/\n/archived_sites/\n");
+  r = await run(["--all", "--yes"], top);
+  assert.match(r.stdout, /! archived\/sites\/old\.test\/site_config\.json holds passwords, and it is in the Git repository of this bench\.\n +Add the line \/archived\/ to \.gitignore, run git rm -r --cached archived and commit/);
+  assert.doesNotMatch(r.stdout, /archived_sites/);
+  git(top, env, "rm", "-r", "-q", "--cached", "archived");
   r = await run(["--all", "--yes"], top);
   assert.doesNotMatch(r.stdout, /passwords/);
 });

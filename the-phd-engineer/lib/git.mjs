@@ -241,12 +241,14 @@ export async function commonGitDir(root) {
 // A Mac keeps the name of a folder as it was typed, and Git answers with the composed letters: "é" can be one sign or two.
 const among = (paths, found) => { const names = new Set(found.map((p) => p.normalize("NFC"))); return paths.filter((p) => names.has(p.normalize("NFC"))); };
 
-/** Of these folders below `root`, the ones its repository keeps as a commit of another repository: its submodules. */
-export async function submodulesAmong(root, folders) {
-  if (!folders.length) return [];
-  const out = await git(root, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...folders], { raw: true });
-  return among(folders, (out ?? "").split("\0").filter((line) => line.startsWith("160000 ")).map((line) => line.slice(line.indexOf("\t") + 1)));
+/** Of these files below `root`, the ones that are in its repository. */
+export async function trackedAmong(root, paths, mode = "") {
+  if (!paths.length) return [];
+  const out = await git(root, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...paths], { raw: true });
+  return among(paths, (out ?? "").split("\0").filter((line) => line.startsWith(mode)).map((line) => line.slice(line.indexOf("\t") + 1)));
 }
+/** Of these folders below `root`, the ones its repository keeps as a commit of another repository: its submodules. */
+export const submodulesAmong = (root, folders) => trackedAmong(root, folders, "160000 ");
 
 /**
  * Of these paths below `root`, the ones a `.gitignore` leaves out. Null: Git does not say.

@@ -154,9 +154,11 @@ function becomes(f, plan) {
   return stays ? `${text}. It stays in the group ${stays.group}` : text;
 }
 
+const terminalWidth = () => (process.stdout.isTTY ? process.stdout.columns || 80 : Infinity);
+
 /** Lines in columns: the number, the folder, what becomes of it, its address. On a narrow terminal the address goes below. */
 function table(rows) {
-  const width = process.stdout.isTTY ? process.stdout.columns || 80 : Infinity;
+  const width = terminalWidth();
   const pad = (s, to) => s + " ".repeat(Math.max(0, to - shownWidth(s)));
   const name = Math.max(...rows.map((r) => shownWidth(r.name))), text = Math.max(0, ...rows.filter((r) => r.where).map((r) => shownWidth(r.text)));
   const indent = 10 + name;
@@ -206,13 +208,18 @@ function show(seen, plan) {
   if (plan.group?.joins.length) more.push(`The projects are connected${plan.group.id ? ` in the group ${plan.group.name}` : ""}, so Claude knows that they belong together.`);
   if ([...plan.todo.values()].some((t) => t.length)) more.push("The code index and the state of Git of each folder are sent to the dashboard.");
   if (more.length) say(`\n  ${more.join("\n  ")}`);
-  if (seen.passwords.length) say(warn(`\n  ! ${printable(seen.passwords[0])} holds passwords, and the Git repository of this bench does not leave it out.\n    Add the line /sites/ to .gitignore before you commit`));
+  for (const { folder, file, tracked } of seen.passwords) {
+    say(warn(`\n  ! ${printable(file)} holds passwords, and ${tracked ? "it is in the Git repository of this bench" : "the Git repository of this bench does not leave it out"}.`));
+    say(warn(tracked ? `    Add the line /${folder}/ to .gitignore, run git rm -r --cached ${folder} and commit. The files stay on this computer.\n    Older versions in Git still hold them: if you sent this repository to GitHub, change those passwords`
+      : `    Add the line /${folder}/ to .gitignore before you commit`));
+  }
   say("");
 }
 
 /** One folder, as the person wants it. → was anything changed? */
 async function change(f, seen, plan, choices) {
-  const answer = await ask(`  ${nameOf(f)}: a new name, the short name of a project such as #proj7, or - to leave this folder out: `, { ended: "" });
+  say(`\n  ${wrapped(`${nameOf(f)}: a new name, the short name of a project such as #proj7, or - to leave this folder out.`, terminalWidth() - 3).join("\n  ")}`);
+  const answer = await ask("  Type it here: ", { ended: "" });
   if (!answer) return false;
   if (answer === "-") { choices.set(f.dir, { out: true }); return true; }
   const name = plainName(answer), others = plan.folders.filter((x) => x !== f && x.does !== "out");
@@ -372,7 +379,7 @@ function finish(seen, plan, { order, done, troubles, ended, cfg, env }) {
     ? [["All apps in one table", `${page}  under Code, Frappe`], ["The GitHub account of an app", "choose it in that table"], ["Start Claude Code", "in the folder of the app you work on, or here for the whole bench"]]
     : [page && plan.group && ["All services in one table", page], ["The GitHub account of a service", page && plan.group ? "choose it in that table" : "choose it on the page of its project, under Code, Git"],
       ["Start Claude Code", "here to work on several services, or in the folder of one service"]];
-  next.push(["Commit", ".phd.json, .phd, CLAUDE.md and phd documentation in each folder, for your other computers"]);
+  next.push(["Commit", `the new files ${seen.apps ? "here" : "in each folder"}, such as .phd.json and CLAUDE.md, for your other computers`]);
   const wide = Math.max(...next.filter(Boolean).map(([what]) => what.length));
   say(`\n  ${b("Next")}`);
   for (const [what, how] of next.filter(Boolean)) say(`    ${what.padEnd(wide)}   ${how}`);

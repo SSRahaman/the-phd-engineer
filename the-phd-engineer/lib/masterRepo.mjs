@@ -16,7 +16,7 @@
 import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { gitEnv, leftOutAmong, repoRoot, SAFE_CONFIG, submodulesAmong } from "./git.mjs";
+import { gitEnv, leftOutAmong, repoRoot, SAFE_CONFIG, submodulesAmong, trackedAmong } from "./git.mjs";
 import { Fail, printable } from "./log.mjs";
 import { fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
 
@@ -147,13 +147,24 @@ export async function leaveOut(root, { bench = false, repository = false, folder
   return add(root, ".gitignore", now, more) || found;
 }
 
-/** The files of a bench that hold passwords and that its repository would take. */
+/** `bench drop-site` moves a site with its password and a copy of its database to one of the last two. The older versions of Frappe use the last. */
+const SITES = ["sites", "archived/sites", "archived_sites"];
+
+/** The files of a bench that hold passwords and that its repository would take, or has already: one for each folder at the top. */
 export async function openPasswords(bench) {
-  let sites = [];
-  try { sites = readdirSync(path.join(bench, "sites"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => `sites/${e.name}/site_config.json`); } catch { /* no sites */ }
-  const files = ["sites/common_site_config.json", ...sites].filter((rel) => existsSync(path.join(bench, rel)));
-  const out = await leftOutAmong(bench, files, { unlessTracked: true });
-  return out === null ? [] : files.filter((rel) => !out.includes(rel));
+  const files = ["sites/common_site_config.json"];
+  for (const sites of SITES) {
+    try { files.push(...readdirSync(path.join(bench, sites), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => `${sites}/${e.name}/site_config.json`)); } catch { /* no such folder */ }
+  }
+  const there = files.filter((rel) => existsSync(path.join(bench, rel)));
+  const out = await leftOutAmong(bench, there, { unlessTracked: true });
+  if (out === null) return [];
+  const kept = await trackedAmong(bench, there), found = new Map();
+  for (const file of there.filter((rel) => !out.includes(rel))) {
+    const folder = file.split("/")[0], tracked = kept.includes(file);
+    if (!found.has(folder) || (tracked && !found.get(folder).tracked)) found.set(folder, { folder, file, tracked });
+  }
+  return [...found.values()];
 }
 
 /** With one of these set, as inside a Git hook, `git init` would make or change ANOTHER repository. */
