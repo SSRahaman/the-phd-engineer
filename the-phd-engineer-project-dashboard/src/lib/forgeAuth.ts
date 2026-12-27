@@ -89,6 +89,14 @@ export function openCredential(cred: ForgeCredentialFull): ForgeAuth | null {
   return { token: plain, apiOrigin: PUBLIC_API_ORIGIN[kind] };
 }
 
+/** The GitHub account number sealed with a token. The credentials file takes it along (lib/backup): without it, a new dashboard would know the account by its name only. */
+export function sealedAccountId(cred: ForgeCredentialFull): string | null {
+  try {
+    const { accountId } = JSON.parse(decryptSecret(cred.tokenEnc) ?? "") as { accountId?: unknown };
+    return typeof accountId === "string" ? accountId : null;
+  } catch { return null; }   // a bare token, from before anything was sealed with it
+}
+
 /** Check the account against the repository before saving the two together. No provider calls. */
 export async function assignmentError(id: string, url: string | null | undefined): Promise<string | null> {
   const cred = await (await getStore()).getForgeCredential(id);

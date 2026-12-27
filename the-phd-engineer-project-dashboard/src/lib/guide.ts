@@ -663,9 +663,23 @@ Almost everything goes to the **Bin** first: projects, boards, cards, notes, doc
 
 A project that is removed for good takes everything that was kept for it along: its files, its prompt, requests nobody sent yet and the access you gave to guests. Conversations with Claude stay under **Sessions** until you remove them there.
 
-### Backups
+### Download a backup
 
-The Bin does not help if the database itself is lost. Turn on Google Cloud's own backups for the database and versions for the file storage. The commands are in \`deploy/README.md\`. Google charges a little for this.`,
+The Bin does not help if the dashboard itself is lost. An owner can download everything as one file and keep it somewhere else.
+
+1. Open [Settings → Backup](/settings?tab=backup) and choose **Download backup**.
+2. Leave the browser open until its list of downloads says that the file is finished. A large dashboard takes some minutes.
+3. Check the file with the command on that page.
+
+**You should see** "This backup is complete", and how many projects, cards and files it holds.
+
+Passwords and keys are not in that file. **Download credentials file**, on the same page, puts them into a second file and locks it with a passphrase you choose. Without the passphrase nobody can open it.
+
+Anyone who has the backup can read all of it, so keep it where only you can open it. Loading one into a new dashboard comes in a later version.
+
+### Automatic backups by Google Cloud
+
+Google can also copy the database every day and keep earlier versions of the files. These copies stay in your Google Cloud project. The commands are in \`deploy/README.md\`. Google charges a little for this.`,
   },
   {
     id: "help",

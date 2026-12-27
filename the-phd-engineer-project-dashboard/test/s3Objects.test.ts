@@ -511,6 +511,21 @@ test("s3: folder markers, .keep files and sweep markers are never listed, and a 
   assert.equal(await text(store, "bulk/.keep"), "", "a marker is still an object — only listings hide it");
 }));
 
+test("s3 listAfter: a service that ignores the cursor still gives every key once, and an outage throws", inWorld(async (w) => {
+  const names = Array.from({ length: 1100 }, (_, i) => `many/k${String(i).padStart(4, "0")}`);
+  for (const n of names) plant(w, n, "x");
+  const store = w.make();
+  const after = async (key: string | null, limit: number) => (await store.listAfter("many/", key, limit)).map((o) => o.key);
+  // Asked with the cursor, answered from the first key: what a smaller service may do.
+  w.fake.before = (req) => { req.query.delete("start-after"); };
+  assert.deepEqual(await after("many/k0004", 3), names.slice(5, 8));
+  assert.deepEqual(await after("many/k1097", 10), names.slice(1098));
+  // The second page of one answer fails.
+  w.fake.before = (req) => (req.query.has("continuation-token") ? { status: 403, code: "AccessDenied" } : undefined);
+  await assert.rejects(() => after(null, 1100), /refused to list "many\/"/);
+  assert.equal((await after(null, 1000)).length, 1000, "the page that could be read is given when nothing more was asked for");
+}));
+
 test("s3: a key with characters that mean something in a URL, in XML or to a signature comes back exactly", inWorld(async (w) => {
   const store = w.make();
   const odd = ["enc/a b+c&d=e?f#g.txt", "enc/<tag> & \"quotes\" 'single'.txt", "enc/ünïcödé/日本語.md", "enc/100%/tilde~star*(paren)!.txt", "enc/semi;colon:at@comma,dollar$.txt"];

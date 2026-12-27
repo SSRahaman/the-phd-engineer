@@ -519,21 +519,27 @@ export class FirestoreDocStore implements DocStore {
     };
   }
 
+  /** The collections of this workspace by their name. The other names are another workspace's, or the DataStore's tables. */
+  private async tops(): Promise<Map<string, CollectionReference>> {
+    const prefix = `${collectionPrefix()}_x_`;
+    const all = (await firestore().listCollections()).map((c): [string, CollectionReference] => [c.id.startsWith(prefix) ? c.id.slice(prefix.length) : "", c]);
+    return new Map(all.filter(([name]) => /^[a-z][A-Za-z0-9]*$/.test(name)));
+  }
+  async names(): Promise<string[]> { return this.guard("list collections", async () => [...(await this.tops()).keys()]); }
+
   /**
    * Every collection key that holds at least one document (`name` and `name/partition`).
-   * Migration + backup only — it walks the whole namespace.
+   * For tests and a migration: it walks the whole namespace, at a read or more for each document. The backup
+   * finds the partitions through the rows that own them (lib/backup/plan.ts).
    *
    * >>> WHY `listDocuments()`: a partition's parent document (`<name>/<partition>`) is never
    * written — only its `rows` subcollection is. A query cannot see such a "missing" document,
    * but `listDocuments()` returns it, which is the only way to discover the partitions.
    */
   async collections(): Promise<string[]> {
-    const prefix = `${collectionPrefix()}_x_`;
     const out: string[] = [];
     await this.guard("list collections", async () => {
-      for (const top of await firestore().listCollections()) {
-        const name = top.id.startsWith(prefix) ? top.id.slice(prefix.length) : "";
-        if (!/^[a-z][A-Za-z0-9]*$/.test(name)) continue;   // another workspace's (or the DataStore's) collection
+      for (const [name, top] of await this.tops()) {
         if (!(await top.select().limit(1).get()).empty) out.push(name);
         const parents = await top.listDocuments();
         for (let i = 0; i < parents.length; i += COLLECTIONS_CONCURRENCY) {

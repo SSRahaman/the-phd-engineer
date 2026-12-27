@@ -190,12 +190,14 @@ Bucket layout (the "folders" the deploy creates and the app maps):
 | `rich/` | files pasted / attached into prompts and rich text |
 | `assets/<projectId>/…` | project assets (logo, icons, images) |
 | `drive/` | the workspace Drive's file bytes |
+| `documentation/<projectId>/…` | pictures of synced documentation pages, named by their SHA-256 |
 | `claude/sessions/<sessionId>/` | raw Claude Code transcript parts (JSONL) |
 | `claude/files/<deviceId>/` | synced `.claude` memory files |
 | `prompt-templates/` | per-project prompt templates (JSON) |
 | `feature-docs/` | per-project (and per-app) feature prose (JSON) |
 | `gcp-docs/` | Google Cloud product notes (markdown) and their index |
 | `gcp-icons/` | custom Google Cloud icon overrides (SVG) |
+| `skills/blobs/`, `skills/manifests/`, `skills/staging/` | the skills library: files, file lists, uploads in progress |
 
 The list in code is `BUCKET_LAYOUT` (`src/lib/store/bucketLayout.ts`); the deploy and the cloud
 self-check create and report exactly these folders.
@@ -470,7 +472,8 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
    `sqlDialect.ts`, `sqlDriver.ts`), the `pg` / `mysql2` dependencies, `phd.config.json`, the setup
    wizard, the storage / backup settings and the never-implemented `mongodb` / `minio` options.
    **The database is Firestore; files are in Cloud Storage.** `scripts/import-sqlite.mjs` copies an
-   old local workspace in, once.
+   old local workspace in, once. *(Amended 27 Dec 2026: **Settings → Backup** is new and not that old
+   setting. The owner asked for a downloaded backup on 19 Dec 2026, see ADR-021.)*
 6. Server-written key files: `lib/projectKeyFile.ts`, `/api/projects/{id}/keyfile`, the Overview "Write key
    file to folder" row. A device is connected once with `phd login`; a folder is tied to a project with
    `phd link`. (The agent still READS an existing `tpe-api-key.json` so old setups keep working.)

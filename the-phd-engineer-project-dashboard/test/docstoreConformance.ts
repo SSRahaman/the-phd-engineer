@@ -71,6 +71,15 @@ export function conformance(h: Harness): void {
     assert.equal(await docs.get("things", "a"), null);
   });
 
+  t("names lists what holds something, without its parts", async (docs) => {
+    await docs.set("things", "a", { v: 1 });
+    await docs.set("turns/s-1", "a", { v: 1 });
+    await docs.set("turns/s-2", "a", { v: 1 });
+    await docs.set("empty", "a", { v: 1 });
+    await docs.delete("empty", "a");
+    assert.deepEqual((await docs.names!()).sort(), ["things", "turns"]);
+  });
+
   t("collections and partitions are separate namespaces", async (docs) => {
     await docs.set("things", "a", { where: "flat" });
     await docs.set("things/p1", "a", { where: "p1" });

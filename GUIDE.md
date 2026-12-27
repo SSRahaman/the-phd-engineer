@@ -288,8 +288,14 @@ push your rules out of its mind.
 
 Inside the app, almost everything deleted goes to the **Bin** first and can be restored.
 
-To protect against losing the database or the storage itself, you can turn on Google
-Cloud's own backups. They cost a little extra, so the deploy does not switch them on for you.
+**A copy that is yours.** Open **Settings → Backup** and choose **Download backup**. You get one file with
+everything: projects, cards, notes, documentation, sessions and uploaded files. **Download credentials
+file** on the same page puts the passwords and keys into a second file, locked with a passphrase you
+choose. The steps, and how to check a file, are in
+[Download a backup of everything](phd%20documentation/user%20documentation/12-backup.md).
+
+**Copies that make themselves.** To protect against losing the database or the storage, you can also turn
+on Google Cloud's own backups. They cost a little extra, so the deploy does not switch them on for you.
 Run these in Cloud Shell (use your project's name):
 
 ```sh
@@ -395,6 +401,7 @@ Some features are designed and checked but **not built yet**. They are listed ho
 [`docs/designs/`](the-phd-engineer-project-dashboard/docs/designs/):
 
 - the code map (lets Claude find the right files without reading the whole codebase);
+- loading a downloaded backup into a new dashboard, for example on a Mac mini;
 - guides for every language and framework (Frappe, Rust, Flutter, Swift and others);
 - one-command setup on AWS, Utho and your own servers, with CI/CD, git sign-in and a daily
   Google Drive backup;

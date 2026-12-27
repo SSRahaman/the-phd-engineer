@@ -74,6 +74,7 @@ The installed skill files, project files and previously synced work remain. To r
 | Appearance | Settings → General |
 | Personal and work GitHub accounts | Settings → Git credentials |
 | File cleanup | Settings → Files |
+| [A copy of everything in one file](12-backup.md) | Settings → Backup |
 | Cloud service checks | Settings → Cloud |
 | Shared resources and short forms | Settings → Resources or Abbreviations |
 | Your dashboard password | Access → Password |

@@ -247,8 +247,9 @@ which is right for one process. Keys follow Firestore's rule, so a workspace can
 direction. The whole test suite runs on every database (`npm test`, `npm run test:sqlite`, and
 `npm run test:postgres` against a throwaway server).
 On Node 22 `node:sqlite` prints an "experimental" warning once at start. A copy of the file
-alone is not a backup while the app runs (the newest rows are in the `-wal` file beside it);
-there is no backup script yet.
+alone is not a backup while the app runs (the newest rows are in the `-wal` file beside it).
+*(Amended 27 Dec 2026: the Mac mini kit makes a checked copy each night, `bin/phd-store-backup.sh`;
+a backup that does not depend on the database is ADR-021.)*
 
 **ADR-019 — One script owns a Mac mini's setup; the way in is private by default.**
 Context: the owner asked (16 Dec 2026) to host the dashboard on their Mac mini, not in the cloud,
@@ -302,6 +303,35 @@ Three memories, three promises. Do not use one for the other's purpose:
 | `lib/files.ts` — where each file is used | up to 30 seconds old, dropped when content changes. It only serves to say that a file is STILL used; whoever wants to know what is unused gets a new look (#card1368) |
 | `lib/search/corpus.ts` — the text the search looks through | up to 2 minutes old, dropped when that kind changes |
 
+**ADR-021 — A backup is one file that the owner downloads, and the credentials are a second, locked one.**
+Context: the owner asked (19 Dec 2026) for *"option for download back update db and object files"* and
+for the credentials and integration settings, so that the cloud data can move to a Mac mini. Google's own
+backups stay in the project they protect and load only into Firestore, and a copy of a SQLite file or a
+`pg_dump` fits only its own database. Decision: (1) the app writes the backup itself, through the three
+storage seams, page by page and while the browser takes it: one `.tar.gz` in the layout `phd-backup/1`
+(`lib/backup/format.ts`), the same from every database and every file store. (2) An index near the end
+names the size, the SHA-256 and the number of lines of every file, and `meta/complete.json`, which names
+the index, comes last. Whatever cannot be read breaks the connection off, so the browser says that the
+download failed, and a file without that last entry is not whole. `npm run backup:check` reads a file to
+its last byte. (3) `lib/backup/plan.ts` says for each table, collection and folder why it is in or out,
+and a test fails for a new one without a line. What is found and stands in no plan is named in the
+backup, not copied. (4) No credential is in that file; a mark stands in its place. The credentials file,
+`phd-credentials/1`, holds the git tokens opened, the password hashes and the settings that connect the
+dashboard to other services, locked with a passphrase (scrypt with 128 MB, AES-256-GCM, the readable first
+line sealed too). `PHD_SECRET` is in neither. (5) Only an owner signed in in the browser may, from our own
+page; no token may, not even the owner's, because one lies on every connected computer. Consequences:
+people keep these files for years, so the layout may grow, a change of what is there gets a new number, and
+two files of the first version stay in `test/fixtures/` for every later version to read. The main file can
+be read by whoever has it, and the page says so. A backup is not one frozen moment: it says when it
+began and ended, and the counters are read last, so that no number is given out twice. Each download
+reads every row and every file once, which Google bills. One download is one request, which Cloud Run ends
+after an hour; `part` in the format leaves room for a backup in several files. Rejected: the signed manifest,
+the catalog and the parts of `docs/designs/drive-backup.md` (they hold a copy together that is made in
+slices over hours; one stream has one end); a passphrase on the main file too (it must open with a
+double-click, and a forgotten one would lose everything); git tokens sealed as they are stored (they would
+need the old `PHD_SECRET` on the new dashboard); sessions, tokens and invitations in the file (a restore
+could bring back one that was revoked).
+
 ## Where things live
 
 | Path | Role |
@@ -313,6 +343,7 @@ Three memories, three promises. Do not use one for the other's purpose:
 | `src/lib/files.ts` · `src/lib/fileList.ts` · `src/lib/attachments.ts` | the Files list, usage, retention |
 | `src/lib/cloudStatus.ts` | the deployment self-check and repair |
 | `src/lib/skills/` | the skills library: the contract, the checks, uploads, reading, publishing, clean-up — [README](src/lib/skills/README.md) |
+| `src/lib/backup/` | the whole dashboard as one file, the locked credentials, and the check of both — [README](src/lib/backup/README.md) |
 | `src/app/skills/` · `src/components/skills/` | the Skills screens — [README](src/components/skills/README.md) |
 | `src/app/api/` | REST API — [README](src/app/api/README.md); `mcp/` is the MCP endpoint |
 | `src/app/` · `src/components/` | pages · components — [README](src/components/README.md); the design system is `docs/ui-spec.md` |

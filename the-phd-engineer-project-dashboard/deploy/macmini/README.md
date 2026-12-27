@@ -361,8 +361,8 @@ SQLite. (`docs/designs/macmini.md` §1, critic's note.)
 
 **To another database** (SQLite to PostgreSQL, or back): the setup refuses to change the database of
 an installed Mac, because the new one would start empty beside the old one. No tool copies a
-workspace from one to the other yet (the export and restore designed in
-`docs/designs/drive-backup.md` would). Until then, choose once.
+workspace from one to the other yet: **Settings → Backup** downloads it, and what loads it is not
+built. Until then, choose once.
 
 ## Remote control of the Mac
 
@@ -544,6 +544,11 @@ Three layers:
 
 **Limit:** `backups/` belongs to `_phd`, the user the app runs as, so a compromised app could
 delete the local copies. Time Machine is the defence.
+
+Besides these, **Settings → Backup** downloads everything as one file, from this Mac or from a dashboard
+on Google Cloud ([steps](../../../phd%20documentation/user%20documentation/12-backup.md)). It is the way
+to bring a cloud dashboard here, but nothing loads such a file yet. The restore below takes the nightly
+copies only.
 
 Restore (the live data is moved aside, never deleted). The paths below are the Mac's own; with the
 database or the files on a disk, use `/Volumes/<disk>/PhDEngineer/data` or `.../objects` instead

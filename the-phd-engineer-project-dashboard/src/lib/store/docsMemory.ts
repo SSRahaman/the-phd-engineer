@@ -61,6 +61,7 @@ export class MemoryDocStore implements DocStore {
     for (const h of hits) this.coll(coll).delete(h.id);
     return hits.length;
   }
+  async names(): Promise<string[]> { return [...new Set((await this.collections()).map((c) => parseColl(c).name))]; }
   /** Every collection key that holds documents (`name` and `name/partition`). */
   async collections(): Promise<string[]> {
     return [...this.colls.entries()].filter(([, c]) => c.size > 0).map(([name]) => name).sort();

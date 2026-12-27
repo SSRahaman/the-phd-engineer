@@ -63,6 +63,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `docs/` | cloud docs and each scope's `.claude` folder; `docs/contract.ts` (shared with the browser and copied by the agent) is the frozen contract — [README](docs/README.md) |
 | `featuresView.ts` · `fmt.ts` (shared) | a feature's documentation (purpose, use cases) joined to the index; dates and byte sizes |
 | `icons/` | the icon catalogue — [README](icons/README.md) |
+| `backup/` | the whole dashboard as one checked file, the credentials as a second one behind a passphrase, and the check of both — [README](backup/README.md) |
 
 ## Rules
 

@@ -51,6 +51,8 @@ If the page says **Where the files are used could not be looked up**, choose **T
 2. Choose **Restore**. Return to the original project or folder and check that the item is back.
 3. If the item is missing, check the original page, search filters and your local copies. An unused attachment can be cleaned up separately from items in the Bin.
 
+The Bin is part of the dashboard. For a copy outside of it, [download a backup](12-backup.md).
+
 **Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin. Avoid both while trying to recover work.
 
 A project that is deleted forever takes everything that was kept for it along: its files, its prompt, requests nobody sent yet and the access you gave to guests. Two things stay. Conversations with Claude stay under [Sessions](07-sessions.md) until you remove them there. Pictures that were pasted into cards and notes are cleaned up separately, as **Unused attachments** below.
