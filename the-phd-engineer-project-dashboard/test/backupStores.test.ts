@@ -108,7 +108,7 @@ test("a database in memory, in a SQLite file and in Firestore give the same back
     }
     assert.ok(firestore.reads > 0);
     const [stored] = (await firestore.collection("phd_projects").get()).docs;
-    assert.ok(stored.data()._blobs.tree_json > 1, "the index was not kept in pieces, so this proved nothing about them");
+    assert.ok((stored.data()._blobs as Record<string, number>).tree_json > 1, "the index was not kept in pieces, so this proved nothing about them");
   } finally { sqlite.close(); }
 });
 
