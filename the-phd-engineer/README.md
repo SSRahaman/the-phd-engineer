@@ -35,7 +35,7 @@ Then just work in Claude Code. Useful by hand:
 |---|---|
 | `phd status` | who am I, which project is this folder, when things last synced |
 | `phd doctor` | checks URL, token, hooks, skill version, MCP, Node — prints the exact fix for each problem |
-| `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets). On a bench: the project app chosen in the dashboard, else your only own app, else all your own apps |
+| `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets). On a bench: the project app chosen in the dashboard, else your only own app, else all your own apps. For each Frappe app of your own also what it offers: its functions and DocTypes |
 | `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
 | `phd git account` · `<login name> [--name "…"] [--email "…"]` · `--all` | which GitHub or GitLab account Git uses in this folder and which one the project uses; with a login name, use that one in this folder and nowhere else; every service or app at once — see below |
 | `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally: those of this folder, or of every linked folder with `--all`. A service in a master folder has its own. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
@@ -307,7 +307,7 @@ phd git account --all                                 # each service of a master
 | **PreToolUse** (before a `git push` of Claude, `if: "Bash(git *push*)"`) | compares the account Git would use with the one of the project, from what this machine knows: no request. Silent when they are the same, when one is not known, and when it cannot tell which folder the command pushes from | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"…"}}`, or nothing |
 | **PostToolUse** (after every tool call, no matcher) | detached, **at most once every 20 s per session**: upload the transcript so far — whole lines only, so a session is on the dashboard *while* a long turn runs, not only when it ends. No end mark, no git snapshot. If another upload of the session is running it leaves at once. | nothing |
 | **PreCompact** | uploads the transcript before it is compacted | nothing (stdout would become compaction instructions) |
-| **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project); documentation sync, both ways; `.claude` files report (at most every 10 min) | nothing |
+| **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project), and with it what a Frappe app offers when a file of it changed or there is a new commit; documentation sync, both ways; `.claude` files report (at most every 10 min) | nothing |
 | **SessionEnd** | detached: final upload with `event: "end"`; git snapshot, changed documentation pages and the `.claude` files report, as after Stop | nothing |
 
 **A hook never blocks or breaks Claude Code:** ~4 s budget, every request has a timeout, every
@@ -370,6 +370,10 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
   the URL itself, so a token inside it stays here.
 - **Rust / Frappe facets** — crate names, versions, features, binaries, dependency names; bench app
   names, versions, branches, site names.
+- **What your own Frappe apps offer** — each function with `@frappe.whitelist()`: its address, arguments,
+  types and defaults, the first line of its description, file and line; each DocType: its fields, their
+  types and choices. With it the short hashes of the last 50 commits. A default that is a text is sent as
+  `"…"`, because a key can stand there. No code, and nothing of Frappe's own apps or of a site.
 - **Git state** — branch, upstream, ahead/behind, changed file *paths*, the last 40 commit
   subjects/authors/dates (control and invisible characters removed; a date that is not an ISO date
   is sent empty), the remote URL **with credentials stripped**, and the login name of the account that Git

@@ -141,7 +141,7 @@ What a person set stays. The group, the role and the project app are sent with `
 | Page | A bench | One app alone |
 | --- | --- | --- |
 | **Overview → Connected projects** | Not shown: connections belong to each app. Shown when somebody connected the bench as a whole, so that a person sees it and can end it | Shown, as for every other project |
-| **Code → Frappe** | The apps, the sites, the connections of the project app | Says that there is no list, and where the connections are |
+| **Code → Frappe** | The apps, the sites, the connections of the project app, and [what each own app offers](What%20a%20Frappe%20app%20offers.md) | What the app offers. Before its first `phd index` it says how to send that, and where the connections are |
 | **Code → Git** | The repository of the project app | Its one repository |
 
 - `OverviewTab.tsx` decides by the list of apps the computers reported. An empty list means one app alone.
