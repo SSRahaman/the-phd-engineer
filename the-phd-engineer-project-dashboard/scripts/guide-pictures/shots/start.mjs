@@ -41,14 +41,17 @@ const start = {
         await s.click({ text: "React" });
       },
       marks: [
-        { target: { field: "Built on" }, number: 1, side: "right" },
+        // The same field opens the list in step 1 and closes it in step 3.
+        { target: { field: "Built on" }, number: "1, 3", side: "right" },
         { target: { css: "[role=option]" }, number: 2, side: "right", gap: 0 },
         { target: "Create project", number: 4 },
       ],
       crop: { of: { window: true }, by: 20 },
     },
     {
-      name: "add-card", open: (w) => `/projects/${w.handbook.id}?tab=board`, size: [1040, 600], rewrite: [NEW], act: toTheEnd,
+      name: "add-card", open: (w) => `/projects/${w.handbook.id}?tab=board`, size: [1040, 600], act: toTheEnd,
+      // The reader left Built on alone, so nothing stands beside the short name.
+      rewrite: [NEW, ["^Other$", ""]],
       marks: [{ target: "Board", number: 1 }, { target: "Add card", number: 2 }],
       crop: { of: [{ css: "h1" }, LANE(1), LANE(3)], by: 14 },
     },
@@ -69,13 +72,14 @@ const start = {
     },
     {
       name: "board-words", open: (w) => `/projects/${w.site.id}?tab=board`, size: [1140, 560],
-      act: (s) => s.run("scrollTo(0, document.body.scrollHeight)"),
+      // Three lanes are enough. With more of them the labels are too small to read on a phone.
+      act: (s) => s.run(`stage.need({ css: ".board" }).parentElement.style.maxWidth = "624px"; scrollTo(0, document.body.scrollHeight)`),
       marks: [
-        { target: { css: ".board" }, number: "Board", side: "above", gap: 6 },
+        { target: { css: ".board" }, number: "Board", gap: 6 },
         { target: LANE(2), number: "Lane", gap: 1 },
         { target: { css: ".card-tile" }, number: "Card", side: "right", gap: 1 },
       ],
-      crop: { of: [{ css: ".board-toolbar" }, { css: ".board" }], by: 14 },
+      crop: { of: [{ css: ".board-toolbar" }, { css: ".board" }], by: 20 },
     },
   ],
 };
