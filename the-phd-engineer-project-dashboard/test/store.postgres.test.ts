@@ -426,6 +426,26 @@ if (!PG_URL) {
     }
   });
 
+  test("postgres pool: of two transactions that wait for each other, the one PostgreSQL ends runs again (#card1581)", async () => {
+    // A file is replaced while its folder is deleted: the one writes the folder first, the other the file.
+    const { driver, db, close } = await fresh();
+    try {
+      await driver.write(["folder", "file"].map((id) => ({ op: "insert" as const, table: "drive_nodes", row: { id, size: 0 } })));
+      let runs = 0, holding = 0, meet!: () => void;
+      const both = new Promise<void>((go) => { meet = go; });
+      const add = (q: { run(sql: string, id: string): Promise<number> }, id: string) => q.run(`UPDATE ${db.table("drive_nodes")} SET data = jsonb_set(data, '{size}', to_jsonb((data->>'size')::int + 1)) WHERE id = $1`, id);
+      const change = (first: string, second: string) => db.tx(async (q) => {
+        runs++;
+        await add(q, first);
+        if (++holding === 2) meet();
+        await both;
+        await add(q, second);
+      });
+      await Promise.all([change("folder", "file"), change("file", "folder")]);
+      assert.deepEqual([runs, (await driver.find("drive_nodes")).map((r) => r.size)], [3, [2, 2]], "both are stored, and nothing twice");
+    } finally { await close(); }
+  });
+
   test("postgres pool: one pool per database and schema per process; closing lets the next caller open again", async () => {
     const { sharedPg, closeSharedPg } = await import("../src/lib/store/postgres/pool");
     const schema = freshSchema("shared");

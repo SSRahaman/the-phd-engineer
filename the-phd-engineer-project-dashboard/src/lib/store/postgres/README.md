@@ -51,6 +51,10 @@ transaction under an advisory lock: refuse what must not be written to, create w
 above the stored one, record the new number. A failing step leaves everything as it was. There
 are no steps yet: version 1 is the layout it creates.
 
+**Two writes that wait for each other.** Each write is one transaction and locks its rows in the order it names them. A file
+that is replaced takes its folder first, and the deletion of that folder takes the file first. PostgreSQL ends one of the two
+(`40P01`, "deadlock detected") and stores nothing of it. `tx` runs that one again, up to five times (#card1581).
+
 ## Refused databases and schemas
 
 | Found | Why it is refused |
