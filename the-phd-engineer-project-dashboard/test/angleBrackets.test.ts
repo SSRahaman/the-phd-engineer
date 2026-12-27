@@ -1,7 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -120,6 +120,12 @@ test("Claude reads what a person saved in the editor as the page shows it: `<url
   const brief = (await agentBriefing(p.id))!, context = (await buildBriefing(p.id, "shop"))!.markdown;
   for (const text of [prompt, brief.text, brief.sopMarkdown, brief.digest, context, /shares: .*/.exec(context)![0]]) assert.match(text.replace(/\s+/g, " "), read);
   assert.match(brief.text, /\n2\. Look at the page\./, "a tag at the start of a rule is one too");
+});
+
+test("phd tells HTML from Markdown by the same sign, for the copy it keeps on a computer", () => {
+  const sign = (file: string) => /^const HTML_START = (.+);$/m.exec(readFileSync(new URL(file, import.meta.url), "utf8"))?.[1];
+  assert.ok(sign("../src/lib/sanitize.ts"));
+  assert.equal(sign("../../the-phd-engineer/lib/offlineBrief.mjs"), sign("../src/lib/sanitize.ts"));
 });
 
 test("what two projects share keeps its words", async () => {

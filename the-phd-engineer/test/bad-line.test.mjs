@@ -13,7 +13,7 @@ import path from "node:path";
 import { ApiError, createApi } from "../lib/api.mjs";
 import { loadConfig, readConfigFile, saveConfig } from "../lib/config.mjs";
 import { handleMessage } from "../lib/mcp.mjs";
-import { offlineBrief } from "../lib/offlineBrief.mjs";
+import { offlineBrief, readableCopy } from "../lib/offlineBrief.mjs";
 import { chooseBackgroundSync } from "../lib/receiver.mjs";
 import { expectUpload } from "../lib/sessions.mjs";
 import { readState, updateState } from "../lib/state.mjs";
@@ -203,7 +203,7 @@ test("a tool call that breaks off tells Claude what may have happened, and what 
 const PROJECT = {
   openWork: [{ ref: "card12", kind: "bug", title: "Checkout rounding", lane: "Working on it", priority: "high" }, { ref: "card13", kind: "task", title: "Print a receipt", lane: "To do", priority: null }],
   humanFeedback: [{ cardTitle: "Checkout rounding", note: "<p>Round &amp; show two digits</p>" }],
-  memory: [{ content: "Prices are kept in <b>paise</b>." }],
+  memory: [{ content: "<p>Prices are kept in <b>paise</b>.</p>" }],
   recentLog: [{ createdAt: "2026-12-20T09:00:00.000Z", action: "Asked Claude: fix the rounding" }],
 };
 /** Every copy of a project that is on this computer. */
@@ -263,6 +263,21 @@ test("the copy names what is in progress first, and inside an app of a bench tha
   assert.match(brief("new_app"), /## Open cards\n- 2 open cards are about the bench itself/, "also in an app without a card of its own");
   assert.doesNotMatch(bench, /nobody chose/, "in the bench folder they are in the list");
   assert.match(app, /- Sales note 0\n- The bench runs Python/);
+});
+
+test("a word in angle brackets is in the copy that Claude starts with, and in the one a person reads (#card1660)", async () => {
+  fake.context = {
+    ...PROJECT,
+    sop: [{ id: "s1", text: "Name the branch `fix/<card>-<word>`." }],
+    humanFeedback: [{ cardTitle: "Checkout <T> rounding", note: "<p>Run <code>git clone &lt;url&gt;</code> &amp; wait</p>" }],
+    memory: [{ content: "The key is `orders/<id>/lines`, and a line ends with <br>." }, { content: "<hr><p>After a line</p>" }],
+    apps: [{ name: "sales_app", sop: [{ id: "s1", text: "Name the branch `fix/<card>-<word>`." }, { id: "s2", text: "`load<T>()` gives an `Array<T>`." }], memory: [] }],
+  };
+  assert.equal((await phd(["context", "sync"])).code, 0);
+  const brief = offlineBrief({ cfg: loadConfig({ env: box.env }), projectId: "p_shop", root: repo, env: box.env, app: "sales_app" }).text;
+  const shown = readableCopy({ ...fake.context, project: { name: "Shop", ref: "proj1" } });
+  for (const text of [brief, shown]) for (const words of ["`load<T>()` gives an `Array<T>`.", 'on "Checkout <T> rounding": Run git clone <url> & wait', "`orders/<id>/lines`, and a line ends with <br>.", "- After a line"]) assert.ok(text.includes(words), `${words}\n${text}`);
+  assert.ok(shown.includes("`fix/<card>-<word>`"), shown);
 });
 
 test("without a copy, or when the dashboard says no, a session starts as before", async () => {

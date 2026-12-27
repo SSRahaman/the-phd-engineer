@@ -7,9 +7,17 @@
 import { cachedAt, cachedContext } from "./documentation.mjs";
 import { ago } from "./log.mjs";
 
-/** One plain line of a text a person or a tool wrote in the dashboard, where some fields hold HTML. */
+/**
+ * How a text begins that is HTML, as the dashboard's editor saves it. The same sign as `isHtml` in its sanitize.ts.
+ * >>> WHY: every other text is Markdown or plain, where `<ref>` is a word. Without it "clone <url>" said "clone" (#card1660).
+ */
+const HTML_START = /^\s*<(?:p|div|ul|ol|li|h[1-6]|blockquote|pre|table|hr|strong|em|code|a|br|img|span)[\s>/]/i;
+/** The words of HTML as the page shows them. `&amp;` is read last: `&amp;lt;` is the text `&lt;`. */
+const shown = (html) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+/** One line of a text a person or a tool wrote in the dashboard. */
 const line = (s, max) => {
-  const t = String(s ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  const text = String(s ?? ""), t = (HTML_START.test(text) ? shown(text) : text).replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
 /** What is being worked on comes before the backlog, as in the brief of the dashboard (`agentBriefing.ts` there). */
