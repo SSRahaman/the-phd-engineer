@@ -1386,6 +1386,8 @@ export class RowStore implements DataStore {
 
   // ── columns (lanes) ──────────────────────────────────────────────────────────
   async createColumn(input: { boardId: string; title: string; color?: string | null; kind?: string | null }): Promise<BoardColumn> {
+    // A lane names its board and nothing else. One for a board that is gone would be on no page, and stay when the project goes (#card1576).
+    if (!(await this.d.get("boards", input.boardId))) throw new Error("FOREIGN KEY constraint failed: board_columns.board_id");
     const row: Row = { id: id(), board_id: input.boardId, title: input.title, position: RowStore.nextPos(await this.d.find("board_columns", { board_id: input.boardId })), color: input.color ?? null, kind: input.kind ?? null };
     await this.d.write([{ op: "insert", table: "board_columns", row }]);
     return toColumn(row);

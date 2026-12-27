@@ -45,6 +45,7 @@ const binRoute = await import("../src/app/api/trash/route");
 const templateRoute = await import("../src/app/api/projects/[id]/template/route");
 const featuresRoute = await import("../src/app/api/projects/[id]/features/route");
 const boardsRoute = await import("../src/app/api/boards/route");
+const lanesRoute = await import("../src/app/api/columns/route");
 
 after(() => { mock.restoreAll(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -260,15 +261,18 @@ test("no address stores anything for a project that was deleted for good", async
   };
   const board = (projectId: string) => boardsRoute.POST(new Request("http://localhost/api/boards", { method: "POST", headers: PAGE, body: JSON.stringify({ title: "Late", projectId }) }));
 
+  const lane = (boardId: string) => lanesRoute.POST(new Request("http://localhost/api/columns", { method: "POST", headers: PAGE, body: JSON.stringify({ title: "Late", boardId }) }));
+
   const there = await makeProject();
   for (const save of Object.keys(saves)) assert.equal((await send(save, there.id)).status, saves[save][1], save);
-  assert.equal((await board(there.id)).status, 201);
+  assert.deepEqual([(await board(there.id)).status, (await lane((await store.listBoards(there.id))[0].id)).status], [201, 201]);
 
-  const gone = await makeProject();
+  const gone = await makeProject(), boardOfGone = (await store.listBoards(gone.id))[0].id;
   await store.deleteProject(gone.id);
   assert.equal((await send("POST memory", gone.id)).status, 201, "in the Bin: the project can come back");
   await purge(await entryOf(gone.id));
   for (const save of Object.keys(saves)) assert.equal((await send(save, gone.id)).status, saves[save][2], save);
+  assert.deepEqual([(await lane(boardOfGone)).status, (await store.rawRead("board_columns", 0, 10_000)).filter((r) => r.board_id === boardOfGone)], [404, []], "a lane names its board only, so nothing would look for it");
   const refused = await board(gone.id);
   assert.deepEqual([refused.status, await refused.json()], [404, { error: "This project was deleted for good, so this was not saved. Copy what you still need from this page." }]);
   assert.deepEqual([...(await heldBy([gone.id])).keys()], []);
