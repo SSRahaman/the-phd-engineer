@@ -3,6 +3,49 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
+## 27 Dec 2026 — the open cards, third release: taken names, the ended sign-in, a backup on the Mac mini (live since TIME)
+
+**Live:** commit `COMMIT`, revision `REVISION`, agent 0.3.6 as before. To go back: `phd-engineer-00057-xeg`, and reload open tabs: that revision does not
+know **Keep both** and would replace the file. It reads and shows every file that this one stored, and deletes none that is still used (both ran on one set of data).
+An asset that this release moved keeps its storage name, so that revision would store a new file of the same name in the former folder over it.
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card1581 | An upload under a taken name asks: **Replace**, **Keep both** or **Cancel**. A replaced file goes to the Bin, also when Claude replaces it. A storage name holds one version of one file, for good | ADR-023 in `ARCHITECTURE.md`, `Files.md`, `src/lib/storeFile.ts`, `test/takenNames.test.ts` |
+| #card1606 | An uploaded file keeps its letters in every script. Until now a Bengali name was a row of underscores | `Files.md`, `src/lib/fileName.ts`, `test/takenNames.test.ts` |
+| #card1353 | A downloaded backup is loaded by the Mac's setup wizard, by `setup.sh --restore-from` or by `npm run backup:restore`. It replaces, never merges, and keeps what was there | ADR-022, `Backup.md`, `src/lib/backup/README.md`, `deploy/macmini/README.md`, `test/backupRestore*.test.ts` |
+| #card1582 | A person who comes back to an open page reads that the sign-in has ended. **Sign in again** leads back to the same page | `Lost connection.md`, `src/lib/liveConnection.ts`, `test/liveUpdates.test.ts` |
+| #card1604 | Enter pressed before the script of a page ran put the typed password in the web address. The live log of 30 days held no such address | rule `form-in-address` in `src/lib/ui/rules.ts` |
+| #card1566, #card1567 | A moved file, and two changes at the same moment, stay. What was deleted meanwhile says so | `Files.md`, `test/assetMove.test.ts`, `test/lateEdits.test.ts` |
+| #card1576 | A save for a project that was deleted for good is refused | `Deleting for good.md`, `projectGone` in `src/lib/api.ts`, `test/binSuite.ts` |
+| #card1605 | What was deleted in a project before the project itself stays in the Bin, and can be restored after it | `Deleting for good.md`, `test/storeSuite.ts` |
+| #card1568 | A project is not read with its file tree only to see that it exists | `Database reads.md`, `test/readCost.test.ts` |
+| #card1571 | A picture in an unsent request counts as used | `Drafts.md`, `test/filesOpen.test.ts` |
+| #card1570 | The whole suite passes on SQLite and on PostgreSQL 19 | `test/backend-override.mjs`, `test/rowsInUse.ts` |
+
+**Rules that hold from now on**
+
+- Nothing is stored over an older file: `storeFile()` gives each version a name of its own, and one write of rows makes it the file.
+- A route that the pages use answers 401 only when nobody is signed in. A refusal by GitHub or GitLab gets another status.
+- A form with a named password, e-mail or code field has `method="post"`.
+- A route that adds something to a project asks `projectGone` first.
+- Without its line in `src/lib/backup/plan.ts`, a new table, collection or folder makes a restore refuse the whole backup.
+
+**Checked before the release**
+
+CHECKED
+
+**Known and not fixed.** Two people who save the same product note, feature note or part of the prompt at the same moment: the later one wins. Two first uploads of the
+same new name at the same moment give two files with one name. An upload that is cut between its two steps leaves a stored file that nothing names. Two people who delete the
+same Drive folder of more than 400 files at once give two entries in the Bin; no file is lost. A restore of more than 400 files that broke off, after which one of them is moved and deleted for
+good, loses that file. A file that is restored while the look for used pictures runs can be missed. The Bin shows the newest 500 entries and does not say in which Drive folder a
+file was. On a phone a message can cover the buttons of a window for some seconds (older).
+On a Mac two names that the disk takes for one are found only after the install, and `replaced-…` data is never deleted by itself.
+Not tested: Safari, Firefox, a real phone, a real screen reader, Windows, Linux, the Firestore emulator, a real Mac mini, and a real bucket as the target of a restore.
+
+**Nothing is being built.** To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
+`review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs` makes the documentation's pictures.
+
 ## 27 Dec 2026 — the open cards, second release: typed words, a lost connection, the backup file, agent 0.3.6 (live since 15:02)
 
 **Live:** commit `3fea1e1`, revision `phd-engineer-00057-xeg`, agent **0.3.6**. To go back: `phd-engineer-00055-som`, and reload open tabs. **Not further back** once a
@@ -55,20 +98,6 @@ conversation that begins without a connection gets the dashboard's tools only af
 Drive replaces the old file for good (#card1581, next release). An open page does not say by itself that the sign-in has ended; the next click or save does
 (#card1582, next release). Not tested: Safari, Firefox, a real phone, a real screen reader, Windows, Linux and the Firestore emulator. The stores pass on
 a real PostgreSQL 19. Six test files of the dashboard still expect the in-memory database there.
-
-**Being built** (local branches, not on GitHub). A part is finished when a second person tried to break it. `integrate3` joins them, and comes to `main`
-with the third release:
-
-| Branch | Cards | What it is about |
-|---|---|---|
-| `part-i-backup` | #card1353 | loading a backup into a new dashboard, on a Mac mini too |
-| `integrate3` | #card1566 to #card1568, #card1570, #card1571 | what the second readers of the first release found beside their cards |
-| `integrate3` | #card1576 | nothing is stored any more for a project that was deleted for good |
-| `integrate3` | #card1581 | an upload under a taken name asks, and the older file goes to the Bin |
-| not begun | #card1582 | an open page says when the sign-in has ended |
-
-To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
-`review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs` makes the documentation's pictures.
 
 ## 27 Dec 2026 — the open cards, first release: Claude's calls, sync checks, Files (live since 09:14)
 

@@ -133,12 +133,15 @@ end to end; anything only written is listed under **Not verified**.
 - One Files list over pasted images, images pasted into Claude Code, assets and Drive files —
   per project, with where each is used, single and bulk delete. The names are there at once, the
   places of use follow.
+- An upload under a taken name asks: Replace, Keep both or Cancel. A replaced file goes to the Bin.
 - Unused pasted files expire after a retention period; the Bin restores almost anything else.
 
 **Backup**
 - Settings → Backup: the owner downloads the whole workspace as one file, checked entry by entry,
   and the credentials in a second file locked with a passphrase. `npm run backup:check` says whether
-  a file is complete. The format is in ADR-021. Loading it into a new dashboard is #card1353.
+  a file is complete. The format is in ADR-021.
+- The setup of the Mac mini loads such a backup into a new dashboard, or in the place of the one
+  that is there. It replaces and never merges, and keeps what was there (ADR-022).
 
 **Interface**
 - What a person types stays in their browser until the server has it, for up to 30 days. A text
@@ -194,6 +197,9 @@ end to end; anything only written is listed under **Not verified**.
   simulated accounts. Chrome covered phone, tablet and desktop widths. A separate local test ran the production build with PostgreSQL 19 and Caddy. A real install on the Mac mini is still needed to check launchd, the System keychain,
   Tailscale/Caddy/cloudflared, power and firewall settings, external-disk startup, and Homebrew
   PostgreSQL (`deploy/macmini/README.md`, "Checked on a Mac").
+- Loading a backup on a real Mac mini, or into a real bucket. The restore ran with SQLite, with a
+  real PostgreSQL 19 and with stand-ins for S3 and Google Cloud Storage; the setup around it ran in
+  the Mac harness only.
 - The command palette in a browser: how it looks, where focus goes, that Tab stays inside it,
   that the browser's own Ctrl K is held back, and how a screen reader speaks it. Its rules are
   tested without a browser (`test/paletteModel.test.ts`) and it was built and fetched as HTML.
@@ -227,8 +233,6 @@ Paused by the owner on 19 Dec and resumed on 20 Dec; the order and the plan for 
 - A best-in-class interface for skill management, project management, the project's feature
   records tree and update requests, with the whole life of a project tracked.
 
-- Download everything (database, files, and the credentials in a separate encrypted file) and
-  restore it on a Mac mini.
 - Team access: per-project view, edit and manage, who may create projects, and tokens that never
   exceed their person's access.
 - Skill update requests checked against the standard and approved by the owner only.
