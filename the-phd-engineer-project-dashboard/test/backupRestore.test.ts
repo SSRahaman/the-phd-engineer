@@ -223,6 +223,20 @@ test("the files go into a bucket of the S3 kind as well, and what was there is k
   } finally { await s3.close(); }
 });
 
+test("and into a bucket of Google Cloud Storage", async () => {
+  const { startFakeGcs } = await import("./fakeGcs");
+  const gcs = await startFakeGcs();
+  try {
+    const env = at("gcs", { PHD_OBJECTS_BACKEND: "gcs", PHD_GCS_BUCKET: "phd-test", STORAGE_EMULATOR_HOST: gcs.address });
+    await dashboard(env, "small", "Garden");
+    const { code, out } = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
+    assert.equal(code, 0, out);
+    await assertSameWorkspace(env);
+    const names = [...gcs.objects.keys()].filter((k) => /^(replaced|restoring)-/.test(k)).map((k) => k.replace(/-\w+\//, "/"));
+    assert.deepEqual(names.sort(), ["replaced/drive/one.txt", "replaced/drive/only-in-Garden.txt"]);
+  } finally { await gcs.close(); }
+});
+
 test("PostgreSQL takes the same backup, empty and filled", { skip: !PG_URL && PG_SKIP }, async () => {
   const schema = freshSchema("restore"), env = at("pg", { PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: PG_URL, PHD_PG_SCHEMA: schema });
   const { default: pg } = await import("pg");
