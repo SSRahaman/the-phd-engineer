@@ -367,6 +367,7 @@ test("phd link in an app whose bench is linked stops, and an app that took the p
   assert.equal(inSites.code, 1);
   assert.match(inSites.stderr, /shop\.test is a part of the bench .*, which is linked to sales-bench #proj1\. Nothing was changed/);
   assert.doesNotMatch(inSites.stderr, /git init/, "in this folder that would put the passwords into Git");
+  assert.match(inSites.stderr, /fix: only an app can have a project of its own\./);
   assert.deepEqual(writes(fake), []);
   assert.deepEqual(photo(top), before);
 
@@ -397,6 +398,21 @@ test("phd link in an app whose bench is linked stops, and an app that took the p
   assert.equal((await run(["--create", "Stock app"], app)).code, 0);
   assert.match((await run([], app)).stdout, /Stock app #proj2/);
   assert.match((await run(["--all", "--check"], top)).stdout, /stock_app +has a project of its own, Stock app #proj2/);
+});
+
+test("an app without a repository is told to make one, and then the same command gives it a project of its own", async () => {
+  const pc = await computer(), { run, env, linkOf, named } = pc, top = bench(pc), app = path.join(top, "apps", "new_app");
+  assert.equal((await run(["--all", "--yes"], top)).code, 0);
+  writeTree(app, { "new_app/hooks.py": "" });
+  for (const where of [app, path.join(app, "new_app")]) {
+    const r = await run(["--create", "New app"], where);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /new_app is a part of the bench .*Nothing was changed\n +fix: make apps\/new_app a repository first \(git init in that folder\)\. Then run the same command there\n/);
+  }
+  makeRepo(app, env, {});
+  assert.equal((await run(["--create", "New app"], app)).code, 0);
+  assert.equal(linkOf("sales-bench/apps/new_app"), named("New app").id);
+  assert.equal(linkOf("sales-bench"), named("sales-bench").id);
 });
 
 test("a bench with two apps of one's own asks which one, and Return leaves it open", async () => {

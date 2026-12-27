@@ -25,7 +25,7 @@ Nothing is written and no project is made. The message names the project that th
 
 The first link from a folder inside is still made for the whole repository, as before, and the answer now says so.
 
-In a bench the message is another one, because a new repository in `sites` would hold the passwords of its databases. It names the way for one app.
+In a bench the message is another one, because a new repository in `sites` would hold the passwords of its databases. It names the way for one app. In the folder of an app that has no repository, it says to make one there first.
 
 The two folders are compared by their number on the disk, not by name. A Mac opens the same folder as `Desktop` and `desktop`.
 

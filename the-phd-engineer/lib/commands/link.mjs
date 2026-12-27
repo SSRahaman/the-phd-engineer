@@ -61,12 +61,13 @@ function insideOf(root, cwd) {
  * documents, to the newest project. So from a folder inside, a link that is there is never moved. In the top folder
  * the same command still moves it: there a person names all of it.
  */
-async function keepLink(env, { inside, root, prior, wanted = null }) {
+async function keepLink(env, { cwd, inside, root, prior, wanted = null }) {
   if (!inside || prior?.root !== root || prior.project === wanted) return;
-  const known = readState(env).projects[prior.project];
-  // never "git init" in a bench: the folder sites holds the passwords of its databases (#card1656)
+  const known = readState(env).projects[prior.project], app = (await benchContext(cwd))?.app;
+  // "git init" only in the folder of an app, never elsewhere in a bench: the folder sites holds the passwords of its databases (#card1656)
   if (await isBench(root)) throw new Fail(`${printable(inside)} is a part of the bench ${printable(root)}, which is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
-    fix: 'only an app can have a project of its own. Run the same command in the folder of the app, such as apps/sales_app',
+    fix: app ? `make apps/${printable(app)} a repository first (git init in that folder). Then run the same command there`
+      : 'only an app can have a project of its own. Run the same command in the folder of the app, such as apps/sales_app',
   });
   throw new Fail(`${printable(inside)} has no Git repository of its own, and ${printable(root)} is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
     fix: `make this folder a repository first (git init), then it can have a project of its own. The Guide in the dashboard has the steps: Several services in one folder\n       to move all of the repository to another project, run the same command in ${printable(root)}`,
@@ -161,11 +162,11 @@ export async function link(argv, ctx) {
     const projects = await api.get("/api/projects");
     project = pick(projects, args.project);
     if (!project) throw new Fail(`no project matches "${args.project}"`, { fix: `phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "<name>"` });
-    await keepLink(env, { inside, root, prior, wanted: project.id });
+    await keepLink(env, { cwd, inside, root, prior, wanted: project.id });
     if (project.id === around?.project) return belongs(env, root, around, own === project.id);
     via = "chosen";
   } else if (args.create !== undefined) {
-    await keepLink(env, { inside, root, prior });
+    await keepLink(env, { cwd, inside, root, prior });
     project = await create(api, args.create, { root, bench, remoteUrl, framework: args.framework });
     via = "created";
   } else {

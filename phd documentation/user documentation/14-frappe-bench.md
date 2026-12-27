@@ -477,6 +477,7 @@ One board is right for one team. If another team works on an app, or not everybo
 | `Service redis_cache is not running` | The site does not run, and the update needs it. Do the steps of [Update the bench](#update-the-bench) again |
 | `Skipping pull for app sales_app` | The app had no place on GitHub at an earlier update. Do [step 3](#3-give-each-app-its-place-on-github) for it. Then type `bench include-app sales_app` in the folder of the bench |
 | `Git is required to link this project` | You typed `phd link` in the folder of the bench. Type `phd link --all`. Do not type `git init` |
+| `make apps/sales_app a repository first` | This app is not kept with Git yet. Type `git init` in the folder of the app, then the same command there again. Not in the folder of the bench |
 | `unknown option --all` | `phd` on this computer is an older one. [Update it](05-connect-mac.md#update-an-existing-agent) |
 | `Invalid username or token` | The token has ended or was not pasted whole. Type the same line again and paste a new one |
 | `Repository not found` | The repository is not on GitHub yet, its name is another one, or this account or its token may not open it |
