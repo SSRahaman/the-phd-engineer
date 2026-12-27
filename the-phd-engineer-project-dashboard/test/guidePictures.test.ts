@@ -22,7 +22,7 @@ const WITHOUT = new Set([
   // files and documents
   "files", "sharing", "search", "data",
   // computers and people
-  "connect", "sync", "commands", "first-run", "deploy", "help", "11-help.md",
+  "first-run", "deploy", "11-help.md",
   // code and services
   "code", "services",
 ]);
@@ -36,7 +36,7 @@ const BY_HAND = new Set([
   // files and documents
   "memory.png", "docs-folders.png", "markdown-reader.png", "share-access.png", "docs-sync.png", "upload-question.png", "drive.png", "files.png", "retention.png", "backup.png", "mac-setup-backup.png", "guest-docs.png",
   // computers and people
-  "laptop-setup.png", "connect.png", "dashboard-update.png", "device-update.png", "connect-update.png", "sync-control.png", "guest-portal.png", "guest-links.png",
+  "guest-portal.png", "guest-links.png",
   // code and services
   "github-project.png", "github-accounts.png", "github-expiry.png", "github-renew.png", "github-token.png", "connected-projects.png",
 ]);

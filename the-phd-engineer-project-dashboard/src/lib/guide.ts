@@ -437,16 +437,14 @@ You need a Mac or a Linux computer with Claude Code, Git and Node.js 18 or newer
 
 ### Once for each computer
 
-You can run these commands in any folder.
+Open [Connect](/connect) on that computer. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-1. Open [Connect](/connect) on that computer. Copy the first command, under **Download and install on macOS or Linux**. Paste it into Terminal and press Return. A version number shows that it worked. The command is private and works for 15 minutes. Reload the page for a new one.
-2. Copy the command that starts with \`phd login\` from the same page and run it. Open the link it shows. Check that both codes are the same, then choose **Approve**.
-3. Run \`phd setup\`. It adds the rules, the dashboard tools and the PhD Engineer skill to Claude Code.
-4. On a Mac, run the line below once, so that every new Terminal window knows \`phd\`. On Linux, write \`~/.bashrc\` in place of \`~/.zshrc\`.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a version number, such as \`0.3.6\`. The command is private and works for 15 minutes. Reload the page for a new one.
+2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write \`~/.bashrc\` in place of \`~/.zshrc\`.
+3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
+4. Run the command under **Set up Claude Code**. It adds the rules, the dashboard tools and the PhD Engineer skill to Claude Code.
 
-\`\`\`
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-\`\`\`
+![The page Connect with its four commands and the copy button of each](/guide/connect-commands.webp)
 
 **You should see** the computer in [Devices](/devices).
 
@@ -456,10 +454,14 @@ You do not need to copy the PhD Engineer repository to the computer. **Install f
 
 1. Open Terminal in the folder of your project. On a Mac, type \`cd\` and a space, drag the folder from Finder into Terminal and press Return.
 2. Run \`git status\`. If it says **not a git repository**, this may be the wrong folder. For a project you got from GitHub, open the folder that came from there. Only for a brand-new project, run \`git init\` here.
-3. Run \`phd link\`. Choose your project from the list. Type \`n\` only to make a new project.
+3. Run \`phd link\`. Type the number that stands in front of your project and press Return. Type \`n\` only to make a new project.
 4. Run \`phd doctor\`.
 
-**You should see** the words **All good**. Open a new Claude Code conversation in that folder.
+![Terminal with git status and phd link, where 3 was typed for the project My website](/guide/link-folder.webp)
+
+**You should see** the words **All good** at the end. Open a new Claude Code conversation in that folder.
+
+**Took the wrong project?** Look for the short name beside the title of the right one, such as **#proj1**. In the same folder, run \`phd link --project proj1\`.
 
 If the project's files are not on this computer yet, get them with Git first. You can link the same project on several computers. A backend, a website and apps side by side in one folder? Read [Several services in one folder](/guide?section=services) first.
 
@@ -473,13 +475,15 @@ The helper is updated by you.
 2. On that computer, open [Connect](/connect#agent), copy the first command again and run it in Terminal. Any folder will do.
 3. Restart Claude Code.
 
+![Devices with the link Update to 0.3.6 in Connect beside Office Mac](/guide/devices-update.webp)
+
 **You should see** a line such as \`skill: 0.3.2 → 0.3.3\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
 
 **Did Terminal say "Background sync is off from now on"?** Older versions looked for changes every minute, also where nobody had asked for it. That has ended. New rules and pages still arrive while you work in Claude Code. If you want the regular check, [switch it on](/guide?section=sync).
 
 ### A new computer and the PhD Engineer skill
 
-The skill teaches Claude the working method. \`phd setup\` installs it, so there is nothing extra to do. To have the skill on a computer that should not send anything here, open [Connect](/connect#agent) and choose **Only the skill, without the agent**.
+The skill teaches Claude the working method. \`phd setup\` installs it, so there is nothing extra to do. To have the skill on a computer that should not send anything here, open [Connect](/connect#agent), choose **Optional · Only the skill, without the agent** and run the command there.
 
 ### Only the tools, without the helper
 
@@ -553,20 +557,11 @@ Each computer has its own setting. [Devices](/devices) shows **Background sync o
 
 1. Open Terminal in your linked project. On a Mac, you can type \`cd\` followed by a space, drag the project folder from Finder into Terminal and press Return.
 2. Run \`phd status\`. Check the project name and folder before continuing. If you see the wrong project, change folders.
-3. Run \`phd context sync\` and wait for the result. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check.
+3. Run \`phd context sync\` and wait for the word **Synced**.
 
-For example, if your linked folder is called **My website** on the Desktop, start here.
+![Terminal with phd status, then phd context sync that ends with Synced](/guide/sync-once.webp)
 
-\`\`\`sh
-cd "$HOME/Desktop/My website"
-phd status
-\`\`\`
-
-After confirming the project name, run this command.
-
-\`\`\`sh
-phd context sync
-\`\`\`
+To see it in the dashboard, open the project, then **Knowledge → Docs**, and choose **Refresh status**. It shows the last check of each computer.
 
 **While it runs**, Terminal shows each step. A project with thousands of pages takes some minutes the first time. After that only changed files are sent.
 
@@ -603,13 +598,20 @@ If you and the dashboard both changed a page, the sync leaves that file alone an
 
 ### Pause everything from one computer
 
-In [Devices](/devices), **Mark offline** stops all sync from a computer until you choose **Resume device**. Until then \`phd\` there says **Device is offline. Resume it in Devices.** Neither \`phd context start\` nor signing in again undoes it. A computer that signed in with an access key needs \`phd\` 0.3.6 or newer for this. With an older one Claude there can still use the dashboard: update it, or revoke the key in [Access](/access).`,
+1. Open [Devices](/devices) and choose **Mark offline** beside the computer. All sync from it stops.
+2. To go on, choose **Resume device** in the same place.
+
+![Devices with Mark offline beside Office Mac, and Resume device beside Home Mac, which is marked offline](/guide/device-offline.webp)
+
+Until you resume it, \`phd\` on that computer says **Device is offline. Resume it in Devices.** Neither \`phd context start\` nor signing in again undoes it. A computer that signed in with an access key needs \`phd\` 0.3.6 or newer for this. With an older one Claude there can still use the dashboard: update it, or revoke the key in [Access](/access).`,
   },
   {
     id: "commands",
     group: "Your computers",
     title: "Commands for Terminal",
-    body: `You rarely need these. After \`phd setup\`, Claude Code runs most of them for you.
+    body: `You rarely need these. After \`phd setup\`, Claude Code runs most of them for you. Type a command into Terminal and press Return. For **Project folder**, type \`cd\` and a space first, drag the folder of your project into Terminal and press Return.
+
+![Terminal in a project folder, where phd doctor checked everything and says All good](/guide/doctor-good.webp)
 
 | Command | Where to run it | What it does |
 |---|---|---|
@@ -620,7 +622,7 @@ In [Devices](/devices), **Mark offline** stops all sync from a computer until yo
 | \`phd setup\` | Any folder | Adds the rules, tools and skill to Claude Code |
 | \`phd setup --update\` | Any folder | Updates the skill and hooks, once \`phd\` itself is new. The command on [Connect](/connect) does both, so you rarely type this |
 | \`phd setup --remove\` | Any folder | Removes the hooks and the connection from Claude Code |
-| \`phd link\` | Project folder | Connects this folder to a project. With \`--project\` and a short name such as \`#proj3\` it does not ask |
+| \`phd link\` | Project folder | Connects this folder to a project. With \`--project proj3\`, the short name beside the project's title, it does not ask |
 | \`phd index\` | Project folder | Describes the code for the **Code** tab |
 | \`phd git\` | Project folder | Sends the state of Git. Add \`--fetch\` to compare with GitHub first |
 | \`phd sync\` | Project folder | Sends conversations that are not here yet |
@@ -767,11 +769,16 @@ Google can also copy the database every day and keep earlier versions of the fil
     id: "help",
     group: "Help",
     title: "When something goes wrong",
-    body: `Start with \`phd doctor\` in the folder of your project. It checks each part and prints how to fix it.
+    body: `1. Open Terminal in the folder of your project and run \`phd doctor\`. It checks each part. A line with ✗ is a problem, and the line below it, after **fix**, is the command that repairs it.
+2. Run that command, then \`phd doctor\` again, until it says **All good**.
+
+![Terminal where phd doctor found two problems and names phd setup as the fix](/guide/doctor-fix.webp)
+
+Something else? Look for the words you see.
 
 | What you see | What to do |
 |---|---|
-| Terminal says \`phd\` is not found | Do step 4 under **Once for each computer** in [Connect a computer](/guide?section=connect). Then open a new Terminal window |
+| Terminal says \`phd\` is not found | Do step 2 under **Once for each computer** in [Connect a computer](/guide?section=connect). Then open a new Terminal window |
 | **Git is required to link this project** | Terminal is in the wrong folder, or the project is not kept with Git yet. See **Once for each project folder** in [Connect a computer](/guide?section=connect) |
 | The download command fails with 401 | It is older than 15 minutes. Reload [Connect](/connect) and copy it again |
 | **Unauthorized** in Claude or Terminal | Run \`phd login\` with the address shown on [Connect](/connect) |
