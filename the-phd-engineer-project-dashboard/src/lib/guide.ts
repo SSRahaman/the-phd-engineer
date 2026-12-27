@@ -182,6 +182,8 @@ When the card reaches the **UAT** column, it is your turn.
 
 ![A board with its five columns. One card waits in UAT for your check.](/guide/board.webp)
 
+Press the picture to see it large.
+
 ### Add a card
 
 1. Open the **Board** tab of the project.

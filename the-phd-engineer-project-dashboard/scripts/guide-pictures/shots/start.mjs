@@ -69,13 +69,14 @@ const start = {
     },
     {
       name: "board-words", open: (w) => `/projects/${w.site.id}?tab=board`, size: [1140, 560],
-      act: (s) => s.run("scrollTo(0, document.body.scrollHeight)"),
+      // Three lanes are enough. With more of them the labels are too small to read on a phone.
+      act: (s) => s.run(`stage.need({ css: ".board" }).parentElement.style.maxWidth = "624px"; scrollTo(0, document.body.scrollHeight)`),
       marks: [
-        { target: { css: ".board" }, number: "Board", side: "above", gap: 6 },
+        { target: { css: ".board" }, number: "Board", gap: 6 },
         { target: LANE(2), number: "Lane", gap: 1 },
         { target: { css: ".card-tile" }, number: "Card", side: "right", gap: 1 },
       ],
-      crop: { of: [{ css: ".board-toolbar" }, { css: ".board" }], by: 14 },
+      crop: { of: [{ css: ".board-toolbar" }, { css: ".board" }], by: 20 },
     },
   ],
 };
