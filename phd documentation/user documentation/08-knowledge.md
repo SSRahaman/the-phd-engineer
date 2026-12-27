@@ -71,6 +71,8 @@ An entry cannot be changed. When a decision changes, add the new one and choose 
 
 ![A page in full screen with headings, steps and a table, and the × that closes it](screen%20shots/docs-full-screen.webp)
 
+**Press a picture to see it large.** On a phone, move it sideways with your finger. The **×** brings you back to the page. It works in notes and in the description of a card too.
+
 While you write Markdown, use the **eye** to preview your text or **Side by side** to see your writing and the preview together. The two arrows give you more space here too. Press **Escape** to leave full screen, and use the pencil to continue writing. If the page has a **Save** button, save your work before you leave.
 
 ## Keep a ZIP copy on your computer

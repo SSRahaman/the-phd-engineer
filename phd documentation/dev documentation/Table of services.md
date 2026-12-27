@@ -25,7 +25,7 @@ An account works on github.com and on GitLab. In a row with a repository elsewhe
 
 ## The account of an app
 
-Until December 2026 a project had one account, so only the project app of a bench could have pull requests. Now each app can have one. It is stored in the project, in `projects.app_accounts`:
+Until December 2026 a project had one account, so only the project app of a bench could have pull requests. Now each app can have one. Why a bench is one project and each service one of its own: ADR-024 in `the-phd-engineer-project-dashboard/ARCHITECTURE.md`. It is stored in the project, in `projects.app_accounts`:
 
 ```json
 { "school_app": { "repoUrl": "https://github.com/demo-school/school_app", "forgeCredentialId": "…" } }

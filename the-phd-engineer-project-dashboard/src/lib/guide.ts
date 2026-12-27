@@ -337,7 +337,7 @@ A conversation holds everything Claude read, including parts of your files. Give
 
 A logo or an icon goes to its project: open the project, choose **Files → Assets**, then **Choose files**.
 
-To put a picture in a text, drop it into the editor, paste it or choose **Insert image**. Save the page after the picture appears.
+To put a picture in a text, drop it into the editor, paste it or choose **Insert image**. Save the page after the picture appears. In a saved text, press the picture to see it large.
 
 ### Remove pictures that nothing uses
 

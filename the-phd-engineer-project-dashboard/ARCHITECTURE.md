@@ -370,6 +370,26 @@ except in a shared folder, which takes them since `phd-engineer-00057-xeg`. Reje
 other three file stores have none, and the Bin would not show them); the time in the name (two uploads in one moment); asking only on the
 server (a page that sends twenty files would be asked in the middle).
 
+**ADR-024 — One repository is one project. A bench is one project too, with an account for each of its apps.**
+Context: one product is often several services side by side in one folder, each with its own repository and often its own GitHub account.
+A Frappe bench is such a folder too, because each app in it is a repository. A project had one folder, one repository and one account. So a
+person linked every service by hand, and only one app of a bench could have pull requests (#card1609 to #card1612, 27 Dec 2026). Decision:
+(1) a service with a repository of its own is a project of its own, with its own board, rules and conversations, because GitHub gives access to
+whole repositories. The projects are connected as a group. The folder around them is a project too, and its repository leaves the services out.
+(2) A bench is one project with one board: one team works on its apps together, and they share the sites. Its own repository holds the files of
+PhD Engineer and nothing else, because `sites/` and `archived/` hold passwords. (3) The repository and the account of an app are saved as a pair
+in `projects.app_accounts`. The two fields of the project itself stay the pair of the app that is in their repository, because older releases,
+`phd link` and the form on Overview read them. (4) Only an owner in the browser gives an app an account. A key cannot, so neither Claude nor a
+computer gives itself another one. (5) On a computer the account is a setting of Git in that one folder. `phd` never holds a key: it asks Git
+which login name it would use, and before Claude pushes with another account than the chosen one, a person is asked. Consequences: a folder
+belongs to one project on each computer, and one app never takes the place of its bench. When an app gets a project of its own later, the cards
+and notes that the bench has for it stay there. A release from before reads only the project's own pair: it shows no pull requests for the other
+apps, and going back loses no choice. A service without a repository cannot have an account, so `phd link --all` names it and leaves it out.
+Rejected: a project for each app of every bench (several boards for one team and one site; it stays possible by hand for an app with a team
+of its own); one project with several repositories (every page, number and tool would have to say which one it means); a table of accounts beside
+the projects (two places would say which repository a project has); keys that `phd` keeps or the dashboard sends (one stolen computer would open
+every repository).
+
 ## Where things live
 
 | Path | Role |
@@ -379,6 +399,7 @@ server (a page that sends twenty files would be asked in the middle).
 | `src/lib/claude/` · `src/lib/devices.ts` | session sync, transcripts, devices |
 | `src/lib/agentBriefing.ts` | the standing brief and the per-prompt digest |
 | `src/lib/files.ts` · `src/lib/fileList.ts` · `src/lib/attachments.ts` | the Files list, usage, retention |
+| `src/lib/services.ts` · `src/lib/appAccounts.ts` · `src/lib/forgeAuth.ts` | the services of a product, the apps of a bench, and which repository and account a call is about |
 | `src/lib/cloudStatus.ts` | the deployment self-check and repair |
 | `src/lib/skills/` | the skills library: the contract, the checks, uploads, reading, publishing, clean-up — [README](src/lib/skills/README.md) |
 | `src/lib/backup/` | the whole dashboard as one file, the locked credentials, and the check of both — [README](src/lib/backup/README.md) |

@@ -84,10 +84,26 @@ const shotTag = (look: "light" | "dark", { src, width, height }: StaticImageData
 */
 const withShipped = (html: string, pictures: ShippedPictures) => html.replace(/<img src="([^"]+)" alt="([^"]*)">/g, (tag, address: string, words: string) => {
   const p = pictures[address];
-  return p ? `<button type="button" class="shot" data-picture="${address}" title="Show large">${shotTag("light", p.light, words)}${shotTag("dark", p.dark, words)}</button>` : tag;
+  return p ? largeOnClick(`${shotTag("light", p.light, words)}${shotTag("dark", p.dark, words)}`, ` data-picture="${address}"`) : tag;
 });
 
-function RenderedText({ html, className, links, pictures }: { html: string; className?: string; links?: PageLinks; pictures?: ShippedPictures }) {
+const largeOnClick = (picture: string, more = "") => `<button type="button" class="shot"${more} title="Show large">${picture}</button>`;
+/** Icons that stand in a line of words, in the size of the letters: the same addresses as in globals.css. */
+const ICON = /^\/api\/(?:gcp-icons|icon-catalog\/primitive|flow\/icon)\//;
+/**
+ * Every other picture of a text opens large too (#card1663). On a phone the screens of the user pages are 280 pixels wide. One inside a
+ * link stays as it is: its click belongs to the link.
+ * >>> RULE: one pass and no search for the end of a link. The text can be a megabyte from a caller of the API, with links that never close.
+ */
+export function withLarge(html: string): string {
+  let inLink = false;
+  return html.replace(/<(\/?)a[ >]|<img src="([^"]+)"[^<>]*>/g, (tag, end: string | undefined, address: string | undefined) => {
+    if (address === undefined) { inLink = !end; return tag; }
+    return inLink || ICON.test(address) ? tag : largeOnClick(tag);
+  });
+}
+
+function RenderedText({ html, className, links }: { html: string; className?: string; links?: PageLinks }) {
   const box = useRef<HTMLDivElement>(null);
   const [large, setLarge] = useState<{ title: string; html: string } | null>(null);
   const start = links?.start;
@@ -106,7 +122,7 @@ function RenderedText({ html, className, links, pictures }: { html: string; clas
   }, [start]);
   function enlarge(e: MouseEvent) {
     const shot = (e.target as Element).closest<HTMLElement>("button.shot");
-    if (shot) setLarge({ title: shot.querySelector("img")?.alt ?? "", html: shot.innerHTML });
+    if (shot) setLarge({ title: shot.querySelector("img")?.alt || "Picture", html: shot.innerHTML });
   }
   function follow(e: MouseEvent) {
     // With a key held the reader asks the browser for a new tab, which opens the same page by its address.
@@ -116,8 +132,8 @@ function RenderedText({ html, className, links, pictures }: { html: string; clas
   }
   return <>
     <div ref={box} className={"phd-rich " + (className || "")} tabIndex={className?.includes("scroll-box") ? 0 : undefined}
-      onClick={pictures || links ? (e) => { enlarge(e); follow(e); } : undefined} dangerouslySetInnerHTML={{ __html: html }} />
-    {/* In its own size, which a phone shows by scrolling: fitted to the screen, the words in it could not be read. */}
+      onClick={(e) => { enlarge(e); follow(e); }} dangerouslySetInnerHTML={{ __html: html }} />
+    {/* A phone shows it wider than its screen and scrolls: fitted to the screen, the words in it could not be read. */}
     <Dialog open={!!large} title={large?.title} fullScreen onClose={() => setLarge(null)}>
       <div className="shot-large" tabIndex={0} role="group" aria-label="Picture" dangerouslySetInnerHTML={{ __html: large?.html ?? "" }} />
     </Dialog>
@@ -143,7 +159,8 @@ export function MarkdownViewer({ value, className, rich, title, restricted, prev
       restricted === "shared" && /^<img src="\/api\/shared\?id=[a-f0-9]{32}&(?:amp;)?(?:page=[\w-]+&(?:amp;)?)?file=[\w.-]+"/.test(tag) ? tag : "[image]");
     html = html.replace(/<a [^>]*>/gi, tag => restricted === "shared" && /^<a href="(?:https?:\/\/|\/shared\?id=[a-f0-9]{32}&(?:amp;)?page=[\w-]+["#])/.test(tag) ? tag : "<a>");
   }
+  html = withLarge(html);
   return <FullScreenReader title={title} previewOnly={previewOnly} page={links?.page}>
-    {instead ?? <RenderedText html={html} className={className} links={links} pictures={pictures} />}
+    {instead ?? <RenderedText html={html} className={className} links={links} />}
   </FullScreenReader>;
 }
