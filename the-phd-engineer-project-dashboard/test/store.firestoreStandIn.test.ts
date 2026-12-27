@@ -192,7 +192,7 @@ test("Restore while the thing is still being deleted is refused, and nothing of 
   const { db, store, things } = await large();
   for (const { what, id, whole, remove, there } of things) for (const nth of [2, 3]) {
     let said = "";
-    beforeCommit(db, nth, async () => { said = await store.restoreTrash((await entryOf(store, id))[0].id, 1).then(() => "restored", (e: Error) => e.message); });
+    beforeCommit(db, nth, async () => { said = await store.restoreTrash((await entryOf(store, id))[0].id).then(() => "restored", (e: Error) => e.message); });
     await remove();
     assert.match(said, /is still being deleted\. Try again in a few minutes\./, `${what}, before commit ${nth}`);
     const [entry, ...others] = await entryOf(store, id);
@@ -216,7 +216,7 @@ test("a restore or a deletion that the server broke off between two commits is f
     beforeCommit(db, 3, stop);
     await assert.rejects(remove(), /stopped/);
     const [half] = await entryOf(store, id);
-    await assert.rejects(store.restoreTrash(half.id, 1), /still being deleted/);
+    await assert.rejects(store.restoreTrash(half.id), /still being deleted/);
     await driver.write([{ op: "update", table: "trash", id: half.id, patch: { deleted_at: new Date(Date.now() - 11 * 60_000).toISOString() } }]);
     await store.restoreTrash(half.id);
     assert.deepEqual([await there(), await store.listTrash()], [whole, []], `${what}: a deletion that broke off is undone`);

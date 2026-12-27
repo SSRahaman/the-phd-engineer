@@ -743,13 +743,14 @@ export class RowStore implements DataStore {
     // while nobody has changed it. Any other one is refused as before, or its older words would leave the Bin and be gone.
     const root = tables[0], was = snap[root]?.find((r) => r[pkOf(root)] === t.entity_id), there = was ? await this.d.get(root, String(t.entity_id)) : null;
     const begun = there != null && (!ID_COMES_AGAIN.has(root) || there.updated_at === was?.updated_at);
-    const lookAgain = async () => { await new Promise((resolve) => setTimeout(resolve, Math.random() * 300)); return this.restoreTrash(tid, triesLeft - 1); };
     // >>> RULE: never while the deletion still goes on. On Firestore a large one goes in pieces, and what the entry is about goes last,
     // so it looks like a restore that was cut off. The restore then took the entry away and the deletion took the rest: a project
     // of 1,000 cards was gone for good. Only a restore writes `restoring`, and it begins when all of the deletion is done.
     if (begun && !t.restoring && Date.now() - Date.parse(String(t.deleted_at)) < DELETION_MS) {
-      if (triesLeft) return lookAgain();
-      throw new RestoreBlocked(explainStillDeleted(t));
+      // Somebody else can have begun since the entry was read. Asked without the snapshot, which can be 19 MB.
+      const [marked] = await this.d.find("trash", { id: [tid] }, { omit: ["snapshot"] });
+      if (!marked) return null;
+      if (!marked.restoring) throw new RestoreBlocked(explainStillDeleted(t));
     }
     const idsOf = (rows: Row[], pk: string) => rows.map((r) => String(r[pk]));
     // Before #card1581 a file uploaded again under its name had the storage name of the deleted one. This would come back with its bytes.
@@ -811,7 +812,10 @@ export class RowStore implements DataStore {
       if (isRestoreBlocked(e)) throw e;
       // Somebody else restores the same entry at this moment. What they did not bring back by the next look comes back then.
       // An entry without a `root` holds a task from before tasks were cards, and `itemCardOps` leaves out the card that is there.
-      if (isTaken(e) && triesLeft && (!root || (was && (begun || (!there && (await this.d.get(root, String(t.entity_id)))))))) return lookAgain();
+      if (isTaken(e) && triesLeft && (!root || (was && (begun || (!there && (await this.d.get(root, String(t.entity_id)))))))) {
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * 300));
+        return this.restoreTrash(tid, triesLeft - 1);
+      }
       // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
       const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
       const own = t.project_id != null && !(await this.getProjectInfo(String(t.project_id))), first = own ? String(t.project_id) : connectedTo;

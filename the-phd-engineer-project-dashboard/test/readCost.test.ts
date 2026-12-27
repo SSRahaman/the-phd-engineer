@@ -27,6 +27,7 @@ const { currentWork } = await import("../src/lib/boardWork");
 const { registerDevice } = await import("../src/lib/devices");
 const { localPrincipal } = await import("../src/lib/auth/principal");
 const { readShared } = await import("../src/lib/sharing");
+const { binEntries } = await import("../src/lib/bin");
 const { ATTACHMENTS, SHARES } = await import("../src/lib/store/collections");
 const boardRoute = await import("../src/app/api/boards/[id]/route");
 const cardRoute = await import("../src/app/api/cards/[id]/route");
@@ -350,6 +351,21 @@ test("a project without a single note is looked through once in a session", asyn
   const { prompt } = await quietProject("quiet");
   assert.equal((await readsOf(prompt)).by.cards, 40);
   assert.equal((await readsOf(prompt)).by.cards, undefined);
+});
+
+test("the page of the Bin reads its entries, and one row for each project that they name (#card1655)", async () => {
+  const store = await getStore(), ids: string[] = [];
+  for (const name of ["Harbour", "Lighthouse", "Ferry"]) ids.push((await store.createProject({ name, slug: name.toLowerCase() })).id);
+  const deletedNote = async (projectId: string) => store.deleteNote((await store.createNote({ projectId, title: "Prices", content: "x" })).id);
+  for (const id of ids) for (let i = 0; i < 10; i++) await deletedNote(id);
+  await store.deleteProject(ids[2]);
+  let shown: Awaited<ReturnType<typeof binEntries>> = [];
+  const read = await readsOf(async () => { shown = await binEntries(); });
+  assert.deepEqual([...new Set(shown.filter((e) => ids.includes(e.projectId ?? "")).map((e) => e.project))].sort(), ["Ferry", "Harbour", "Lighthouse"]);
+  // The name of a project that is in the Bin is in its own entry.
+  const inBin = shown.filter((e) => e.kind === "project").map((e) => e.entityId), others = new Set(shown.map((e) => e.projectId).filter((id) => id && !inBin.includes(id)));
+  assert.ok(inBin.includes(ids[2]) && others.has(ids[0]));
+  assert.deepEqual(read.by, { trash: shown.length, projects: others.size });
 });
 
 test("a guest's open page asks each minute without reading a list of pages", async () => {
