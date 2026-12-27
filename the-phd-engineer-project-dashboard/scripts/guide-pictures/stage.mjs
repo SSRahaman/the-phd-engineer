@@ -156,8 +156,10 @@ export async function openStage(browser, app) {
     async rewrite(pairs) { await run(`stage.rewrite(${say(pairs)})`); },
     async mark(marks) { await run(`stage.mark(${say(marks)})`); },
     async box(target) { return run(`return stage.box(${say(target)})`); },
+    /** `clip` is measured in the window, as `box` is. The browser cuts from the top of the page, so what is scrolled away is added. */
     async picture(clip) {
-      const shot = await page.send("Page.captureScreenshot", { format: "webp", quality: 82, clip: { ...clip, scale: 1 } });
+      const gone = await run("return { x: scrollX, y: scrollY }");
+      const shot = await page.send("Page.captureScreenshot", { format: "webp", quality: 82, clip: { ...clip, x: clip.x + gone.x, y: clip.y + gone.y, scale: 1 } });
       return Buffer.from(shot.data, "base64");
     },
   };
