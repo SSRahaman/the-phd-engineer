@@ -43,6 +43,7 @@ Anyone who can write a card, or share a page, writes Markdown. `mdInline.ts` esc
 
 - **Stored:** `cleanText` cleans HTML and keeps Markdown as it was typed. Until #card1660 both were cleaned: “run `git clone <url>`” lost its address, and a card with `<style>` and `</style>` lost every step between them. What is no text is stored as no text: a list sent as `body` would keep its whole board from opening.
 - **Handed to Claude:** `textWords` gives the words of HTML as the page shows them, and leaves Markdown whole. When a person saves Claude’s card in the editor, `<url>` becomes `&lt;url&gt;`, and `textWords` reads it back. A rule such as “name the branch `fix/<card>`” reached Claude and `.phd/SOP.md` without its last word. `sopHashOf` gives the file of such a project a new number, so its computers write it again. All other files stay as they are.
+- **Found:** the search keeps `<url>` as a word, in a title and in Markdown (`search/sources.ts`, `search/words.ts`).
 - **Shown:** only through `renderRich` or `editorHtml`, because stored Markdown can hold any tag. `test/angleBrackets.test.ts` tries the dangerous ones.
 
 `mdToHtml.ts` accepts any address and does not sanitise. Its output goes only into the document editor, which refuses unsafe addresses, and the server sanitises the note when it is saved. Never render it anywhere else.

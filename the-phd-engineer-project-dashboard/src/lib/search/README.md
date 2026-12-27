@@ -7,7 +7,7 @@ is `docs/designs/search.md`; this README is the map.
 | File | What it holds |
 |---|---|
 | `text.ts` | `fold()` (case and accents removed, per character), `foldWithMap()` (the way back from a match to the original characters), `plain()` (stored content as safe plain text), `parseQuery()` (a bounded query) |
-| `words.ts` | `words()`: a body as the page shows it, without the signs of Markdown. Titles keep theirs, because a board and a list show them as typed |
+| `words.ts` | `words()`: a body as the page shows it, without the signs of Markdown. Titles keep theirs, because a board and a list show them as typed. `<url>` is a word in both, and stays |
 | `rank.ts` | The kinds with the words for them, `prepare()` (fold once, when the text is read), `score()` and `rank()`: the five ranking rules and their weights |
 | `snippet.ts` | `snippet()` (the text around the first match) and `highlight()` (a title with its matches): text plus ranges, never markup |
 | `sources.ts` | One function per kind: stored rows in, searchable items out (title, body, ref, the path it opens at). `fitBodies()` bounds one kind's memory |
@@ -34,7 +34,8 @@ Claude's tool and the palette go through the same three calls.
   itself. Never build HTML from an excerpt on the server.
 - **`plain()` is the only way stored content enters search.** It removes tags, control
   characters and direction overrides, and it reads at most six times its limit. A body goes through
-  `words()`, which takes the signs of Markdown out first and then calls `plain()`.
+  `words()`, which takes the signs of Markdown out first and then calls `plain()`. Markdown and titles
+  reach `plain()` with `<` written as `&lt;`, so that it takes no word for a tag.
 - **The query is bounded once, in `parseQuery()`**: 200 characters, 8 words, 64 characters a
   word. The cost of a search is then (items) x (words), both capped.
 - **The order is total.** Score, then newest, then title, kind, id. A new tie-break goes at the

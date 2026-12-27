@@ -3,6 +3,7 @@ import type {
 } from "@/lib/store/types";
 import { withoutSecrets } from "@/lib/repoUrl";
 import type { SearchItem } from "./rank";
+import { escapeHtml } from "../mdInline";
 import { cut, plain } from "./text";
 import { words } from "./words";
 
@@ -29,7 +30,8 @@ const EXTRA_MAX = 300;
 
 const enc = encodeURIComponent;
 const text = (raw: unknown): string => words(raw, BODY_MAX);
-const title = (raw: unknown, fallback: string): string => plain(raw, TITLE_READ) || fallback;
+/** A title is text, never HTML: `<select>` in it is a word, as on the board. `plain` reads the signs back (#card1660). */
+const title = (raw: unknown, fallback: string): string => plain(typeof raw === "string" ? escapeHtml(raw) : raw, TITLE_READ) || fallback;
 const ref = (raw: unknown): string | null => {
   const s = plain(raw, 40).replace(/^#/, "");
   return s || null;

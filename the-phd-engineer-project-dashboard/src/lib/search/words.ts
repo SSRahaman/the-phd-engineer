@@ -8,7 +8,7 @@
  * >>> RESTRICTION: a file of its own, because every page of the app loads `text.ts` (for `fold`) and none needs this.
  */
 import { stripTags } from "../longText";
-import { inlineMarkdown, unescapeHtml, type InlineRule } from "../mdInline";
+import { inlineMarkdown, type InlineRule } from "../mdInline";
 import { isHtml } from "../sanitize";
 import { plain } from "./text";
 
@@ -25,8 +25,9 @@ const NAMES: InlineRule[] = [
 const withoutSigns = (md: string): string => md
   .replace(TABLE_ROW, (row) => row.replace(/(?<!\\)\|/g, " "))
   .replace(LINE_SIGNS, "")
-  // By paragraph, because a sign without its partner reaches no further.
-  .split(/\n[ \t]*\n/).map((part) => unescapeHtml(stripTags(inlineMarkdown(part, NAMES), ""))).join("\n");
+  // By paragraph, because a sign without its partner reaches no further. `<url>` is a word here: it stays `&lt;url&gt;`
+  // until `plain` has taken the tags away and reads the signs back (#card1660).
+  .split(/\n[ \t]*\n/).map((part) => stripTags(inlineMarkdown(part, NAMES), "").replaceAll("&amp;", "&")).join("\n");
 
 export function words(raw: unknown, max = 4000): string {
   if (typeof raw !== "string" || !raw || isHtml(raw)) return plain(raw, max);

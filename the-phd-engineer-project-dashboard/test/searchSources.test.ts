@@ -62,11 +62,13 @@ test("the line below a result has the words of the page, not the signs of its Ma
     "Opening hours Day Time Monday 9 to 17 | 18 Ask the shop done with phd link 1. first quoted npm test Our page (https://example.com/a) and the next one, a plan");
   const same = "2 * 3 * 4, snake_case, src/*.ts, `src/**/*.ts`, #card12, a < b and c > d, x | y, Tom &amp; Jerry\n\n5* hotel";
   assert.equal(words(same), "2 * 3 * 4, snake_case, src/*.ts, src/**/*.ts, #card12, a < b and c > d, x | y, Tom & Jerry 5* hotel");
+  assert.equal(words("Run `git clone <url>`, it is an `Array<string>` &amp; more"), "Run git clone <url>, it is an Array<string> & more", "a word in angle brackets is a word (#card1660)");
   assert.equal(words("<p>**kept** and # kept</p>"), "**kept** and # kept", "HTML has no such signs");
   // A step or a memory has no title of its own; a card has one, and the board shows it as typed.
   assert.deepEqual([sopItems([{ id: "s", projectId: "p1", position: 0, text: "**Run** `npm test`", dirRef: null, skillRef: null, appRef: null, createdAt: T }])].flat().map((i) => [i.title, i.body]), [["Run npm test", ""]]);
   assert.equal(memoryItems([memory("m", "**Friday.** We deploy.\n\n- *not* today")])[0].body, "Friday. We deploy. not today");
   assert.equal(cardItems([card("c", "col1", { title: "Use `phd link` **once**" })], [column("col1", "b1")], [board("b1", "p1")])[0].title, "Use `phd link` **once**");
+  assert.equal(cardItems([card("c", "col1", { title: "The `<select>` shows &amp; in <b>" })], [column("col1", "b1")], [board("b1", "p1")])[0].title, "The `<select>` shows &amp; in <b>", "a title is as it was typed");
 });
 
 test("a body is read further when its signs fill the first part", () => {

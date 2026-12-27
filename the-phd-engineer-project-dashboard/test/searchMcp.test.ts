@@ -151,7 +151,7 @@ test("Claude finds a card by its words, and the ref in the answer opens it with 
   projectRef = `#${shop.data.ref}`;
   const other = await tool("phd_create_project", { name: "Warehouse", framework: "go" });
   otherRef = `#${other.data.ref}`;
-  const card = await tool("phd_add_card", { projectId: projectRef, title: "Pelican checkout fails", kind: "bug", body: "The <b>pelican</b> coupon breaks the basket total." });
+  const card = await tool("phd_add_card", { projectId: projectRef, title: "Pelican checkout fails", kind: "bug", body: "<p>The <b>pelican</b> coupon breaks the basket total.</p>" });
   assert.equal(card.isError, false, card.text);
   cardRef = `#${card.data.ref}`;
   await tool("phd_add_card", { projectId: otherRef, title: "Pelican pallet labels", kind: "task" });
