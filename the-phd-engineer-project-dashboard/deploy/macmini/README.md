@@ -393,8 +393,8 @@ setup says so.
 
 | | |
 |---|---|
-| **Checked first** | The whole file, before anything is installed or written. A file that is cut, damaged or of another kind stops the setup |
-| **Names** | Two files whose names differ only in capital letters or accents. A Mac's disk cannot hold both, so the setup stops and names them. Rename one in the old dashboard and download again |
+| **Checked first** | The whole file, before the setup makes an account, a folder for data or a service. On a new Mac it fetches Node before that, because Node reads the file. A file that is cut, damaged or of another kind stops the setup |
+| **Names** | Two files whose names differ only in capital letters, or in the way an accent is typed. A Mac's disk cannot hold both. The setup finds them when the dashboard is installed and nothing is loaded yet (`--dry-run` does not): it names them and stops. Rename one in the old dashboard, download again and run the same command |
 | **Replaced** | Everything that this dashboard has, after you type the word `replace`. Nothing is merged. Without a Terminal, `--replace-data` says yes |
 | **Kept** | What was here before. SQLite: `data/replaced-<time>/`. PostgreSQL: the schema `phd_replaced_<time>`. Files: `objects/replaced-<time>/`, or the same name in the bucket. The output names them. Delete them when you are sure: they take as much room as before |
 | **Compared** | The number of entries in every table and the number and size of the files, in the backup and on this Mac. The list is printed |
