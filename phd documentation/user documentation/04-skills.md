@@ -105,7 +105,7 @@ phd skills sync website-notes --note "What I changed"
 - If the dashboard has the newer version, it is downloaded.
 - If your copy is newer, it is sent. It waits on the **Skills** page until the owner publishes it.
 - If both changed, nothing is touched. Terminal lists the files and the command for each choice.
-- Files you added to the folder are sent only if you say yes or add `--add`. This sends the files that Terminal named. A file you add later is named first.
+- Files you added to the folder are sent only if you say yes or add `--add`. If Terminal named files before, only those go. A file you add later is named first.
 - Files you deleted come back, unless you add `--delete`. Once your version without them is sent, they stay away until the owner decides.
 - If you installed the skill without its large files, they stay in the skill when you send a change.
 - If the skill was deleted in the dashboard, the owner can bring it back within 30 days: open **Skills**, then **Deleted**, and choose **Restore**. Then run the command again.

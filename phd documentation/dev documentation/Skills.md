@@ -69,7 +69,7 @@ Run with the package that **Connect** serves, against the live library, in a sep
 | In the first run after a publication, `phd skills sync <name> --add` sent nothing and `--delete` stopped | The run was spent on moving the marker | `test/skills-sync.test.mjs` |
 | Claude's second save before a publication left out the first save's new file | A file that waits was taken for the person's own | `test/skills-save.test.mjs`, `test/skills-sync.test.mjs` |
 
-A second reading found more (#card1559, #card1560, #card1561). The number is part of each test's name.
+A second reading found more (#card1559, #card1560, #card1561). Most test names carry the number of their card.
 
 | Fault | Cause | Test |
 | --- | --- | --- |
@@ -84,5 +84,7 @@ A second reading found more (#card1559, #card1560, #card1561). The number is par
 | A file written by hand during a download was replaced | The place was looked at only before the download | "written by hand while its download runs" in `skills-fetch` |
 | An empty answer to the last step was called "Sent" | Nobody looked at the answer | "sent is what the dashboard confirms" in `skills-push`, `skills-sync` and `skills-save` |
 | "Send it again" for a deleted skill failed for 30 days | The dashboard keeps the name of a deleted skill | "deleted in the library" in `skills-sync` |
+| An answer left out what had happened: a refused save that had updated the folder, an update that used up `--add`, what the checks found | Each answer was written for its own case | "a refused save says" in `skills-save`; "a run that brought", "used it up", "will point out" in `skills-sync` |
+| A stop named no next step, and a run with `--force` that met a link advised `--force` | Only the reason was written down | "folders phd must not touch", "in the way of an update" in `skills-sync`; "symbolic links" in `skills-library` |
 
-**How it was checked:** 1,500 random walks of 14 steps each, with a person, Claude, a colleague and an owner who publishes, turns down and goes back. Full and small installs, files renamed in capital letters, on a disk that ignores capital letters and on one that knows them.
+**How it was checked:** 1,800 random walks of 14 steps each, with a person, Claude, a colleague and an owner who publishes, turns down and goes back. Full and small installs, files renamed in capital letters, on a disk that ignores capital letters and on one that knows them.
