@@ -16,6 +16,8 @@ Somebody with two GitHub accounts finds out after a push that it went out as the
 
 `readAccount` in `the-phd-engineer/lib/gitAccount.mjs` does not work these rules out. It asks Git: `git remote get-url --push` for the address, because `insteadOf` can write it anew, and `git credential fill` for the name. Every helper that holds a key is switched off for that call. `test/gitAccount.test.mjs` compares each answer with the name that a real `git push` asks for.
 
+A key can come in by three doors: the address of the remote, an `insteadOf` rule, and `branch.<name>.remote`. After `git push -u https://<key>@… main` that last setting holds the whole address in place of a remote's name. So `readAccount` hands on the name of a remote and never an address in its place.
+
 **Unknown is never a warning.** It is the usual state of a computer with one account.
 
 ## What phd git account sets
@@ -23,6 +25,7 @@ Somebody with two GitHub accounts finds out after a push that it went out as the
 - The login name goes into the address when one stands there already, else into `credential.https://<host>.username`.
 - `--name` and `--email` go into `user.name` and `user.email`.
 - All of it goes into the settings of this repository. Its other working copies (`git worktree`) share them. A setting that one working copy has for itself is changed there.
+- What the command shows to copy goes through `spoken()`, because an address can come from a repository that somebody else wrote, and a shell would run a `$(…)` in it.
 - Afterwards Git is asked again. When a later setting still wins, the command says so and does not claim to be done.
 
 The general settings of the person are never written.

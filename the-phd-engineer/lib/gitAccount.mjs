@@ -48,7 +48,7 @@ export const isLogin = (s) => typeof s === "string" && /^[A-Za-z0-9](?:[A-Za-z0-
  */
 export function addressParts(url) {
   const s = String(url ?? "").trim();
-  const web = /^(https?):\/\/([^/?#\s]+)(\/[^?#\s]*)?$/i.exec(s);
+  const web = /^(https?):\/\/((?:[^/?#\s]*@)?[\p{L}\p{N}._:[\]-]+)(\/[^?#\s]*)?$/iu.exec(s);
   if (web) {
     const at = web[2].lastIndexOf("@"), before = web[2].slice(0, Math.max(at, 0));
     let name = before;
@@ -63,8 +63,11 @@ export function addressParts(url) {
 /** `github.com/demo-work/backend`: how the dashboard names a repository, and all that is shown of an address. */
 const repositoryOf = ({ host, path: at }) => (host ? printable(`${host}${at.replace(/\/+$/, "").replace(/\.git$/i, "")}`) : null);
 const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-/** A folder's name in a command or a sentence: in quotes when it holds a space or anything a shell would take for its own. */
-export const spoken = (dir) => (/^[\p{L}\p{N}\p{M}._/~@+-]+$/u.test(dir) ? dir : `"${dir.replace(/(["\\$`])/g, "\\$1")}"`);
+/**
+ * A name, a folder or an address in a command that a person or Claude may copy: in quotes when it has to be.
+ * >>> RESTRICTION: it can come from a repository that somebody else wrote. In single quotes a shell starts nothing.
+ */
+export const spoken = (s) => (/^[\p{L}\p{N}\p{M}._/:@+-][\p{L}\p{N}\p{M}._/~:@+-]*$/u.test(s) ? s : /["$`\\!]/.test(s) ? `'${s.replaceAll("'", "'\\''")}'` : `"${s}"`);
 /** The address with this login name in front of the host. */
 export const addressFor = (login, a) => `${a.protocol === "http" ? "http" : "https"}://${login}@${a.host}${a.path}`;
 
@@ -89,15 +92,20 @@ async function settings(dir, ...scope) {
 const last = (conf, key) => conf.findLast(([k]) => k === key)?.[1] || null;
 const values = (conf, key) => conf.filter(([k]) => k === key).map(([, v]) => v);
 
-/** Where `git push` goes when no remote is named, in Git's own order. */
+/** Where `git push` goes when no remote is named, in Git's own order, and the setting that says so. */
 function usualRemote(conf, branch) {
+  const said = [branch && `branch.${branch}.pushremote`, "remote.pushdefault", branch && `branch.${branch}.remote`].find((key) => key && last(conf, key));
+  if (said) return { to: last(conf, said), said };
   const names = new Set(conf.map(([k]) => /^remote\.([^]*)\.(?:url|pushurl)$/.exec(k)?.[1]).filter(Boolean));
-  return (branch && last(conf, `branch.${branch}.pushremote`)) || last(conf, "remote.pushdefault") || (branch && last(conf, `branch.${branch}.remote`)) || (names.size === 1 ? [...names][0] : "origin");
+  return { to: names.size === 1 ? [...names][0] : "origin", said: null };
 }
+
+/** The addresses of a remote for a push, as they are written. */
+const writtenFor = (conf, remote) => { const own = values(conf, `remote.${remote}.pushurl`); return own.length ? own : values(conf, `remote.${remote}.url`); };
 
 /** The addresses a push to `remote` goes to. `remote` can be an address itself. */
 async function pushAddresses(dir, conf, remote) {
-  const own = values(conf, `remote.${remote}.pushurl`), written = own.length ? own : values(conf, `remote.${remote}.url`);
+  const written = writtenFor(conf, remote);
   if (!conf.some(([k]) => k.startsWith("url."))) return written.length ? written : [remote];
   // `insteadOf` writes an address anew: Git says what comes out. For one that was typed it does not say what `pushInsteadOf` does
   if (!written.length && addressParts(remote).kind === "key") return [remote];        // never on a command line of ours
@@ -123,17 +131,20 @@ async function loginAt(dir, conf, a) {
 /**
  * The account of a push from `dir`.
  * @param {string | null} [remote]   a remote's name or an address; null for the one `git push` takes by itself
- * @returns {Promise<null | { remote: string, pushUrl: boolean, addresses: { kind: string, login: string | null, inAddress: boolean, host: string | null,
+ * @returns {Promise<null | { remote: string | null, setting: string | null, pushUrl: boolean, byRule: boolean, addresses: { kind: string, login: string | null, inAddress: boolean, host: string | null,
  *   path: string | null, protocol: string | null, repository: string | null }[], login: string | null, name: string | null, email: string | null }>}
- *   null: `dir` is in no repository. `login` is the one of the first address
+ *   null: `dir` is in no repository. `login` is the one of the first address. `remote` is a name: where an address stands in its
+ *   place, as after `git push -u https://…`, it is null and `setting` says where that stands. `byRule`: a key is written nowhere
+ *   in the address, and an `insteadOf` rule puts it there
  */
 export async function readAccount(dir, { remote = null } = {}) {
   const [conf, head] = await Promise.all([settings(dir), git(dir, ["symbolic-ref", "--short", "-q", "HEAD"], { emptyOn: [1] })]);
   if (!conf || head === null) return null;
-  const to = remote ?? usualRemote(conf, head.trim());
+  const { to, said } = remote ? { to: remote, said: null } : usualRemote(conf, head.trim());
+  const written = writtenFor(conf, to), named = written.length > 0 || addressParts(to).kind === "other";
   const parts = (await pushAddresses(dir, conf, to)).map(addressParts);
   const addresses = await Promise.all(parts.map(async (a) => ({ ...a, inAddress: !!a.login, login: await loginAt(dir, conf, a), repository: repositoryOf(a) })));
-  return { remote: to, pushUrl: values(conf, `remote.${to}.pushurl`).length > 0, addresses, login: addresses[0]?.login ?? null, name: last(conf, "user.name"), email: last(conf, "user.email") };
+  return { remote: named ? to : null, setting: named ? null : said, pushUrl: values(conf, `remote.${to}.pushurl`).length > 0, byRule: ![to, ...written].some((url) => addressParts(url).kind === "key"), addresses, login: addresses[0]?.login ?? null, name: last(conf, "user.name"), email: last(conf, "user.email") };
 }
 
 /**
@@ -179,10 +190,10 @@ export async function setAccount(root, { login = null, name = null, email = null
   const main = before.addresses[0], set = !!login && main?.kind === "https";
   if (set) {
     const conf = await settings(root), key = (what) => `remote.${before.remote}.${what}`;
-    const pushed = values(conf, key("pushurl")).length ? key("pushurl") : key("url"), written = values(conf, pushed);
+    const pushed = before.setting ?? (before.pushUrl ? key("pushurl") : key("url")), written = values(conf, pushed);
     for (const [n, a] of before.addresses.entries()) if (a.host === main.host && a.inAddress && written[n]) await put(pushed, addressFor(login, a), written[n]);
     // fetching asks for a name as well: an old one there would bring the other account back
-    if (pushed !== key("url")) for (const old of values(conf, key("url"))) { const a = addressParts(old); if (a.host === main.host && a.login) await put(key("url"), addressFor(login, a), old); }
+    if (before.pushUrl) for (const old of values(conf, key("url"))) { const a = addressParts(old); if (a.host === main.host && a.login) await put(key("url"), addressFor(login, a), old); }
     if (before.addresses.some((a) => a.host === main.host && !a.inAddress)) await put(`credential.${main.protocol}://${main.host}.username`, login);
   }
   if (name) await put("user.name", name);
@@ -209,7 +220,7 @@ export async function askAccounts({ api, env, projectId }) {
   let r = null;
   try { r = await api.get("/api/agent/accounts", { query: { project: projectId } }); }
   catch (e) { if (e?.status !== 404) throw e; }
-  const apps = Object.entries(r?.apps && typeof r.apps === "object" ? r.apps : {}).slice(0, 80).map(([name, v]) => [name, pair(v)]);
+  const apps = Object.entries(r?.apps && typeof r.apps === "object" ? r.apps : {}).filter(([name]) => isAppName(name)).slice(0, 80).map(([name, v]) => [name, pair(v)]);
   const accounts = { at: new Date().toISOString(), project: pair(r?.project), apps: Object.fromEntries(apps), answered: !!r };
   updateState((s) => { projectState(s, projectId).gitAccounts = accounts; }, env);
   return accounts;
@@ -262,7 +273,7 @@ export async function differsHere({ api, env, cwd, link }) {
  */
 export async function accountNote({ api, env, root, app = null, projectId, project }) {
   const said = pair({ account: project?.gitAccount, repository: project?.gitRepository });
-  if (!said) return "";
+  if (!said || (app && !isAppName(app))) return "";
   if (!app && isAppName(project.frappeApp ?? "") && existsSync(path.join(root, "apps", project.frappeApp))) app = project.frappeApp;
   const read = await readAccount(app ? path.join(root, "apps", app) : root);
   if (!read?.addresses.some((a) => a.login && !same(a.login, said.account))) return "";

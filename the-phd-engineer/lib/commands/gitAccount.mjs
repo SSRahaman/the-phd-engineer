@@ -77,9 +77,9 @@ async function ofProject({ env, cwd }, dir, asked = { answers: new Map() }) {
 
 /* ── phd git account ──────────────────────────────────────────────────────────────────── */
 
-const KEY_WORDS = "A key stands in the address of this repository, and everybody who can read this folder can use it";
-/** The address without the key, for this login name. `where`: which address of the remote holds it. */
-const replaceKey = (read, login) => `git remote set-url ${read.pushUrl ? "--push " : ""}${spoken(printable(read.remote))} ${addressFor(login, read.addresses[0])}`;
+const keyWords = (read) => (read.byRule ? "A rule in the settings of Git puts a key into the address of this repository" : "A key stands in the address of this repository, and everybody who can read this folder can use it");
+/** The command that puts the address without the key in its place. */
+const replaceKey = (read, login) => `git ${read.remote ? `remote set-url ${read.pushUrl ? "--push " : ""}${spoken(printable(read.remote))}` : `config ${spoken(printable(read.setting))}`} ${spoken(printable(addressFor(login, read.addresses[0])))}`;
 
 function accountWords(a) {
   if (a?.kind === "key") return warn("not shown, because a key stands in the address");
@@ -99,7 +99,7 @@ async function show(ctx, root) {
   row("e-mail", read.email ? printable(read.email) : "not set");
   say("");
   if (a?.kind === "other" && (await benchContext(root) || repositoriesBelow(root).length)) say(`  The services or apps in this folder have accounts of their own: ${b("phd git account --all")}\n`);
-  if (a?.kind === "key") say(`  ${warn("!")} ${KEY_WORDS}.\n    Put the address without it in its place: ${b(replaceKey(read, chosen?.account ?? "<login name>"))}\n    Then delete that key on ${a.host}.\n`);
+  if (a?.kind === "key") say(`  ${warn("!")} ${keyWords(read)}.\n    Put the address without it in its place: ${b(replaceKey(read, chosen?.account ?? "<login name>"))}\n    Then delete that key on ${a.host}.\n`);
   else if (chosen && here && a.kind === "https" && (other || !a.login)) say(`  To use ${chosen.account} in this folder: ${command(chosen.account)}\n`);
 }
 
@@ -107,7 +107,7 @@ async function show(ctx, root) {
 
 async function set(ctx, root, { login, name, email }) {
   const read = await readAccount(root), a = read.addresses[0];
-  if (login && a?.kind === "key") throw new Fail(`${KEY_WORDS}. phd did not change anything`, { fix: `${replaceKey(read, login)}\n       Then delete that key on ${a.host}, and run the command again` });
+  if (login && a?.kind === "key") throw new Fail(`${keyWords(read)}. phd did not change anything`, { fix: `${replaceKey(read, login)}\n       Then delete that key on ${a.host}, and run the command again` });
   if (login && interactive()) ({ name, email } = await missing(root, read, { name, email }));
   const { now, set: done } = await setAccount(root, { login, name, email });
   const own = await ownIdentity(root), general = dim("  (from the general settings of Git on this computer)");
@@ -116,7 +116,7 @@ async function set(ctx, root, { login, name, email }) {
   if (login && !done) {
     say(`  ${warn("!")} The account was not set, because ${a?.kind === "ssh" ? "this folder has an address with an SSH key, and that key decides it" : "this folder has no address on GitHub or GitLab yet"}.`);
     const project = await ofProject(ctx, root), repository = a?.host?.includes(".") ? `${a.host}${a.path}` : project?.chosen?.repository;
-    say(`    ${a?.kind === "ssh" ? "With an address like this one, the login name decides" : "Once the repository is on GitHub or GitLab, this gives the folder its address and its account"}:\n      ${b(`git remote ${a?.kind === "ssh" ? "set-url" : "add"} ${a?.kind === "ssh" ? spoken(printable(read.remote)) : "origin"} https://${login}@${repository ?? "github.com/<owner>/<repository>.git"}`)}`);
+    say(`    ${a?.kind === "ssh" ? "With an address like this one, the login name decides" : "Once the repository is on GitHub or GitLab, this gives the folder its address and its account"}:\n      ${b(`git remote ${a?.kind === "ssh" && read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${repository ?? "github.com/<owner>/<repository>.git"}`))}`)}`);
     process.exitCode = 1;
   }
   say("");
@@ -183,7 +183,7 @@ async function showAll(ctx) {
   say(`\n  ${b(printable(path.basename(top)))} holds ${folders.length} ${bench ? "app" : "folder"}${folders.length === 1 ? "" : "s"} ${bench ? "of your own" : "with a Git repository"}\n`);
   for (const r of rows) {
     say(`  ${r.other || r.key ? warn("!") : r.same ? ok("✓") : dim("–")} ${r.folder.padEnd(wide("folder"))}${r.short.padEnd(wide("short"))}${dim(r.repository)}`);
-    const there = path.relative(ctx.cwd, r.dir), go = there ? `cd ${spoken(printable(there))} && ` : "";
+    const there = path.relative(ctx.cwd, r.dir).replace(/^-/, "./-"), go = there ? `cd ${spoken(printable(there))} && ` : "";
     if (r.other || r.open) say(`      the project uses ${b(r.chosen.account)}. To use it there: ${b(`${go}phd git account ${r.chosen.account}`)}`);
     if (r.key) say(`      a key stands in the address. What to do: ${b(`${go}phd git account`)}`);
   }

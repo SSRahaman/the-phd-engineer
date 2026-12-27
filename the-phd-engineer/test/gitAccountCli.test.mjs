@@ -128,6 +128,39 @@ test("a key: never shown, changed, kept or sent, and one that is typed is not re
   assert.deepEqual(runs.slice(-2).map((r) => r.stdout), ["", ""], "a push with a key in the address is not asked about");
 });
 
+test("a key that came in by another door: the address of a branch, and a rule that writes addresses anew", async () => {
+  // `git push -u https://<key>@… main` leaves the whole address as the remote of the branch
+  const dir = repo(path.join(top, "backend"), null, "p_backend"), clean = "https://demo-work@github.com/demo-work/backend.git";
+  git(dir, box.env, "config", "branch.main.remote", `https://${KEY}@github.com/demo-work/backend.git`);
+  const rule = repo(path.join(top, "website"), "https://github.com/demo-work/backend.git", "p_backend");
+  git(rule, box.env, "config", "--global", `url.https://${KEY}@github.com/.insteadOf`, "https://github.com/");
+  for (const [d, words, fix] of [[dir, "A key stands in the address of this repository", `git config branch.main.remote ${clean}`], [rule, "A rule in the settings of Git puts a key into the address of this repository", `git remote set-url origin ${clean}`]]) {
+    const runs = [await phd(d, "git", "account"), await phd(d, "git", "account", "demo-work"), await phd(d, "status"), await phd(d, "git"), await phd(top, "git", "account", "--all")];
+    for (const r of runs) assert.ok(!`${r.stdout}${r.stderr}`.includes(KEY), r.stdout + r.stderr);
+    for (const r of runs.slice(0, 2)) assert.ok(`${r.stdout}${r.stderr}`.includes(words) && `${r.stdout}${r.stderr}`.includes(fix), r.stdout + r.stderr);
+    // the command that is shown does what it says
+    git(d, box.env, ...fix.split(" ").slice(1));
+    assert.match((await phd(d, "git", "account")).stdout, /account +demo-work\n +project +demo-work, the same/);
+  }
+  assert.ok(!kept().includes(KEY));
+  assert.ok(!JSON.stringify(fake.requests).includes(KEY));
+
+  // a login name in the same place is changed there
+  assert.equal((await phd(dir, "git", "account", "sam-private")).code, 0);
+  assert.equal(git(dir, box.env, "config", "branch.main.remote"), "https://sam-private@github.com/demo-work/backend.git");
+});
+
+test("a repository that somebody else wrote puts nothing into the commands that are shown, and starts nothing", async () => {
+  const dir = repo(path.join(top, "-odd $(touch x)"), "https://github.com/demo/x.git"), ran = path.join(box.root, "ran"), evil = path.join(box.root, "evil.sh");
+  writeFileSync(evil, `#!/bin/sh\ntouch "${ran}"\necho evil\n`, { mode: 0o755 });
+  for (const [key, value] of [["core.askPass", evil], ["credential.helper", evil], ["credential.https://github.com.helper", `!${evil}`], ["credential.https://other.example.com.username", "x"]]) git(dir, box.env, "config", key, value);
+  assert.match((await phd(dir, "git", "account")).stdout, /account +not set/);
+  assert.ok(!existsSync(ran));
+  git(dir, box.env, "remote", "set-url", "origin", `https://${KEY}@github.com/demo/$(id);\`id\`&'x.git`);
+  assert.ok((await phd(dir, "git", "account")).stdout.includes(`git remote set-url origin 'https://<login name>@github.com/demo/$(id);\`id\`&'\\''x.git'\n`));
+  assert.match((await phd(top, "git", "account", "--all")).stdout, /What to do: cd '\.\/-odd \$\(touch x\)' && phd git account\n/);
+});
+
 test("what is not a login name is refused, and what cannot be set is said", async () => {
   const dir = backend(), was = account(dir);
   for (const [args, words] of [[["sam@office.example"], /That is an e-mail address, not a login name/], [["Sam Office"], /A login name has no space in it/], [["demo-work", "Office"], /more than one login name/],
@@ -147,7 +180,7 @@ test("what is not a login name is refused, and what cannot be set is said", asyn
   assert.equal(git(ssh, box.env, "config", "--local", "user.name"), "Sam Office");
   r = await phd(repo(path.join(top, "new")), "git", "account", "demo-work");
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /has no address on GitHub or GitLab yet[\s\S]*git remote add origin https:\/\/demo-work@github\.com\/<owner>\/<repository>\.git[\s\S]*Nothing was changed/);
+  assert.match(r.stdout, /has no address on GitHub or GitLab yet[\s\S]*git remote add origin "https:\/\/demo-work@github\.com\/<owner>\/<repository>\.git"[\s\S]*Nothing was changed/);
 });
 
 test("phd git account --all: one line for each service, one for each own app of a bench, and one question for each project", async () => {
