@@ -31,6 +31,7 @@ export async function index(argv, ctx) {
   if (r.frappe) say(`    Frappe bench: ${plural(r.frappe.apps.length, "app")} (${r.frappe.apps.filter((a) => a.core).length} core, read-only) · ${plural(r.frappe.sites.length, "site")}${r.app ? ` · indexed app: ${r.app}` : ""}`);
   for (const name of r.linked) say(warn(`    ${name}: a link to a folder somewhere else, so it is not in the index. Move the folder itself into apps, then run phd index again`));
   for (const a of r.apis) {
+    if (a.failed) { say(warn(`    ${a.app}: what it offers was not sent (${printable(a.failed)})${a.refused ? "" : ". The next answer of Claude in this folder sends it, or run phd index again"}`)); continue; }
     if (a.kept) { say(warn(`    ${a.app}: the dashboard keeps the list from ${printable(a.from ?? "another computer")}, which has something that is missing here. Get the newest code (git pull) or commit your change, then run phd index again`)); continue; }
     say(`    ${a.app} offers ${plural(a.functions, "function")} and ${plural(a.docTypes, "DocType")}${a.left.functions + a.left.docTypes ? warn(`, and ${a.left.functions + a.left.docTypes} more that the list has no room for`) : ""}`);
   }

@@ -336,7 +336,7 @@ export async function runWorker(env = process.env) {
       // times of its files, and no request.
       try {
         const lists = await pushAppApis({ api, cfg, env, root: job.root, projectId: job.projectId, changedOnly: true });
-        if (lists.length) done.did.push(`api:${lists.length}`);
+        for (const a of lists) if (a.failed) log("app-api", a.failed); else done.did.push(`api:${a.app}`);
       } catch (e) { log("app-api", e.message); }
     }
     if (atStart || job.kind === "stop" || job.kind === "end") {

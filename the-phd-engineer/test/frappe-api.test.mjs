@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { loneApp } from "../lib/index/frappe.mjs";
 import { readFrappeApi } from "../lib/index/frappeApi.mjs";
+import { clientFor } from "../lib/client.mjs";
 import { saveConfig } from "../lib/config.mjs";
+import { pushAppApis } from "../lib/push.mjs";
 import { readState, updateState } from "../lib/state.mjs";
 import { cleanup, git, makeRepo, runCli, sandbox, until, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
@@ -210,6 +212,29 @@ test("a dashboard from before that knows no such list gets the rest of the index
   const said = await run("index");
   assert.doesNotMatch(said, /offers|404|✗/);
   assert.ok(fake.index.get(project.id));
+});
+
+test("when only the list does not get through, the index is there all the same, and the next answer sends the list", async () => {
+  const { run, project, lists, box } = await linked((b) => makeRepo(path.join(b.root, "shop_api"), b.env, { ...HOOKS, "shop_api/api.py": FN("one") }), "Dropped");
+  fake.failNext.push({ match: /PUT .*\/app-api$/, status: 500, body: { error: "the store is busy" }, times: 9 });
+  const said = await run("index");
+  fake.failNext.length = 0;
+  assert.match(said, /✓ indexed/);
+  assert.match(said, /shop_api: what it offers was not sent \(the store is busy\)\. The next answer of Claude in this folder sends it, or run phd index again/);
+  assert.ok(fake.index.get(project.id));
+  assert.equal(readState(box.env).projects[project.id].appApis?.shop_api, undefined, "nothing says that it went up");
+  assert.equal(lists().length, 0);
+  assert.match(await run("index"), /shop_api offers 1 function/);
+});
+
+test("a list that the dashboard refuses is not sent again after each answer, only when the app changed", async () => {
+  const { run, project, lists, box, dir } = await linked((b) => makeRepo(path.join(b.root, "shop_api"), b.env, { ...HOOKS, "shop_api/api.py": FN("one") }), "Refused");
+  fake.failNext.push({ match: /PUT .*\/app-api$/, status: 400, body: { error: "no such app" }, times: 1 });
+  assert.match(await run("index"), /shop_api: what it offers was not sent \(no such app\)\n/);
+  const again = () => pushAppApis({ api: clientFor({ url: fake.url, token: TEST_TOKEN }), cfg: {}, env: box.env, root: dir, projectId: project.id, changedOnly: true });
+  assert.deepEqual([await again(), lists().length], [[], 0]);
+  writeTree(dir, { "shop_api/more.py": FN("two") });
+  assert.deepEqual([(await again()).map((a) => a.functions), lists().length], [[2], 1]);
 });
 
 test("when the list of another computer stays, phd index says why and what to do", async () => {

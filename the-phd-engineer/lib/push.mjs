@@ -75,10 +75,12 @@ async function indexTarget(root, { facet, app, frappeApp }) {
 
 /**
  * What the own apps in `root` offer (lib/index/frappeApi.mjs): `PUT /api/projects/{id}/app-api`, one list for each app, of a bench or
- * linked without one (#card1670). → `{ app, functions, docTypes, left, kept, from }` for each list that was sent.
+ * linked without one (#card1670). → `{ app, functions, docTypes, left, kept, from }` for each list that was sent, and
+ * `{ app, failed, refused }` for one that did not get through: it is an extra, and the index beside it counts all the same.
  * `changedOnly` is for the hooks: an app whose files are the ones of last time is not opened, and nothing is sent.
  * >>> RULE: a dashboard from before that has no such address answers 404 without a sentence. Nobody is told, and the files count as
- * sent: a request after every answer of Claude would help nobody. `phd index` sends the list whatever was sent before.
+ * sent: a request after every answer of Claude would help nobody. The same for a list that the dashboard refuses. `phd index` sends
+ * the list whatever was sent before.
  */
 export async function pushAppApis({ api, cfg, env = process.env, root, projectId, facet, changedOnly = false, timeoutMs = 120_000 }) {
   const bench = facet === undefined ? await scanBench(root) : facet;
@@ -92,7 +94,11 @@ export async function pushAppApis({ api, cfg, env = process.env, root, projectId
     const { mark, ...data } = list;
     let answer = null;
     try { answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/app-api`, { ...who(cfg), data: { app: name, ...data } }, { timeoutMs }); }
-    catch (e) { if (e.status !== 404 || e.body?.error) throw e; }
+    catch (e) {
+      const older = e.status === 404 && !e.body?.error, refused = e.status === 400 || e.status === 413;
+      if (!older) sent.push({ app: name, failed: e.body?.error ?? e.message, refused });
+      if (!older && !refused) break;      // no mark, so the next answer of Claude sends it
+    }
     updateState((s) => { (projectState(s, projectId).appApis ??= {})[name] = mark; }, env);
     if (answer) sent.push({ app: name, functions: data.functions.length, docTypes: data.docTypes.length, left: data.left, kept: !!answer.kept, from: answer.from ?? null });
   }
@@ -146,6 +152,6 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   updateState((s) => { projectState(s, projectId).apart = built.apart.map((rel) => rel.normalize("NFC")); }, env);      // the disk of a Mac can write a name in two ways
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, timeoutMs });
-  if (apis.length) sent.push("app-api");
+  if (apis.some((a) => !a.failed)) sent.push("app-api");
   return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }
