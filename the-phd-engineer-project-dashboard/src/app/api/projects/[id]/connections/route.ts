@@ -79,7 +79,7 @@ export async function POST(req: Request, ctx: Ctx) {
     return json(c, 201);
   } catch (e) {
     // Only this fault. When the database broke, nobody knows whether the connection is there (#card1408).
-    if (/UNIQUE|constraint/i.test((e as Error).message || "")) return fail("that connection already exists", 409);
+    if (/UNIQUE|constraint/i.test((e as Error).message || "")) return fail("These two are connected already.", 409);
     throw e;
   }
 }

@@ -184,7 +184,9 @@ test("what is wrong is said before a single byte is sent — every reason, in pl
   assert.match(await reasonsOf({ "a/readme.md": "x", "a/b.md": "y" }), /no SKILL\.md/);
   assert.match(await reasonsOf({ "a/readme.md": "x", "a/inner/SKILL.md": md("x"), "b/other.md": "y" }), /not at the top/);
   assert.match(await reasonsOf({ "SKILL.md": md("x"), "Guide.md": "a", "guide.md": "b" }), /differ only in capital letters/);
-  assert.match(await reasonsOf({ "SKILL.md": "# no front matter at all\n" }), /name/i);
+  for (const text of ["# no front matter at all\n", "", "Name: x\n---\n"]) {
+    assert.equal(await reasonsOf({ "SKILL.md": text }), "SKILL.md has no name and no description at its top. They stand before the text, between two lines of ---.");
+  }
   assert.match(await reasonsOf({ "SKILL.md": "---\nname: x\n---\n# x\n" }), /description/i);
   assert.match(await reasonsOf({ "SKILL.md": md("the-phd-engineer") }), /./, "a reserved name is refused here too");
   assert.match(await reasonsOf({ "SKILL.md": md("x"), [`a${RLO}txt.exe`]: "x" }), /invisible/);

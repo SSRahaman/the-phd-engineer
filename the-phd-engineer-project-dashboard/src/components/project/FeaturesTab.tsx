@@ -45,7 +45,7 @@ export function FeaturesTab({ project: p }: { project: Project }) {
       {failed && <LoadFailed what="The features" {...failed} />}
       {features && features.length === 0 && (app
         ? <div className="panel"><EmptyState title={`No device has reported features for ${app}.`} body={<>Run <code className="code">{"phd\u00a0index"}</code> in the bench folder.</>} /></div>
-        : <NoIndex />)}
+        : <NoIndex title={p.indexedAt ? "The last index found no features." : undefined} />)}
 
       {features && features.length > 0 && (
         <ul className="list card">

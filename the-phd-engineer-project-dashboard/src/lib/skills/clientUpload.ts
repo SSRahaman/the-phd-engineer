@@ -129,11 +129,15 @@ export async function planFolder(picked: readonly PickedFile[], opt: { into?: st
   if (md.size > SKILL_LIMITS.skillMdBytes) {
     return fail([`SKILL.md is ${Math.ceil(md.size / 1_000)} KB; it can be at most ${SKILL_LIMITS.skillMdBytes / 1_000} KB. Move detail into other files of the skill.`]);
   }
-  const bytes = new Uint8Array(await md.file.arrayBuffer());
+  const bytes = new Uint8Array(await md.file.arrayBuffer()), text = new TextDecoder("utf-8").decode(bytes);
+  // Said in words for everybody: this is the ordinary Markdown file of somebody who never made a skill (#card1661).
+  if (text.split("\n", 1)[0].trimEnd() !== "---") {
+    return fail(["SKILL.md has no name and no description at its top. They stand before the text, between two lines of ---."]);
+  }
   // The name: the skill this is a new version of, else what SKILL.md calls itself, else the folder's name.
   let name = opt.into ?? "";
   if (!name) {
-    const front = parseFrontMatter(new TextDecoder("utf-8").decode(bytes));
+    const front = parseFrontMatter(text);
     const declared = "error" in front ? undefined : front.fields.name;
     name = typeof declared === "string" && declared ? declared : wrapper;
   }

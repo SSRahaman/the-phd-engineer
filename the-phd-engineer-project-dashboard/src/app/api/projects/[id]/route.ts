@@ -164,7 +164,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     }
     return json(servedProject(updated, admin));
   } catch (e) {
-    if (/UNIQUE|constraint/i.test((e as Error).message)) return fail("that project name is already taken", 409);
+    if (/UNIQUE|constraint/i.test((e as Error).message)) return fail("Another project has that name. Choose another one.", 409);
     throw e;
   }
 }

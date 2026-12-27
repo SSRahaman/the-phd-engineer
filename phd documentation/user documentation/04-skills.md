@@ -30,7 +30,7 @@ Website notes/
 ## If your folder already contains a skill
 
 - Select the folder that contains the main `SKILL.md`. A valid guide supplies its own name and instructions. Read them before publishing.
-- If the guide is invalid or too large, select **Keep original files and create a new SKILL.md** when offered. Your originals go under `source/` in the copy. The new guide treats them as reference material. To preserve executable instructions, fix the original guide and select the folder again.
+- “SKILL.md has no name and no description at its top” means that the file is an ordinary text and no guide for Claude yet. If the guide is invalid or too large, select **Keep original files and create a new SKILL.md** below the message. Your originals go under `source/` in the copy. The new guide treats them as reference material. To preserve executable instructions, fix the original guide and select the folder again.
 - One selected folder becomes **one skill**. For three separately named skills, upload each of the three skill folders separately. Only files and the paths leading to them are included. Empty folders may disappear.
 
 ## Publish and use it

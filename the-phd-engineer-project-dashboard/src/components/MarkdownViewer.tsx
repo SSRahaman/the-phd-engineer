@@ -56,7 +56,7 @@ function headingAt(text: Element, slug: string): HTMLElement | undefined {
   });
 }
 
-/** What the text needs to open its links to other pages in place. Docs and the Guest Portal pass it (PageText.tsx). */
+/** What the text needs to open its links to other pages in place. Docs, the Guest Portal (PageText.tsx) and the Guide pass it. */
 export interface PageLinks extends RelativeLinks {
   /** The ID of the page these links are on. */
   page: string;
@@ -116,7 +116,7 @@ function RenderedText({ html, className, links, pictures }: { html: string; clas
   }
   return <>
     <div ref={box} className={"phd-rich " + (className || "")} tabIndex={className?.includes("scroll-box") ? 0 : undefined}
-      onClick={pictures ? enlarge : links && follow} dangerouslySetInnerHTML={{ __html: html }} />
+      onClick={pictures || links ? (e) => { enlarge(e); follow(e); } : undefined} dangerouslySetInnerHTML={{ __html: html }} />
     {/* In its own size, which a phone shows by scrolling: fitted to the screen, the words in it could not be read. */}
     <Dialog open={!!large} title={large?.title} fullScreen onClose={() => setLarge(null)}>
       <div className="shot-large" tabIndex={0} role="group" aria-label="Picture" dangerouslySetInnerHTML={{ __html: large?.html ?? "" }} />

@@ -13,6 +13,8 @@ import { Dropdown } from "./Dropdown";
 import { toast } from "./Toaster";
 
 type Target = { type: "docs" | "folder" | "project"; targetId: string; app?: string; kind?: string; page?: { id: string; title: string } | null };
+/** `small` where the buttons beside it are small. */
+type Button = Target & { small?: boolean };
 type Access = { project?: string; id: string; email: string; title: string; type: Target["type"]; download: boolean; app: string | null; pageId: string | null };
 const labels = { docs: "Share docs", folder: "Share folder", project: "Share project" };
 const hints = {
@@ -21,13 +23,13 @@ const hints = {
   docs: "Readers see the selected pages and their updates. Sharing an audience also shows its folder names and includes future pages in that audience.",
 };
 
-export function ShareAccess(props: Target) {
+export function ShareAccess({ small, ...props }: Button) {
   const [open, setOpen] = useState(false);
   const { authRequired, user } = useRuntime();
   if (authRequired && user?.role !== "owner") return null;
   const label = labels[props.type];
   return <>
-    <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}><Share2 size={14} aria-hidden />{label}</button>
+    <button type="button" className={small ? "btn btn-sm" : "btn"} onClick={() => setOpen(true)}><Share2 size={14} aria-hidden />{label}</button>
     <Dialog title={label} open={open} onClose={() => setOpen(false)}>
       {open && <Manage {...props} key={[props.targetId, props.page?.id, props.app, props.kind].join("/")} />}
     </Dialog>
@@ -46,6 +48,10 @@ function Manage({ type, targetId, app, kind, page }: Target) {
     { value: "user", label: "User documentation" }, { value: "dev", label: "Developer documentation" },
     { value: "all", label: "Both audiences" },
   ];
+  const pages = { user: "Every page for users", dev: "Every page for developers" }[selection] ?? "Every page";
+  const shares = selection === "page" ? "The page you have open, also after later changes."
+    : app ? `${pages} of ${app}, also the ones you add later.`
+      : `${pages} in the project’s documentation folders, also the ones you add later. Pages written in the dashboard for one app stay separate.`;
   async function change(id?: string) {
     if (busy) return;
     setBusy(true);
@@ -71,10 +77,10 @@ function Manage({ type, targetId, app, kind, page }: Target) {
       : !data.enabled ? <p className="notice">Enable Google sign-in to share. Existing links are paused.</p> :
       <form className="stack" onSubmit={e => { e.preventDefault(); void change(); }}>
         <Field label="Google account email">
-          <input type="email" className="input" required autoComplete="off" value={email} placeholder="reader@gmail.com" onChange={e => setEmail(e.target.value)} />
+          <input type="email" className="input" required autoComplete="off" value={email} placeholder="reader@example.com" onChange={e => setEmail(e.target.value)} />
         </Field>
         {type === "docs" && <>
-          <Field label="Pages to share" hint={app ? "Applies only to " + app : "Every page in the project’s documentation folders. Pages written in the dashboard for one app stay separate."}>
+          <Field label="Pages to share" hint={shares}>
             <Dropdown value={selection} onChange={setSelection} options={options} ariaLabel="Pages to share" />
           </Field>
           <label className="check-line"><input type="checkbox" checked={download} onChange={e => setDownload(e.target.checked)} />Allow ZIP download of these pages</label>

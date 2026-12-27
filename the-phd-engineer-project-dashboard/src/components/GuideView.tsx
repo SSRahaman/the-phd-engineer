@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { GUIDE } from "@/lib/guide";
 import { Dropdown } from "@/components/Dropdown";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
@@ -16,6 +16,8 @@ import { useTabParam } from "./ui/Tabs";
   >>> A rail of sections instead of a tab bar: there are too many, with names too long, for one row.
   On a phone the rail would push the text off the screen, so a dropdown takes its place.
   >>> Previous and Next follow the order of GUIDE: a new reader can go through it like a book.
+  >>> A link from one section to another opens it in place, as in Docs: Back leads to the section it was on. Links to other
+  pages of the app open a tab of their own, so the steps stay in view while they are followed.
 */
 
 const SECTIONS = GUIDE.map((s) => ({ id: s.id, label: s.title }));
@@ -50,6 +52,19 @@ function Sections() {
     heading.current?.scrollIntoView({ block: "nearest" });
   }, [section.id]);
   const turnTo = (id: string) => { reading.current = true; setActive(id); };
+  const [start, setStart] = useState<{ page: string; heading: string } | null>(null);
+  const links = {
+    page: section.id,
+    address: () => null,
+    follow(href: string): boolean {
+      const to = /^\/guide\?section=([\w-]+)$/.exec(href)?.[1];
+      if (!GUIDE.some((s) => s.id === to)) return false;
+      window.history.pushState(null, "", href);
+      setStart({ page: to!, heading: "" });
+      return true;
+    },
+    start: start?.page === section.id ? start : null,
+  };
   return (
     <>
       <PageHeader title="Guide" />
@@ -68,7 +83,7 @@ function Sections() {
         <div className="stack">
           <article className="panel" aria-labelledby="guide-section">
             <header className="panel-header"><h2 ref={heading} id="guide-section" className="section-title guide-title" tabIndex={-1}>{section.title}</h2></header>
-            <MarkdownViewer value={section.body} title={section.title} pictures={PICTURES} />
+            <MarkdownViewer value={section.body} title={section.title} pictures={PICTURES} links={links} />
           </article>
           <nav className="pager" aria-label="Read on">
             {before ? <button type="button" className="btn" onClick={() => turnTo(before.id)}>Previous<span className="hide-phone"> · {before.title}</span></button> : <span />}

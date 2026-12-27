@@ -235,18 +235,20 @@ export function AddSkill({ into, label = "Add skill", className = "btn btn-prima
               <p className="hint">A new SKILL.md will describe this folder. {wrapped ? "The original files stay together under source/." : "The original files keep their folder layout."} Your local files stay unchanged.</p>
             </div>
           )}
-          {problems.length > 0 && generated === null && original.length > 0 && !busy &&
-            <button type="button" className="btn" onClick={() => void takeFiles(original, true)}>Keep original files and create a new SKILL.md</button>}
+          {problems.length > 0 && (
+            <div className="stack-sm">
+              <div className="stack-sm" role="alert">{problems.map((p) => <p key={p} className="field-error">{p}</p>)}</div>
+              {generated === null && original.length > 0 && !busy && <>
+                <p className="hint">Or leave your files as they are. The app then makes a new SKILL.md, and your files go under source/ in the copy.</p>
+                <div><button type="button" className="btn" onClick={() => void takeFiles(original, true)}>Keep original files and create a new SKILL.md</button></div>
+              </>}
+            </div>
+          )}
           <p className="hint">Check for private data first. Git history, installed packages, environment files and system files are skipped. For very large uploads, choose the folder and keep this tab open.</p>
           {leftOut.length > 0 && !busy && <p className="hint">{leftOutText(leftOut)}</p>}
           <Field label="What changed" hint="One line, shown beside the version. Optional.">
             <input className="input" value={note} maxLength={SKILL_LIMITS.noteChars} disabled={busy} onChange={(e) => setNote(e.target.value)} />
           </Field>
-          {problems.length > 0 && (
-            <div className="stack-sm" role="alert">
-              {problems.map((p) => <p key={p} className="field-error">{p}</p>)}
-            </div>
-          )}
         </div>
       </Dialog>
     </>

@@ -136,7 +136,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
         <AppScopePicker apps={apps} value={app} onChange={(v) => { close(); window.history.replaceState(null, "", docsAddress(projectId, v)); }} noun="docs" />
         <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={DOC_AUDIENCES} onChange={(v) => close(v)} />
         {data?.length ? <a className="btn btn-sm" href={"/api/projects/" + projectId + "/docs/download?app=" + encodeURIComponent(app)} title="Both audiences in the selected scope">Download ZIP</a> : null}
-        <ShareAccess type="docs" targetId={projectId} app={app} kind={kind} page={open} />
+        <ShareAccess small type="docs" targetId={projectId} app={app} kind={kind} page={open} />
         <span className="cluster push-end">
           {begun && !fresh && <span className="meta">A new page is not saved yet.</span>}
           <button ref={newButton} type="button" className="btn btn-sm btn-primary" onClick={() => { close(begun?.kind); setEditing({ key: `new ${Date.now()}`, app, id: "" }); }}><Plus size={14} aria-hidden /> New page</button>

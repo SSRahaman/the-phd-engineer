@@ -69,7 +69,7 @@ export async function POST(req: Request) {
     return json({ ...servedProject(project, !(await guard(req, "admin"))), sopSeeded }, 201);
   } catch (e) {
     const msg = (e as Error).message || "";
-    if (/UNIQUE|constraint/i.test(msg)) return fail(`a project named "${name}" already exists — names must be unique`, 409);
+    if (/UNIQUE|constraint/i.test(msg)) return fail(`A project named "${name}" exists already. Choose another name.`, 409);
     throw e;
   }
 }

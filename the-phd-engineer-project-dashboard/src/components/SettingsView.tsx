@@ -90,23 +90,34 @@ interface FilesAnswer {
   lastRun: { at: string; attachments: { deleted: number }; bin: { purged: number }; skills?: { uploads: number; purged: number; files?: number; bytes?: number; error?: string } | null } | null;
 }
 
+/** The server takes ten years at most, and keeps the older number when it is given anything else (`days` in lib/attachments.ts). */
+const MOST_DAYS = 3650;
+const isDays = (typed: string): boolean => /^\d{1,4}$/.test(typed.trim()) && Number(typed) <= MOST_DAYS;
+
 function Retention() {
   const { data, failed, reload } = useFetched<FilesAnswer>("/api/files/settings");
   const [draft, setDraft] = useState<Partial<{ attachments: string; bin: string }> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checked, setChecked] = useState(false);
 
   if (!data) return failed ? <LoadFailed what="The file settings" {...failed} /> : <Spinner label="Loading file settings" />;
   const shown = { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays), ...draft };
+  // >>> RULE: an empty field is no 0. That is the word for "keep for ever", and nobody chooses it by clearing a field (#card1661).
+  const wrong = (days: string) => checked && !isDays(days) ? `Type a whole number from 0 to ${MOST_DAYS}.` : undefined;
 
   async function save() {
-    const was = data!.settings, attachments = Number(shown.attachments) || 0, bin = Number(shown.bin) || 0;
+    setChecked(true);
+    if (!isDays(shown.attachments) || !isDays(shown.bin)) return;
+    const was = data!.settings, attachments = Number(shown.attachments), bin = Number(shown.bin);
     setBusy(true);
     // Only what was changed here. Somebody else can have changed the other number since this page was opened (#card1566).
     const reply = await send("PUT", "/api/files/settings", { ...(attachments !== was.attachmentRetentionDays && { attachmentRetentionDays: attachments }), ...(bin !== was.binRetentionDays && { binRetentionDays: bin }) });
     setBusy(false);
     if (reply.status === 403) { toast("Only an admin can change how long files are kept.", "error"); return; }
     if (!reply.ok) { toast(failure("The settings were not saved.", reply), "error"); return; }
+    toast("Settings saved.", "success");
     setDraft(null);
+    setChecked(false);
     reload();
   }
 
@@ -115,11 +126,11 @@ function Retention() {
       <header className="panel-header"><h2 id="settings-retention" className="section-title">Retention</h2></header>
       {failed && <LoadFailed what="The file settings" {...failed} />}
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Field label="Unused attachments, days" hint="Pasted files that nothing uses are removed after this long. 0 keeps them.">
-          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.attachments} onChange={(e) => setDraft({ ...draft, attachments: e.target.value })} />
+        <Field label="Unused attachments, days" hint="Pasted files that nothing uses are removed after this long. 0 keeps them." error={wrong(shown.attachments)}>
+          <input className="input w-short" inputMode="numeric" maxLength={4} value={shown.attachments} onChange={(e) => setDraft({ ...draft, attachments: e.target.value })} />
         </Field>
-        <Field label="Bin, days" hint="Deleted things stay restorable this long. 0 keeps them until you empty the bin.">
-          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.bin} onChange={(e) => setDraft({ ...draft, bin: e.target.value })} />
+        <Field label="Bin, days" hint="Deleted things stay restorable this long. 0 keeps them until you empty the bin." error={wrong(shown.bin)}>
+          <input className="input w-short" inputMode="numeric" maxLength={4} value={shown.bin} onChange={(e) => setDraft({ ...draft, bin: e.target.value })} />
         </Field>
         <div className="cluster">
           <button type="submit" className="btn btn-primary" disabled={busy || draft === null}>Save</button>
