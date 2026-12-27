@@ -8,7 +8,7 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 
 ## How many cards still need work?
 
-**All**, **Tasks** and **Bugs** count cards in **To do**, **Working on it** and **Testing**. Each lane shows how many cards it holds. A long lane shows its first 50 cards. Choose **Show 50 more** at the bottom to see the next ones. Search looks through all of them. You can still find and open cards in **UAT** and **Done**.
+**All**, **Tasks** and **Bugs** count cards in **To do**, **Working on it** and **Testing**. Each lane shows how many cards it holds. A long lane shows its first 50 cards. The button at the bottom, for example **Show 50 more**, adds the next ones. Search looks through all of them. You can still find and open cards in **UAT** and **Done**.
 
 For example, with 14 cards in Done and one bug in Testing, you see **All 1**, **Tasks 0**, **Bugs 1**. Move the bug to UAT and all three numbers become zero. Choose **Request rework** and the bug counts again.
 
@@ -74,7 +74,7 @@ Moving a card records progress. It does not change your website or start Claude.
 
 ![The card Add a Contact button on its way from To do to Working on it](screen%20shots/move-card.webp)
 
-![The lane menu of a card on a phone, with the lane it is in ticked](screen%20shots/move-card-phone.webp)
+![A card on a phone: the button with two arrows, and the lane menu that it opens](screen%20shots/move-card-phone.webp)
 
 You can move a card while **Tasks**, **Bugs** or a search hides some of the others. It goes right below the card you see above it.
 
@@ -83,11 +83,11 @@ You can move a card while **Tasks**, **Bugs** or a search hides some of the othe
 ## Approve it or ask for a correction
 
 1. Open the card in **UAT**.
-2. Under **History**, read the note from Claude. It says how to check the result.
+2. Scroll down to **History** and read the note from Claude. It says how to check the result.
 3. Try the actual result.
 4. If it is right, choose **Accept**. The card moves to **Done**.
 5. If something fails, write what happened in the box under **Review**, for example “On my phone the last column is cut off.”
-6. Choose **Request rework**. The card returns to **Working on it**.
+6. Choose **Request rework**. The card returns to **Working on it**. Claude sees your words with the next message you send it.
 
 ![A card in UAT, with the box under Review, its buttons and the note from Claude under History](screen%20shots/check-card.webp)
 

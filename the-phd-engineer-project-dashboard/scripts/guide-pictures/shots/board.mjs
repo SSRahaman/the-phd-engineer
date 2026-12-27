@@ -69,9 +69,10 @@ const board = {
       crop: { of: [LANE(1), LANE(3)], by: 12 },
     },
     {
-      name: "move-card-phone", open: (w) => `/projects/${w.site.id}?tab=board`, size: [390, 700],
+      name: "move-card-phone", open: (w) => `/projects/${w.site.id}?tab=board`, size: [390, 844],
       act: (s) => s.click({ css: ".card-move button" }),
-      crop: { of: [{ css: "[role=tablist]" }, { css: ".card-tile", nth: 1 }], by: 8 },
+      marks: [{ target: { css: ".card-move button" }, gap: 0 }],
+      crop: { of: [{ css: "[role=tablist]" }, { css: "[role=menu]" }], by: 8 },
     },
     {
       name: "drop-folder", open: "/drive", size: [1040, 640],
@@ -79,15 +80,15 @@ const board = {
       crop: { of: [{ css: "h1" }, { starts: "Drop files into" }, { css: "[data-drive-folder]" }], by: 20 },
     },
     {
-      name: "drop-note", open: (w) => `/projects/${w.site.id}?tab=knowledge`, size: [1040, 760],
+      name: "drop-note", open: (w) => `/projects/${w.site.id}?tab=knowledge`, size: [1040, 900],
       act: async (s) => {
         await s.click("Notes");
         await s.click("New document");
         await s.type({ field: "Title" }, "Ideas for the home page");
         await holdFiles(s, { css: "main [contenteditable=true]" });
       },
-      marks: [{ target: { field: "Title" }, number: 3, side: "right" }, { target: { css: "main .editor" }, number: 4, side: "right", ring: false, gap: 0 }],
-      crop: { of: [{ css: "[role=tablist]" }, { css: "main .editor" }], by: 14 },
+      marks: [{ target: { field: "Title" }, number: 3, side: "right" }, { target: { css: "main .editor" }, number: 4, side: "right", ring: false, gap: 0 }, { target: "Create note", number: 5 }],
+      crop: { of: [{ css: "[role=tablist]" }, { css: "main .editor" }, "Create note"], by: 14 },
     },
     {
       name: "drop-icon", open: "/settings?tab=resources", size: [1040, 640],

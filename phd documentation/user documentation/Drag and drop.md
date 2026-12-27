@@ -34,9 +34,9 @@ To upload into the folder that is open, drop the files on any blank space. The s
 2. Choose **New document**.
 3. Type a title.
 4. Drag one or more pictures into the text box and let go when its border lights up. You can also paste a screenshot.
-5. Choose **Create note** when the pictures appear.
+5. When the pictures appear, choose **Create note** at the bottom.
 
-![A new note with a title. A picture is held over the text box, and its border lights up.](screen%20shots/drop-note.webp)
+![A new note with a title. A picture is held over the text box, and its border lights up. Create note is below.](screen%20shots/drop-note.webp)
 
 If you leave the page while a picture is still on its way, your words stay and you insert the picture again. A note that you did not create yet waits in the list with the words **Not saved yet**. Choose it to go on.
 
