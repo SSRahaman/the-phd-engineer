@@ -5,7 +5,8 @@
  * more than the one before. Both waited for a `phd index` by hand, and nobody ran one.
  *
  * >>> RULE: no timer, no process that stays, nothing that starts background sync. It is asked by the workers that a session start and an
- * answer start anyway (lib/hooks.mjs), and by `phd setup --update`. Nothing here may run in the hook itself: a disk can be slow.
+ * answer start anyway (lib/hooks.mjs), and by `phd setup --update`. `upkeep` never runs in the hook itself: a disk can be slow. `openPoints`
+ * does, once a day, beside the brief and in the time that is left.
  * >>> RULE: nothing changed, nothing sent. What was sent is noted in state.json (`told` in lib/push.mjs), by whatever command sent it.
  */
 import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
@@ -19,7 +20,7 @@ import { passwordsInGit, sameFolder, takesTooMuch } from "./masterRepo.mjs";
 import { lockDir } from "./paths.mjs";
 import { knownLinks } from "./project.mjs";
 import { appsTold, benchMark, importCache, ownApps, pushBench, pushIndex } from "./push.mjs";
-import { linkedBench, ownLink } from "./services.mjs";
+import { holds, linkedBench, ownLink } from "./services.mjs";
 import { claimSlot, readState } from "./state.mjs";
 
 const DAY_MS = 24 * 3600_000;
@@ -52,28 +53,38 @@ async function speaker(env, cfg, projectId) {
   return last?.root ?? (indexedAt && roots.length === 1 ? roots[0] : null);      // the folder was moved
 }
 
+/** The folders that a session in `root` looks after: this one, and the benches in it. Who works in the folder of a product opens no session in its bench (#card1669). */
+export async function lookedAfter({ cfg, env, root, projectId }) {
+  const folders = [{ root, projectId }];
+  for (const l of knownLinks(readState(env), cfg)) if (l.root !== root && holds(root, l.root) && await isBench(l.root)) folders.push(l);
+  return folders;
+}
+
 /**
  * Look, and send what is missing: "list" (the apps and sites of a bench), "index" (the code index, and with it the list) or null.
  * `byHand`: a person waits for the answer.
- * → `{ sent }`, with `other` (the folder that speaks for the project), `never` (no index ever went up from here) or `away` (a bench without its apps)
+ * → `{ sent }`, with `other` (the folder that speaks for the project), `never` (no index ever went up from here), `away` (a bench without its
+ *   apps) or `busy` (another `phd` is at it)
  */
 export async function upkeep({ api, cfg, env = process.env, root: from, projectId, byHand = false, onPhase }) {
   const bench = await benchOf(from, projectId, cfg), root = bench ?? from;
   // two sessions that start in one moment would send everything twice
   const lock = await waitLock(path.join(lockDir(env), `upkeep-${projectId}.lock`), { waitMs: byHand ? 30_000 : 0 });
-  if (!lock) return { sent: null };
+  if (!lock) return { sent: null, busy: true };
   const beat = setInterval(() => lock.touch(), 30_000);
   beat.unref();
   try {
     const speaks = await speaker(env, cfg, projectId);
     if (speaks && !sameFolder(speaks, root)) return { sent: null, other: speaks };
-    const last = readState(env).projects[projectId]?.told, told = last?.root === speaks ? last : null;
+    const known = readState(env).projects[projectId] ?? {}, told = known.told?.root === speaks ? known.told : null;
     const facet = bench && await scanBench(bench);
     // >>> RULE: a bench that is not there at the moment, as on a disk that is not plugged in, is never reported as empty.
     if (facet ? !facet.apps.length : told?.bench || away(root)) return { sent: null, away: true };
     if (!facet && !speaks) return { sent: null, never: true };
     // Only from an older `phd` to a newer one: the hooks run from a copy that can be older than the command, and by turns both would send.
-    const due = olderVersion(told?.phd, agentVersion()) || (!!facet && String(told.own) !== String(ownApps(facet)));
+    // The index of a bench is that of its project app, or of all own apps. A person chooses the project app in the dashboard, and the answer
+    // to the state of Git names it (`heardApp`).
+    const due = olderVersion(told?.phd, agentVersion()) || (!!facet && (String(told.own) !== String(ownApps(facet)) || told.app !== (known.frappeApp ?? null)));
     // >>> RULE: an index that fails is not walked and sent again at every answer. After a day, or by hand.
     if (due && (byHand || claimSlot(projectId, "indexTriedAt", DAY_MS, env))) { await pushIndex({ api, cfg, env, root, projectId, onPhase }); return { sent: "index", bench: !!facet }; }
     if (!facet || told?.bench === benchMark(facet)) return { sent: null };

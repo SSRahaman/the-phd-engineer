@@ -4,7 +4,7 @@
  */
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { agentVersion } from "../lib/api.mjs";
 import { clientFor } from "../lib/client.mjs";
@@ -229,13 +229,57 @@ test("a dashboard of an earlier release does not name the project app, and gets 
   assert.equal((await look()).sent, null);
 });
 
+test("the project app that a person chooses in the dashboard has its code index there with the next answer", async () => {
+  const project = fake.projects.find((p) => p.id === "p_bench");
+  await look(); sent();
+  assert.equal(fake.index.get("p_bench").root, bench, "nobody chose one: the whole bench");
+  project.frappeApp = "sales_app";
+  assert.equal((await look()).sent, null, "this computer has not heard of it");
+  await worker("Stop");      // the answer to the state of Git names it
+  assert.equal(fake.index.get("p_bench").root, path.join(bench, "apps", "sales_app"));
+  sent();
+  assert.equal((await look()).sent, null);
+  // somebody asks for the code of another app by hand: that choice is not turned back by the next answer
+  assert.equal((await runCli(["index", "--app", "hr_tools"], { env: box.env, cwd: bench })).code, 0);
+  await worker("Stop");
+  assert.equal(fake.index.get("p_bench").root, path.join(bench, "apps", "hr_tools"));
+  project.frappeApp = null;
+  await worker("Stop");
+  assert.equal(fake.index.get("p_bench").root, bench);
+});
+
+test("a session in the folder of a product looks after the bench in it, and after nothing else", async () => {
+  // the way `phd link --all` leaves it: the product, a phone app and the bench each have a project
+  const shop = makeRepo(path.join(box.root, "Shop"), box.env, { "README.md": "Shop\n", ".phd.json": linkFile("p_shop") });
+  fake.projects.push(...[["p_shop", "proj4", "Shop"], ["p_other_bench", "proj5", "Other bench"]].map(([id, ref, name]) => ({ id, ref, name, framework: "other", frappeApp: null, repoUrl: null })));
+  linked(shop, "p_shop");
+  bench = makeBench("Shop/shop-bench");
+  folder("Shop/mobile", "p_site");
+  const outside = makeBench("other-bench", "p_other_bench");
+  await look(); sent();
+  git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "-c", "version-16");
+  const w = await worker("Stop", shop);
+  assert.ok(w.did.includes("list"), JSON.stringify(w));
+  assert.equal(apps().find((a) => a.name === "sales_app").branch, "version-16");
+  assert.ok(existsSync(outside) && !fake.facets.has("p_other_bench:frappe"), "a bench somewhere else has its own sessions");
+  assert.ok(!fake.index.has("p_site"), "the other services have theirs");
+  sent();
+  await worker("SessionStart", shop);
+  assert.deepEqual(sent().filter((p) => /index|facets/.test(p)), []);
+  // one of them cannot be sent: the others are looked at all the same
+  change("p_shop", (p) => { p.told = { root: shop, phd: OLD }; });
+  git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "main");
+  fake.failNext.push({ match: /PUT .*p_shop\/index$/, status: 400, times: 1 });
+  assert.ok((await worker("Stop", shop)).did.includes("list"));
+});
+
 test("two looks in one moment send it once, and one that was killed holds up nobody", async () => {
   const both = await Promise.all([look(), look()]);
   assert.deepEqual(both.map((r) => r.sent).sort(), ["index", null].sort());
   assert.deepEqual(sent(), ["facets/frappe", "index"]);
   const lock = tryLock(path.join(lockDir(box.env), "upkeep-p_bench.lock"));
   writeTree(bench, { "sites/second.localhost/site_config.json": "{}" });
-  assert.equal((await look()).sent, null, "another phd is at it");
+  assert.deepEqual(await look(), { sent: null, busy: true }, "another phd is at it");
   lock.release();
   assert.equal((await look()).sent, "list");
 });

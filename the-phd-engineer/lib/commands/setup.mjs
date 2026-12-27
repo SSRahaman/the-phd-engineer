@@ -118,11 +118,11 @@ async function linkedFolders(env, cfg) {
     line.show(`  ${nameOf(l)}: looking…`);
     try {
       const r = await upkeep({ api, cfg, env, root, projectId, byHand: true, onPhase: (step) => line.show(`  ${nameOf(l)}: ${step}…`) });
-      if (r.other || r.never || r.away) mark = "-";
+      if (r.other || r.never || r.away || r.busy) mark = "-";
       text = r.sent === "index" ? `its ${r.bench ? "apps and its " : ""}code index ${r.bench ? "were" : "was"} sent` : r.sent ? "its apps were sent"
         : r.other ? `the dashboard shows ${printable(r.other)} for this project`
           : r.never ? "it has no code index in the dashboard yet. phd index in that folder sends one"
-            : r.away ? "its apps are not there at the moment" : "nothing has changed";
+            : r.away ? "its apps are not there at the moment" : r.busy ? "another phd is sending it at this moment" : "nothing has changed";
     } catch (e) {
       if (hopeless(e)) { line.clear(); return say(warn(`  ! The others were not looked at: ${explain(e)}`)); }
       mark = warn("○"); text = `not sent: ${e?.status === 404 ? "its project is not in this dashboard. It can be in the Bin there" : explain(e)}`;

@@ -24,8 +24,9 @@ const who = (cfg) => ({ deviceId: cfg.deviceId, deviceName: cfg.deviceName });
 const stamp = (env, projectId, key) => updateState((s) => { projectState(s, projectId)[key] = new Date().toISOString(); }, env);
 
 /**
- * What the dashboard was told, for lib/upkeep.mjs to compare: `projects[id].told` = `{ root, bench, phd, own }`. `bench` is the mark of the list
- * that went up (`benchMark`), `phd` the version that sent the code index, and `own` the apps of one's own at that time.
+ * What the dashboard was told, for lib/upkeep.mjs to compare: `projects[id].told` = `{ root, bench, phd, own, app }`. `bench` is the mark of
+ * the list that went up (`benchMark`), `phd` the version that sent the code index, `own` the apps of one's own and `app` the project app at
+ * that time.
  * >>> RULE: it names the folder. A project can have two on one computer, and by turns each would send its own report.
  */
 function told(env, projectId, root, what) {
@@ -141,7 +142,7 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   sent.push("index");
   if (built.rust) { await api.put(`/api/projects/${id}/facets/rust`, { ...who(cfg), data: built.rust }, { timeoutMs }); sent.push("facets/rust"); }
   if (facet) appsTold(env, projectId, facet);
-  told(env, projectId, root, { phd: agentVersion(), ...(facet && { own: ownApps(facet) }) });
+  told(env, projectId, root, { phd: agentVersion(), ...(facet && { own: ownApps(facet), app: frappeApp }) });
   updateState((s) => { delete projectState(s, projectId).indexTriedAt; }, env);      // it got through, so the next one waits for nothing (lib/upkeep.mjs)
   // and this with the services: one that got a project of its own since then is still in the index that went up
   updateState((s) => { projectState(s, projectId).apart = built.apart.map((rel) => rel.normalize("NFC")); }, env);      // the disk of a Mac can write a name in two ways

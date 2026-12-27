@@ -57,7 +57,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ApiError, explain, isPaused } from "./api.mjs";
+import { ApiError, explain, hopeless, isPaused } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
 import { clientFor } from "./client.mjs";
 import { ensureDeviceIdentity, loadConfig } from "./config.mjs";
@@ -73,7 +73,7 @@ import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ON
 import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop } from "./sop.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
-import { openPoints, upkeep } from "./upkeep.mjs";
+import { lookedAfter, openPoints, upkeep } from "./upkeep.mjs";
 
 export { readStdin } from "./stdin.mjs";
 
@@ -317,8 +317,10 @@ export async function runWorker(env = process.env) {
     try { await fewAtATime(accounts, (projectId) => askAccounts({ api, env, projectId })); if (accounts.length) done.did.push(`accounts:${accounts.length}`); }
     catch (e) { log("accounts", e.message); }
     const lookAfter = async () => {
-      try { const { sent } = await upkeep({ api, cfg, env, root: job.root, projectId: job.projectId }); if (sent) done.did.push(sent); }
-      catch (e) { log("upkeep", e.message); }
+      for (const folder of await lookedAfter({ cfg, env, root: job.root, projectId: job.projectId })) {
+        try { const { sent } = await upkeep({ api, cfg, env, ...folder }); if (sent) done.did.push(sent); }
+        catch (e) { log("upkeep", folder.root, e.message); if (hopeless(e)) return; }
+      }
     };
     if (job.kind === "accounts") return await lookAfter();
 
