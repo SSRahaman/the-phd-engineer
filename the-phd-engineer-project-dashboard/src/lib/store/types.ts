@@ -692,9 +692,9 @@ export interface DataStore {
   listTrash(limit?: number, from?: "newest" | "oldest"): Promise<TrashEntry[]>;
   restoreTrash(id: string): Promise<(TrashEntry & Restored) | null>;
   // >>> RULE: only lib/bin.ts calls the next three. It does what is left to do after them.
-  // `before` is given the projects among the entries, and is waited for before anything is deleted.
-  purgeTrash(ids: string | string[], before?: (projects: string[]) => Promise<void>): Promise<Purged>;
-  emptyTrash(before?: (projects: string[]) => Promise<void>): Promise<Purged>;
+  // `before` is given the projects among the entries and every file they name, and is waited for before anything is deleted.
+  purgeTrash(ids: string | string[], before?: (all: Purged) => Promise<void>): Promise<Purged>;
+  emptyTrash(before?: (all: Purged) => Promise<void>): Promise<Purged>;
   /**
    * Drop the rows of a deleted project that its bin entry did not hold. Resolves false, with nothing
    * touched, when the project is there or can still be restored.
@@ -702,8 +702,11 @@ export interface DataStore {
   forgetProject(id: string): Promise<boolean>;
   /** Is this project neither there nor in the Bin? Then nothing brings it back. */
   projectGone(id: string): Promise<boolean>;
-  /** Those of these object-store keys that no asset, no Drive file, no page and nothing in the bin names. */
-  unreferenced(keys: string[]): Promise<string[]>;
+  /**
+   * Those of these object-store keys that no asset, no Drive file, no page and nothing in the bin names. `nodes`: the files and
+   * folders of the Drive whose entries can name one. Without it, every entry of the Drive is read.
+   */
+  unreferenced(keys: string[], nodes?: string[]): Promise<string[]>;
 
   // asset folders + assets (object-storage backed)
   listFolders(projectId: string): Promise<AssetFolder[]>;

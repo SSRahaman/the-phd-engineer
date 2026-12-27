@@ -824,10 +824,11 @@ export class RowStore implements DataStore {
   }
   /** Object-store keys held by a snapshot (asset rows, drive files, documentation pictures) — deleted only on purge. */
   private static keysIn(snapshotJson: unknown): string[] {
-    try {
-      const snap = JSON.parse(String(snapshotJson)) as Record<string, Row[]>;
-      return Object.values(snap).flat().map((r) => (r?.object_key as string) || (r?.image_hash ? imageKey(String(r.project_id), String(r.image_hash)) : "")).filter(Boolean);
-    } catch { return []; }
+    return RowStore.rowsIn(snapshotJson).map((r) => (r.object_key as string) || (r.image_hash ? imageKey(String(r.project_id), String(r.image_hash)) : "")).filter(Boolean);
+  }
+  /** Every row a snapshot holds. None when it is broken. */
+  private static rowsIn(snapshotJson: unknown): Row[] {
+    try { return Object.values(JSON.parse(String(snapshotJson)) as Record<string, Row[]>).flat().filter(Boolean); } catch { return []; }
   }
   /*
     >>> A key may be SHARED with something still alive. Until 27 Dec 2026 an asset's key was made of its
@@ -836,44 +837,48 @@ export class RowStore implements DataStore {
     leaves its entry beside what came back. Anything another row — or another bin entry — still
     points at is therefore never handed back for deletion.
     The picture of a documentation page is named by its hash, so two pages can share one file.
-    >>> WHY only some entries are read: `assets/<project>/…` can be named only by its own project, and a
-    Drive file only by an entry of the Drive. Reading the whole bin made the removal of one file cost
-    a read for every entry in it (#card1563). For the same reason the nightly run asks for many at once.
+    >>> WHY only some entries are read: `assets/<project>/…` can be named only by its own project. A Drive file can be named
+    only by an entry of its own or of the folder it was in, and `nodes` are the ids of both. Reading the whole bin made the
+    removal of one file cost a read for every entry in it (#card1563). Who does not know the ids leaves `nodes` out.
+    >>> RULE: every row is looked for before the bin is read. What is deleted in between has gone into it.
   */
-  async unreferenced(keys: string[]): Promise<string[]> {
-    const binned = new Map<string, string[]>();
-    const out: string[] = [];
-    for (const k of new Set(keys)) {
-      const [, folder, pid, name] = /^(assets|documentation)\/([^/]+)\/(.+)$/.exec(k) ?? [], picture = folder === "documentation";
+  async unreferenced(keys: string[], nodes?: string[]): Promise<string[]> {
+    const free: Array<{ key: string; where: RowWhere[]; named: string }> = [];
+    for (const key of new Set(keys)) {
+      const [, folder, pid, name] = /^(assets|documentation)\/([^/]+)\/(.+)$/.exec(key) ?? [], picture = folder === "documentation";
       const shown = picture ? this.d.find("project_docs", { project_id: pid, image_hash: name }, { limit: 1, only: ["id"] })
-        : this.d.find(folder ? "project_assets" : "drive_nodes", { object_key: k }, { limit: 1 });
+        : this.d.find(folder ? "project_assets" : "drive_nodes", { object_key: key }, { limit: 1 });
       if ((await shown).length) continue;
-      const at = folder ? `${folder}/${pid}` : "drive";
-      if (!binned.has(at)) {
-        const entries = folder ? [...(await this.d.find("trash", { project_id: pid, kind: picture ? "doc" : "asset" })), ...(await this.d.find("trash", { entity_id: pid }))]
-          : await this.d.find("trash", { kind: "drive" });
-        binned.set(at, entries.map((t) => String(t.snapshot ?? "")));
-      }
-      if (binned.get(at)!.some((s) => s.includes(JSON.stringify(picture ? name : k)))) continue;
-      out.push(k);
+      const where: RowWhere[] = folder ? [{ project_id: pid, kind: picture ? "doc" : "asset" }, { entity_id: pid }] : [nodes ? { entity_id: nodes } : { kind: "drive" }];
+      free.push({ key, where, named: JSON.stringify(picture ? name : key) });
     }
+    const binned = new Map<string, Promise<string[]>>();
+    const inBin = (where: RowWhere) => {
+      const at = JSON.stringify(where);
+      if (!binned.has(at)) binned.set(at, this.d.find("trash", where).then((rows) => rows.map((t) => String(t.snapshot ?? ""))));
+      return binned.get(at)!;
+    };
+    const out: string[] = [];
+    for (const { key, where, named } of free) if (!(await Promise.all(where.map(inBin))).flat().some((s) => s.includes(named))) out.push(key);
     return out;
   }
   /** Delete these entries, then say what is left to do. A project's own files are not looked up one by one: they go by folder. */
-  private async purge(entries: Row[], before?: (projects: string[]) => Promise<void>): Promise<Purged> {
+  private async purge(entries: Row[], before?: (all: Purged) => Promise<void>): Promise<Purged> {
     const own = entries.filter((t) => t.kind === "project"), others = entries.filter((t) => t.kind !== "project");
     const projects = own.map((t) => String(t.entity_id));
-    await before?.(projects);
+    const elsewhere = own.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
+    const all = { keys: [...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...elsewhere], projects };
+    await before?.(all);
     // Delete FIRST, then ask what is still referenced.
     await this.d.write(this.del("trash", entries));
-    const elsewhere = own.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
-    return { keys: await this.unreferenced([...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...elsewhere]), projects };
+    const nodes = others.flatMap((t) => (t.kind === "drive" ? RowStore.rowsIn(t.snapshot).flatMap((r) => [r.id, r.parent_id]) : [])).filter((n) => n != null).map(String);
+    return { keys: await this.unreferenced(all.keys, [...new Set(nodes)]), projects };
   }
-  async purgeTrash(ids: string | string[], before?: (projects: string[]) => Promise<void>) {
+  async purgeTrash(ids: string | string[], before?: (all: Purged) => Promise<void>) {
     const entries = await Promise.all([ids].flat().map((tid) => this.d.get("trash", tid)));
     return this.purge(entries.filter((t) => t !== null), before);
   }
-  async emptyTrash(before?: (projects: string[]) => Promise<void>) { return this.purge(await this.d.find("trash"), before); }
+  async emptyTrash(before?: (all: Purged) => Promise<void>) { return this.purge(await this.d.find("trash"), before); }
   /** One row for a project that is there, which nearly every caller asks about. */
   async projectGone(pid: string) {
     return !(await this.getProjectInfo(pid)) && !(await this.d.find("trash", { entity_id: pid }, { limit: 1, omit: ["snapshot"] })).length;

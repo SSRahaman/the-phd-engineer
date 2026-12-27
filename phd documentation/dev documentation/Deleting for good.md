@@ -37,7 +37,7 @@ Until 27 Dec 2026 a picture of the documentation left its file behind until the 
 
 - **Never for a project that is there or can be restored.** `store.forgetProject` asks before anything is removed. An imported workspace can hold an entry of a project that exists.
 - **A restore in the same moment** brings back all of the project, or nothing. `restoreTrash` writes the entry before the rows. When the entry is gone by then, the person reads that it is no longer in the Bin.
-- **An unfinished purge is finished at night.** A note `purge-<project>` goes into `settings` before the entry leaves the Bin, because after that nothing says which project it was. So a server that stops in the middle loses nothing. The note leaves when every place is empty. One place that fails does not stop the others, and one project does not stop the next. A file that is still there after it was deleted counts as a failure: a folder store does not say when the disk kept it.
+- **An unfinished purge is finished at night.** A note `purge-<project>` goes into `settings` before the entry leaves the Bin, because after that nothing says which project it was. So a server that stops in the middle loses nothing. The files that the entries name get a note too (`purge-files-<random id>`), and the next night deletes those that nothing names by then. Until 27 Dec 2026 their bytes stayed for ever when the purge broke off between the two steps (#card1581). The note leaves when every place is empty. One place that fails does not stop the others, and one project does not stop the next. A file that is still there after it was deleted counts as a failure: a folder store does not say when the disk kept it.
 - **The nightly run starts at the oldest entry** and stops at the first one that is too young. It removes up to 500 a night and goes on from there the next night. Before, it read the newest 500 entries, and an older one behind them stayed for ever.
 - **An entry that cannot be removed is passed over** until the next night.
 - **A session that goes on after the purge is still stored.** Its skills make no new list (`src/lib/skills/used.ts` asks for the project only when a list would be made). What a computer sends by itself is refused, and so are the prompt template and the feature notes.
@@ -59,7 +59,7 @@ Projects that were deleted for good before this release left their files and dra
 | Delete one project | the whole Bin | 28 to 31 |
 | A night with nothing to remove | up to 500 | 21 |
 
-A file or picture reads one row more for each deleted file or page of the same project, because one of them can have the same stored file.
+A page's picture or an asset reads two rows more for each deleted page or asset of the same project, because one of them can have the same stored file. A file of the Drive reads 7, however many are in the Bin: another entry can name its bytes only when it is about the same file or about the folder it was in, and those are asked for by their ids (`unreferenced`).
 
 ## Verify
 
