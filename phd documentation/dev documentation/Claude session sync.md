@@ -30,7 +30,7 @@ Claude begins with the copy on this computer: the open cards, what people wrote,
 
 ## An answer that breaks off
 
-It counts as a failed request, never as an empty answer (`lib/api.mjs`). By itself `phd` repeats only what is safe to repeat: reads, and what the dashboard compares with what it has (`repeat`). When the answer to a tool call is lost, `lib/mcp.mjs` tells Claude which of the three it is:
+It counts as a failed request, never as an empty answer (`lib/api.mjs`). The same holds for a refusal whose words were cut, because only the words say what comes next: from where to go on with a session, that nobody has approved a sign-in yet, that a computer is merely paused. By itself `phd` repeats only what is safe to repeat: reads, and what the dashboard compares with what it has (`repeat`). When the answer to a tool call is lost, `lib/mcp.mjs` tells Claude which of the three it is:
 
 | The call | What Claude reads |
 | --- | --- |

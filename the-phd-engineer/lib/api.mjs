@@ -98,8 +98,10 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0, r
       data = raw === "bytes" ? Buffer.from(await res.arrayBuffer()) : await res.text();
       if (!raw) data = res.status === 204 ? null : JSON.parse(data);
     } catch (e) {
-      if (res.ok) throw brokeOff(e, `${method} ${endpoint}`);
-      data = null;                                    // a refusal is one, whatever became of its words
+      // A refusal is one also in words that are not JSON (a proxy's page). But cut on the way it is no answer: only
+      // its words say what comes next (409: from where to go on, 400: not approved yet, 403: merely paused).
+      if (res.ok || !(e instanceof SyntaxError)) throw brokeOff(e, `${method} ${endpoint}`);
+      data = null;
     }
     if (raw) return { ok: res.ok, status: res.status, headers: res.headers, body: data };
     if (!res.ok) {

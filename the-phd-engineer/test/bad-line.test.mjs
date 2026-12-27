@@ -25,7 +25,7 @@ let fake, box, repo, transcript;
 // >>> WHY a dashboard for each test: a hook leaves a worker behind, and one of the test before would take the
 // cut or the failure that this test planned.
 beforeEach(async () => {
-  fake = await startFakeDashboard();
+  fake = await startFakeDashboard({ interval: 1 });
   box = sandbox();
   saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: DEVICE, deviceName: "test box" }, box.env);
   repo = makeRepo(path.join(box.root, "shop"), box.env, { "README.md": "# shop\n", ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
@@ -63,9 +63,39 @@ test("an answer that breaks off is a failed request: a read is asked for again, 
     await assert.rejects(api.get("/api/projects"), (e) => e.status === 0 && /was cut, or was not the dashboard's/.test(e.message), text);
   }
 
-  // a refusal stays one, also when its words did not arrive
+  // a refusal in words that are nobody's stays one. One whose words were cut is asked for again as well
+  fake.failNext.push({ match: /^POST \/api\/projects$/, status: 502, text: "<html>502</html>", times: 1 });
+  await assert.rejects(api.post("/api/projects", { name: "Lab" }), (e) => e.status === 502);
+  const wrong = createApi({ url: fake.url, token: "phd_dev_wrong" });
   cut(/^GET \/api\/auth\/me$/);
-  await assert.rejects(createApi({ url: fake.url, token: "phd_dev_wrong" }).get("/api/auth/me"), (e) => e.status === 401);
+  await assert.rejects(wrong.get("/api/auth/me"), (e) => e.status === 401 && !!e.body);
+  cut(/^GET \/api\/auth\/me$/, 2);
+  await assert.rejects(wrong.get("/api/auth/me"), (e) => e.status === 0 && e.code === "network");
+});
+
+test("a refusal whose words were cut is not taken for another one", async () => {
+  // 409 says from where to go on. Without it a session counted as different from the dashboard's copy, for good.
+  await linkedAlready();
+  cut(/claude\/sync/, 2);                             // the piece arrives, its answer does not, and neither does "I have that piece"
+  assert.equal((await andWorker("SessionEnd", { reason: "exit" })).ok, false);
+  assert.match((await phd(["status"])).stdout, /1 session is not sent yet/);
+  await startAnother();
+  assert.equal(fake.sessions.get(SESSION_A).status, "ended");
+  assert.equal(fake.sessions.get(SESSION_A).raw, transcript.text);
+
+  // 403 for a computer that is only paused: it got a new name, and Devices showed two of it
+  updateState((s) => { delete s.registered; }, box.env);
+  fake.failNext.push({ match: /^POST \/api\/devices$/, status: 403, body: { error: "Device is offline. Resume it in Devices." }, times: 9 });
+  cut(/^POST \/api\/devices$/);
+  assert.equal((await phd(["sync"])).code, 1);
+  assert.equal(readConfigFile(box.env).deviceId, DEVICE);
+
+  // 400 for a sign-in that nobody has approved yet
+  fake.failNext.length = 0;
+  cut(/^POST \/api\/oauth\/token$/);
+  const r = await phd(["login", "--url", fake.url, "--no-browser"], { env: { ...box.env, XDG_CONFIG_HOME: path.join(box.root, "new") } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Signed in/);
 });
 
 test("a request that finds nobody never left this computer", async () => {
