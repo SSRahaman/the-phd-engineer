@@ -54,6 +54,7 @@ Until 27 Dec 2026 the nearest corner of any card or lane decided both. In the mi
 - **The place is where the button was let go**, also when the hand was quicker than the screen (`MousePenSensor` in `drag.ts`).
 - **With a filter or a search on**, the cards on the screen count (`dropMove`). A card that is put back in its place stays there, and nothing is sent. Dropped between two cards, it goes right under the upper one, before any hidden card.
 - **The arrow keys** go one place up or down, or one lane to the side, also into an empty one (`byArrow`). A screen reader hears the place when the card is picked up, at each step and at the end: “Place 3 of 8 in To do.” (`placeText`). The cards on the screen are counted.
+- **“Move to…”**, the button of a card on a phone, says the same place, and the focus goes on to the card that takes its place, or to the options of the lane when that is empty (`sendTo` in `BoardView.tsx`). The button that was pressed is gone with the card.
 - **Leaving the board ends the drag.** dnd-kit goes on listening when its page is gone. A space typed on another tab was swallowed and saved the card in the lane it had been carried to.
 
 The checks are in `boardDrag.test.ts` (which lane, with the old back and forth played again), `boardModel.test.ts` (which place, and the words) and `boardStore.test.ts` (which answer counts, and the order of the moves).

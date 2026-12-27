@@ -4,7 +4,7 @@ import { changedFields } from "@/lib/changedFields";
 import type { Project } from "@/lib/store/types";
 import { MarkdownEditor } from "../MarkdownEditor";
 import { BuiltOn } from "./BuiltOn";
-import { RepositoryAccount } from "../RepositoryAccount";
+import { AccountName, RepositoryAccount } from "../RepositoryAccount";
 import { toast } from "../Toaster";
 import { Drawer } from "../ui/Drawer";
 import { Field } from "../ui/Field";
@@ -102,7 +102,7 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
         {strayed.map((k) => (
           <OtherText key={k} what={FIELDS[k]} onKeep={() => keep({ value, was: { ...was, [k]: there[k] } })}
             onUse={() => keep({ value: { ...value, [k]: there[k] }, was: { ...was, [k]: there[k] } })}>
-            <p className="pre">{there[k] || "It is empty now."}</p>
+            {k === "forgeCredentialId" ? <AccountName id={there[k]} /> : <p className="pre">{there[k] || "It is empty now."}</p>}
           </OtherText>
         ))}
         <Field label="Name">{text("name")}</Field>

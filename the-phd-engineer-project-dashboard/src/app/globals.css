@@ -40,6 +40,8 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2rem;
   --sidebar-w: 232px;  --rail-w: 64px;  --reading-max: 760px;
+  /* A panel at the side: wide enough for a card's text and tables, and the page behind it stays in view. */
+  --drawer-w: clamp(480px, 45vw, 900px);
   /* The height the top bar takes out of the viewport: 0 while the sidebar is on screen. */
   --topbar-h: 0px;
   /* One stacking order for everything that floats. */
@@ -261,6 +263,7 @@ input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webki
 a.row:hover, button.row:hover, .row.is-clickable:hover { background: var(--hover); }
 a.row:focus-visible, button.row:focus-visible { outline-offset: -2px; }
 button.row { width: 100%; text-align: left; background: none; border: 0; }
+button.row-title { text-align: left; }
 .row.is-selected { background: var(--accent-soft); }
 .row-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0%; min-width: 0; text-align: left; }
 .row-title { font-weight: 500; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
@@ -491,7 +494,8 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
   position: fixed; inset: 0; z-index: var(--z-overlay); background: var(--scrim);
   animation: phd-fade .12s ease-out;
 }
-.dialog-backdrop { display: grid; place-items: center; padding: var(--s-4); }
+/* >>> WHY the column may shrink: an editor in it was wider than a phone, and Close was off the screen. */
+.dialog-backdrop { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: var(--s-4); }
 .dialog {
   display: flex; flex-direction: column; width: min(480px, 100%); max-height: calc(100dvh - 2rem);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
@@ -500,8 +504,7 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .dialog-wide { width: min(720px, 100%); }
 .drawer {
   position: fixed; z-index: var(--z-overlay); top: 0; right: 0; bottom: 0;
-  /* Wide enough for a card's text and tables, and the page behind it stays in view. */
-  width: min(100vw, clamp(480px, 45vw, 900px));
+  width: min(100vw, var(--drawer-w));
   display: flex; flex-direction: column;
   background: var(--surface); border-left: 1px solid var(--line);
   box-shadow: var(--shadow-pop); animation: phd-slide-right .12s ease-out; outline: none;
@@ -527,6 +530,9 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
   position: fixed; z-index: var(--z-toast); top: var(--s-4); right: var(--s-4);
   display: grid; gap: var(--s-2); width: min(360px, calc(100vw - 2rem)); pointer-events: none;
 }
+/* An open panel has its Close button in that corner. A message stands beside the panel, or under its header where there is no room. */
+@media (min-width: 641px) { body:has(.drawer:not(.drawer-left)) .toaster { top: calc(52px + var(--s-4)); } }
+@media (min-width: 900px) { body:has(.drawer:not(.drawer-left)) .toaster { top: var(--s-4); right: calc(var(--drawer-w) + var(--s-4)); } }
 .toast, .phd-toast {
   display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-3);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
@@ -932,7 +938,6 @@ button.row { width: 100%; text-align: left; background: none; border: 0; }
 .docs-pages, .guide-rail { position: sticky; top: calc(var(--topbar-h) + var(--s-4)); max-height: calc(100dvh - var(--topbar-h) - 2 * var(--s-4)); overflow-y: auto; }
 .guide-title { scroll-margin-top: calc(var(--topbar-h) + var(--s-6)); }
 .docs-pages .list.card { overflow-y: auto; }
-.docs-pages .row-title { text-align: left; }
 .docs-pages > :not(.list) { flex: none; }
 /* A folder of pages: its row, then its pages one step in, beside a line that shows where it ends.
    Past five levels the step is smaller, not gone: a page never sits left of the folder holding it. */
