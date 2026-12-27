@@ -94,6 +94,32 @@ export function runCli(args, { env, cwd, input = null, timeoutMs = 30_000 } = {}
   });
 }
 
+const TERMINAL = new URL("terminal.mjs", import.meta.url).href;
+/**
+ * Run the real CLI with a person at the terminal: each question gets the next of `answers` once it is asked. `null` is Ctrl+D.
+ * → like `runCli`, without the codes that move the cursor
+ */
+export function talkToCli(args, { env, cwd, answers = [], timeoutMs = 30_000 } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [CLI, ...args], { cwd, env: { ...env, NODE_OPTIONS: `--import=${TERMINAL}` }, stdio: ["pipe", "pipe", "pipe"] });
+    const plain = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "");
+    const left = [...answers];
+    let stdout = "", stderr = "", heard = 0;
+    child.stdout.on("data", (d) => {
+      stdout += d;
+      if (!/: $/.test(plain(stdout.slice(heard))) || !left.length) return;
+      heard = stdout.length;
+      const answer = left.shift();
+      if (answer !== null) child.stdin.write(`${answer}\n`);
+      if (answer === null || !left.length) child.stdin.end();      // a pipe that stays open keeps the program from ending; a terminal does not
+    });
+    child.stderr.on("data", (d) => { stderr += d; });
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout: plain(stdout), stderr: plain(stderr), unasked: left.length }); });
+    child.stdin.on("error", () => {});
+  });
+}
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Poll until `fn()` is truthy (a detached worker finishing, a file appearing). */

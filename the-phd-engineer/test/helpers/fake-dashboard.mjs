@@ -23,6 +23,9 @@ const MAX_UPLOAD_BODY = 32_000_000;
 const DEVICE_ID = /^[A-Za-z0-9._-]{6,80}$/;
 const SESSION_ID = /^[A-Za-z0-9._-]{8,120}$/;
 
+/** Two names with one short form are one name to the server (`slugify` in its src/app/api/projects/route.ts). */
+const shortForm = (name) => name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || name.toLowerCase();
+
 /**
  * @param {object} [opts]
  * @param {object[]} [opts.projects]   seed projects `{ id, ref, name, framework?, frappeApp?, repoUrl? }`
@@ -55,6 +58,8 @@ export async function startFakeDashboard(opts = {}) {
     down: false,             // answer nothing at all (socket left hanging) — "the server is unreachable"
     failNext: [],            // [{ match: RegExp, status, body, times, skip? }]; `text` instead of `body` is sent as it is
     cutNext: [],             // [{ match: RegExp, times }]: the request IS carried out, and its answer breaks off half way
+    onWrite: null,           // (entry, "before" | "after") => "cut": the connection ends there, before a write is carried out or after it and before its answer
+    groups: [],              // { id, ref, name, description }; who is in one stands on the project, as on the server
     carries: Infinity,       // a line too bad for a large request: one with more bytes never arrives, and the connection is gone
     busyOnce: new Set(),     // session ids whose next upload is answered `409 { busy: true }`
     slowDownOnce: false,     // the next token poll is answered `slow_down`
@@ -188,6 +193,14 @@ export async function startFakeDashboard(opts = {}) {
       res.end = (body = "") => { const bytes = Buffer.from(body); res.flushHeaders(); res.write(bytes.subarray(0, bytes.length >> 1), () => setTimeout(() => req.socket.destroy(), 20)); };
     }
 
+    if (fake.onWrite && req.method !== "GET") {
+      if (fake.onWrite(entry, "before") === "cut") return req.socket.destroy();
+      const { writeHead, end } = res;
+      let head = [];
+      res.writeHead = (...given) => { head = given; return res; };
+      res.end = (text) => { if (fake.onWrite?.(entry, "after") === "cut") return req.socket.destroy(); writeHead.apply(res, head); return end.call(res, text); };
+    }
+
     const planned = fake.failNext.find((f) => f.match.test(`${req.method} ${path}`) && f.times > 0);
     if (planned && planned.skip > 0) planned.skip--;      // `skip: n` lets the first n matching requests through
     else if (planned) {
@@ -257,10 +270,32 @@ export async function startFakeDashboard(opts = {}) {
     if (path === "/api/projects" && req.method === "POST") {
       const name = String(body?.name ?? "").trim();
       if (!name) return fail(res, 400, "name is required");
-      if (fake.projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) return fail(res, 409, `a project named "${name}" already exists — names must be unique`);
+      if (fake.projects.some((p) => shortForm(p.name) === shortForm(name))) return fail(res, 409, `a project named "${name}" already exists — names must be unique`);
       const p = { id: "p_" + randomBytes(4).toString("hex"), ref: `proj${fake.projects.length + 1}`, name, framework: body.framework ?? null, frappeApp: body.frappeApp ?? null, repoUrl: body.repoUrl ?? null, rootPath: body.rootPath ?? null, benchPath: body.benchPath ?? null };
       fake.projects.push(p);
       return send(res, 201, { ...p, sopSeeded: 7 });
+    }
+    /* ── one project, and the groups (dashboard: src/app/api/projects/[id]/route.ts, src/app/api/groups/route.ts) ── */
+    const oneProject = /^\/api\/projects\/([^/]+)$/.exec(path);
+    if (oneProject && req.method === "PATCH") {
+      const p = fake.projects.find((x) => x.id === oneProject[1]);
+      if (!p) return fail(res, 404, "project not found");
+      const patch = {};
+      for (const k of ["name", "rootPath", "description", "repoUrl", "framework", "frappeApp", "benchPath", "groupId", "groupRole", "groupAppRef"]) if (body?.[k] !== undefined) patch[k] = body[k] === "" ? null : String(body[k]);
+      // the bench stays in benchPath, and the folder of the project follows the app that is chosen
+      if (patch.frappeApp && p.framework === "frappe") { patch.benchPath = p.benchPath ?? p.rootPath; patch.rootPath = `${patch.benchPath}/apps/${patch.frappeApp}`; }
+      const other = Object.keys(patch).filter((k) => typeof body.was?.[k] === "string" && (p[k] ?? "") !== body.was[k] && (p[k] ?? "") !== (patch[k] ?? ""));
+      if (other.length) return fail(res, 409, "Someone changed this project after you began. Choose which text to keep.", { code: "changed", now: Object.fromEntries(other.map((k) => [k, p[k] ?? ""])) });
+      Object.assign(p, patch);
+      return send(res, 200, p);
+    }
+    if (path === "/api/groups" && req.method === "GET") return send(res, 200, fake.groups.map((g) => ({ ...g, members: fake.projects.filter((p) => p.groupId === g.id).map((p) => ({ id: p.id, name: p.name, ref: p.ref, role: p.groupRole ?? null, framework: p.framework, app: p.groupAppRef ?? null })) })));
+    if (path === "/api/groups" && req.method === "POST") {
+      const name = String(body?.name ?? "").trim();
+      if (!name) return fail(res, 400, "name is required");
+      const g = { id: "g_" + randomBytes(4).toString("hex"), ref: `grp${fake.groups.length + 1}`, name, description: null };
+      fake.groups.push(g);
+      return send(res, 201, g);
     }
 
     if (path === "/api/agent/resolve" && req.method === "POST") {

@@ -14,6 +14,7 @@ import { fewAtATime, reportedLogin } from "./gitAccount.mjs";
 import { buildProjectIndex } from "./index/build.mjs";
 import { benchContext, scanBench } from "./index/frappe.mjs";
 import { cacheDir } from "./paths.mjs";
+import { knownLinks } from "./project.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
 const who = (cfg) => ({ deviceId: cfg.deviceId, deviceName: cfg.deviceName });
@@ -51,8 +52,15 @@ async function indexTarget(root, { app, frappeApp }) {
  * (`facets/rust` when there are Cargo manifests, `facets/frappe` when `root` is a bench).
  */
 export async function pushIndex({ api, cfg, env = process.env, root, projectId, app = null, onPhase = () => {}, timeoutMs = 120_000 }) {
-  const frappeApp = readState(env).projects[projectId]?.frappeApp ?? null;
+  const state = readState(env), frappeApp = state.projects[projectId]?.frappeApp ?? null;
   const t = await indexTarget(root, { app, frappeApp });
+  // >>> RULE (#card1610): a folder inside with a project of its own is in that project's index. A master folder would
+  // otherwise hold the code of all its services a second time. A folder without a link of its own stays in this one.
+  for (const link of knownLinks(state, cfg)) {
+    const rel = path.relative(t.target, link.root).split(path.sep).join("/");
+    if (link.projectId === projectId || !rel || rel === ".." || rel.startsWith("../") || path.isAbsolute(rel)) continue;
+    t.skipDirs.push(rel, rel.normalize("NFC"), rel.normalize("NFD"));      // Git and the disk of a Mac can write one name in two ways
+  }
 
   // the import cache: per project + folder, in the agent's own cache dir — never inside the repo
   const cacheFile = path.join(cacheDir(env), `imports-${createHash("sha256").update(`${projectId}\0${t.target}`).digest("hex").slice(0, 24)}.json`);

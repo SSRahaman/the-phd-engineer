@@ -64,6 +64,9 @@ export function terminalJson(value) {
   return out;
 }
 
+/** How many columns of a terminal a text takes: a sign that sits on the one before it takes none, Chinese and emoji take two. */
+export const shownWidth = (s) => [...String(s)].reduce((n, ch) => n + (/[\p{Mn}\p{Me}\p{Cf}]/u.test(ch) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|\p{Emoji_Presentation}/u.test(ch) ? 2 : 1), 0);
+
 export const say = (...a) => { process.stdout.write(a.join(" ") + "\n"); };
 export const err = (...a) => { process.stderr.write(a.map(redact).join(" ") + "\n"); };
 

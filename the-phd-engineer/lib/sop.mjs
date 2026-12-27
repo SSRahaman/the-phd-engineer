@@ -24,7 +24,7 @@
  * file it may not change, and that does not import the SOP yet, as `skipped`; the caller tells the
  * person to add the import line by hand.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { canRead, fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
@@ -53,6 +53,14 @@ export function writeSop(root, markdown) {
   if (read(file) === text) return false;
   writeAtomic(file, text);
   return true;
+}
+
+/** Take the file away again, and `.phd` when nothing else is in it. For an app that got the rules of its bench by mistake: `bench update` stops at a file that is not committed (#card1657). */
+export function removeSop(root) {
+  const file = path.join(root, SOP_REL);
+  if (fileState(file, root) !== "file") return;      // never through a link
+  rmSync(file, { force: true });
+  try { rmdirSync(path.dirname(file)); } catch { /* something of the person's is in it */ }
 }
 
 const hasImport = (text, importLine) => text.split(/\r?\n/).some((l) => l.trim() === importLine);

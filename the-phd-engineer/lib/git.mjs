@@ -93,13 +93,16 @@ export const gitEnv = () => ({
  * Run git; resolve with stdout, or null when it fails for any reason (not a repo, no upstream, no git).
  * `emptyOn`: exit codes that mean "nothing found" rather than failure (`git config --get-regexp` exits 1).
  */
-function git(cwd, args, { timeoutMs = 15_000, raw = false, guard = [], emptyOn = [] } = {}) {
+function git(cwd, args, { timeoutMs = 15_000, raw = false, guard = [], emptyOn = [], input = null } = {}) {
   return new Promise((resolve) => {
-    execFile("git", [...SAFE_CONFIG, ...guard, ...args], { cwd, timeout: timeoutMs, env: gitEnv(), maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
+    const child = execFile("git", [...SAFE_CONFIG, ...guard, ...args], { cwd, timeout: timeoutMs, env: gitEnv(), maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
       if (error) return resolve(emptyOn.includes(error.code) ? "" : null);
       const s = String(stdout);
       resolve(raw ? s : s.trim());
     });
+    if (input === null) return;
+    child.stdin?.on("error", () => {});      // git ended first; its exit code says why
+    child.stdin?.end(input);
   });
 }
 
@@ -227,6 +230,32 @@ export async function remoteOf(dir) {
   if (!root) return null;
   const branch = await git(root, ["symbolic-ref", "--short", "-q", "HEAD"]);
   return sanitizeRemote((await rawRemote(root, branch)).url);
+}
+
+/** The Git folder that all working copies of one repository share (`git worktree`). Null: Git does not open the repository. */
+export async function commonGitDir(root) {
+  const dir = await git(root, ["rev-parse", "--git-common-dir"]);
+  try { return dir ? realpathSync(path.resolve(root, dir)) : null; } catch { return null; }
+}
+
+// A Mac keeps the name of a folder as it was typed, and Git answers with the composed letters: "é" can be one sign or two.
+const among = (paths, found) => { const names = new Set(found.map((p) => p.normalize("NFC"))); return paths.filter((p) => names.has(p.normalize("NFC"))); };
+
+/** What the repository at `root` holds at or below these paths. `mode`: only entries of this kind. */
+export async function trackedBelow(root, paths, mode = "") {
+  if (!paths.length) return [];
+  const out = await git(root, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...paths], { raw: true });
+  return (out ?? "").split("\0").filter((line) => line && line.startsWith(mode)).map((line) => line.slice(line.indexOf("\t") + 1));
+}
+/** Of these folders below `root`, the ones its repository keeps as a commit of another repository: its submodules. */
+export const submodulesAmong = async (root, folders) => among(folders, await trackedBelow(root, folders, "160000 "));
+
+/** Of these paths below `root`, the ones a `.gitignore` leaves out, also when they are in the repository already. Null: Git does not say. */
+export async function leftOutAmong(root, paths) {
+  if (!paths.length) return [];
+  // "./" in front: a name can begin with ":", which means something else to Git
+  const out = await git(root, ["check-ignore", "--no-index", "--stdin", "-z"], { raw: true, emptyOn: [1], input: paths.map((p) => `./${p}\0`).join("") });
+  return out === null ? null : among(paths, out.split("\0").map((p) => p.slice(2)));
 }
 
 const notARepo = (dir, app) => ({

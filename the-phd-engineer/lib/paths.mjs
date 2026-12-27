@@ -4,7 +4,8 @@
  * >>> RULE: nothing in here is inside a project folder. Secrets (`config.json`) and machine-local
  * bookkeeping (`state.json`, locks, the import cache) live under the user's config dir so they can
  * never be committed by accident. The only files `phd` writes INTO a repo are `.phd.json`,
- * `.phd/SOP.md` and a marked block in `CLAUDE.md` — none of which holds a secret.
+ * `.phd/SOP.md` and a marked block in `CLAUDE.md` — none of which holds a secret. `phd link --all`
+ * adds lines to `.gitignore` and `.ignore` of the folder it runs in as well (`masterRepo.mjs`).
  *
  * Every function takes `env` so a test (or a caller with a sandboxed environment) can point the
  * whole agent at a temp dir without touching `process.env`.

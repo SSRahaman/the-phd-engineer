@@ -31,9 +31,13 @@ export function linked({ cwd }, cfg) {
 
 export const interactive = () => !!(process.stdin.isTTY && process.stdout.isTTY);
 
-export function ask(question) {
+/** `ended`: the answer when there is none, because somebody pressed Ctrl+D or Ctrl+C. Without it the command ends there. */
+export function ask(question, { ended } = {}) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => rl.question(question, (a) => { rl.close(); resolve(a.trim()); }));
+  return new Promise((resolve) => {
+    if (ended !== undefined) rl.once("close", () => resolve(ended));
+    rl.question(question, (a) => { resolve(a.trim()); rl.close(); });
+  });
 }
 
 export async function requireGit(root) {

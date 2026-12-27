@@ -31,9 +31,17 @@ another account → the agent mints a new one.
 | call | body → answer |
 |---|---|
 | `POST /api/agent/resolve` | `{ cwd, deviceId, remoteUrl? }` → `{ project: { id, ref, name, framework, frappeApp } \| null, via: "link" \| "remote" \| "path" \| null }`. `remoteUrl` is sent with credentials stripped. |
-| `POST /api/agent/link` | `{ deviceId, projectId, path }` → `{ ok, device }` (`path: null` unlinks). `404` unknown device / project. |
-| `GET /api/projects` | → `Project[]` (to choose from in `phd link`) |
-| `POST /api/projects` | `{ name, framework?, rootPath?, benchPath?, frappeApp?, repoUrl? }` → `201` project · `409` name taken (`phd link --create`) |
+| `POST /api/agent/link` | `{ deviceId, projectId, path }` → `{ ok, device }` (`path: null` unlinks. `phd link --unlink` in an app that was linked to the project of its bench sends the folder of the bench: it gets its place back). `404` unknown device / project. |
+| `GET /api/projects` | → `Project[]` (to choose from in `phd link`; `phd link --all` finds the project of each folder in it: by its Git address, the folder it was made for, or its name) |
+| `POST /api/projects` | `{ name, framework?, rootPath?, benchPath?, frappeApp?, repoUrl? }` → `201` project · `409` name taken (`phd link --create`, `--all`) |
+
+`phd link --all` (`lib/commands/linkAll.mjs`) also uses these:
+
+| call | body → answer |
+|---|---|
+| `GET /api/groups` | → `{ id, name, members: [{ id, name, ref, role, … }] }[]` |
+| `POST /api/groups` | `{ name }` → `201` the group. Each call makes a new one, also for a name that exists. After a run that was cut off here, `planGroup` takes the empty group with the name of the product |
+| `PATCH /api/projects/{id}` | `{ groupId, groupRole?, was: { groupId: "" } }` connects a project, `{ frappeApp, was: { frappeApp: "" } }` chooses the project app of a bench. `was` is what the field held when it was read: `409` with `code: "changed"` when somebody set it meanwhile, and theirs stays |
 
 ## What the hooks call — `lib/hooks.mjs`
 

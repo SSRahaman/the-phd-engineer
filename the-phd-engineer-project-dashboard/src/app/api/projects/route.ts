@@ -6,8 +6,13 @@ import { seedStandardSop } from "@/lib/sopSeed";
 import { servedProject } from "@/lib/projectIndex";
 import { withoutSecrets } from "@/lib/repoUrl";
 
+/**
+ * The short form of a name. It is unique too, so "my product!" is the same name as "My product".
+ * >>> RULE (#card1610): letters of every script stay, and nothing is cut off. Two different names must never get one
+ * short form: the second would be refused with "already exists", as every second name in Bengali letters was.
+ */
 const slugify = (s: string) =>
-  s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "project";
+  s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || s.toLowerCase();
 
 /** List projects. `forgeCredentialId` for an admin only (`servedProject`). */
 export async function GET(req: Request) {
@@ -44,7 +49,7 @@ export async function POST(req: Request) {
       const error = await assignmentError(forgeCredentialId, repoUrl);
       if (error) return fail(error);
     }
-    let project = await store.createProject({ repoUrl, forgeCredentialId, name: name.slice(0, 200), slug: slugify(name), rootPath: (b.rootPath ?? "").trim().slice(0, 1000) || null });
+    let project = await store.createProject({ repoUrl, forgeCredentialId, name: name.slice(0, 200), slug: slugify(name.slice(0, 200)), rootPath: (b.rootPath ?? "").trim().slice(0, 1000) || null });
     // >>> RULE: a Frappe project's `rootPath` is the BENCH; which app is "the project" is chosen
     // afterwards, so `frappeApp` is only set when the caller names one — never guessed from a folder.
     const meta: { framework?: string; frappeApp?: string; benchPath?: string; description?: string } = {};

@@ -3,6 +3,8 @@
  *
  * Ties this folder to a dashboard project: writes `.phd.json` at the repo root (commit it), tells
  * the dashboard where the project lives on THIS device, and drops the SOP into `.phd/SOP.md`.
+ *
+ * `phd link --all [--check] [--yes]` does it for a folder with several services, or for a bench: lib/commands/linkAll.mjs.
  */
 import { statSync } from "node:fs";
 import path from "node:path";
@@ -16,15 +18,33 @@ import { repoRoot, remoteOf } from "../git.mjs";
 import { benchContext } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
-import { applySop, removeImport, SOP_REL } from "../sop.mjs";
+import { applySop, removeImport, removeSop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
+import { holdsServices, linkedBench, ownLink, realBench } from "../services.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
+
+const HELP = `
+  ${b("phd link")}: tie a folder to a project of the dashboard. It writes .phd.json, which you commit
+
+    phd link                          this folder. It finds the project by the Git address, or asks for it
+    phd link --create "<name>"        a new project for this folder
+    phd link --project <ref>          a project that exists, such as #proj7
+    phd link --framework <f>          with --create: what the project is built on
+    phd link --unlink                 take the link away on this computer
+
+  ${b("A folder with several services, or a Frappe bench")}
+
+    phd link --all                    a project for the folder and for each service in it, connected with each other.
+                                      A bench stays one project for all its apps. It shows the plan and asks first
+    phd link --all --check            show the plan, and change nothing
+    phd link --all --yes              do it without the question
+`;
 
 // project names and refs come from the dashboard: printed only through printable()
 const label = (p) => `${b(printable(p.name))} ${dim(`#${printable(p.ref)}`)}`;
 
-function pick(projects, wanted) {
+export function pick(projects, wanted) {
   const w = wanted.trim().replace(/^#/, "").toLowerCase();
   return projects.find((p) => p.id === wanted) ?? projects.find((p) => String(p.ref).toLowerCase() === w) ?? projects.find((p) => String(p.name).toLowerCase() === w) ?? null;
 }
@@ -41,30 +61,63 @@ function insideOf(root, cwd) {
  * documents, to the newest project. So from a folder inside, a link that is there is never moved. In the top folder
  * the same command still moves it: there a person names all of it.
  */
-function keepLink(env, { inside, root, prior, wanted = null }) {
+async function keepLink(env, { inside, root, prior, wanted = null }) {
   if (!inside || prior?.root !== root || prior.project === wanted) return;
   const known = readState(env).projects[prior.project];
+  // never "git init" in a bench: the folder sites holds the passwords of its databases (#card1656)
+  if (await realBench(root)) throw new Fail(`${printable(inside)} is a part of the bench ${printable(root)}, which is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
+    fix: 'only an app can have a project of its own. Run the same command in the folder of the app, such as apps/sales_app',
+  });
   throw new Fail(`${printable(inside)} has no Git repository of its own, and ${printable(root)} is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
     fix: `make this folder a repository first (git init), then it can have a project of its own. The Guide in the dashboard has the steps: Several services in one folder\n       to move all of the repository to another project, run the same command in ${printable(root)}`,
   });
 }
 
+/**
+ * `phd link` in an app of a bench that is linked (#card1657): there is nothing to link. It would take the place of the bench in Devices,
+ * in the report of Git and in the code index, and the files it writes into the app stop `bench update`.
+ */
+function belongs(env, root, { project, root: bench }, leftover) {
+  const known = readState(env).projects[project], app = path.basename(root);
+  say(`\n  This app belongs to the bench ${known?.name ? label(known) : b(printable(path.basename(bench)))}, which is linked. ${leftover ? "Its own .phd.json is left over, and takes the place of the bench in the dashboard." : "There is nothing to do here."}`);
+  if (leftover) say("  To put that right:             phd link --unlink");
+  say(`  For a project of its own:      phd link --create "${printable(app.charAt(0).toUpperCase() + app.slice(1).replace(/[_-]+/g, " "))}"\n`);
+}
+
 export async function link(argv, ctx) {
-  const args = parseArgs(argv, { string: ["project", "create", "framework"], boolean: ["unlink"] });
+  const args = parseArgs(argv, { string: ["project", "create", "framework"], boolean: ["unlink", "all", "check", "yes", "help"] });
   const { env, cwd } = ctx;
+  if (args.help) return say(HELP);
+  if (args.all) {
+    const alone = ["project", "create", "framework", "unlink"].find((name) => args[name] !== undefined);
+    if (alone) throw new Fail(`--${alone} is for one folder, and --all is for all of them`, { fix: "phd link --help" });
+    if (args.check && args.yes) throw new Fail("--check changes nothing, and --yes does everything. Use one of them");
+    return (await import("./linkAll.mjs")).linkAll(args, ctx);
+  }
+  if (args.check || args.yes) throw new Fail(`--${args.check ? "check" : "yes"} goes with --all`, { fix: "phd link --help" });
   const { cfg: cfg0, api } = signedIn(ctx);
   const root = await detectRoot(cwd);
 
   if (args.unlink) {
     const cur = findLink(root);
     if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
-    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: null }); } catch { /* the local unlink still stands */ }
+    const home = await linkedBench(root, cfg0), bench = home?.project === cur.project ? home.root : null;      // an app that took the place of its bench gives it back
+    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: bench }); } catch { /* the local unlink still stands */ }
     removeLink(root); removeImport(root); forgetLink(env, root);
+    if (bench) {
+      removeSop(root);
+      updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about the app
+      return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this app is gone, and the bench has its place back\n  Now run phd link --all in ${printable(bench)}. It sends the report of the whole bench again`);
+    }
     say(`  ${ok("✓")} Unlinked ${root} ${dim(`(${SOP_REL} is left in place — delete it if you no longer want it)`)}`);
     return;
   }
 
-  if (!await repoRoot(root)) throw new Fail("Git is required to link this project.", {fix:"Open a Git checkout or initialise this project with git init, then run phd link."});
+  if (!await repoRoot(root)) throw new Fail("Git is required to link this project.", {fix: await holdsServices(cwd, env)
+    ? "phd link --all     links this folder and what is in it. It shows the plan and asks first"
+    : "Open a Git checkout or initialise this project with git init, then run phd link."});
+  const around = await linkedBench(root, cfg0), own = around && ownLink(root, cfg0)?.project;
+  if (around && !args.project && args.create === undefined && (!own || own === around.project)) return belongs(env, root, around, !!own);
   const cfg = await withDevice(ctx, cfg0, api);
   const remoteUrl = await remoteOf(root);
   const bench = await benchContext(root);
@@ -79,10 +132,11 @@ export async function link(argv, ctx) {
     const projects = await api.get("/api/projects");
     project = pick(projects, args.project);
     if (!project) throw new Fail(`no project matches "${args.project}"`, { fix: `phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "<name>"` });
-    keepLink(env, { inside, root, prior, wanted: project.id });
+    await keepLink(env, { inside, root, prior, wanted: project.id });
+    if (project.id === around?.project) return belongs(env, root, around, own === project.id);
     via = "chosen";
   } else if (args.create !== undefined) {
-    keepLink(env, { inside, root, prior });
+    await keepLink(env, { inside, root, prior });
     project = await create(api, args.create, { root, bench, remoteUrl, framework: args.framework });
     via = "created";
   } else {
@@ -109,53 +163,79 @@ export async function link(argv, ctx) {
     }
   }
 
+  await tieFolder({ api, cfg, env, root, project, remoteUrl }, (step, x) => {
+    if (step === "linked") {
+      if (x.repository) say("  " + printable(x.repository));
+      say(`\n  ${ok("✓")} ${root}\n    → ${label(project)}  ${dim(`(${via === "link" ? "already linked on this device" : via === "remote" ? "matched by its git remote" : via === "path" ? "matched by its path" : via})`)}`);
+      if (inside && prior?.root !== root) say(`    The whole repository is linked: ${printable(inside)} has no Git repository of its own`);
+      if (x.before && x.before.root === root && x.before.project !== project.id) say(warn(`    (it was linked to project ${x.before.project} before)`));
+      if (x.written) say(`  ${ok("✓")} wrote ${path.relative(cwd, x.file) || LINK_FILE}  ${dim("— no secrets in it; commit it so every clone knows its project")}`);
+      else say(`  ${ok("✓")} ${path.relative(cwd, x.file) || LINK_FILE} already names this project  ${dim("(it is a link inside this checkout; phd never writes through a link)")}`);
+    } else if (step === "docs") {
+      say("  Project context and documentation · " + x.status + " · phd docs sync to publish local changes");
+      if (startReceiver(env,cfg)) say("  Background sync is on, so this computer looks for changes here every minute too · phd context stop switches it off");
+    } else if (step === "rules") {
+      if (x.importSkipped) say(warn(`  ! ${notImported(root, x.importSkipped)}`));
+      else if (x.sopWritten || x.importAdded) say(`  ${ok("✓")} ${SOP_REL} written, and CLAUDE.md imports it  ${dim("— the SOP is in Claude's context on every machine")}`);
+      if (x.missing.length) say(`  Claude memory is missing: ${x.missing.join(", ")}\n    ${dim("Claude creates it in the next session you open here")}`);
+    } else if (x.what === "git") say(warn(printable(x.error.message)));
+    else if (x.what === "docs") say(warn("  Check documentation with phd docs status • " + printable(x.error.message)));
+    else say(dim(`    (the SOP file will be written by the first session: ${x.error instanceof ApiError ? x.error.message : x.error})`));
+  });
+  say(`\n  Next:  ${b("phd index")}  send the code index      ${b("phd git")}  send the git state      ${b("phd sync")}  upload Claude Code sessions\n`);
+}
+
+/** Why the rules are not in Claude's context, and the line a person adds by hand. */
+export function notImported(root, { reason, file, readable, importLine }) {
+  const rel = path.relative(root, file);
+  return `${reason}.\n    To keep the SOP in Claude's context, ${readable ? `add this line to ${rel} by hand` : `make ${rel} a plain file (or a link to a .md file the repository tracks) holding this line`}: ${importLine}`;
+}
+
+/**
+ * The steps that tie one folder to one project, for `phd link` and `phd link --all`.
+ *
+ * >>> RULE: `.phd.json` comes first, then the dashboard is told, and what this computer remembers (`posted`) comes after its
+ * answer. A run that is cut off anywhere is finished by the same command: it finds the project by the file, and sees that
+ * nobody was told yet.
+ *
+ * `tell(step, what)` hears each step when it is done: "linked", "docs", "rules", or "failed" with `{ what, error }`. What comes
+ * after the link can fail and is tried again by the hooks, so only the link itself throws.
+ * `git`: send the state of Git. `phd link` does that only for a repository with an address.
+ */
+export async function tieFolder({ api, cfg, env, root, project, remoteUrl, git = !!remoteUrl, receive = syncByHand }, tell) {
   const before = findLink(root);
   const { file, written } = writeLink(root, { project: project.id, url: cfg.url });
   const binding = await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: project.id, path: root, remoteUrl });
-  if (binding?.repository) say("  " + printable(binding.repository));
   rememberLink(env, { root, projectId: project.id, url: cfg.url });
   updateState((s) => {
     if (s.links?.[root]) s.links[root].posted = true;
     Object.assign(projectState(s, project.id), { name: project.name, ref: project.ref, frappeApp: project.frappeApp ?? null });
   }, env);
-
-  say(`\n  ${ok("✓")} ${root}\n    → ${label(project)}  ${dim(`(${via === "link" ? "already linked on this device" : via === "remote" ? "matched by its git remote" : via === "path" ? "matched by its path" : via})`)}`);
-  if (inside && prior?.root !== root) say(`    The whole repository is linked: ${printable(inside)} has no Git repository of its own`);
-  if (before && before.root === root && before.project !== project.id) say(warn(`    (it was linked to project ${before.project} before)`));
-  if (written) say(`  ${ok("✓")} wrote ${path.relative(cwd, file) || LINK_FILE}  ${dim("— no secrets in it; commit it so every clone knows its project")}`);
-  else say(`  ${ok("✓")} ${path.relative(cwd, file) || LINK_FILE} already names this project  ${dim("(it is a link inside this checkout; phd never writes through a link)")}`);
+  tell("linked", { before, file, written, repository: binding?.repository });
 
   setupDocs(root);
-  if (remoteUrl) await pushGit({api,cfg,env,root,projectId:project.id}).catch(e=>say(warn(printable(e.message))));
-  try {
-    const docs = await syncByHand({api,cfg,env,root,projectId:project.id,mode:"receive"});
-    say("  Project context and documentation · " + docs.status + " · phd docs sync to publish local changes");
-    if (startReceiver(env,cfg)) say("  Background sync is on, so this computer looks for changes here every minute too · phd context stop switches it off");
-  } catch (e) { say(warn("  Check documentation with phd docs status • " + printable(e.message))); }
-
+  if (git) await pushGit({api,cfg,env,root,projectId:project.id}).catch(error=>tell("failed",{what:"git",error}));
+  try { tell("docs", await receive({api,cfg,env,root,projectId:project.id,mode:"receive"})); }
+  catch (error) { tell("failed", { what: "docs", error }); }
   try {
     const brief = await api.get("/api/agent/briefing", { query: { project: project.id, event: "start" } });
-    const r = applySop(root, project.id, brief, env);
-    if (r.importSkipped) {
-      const rel = path.relative(root, r.importSkipped.file);
-      say(warn(`  ! ${r.importSkipped.reason}.\n    To keep the SOP in Claude's context, ${r.importSkipped.readable ? `add this line to ${rel} by hand` : `make ${rel} a plain file (or a link to a .md file the repository tracks) holding this line`}: ${r.importSkipped.importLine}`));
-    }
-    else if (r.sopWritten || r.importAdded) say(`  ${ok("✓")} ${SOP_REL} written, and CLAUDE.md imports it  ${dim("— the SOP is in Claude's context on every machine")}`);
-    const missing = await missingMemory(root, brief.project?.frappeApp ?? null);
-    if (missing.length) say(`  Claude memory is missing: ${missing.join(", ")}\n    ${dim("Claude creates it in the next session you open here")}`);
-  } catch (e) { say(dim(`    (the SOP file will be written by the first session: ${e instanceof ApiError ? e.message : e})`)); }
-  say(`\n  Next:  ${b("phd index")}  send the code index      ${b("phd git")}  send the git state      ${b("phd sync")}  upload Claude Code sessions\n`);
+    tell("rules", { ...applySop(root, project.id, brief, env), missing: await missingMemory(root, brief.project?.frappeApp ?? null) });
+  } catch (error) { tell("failed", { what: "rules", error }); }
 }
 
 async function create(api, nameArg, { root, bench, remoteUrl, framework }) {
   const name = String(nameArg || "").trim() || path.basename(root);
-  const fw = framework || await detectFramework(root);
-  const body = { name, framework: fw, rootPath: root, repoUrl: remoteUrl ?? undefined };
-  // a bench root is the bench; an app inside one is the project's code, with the bench beside it
-  if (fw === "frappe" && bench) { body.benchPath = bench.bench; if (bench.app) body.frappeApp = bench.app; }
-  try { return await api.post("/api/projects", body); }
+  try { return await createProject(api, { name, root, bench, remoteUrl, framework }); }
   catch (e) {
     if (e instanceof ApiError && e.status === 409) throw new Fail(`a project named "${name}" already exists`, { fix: `phd link --project "${name}"` });
     throw e;
   }
+}
+
+export async function createProject(api, { name, root, bench, remoteUrl, framework }) {
+  const fw = framework || await detectFramework(root);
+  const body = { name, framework: fw, rootPath: root, repoUrl: remoteUrl ?? undefined };
+  // a bench root is the bench; an app inside one is the project's code, with the bench beside it
+  if (fw === "frappe" && bench) { body.benchPath = bench.bench; if (bench.app) body.frappeApp = bench.app; }
+  return api.post("/api/projects", body);
 }

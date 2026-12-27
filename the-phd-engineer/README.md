@@ -42,6 +42,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link. It is for the whole repository: a folder inside one never moves a link that is there |
+| `phd link --all [--check] [--yes]` | a folder with several services, or a Frappe bench, in one go. It shows the plan and asks first — see below |
 | `phd setup --update` | bring the skill copy in `~/.claude` and the hooks to this version, where `setup` put them before; adds nothing, starts nothing. The install command on Connect ends with it |
 | `phd setup --remove` | take out exactly what `setup` added |
 | `phd logout` | forget and revoke this machine's token. An access key is only forgotten: revoke it in Access |
@@ -50,6 +51,28 @@ A token is **never** a command-line argument. Besides the browser flow: `PHD_TOK
 or `phd login --token-stdin < file`. `PHD_URL` / `PHD_TOKEN` in the environment override the config
 (for CI and containers). A `PHD_URL` naming another dashboard than the one in `config.json` does
 not inherit its token: set `PHD_TOKEN` with it, or run `phd login --url …`.
+
+## Several services in one folder — `phd link --all`
+
+A product often is one folder with a backend, a website and a mobile app in it, each with its own Git repository and
+sometimes its own GitHub account. Run this in the folder that holds them:
+
+```sh
+phd link --all --check      # shows the plan and changes nothing
+phd link --all              # shows the plan, asks, and does it
+```
+
+- Each folder with a Git repository of its own gets a project. A project that exists already for its Git address is
+  taken, whatever it is called. All of them are connected, so Claude knows that they belong together.
+- The folder around them gets a project too, and a Git repository that leaves the services out. Start Claude Code there to
+  work on several services at once.
+- **On a Frappe bench** there is one project for the whole bench. Its repository keeps only the files of PhD Engineer,
+  because the folder `sites` holds the passwords of the databases. A bench that you linked before gets the lines for that too.
+- In the plan you can type the number of a folder to give it another name, to choose a project, or to leave it out.
+- Nothing is changed before you answer. The same command later links what is new, or goes on after a run that was
+  cut off. `--yes` does it without the question, for scripts.
+
+Nothing is committed for you. A folder without a repository of its own is left out and named.
 
 ## Continue a session on another machine — `phd pull`
 
