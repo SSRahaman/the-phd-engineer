@@ -17,7 +17,7 @@ import { cachedAt, LOST_AFTER, passing, syncDocs } from "../documentation.mjs";
 import { leftOutAmong, remoteOf } from "../git.mjs";
 import { benchContext } from "../index/frappe.mjs";
 import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
-import { leaveOut, makeRepository, notLeftOut, passwordsInGit, sameFolder, takesTooMuch } from "../masterRepo.mjs";
+import { leaveOut, makeRepository, notLeftOut, notSearched, passwordsInGit, sameFolder, takesTooMuch } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
@@ -38,6 +38,8 @@ const listed = (names, most = 4) => {
   const some = names.length > most ? [...names.slice(0, most - 1), `${names.length - most + 1} more`] : names;
   return some.length < 2 ? some.join("") : `${some.slice(0, -1).join(", ")} and ${some.at(-1)}`;
 };
+
+const namesOf = (rels) => listed(rels.map((rel) => printable(rel)));
 
 export async function linkAll({ check, yes }, ctx) {
   const { cfg, api } = signedIn(ctx);
@@ -90,6 +92,7 @@ async function look({ env, cwd }, cfg, api) {
       env, cfg, master, apps, left, projects, groups, state, inside, exposed,
       folders: folders.map((f) => ({ ...f, own: ownLink(f.dir, cfg) })),
       open: master.repository && !apps ? await notLeftOut(master.root, inside) : [],
+      hidden: master.repository ? await notSearched(master.root, apps ? ["apps"] : services.map((s) => s.rel)) : [],
       tooMuch: !!apps && master.repository && await takesTooMuch(master.root),
       passwords: master.repository && apps ? await passwordsInGit(master.root) : [],
       elsewhere(project, dir) {
@@ -139,12 +142,13 @@ function planOf(seen, choices) {
     product, folders, group, todo, astray,
     repository: here && !seen.master.repository,
     lines: here ? seen.open : [],
+    search: here && !seen.tooMuch ? seen.hidden.filter((rel) => seen.apps || folders.some((f) => f.rel === rel && f.does !== "out")) : [],      // with `shut` it is written anyway
     shut: here && seen.tooMuch,
     leftover: (seen.apps ?? []).filter(leftover).map((a) => a.name),
     app: own.length === 1 ? own[0] : null,
     askApp: own.length > 1 && todo.get(master).length ? own : [],
   };
-  plan.work = plan.repository || plan.shut || plan.lines.length > 0 || !!plan.app || !!group?.joins.length || [...todo.values()].some((t) => t.length > 0);
+  plan.work = plan.repository || plan.shut || plan.lines.length > 0 || plan.search.length > 0 || !!plan.app || !!group?.joins.length || [...todo.values()].some((t) => t.length > 0);
   return plan;
 }
 
@@ -216,7 +220,8 @@ function show(seen, plan) {
   let text = becomes(master, plan);
   if (plan.repository) text += apps ? ". It gets a Git repository that leaves out everything except the files of PhD Engineer" : ". It gets a Git repository that leaves out the services";
   else if (plan.shut) text += ". Its .gitignore gets lines that let in only the files of PhD Engineer";
-  else if (plan.lines.length) text += `. Its .gitignore gets a line for ${listed(plan.lines.map((rel) => printable(rel)))}`;
+  else if (plan.lines.length) text += `. Its .gitignore gets a line for ${namesOf(plan.lines)}`;
+  if (plan.search.length) text += `. Its .ignore gets a line for ${namesOf(plan.search)}, so that a search from here finds ${apps || plan.search.length > 1 ? "them" : "it"}`;
   rows.push({ no: 0, name: "This folder", text, where: master.address ? where(master.address) : null, gap: rows.length > 0 });
   table(rows);
 
@@ -323,11 +328,13 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
   /** From the project to the code index. Throws when the folder could not be linked; what fails after that goes to `trouble`. */
   async function oneFolder(f, { now, trouble, notes }) {
     const todo = plan.todo.get(f), choosing = !f.rel && !!app;      // the state of Git names the project app first, so it waits for the choice
-    if (!f.rel && (plan.repository || plan.shut || plan.lines.length)) {
-      now(plan.repository ? "making a Git repository" : "adding to .gitignore");
-      await leaveOut(f.dir, { bench: !!seen.apps, repository: seen.master.repository, folders: seen.inside });
+    if (!f.rel && (plan.repository || plan.shut || plan.lines.length || plan.search.length)) {
+      now(plan.repository ? "making a Git repository" : "adding to .gitignore and .ignore");
+      await leaveOut(f.dir, { bench: !!seen.apps, repository: seen.master.repository, folders: seen.inside, search: plan.search });
       if (plan.repository) { f.dir = await makeRepository(f.dir); notes.push("new Git repository"); }
-      else notes.push(plan.shut ? ".gitignore lets in only the files of PhD Engineer" : `.gitignore leaves out ${listed(plan.lines.map((rel) => printable(rel)))} too`);
+      else if (plan.shut) notes.push(".gitignore lets in only the files of PhD Engineer");
+      else if (plan.lines.length) notes.push(`.gitignore leaves out ${namesOf(plan.lines)} too`);
+      if (plan.search.length) notes.push(`a search from here finds ${namesOf(plan.search)}`);
     }
     if (!f.project) { now("making the project"); f.project = await newProject(f); notes.unshift("new project"); }
     const where = { api, cfg, env, root: f.dir, projectId: f.project.id };

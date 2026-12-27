@@ -434,7 +434,7 @@ test("a master folder that is a repository already gets only the lines that are 
   service("Shop/api"); service("Shop/web");
   git(top, env, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "shared");
   let r = await run(["--all", "--check"], top);
-  assert.match(r.stdout, /0  This folder +a new project "Shop"\. Its \.gitignore gets a line for web +github\.com\/demo-work\/shop/);
+  assert.match(r.stdout, /0  This folder +a new project "Shop"\. Its \.gitignore gets a line for web\. Its \.ignore gets a line for api, so that a search from here finds it +github\.com\/demo-work\/shop/);
   r = await run(["--all", "--yes"], top);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.equal(readFileSync(path.join(top, ".gitignore"), "utf8"), "# mine\n/api/\n\n# Added by phd link --all: these folders have Git repositories of their own, or get them later.\n/web/\n");
@@ -564,6 +564,44 @@ test("a service without a branch, as Git leaves a submodule after a clone, is li
   fake.reset();
   assert.match((await run(["--all", "--yes"], at("Shop"))).stdout, /Everything is linked already/);
   assert.deepEqual(writes(fake), []);
+});
+
+test("a master folder that leaves its services out by hand gets them back into a search from it", async () => {
+  // the steps of the user page before this command: the lines in .gitignore, and a link in each folder
+  const pc = await computer(), { fake, run, at, service } = pc, top = service("Shop", { files: { ".gitignore": "/api/\nweb\n/old/\n/site copy/\n", ".ignore": "# mine\n/web/" } });
+  for (const [rel, name] of [["Shop/api", "Api"], ["Shop/web", "Web"], ["Shop", "Shop"]]) assert.equal((await run(["--create", name], rel === "Shop" ? top : service(rel))).code, 0);
+  cpSync(at("Shop/api"), at("Shop/site copy"), { recursive: true });
+  writeTree(top, { "old/package.json": "{}" });
+  let r = await run(["--all", "--check"], top);
+  assert.match(r.stdout, /This folder +is linked to Shop #proj3\. Its \.ignore gets a line for api, so that a search from here finds it\n/);
+  r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ This folder +Shop #proj3 · a search from here finds api\n/);
+  const search = readFileSync(path.join(top, ".ignore"), "utf8");
+  assert.match(search, /^# mine\n\/web\/\n\n# Added by phd link --all[^\n]*\n!\/api\/\n$/, "what a person wrote about web stays, and neither a copy nor a folder without a repository comes in");
+  assert.equal(readFileSync(path.join(top, ".gitignore"), "utf8"), "/api/\nweb\n/old/\n/site copy/\n");
+  fake.reset();
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything else is linked already/);
+  assert.deepEqual(writes(fake), []);
+
+  const own = await computer(), office = bench(own);
+  writeFileSync(path.join(office, ".gitignore"), "/*\n!/.gitignore\n!/.phd.json\n");
+  git(office, own.env, "init", "-q");
+  r = await own.run(["--all", "--yes"], office);
+  assert.match(r.stdout, /Its \.ignore gets a line for apps, so that a search from here finds them/);
+  assert.match(readFileSync(path.join(office, ".ignore"), "utf8"), /\n!\/apps\/\n$/);
+  assert.match((await own.run(["--all", "--yes"], office)).stdout, /Everything is linked already/);
+});
+
+test("a service in a folder called vendor or build is a service", async () => {
+  const pc = await computer(), top = pc.at("Market");
+  for (const rel of ["admin", "vendor", "apps/build"]) pc.service(`Market/${rel}`);
+  writeTree(top, { "node_modules/x/package.json": "{}", "dist/package.json": "{}" });
+  const r = await pc.run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Market holds 3 services/);
+  assert.deepEqual(pc.fake.projects.map((p) => p.name).sort(), ["Market", "Market admin", "Market build", "Market vendor"]);
+  assert.deepEqual(wouldAdd(top, pc.env).filter((f) => /vendor|build/.test(f)), [], "Git would take the repository in it as a part of the new one");
 });
 
 test("one repository for everything is one project", async () => {

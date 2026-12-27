@@ -135,6 +135,17 @@ export async function notLeftOut(root, services) {
 }
 
 /**
+ * Of these folders, the ones a search from `root` does not look into: Git leaves them out, and `.ignore` says nothing about them. So it is
+ * in a master folder whose `.gitignore` a person wrote. A line of theirs about a folder counts, whatever it says.
+ */
+export async function notSearched(root, folders) {
+  const file = path.join(root, ".ignore");
+  if (!["absent", "file"].includes(fileState(file, root))) return [];
+  const have = linesOf(readOwnFile(file, root) ?? "");
+  return (await leftOutAmong(root, folders) ?? []).filter((rel) => !["", "!"].some((not) => [line(rel), line(rel).slice(0, -1), line(rel).slice(1), line(rel).slice(1, -1)].some((l) => have.has(not + l))));
+}
+
+/**
  * What the repository of a bench must not take. The names are made up: the folder can come later, and then nobody looks.
  * Older versions of Frappe use `archived_sites`, and version 16 makes `flow-server`.
  */
@@ -149,18 +160,18 @@ export async function takesTooMuch(bench) {
 
 /**
  * Leave the services out, or in a bench everything but the files of PhD Engineer. `repository`: there is one already, and only what is
- * missing is added.
+ * missing is added. `search`: folders that Git leaves out already, for `.ignore` alone (`notSearched`).
  * → was anything written?
  */
-export async function leaveOut(root, { bench = false, repository = false, folders = [] }) {
-  const now = textOf(root, ".gitignore"), search = textOf(root, ".ignore");      // both are looked at before one is written
+export async function leaveOut(root, { bench = false, repository = false, folders = [], search = [] }) {
+  const now = textOf(root, ".gitignore"), found = textOf(root, ".ignore");      // both are looked at before one is written
   const out = repository && !bench ? await notLeftOut(root, folders) : folders;
   let more;
-  if (bench) more = now.includes(BENCH) ? "" : BENCH;
+  if (bench) more = now.includes(BENCH) || (repository && !await takesTooMuch(root)) ? "" : BENCH;
   else more = missing(now, OWN_REPOSITORIES, out.map(forGit)) + (repository || now.includes(PRIVATE) ? "" : PRIVATE);
   // Written first: a run that is cut off between the two still finds the folder in `out` the next time.
-  const found = add(root, ".ignore", search, missing(search, SEARCH, (bench ? ["apps"] : out).map((rel) => `!${line(rel)}`)));
-  return add(root, ".gitignore", now, more) || found;
+  const added = add(root, ".ignore", found, missing(found, SEARCH, [...new Set([...(bench ? ["apps"] : out), ...search])].map((rel) => `!${line(rel)}`)));
+  return add(root, ".gitignore", now, more) || added;
 }
 
 /** The passwords of a site and the copies of its database, where the site lies and where `bench drop-site` moves it. */

@@ -107,9 +107,11 @@ async function walk(root) {
       if (!here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
     }
     if (depth === DEPTH) continue;
-    const relOf = (name) => (rel ? `${rel}/${name}` : name), wanted = entries.filter((e) => !e.name.startsWith(".") && !IGNORE.has(e.name)).sort((a, b) => a.name.localeCompare(b.name));
+    // `vendor` or `build` is not looked through. With a repository of its own it is no output of a program, but a service that is called so.
+    const relOf = (name) => (rel ? `${rel}/${name}` : name), isOne = (name) => existsSync(path.join(dir, name, ".git"));
+    const wanted = entries.filter((e) => !e.name.startsWith(".") && (!IGNORE.has(e.name) || (e.isDirectory() && isOne(e.name)))).sort((a, b) => a.name.localeCompare(b.name));
     for (const { name } of wanted.filter((e) => e.isDirectory())) queue.push({ dir: path.join(dir, name), rel: relOf(name), depth: depth + 1, inProgram: here });
-    links.push(...wanted.filter((e) => e.isSymbolicLink() && existsSync(path.join(dir, e.name, ".git"))).map((e) => relOf(e.name)));
+    links.push(...wanted.filter((e) => e.isSymbolicLink() && isOne(e.name)).map((e) => relOf(e.name)));
   }
   return { repositories, programs, benches, links };
 }

@@ -60,7 +60,7 @@ A master folder and its services, or a bench, linked by one command (#card1610).
 ### Which folder and which services
 
 - In a bench it is always the bench, wherever in it the command runs. Else it is the top folder of the repository, or the folder itself when there is none.
-- A service is a folder with a Git repository of its own, at most three folders below. `node_modules`, folders that begin with a dot and what is inside a service are not looked at.
+- A service is a folder with a Git repository of its own, at most three folders below. `node_modules`, folders that begin with a dot and what is inside a service are not looked at. A folder called `vendor` or `build` is not looked through, but with a repository of its own it is a service.
 - Left out and named: a folder that holds a program and has no repository, a second clone, a worktree or a copy of a service (`copy`), a bench inside the folder, a link to a repository somewhere else (no link is followed), a repository that Git does not open.
 - Each folder that is left out is named with the next step: `phd link` in it when its `.phd.json` names another dashboard or its project has another folder on this computer, the Bin when the project is gone.
 - A repository that Git does not open, mostly because it belongs to another user of the computer, stops the command when it is the master folder's own or when there is no other (`notClosed`, `nothingToConnect`). It is never taken for "no repository".
@@ -116,6 +116,7 @@ What a person set stays. The group, the role and the project app are sent with `
 - In a master folder each service has a line, and so has a folder without a repository: it can hold an `.env`. Files with keys are left out by name, with the list that the code map never reads.
 - A file that is there is only added to, never through a link.
 - **`.ignore` beside it.** The search of Claude Code and of VS Code leaves out what `.gitignore` leaves out. Claude in the master folder would find not one line of the services. Ripgrep reads `.ignore` first, and Git does not know the file. The `.gitignore` inside each service still counts.
+- **A master folder whose `.gitignore` a person wrote** leaves the services out too, and nothing told them about the search. So each linked service that Git leaves out gets its line in `.ignore` (`notSearched`), and in a bench the folder `apps`. A line of the person about that folder stays the last word, whatever it says.
 
 ### What else follows from it
 
