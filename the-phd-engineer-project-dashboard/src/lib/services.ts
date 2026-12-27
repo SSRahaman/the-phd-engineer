@@ -71,11 +71,12 @@ const lastPart = (s: string) => s.split("/").pop()!.toLowerCase().replace(/[^\p{
 export function pairHolder(p: Pick<Project, "repoUrl" | "frappeApp">, apps: BenchApp[]): string | null {
   const own = repoSlug(p.repoUrl);
   if (!own) return p.frappeApp;
-  const inside = (a: BenchApp) => a.webUrls.some((u) => repoSlug(u) === own), named = (s: string) => lastPart(s) === lastPart(own);
-  const mine = apps.find((a) => a.name === p.frappeApp);
-  if (p.frappeApp && (named(p.frappeApp) || (mine && inside(mine)))) return p.frappeApp;
-  const other = apps.find(inside) ?? apps.find((a) => named(a.name) || a.webUrls.some(named));
-  return other ? other.name : mine?.webUrl ? null : p.frappeApp;
+  const inIt = (u: string | null) => repoSlug(u) === own, named = (s: string) => lastPart(s) === lastPart(own);
+  if (p.frappeApp && named(p.frappeApp)) return p.frappeApp;
+  // The strongest sign first: what was sent last counts before what another computer sent long ago. `apps` begins with the project app.
+  const signs: ((a: BenchApp) => boolean)[] = [(a) => inIt(a.webUrl), (a) => named(a.name), (a) => a.webUrls.some(inIt), (a) => a.webUrls.some(named)];
+  for (const sign of signs) { const app = apps.find(sign); if (app) return app.name; }
+  return apps.find((a) => a.name === p.frappeApp)?.webUrl ? null : p.frappeApp;
 }
 
 /** Where a service lives, and the account an owner chose for it. `reported` is the address a computer sent for a whole project. */

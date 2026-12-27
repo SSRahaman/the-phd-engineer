@@ -227,6 +227,15 @@ test("an app keeps its account while the newest report comes from a copy, also w
   assert.deepEqual((await read(p.id, "apps")).rows.map((r) => [r.name, r.webUrl, r.account.login]), [["notes_app", at("notes_app"), null], ["sales_app", at("sales_app"), "demo-work"]]);
 });
 
+test("what a computer sent last says whose repository it is, before what another one sent long ago", async () => {
+  const at = (app: string) => `https://github.com/demo-work/${app}`, repo = (app: string, remoteUrl: string) => ({ app, root: `/b/apps/${app}`, branch: "main", remoteUrl });
+  const p = await project("Bench that was one repository", { repoUrl: at("shop"), forgeCredentialId: (await account("demo-work")).id });
+  await store.updateProject(p.id, { framework: "frappe", frappeApp: "school_app" });
+  await report(p.id, "Old Mac", "2026-11-01T10:00:00.000Z", [repo("sales_app", at("shop")), repo("school_app", at("shop"))]);
+  await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [repo("sales_app", at("shop")), repo("school_app", at("school_app"))]);
+  assert.deepEqual((await read(p.id, "apps")).rows.map((r) => [r.name, r.webUrl, r.account.login]), [["school_app", at("school_app"), null], ["sales_app", at("shop"), "demo-work"]]);
+});
+
 test("the project app keeps the account of a repository with its name, also when a second app is in that repository", async () => {
   const own = "https://github.com/demo-work/sales_app", p = await project("Bench with a shared repository", { repoUrl: own, forgeCredentialId: (await account("demo-work")).id });
   await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app" });
