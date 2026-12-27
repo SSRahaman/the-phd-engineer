@@ -30,6 +30,8 @@ This works in your browser even when background sync on your laptop is off.
 4. Open your saved card. Under **Description**, choose **Add description** or **Edit**. Write a result you can check.
 5. Choose **Save description**. Reopen the card and check the text.
 
+A description that Claude wrote opens in the same editor. Its lists, tables and check boxes look there as they do on the card, and they stay when you save. To tick a box, choose **Edit**, click the box and choose **Save description**.
+
 > On a phone and a laptop, pressing Contact should open the contact form. The form should have a clearly visible Send button.
 
 **“Not saved yet.”** What you type in a card stays in this browser until you save it. It is still there after you close the card, reload the page or lose the connection. Open the card again and choose **Save description**, or **Discard** to throw your words away. The same is true for the title, the tags, a new card and what you write under **Review**. If somebody deletes the card that you have open, it closes and a message says so. Restore it from the **Bin**, and your words are in it again.

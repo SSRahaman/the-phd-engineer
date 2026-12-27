@@ -64,7 +64,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `jsonObject.ts` | a value kept as one JSON object of the store: `readJsonObject`, and `changeJsonObject` for one with more than one writer. What cannot be read is an error, never "nothing stored" |
 | `appAccounts.ts` · `services.ts` | an account for each app of a bench, saved together with its repository; the table of services (projects of a group, apps of a bench) and what `phd` and the brief are told of accounts. `forgeRepo` in `forgeAuth.ts` is the one function that says which pair a call uses |
 | `resources.ts` · `stackSkills.ts` · `cheatsheets.ts` | the resource catalogue and its digest; stack → companion skills; bundled cheatsheets |
-| `noteDoc.ts` · `noteFields.ts` · `markdown.ts` · `mdInline.ts` · `mdToHtml.ts` · `docx.ts` | document notes and their index; what a caller sends of a note, made safe to store; Markdown rendering (`mdInline.ts` is the bold, italics and links that both converters share); Word export |
+| `noteDoc.ts` · `noteFields.ts` · `markdown.ts` · `mdInline.ts` · `mdToHtml.ts` · `docx.ts` | document notes and their index; what a caller sends of a note, made safe to store; Markdown rendering, and the same text for the rich-text editor (`editorHtml`) (`mdInline.ts` is the bold, italics and links that both converters share); Word export |
 | `docs/` | cloud docs and each scope's `.claude` folder; `docs/contract.ts` (shared with the browser and copied by the agent) is the frozen contract — [README](docs/README.md) |
 | `featuresView.ts` · `fmt.ts` (shared) | a feature's documentation (purpose, use cases) joined to the index; dates and byte sizes |
 | `icons/` | the icon catalogue — [README](icons/README.md) |

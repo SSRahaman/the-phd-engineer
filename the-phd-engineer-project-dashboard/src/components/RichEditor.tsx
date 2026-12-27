@@ -5,6 +5,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Image from "@tiptap/extension-image";
+import { TableKit } from "@tiptap/extension-table";
 import { useEffect, useRef, useState } from "react";
 import { Bold, Code, Heading2, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, Quote, Shapes, Strikethrough } from "lucide-react";
 import { toast } from "./Toaster";
@@ -13,9 +14,11 @@ import { ToolButton } from "./ui/ToolButton";
 import { useImageDrop } from "./ui/useFileDrop";
 import { uploadImage, type UploadVia } from "./ui/uploadImage";
 import { getJson } from "./ui/useFetched";
+import { editorHtml } from "@/lib/markdown";
 
 /*
-  Rich-text editor (Tiptap). Emits HTML through `onChange`; the server sanitizes on store.
+  Rich-text editor (Tiptap). Emits HTML through `onChange`; the server sanitizes on store. `value` can be
+  Markdown too: what Claude wrote is read as the page reads it (`editorHtml`).
 
   Typing `$word` opens a menu of matching abbreviations (Settings → Abbreviations). Its first row
   is always "None", so a stray `$` never expands. `$now` and `$today` are computed when inserted —
@@ -136,10 +139,12 @@ export function RichEditor({ value, onChange, placeholder, projectId, autoFocus 
       Placeholder.configure({ placeholder: placeholder || "Write here" }),
       TaskList,
       TaskItem.configure({ nested: true }),
+      // No button makes a table here. Claude writes them, and an editor that knows none takes them apart (#card1660).
+      TableKit.configure({ table: { resizable: false } }),
       // Inline, so an inserted ICON flows with the sentence; CSS sizes icons and photos apart by src.
       Image.configure({ inline: true, allowBase64: false, HTMLAttributes: { class: "phd-rich-img" } }),
     ],
-    content: value || "",
+    content: editorHtml(value),
     autofocus: autoFocus ? "end" : false,
     onUpdate: ({ editor: ed, transaction }) => {
       // >>> WHY the question: behind a list or a quote the editor adds an empty line as soon as the caret is set.
@@ -178,7 +183,7 @@ export function RichEditor({ value, onChange, placeholder, projectId, autoFocus 
   useEffect(() => {
     if (!editor || value === shown.current || (!value && editor.isEmpty)) return;
     shown.current = value;
-    editor.commands.setContent(value, { emitUpdate: false });
+    editor.commands.setContent(editorHtml(value), { emitUpdate: false });
   }, [value, editor]);
 
   if (!editor) return <div className="editor"><div className="editor-body muted">Loading the editor</div></div>;

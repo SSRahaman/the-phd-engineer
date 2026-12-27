@@ -14,15 +14,26 @@ import { sanitizeHtml } from "./sanitize";
  * Use this — not renderMarkdown — anywhere the author might have written HTML.
  */
 const HTML_START = /^\s*<(?:p|div|ul|ol|li|h[1-6]|blockquote|pre|table|strong|em|code|a|br|img|span)[\s>/]/i;
+export const isHtml = (src: string): boolean => HTML_START.test(src);
 export function renderRich(src: string): string {
   if (!src) return "";
-  return HTML_START.test(src) ? sanitizeHtml(src) : renderMarkdown(src);
+  return isHtml(src) ? sanitizeHtml(src) : renderMarkdown(src);
+}
+
+/**
+ * The same text for the rich-text editor (RichEditor.tsx), which knows HTML only and two sizes of heading.
+ * >>> WHY: it showed what Claude had written with the signs of Markdown, in one line, and a save kept that. The
+ * paragraphs and lists of a card were gone (#card1660).
+ * >>> RULE: read by the page's own reader, so a person edits what they saw.
+ */
+export function editorHtml(src: string): string {
+  return (!src || isHtml(src) ? src : renderMarkdown(src)).replace(/<(\/?)h([1-6])(?=[\s>])/gi, (_m, end: string, size: string) => `<${end}h${+size < 3 ? 2 : 3}`);
 }
 
 /**
  * Dependency-free Markdown → HTML for rendered content (docs, memory, log, card
  * bodies). A pragmatic CommonMark subset that reads well: headings (h1–h6),
- * bold/italic/inline-code, links, fenced code, blockquotes, lists, horizontal
+ * bold/italic/inline-code, links, fenced code, blockquotes, lists, checklists, horizontal
  * rules, and GitHub-style TABLES. The result is run through the shared sanitizer,
  * so untrusted markdown can never inject anything.
  *
@@ -72,6 +83,7 @@ type Inline = (text: string) => string;
 const MAX_DEPTH = 8;
 // `(?!\s)` here and in the heading: the gap is taken whole, and not tried again for each space of it (#card1565).
 const ITEM = /^(\s*)(\d{1,9}[.)]|[-*+])(\s+)(?!\s)(.*)$/;
+const BOX = /^\[([ xX])\]\s+(?=\S)/;
 const QUOTE = /^ {0,3}> ?/;
 const FENCE = /^ {0,3}(`{3,})[^`]*$/;
 const RULE_LINE = /^\s*([-*_])(\s*\1){2,}\s*$/; // --- *** ___
@@ -148,7 +160,13 @@ function blocks(lines: string[], depth: number, tight: boolean, inline: Inline, 
     if (depth < MAX_DEPTH && ITEM.test(raw)) {
       const { items, last, next } = readList(lines, i);
       const first = numberOf(raw), tag = first === null ? "ul" : "ol";
-      out.push(first === null || first === 1 ? `<${tag}>` : `<ol start="${first}">`, ...items.map((body, n) => `<li>${inside(body, first === null ? 1 : first + n + 1)}</li>`), `</${tag}>`);
+      // >>> A checklist is drawn as the rich-text editor makes one, so there its boxes can be ticked. That editor knows no
+      // list of both kinds: a box among plain items stays as typed.
+      if (first === null && items.every((body) => BOX.test(body[0]))) out.push('<ul data-type="taskList">', ...items.map(([top, ...more]) => {
+        const done = BOX.exec(top)![1] !== " ";
+        return `<li data-type="taskItem" data-checked="${done}"><label><input type="checkbox"${done ? " checked" : ""}></label><div>${inside([top.replace(BOX, ""), ...more])}</div></li>`;
+      }), "</ul>");
+      else out.push(first === null || first === 1 ? `<${tag}>` : `<ol start="${first}">`, ...items.map((body, n) => `<li>${inside(body, first === null ? 1 : first + n + 1)}</li>`), `</${tag}>`);
       if (last !== null) step = last + 1;
       i = next - 1;
       continue;
