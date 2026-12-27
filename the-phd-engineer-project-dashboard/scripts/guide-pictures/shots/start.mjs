@@ -17,7 +17,8 @@ const start = {
     return { signedOut: app.base.replace("localhost", "127.0.0.1") };
   },
   shots: [
-    { name: "home", open: "/", size: [1040, 640] },
+    // High enough for the whole menu: the first page of the book tells the reader to choose Guide in it.
+    { name: "home", open: "/", size: [1040, 684] },
     {
       name: "guide-page", open: "/guide?section=first-steps", size: [1040, 720],
       // Rings without numbers: the page on the picture shows a picture that has its own.
