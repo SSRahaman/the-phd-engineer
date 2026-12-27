@@ -135,14 +135,16 @@ function tryLater() {
 
 const ask = () => fetch("/api/live", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) });
 
+/** Is anybody there? A refusal is an answer: the sign-in has expired. A 502 is none: a proxy says that it found nobody. */
+export const anybodyThere = (): Promise<boolean> => ask().then((r) => r.status < 500, () => false);
+
 /**
  * The feed did not open: is nobody there, or did the server refuse a sign-in that has expired? Only the first is said
  * on the page, and not in the first seconds, because a laptop that wakes up has no network for a moment.
  */
 async function sayAway() {
   if (away) return;
-  const there = await ask().then(() => true, () => false);
-  if (there || !lost) return;                      // not `lost` any more: it was found meanwhile
+  if (await anybodyThere() || !lost) return;       // not `lost` any more: it was found meanwhile
   away = true;
   changed();
 }

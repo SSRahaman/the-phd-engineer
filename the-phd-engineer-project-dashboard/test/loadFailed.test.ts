@@ -33,7 +33,7 @@ const watching = new Set<() => void>();
 class Watch { fn: () => void; constructor(fn: () => void) { this.fn = fn; } observe() { watching.add(this.fn); } disconnect() { watching.delete(this.fn); } }
 const page = { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, nodeType: 9, hidden: false, activeElement: null, defaultView: null, querySelector: () => (writing ? {} : null) };
 const box = { ...nothing, nodeType: 1, nodeName: "DIV", tagName: "DIV", textContent: "", ownerDocument: page };
-Object.assign(globalThis, { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, document: page, window: globalThis, EventSource: FakeSource, MessageChannel: Ports, MutationObserver: Watch, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, document: page, location: new URL("http://localhost/"), window: globalThis, EventSource: FakeSource, MessageChannel: Ports, MutationObserver: Watch, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true });
 
 interface Failed { stale: boolean; status: number; busy: boolean; onRetry(): void }
 interface User { id: string; name: string; email: null; role: "owner" | "member" }
@@ -50,16 +50,19 @@ const ui = await (async () => {
         import { RuntimeProvider, useRuntime } from "@/components/RuntimeProvider";
         import { LoadFailed } from "@/components/ui/LoadFailed";
         import { PageRefresh } from "@/components/ui/PageRefresh";
+        import { PartFailed } from "@/components/ui/PartFailed";
         import { useFetched } from "@/components/ui/useFetched";
         export { WAITS_S } from "@/lib/liveConnection";
         export const html = (props) => renderToStaticMarkup(createElement(LoadFailed, props));
         export const press = (props) => LoadFailed({ ...props, line: true }).props.children[1].props.onClick?.();
         export { act };
-        export function show(box, onResult) {
+        export function show(box, onResult, read = useFetched) {
           const root = createRoot(box);
-          const Probe = ({ url }) => { onResult(useFetched(url)); return null; };
+          const Probe = ({ url }) => { onResult(read(url)); return null; };
           return { draw: (url) => act(async () => root.render(createElement(Probe, { url }))), leave: () => act(async () => root.unmount()) };
         }
+        /** \`PartFailed\` as it stands on Home: what it gives to \`LoadFailed\`. */
+        export const part = (box, onFailed) => show(box, onFailed, () => PartFailed({ what: "The sessions" }).props);
         /** The frame around every page. It stays, and the pages in it come and go. */
         export function frame(box, value, onUser) {
           const root = createRoot(box);
@@ -83,6 +86,7 @@ const ui = await (async () => {
     return createRequire(import.meta.url)(file) as {
       WAITS_S: number[]; act(fn: () => Promise<void> | void): Promise<void>; html(props: object): string; press(props: object): void;
       show(box: object, onResult: (r: Result) => void): { draw(url: string | null): Promise<void>; leave(): Promise<void> };
+      part(box: object, onFailed: (f: Failed) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
       frame(box: object, value: { user: User; live: boolean }, onUser: (user: User) => void): { shows(page: { name: string; areas: string[]; user: User }): Promise<void>; leave(): Promise<void> };
     };
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -220,6 +224,29 @@ test("a page of the server does not draw a read that failed as an empty list, an
   const source = (f: string) => readFileSync(path.join(root, "src/app", f), "utf8");
   assert.deepEqual(pages.filter((f) => /\.catch\(\(\) => \[\]\)/.test(source(f))), [], "catch with null, and show PartFailed");
   for (const f of ["page.tsx", "connect/page.tsx"]) assert.match(source(f), /<PartFailed what="The /, f);
+});
+
+test("Try again on a part of a server page never leaves the page when nobody answers", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 3 * 86_400_000 });
+  const pages: string[] = [], now: { f: Failed } = { f: null! };
+  Object.assign(globalThis, { nextRouter: { replace: (href: string) => pages.push(href) } });
+  const press = (answer: Answer) => { next = answer; return ui.act(async () => now.f.onRetry()); };
+  const list = await open("/notes", { data: [] });       // something on the page hears of the server, on Home LiveRefresh does
+  const part = ui.part(box, (f) => { now.f = f; });
+  await part.draw(null);
+  await press("nobody");
+  assert.deepEqual(pages, [], "Next would load the whole page, and the browser shows its error page");
+  await ui.act(async () => t.mock.timers.tick(ui.WAITS_S[0] * 1000));
+  assert.equal(FakeSource.made.length, 1, "the server is looked for, and the page is read when it is there");
+  await press({ status: 502 });
+  assert.deepEqual(pages, [], "a proxy says that nobody is behind it");
+  await press({ data: null });
+  assert.deepEqual(pages, ["/"]);
+  await press({ status: 401 });
+  assert.equal(pages.length, 2, "the sign-in has expired: the page leads to it");
+  await press("never");
+  assert.equal(now.f.busy, true, "the press shows while the server is asked");
+  await part.leave(); await list.leave();
 });
 
 test("the sentence says what could not be loaded and why, with the button", () => {
