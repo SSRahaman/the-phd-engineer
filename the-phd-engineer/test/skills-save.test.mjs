@@ -407,7 +407,8 @@ test("a small install: the person's file at the place of one in the cloud is not
   writeTree(folder, { "data/big.txt": "the person's small note\n" });
   let r = await save({ files: list({ "topics/b.md": "b\n" }) });
   assert.equal(waiting()["data/big.txt"], BIG, "the skill keeps its own");
-  assert.match(r.text, /Not sent, because the skill does not have them: data\/big\.txt/);
+  assert.match(r.text, /^Not sent: data\/big\.txt\. The skill has another file of that name, which this small install left in the cloud\. Only the person decides to send theirs in its place: `phd skills sync field-notes --add`$/m);
+  assert.doesNotMatch(r.text, /the skill does not have/);
 
   rmSync(path.join(folder, "data"), { recursive: true });
   r = await save({ files: list({ "data/big.txt": "a short new text\n" }) });

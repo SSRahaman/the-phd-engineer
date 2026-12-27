@@ -224,7 +224,9 @@ async function bringUpToDate({ api, env, root, name, writes, removes }) {
 
 /** What became of the sending, in words. `asked`: the files of this call. */
 function sentWords(r, command, asked) {
-  const stays = [...(r.own?.length ? [`Not sent, because the skill does not have them: ${some(r.own)}. The person can send them with \`phd skills sync ${r.name} --add\``] : []),
+  const cloud = r.ownAtCloud ?? [], own = (r.own ?? []).filter((p) => !cloud.includes(p)), add = `\`phd skills sync ${r.name} --add\``;
+  const stays = [...(own.length ? [`Not sent, because the skill does not have them: ${some(own)}. The person can send them with ${add}`] : []),
+    ...(cloud.length ? [`Not sent: ${some(cloud)}. The skill has another file of that name, which this small install left in the cloud. Only the person decides to send theirs in its place: ${add}`] : []),
     ...(r.stillWaits ? [`${r.stillWaits.label}, sent from this computer before, still waits for the owner, and it is different: ${some(r.stillWaits.paths)}. If it should not be published, the owner presses Reject on the Skills page.`] : [])];
   if (r.outcome === "sent") {
     const notAsked = (paths) => paths.filter((p) => !asked.has(skillPathKey(p))), also = notAsked([...r.changed, ...r.added]).filter((p) => !r.gone.includes(p)), out = notAsked(r.removed), undone = notAsked(r.undone?.paths ?? []);
