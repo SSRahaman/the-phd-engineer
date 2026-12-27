@@ -1,6 +1,6 @@
 /*
-  Loaded into the app before it starts (app.mjs). The app that is photographed reaches nothing outside this computer: a made-up GitHub
-  answers in place of the real one, and any other address fails like a cut line.
+  Loaded into the app before it starts (app.mjs). The app that is photographed reaches nothing outside this computer: a made-up GitHub and
+  a made-up Google answer in place of the real ones, and any other address fails like a cut line.
 
   >>> RULE: every name here is made up. `demo-work` and `demo-shop` are the two accounts of the whole documentation.
 */
@@ -24,9 +24,13 @@ function github(url, init) {
   return answer({ message: "Not Found" }, 404);
 }
 
+/** Whoever signs in with Google is the guest of the whole documentation. */
+const google = (url) => answer(url.pathname === "/token" ? { access_token: "made-up" } : { sub: "2001", name: "Reader", email: "reader@example.com", email_verified: true });
+
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   if (["localhost", "127.0.0.1"].includes(url.hostname)) return real(input, init);
   if (url.origin === "https://api.github.com") return github(url, input instanceof Request ? input : init);
+  if (["https://oauth2.googleapis.com", "https://openidconnect.googleapis.com"].includes(url.origin)) return google(url);
   throw new TypeError(`fetch failed: the pictures are taken without the internet (${url.origin})`);
 };

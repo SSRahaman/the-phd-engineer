@@ -31,6 +31,8 @@ export async function startApp() {
       PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NODE_ENV: "production", PORT: String(port), HOSTNAME: "127.0.0.1",
       // Nothing of the person's own settings gets in: no cloud project, no keys, no address of a real dashboard.
       PHD_MODE: "local", PHD_AUTH: "required", PHD_DB_BACKEND: "memory", PHD_OBJECTS_BACKEND: "fs", PHD_DATA_DIR: data, PHD_MACHINE_VIEW: "0", PHD_SECRET: "made-up-secret-for-pictures", K_REVISION: "made-up-00001-abc",
+      // Without Google sign-in nothing can be shared with a guest. outside.mjs answers in place of Google.
+      GOOGLE_OAUTH_CLIENT_ID: "made-up", GOOGLE_OAUTH_CLIENT_SECRET: "made-up",
     },
   });
   let said = "";
