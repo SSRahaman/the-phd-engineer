@@ -324,6 +324,24 @@ test("the account of the project app is the project's own, so the form, the Git 
   assert.deepEqual((await project(id)).appAccounts, {});
 });
 
+test("when another app is the project app now, the first one still changes its account and gives it back", async () => {
+  const id = await bench("sales_app");
+  const work = await account("demo-work", "ghp_MOVED_1"), other = await account("demo-two", "ghp_MOVED_2"), school = await account("demo-school", "ghp_MOVED_3");
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: work.id });
+  await projectRoute.PATCH(req(`/api/projects/${id}`, MEMBER, "PATCH", { frappeApp: "school_app" }), ctx(id));
+  await choose(id, { app: "school_app", repoUrl: SCHOOL, forgeCredentialId: school.id });
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: other.id });
+  let p = await project(id);
+  const entry = { school_app: { repoUrl: SCHOOL, forgeCredentialId: school.id } };
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, other.id, entry], "the replaced account is left nowhere");
+  answerWith();
+  for (const app of ["sales_app", "school_app", null]) await pulls(id, app);
+  assert.deepEqual([used("ghp_MOVED_1").length, used("ghp_MOVED_2").length, used("ghp_MOVED_3").length], [0, 1, 2]);
+  assert.equal((await choose(id, { app: "sales_app", forgeCredentialId: null })).status, 200);
+  p = await project(id);
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, null, entry]);
+});
+
 test("what an owner saves in the project's form later wins over an entry for the same repository", async () => {
   const id = await bench();
   const work = await account("demo-work", "ghp_FORM_1"), other = await account("demo-two", "ghp_FORM_2");

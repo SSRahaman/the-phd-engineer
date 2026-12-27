@@ -183,7 +183,7 @@ test("the table of services reads no finished card, one list of cards for a whol
       return db.reads - before;
     };
     const counted = { group: [await look(members[0], 5), await look(members[0], 5)], bench: [await look(bench, 13), await look(bench, 13)] };
-    // Measured on 27 Dec 2026: 165 and 67 for the group, 116 and 16 for the bench. 100 of the first ones are the open cards.
+    // Measured on 27 Dec 2026: 165 and 67 for the group, 118 and 18 for the bench. 100 of the first ones are the open cards.
     assert.ok(counted.group[0] <= 170 && counted.group[1] <= 70, JSON.stringify(counted));
     assert.ok(counted.bench[0] <= 120 && counted.bench[1] <= 18, JSON.stringify(counted));
   } finally {

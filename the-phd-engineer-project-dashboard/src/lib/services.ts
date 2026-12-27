@@ -1,12 +1,12 @@
 import "server-only";
 import { appAccount } from "./appAccounts";
 import { currentWork, openWork } from "./boardWork";
-import { getFrappeFacet, listGitSnapshots, repoIn, type FrappeFacet, type GitRepoState, type GitSnapshot } from "./deviceData";
+import { getFrappeFacet, listGitSnapshots, repoIn, type FrappeFacet, type GitSnapshot } from "./deviceData";
 import { linkedProject } from "./devices";
 import { forgeRepo } from "./forgeAuth";
 import { hasFramework } from "./frameworks";
 import { appCodeRoot } from "./projectPaths";
-import { normalizeRepoUrl } from "./repoUrl";
+import { normalizeRepoUrl, repoSlug } from "./repoUrl";
 import { getStore } from "./store";
 import type { Project } from "./store/types";
 
@@ -55,14 +55,27 @@ export interface ServiceRow {
 }
 export interface Services { of: "group" | "apps"; rows: ServiceRow[] }
 
-/** Where a service lives, and the account an owner chose for it. `seen` is what a computer reported of it. */
-function placeOf(p: Project, app: string | null, seen: Pick<GitRepoState, "host" | "webUrl"> | null): { webUrl: string | null; accountId: string | null } {
-  const mine = !app || app === p.frappeApp;
+/**
+ * The app that the project's own repository and account belong to: the project app, as a rule.
+ * >>> WHY not always: "Set as project app" on a second app leaves both with the first one, because an owner chose the account
+ * for that repository. The second one is in a repository of its own then, and nobody may be told that it has this account.
+ * Somebody who works in a copy (a fork) of the project's repository is no such case: no other app is in that repository.
+ */
+export function pairHolder(p: Pick<Project, "repoUrl" | "frappeApp">, apps: BenchApp[]): string | null {
+  const own = repoSlug(p.repoUrl), mine = repoSlug(apps.find((a) => a.name === p.frappeApp)?.webUrl);
+  const first = own && mine && mine !== own ? apps.find((a) => repoSlug(a.webUrl) === own) : null;
+  return first?.name ?? p.frappeApp;
+}
+
+/** Where a service lives, and the account an owner chose for it. `reported` is the address a computer sent for a whole project. */
+function placeOf(p: Project, app: string | null, apps: BenchApp[], reported: string | null = null): { webUrl: string | null; accountId: string | null } {
+  const name = app || p.frappeApp, mine = name === p.frappeApp, found = apps.find((a) => a.name === name)?.webUrl ?? reported;
   // An app no computer has sent is in no known repository. A call for it goes to the project's, but a list must not say so.
-  if (!mine && !seen?.webUrl && !appAccount(p, app)) return { webUrl: null, accountId: null };
-  const pair = forgeRepo(p, seen, app);
+  if (!mine && !found && !appAccount(p, app)) return { webUrl: null, accountId: null };
+  if (mine && pairHolder(p, apps) !== name && !appAccount(p, name)) return { webUrl: found, accountId: null };
+  const pair = forgeRepo(p, normalizeRepoUrl(found), app);
   if (pair.forgeCredentialId && !pair.refused) return { webUrl: pair.webUrl, accountId: pair.forgeCredentialId };
-  const saved = mine ? normalizeRepoUrl(p.repoUrl).webUrl : null, found = seen?.webUrl ?? null;
+  const saved = mine ? normalizeRepoUrl(p.repoUrl).webUrl : null;
   // A bench can have a repository of its own. Its app is in the one its computer reported.
   return { webUrl: (p.frappeApp ? found ?? saved : saved ?? found), accountId: null };
 }
@@ -74,11 +87,17 @@ async function readAccounts(ids: (string | null)[]): Promise<(id: string | null)
   return (id) => (id === null ? { state: "none", login: null } : found.get(id) ? { state: "chosen", login: found.get(id)!.username } : { state: "gone", login: null });
 }
 
+/** Each computer that has this service, newest report first. */
+const reportsOf = (p: Pick<Project, "frappeApp">, app: string | null, snaps: GitSnapshot[]) =>
+  snaps.flatMap((s) => { const repo = repoIn(s, app, p.frappeApp); return repo ? [{ by: s.deviceName, at: s.at, repo }] : []; });
+
 export interface BenchApp { name: string; stock: boolean; version: string | null; branch: string | null; webUrl: string | null }
 
 /**
  * The apps of a bench, from what its computers sent. An app with a saved account stays, also when no computer has it any more.
  * Stock apps come last. Without the list of the bench, the address says which those are, as it does on the computer.
+ * >>> WHY the address comes from the Git reports, then from the list: `bench get-app` calls the address `upstream`, and an
+ * agent that looks for `origin` alone reports the repository without one.
  */
 export function benchApps(p: Pick<Project, "frappeApp" | "appAccounts">, facet: FrappeFacet | null, snaps: GitSnapshot[]): BenchApp[] {
   const apps = new Map<string, BenchApp>(facet?.apps.map((a) => [a.name, { name: a.name, stock: a.core, version: a.version, branch: a.branch, webUrl: a.webUrl }]));
@@ -87,26 +106,16 @@ export function benchApps(p: Pick<Project, "frappeApp" | "appAccounts">, facet: 
   }
   for (const name of Object.keys(p.appAccounts)) if (!apps.has(name)) apps.set(name, { name, stock: false, version: null, branch: null, webUrl: null });
   const rank = (a: BenchApp) => (a.name === p.frappeApp ? 0 : a.stock ? 2 : 1);
-  return [...apps.values()].sort((a, b) => rank(a) - rank(b) || (a.name < b.name ? -1 : 1));
+  return [...apps.values()].map((a) => ({ ...a, webUrl: reportsOf(p, a.name, snaps).find((r) => r.repo.webUrl)?.repo.webUrl ?? a.webUrl }))
+    .sort((a, b) => rank(a) - rank(b) || (a.name < b.name ? -1 : 1));
 }
 const isBench = (p: Project) => hasFramework(p.framework, "frappe");
 
-/** Each computer that has this service, newest report first. */
-const reportsOf = (p: Project, app: string | null, snaps: GitSnapshot[]) =>
-  snaps.flatMap((s) => { const repo = repoIn(s, app, p.frappeApp); return repo ? [{ by: s.deviceName, at: s.at, repo }] : []; });
-
-/**
- * The address of an app as its Git report has it, else as the list of the bench has it. >>> WHY both: `bench get-app` calls the
- * address `upstream`, and an agent that looks for `origin` alone reports the repository without one.
- */
-const seenOf = (repo: GitRepoState | null, known: BenchApp | null): Pick<GitRepoState, "host" | "webUrl"> | null =>
-  repo?.webUrl || !known?.webUrl ? repo : normalizeRepoUrl(known.webUrl);
-
 type Draft = Omit<ServiceRow, "account"> & { accountId: string | null; asked: ServiceRow["others"] };
 
-function draftOf(p: Project, app: string | null, snaps: GitSnapshot[], known: BenchApp | null, more: Pick<ServiceRow, "name" | "ref" | "role" | "own" | "openCards">): Draft {
-  const reports = reportsOf(p, app, snaps), latest = reports[0] ?? null, repo = latest?.repo ?? null;
-  const { webUrl, accountId } = placeOf(p, app, seenOf(repo, known));
+function draftOf(p: Project, app: string | null, snaps: GitSnapshot[], apps: BenchApp[], more: Pick<ServiceRow, "name" | "ref" | "role" | "own" | "openCards">): Draft {
+  const reports = reportsOf(p, app, snaps), latest = reports[0] ?? null, repo = latest?.repo ?? null, known = apps.find((a) => a.name === app);
+  const { webUrl, accountId } = placeOf(p, app, apps, repo?.webUrl);
   return {
     projectId: p.id, app, stock: known?.stock ?? false, version: known?.version ?? null, project: null, ...more,
     folder: repo?.root ?? appCodeRoot(p, app), webUrl, accountId: known?.stock ? null : accountId,
@@ -150,9 +159,9 @@ async function ownProjects(p: Project, snaps: GitSnapshot[]): Promise<Map<string
 
 async function appDrafts(p: Project): Promise<Draft[]> {
   const [facet, snaps, work] = await Promise.all([getFrappeFacet(p.id), listGitSnapshots(p.id), currentWork(await getStore(), p.id)]);
-  const projects = await ownProjects(p, snaps);
-  return benchApps(p, facet, snaps).map((a) => {
-    const draft = { ...draftOf(p, a.name, snaps, a, { name: a.name, ref: null, role: null, own: a.name === p.frappeApp, openCards: a.stock ? null : openWork(work.boards, a.name).open.length }), project: projects.get(a.name) ?? null };
+  const projects = await ownProjects(p, snaps), apps = benchApps(p, facet, snaps);
+  return apps.map((a) => {
+    const draft = { ...draftOf(p, a.name, snaps, apps, { name: a.name, ref: null, role: null, own: a.name === p.frappeApp, openCards: a.stock ? null : openWork(work.boards, a.name).open.length }), project: projects.get(a.name) ?? null };
     // The list of a bench is older than the state of Git, or newer. Without a report of its repository, the list is what a computer said.
     return draft.reported || !facet?.apps.some((x) => x.name === a.name) ? draft : { ...draft, reported: { by: facet.deviceName, at: facet.at } };
   });
@@ -165,7 +174,7 @@ async function memberDrafts(p: Project): Promise<Draft[]> {
     const project = m.id === p.id ? p : await store.getProjectInfo(m.id);
     if (!project) return [];   // deleted while the others were read
     const [snaps, work] = await Promise.all([listGitSnapshots(m.id), currentWork(store, m.id, m.app)]);
-    return [draftOf(project, m.app, snaps, null, { name: m.name, ref: m.ref || null, role: m.role, own: m.id === p.id, openCards: work.open.length })];
+    return [draftOf(project, m.app, snaps, benchApps(project, null, snaps), { name: m.name, ref: m.ref || null, role: m.role, own: m.id === p.id, openCards: work.open.length })];
   }));
   return rows.flat();
 }
@@ -181,9 +190,8 @@ export async function agentAccounts(projectId: string): Promise<{ project: GitAc
   const p = await (await getStore()).getProjectInfo(projectId);
   if (!p) return null;
   const [facet, snaps] = await Promise.all([isBench(p) ? getFrappeFacet(p.id) : null, listGitSnapshots(p.id)]);
-  const seen = (app: string | null) => reportsOf(p, app, snaps)[0]?.repo ?? null;
-  const own = placeOf(p, null, seen(null));
-  const apps = benchApps(p, facet, snaps).filter((a) => !a.stock).map((a) => ({ name: a.name, ...placeOf(p, a.name, seenOf(seen(a.name), a)) }));
+  const all = benchApps(p, facet, snaps), own = placeOf(p, null, all, reportsOf(p, null, snaps)[0]?.repo.webUrl);
+  const apps = all.filter((a) => !a.stock).map((a) => ({ name: a.name, ...placeOf(p, a.name, all) }));
   const tell = await readAccounts([own.accountId, ...apps.map((a) => a.accountId)]);
   const say = (x: { webUrl: string | null; accountId: string | null }): GitAccount => ({ repository: bare(x.webUrl), account: tell(x.accountId).login });
   return { project: say(own), apps: Object.fromEntries(apps.map((a) => [a.name, say(a)])) };
@@ -195,6 +203,6 @@ export async function agentAccounts(projectId: string): Promise<{ project: GitAc
  * repository, and "this folder uses another account" is worse when it is wrong than when it is missing.
  */
 export async function chosenAccount(p: Project, app: string | null): Promise<GitAccount> {
-  const { webUrl, accountId } = placeOf(p, app, null);
+  const { webUrl, accountId } = placeOf(p, app, []);
   return accountId ? { repository: bare(webUrl), account: (await readAccounts([accountId]))(accountId).login } : { repository: null, account: null };
 }

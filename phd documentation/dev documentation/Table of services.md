@@ -43,6 +43,7 @@ Keep these rules when you change it:
 - **Repository and account are saved together**, for the address that stood in the question. The rows change when a computer reports, so the question keeps the address it began with.
 - **A report never moves an account**, and neither does the name of an app. An app that no computer has sent and that has no account gets none. `__proto__` and `../x` are no names of apps.
 - **The project app has its account in the project's own two fields.** The form on Overview, the Git tab, `phd link` and the release before read those. It gets an entry of its own only when it is in another repository than the project, as in a bench that is a repository itself.
+- **Set as project app moves no account.** The two fields stay with the app they were chosen for (`pairHolder` in `src/lib/services.ts`). The new project app stands in its own repository, without an account, until an owner chooses one. Until then the Git tab still shows the repository of the first app for it.
 - **A deleted account is taken from every app that used it**, and no other one takes its place. When the release before deleted it, the choice is still there, and the row says **Account deleted**.
 - **A renewed account must still reach every app that uses it.** Else the old one stays ([GitHub credential health](GitHub%20credential%20health.md)).
 - **Only the login name leaves the server.** Ids, the names in the vault and keys go to an owner alone, from `/api/settings/forge`.
