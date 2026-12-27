@@ -1,6 +1,6 @@
 /*
   Asking the server for the page on the screen once more, and knowing when that is owed. No React here
-  (test/pageRefresh.test.ts): lib/useRefresh.ts is the hook, components/ui/LiveRefresh.tsx decides when.
+  (test/pageRefresh.test.ts): lib/useRefresh.ts is the hook, components/ui/PageRefresh.tsx decides when.
 
   >>> RULE: never `router.refresh()`. A tab, an open card and a page of documentation change the address
   and ask for nothing (components/ui/Tabs.tsx). Next remembers the address it drew the page for, refresh()
@@ -9,6 +9,7 @@
     · a tab pressed before the answer came loaded the whole page again, and typed words were gone;
     · the reader was thrown to the top of the page.
   `replace` with the address in the window asks once, for exactly that address, and nothing else moves.
+  It brings the page without the frame around it (app/layout.tsx). ui/LiveRefresh.tsx renews who is signed in there.
 */
 
 /** The part of Next's router that is needed. */

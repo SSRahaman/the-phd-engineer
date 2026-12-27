@@ -36,6 +36,7 @@ const box = { ...nothing, nodeType: 1, nodeName: "DIV", tagName: "DIV", textCont
 Object.assign(globalThis, { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, document: page, window: globalThis, EventSource: FakeSource, MessageChannel: Ports, MutationObserver: Watch, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true });
 
 interface Failed { stale: boolean; status: number; busy: boolean; onRetry(): void }
+interface User { id: string; name: string; email: null; role: "owner" | "member" }
 interface Result { data: unknown; failed: Failed | null; reload(): void }
 const root = path.resolve(import.meta.dirname, "..");
 const ui = await (async () => {
@@ -46,7 +47,9 @@ const ui = await (async () => {
         import { act, createElement } from "react";
         import { createRoot } from "react-dom/client";
         import { renderToStaticMarkup } from "react-dom/server";
+        import { RuntimeProvider, useRuntime } from "@/components/RuntimeProvider";
         import { LoadFailed } from "@/components/ui/LoadFailed";
+        import { PageRefresh } from "@/components/ui/PageRefresh";
         import { useFetched } from "@/components/ui/useFetched";
         export { WAITS_S } from "@/lib/liveConnection";
         export const html = (props) => renderToStaticMarkup(createElement(LoadFailed, props));
@@ -56,11 +59,22 @@ const ui = await (async () => {
           const root = createRoot(box);
           const Probe = ({ url }) => { onResult(useFetched(url)); return null; };
           return { draw: (url) => act(async () => root.render(createElement(Probe, { url }))), leave: () => act(async () => root.unmount()) };
+        }
+        /** The frame around every page. It stays, and the pages in it come and go. */
+        export function frame(box, value, onUser) {
+          const root = createRoot(box);
+          const Name = () => { onUser(useRuntime().user); return null; };
+          const Page = ({ name, ...answer }) => createElement(PageRefresh, { key: name, ...answer });
+          return { shows: (page) => act(async () => root.render(createElement(RuntimeProvider, { value }, createElement(Name), Page(page)))), leave: () => act(async () => root.unmount()) };
         }`,
       resolveDir: root, loader: "tsx", sourcefile: "load-failed.tsx",
     },
     bundle: true, write: false, format: "cjs", platform: "node", jsx: "automatic", logLevel: "silent",
     define: { "process.env.NODE_ENV": '"development"' },
+    plugins: [{ name: "next", setup(b) {
+      b.onResolve({ filter: /^next\/navigation$/ }, (a) => ({ path: a.path, namespace: "stub" }));
+      b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export const useRouter = () => globalThis.nextRouter; export const useSearchParams = () => '';" }));
+    } }],
   });
   const dir = mkdtempSync(path.join(os.tmpdir(), "phd-load-failed-"));
   try {
@@ -69,6 +83,7 @@ const ui = await (async () => {
     return createRequire(import.meta.url)(file) as {
       WAITS_S: number[]; act(fn: () => Promise<void> | void): Promise<void>; html(props: object): string; press(props: object): void;
       show(box: object, onResult: (r: Result) => void): { draw(url: string | null): Promise<void>; leave(): Promise<void> };
+      frame(box: object, value: { user: User; live: boolean }, onUser: (user: User) => void): { shows(page: { name: string; areas: string[]; user: User }): Promise<void>; leave(): Promise<void> };
     };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
@@ -222,4 +237,19 @@ test("the sentence says what could not be loaded and why, with the button", () =
   assert.match(old, /class="notice notice-action" role="status"><p>The memory could not be read again\. You see what was loaded before\.<\/p><button/);
   assert.match(ui.html({ what: "The memory", ...failed, stale: true, status: 401 }), /could not be read again\. You do not have permission/, "trying again does not help here");
   assert.match(ui.html({ what: "The memory", ...failed, busy: true }), /<button[^>]* aria-disabled="true"[^>]*>Trying again<\/button>/);
+});
+
+test("reading a page again also renews who is signed in, which stands in the frame around it", async () => {
+  const ada: User = { id: "u1", name: "Ada", email: null, role: "member" }, lin: User = { id: "u2", name: "Lin", email: null, role: "owner" };
+  const seen: User[] = [];
+  const frame = ui.frame(box, { user: ada, live: false }, (user) => { seen.push(user); });
+  await frame.shows({ name: "home", areas: ["projects"], user: ada });
+  const renamed = { name: "home", areas: ["projects"], user: { ...ada, name: "Ada L." } };
+  await frame.shows(renamed);
+  assert.equal(seen.at(-1)?.name, "Ada L.", "Next reads the page again, and not the frame");
+  await frame.shows({ name: "boards", areas: ["boards"], user: lin });
+  assert.equal(seen.at(-1)?.name, "Lin", "somebody else signed in, in another tab");
+  await frame.shows(renamed);
+  assert.equal(seen.at(-1)?.name, "Lin", "Back shows the page as it was kept: it is older than what is known");
+  await frame.leave();
 });

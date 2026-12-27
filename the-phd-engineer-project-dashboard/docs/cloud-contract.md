@@ -38,7 +38,8 @@ export function machineViewOn(): boolean;     // is there a Machine screen here?
 export function publicRuntime(): PublicRuntime; // the ONLY runtime shape allowed to reach the browser; carries `machine: machineViewOn()`
 ```
 Client side: `src/components/RuntimeProvider.tsx` exports `<RuntimeProvider value>` and
-`useRuntime(): PublicRuntime`. The root layout feeds it from `publicRuntime()`.
+`useRuntime(): PublicRuntime`. The root layout feeds it from `publicRuntime()`, once per tab. Who is
+signed in is renewed with each page that is read again (`src/components/ui/LiveRefresh.tsx`).
 
 "local" only means *not on Cloud Run* (a developer's `npm run dev`, the test suite). **It is the
 same product**: same Firestore (usually the emulator), same code paths. There is no local-only
