@@ -313,7 +313,7 @@ Project page (`/projects/[id]`) — ONE row of primary tabs, URL-synced (`?tab=`
 | SOP | the SOP steps, "Copy for Claude" | — |
 | Prompt | the prompt template | — |
 | Sessions | Claude Code sessions of this project across devices | Sessions · Memory & skills |
-| Code | what the index knows | Features · Stack · Directory · Git · Frappe (bench only) · Rust (Rust only) |
+| Code | what the index knows | Features · Stack · Directory · Git · Frappe (a bench or one app) · Rust (Rust only) |
 | Knowledge | written context | Memory · Docs · Notes · Roadmap |
 | Files | binary things | Attachments · Assets |
 | Activity | the AI log | — |

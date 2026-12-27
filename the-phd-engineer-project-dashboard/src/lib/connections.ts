@@ -1,5 +1,7 @@
 import "server-only";
 import { join } from "node:path";
+import { askFor } from "@/lib/appApiText";
+import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { textWords } from "@/lib/sanitize";
@@ -129,8 +131,9 @@ export function connectedBlock(refs: ConnectedRef[], forApp?: string | null): st
     const arrow = r.direction === "inbound" ? " ←" : r.direction === "outbound" ? " →" : "";
     const p = r.path ? `\n  - path: \`${r.path}\`` : "";
     const b = r.benchPath && r.benchPath !== r.path ? `\n  - bench: \`${r.benchPath}\`` : "";
+    const a = hasFramework(r.framework, "frappe") ? `\n  - functions and DocTypes: \`${askFor(r)}\`` : "";
     const n = r.note ? `\n  - shares: ${textWords(r.note).replace(/\s+/g, " ").trim().slice(0, 300)}` : "";
-    return `-${arrow} ${who}${what}${fw}${theirApp}${ourApp}${p}${b}${n}`;
+    return `-${arrow} ${who}${what}${fw}${theirApp}${ourApp}${p}${b}${a}${n}`;
   };
   return [
     ``,

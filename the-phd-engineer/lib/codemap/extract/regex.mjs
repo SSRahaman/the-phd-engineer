@@ -69,14 +69,12 @@ function structure(code, lineStarts) {
 }
 
 /**
- * Extract one file's definitions, references and imports with the regex tier.
- * @param {string} text the file's text
+ * What every rule here reads of a file: its masks, its lines and its bracket structure. Offsets and line numbers (from 0) are the
+ * ones of `text`. `lib/index/frappeApi.mjs` starts from it as well, without the definitions and references of the map.
+ * @param {string} text
  * @param {{ lang: string, rel: string }} o
- * @returns {{ n: number, d: Array, r: object, imports: object[], spans: Array<[number, number]>, defs: object[], ctx: object }}
- *   `d` FileRecord definition tuples; `r` the references map; `imports` raw import statements;
- *   `defs` the definition objects (frameworks read and extend them); `ctx` the masks and helpers
  */
-export function extractCode(text, { lang, rel }) {
+export function codeContext(text, { lang, rel }) {
   const family = FAMILY[lang] || "c";
   const { nocom, code } = maskSource(text, lang, family);
   const lines = text.split("\n");
@@ -90,7 +88,19 @@ export function extractCode(text, { lang, rel }) {
   };
   const st = structure(code, lineStarts);
   const indentOf = (i) => { const m = /^[ \t]*/.exec(lines[i] ?? ""); return m[0].replace(/\t/g, "        ").length; };
-  const ctx = { text, lang, rel, family, nocom, code, lines, codeLines, lineStarts, lineOf, st, indentOf };
+  return { text, lang, rel, family, nocom, code, lines, codeLines, lineStarts, lineOf, st, indentOf };
+}
+
+/**
+ * Extract one file's definitions, references and imports with the regex tier.
+ * @param {string} text the file's text
+ * @param {{ lang: string, rel: string }} o
+ * @returns {{ n: number, d: Array, r: object, imports: object[], spans: Array<[number, number]>, defs: object[], ctx: object }}
+ *   `d` FileRecord definition tuples; `r` the references map; `imports` raw import statements;
+ *   `defs` the definition objects (frameworks read and extend them); `ctx` the masks and helpers
+ */
+export function extractCode(text, { lang, rel }) {
+  const ctx = codeContext(text, { lang, rel }), { lines } = ctx;
 
   const cands = findCandidates(ctx);
   const defs = classify(ctx, cands);

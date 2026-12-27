@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { FrappeFacet } from "@/lib/deviceData";
+import { AppApiPanel } from "./AppApiPanel";
 import { AppConnectionsPanel } from "./AppConnectionsPanel";
 import { refusal, send } from "./board/api";
 import { ServicesTable, useServices } from "./ServicesTable";
@@ -39,11 +40,14 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
     apps.reload();
   }
 
+  // No bench: a project that is one app has no apps to choose from, and still functions and DocTypes to show.
   if (apps.data?.rows.length === 0) {
     return (
-      <div className="panel">
-        <EmptyState title="No device has reported a bench for this project." body={<>Is it a whole bench? Run <code className="code">{"phd\u00a0index"}</code> in the bench folder. Is it one app alone? Then there is no list, and you find its connections on <strong>Overview</strong>.</>} />
-      </div>
+      <AppApiPanel projectId={projectId} none={
+        <div className="panel">
+          <EmptyState title="No device has reported a bench for this project." body={<>Is it a whole bench? Run <code className="code">{"phd\u00a0index"}</code> in the bench folder. Is it one app alone? Run it in the folder of the app: its functions and DocTypes are shown here then. You find its connections on <strong>Overview</strong>.</>} />
+        </div>
+      } />
     );
   }
   const facet = data?.facet;
@@ -73,6 +77,8 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
 
       {/* Connections belong to an APP of the bench, so they are shown for the project app. */}
       {frappeApp && <AppConnectionsPanel projectId={projectId} app={frappeApp} />}
+
+      <AppApiPanel projectId={projectId} />
     </div>
   );
 }

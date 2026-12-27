@@ -18,7 +18,7 @@ grammars and always reports them unavailable until they are vendored (see `../gr
 | `imports.mjs` | `importsOf`: import statements per language, line-anchored, for `../resolve.mjs`. |
 | `frameworks.mjs` | §4.2 rules as small functions: Next.js, React hooks, Frappe (whitelisted methods, `hooks.py`, dotted strings, `frappe.call`, form events, DocType names), Electron IPC, Node routes, Angular, Python web routes, JVM, Go, PHP, Ruby, C#, mobile, Rust, file-system routes. `applyFrameworks` runs the ones the project's dependencies and files select. |
 | `styles.mjs` | Style definitions (§4.3): CSS classes, ids and custom properties, Tailwind theme tokens (v3 config, v4 `@theme`), HTML classes and ids used, custom elements. |
-| `doctype.mjs` | `readDoctype`: a Frappe DocType JSON read through a key whitelist; the signature says the module and the field count, never descriptions or Select options. |
+| `doctype.mjs` | `doctypeOf`: a Frappe DocType JSON read through a key whitelist, never a description or a default. `readDoctype` makes the map's definition of it; its signature says the module and the field count, never Select options. `lib/index/frappeApi.mjs` takes the fields and choices from `doctypeOf`. |
 | `treesitter.mjs` | `grammarStatus()`: the vendored grammars against `pins.json` (SHA-256 and licence per file); `tier1For(lang, status)`. |
 
 ## Rules

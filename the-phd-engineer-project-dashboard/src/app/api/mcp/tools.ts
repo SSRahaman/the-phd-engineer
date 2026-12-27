@@ -19,6 +19,7 @@ import { GET as listAssets } from "@/app/api/projects/[id]/assets/route";
 import { GET as listFolders, POST as addFolder } from "@/app/api/projects/[id]/folders/route";
 import { GET as listCheatsheets, POST as setCheatsheet } from "@/app/api/projects/[id]/cheatsheets/route";
 import { GET as listConnections, POST as addConnection } from "@/app/api/projects/[id]/connections/route";
+import { GET as appApi } from "@/app/api/projects/[id]/app-api/route";
 import { GET as gitStatus, POST as gitAction } from "@/app/api/projects/[id]/git/route";
 import { GET as gitPrs } from "@/app/api/projects/[id]/git/prs/route";
 import { POST as setIcon } from "@/app/api/projects/[id]/icons/route";
@@ -53,6 +54,7 @@ import { GET as searchAll } from "@/app/api/search/route";
 import { GET as resolveRef } from "@/app/api/ref/[ref]/route";
 import { isTextPath, type SkillCommitResult, type SkillDetail, type SkillManifestResponse, type SkillsList, type SkillTextRead } from "@/lib/skills/contract";
 import { binaryFileForModel, commitForModel, fileTextForModel, listForModel, skillForModel } from "@/lib/skills/forModel";
+import { apiForModel, type ApiEntry, type AppApi, type ConnectedApp } from "@/lib/appApiText";
 import { SEARCH_KINDS } from "@/lib/search/rank";
 import { LIMIT_DEFAULT, LIMIT_MAX, type SearchAnswer } from "@/lib/search/answer";
 import { searchForModel } from "@/lib/search/forModel";
@@ -444,6 +446,17 @@ export function buildTools(via: Via): McpTool[] {
       description: "Frappe bench projects: what each app of the bench works with, and who works with this project, each with the folder it lives in on the device that reported it. Read a connected project before changing anything that crosses the boundary (an API shape, a payload, a column, an event name).",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listConnections, "GET", `/api/projects/${id}/connections`, { params: { id }, query: { app: opt(a, "app") } }); },
+    },
+    {
+      name: "phd_app_api",
+      title: "What a Frappe app offers",
+      description: "The functions and DocTypes of a Frappe app, as its code had them when phd last read it: each whitelisted function with its address, arguments, HTTP methods and who may call it, and each DocType with its fields. Call it before you write code that calls such an app, for example in a phone app connected to it. It works when the bench is on another computer. It does not show records, custom fields or server scripts of a site.",
+      inputSchema: schema({ projectId: PROJECT, app: s.str("which app, when the project has several; leave out for the project's own app"), branch: s.str("a git branch, when several were sent; leave out for the newest"), find: s.str("only what holds all of these words: part of an address, an argument, a DocType, a field") }, ["projectId"]),
+      run: async (a) => {
+        const id = await pid(a), ask = { app: opt(a, "app"), branch: opt(a, "branch") };
+        const answer = await call(appApi, "GET", `/api/projects/${id}/app-api`, { params: { id }, query: ask }) as { lists: ApiEntry[]; api: AppApi | null; connected: ConnectedApp[] };
+        return apiForModel(answer, { ...ask, find: opt(a, "find"), project: need(a, "projectId"), connected: answer.connected });
+      },
     },
     {
       name: "phd_git_status",

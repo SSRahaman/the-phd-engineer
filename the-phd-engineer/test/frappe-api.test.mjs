@@ -1,0 +1,274 @@
+/** What `phd` tells of the functions and DocTypes that a Frappe app offers (#card1670). */
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { loneApp } from "../lib/index/frappe.mjs";
+import { readFrappeApi } from "../lib/index/frappeApi.mjs";
+import { clientFor } from "../lib/client.mjs";
+import { saveConfig } from "../lib/config.mjs";
+import { pushAppApis } from "../lib/push.mjs";
+import { readState, updateState } from "../lib/state.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, until, writeTree } from "./helpers/fixtures.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+
+let fake;
+before(async () => { fake = await startFakeDashboard(); });
+after(async () => { await fake.close(); cleanup(); });
+
+const HOOKS = { "shop_api/__init__.py": "", "shop_api/hooks.py": 'app_name = "shop_api"\n' };
+/** The app `shop_api` with these files in its package, as `phd` reads it. */
+const read = async (files) => {
+  const box = sandbox(), dir = makeRepo(path.join(box.root, "shop_api"), box.env, { ...HOOKS, ...Object.fromEntries(Object.entries(files).map(([f, text]) => [`shop_api/${f}`, text])) });
+  return readFrappeApi(dir, "shop_api");
+};
+const doctype = (name, rest) => ({ [`shop/doctype/${name.toLowerCase().replaceAll(" ", "_")}/${name.toLowerCase().replaceAll(" ", "_")}.json`]: JSON.stringify({ doctype: "DocType", name, module: "Shop", ...rest }, null, 1) });
+
+test("a function is told with its address, arguments, methods, who may call it, its first line and its place", async () => {
+  const { functions, left } = await read({ "api/orders.py": `import frappe
+
+@frappe.whitelist(methods=["POST"])
+def create_order(customer: str, items: list, note: str | None = None, count=3, paid: bool=False):
+    """Create an order for a customer.
+
+    More words.
+    """
+
+@frappe.whitelist(allow_guest=True)
+def track_order(order_id):
+    pass
+
+def helper(x):
+    return x
+` });
+  assert.deepEqual(functions, [
+    { name: "shop_api.api.orders.create_order", args: [
+      { name: "customer", type: "str" }, { name: "items", type: "list" }, { name: "note", type: "str | None", default: "None" },
+      { name: "count", default: "3" }, { name: "paid", type: "bool", default: "False" },
+    ], guest: false, methods: ["POST"], about: "Create an order for a customer.", file: "shop_api/api/orders.py", line: 4 },
+    { name: "shop_api.api.orders.track_order", args: [{ name: "order_id" }], guest: true, methods: [], about: null, file: "shop_api/api/orders.py", line: 11 },
+  ]);
+  assert.deepEqual(left, { functions: 0, docTypes: 0 });
+});
+
+test("a default that is a text is never told, only that there is one", async () => {
+  const { functions } = await read({ "api/pay.py": `import frappe
+
+@frappe.whitelist()
+def pay(key="sk-live-1", other='hunter2', long="""a
+secret, with a ) and = in it""", raw=rb"x1y2", made=frappe._("hunter3"), pair={"token": "hunter4"}, many=["hunter5", 7], empty="", name=DEFAULT_KEY, part=f"hunter{6}"):
+    """Pay."""
+` });
+  const [{ args }] = functions;
+  assert.deepEqual(args.map((a) => [a.name, a.default]), [
+    ["key", '"…"'], ["other", '"…"'], ["long", '"…"'], ["raw", '"…"'], ["made", 'frappe._("…")'], ["pair", '{"…": "…"}'], ["many", '["…", 7]'], ["empty", '""'], ["name", "DEFAULT_KEY"], ["part", '"…"'],
+  ]);
+  assert.doesNotMatch(JSON.stringify(functions), /hunter|sk-live|x1y2|secret/);
+});
+
+test("a decorator over several lines, others beside it, and a signature over several lines", async () => {
+  const { functions } = await read({ "tools.py": `import frappe
+from frappe import whitelist
+
+@frappe.whitelist(
+    allow_guest=True,   # everybody
+    methods=("GET", "QUERY"),
+)
+# a word between them
+@rate_limit(limit=5,
+            seconds=60)
+async def search(
+    word,              # what to look for
+    kinds: Literal["Item", "Order"] = None,
+    *,
+    page: dict[str, list[int]] = {},
+    **more
+) -> dict:
+    'Find things.'
+
+@whitelist(True)
+def ping(): pass
+
+@frappe.whitelist(methods=WRITE_METHODS)
+def later(*args, x=(1, 2)):
+    return "@frappe.whitelist()\\ndef not_one(): pass"
+
+class Order:
+    @frappe.whitelist()
+    def of_a_form(self): pass
+
+# @frappe.whitelist()
+# def not_this(): pass
+` });
+  assert.deepEqual(functions.map((f) => [f.name, f.guest, f.methods, f.about, f.args.map((a) => [a.name, a.type, a.default])]), [
+    ["shop_api.tools.later", false, ["WRITE_METHODS"], null, [["x", undefined, "(1, 2)"]]],
+    ["shop_api.tools.ping", true, [], null, []],
+    ["shop_api.tools.search", true, ["GET", "QUERY"], "Find things.", [["word", undefined, undefined], ["kinds", 'Literal["Item", "Order"]', "None"], ["page", "dict[str, list[int]]", "{}"], ["**more", undefined, undefined]]],
+  ]);
+});
+
+test("a DocType is told with its fields: type, what it points to, the choices, and never a default or a description", async () => {
+  const { docTypes } = await read({
+    ...doctype("Shop Order", { description: "hunter1", fields: [
+      { fieldname: "customer", fieldtype: "Link", options: "Shop Customer", reqd: 1, label: "Customer" },
+      { fieldname: "status", fieldtype: "Select", options: "\nNew\nPaid", default: "hunter2", description: "hunter3" },
+      { fieldname: "sb", fieldtype: "Section Break" }, { fieldname: "logo", fieldtype: "HTML", options: "<b>hunter4</b>" },
+      { fieldname: "items", fieldtype: "Table", options: "Shop Order Item" }, { fieldname: "bad name", fieldtype: "Data" },
+      { fieldname: "gateway", fieldtype: "Password", default: "hunter5", options: "hunter6" }] }),
+    ...doctype("Shop Order Item", { istable: 1, fields: [] }), ...doctype("Shop Settings", { issingle: 1 }),
+    "shop/doctype/broken/broken.json": "{", "shop/doctype/readme/other.json": "{}",
+  });
+  assert.deepEqual(docTypes, [
+    { name: "Shop Order", module: "Shop", single: false, table: false, fields: [
+      { name: "customer", type: "Link", to: "Shop Customer", required: true }, { name: "status", type: "Select", choices: ["New", "Paid"] },
+      { name: "items", type: "Table", to: "Shop Order Item" }, { name: "gateway", type: "Password" }], more: 0 },
+    { name: "Shop Order Item", module: "Shop", single: false, table: true, fields: [], more: 0 },
+    { name: "Shop Settings", module: "Shop", single: true, table: false, fields: [], more: 0 },
+  ]);
+  assert.doesNotMatch(JSON.stringify(docTypes), /hunter/);
+});
+
+test("a DocType keeps a name of nine words, and a choice list that is too long says that it goes on", async () => {
+  const name = "Shop Order Item Extra Fee For Each Delivery Day", choices = (n) => Array.from({ length: n }, (_, i) => `Choice ${i}`);
+  const { docTypes: [dt] } = await read(doctype(name, { fields: [{ fieldname: "short", fieldtype: "Select", options: choices(40).join("\n") }, { fieldname: "long", fieldtype: "Select", options: choices(43).join("\n") }] }));
+  assert.equal(dt?.name, name);
+  assert.deepEqual(dt.fields.map((f) => [f.choices.length, f.choices.at(-1)]), [[40, "Choice 39"], [41, "…"]]);
+});
+
+test("what is over a limit is left out and counted", async () => {
+  const many = (n, of) => Array.from({ length: n }, (_, i) => of(String(i).padStart(3, "0")));
+  const { functions, docTypes, left } = await read({
+    "api/all.py": "import frappe\n" + many(310, (i) => `@frappe.whitelist()\ndef f_${i}(): pass\n`).join(""),
+    ...Object.assign({}, ...many(203, (i) => doctype(`Record ${i}`, { fields: i === "000" ? many(90, (n) => ({ fieldname: `f_${n}`, fieldtype: "Data" })) : [] }))),
+  });
+  assert.deepEqual([functions.length, functions.at(-1).name, docTypes.length, left], [300, "shop_api.api.all.f_299", 200, { functions: 10, docTypes: 3 }]);
+  assert.deepEqual([docTypes[0].fields.length, docTypes[0].more], [80, 10]);
+});
+
+test("a stock app, a project without Frappe and a package that only has a hooks.py are not read", async () => {
+  const box = sandbox();
+  const at = (name, files) => makeRepo(path.join(box.root, name), box.env, files);
+  assert.equal(await loneApp(at("site", { "package.json": "{}", "src/hooks.py": "" })), null);
+  assert.equal(await loneApp(at("plain", { "tool/__init__.py": "", "tool/hooks.py": "def before(): pass\n" })), null);
+  assert.equal(await loneApp(at("erpnext", { "erpnext/__init__.py": "", "erpnext/hooks.py": 'app_name = "erpnext"\n' })), null);
+  assert.equal(await loneApp(at("my-erp", { "erpnext/__init__.py": "", "erpnext/hooks.py": 'app_name = "erpnext"\n' })), null, "in a folder with another name");
+  const copy = at("shop-backend", HOOKS);
+  assert.deepEqual(await loneApp(copy), { name: "shop_api", dir: copy, branch: "main" }, "a clone in a folder with another name");
+});
+
+/* ── over the wire ── */
+
+const linked = async (make, name) => {
+  const box = sandbox(), env = { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }, dir = make(box);
+  const run = async (...args) => { const r = await runCli(args, { env, cwd: dir }); assert.equal(r.code, 0, r.stdout + r.stderr); return r.stdout; };
+  await run("link", "--create", name);
+  const project = fake.projects.find((p) => p.name === name);
+  return { box, dir, run, project, lists: () => fake.appApis.filter((a) => a.projectId === project.id).map((a) => a.body) };
+};
+const FN = (name, args = "") => `import frappe\n\n@frappe.whitelist()\ndef ${name}(${args}): pass\n`;
+
+test("phd index sends one list for each own app of a bench, and none of a stock app", async () => {
+  const { box, dir, run, lists } = await linked((b) => {
+    const bench = writeTree(path.join(b.root, "frappe-bench"), { Procfile: "web: bench serve\n", "sites/apps.txt": "frappe\n" });
+    git(bench, b.env, "init", "-q");
+    makeRepo(path.join(bench, "apps", "frappe"), b.env, { "frappe/hooks.py": 'app_name = "frappe"\n', "frappe/client.py": FN("get_list") });
+    makeRepo(path.join(bench, "apps", "shop_api"), b.env, { ...HOOKS, "shop_api/api.py": FN("one", "a") });
+    makeRepo(path.join(bench, "apps", "quiet"), b.env, { "quiet/hooks.py": 'app_name = "quiet"\n' });
+    return bench;
+  }, "Bench with an API");
+  const said = await run("index");
+  assert.match(said, /shop_api offers 1 function and 0 DocTypes/);
+  assert.match(said, /quiet offers 0 functions and 0 DocTypes/);
+  assert.deepEqual(lists().map((l) => [l.data.app, l.data.branch, l.data.functions.map((f) => f.name)]), [["quiet", "main", []], ["shop_api", "main", ["shop_api.api.one"]]]);
+  const app = path.join(dir, "apps", "shop_api"), last = (format) => git(app, box.env, "log", "-1", `--format=${format}`);
+  assert.deepEqual([lists()[1].data.commitAt, lists()[1].data.commits], [new Date(last("%cI")).toISOString(), [last("%H").trim().slice(0, 12)]]);
+  assert.ok(lists()[1].deviceId);
+});
+
+test("the commits that go along show that the work of another computer was pulled, also through a merge that changed nothing here", async () => {
+  const box = sandbox(), dir = makeRepo(path.join(box.root, "shop_api"), box.env, { ...HOOKS, "shop_api/api.py": FN("one") });
+  const g = (...args) => git(dir, box.env, ...args).trim(), head = () => g("rev-parse", "HEAD").slice(0, 12), commits = async () => (await readFrappeApi(dir, "shop_api")).commits;
+  const add = (name) => { writeTree(dir, { [`shop_api/${name}.py`]: FN(name) }); g("add", "-A"); g("commit", "-qm", name); return head(); };
+  const first = head();
+  g("checkout", "-qb", "office"); const office = add("office");
+  g("checkout", "-q", "main"); const laptop = add("laptop");
+  assert.deepEqual(await commits(), [laptop, first]);
+  g("merge", "-q", "--no-edit", "-s", "ours", "office");
+  const now = await commits();
+  assert.deepEqual([now[0], now.length, now.includes(office)], [head(), 4, true]);
+  writeTree(dir, { "not_in_git/shop_api/api.py": FN("two") });
+  const none = await readFrappeApi(path.join(dir, "not_in_git"), "shop_api");
+  assert.deepEqual([none.commits, none.commitAt], [[], null], "the commits of the repository around it are not its own");
+});
+
+test("phd index sends the list of an app that is linked without a bench", async () => {
+  const { run, lists } = await linked((b) => makeRepo(path.join(b.root, "shop-backend"), b.env, { ...HOOKS, "shop_api/api.py": FN("one") }), "App alone");
+  assert.match(await run("index"), /shop_api offers 1 function and 0 DocTypes/);
+  assert.deepEqual(lists().map((l) => [l.data.app, l.data.functions.length]), [["shop_api", 1]]);
+});
+
+test("a dashboard from before that knows no such list gets the rest of the index, and nobody hears of it", async () => {
+  const { run, project } = await linked((b) => makeRepo(path.join(b.root, "shop_api"), b.env, { ...HOOKS, "shop_api/api.py": FN("one") }), "Older dashboard");
+  fake.failNext.push({ match: /PUT .*\/app-api$/, status: 404, body: null, text: "<html>404: This page could not be found.</html>", times: 1 });
+  const said = await run("index");
+  assert.doesNotMatch(said, /offers|404|✗/);
+  assert.ok(fake.index.get(project.id));
+});
+
+test("when only the list does not get through, the index is there all the same, and the next answer sends the list", async () => {
+  const { run, project, lists, box } = await linked((b) => makeRepo(path.join(b.root, "shop_api"), b.env, { ...HOOKS, "shop_api/api.py": FN("one") }), "Dropped");
+  fake.failNext.push({ match: /PUT .*\/app-api$/, status: 500, body: { error: "the store is busy" }, times: 9 });
+  const said = await run("index");
+  fake.failNext.length = 0;
+  assert.match(said, /✓ indexed/);
+  assert.match(said, /shop_api: what it offers was not sent \(the store is busy\)\. The next answer of Claude in this folder sends it, or run phd index again/);
+  assert.ok(fake.index.get(project.id));
+  assert.equal(readState(box.env).projects[project.id].appApis?.shop_api, undefined, "nothing says that it went up");
+  assert.equal(lists().length, 0);
+  assert.match(await run("index"), /shop_api offers 1 function/);
+});
+
+test("a list that the dashboard refuses is not sent again after each answer, only when the app changed", async () => {
+  const { run, project, lists, box, dir } = await linked((b) => makeRepo(path.join(b.root, "shop_api"), b.env, { ...HOOKS, "shop_api/api.py": FN("one") }), "Refused");
+  fake.failNext.push({ match: /PUT .*\/app-api$/, status: 400, body: { error: "no such app" }, times: 1 });
+  assert.match(await run("index"), /shop_api: what it offers was not sent \(no such app\)\n/);
+  const again = () => pushAppApis({ api: clientFor({ url: fake.url, token: TEST_TOKEN }), cfg: {}, env: box.env, root: dir, projectId: project.id, changedOnly: true });
+  assert.deepEqual([await again(), lists().length], [[], 0]);
+  writeTree(dir, { "shop_api/more.py": FN("two") });
+  assert.deepEqual([(await again()).map((a) => a.functions), lists().length], [[2], 1]);
+});
+
+test("when the list of another computer stays, phd index says why and what to do", async () => {
+  const { run } = await linked((b) => makeRepo(path.join(b.root, "shop_api"), b.env, { ...HOOKS, "shop_api/api.py": FN("one") }), "Behind");
+  fake.failNext.push({ match: /PUT .*\/app-api$/, status: 200, body: { ok: true, kept: true, from: "Office" }, times: 1 });
+  assert.match(await run("index"), /shop_api: the dashboard keeps the list from Office, which has something that is missing here\. Get the newest code \(git pull\) or commit your change, then run phd index again/);
+});
+
+test("after an answer the list goes up by itself, and only where the app changed", async () => {
+  const box = sandbox(), app = makeRepo(path.join(box.root, "shop_api"), box.env, { ...HOOKS, "shop_api/api.py": FN("one"), ".phd.json": JSON.stringify({ project: "p_auto", url: fake.url }) });
+  fake.projects.push({ id: "p_auto", ref: "proj77", name: "Automatic", framework: "frappe", frappeApp: null, repoUrl: null });
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test box" }, box.env);
+  const answered = async () => {
+    updateState((s) => { s.lastWorker = null; delete (s.projects.p_auto ?? {}).gitAt; }, box.env);      // a minute has passed since the last one
+    const from = fake.requests.length;
+    await runCli(["hook", "Stop"], { env: { ...box.env, CLAUDE_PROJECT_DIR: app }, cwd: app, input: JSON.stringify({ session_id: "11111111-2222-4333-8444-555555555555", cwd: app, hook_event_name: "Stop" }) });
+    const done = await until(() => readState(box.env).lastWorker);
+    assert.equal(done.ok, true, done.error);
+    return fake.requests.slice(from).filter((r) => r.path.endsWith("/app-api")).map((r) => r.body.data.functions.map((f) => f.name));
+  };
+  assert.deepEqual(await answered(), [["shop_api.api.one"]]);
+  assert.deepEqual(await answered(), [], "nobody touched it");
+  writeTree(app, { "README.md": "# Words\n" });
+  assert.deepEqual(await answered(), [], "a page is no part of what it offers");
+  writeTree(app, { "shop_api/api.py": FN("one") + FN("two") });
+  assert.deepEqual(await answered(), [["shop_api.api.one", "shop_api.api.two"]]);
+  git(app, box.env, "commit", "-q", "-am", "two");
+  assert.equal((await answered()).length, 1, "a commit changes no file, and says which computer has the newest code");
+  assert.deepEqual(await answered(), []);
+  git(app, box.env, "switch", "-q", "-c", "next");
+  assert.equal((await answered()).length, 1, "another branch has a list of its own");
+
+  writeTree(app, { "shop_api/api.py": FN("three") });
+  fake.failNext.push({ match: /PUT .*\/app-api$/, status: 500, body: { error: "made up" }, times: 1 });
+  await answered();
+  assert.deepEqual(await answered(), [["shop_api.api.three"]], "a list that did not arrive goes up after the next answer");
+});
