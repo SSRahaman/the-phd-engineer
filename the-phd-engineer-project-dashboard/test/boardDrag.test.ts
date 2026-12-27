@@ -19,7 +19,10 @@ type Box = ReturnType<typeof box>;
 type Lanes = string[][];
 
 const laneBox = (i: number) => box(265 + i * STEP, TOP, WIDTH, HEIGHT);
-const cardBox = (i: number, place: number) => box(265 + i * STEP + 8, TOP + 2 + place * (CARD + GAP), WIDTH - 16, CARD);
+/** A card is as tall as its title. "T" has a long one, all others have one line. */
+const heightOf = (id: string) => (id === "T" ? 211 : CARD);
+const cardBox = (lanes: Lanes, i: number, place: number) =>
+  box(265 + i * STEP + 8, lanes[i].slice(0, place).reduce((y, id) => y + heightOf(id) + GAP, TOP + 2), WIDTH - 16, heightOf(lanes[i][place]));
 const counts = (...n: number[]): Lanes => n.map((many, i) => Array.from({ length: many }, (_, k) => "ABCDE"[i] + k));
 
 /** As much of an element as dnd-kit asks for when it looks for what scrolls. */
@@ -30,7 +33,7 @@ function targets(lanes: Lanes, moved = ""): DroppableContainer[] {
   const spot = (id: string, rect: Box, data: object) => ({ id, key: id, disabled: false, node: { current: node }, rect: { current: rect }, data: { current: data } }) as unknown as DroppableContainer;
   return lanes.flatMap((cards, i) => [
     spot("lane" + i, laneBox(i), {}),
-    ...cards.map((id, index) => spot(id, cardBox(i, index), { sortable: { containerId: "lane" + i, items: cards, index } })),
+    ...cards.map((id, index) => spot(id, cardBox(lanes, i, index), { sortable: { containerId: "lane" + i, items: cards, index } })),
   ]).sort((a, b) => Number(a.id === moved) - Number(b.id === moved));
 }
 const laneOf = (lanes: Lanes, id: string) => (id.startsWith("lane") ? Number(id.slice(4)) : lanes.findIndex((l) => l.includes(id)));
@@ -52,8 +55,8 @@ function carry(find: CollisionDetection, start: Lanes, card: string, pointer: { 
   return { moves: Infinity, lane: -1, over: "" };
 }
 /** The card's own box when it was taken by its middle and the pointer is at x, y. */
-const inHand = (x: number, y: number) => box(x - (WIDTH - 16) / 2, y - CARD / 2, WIDTH - 16, CARD);
-const drop = (find: CollisionDetection, lanes: Lanes, card: string, x: number, y: number) => carry(find, lanes, card, { x, y }, inHand(x, y));
+const inHand = (x: number, y: number, height = CARD) => box(x - (WIDTH - 16) / 2, y - height / 2, WIDTH - 16, height);
+const drop = (find: CollisionDetection, lanes: Lanes, card: string, x: number, y: number) => carry(find, lanes, card, { x, y }, inHand(x, y, heightOf(card)));
 const middle = (lane: number) => laneBox(lane).left + WIDTH / 2;
 
 test("the replay shows both faults of the old way: the lane beside an empty one, and no end", () => {
@@ -102,7 +105,7 @@ test("beside the lanes, or between two, the nearest lane counts", () => {
 
 /** Press arrow keys on `card`, one after the other. Each time the page moves the card as `carry` does. */
 function press(lanes: Lanes, card: string, ...keys: string[]): string {
-  let held = cardBox(laneOf(lanes, card), lanes[laneOf(lanes, card)].indexOf(card)), over = card;
+  let held = cardBox(lanes, laneOf(lanes, card), lanes[laneOf(lanes, card)].indexOf(card)), over = card;
   for (const code of keys) {
     const all = targets(lanes), byId = new Map(all.map((d) => [d.id, d])), rects = new Map(all.map((d) => [d.id, d.rect.current!]));
     const to = byArrow({ code, preventDefault() {} } as KeyboardEvent, {
@@ -110,7 +113,7 @@ function press(lanes: Lanes, card: string, ...keys: string[]): string {
       context: { active: byId.get(card), collisionRect: held, droppableRects: rects, over: byId.get(over), scrollableAncestors: [], droppableContainers: { getEnabled: () => all, get: (id: string) => byId.get(id) } },
     } as unknown as Parameters<KeyboardCoordinateGetter>[1]);
     if (!to) continue;
-    held = box(to.x, to.y, WIDTH - 16, CARD);
+    held = box(to.x, to.y, WIDTH - 16, heightOf(card));
     const find = (now: Lanes) => { const t = targets(now); return String(laneThenCard({ active: { id: card } as never, collisionRect: held, droppableContainers: t, pointerCoordinates: null, droppableRects: new Map(t.map((d) => [d.id, d.rect.current!])) })[0].id); };
     over = find(lanes);
     const lane = laneOf(lanes, over);
@@ -134,6 +137,26 @@ test("the arrow keys go one place or one lane, also into an empty lane, and Down
   assert.equal(press(lanes, "D6", "ArrowLeft", "ArrowLeft"), "1 0");
   assert.equal(press(lanes, "D2", "ArrowRight", "ArrowDown"), "4 3");
   assert.equal(press(lanes, "E1", "ArrowRight"), "4 1", "there is no lane after the last one");
+});
+
+test("a card much taller than the others goes one place with each key, and so does a short one past it", () => {
+  const lanes = [["A0", "T", "A1", "A2", "A3"], ["B0", "B1", "B2"]];
+  assert.equal(press(lanes, "T", "ArrowDown"), "0 2", "its corners were nearest to its own place wherever it went: no key could move it");
+  assert.equal(press(lanes, "T", "ArrowDown", "ArrowDown", "ArrowDown"), "0 4");
+  assert.equal(press(lanes, "T", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp"), "0 0");
+  assert.equal(press(lanes, "A0", "ArrowDown"), "0 1", "not past two cards at once");
+  assert.equal(press(lanes, "A0", "ArrowDown", "ArrowDown", "ArrowUp"), "0 1");
+  assert.equal(press(lanes, "A3", "ArrowUp", "ArrowUp", "ArrowUp"), "0 1");
+  assert.equal(press(lanes, "A3", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown"), "0 3", "and back");
+  assert.equal(press(lanes, "T", "ArrowRight", "ArrowDown"), "1 2");
+});
+
+test("with the mouse a card lies in the place nearest to where it is held, whatever its height", () => {
+  const lanes = [["T", "A1", "A2", "A3", "A4", "A5"], []];
+  for (let place = 0; place < 6; place++) for (const off of [-30, 0, 30]) {
+    const y = TOP + 2 + place * (CARD + GAP) + off;
+    assert.equal(drop(laneThenCard, lanes, "T", middle(0), y + heightOf("T") / 2).over, lanes[0][place], `held ${off} px from place ${place + 1}. It stayed up to two places behind the hand`);
+  }
 });
 
 /** What the board hears of a press at 100, 100, or of a card picked up with a key, and what follows it. The page is two plain event targets. */

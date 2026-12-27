@@ -40,19 +40,21 @@ A draft remembers the text it began with and sends it along (`bodyWas`). When th
 
 ## Which lane and which place a dragged card gets
 
-**The pointer decides the lane, and the nearest card only the place in it** (`laneAt` and `placeOver` in `model.ts`). The lane is the one the pointer is over, or the nearest one beside it. How tall it is and what it holds does not matter.
+**The pointer decides the lane, and the nearest card only the place in it** (`laneAt` and `placesFor` in `model.ts`). The lane is the one the pointer is over, or the nearest one beside it. How tall it is and what it holds does not matter. In the lane the card gets the place it would lie nearest to, and that is where the lane draws the gap.
 
 Until 27 Dec 2026 the nearest corner of any card or lane decided both. In the middle of an empty lane the cards beside it were nearer, so the card was saved there. Between two lanes the page could end with “This page couldn’t load”. The card was drawn in the other lane, and from its new place a card on the first side was nearer again. It went back and forth until React stopped the page. Any rule that asks where the card itself lies can do that, so keep it out of the choice of the lane.
+
+Corners do not decide the place either, because cards are as tall as their titles. A tall card between short ones is always nearest to its own corners: no arrow key could move it, and with the mouse it stayed up to two places behind the hand.
 
 - **Before the drop nothing is moved.** The card in the hand is only drawn in the lane it was carried to (`inHand` in `BoardView.tsx`). **Escape** leaves nothing to put back.
 - **The place is where the button was let go**, also when the hand was quicker than the screen (`MousePenSensor` in `drag.ts`).
 - **With a filter or a search on**, the cards on the screen count (`dropMove`). A card that is put back in its place stays there, and nothing is sent. Dropped between two cards, it goes right under the upper one, before any hidden card.
-- **The arrow keys** go one place up or down, or one lane to the side, also into an empty one (`byArrow`). A screen reader hears the place when the card is picked up, at each step and at the end: “Place 3 of 8 in To do.” (`placeText`). The cards on the screen are counted.
+- **The arrow keys** go one place up or down, whatever the cards’ height, or one lane to the side, also into an empty one (`byArrow`). A screen reader hears the place when the card is picked up, at each step and at the end: “Place 3 of 8 in To do.” (`placeText`). The cards on the screen are counted.
 - **Leaving the board ends the drag.** dnd-kit goes on listening when its page is gone. A space typed on another tab was swallowed and saved the card in the lane it had been carried to.
 
 The checks are in `boardDrag.test.ts` (which lane, with the old back and forth played again), `boardModel.test.ts` (which place, and the words) and `boardStore.test.ts` (which answer counts, and the order of the moves).
 
-To test, let a card go in the middle of an empty lane, slowly, near its top. Put one back in its place with **Bugs** on, and look with **All** whether it still lies there. Press **Space** on a card, an arrow key three times and **Space** again.
+To test, let a card go in the middle of an empty lane, slowly, near its top. Put one back in its place with **Bugs** on, and look with **All** whether it still lies there. Press **Space** on a card, an arrow key three times and **Space** again. Do both once more with a card whose title fills ten lines.
 
 ## Where a moved card lands
 

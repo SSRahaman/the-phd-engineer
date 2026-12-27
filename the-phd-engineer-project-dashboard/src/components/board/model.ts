@@ -73,7 +73,24 @@ export function laneBeside(laneId: string, step: -1 | 1, lanes: readonly LaneBox
   return row[row.findIndex((l) => l.id === laneId) + step]?.id ?? null;
 }
 
-/** What lies under the card in the hand: a card, or a lane that shows none. `below`: the card hangs lower than that card. */
+/** Something in a lane as it was measured, from its top to its bottom edge. */
+export interface LaneItem { id: string; top: number; bottom: number }
+
+/**
+ * The places a lane has for a card of this `height`: the same items, from the top, each with the `top` the card would have
+ * there. It begins where the item begins. When it comes from above in the same lane it ends where the item ended,
+ * because the ones between move up.
+ *
+ * >>> RULE: the card gets the place it would lie nearest to. The nearest corner used to say it, and cards are as tall as
+ * their titles: a tall one between short ones was always nearest to its own place. No arrow key could move it, and the
+ * mouse left it up to two places behind the hand (#card1371, #card1373).
+ */
+export function placesFor<T extends LaneItem>(cardId: string, height: number, items: readonly T[]): T[] {
+  const own = items.find((i) => i.id === cardId);
+  return items.map((i) => (own && i.top > own.top ? { ...i, top: i.bottom - height } : i)).sort((a, b) => a.top - b.top);
+}
+
+/** What lies under the card in the hand: a card, or a lane that shows none. `below`: the card begins under the middle of that one. */
 export interface Under { id: string; laneId: string; below: boolean }
 
 /**
