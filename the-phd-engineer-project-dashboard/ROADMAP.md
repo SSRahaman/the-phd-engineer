@@ -173,9 +173,9 @@ end to end; anything only written is listed under **Not verified**.
 
 ## Not verified
 
-- A deploy into a real Google Cloud project. The script was run against a stand-in `gcloud` and
-  every command and flag was checked against the installed SDK; the app was run against the
-  Firestore emulator and a Cloud Storage emulator.
+- The deploy script from start to end on a new Google Cloud project. It was run against a stand-in
+  `gcloud`, and every command and flag was checked against the installed SDK. The app itself runs on
+  Cloud Run with a real Firestore and a real bucket; its releases go out with `gcloud run deploy`.
 - The Cloud Shell and Cloud Run buttons, and the Cloud Shell tutorial.
 - Google and GitHub sign-in (no provider was configured in testing; the callback was driven with
   Google's two answers made up in the test).
@@ -183,20 +183,17 @@ end to end; anything only written is listed under **Not verified**.
   Identity Toolkit in the shapes of its REST reference (`test/firebaseAuth.test.ts`), the deploy's
   read against a stand-in admin API (`test/secDeployFirebase.test.ts`). Not seen: Google's page
   through Firebase's client, the reset email, Firebase's answer to a restricted key.
-- How the Access → Sign-in tab and the People → Sign-ins drawer look, and the "signed out of N
-  other browsers" notice after a sign-in. They were type-checked, linted and built; their rules
-  are tested at the routes (`test/signInControls.test.ts`).
-- The agent's hooks inside a live Claude Code session, and `claude --resume` after `phd pull`.
-  The hook input and output follow the documented format and were run by hand.
+- `claude --resume` after `phd pull`. In a test two made-up computers pass a session to and fro
+  (`the-phd-engineer/test/two-computers.test.mjs`); no real session was continued from a pulled file.
 - Windows, for the agent.
-- The skills library against real Cloud Storage and Firestore: uploads by signed address, the
-  bucket settings the deploy script makes, and the clean-up's removals. Their adapter tests need
-  the emulators and were skipped where this was built; the same rules were tested on the
-  filesystem and in-memory stores, and the script against a stand-in `gcloud`.
-- A real MCP client: how a Claude app shows tool titles and hints, resources, prompts, or the
-  server's description and icon. The endpoint was tested by its own harness and over HTTP.
-- How the skills screens and the Connect screen look. No browser was available where they were
-  built: they were type-checked, built and fetched as HTML, and their rules are tested.
+- The skills library against real Cloud Storage: uploads by signed address, the bucket settings the
+  deploy script makes, and the clean-up's removals. Their adapter tests need the emulators and were
+  skipped where this was built; the same rules were tested on the filesystem and in-memory stores,
+  and the script against a stand-in `gcloud`. Publishing, reading and `phd skills sync` are in use
+  with a real bucket and a real Firestore.
+- How a Claude app shows tool titles and hints, resources, prompts, or the server's icon. Claude Code
+  uses the tools and gets the server's instructions; the rest was tested by the endpoint's own
+  harness and over HTTP.
 - A DNS-rebinding attack from a real browser on a dashboard run without sign-in. The requests
   such a page sends were replayed over HTTP and refused.
 - Search against real Firestore: how long the first search after a start takes, and its ordered
@@ -208,9 +205,10 @@ end to end; anything only written is listed under **Not verified**.
 - Loading a backup on a real Mac mini, or into a real bucket. The restore ran with SQLite, with a
   real PostgreSQL 19 and with stand-ins for S3 and Google Cloud Storage; the setup around it ran in
   the Mac harness only.
-- The command palette in a browser: how it looks, where focus goes, that Tab stays inside it,
-  that the browser's own Ctrl K is held back, and how a screen reader speaks it. Its rules are
-  tested without a browser (`test/paletteModel.test.ts`) and it was built and fetched as HTML.
+- A real screen reader, on any screen. In Chrome the names, roles and spoken regions of the search
+  window were read from the page: its field is a named combo box with a list, and the number of
+  results is announced (27 Dec 2026).
+- Safari, Firefox and a real phone. The screens were looked at in Chrome only, also at phone width.
 
 ## In progress (designed and checked, not built yet)
 
