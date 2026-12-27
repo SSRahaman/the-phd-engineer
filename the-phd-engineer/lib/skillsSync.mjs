@@ -165,6 +165,8 @@ export async function syncSkill({ name, note = null, check = false, add = false,
     const said = typeof e.body?.error === "string" ? e.body.error : null;
     if (e.status >= 500) return refused(`the dashboard could not answer (${said ?? e.status})`, { way: "Try again in a moment: what has arrived is not sent twice" });
     const reasons = Array.isArray(e.body?.reasons) ? e.body.reasons.filter((x) => typeof x === "string") : [];
+    // a skill written here has no marker until the first sync after it was published, so it never gets to "gone" (#card1561)
+    if (e.status === 409 && /was deleted/.test(said ?? "")) return refused(said.replace(/\.$/, ""), { way: "Your copy stays where it is. The owner brings the skill back within 30 days: Skills on the dashboard, then Deleted, then Restore. Then run this again" });
     return refused(said ?? e.message, reasons.length ? { reasons } : {});
   }
 }

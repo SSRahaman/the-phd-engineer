@@ -497,6 +497,8 @@ test("deleted in the library: the copy stays and is not sent behind the owner's 
   r = await sync("field-notes");
   assert.equal(r.code, 1);
   assert.match(r.stdout, /A skill with this name was deleted/, "the library's own sentence");
+  // a skill written on this computer has no marker until the next sync after the owner published it
+  assert.match(r.stdout, /Your copy stays where it is\. .*within 30 days: Skills on the dashboard, then Deleted, then Restore/, "and what to do, as for an installed one");
 });
 
 test("a version the owner rejected is not sent again; one that waits from somewhere else is named", async () => {
