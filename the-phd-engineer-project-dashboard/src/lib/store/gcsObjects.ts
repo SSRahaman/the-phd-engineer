@@ -170,7 +170,6 @@ export class GcsObjectStore implements ObjectStore {
     this.bucketSeenAt = Date.now();
   }
 
-  /** Each version of an object has a number, its generation, and Cloud Storage stores the new bytes only over the one they were made from. */
   /**
    * >>> WHY: the SDK waits for an answer without end, and the changes of one object wait for each other. One request that
    * nobody answered held up every later product note of this server (#card1655). The SDK's own `timeout` is no way out:
@@ -183,6 +182,7 @@ export class GcsObjectStore implements ObjectStore {
     try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
   }
 
+  /** Each version of an object has a number, its generation, and Cloud Storage stores the new bytes only over the one they were made from. */
   async change(key: string, next: (now: Buffer | null) => string, contentType?: string): Promise<void> {
     const name = this.name(key), action = `change ${JSON.stringify(key)}`;
     await this.turns.take(name, () => this.inTime(action, (async () => {
