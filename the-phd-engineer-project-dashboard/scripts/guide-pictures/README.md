@@ -28,6 +28,14 @@ It needs Chrome, Chromium, Edge or Brave on the computer (`PHD_BROWSER` names an
    `![What the picture shows](screen%20shots/NAME.webp)`. The same picture can be in both.
 3. Run the command with its name, and look at both looks.
 
+Three things that save time:
+
+- **A dashboard that nobody owns yet**, or one with other settings: `startApp({ claimed: false, env })`. `shots/people.mjs` starts one
+  beside the usual app and opens it as `127.0.0.1`, because both would keep their cookies under the name `localhost`.
+- **Something that is another one each time** (a time, a code, an address): `rewrite` gives it a fixed word. Without it each run makes
+  a new picture.
+- **A button in a part that is closed** counts as visible. Where two buttons have the same words, name the right one with `{ css }`.
+
 A picture whose name is gone from the text is removed by the next run. `test/guidePictures.test.ts` finds a section or a page without
 a picture, a picture that is missing, and one that nothing uses.
 
@@ -38,7 +46,7 @@ a picture, a picture that is missing, and one that nothing uses.
 - The words in the brackets say what is to be seen, in a full phrase. Somebody who cannot see the picture hears them.
 - **Made-up names only**, and the same everywhere: `workspace.mjs` has them. Never a real project, person, address or folder.
 - Cut out what the step is about. A whole window is right only when the reader has to find something in it.
-- Terminal shows a real run. A line that begins with `$ ` is typed by the person; `[2] ` before it gives it the number of the step.
+- Terminal shows a real run, in a window of 80 letters, as macOS opens it. A line that begins with `$ ` is typed by the person; `[2] ` before it gives it the number of the step.
 
 ## How the app shows them
 

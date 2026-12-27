@@ -477,7 +477,7 @@ The helper is updated by you.
 
 ![Devices with the link Update to 0.3.6 in Connect beside Office Mac](/guide/devices-update.webp)
 
-**You should see** a line such as \`skill: 0.3.2 → 0.3.3\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
+**You should see** a line such as \`skill: 0.3.5 → 0.3.6\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
 
 **Did Terminal say "Background sync is off from now on"?** Older versions looked for changes every minute, also where nobody had asked for it. That has ended. New rules and pages still arrive while you work in Claude Code. If you want the regular check, [switch it on](/guide?section=sync).
 
