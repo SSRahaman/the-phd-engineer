@@ -280,10 +280,10 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
     if (!sent?.value.title.trim()) { toast("Give the note a title.", "warning"); return; }
     setBusy(true);
     const reply = await send<Note>("POST", `/api/projects/${projectId}/notes`, { ...bodyOf(sent.value, format), id: sent.id, format, app: app || undefined });
+    // An earlier save of this new note did arrive, only its answer did not. The note is there, with other words.
+    const made = !reply.data && reply.status === 409 ? await newest(sent.id) : null;
     setBusy(false);
     if (!reply.data) {
-      // An earlier save of this new note did arrive, only its answer did not. The note is there, with other words.
-      const made = reply.status === 409 ? await newest(sent.id) : null;
       if (made) { edit.saved(null, there, `note/${made.id}`); onSaved(made, null); } else edit.wait();
       toast(failure("The note was not saved.", reply), "error");
       return;

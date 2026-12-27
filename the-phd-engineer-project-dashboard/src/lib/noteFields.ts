@@ -33,12 +33,12 @@ export function noteFields(b: NoteBody, format: "doc" | "md" | undefined) {
     })),
   };
   return {
-    ...(b.title !== undefined ? { title: b.title.slice(0, 200) } : {}),
-    ...(b.content !== undefined ? { content: (format === "md" ? b.content : sanitizeHtml(b.content)).slice(0, 200_000) } : {}),
+    ...(b.title != null ? { title: b.title.slice(0, 200) } : {}),
+    ...(b.content != null ? { content: (format === "md" ? b.content : sanitizeHtml(b.content)).slice(0, 200_000) } : {}),
     ...(b.pinned !== undefined ? { pinned: !!b.pinned } : {}),
     ...(doc ? { doc } : {}),
-    ...(b.header !== undefined ? { header: sanitizeHtml(b.header).slice(0, 2000) } : {}),
-    ...(b.footer !== undefined ? { footer: sanitizeHtml(b.footer).slice(0, 2000) } : {}),
+    ...(b.header != null ? { header: sanitizeHtml(b.header).slice(0, 2000) } : {}),
+    ...(b.footer != null ? { footer: sanitizeHtml(b.footer).slice(0, 2000) } : {}),
     ...(Array.isArray(b.tags) ? { tags: b.tags.slice(0, 20).map((t) => String(t).slice(0, 40)) } : {}),
     ...(b.pageNumbers !== undefined ? { pageNumbers: !!b.pageNumbers } : {}),
   };

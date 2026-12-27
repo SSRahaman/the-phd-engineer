@@ -42,3 +42,12 @@ test("a tab of the release before still creates one in two steps, and a markdown
   assert.deepEqual([md.body.content, md.body.doc], ["Vec<u8> and <https://example.com>", null]);
   assert.equal((await send(PATCH, "PATCH", md.body.id, { content: "Box<u8>" })).body.content, "Box<u8>");
 });
+
+test("a note sent without a text is stored with an empty one, as by the release before", async () => {
+  for (const format of ["md", "doc"]) {
+    const { status, body } = await send(POST, "POST", project.id, { title: "Only a title", format, content: null, header: null, footer: null });
+    assert.deepEqual([status, body.title, body.content], [201, "Only a title", ""], format);
+    const kept = await send(PATCH, "PATCH", body.id, { content: null, title: null, tags: ["x"] });
+    assert.deepEqual([kept.status, kept.body.title, kept.body.content, kept.body.tags], [200, "Only a title", "", ["x"]], format);
+  }
+});
