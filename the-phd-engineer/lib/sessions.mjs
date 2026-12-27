@@ -36,7 +36,7 @@ import { sameDashboard } from "./config.mjs";
 import { waitLock } from "./lock.mjs";
 import { printable } from "./log.mjs";
 import { claudeProjectsDir, lockDir } from "./paths.mjs";
-import { activeLink } from "./project.mjs";
+import { activeLink, findLink } from "./project.mjs";
 import { readState, updateState } from "./state.mjs";
 
 /** A chunk of SEVERAL lines may be at most 4 MiB (4,194,304 bytes of UTF-8); stay clearly under it. */
@@ -121,13 +121,17 @@ const within = (inner, outer) => inner === outer || inner.startsWith(outer.endsW
  * search; each transcript's own recorded `cwd` decides.
  * >>> EXCEPT a transcript brought here by `phd pull`: its first lines record the OTHER machine's
  * folder. The state remembers which local folder it was pulled into (`pulledCwd`), and that wins.
+ *
+ * >>> RULE: the nearest `.phd.json` above that folder names the project, here as in the hooks. A service in a master folder,
+ * or an app with a project of its own, keeps its sessions. One that belongs to another dashboard is never sent to this one.
  */
 export function transcriptsForRoot(env, root) {
   const enc = encodeCwd(root);
   let dirs;
   try { dirs = readdirSync(claudeProjectsDir(env), { withFileTypes: true }).filter((d) => d.isDirectory() && (d.name === enc || d.name.startsWith(enc + "-"))).map((d) => d.name); } catch { return []; }
-  const known = readState(env).sessions;
-  return listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(t.cwd, root) : t.dir === enc)).map((t) => ({ ...t, cwd: t.cwd ?? root }));
+  const known = readState(env).sessions, mine = findLink(root);
+  const sameLink = (l) => l?.project === mine?.project && (!l?.url || !mine.url || sameDashboard(l.url, mine.url));
+  return listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(t.cwd, root) && sameLink(findLink(t.cwd)) : t.dir === enc)).map((t) => ({ ...t, cwd: t.cwd ?? root }));
 }
 
 const pulledCwd = (sessions, t) => (sessions[t.sessionId]?.pulledCwd && sessions[t.sessionId].file === t.file ? sessions[t.sessionId].pulledCwd : null);

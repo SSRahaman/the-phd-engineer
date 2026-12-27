@@ -38,7 +38,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets). On a bench: the project app chosen in the dashboard, else your only own app, else all your own apps |
 | `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
 | `phd git account` · `<login name> [--name "…"] [--email "…"]` · `--all` | which GitHub or GitLab account Git uses in this folder and which one the project uses; with a login name, use that one in this folder and nowhere else; every service or app at once — see below |
-| `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
+| `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally: those of this folder, or of every linked folder with `--all`. A service in a master folder has its own. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link. It is for the whole repository: a folder inside one never moves a link that is there |

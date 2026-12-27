@@ -309,6 +309,20 @@ test("finding transcripts: the folder name is lossy, the recorded cwd decides", 
   assert.deepEqual(chunkMeta(`{"type":"user","message":{"content":"say \\"gitBranch\\":\\"evil\\""}}\n`), { gitBranch: undefined, model: undefined });
 });
 
+test("a folder inside with a link of its own keeps its sessions: nothing of it is filed under the project around it, or sent to another dashboard", () => {
+  const root = path.join(box.root, "Shop");
+  const link = (dir, project, url = fake.url) => writeTree(dir, { ".phd.json": JSON.stringify({ project, url }) });
+  link(root, "p_shop"); link(path.join(root, "backend"), "p_backend"); link(path.join(root, "client"), "p_shop", "https://other.example.com"); link(path.join(root, "fix"), "p_shop");
+  writeTree(path.join(root, "broken"), { ".phd.json": "{" });
+  const ran = { "": 1, "docs/plan": 2, "backend": 3, "backend/src": 4, "client": 5, "fix": 6, "broken": 7, "gone": 8 };
+  const id = (n) => `99999999-0000-4000-8000-00000000000${n}`;
+  for (const [rel, n] of Object.entries(ran)) writeTranscript(box.claudeDir, { cwd: path.join(root, rel), sessionId: id(n), count: 2 });
+
+  const of = (dir) => transcriptsForRoot(box.env, dir).map((t) => t.sessionId).sort();
+  assert.deepEqual(of(root), [1, 2, 6, 8].map(id), "its own, and those of another copy of the same project. A folder that is gone counts for the one around it");
+  assert.deepEqual(of(path.join(root, "backend")), [3, 4].map(id));
+});
+
 test(".claude files report: memory with content, skills by name and description only, every linked checkout, nothing else", async () => {
   const root = path.join(box.root, "shop");
   const other = path.join(box.root, "unlinked");

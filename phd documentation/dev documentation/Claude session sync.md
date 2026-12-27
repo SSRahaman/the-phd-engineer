@@ -21,6 +21,15 @@ It is sent when the next one starts (#card1410, agent 0.3.6). Before, only `phd 
 
 `phd status` says how many wait.
 
+## Whose sessions a folder sends
+
+The nearest `.phd.json` above the folder in which a session ran names its project. The hooks always worked like that. `phd sync`, `phd status` and the local tool `phd_sync_session` choose by it too (`transcriptsForRoot`, #card1610).
+
+- **A master folder sends only its own.** Its services keep theirs, and so does an app with a project of its own. Before, these three took every session below the folder, so `phd sync` in the master folder moved the sessions of its services into the project of the master folder.
+- **Nothing goes to the wrong dashboard.** A service inside that is linked to another dashboard is left alone.
+- **Another copy of the same project counts as the project**, such as a worktree inside the folder. A folder that is gone counts for the one around it.
+- **All at once:** `phd sync --all`.
+
 ## A session that went on at two computers
 
 - **Behind.** The dashboard has every line of this file and more. Nothing is missing here, so `phd` says so and marks nothing. Its end is not this computer’s to say. Before 0.3.6 closing such a window marked the session as diverged.

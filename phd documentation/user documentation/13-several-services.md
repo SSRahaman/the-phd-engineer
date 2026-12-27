@@ -220,7 +220,7 @@ The master folder can stay without an address and without an account. With sever
 | Change one service | The folder of that service. Claude gets its rules, its board and its notes |
 | Change several services together | The master folder. Write the card on the board of **My product** and name the services in it |
 
-A conversation belongs to the project of the folder in which you started it. Claude knows the other services and tells you when a change here needs one there. It does not edit another service unless you ask.
+A conversation belongs to the project of the folder in which you started it. `phd sync` sends those of the folder you are in, and `phd sync --all` those of every linked folder. Claude knows the other services and tells you when a change here needs one there. It does not edit another service unless you ask.
 
 **If Claude Code asks about an account before a push**, Claude wants to send code with another account than you chose. The question names both. Say no, and tell Claude to run the command that stands in the question. If the other account is right, say yes.
 
