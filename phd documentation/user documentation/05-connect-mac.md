@@ -88,7 +88,7 @@ phd doctor
 
 **Check your result.** Confirm the project name and dashboard address. Look for **All good**. Open a fresh Claude Code session in that folder.
 
-Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md` so Claude can read the project rules. Repeat the linking step for each project folder. Only link a folder you intend to share with this dashboard.
+Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md` so Claude can read the project rules. Repeat the linking step for each project folder. For a folder that holds several services, read [One product with several services](13-several-services.md) first. Only link a folder you intend to share with this dashboard.
 
 ## Connect another computer to this project
 

@@ -4,6 +4,8 @@
 
 You can save several GitHub accounts and select **one account per project**. You can reuse the same account on several projects. You still have a single dashboard sign-in.
 
+Does one product have several services, each with its own account? [One product with several services](13-several-services.md) shows all steps, also for the Git sign-in on your computer.
+
 | Example project | GitHub account | Repository |
 | --- | --- | --- |
 | My website | Personal | demo-personal/website |
