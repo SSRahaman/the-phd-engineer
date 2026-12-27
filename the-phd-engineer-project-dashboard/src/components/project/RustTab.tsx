@@ -1,6 +1,7 @@
 "use client";
 import type { RustFacet } from "@/lib/deviceData";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadFailed } from "../ui/LoadFailed";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
@@ -14,9 +15,9 @@ import { useFetched } from "../ui/useFetched";
 */
 
 export function RustTab({ projectId }: { projectId: string }) {
-  const { data } = useFetched<{ facet: RustFacet | null }>(`/api/projects/${projectId}/facets/rust`);
-  if (data === undefined) return <Spinner label="Loading the workspace" />;
-  const facet = data?.facet ?? null;
+  const { data, failed } = useFetched<{ facet: RustFacet | null }>(`/api/projects/${projectId}/facets/rust`);
+  if (!data) return failed ? <LoadFailed what="The workspace" {...failed} /> : <Spinner label="Loading the workspace" />;
+  const { facet } = data;
   if (!facet) {
     return (
       <div className="panel">
@@ -28,6 +29,7 @@ export function RustTab({ projectId }: { projectId: string }) {
 
   return (
     <div className="stack">
+      {failed && <LoadFailed what="The workspace" {...failed} />}
       <section className="panel" aria-labelledby="rust-workspace">
         <header className="panel-header">
           <h2 id="rust-workspace" className="section-title">Workspace</h2>

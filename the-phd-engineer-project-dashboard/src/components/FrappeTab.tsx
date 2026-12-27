@@ -5,6 +5,7 @@ import { AppConnectionsPanel } from "./AppConnectionsPanel";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { EmptyState } from "./ui/EmptyState";
+import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
 import { useFetched } from "./ui/useFetched";
@@ -24,7 +25,7 @@ import { useFetched } from "./ui/useFetched";
 */
 
 export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: string; frappeApp: string | null; onChange?: (app: string) => void }) {
-  const { data } = useFetched<{ facet: FrappeFacet | null }>(`/api/projects/${projectId}/facets/frappe`);
+  const { data, failed } = useFetched<{ facet: FrappeFacet | null }>(`/api/projects/${projectId}/facets/frappe`);
   const [busy, setBusy] = useState(false);
 
   async function choose(app: string) {
@@ -40,8 +41,8 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
     onChange?.(app);
   }
 
-  if (data === undefined) return <Spinner label="Loading the bench" />;
-  const facet = data?.facet ?? null;
+  if (!data) return failed ? <LoadFailed what="The bench" {...failed} /> : <Spinner label="Loading the bench" />;
+  const { facet } = data;
   if (!facet) {
     return (
       <div className="panel">
@@ -52,6 +53,7 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
 
   return (
     <div className="stack">
+      {failed && <LoadFailed what="The bench" {...failed} />}
       <section className="panel" aria-labelledby="frappe-apps">
         <header className="panel-header">
           <h2 id="frappe-apps" className="section-title">Apps</h2>

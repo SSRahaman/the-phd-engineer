@@ -4,6 +4,7 @@ import type { Project } from "@/lib/store/types";
 import { AppScopePicker, useBenchApps } from "../AppScope";
 import { Badge } from "../ui/Badge";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadFailed } from "../ui/LoadFailed";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
 import { NoIndex } from "./NoIndex";
@@ -28,7 +29,7 @@ export function FeaturesTab({ project: p }: { project: Project }) {
   const apps = useBenchApps(p.id);
   const [app, setApp] = useState(p.frappeApp ?? "");
   // `indexedAt` is in the address so a fresh index from a device re-reads the list.
-  const { data } = useFetched<{ features: Feature[] }>(`/api/projects/${p.id}/features?v=${encodeURIComponent(p.indexedAt ?? "")}${app ? `&app=${encodeURIComponent(app)}` : ""}`);
+  const { data, failed } = useFetched<{ features: Feature[] }>(`/api/projects/${p.id}/features?v=${encodeURIComponent(p.indexedAt ?? "")}${app ? `&app=${encodeURIComponent(app)}` : ""}`);
   const features = data?.features;
 
   return (
@@ -41,7 +42,7 @@ export function FeaturesTab({ project: p }: { project: Project }) {
         )}
       </div>
 
-      {data === null && <div className="panel"><EmptyState title="The features could not be loaded." body="Check the connection and reload the page." /></div>}
+      {failed && <LoadFailed what="The features" {...failed} />}
       {features && features.length === 0 && (app
         ? <div className="panel"><EmptyState title={`No device has reported features for ${app}.`} body={<>Run <code className="code">{"phd\u00a0index"}</code> in the bench folder.</>} /></div>
         : <NoIndex />)}
