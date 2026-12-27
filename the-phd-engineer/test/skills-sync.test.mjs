@@ -547,6 +547,7 @@ test("--check says every one of these and does none of it", async () => {
   rmSync(folder, { recursive: true }); fake.skills.clear(); fake.history.clear();
   put(V1);
   await quiet(/would be sent as a new skill/);
+  await quiet(/files: .*SKILL\.md/);                           // each file is named before it goes: a private one among them is seen
   fake.arrive("field-notes", { seq: 1, label: "v1", files: { ...V1 } });
   const r = await sync("field-notes", "--check");
   assert.equal(r.code, 0, "it is where it can be from here");

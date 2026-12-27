@@ -375,7 +375,9 @@ function printSynced(r, folder) {
     case "sent": {
       const what = r.isNew ? `${plural(r.files, "file")}, ${bytes(r.bytes)}` : [r.changed.length && `${r.changed.length} changed`, r.added.length && `${r.added.length} added`, r.removed.length && `${r.removed.length} removed`].filter(Boolean).join(", ");
       say(`  ${r.pending ? warn("○") : ok("✓")} ${name}  ${r.pending ? `would be sent as a ${r.isNew ? "new skill" : "new version"}` : `sent ${label}`}  ${dim(what)}${r.pending ? dim("  (nothing was sent: --check)") : dim(`  ${movedText(r)}`)}`);
-      if (!r.isNew) { list("changed: ", r.changed); list("added: ", r.added); list("removed: ", r.removed); }
+      // The first upload takes the whole folder, so its files are named: a private one among them is seen, with --check before it goes.
+      if (r.isNew) list("files: ", r.added);
+      else { list("changed: ", r.changed); list("added: ", r.added); list("removed: ", r.removed); }
       list("in place of the skill's own file, which was in the cloud: ", r.replaced);
       if (r.undone) list(`no longer as in ${printable(r.undone.label)}: `, r.undone.paths);
       back();
