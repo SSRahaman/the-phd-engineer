@@ -6,7 +6,7 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 
 ## Keep a working rule
 
-1. Choose **SOP**. This stands for standard operating procedure. Read the starter steps already there.
+1. Choose **SOP**. This stands for standard operating procedure. A new project already has some rules, so your list is longer than the one in the picture.
 2. Scroll down to **New step**, below the last rule. Type a rule you can check, such as “Run the tests before you say it is finished.”
 3. Choose **Add step**. The two small boxes above it can stay empty, unless the rule is for one folder or needs a named skill.
 
@@ -68,9 +68,7 @@ To ask for one skill by name, type `//` in the request and choose it. When Claud
 
 You are on a train, or the dashboard is asleep. Claude Code starts all the same, after four seconds at most, and you see one line:
 
-```text
-PhD Engineer: the dashboard did not answer. Claude starts with the copy on this computer, from 3 h ago.
-```
+> PhD Engineer: the dashboard did not answer. Claude starts with the copy on this computer, from 3 h ago.
 
 - **Claude knows** the open cards, the notes on them, the memory and the last log entries, as they were at that time. It also knows that they may have changed, and is told to ask the dashboard once more before it begins.
 - **Until the dashboard answers**, Claude cannot move a card or write in the log. When you are online again, ask it to read the project again and to write down what it did.
@@ -84,7 +82,7 @@ No such line appears on a computer that has never synced this project. Claude th
 
 1. In **Prompt → 2. Request**, type your request. Leave out passwords and keys.
 2. Wait for **Saved to dashboard** above the box, as in the picture under [Prepare one request](#prepare-one-request).
-3. On the other computer, sign in with the same account. Open the same project and app, and choose **Prompt**.
+3. On the other computer, sign in with the same account. Open the same project and choose **Prompt**. On a Frappe bench, choose the same app too.
 
 **You should see** your last saved text. To start fresh, clear the box and wait for **Saved to dashboard** again.
 
