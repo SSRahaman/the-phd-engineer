@@ -233,6 +233,14 @@ test("a few feature branches do not make the list of the main branch a first one
   assert.equal((await docs.query(projectFacets(bench))).length, 11, "and nothing of the others is left");
 });
 
+test("a quiet app keeps its only list, however many branches the other apps have", async () => {
+  await put(bench, list([fn("a")], [], { app: "quiet_app" }));
+  for (let app = 1; app <= 7; app++) for (let b = 1; b <= 10; b++) await put(bench, list([fn("a")], [], { app: `app_${app}`, branch: `b${b}` }));
+  const { lists } = await get(bench) as { lists: { app: string; branch: string }[] };
+  assert.deepEqual([lists.length, new Set(lists.map((l) => l.app)).size, lists[0].branch], [60, 8, "b10"], "eight apps, the newest first");
+  assert.equal((await get(bench, "?app=quiet_app")).api.functions.length, 1);
+});
+
 test("a computer that has not pulled does not tell everybody that new functions are gone", async () => {
   await put(bench, list([fn("a"), fn("b")], [], on(9, "c2", "c1")), { device: OFFICE });
   const behind = await put(bench, list([fn("a")], [], on(8, "c1")));
@@ -336,6 +344,15 @@ test("a session start in the phone app says where to look, what changed and what
   assert.doesNotMatch((await agentBriefing(bench, { app: "hr_tools" }))!.text, /Others build on/, "nobody is connected to this one");
   const alone = await project("Notes", { framework: "nextjs" });
   assert.doesNotMatch((await agentBriefing(alone.id))!.text, /phd_app_api|Others build/);
+});
+
+test("what breaks an old app stays in the brief behind many small changes, and the log has the others", async () => {
+  const now = (...names: string[]) => put(bench, list(names.map((n) => fn(n)))), added = Array.from({ length: 6 }, (_, i) => `b${i + 1}`);
+  await now("a", "z"); await now("a");
+  for (let i = 1; i <= added.length; i++) await now("a", ...added.slice(0, i));
+  const { text } = (await agentBriefing(phone))!, lines = text.split("\n");
+  assert.deepEqual(lines.filter((l) => l.includes(" changed: ")).map((l) => l.split(" changed: ")[1]), ["New function `shop_api.api.b6`", "New function `shop_api.api.b5`", "`shop_api.api.z` is gone"], "the newest first");
+  assert.ok(lines.includes("- … more — phd_list_log"), text);
 });
 
 test("Claude without phd reads where to look as well: in the mission of a card and in the prompt a person copies", async () => {
