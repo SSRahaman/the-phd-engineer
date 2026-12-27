@@ -295,11 +295,13 @@ To put a picture in a text, drop it into the editor, paste it or choose **Insert
     body: `### Read a document
 
 1. Open a project and choose **Knowledge → Docs**. The pages are below the box **Project sync**.
-2. Choose **For users** or **For developers**.
+2. The menu above the list says **For developers**. For the pages that users read, open it and choose **For users**.
 3. Select a folder to open it, then select a page. **Expand all** opens every folder.
 4. To find a page, type part of its title or folder in **Search pages**.
 
 ![The user pages of a project, with the folder Orders open and one of its pages shown](/guide/docs-read.webp)
+
+On a phone, swipe the row below the name of the project sideways to find **Knowledge**.
 
 The button with two arrows beside a text shows it on the full screen, in a narrow column that is easier to read. Press Escape to go back.
 
