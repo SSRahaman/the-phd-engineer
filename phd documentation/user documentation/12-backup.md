@@ -49,7 +49,7 @@ npm run backup:check --
 | **This file is DAMAGED** | Some of it has changed. Delete the file and download it again. |
 | **This credentials file is whole, and the passphrase opens it** | The file is good. |
 | **It cannot be opened** | Type the passphrase again. If it is right, the file was changed. Download a new one. |
-| **This is a folder** | Drag the downloaded file into the window, not the folder that a double-click made from it. |
+| **This is a folder** | Drag the downloaded file into the window, not the folder that a double-click made from it. If Safari unpacked the file by itself, turn off **Open “safe” files after downloading** in Safari’s settings under **General**, and download it again. |
 
 ## Keep the files safe
 
