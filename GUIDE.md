@@ -125,9 +125,9 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 **Agent** — On the computer named in the update notice, open **Connect** and refresh the page. Under **Download and install on macOS or Linux**, click the two overlapping squares at the right of the first grey command box. Paste the private command into Terminal from any folder and press **Return** to start the update. The command expires after 15 minutes.
 
-The command updates `phd` and the PhD Engineer skill that Claude Code uses. Look for a line such as `✓ skill: 0.3.2 → 0.3.3`, then restart Claude Code. Your existing sign-in, project links and background sync preference stay in place. [See the update steps with pictures](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
+The command updates `phd` and the PhD Engineer skill that Claude Code uses. Look for a line such as `✓ skill: 0.3.2 → 0.3.3`, then restart Claude Code. Your existing sign-in and project links stay in place, and background sync if you switched it on yourself. If Terminal says **Background sync is off from now on**, an older version had switched it on without asking. [See the update steps with pictures](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
 
-**Project SOP** — Each linked checkout gets its project’s rules when you start Claude Code online with the PhD Engineer hooks installed. To get the latest rules and documentation once, run `phd context pull` inside that linked Git folder. You can leave background sync off and close your browser.
+**Project SOP** — Each linked checkout gets its project’s rules when you start Claude Code online with the PhD Engineer hooks installed. To get the latest rules and documentation once, run `phd context pull` inside that linked Git folder. You can close your browser.
 
 ### Once per project folder
 
@@ -135,7 +135,7 @@ The command updates `phd` and the PhD Engineer skill that Claude Code uses. Look
 2. Run `phd link` in that folder. Choose the **existing project** to keep its board and documentation. If you know its reference, you can use a command such as `phd link --project proj1` instead. Choose `n` only for a new project.
 3. Run `phd status` to check the folder and project name, then `phd doctor` to check the connection. Open a fresh Claude Code session there.
 
-**Prefer to sync only while working?** Run `phd context stop` from any folder on this laptop. Claude can still sync during work. See [Control background sync](#control-background-sync) for how to refresh one project or resume regular checks.
+**The laptop asks the dashboard only while you work in Claude Code.** See [Control background sync](#control-background-sync) for how to refresh one project at once, or to have the laptop look for changes every minute.
 
 ---
 
@@ -185,23 +185,26 @@ An open board does not change by itself when Claude moves a card. Switch to anot
 
 ### Control background sync
 
-**Background sync** checks for new rules and documents about once a minute, also when Claude is not running. You can turn it off on a laptop. Claude Code still syncs while you work.
+**Background sync is off unless you switch it on.** New rules and pages arrive while you work in Claude Code: when a session starts, after each answer and when the session ends. Your own pages are sent after each answer. For most people that is enough.
+
+Switched on, the computer also looks for changes in its linked projects every minute, and for marked skills every five minutes, even when Claude is not running. Use it if you want to read new pages in the folder without opening Claude Code.
 
 **Start or stop from any folder in Terminal. For a one-time sync, open the linked project folder.** Once you sign in with `phd login`, you can close the browser.
 
 | What you want | Where to run it | Command |
 | --- | --- | --- |
-| Pause background downloads on this computer | Any folder | `phd context stop` |
-| Resume background downloads on this computer | Any folder | `phd context start` |
+| See whether it is on | Any folder | `phd status` |
+| Switch background sync on | Any folder | `phd context start` |
+| Switch it off again | Any folder | `phd context stop` |
 | Refresh one project and sync its documentation once | That project’s linked Git folder | `phd context sync` |
 
-**To keep your laptop quiet between sessions**, run `phd context stop` once. This pauses recurring checks for all linked projects and marked skills on this computer. Other computers keep their settings. Claude Code can still send conversation and Git updates, sync documentation when it finishes a turn, and check marked skills when you open a linked project.
+Each computer has its own setting. **Devices** shows **Background sync on** or **Background sync off** beside a computer with `phd` 0.3.6 or later.
 
-**To sync once while background downloads are off**
+**To sync once**
 
 1. Open Terminal in your linked project. On a Mac, you can type `cd` followed by a space, drag the project folder from Finder into Terminal and press Return.
 2. Run `phd status`. Check the project name and folder before continuing. If you see the wrong project, change folders.
-3. Run `phd context sync` and wait for the result. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check. Background downloads stay off.
+3. Run `phd context sync` and wait for the result. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check.
 
 For example, if your linked folder is called **My website** on the Desktop, start here.
 
@@ -228,11 +231,11 @@ phd context sync
 | --- | --- |
 | It says **Synced** | Nothing. Both copies are the same |
 | You want to stop | Press **Control + C**. Nothing is left half done. Run the command again later and it goes on from there |
-| The internet drops | Wait. It tries again by itself. If it gives up, run the command again when you are online |
+| The internet drops | Wait. It tries again by itself. After 100 seconds without an answer it stops and names the files that are not done. Run the command again when you are online. Finished files are not sent twice |
 | It lists files under a heading | Read the line below the names. It says what to do. All other files are done |
 | A file is too large | Make the picture smaller than 5.5 MB, or split a page of more than 100,000 characters |
 
-**To resume regular checks**, run `phd context start`. While running, the agent checks for project changes about once a minute and marked skills about every five minutes. After a restart, run the start command again if you want regular checks.
+**After the computer restarts**, background sync begins again with your next Claude Code session, if you had switched it on. To begin at once, run `phd context start`.
 
 **To skip skill checks even when Claude starts**, run `phd skills auto off` from any folder. Use `phd skills auto on` to allow them again. You can always check marked skills once with `phd skills sync`.
 
@@ -387,6 +390,8 @@ tar -xzf "$B/files.tar.gz" -C the-phd-engineer-project-dashboard/data
 | Claude says "unauthorized" | Run `phd login` on that computer. |
 | "Device is offline. Resume it in Devices." | Someone chose **Mark offline** for that computer. Open **Devices** and choose **Resume device**. Signing in again does not help. |
 | Claude does not know the project | Run `phd link` in the project folder. |
+| "The dashboard did not answer" when Claude Code starts | You are offline, or the server was asleep. Claude works with the copy on this computer. When you are online, ask it to read the project again. |
+| A conversation is "not sent yet" in `phd status` | It ended without a connection. Start Claude Code in a linked folder, or run `phd sync`. |
 | Claude does not know the PhD Engineer skill on a new computer | Do the steps under "Once per Mac or Linux computer" in section 4. `phd setup` installs the skill. |
 | Anything else on a computer | Run `phd doctor` and follow what it prints. |
 | The dashboard looks wrong | Open **Settings → Cloud**, which tests each part. |

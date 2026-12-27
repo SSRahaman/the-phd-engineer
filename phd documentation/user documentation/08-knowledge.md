@@ -120,7 +120,7 @@ Open **Knowledge → Docs** at the project level. If you are viewing an individu
 | Cloud changed | The dashboard has a newer version. Wait for the next check. |
 | Pending | Check for local changes and run `phd context sync` |
 | Review needed | Read the file name and reason. Both versions are kept for you to compare. |
-| No recent report | If you paused background downloads, this is expected. Run `phd context sync` inside the linked project for a fresh report, or [resume regular checks](05-connect-mac.md#control-background-sync). |
+| No recent report | This computer has not reported in the last 3 minutes. That is normal while nobody works there: it reports while you use Claude Code in this project. Run `phd context sync` inside the linked project for a fresh report. |
 | Marked offline | Choose **Resume device** when you want it to reconnect |
 
 The last check shows when the agent compared the two copies. Two identical files can have different dates. The agent also checks their contents.
@@ -157,7 +157,7 @@ phd documentation/
 
    The dashboard shows the same folders and writes `sales_app` as **Sales app**. Pages follow their file names, so start a name with `01-`, `02-` to set the order. `README.md` always comes first in its folder.
 5. Run `phd docs sync` in the linked Git folder. Open **Knowledge → Docs**. Choose each audience and check its page. Use **Refresh status** to see the latest device reports.
-6. Open the same project on another linked computer. Background downloads check for changes about once a minute while running. Use `phd docs pull` to check immediately.
+6. Open the same project on another linked computer. The new pages arrive when you start Claude Code there. Use `phd docs pull` to get them at once.
 
 Use Markdown text and PNG, JPEG, GIF or WebP screenshots. Keep each page under 100,000 characters and each picture under 5.5 MB. A larger file is left out and named, and the others still sync. Remove sensitive details from pictures first.
 

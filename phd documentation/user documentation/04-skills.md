@@ -47,14 +47,14 @@ To bring every file to this computer at once, use `phd skills install website-no
 
 ## Turn on auto-sync for several skills
 
-1. On each computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) and install or update the agent. Check `phd --version` in Terminal. Use version 0.3.1 or later. Sign in if needed, then run `phd skills auto on`. If you upgraded a computer that was already running background downloads, run `phd context stop`, wait a few seconds, then run `phd context start` once to load the new version.
+1. On each computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) and install or update the agent. Check `phd --version` in Terminal. Use version 0.3.1 or later. Sign in if needed, then run `phd skills auto on`. If you switched [background sync](05-connect-mac.md#control-background-sync) on there, run `phd context stop` after an update, wait a few seconds, then run `phd context start`. It then uses the new version.
 2. Sign in to [Skills](https://phd-engineer-322707862847.asia-south1.run.app/skills) as the workspace owner. Search for a word if you only want a group. In this example, `design` finds two of three skills.
 3. Check individual boxes or choose **Select all shown**. Check the selected count. **Clear** cancels your selection.
 4. Choose **Enable auto-sync**. The **Auto-sync** badge shows which published skills will be delivered. Skills outside the filter keep their settings.
 
 ![Two design skills selected on the Skills page](screen%20shots/bulk-skills.png)
 
-5. Leave the computer online. The background receiver checks at startup and about every five minutes. Starting Claude Code in a linked project also checks. For an immediate check, run the following commands in Terminal.
+5. Start Claude Code in a linked project. It checks for new versions and downloads them. With [background sync](05-connect-mac.md#control-background-sync) on, the computer also checks every five minutes by itself. For an immediate check, run the following commands in Terminal.
 
 ```sh
 phd skills sync
@@ -68,7 +68,7 @@ For a quick preview on macOS or Linux, run `phd skills status | head -8`. To see
 ## Stop updates or resolve a skipped skill
 
 - To stop future updates across devices, mark the skills and choose **Disable auto-sync**. The copies already on your computers remain in place.
-- To pause automatic skill checks on this computer, including at Claude startup, run `phd skills auto off` in any Terminal folder. Run `phd skills auto on` to allow them again. To keep startup checks and skip recurring downloads, [pause background sync](05-connect-mac.md#control-background-sync).
+- To pause automatic skill checks on this computer, including at Claude startup, run `phd skills auto off` in any Terminal folder. Run `phd skills auto on` to allow them again. To keep the check when Claude starts and have no other, [switch background sync off](05-connect-mac.md#control-background-sync).
 - If you used `phd skills remove website-notes`, reinstall it manually when you want it back on that computer.
 - A matching folder can join auto-sync. If files differ, run `phd skills status` and review them. Save your work in a separate folder before replacing anything. If you want to keep your local version, leave it in place.
 - Auto-sync brings down published changes to your global skills folder. Copies in individual projects stay manual. The computer never uploads a local edit automatically. To send your changes yourself, use **Add skill** or [sync the one skill](#sync-one-skill-in-both-directions). To download a single skill manually, use `phd skills install website-notes --full`.

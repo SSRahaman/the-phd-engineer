@@ -42,13 +42,13 @@ Signing out browsers, disconnecting an app and revoking a device are separate ac
 
 1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) or **Knowledge → Docs** in the project. Check the computer name and folder carefully.
 2. Choose **Mark offline**. The pause applies to that device across its projects. The local copies stay on the computer. Your other computers can keep working. Until you resume it, `phd` on that computer says **Device is offline. Resume it in Devices.** Signing in again does not help.
-3. Choose **Resume device**. For an immediate check, run `phd context sync` in the linked project folder. To resume regular downloads on that computer, run `phd context start` from any folder.
+3. Choose **Resume device**. The computer catches up with its next Claude Code session. To do it at once, run `phd context sync` in the linked project folder.
 
 Use **Remove** if you want to revoke access to a lost computer. A pause is reversible.
 
-## Pause background downloads or remove the integration
+## Switch off background sync or remove the integration
 
-**To pause between Claude sessions**, run `phd context stop` from any Terminal folder on this computer. Claude can still sync during work. [See how to resume or sync just once](05-connect-mac.md#control-background-sync).
+**Background sync** is off unless someone switched it on for that computer. [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) says whether it is on. To switch it off, run `phd context stop` there, from any Terminal folder. Claude can still sync during work. [See what it does](05-connect-mac.md#control-background-sync).
 
 ### Remove the Claude Code integration
 
@@ -59,7 +59,7 @@ phd context stop
 phd setup --remove
 ```
 
-To sign the agent out as well, run this separately.
+To sign the agent out as well, run this separately. It also deletes the copies of your cards, notes and log entries that `phd` keeps on that computer.
 
 ```sh
 phd logout

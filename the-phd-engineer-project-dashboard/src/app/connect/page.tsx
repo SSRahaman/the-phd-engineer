@@ -87,7 +87,7 @@ export default async function ConnectPage() {
             {download && older.length > 0 && (
               <div className="notice" role="status">
                 <strong>Agent {available} available.</strong> {older.map(d => d.name).join(", ")} last reported an older version.
-                {" "}Run the download command below on each computer you want to update. It also updates the PhD Engineer skill there. Sign-in, linked projects and background sync stay as they are.
+                {" "}Run the download command below on each computer you want to update. It also updates the PhD Engineer skill there. Sign-in and linked projects stay as they are, and background sync where somebody switched it on.
                 {" "}<Link className="link" href="/devices">Review devices</Link>
               </div>
             )}

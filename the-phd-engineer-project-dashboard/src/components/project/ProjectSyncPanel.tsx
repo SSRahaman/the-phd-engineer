@@ -98,7 +98,7 @@ export function ProjectSyncPanel({id,shown,onRefresh}:{id:string;shown?:string;o
       <div className="stack-sm">
         <p>Run this in the linked Git folder to get project context and sync documentation.</p>
         <div className="cluster"><code>phd context sync</code><CopyButton text="phd context sync" label="Copy sync command"/></div>
-        <p className="hint">Online agents check for cloud changes about once a minute. Run <code>phd context start</code> to restart downloads. Marking a computer offline pauses all its linked projects.</p>
+        <p className="hint">A computer looks for changes while someone works there in Claude Code. In between it says “No recent report”, which is normal. To have it look every minute too, run <code>phd context start</code> on it. Marking a computer offline pauses all its linked projects.</p>
         <p className="hint">Changed both copies? Compare them before editing. <code>phd docs pull</code> downloads safe changes. Review removals before running <code>phd docs sync --delete</code>.</p>
       </div>
     </details>

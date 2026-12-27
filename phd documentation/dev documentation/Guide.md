@@ -18,4 +18,4 @@ The list on the left stays in view, so a new section always starts at its title.
 
 **Connect a computer** and **Control background sync** are also in `GUIDE.md` and in user chapter 05. Change them together.
 
-`test/guide.test.ts` checks that each link, `phd` command and tool exists, that no Markdown is left over as text, and that the sync commands are the same in the three places.
+`test/guide.test.ts` checks that each link, `phd` command and tool exists, that no Markdown is left over as text, and that every line on background sync says the same in the three places.

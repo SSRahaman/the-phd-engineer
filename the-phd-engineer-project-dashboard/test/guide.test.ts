@@ -55,11 +55,14 @@ test("no Markdown is left over as text on the page", () => {
   }
 });
 
-test("the sync commands agree in the app, GUIDE.md and the user guide", () => {
-  const rows = GUIDE.find((s) => s.id === "sync")!.body.split("\n").filter((l) => /^\| (Pause|Resume|Refresh)/.test(l));
-  assert.equal(rows.length, 3);
+test("background sync is described in the same words in the app, GUIDE.md and the user guide", () => {
+  // each names a page in its own way: a link inside the app, a full address, or only the name
+  const plain = (text: string) => text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replaceAll("**", "");
+  const lines = plain(GUIDE.find((s) => s.id === "sync")!.body.split("\n### ")[0]).split("\n").filter(Boolean);
+  for (const command of ["status", "context start", "context stop", "context sync"]) assert.ok(lines.some((l) => l.startsWith("| ") && l.includes(`\`phd ${command}\``)), command);
   for (const file of ["../../GUIDE.md", "../../phd documentation/user documentation/05-connect-mac.md"]) {
-    for (const row of rows) assert.ok(read(file).includes(row), `${file}: ${row}`);
+    const there = new Set(plain(read(file)).split("\n"));
+    for (const line of lines) assert.ok(there.has(line), `${file}: ${line}`);
   }
 });
 
