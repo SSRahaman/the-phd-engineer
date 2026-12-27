@@ -67,6 +67,7 @@ test("the project form sends what the person changed and nothing else", async ()
   const form = readFileSync(join(ROOT, "src/components/project/ProjectForm.tsx"), "utf8");
   assert.match(form, /changedFields\(sent\.was as Form, sent\.value as Form\)/, "compared with what each field was when the person began with it");
   assert.match(form, /\{ \.\.\.body, was: sent!\.was \}/, "and the server is told, so that it can refuse");
+  assert.match(form, /res\?\.status === 401 \|\| res\?\.status === 403 \? failure\(/, "the answer to a sign-in that ended is written for programs");
 });
 
 test("an error from the store is known by its name", () => {

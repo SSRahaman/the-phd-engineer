@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { changedFields } from "@/lib/changedFields";
 import type { Project } from "@/lib/store/types";
+import { failure } from "../board/api";
 import { MarkdownEditor } from "../MarkdownEditor";
 import { BuiltOn } from "./BuiltOn";
 import { AccountName, RepositoryAccount } from "../RepositoryAccount";
@@ -76,7 +77,9 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
       if (left) keep(left);                             // typed back while it was on its way: nothing to save
       draft.wait();
       if (answer?.code === "changed") onSaved();        // reads the page again, so the form can show the other text
-      setError(res?.status === 409 && answer?.code !== "changed" ? "Another project already has that name. Choose a different one." : answer?.error || "The project was not saved. Check the connection and try again.");
+      setError(res?.status === 401 || res?.status === 403 ? failure("The project was not saved.", { ok: false, status: res.status, data: null, error: null })
+        : res?.status === 409 && answer?.code !== "changed" ? "Another project already has that name. Choose a different one."
+          : answer?.error || "The project was not saved. Check the connection and try again.");
       return;
     }
     setAnswered(answer);
