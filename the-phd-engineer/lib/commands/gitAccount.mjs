@@ -12,8 +12,8 @@ import path from "node:path";
 import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
-import { repoRoot } from "../git.mjs";
-import { addressFor, appIn, askAccounts, chosenFor, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
+import { repoRoot, repoState } from "../git.mjs";
+import { addressFor, appIn, askAccounts, chosenFor, fewAtATime, isLogin, keepsPasswords, knownAccounts, otherAccount, ownIdentity, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
 import { benchContext, scanBench } from "../index/frappe.mjs";
 import { IGNORE } from "../index/walk.mjs";
 import { ago, b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
@@ -88,17 +88,24 @@ function accountWords(a) {
   return a.login ? b(a.login) : `not set, so Git takes the one this computer has kept for ${a.host}, or asks`;
 }
 
+/** With several addresses: the one that was taken. */
+const which = (read) => (read.remotes.length > 1 && read.remote ? dim(`  (the address called ${printable(read.remote)}, one of ${read.remotes.length})`) : "");
+/** The services or apps that a master folder or a bench holds. An app lies in a bench too, and holds none. */
+const holdsOthers = async (root) => (await benchContext(root))?.app === null || repositoriesBelow(root).length > 0;
+const OTHERS = `The services or apps in this folder have accounts of their own: ${b("phd git account --all")}`;
+
 async function show(ctx, root) {
   const read = await readAccount(root), project = await ofProject(ctx, root), a = read.addresses[0], chosen = project?.chosen;
   say(`\n  ${b(printable(project?.name ?? path.basename(root)))}  ${dim(root)}\n`);
-  if (a?.repository) row("repository", a.repository);
+  if (a?.repository) row("repository", `${a.repository}${which(read)}`);
   row("account", accountWords(a));
   const here = sameRepository(a, chosen), other = otherAccount(read, chosen);
   if (project) row("project", !chosen ? "no account is chosen in the dashboard" : `${b(chosen.account)}${other ? warn(", another account than this folder uses") : here && a.login ? ", the same" : here ? "" : ` for ${chosen.repository ?? "its repository"}`}${project.old ? dim(`  (from ${project.old}, because the dashboard did not answer)`) : ""}`);
   row("name", read.name ? printable(read.name) : "not set");
   row("e-mail", read.email ? printable(read.email) : "not set");
   say("");
-  if (a?.kind === "other" && (await benchContext(root) || repositoriesBelow(root).length)) say(`  The services or apps in this folder have accounts of their own: ${b("phd git account --all")}\n`);
+  if (a?.kind === "other") say(`  ${await holdsOthers(root) ? OTHERS : `To put it on GitHub: ${command(chosen?.account ?? "<login name>")}. It says each step.`}\n`);
+  if (read.guessed) say(`  A push goes to this address only when you name it: ${b(pushThere(read))}\n`);
   if (a?.kind === "key") say(`  ${warn("!")} ${keyWords(read)}.\n    Put the address without it in its place: ${b(replaceKey(read, chosen?.account ?? "<login name>"))}\n    Then delete that key on ${a.host}.\n`);
   else if (chosen && here && a.kind === "https" && (other || !a.login)) say(`  To use ${chosen.account} in this folder: ${command(chosen.account)}\n`);
 }
@@ -112,23 +119,55 @@ async function set(ctx, root, { login, name, email }) {
   const { now, set: done } = await setAccount(root, { login, name, email });
   const own = await ownIdentity(root), general = dim("  (from the general settings of Git on this computer)");
 
-  say(done ? `\n  ${ok("✓")} Git now uses ${b(now.login)} in this folder  ${dim(now.addresses[0].repository)}` : name || email ? `\n  ${ok("✓")} Saved for the commits of this folder` : "");
-  if (login && !done) {
-    say(`  ${warn("!")} The account was not set, because ${a?.kind === "ssh" ? "this folder has an address with an SSH key, and that key decides it" : "this folder has no address on GitHub or GitLab yet"}.`);
-    const project = await ofProject(ctx, root), repository = a?.host?.includes(".") ? `${a.host}${a.path}` : project?.chosen?.repository;
-    say(`    ${a?.kind === "ssh" ? "With an address like this one, the login name decides" : "Once the repository is on GitHub or GitLab, this gives the folder its address and its account"}:\n      ${b(`git remote ${a?.kind === "ssh" && read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${repository ?? "github.com/<owner>/<repository>.git"}`))}`)}`);
-    process.exitCode = 1;
-  }
+  if (done) say(`\n  ${ok("✓")} Git now uses ${b(now.login)} in this folder  ${dim(now.addresses[0].repository)}${which(now)}`);
+  else if (name || email) say(`\n  ${ok("✓")} Saved for the commits of this folder`);
   say("");
   row("name", now.name ? `${printable(now.name)}${own.name ? "" : general}` : 'not set. Git needs one before the first commit: phd git account --name "Your Name"');
   row("e-mail", now.email ? `${printable(now.email)}${own.email ? "" : general}` : "not set. Git needs one before the first commit: phd git account --email you@example.com");
   say(done || name || email ? "\n  Only this folder was changed." : "\n  Nothing was changed.");
+  if (login && !done) return await notSet(ctx, root, login, read);
   if (!done) return say("");
-  if (now.login !== read.login) say(`  Do the first push with this account yourself, in a terminal. Git asks for a password there. Put in a\n  personal access token of ${now.login}, not the password of the website. phd and Claude never see it.`);
+  if (now.login !== read.login) say(`  Do the first push with this account yourself, in a terminal${now.guessed ? `: ${b(pushThere(now))}` : "."}\n${await aboutPassword(root, now.login, now.addresses[0])}`);
   const project = await ofProject(ctx, root);      // asked after the change, so that the hooks know it before the next push
   if (otherAccount(now, project?.chosen)) say(`\n  ${warn("!")} The dashboard has ${b(project.chosen.account)} for ${printable(project.name ?? "this project")}. If ${now.login} is right, an owner chooses it there.`);
   say("");
 }
+
+const pushThere = (read) => `git push ${spoken(printable(read.remote))}`;
+/**
+ * What to do when Git asks for a password at this address.
+ * >>> RULE: never say who keeps it without a look. A Mac has Keychain. Git on Linux often has nothing, and there the helper that
+ * comes with Git can keep it: in memory, and for this repository only.
+ */
+const aboutPassword = async (root, login, a) => `  When Git asks for a password, put in a personal access token of ${login}, not the password of the website.\n`
+  + (a.host === "github.com" ? "  You make one at https://github.com/settings/personal-access-tokens, with Contents: Read and write.\n" : "")
+  + "  phd and Claude never see it."
+  + (await keepsPasswords(root, a) ? "" : `\n\n  ${warn("!")} Git on this computer keeps no password, so it asks at every push, and Claude cannot push.\n    With this it keeps it for up to ten hours, in memory only. Run it in this folder before the push:\n      ${b('git config credential.helper "cache --timeout=36000"')}`);
+
+/** The login name could not be set: why, and each step to where it can. */
+async function notSet(ctx, root, login, read) {
+  process.exitCode = 1;
+  const a = read.addresses[0], why = (what) => `\n  ${warn("!")} The account was not set, because this folder has ${what}`;
+  if (a?.kind === "ssh") {
+    const to = a.host.includes(".") ? `${a.host}${a.path}` : (await ofProject(ctx, root))?.chosen?.repository ?? "github.com/<owner>/<repository>.git";
+    return say(`${why("an address with an SSH key, and that key decides it")}.\n    With an address like this one, the login name decides:\n      ${b(`git remote ${read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${to}`))}`)}\n`);
+  }
+  const known = (await ofProject(ctx, root))?.chosen?.repository, own = known ?? `github.com/${login}/${nameOnline(root)}`;
+  const host = own.split("/")[0], at = own.slice(host.length + 1), site = host === "github.com" ? "GitHub" : host;
+  const { branch, lastCommit } = await repoState(root);
+  // >>> RULE: the name of the branch is read, never assumed. An app from `bench new-app` can be on `version-16`
+  const remote = ["origin", host.replace(/\.[^.]*$/, ""), "online"].find((n) => !read.remotes.includes(n)) ?? "online";
+  say(`${why("no address on GitHub or GitLab yet")}.\n    To put it on ${site} as ${login}:\n`);
+  say(`    1. In the browser, signed in as ${login}, ${known ? `make the repository ${b(at)}, if it is not there yet.` : `open https://github.com/new\n       Make a repository with the name ${b(nameOnline(root))}.`} Leave it empty: no README and no other file.`);
+  say("       Choose Private, unless everybody may read the code.");
+  say(`    2. In this folder: ${b(`git remote add ${remote} ${spoken(printable(`https://${login}@${own}.git`))}`)}`);
+  say(`    3. ${lastCommit ? "Then" : "After the first commit"}, in a terminal: ${b(`git push -u ${remote} ${branch ? spoken(printable(branch)) : "<branch>"}`)}`);
+  say(`\n${await aboutPassword(root, login, { protocol: "https", host, path: `/${at}.git` })}`);
+  if (await holdsOthers(root)) say(`\n  ${OTHERS}`);
+  say("");
+}
+/** A name for the repository as GitHub takes it. It writes a dash for everything else. */
+const nameOnline = (root) => path.basename(root).replace(/[^\w.-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "") || "my-repository";
 
 /** The name and the address on commits, when they were not typed and this repository has none of its own. Return keeps what Git uses now. */
 async function missing(root, read, { name, email }) {
@@ -177,7 +216,7 @@ async function showAll(ctx) {
   const rows = await fewAtATime(folders.slice(0, MOST_FOLDERS), async (dir) => {
     const read = await readAccount(dir), project = await ofProject(ctx, dir, asked), a = read?.addresses[0], chosen = project?.chosen;
     const short = !read ? "no repository" : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? "not set" : "no address";
-    return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ?? "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key" };
+    return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key" };
   });
   const wide = (what) => Math.max(...rows.map((r) => r[what].length)) + 3;
   say(`\n  ${b(printable(path.basename(top)))} holds ${folders.length} ${bench ? "app" : "folder"}${folders.length === 1 ? "" : "s"} ${bench ? "of your own" : "with a Git repository"}\n`);

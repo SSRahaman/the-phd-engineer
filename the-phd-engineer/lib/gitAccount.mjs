@@ -92,12 +92,20 @@ async function settings(dir, ...scope) {
 const last = (conf, key) => conf.findLast(([k]) => k === key)?.[1] || null;
 const values = (conf, key) => conf.filter(([k]) => k === key).map(([, v]) => v);
 
-/** Where `git push` goes when no remote is named, in Git's own order, and the setting that says so. */
+/**
+ * Where `git push` goes when no remote is named, in Git's own order, and the setting that says so.
+ * >>> WHY it can be `guessed`: `bench get-app` calls the address `upstream`, and with a second one beside it Git takes none and
+ * stops. A person still asks which account the folder has. Then it is the one that `phd git` reports, `rawRemote` in lib/git.mjs:
+ * `origin`, `upstream`, the first. The same when Git would go to a folder on this disk and another address leads to the web.
+ */
 function usualRemote(conf, branch) {
-  const said = [branch && `branch.${branch}.pushremote`, "remote.pushdefault", branch && `branch.${branch}.remote`].find((key) => key && last(conf, key));
-  if (said) return { to: last(conf, said), said };
-  const names = new Set(conf.map(([k]) => /^remote\.([^]*)\.(?:url|pushurl)$/.exec(k)?.[1]).filter(Boolean));
-  return { to: names.size === 1 ? [...names][0] : "origin", said: null };
+  const names = [...new Set(conf.map(([k]) => /^remote\.([^]*)\.(?:url|pushurl)$/.exec(k)?.[1]).filter(Boolean))].sort();
+  const said = [branch && `branch.${branch}.pushremote`, "remote.pushdefault", branch && `branch.${branch}.remote`].find((key) => key && last(conf, key)) ?? null;
+  const usual = said ? last(conf, said) : names.length === 1 ? names[0] : "origin";
+  const rewritten = (url) => conf.some(([k, v]) => k.startsWith("url.") && v && url.startsWith(v));
+  const leadsOut = (name) => (names.includes(name) ? writtenFor(conf, name) : [name]).some((url) => addressParts(url).kind !== "other" || rewritten(url));
+  const to = [usual, "origin", "upstream", ...names].find(leadsOut) ?? usual;
+  return { to, said: to === usual ? said : null, remotes: names, guessed: to !== usual };
 }
 
 /** The addresses of a remote for a push, as they are written. */
@@ -129,22 +137,32 @@ async function loginAt(dir, conf, a) {
 }
 
 /**
+ * Does a program of Git on this computer keep the password for this address? On a Mac it is Keychain. Git on Linux often has
+ * none, and then it asks at every push. Only the name of the program is read, and it is not started.
+ */
+export async function keepsPasswords(dir, { protocol, host, path: at }) {
+  const out = await git(dir, ["config", "--get-urlmatch", "credential.helper", `${protocol}://${host}${at}`], { emptyOn: [1] });
+  return out === null || !!out.trim();      // null: Git did not say, so nothing is claimed
+}
+
+/**
  * The account of a push from `dir`.
  * @param {string | null} [remote]   a remote's name or an address; null for the one `git push` takes by itself
- * @returns {Promise<null | { remote: string | null, setting: string | null, pushUrl: boolean, byRule: boolean, addresses: { kind: string, login: string | null, inAddress: boolean, host: string | null,
+ * @returns {Promise<null | { remote: string | null, remotes: string[], guessed: boolean, setting: string | null, pushUrl: boolean, byRule: boolean, addresses: { kind: string, login: string | null, inAddress: boolean, host: string | null,
  *   path: string | null, protocol: string | null, repository: string | null }[], login: string | null, name: string | null, email: string | null }>}
  *   null: `dir` is in no repository. `login` is the one of the first address. `remote` is a name: where an address stands in its
- *   place, as after `git push -u https://…`, it is null and `setting` says where that stands. `byRule`: a key is written nowhere
+ *   place, as after `git push -u https://…`, it is null and `setting` says where that stands. `remotes` are the names of all, and
+ *   `guessed`: Git itself does not go to this one unless it is named. `byRule`: a key is written nowhere
  *   in the address, and an `insteadOf` rule puts it there
  */
 export async function readAccount(dir, { remote = null } = {}) {
   const [conf, head] = await Promise.all([settings(dir), git(dir, ["symbolic-ref", "--short", "-q", "HEAD"], { emptyOn: [1] })]);
   if (!conf || head === null) return null;
-  const { to, said } = remote ? { to: remote, said: null } : usualRemote(conf, head.trim());
+  const { to, said, remotes, guessed } = remote ? { to: remote, said: null, remotes: [], guessed: false } : usualRemote(conf, head.trim());
   const written = writtenFor(conf, to), named = written.length > 0 || addressParts(to).kind === "other";
   const parts = (await pushAddresses(dir, conf, to)).map(addressParts);
   const addresses = await Promise.all(parts.map(async (a) => ({ ...a, inAddress: !!a.login, login: await loginAt(dir, conf, a), repository: repositoryOf(a) })));
-  return { remote: named ? to : null, setting: named ? null : said, pushUrl: values(conf, `remote.${to}.pushurl`).length > 0, byRule: ![to, ...written].some((url) => addressParts(url).kind === "key"), addresses, login: addresses[0]?.login ?? null, name: last(conf, "user.name"), email: last(conf, "user.email") };
+  return { remote: named ? to : null, remotes, guessed, setting: named ? null : said, pushUrl: values(conf, `remote.${to}.pushurl`).length > 0, byRule: ![to, ...written].some((url) => addressParts(url).kind === "key"), addresses, login: addresses[0]?.login ?? null, name: last(conf, "user.name"), email: last(conf, "user.email") };
 }
 
 /**
@@ -300,7 +318,7 @@ export async function wordBeforePush(input, env = process.env) {
     const accounts = link && knownAccounts(state, link.project);
     if (!accounts) return null;
     const app = appIn(link, dir), chosen = chosenFor(accounts, app);
-    const other = chosen && otherAccount(await readAccount(dir, { remote }), chosen);
+    const read = chosen && await readAccount(dir, { remote }), other = read && !read.guessed && otherAccount(read, chosen);      // for a guess Git itself stops
     if (!other) return null;
     const own = app && chosen === accounts.apps[app], away = path.relative(cwd, dir), where = away.startsWith("..") ? dir : away;
     const who = own ? app : printable(state.projects[link.project].name ?? "").slice(0, 60) || "this project";

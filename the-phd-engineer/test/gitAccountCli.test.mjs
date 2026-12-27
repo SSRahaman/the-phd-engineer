@@ -176,11 +176,92 @@ test("what is not a login name is refused, and what cannot be set is said", asyn
   assert.match((await phd(ssh, "git", "account")).stdout, /account +the SSH key on this computer decides it/);
   let r = await phd(ssh, "git", "account", "demo-work", "--name", "Sam Office");
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /Saved for the commits of this folder[\s\S]*The account was not set, because this folder has an address with an SSH key[\s\S]*git remote set-url origin https:\/\/demo-work@github\.com\/demo-work\/tools\.git[\s\S]*Only this folder was changed/);
+  assert.match(r.stdout, /Saved for the commits of this folder[\s\S]*Only this folder was changed\.\n[\s\S]*The account was not set, because this folder has an address with an SSH key[\s\S]*git remote set-url origin https:\/\/demo-work@github\.com\/demo-work\/tools\.git\n\n$/);
   assert.equal(git(ssh, box.env, "config", "--local", "user.name"), "Sam Office");
-  r = await phd(repo(path.join(top, "new")), "git", "account", "demo-work");
-  assert.equal(r.code, 1);
-  assert.match(r.stdout, /has no address on GitHub or GitLab yet[\s\S]*git remote add origin "https:\/\/demo-work@github\.com\/<owner>\/<repository>\.git"[\s\S]*Nothing was changed/);
+});
+
+/** What `bench new-app` and `bench get-app` leave: no address at all, or one that is called `upstream`. */
+const benchApp = (name, ...remotes) => {
+  const dir = repo(path.join(bench, "apps", name));
+  mkdirSync(path.join(bench, "sites"), { recursive: true }); writeFileSync(path.join(bench, "sites", "apps.txt"), "frappe\nsales_app\ncrm_plus\n");
+  for (const [remote, url] of remotes) git(dir, box.env, "remote", "add", remote, url);
+  return dir;
+};
+
+test("a folder without an address: the name and the e-mail address are saved, and the steps to GitHub are said with what is known", async () => {
+  const dir = benchApp("sales_app");
+  git(dir, box.env, "branch", "-m", "version-16");
+  let r = await phd(dir, "git", "account");
+  assert.match(r.stdout, /account +none yet, because this folder has no address on GitHub or GitLab\n[\s\S]*To put it on GitHub: phd git account <login name>\. It says each step\.\n/);
+  assert.doesNotMatch(r.stdout, /--all/, "an app holds no apps");
+
+  r = await phd(dir, "git", "account", "demo-work", "--name", "Sam Office", "--email", "sam.office@example.com");
+  assert.equal(r.code, 1, "the account is not set yet: what stands behind && must not push");
+  assert.match(r.stdout, /✓ Saved for the commits of this folder\n\n +name +Sam Office\n +e-mail +sam\.office@example\.com\n\n {2}Only this folder was changed\.\n/);
+  assert.match(r.stdout, /The account was not set, because this folder has no address on GitHub or GitLab yet\.\n +To put it on GitHub as demo-work:\n\n +1\. In the browser, signed in as demo-work, open https:\/\/github\.com\/new\n +Make a repository with the name sales_app\. Leave it empty[^\n]*\n +Choose Private[^\n]*\n +2\. In this folder: git remote add origin https:\/\/demo-work@github\.com\/demo-work\/sales_app\.git\n +3\. Then, in a terminal: git push -u origin version-16\n/);
+  assert.doesNotMatch(r.stdout, /<|main/);
+
+  // the two commands do what they say, and then the folder has its account
+  git(dir, box.env, ...r.stdout.match(/2\. .*?: git (.*)/)[1].split(" "));
+  assert.match((await phd(dir, "git", "account")).stdout, /repository +github\.com\/demo-work\/sales_app\n +account +demo-work\n/);
+
+  // the dashboard knows the repository, the folder has a name that GitHub does not take, `origin` is taken, and there is no commit yet
+  const web = path.join(top, "Our web site (new)"); mkdirSync(web, { recursive: true });
+  git(web, box.env, "init", "-q", "-b", "trunk"); git(web, box.env, "remote", "add", "origin", "/srv/git/web.git");
+  r = await phd(web, "git", "account", "demo-work");
+  assert.match(r.stdout, /with the name Our-web-site-new\. Leave[\s\S]*git remote add github https:\/\/demo-work@github\.com\/demo-work\/Our-web-site-new\.git\n +3\. After the first commit[^\n]*: git push -u github trunk\n/);
+  assert.match(r.stdout, /Nothing was changed\./);
+  link(web, "p_app");
+  fake.accounts.p_app.project.repository = "gitlab.com/demo-shop/app";
+  r = await phd(web, "git", "account", "demo-shop");
+  assert.match(r.stdout, /To put it on gitlab\.com as demo-shop:\n\n[^\n]*signed in as demo-shop, make the repository demo-shop\/app, if it is not there yet\. Leave[\s\S]*git remote add gitlab https:\/\/demo-shop@gitlab\.com\/demo-shop\/app\.git\n/);
+  assert.doesNotMatch(r.stdout, /github\.com\/new/);
+});
+
+test("who keeps the password is said as it is on this computer: on Linux it is often nobody, and then Git asks at every push", async () => {
+  const dir = backend("https://github.com/demo-work/backend.git"), again = /Git on this computer keeps no password, so it asks at every push, and Claude cannot push\./;
+  let r = await phd(dir, "git", "account", "demo-work");
+  assert.match(r.stdout, /When Git asks for a password, put in a personal access token of demo-work, not the password of the website\./);
+  assert.match(r.stdout, again);
+  // the way out that is shown: Git keeps it in memory, for this repository only
+  const fix = /in this folder before the push:\n +(git config credential\.helper "cache --timeout=36000")\n/.exec(r.stdout)?.[1];
+  assert.ok(fix, r.stdout);
+  git(dir, box.env, "config", "credential.helper", fix.match(/"(.*)"/)[1]);
+  r = await phd(dir, "git", "account", "demo-shop");
+  assert.match(r.stdout, /personal access token of demo-shop/);
+  assert.doesNotMatch(r.stdout, again);
+  assert.doesNotMatch(r.stdout, /Keychain/i);
+
+  // one for another host keeps nothing for this one, and an empty line switches off those that stand before it
+  git(dir, box.env, "config", "--unset", "credential.helper");
+  for (const [settings, keeps] of [["[credential]\n\thelper = store\n", true], ['[credential "https://gitlab.com"]\n\thelper = store\n', false], ['[credential "https://github.com"]\n\thelper = store\n', true], ["[credential]\n\thelper = store\n\thelper =\n", false]]) {
+    writeFileSync(box.env.GIT_CONFIG_GLOBAL, GENERAL + settings);
+    r = await phd(dir, "git", "account", keeps ? "demo-work" : "demo-shop");
+    assert.equal(again.test(r.stdout), !keeps, settings);
+    git(dir, box.env, "config", "credential.https://github.com.username", "sam-private");
+  }
+  writeFileSync(box.env.GIT_CONFIG_GLOBAL, GENERAL);
+  assert.match((await phd(repo(path.join(top, "new")), "git", "account", "demo-work")).stdout, again, "a folder without an address yet");
+});
+
+test("an address is found under any name, and with several the command says which one it took", async () => {
+  const one = benchApp("crm_plus", ["upstream", "https://github.com/demo-shop/crm_plus.git"]);
+  let r = await phd(one, "git", "account", "demo-shop");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /✓ Git now uses demo-shop in this folder {2}github\.com\/demo-shop\/crm_plus\n/);
+  assert.match((await phd(one, "git", "account")).stdout, /repository +github\.com\/demo-shop\/crm_plus\n +account +demo-shop\n/, "with one there is nothing to say");
+
+  const two = benchApp("sales_app", ["mine", "https://sam-private@github.com/sam-private/sales_app.git"], ["upstream", "https://demo-shop@github.com/demo-work/sales_app.git"]);
+  link(bench, "p_bench");
+  assert.match((await phd(two, "git", "account")).stdout, /repository +github\.com\/demo-work\/sales_app {2}\(the address called upstream, one of 2\)\n +account +demo-shop\n[\s\S]*A push goes to this address only when you name it: git push upstream\n/);
+  assert.match((await phd(bench, "git", "account", "--all")).stdout, /! apps\/sales_app +demo-shop +github\.com\/demo-work\/sales_app \(upstream\)\n/);
+  // Git itself stops at a push without a name here, so nobody is asked. With the name it goes there
+  known("p_bench");
+  assert.equal(word(await push(two, "git push")), "");
+  assert.match(word(await push(two, "git push upstream")).permissionDecisionReason, /go out as demo-shop, but sales_app uses demo-work/);
+  r = await phd(two, "git", "account", "demo-work");
+  assert.match(r.stdout, /✓ Git now uses demo-work in this folder {2}github\.com\/demo-work\/sales_app {2}\(the address called upstream, one of 2\)\n[\s\S]*first push with this account yourself, in a terminal: git push upstream\n/);
+  assert.deepEqual(account(two), ["remote.mine.url https://sam-private@github.com/sam-private/sales_app.git", "remote.upstream.url https://demo-work@github.com/demo-work/sales_app.git"]);
 });
 
 test("in a terminal the command asks for the name and the address that this folder does not have yet, and only then", async () => {
