@@ -7,7 +7,7 @@ import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, CardWas, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
-  IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DocHash, DriveNode, ProjectGroup, GroupMember, TrashEntry,
+  IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DocHash, DriveNode, ProjectGroup, GroupMember, Purged, TrashEntry,
   NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo, AddedKind,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
@@ -251,6 +251,7 @@ export class RowStore implements DataStore {
     - >>> its REF BECOMES THE CARD'S REF. `#task34` and `#bug7` are written all over logs, notes
       and memory; keeping the ref is what keeps every one of those mentions resolving.
     The `project_items` table is left exactly as it was (no DROP, ever) — it is simply not read again.
+    Only a project that is deleted for good takes its rows along (`forgetProject`).
   */
   private async migrateItemsToCards() {
     const items = await this.d.find("project_items");
@@ -684,8 +685,8 @@ export class RowStore implements DataStore {
   private trashOp(kind: TrashEntry["kind"], entityId: string, label: string, projectId: string | null, origin: string | null, snapshot: Record<string, Row[]>): RowOp {
     return { op: "insert", table: "trash", row: { id: id(), kind, entity_id: entityId, project_id: projectId, label: label.slice(0, 300), origin, snapshot: JSON.stringify(snapshot), deleted_by: "you", deleted_at: now() } };
   }
-  async listTrash(limit = 200) {
-    return (await this.d.find("trash", undefined, { orderBy: ["deleted_at", "desc"], limit: Math.min(limit, 500), omit: ["snapshot"] })).map(toTrash);
+  async listTrash(limit = 200, from: "newest" | "oldest" = "newest") {
+    return (await this.d.find("trash", undefined, { orderBy: ["deleted_at", from === "oldest" ? "asc" : "desc"], limit: Math.min(limit, 500), omit: ["snapshot"] })).map(toTrash);
   }
   /*
     >>> ALL OR NOTHING, and never by overwriting. A restore that cannot fully happen — the parent
@@ -782,30 +783,47 @@ export class RowStore implements DataStore {
     folder + name, so re-uploading a file under the same name reuses the very key a binned entry
     still remembers. Purging that entry would then delete the LIVE file's bytes. Anything another
     row — or another bin entry — still points at is therefore never handed back for deletion.
+    >>> WHY only the entries of the asset's own project are read: `assets/<project>/…` can be named
+    nowhere else, and a Drive file's key holds the id of its one node. Reading the whole bin made
+    the removal of one file cost a read for every entry in it (#card1563).
   */
   private async unreferenced(keys: string[]): Promise<string[]> {
-    const unique = [...new Set(keys)];
-    if (!unique.length) return [];
-    const binned = (await this.d.find("trash")).map((t) => String(t.snapshot ?? ""));
+    const binned = new Map<string, string[]>();
     const out: string[] = [];
-    for (const k of unique) {
-      if (binned.some((s) => s.includes(k))) continue;
-      if ((await this.d.find("project_assets", { object_key: k }, { limit: 1 })).length) continue;
-      if ((await this.d.find("drive_nodes", { object_key: k }, { limit: 1 })).length) continue;
+    for (const k of new Set(keys)) {
+      const pid = /^assets\/([^/]+)\//.exec(k)?.[1];
+      if (pid && !binned.has(pid)) {
+        const entries = [...(await this.d.find("trash", { project_id: pid, kind: "asset" })), ...(await this.d.find("trash", { entity_id: pid }))];
+        binned.set(pid, entries.map((t) => String(t.snapshot ?? "")));
+      }
+      if (pid && binned.get(pid)!.some((s) => s.includes(JSON.stringify(k)))) continue;
+      if ((await this.d.find(pid ? "project_assets" : "drive_nodes", { object_key: k }, { limit: 1 })).length) continue;
       out.push(k);
     }
     return out;
   }
+  /** Delete these entries, then say what is left to do. A project's own files are not looked up one by one: they go by folder. */
+  private async purge(entries: Row[]): Promise<Purged> {
+    const projects = entries.filter((t) => t.kind === "project"), others = entries.filter((t) => t.kind !== "project");
+    // Delete FIRST, then ask what is still referenced. Projects go last: a run cut short leaves them in the bin,
+    // so the next one still learns whose data to remove.
+    await this.d.write(this.del("trash", [...others, ...projects]));
+    const own = projects.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`)));
+    return { keys: await this.unreferenced([...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...own]), projects: projects.map((t) => String(t.entity_id)) };
+  }
   async purgeTrash(tid: string) {
     const t = await this.d.get("trash", tid);
-    const keys = t ? RowStore.keysIn(t.snapshot) : [];
-    await this.d.write([{ op: "delete", table: "trash", id: tid }]);   // delete FIRST, then ask what is still referenced
-    return this.unreferenced(keys);
+    return this.purge(t ? [t] : []);
   }
-  async emptyTrash() {
-    const all = await this.d.find("trash");
-    await this.d.write(this.del("trash", all));
-    return this.unreferenced(all.flatMap((r) => RowStore.keysIn(r.snapshot)));
+  async emptyTrash() { return this.purge(await this.d.find("trash")); }
+  async forgetProject(pid: string) {
+    if (await this.d.get("projects", pid)) return false;
+    if ((await this.d.find("trash", { entity_id: pid }, { limit: 1, omit: ["snapshot"] })).length) return false;
+    // `project_items` holds the tasks from before they became cards; the deletion never took them along.
+    // The other tables can hold a row that was written in the moment of the deletion.
+    const rows = await Promise.all([...PROJECT_OWNED, "project_items"].map(async (t) => this.del(t, await this.d.find(t, { project_id: pid }, { only: ["id"] }))));
+    if (rows.some((ops) => ops.length)) await this.d.write(rows.flat());
+    return true;
   }
 
   /*

@@ -551,9 +551,54 @@ export function storeSuite(h: StoreHarness): void {
     const asset = await store.upsertAsset({ projectId: p.id, folder: "docs", name: "spec.pdf", key: "assets/atlas/docs/spec.pdf", contentType: "application/pdf", size: 10 });
     await store.deleteAsset(asset.id);
     assert.equal((await store.listTrash())[0].kind, "asset");
-    const keys = await store.emptyTrash();
+    const { keys } = await store.emptyTrash();
     assert.deepEqual(keys, ["assets/atlas/docs/spec.pdf"], "the caller deletes these objects — the store only knows rows");
     assert.deepEqual(await store.listTrash(), []);
+  });
+
+  t("a file that something else still names keeps its bytes", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const plan = { projectId: p.id, folder: "docs", name: "plan.txt", key: `assets/${p.id}/docs/plan.txt`, contentType: "text/plain", size: 5 };
+    // The same name uploaded again has the same key: twice in the bin, then once more in the project.
+    await store.deleteAsset((await store.upsertAsset(plan)).id);
+    await store.deleteAsset((await store.upsertAsset(plan)).id);
+    const [second, first] = await store.listTrash();
+    assert.deepEqual(await store.purgeTrash(first.id), { keys: [], projects: [] }, "the other entry can still bring it back");
+    const live = await store.upsertAsset(plan);
+    assert.deepEqual(await store.purgeTrash(second.id), { keys: [], projects: [] }, "it is in the project again");
+    await store.deleteAsset(live.id);
+    assert.deepEqual((await store.emptyTrash()).keys, [plan.key]);
+    const file = await store.upsertDriveFile({ parentId: null, name: "a.txt", contentType: "text/plain", size: 5 });
+    await store.deleteDriveNode(file.id);
+    assert.deepEqual(await store.purgeTrash((await store.listTrash())[0].id), { keys: [file.objectKey], projects: [] });
+  });
+
+  t("a purge names the projects that went, and what they left in the tables can then be dropped", async (store, driver) => {
+    const [atlas, billing] = [await store.createProject({ name: "Atlas", slug: "atlas" }), await store.createProject({ name: "Billing", slug: "billing" })];
+    const item = (id: string, projectId: string): Row => ({ id, ref: id, project_id: projectId, kind: "task", title: "An old task", body: "words", status: "open", created_at: ISO, updated_at: ISO });
+    await driver.writeAll("project_items", [item("it1", atlas.id), item("it2", billing.id)]);
+    await store.deleteNote((await store.createNote({ projectId: billing.id, title: "Note", content: "x" })).id);
+    await store.upsertAsset({ projectId: atlas.id, folder: "docs", name: "a.txt", key: `assets/${atlas.id}/docs/a.txt`, contentType: "text/plain", size: 5 });
+    assert.equal(await store.forgetProject(atlas.id), false, "it is there");
+    await store.deleteProject(atlas.id);
+    // `ISO` is long ago, so this entry is the oldest whatever the clock says.
+    const entry = (await driver.readAll("trash", 0, 10)).find((r) => r.entity_id === atlas.id)!;
+    await driver.writeAll("trash", [{ ...entry, deleted_at: ISO }]);
+    assert.deepEqual((await store.listTrash(1, "oldest")).map((e) => e.entityId), [atlas.id]);
+    assert.deepEqual((await store.listTrash(1)).map((e) => e.kind), ["note"]);
+    assert.equal(await store.forgetProject(atlas.id), false, "it can still be restored");
+    assert.equal((await driver.readAll("project_items", 0, 10)).length, 2);
+
+    assert.deepEqual(await store.purgeTrash(entry.id as string), { keys: [], projects: [atlas.id] }, "its files go by folder (lib/bin.ts)");
+    assert.deepEqual(await store.purgeTrash(entry.id as string), { keys: [], projects: [] }, "a second click finds nothing");
+    // A log line that was under way when the project was deleted.
+    await driver.writeAll("project_log", [{ id: "late", project_id: atlas.id, actor: "ai", action: "late", created_at: ISO }]);
+    assert.equal(await store.forgetProject(atlas.id), true);
+    assert.deepEqual((await driver.readAll("project_items", 0, 10)).map((r) => r.id), ["it2"]);
+    assert.deepEqual(await driver.readAll("project_log", 0, 10), []);
+
+    await store.deleteProject(billing.id);
+    assert.deepEqual((await store.emptyTrash()).projects, [billing.id]);
   });
 
   // ── tasks & issues → cards ─────────────────────────────────────────────────

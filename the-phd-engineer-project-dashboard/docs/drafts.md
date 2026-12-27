@@ -52,6 +52,7 @@ Use the hooks in `src/components/useDraft.ts`, never `localStorage` itself:
 - Coming back to the tab, a new connection and opening the page look for changes. A save without an answer is tried again every ten seconds. **A refusal is not a lost connection:** after 401 or 403 the line says **Reload after signing in.**, and nothing asks again by itself (#card1555).
 - Until 27 December 2026 a tab that did not know who was signed in kept the words under `local`, and every save was refused. The person who opens the request in that browser gets those words, once, through the same check as any other.
 - Only words the dashboard confirmed can be read on another computer. There is no version history.
+- A request does not expire. It carries the id of its project, because its key is a hash, and goes when the project is deleted for good (`src/lib/bin.ts`).
 
 ## Tests
 

@@ -39,7 +39,7 @@ const AREAS: Record<string, LiveArea> = {
 };
 
 /** Methods that change stored data but are not worth an event (bookkeeping stamps). Listed so the test can tell "forgotten" from "deliberate". */
-export const QUIET_MUTATIONS: readonly string[] = ["touchApiKey", "touchForgeCredential", "rawWrite", "init", "close"];
+export const QUIET_MUTATIONS: readonly string[] = ["touchApiKey", "touchForgeCredential", "forgetProject", "rawWrite", "init", "close"];
 export const LIVE_METHODS: readonly string[] = Object.keys(AREAS);
 
 function actionOf(method: string): string {

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { DOC_RULE } from "./docs/rules";
 import { withStandingRules } from "./standingRules";
 import { getObjectStore, getStore } from "@/lib/store";
@@ -106,6 +107,10 @@ const KEY = (projectId: string, app?: string | null) =>
 /** What is stored. The two `Extra` texts are from before a whole section could be edited. */
 interface Stored { before?: string; after?: string; beforeExtra?: string; afterExtra?: string; updatedAt?: string }
 const savedText = (text?: string, extra?: string) => (text?.trim() ? text : extra?.trim() ? extra : "");
+
+/** Where one person's unsent request for a project (and app) is kept. `owner` is a user id, or "local" on a computer without sign-in. */
+export const draftKey = (kind: string, owner: string, projectId: string, app: string): string =>
+  createHash("sha256").update(JSON.stringify([kind, owner, projectId, app])).digest("hex");
 
 /**
  * Build the first draft of §1 and §3 from what we actually know about the project.

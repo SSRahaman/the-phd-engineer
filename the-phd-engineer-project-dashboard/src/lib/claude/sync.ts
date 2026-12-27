@@ -289,8 +289,7 @@ function attachmentIdsOf(rows: Array<{ data: Record<string, unknown> }>): string
 async function rememberSkills(projectId: string, names: string[], at: string): Promise<boolean> {
   if (!names.length) return true;
   try {
-    await noteUsedSkills(projectId, names, at);
-    return true;
+    return await noteUsedSkills(projectId, names, at);
   } catch (e) {
     console.error("[claude sync] used skills:", e instanceof Error ? e.message : e);
     return false;

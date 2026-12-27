@@ -1,0 +1,294 @@
+import { after, mock, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Row } from "../src/lib/store/rows";
+import type { RowStore as Whole } from "../src/lib/store/rowStore";
+
+/*
+  What is deleted for good is gone, and nothing of it stays behind (#card1563).
+
+  >>> WHY one test fills every place the dashboard stores something in: a prompt that was never sent, the
+  prompt template, the feature notes and a guest's access stayed for ever, because each new place was
+  added without a thought for the day the project goes. A place without a line in lib/bin.ts fails the
+  first test, and one that says it is emptied but is not filled here fails the second.
+
+  >>> WHY a suite: the memory store runs it, and so does the Firestore driver, which is what the live
+  dashboard uses. Each file sets PHD_DB_BACKEND first, then calls `binSuite` with a way to count reads.
+*/
+
+export async function binSuite(reads: (f: () => Promise<unknown>) => Promise<number>): Promise<void> {
+
+const dir = mkdtempSync(path.join(tmpdir(), "phd-bin-"));
+Object.assign(process.env, { PHD_OBJECTS_BACKEND: "fs", PHD_DATA_DIR: dir, PHD_SECRET: "test-secret-for-the-bin", PHD_MODE: "local" });
+delete process.env.PHD_GCS_BUCKET;
+delete process.env.PHD_AUTH;
+
+const { getStore, getDocStore, getObjectStore, resetStores } = await import("../src/lib/store");
+const registry = await import("../src/lib/store/collections");
+const { BUCKET_LAYOUT } = await import("../src/lib/store/bucketLayout");
+const { TABLES } = await import("../src/lib/store/rows");
+const { TABLE_FATE, COLLECTION_FATE, FOLDER_FATE, cleanBin } = await import("../src/lib/bin");
+const { draftKey, saveTemplate } = await import("../src/lib/promptTemplate");
+const { saveFeatureDocs } = await import("../src/lib/featuresView");
+const { saveAttachment } = await import("../src/lib/attachments");
+const { imageKey } = await import("../src/lib/docs/projectSync");
+const { registerDevice, linkDevicePath, getDevice } = await import("../src/lib/devices");
+const { applySync } = await import("../src/lib/claude/sync");
+const { noteUsedSkills, usedSkills } = await import("../src/lib/skills/used");
+const { localPrincipal } = await import("../src/lib/auth/principal");
+const draftRoute = await import("../src/app/api/projects/[id]/template/draft/route");
+const oneRoute = await import("../src/app/api/trash/[id]/route");
+const binRoute = await import("../src/app/api/trash/route");
+
+after(() => { mock.restoreAll(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
+
+const store = (await getStore()) as Whole, docs = await getDocStore(), objects = getObjectStore();
+const DEVICE = "dev-laptop-01", AT = "2026-12-01T10:00:00.000Z";
+const PAGE = { "sec-fetch-site": "same-origin", "content-type": "application/json", "x-phd-draft-owner": "local" };
+await registerDevice({ id: DEVICE, name: "Work laptop" }, localPrincipal());
+await docs.set(registry.USERS, "u_ann", { email: "ann@example.com", name: "Ann", role: "member", createdAt: AT });
+
+const purge = async (entry: string) => (await oneRoute.DELETE(new Request(`http://localhost/api/trash/${entry}`, { method: "DELETE", headers: PAGE }), { params: Promise.resolve({ id: entry }) })).json();
+const empty = async () => (await binRoute.DELETE(new Request("http://localhost/api/trash", { method: "DELETE", headers: PAGE }))).json();
+const entryOf = async (projectId: string) => (await store.listTrash(500)).find((e) => e.entityId === projectId)!.id;
+let n = 0;
+const makeProject = () => { const name = `Shop ${++n}`; return store.createProject({ name, slug: name.toLowerCase().replace(" ", "-") }); };
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+/** Say that these entries were deleted then. */
+async function deletedAt(at: string, ...entries: string[]) {
+  const rows = (await store.rawRead("trash", 0, 10_000)).filter((r) => entries.includes(String(r.id)));
+  await store.rawWrite("trash", rows.map((r) => ({ ...r, deleted_at: at })));
+}
+/** A session on the laptop, in which Claude loads a skill. */
+const loadSkill = (sessionId: string, projectId: string, skill: string, offset = 0) => applySync({
+  deviceId: DEVICE, sessionId, projectId, offset,
+  chunk: JSON.stringify({ type: "assistant", timestamp: AT, message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Skill", input: { skill } }] } }) + "\n",
+}, localPrincipal());
+
+/** Put something of the project into every place that can hold it. */
+async function fill(id: string) {
+  const lane = (await store.getBoard((await store.listBoards(id))[0].id))!.columns[0].id;
+  await store.createCard({ columnId: lane, title: `Card of ${id}` });
+  await store.addLog({ projectId: id, actor: "you", action: "asked" });
+  await store.addSopStep({ projectId: id, text: "run the tests" });
+  await store.addMemory({ projectId: id, content: "a fact", author: "ai" });
+  await store.addRoadmapItem({ projectId: id, title: "Later" });
+  await store.createDoc({ projectId: id, title: "Page", content: "words", kind: "user" });
+  await store.createNote({ projectId: id, title: "Note", content: "words" });
+  await store.deleteNote((await store.createNote({ projectId: id, title: "Old note", content: "words" })).id);
+  await store.setCheatsheet({ projectId: id, library: "serde", content: "words" });
+  await store.rawWrite("project_icons", [{ id: `icon-${id}`, project_id: id, created_at: AT, updated_at: AT }]);
+  await store.rawWrite("app_connections", [{ id: `link-${id}`, project_id: id, app_ref: "shop", connected_id: id, connected_app: "billing", created_at: AT, updated_at: AT }]);
+  await store.rawWrite("project_group_members", [{ id: `member-${id}`, group_id: "g1", project_id: id, created_at: AT }]);
+  await store.rawWrite("project_items", [{ id: `item-${id}`, ref: `task${id}`, project_id: id, kind: "task", title: "An old task", status: "open", created_at: AT, updated_at: AT }]);
+  const asset = await store.upsertAsset({ projectId: id, folder: "docs", name: "plan.txt", key: `assets/${id}/docs/plan.txt`, contentType: "text/plain", size: 5 });
+  await objects.put(asset.key, "bytes", "text/plain");
+  // The row of this one went with an earlier entry of the Bin. Its bytes are still there.
+  await objects.put(`assets/${id}/_app/shop/docs/old.txt`, "bytes", "text/plain");
+  await objects.put(imageKey(id, "a".repeat(64)), "bytes", "image/png");
+  for (const app of [null, "shop"]) {
+    await saveTemplate(id, { before: "our rules" }, app);
+    await saveFeatureDocs(id, { api: { purpose: "words" } } as never, app);
+  }
+  const saved = await draftRoute.PUT(new Request("http://localhost/draft", { method: "PUT", headers: PAGE, body: JSON.stringify({ text: "not sent yet", revision: null }) }), { params: Promise.resolve({ id }) });
+  assert.equal(saved.status, 200);
+  await docs.set(registry.projectFacets(id), "frappe", { apps: [{ name: "shop" }], projectId: id });
+  // Two drafts from before a draft said which project it is for: another person's, and one for an app.
+  await docs.set(registry.PROMPT_DRAFTS, draftKey("user", "u_ann", id, ""), { text: `Ann's words for ${id}`, revision: "r1" });
+  await docs.set(registry.PROMPT_DRAFTS, draftKey("user", "u_ann", id, "shop"), { text: `Ann's words for ${id}`, revision: "r1" });
+  await docs.set(registry.SHARES, `share-${id}`, { type: "project", targetId: id, email: "guest@example.com" });
+  await docs.set(registry.SHARES, `docs-${id}`, { type: "docs", targetId: id, email: "guest@example.com" });
+  await linkDevicePath(DEVICE, id, `/home/me/${id}`);
+  await noteUsedSkills(id, ["field-notes"], AT);
+  for (const part of [registry.gitSnapshots, registry.documentationReports, registry.documentationRemoved]) await docs.set(part(id), DEVICE, { projectId: id });
+  await loadSkill(`44444444-4444-4444-8444-${String(++n).padStart(12, "0")}`, id, "field-notes");
+  await saveAttachment({ bytes: Buffer.from(`GIF89a ${id}`), ext: "gif", name: "pasted", uploadedBy: "you", projectId: id });
+}
+
+const collections = Object.values(registry).flatMap((v): [string, ((id: string) => string) | null][] =>
+  typeof v === "string" ? [[v, null]] : typeof v === "function" ? [[(v as (id: string) => string)("x").split("/")[0], v as (id: string) => string]] : []);
+
+/** What every place holds of these ids, by the name of the place. */
+async function heldBy(ids: string[]): Promise<Map<string, string[]>> {
+  const found = new Map<string, string[]>();
+  const look = (place: string, name: string, text: string) => { if (ids.some((id) => (name + " " + text).includes(id))) found.set(place, [...(found.get(place) ?? []), name].sort()); };
+  for (const table of TABLES) for (const r of await store.rawRead(table, 0, 10_000)) look(table, String(r.id), JSON.stringify(r));
+  for (const [name, part] of collections) {
+    if (name === registry.LIVE) continue;   // news for open pages, gone in minutes. Only Firestore keeps it in a collection
+    for (const coll of part ? ids.map((id) => part(id)) : [name]) for (const d of await docs.query(coll, { limit: 10_000 })) look(name, `${coll}/${d.id}`, JSON.stringify(d));
+  }
+  for (const { prefix } of BUCKET_LAYOUT) for (const o of await objects.list(prefix, 10_000)) look(prefix, o.key, "");
+  return found;
+}
+
+test("every table, collection and folder says what happens to it when a project is deleted for good", () => {
+  const same = (listed: object, stored: Iterable<string>, what: string) =>
+    assert.deepEqual(Object.keys(listed).sort(), [...stored].sort(), `${what}: a new one gets its line in src/lib/bin.ts, and the line of one that is gone goes`);
+  same(TABLE_FATE, TABLES, "tables");
+  same(COLLECTION_FATE, new Set(collections.map(([name]) => name)), "collections");
+  same(FOLDER_FATE, BUCKET_LAYOUT.map((f) => f.prefix), "folders of the file store");
+  for (const [place, fate] of [TABLE_FATE, COLLECTION_FATE, FOLDER_FATE].flatMap((f) => Object.entries(f))) {
+    if (typeof fate === "string") assert.ok(fate.length > 10, `${place}: say why it stays`);
+  }
+});
+
+test("a project deleted for good leaves nothing behind, and its neighbour loses nothing", async () => {
+  const gone = (await makeProject()).id;
+  await fill(gone);
+  // The neighbour's id begins with the whole id of the one that goes, so a folder read by its start would take both.
+  const near = `${gone}2`, row = (await store.rawRead("projects", 0, 100)).find((r) => r.id === gone)!;
+  await store.rawWrite("projects", [{ ...row, id: near, ref: "proj900", name: "Neighbour", slug: "neighbour" }]);
+  await store.createBoard({ projectId: near, title: "Neighbour board" });
+  await store.createColumn({ boardId: (await store.listBoards(near))[0].id, title: "To do" });
+  await fill(near);
+  const neighbour = await heldBy([near]);
+
+  await store.deleteProject(gone);
+  const [entry] = (await store.rawRead("trash", 0, 100)).filter((r) => r.entity_id === gone);
+  const snapshot = JSON.parse(String(entry.snapshot)) as Record<string, Row[]>;
+  const outside = new Set(["project_items", "project_group_members", "trash"]);
+  for (const [table, fate] of Object.entries(TABLE_FATE)) if (fate === true && !outside.has(table)) assert.ok(snapshot[table]?.length, `${table}: this test puts nothing in it`);
+  // Every id of the project's rows. The neighbour's ids begin the same way, so what is left is compared without them.
+  const mine = [gone, ...Object.values(snapshot).flat().map((r) => String(r.id))];
+  const own = async () => {
+    const held = await heldBy(mine);
+    for (const [place, names] of neighbour) held.set(place, (held.get(place) ?? []).filter((name) => !names.includes(name)));
+    return [...held].filter(([, names]) => names.length).map(([place]) => place).sort();
+  };
+  const before = await own();
+  for (const [place, fate] of [COLLECTION_FATE, FOLDER_FATE].flatMap((f) => Object.entries(f))) {
+    if (typeof fate === "function" && place !== "devices") assert.ok(before.includes(place), `${place}: this test puts nothing in it`);
+  }
+  assert.ok((await getDevice(DEVICE))!.paths[gone], "the laptop's folder of the project");
+  assert.ok(before.includes("project_items"));
+
+  const { ok, objectsRemoved } = await purge(String(entry.id));
+  assert.equal(ok, true);
+  assert.equal(objectsRemoved, 7, "two files in assets/, one picture, two templates, two feature notes");
+  assert.deepEqual(await own(), ["attachments", "claudeSessions"], "what stays has its reason in lib/bin.ts");
+  assert.deepEqual(Object.keys((await getDevice(DEVICE))!.paths), [near]);
+  const drafts = (await docs.query<{ text: string }>(registry.PROMPT_DRAFTS)).map((d) => d.text).sort();
+  assert.deepEqual(drafts, [`Ann's words for ${near}`, `Ann's words for ${near}`, "not sent yet"], "only the neighbour's drafts are left");
+  assert.deepEqual(await heldBy([near]), neighbour);
+});
+
+test("a session that goes on after its project was deleted for good makes no new list of used skills", async () => {
+  const p = await makeProject(), session = "33333333-3333-4333-8333-333333333333";
+  const first = await loadSkill(session, p.id, "field-notes");
+  assert.ok(first.ok);
+  await store.deleteProject(p.id);
+  await purge(await entryOf(p.id));
+  const again = await loadSkill(session, p.id, "nextjs", first.byteCount);
+  assert.ok(again.ok, "the transcript is still stored");
+  assert.deepEqual(await usedSkills(p.id), { skills: [], removed: [] });
+  assert.deepEqual(await docs.query(registry.projectFacets(p.id)), []);
+});
+
+test("nothing is removed for a project that is there, or that another entry can still bring back", async () => {
+  const p = await makeProject();
+  await noteUsedSkills(p.id, ["field-notes"], AT);
+  await objects.put(`assets/${p.id}/docs/a.txt`, "bytes", "text/plain");
+  await saveTemplate(p.id, { before: "our rules" });
+  const there = await heldBy([p.id]);
+  // An entry of a project that exists: the workspace was imported again, for example.
+  const snapshot = JSON.stringify({ project_assets: [{ id: "a1", project_id: p.id, object_key: `assets/${p.id}/docs/a.txt` }] });
+  const entry = (id: string) => ({ id, kind: "project", entity_id: p.id, project_id: null, label: "Shop", origin: null, snapshot, deleted_by: "you", deleted_at: AT });
+  await store.rawWrite("trash", [entry("double-1")]);
+  await purge("double-1");
+  assert.deepEqual(await heldBy([p.id]), there);
+
+  await store.deleteProject(p.id);
+  await store.rawWrite("trash", [entry("double-2")]);
+  await purge("double-2");
+  assert.deepEqual((await usedSkills(p.id)).skills.map((s) => s.name), ["field-notes"], "the project is still in the Bin");
+  assert.ok(await objects.get(`assets/${p.id}/docs/a.txt`));
+  await purge(await entryOf(p.id));
+  assert.deepEqual([...(await heldBy([p.id])).keys()], []);
+});
+
+test("one place that fails stops neither the other places nor the other projects, and the next night finishes it", async () => {
+  const [a, b] = [await makeProject(), await makeProject()];
+  for (const p of [a, b]) { await saveFeatureDocs(p.id, { api: { purpose: "words" } } as never); await saveTemplate(p.id, { before: "our rules" }); await noteUsedSkills(p.id, ["field-notes"], AT); }
+  await store.deleteProject(a.id);
+  await store.deleteProject(b.id);
+  const { FsObjectStore } = await import("../src/lib/store/fsObjects");
+  const list = FsObjectStore.prototype.list;
+  const broken = mock.method(FsObjectStore.prototype, "list", async function (this: InstanceType<typeof FsObjectStore>, prefix: string, limit?: number) {
+    if (prefix.startsWith(`feature-docs/${a.id}`)) throw new Error("the file store did not answer");
+    return list.call(this, prefix, limit);
+  });
+  const quiet = mock.method(console, "error", () => {});
+  assert.equal((await empty()).ok, true);
+  broken.mock.restore();
+  assert.deepEqual([...(await heldBy([a.id])).keys()].sort(), ["feature-docs/", "settings"], "a note says that this purge is not finished");
+  assert.deepEqual([...(await heldBy([b.id])).keys()], []);
+  await cleanBin(0);
+  assert.deepEqual([...(await heldBy([a.id])).keys()], []);
+  assert.equal(quiet.mock.callCount(), 1, "and the log named the place");
+  quiet.mock.restore();
+});
+
+test("removing one entry reads a few rows, however full the Bin is", async () => {
+  await empty();
+  const p = await makeProject(), q = await makeProject();
+  for (let i = 0; i < 300; i++) await store.deleteNote((await store.createNote({ projectId: q.id, title: `N${i}`, content: "x" })).id);
+  const asset = async (projectId: string, name: string) => {
+    const a = await store.upsertAsset({ projectId, folder: "docs", name, key: `assets/${projectId}/docs/${name}`, contentType: "text/plain", size: 5 });
+    await objects.put(a.key, "bytes", "text/plain");
+    await store.deleteAsset(a.id);
+    return (await store.listTrash(1))[0].id;
+  };
+  const note = (await store.listTrash(1))[0].id;
+  const file = await asset(p.id, "a.txt");
+  await store.deleteProject(p.id);
+  const cost: Record<string, number> = {};
+  cost.note = await reads(() => purge(note));
+  const project = await entryOf(p.id);
+  cost.project = await reads(() => purge(project));
+  assert.equal((await store.listTrash(500)).some((e) => e.id === file), false, "an entry inside a project goes into the project's");
+  const drive = await store.upsertDriveFile({ parentId: null, name: "a.txt", contentType: "text/plain", size: 5 });
+  await objects.put(drive.objectKey!, "bytes", "text/plain");
+  await store.deleteDriveNode(drive.id);
+  const [driveEntry] = await store.listTrash(1);
+  cost.drive = await reads(() => purge(driveEntry.id));
+  assert.equal(await objects.get(drive.objectKey!), null);
+  assert.ok(cost.note <= 5 && cost.drive <= 6 && cost.project <= 40, JSON.stringify(cost));
+});
+
+test("the nightly run starts at the oldest entry, and a night with nothing to do reads a handful of rows", async () => {
+  await empty();
+  const old = await makeProject(), busy = await makeProject();
+  await noteUsedSkills(old.id, ["field-notes"], AT);
+  await store.deleteProject(old.id);
+  await deletedAt(daysAgo(40), await entryOf(old.id));
+  for (let i = 0; i < 520; i++) await store.deleteNote((await store.createNote({ projectId: busy.id, title: `N${i}`, content: "x" })).id);
+  assert.deepEqual(await cleanBin(0), { purged: 0, objects: 0 }, "0 days: the Bin is only emptied by hand");
+  assert.equal((await cleanBin(30)).purged, 1);
+  assert.deepEqual([...(await heldBy([old.id])).keys()], []);
+  const cost = await reads(() => cleanBin(30));
+  assert.ok(cost <= 25, `${cost} reads`);
+  assert.equal((await store.rawRead("trash", 0, 10_000)).length, 520);
+});
+
+test("an entry that cannot be removed does not hold up the older ones, and one night has an end", async () => {
+  await empty();
+  const busy = await makeProject();
+  for (let i = 0; i < 530; i++) await store.deleteNote((await store.createNote({ projectId: busy.id, title: `N${i}`, content: "x" })).id);
+  const all = (await store.rawRead("trash", 0, 10_000)).map((r) => String(r.id));
+  await deletedAt(daysAgo(40), ...all);
+  const { RowStore } = await import("../src/lib/store/rowStore");
+  const real = RowStore.prototype.purgeTrash, stuck = new Set(all.slice(0, 30));
+  const broken = mock.method(RowStore.prototype, "purgeTrash", function (this: InstanceType<typeof RowStore>, id: string) {
+    if (stuck.has(id)) throw new Error("the database did not answer");
+    return real.call(this, id);
+  });
+  const quiet = mock.method(console, "error", () => {});
+  assert.equal((await cleanBin(30)).purged, 470, "500 entries were tried");
+  broken.mock.restore();
+  quiet.mock.restore();
+  assert.equal((await cleanBin(30)).purged, 60, "the next night goes on");
+  assert.deepEqual(await store.listTrash(), []);
+});
+}

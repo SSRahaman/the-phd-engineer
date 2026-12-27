@@ -991,9 +991,8 @@ When the chosen commit differs from a requested `commit`, the header carries the
   5. Recompute `bytes` from the listing (`patch`), clear `gc`, set `lastSweptAt`, release the lease.
 - The report gains `codemap: {scopes, deleted, bytes}`.
 - **On project purge:** `forgetCodeMaps(pid)` runs when a bin entry for a project is purged:
-  - from `src/app/api/trash/[id]/route.ts`, `src/app/api/trash/route.ts` (empty bin) and the housekeeping bin loop
+  - from its two lines in `COLLECTION_FATE` and `FOLDER_FATE` (`src/lib/bin.ts`)
   - it deletes the `codeMaps(pid)` docs and every object under `codemap/<pid>/`
-  - `forgetProjectDeviceData(pid)` is called at the same places; today it has no caller
 
 ### 10.7 Server query engine (`src/lib/codemap/query.ts` over the engine copy)
 
@@ -1677,8 +1676,8 @@ CM3 edits shared agent files only after clouddocs G3 has merged; CM5 after G2 fo
   - `src/app/api/mcp/tools.ts`: six tools from `engine/tools.mjs`; the §13.3 line
   - `src/lib/mcp/rpc.ts`: `meta` → `_meta`
   - `src/lib/store/bucketLayout.ts`, `src/lib/store/collections.ts`
-  - `src/lib/files.ts`: sweep; purge hook in the bin loop
-  - `src/app/api/trash/[id]/route.ts`, `src/app/api/trash/route.ts`: read the entry first; on a `project` entry, call `forgetCodeMaps` + `forgetProjectDeviceData` after the purge
+  - `src/lib/files.ts`: sweep
+  - `src/lib/bin.ts`: a line for the collection and one for the folder, which call `forgetCodeMaps`
   - `src/app/api/mcp/README.md`, `src/lib/store/README.md`
   - `test/mcp.test.ts`
   - `src/lib/skill/bundle.generated.ts` (regenerated only)

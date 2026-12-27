@@ -187,6 +187,17 @@ export async function linkDevicePath(deviceId: string, projectId: string, path: 
   return { ...d, paths };
 }
 
+/** A project that was deleted for good has no folder on any computer. `lastSeenAt` stays: nobody was seen. */
+export async function forgetProjectPath(projectId: string): Promise<void> {
+  const docs = await getDocStore();
+  for (const d of await docs.query<DeviceDoc>(DEVICES)) {
+    if (!d.paths?.[projectId]) continue;
+    const paths = { ...d.paths };
+    delete paths[projectId];
+    await docs.patch(DEVICES, d.id, { paths });
+  }
+}
+
 /** Remove a device and cut its access. The sessions it synced stay (they are history). */
 export async function removeDevice(id: string): Promise<boolean> {
   const d = await getDevice(id);

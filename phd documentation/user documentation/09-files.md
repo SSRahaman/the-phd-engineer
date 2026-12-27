@@ -53,6 +53,8 @@ If the page says **Where the files are used could not be looked up**, choose **T
 
 **Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin. Avoid both while trying to recover work.
 
+A project that is deleted forever takes everything that was kept for it along: its files, its prompt, requests nobody sent yet and the access you gave to guests. Two things stay. Conversations with Claude stay under [Sessions](07-sessions.md) until you remove them there. Pictures that were pasted into cards and notes are cleaned up separately, as **Unused attachments** below.
+
 ## Decide how long to keep deleted items
 
 Open [Settings → Files](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=files). Write down the current values before changing them.

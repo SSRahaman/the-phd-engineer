@@ -71,6 +71,7 @@ The limit was 15 minutes until 27 Dec 2026, because the releases before 24 Dec w
 - **A prompt gets `promptDigest`, not the whole brief.** It runs each time a person types.
 - **A list of files asks `listFileInfo`.** It reads one row for each file and no text. Only a caller that must know what is unused starts the search through all tables (`usageIndex` in `src/lib/files.ts`).
 - **A walk over a whole table leaves behind the columns it does not need** (`omit` in `readAfter`). A big column lies in parts of its own, and each part is a billed row.
+- **Deleting for good reads the entry, not the Bin.** One card or note costs 1 to 4 reads, a project about 25, and a night with nothing to remove 21 ([Deleting for good](Deleting%20for%20good.md)).
 - **No timer may ask for a list.** An open guest tab asks for `check=1`, which answers only whether the link, and the page it shows, still work.
 
 ## How a prompt knows there is nothing new

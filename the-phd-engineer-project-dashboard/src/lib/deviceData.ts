@@ -1,6 +1,6 @@
 import "server-only";
-import { getDocStore, getStore } from "./store";
-import { gitSnapshots, projectFacets, documentationReports, documentationRemoved } from "./store/collections";
+import { getDocStore } from "./store";
+import { gitSnapshots, projectFacets, documentationReports } from "./store/collections";
 import { normalizeRepoUrl, type RepoHost } from "./repoUrl";
 import { getDevice, touchDevice } from "./devices";
 import { notYourDevice, speaksFor } from "./claude/sync";
@@ -322,26 +322,6 @@ export async function getRustFacet(projectId: string): Promise<RustFacet | null>
 /** The app names a bench is known to hold — from the last device report. Empty when none has reported. */
 export async function knownApps(projectId: string): Promise<string[]> {
   return (await getFrappeFacet(projectId))?.apps.map((a) => a.name) ?? [];
-}
-
-/** Drop everything devices pushed for a project (called when the project is deleted for good). */
-export async function forgetProjectDeviceData(projectId: string): Promise<void> {
-  const docs = await getDocStore();
-  await Promise.all([docs.deleteWhere(gitSnapshots(projectId)), docs.deleteWhere(projectFacets(projectId)), docs.deleteWhere(documentationReports(projectId)), docs.deleteWhere(documentationRemoved(projectId))]);
-}
-
-/**
- * After bin entries were purged: drop the device data of every project among them.
- * >>> RULE: never for a project that exists. It may have been restored while the bin was emptied.
- * Never throws: the purge itself is done, and a leftover fact is not worth an error.
- */
-export async function forgetPurgedProjects(entries: readonly { kind: string; entityId: string }[]): Promise<void> {
-  for (const e of entries) {
-    if (e.kind !== "project") continue;
-    try {
-      if (!(await (await getStore()).getProject(e.entityId))) await forgetProjectDeviceData(e.entityId);
-    } catch (err) { console.error("[bin] device data:", err instanceof Error ? err.message : err); }
-  }
 }
 
 /* ── who indexed the project, and when ──────────────────────────────────────────────────────── */

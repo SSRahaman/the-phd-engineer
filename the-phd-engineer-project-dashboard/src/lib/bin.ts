@@ -1,0 +1,207 @@
+import "server-only";
+import { listUsers } from "./auth/users";
+import { knownApps } from "./deviceData";
+import { forgetProjectPath } from "./devices";
+import { draftKey } from "./promptTemplate";
+import { getDocStore, getObjectStore, getStore } from "./store";
+import { PROMPT_DRAFTS, SETTINGS, SHARES, documentationRemoved, documentationReports, gitSnapshots, projectFacets } from "./store/collections";
+import type { TABLES } from "./store/rows";
+import type { Purged } from "./store/types";
+
+/**
+ * Deleting for good: one entry of the Bin, all of it, or what has been in it longer than the retention.
+ *
+ * >>> WHY one file: the page's two buttons and the nightly run each did the steps after the purge on
+ * their own, and each left something of a deleted project behind (#card1563).
+ */
+
+/**
+ * What happens to the tables when a project is deleted for good. `true`: its rows go, with the Bin
+ * entry that holds them or by `store.forgetProject`. A text says why the table keeps what it has.
+ *
+ * >>> RULE: a new table, collection or folder gets its line here in the same change.
+ * test/bin.test.ts fails until it has one, and fills each place to see that it is empty afterwards.
+ */
+export const TABLE_FATE: Record<(typeof TABLES)[number], true | string> = {
+  projects: true, project_group_members: true, boards: true, board_columns: true, cards: true, card_moves: true,
+  project_items: true, project_log: true, project_sop: true, project_memory: true, project_roadmap: true, project_docs: true,
+  project_notes: true, project_cheatsheets: true, project_folders: true, project_assets: true, project_icons: true,
+  app_connections: true, trash: true,
+  counters: "the next free numbers. A number is never given twice",
+  project_groups: "a group can hold other projects",
+  claude_session_names: "goes with its Claude session",
+  drive_nodes: "the Drive belongs to the workspace",
+  abbreviations: "text shortcuts of the workspace",
+  api_keys: "access of the workspace",
+  forge_credentials: "git sign-ins of the workspace",
+};
+
+/** Removes what a place holds of one project. */
+type Forget = (projectId: string) => Promise<unknown>;
+
+const all = (part: (projectId: string) => string): Forget => async (id) => (await getDocStore()).deleteWhere(part(id));
+
+/** The same for the document collections, by the name of the collection. They are worked off in this order. */
+export const COLLECTION_FATE: Record<string, Forget | string> = {
+  // Before `projectFacets`, which knows the apps of a bench.
+  promptDrafts: forgetDrafts,
+  viewerShares: async (id) => (await getDocStore()).deleteWhere(SHARES, { where: [["targetId", "==", id]] }),
+  devices: forgetProjectPath,
+  gitSnapshots: all(gitSnapshots),
+  projectFacets: all(projectFacets),
+  documentationReports: all(documentationReports),
+  documentationRemoved: all(documentationRemoved),
+  claudeSessions: "a person's own history, as when a computer is removed. They delete it under Sessions",
+  claudeTurns: "goes with its Claude session",
+  claudeParts: "goes with its Claude session",
+  claudeFiles: "what a computer has. Its next sync replaces the list",
+  attachments: "a picture can be shown elsewhere too. The nightly run deletes the ones that nothing shows",
+  settings: "settings of the workspace",
+  users: "people, not projects", sessions: "people, not projects", tokens: "people, not projects", invites: "people, not projects",
+  oauthClients: "apps that sign in", oauthCodes: "good for minutes", deviceCodes: "good for minutes", rateLimits: "good for minutes",
+  devicePauses: "computers, not projects",
+  audit: "who gave or took access. It ends after 180 days",
+  live: "good for minutes", mcpCalls: "good for ten minutes", agentState: "by session. It expires", claudeClaims: "by session. It expires",
+  skills: "the library of the workspace", skillVersions: "the library of the workspace", skillUploads: "the library of the workspace",
+  skillInstalls: "what a computer has",
+};
+
+/** The same for the folders of the file store. */
+export const FOLDER_FATE: Record<string, ((projectId: string) => Promise<number>) | string> = {
+  "assets/": (id) => deleteFiles(`assets/${id}/`),
+  "documentation/": (id) => deleteFiles(`documentation/${id}/`),
+  // One file for the project and one for each app: `<id>.json`, `<id>__app-shop.json`, `<id>__shop.json`.
+  "prompt-templates/": (id) => deleteFiles(`prompt-templates/${id}.json`, `prompt-templates/${id}__`),
+  "feature-docs/": (id) => deleteFiles(`feature-docs/${id}.json`, `feature-docs/${id}__`),
+  "rich/": "goes with its row in `attachments`",
+  "drive/": "the Drive belongs to the workspace",
+  "claude/sessions/": "goes with its Claude session",
+  "claude/files/": "what a computer has",
+  "gcp-docs/": "product notes of the workspace", "gcp-icons/": "icons of the workspace",
+  "skills/blobs/": "the library of the workspace", "skills/manifests/": "the library of the workspace", "skills/staging/": "the library of the workspace",
+};
+
+/** Files deleted at the same time. */
+const AT_ONCE = 20;
+
+/** Tries every key, and throws at the end when one could not be deleted. */
+async function deleteKeys(keys: string[]): Promise<void> {
+  const objects = getObjectStore();
+  let failed: unknown = null;
+  for (let i = 0; i < keys.length; i += AT_ONCE) {
+    await Promise.all(keys.slice(i, i + AT_ONCE).map((k) => objects.delete(k).catch((e) => { failed ??= e; })));
+  }
+  if (failed) throw failed;
+}
+
+/** Keys asked for in one step. */
+const LIST_PAGE = 1000;
+
+/** Delete every file whose key starts like this. */
+async function deleteFiles(...starts: string[]): Promise<number> {
+  let n = 0;
+  for (const start of starts) {
+    for (;;) {
+      const keys = (await getObjectStore().list(start, LIST_PAGE)).map((o) => o.key);
+      await deleteKeys(keys);
+      n += keys.length;
+      if (keys.length < LIST_PAGE) break;
+    }
+  }
+  return n;
+}
+
+/**
+ * The requests people typed in the project's Prompt tab and did not send.
+ * A draft from before 27 Dec 2026 does not say which project it is for, and its key is a hash. The key
+ * is made again for each person and app, or that draft would stay for ever: drafts do not expire.
+ */
+async function forgetDrafts(projectId: string): Promise<void> {
+  const docs = await getDocStore();
+  await docs.deleteWhere(PROMPT_DRAFTS, { where: [["projectId", "==", projectId]] });
+  const apps = ["", ...(await knownApps(projectId))];
+  const people = [["local", "local"], ...(await listUsers()).map((u) => ["user", u.id])];
+  for (const [kind, owner] of people) await Promise.all(apps.map((app) => docs.delete(PROMPT_DRAFTS, draftKey(kind, owner, projectId, app))));
+}
+
+/**
+ * Remove what a deleted project left outside its Bin entry. Safe to repeat. Resolves how many files went.
+ * >>> RULE: never for a project that is there or can still be restored. `store.forgetProject` says so.
+ */
+async function forgetProject(projectId: string): Promise<number> {
+  // >>> RESTRICTION: the id becomes part of folder names. An empty one would name the folder of every project.
+  if (!/^[\w-]{1,200}$/.test(projectId)) return 0;
+  const docs = await getDocStore(), note = `purge-${projectId}`;
+  let files = 0, failed = false;
+  // It stays until everything is gone, so the nightly run goes on after a failure or a restart.
+  await docs.set(SETTINGS, note, { unfinishedPurge: projectId });
+  if (await (await getStore()).forgetProject(projectId)) {
+    for (const [place, fate] of [...Object.entries(COLLECTION_FATE), ...Object.entries(FOLDER_FATE)]) {
+      if (typeof fate === "string") continue;
+      try {
+        const n = await fate(projectId);
+        if (place in FOLDER_FATE) files += Number(n);
+      } catch (e) {
+        failed = true;
+        console.error(`[bin] ${place} of a deleted project:`, e instanceof Error ? e.message : e);
+      }
+    }
+  }
+  if (!failed) await docs.delete(SETTINGS, note);
+  return files;
+}
+
+/** A purge took entries out of the Bin: remove their files, and what the projects among them left behind. */
+async function finish({ keys, projects }: Purged): Promise<number> {
+  await deleteKeys(keys).catch((e) => console.error("[bin] files:", e instanceof Error ? e.message : e));
+  let files = keys.length;
+  for (const id of projects) {
+    files += await forgetProject(id).catch((e) => { console.error("[bin] project:", e instanceof Error ? e.message : e); return 0; });
+  }
+  return files;
+}
+
+/** Delete one entry of the Bin for good. Resolves how many files went with it. */
+export async function deleteForGood(entryId: string): Promise<number> {
+  return finish(await (await getStore()).purgeTrash(entryId));
+}
+
+/** Delete everything in the Bin for good. Resolves how many files went with it. */
+export async function emptyBin(): Promise<number> {
+  return finish(await (await getStore()).emptyTrash());
+}
+
+/** Entries read in one step. A night with nothing to do reads no more than these. */
+const STEP = 20;
+/** Entries removed in one night. The next night goes on from the old end. */
+const PER_NIGHT = 500;
+
+/**
+ * The nightly run: finish what an earlier purge could not, then remove the entries that have been in
+ * the Bin longer than `retentionDays` (0 = never), from the oldest on.
+ * >>> WHY from the old end: the run read the newest 500 entries, so behind 500 of them an older one stayed for ever.
+ */
+export async function cleanBin(retentionDays: number): Promise<{ purged: number; objects: number }> {
+  const store = await getStore();
+  const done = { purged: 0, objects: 0 };
+  const unfinished = await (await getDocStore()).query<{ unfinishedPurge: string }>(SETTINGS, { where: [["unfinishedPurge", ">", ""]] });
+  done.objects += await finish({ keys: [], projects: unfinished.map((u) => u.unfinishedPurge) });
+  if (!(retentionDays > 0)) return done;
+  const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
+  const stuck = new Set<string>();   // could not be removed tonight
+  while (done.purged + stuck.size < PER_NIGHT) {
+    const oldest = (await store.listTrash(STEP + stuck.size, "oldest")).filter((e) => !stuck.has(e.id));
+    for (const entry of oldest) {
+      if (entry.deletedAt > cutoff) return done;
+      try {
+        done.objects += await deleteForGood(entry.id);
+        done.purged++;
+      } catch (e) {
+        stuck.add(entry.id);
+        console.error("[bin] entry:", e instanceof Error ? e.message : e);
+      }
+    }
+    if (oldest.length < STEP) return done;
+  }
+  return done;
+}

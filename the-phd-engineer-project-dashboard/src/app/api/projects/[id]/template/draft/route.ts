@@ -1,6 +1,7 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { fail, person, readJson, withBody } from "@/lib/api";
+import { draftKey } from "@/lib/promptTemplate";
 import { getDocStore, getStore } from "@/lib/store";
 import { PROMPT_DRAFTS } from "@/lib/store/collections";
 
@@ -18,7 +19,7 @@ async function scope(req: Request, ctx: Context) {
   const app = new URL(req.url).searchParams.get("app")?.trim() || "";
   if (app.length > 160) return fail("Invalid app.");
   if (!await (await getStore()).getProject(id)) return fail("Project not found.", 404);
-  return createHash("sha256").update(JSON.stringify([who.kind, owner, id, app])).digest("hex");
+  return { projectId: id, key: draftKey(who.kind, owner, id, app) };
 }
 
 function reply(row: Draft | null, status = 200) {
@@ -27,21 +28,23 @@ function reply(row: Draft | null, status = 200) {
 }
 
 export async function GET(req: Request, ctx: Context) {
-  const key = await scope(req, ctx);
-  if (key instanceof Response) return key;
-  return reply(await (await getDocStore()).get<Draft>(PROMPT_DRAFTS, key));
+  const at = await scope(req, ctx);
+  if (at instanceof Response) return at;
+  return reply(await (await getDocStore()).get<Draft>(PROMPT_DRAFTS, at.key));
 }
 
 export async function PUT(req: Request, ctx: Context) {
-  const key = await scope(req, ctx);
-  if (key instanceof Response) return key;
+  const at = await scope(req, ctx);
+  if (at instanceof Response) return at;
+  const { key, projectId } = at;
   return withBody(async () => {
     const parsed = input.safeParse(await readJson(req));
     if (!parsed.success) return fail("Invalid draft or more than 120,000 characters.");
     const { text, revision } = parsed.data;
     const store = await getDocStore();
     // Even clearing the field advances the revision. An offline writer must not revive it.
-    const next = { text, revision: randomUUID() };
+    // `projectId` is for lib/bin.ts: a project deleted for good takes its drafts along, and the key is a hash.
+    const next = { text, revision: randomUUID(), projectId };
     const saved = revision === null ? await store.create(PROMPT_DRAFTS, key, next)
       : await store.patch(PROMPT_DRAFTS, key, next, revision);
     if (saved) return reply(next);

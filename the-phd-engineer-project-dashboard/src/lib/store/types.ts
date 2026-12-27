@@ -545,6 +545,14 @@ export interface AppConnectionView extends AppConnection {
  * with their original ids — it returns to exactly the place it left (same lane + position, same
  * parent, same project), and every reference to it keeps working.
  */
+/** What a purge leaves to do outside the tables. */
+export interface Purged {
+  /** Files to delete: assets and Drive files. Their bytes are kept while an entry is in the bin, so a restore still resolves. */
+  keys: string[];
+  /** The projects whose bin entry went. Their own files are not among `keys`: they go by folder. */
+  projects: string[];
+}
+
 export interface TrashEntry {
   id: string;
   /**
@@ -670,13 +678,17 @@ export interface DataStore {
   deleteNote(id: string): Promise<void>;
 
   // the bin — deletes land here; restore puts them back exactly where they were
-  listTrash(limit?: number): Promise<TrashEntry[]>;
+  /** Newest first. "oldest" turns the order round, for the nightly run that works from the old end. */
+  listTrash(limit?: number, from?: "newest" | "oldest"): Promise<TrashEntry[]>;
   restoreTrash(id: string): Promise<TrashEntry | null>;
-  /** Purge one entry. Returns the object-store KEYS the caller must now delete (assets/drive files):
-   *  bytes are kept while an entry sits in the bin so a restore still resolves. */
-  purgeTrash(id: string): Promise<string[]>;
-  /** Empty the bin. Returns every object-store key to delete. */
-  emptyTrash(): Promise<string[]>;
+  // >>> RULE: only lib/bin.ts calls the next three. It does what is left to do after them.
+  purgeTrash(id: string): Promise<Purged>;
+  emptyTrash(): Promise<Purged>;
+  /**
+   * Drop the rows of a deleted project that its bin entry did not hold. Resolves false, with nothing
+   * touched, when the project is there or can still be restored.
+   */
+  forgetProject(id: string): Promise<boolean>;
 
   // asset folders + assets (object-storage backed)
   listFolders(projectId: string): Promise<AssetFolder[]>;

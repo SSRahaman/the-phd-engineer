@@ -8,7 +8,7 @@ import {
   ATTACHMENT_ID, attachmentUrl, deleteAttachment, getAttachment, getFileSettings, listAttachments, reconcileAttachments, setAttachmentProject,
 } from "./attachments";
 import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } from "./claude/sync";
-import { forgetPurgedProjects } from "./deviceData";
+import { cleanBin } from "./bin";
 import { eachLimit } from "./skills/pool";
 import { stripTags } from "./longText";
 import { sweepSkills, type SkillsSweepReport } from "./skills/gc";
@@ -619,21 +619,7 @@ export async function runHousekeeping(): Promise<HousekeepingReport> {
     }
   }
 
-  const bin = { purged: 0, objects: 0 };
-  if (settings.binRetentionDays > 0) {
-    const store = await getStore();
-    const cutoff = new Date(Date.now() - settings.binRetentionDays * 86_400_000).toISOString();
-    const objects = getObjectStore();
-    for (const entry of await store.listTrash(2000)) {
-      if (entry.deletedAt > cutoff) continue;
-      const keys = await store.purgeTrash(entry.id).catch(() => null);
-      if (!keys) continue;   // still in the bin; the next run tries again
-      await forgetPurgedProjects([entry]);
-      for (const k of keys) await objects.delete(k).catch(() => {});
-      bin.purged++;
-      bin.objects += keys.length;
-    }
-  }
+  const bin = await cleanBin(settings.binRetentionDays);
   // Expired holds on Claude Code session ids (lib/claude/sync.ts) — they are checked on read; this only keeps the collection small.
   await sweepClaims().catch((e) => console.error("[housekeeping]", (e as Error).message));
   // The skills library: upload sessions nobody finished, and skills deleted longer ago than they can be restored.

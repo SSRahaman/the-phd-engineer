@@ -1,0 +1,55 @@
+# Deleting for good
+
+A deleted thing goes to the Bin first and can be restored. This page says what happens when it leaves the Bin: a person chooses **Delete forever** or **Empty bin**, or the nightly run finds it older than the days in **Settings → Files**.
+
+`src/lib/bin.ts` does all three. The routes `/api/trash` and `/api/trash/[id]` and `runHousekeeping` in `files.ts` only call it. Before 27 Dec 2026 each did its own steps, and each left something of a project behind (#card1563).
+
+## What goes with a project
+
+| Where | What |
+| --- | --- |
+| Tables | Every row of the project, with the Bin entry that holds them. Tasks from before the board, and a row written in the moment of the deletion (`store.forgetProject`) |
+| Collections | Requests nobody sent yet, access given to guests, the project's folder on each computer, Git states, what computers found in the code, the list of used skills, the state of the documentation sync |
+| File store | `assets/<project>/`, `documentation/<project>/`, the prompt templates and the feature notes of the project and of each app |
+
+## What stays
+
+- **Claude sessions**, with their messages and pictures. They are a person's own history, as when a computer is removed. The person deletes them under **Sessions**.
+- **Pasted pictures.** One can be shown in another project or in the Drive too. The nightly run deletes those that nothing shows, after the days in **Settings → Files**.
+- **The Drive**, the skills library and everything else that belongs to the workspace.
+- **The audit log**, for 180 days.
+
+## A new place
+
+`TABLE_FATE`, `COLLECTION_FATE` and `FOLDER_FATE` in `bin.ts` hold one line for each table, collection and folder. A function removes what the place holds of one project. A text says why nothing is removed.
+
+- `test/binSuite.ts` fails when a place has no line.
+- It also puts something of a project into every place that has a function, deletes the project for good, and looks for its id everywhere. A place it does not fill fails too, so add the new place there.
+
+## Rules
+
+- **Never for a project that is there or can be restored.** `store.forgetProject` asks before anything is removed. An imported workspace can hold an entry of a project that exists.
+- **An unfinished purge is finished at night.** Before the clean-up a note `purge-<project>` goes into `settings`. It leaves when every place is empty. One place that fails does not stop the others, and one project does not stop the next.
+- **The nightly run starts at the oldest entry** and stops at the first one that is too young. It removes up to 500 a night and goes on from there the next night. Before, it read the newest 500 entries, and an older one behind them stayed for ever.
+- **An entry that cannot be removed is passed over** until the next night.
+- **Nothing is written for a project that is gone.** A session that goes on is still stored. Its skills make no new list (`src/lib/skills/used.ts` asks for the project only when a list would be made).
+
+## Drafts from before 27 Dec 2026
+
+A request that was not sent is kept under a hash of the person, the project and the app, and it did not say which project it is for. Drafts have no expiry. So the purge makes the hash again for each person and each app of the project. A draft saved since then carries the project's id.
+
+Projects that were deleted for good before this release left their files and drafts behind. Nothing looks for those.
+
+## What it reads
+
+| | Before | Now |
+| --- | --- | --- |
+| Delete one card or note, 501 entries in the Bin | 506 | 1 to 4 |
+| Delete one project | the whole Bin | 23 to 26 |
+| A night with nothing to remove | up to 500 | 21 |
+
+A file reads one row more for each deleted file of the same project, because the same name uploaded again has the same key.
+
+## Verify
+
+Run `test/bin.test.ts`, `test/bin.firestoreStandIn.test.ts` and the store suites. `npm run test:sqlite` and `npm run test:postgres` run the first one on those databases.

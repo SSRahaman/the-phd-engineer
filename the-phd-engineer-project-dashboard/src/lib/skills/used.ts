@@ -1,5 +1,5 @@
 import "server-only";
-import { getDocStore } from "../store";
+import { getDocStore, getStore } from "../store";
 import type { DocRow } from "../store/docs";
 import { projectFacets } from "../store/collections";
 import { SkillError, checkSkillName } from "./contract";
@@ -36,11 +36,12 @@ export async function usedSkills(projectId: string): Promise<UsedSkills> {
 }
 
 /**
- * Read, change, write. `next` answers null when there is nothing to write.
+ * Read, change, write. `next` answers null when there is nothing to write. Resolves null, with nothing
+ * written, when the project is not there.
  * >>> WHY the revision: two computers can send a session of the same project at once, and a plain
  * write would drop the name the other one just added.
  */
-async function change(projectId: string, next: (now: UsedSkills) => UsedSkills | null): Promise<UsedSkills> {
+async function change(projectId: string, next: (now: UsedSkills) => UsedSkills | null): Promise<UsedSkills | null> {
   const docs = await getDocStore();
   const coll = projectFacets(projectId);
   for (let i = 0; i < TRIES; i++) {
@@ -48,17 +49,20 @@ async function change(projectId: string, next: (now: UsedSkills) => UsedSkills |
     const now = listsOf(row);
     const to = next(now);
     if (!to) return now;
+    // >>> WHY only for the first name: a list is made once in a project's life, and a session is sent every
+    // 20 seconds. One that goes on after its project was deleted for good must not make a new list (#card1563).
+    if (!row && !(await (await getStore()).getProject(projectId))) return null;
     const data = { ...to, revision: crypto.randomUUID() };
     if (row ? await docs.patch(coll, FACET, data, row.revision) : await docs.create(coll, FACET, data)) return to;
   }
   throw new Error("the project's list of used skills kept changing; try again");
 }
 
-/** Add the names Claude used at `at`. Writes only when one of them is new to the list. */
-export async function noteUsedSkills(projectId: string, names: readonly string[], at: string): Promise<void> {
+/** Add the names Claude used at `at`. Writes only when one of them is new to the list. Resolves false when the project is not there. */
+export async function noteUsedSkills(projectId: string, names: readonly string[], at: string): Promise<boolean> {
   const good = [...new Set(names)].filter((n) => checkSkillName(n).ok);
-  if (!good.length) return;
-  await change(projectId, ({ skills, removed }) => {
+  if (!good.length) return true;
+  const lists = await change(projectId, ({ skills, removed }) => {
     const known = new Set([...removed, ...skills.map((s) => s.name)]);
     const fresh = good.filter((n) => !known.has(n)).slice(0, Math.max(0, MAX_USED - skills.length));
     if (!fresh.length) return null;
@@ -70,13 +74,14 @@ export async function noteUsedSkills(projectId: string, names: readonly string[]
       removed,
     };
   });
+  return lists !== null;
 }
 
 /** A person's choice: false takes the name off the list and remembers that, true puts it back. */
 export async function setUsedSkill(projectId: string, name: string, shown: boolean): Promise<UsedSkills> {
   const check = checkSkillName(name);
   if (!check.ok) throw new SkillError(400, check.code, check.message);
-  return change(projectId, ({ skills, removed }) => {
+  const lists = await change(projectId, ({ skills, removed }) => {
     const listed = skills.some((s) => s.name === name);
     if (shown) {
       if (listed && !removed.includes(name)) return null;
@@ -86,4 +91,5 @@ export async function setUsedSkill(projectId: string, name: string, shown: boole
     if (!listed && removed.includes(name)) return null;
     return { skills: skills.filter((s) => s.name !== name), removed: [...removed.filter((n) => n !== name), name].slice(-MAX_USED) };
   });
+  return lists ?? listsOf(null);
 }

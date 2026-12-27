@@ -108,8 +108,11 @@ test("a removed name stays removed when the skill is used again", async () => {
 });
 
 test("names noted at the same moment are all kept", async () => {
-  await Promise.all(["alpha", "beta", "gamma"].map((n) => noteUsedSkills("other-project", [n], "2026-12-01T10:00:00.000Z")));
-  assert.deepEqual((await usedSkills("other-project")).skills.map((s) => s.name).sort(), ["alpha", "beta", "gamma"]);
+  const { id } = await (await getStore()).createProject({ name: "Other", slug: "other" });
+  await Promise.all(["alpha", "beta", "gamma"].map((n) => noteUsedSkills(id, [n], "2026-12-01T10:00:00.000Z")));
+  assert.deepEqual((await usedSkills(id)).skills.map((s) => s.name).sort(), ["alpha", "beta", "gamma"]);
+  assert.equal(await noteUsedSkills("no-such-project", ["alpha"], "2026-12-01T10:00:00.000Z"), false);
+  assert.deepEqual((await usedSkills("no-such-project")).skills, []);
 });
 
 test("the route answers the list and changes it", async () => {

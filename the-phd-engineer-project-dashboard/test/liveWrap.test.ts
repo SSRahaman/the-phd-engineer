@@ -20,7 +20,7 @@ test("live: every mutating store method is in the table (or deliberately quiet)"
   const publicMutators = methods.filter((m) => !READS.test(m) && !QUIET_MUTATIONS.includes(m));
   // private helpers are also on the prototype — they are never called from outside, so only
   // the DataStore-shaped names matter: verbs a route would call
-  const verbs = publicMutators.filter((m) => /^(create|update|delete|add|set|save|move|rename|upsert|revive|restore|purge|empty|revoke)[A-Z]/.test(m));
+  const verbs = publicMutators.filter((m) => /^(create|update|delete|add|set|save|move|rename|upsert|revive|restore|purge|empty|revoke|forget)[A-Z]/.test(m));
   const missing = verbs.filter((m) => !LIVE_METHODS.includes(m));
   assert.deepEqual(missing, [], "these methods change data but publish no live event");
   assert.deepEqual(LIVE_METHODS.filter((m) => !methods.includes(m)), [], "the table names a method the store does not have");
