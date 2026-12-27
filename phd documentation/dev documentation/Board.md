@@ -16,6 +16,8 @@ Moves go to the server in the order they were made, each when the one before is 
 
 After the browser’s **Back**, Next shows a page with the last answer it got, however old. `useBoard` finds the board of that visit by this very answer, so it keeps the board under each answer the page gets. The moves are there at once, and one read brings what else has changed. Home reads its page once more for the same reason (`LiveRefresh`). A page opened by a link is new. It reads once more only when moves of the page before were still on their way.
 
+Any other page hears of such a move too. Somebody moves a card and clicks **Home** at once: Home was read before the move was saved, and showed the old count until they came back to it. Now `boardStore.ts` tells the open page when the last move is saved (`savedHere` in `src/lib/liveConnection.ts`), and that page reads once more. It costs that one read, and only then (#card1655). With live updates on, the server says it.
+
 **Refresh** cancels any queued reload and reads immediately. Keep the last board on failure and show a message. Search, app scope and kind filters stay local.
 
 To test, move a card to UAT from a second client. Verify the badge decreases and the card remains visible. Restore a deleted card and check it reappears. Move a card from a second client, wait 30 seconds, switch to another tab and back, and check that the card has moved. Move a card, go to another page and press the browser’s **Back**: the card is in its new lane. Do the same on a project’s page after you were away from the tab for 30 seconds, because that page has read itself again by then. Block the board request, use Refresh, then unblock and retry. Check that an idle visible board makes no periodic board requests.
@@ -82,6 +84,6 @@ No page deletes a lane or a board today, only `DELETE /api/columns/ID` and `DELE
 
 A caller can send `fromColumnId`, the lane it saw the card in. When the card is in another one by now, the answer is 409 and nothing is moved. Claude’s moves send it. The board does not yet: a person drags the card they see.
 
-When a move fails, the card goes back to its old place at once, and a message says so. The board is read again as well, but that fails too when the connection is gone. A request that gets no answer is given up after 30 seconds (`LIMIT_MS`). If only the answer was lost, the next read shows the card in its new lane.
+When a move fails, the card goes back to its old place at once, and a message says so. The board is read again as well, but that fails too when the connection is gone. A request that gets no answer is given up after 30 seconds (`LIMIT_MS`). A move that waited behind such a one gets 10 seconds (`NEXT_MS`), so that three moves on a dead line are not held up for a minute and a half. If only the answer was lost, the next read shows the card in its new lane.
 
 To test, turn the network off in the browser’s tools and drag a card to another lane. The card returns and the message names the connection.

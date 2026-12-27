@@ -154,6 +154,44 @@ test("the same board on the next page: its moves come after those that still wai
   assert.equal(lines().at(-1), "GET boards/b");
 });
 
+test("a move that is saved after its board was left is told to the page that is open now, once (#card1655)", async () => {
+  const heard: string[] = [], home = listen((ev) => { heard.push(`${ev.area} ${ev.projectId} ${ev.action}`); }, false);
+  const { store, leave } = open();
+  void store.move(to("a1", "work")); void store.move(to("a2", "work"));
+  leave();
+  await sent[0].answer(200);
+  assert.deepEqual(heard, [], "one more is on its way");
+  await sent[1].answer(500);
+  assert.deepEqual(heard, ["cards p update"], "the second was refused, and the first is saved");
+  // The count on Home was read by the server before the move was saved, and the page came on the screen after it.
+  const second = open(), go = second.store.move(to("a3", "work"));
+  window.dispatchEvent(new Event("phd-page-start"));
+  await sent[0].answer(200); await go;
+  assert.equal(heard.length, 1, "the board is on the screen still, and asks for itself");
+  second.leave();
+  await wait();
+  assert.equal(heard.length, 2);
+  const third = open(), quiet = third.store.move(to("a3", "test"));
+  await sent[0].answer(200); await quiet;
+  window.dispatchEvent(new Event("phd-page-start"));
+  third.leave();
+  await wait();
+  assert.equal(heard.length, 2, "saved before the next page was asked for: that one knows it, and a read costs money");
+  home();
+});
+
+test("moves behind one that reached nobody do not wait half a minute each (#card1655)", async (t) => {
+  const limits: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => { limits.push(ms); return new AbortController().signal; });
+  const { store } = open();
+  void store.move(to("a1", "work")); void store.move(to("a2", "work")); void store.move(to("a3", "work")); void store.move(to("a3", "test"));
+  await sent[0].drop();
+  await sent[1].drop();
+  await sent[2].answer(200);
+  await sent[3].answer(200);
+  assert.deepEqual(limits.slice(0, 4), [30_000, 10_000, 10_000, 30_000], "a server that was asleep has had its time to start");
+});
+
 test("a page that is closed sends the moves that still wait, each once", async () => {
   const { store } = open();
   void store.move(to("a1", "work")); void store.move(to("a2", "work", 1)); void store.move(to("a3", "test")); void store.move(to("a3", "work"));
