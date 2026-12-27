@@ -123,6 +123,7 @@ function compare(wanted, here) {
  * @property {string[]} [ownAtCloud]  those of them at the place of a library file that this small install left in the cloud
  * @property {string[]} [leaving]  with `added`: missing files that `remove` takes out, once the word about the others is given
  * @property {boolean} [again]     with `updated`: one direction a run, so what is to be sent goes with the next one
+ * @property {string[]} [restored]  files that were missing here and are back, beside what \`outcome\` says
  * @property {string[]} [missing]  published files that are not here, but for those a waiting version leaves out
  * @property {string[]} [gone]     files of the version that waits which are not here; they stay in the skill
  * @property {{ label: string, paths: string[] } | null} [undone]  with `sent`: what the version that waited had changed and this one has as published again
@@ -212,12 +213,15 @@ async function bring(c) {
   if (pub && !from) return stop(c, null);
   const s = await standing(c, from), names = { own: s.own, ownAtCloud: s.ownAtCloud, missing: s.missing, gone: s.gone };
   c.joined = s.joined;
-  refuseIfHidden(c, s.missing);
+  refuseIfHidden(c, [...new Set([...s.missing, ...s.gone, ...s.leaving])]);
   const libraryMoved = !!pub && from.digest !== pub.digest;
   if (libraryMoved && (edits(c, from).length || s.leaving.length)) return stop(c, from);
   if (pub && !check && from !== marker) writeMarker(c.dir, from);
   // one direction a run: nothing is sent now, and a yes that came with it (`add`) is used up
-  if (libraryMoved) return { ...(await download(c, from)), ...names, own: [...s.own, ...s.joined], again: !!(s.joined.length || (c.add && s.own.length) || c.waits?.brought.length || c.waits?.out.length) };
+  if (libraryMoved) {
+    const r = await download(c, from), restored = r.outcome === "updated" ? s.missing.filter((p) => c.theirs.has(skillPathKey(p))) : [];
+    return { ...r, ...names, ...(restored.length ? { restored } : {}), own: [...s.own, ...s.joined], again: !!(s.joined.length || (c.add && s.own.length) || c.waits?.brought.length || c.waits?.out.length) };
+  }
 
   const next = nextVersion(c, s), settled = next.digest === c.waits?.digest, toSend = !settled && next.digest !== pub?.digest;
   // >>> WHY a new file stops everything, before one file moves: SKILL.md may already name it, and a version whose
@@ -373,8 +377,8 @@ function holdsAll({ here, theirs }, { changed, missing, added, renamed }) {
 }
 
 /**
- * A missing file may be there as something phd does not read: a link, or a file behind a linked folder.
- * Putting it back would write through that link, and `remove` would take it out of the skill.
+ * A missing file, of the skill or of the version that waits, may be there as something phd does not read: a link, or a file
+ * behind a linked folder. Putting it back would write through that link, and `remove` would take it out of the skill.
  */
 function refuseIfHidden(c, missing) {
   const left = c.folder.skipped.map((s) => skillPathKey(s.path));

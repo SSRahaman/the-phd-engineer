@@ -693,6 +693,39 @@ test("a file whose change waits is missing here when somebody else's version com
   assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Theirs"), "references/guide.md": "mine\n" }, "both changes");
 });
 
+test("an update that puts a deleted file back names it (#card1560)", async () => {
+  await installed();
+  rmSync(at("old.md"));
+  publishV(2, { ...V1, "SKILL.md": md("# Second") });
+  let r = await sync("field-notes", "--check");
+  assert.match(r.stdout, /would put back, missing here: old\.md/);
+  r = await sync("field-notes");
+  assert.match(r.stdout, /field-notes\s+v1 → v2/);
+  assert.match(r.stdout, /put back, missing here: old\.md/);
+  assert.equal(here()["old.md"], "old\n");
+
+  // one that the new version changed or dropped is not "put back"
+  rmSync(at("old.md")); rmSync(at("references/guide.md"));
+  publishV(3, { "SKILL.md": md("# Third"), "references/guide.md": "guide three\n" });
+  r = await sync("field-notes");
+  assert.doesNotMatch(r.stdout, /put back, missing here: .*old\.md/);
+  assert.match(r.stdout, /put back, missing here: references\/guide\.md/, "deleted here, and here again with the new text");
+});
+
+test("a link in the place of a file that only the waiting version has is not taken for a deleted file (#card1560)", async () => {
+  await installed();
+  put({ "topics/a.md": "a\n" }); await sync("field-notes", "--add");
+  const elsewhere = path.join(box.root, "elsewhere.md"); writeFileSync(elsewhere, "a\n");
+  rmSync(at("topics/a.md")); symlinkSync(elsewhere, at("topics/a.md"));
+  for (const args of [["--delete"], []]) {
+    const r = await sync("field-notes", ...args);
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /something phd cannot read is in the place of a library file/);
+    assert.match(r.stdout, /topics\/a\.md/);
+  }
+  assert.equal(waiting()["topics/a.md"], "a\n");
+});
+
 test("a change that waits is not sent again because somebody else's version came after it (#card1560)", async () => {
   await installed();
   put({ "SKILL.md": md("# Mine") }); await sync("field-notes");

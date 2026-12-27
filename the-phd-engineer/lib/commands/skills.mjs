@@ -340,9 +340,11 @@ function printSynced(r, folder) {
   const name = b(printable(r.name)), to = printable(r.to ?? ""), label = printable(r.label ?? "");
   const push = `phd skills push ${/\s/.test(folder) ? JSON.stringify(folder) : folder}`;
   const list = (what, paths) => { if (paths?.length) say(`      ${what}${some(paths)}`); };
+  const back = () => list(r.pending ? "would put back, missing here: " : "put back, missing here: ", r.restored);
   switch (r.outcome) {
     case "installed": case "updated":
       printResults([r], { check: !!r.pending });
+      back();
       if (r.again) say(`      ${warn("!")} nothing was sent: this run brought the library's version. Run it again to send yours.`);
       return printStays(r);
     case "same":
@@ -362,7 +364,7 @@ function printSynced(r, folder) {
       if (!r.isNew) { list("changed: ", r.changed); list("added: ", r.added); list("removed: ", r.removed); }
       list("in place of the skill's own file, which was in the cloud: ", r.replaced);
       if (r.undone) list(`no longer as in ${printable(r.undone.label)}: `, r.undone.paths);
-      if (r.restored) list(r.pending ? "would put back, missing here: " : "put back, missing here: ", r.restored);
+      back();
       if (r.leftOut.length) say(dim(`      left out: ${some(r.leftOut.map((s) => `${s.path} (${s.why})`))}`));
       printStays(r);
       printAlsoWaiting(r);
