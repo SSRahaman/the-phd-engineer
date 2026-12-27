@@ -26,6 +26,8 @@ The browser's `online` event says only that there is a network. So does a reques
 
 The browser reports a network that returns, so the page asks at once. Nothing reports a server that returns: it is found at the next look, up to 15 seconds later, and not by itself when it was away for longer than half a minute.
 
+With live updates on (`PHD_LIVE_UPDATES=1`) the page holds a line, and the browser opens it again every few seconds while the server is away. That finds a server at any time. A request that reached nobody while the line seems to stand has it opened anew.
+
 `/api/live` reads nothing from the database. The lists read once each, and only those on the screen.
 
 ## Rules
