@@ -20,6 +20,8 @@ computer runs 0.3.6: it repeats an adding call that got no answer, and an older 
 | #card1437, #card1557 to #card1561 | Saving and syncing a skill: nothing goes that nobody agreed to, no file leaves or comes back without a word, and the answer says what happened | `Skills.md`, "Mended with agent 0.3.6" |
 | #card1562 to #card1565 | The project form and `phd_update_project` name what they began from. Deleting for good leaves nothing. The Prompt tab says why a used skill is not in it. A long line no longer stops the server | `Deleting for good.md`, `src/lib/bin.ts`, `test/projectForm.test.ts`, `test/longText.test.ts` |
 | #card1574 | Nine small faults, among them two pages after pressing Save twice, and a Drive window wider than a phone | `Drafts.md`, `test/staleSaves.test.ts`, `test/binSuite.ts` |
+| #card1577 to #card1579 | How to keep several services, or several apps of a bench, in one folder. A folder inside a repository never moves the whole of it to another project. A Frappe project that is one app alone shows its connections and its repository | `Linking a folder.md`, user chapter `13-several-services.md`, `test/benchApp.test.ts`, `../the-phd-engineer/test/cli.test.mjs` |
+| #card1580 | A file that looks like a key stops the first upload of a skill until the person says so | `Skills.md`, `../the-phd-engineer/test/skills-sync.test.mjs` |
 
 **Rules that hold from now on**
 
@@ -37,8 +39,9 @@ computer runs 0.3.6: it repeats an adding call that got no answer, and an older 
 - An address that was stored long ago with a token in it can still be changed, and the token is never in an answer.
 
 **Known and not fixed.** A request typed while the dashboard does not answer is not in the log later; the conversation that holds it is sent. A
-conversation that begins without a connection gets the dashboard's tools only after `/mcp` and a reconnect of phd. Not tested: Safari, Firefox, a real
-phone, a real screen reader, Windows, Linux, PostgreSQL and the Firestore emulator.
+conversation that begins without a connection gets the dashboard's tools only after `/mcp` and a reconnect of phd. An upload under a taken name in the
+Drive replaces the old file for good (#card1581, next release). Not tested: Safari, Firefox, a real phone, a real screen reader, Windows, Linux and the
+Firestore emulator. The stores pass on a real PostgreSQL 19. Six test files of the dashboard still expect the in-memory database there.
 
 **Being built, each on its own local branch** (not on GitHub; `git branch --list 'part-*'`). A part is finished when a second person tried to break
 it. Then it comes to `main` and this table moves up:
