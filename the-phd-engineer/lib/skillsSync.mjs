@@ -38,6 +38,9 @@
  * (`stillWaiting`), one rule for both directions: what it brought in stays in, and what it left out stays out,
  * in the next version and on this disk. The owner publishes the newest version, so it must hold all that was agreed.
  * There is something to send when that differs from the published version and from the one that waits.
+ * What this folder says itself goes first: a file it holds as published again takes the waiting change back, and that is
+ * named (`undone`). When nothing is sent then, the version that goes on waiting is named (`stillWaits`): the owner may
+ * publish it, and its files would come here.
  *
  * >>> RULE (nothing is lost, on either side): a file here is replaced only when its bytes are the
  * library's own. A version is only ever ADDED to the library, and it waits for the owner's click.
@@ -101,6 +104,8 @@ async function everyVersion(api, name) {
 
 const byKey = (files) => new Map(files.map((f) => [skillPathKey(f.path), f]));
 const filesOf = (marker) => Object.entries(marker.files).map(([p, sha256]) => ({ path: p, sha256 }));
+/** Is this file the same in both lists (`byKey`)? In neither counts as the same. */
+const sameIn = (a, b, key) => a.get(key)?.sha256 === b.get(key)?.sha256;
 
 /**
  * What a folder holds against a list of files. Names are compared the way macOS and Windows do
@@ -135,6 +140,8 @@ function compare(wanted, here) {
  * @property {boolean} [again]     with `updated`: one direction a run, so what is to be sent goes with the next one
  * @property {string[]} [missing]  published files that are not here, but for those a waiting version leaves out
  * @property {string[]} [gone]     files of the version that waits which are not here; they stay in the skill
+ * @property {{ label: string, paths: string[] } | null} [undone]  with `sent`: what the version that waited had changed and this one has as published again
+ * @property {{ label: string, paths: string[] }} [stillWaits]     nothing was sent, and a version sent from here waits that is not what this folder holds
  */
 
 /**
@@ -235,10 +242,14 @@ async function bring(c) {
   if (problem) return problem;
   const restored = s.missing.filter((p) => !s.leaving.includes(p));
   if (restored.length && !check) { await putBack(c, restored); c.restored = restored; }
-  if (toSend) return { ...(await send(c, next)), ...names, ...(restored.length ? { restored } : {}) };
-  if (restored.length) return { name, outcome: "restored", to: pub.label, paths: restored, ...names, ...would(c) };
+  const still = c.waits && !settled ? { stillWaits: { label: c.waits.label, paths: next.unlikeWaiting } } : {};
+  if (toSend) {
+    const r = await send(c, next);
+    return { ...r, ...names, ...(r.outcome === "sent" ? {} : still), ...(restored.length ? { restored } : {}) };
+  }
+  if (restored.length) return { name, outcome: "restored", to: pub.label, paths: restored, ...names, ...still, ...would(c) };
   if (settled) return { ...(await known(c, c.waits)), ...names };
-  return { name, outcome: "same", to: pub.label, recorded: from !== marker, ...names };
+  return { name, outcome: "same", to: pub.label, recorded: from !== marker, ...names, ...still };
 }
 
 const would = (c) => (c.check ? { pending: true } : {});
@@ -258,8 +269,8 @@ async function filesOfVersion(c, v) {
 }
 
 /**
- * The newest version sent from this folder that waits for the owner. `brought`: files it adds to the skill or changes in it.
- * `out`: published files it leaves out, which are not here either. Null: none waits.
+ * The newest version sent from this folder that waits for the owner. `changes`: files in which it differs from the published
+ * version. `brought`: those it adds to the skill or changes in it. `out`: those it leaves out, which are not here either. Null: none waits.
  * A version the owner turned down or passed over says nothing about what may be sent.
  */
 async function stillWaiting(c) {
@@ -273,9 +284,8 @@ async function stillWaiting(c) {
   // A note from before 0.3.6 has no lists: then what is here counts as brought, and only an unchanged folder says what it left out.
   const brought = sent.brought === true ? files.keys() : Array.isArray(sent.brought) ? asKeys(sent.brought) : [...here.keys()].filter((key) => !theirs.has(key));
   const out = sent.dropped ? asKeys(sent.dropped) : manifestDigest(c.name, c.folder.files) === v.digest ? theirs.keys() : [];
-  return { ...v, files,
-    brought: [...brought].filter((key) => files.has(key) && files.get(key).sha256 !== theirs.get(key)?.sha256),
-    out: [...out].filter((key) => theirs.has(key) && !files.has(key) && !here.has(key)) };
+  const changes = [...new Set([...brought, ...out])].filter((key) => !sameIn(files, theirs, key));
+  return { ...v, files, changes, brought: changes.filter((key) => files.has(key)), out: changes.filter((key) => !files.has(key) && !here.has(key)) };
 }
 
 /**
@@ -321,7 +331,10 @@ function nextVersion(c, { own, leaving, changed }) {
   for (const [key, f] of here) if (!stays.has(key)) next.set(key, { ...f, path: next.get(key)?.path ?? f.path });
   const files = [...next.values()], isChange = asKeys(changed);
   const news = [...next].filter(([key, f]) => f.sha256 !== theirs.get(key)?.sha256 && !(theirs.has(key) && isChange.has(key)));
+  const was = waits?.files ?? new Map(), named = (keys) => keys.map((key) => (was.get(key) ?? next.get(key) ?? theirs.get(key)).path);
   return { files, digest: manifestDigest(name, files), guide: next.get(skillPathKey("SKILL.md")), changed,
+    undone: named((waits?.changes ?? []).filter((key) => sameIn(next, theirs, key))),
+    unlikeWaiting: named([...new Set([...was.keys(), ...next.keys()])].filter((key) => !sameIn(was, next, key))),
     added: news.filter(([key]) => pub || !(waits?.files ?? c.seen)?.has(key)).map(([, f]) => f.path),
     replaced: news.filter(([key]) => theirs.has(key)).map(([, f]) => f.path),
     removed: [...theirs].filter(([key]) => !next.has(key)).map(([, f]) => f.path) };
@@ -390,7 +403,8 @@ async function putBack(c, paths) {
 /** The library's version comes here. `as`: what the folder is known to be (left out: a new install). */
 async function download(c, as = null) {
   const { api, root, name, pub, check, onProgress, waits } = c;
-  const r = await applySkill({ api, root, name, check, as, manifest: pub, leave: waits && { seq: waits.seq, dropped: waits.out }, onProgress });
+  // nor does the published text come in the place of a file whose change waits and which is not here (see `standing`)
+  const r = await applySkill({ api, root, name, check, as, manifest: pub, leave: waits && { seq: waits.seq, dropped: [...waits.out, ...waits.brought] }, onProgress });
   if (r.outcome === "skipped") return { name, outcome: "refused", why: r.why, paths: r.paths, way: r.way };
   // the owner published what was sent from here: the files are the same already, only the marker was behind
   if (r.outcome === "updated" && !r.written && !r.removed && !r.renamed) return { name, outcome: "same", to: pub.label, recorded: true };
@@ -408,7 +422,7 @@ function guideProblem({ name, pub }, { guide, removed }) {
 }
 
 /** The folder becomes the library's next version. */
-async function send(c, { files, digest, changed, added, replaced, removed }) {
+async function send(c, { files, digest, changed, added, replaced, removed, undone }) {
   const { api, env, name, pub, check, library } = c, versions = await c.versions();
   const lists = { brought: pub ? [...changed, ...added] : true, dropped: removed };
   // the very same files are there already: as the newest version, or as one that is still open or was turned down. Not as
@@ -420,6 +434,7 @@ async function send(c, { files, digest, changed, added, replaced, removed }) {
     return known(c, held);
   }
   const facts = { name, outcome: "sent", isNew: !pub, changed, added, replaced, removed, leftOut: c.folder.skipped,
+    undone: undone.length ? { label: c.waits.label, paths: undone } : null,
     files: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0), alsoWaiting: await alsoWaiting(c, digest) };
   if (check) return { ...facts, pending: true };
   rememberTrying(env, c.dir, { library, name }, { digest, ...lists });

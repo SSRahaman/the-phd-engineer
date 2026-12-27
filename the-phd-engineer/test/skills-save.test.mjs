@@ -473,6 +473,17 @@ test("Claude's removal that waits is not undone by a sync in which nobody change
   assert.match(r.text, /Left out, as in the version sent before: old\.md/, "said each time: the version that will be published is without it");
 });
 
+test("a text is written back to what is published while the changed one waits: the answer names the version that still waits, and what a later one takes back (#card1560)", async () => {
+  await installed();
+  await save({ files: list({ "references/guide.md": "guide two\n" }) });
+  let r = await save({ files: list({ "references/guide.md": "guide one\n" }) });
+  assert.match(r.text, /nothing was sent\.\nv2, sent from this computer before, still waits for the owner, and it is different: references\/guide\.md\. If it should not be published, the owner presses Reject on the Skills page\./);
+  r = await save({ files: list({ "SKILL.md": md("# Edited") }) });
+  assert.match(r.text, /Sent to the library as v3\./);
+  assert.match(r.text, /^No longer as in v2: references\/guide\.md$/m);
+  assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Edited") });
+});
+
 test("a refused save says what was brought here before it stopped, and that nothing else happened (#card1561)", async () => {
   await installed();
   publishV(2, { ...V1, "references/guide.md": "guide two\n" });

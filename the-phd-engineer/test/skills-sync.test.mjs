@@ -645,6 +645,53 @@ test("what a waiting version brought in stays in, also when it is missing here (
   assert.ok(!("topics/a.md" in waiting()));
 });
 
+test("what a waiting version changed and this folder no longer has is named, and so is that version when nothing is sent: the owner may still publish it (#card1560)", async () => {
+  await installed();
+  put({ "topics/a.md": "a\n", "references/guide.md": "two\n" }); rmSync(at("old.md"));
+  await sync("field-notes", "--add", "--delete");
+  rmSync(at("topics/a.md")); put({ "old.md": "old\n" });
+  let r = await sync("field-notes", "--delete");
+  assert.match(r.stdout, /sent v3\s+1 changed/);
+  assert.match(r.stdout, /no longer as in v2: topics\/a\.md, old\.md/, "one that v2 brought in is out, one that it left out is back");
+  assert.deepEqual(waiting(), { ...V1, "references/guide.md": "two\n" });
+
+  // the last change is taken back as well: there is nothing to send, and v3 goes on waiting
+  put({ "references/guide.md": "guide one\n" }); fake.reset();
+  for (const args of [["--check"], []]) {
+    r = await sync("field-notes", ...args);
+    assert.match(r.stdout, /the same here and in the library v1/);
+    assert.match(r.stdout, /v3, sent from here before, still waits for the owner, and it is different: references\/guide\.md/);
+    assert.match(r.stdout, /if it should not be published, the owner presses Reject on the dashboard's Skills page/);
+  }
+  assert.equal(uploads().length, 0);
+  fake.reject("field-notes");
+  assert.match((await sync("field-notes")).stdout, /v2, sent from here before, still waits for the owner, and it is different: references\/guide\.md, topics\/a\.md, old\.md/, "turned down, v3 leaves the request before it open, on the Skills page too");
+});
+
+test("a text the owner turned down is here again while a later version waits: that one is named (#card1560)", async () => {
+  await installed();
+  put({ "references/guide.md": "first\n" }); await sync("field-notes"); fake.reject("field-notes");
+  put({ "references/guide.md": "second\n" }); await sync("field-notes");
+  put({ "references/guide.md": "first\n" });
+  const r = await sync("field-notes");
+  assert.match(r.stdout, /exactly these files as v2, and the owner did not choose them/);
+  assert.match(r.stdout, /v3, sent from here before, still waits for the owner, and it is different: references\/guide\.md/);
+});
+
+test("a file whose change waits is missing here when somebody else's version comes: the update does not put the published text there, so the next version keeps the change (#card1560)", async () => {
+  await installed();
+  fake.arrive("field-notes", { seq: 2, label: "v2", files: { ...V1, "SKILL.md": md("# Theirs") } });
+  put({ "references/guide.md": "mine\n" }); await sync("field-notes");
+  rmSync(at("references/guide.md")); fake.publish("field-notes", 2);
+  let r = await sync("field-notes");
+  assert.match(r.stdout, /field-notes\s+v1 → v2/);
+  assert.match(r.stdout, /not here, and still in the version that waits: references\/guide\.md/);
+  assert.ok(!("references/guide.md" in here()), "as the answer says");
+  r = await sync("field-notes");
+  assert.match(r.stdout, /sent v4/);
+  assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Theirs"), "references/guide.md": "mine\n" }, "both changes");
+});
+
 test("a change that waits is not sent again because somebody else's version came after it (#card1560)", async () => {
   await installed();
   put({ "SKILL.md": md("# Mine") }); await sync("field-notes");

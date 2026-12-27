@@ -316,8 +316,8 @@ async function sendToo(r) {
 }
 
 /**
- * What every answer names, whatever else it says: the person's own files that stay here, and the files of a waiting
- * version that are not here. >>> RULE: what is named here is what a later `--add` sends (`rememberTold`), so no file of
+ * What every answer names, whatever else it says: the person's own files that stay here, the files of a waiting version
+ * that are not here, and a version from here that waits and is not what this folder holds. >>> RULE: what is named here is what a later `--add` sends (`rememberTold`), so no file of
  * theirs is left out of these lines.
  */
 function printStays(r) {
@@ -325,6 +325,7 @@ function printStays(r) {
   if (own.length) say(dim(`      only here, not part of the skill: ${some(own)}\n      send ${it(own.length)} too: phd skills sync ${r.name} --add`));
   if (cloud.length) say(dim(`      your own ${cloud.length === 1 ? "file" : "files"}, not sent: ${some(cloud)}. The skill has another file of that name, which this small install left in the cloud.\n      see the skill's: move yours away, then phd skills fetch ${r.name} <path>     send yours in its place: phd skills sync ${r.name} --add`));
   if (r.gone?.length) say(dim(`      not here, and still in the version that waits: ${some(r.gone)}\n      take ${it(r.gone.length)} out of the skill: phd skills sync ${r.name} --delete`));
+  if (r.stillWaits) say(`      ${warn("!")} ${printable(r.stillWaits.label)}, sent from here before, still waits for the owner, and it is different: ${some(r.stillWaits.paths)}\n        ${dim(`if it should not be published, the owner presses Reject on the dashboard's Skills page`)}`);
 }
 
 /** Somebody else's versions that wait beside this folder's own. */
@@ -360,6 +361,7 @@ function printSynced(r, folder) {
       say(`  ${r.pending ? warn("○") : ok("✓")} ${name}  ${r.pending ? `would be sent as a ${r.isNew ? "new skill" : "new version"}` : `sent ${label}`}  ${dim(what)}${r.pending ? dim("  (nothing was sent: --check)") : dim(`  ${movedText(r)}`)}`);
       if (!r.isNew) { list("changed: ", r.changed); list("added: ", r.added); list("removed: ", r.removed); }
       list("in place of the skill's own file, which was in the cloud: ", r.replaced);
+      if (r.undone) list(`no longer as in ${printable(r.undone.label)}: `, r.undone.paths);
       if (r.restored) list(r.pending ? "would put back, missing here: " : "put back, missing here: ", r.restored);
       if (r.leftOut.length) say(dim(`      left out: ${some(r.leftOut.map((s) => `${s.path} (${s.why})`))}`));
       printStays(r);
