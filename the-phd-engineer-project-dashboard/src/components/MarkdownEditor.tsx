@@ -122,9 +122,19 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const drop = useImageDrop((files) => void insertImages(files, "drop"), mode === "preview" || uploading);
-  const latest = useRef(value);                      // the value an upload sees when it finishes
+  const latest = useRef({ value, onChange });        // what an upload finds when it finishes
+  const placeholderRef = useRef("");                 // what stands in the text while an upload is under way
   const selRef = useRef<[number, number] | null>(null);   // the selection to restore after a programmatic change
-  useEffect(() => { latest.current = value; });
+  useEffect(() => { latest.current = { value, onChange }; });
+  /*
+    >>> RULE: an editor that is gone writes nothing (#card1372). The words can have gone on in another one by the time its
+    upload ends, and the text of that time would replace them. So the placeholder goes with the editor.
+  */
+  useLayoutEffect(() => () => {
+    const marker = placeholderRef.current;
+    placeholderRef.current = "";
+    if (marker) latest.current.onChange(latest.current.value.replace(marker, ""));
+  }, []);
 
   useLayoutEffect(() => {
     const ta = taRef.current;
@@ -153,6 +163,7 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
     // A visible placeholder, so a slow upload does not look like nothing happened.
     const marker = `![uploading ${images.length > 1 ? `${images.length} images` : images[0].name}]()`;
     insertText(marker);
+    placeholderRef.current = marker;
     const lines: string[] = [];
     let failed = "";
     for (const f of images) {
@@ -160,8 +171,11 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
       if ("error" in r) failed = r.error;
       else lines.push(`![${f.name.replace(/\.[^.]+$/, "") || "image"}](${r.url})`);
     }
-    onChange(latest.current.replace(marker, lines.length ? `${lines.join("\n")}\n` : ""));
+    const gone = !placeholderRef.current;
+    placeholderRef.current = "";
+    if (!gone) latest.current.onChange(latest.current.value.replace(marker, lines.length ? `${lines.join("\n")}\n` : ""));
     if (failed) toast(failed, "error");
+    else if (gone) toast("The upload finished after you left this page. Insert the image again.", "warning");
     setUploading(false);
   }
 

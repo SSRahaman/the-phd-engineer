@@ -83,7 +83,8 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
     const res = await fetch(url, { method: "DELETE" }).catch(() => null);
     setBusy(false);
     if (!res?.ok) { toast("The prompt was not reset. Try again.", "error"); return; }
-    clearDrafts(owner, `project/${projectId}/prompt/`);
+    // Of this app only. The words for another app of the bench stay.
+    for (const which of ["before", "after"] as const) clearDrafts(owner, partName(projectId, which, app));
     reload();
   }
 
@@ -152,13 +153,16 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
   );
 }
 
+/** The name the unsaved words of a part are kept under. */
+const partName = (projectId: string, which: Part, app: string) => `project/${projectId}/prompt/${which}${app && `?${app}`}`;
+
 /** Part 1 or 3: read, or edited. */
 function PromptPart({ which, title, copyText, t, projectId, app, reload, onSaved }: {
   which: Part; title: string; copyText: string; t: TemplateState; projectId: string; app: string;
   reload: () => void; onSaved: (answer: TemplateState) => void;
 }) {
   const shown = t[which], stored = t[`${which}Saved`];
-  const edit = useEdit(`project/${projectId}/prompt/${which}${app && `?${app}`}`, stored);
+  const edit = useEdit(partName(projectId, which, app), stored);
   // The editor is open, with this text: the one shown before, or a generated text the person has emptied. Neither is
   // an edit. When somebody saves another text (`of` is not the stored one any more), that one is shown.
   const [open, setOpen] = useState<{ text: string; of: string } | null>(null);

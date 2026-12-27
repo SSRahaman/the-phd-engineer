@@ -70,6 +70,8 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
   // or have another name because the note was created.
   const newest = useRef({ draft, there });
   useEffect(() => { newest.current = { draft, there }; });
+  /** The person typed back to what it was. That is no edit, unless other words are on their way to the server. */
+  const back = useRef(false);
   return {
     waiting: !!words && draft.waiting,
     kept: !words || draft.kept,
@@ -83,13 +85,25 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
     type: (next: V | ((now: V) => V)) => {
       const at = newest.current, begun = at.draft.read(), was = begun ? begun.was : at.there;
       const value = typeof next === "function" ? (next as (now: V) => V)(begun ? begun.value : was) : next;
-      at.draft.set(same(value, was) ? null : { value, was, id: begun?.id ?? newId() });
+      back.current = same(value, was);
+      at.draft.set(back.current ? null : { value, was, id: begun?.id ?? newId() });
     },
-    discard: () => set(null),
+    discard: () => { back.current = false; set(null); },
     /** Go on with these words, over what is there now. */
     keep: () => { if (words) set({ ...words, was: there }); },
-    /** The server has `sent` (null: a part of it) and answered with `answer`. Returns whether nothing was typed since. */
-    saved: (sent: Edit<V> | null, answer: V, as?: string) => draft.saved(sent, (since) => ({ ...since, was: answer }), as),
+    /**
+     * The server has `sent` (null: a part of it) and answered with `answer`. Returns whether nothing was typed since.
+     * >>> RULE: `there` is the answer from the same step on. While it is the older text, what was typed since looks like
+     * a conflict, and the person is asked about a change that nobody made.
+     */
+    saved: (sent: Edit<V> | null, answer: V, as?: string) => {
+      // >>> WHY: a letter was typed, its save began, and the letter was taken away again. Nothing is kept then, but the
+      // server has the letter now, and it came back on the screen.
+      if (sent && back.current && !draft.read()) draft.set({ ...sent, value: sent.was });
+      // >>> RULE: once. The answer to the next save put the letter back, and the two texts were saved in turn for ever.
+      back.current = false;
+      return draft.saved(sent, (since) => ({ ...since, was: answer }), as);
+    },
   };
 }
 
@@ -109,7 +123,8 @@ export async function addWords<T extends { text: string }>(words: ReturnType<typ
   field?.select();
   if (await send(sent)) { words.saved(sent, (since) => (since.text === sent.text ? null : next(since, sent))); return; }
   const since = words.read();
-  if (since && !since.text.startsWith(sent.text)) words.set({ ...since, text: `${sent.text}${field instanceof HTMLTextAreaElement ? "\n\n" : " "}${since.text}` });
+  if (!since?.text) words.set({ ...sent, ...since, text: sent.text });     // the field was emptied for the next one
+  else if (!since.text.startsWith(sent.text)) words.set({ ...since, text: `${sent.text}${field instanceof HTMLTextAreaElement ? "\n\n" : " "}${since.text}` });
   else if (field && document.activeElement === field) field.setSelectionRange(field.value.length, field.value.length);
   words.wait();
 }

@@ -41,7 +41,7 @@ Use the hooks in `src/components/useDraft.ts`, never `localStorage` itself:
 - `useDraft(thing)` for something new, with `addWords` for a field that is used for the next one too.
 - `Unsaved` is the line. Do not write another one.
 - Open the editor when `edit.now` is there, so that a person finds the words without looking for them.
-- Give the component that calls the hook a `key` for its thing. A picture that is uploaded late writes through the hook it was started with, and without a key that is the next thing shown in the same place.
+- Give the component that calls the hook a `key` for its thing. Without one, a picture that is uploaded late lands in the next thing shown in the same place. An editor that is gone when its upload ends writes nothing, because the words can have gone on in another one.
 - Let the route refuse an older text. A card, a note and a page compare inside the write. `savedSince` in `src/lib/api.ts` is the check for texts that are kept as whole objects. A caller that names no older text saves as before, which old tabs and Claude’s tools need.
 
 ## The request of the prompt

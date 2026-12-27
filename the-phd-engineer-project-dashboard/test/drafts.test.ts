@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 /*
   Words a person typed that the server does not have yet (#card1372, lib/drafts.ts).
@@ -211,9 +215,24 @@ test("what belongs to a deleted card goes with it, and nothing else", async () =
     d.keepDraft("ben", "card/1/text", "Ben's");
   });
   const t = await openTab();
-  t.as((d) => d.clearDrafts("ada", "card/1/"));
+  t.as((d) => d.clearDrafts("ada", "card/1"));
   t.as((d) => assert.deepEqual(["card/1/text", "card/1/title", "card/12/text", "note/1"].map((x) => d.draftOf("ada", x)?.value ?? null), [null, null, "card/12/text", "note/1"]));
   assert.equal(t.as((d) => d.draftOf("ben", "card/1/text")?.value), "Ben's");
+});
+
+test("a thing whose name only begins the same keeps its words", async () => {
+  const t = await openTab();
+  // A product that was added by hand can be named like this, and an app of a bench is part of the name.
+  const others = ["resource/gcp:my_tool_2", "project/1/prompt/before?shop", "project/1/prompt/before?stock_two"];
+  t.as((d) => {
+    for (const thing of ["resource/gcp:my_tool", "project/1/prompt/before", "project/1/prompt/before?stock", ...others]) d.keepDraft("ada", thing, thing);
+    for (const thing of ["resource/gcp:my_tool", "project/1/prompt/before", "project/1/prompt/before?stock"]) {
+      d.clearDrafts("ada", thing);
+      assert.equal(d.draftOf("ada", thing), null, thing);
+    }
+    for (const thing of others) assert.equal(d.draftOf("ada", thing)?.value, thing);
+  });
+  assert.equal(disk.size, others.length);
 });
 
 test("a draft older than 30 days is not shown and is cleared away, whoever it belongs to", async () => {
@@ -242,4 +261,91 @@ test("a request kept by the release before is found under its new name", async (
     assert.deepEqual(d.draftOf("local", url)?.value, { text: "typed as nobody", revision: null });
   });
   assert.equal([...disk.keys()].some((k) => k.startsWith("phd:request:")), false);
+});
+
+/*
+  The hooks (components/useDraft.ts). React is a stand-in here that draws one component when the test says so. So a test
+  chooses what is drawn between a save's answer and the one who waited for it, which a browser does by luck.
+*/
+const REACT = `
+  let cells = [], at = 0, after = [];
+  const cell = (first) => { const i = at++; return (cells[i] ??= first()); };
+  export const useRef = (current) => cell(() => ({ current }));
+  export const useSyncExternalStore = (watch, read) => read();
+  export const useEffect = (run, deps) => { const c = cell(() => ({})); if (!deps || !c.deps || deps.some((d, i) => d !== c.deps[i])) after.push(() => { c.undo?.(); c.undo = run(); c.deps = deps; }); };
+  export const draw = (component) => { at = 0; const shown = component(); for (const run of after.splice(0)) run(); return shown; };
+  export const mount = () => { cells = []; };`;
+const hooks = await (async () => {
+  const { build } = await import("esbuild");
+  const out = await build({
+    stdin: { contents: `export * from "@/components/useDraft"; export { draw, mount } from "react";`, resolveDir: path.resolve(import.meta.dirname, ".."), loader: "ts" },
+    bundle: true, write: false, format: "esm", logLevel: "silent",
+    plugins: [{ name: "stubs", setup(b) {
+      b.onResolve({ filter: /^react$|RuntimeProvider$/ }, (a) => ({ path: a.path, namespace: "stub" }));
+      b.onLoad({ filter: /^react$/, namespace: "stub" }, () => ({ contents: REACT }));
+      b.onLoad({ filter: /RuntimeProvider$/, namespace: "stub" }, () => ({ contents: `export const useRuntime = () => ({ user: { id: "ada" }, authRequired: true });` }));
+    } }],
+  });
+  const dir = mkdtempSync(path.join(os.tmpdir(), "phd-drafts-")), file = path.join(dir, "hooks.mjs");
+  try {
+    writeFileSync(file, out.outputFiles[0].text);
+    return (await import(pathToFileURL(file).href)) as typeof import("../src/components/useDraft") & { draw<R>(component: () => R): R; mount(): void };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+})();
+/** A field for one thing. `there` is what the page says that the server has. */
+function field(thing: string, there: string) {
+  Object.assign(globalThis, { window: (current = new Tab()) });
+  hooks.mount();
+  const draw = () => hooks.draw(() => hooks.useEdit(thing, there));
+  return { draw, page: (text: string) => { there = text; return draw(); } };
+}
+
+test("a letter taken away again while its save is on its way is saved in turn, once (#card1372)", () => {
+  const f = field("card/1/title", "A1");
+  f.draw().type("A1X");
+  const first = f.draw().read()!;
+  f.draw().type("A1");
+  assert.equal(f.draw().now, null, "typed back is no edit");
+  assert.equal(f.page("A1X").saved(first, "A1X"), false, "but the server has the letter by then");
+  assert.equal(f.draw().value, "A1");
+  const second = f.draw().read()!;
+  assert.deepEqual(second, { ...first, value: "A1", was: "A1X" });
+  // The page shows the answer before the one who saved is told. Then the two texts were saved in turn, for ever.
+  assert.equal(f.page("A1").saved(second, "A1"), true);
+  assert.equal(f.draw().now, null);
+  assert.equal(disk.size, 0);
+});
+
+test("an edit names the text it began with, and the person is asked only when somebody else has changed that", () => {
+  const f = field("doc/1", "old");
+  f.draw().type("old and mine");
+  const sent = f.draw().read()!;
+  assert.deepEqual([sent.value, sent.was], ["old and mine", "old"]);
+  assert.equal(f.draw().changed, false);
+  f.draw().type("old and mine, and more");
+  assert.equal(f.page("old and mine").saved(sent, "old and mine"), false, "typed on while it was saved");
+  assert.equal(f.draw().changed, false, "nobody else was here");
+  assert.equal(f.page("by Claude").changed, true);
+  assert.equal(f.draw().value, "old and mine, and more");
+  f.draw().keep();
+  assert.equal(f.draw().changed, false);
+  assert.deepEqual(f.draw().read(), { ...sent, value: "old and mine, and more", was: "by Claude" });
+  f.page("old and mine, and more");
+  assert.equal(f.draw().now, null, "the server has these words: the answer to the save was lost");
+});
+
+test("a refused entry is back in its field, in front of what was typed meanwhile", async () => {
+  Object.assign(globalThis, { window: (current = new Tab()), HTMLTextAreaElement: class {} });
+  hooks.mount();
+  const draw = () => hooks.draw(() => hooks.useDraft<{ text: string }>("project/1/memory"));
+  for (const [server, meanwhile, after] of [
+    [true, "the next one", "the next one"], [true, null, null],
+    [false, "the next one", "first the next one"], [false, null, "first"], [false, "first and more", "first and more"],
+  ] as const) {
+    draw().set({ text: "first" });
+    await hooks.addWords(draw(), null, async () => { draw().set(meanwhile && { text: meanwhile }); return server; });
+    assert.equal(draw().now?.text ?? null, after, `${server ? "added" : "refused"}, with ${meanwhile} typed meanwhile`);
+    assert.equal(draw().waiting, !server && !!after);
+    draw().set(null);
+  }
 });

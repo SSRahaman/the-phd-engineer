@@ -90,7 +90,7 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
   const newDoc = useDraft<Edit<Words>>(newNote(projectId, app, "doc")).now, newMd = useDraft<Edit<Words>>(newNote(projectId, app, "md")).now;
   const begun = needle || tagFilter ? [] : [{ format: "doc" as const, words: newDoc }, { format: "md" as const, words: newMd }].filter((b) => b.words);
 
-  /** A save was answered with the whole note. The list has it at once, and is read again when the editor closes. */
+  /** A save was answered with the whole note. The list has it at once, and is read again when the editor is left. */
   function saved(note: Note, id: string | null) {
     setOpen((o) => (o && (o.note?.id ?? null) === id ? { ...o, note } : o));
     setData((all) => (all?.some((n) => n.id === note.id) ? all.map((n) => (n.id === note.id ? note : n)) : [note, ...(all ?? [])]));
@@ -115,7 +115,7 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
   if (notes === undefined) return <Spinner label="Loading notes" />;
   if (open) {
     return <NoteEditor key={open.format} projectId={projectId} app={app} format={open.format} note={open.note} onSaved={saved} newest={newest}
-      onClose={() => { setOpen(null); reload(); }} />;
+      onClose={() => setOpen(null)} onLeft={reload} />;
   }
 
   return (
@@ -180,7 +180,7 @@ function NoteMeta({ note: n }: { note: Note }) {
   );
 }
 
-function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose }: {
+function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, onLeft }: {
   projectId: string; app: string; format: Format;
   /** What the server has. Null while the note does not exist. */
   note: Note | null;
@@ -188,6 +188,8 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose }: 
   onSaved: (note: Note, id: string | null) => void;
   newest: (id: string) => Promise<Note | null>;
   onClose: () => void;
+  /** The editor is gone and its last words are saved, or refused. */
+  onLeft: () => void;
 }) {
   const there = useMemo(() => wordsOf(note, format), [note, format]);
   const edit = useEdit(note ? `note/${note.id}` : newNote(projectId, app, format), there);
@@ -269,7 +271,9 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose }: 
     const t = setTimeout(() => { void save(); }, 1200);
     return () => clearTimeout(t);
   }, [typed, save]);
-  useEffect(() => () => { if (touched.current) void save(); }, [save]);
+  // >>> WHY `onLeft` waits for that save: a list that was read in the same moment put the note's earlier text back, and
+  // the next edit of it was refused.
+  useEffect(() => () => { void (touched.current ? save() : Promise.resolve()).then(onLeft); }, [save, onLeft]);
 
   async function create() {
     const sent = edit.read();
@@ -304,8 +308,9 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose }: 
   return (
     <section className="panel stack" aria-label={note ? "Note editor" : "New note"}>
       <div className="toolbar">
-        {/* A way back that decides nothing: what is not saved stays, and the list says so. */}
-        <button type="button" className="btn btn-sm" onClick={onClose}><ArrowLeft size={14} aria-hidden /> All notes</button>
+        {/* A way back that decides nothing: what is not saved stays, and the list says so. Not while the note is being
+            created: the answer opens it, and it took the place of the note that was begun meanwhile. */}
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={onClose}><ArrowLeft size={14} aria-hidden /> All notes</button>
         <Badge tone="neutral">{FORMATS[format]}</Badge>
         {edit.changed ? null : edit.waiting || !edit.kept ? <Unsaved waiting={edit.waiting} kept={edit.kept} />
           : note && <span className="meta" aria-live="polite">{saving ? "Saving" : sentAs && !edit.now ? "Saved" : "Saves as you type"}</span>}

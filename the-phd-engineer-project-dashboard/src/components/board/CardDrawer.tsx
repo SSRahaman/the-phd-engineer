@@ -230,7 +230,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
     const reply = await send("DELETE", `/api/cards/${card.id}`);
     setBusy(false);
     if (!reply.ok) { toast(failure("The card was not deleted.", reply), "error"); return; }
-    clearDrafts(owner, `card/${card.id}/`);
+    clearDrafts(owner, `card/${card.id}`);
     toast("Card moved to the Bin.", "success");
     closePanel(); onChanged();
   }

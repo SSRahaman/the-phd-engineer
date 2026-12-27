@@ -66,7 +66,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
   const apps = useBenchApps(projectId);
   const [app, setApp] = useState(defaultApp ?? "");
   const q = app ? `?app=${encodeURIComponent(app)}` : "";
-  const { data: steps, failed, reload } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
+  const { data: steps, failed, reload, setData } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
   const { data: shared, failed: sharedFailed, reload: reloadShared } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
   const words = useDraft<StepDraft>(`project/${projectId}/sop${q}`);
   const form = useRef<HTMLElement>(null);
@@ -78,6 +78,9 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
     const reply = await request<SopStep>(method, url, body);
     setBusy(false);
     if (!reply.ok) toast(failure(method === "DELETE" ? "The step was not deleted." : "The step was not saved.", reply), "error");
+    // An edit answers with the step. The list has it at once: what is typed on goes on from it (../useDraft.ts).
+    const { data } = reply;
+    if (data && method === "PATCH") setData((all) => (all ?? []).map((s) => (s.id === data.id ? data : s)));
     // Also after a 409: the person compares the text that is there now.
     if (reply.ok || reply.status === 409) reload();
     return reply;

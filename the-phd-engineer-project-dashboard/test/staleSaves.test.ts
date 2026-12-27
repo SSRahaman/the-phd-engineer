@@ -18,6 +18,7 @@ const { getObjectStore, getStore, resetStores } = await import("../src/lib/store
 const note = await import("../src/app/api/notes/[id]/route");
 const page = await import("../src/app/api/docs/[id]/route");
 const template = await import("../src/app/api/projects/[id]/template/route");
+const project = await import("../src/app/api/projects/[id]/route");
 after(async () => { await resetStores(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 type Route = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
@@ -73,6 +74,16 @@ for (const [what, load, present] of [
     assert.notEqual(made.body.id, "file-of-somebody", "only a name of this shape is taken");
   });
 }
+test("the repository of a project can be changed when the stored address holds more than the form was served", async () => {
+  // Stored before the routes took a token out of an address. Every save of it was a conflict with nobody.
+  const store = await getStore(), { id } = await store.createProject({ name: "Quasar", slug: "quasar", repoUrl: "https://ada:made-up@example.com/a/b" });
+  const served = await (await project.GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id }) })).json();
+  assert.equal(served.repoUrl, "https://example.com/a/b");
+  const save = saver(project.PATCH, id);
+  assert.equal((await save({ repoUrl: "https://example.com/a/late", was: { repoUrl: "https://example.com/a/older" } })).status, 409);
+  assert.equal((await save({ repoUrl: "https://example.com/a/c", was: { repoUrl: served.repoUrl } })).status, 200);
+  assert.equal((await store.getProject(id))!.repoUrl, "https://example.com/a/c");
+});
 
 test("a part of the prompt is not replaced by a save that began from an older one", async () => {
   const { id } = await (await getStore()).createProject({ name: "Nova", slug: "nova" });
@@ -155,11 +166,10 @@ const others: [string, () => Promise<{ first: string; save: Save; there: () => P
     return { first: "# Plan", there, save: (content, was) => save({ id: made.body.id, name: "plan.md", content, was }) };
   }],
   ["description of a project", async () => {
-    const { PATCH } = await import("../src/app/api/projects/[id]/route");
     const { id } = await (await getStore()).createProject({ name: "Form", slug: "form" });
     await (await getStore()).updateProject(id, { description: "The first words" });
     const there = async () => (await (await getStore()).getProject(id))!.description ?? "";
-    return { first: "The first words", there, save: (description, was) => saver(PATCH, id)({ description, ...(was === undefined ? {} : { was: { description: was } }) }) };
+    return { first: "The first words", there, save: (description, was) => saver(project.PATCH, id)({ description, ...(was === undefined ? {} : { was: { description: was } }) }) };
   }],
 ];
 for (const [what, make] of others) {

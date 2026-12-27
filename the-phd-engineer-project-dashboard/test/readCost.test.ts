@@ -31,6 +31,7 @@ const cardRoute = await import("../src/app/api/cards/[id]/route");
 const textRoute = await import("../src/app/api/cards/[id]/text/route");
 const feedbackRoute = await import("../src/app/api/cards/[id]/feedback/route");
 const syncRoute = await import("../src/app/api/projects/[id]/docs/sync/route");
+const cheatsheetRoute = await import("../src/app/api/projects/[id]/cheatsheets/route");
 const promptRoute = await import("../src/app/api/agent/prompt/route");
 const briefRoute = await import("../src/app/api/agent/briefing/route");
 const filesRoute = await import("../src/app/api/files/route");
@@ -182,6 +183,13 @@ test("a save says the description has changed, and nothing is lost", async () =>
   const card = await answered(save({ title: "Waiting", titleWas: "Claude's title", tags: ["auth"], tagsWas: ["auth", "safari"] }));
   assert.deepEqual([card.title, card.tags], ["Waiting", ["auth"]]);
   assert.equal((await save({ title: "Waiting", titleWas: "Claude's title", tags: ["auth", "safari"] })).status, 200, "the same words again are no conflict");
+});
+
+test("saving one cheatsheet does not read the others", async () => {
+  const store = await getStore();
+  for (let i = 0; i < 20; i++) await store.setCheatsheet({ projectId: project, library: "lib" + i, content: "first" });
+  const save = await readsOf(() => answered(cheatsheetRoute.POST(request("POST", "/api/x", { library: "lib7", content: "second", was: "first" }), at(project))));
+  assert.equal(save.by.project_cheatsheets, 2, "once to compare and once to write");
 });
 
 test("a stale save is explained whichever copy of the store's code answers", async () => {
