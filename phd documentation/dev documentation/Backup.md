@@ -51,7 +51,7 @@ The file can be tried without an end, so `passphraseProblem` asks for more than 
 npm run backup:restore -- FILE [--credentials FILE] [--replace]
 ```
 
-It writes where the environment says that the dashboard keeps its data: SQLite or PostgreSQL, and a folder or a bucket. Set the same variables that the dashboard starts with, and stop the dashboard. On a Mac mini `setup.sh --restore-from FILE` and the setup wizard see to both. Firestore is refused.
+It writes where the environment says that the dashboard keeps its data: SQLite or PostgreSQL, and a folder or a bucket. Set the same variables that the dashboard starts with, and stop the dashboard. One that still runs is noticed and stops the restore. On PostgreSQL that is one connection which stays open; a version from before 27 December 2026 let it go after 10 seconds without use, so stop such a one yourself. On a Mac mini `setup.sh --restore-from FILE` and the setup wizard see to both. Firestore is refused.
 
 1. The credentials file is opened with the passphrase. It is typed and not shown, or comes on the standard input.
 2. The backup is read to its last byte. A file that is cut or damaged stops here, and so does anything this version does not know, a name that leaves the folder, and two names that the disk takes for one.

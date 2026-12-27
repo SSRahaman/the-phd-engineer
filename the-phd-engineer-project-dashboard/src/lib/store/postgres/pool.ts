@@ -282,6 +282,8 @@ export const dashboardName = (schema: string): string => `phd-engineer ${schema}
  * Open a pool on `url`, for the tables in `schema`. Nothing is made there: `openPg` does that. A restore looks first.
  * >>> `allowExitOnIdle`: a process with nothing left to do (a script, a test) may end while
  * connections sit idle; the server never runs out of things to do.
+ * >>> `min: 1`: one connection stays open while nobody uses the dashboard. It is how a restore sees that one is
+ * running. The keep-alive is for a server on another computer: a line that broke while idle is found and dropped.
  * >>> The `error` listener is not optional: a connection that drops while idle (the server
  * restarted) is reported on the pool, and an unheard `error` event ends the Node process.
  */
@@ -298,7 +300,7 @@ export async function connectPg(url: string, schema: string, name = dashboardNam
   if (!pg.defaults.user) {
     try { pg.defaults.user = os.userInfo().username; } catch { /* no account name: the URL must give one */ }
   }
-  const pool = new pg.Pool({ connectionString: url, max: 10, allowExitOnIdle: true, application_name: name });
+  const pool = new pg.Pool({ connectionString: url, min: 1, max: 10, allowExitOnIdle: true, keepAlive: true, keepAliveInitialDelayMillis: 60_000, application_name: name });
   pool.on("error", (err) => { console.error(`[store] a PostgreSQL connection was lost: ${(reachable(err) as Error).message}`); });
   return new PgDb(pool, schema);
 }

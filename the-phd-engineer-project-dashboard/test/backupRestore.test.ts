@@ -254,11 +254,14 @@ test("PostgreSQL takes the same backup, empty and filled", { skip: !PG_URL && PG
       assert.equal(/What was here before/.test(out), filled, out);
       assert.equal((await schemas()).length, filled ? 2 : 1, "what was there is kept, and nothing else is left");
     }
-    // One that runs is noticed. One in another schema of the same database is another dashboard.
+    // One that runs is noticed, also when nobody has used it for a while: 10 seconds is what a pool waits before it lets a
+    // connection go. One in another schema of the same database is another dashboard.
     const { openPg } = await import("../src/lib/store/postgres/pool");
     for (const [running, ends, says] of [[schema, 1, /is using this database now/], [`${schema}_b`, 0, /The backup is loaded/]] as const) {
       const open = await openPg(PG_URL, running);
       try {
+        await Promise.all([open.get("SELECT 1"), open.get("SELECT 2")]);
+        await new Promise((resolve) => setTimeout(resolve, 11_000));
         const { code, out } = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
         assert.equal(code, ends, out);
         assert.match(out, says);
