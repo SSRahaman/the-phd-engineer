@@ -853,6 +853,7 @@ A Frappe bench is a master folder too, with steps of its own: [A Frappe bench an
 | **Your own app** | An app that you or your team write. On this page they are \`sales_app\` and \`hr_tools\` |
 | **Stock app** | An app from the makers of Frappe, such as \`frappe\` or \`erpnext\`. Claude reads it and never changes it |
 | **Site** | What people open in the browser. It has its own data and uses the apps that you put on it |
+| **Git** and **GitHub** | Git is the program on your computer that keeps every saved version of an app. GitHub is the website it sends them to |
 | **Repository** | The place on GitHub that keeps every saved version of one app |
 | **Account** | The name you sign in to GitHub with |
 | **Token** | A password for programs. It opens only what you allow on GitHub |
@@ -863,14 +864,14 @@ Write your own names in place of \`frappe-bench\`, \`shop.localhost\`, \`sales_a
 
 You need three things.
 
-- **A bench.** If you have none, follow [the installation of Frappe](https://docs.frappe.io/framework/user/en/installation) up to the command \`bench init\`. On Windows, Frappe runs inside Ubuntu, and so does everything on this page.
+- **A bench.** If you have none, follow [the installation of Frappe](https://docs.frappe.io/framework/user/en/installation) up to the command \`bench init\`. Then type \`cd ~\`, and after it \`bench init frappe-bench\`, so that every line of this page fits as it stands. On Windows, Frappe runs inside Ubuntu, and so does everything on this page.
 - **The helper \`phd\`** on the same computer. Do **Once for each computer** in [Connect a computer](/guide?section=connect), then come back here. An older \`phd\` does not know every command of this page: update it in [Connect](/connect#agent) first.
 - **A token of your GitHub account.** [Code and GitHub accounts](/guide?section=code) shows how to get one, and how to save the account here. If your apps belong to several accounts, do both for each. Will you make a new app? Then choose **All repositories** under **Repository access**, because a new app has no place on GitHub yet that you could choose.
 
 Then see whether everything is ready.
 
 1. Open Terminal. On a Mac, press Command and Space, type Terminal and press Return.
-2. Go into the folder of the bench. Type this line and press Return.
+2. Go into the folder of the bench. Type this line and press Return. Is your bench somewhere else? Then type only \`cd\` and a space, drag the folder into Terminal and press Return.
 
    \`\`\`
    cd ~/frappe-bench
@@ -888,7 +889,7 @@ Then see whether everything is ready.
    phd status
    \`\`\`
 
-**You should see** your apps with their numbers, and then **signed in   yes**. Is your bench somewhere else? Type \`cd\` and a space, drag the folder into Terminal and press Return.
+**You should see** the apps of your bench with their numbers, in a new bench only \`frappe\`, and then **signed in   yes**. The words **this folder not linked** are right for now, because step 4 links it.
 
 Type every command of this page in the folder of the bench, unless a step names another folder.
 
@@ -913,6 +914,8 @@ Do you have a site already? Go on with **2. Make an app**.
 
 **You should see** \`Current Site set to shop.localhost\`.
 
+Does Terminal say **Access denied**? Then the password of the database was wrong. At the question about **rollback**, type \`y\` and press Return. After that, begin again at 1.
+
 ### 2. Make an app and put it on the site
 
 Do you have your apps already? Go on with **3. Give each app its place on GitHub**.
@@ -931,7 +934,7 @@ Do you have your apps already? Go on with **3. Give each app its place on GitHub
 
 Now open the site with your apps.
 
-1. Put the apps on the site.
+1. Put the apps on the site. Write the names of all your apps, with a space between them.
 
    \`\`\`
    bench --site shop.localhost install-app sales_app hr_tools
@@ -995,7 +998,7 @@ One command links the whole bench. It shows what it will do, and changes nothing
 
 3. Read the list. Each of your apps stands there, and the bench is **This folder**.
 4. Type \`y\` and press Return.
-5. Type the number of the app you work on most, and press Return.
+5. Type the number of the app you work on most, and press Return. With only one app, this question does not come.
 
 ![Terminal lists the two apps of the bench, asks whether to go on, and which app you work on most](/guide/bench-link.webp)
 
@@ -1061,7 +1064,7 @@ Is the account not in the list? Save it once in [Settings](/settings?tab=git), u
 
 ![Terminal shows the word clean beside three apps, and one changed file in hr_tools](/guide/bench-git.webp)
 
-**You should see** the word \`clean\` beside each app. \`1 changed\` means that one file is not saved yet, and \`↑1\` that one version is not sent yet.
+**You should see** \`↑0\` and the word \`clean\` beside each app. \`1 changed\` means that one file is not saved yet, and \`↑1\` that one version is not sent yet.
 
 ### 8. A rule or a note for one app
 
@@ -1084,6 +1087,10 @@ Is the account not in the list? Save it once in [Settings](/settings?tab=git), u
    \`\`\`
    phd link --all
    \`\`\`
+
+3. Choose its account, as in **5. Choose the account of each app**.
+
+**You should see** the new app under **Code → Frappe** and in the menu of a card.
 
 **Update the bench.** Frappe and all apps get their newest version.
 

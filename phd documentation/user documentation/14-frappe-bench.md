@@ -22,6 +22,7 @@ frappe-bench/        the bench
 | **Your own app** | An app that you or your team write. On this page they are `sales_app` and `hr_tools` |
 | **Stock app** | An app from the makers of Frappe, such as `frappe` or `erpnext`. Claude reads it and never changes it |
 | **Site** | What people open in the browser. It has its own data and uses the apps that you put on it |
+| **Git** and **GitHub** | Git is the program on your computer that keeps every saved version of an app. GitHub is the website it sends them to |
 | **Repository** | The place on GitHub that keeps every saved version of one app |
 | **Account** | The name you sign in to GitHub with |
 | **Token** | A password for programs. It opens only what you allow on GitHub |
@@ -34,14 +35,14 @@ The dashboard has the same steps in short, under **Guide → A Frappe bench and 
 
 You need three things.
 
-- **A bench.** If you have none, follow [the installation of Frappe](https://docs.frappe.io/framework/user/en/installation) up to the command `bench init`. On Windows, Frappe runs inside Ubuntu, and so does everything on this page.
+- **A bench.** If you have none, follow [the installation of Frappe](https://docs.frappe.io/framework/user/en/installation) up to the command `bench init`. Then type `cd ~`, and after it `bench init frappe-bench`, so that every line of this page fits as it stands. On Windows, Frappe runs inside Ubuntu, and so does everything on this page.
 - **The helper `phd`** on the same computer. [Connect a Mac or Linux computer](05-connect-mac.md) shows how to get it. An older `phd` does not know every command of this page: [update it](05-connect-mac.md#update-an-existing-agent) first.
 - **A token of your GitHub account.** [GitHub accounts](03-github.md) shows how to get one, and how to save the account in the dashboard. If your apps belong to several accounts, do both for each. Will you make a new app? Then choose **All repositories** under **Repository access**, because a new app has no place on GitHub yet that you could choose.
 
 Then see whether everything is ready.
 
 1. Open Terminal. On a Mac, press Command and Space, type Terminal and press Return.
-2. Go into the folder of the bench. Type this line and press Return. The word `cd` means "go into this folder".
+2. Go into the folder of the bench. Type this line and press Return. Is your bench somewhere else? Then type only `cd` and a space, drag the folder into Terminal and press Return. The word `cd` means "go into this folder".
 
    ```sh
    cd ~/frappe-bench
@@ -59,7 +60,7 @@ Then see whether everything is ready.
    phd status
    ```
 
-**You should see** your apps with their numbers, and then **signed in   yes**. Is your bench somewhere else? Type `cd` and a space, drag the folder into Terminal and press Return.
+**You should see** the apps of your bench with their numbers, in a new bench only `frappe`, and then **signed in   yes**. The words **this folder not linked** are right for now, because step 4 links it.
 
 Type every command of this page in the folder of the bench, unless a step names another folder.
 
@@ -85,6 +86,8 @@ Do you have a site already? Go on with [step 2](#2-make-an-app-and-put-it-on-the
 ![Terminal makes the site shop.localhost and asks for two passwords](screen%20shots/bench-site.webp)
 
 **You should see** `Current Site set to shop.localhost`. The words **Scheduler is disabled** before it are normal for a new site.
+
+Does Terminal say **Access denied**? Then the password of the database was wrong. At the question about **rollback**, type `y` and press Return. After that, begin again at 1.
 
 ## 2. Make an app and put it on the site
 
@@ -112,7 +115,7 @@ Do you have your apps already? Go on with [step 3](#3-give-each-app-its-place-on
 
 Now open the site with your apps.
 
-1. Put the apps on the site.
+1. Put the apps on the site. Write the names of all your apps, with a space between them.
 
    ```sh
    bench --site shop.localhost install-app sales_app hr_tools
@@ -202,7 +205,7 @@ One command links the whole bench. It shows what it will do, and changes nothing
 
 3. Read the list. Each of your apps stands there, and the bench is **This folder**. To give the project another name, type `0`, press Return and type the name.
 4. Type `y` and press Return.
-5. Type the number of the app you work on most, and press Return.
+5. Type the number of the app you work on most, and press Return. With only one app, this question does not come.
 
 ![Terminal lists the two apps of the bench, asks whether to go on, and which app you work on most](screen%20shots/bench-link.webp)
 
@@ -298,7 +301,7 @@ Is the account not in the list? Save it once in **Settings → Git credentials**
    phd git
    ```
 
-**You should see** the word `clean` beside each app. `1 changed` means that one file is not saved yet, and `↑1` that one version is not sent yet.
+**You should see** `↑0` and the word `clean` beside each app. `1 changed` means that one file is not saved yet, and `↑1` that one version is not sent yet.
 
 **Without Claude**, go into the folder of the app and type these lines. The words in quotes say what is new.
 
@@ -339,7 +342,9 @@ What you write for the bench holds in every app, so write it only once.
    phd link --all
    ```
 
-**You should see** the new app in **Code → Frappe** and in the menu of the board. Did you remove an app? The same line takes it out there. Its cards stay.
+3. Choose its account, as in [step 5](#5-choose-the-account-of-each-app).
+
+**You should see** the new app under **Code → Frappe** and in the menu of a card. Did you remove an app? `phd link --all` takes it out there. Its cards stay.
 
 ### Update the bench
 
