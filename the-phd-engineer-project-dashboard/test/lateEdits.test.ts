@@ -37,6 +37,7 @@ const cheatsheets = await import("../src/app/api/projects/[id]/cheatsheets/route
 const projectAssets = await import("../src/app/api/projects/[id]/assets/route");
 const template = await import("../src/app/api/projects/[id]/template/route");
 const abbreviations = await import("../src/app/api/abbreviations/route");
+const drive = await import("../src/app/api/drive/[id]/route");
 const driveDoc = await import("../src/app/api/drive/doc/route");
 const driveUpload = await import("../src/app/api/drive/upload/route");
 const allCards = await import("../src/app/api/cards/route");
@@ -66,6 +67,8 @@ async function deletedMeanwhile<T>(table: string, id: string, change: () => Prom
   try { return await change(); } finally { rows.write = write; }
 }
 
+/** The pages for assets and for Drive show the words of the answer as they are. The other pages have their own for a 404 (`failure`). */
+const DELETED = "This was deleted meanwhile. Load the page again.";
 /** What is sent, for which row, and what the answer says when that row is gone. */
 const CHANGES: Array<[what: string, table: string, make: () => Promise<{ id: string }>, handler: Handler, method: string, body: unknown, says: string]> = [
   ["a card's title", "cards", card, cards.PATCH, "PATCH", { title: "Sign in" }, "card not found"],
@@ -79,8 +82,9 @@ const CHANGES: Array<[what: string, table: string, make: () => Promise<{ id: str
   ["a SOP step", "project_sop", () => store.addSopStep({ projectId, text: "Read first" }), sop.PATCH, "PATCH", { text: "Read twice" }, "SOP step not found"],
   ["a roadmap item", "project_roadmap", () => store.addRoadmapItem({ projectId, title: "Search" }), roadmap.PATCH, "PATCH", { status: "done" }, "roadmap item not found"],
   ["a memory entry", "project_memory", entry, revive.POST, "POST", undefined, "memory entry not found"],
-  ["an asset's tags", "project_assets", () => store.upsertAsset({ projectId, folder: "assets", name: "a.png", key: "k", contentType: "image/png", size: 1 }), assets.PATCH, "PATCH", { tags: ["logo"] }, "asset not found"],
-  ["an asset's folder", "project_assets", () => store.upsertAsset({ projectId, folder: "assets", name: "b.png", key: "k", contentType: "image/png", size: 1 }), assets.PATCH, "PATCH", { folder: "icons" }, "asset not found"],
+  ["an asset's tags", "project_assets", () => store.upsertAsset({ projectId, folder: "assets", name: "a.png", key: "k", contentType: "image/png", size: 1 }), assets.PATCH, "PATCH", { tags: ["logo"] }, DELETED],
+  ["an asset's folder", "project_assets", () => store.upsertAsset({ projectId, folder: "assets", name: "b.png", key: "k", contentType: "image/png", size: 1 }), assets.PATCH, "PATCH", { folder: "icons" }, DELETED],
+  ["a name in Drive", "drive_nodes", () => store.createDriveFolder({ parentId: null, name: "Plans", addedBy: "you" }), drive.PATCH, "PATCH", { name: "Old plans" }, DELETED],
   ["a lane's name", "board_columns", async () => store.createColumn({ boardId: (await store.listBoards(projectId))[0].id, title: "Later" }), columns.PATCH, "PATCH", { title: "Someday" }, "lane not found"],
   ["a project's description", "projects", other, projects.PATCH, "PATCH", { description: "New" }, "project not found"],
   ["a project's logo", "projects", other, logo.POST, "POST", { assetId: null }, "project not found"],

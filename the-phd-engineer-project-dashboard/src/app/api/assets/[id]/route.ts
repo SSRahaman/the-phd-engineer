@@ -8,6 +8,8 @@ import { fileHeaders } from "@/lib/contentType";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
+/** The page shows this as it is. */
+const DELETED = "This was deleted meanwhile. Load the page again.";
 
 /**
  * Serve an asset's bytes (open read — used in <img src>).
@@ -33,7 +35,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const asset = await store.getAsset(id);
-  if (!asset) return fail("asset not found", 404);
+  if (!asset) return fail(DELETED, 404);
   const b = await readJson<{ tags?: string[]; folder?: string }>(req);
 
   if (b.folder !== undefined) {
@@ -63,12 +65,12 @@ export async function PATCH(req: Request, ctx: Ctx) {
         const spare = again ? [] : moved ? [asset.key] : await store.unreferenced([asset.key, newKey]).catch(() => []);
         for (const key of spare) await objects.delete(key).catch(() => {});
       }
-      return moved ? json(moved) : fail("asset not found", 404);
+      return moved ? json(moved) : fail(DELETED, 404);
     }
   }
   if (Array.isArray(b.tags)) {
     const saved = await store.updateAsset(id, { tags: b.tags.slice(0, 30).map((t) => String(t).slice(0, 40)) });
-    return saved ? json(saved) : fail("asset not found", 404);
+    return saved ? json(saved) : fail(DELETED, 404);
   }
   return json(asset);
 }

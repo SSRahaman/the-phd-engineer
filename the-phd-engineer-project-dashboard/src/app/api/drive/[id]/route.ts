@@ -28,7 +28,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (b.color !== undefined) patch.color = b.color && HEX.test(b.color) ? b.color : null;
   if (b.parentId !== undefined) { if (b.parentId === id) return fail("a folder can't be its own parent"); patch.parentId = b.parentId; }
   const node = await (await getStore()).updateDriveNode(id, patch);
-  return node ? json(node) : fail("not found", 404);
+  // The page shows this as it is.
+  return node ? json(node) : fail("This was deleted meanwhile. Load the page again.", 404);
 }
 
 /** Delete a node recursively — removes every descendant's object + rows. */
