@@ -5,6 +5,7 @@
  */
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
@@ -275,6 +276,32 @@ test("who keeps the password is said as it is on this computer: on Linux it is o
   }
   writeFileSync(box.env.GIT_CONFIG_GLOBAL, GENERAL);
   assert.match((await phd(repo(path.join(top, "new")), "git", "account", "demo-work")).stdout, again, "a folder without an address yet");
+});
+
+test("the GitHub program gh answers for one account and keeps no token: the way to keep the token of another one is shown, and works", async () => {
+  // a stand-in, made after the source of gh (pkg/cmd/auth/gitcredential/helper.go): "store" does nothing, and it is silent for every account but its active one
+  const gh = path.join(box.root, "gh"), dir = backend("https://github.com/demo-work/backend.git");
+  writeFileSync(gh, `#!/bin/sh\n[ "$3" = get ] || exit 0\ngrep -q '^username=sam-private$' || exit 1\nprintf 'username=sam-private\\npassword=active\\n'\n`, { mode: 0o755 });
+  // what `gh auth login` writes when it is allowed to set up Git
+  writeFileSync(box.env.GIT_CONFIG_GLOBAL, `${GENERAL}[credential]\n\thelper = store\n[credential "https://github.com"]\n\thelper =\n\thelper = !${gh} auth git-credential\n`);
+  const credential = (what, more = "") => spawnSync("git", ["credential", what], { cwd: dir, encoding: "utf8", input: `protocol=https\nhost=github.com\nusername=demo-work\n${more}\n`, env: { ...box.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "" } });
+  const firstPush = () => credential("approve", "password=made-up\n");      // a push that went through hands the typed token to the helpers
+
+  let r = await phd(dir, "git", "account", "demo-work");
+  firstPush();
+  assert.match(credential("fill").stderr, /could not read Password/, "without the line Git asks again at every push");
+  const fix = /! The GitHub program gh answers Git on this computer, but only for the account that is active in it\.\n +It keeps no token of another one\. Git then asks at every push, and Claude cannot push\.\n[^\n]*Run it in this folder before the push:\n +git (config credential\.helper) (osxkeychain|manager|"cache --timeout=36000")\n/.exec(r.stdout);
+  assert.ok(fix, r.stdout);
+  assert.doesNotMatch(r.stdout, /keeps no password/);
+  // the line itself, with a file in the place of the person's Keychain
+  git(dir, box.env, ...fix[1].split(" "), `store --file=${path.join(box.root, "kept")}`);
+  firstPush();
+  assert.match(credential("fill").stdout, /^password=made-up$/m);
+  r = await phd(dir, "git", "account", "demo-shop");
+  assert.match(r.stdout, /personal access token of demo-shop/);
+  assert.doesNotMatch(r.stdout, /program gh|asks at every push/, "nothing is left to do");
+  const active = spawnSync("git", ["credential", "fill"], { cwd: dir, encoding: "utf8", input: "protocol=https\nhost=github.com\nusername=sam-private\n\n", env: { ...box.env, GIT_TERMINAL_PROMPT: "0" } });
+  assert.match(active.stdout, /^password=active$/m, "gh still answers for its own account");
 });
 
 test("an address is found under any name, and with several the command says which one it took", async () => {

@@ -92,8 +92,9 @@ function git(cwd, args, { input = "", emptyOn = [] } = {}) {
 
 const SETTINGS = "^(remote\\.pushdefault|remote\\..*\\.(url|pushurl)|branch\\..*\\.(remote|pushremote)|url\\..*\\.(insteadof|pushinsteadof)|credential\\.(.*\\.)?username|user\\.(name|email))$";
 /** `git config` as Git itself reads it, every file and what they include. → [[key, value]], in Git's order */
-async function settings(dir, ...scope) {
-  const out = await git(dir, ["config", ...scope, "-z", "--get-regexp", SETTINGS], { emptyOn: [1] });
+const settings = (dir, ...scope) => rowsOf(dir, SETTINGS, ...scope);
+async function rowsOf(dir, keys, ...scope) {
+  const out = await git(dir, ["config", ...scope, "-z", "--get-regexp", keys], { emptyOn: [1] });
   return out === null ? null : out.split("\0").filter(Boolean).map((f) => { const n = f.indexOf("\n"); return n < 0 ? [f, ""] : [f.slice(0, n), f.slice(n + 1)]; });
 }
 const last = (conf, key) => conf.findLast(([k]) => k === key)?.[1] || null;
@@ -165,13 +166,27 @@ export function closedRepository(dir) {
   }
 }
 
+/** What `gh auth login` writes. This program of GitHub answers for the account that is active in it, and lets a password that somebody typed fall (its source: `store` does nothing). */
+const GH = /\bgh(?:\.exe)?['"]? auth git-credential$/;
+/** Is `credential.<url>.helper` one for this address? As Git reads it: `*` stands for one part of the name of a host, and the path begins with the one that is given. */
+function fits(url, { protocol, host, path: at }) {
+  const m = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^/@]*@)?([^/]*)(\/.*)?$/i.exec(url);
+  const names = m?.[2].toLowerCase().replace(protocol === "https" ? /:443$/ : /:80$/, "").split("."), parts = host.split(".");
+  return !!m && (!m[1] || m[1].toLowerCase() === protocol) && names.length === parts.length && names.every((n, i) => n === "*" || n === parts[i])
+    && `${at}/`.startsWith(`${(m[3] ?? "").replace(/\/+$/, "")}/`);
+}
 /**
- * Does a program of Git on this computer keep the password for this address? On a Mac it is Keychain. Git on Linux often has
- * none, and then it asks at every push. Only the name of the program is read, and it is not started.
+ * Why would Git ask for the password at this address again at every push? null: a program keeps it, on a Mac that is Keychain, or
+ * Git did not say. "none": there is no such program, as often on Linux. "gh": nobody answers here but the program of GitHub.
+ * Git asks all that fit, in the order in which they are written, and an empty one takes away those before it. So one that the
+ * person adds in this folder counts beside gh. Only the names of the programs are read, and none is started.
  */
-export async function keepsPasswords(dir, { protocol, host, path: at }) {
-  const out = await git(dir, ["config", "--get-urlmatch", "credential.helper", `${protocol}://${host}${at}`], { emptyOn: [1] });
-  return out === null || !!out.trim();      // null: Git did not say, so nothing is claimed
+export async function whyAskedAgain(dir, address) {
+  const rows = await rowsOf(dir, "^credential\\.(.*\\.)?helper$");
+  if (!rows) return null;
+  let programs = [];
+  for (const [key, program] of rows) if (key === "credential.helper" || fits(key.slice("credential.".length, -".helper".length), address)) programs = program ? [...programs, program] : [];
+  return !programs.length ? "none" : programs.every((p) => GH.test(p.trim())) ? "gh" : null;
 }
 
 /**
