@@ -55,7 +55,7 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
         <div className="stack">
           <p className="hint">Claude keeps in-depth memory of an app in that app’s <code>.claude</code> folder, and what all apps share in the bench’s own <code>.claude</code> folder.</p>
           <ServicesTable services={apps} action={(a) => !a.own && !a.stock && (
-            <button type="button" className="btn btn-sm" disabled={busy} aria-label={`Set as project app: ${a.name}`} onClick={() => void choose(a.name)}>Set as project app</button>
+            <button type="button" className="btn btn-sm" aria-disabled={busy || undefined} aria-label={`Set as project app: ${a.name}`} onClick={busy ? undefined : () => void choose(a.name)}>Set as project app</button>
           )} />
         </div>
       </section>

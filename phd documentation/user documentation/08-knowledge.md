@@ -143,7 +143,7 @@ The last check shows when the agent compared the two copies. Two identical files
 
 ## Write pages in your folder
 
-1. Open the Git project you linked in [Connect a computer](05-connect-mac.md). Running `phd setup` inside a Git checkout or linking the checkout creates these folders.
+1. Open the Git project you linked in [Connect a computer](05-connect-mac.md). Linking the project made these folders there. Is one missing? Run `phd setup` in the project folder, and it comes back.
 
 ```text
 phd documentation/

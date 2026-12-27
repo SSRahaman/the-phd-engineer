@@ -24,8 +24,8 @@ import { useFetched, type Failed } from "./ui/useFetched";
 
   >>> API keys are not here: they are on the Access page, with the people and devices they belong
   to.
-  >>> The Cloud tab is for admins. The status request answers 403 for everyone else, and the tab is
-  then left out rather than shown empty. The Backup tab is for the owner, and the page knows who that is.
+  >>> The Cloud tab is for admins. The status request answers 403 for everyone else, so the page
+  of a member does not ask and leaves the tab out. The Backup tab is for the owner, and the page knows who that is.
 */
 
 const TABS = [
@@ -47,8 +47,8 @@ export function SettingsView() {
 function Tabbed() {
   const { user, authRequired } = useRuntime();
   const owner = !authRequired || user?.role === "owner";
-  const cloud = useFetched<CloudStatus>("/api/cloud/status");
-  const hidden = !cloud.data && (cloud.failed?.status === 403 || cloud.failed?.status === 401);
+  const cloud = useFetched<CloudStatus>(owner ? "/api/cloud/status" : null);   // a member would get a 403 on every visit
+  const hidden = !owner || (!cloud.data && (cloud.failed?.status === 403 || cloud.failed?.status === 401));
 
   const tabs = TABS.filter((t) => (t.id === "cloud" ? !hidden : t.id !== "backup" || owner));
   const [tab, setTab] = useTabParam<TabId>("tab", tabs, "general");
@@ -59,7 +59,7 @@ function Tabbed() {
       </PageHeader>
       <div className="tab-panel" role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`}>
         {tab === "general" && <General />}
-        {tab === "git" && <ForgeVault />}
+        {tab === "git" && <ForgeVault owner={owner} />}
         {tab === "files" && <Retention owner={owner} />}
         {tab === "backup" && owner && <BackupTab />}
         {tab === "cloud" && !hidden && <CloudPanel status={cloud.data} failed={cloud.failed} onStatus={cloud.setData} />}

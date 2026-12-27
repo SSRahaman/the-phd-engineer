@@ -14,9 +14,9 @@ import { registerDevice } from "../device.mjs";
 import { installBundledSkills, installedSkill, installSkill, manualMcpSteps, olderVersion, registerMcp, unregisterMcp, versionOfCli } from "../install.mjs";
 import { b, bad, dim, err, Fail, ok, printable, say, warn } from "../log.mjs";
 import { CLI_PATH, PACKAGE_ROOT } from "../paths.mjs";
+import { findLink } from "../project.mjs";
 import { HOOK_EVENTS, hooksStatus, installHooks, uninstallHooks } from "../settings.mjs";
 
-import { repoRoot } from "../git.mjs";
 import { setupDocs } from "../documentation.mjs";
 import { endUnaskedSync, startReceiver, SWITCHED_OFF } from "../receiver.mjs";
 
@@ -117,8 +117,9 @@ export async function setup(argv, { env, cwd }) {
     return;
   }
 
-  const projectRoot = await repoRoot(cwd);
-  if (projectRoot) say("  Documentation folders ready in " + setupDocs(projectRoot));
+  // Only where a project is linked. The command runs in any folder, and left an empty "phd documentation" in whatever repository Terminal was in
+  const link = findLink(cwd);
+  if (link) say("  Documentation folders ready in " + setupDocs(link.root));
   if (endUnaskedSync(env, cfg)) say(warn(`  ! ${SWITCHED_OFF.join("\n    ")}`));
   startReceiver(env, cfg);
   // 1. the skill

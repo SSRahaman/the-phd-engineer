@@ -1,4 +1,4 @@
-/** Settings → Files: an owner chooses the days, a member sees them and is told beforehand who can change them. */
+/** Settings as an owner and as a member: who can change how long files are kept, and what the page of a member does not ask for. */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -10,8 +10,8 @@ const root = path.resolve(import.meta.dirname, "..");
 const draw = await (async () => {
   const { build } = await import("esbuild");
   const stubs: Record<string, string> = {
-    "next/navigation": `module.exports = { useSearchParams: () => new URLSearchParams("tab=files"), useRouter: () => ({}), usePathname: () => "/settings" };`,
-    "./ui/useFetched": `module.exports = { useFetched: (url) => ({ data: url === "/api/files/settings" ? { settings: { attachmentRetentionDays: 30, binRetentionDays: 14 }, lastRun: null } : undefined, failed: null, reload() {}, setData() {} }) };`,
+    "next/navigation": `module.exports = { useSearchParams: () => new URLSearchParams("tab=" + globalThis.shown.tab), useRouter: () => ({}), usePathname: () => "/settings" };`,
+    "./ui/useFetched": `module.exports = { useFetched: (url) => (url && globalThis.shown.asked.push(url), { data: url === "/api/files/settings" ? { settings: { attachmentRetentionDays: 30, binRetentionDays: 14 }, lastRun: null } : undefined, failed: null, reload() {}, setData() {} }) };`,
   };
   const out = await build({
     stdin: {
@@ -37,6 +37,10 @@ const draw = await (async () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
 
+/** What the stand-ins of the page hear: the tab in the address, and each address that the page asks for. */
+const shown = { tab: "files", asked: [] as string[] };
+Object.assign(globalThis, { shown });
+
 test("a member sees how long files are kept, and only an owner gets the fields and Save", () => {
   // A member could fill in both numbers, and only the answer to Save said that an owner is needed.
   for (const role of ["owner", "member", null] as const) {
@@ -47,4 +51,19 @@ test("a member sees how long files are kept, and only an owner gets the fields a
     assert.equal(/<button type="submit"[^>]*>Save</.test(page), !member, String(role));
     assert.equal(page.includes("Only an owner can change how long files are kept."), member, String(role));
   }
+});
+
+test("the page of a member asks for nothing that only an owner may read", () => {
+  // Each visit left refused requests in the browser's console, and the answer was known before.
+  shown.tab = "git";
+  const asks = (role: "owner" | "member" | null) => { shown.asked = []; const page = draw(role); return { page, asked: shown.asked.filter((u) => /cloud|forge/.test(u)) }; };
+  for (const role of ["owner", null] as const) {
+    const { page, asked } = asks(role);
+    assert.deepEqual(asked, ["/api/cloud/status", "/api/settings/forge?projects=1"], String(role));
+    assert.ok(page.includes(">Cloud<"), String(role));
+  }
+  const { page, asked } = asks("member");
+  assert.deepEqual(asked, []);
+  assert.ok(page.includes("Only an owner can manage Git credentials."));
+  assert.ok(!page.includes(">Cloud<") && !page.includes(">Backup<"));
 });

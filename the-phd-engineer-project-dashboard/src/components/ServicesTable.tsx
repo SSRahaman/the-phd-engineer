@@ -83,7 +83,8 @@ function AccountChoice({ row, onClose, onSaved }: { row: ServiceRow & { webUrl: 
         <span className="meta">{pin.id
           ? <>Use “{pin.label}” on {bareUrl(pin.repo)} for {row.name}? This saves the repository and account together.</>
           : <>Take the account away from {row.name}? Its repository stays.</>}</span>
-        <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void save(pin)}>{pin.id ? "Use it" : "Take it away"}</button>
+        {/* Not `disabled`: when the server refuses, the keyboard is still here (LoadFailed.tsx). */}
+        <button type="button" className="btn btn-sm btn-primary" aria-disabled={busy || undefined} onClick={busy ? undefined : () => void save(pin)}>{pin.id ? "Use it" : "Take it away"}</button>
         {cancel}
       </div>
     );

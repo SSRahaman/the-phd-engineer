@@ -45,8 +45,8 @@ const typeOptions = (host: string, oauth: boolean) => host === "gitlab"
   ? [{ value: "pat", label: "Personal access token" }]
   : [{ value: "fine-grained", label: "Fine-grained token" }, { value: "classic", label: "Classic token" }, ...(oauth ? [{ value: "oauth", label: "GitHub OAuth" }] : [])];
 
-export function ForgeVault() {
-  const { data, failed, reload } = useFetched<Answer>("/api/settings/forge?projects=1");
+export function ForgeVault({ owner }: { owner: boolean }) {
+  const { data, failed, reload } = useFetched<Answer>(owner ? "/api/settings/forge?projects=1" : null);
   const health = useGithubHealth();
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,7 +77,7 @@ export function ForgeVault() {
     health.reload();
   }
 
-  if (!data && failed?.status === 403) return <p className="muted">Only an owner can manage Git credentials.</p>;
+  if (!owner || (!data && failed?.status === 403)) return <p className="muted">Only an owner can manage Git credentials.</p>;
   if (!data) return failed ? <LoadFailed what="The accounts" {...failed} /> : <Spinner label="Loading accounts" />;
   const creds = data.credentials;
   const current = form?.current;

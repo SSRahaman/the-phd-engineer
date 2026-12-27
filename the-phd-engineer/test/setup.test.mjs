@@ -2,6 +2,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { installSkill, manualMcpSteps, olderVersion } from "../lib/install.mjs";
@@ -285,6 +286,17 @@ test("setup --update with a settings file it cannot read still updates the skill
   assert.match(r.stderr, /is not valid JSON — it was left untouched/);
   assert.equal(skillVersion(), PACKAGE.version);
   assert.equal(readFileSync(settingsFile(), "utf8"), "{ this is not json");
+});
+
+test("setup makes the documentation folders in a linked project, and none in another repository", async () => {
+  const run = (cwd) => runCli(["setup", "--no-mcp", "--no-skill", "--no-design"], { env: box.env, cwd });
+  const linked = writeTree(tempDir("phd-linked-"), { ".phd.json": JSON.stringify({ project: "p1" }), "src/a.js": "" }), other = tempDir("phd-other-");
+  for (const dir of [linked, other]) spawnSync("git", ["init", "-q", dir]);
+  assert.equal((await run(other)).code, 0);
+  assert.equal(existsSync(path.join(other, "phd documentation")), false, "the Guide says: any folder will do");
+  const r = await run(path.join(linked, "src"));
+  assert.match(r.stdout, /Documentation folders ready in .*phd documentation/);
+  assert.equal(existsSync(path.join(linked, "phd documentation", "user documentation", "screen shots")), true);
 });
 
 test("a settings.json that is not valid JSON is never overwritten", async () => {
