@@ -174,8 +174,14 @@ does what is needed:
   publishes it on the Skills page. `--note "…"` says what changed.
 - **Both changed, or `phd` cannot tell which is newer:** nothing is touched. It names the files of
   each side and the command for each way on.
-- **Files you added** to an installed skill are sent only with `--add` (in a terminal it asks).
-  **Files you deleted** leave the skill only with `--delete`.
+- **Files you added** to an installed skill are sent only with `--add` (in a terminal it asks). A yes
+  covers the files that were named: one that you add later is named first. The same holds for your file at
+  the place of a large one that a `--lite` install left in the cloud.
+- **Files you deleted** leave the skill only with `--delete`. While that version waits for the owner, they
+  stay away here too.
+- **A file renamed in capital letters only** is renamed here. It is one file, on every computer.
+- **The skill was deleted in the library:** your copy stays. The owner restores it within 30 days on the
+  Skills page, under **Deleted**. Then run the command again.
 - `--check` says what would happen and changes nothing. The exit code is 1 when something is left to do.
 
 Without a name, `phd skills sync` only downloads the marked skills. It never sends anything.
@@ -184,9 +190,13 @@ Without a name, `phd skills sync` only downloads the marked skills. It never sen
 change a skill: it writes the files in `~/.claude/skills/<name>` and sends them to the library, where the
 version waits for the owner. Old files are copied to `skill-backups/` in the phd config folder first. It
 writes text only, and refuses hooks, plugin files, `.mcp.json`,
-`allowed-tools` and commands that run when a skill loads: you add those by hand. A file of your own in that
-folder is not sent; the answer names it.
-Signed out or offline, it writes the files here and says that they were not sent.
+`allowed-tools` and commands that run when a skill loads: you add those by hand.
+
+- **A file of your own** in that folder is not sent; the answer names it. A folder that you wrote and never
+  sent is yours to send: the answer names its files and the command that sends it whole, once.
+- **Signed out or offline**, it writes the files here and says that they were not sent. The command in the
+  answer sends what the answer names.
+- **A refusal** says what was already brought to this computer, and what to do.
 
 **Sending a skill up: `phd skills push <folder>`.** The folder that holds `SKILL.md` becomes a new
 version in the library. This is the way in for a large skill: the dashboard's `.zip` upload stops
@@ -196,6 +206,9 @@ at 32 MB, a push takes 512 MB a file.
   a 2 GB skill with one changed file sends that one file; a push of exactly the newest version
   sends nothing. A large file goes in parts of 8 MB, or straight to the storage bucket when the
   dashboard hands out a signed address for it.
+- **The folder is the new version.** A published file that is not in it leaves the skill, and is named.
+  Large files that a `--lite` install left in the cloud stay in the skill. If the folder's
+  `.phd-skill.json` is gone, the push names them and stops: `--keep` keeps them, `--delete` takes them out.
 - **What is not the skill stays home**, and is named: `.git`, `node_modules`, `__pycache__`,
   `.venv`, `.env` and `.env.*`, system files (`.DS_Store`, `Thumbs.db`). A
   symbolic link is never followed — it could point anywhere on this disk. `phd`'s own `.phd-skill.json`

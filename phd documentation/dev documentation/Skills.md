@@ -8,6 +8,7 @@ Live since 24 December 2026: commit `50f9fe5`, agent 0.3.5. For the steps a pers
 | --- | --- | --- |
 | `phd skills sync <name>` | `the-phd-engineer/lib/skillsSync.mjs` | Finds the library version a folder comes from, then downloads, sends or stops |
 | `phd_save_skill` | `the-phd-engineer/lib/skillsSave.mjs` | Local MCP tool. Claude writes a skill in `~/.claude/skills/<name>` and sends it |
+| The note of a folder | `the-phd-engineer/lib/skillsNote.mjs` | What a folder was sent as, what that version brought in and left out, and which files an answer named |
 | Skills a project used | `src/lib/skills/used.ts`, `src/lib/claude/transcript.ts` | Read from the uploaded session and kept in `projectFacets/<projectId>/skillsUsed` |
 | The list in the prompt | `src/lib/skills/refs.ts`, `src/lib/promptTemplate.ts` | At most 8 published skills: named in the text, used in the project, fitting the stack |
 | **Remove** and **Add back** | `src/components/UsedSkillsPanel.tsx`, `/api/projects/[id]/skills` | A removed name stays removed until a person puts it back |
@@ -16,9 +17,16 @@ Live since 24 December 2026: commit `50f9fe5`, agent 0.3.5. For the steps a pers
 
 - A version sent by a computer or by Claude waits for the owner. Only the owner publishes, rejects or deletes.
 - When both sides changed, nothing is written. The answer names the files of each side.
-- A file a person put into an installed skill is theirs. It is sent only with `--add`, or when Claude wrote it in that call. Said once is enough: while that version waits for the owner, the next one keeps the file (`stillWaiting` in `skillsSync.mjs`, from `phd` 0.3.6).
-- A library file that is missing here is not put back without a word, and does not leave the skill without one. `phd_save_skill` stops and names it. The one exception: the version last sent from this folder already leaves the file out, so its removal waits for the owner (`dropped` in the note, below).
-- The answer names a waiting version only when it was sent from somewhere else. `state.json` keeps, for each folder, what it was sent as: the last version, the ones before it (`earlier`) and the library files the last one leaves out (`dropped`). Losing the note costs a question, never a file.
+- **One rule for both directions.** While a version sent from this computer waits for the owner, what it brought in stays in and what it left out stays out: in the next version and on this disk. The rule ends when the owner turns that version down or publishes a newer one. See `stillWaiting`, `standing` and `nextVersion` in `skillsSync.mjs`.
+- **A file the skill does not have is the person's own**, whoever sends. It stays here and is named. This holds while the first version waits, and for a file at the place of one that a small install left in the cloud. It goes with `--add`, or when Claude wrote it.
+- **A folder that was never sent** goes whole when a person runs `phd skills sync <name>`: that is how a skill gets into the library. `phd_save_skill` sends such a folder only when every other file is one it wrote or the library knows. If not, it writes its files, sends nothing and names the others.
+- **A yes covers what was shown.** The question in the terminal, `--add` after an answer that named files, and the command an answer advises send the files that were named. A file that came later is named first.
+- A library file that is missing here does not leave the skill without a word. `phd skills sync` puts it back and says so. `phd_save_skill` stops and names it. A file that a waiting version leaves out is not missing.
+- **Names that differ only in capital letters are one file**, on every computer (`skillPathKey`). An update renames such a file, and never removes one and adds the other (`namesPlan` in `skillsLibrary.mjs`).
+- `phd skills push <folder>` sends the folder as it is. A published file that is not in it leaves the skill, and the answer names it. Large files that a small install left in the cloud stay in the skill. If `.phd-skill.json` is gone, phd cannot tell, so the push stops and asks for `--keep` or `--delete`.
+- **Sent is what the dashboard confirms.** The answer to the last step must hold the digest of the new version.
+- **Each answer says what happened and what to do next.** A refusal carries its way on (`way` in `Refused` and `PushRefused`). `phd_save_skill` also names what it brought to this computer before it stopped.
+- The answer names a waiting version only when it was sent from somewhere else. `state.json` keeps, for each folder, the last version, the ones before it (`earlier`), the files it changed or added (`brought`), the library files it leaves out (`dropped`), the files Claude wrote that were not sent yet (`written`) and the person's files that the last answer named (`named`). Losing the note costs a question, never a file.
 - A subfolder whose last file is removed goes too.
 - The tool writes text only. It refuses links, hooks, `allowed-tools`, plug-in files and commands that run when a skill loads, because the text may come from a web page.
 - A failure to record a used skill never fails the upload of the session.
@@ -60,3 +68,21 @@ Run with the package that **Connect** serves, against the live library, in a sep
 | `phd skills push --check` listed `.phd-skill.json` as left out | It is phd's own note about the folder | `test/skills-push.test.mjs` |
 | In the first run after a publication, `phd skills sync <name> --add` sent nothing and `--delete` stopped | The run was spent on moving the marker | `test/skills-sync.test.mjs` |
 | Claude's second save before a publication left out the first save's new file | A file that waits was taken for the person's own | `test/skills-save.test.mjs`, `test/skills-sync.test.mjs` |
+
+A second reading found more (#card1559, #card1560, #card1561). The number is part of each test's name.
+
+| Fault | Cause | Test |
+| --- | --- | --- |
+| A small install sent the person's file in place of a large one that is in the cloud | Other bytes at a library path counted as an edit | "a small install: a file of the person's", "the library adds a large file" in `skills-sync` |
+| Private files went to the library with Claude's save: while the first version waited, and from a folder that was never sent | With nothing published, the whole folder was sent | "the first version still waits", "a folder of the person's own that was never sent" in `skills-save` |
+| `--add`, the question and the advised command sent files that nobody had named | A yes was a switch, not a list | "--add covers", "a yes to the question" in `skills-sync`; "not signed in" in `skills-save` |
+| phd's own half-written file of a killed save was sent, and stayed on the disk | It looked like any other file | "half-written file" in both |
+| A file renamed in capital letters disappeared from the Mac, and then from the skill | An update read it as one file dropped and one added | "capital letters" in `skills-library`, `skills-sync`, `skills-save` |
+| "Keep yours" from a small install took every large file out of the skill | A push sent only what lies in the folder | "the folder of a small install", "the install note is gone" in `skills-push` |
+| A plain sync undid a removal that waits, and an update put the file back | Only one direction knew of the waiting version | "a removal that waits" in `skills-sync` and `skills-save`, "leaves out" in `skills-library` |
+| After the owner went back to an older version, the withdrawn text was sent again | The folder was taken for that older version | "the owner went back" in `skills-sync` |
+| A file written by hand during a download was replaced | The place was looked at only before the download | "written by hand while its download runs" in `skills-fetch` |
+| An empty answer to the last step was called "Sent" | Nobody looked at the answer | "sent is what the dashboard confirms" in `skills-push`, `skills-sync` and `skills-save` |
+| "Send it again" for a deleted skill failed for 30 days | The dashboard keeps the name of a deleted skill | "deleted in the library" in `skills-sync` |
+
+**How it was checked:** 1,500 random walks of 14 steps each, with a person, Claude, a colleague and an owner who publishes, turns down and goes back. Full and small installs, files renamed in capital letters, on a disk that ignores capital letters and on one that knows them.

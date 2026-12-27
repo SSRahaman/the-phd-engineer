@@ -79,6 +79,12 @@ For a quick preview on macOS or Linux, run `phd skills status | head -8`. To see
 
 With phd installed on this computer, ask Claude Code to create or change a skill. It writes the files in `~/.claude/skills`, keeps a copy of every file it replaces, and sends the new version to the library. A file you added to that folder yourself stays on this computer, and Claude tells you its name. The version waits on the **Skills** page until the owner publishes it, and Claude Code loads the skill in its next session. If Claude saves several times before you publish, only the newest version matters. Claude cannot add commands that run when a skill loads, hooks or `allowed-tools` this way: you add those by hand.
 
+**A folder that you wrote yourself and never sent:** Claude saves its files there, sends nothing and names your files. Look at them first. Then send the whole folder once. Replace `website-notes` with your skill’s name.
+
+```sh
+phd skills sync website-notes
+```
+
 ## Sync one skill in both directions
 
 Use this when you changed a skill on this computer, or when you are not sure which copy is newer.
@@ -99,7 +105,10 @@ phd skills sync website-notes --note "What I changed"
 - If the dashboard has the newer version, it is downloaded.
 - If your copy is newer, it is sent. It waits on the **Skills** page until the owner publishes it.
 - If both changed, nothing is touched. Terminal lists the files and the command for each choice.
-- Files you added to the folder are sent only if you say yes or add `--add`. Files you deleted come back, unless you add `--delete`.
+- Files you added to the folder are sent only if you say yes or add `--add`. This sends the files that Terminal named. A file you add later is named first.
+- Files you deleted come back, unless you add `--delete`. Once your version without them is sent, they stay away until the owner decides.
+- If you installed the skill without its large files, they stay in the skill when you send a change.
+- If the skill was deleted in the dashboard, the owner can bring it back within 30 days: open **Skills**, then **Deleted**, and choose **Restore**. Then run the command again.
 
 `phd skills sync` without a name only downloads the skills marked for auto-sync.
 
