@@ -18,6 +18,16 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 4. Run `phd status` again. Open **Projects → your project → Sessions** and look for your Mac. A complete upload with **0 turns** can mean Claude saved a session record without any messages.
 5. To check the next automatic upload, start a **new Claude Code session** in the linked folder. Ask a short question and wait for the reply. Refresh **Sessions**. If it is still missing, check **Devices** and resume your Mac if you previously marked it offline.
 
+## If you worked without a connection
+
+A conversation that ended while the dashboard could not be reached is sent later by itself.
+
+1. Go online and start Claude Code in any linked folder. The waiting conversations are sent in the background, the newest first.
+2. To send them at once, run `phd sync` in a linked folder.
+3. To check, run `phd status`. While something waits, it says **1 session is not sent yet**. When the line is gone, everything has arrived.
+
+Do this within 30 days. After that, Claude Code deletes its own conversation files.
+
 ## Before leaving the first Mac
 
 1. Wait for Claude to finish responding and save the files you edited.

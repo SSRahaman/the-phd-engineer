@@ -48,6 +48,21 @@ A copied prompt has a short list called **Load these skills before you start**. 
 
 To ask for one skill by name, type `//` in the request and choose it. When Claude learns something a skill does not hold, the prompt asks it to send a new version. That version waits for the owner.
 
+## Start Claude while the dashboard does not answer
+
+You are on a train, or the dashboard is asleep. Claude Code starts all the same, after four seconds at most, and you see one line:
+
+```text
+PhD Engineer: the dashboard did not answer. Claude starts with the copy on this computer, from 3 h ago.
+```
+
+- **Claude knows** the open cards, the notes on them, the memory and the last log entries, as they were at that time. It also knows that they may have changed, and is told to ask the dashboard once more before it begins.
+- **Until the dashboard answers**, Claude cannot move a card or write in the log. Ask it to catch up when you are online again.
+- **The conversation is not lost.** It is sent later. [See Sessions](07-sessions.md#if-you-worked-without-a-connection).
+- **To read the copy yourself**, run `phd context show` in the project folder. It says how old the copy is. The copy is deleted when you sign out.
+
+No such line appears on a computer that has never synced this project. Claude then starts without the project’s cards.
+
 ## Continue a request on another computer
 
 1. In **Prompt → 2. Request**, type your request. Leave out passwords and keys.

@@ -193,6 +193,12 @@ Follow every step, every time; the digest is a reminder, not the full text. **Wh
 
 **Open cold with one call:** `phd_project_context` (identity, philosophy, SOP, recent log, memory, the board, roadmap, and the feedback a person left for you) or `phd_briefing` for the same brief the hook injects. To continue work started elsewhere, `phd_list_sessions` / `phd_get_session` read the transcript another device synced.
 
+**When the dashboard does not answer** (no connection, or a server that was asleep):
+
+- **At the start** you get the copy on this computer, with its age first: the open cards, what the person wrote on them, memory, the last log entries. They may have changed since. `.phd/SOP.md` holds as always. Call `phd_briefing` once before you begin.
+- **While nothing answers, nothing is recorded.** Never say that a card was moved or something was logged before a `phd_*` tool confirms it. Write it down when the tools answer again.
+- **A call without an answer may have been carried out all the same.** If it adds something, send exactly the same call again within 10 minutes: it counts once. If it moves or edits, read the card or the SOP first.
+
 ### Cards are the only unit of work — the lane discipline (non-negotiable)
 
 There are no separate "tasks", "issues" or "items" any more. **Every** piece of work — a feature, a fix, a script, a refactor, a chore — is a **card** on the project's one board, tagged `kind: "task"` or `kind: "bug"`, and you move it. No silent work: if it is not on the board, from the outside it never happened.
@@ -236,7 +242,8 @@ The dashboard no longer runs anything on a machine: there are no tools to fetch,
 - **Dev servers, `bench` commands, ports:** run them yourself, and **log what you ran and what happened** (`phd_log`) — that log entry is now the only history of it. The gating rule above applies to anything destructive.
 - **The code index:** after adding or moving folders, `phd index` (or the local tool **`phd_index_project`**). It also sends the **Rust** facet (workspace, crates, features, binaries, dependencies — read from `Cargo.toml`, no `cargo` needed) and the **Frappe** facet (apps, versions, branches, sites).
 - **Skills:** the local tool **`phd_save_skill`** writes a skill in `~/.claude/skills/<name>` and sends it to the library in one step. The version waits for the owner on the Skills page. Where that tool is not offered, use `phd_publish_skill`.
-- **Sessions:** hooks upload your transcript during a turn (at most every 20 s) and after it; `phd sync` (or **`phd_sync_session`**) does it on demand.
+- **Sessions:** hooks upload your transcript during a turn (at most every 20 s) and after it; one that ended without a connection goes with the next session that starts. `phd sync` (or **`phd_sync_session`**) does it on demand.
+- **Rules and pages:** hooks bring them when a session starts, after each answer and when it ends, and send this computer's pages after each answer; `phd context sync` does both on demand. Background sync also looks every minute while nobody works. It is off unless the person types `phd context start`: never switch it on for them.
 - **Continuing on another machine:** in the same project's folder there, the person runs **`phd pull`** (their own most recent session, looked for among up to the 500 most recently active; `--list` to choose, with each session's owner, `--list --all` for every one; alias `phd resume`) and then the `claude --resume <id>` line it prints. Another person's session can be pulled by id and read, not continued: the dashboard refuses what this machine would add to it. It never overwrites local work — a diverged local copy is refused unless `--force`, which keeps it as a `.bak-<timestamp>` file. **If you were resumed that way, the transcript above you is the other machine's, verbatim: every path in it is that machine's.** Re-check where things are on *this* disk (`pwd`, `git status`) before you trust a path from earlier in the conversation.
 
 Those `phd_*` tools (`phd_index_project`, `phd_git_sync`, `phd_sync_session`, `phd_save_skill`) are *local* — they run on this machine through the `phd mcp` proxy and are absent when Claude Code talks to the dashboard directly over HTTP; use the `phd` commands then.

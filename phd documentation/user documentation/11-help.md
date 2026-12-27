@@ -26,6 +26,10 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 | `phd: command not found` | Use the commands below. The last one makes every new Terminal window find the agent. |
 | The approval code is no longer valid | Start `phd login` again using the address shown on Connect. Approve only the new code that matches your terminal. |
 | Claude cannot see a project | Run `phd status` inside its folder. Check the project name, then run `phd doctor`. If the folder is unlinked, run `phd link` and select the existing project. Reopen Claude Code. |
+| “The dashboard did not answer” when Claude Code starts | You are offline, or the server was asleep. Claude works with [the copy on this computer](06-work-with-claude.md#start-claude-while-the-dashboard-does-not-answer). When you are online, ask Claude to read the project again. |
+| “The dashboard stopped answering after … files” | The files it counts are done. Check your connection and run the same command again. It goes on from there. |
+| “… not sent yet” in `phd status` | A conversation ended without a connection. Start Claude Code in a linked folder, or run `phd sync`. |
+| “Background sync is off from now on” | An update ended a check that nobody had asked for. Rules and pages still arrive while you work. [To have it back, switch it on](05-connect-mac.md#control-background-sync). |
 | The project is missing languages | Run `phd index` in the linked folder. Check **Code → Languages** for the source and time. For GitHub, check the repository and account. |
 | GitHub and the device disagree | Check the branch and timestamps. Run `phd git --fetch` on that computer, then use **Code → Git → Check GitHub**. See [how to read the result](06-work-with-claude.md). |
 | A private repository is unavailable | Check the assigned account, token expiry and selected repositories in [GitHub accounts](03-github.md). The Mac also needs access through its own Git sign-in. |
