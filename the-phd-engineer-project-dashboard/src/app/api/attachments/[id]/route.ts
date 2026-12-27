@@ -13,7 +13,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const body = await readJson<{ projectId?: unknown }>(req);
     const projectId = typeof body.projectId === "string" && body.projectId ? body.projectId : null;
     if (projectId && !(await (await getStore()).getProjectInfo(projectId))) return fail("no such project", 404);
-    await setAttachmentProject(id, projectId);
+    if (!(await setAttachmentProject(id, projectId))) return fail("no such file", 404);   // deleted in this moment
     publish({ area: "attachments", action: "update", projectId, entityId: id, by: p.name });
     return json({ ok: true, projectId });
   });

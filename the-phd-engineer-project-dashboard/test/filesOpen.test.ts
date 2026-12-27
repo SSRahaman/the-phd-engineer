@@ -26,7 +26,7 @@ delete process.env.PHD_GCS_BUCKET;
 const { getStore, getDocStore, getObjectStore, resetStores } = await import("../src/lib/store");
 const { ATTACHMENTS, CLAUDE_SESSIONS, PROMPT_DRAFTS } = await import("../src/lib/store/collections");
 const { signPrincipal, PRINCIPAL_HEADER, localPrincipal } = await import("../src/lib/auth/principal");
-const { saveAttachment, attachmentUrl, getAttachment, setAttachmentProject } = await import("../src/lib/attachments");
+const { saveAttachment, attachmentUrl, deleteAttachment, getAttachment, setAttachmentProject } = await import("../src/lib/attachments");
 const { saveDoc } = await import("../src/lib/resources");
 const { cleanAttachments, deleteFiles, usageIndex } = await import("../src/lib/files");
 const { filterFiles, withPlaces } = await import("../src/lib/fileList");
@@ -176,6 +176,15 @@ test("a person files a picture under no project: it stays there although one pro
     return read(table, ...rest);
   }, () => places());
   assert.deepEqual(await shownUnder(), [null, null, null]);
+});
+
+test("a pasted file that is deleted while somebody files it under a project: the answer says that it is gone (#card1567)", async () => {
+  const [shop] = await (await getStore()).listProjects(), docs = await getDocStore(), pic = await image("gone"), patch = docs.patch;
+  docs.patch = async function (...change) { await deleteAttachment(pic.id); return patch.apply(this, change); };
+  try {
+    const res = await attachmentRoute.PATCH(new Request("http://x/api/attachments/x", { method: "PATCH", headers: { [PRINCIPAL_HEADER]: WRITER, "content-type": "application/json" }, body: JSON.stringify({ projectId: shop.id }) }), { params: Promise.resolve({ id: pic.id }) });
+    assert.deepEqual([res.status, (await res.json()).error], [404, "no such file"]);
+  } finally { docs.patch = patch; }
 });
 
 test("a picture in a request that is not sent yet is in use, and nobody is shown its words or whose it is (#card1571)", async () => {

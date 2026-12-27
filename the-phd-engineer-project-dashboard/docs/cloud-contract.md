@@ -379,15 +379,16 @@ whether it was pasted into a prompt or a card, dropped into the Drive, or attach
 
 DocStore `attachments` (id = the object's file name under `rich/`) records pasted/attached files:
 ```ts
-interface Attachment { id: string; key: string; projectId: string | null; name: string; contentType: string; size: number; source: "paste" | "drop" | "pick" | "api" | "claude"; sessionId: string | null; uploadedBy: string; createdAt: string }
+interface Attachment { id: string; key: string; projectId: string | null; noProject?: boolean; name: string; contentType: string; size: number; source: "paste" | "drop" | "pick" | "api" | "claude"; sessionId: string | null; uploadedBy: string; createdAt: string }
 ```
 - `POST /api/uploads?name=&project=&source=&session=` (stores the bytes, records the row) · `GET /api/uploads/{key}` (unchanged URL shape, so content saved earlier still renders)
 - `GET /api/files?project=<id|_none>&kind=&q=&unused=1&limit=` — ONE list over all three sources:
   ```ts
-  interface FileRow { id: string; kind: "attachment" | "asset" | "drive"; name: string; contentType: string; size: number; projectId: string | null; projectName: string | null; url: string; source: string; uploadedBy: string | null; createdAt: string; usedIn: { type: "card" | "note" | "doc" | "memory" | "sop" | "log"; id: string; label: string }[] }
+  interface FileRow { id: string; kind: "attachment" | "asset" | "drive"; name: string; contentType: string; size: number; projectId: string | null; noProject?: boolean; projectName: string | null; url: string; source: string; uploadedBy: string | null; createdAt: string; usedIn: { type: "card" | "note" | "doc" | "memory" | "sop" | "log"; id: string; label: string }[] }
   ```
   → `{ files: FileRow[], totals: { count, bytes, unused, unusedBytes }, retentionDays }`
-  (`usedIn` is computed for attachments by scanning rich text for the file's URL; assets and drive files are "used" by existing.)
+  (`usedIn` is computed for attachments by scanning rich text for the file's URL; assets and drive files are "used" by existing.
+  A request that is not sent yet is a place too, `type: "setting"`, `id: "request"`: neither its words nor its person are in the answer.)
   The scan reads the whole workspace, so this answer takes seconds. The page asks in two parts (#card1368):
   - `GET /api/files?list=1[&project=<id|_none>]` → `{ files, projects: [{ id, name, brandColor }], retentionDays }`: every file of
     that view at once, not cut short, without `usedIn`, `projectName`, `sessionTitle` and totals. A project's list also holds the pasted
@@ -397,7 +398,7 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
     file nothing is known. `added` > 0: files without a record turned up, read the list again. `?pasted=0`: the list holds no pasted file,
     so nothing is scanned.
 - `DELETE /api/files` `{ ids: [{ kind, id }], force? }` → `{ deleted, skipped: [{ id, reason }] }`. An attachment still referenced by content is skipped unless `force`; the server scans again to know that. Assets and drive files go to the bin (restorable); attachments are deleted for good.
-- `PATCH /api/attachments/{id}` `{ projectId }` (file an unassigned upload under a project)
+- `PATCH /api/attachments/{id}` `{ projectId }` (file an upload under a project. `null`: a person wants it under none, `noProject` says so, and the search for where it is used leaves it there)
 - `POST /api/files/clean` `{ project?, olderThanDays? }` → deletes attachments that nothing references and that are older than the cut-off.
 - Workspace settings `attachmentRetentionDays` and `binRetentionDays` (default 30 each, 0 = never): `GET /api/files/settings` · `PUT /api/files/settings` (admin). Unreferenced attachments older than the first are removed by housekeeping; bin entries older than the second are purged.
 - `POST /api/cron/housekeeping` (bearer `PHD_CRON_SECRET`; Cloud Scheduler calls it daily) + an opportunistic once-a-day run on a request. Also expires bin entries older than the bin retention and purges their objects, and runs the skills library's clean-up (upload sessions past their hour; skills deleted more than 30 days ago; then the files in the bucket no version names any more, once a day old). The answer carries `skills: { uploads, purged, files, bytes, sweep, error? }` and is a 500 when that half did not finish.
