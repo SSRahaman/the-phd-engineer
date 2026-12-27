@@ -118,7 +118,7 @@ A production build with sign-in, SQLite and a folder for the files, made-up data
 | 232,000 rows and entries on a server with a heap of 256 MB | 3 seconds, 281 MB held by the whole server. Other requests were answered within 0.12 seconds |
 | The check in a fresh copy of the code, with nothing installed | Works |
 
-**Not tested:** Cloud Run, a real Firestore, a real bucket, PostgreSQL (none was at hand), Safari, and Windows.
+**Not tested:** Cloud Run, a real Firestore, a real bucket, Safari, and Windows.
 
 ## Real test of the restore on 27 December 2026
 
@@ -129,8 +129,13 @@ A production build, put together as the Mac kit does it, with sign-in, SQLite an
 | A dashboard filled through its own pages' routes, both files downloaded, loaded into an empty one with another secret | 16 answers of both dashboards are the same byte by byte, among them the board with 12 cards, a card's text and its picture, documentation, memory, SOP, Files, Drive and search. In the list of people only the time of the last sign-in differs |
 | Sign-in with the old password, `/setup` | Works. `/setup` leads to the home page |
 | `phd login --url NEW` on a computer that used the old dashboard | Signed in. `phd status` says that the folder is linked to another dashboard until `phd link` is run |
-| Back to the data from before, with the commands of the README | The old project, the old person and the old files are there again |
-| Killed before 58 different changes of the disk, and before each request that changes a bucket (stand-in for S3) | The dashboard has the old data or the new, and the next run ends well |
+| PostgreSQL 19.0, a throwaway server on this Mac: the same backup into an empty and into a filled dashboard | Every row, document and file is the same, and the app's routes answer the same. A backup made there again has the same content |
+| Files into a bucket: stand-ins for S3 and for Google Cloud Storage | The same. What was in the bucket is under `replaced-<time>/` |
+| Back to the data from before, with the commands of the README, on SQLite and on PostgreSQL | The old project is there again, and the old files |
+| Killed before each kind of step that a restore makes, on SQLite, on PostgreSQL 19.0, and before each request that changes a bucket (stand-in for S3) | The dashboard has the old data or the new, and the next run ends well |
+| Two restores within one second | Each keeps what it replaced under a name of its own. Before, the second one took the data of the first for its own and stayed stuck |
 | Two names that differ only in capital letters, on this Mac's own disk | Refused by name, nothing written |
 
-**Not tested:** a restore into PostgreSQL (`test/backupRestore.test.ts` does it where `PHD_TEST_DATABASE_URL` names a server), a real bucket, and a real Mac mini with its background jobs and its keychain.
+The tests for PostgreSQL run where `PHD_TEST_DATABASE_URL` names a throwaway server, and are skipped elsewhere.
+
+**Not tested:** a real bucket, and a real Mac mini with its background jobs and its keychain.

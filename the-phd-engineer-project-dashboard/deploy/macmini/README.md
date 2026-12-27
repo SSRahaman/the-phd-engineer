@@ -763,8 +763,8 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 
 ## Checked on a Mac
 
-On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **294 checks** with
-simulated service accounts. It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
+On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **327 checks** with
+simulated service accounts (27 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
 checksums and Git, and substitutes commands that would change this Mac. Both modes require the
 macOS sandbox, Python 3 from the developer tools and a Node executable.
 
@@ -782,6 +782,11 @@ the kit’s wrapper, a private Unix socket, peer authentication and `fsync_write
 a local HTTPS endpoint with Caddy, the production dashboard, setup, login, writing two projects,
 `pg_dump`, checksum verification, restore into a separate database, fast shutdown and restart.
 Google Storage and S3 used local test servers. Real bucket access still needs provider credentials.
+
+On 27 December 2026 the same PostgreSQL took a [downloaded backup](#load-a-downloaded-backup), empty and
+filled, with the command that the setup runs. The commands that bring the old data back were run as they
+stand above, on SQLite and on PostgreSQL. In the harness the backup goes into SQLite. A restore through the
+setup into PostgreSQL, with the real background jobs, remains for the target Mac mini.
 
 ### Checks on the target Mac mini
 
