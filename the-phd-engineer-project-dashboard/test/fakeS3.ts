@@ -43,10 +43,11 @@ export interface FakeRequest {
 
 /**
  * What `before` may answer instead of letting the request be carried out: an error answer, or
- * `drop` to cut the connection without any answer (a request whose outcome the caller cannot know).
+ * `drop` to cut the connection without any answer (a request whose outcome the caller cannot know): before it is
+ * carried out, or "after".
  */
 /** An answer a test forces: an S3 error (with `location`, a redirect to there), or no answer at all. */
-export type FakeAnswer = { status: number; code: string; message?: string; location?: string } | { drop: true };
+export type FakeAnswer = { status: number; code: string; message?: string; location?: string } | { drop: true | "after" };
 
 export interface FakeS3 {
   /** `http://127.0.0.1:<port>` — what PHD_S3_ENDPOINT would be. */
@@ -184,9 +185,13 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
     const objects = buckets.get(bucket);
     if (!objects) return error(404, "NoSuchBucket", "The specified bucket does not exist");
     const forced = await state.before?.(seen);
-    if (forced && "drop" in forced) { req.socket.destroy(); return; }
-    if (forced?.location) res.setHeader("location", forced.location);
-    if (forced) return error(forced.status, forced.code, forced.message);
+    if (forced && "drop" in forced) {
+      if (forced.drop === true) { req.socket.destroy(); return; }
+      res.end = () => { req.socket.destroy(); return res; };
+    } else if (forced) {
+      if (forced.location) res.setHeader("location", forced.location);
+      return error(forced.status, forced.code, forced.message);
+    }
 
     const metaOf = () => Object.fromEntries(Object.entries(req.headers).filter(([n]) => n.startsWith("x-amz-meta-")).map(([n, v]) => [n, String(v)]));
     const store = (name: string, bytes: Buffer, contentType: string, meta: Record<string, string>, etag = `"${md5(bytes)}"`): FakeObject => {

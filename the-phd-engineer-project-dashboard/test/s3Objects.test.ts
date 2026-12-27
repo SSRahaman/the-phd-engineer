@@ -471,6 +471,22 @@ test("s3 change: two servers at the same moment, a service that knows no conditi
   assert.deepEqual(await list(one), [...all, 12, 13, 14], "an outage never reads as an empty list");
 }));
 
+test("s3 change: an object that is deleted after it was read, an answer that is lost, and a bucket that is gone (#card1655)", inWorld(async (w) => {
+  const store = w.make(), add = () => store.change("prompt-templates/p.json", (now) => `${now ?? ""}x`);
+  await store.put("prompt-templates/p.json", "old ");
+  let deletions = 1;
+  w.fake.before = (req) => { if (req.method === "PUT" && req.headers["if-match"] && deletions-- > 0) w.objects.delete(req.key); };
+  await add();
+  assert.equal(await text(store, "prompt-templates/p.json"), "x");
+  let answers = 1;
+  const seen: string[] = [];
+  w.fake.before = (req) => (req.method === "PUT" && answers-- > 0 ? { drop: "after" } : undefined);
+  await w.make({ retries: 1 }).change("prompt-templates/p.json", (now) => { seen.push(String(now)); return "newer"; });
+  assert.deepEqual(seen, ["x", "newer"], "when the answer is lost, it is asked again about its own result");
+  w.fake.before = (req) => (req.method === "PUT" ? { status: 404, code: "NoSuchBucket", message: "The specified bucket does not exist" } : undefined);
+  await assert.rejects(add(), /bucket ".*" does not exist there/);
+}));
+
 test("s3: an object stored with a content encoding is refused, not silently unpacked", inWorld(async (w) => {
   plant(w, "rich/packed", gzipSync("the bytes someone else stored"), 0, { "content-encoding": "gzip" });
   await assert.rejects(() => w.make().get("rich/packed"), /stored with a content encoding, which this app never writes/);
