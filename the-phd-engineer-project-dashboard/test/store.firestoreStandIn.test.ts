@@ -192,6 +192,7 @@ test("an ordinary save reads and writes a few rows and no list", async () => {
   assert.deepEqual(await costs(() => store.updateCard(card, { body: String.fromCodePoint(0x915).repeat(40_000) })), [3, 3], "a very long text costs the same");
   assert.deepEqual(await costs(() => store.addCardFeedback({ cardId: card, note: "Looked at it", by: "ai" })), [3, 3]);
   assert.deepEqual(await costs(() => store.updateCard(card, { title: "Sign in" }, "you")), [2, 1], "nothing changed, so there is nothing to tell the board");
-  assert.deepEqual(await costs(() => store.moveCard(card, lanes[1].id, 0)), [4, 3]);
+  // Written as well: the lane it goes to, so that nothing is stored when the lane is deleted in that moment (#card1567).
+  assert.deepEqual(await costs(() => store.moveCard(card, lanes[1].id, 0)), [4, 4]);
   assert.deepEqual(await costs(() => store.updateProject(project, { description: "words" })), [2, 1]);
 });

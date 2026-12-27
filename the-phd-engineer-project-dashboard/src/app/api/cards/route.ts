@@ -1,9 +1,9 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, laneGone } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { backlogLane } from "@/lib/boardLanes";
-import { CARD_KINDS, type CardKind } from "@/lib/store/types";
+import { CARD_KINDS, type Card, type CardKind } from "@/lib/store/types";
 
 const PRIORITIES = new Set(["high", "medium", "low"]);
 
@@ -49,10 +49,12 @@ export async function POST(req: Request) {
   // >>> RESTRICTION: card body is rich text from an untrusted caller — sanitize on store (keeps <img> refs).
   const body = b.body ? cardText(b.body) : null;
   const actor = actorOf(req);
-  const card = await store.createCard({
+  let card!: Card;
+  const gone = await laneGone(async () => card = await store.createCard({
     columnId, title: title.slice(0, 300), body, tags, appRef: app, kind,
     priority: b.priority && PRIORITIES.has(b.priority) ? b.priority : null, by: actor,
-  });
+  }));
+  if (gone) return gone;
   const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
   tell({
     by: actor, area: "cards", projectId: where?.type === "card" ? where.projectId : null,

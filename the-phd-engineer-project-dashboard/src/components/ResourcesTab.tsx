@@ -43,9 +43,9 @@ export function ResourcesTab() {
 
   async function addProduct(name: string) {
     if (!name?.trim()) return;
-    const res = await fetch("/api/resources", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
-    const j = await res.json();
-    if (!res.ok) return toast(j.error ?? "The product was not added. Try again.", "error");
+    const res = await fetch("/api/resources", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) }).catch(() => null);
+    const j = await res?.json().catch(() => null); // a failure of the server has no body
+    if (!res?.ok) return toast(j?.error ?? "The product was not added. Try again.", "error");
     reload();
     setOpen({ code: j.code, name: j.name, origin: "custom", hasDoc: false });
   }

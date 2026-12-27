@@ -7,6 +7,12 @@ import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
 
 type Ctx = { params: Promise<{ id: string }> };
 
+/** The answer when there is no such project. Any other error is a fault of ours: its message is for the log and not for the caller (#card1567). */
+function noProject(e: unknown): Response {
+  if (e instanceof Error && e.message === "project not found") return fail(e.message, 404);
+  throw e;
+}
+
 /**
  * The project's standing prompt template — §1 before work, §3 when work is done.
  *
@@ -49,7 +55,7 @@ export async function GET(req: Request, ctx: Ctx) {
       return new Response(`${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2 — Requirements / Query / Fix\n\n\n_____\n${withSkillUpdate(withStandingRules(t.after, t.project), load)}\n${t.connected}\n`, { headers: { "content-type": "text/markdown; charset=utf-8" } });
     }
     return json({ before: t.before, after: t.after, connected: t.connected, skills: t.skills, beforeGenerated: t.beforeGenerated, afterGenerated: t.afterGenerated, generated: t.generated, updatedAt: t.updatedAt, app: t.app, path: t.path, project: { id: t.project.id, ref: t.project.ref, name: t.project.name, rootPath: t.project.rootPath, framework: t.project.framework, frappeApp: t.project.frappeApp } });
-  } catch (e) { return fail((e as Error).message, 404); }
+  } catch (e) { return noProject(e); }
 }
 
 /**
@@ -70,7 +76,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     }, b.app);
     tell({ by: actorOf(req), text: b.app ? `updated the standing prompt for the ${b.app} app` : "updated the project's standing prompt template", area: "projects", projectId: id });
     return json(t);
-  } catch (e) { return fail((e as Error).message, 404); }
+  } catch (e) { return noProject(e); }
 }
 
 /** Discard edits and go back to the generated draft. */
@@ -78,5 +84,5 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   try { return json(await resetTemplate(id, new URL(req.url).searchParams.get("app"))); }
-  catch (e) { return fail((e as Error).message, 404); }
+  catch (e) { return noProject(e); }
 }

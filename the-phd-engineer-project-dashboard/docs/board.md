@@ -38,7 +38,15 @@ A draft remembers the text it began with and sends it along (`bodyWas`). When th
 
 Cards dropped on the same spot again and again leave no number between two neighbours, after 14 to 53 of them. Then up to 64 cards on each side get new numbers (`makeRoom`), in one commit. The whole lane is never rewritten: Firestore commits 400 rows at a time, and a lane cut in two came out scrambled.
 
-A lane or a card that does not exist is refused with 404, also when somebody deletes the card in that very moment, and for **Request rework** as well: its panel empties the text on success, so an answer that nothing was stored must not be one. Whatever writes a line into a card’s history (a new card, an edit, a note, a move to another lane) also sets the board’s `updatedAt`: Home does not read finished cards, and learns only from it that one of them has changed. When a card is already in the lane, for example because another tab moved it, the comment is kept as feedback. See `moveCard` in `src/lib/store/rowStore.ts`.
+A lane or a card that does not exist is refused with 404, also when somebody deletes it in that very moment, and for **Request rework** as well: its panel empties the text on success, so an answer that nothing was stored must not be one. Whatever writes a line into a card’s history (a new card, an edit, a note, a move to another lane) also sets the board’s `updatedAt`: Home does not read finished cards, and learns only from it that one of them has changed. When a card is already in the lane, for example because another tab moved it, the comment is kept as feedback. See `moveCard` in `src/lib/store/rowStore.ts`.
+
+**A lane that is deleted takes along the cards that are in it when the deletion begins.** They go into the Bin with it. A card that comes in after that, moved or new, must not end up on no board, where nobody finds it again (#card1567):
+
+- A move and a new card write the lane along, with nothing new in it (`laneStays`). When the lane is gone by then, nothing is stored and the answer is 404. A moved card stays where it was.
+- A card that got in just before the lane went is put into the first lane of the board, and its history says why (`placeLate`). When the board has no lane left, or is deleted itself, the card goes into the Bin.
+- A card that is moved out or edited in that moment makes the deletion begin again, so that it is not deleted where it is now. That holds for up to 300 cards in the lane: Firestore commits 400 rows at a time.
+
+No page deletes a lane or a board today, only `DELETE /api/columns/ID` and `DELETE /api/boards/ID`. `test/storeSuite.ts` plays a deletion and a change in every order their calls can come.
 
 A caller can send `fromColumnId`, the lane it saw the card in. When the card is in another one by now, the answer is 409 and nothing is moved. Claude’s moves send it. The board does not yet: a person drags the card they see.
 

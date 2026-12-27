@@ -4,7 +4,7 @@ import { assetKey } from "@/lib/assetKey";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { SVG, typeForName } from "@/lib/contentType";
 import { tell } from "@/lib/live";
-import { json, fail, guard, actorOf } from "@/lib/api";
+import { json, fail, guard, actorOf, unlessDeleted } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const MAX = 10 * 1024 * 1024; // 10 MB
@@ -50,7 +50,9 @@ export async function POST(req: Request, ctx: Ctx) {
   try { await getObjectStore().put(key, data, contentType); }
   catch (err) { if (isKeyClash(err)) return fail(err.message, 409); throw err; }   // a Mac's disk: "Logo.png" is "logo.png" there
   // id-stable: re-uploading the same app/folder/name updates the existing asset in place.
-  const asset = await (await getStore()).upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length, appRef: app });
+  const store = await getStore();
+  const asset = await unlessDeleted(() => store.upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length, appRef: app }), "Upload it again to keep your file.");
+  if (asset instanceof Response) return asset;
   tell({ by: actorOf(req), text: `uploaded asset ${folder}/${name}`, area: "assets", projectId: id });
   return json(asset, 201);
 }

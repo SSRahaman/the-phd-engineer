@@ -11,7 +11,7 @@ import type { Principal } from "../src/lib/auth/principal";
   exactly where it hurts, between the read and the write of the first one.
 */
 const { getDocStore, getObjectStore } = await import("../src/lib/store");
-const { CLAUDE_SESSIONS, DEVICES, SETTINGS, claudeParts, claudeTurns } = await import("../src/lib/store/collections");
+const { CLAUDE_SESSIONS, DEVICES, SETTINGS, claudeParts } = await import("../src/lib/store/collections");
 const { getDevice, linkDevicePath, patchDevice, registerDevice, removeDevice } = await import("../src/lib/devices");
 const { getFileSettings, saveFileSettings } = await import("../src/lib/attachments");
 const { applySync, forgetSession, listTurns, rawTranscript } = await import("../src/lib/claude/sync");

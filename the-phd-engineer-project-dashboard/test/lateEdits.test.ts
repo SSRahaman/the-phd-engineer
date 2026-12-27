@@ -1,5 +1,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { ObjectStore } from "../src/lib/store/types";
 
 /*
   What a change is told when somebody deletes the same thing in that moment (#card1435).
@@ -7,7 +11,9 @@ import assert from "node:assert/strict";
   >>> WHY through the routes: the row is there when the route looks and gone when the store writes. The answer
   was a bare 500, or "saved" for a note nobody could ever see. `test/storeSuite.ts` asks the same of every database.
 */
+const dir = mkdtempSync(path.join(tmpdir(), "phd-late-edits-"));
 process.env.PHD_DB_BACKEND = "memory";
+process.env.PHD_DATA_DIR = dir;
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 const { getStore, resetStores } = await import("../src/lib/store");
@@ -25,9 +31,18 @@ const columns = await import("../src/app/api/columns/[id]/route");
 const projects = await import("../src/app/api/projects/[id]/route");
 const logo = await import("../src/app/api/projects/[id]/logo/route");
 const palette = await import("../src/app/api/projects/[id]/palette/route");
+const icons = await import("../src/app/api/projects/[id]/icons/route");
+const cheatsheets = await import("../src/app/api/projects/[id]/cheatsheets/route");
+const projectAssets = await import("../src/app/api/projects/[id]/assets/route");
+const template = await import("../src/app/api/projects/[id]/template/route");
+const abbreviations = await import("../src/app/api/abbreviations/route");
+const driveDoc = await import("../src/app/api/drive/doc/route");
+const driveUpload = await import("../src/app/api/drive/upload/route");
+const allCards = await import("../src/app/api/cards/route");
+const resources = await import("../src/app/api/resources/route");
 const { connectRemote } = await import("../src/lib/autoRepository");
 const { localPrincipal } = await import("../src/lib/auth/principal");
-after(() => resetStores());
+after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
 type Handler = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
 const headers = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
@@ -82,6 +97,50 @@ for (const [what, table, make, handler, method, body, says] of CHANGES) {
     assert.equal((await send(handler, method, (await make()).id, body)).ok, true, "what is there is still changed");
   });
 }
+
+/** What is saved under a name is found by it. Gone before, it is stored as new. Gone in that moment, the person is told (#card1567). */
+const upload = (route: (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>, query: string) => (words: string) =>
+  route(new Request(`http://localhost/api/x?${query}`, { method: "POST", headers: { "sec-fetch-site": "same-origin" }, body: words }), { params: Promise.resolve({ id: projectId }) });
+const NAMED: Array<[what: string, table: string, save: (words: string) => Promise<Response>, again: RegExp]> = [
+  ["an icon", "project_icons", (assetId) => send(icons.POST, "POST", projectId, { scope: "option", key: "board", assetId }), /Save it again/],
+  ["a cheatsheet", "project_cheatsheets", (content) => send(cheatsheets.POST, "POST", projectId, { library: "react", content }), /Save it again/],
+  ["an uploaded asset", "project_assets", upload(projectAssets.POST, "folder=assets&name=plan.txt"), /Upload it again/],
+  ["an abbreviation", "abbreviations", (value) => send(abbreviations.POST, "POST", "", { key: "atl", value }), /Save it again/],
+  ["a text in Drive", "drive_nodes", (content) => send(driveDoc.POST, "POST", "", { name: "Plan", content }), /Save it again/],
+  ["a file in Drive", "drive_nodes", upload(driveUpload.POST, "name=plan.txt"), /Upload it again/],
+];
+for (const [what, table, save, again] of NAMED) {
+  test(`${what} that is saved while somebody deletes the one of that name: the answer says so, and another try stores it`, async () => {
+    const { id } = await (await save("first")).json() as { id: string };
+    const late = await deletedMeanwhile(table, id, () => save("second")), says = (await late.json() as { error: string }).error;
+    assert.deepEqual([late.status, says.startsWith("This was deleted meanwhile."), again.test(says)], [404, true, true], says);
+    const { id: next } = await (await save("second")).json() as { id: string };
+    assert.equal((await (await save("third")).json() as { id: string }).id, next, "stored as a new one, which the next save finds");
+  });
+}
+
+test("a card added to a lane that is deleted, before or in that moment, is refused with a sentence", async () => {
+  const lane = await store.createColumn({ boardId: (await store.listBoards(projectId))[0].id, title: "Doomed" }), before = await count("cards");
+  const add = () => send(allCards.POST, "POST", "", { columnId: lane.id, title: "New" });
+  for (const answer of [await deletedMeanwhile("board_columns", lane.id, add), await add()])
+    assert.deepEqual([answer.status, (await answer.json()).error], [404, "That lane no longer exists. Open the board again."]);
+  assert.equal(await count("cards"), before);
+});
+
+test("the message of a database that fails is for the log, and our own reasons are for the person", async () => {
+  const objects = await (globalThis as unknown as { __phdStores: { objects: Promise<ObjectStore> } }).__phdStores.objects, put = objects.put;
+  objects.put = async () => { throw new Error("EACCES: permission denied, open '/srv/data/x.json'"); };
+  try {
+    // Thrown on, so the server logs it and answers a bare 500. The page has its own words for that.
+    await assert.rejects(send(template.PUT, "PUT", projectId, { before: "Read first" }), /EACCES/);
+    await assert.rejects(send(resources.POST, "POST", "", { name: "Pigeon Post" }), /EACCES/);
+  } finally { objects.put = put; }
+  const answer = async (sent: Promise<Response>) => { const r = await sent; return [r.status, (await r.json() as { error: string }).error]; };
+  assert.deepEqual(await answer(send(template.PUT, "PUT", "gone", { before: "Read first" })), [404, "project not found"]);
+  assert.deepEqual(await answer(send(template.GET, "GET", "gone")), [404, "project not found"]);
+  assert.equal((await send(resources.POST, "POST", "", { name: "Pigeon Post" })).status, 201);
+  assert.deepEqual(await answer(send(resources.POST, "POST", "", { name: "Pigeon Post" })), [400, '"Pigeon Post" has already been added']);
+});
 
 test("deleting what somebody else has just deleted is no error, and it is in the Bin once", async () => {
   const p = await page(), m = await entry(), binned = await count("trash");

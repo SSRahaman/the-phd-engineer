@@ -3,7 +3,7 @@ import { authRequired } from "./runtime";
 import { bearerOf, principalForToken } from "./auth/authenticate";
 import { hasScope, localPrincipal, readPrincipal, type Principal, type Scope } from "./auth/principal";
 import { DEVICE_PAUSED, MAX_JSON_BODY, maxBodyFor, pausedStatus, sizeLabel } from "./auth/policy";
-import { isStaleDoc } from "./store/rows";
+import { isMissingRow, isStaleDoc } from "./store/rows";
 import type { Card } from "./store/types";
 
 /**
@@ -204,12 +204,23 @@ export async function withBody(fn: () => Promise<Response>): Promise<Response> {
   }
 }
 
-/** Moves a card; null when it moved. If not, the answer to give: the card or its new lane was deleted, or it is not in the lane the caller saw it in. */
+/** Moves or adds a card; null when it is done. If not, the answer to give: the card or its new lane was deleted, or it is not in the lane the caller saw it in. */
 export async function laneGone(move: () => Promise<Card | null>): Promise<Response | null> {
   try { return await move() ? null : fail("card not found", 404); }
   catch (e) {
     if (/FOREIGN KEY/.test(String(e))) return fail("That lane no longer exists. Open the board again.", 404);
     if (isStaleDoc(e)) return fail("The card is in another lane by now. Open the board again.", 409);
+    throw e;
+  }
+}
+
+/**
+ * Stores something under its name: a file, an icon, a cheatsheet. If what has that name is deleted in that moment, the
+ * answer to give (#card1567). Another try finds nothing there and stores it as new, so `again` says to try.
+ */
+export async function unlessDeleted<T>(save: () => Promise<T>, again = "Save it again to keep your version."): Promise<T | Response> {
+  try { return await save(); } catch (e) {
+    if (isMissingRow(e)) return fail(`This was deleted meanwhile. ${again}`, 404);
     throw e;
   }
 }

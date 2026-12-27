@@ -69,7 +69,7 @@ test("Claude moves and adds a card without reading the board", async () => {
   const move = await readsOf(() => tools.get("phd_move_card")!.run({ card: "#" + card, from: "To do", lane: "Working on it", note: "started" }));
   assert.ok(move.total < 60, `a move read ${move.total}: ${JSON.stringify(move.by)}`);
   assert.equal(move.by.project_memory, NOTES, "the brief that comes back is composed once");
-  assert.equal(move.writes, 3, "the card, its history and the time on the board, and no other card");
+  assert.equal(move.writes, 4, "the card, its history, its new lane and the time on the board, and no other card");
   const add = await readsOf(() => tools.get("phd_add_card")!.run({ projectId: project, title: "New", kind: "bug" }));
   assert.ok(add.total < 30, `adding read ${add.total}: ${JSON.stringify(add.by)}`);
 });
@@ -109,7 +109,7 @@ test("a lane with no room between two cards is not written whole", async () => {
     most = Math.max(most, (await readsOf(() => store.moveCard(c.id, done.id, place))).writes);
     order.splice(place, 0, c.id);
   }
-  assert.ok(most > 3 && most <= 135, `the largest move wrote ${most} rows`);
+  assert.ok(most > 4 && most <= 135, `the largest move wrote ${most} rows`);
   const now = (await store.getBoardInfo((await store.listBoards(p.id))[0].id))!.cards.filter((c) => c.columnId === done.id);
   assert.deepEqual(now.sort((x, y) => x.position - y.position).map((c) => c.id), order);
   await store.deleteProject(p.id);
@@ -118,7 +118,7 @@ test("a lane with no room between two cards is not written whole", async () => {
 test("a person accepts a card without reading the finished ones", async () => {
   const cost = await readsOf(() => answered(cardRoute.PATCH(request("PATCH", "/api/cards/x", { toColumnId: lanes.Done, toPosition: "end" }), at(waiting))));
   assert.ok(cost.total < 20, JSON.stringify(cost.by));
-  assert.equal(cost.writes, 3);
+  assert.equal(cost.writes, 4);
   const done = (await (await getStore()).getBoard(board))!.cards.filter((c) => c.columnId === lanes.Done);
   assert.equal(done.at(-1)?.id, waiting, "it is the last one there");
 });

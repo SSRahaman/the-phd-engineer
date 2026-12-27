@@ -1,5 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { json, guard, readJson, actorOf, unlessDeleted } from "@/lib/api";
 
 /**
  * Create or overwrite a **markdown** doc in Drive (the MD store/editor). Body:
@@ -12,7 +12,9 @@ export async function POST(req: Request) {
   let name = (b.name || "").trim().replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 160) || "note";
   if (!/\.md$/i.test(name)) name += ".md";
   const content = String(b.content ?? "").slice(0, 500_000);
-  const node = await (await getStore()).upsertDriveFile({ parentId: b.parentId ?? null, name, contentType: "text/markdown", size: Buffer.byteLength(content), addedBy: actorOf(req) });
+  const store = await getStore();
+  const node = await unlessDeleted(() => store.upsertDriveFile({ parentId: b.parentId ?? null, name, contentType: "text/markdown", size: Buffer.byteLength(content), addedBy: actorOf(req) }));
+  if (node instanceof Response) return node;
   await getObjectStore().put(node.objectKey!, content, "text/markdown");
   return json(node, 201);
 }

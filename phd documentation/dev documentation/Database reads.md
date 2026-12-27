@@ -21,7 +21,7 @@ Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Don
 | `phd_project_context` | 5,344 | 1,458 | 154 |
 | A documentation sync check | 8,177 | 2,936 | 287 |
 
-A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes three: the card, its history and the time of the board. A comment from a person adds two for the counter described below. A call of Claude’s that adds something reads one row and writes two more, so that it counts once when it arrives again ([Claude’s calls](Claude%20calls.md)).
+A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes four: the card, its history, the time of the board and the lane it goes to. The lane gets nothing new. It is written so that nothing is stored when somebody deletes it in that moment ([Board](Board.md)). A comment from a person adds two for the counter described below. A call of Claude’s that adds something reads one row and writes two more, so that it counts once when it arrives again ([Claude’s calls](Claude%20calls.md)).
 
 An edit of a card or a note on it writes the time of the board as well, and reads the card’s lane to know the board: one row more to read and one more to write than before 27 Dec 2026. Home needs that time. It reads no finished cards, so an edit of one of them did not show in the project’s last time.
 

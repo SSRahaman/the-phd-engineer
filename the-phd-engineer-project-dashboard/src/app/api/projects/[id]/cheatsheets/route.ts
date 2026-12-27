@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, readJson, unlessDeleted } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,6 +15,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const b = await readJson<{ library?: string; content?: string; version?: string }>(req);
   if (!b.library || !b.content) return fail("library and content are required");
-  const cs = await (await getStore()).setCheatsheet({ projectId: id, library: b.library.slice(0, 120), content: b.content.slice(0, 40000), version: b.version ?? null });
-  return json(cs, 201);
+  const store = await getStore(), sheet = { projectId: id, library: b.library.slice(0, 120), content: b.content.slice(0, 40000), version: b.version ?? null };
+  const cs = await unlessDeleted(() => store.setCheatsheet(sheet));
+  return cs instanceof Response ? cs : json(cs, 201);
 }
