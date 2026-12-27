@@ -34,6 +34,7 @@ a picture, a picture that is missing, and one that nothing uses.
 ## Rules
 
 - **The numbers in the picture are the numbers of the steps** beside it. Only what the reader has to press gets one.
+- A part of the screen can carry a word in place of a number (`number: "Lane"`). Without `number` there is a ring only.
 - A picture stands after its list of steps, not inside: a list that is broken by a picture starts again at 1.
 - The words in the brackets say what is to be seen, in a full phrase. Somebody who cannot see the picture hears them.
 - **Made-up names only**, and the same everywhere: `workspace.mjs` has them. Never a real project, person, address or folder.

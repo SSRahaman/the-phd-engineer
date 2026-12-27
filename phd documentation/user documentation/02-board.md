@@ -4,6 +4,8 @@
 
 Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) → **My website → Board**. You can also open [Boards](https://phd-engineer-322707862847.asia-south1.run.app/boards) and choose a project. A **card** is one piece of work. Its **lane** is the column showing how far it has progressed.
 
+![A board with its five lanes. Three cards still need work, one waits in UAT for your check and one is Done.](screen%20shots/board.webp)
+
 ## How many cards still need work?
 
 **All**, **Tasks** and **Bugs** count cards in **To do**, **Working on it** and **Testing**. Each lane shows how many cards it holds. A long lane shows its first 50 cards. Choose **Show 50 more** at the bottom to see the next ones. Search looks through all of them. You can still find and open cards in **UAT** and **Done**.
@@ -24,11 +26,20 @@ This works in your browser even when background sync on your laptop is off.
 
 ## Write a useful card
 
-1. At the bottom of **To do**, choose **Add card**.
-2. Type `Add a Contact button` in **Card title**. Pick **Task** for new work or **Bug** for something broken.
-3. Choose **Add card** to save. The next title can be typed at once. To stop, press **Esc** or choose **Cancel**.
-4. Open your saved card. Under **Description**, choose **Add description** or **Edit**. Write a result you can check.
-5. Choose **Save description**. Reopen the card and check the text.
+1. Open the **Board** tab of the project.
+2. At the bottom of **To do**, choose **Add card**.
+3. Type `Add a Contact button` in **Card title**.
+4. Choose **No type** and pick **Task** for new work, or **Bug** for something broken.
+5. Choose **Add card**. The next title can be typed at once. To stop, press **Esc** or choose **Cancel**.
+
+![The form of a new card, with a title, the type Task and the button Add card](screen%20shots/card-form.webp)
+
+Then write a result you can check. Claude reads it before it starts.
+
+1. Choose the card to open it.
+2. Under **Description**, choose **Add description**. If there is a text already, choose **Edit**.
+3. Write what should happen when the work is finished, as in the example below.
+4. Choose **Save description**.
 
 > On a phone and a laptop, pressing Contact should open the contact form. The form should have a clearly visible Send button.
 
@@ -38,9 +49,7 @@ Unsaved words are kept for **30 days**, only in this browser and only for your a
 
 **“Someone changed the description after you began.”** Claude or another device saved a new text while you were typing, so yours was not saved. Open **See the other text** and compare. Choose **Keep my text** and save, or **Use the other text** to drop yours. To have both, copy what you need from the other text into yours first. For the title and the tags the buttons are **Save mine** and **Use the other**.
 
-![The description of a card with two texts: the one Claude saved and your own, with the buttons Keep my text and Use the other text](screen%20shots/unsaved-card.png)
-
-![Four cards on the board. Two count as open. The Contact button awaits review in UAT and one card is Done.](screen%20shots/board.png)
+![The description of a card with two texts: the one Claude saved and your own, with the buttons Keep my text and Use the other text](screen%20shots/other-text.webp)
 
 ## Follow the work
 
@@ -63,18 +72,26 @@ Moving a card records progress. It does not change your website or start Claude.
 - **On a phone or tablet:** use the lane menu on the card, the button with two arrows. A finger that is dragged scrolls the board.
 - **In the open card:** change **Lane**.
 
+![The card Add a Contact button on its way from To do to Working on it](screen%20shots/move-card.webp)
+
+![The lane menu of a card on a phone, with the lane it is in ticked](screen%20shots/move-card-phone.webp)
+
 You can move a card while **Tasks**, **Bugs** or a search hides some of the others. It goes right below the card you see above it.
 
 **“The card was put back where it was.”** The move was not saved. If the message names the connection, check it first. Then move the card again.
 
 ## Approve it or ask for a correction
 
-1. Open the card in **UAT** and try the actual result.
-2. If both devices work, choose **Accept**. The card moves to **Done**.
-3. If something fails, write what happened under **Review**, for example “On my phone the Send button is hidden below the keyboard.” Choose **Request rework**. The card returns to **Working on it**.
-4. To just leave a comment, use **Save feedback**. To bring back completed work, open it in **Done**, choose **Reopen** and give the reason.
+1. Open the card in **UAT**.
+2. Under **History**, read the note from Claude. It says how to check the result.
+3. Try the actual result.
+4. If it is right, choose **Accept**. The card moves to **Done**.
+5. If something fails, write what happened in the box under **Review**, for example “On my phone the last column is cut off.”
+6. Choose **Request rework**. The card returns to **Working on it**.
 
-![Review panel showing where to describe a problem and where to accept or request rework](screen%20shots/review.png)
+![A card in UAT, with the box under Review, its buttons and the note from Claude under History](screen%20shots/check-card.webp)
+
+To just leave a comment, use **Save feedback**. To bring back completed work, open it in **Done**, choose **Reopen**, write the reason and choose **Reopen into To do**.
 
 **Can’t find the card?** Select **All**, clear **Search cards** and check the other lanes. The **History** inside a card shows recent moves.
 

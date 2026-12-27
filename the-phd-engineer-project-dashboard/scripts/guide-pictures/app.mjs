@@ -33,6 +33,8 @@ export async function startApp() {
       PHD_MODE: "local", PHD_AUTH: "required", PHD_DB_BACKEND: "memory", PHD_OBJECTS_BACKEND: "fs", PHD_DATA_DIR: data, PHD_MACHINE_VIEW: "0", PHD_SECRET: "made-up-secret-for-pictures", K_REVISION: "made-up-00001-abc",
       // Without Google sign-in nothing can be shared with a guest. outside.mjs answers in place of Google.
       GOOGLE_OAUTH_CLIENT_ID: "made-up", GOOGLE_OAUTH_CLIENT_SECRET: "made-up",
+      // The sign-in page has a button for each way in.
+      GITHUB_OAUTH_CLIENT_ID: "made-up", GITHUB_OAUTH_CLIENT_SECRET: "made-up",
     },
   });
   let said = "";

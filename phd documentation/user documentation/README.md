@@ -4,16 +4,18 @@
 
 Start with one real task. You can plan it, keep notes and review the result in a browser. Connect Claude Code only when you want help working on files on your computer.
 
+![The Home page: what waits for you, the latest conversations and your projects](screen%20shots/home.webp)
+
 ## A first visit
-
-Prefer to read inside the dashboard? Open **Guide → Your first steps**. It covers the same start in one page.
-
-![The Guide page, with its sections on the left and the first steps on the right](screen%20shots/guide.png)
 
 1. [Sign in and make a project](01-start.md). We’ll call ours **My website**.
 2. [Add a card](02-board.md) called **Add a Contact button**. Write what should happen when you press it.
 3. [Save a decision](08-knowledge.md) about how the form should behave.
 4. Come back to the board when the work is ready. Try it on a phone and laptop before accepting it.
+
+Prefer to read inside the dashboard? Choose **Guide** in the menu on the left, then **Your first steps**. It covers the same start in one page. On a phone, the button with three lines opens the menu.
+
+![The Guide page, with Guide in the menu on the left and Your first steps in the list beside it](screen%20shots/guide-page.webp)
 
 The examples use a practice workspace. Your dashboard has your own data, and some menu items depend on your permissions. In this book, **Projects → My website → Board** means click each item in order. A word in a grey box such as `phd doctor` is a command or text you can copy.
 
@@ -50,4 +52,4 @@ The examples use a practice workspace. Your dashboard has your own data, and som
 - **Want Claude Code to work with a folder on your computer?** Link that folder on that computer. A GitHub account is optional.
 - **Want to use reference material with Claude?** Upload it in Skills. The skills library is shared across the workspace.
 
-Keep the Markdown files and the `images` folder together. If you downloaded a ZIP, double-click it in Finder and open `README.md` in a Markdown viewer. The chapter links and pictures work from the extracted folder.
+Keep the Markdown files and the `screen shots` folder together. If you downloaded a ZIP, double-click it in Finder and open `README.md` in a Markdown viewer. The chapter links and pictures work from the extracted folder.

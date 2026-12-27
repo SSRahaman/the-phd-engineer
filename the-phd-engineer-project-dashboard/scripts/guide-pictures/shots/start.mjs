@@ -13,13 +13,37 @@ const start = {
     await log("you", "Show the opening hours on the Contact page.");
     await log("ai", "Added a table with the opening hours to the page Contact.");
     await log("ai", "Tried the page on a phone and on a laptop. The card is in UAT.");
+    // The browser is signed in at localhost only, so the same app at its number asks who is there.
+    return { signedOut: app.base.replace("localhost", "127.0.0.1") };
   },
   shots: [
     { name: "home", open: "/", size: [1040, 640] },
     {
+      name: "guide-page", open: "/guide?section=first-steps", size: [1040, 720],
+      // Rings without numbers: the page on the picture shows a picture that has its own.
+      marks: [{ target: "Guide" }, { target: "Your first steps" }],
+    },
+    { name: "sign-in", open: (w) => `${w.signedOut}/login`, size: [640, 620], crop: { of: { css: ".auth-box" }, by: 20 } },
+    {
       name: "new-project", open: "/projects", size: [900, 700],
       act: async (s) => { await s.click("New project"); await s.type({ field: "Name" }, "My website"); },
       marks: [{ target: { field: "Name" }, number: 2, side: "right" }, { target: "Create project", number: 3 }],
+      crop: { of: { window: true }, by: 20 },
+    },
+    {
+      name: "built-on", open: "/projects", size: [900, 760],
+      act: async (s) => {
+        await s.click("New project");
+        await s.type({ field: "Name" }, "My website");
+        await s.click({ field: "Built on" });
+        await s.click({ text: "Next.js" });
+        await s.click({ text: "React" });
+      },
+      marks: [
+        { target: { field: "Built on" }, number: 1, side: "right" },
+        { target: { css: "[role=option]" }, number: 2, side: "right", gap: 0 },
+        { target: "Create project", number: 4 },
+      ],
       crop: { of: { window: true }, by: 20 },
     },
     {

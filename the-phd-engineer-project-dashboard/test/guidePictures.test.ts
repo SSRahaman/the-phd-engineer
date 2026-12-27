@@ -27,8 +27,6 @@ const WITHOUT = new Set([
 
 /** Pictures made by hand before the command was there. It cannot take them again, so each one is replaced. This list only gets shorter too. */
 const BY_HAND = new Set([
-  // the board
-  "new-project.png", "built-on.png", "unsaved-card.png", "board.png", "review.png", "drop-tile.png", "drop-note.png", "drop-resource.png", "guide.png",
   // Claude's rules, conversations and skills
   "skill-folder.png", "skill-saved.png", "bulk-skills.png", "bulk-mobile.png", "sop.png", "prompt-skills.png", "draft-ready.png", "frappe-apps.png", "languages.png", "git-report.png",
   // files and documents

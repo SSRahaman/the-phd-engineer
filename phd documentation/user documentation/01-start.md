@@ -4,9 +4,14 @@
 
 ## Open the workspace
 
-1. Open [the dashboard](https://phd-engineer-322707862847.asia-south1.run.app/projects). Bookmark this address on your Mac.
-2. If asked, use the same sign-in method you used the first time. Choose **Log in with GitHub**, **Continue with Google**, or enter your email and password and choose **Sign in**. Use the verified email that has workspace access. If GitHub asks you to link an existing account, confirm it with Google or your existing password. You only need to do this once.
-3. Look for your name or initials in the sidebar. **No projects yet** means the project list is empty. You can start here.
+1. Open [the dashboard](https://phd-engineer-322707862847.asia-south1.run.app/projects) and bookmark this address.
+2. Sign in the way you did the first time. Choose **Continue with Google** or **Log in with GitHub**, or type your email and password and choose **Sign in**.
+
+![The sign-in page with an email and a password field and the buttons for Google and GitHub](screen%20shots/sign-in.webp)
+
+**You should see** your projects, and your name at the bottom of the menu on the left. **No projects yet** means the list is empty. You can start here.
+
+Use the verified email that has workspace access. If GitHub asks you to link an existing account, confirm it with Google or your existing password. You only need to do this once.
 
 > Already looking at Projects? You’re signed in. If a workspace you have used before unexpectedly asks for a setup code, check the address above before continuing. Only the very first owner sets up the workspace. Keep the code private.
 
@@ -15,25 +20,27 @@
 A project keeps one job’s tasks, notes and conversations together. Creating one here does not require a new Google Cloud project.
 
 1. In [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects), choose **New project**.
-2. Enter a unique **Name**, for example `My website`.
-3. Leave **Built on** at **Not set** if you do not know which software the site uses.
-4. Leave **Repository (optional)** empty for now. If you already have a GitHub project, [choose its account here](03-github.md).
-5. Choose **Create project** once. Wait for the project page to open.
+2. Type a **Name** that no other project has, for example `My website`.
+3. Choose **Create project** once and wait for the project page to open.
 
-![The New project window with My website entered and the two optional fields unchanged](screen%20shots/new-project.png)
+![The New project window with My website typed in and the two other fields unchanged](screen%20shots/new-project.webp)
+
+Leave **Built on** at **Not set** if you do not know which software the site uses. Leave **Repository (optional)** empty for now. If you already have a GitHub project, [choose its account here](03-github.md).
 
 **Check your result.** The project name appears at the top. Open **Board** and look for **To do**. The app makes a board and a starter list of working rules for you.
 
 ## Choose several technologies
 
-1. In **New project**, open **Built on**. For an existing project choose **Overview → Edit → Built on**.
-2. Tick each technology that applies. If your project uses Frappe and Rust, select **Frappe** and **Rust**. Use **Search** to find another choice.
-3. Untick one option to remove it. **Clear** removes all choices. Click outside the menu to close it.
-4. Choose **Create project** or **Save**. Reopen the project and check both names under **Built on**.
+For a project that exists already, open it and choose **Overview → Edit** first.
 
-![The Built on checklist lets you select more than one technology](screen%20shots/built-on.png)
+1. Choose the field under **Built on**. A list opens.
+2. Tick each technology that applies, for example **Next.js** and **React**. **Search** helps you to find one.
+3. Click outside the list to close it.
+4. Choose **Create project**, or **Save** for a project that exists.
 
-You can change these labels whenever you like. To see what the analyser found in the files, open [Code → Languages](06-work-with-claude.md).
+![The list under Built on, with Next.js and React ticked](screen%20shots/built-on.webp)
+
+To remove one, untick it. **Clear** removes all choices. You can change these labels whenever you like. To see what the analyser found in the files, open [Code → Languages](06-work-with-claude.md).
 
 ## Find it again
 
