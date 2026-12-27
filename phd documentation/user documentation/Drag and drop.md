@@ -17,21 +17,38 @@ To move a card on the board, see [Move a card](02-board.md#move-a-card).
 
 ## Choose a Drive folder
 
-1. Open **Drive**. Drop files on any blank space in **All files**, or open a folder and drop files there. The space below the list works even if the folder is empty.
-2. To upload to another folder without opening it, drag the files onto its tile or its row in the list.
-3. Check the highlighted folder name. Release the files, then look for the count and folder name above the list.
+1. Open **Drive**.
+2. Drag the files onto the tile of the folder, or onto its row in the list. Do not let go yet.
+3. Check the name of the folder in the blue line above, for example **Drop files into Design notes**.
+4. Let go.
 
-![Drop files directly on the Design notes folder](screen%20shots/drop-tile.png)
+![Files held over the folder Design notes in Drive. The line above names the folder.](screen%20shots/drop-folder.webp)
+
+**You should see** how many files went where, for example **Uploaded 2 files to Design notes.**
+
+To upload into the folder that is open, drop the files on any blank space. The space below the list works even if the folder is empty.
 
 ## Add a picture to a note
 
-Open **Project → Knowledge → Notes** and choose **New document**. Type a title, then drag one or more pictures into the highlighted editor. You can also paste a screenshot. Choose **Create note** when the pictures appear. If you leave the page before that, your words stay and you insert the picture again.
+1. Open **Project → Knowledge → Notes**.
+2. Choose **New document**.
+3. Type a title.
+4. Drag one or more pictures into the text box and let go when its border lights up. You can also paste a screenshot.
+5. When the pictures appear, choose **Create note** at the bottom.
 
-![A document ready for an image](screen%20shots/drop-note.png)
+![A new note with a title. A picture is held over the text box, and its border lights up. Create note is below.](screen%20shots/drop-note.webp)
+
+If you leave the page while a picture is still on its way, your words stay and you insert the picture again. A note that you did not create yet waits in the list with the words **Not saved yet**. Choose it to go on.
 
 ## Replace a resource icon
 
-![The highlighted box beside Replace icon](screen%20shots/drop-resource.png)
+1. Open **Settings → Resources**.
+2. Choose the product, for example **Cloud Storage**.
+3. Drag one SVG file onto **Drop one SVG here** and let go.
+
+![The page of Cloud Storage in Resources, with an SVG file held over the box Drop one SVG here](screen%20shots/drop-icon.webp)
+
+**You should see** the message **Icon replaced.** The round arrow beside the box brings the original icon back.
 
 ## When the name is already taken
 

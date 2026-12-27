@@ -5,8 +5,9 @@
   A made-up computer is a token and a few calls (workspace.mjs).
 */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { sleep } from "../screens.mjs";
 
@@ -21,17 +22,24 @@ const freePort = () => new Promise((resolve, reject) => {
 export async function startApp() {
   if (!existsSync(path.join(DASHBOARD, ".next", "BUILD_ID"))) throw new Error("There is no build to photograph. Make one first: PHD_MODE=local npx next build");
   const port = await freePort(), base = `http://localhost:${port}`;
+  // >>> RESTRICTION: files need a folder even when the data is in memory. The default is `data` in this checkout, and the pictures would
+  // show whatever somebody once pasted there.
+  const data = mkdtempSync(path.join(tmpdir(), "phd-pictures-data-"));
   const child = spawn(process.execPath, ["--import", path.join(import.meta.dirname, "outside.mjs"), "node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
     cwd: DASHBOARD, stdio: ["ignore", "pipe", "pipe"],
     env: {
       PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NODE_ENV: "production", PORT: String(port), HOSTNAME: "127.0.0.1",
       // Nothing of the person's own settings gets in: no cloud project, no keys, no address of a real dashboard.
-      PHD_MODE: "local", PHD_AUTH: "required", PHD_DB_BACKEND: "memory", PHD_STORAGE_BACKEND: "memory", PHD_MACHINE_VIEW: "0", PHD_SECRET: "made-up-secret-for-pictures", K_REVISION: "made-up-00001-abc",
+      PHD_MODE: "local", PHD_AUTH: "required", PHD_DB_BACKEND: "memory", PHD_OBJECTS_BACKEND: "fs", PHD_DATA_DIR: data, PHD_MACHINE_VIEW: "0", PHD_SECRET: "made-up-secret-for-pictures", K_REVISION: "made-up-00001-abc",
+      // Without Google sign-in nothing can be shared with a guest. outside.mjs answers in place of Google.
+      GOOGLE_OAUTH_CLIENT_ID: "made-up", GOOGLE_OAUTH_CLIENT_SECRET: "made-up",
+      // The sign-in page has a button for each way in.
+      GITHUB_OAUTH_CLIENT_ID: "made-up", GITHUB_OAUTH_CLIENT_SECRET: "made-up",
     },
   });
   let said = "";
   for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { said = (said + d).slice(-2000); });
-  const stop = () => { child.kill(); };
+  const stop = () => { child.kill(); rmSync(data, { recursive: true, force: true }); };
   process.once("exit", stop);
   for (let i = 0; i < 100; i++) {
     if (child.exitCode !== null) throw new Error(`The app ended: ${said}`);

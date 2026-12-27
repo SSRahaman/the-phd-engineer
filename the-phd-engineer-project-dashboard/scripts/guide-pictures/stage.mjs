@@ -41,7 +41,7 @@ const IN_PAGE = `window.stage = (() => {
   const need = (t) => { const e = find(t); if (!e) throw new Error("Not on the page: " + JSON.stringify(t)); return e; };
   const box = (t) => { const r = need(t).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
 
-  /* A ring around what is meant, and its number at the corner. Drawn above everything, so a window or a menu cannot cover it. */
+  /* A ring around what is meant, and its number at the corner, or a word for a part of the screen. Drawn above everything, so a window or a menu cannot cover it. */
   function mark(marks) {
     document.getElementById("stage-marks")?.remove();
     const layer = document.createElement("div");
@@ -58,7 +58,7 @@ const IN_PAGE = `window.stage = (() => {
       const at = { left: [x - 11, y - 11], right: [x + w - 11, y - 11], before: [x - 26, y + h / 2 - 11], after: [x + w + 4, y + h / 2 - 11], below: [x + w / 2 - 11, y + h + 4], above: [x + w / 2 - 11, y - 26] }[side];
       const dot = document.createElement("div");
       dot.textContent = number;
-      dot.style.cssText = "position:absolute;width:22px;height:22px;border-radius:50%;background:#d6336c;color:#fff;text-align:center;box-shadow:0 0 0 2px #fff;left:" + at[0] + "px;top:" + at[1] + "px";
+      dot.style.cssText = "position:absolute;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;white-space:nowrap;border-radius:11px;background:#d6336c;color:#fff;text-align:center;box-shadow:0 0 0 2px #fff;left:" + at[0] + "px;top:" + at[1] + "px";
       layer.append(dot);
     }
     document.body.append(layer);
@@ -99,7 +99,8 @@ export async function openStage(browser, app) {
     },
     async look(theme) {
       await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }] });
-      await run(`document.documentElement.dataset.theme=${say(theme)}`);
+      // With the button of the app, or its icon keeps the look of the picture before.
+      await run(`const root=document.documentElement;if(root.dataset.theme!==${say(theme)})document.querySelector('[aria-label="Use ${theme} theme"]')?.click();root.dataset.theme=${say(theme)}`);
       await sleep(150);
     },
     async open(address) {
@@ -156,8 +157,10 @@ export async function openStage(browser, app) {
     async rewrite(pairs) { await run(`stage.rewrite(${say(pairs)})`); },
     async mark(marks) { await run(`stage.mark(${say(marks)})`); },
     async box(target) { return run(`return stage.box(${say(target)})`); },
+    /** `clip` is measured in the window, as `box` is. The browser cuts from the top of the page, so what is scrolled away is added. */
     async picture(clip) {
-      const shot = await page.send("Page.captureScreenshot", { format: "webp", quality: 82, clip: { ...clip, scale: 1 } });
+      const gone = await run("return { x: scrollX, y: scrollY }");
+      const shot = await page.send("Page.captureScreenshot", { format: "webp", quality: 82, clip: { ...clip, x: clip.x + gone.x, y: clip.y + gone.y, scale: 1 } });
       return Buffer.from(shot.data, "base64");
     },
   };

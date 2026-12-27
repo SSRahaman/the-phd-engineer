@@ -36,8 +36,8 @@ export async function addSession(app, computer, projectId, folder, sessionId, tu
 }
 
 export async function fillWorkspace(app) {
-  const site = await app.post("/api/projects", { name: "My website", framework: "nextjs,react,typescript", description: "A small website for a shop." });
-  const shopApp = await app.post("/api/projects", { name: "Shop app", framework: "swift", description: "The app that customers have on their phone." });
+  const site = await app.post("/api/projects", { name: "My website", framework: "nextjs,react", description: "A small website for a shop." });
+  const shopApp = await app.post("/api/projects", { name: "Shop app", framework: "react-native", description: "The app that customers have on their phone." });
   const handbook = await app.post("/api/projects", { name: "Team handbook", framework: "other", description: "How we work." });
   const lanes = await lanesOf(app, site.id);
   const card = (lane, title, kind, body) => app.post("/api/cards", { columnId: lanes[lane], title, kind, ...(body ? { body } : {}) });

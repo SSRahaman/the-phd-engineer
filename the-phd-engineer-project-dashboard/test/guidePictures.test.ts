@@ -15,8 +15,6 @@ const sections = GUIDE.map((s) => ({ name: s.id, text: shown(s.body) })), pages 
 
 /** Sections and pages that are still to get their pictures. The list only gets shorter: one that has a picture has to leave it. */
 const WITHOUT = new Set([
-  // the board
-  "words", "board",
   // Claude's rules, conversations and skills
   "sop", "sessions", "skills", "tools", "07-sessions.md",
   // files and documents
@@ -29,8 +27,6 @@ const WITHOUT = new Set([
 
 /** Pictures made by hand before the command was there. It cannot take them again, so each one is replaced. This list only gets shorter too. */
 const BY_HAND = new Set([
-  // the board
-  "new-project.png", "built-on.png", "unsaved-card.png", "board.png", "review.png", "drop-tile.png", "drop-note.png", "drop-resource.png", "guide.png",
   // Claude's rules, conversations and skills
   "skill-folder.png", "skill-saved.png", "bulk-skills.png", "bulk-mobile.png", "sop.png", "prompt-skills.png", "draft-ready.png", "frappe-apps.png", "languages.png", "git-report.png",
   // files and documents
