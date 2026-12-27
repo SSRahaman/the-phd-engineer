@@ -35,6 +35,8 @@ export interface Principal {
   tokenId: string | null;
   /** the device a device-token belongs to; null otherwise */
   deviceId: string | null;
+  /** what an OAuth token was issued under: the client gets a new token every hour, and this stays (tokens.ts) */
+  family?: string | null;
   /** its computer is marked offline in Devices: known, with no scopes, so it may do nothing, and told why (`DEVICE_PAUSED`) */
   paused?: true;
 }
@@ -55,9 +57,9 @@ export function hasScope(p: Principal | null, need: Scope): boolean {
   return Boolean(p && p.scopes.includes(need));
 }
 
-/** One sign-in, as the key of what is remembered for it: the token, else the person, else the open local dashboard. */
+/** One sign-in, as the key of what is remembered for it: the token (or what it was issued under), else the person, else the open local dashboard. */
 export function signInKey(p: Principal): string {
-  return p.tokenId ? `token:${p.tokenId}` : p.userId ? `user:${p.userId}` : p.kind;
+  return p.family ? `family:${p.family}` : p.tokenId ? `token:${p.tokenId}` : p.userId ? `user:${p.userId}` : p.kind;
 }
 
 /** The principal of the OPEN local dashboard: the owner sitting at their own machine. */

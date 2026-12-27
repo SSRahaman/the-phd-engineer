@@ -11,7 +11,7 @@ Claude changes the dashboard through the tools at `/api/mcp`. An answer can get 
 
 ## A call that adds something
 
-Before, an answer that got lost meant two cards: Claude read that the dashboard could not be reached, and sent the call again. Now the same call from the same sign-in within **10 minutes** gets the first result, and a sentence that says so. The same means the tool and all its arguments, in any order. Two Claude sessions on one computer share its sign-in.
+Before, an answer that got lost meant two cards: Claude read that the dashboard could not be reached, and sent the call again. Now the same call from the same sign-in within **10 minutes** gets the first result, and a sentence that says so. The same means the tool and all its arguments, in any order. Two Claude sessions on one computer share its sign-in. A connection without `phd` gets a new token every hour, and that is still the same sign-in (`signInKey` in `src/lib/auth/principal.ts`).
 
 This holds for the 12 tools that say `adds` in `tools.ts`. They add a project, a board, a card, a note on a card, a log entry, an SOP step, a memory note, a roadmap item, a page, an asset folder, a Drive folder or an app connection.
 

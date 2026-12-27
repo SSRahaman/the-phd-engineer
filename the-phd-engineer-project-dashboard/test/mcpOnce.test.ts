@@ -2,7 +2,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { RowDriver } from "../src/lib/store/rows";
 import type { AddedKind } from "../src/lib/store/types";
-import { BACKENDS, dashboard, held, signIn } from "./claudeCalls";
+import { BACKENDS, callerWith, dashboard, held, signIn } from "./claudeCalls";
 
 /*
   A call that adds something counts once, however often it arrives (src/lib/mcp/once.ts, #card1408).
@@ -16,6 +16,8 @@ const { MCP_CALLS } = await import("../src/lib/store/collections");
 const { TABLES } = await import("../src/lib/store/rows");
 const { COUNTS_ONCE_MS, LOST_MS, WAIT_MS, onceFor } = await import("../src/lib/mcp/once");
 const { subscribe } = await import("../src/lib/live");
+const { mintToken } = await import("../src/lib/auth/tokens");
+const { grantToken, registerClient } = await import("../src/lib/auth/oauthServer");
 const { buildTools, MCP_INSTRUCTIONS } = await import("../src/app/api/mcp/tools");
 
 const REPEAT = /^This is the result of the first call, .+ ago\. Nothing was added again\.$/;
@@ -65,6 +67,20 @@ for (const backend of BACKENDS) {
       assert.notEqual(a.data.ref, first.data.ref);
     }
     assert.equal((await cards()).length, 4);
+  });
+
+  // Claude without `phd` gets a new token every hour. It is still the same Claude, sending the same call again.
+  test(`${backend}: a call sent again with a renewed token is the same call`, async () => {
+    const { project, cards } = await dashboard(backend), args = { projectId: project.id, title: "Round the totals" };
+    const reg = await registerClient({ name: "Claude", redirectUris: ["https://claude.example.com/callback"], ip: null });
+    assert.ok("client" in reg);
+    const consent = (family: string) => ({ name: "Claude", userId: null, scopes: ["write"], clientId: reg.client.id, family });
+    const [first, refresh, other] = [await mintToken({ kind: "oauth_access", ...consent("fam_one") }), await mintToken({ kind: "oauth_refresh", ...consent("fam_one") }), await mintToken({ kind: "oauth_access", ...consent("fam_two") })];
+    await callerWith(first.raw)("phd_add_card", args);
+    const { body } = await grantToken({ grant_type: "refresh_token", refresh_token: refresh.raw, client_id: reg.client.id });
+    assert.match((await callerWith((body as Record<string, string>).access_token)("phd_add_card", args)).said, REPEAT);
+    assert.deepEqual(await cards(), [args.title]);
+    assert.equal((await callerWith(other.raw)("phd_add_card", args)).said, "", "another consent is another sign-in");
   });
 
   test(`${backend}: after ten minutes the same words are a new wish`, async (t) => {

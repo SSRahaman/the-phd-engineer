@@ -44,9 +44,13 @@ export async function dashboard(backend: (typeof BACKENDS)[number]) {
   return { db, store, project, board, cards, claude: await signIn("claude") };
 }
 
-/** One signed-in caller. `text` is the result, `said` what stands beside it, `data` the result read as JSON; null when it is no JSON (words, or a long answer that was cut). */
+/** One signed-in caller. */
 export async function signIn(name: string) {
-  const { raw } = await mintToken({ kind: "api", name, userId: null, scopes: ["write"] });
+  return callerWith((await mintToken({ kind: "api", name, userId: null, scopes: ["write"] })).raw);
+}
+
+/** Whoever has this token. `text` is the result, `said` what stands beside it, `data` the result read as JSON; null when it is no JSON (words, or a long answer that was cut). */
+export function callerWith(raw: string) {
   return async (tool: string, args: Record<string, unknown>) => {
     const res = await POST(new Request("http://127.0.0.1:4400/api/mcp", {
       method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + raw },

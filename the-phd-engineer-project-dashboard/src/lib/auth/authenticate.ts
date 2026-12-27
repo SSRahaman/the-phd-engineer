@@ -87,9 +87,9 @@ async function tokenIdentity(raw: string): Promise<Principal | null> {
     if (t.userId) {
       const u = await getUser(t.userId);
       if (!u || u.disabled) { putCredential(key, null, null); return null; }
-      principal = { kind: "token", userId: u.id, name: t.name, email: u.email, role: u.role, scopes: capScopes(scopesOf(t), scopesForRole(u.role)), tokenId: t.tid, deviceId };
+      principal = { kind: "token", userId: u.id, name: t.name, email: u.email, role: u.role, scopes: capScopes(scopesOf(t), scopesForRole(u.role)), tokenId: t.tid, deviceId, family: t.family };
     } else {
-      principal = { kind: "token", userId: null, name: t.name, email: null, role: null, scopes: scopesOf(t), tokenId: t.tid, deviceId };
+      principal = { kind: "token", userId: null, name: t.name, email: null, role: null, scopes: scopesOf(t), tokenId: t.tid, deviceId, family: t.family };
     }
     touch(putCredential(key, principal, t.id), touchToken);
     return principal;
