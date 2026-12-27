@@ -156,9 +156,10 @@ export interface RepoAccount { host: RepoHost | null; webUrl: string | null; for
 
 /**
  * What the computers sent of the app that is asked for. `holder`: the app that the project's own URL and account belong to
- * (`pairHolder`), null when it is none, the project app when it is left out.
+ * (`pairHolder`), null when it is none, the project app when it is left out. `bench`: they sent the apps of the bench, so an app
+ * without an address has none.
  */
-export interface Reported { host: RepoHost | null; webUrl: string | null; holder?: string | null }
+export interface Reported { host: RepoHost | null; webUrl: string | null; holder?: string | null; bench?: boolean }
 
 /**
  * Which repository and which account a call for this project is about: THE one answer, for pull requests, "Check GitHub",
@@ -193,11 +194,14 @@ export function forgeRepo(
   /*
     >>> RULE (security review, round three: on a Frappe bench, `?app=zz` listed the project's pull
     requests under app zz, and opened one there from zz's branch): when `app` names ANOTHER app of
-    the bench than the one the project's URL belongs to, and its device reported it in another
-    repository, nothing is listed, opened or merged for it here. The app that the URL belongs to may sit
-    in a fork on a device, so it is not compared.
+    the bench than the one the project's URL belongs to, and it is in another repository or in none that
+    a computer sent, nothing is listed, opened or merged for it here. The app that the URL belongs to may
+    sit in a fork on a device, so it is not compared.
   */
   const other = !!want && want !== (reported?.holder === undefined ? p.frappeApp ?? null : reported.holder);
+  if (other && reported?.bench && !reported.webUrl) {
+    return { ...none, refused: "No computer has sent an address for this app, so its pull requests are not listed, opened or merged here. Check the name of the app, or run phd git in its folder." };
+  }
   if (other && reported?.webUrl && repo.webUrl && repoSlug(reported.webUrl) !== repoSlug(repo.webUrl)) {
     const bare = (u: string) => u.replace(/^https:\/\//, "");
     // Its own address is said with it: the Git tab offers an owner the accounts for that one.

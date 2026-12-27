@@ -123,7 +123,7 @@ export async function repoOf(p: Project, app: string | null, sent?: GitSnapshot[
   const reports = !name && p.frappeApp ? [] : reportsOf(p, name, snaps).map((r) => r.repo);
   const webUrl = apps.find((a) => a.name === name)?.webUrl ?? reports.find((r) => r.webUrl)?.webUrl;
   return {
-    repo: forgeRepo(p, { ...normalizeRepoUrl(webUrl), holder }, want),
+    repo: forgeRepo(p, { ...normalizeRepoUrl(webUrl), holder, bench: isBench(p) && apps.length > 0 }, want),
     branch: reports[0]?.branch ?? null,
     saved: appAccount(p, name)?.repoUrl ?? (!name || name === holder ? p.repoUrl : null),
   };

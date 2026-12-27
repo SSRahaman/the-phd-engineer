@@ -436,6 +436,22 @@ test("a bench that is a repository itself lends its account to no app, not even 
   assert.equal((await pulls(id, "sales_app", MEMBER)).forge.configured, true);
 });
 
+test("a name that no computer has sent, and an app without an address, get no pull requests of another app", async () => {
+  const id = await bench("sales_app"), store = await getStore();
+  await store.updateProject(id, { repoUrl: SALES, forgeCredentialId: (await account("demo-work", "ghp_NAMES")).id });
+  await report(id, MEMBER_LAPTOP, "dev-member-laptop", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: SALES }, { app: "notes_app", root: "/b/apps/notes_app", branch: "main" }]);
+  answerWith((url) => okJson(/\/merge$/.test(url) ? { merged: true } : []));
+  for (const app of ["scool_app", "School_App", "notes_app"]) {
+    assert.match((await pulls(id, app, MEMBER)).forge.hint ?? "", /No computer has sent an address for this app/, app);
+    assert.match(await why(await act(id, { app, action: "pr-merge", number: 12 })), /No computer has sent an address/, app);
+  }
+  assert.deepEqual(sent, [], "number 12 of sales_app is merged for no other name");
+  // A bench that nobody has linked: there is no list a name could be missing in, so it is the project's repository as before.
+  const alone = await store.createProject({ name: `Unlinked bench ${++n}`, slug: `unlinked-${n}`, repoUrl: SALES, forgeCredentialId: (await account("demo-work", "ghp_NAMES_2")).id });
+  await store.updateProject(alone.id, { framework: "frappe" });
+  assert.equal((await pulls(alone.id, "sales_app", MEMBER)).forge.configured, true);
+});
+
 test("what an owner saves in the project's form later wins over an entry for the same repository", async () => {
   const id = await bench();
   const work = await account("demo-work", "ghp_FORM_1"), other = await account("demo-two", "ghp_FORM_2");
