@@ -369,7 +369,7 @@ A skill sent by Claude, by a computer or by a team member waits under **Update r
     id: "code",
     group: "Every day",
     title: "Code and GitHub accounts",
-    body: `The dashboard needs a **GitHub account** only to show private projects and pull requests here. You can save several, for example one for work and one for your shop, and choose another one in each project. The **Code** tab of a project shows what the project is made of.
+    body: `The dashboard needs a **GitHub account** only to show pull requests and to look into private repositories. You can save several, for example one for work and one for your shop, and choose another one in each project. The **Code** tab of a project shows what the project is made of.
 
 | Word | What it means |
 |---|---|
@@ -391,6 +391,8 @@ Do this once for each account.
 7. Choose **Generate token** and copy it. GitHub shows it only once, so keep that page open until you have pasted it everywhere.
 
 With **Read and write** you can also send code from your computer and merge pull requests here. To look only, **Read-only** is enough.
+
+Is the owner of the repository not in the list of step 4? That happens when you were only invited to it. Make a [classic token](https://github.com/settings/tokens) with the right **repo** in its place, and choose **Classic token** under **Access method** below.
 
 ### Save the account here
 
