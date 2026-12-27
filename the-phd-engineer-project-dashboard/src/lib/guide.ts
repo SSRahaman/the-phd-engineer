@@ -262,18 +262,31 @@ A conversation holds everything Claude read, including parts of your files. Give
 
 ### Add files
 
-Drag files from your computer into an open **Drive** folder or into **Assets**. The place that will receive them is highlighted. You can also use the upload button. If a file with the same name is already there, you choose **Replace**, **Keep both** or **Cancel** before anything is sent. A replaced file goes to the **Bin**.
+1. Open [Drive](/drive).
+2. Select the folder that should hold the files. **New folder** makes a new one.
+3. Choose **Upload** and pick the files. Or drag them from your computer onto the page.
+4. If a file with the same name is there already, choose **Replace**, **Keep both** or **Cancel**. Nothing is sent before you answer.
+
+![An open folder in the Drive with three files and the button Upload](/guide/drive-upload.webp)
+
+**You should see** "Uploaded 1 file to", then the name of the folder. A file that you replaced is in the **Bin**.
+
+A logo or an icon goes to its project: open the project, choose **Files → Assets**, then **Choose files**.
 
 To put a picture in a text, drop it into the editor, paste it or choose **Insert image**. Save the page after the picture appears.
 
-### See and tidy everything
+### Remove pictures that nothing uses
 
-[Files](/files) lists every upload in one place, with its size, who added it and where it is used. The names are there at once. Where each file is used can take some seconds more, because the dashboard looks through everything ever written.
+1. Open [Files](/files). It lists every upload with its size, who added it and where it is used.
+2. Tick **Unused only**. This takes some seconds, because the dashboard looks through everything ever written.
+3. Tick each file that you do not need.
+4. Choose **Delete 1 file**. The button counts the files you ticked. Then confirm.
 
-- Filter by project or kind, or show only files that nothing uses. That filter fills once every file has been looked up.
-- Select one or several files to delete them. If a card or note still shows a file, you see where before you confirm. If you go on, the picture is missing there.
-- Pasted pictures that nothing uses are removed after a while. Choose how long under **Settings → Files**.
-- Assets and Drive files go to the **Bin** first, so you can bring them back. Pasted pictures do not. They are deleted for good.`,
+![The list of files that nothing uses, with one ticked and the button Delete 1 file](/guide/files-unused.webp)
+
+- If a card or note still shows a file, you see where before you confirm. If you go on, the picture is missing there.
+- Assets and Drive files go to the **Bin** first, so you can bring them back. Pasted pictures do not. They are deleted for good.
+- Pasted pictures that nothing uses are also removed by themselves after a while. Choose how long under **Settings → Files**.`,
   },
   {
     id: "sharing",
