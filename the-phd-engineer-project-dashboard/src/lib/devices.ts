@@ -8,6 +8,7 @@ import { hasScope, type Principal } from "./auth/principal";
 import { findTokenByTid, revokeTokensWhere } from "./auth/tokens";
 import { authRequired } from "./runtime";
 import { repoSlug } from "./repoUrl";
+import { withoutEndSlashes } from "./longText";
 import type { Project } from "./store/types";
 
 /**
@@ -200,7 +201,7 @@ export async function removeDevice(id: string): Promise<boolean> {
 
 /* ── which project is this folder? ────────────────────────────────────────────────────── */
 
-const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const norm = (p: string) => withoutEndSlashes(p.replace(/\\/g, "/")).toLowerCase();
 /** Is `inner` the same folder as `outer`, or somewhere inside it? */
 function within(inner: string, outer: string): boolean {
   const a = norm(inner), b = norm(outer);

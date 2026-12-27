@@ -53,9 +53,10 @@ export async function screenshotResponse(d: DocInfo) {
 // A screenshot pasted in the web editor has an attachment URL instead of a
 // relative path. Include only references inside the granted pages, and only
 // raster attachments belonging to this same project.
-const embedded = /(!\[[^\]]*\]\()\/api\/uploads\/([\w-]+\.(?:png|jpe?g|gif|webp))\)/gi;
+// It starts at "](" and looks back for the "![", as `rewriteScreenshots` does (#card1565).
+const embedded = /\]\((?<=!\[[^\]]*\]\()\/api\/uploads\/([\w-]+\.(?:png|jpe?g|gif|webp))\)/gi;
 export function mapUploads(content: string, url: (id: string) => string) {
-  return content.replace(embedded, (original, prefix, id) => ATTACHMENT_ID.test(id) ? prefix + url(id) + ")" : original);
+  return content.replace(embedded, (original, id) => ATTACHMENT_ID.test(id) ? "](" + url(id) + ")" : original);
 }
 
 async function pastedImage(project: string, id: string) {
@@ -67,7 +68,7 @@ async function pastedImage(project: string, id: string) {
 }
 
 export async function uploadResponse(rows: Doc[], id: string) {
-  const page = rows.find(d => !d.imageHash && Array.from(d.content.matchAll(embedded)).some(m => m[2] === id));
+  const page = rows.find(d => !d.imageHash && Array.from(d.content.matchAll(embedded)).some(m => m[1] === id));
   const image = page && await pastedImage(page.projectId,id);
   if (!image) return fail("Not available", 404);
   return new Response(new Uint8Array(image.bytes), {headers:fileHeaders(image.mime, { name:id, cache:"private, no-store" })});
@@ -100,7 +101,7 @@ export function documentationZip(rows: Doc[]) {
       let content = d.content;
       if (!d.imageHash) {
         for (const match of content.matchAll(embedded)) {
-          const id = match[2];
+          const id = match[1];
           if (uploads.has(id) || !ATTACHMENT_ID.test(id)) continue;
           const asset = await pastedImage(d.projectId, id);
           if (!asset) continue;

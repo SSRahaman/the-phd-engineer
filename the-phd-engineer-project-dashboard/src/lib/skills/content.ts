@@ -59,6 +59,12 @@ function blockValue(lines: string[], style: string, chomp: string): string {
 }
 
 /**
+ * `key: value`. >>> WHY `(?! )`: the gap is taken whole. Without it a line that does not match is read again for every
+ * space of the gap (#card1565).
+ */
+const KEY_LINE = /^([A-Za-z][A-Za-z0-9_-]*):(?:[ ]+(?! )(.*))?$/;
+
+/**
  * The front matter of a SKILL.md — the same small reader the agent has (lib/skillFormat.mjs):
  * plain, quoted and block scalars, and one nested level.
  *
@@ -80,7 +86,7 @@ export function parseFrontMatter(input: string): FrontMatter | { error: string }
     const where = `line ${i + 2}`;
     if (line.trim() === "" || /^\s*#/.test(line)) continue;
     if (/^[ ]*\t/.test(line)) return { error: `${where}: tabs are not allowed in front matter indentation` };
-    const m = /^([A-Za-z][A-Za-z0-9_-]*):(?:[ ]+(.*))?$/.exec(line);
+    const m = KEY_LINE.exec(line);
     if (!m) return { error: `${where}: expected \`key: value\`, found ${JSON.stringify(line.slice(0, 60))}` };
     const key = m[1];
     const rawValue = (m[2] ?? "").trim();
@@ -112,7 +118,7 @@ export function parseFrontMatter(input: string): FrontMatter | { error: string }
       const map: Record<string, string> = {};
       let flat = true;
       for (const l of filled) {
-        const mm = /^([A-Za-z][A-Za-z0-9_-]*):(?:[ ]+(.*))?$/.exec(l);
+        const mm = KEY_LINE.exec(l);
         const s = mm ? scalar(mm[2] ?? "", where) : null;
         if (!mm || !s || "error" in s) { flat = false; break; }
         map[mm[1]] = s.value;
@@ -142,6 +148,18 @@ export type SkillMdCheck =
       flags: SkillFlag[];
     }
   | { ok: false; reasons: string[] };
+
+/** The words of the first `# heading`, without the signs that may close it (`# Title ##`). Null without a heading. */
+function firstTitle(body: string): string | null {
+  const line = /^#(?:[ \t]+(?![ \t])(.+)|[ \t]{2,})$/m.exec(body);
+  if (!line) return null;
+  const without = (text: string, signs: string): string => {
+    let end = text.length;
+    while (end > 0 && signs.includes(text[end - 1])) end--;
+    return text.slice(0, end);
+  };
+  return without(without(without(line[1] ?? "", " \t"), "#"), " \t") || (line[1] ? "#" : "");
+}
 
 /** Is there anything that looks like an XML or HTML tag? Claude's skill loader refuses a description with one. */
 const HAS_TAG = /<\/?[A-Za-z][^<>]*>/;
@@ -179,8 +197,7 @@ export function checkSkillMd(name: string, bytes: Uint8Array): SkillMdCheck {
   }
   if (reasons.length) return { ok: false, reasons };
 
-  const heading = /^#[ \t]+(.+?)[ \t]*#*[ \t]*$/m.exec(fm.body);
-  const title = (heading?.[1] ?? name).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120) || name;
+  const title = (firstTitle(fm.body) ?? name).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120) || name;
   const meta = f.metadata;
   const rawVersion = typeof f.version === "string" ? f.version
     : meta && typeof meta === "object" && typeof (meta as Record<string, unknown>).version === "string" ? String((meta as Record<string, unknown>).version)
@@ -201,6 +218,10 @@ export function checkSkillMd(name: string, bytes: Uint8Array): SkillMdCheck {
 
   >>> RESTRICTION: only the PATH of a matching file is ever returned or stored. The matched text
   never leaves this function — not into a row, a log line or an error.
+
+  >>> RULE: a pattern whose beginning can be of any length starts at the sign behind it (the dot of a token, the "://"
+  of an address) and looks back from there. From the other side every letter of a long line is a beginning, and the
+  check of one file stopped the server for seconds (#card1565, `test/longText.test.ts`).
 */
 const SECRET_PATTERNS: readonly RegExp[] = [
   /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/,          // a PEM or PGP private key
@@ -216,8 +237,8 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\bnpm_[A-Za-z0-9]{36}\b/,                                         // npm token
   /\bglpat-[A-Za-z0-9_-]{20,}/,                                      // GitLab token
   /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/,                    // SendGrid key
-  /\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}/,   // a signed JWT
-  /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]{1,64}:[^\s:/@]{8,}@[A-Za-z0-9.-]+/,     // a URL with a password in it
+  /\.eyJ(?<=\beyJ[A-Za-z0-9_-]{15,}\.eyJ)[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}/,   // a signed JWT
+  /:\/\/(?<=[a-z][a-z0-9+.-]*:\/\/)[^\s:/@]{1,64}:[^\s:/@]{8,}@[A-Za-z0-9.-]+/,     // a URL with a password in it
 ];
 /** `password = "…"` and the like, with a value that is not an obvious placeholder. */
 const ASSIGNMENT = /\b(?:password|passwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|client[_-]?secret|private[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{16,})["']/gi;
@@ -284,7 +305,7 @@ export function missingLinks(guides: readonly { path: string; text: string }[], 
     const dir = g.path.includes("/") ? g.path.slice(0, g.path.lastIndexOf("/")).split("/") : [];
     const prose = g.text.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[^\n]*$/gm, "");
     const targets: { raw: string; from: string[] }[] = [];
-    for (const m of prose.matchAll(/\]\(\s*<?([^)\s<>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g)) targets.push({ raw: m[1], from: dir });
+    for (const raw of linkTargets(prose)) targets.push({ raw, from: dir });
     for (const m of prose.matchAll(/(?<![\w./<-])((?:topics|learn)\/[A-Za-z0-9._\/-]+\.md)(?![\w/-])/g)) targets.push({ raw: m[1], from: [] });
     for (const t of targets) {
       let rel = t.raw.split("#")[0].split("?")[0];
@@ -305,6 +326,22 @@ export function missingLinks(guides: readonly { path: string; text: string }[], 
       out.push(resolved.slice(0, 200));
       if (out.length >= 20) return out;
     }
+  }
+  return out;
+}
+
+/**
+ * What the links of a text lead to: `[words](target)`, `[words](<target> "title")`.
+ *
+ * >>> WHY the end is optional in the pattern: a link without one is passed over as a whole. Read again from each "]("
+ * inside it, a line of them costs the square of its length (#card1565). A start at the very end of it still counts.
+ */
+function linkTargets(prose: string): string[] {
+  const link = /\]\(\s*<?([^)\s<>]+)(>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\))?/g;
+  const out: string[] = [];
+  for (let m = link.exec(prose); m; m = link.exec(prose)) {
+    if (m[2]) out.push(m[1]);
+    else if (m[1].endsWith("](")) link.lastIndex -= 2;
   }
   return out;
 }

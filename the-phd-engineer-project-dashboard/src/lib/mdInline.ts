@@ -14,6 +14,8 @@
   leads. The caller's rules decide which addresses are accepted, and markdown.ts still sanitises.
 */
 
+import { stripTags } from "./longText";
+
 /** One thing to set aside. `label` is formatted text; `plain` and `target` are safe inside double quotes. */
 export interface InlineRule {
   find: RegExp;
@@ -78,7 +80,7 @@ export function inlineMarkdown(source: string, rules: readonly InlineRule[]): st
   const held: string[] = [];
   const hold = (html: string): string => `${NUL}${held.push(html) - 1}${NUL}`;
   const back = (s: string): string => s.replace(HELD, (_m, n: string) => back(held[Number(n)] ?? ""));
-  const plain = (s: string): string => back(s).replace(/<[^>]*>/g, "").replace(/"/g, "&quot;");
+  const plain = (s: string): string => stripTags(back(s), "").replace(/"/g, "&quot;");
 
   let text = escapeHtml(source.replaceAll(NUL, ""))
     .replace(/```([^`]+)```|`([^`]+)`/g, (_m, three?: string, one?: string) => hold(`<code>${three ?? one}</code>`))

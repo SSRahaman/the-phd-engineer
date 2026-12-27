@@ -70,15 +70,22 @@ const VOID = new Set(["br", "hr", "img", "input", "col", "wbr", "source", "area"
 const BLOCK = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote", "pre", "hr", "table",
   "ul", "ol", "li", "div", "section", "article", "figure", "figcaption", "thead", "tbody", "tfoot", "tr"]);
 
-/** A forgiving HTML → tree parser. Unbalanced or unknown tags degrade, they never corrupt. */
+/**
+ * A forgiving HTML → tree parser. Unbalanced or unknown tags degrade, they never corrupt.
+ *
+ * >>> RULE: a tag ends at the first ">", as in the sanitizer the page went through, and behind the last ">" no tag is
+ * looked for. A pattern that also read quoted values needed twice the time for each quotation mark of a tag without
+ * its end: 60 of them stopped the server for good when the page was exported (#card1565).
+ */
 function parseHtml(html: string): Node[] {
   const root: ElNode = { type: "el", tag: "#root", attrs: "", children: [] };
   const stack: ElNode[] = [root];
   const push = (n: Node) => stack[stack.length - 1].children.push(n);
-  const re = /<\/?([a-zA-Z][a-zA-Z0-9]*)((?:"[^"]*"|'[^']*'|[^>])*)>/g;
+  const re = /<\/?([a-zA-Z][a-zA-Z0-9]*)([^>]*)>/g;
+  const tags = html.slice(0, html.lastIndexOf(">") + 1);
   let last = 0;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) {
+  while ((m = re.exec(tags))) {
     if (m.index > last) push({ type: "text", text: html.slice(last, m.index) });
     last = re.lastIndex;
     const tag = m[1].toLowerCase();

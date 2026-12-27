@@ -1,3 +1,4 @@
+import { stripTags } from "./longText";
 import { normalizeDoc } from "./noteDoc";
 import { sanitizeHtml } from "./sanitize";
 
@@ -5,7 +6,7 @@ import { sanitizeHtml } from "./sanitize";
 export interface NoteBody { title?: string; content?: string; pinned?: boolean; doc?: unknown; header?: string; footer?: string; tags?: string[]; pageNumbers?: boolean }
 
 /** A heading is TEXT — never markup, whatever the caller sent. */
-const stripTags = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const words = (s: string) => stripTags(s).replace(/\s+/g, " ").trim();
 
 /**
  * The same, safe to store, with only the fields that were sent. A new note and an edit both go through here.
@@ -26,7 +27,7 @@ export function noteFields(b: NoteBody, format: "doc" | "md" | undefined) {
       pages: t.pages.slice(0, 200).map((p) => ({
         id: p.id,
         html: sanitizeHtml(p.html).slice(0, 200_000),
-        ...(p.heading ? { heading: stripTags(sanitizeHtml(p.heading)).slice(0, 200) } : {}),
+        ...(p.heading ? { heading: words(sanitizeHtml(p.heading)).slice(0, 200) } : {}),
         ...(p.index ? { index: p.index.slice(0, 500) } : {}),
       })),
     })),

@@ -70,7 +70,8 @@ type Inline = (text: string) => string;
 
 /** Lists and quotes inside each other, down to this depth. Deeper lines are read as text, so no page can exhaust the browser. */
 const MAX_DEPTH = 8;
-const ITEM = /^(\s*)(\d{1,9}[.)]|[-*+])(\s+)(.*)$/;
+// `(?!\s)` here and in the heading: the gap is taken whole, and not tried again for each space of it (#card1565).
+const ITEM = /^(\s*)(\d{1,9}[.)]|[-*+])(\s+)(?!\s)(.*)$/;
 const QUOTE = /^ {0,3}> ?/;
 const FENCE = /^ {0,3}(`{3,})[^`]*$/;
 const RULE_LINE = /^\s*([-*_])(\s*\1){2,}\s*$/; // --- *** ___
@@ -132,7 +133,7 @@ function blocks(lines: string[], depth: number, tight: boolean, inline: Inline, 
       continue;
     }
 
-    const h = /^(#{1,6})\s+(.*)$/.exec(raw);
+    const h = /^(#{1,6})\s+(?!\s)(.*)$/.exec(raw);
     if (h) { const lvl = h[1].length; out.push(`<h${lvl}>${inline(h[2])}</h${lvl}>`); continue; }
     if (RULE_LINE.test(raw)) { out.push("<hr>"); continue; }
 

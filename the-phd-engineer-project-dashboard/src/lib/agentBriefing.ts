@@ -2,6 +2,7 @@ import "server-only";
 import { DOC_RULE } from "./docs/rules";
 import { benchReminder, standingRules, type RuledProject } from "./standingRules";
 import { createHash } from "node:crypto";
+import { stripTags } from "./longText";
 import { SKILL_LIMITS } from "./skills/contract";
 import { skillsBriefBlock } from "./skills/forModel";
 import { listSkills } from "./skills/service";
@@ -62,7 +63,7 @@ export interface AgentBriefing {
 }
 
 const plain = (s: string | null | undefined): string =>
-  (s ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div|h\d)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+  stripTags((s ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div|h\d)>/gi, "\n")).replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 
 const oneLine = (s: string | null | undefined, max: number): string => {
   const t = plain(s).replace(/\s+/g, " ");

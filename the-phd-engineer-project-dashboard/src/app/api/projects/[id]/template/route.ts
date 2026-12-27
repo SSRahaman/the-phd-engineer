@@ -1,6 +1,7 @@
 import { getTemplate, saveTemplate, resetTemplate, composePrompt } from "@/lib/promptTemplate";
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
+import { stripTags } from "@/lib/longText";
 import { json, fail, guard, readJson, actorOf } from "@/lib/api";
 import { tell } from "@/lib/live";
 import { withStandingRules } from "@/lib/standingRules";
@@ -33,7 +34,7 @@ export async function GET(req: Request, ctx: Ctx) {
           `**${c.kind === "bug" ? "Bug" : c.kind === "task" ? "Task" : "Card"} #${c.ref} — ${c.title}**`,
           c.appRef ? `\nApp: \`${c.appRef}\`` : "",
           c.tags.length ? `\nTags: ${c.tags.join(", ")}` : "",
-          c.body ? `\n\n${c.body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()}` : "",
+          c.body ? `\n\n${stripTags(c.body).replace(/\s+/g, " ").trim()}` : "",
         ].join("");
       }
     }

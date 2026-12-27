@@ -146,8 +146,9 @@ export function sizeLabel(bytes: number): string {
 export function csrfOk(headers: { get(name: string): string | null }, ownOrigins: readonly string[]): boolean {
   const origin = headers.get("origin");
   if (origin && origin !== "null") {
-    const norm = origin.replace(/\/+$/, "").toLowerCase();
-    return ownOrigins.some((o) => o.replace(/\/+$/, "").toLowerCase() === norm);
+    // The look behind makes a run of slashes one try. Anyone can send this header, 16 KB of it (#card1565).
+    const plain = (o: string) => o.replace(/(?<!\/)\/+$/, "").toLowerCase();
+    return ownOrigins.some((o) => plain(o) === plain(origin));
   }
   return headers.get("sec-fetch-site") === "same-origin";
 }

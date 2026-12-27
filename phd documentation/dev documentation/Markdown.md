@@ -18,6 +18,7 @@
 - **Lists and quotes nest eight levels.** Deeper lines are shown as text, so a page cannot exhaust the browser.
 - **In the middle of a paragraph a number starts a list only when it is 1 or the next step of the list before.** A wrapped sentence can continue with “365. It also…”, and step 2 can follow a picture. A list keeps the number it starts with. Text pasted into a document note follows the same rule.
 - **A mark next to a space is not formatting.** The editor’s buttons put `**` around the words and leave the spaces outside (`wrapSelection` in `mdInline.ts`).
+- **A pattern takes a gap whole, and does not look for an end that is not there.** `# ` with a long gap behind it was read again for every space of the gap, and one line of 40 KB stopped the server for two seconds. `test/longText.test.ts` holds the time of each reader.
 - **A backslash before a sign shows the sign:** `\*`. Inside a table, `\|` is a bar in the cell.
 
 - **A relative link such as `../returns/refund.md` is a link only where a screen passes `links`.** Docs and the Guest Portal do. Everywhere else it stays as typed, because there is no page to open. See [Documentation navigation](Documentation%20navigation.md).
@@ -30,4 +31,4 @@ Anyone who can write a card, or share a page, writes Markdown. `mdInline.ts` esc
 
 ## Verify changes
 
-Run `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/pure.test.ts test/guide.test.ts test/standingRules.test.ts` in the dashboard. The tests cover formatting, nesting, unsafe addresses, and pages of 100,000 characters made of unfinished marks. Then look at **Prompt**, a page in **Knowledge → Docs** and the full-screen reader.
+Run `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/pure.test.ts test/guide.test.ts test/standingRules.test.ts test/longText.test.ts` in the dashboard. The tests cover formatting, nesting, unsafe addresses, and pages of 100,000 characters made of unfinished marks. Then look at **Prompt**, a page in **Knowledge → Docs** and the full-screen reader.

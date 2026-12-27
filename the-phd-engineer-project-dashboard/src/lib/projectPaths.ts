@@ -1,5 +1,6 @@
 import { hasFramework } from "./frameworks";
 import { join, basename } from "node:path";
+import { withoutEndSlashes } from "./longText";
 import type { Project } from "./store/types";
 
 /*
@@ -88,6 +89,6 @@ export function isFrappeApp(p: PathInput): boolean {
  * Returns null when the path isn't inside an `apps/` folder, so the UI can ask instead of guess.
  */
 export function inferBenchFromApp(appPath: string): string | null {
-  const m = appPath.replace(/[/\\]+$/, "").match(/^(.*)[/\\]apps[/\\][^/\\]+$/);
+  const m = withoutEndSlashes(appPath).match(/^(.*)[/\\]apps[/\\][^/\\]+$/);
   return m && m[1] ? m[1] : null;
 }

@@ -100,7 +100,8 @@ export function isWordUnit(s: string, i: number): boolean {
 */
 
 /** A tag must open with a letter, so `a < b and c > d` in Markdown keeps its words. */
-const TAGS = /<!--[\s\S]*?-->|<\/?[A-Za-z][^<>]*>/g;
+const TAG = /<\/?[A-Za-z][^<>]*>/g;
+const TAG_OR_COMMENT = /<!--[\s\S]*?-->|<\/?[A-Za-z][^<>]*>/g;
 /** Block ends become a space, so "…end</p><p>Start…" does not join two words. */
 const BREAKS = /<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/td|\/th|\/blockquote|\/pre)\b[^<>]*>/gi;
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]+/g;
@@ -122,7 +123,12 @@ export function plain(raw: unknown, max = 4000): string {
     const open = s.lastIndexOf("<");
     if (open > s.lastIndexOf(">")) s = s.slice(0, open);
   }
-  if (s.includes("<")) s = s.replace(BREAKS, " ").replace(TAGS, "");
+  if (s.includes("<")) {
+    s = s.replace(BREAKS, " ");
+    // Behind the last "-->" no comment ends. Looked for there, its end costs a whole reading for every "<!--" (#card1565).
+    const end = s.lastIndexOf("-->") + 3;
+    s = end < 3 ? s.replace(TAG, "") : s.slice(0, end).replace(TAG_OR_COMMENT, "") + s.slice(end).replace(TAG, "");
+  }
   if (s.includes("&")) {
     s = s.replace(ENTITY, (_m, dec: string | undefined, hex: string | undefined, name: string | undefined) => {
       if (name) return NAMED[name];

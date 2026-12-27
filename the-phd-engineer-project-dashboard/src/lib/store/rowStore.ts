@@ -2,6 +2,7 @@ import { hasFramework } from "../frameworks";
 import "server-only";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
+import { stripTags, withoutEndSlashes } from "../longText";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, CardWas, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
@@ -622,7 +623,7 @@ export class RowStore implements DataStore {
     const r = await this.d.get("project_sop", sid);
     if (!r) return;
     await this.d.write([
-      this.trashOp("sop", sid, `SOP step: ${String(r.text ?? "").replace(/<[^>]*>/g, " ").trim().slice(0, 80)}`, str(r.project_id), `step ${Number(r.position) + 1}`, { project_sop: [r] }),
+      this.trashOp("sop", sid, `SOP step: ${stripTags(String(r.text ?? "")).trim().slice(0, 80)}`, str(r.project_id), `step ${Number(r.position) + 1}`, { project_sop: [r] }),
       { op: "delete", table: "project_sop", id: sid },
     ]);
   }
@@ -841,7 +842,7 @@ export class RowStore implements DataStore {
           ...c, inbound: inboundRow,
           otherName: (other.name as string) ?? "(unknown)", otherRef: (other.ref as string) ?? "",
           otherFramework: (other.framework as string) ?? null,
-          otherRootPath: farApp && farBench ? `${String(farBench).replace(/[/\\]+$/, "")}/apps/${farApp}` : ((other.root_path as string) ?? null),
+          otherRootPath: farApp && farBench ? `${withoutEndSlashes(String(farBench))}/apps/${farApp}` : ((other.root_path as string) ?? null),
         };
         if (inboundRow) { view.ownerName = view.otherName; view.ownerRef = view.otherRef; }
         return view;

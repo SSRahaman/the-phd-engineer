@@ -1,3 +1,4 @@
+import { replaceElements } from "../longText";
 import { checkSkillName } from "../skills/contract";
 
 /**
@@ -73,13 +74,12 @@ const iso = (v: unknown): string | null => {
   by the harness, the echo of a slash command, a hook's output. They are removed so the turn shows
   the prompt as it was written.
 */
-const INJECTED = /<(system-reminder|local-command-stdout|local-command-stderr|command-message|command-args|user-prompt-submit-hook|task-notification)>[\s\S]*?<\/\1>/g;
+const INJECTED = /<(system-reminder|local-command-stdout|local-command-stderr|command-message|command-args|user-prompt-submit-hook|task-notification)>/g;
 
 export function cleanPrompt(text: string): string {
-  let s = text.replace(INJECTED, "");
+  const typed = replaceElements(text, INJECTED, () => "");
   // A slash command arrives as <command-name>/foo</command-name>: keep the command, drop the tag.
-  s = s.replace(/<command-name>([\s\S]*?)<\/command-name>/g, "$1");
-  return s.replace(/\n{3,}/g, "\n\n").trim();
+  return replaceElements(typed, /<(command-name)>/g, (e) => e.inner).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function clamp(text: string): string {

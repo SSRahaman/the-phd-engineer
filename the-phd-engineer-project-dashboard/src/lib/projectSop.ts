@@ -1,7 +1,8 @@
 import "server-only";
+import { stripTags } from "./longText";
 import type { DataStore, SopStep } from "./store/types";
 
-const words = (s: SopStep) => s.text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+const words = (s: SopStep) => stripTags(s.text).replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
  * The SOP steps Claude must follow in one place: the project's own steps, then, inside one app of a

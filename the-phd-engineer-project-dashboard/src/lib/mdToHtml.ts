@@ -16,9 +16,21 @@ const RULES: InlineRule[] = [
 ];
 const inline = (s: string): string => inlineMarkdown(s, RULES);
 
-/** True when the pasted text looks like markdown worth converting (not just a plain sentence). */
+/**
+ * True when the pasted text looks like markdown worth converting (not just a plain sentence).
+ *
+ * >>> WHY line by line: one pattern over the whole text reads a run of empty lines again from each of them, and a log
+ * with many of them froze the page it was pasted into (#card1565).
+ */
 export function looksLikeMarkdown(text: string): boolean {
-  return /^#{1,6}\s|\n#{1,6}\s|^\s*[-*+]\s|\n\s*[-*+]\s|^\s*\d+\.\s|```|^\s*>\s|\|.*\|.*\n\s*\|?\s*:?-{2,}/m.test(text);
+  if (text.includes("```")) return true;
+  let row = false;   // the last line with words has two bars, so this one can make it a table
+  for (const line of text.split(/(?<=[\n\r\u2028\u2029])/)) {
+    if (!line.trim()) continue;
+    if (/^(?:#{1,6}|\s*(?:[-*+]|\d+\.|>))\s/.test(line) || (row && /^\s*(?:\|\s*)?:?--/.test(line))) return true;
+    row = line.indexOf("|") !== line.lastIndexOf("|") && line.endsWith("\n");
+  }
+  return false;
 }
 
 export function markdownToHtml(md: string): string {
@@ -48,7 +60,7 @@ export function markdownToHtml(md: string): string {
       continue;
     }
     // table: | a | b |  /  |---|---|
-    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:-]*-{2,}[\s:|-]*$/.test(lines[i + 1])) {
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^(?=[\s:|-]*$)(?:\s*\|)?[^|]*--/.test(lines[i + 1])) {
       const cells = (l: string) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
       const head = cells(line);
       i += 2;
@@ -62,7 +74,7 @@ export function markdownToHtml(md: string): string {
       continue;
     }
     // heading
-    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    const h = /^(#{1,6})\s+(?!\s)(.*)$/.exec(line);
     if (h) { out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); i++; continue; }
     // horizontal rule
     if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(line)) { out.push("<hr>"); i++; continue; }

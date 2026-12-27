@@ -2,6 +2,7 @@ import { frameworkInput, hasFramework } from "@/lib/frameworks";
 import { assignmentError } from "@/lib/forgeAuth";
 import { getStore } from "@/lib/store";
 import { benchRoot } from "@/lib/projectPaths";
+import { withoutEndSlashes } from "@/lib/longText";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
 import { json, fail, guard, readJson, savedSince } from "@/lib/api";
@@ -102,7 +103,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     if (hasFramework(framework, "frappe")) {
       const eff = { rootPath: patch.rootPath ?? current.rootPath ?? null, framework: "frappe" as const, frappeApp: patch.frappeApp, benchPath: patch.benchPath ?? current.benchPath ?? null };
       const bench = benchRoot(eff);
-      if (bench) { patch.rootPath = `${bench.replace(/[/\\]+$/, "")}/apps/${patch.frappeApp}`; if (!eff.benchPath) patch.benchPath = bench; }
+      if (bench) { patch.rootPath = `${withoutEndSlashes(bench)}/apps/${patch.frappeApp}`; if (!eff.benchPath) patch.benchPath = bench; }
     }
   }
   // After the checks above, so that a refusal here tells nobody what an admin has chosen.

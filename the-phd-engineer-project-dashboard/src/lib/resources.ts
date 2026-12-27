@@ -155,7 +155,7 @@ function extractSection(md: string, heading: RegExp): string[] {
   const out: string[] = [];
   for (const line of lines.slice(start + 1)) {
     if (/^#{1,6}\s/.test(line)) break;
-    const m = /^\s*[-*]\s+(.*\S)\s*$/.exec(line);
+    const m = /^\s*[-*]\s+(?!\s)(.*\S)\s*$/.exec(line);
     if (m && !/^_.*_$/.test(m[1])) out.push(m[1]);
   }
   return out.slice(0, 6);

@@ -19,6 +19,8 @@ Live since 24 December 2026: commit `50f9fe5`, agent 0.3.5. For the steps a pers
 - A file a person put into an installed skill is theirs. It is sent only with `--add`, or when Claude wrote it in that call. Said once is enough: while that version waits for the owner, the next one keeps the file (`stillWaiting` in `skillsSync.mjs`, from `phd` 0.3.6).
 - The tool writes text only. It refuses links, hooks, `allowed-tools`, plug-in files and commands that run when a skill loads, because the text may come from a web page.
 - A failure to record a used skill never fails the upload of the session.
+- **A check of a file takes time with the length of the file, and not with its square** (`content.ts`, `read.ts`). One line of 40 KB of letters took 2.6 seconds, one of 2 MB would have taken two hours, and the server answers nobody meanwhile. A line of 2 MB now takes about 10 milliseconds. `test/longText.test.ts` holds this in processor time, for every other text the dashboard reads as well: pages, notes, prompts, folders. A new pattern over such a text gets a line there.
+- The file pattern of a search (`glob`) knows `*`, `**` and `?`. It is no regular expression: five stars could stop the server.
 
 ## Real test on 24 December 2026
 

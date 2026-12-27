@@ -381,7 +381,7 @@ function stripInlineConnected(before: string): string {
  */
 function stripStackSkills(before: string): string {
   return before.replace(/(\*\*Load the skills that fit this stack\*\* \(best practice of each is mandatory\)\n)((?:- [^\n]*(?:\n|$))+)\n?/, (_all, heading: string, lines: string) => {
-    const own = lines.split("\n").filter((l) => l.trim() && !GENERATED_SKILL_LINE.has(l.replace(/ \(the working protocol.*\)$/, "").trim()));
+    const own = lines.split("\n").filter((l) => l.trim() && !GENERATED_SKILL_LINE.has(l.replace(/ \(the working protocol[^(]*\)$/, "").trim()));
     return own.length ? `${heading}${own.join("\n")}\n\n` : "";
   });
 }

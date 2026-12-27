@@ -153,30 +153,44 @@ export async function readSkillText(
   };
 }
 
-/** `*` any run without a slash, `**` any run, `?` one character; everything else is literal. */
-function globToRegExp(glob: string): RegExp {
-  let re = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === "*") {
-      if (glob[i + 1] === "*") { re += ".*"; i++; if (glob[i + 1] === "/") i++; } else re += "[^/]*";
-    } else if (c === "?") re += "[^/]";
-    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp(`^${re}$`, "i");
+/**
+ * Which paths a file pattern means. `*` any run without a slash, `**` any run (a slash behind it belongs to it), `?` one
+ * character; everything else is literal, and letter case does not count.
+ *
+ * >>> WHY not a regular expression: it tries every way to share a path among the stars. Five stars and a path of 120
+ * letters took more than a second, and the server answers nobody meanwhile (#card1565). Here each character of the path
+ * is looked at once for each part of the pattern.
+ */
+export function globMatcher(glob: string): (path: string) => boolean {
+  const parts = glob.toLowerCase().match(/\*\*\/?|[\s\S]/g) ?? [];
+  const star = parts.map((p) => p.startsWith("*")), deep = parts.map((p) => p.startsWith("**"));
+  // Entry k: the first k parts of the pattern fit the path so far. Before the first character only stars do.
+  const before = [true];
+  for (let k = 0; k < parts.length; k++) before.push(before[k] && star[k]);
+  return (path) => {
+    let here = before;
+    for (const c of path.toLowerCase().split("")) {
+      const next = [false];
+      for (let k = 0; k < parts.length; k++) {
+        next.push(star[k] ? next[k] || (here[k + 1] && (deep[k] || c !== "/")) : here[k] && (parts[k] === "?" ? c !== "/" : parts[k] === c));
+      }
+      here = next;
+    }
+    return here[parts.length];
+  };
 }
 
 /**
  * Which files and lines of a skill mention something. Plain text, case-insensitive — not a
- * pattern language, so a query can never be made slow on purpose.
+ * pattern language, so a query can never be made slow on purpose. Nor can the file pattern (`globMatcher`).
  */
 export async function searchSkill(name: unknown, opts: { q: unknown; glob?: unknown; seq?: number }, viewer: See): Promise<SkillSearchResult> {
   const q = typeof opts.q === "string" ? opts.q.trim() : "";
   if (q.length < SKILL_LIMITS.searchQueryMin || q.length > SKILL_LIMITS.searchQueryMax) throw skillError("bad_query");
-  let only: RegExp | null = null;
+  let only: ((path: string) => boolean) | null = null;
   if (opts.glob !== undefined && opts.glob !== null && opts.glob !== "") {
     if (typeof opts.glob !== "string" || opts.glob.length > 200) throw skillError("bad_query", "glob is a short path pattern such as reference/*.md or **/*.py.");
-    only = globToRegExp(opts.glob);
+    only = globMatcher(opts.glob);
   }
   const { version } = await resolveVersion(name, opts.seq, viewer);
   const files = (await loadManifest(version.digest)).files;
@@ -185,7 +199,7 @@ export async function searchSkill(name: unknown, opts: { q: unknown; glob?: unkn
   let scanned = 0, skipped = 0, budget = SKILL_LIMITS.searchBytes, truncated = false;
 
   for (const f of files) {
-    if (only && !only.test(f.path)) continue;
+    if (only && !only(f.path)) continue;
     if (!isTextPath(f.path) || f.size > SKILL_LIMITS.textFileBytes) { skipped++; continue; }
     if (f.size === 0) { scanned++; continue; }
     if (f.size > budget) { skipped++; truncated = true; continue; }

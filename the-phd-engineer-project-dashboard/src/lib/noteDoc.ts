@@ -13,6 +13,7 @@
  * Page numbers here are PRINTED page numbers — counted across the whole document, tab after tab —
  * which is the same number the .docx footer's auto-numbering shows.
  */
+import { elements, stripTags } from "./longText";
 
 export interface NotePage {
   /** Stable id — also the HEADING ID an index row points at. */
@@ -32,12 +33,15 @@ export const UNTITLED_PAGE = "Untitled page";
 /** A short, collision-resistant id. Deterministic enough for our purposes, no dependency. */
 export const newPageId = (): string => `p${Math.random().toString(36).slice(2, 8)}${Math.random().toString(36).slice(2, 6)}`;
 
-const stripTags = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+const words = (html: string) => stripTags(html).replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
 /** The first heading element's text — what a page is "called" unless the author overrides it. */
 export function firstHeading(html: string): string {
-  const m = /<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/i.exec(html || "");
-  return m ? stripTags(m[2]) : "";
+  for (const { inner } of elements(html || "", /<(h[1-6])/gi)) {
+    const at = inner.indexOf(">");   // the end of the opening tag
+    if (at >= 0) return words(inner.slice(at + 1));
+  }
+  return "";
 }
 
 /** The page's main heading: the author's override, else its first heading, else a placeholder. */
@@ -46,7 +50,7 @@ export function headingOf(page: NotePage): string {
   if (own) return own;
   const found = firstHeading(page.html || "");
   if (found) return found;
-  const body = stripTags(page.html || "").slice(0, 60);
+  const body = words(page.html || "").slice(0, 60);
   return body || UNTITLED_PAGE;
 }
 

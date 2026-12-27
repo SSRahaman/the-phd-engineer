@@ -10,6 +10,8 @@
  * later; the allowlist stays the contract.
  */
 
+import { replaceElements } from "./longText";
+
 const ALLOWED = new Set([
   "p", "br", "strong", "b", "em", "i", "u", "s", "strike", "h1", "h2", "h3", "h4", "h5", "h6",
   "ul", "ol", "li", "code", "pre", "blockquote", "a", "hr", "span", "mark",
@@ -35,9 +37,11 @@ export const cardText = (html: string): string => sanitizeHtml(html).slice(0, 40
 export function sanitizeHtml(html: unknown): string {
   if (typeof html !== "string" || !html) return "";
   // 1) remove dangerous elements together with their content
-  let s = html.replace(/<(script|style|iframe|object|embed|noscript|template)[\s\S]*?<\/\1>/gi, "");
-  // 2) rewrite every remaining tag through the allowlist, dropping attributes
-  s = s.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (m, tag: string, attrs: string) => {
+  const s = replaceElements(html, /<(script|style|iframe|object|embed|noscript|template)/gi, () => "");
+  // 2) rewrite every remaining tag through the allowlist, dropping attributes. Behind the last ">" there is no tag:
+  //    read as well, that part costs the square of its length (#card1565).
+  const end = s.lastIndexOf(">") + 1;
+  return s.slice(0, end).replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (m, tag: string, attrs: string) => {
     const t = tag.toLowerCase();
     if (!ALLOWED.has(t)) return "";              // disallowed tag → strip, keep inner text
     if (m.startsWith("</")) return t === "input" ? "" : `</${t}>`;
@@ -107,8 +111,7 @@ export function sanitizeHtml(html: unknown): string {
       const sp = /\bspan\s*=\s*"(\d{1,3})"/i.exec(attrs); if (sp) keep.push(`span="${sp[1]}"`);
     }
     return `<${t}${keep.length ? " " + keep.join(" ") : ""}>`;
-  });
-  return s;
+  }) + s.slice(end);
 }
 
 /** The largest SVG an upload path scrubs and stores. An icon or a logo is a few KB. */
