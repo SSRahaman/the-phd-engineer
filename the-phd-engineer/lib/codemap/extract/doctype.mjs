@@ -15,7 +15,7 @@
  * where they name something: the choices of a Select field, and what a link or a table points to. In any other type they are
  * HTML or code.
  */
-import { FLAG, looksSecret, validDefName, validRefName } from "../engine/index.mjs";
+import { cut, FLAG, looksSecret, looksTokenShaped, validDefName, validRefName } from "../engine/index.mjs";
 
 const MAX_FIELDS = 300;
 const PLAIN = /^[\p{L}\p{N}_ .-]{1,140}$/u;
@@ -27,14 +27,15 @@ const MAX_CHOICES = 40, MAX_CHOICE = 60;
  * @param {string} text
  * @returns {{ name: string, module: string | null, table: boolean, single: boolean, submittable: boolean, count: number,
  *   fields: Array<{ name: string, type: string | null, to: string | null, choices: string[], required: boolean }> } | null}
- *   null when it is not a DocType. `count`: all entries, also those whose name is none
+ *   null when it is not a DocType. `count`: all entries, also those whose name is none. The last of `choices` is "…" when there are more.
+ *   Which names it takes is up to the caller: the map has room for six words, and the list of what an app offers for every name
  */
 export function doctypeOf(text) {
   let j;
   try { j = JSON.parse(text); } catch { return null; }
   if (!j || typeof j !== "object" || Array.isArray(j) || j.doctype !== "DocType" && j.doctype !== undefined) return null;
   const name = typeof j.name === "string" ? j.name.trim() : "";
-  if (!name || !validDefName(name, "doctype", true)) return null;
+  if (!name || looksTokenShaped(name)) return null;
   const yes = (v) => v === 1 || v === true;
   const listed = Array.isArray(j.fields) ? j.fields.slice(0, MAX_FIELDS) : [], fields = [];
   for (const f of listed) {
@@ -43,7 +44,9 @@ export function doctypeOf(text) {
     if (!/^[a-z_][a-z0-9_]{0,139}$/i.test(fn)) continue;
     const type = typeof f.fieldtype === "string" && /^[A-Za-z ]{1,40}$/.test(f.fieldtype) ? f.fieldtype : null;
     const options = typeof f.options === "string" ? f.options.trim() : "";
-    const choices = type === "Select" ? options.split("\n").map((c) => c.trim()).filter(Boolean).slice(0, MAX_CHOICES).map((c) => (looksSecret(c) ? "…" : c.slice(0, MAX_CHOICE))) : [];
+    const all = type === "Select" ? options.split("\n").map((c) => c.trim()).filter(Boolean) : [];
+    const choices = all.slice(0, MAX_CHOICES).map((c) => (looksSecret(c) ? "…" : cut(c, MAX_CHOICE)));
+    if (all.length > MAX_CHOICES) choices.push("…");
     fields.push({ name: fn, type, to: POINTS_TO.has(type) && PLAIN.test(options) ? options : null, choices, required: yes(f.reqd) });
   }
   return {
@@ -58,7 +61,7 @@ export function doctypeOf(text) {
  */
 export function readDoctype(text) {
   const dt = doctypeOf(text);
-  if (!dt) return null;
+  if (!dt || !validDefName(dt.name, "doctype", true)) return null;
   const { name } = dt;
   const lines = text.split("\n");
   const lineOf = (needle) => { const i = lines.findIndex((l) => l.includes(needle)); return i < 0 ? 1 : i + 1; };

@@ -26,7 +26,9 @@ const MAX_TYPE = 120, MAX_DEFAULT = 60;
 const VERSION = 1;
 /** Fields that hold no value. The answer of a site has none of them. */
 const LAYOUT = new Set(["Section Break", "Column Break", "Tab Break", "HTML", "Button", "Image", "Fold", "Heading"]);
-const VERBS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]);
+const VERBS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "QUERY"]);      // Frappe 16 knows QUERY: a GET with a body
+/** What Frappe takes as the name of a DocType, and the signs that some older apps have in one. The dashboard has the same rule. */
+const DOCTYPE_NAME = /^\p{L}[\p{L}\p{N}_ .&()/-]{0,139}$/u;
 
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 const oneLine = (s) => s.replace(/\s+/g, " ").trim();
@@ -115,7 +117,7 @@ function functionsOf(text, file) {
 
 function docTypeOf(text) {
   const dt = doctypeOf(text);
-  if (!dt) return null;
+  if (!dt || !DOCTYPE_NAME.test(dt.name)) return null;
   const fields = dt.fields.filter((f) => !LAYOUT.has(f.type));
   return {
     name: dt.name, module: dt.module, single: dt.single, table: dt.table,
@@ -124,7 +126,7 @@ function docTypeOf(text) {
   };
 }
 
-/** When the commit that is checked out was made. The dashboard does not take the list of a computer that is behind. */
+/** When the commit that is checked out was made. By it the dashboard knows which computer has the newest code (`saveAppApi` there). */
 async function commitTime(dir) {
   const { ok, out } = await runGit(dir, ["log", "-1", "--format=%cI", "--", "."]), at = Date.parse(out.trim());
   return ok && at ? new Date(at).toISOString() : null;
@@ -132,13 +134,14 @@ async function commitTime(dir) {
 
 /**
  * Read the app `name` in `dir`, whose branch is `branch`. Both lists are in the order of the names: the dashboard compares two of them.
- * `mark` stands for the files as they are now (their names, sizes and times). Null when it is the one in `seen`: then no file was
- * opened, and that is all that an answer of Claude costs where nobody touched the app.
+ * `mark` stands for the files as they are now (their names, sizes and times) and for the last commit. Null when it is the one in
+ * `seen`: then no file was opened, and that is all that an answer of Claude costs where nobody touched the app.
+ * >>> WHY the commit: it changes no file. The dashboard would go on thinking that another computer has the newer code.
  */
 export async function readFrappeApi(dir, name, { branch = null, seen = null } = {}) {
-  const { files } = await listFiles(dir), functions = [], docTypes = new Map();
+  const [{ files }, commitAt] = await Promise.all([listFiles(dir), commitTime(dir)]), functions = [], docTypes = new Map();
   const read = files.filter((f) => f.rel.startsWith(`${name}/`) && (f.lang === "python" || f.lang === "json"));
-  const mark = createHash("sha256").update(JSON.stringify([VERSION, branch, read.map((f) => [f.rel, f.size, f.mtimeMs])])).digest("hex").slice(0, 24);
+  const mark = createHash("sha256").update(JSON.stringify([VERSION, branch, commitAt, read.map((f) => [f.rel, f.size, f.mtimeMs])])).digest("hex").slice(0, 24);
   if (mark === seen) return null;
   for (const f of read) {
     const bytes = readBytes(f.abs);
@@ -148,7 +151,7 @@ export async function readFrappeApi(dir, name, { branch = null, seen = null } = 
   }
   const all = { functions: functions.sort(byName), docTypes: [...docTypes.values()].sort(byName) };
   return {
-    mark, branch, commitAt: await commitTime(dir), functions: all.functions.slice(0, API_LIMITS.functions), docTypes: all.docTypes.slice(0, API_LIMITS.docTypes),
+    mark, branch, commitAt, functions: all.functions.slice(0, API_LIMITS.functions), docTypes: all.docTypes.slice(0, API_LIMITS.docTypes),
     left: { functions: Math.max(0, all.functions.length - API_LIMITS.functions), docTypes: Math.max(0, all.docTypes.length - API_LIMITS.docTypes) },
   };
 }

@@ -69,7 +69,7 @@ from frappe import whitelist
 
 @frappe.whitelist(
     allow_guest=True,   # everybody
-    methods=("GET", "POST"),
+    methods=("GET", "QUERY"),
 )
 # a word between them
 @rate_limit(limit=5,
@@ -100,7 +100,7 @@ class Order:
   assert.deepEqual(functions.map((f) => [f.name, f.guest, f.methods, f.about, f.args.map((a) => [a.name, a.type, a.default])]), [
     ["shop_api.tools.later", false, ["WRITE_METHODS"], null, [["x", undefined, "(1, 2)"]]],
     ["shop_api.tools.ping", true, [], null, []],
-    ["shop_api.tools.search", true, ["GET", "POST"], "Find things.", [["word", undefined, undefined], ["kinds", 'Literal["Item", "Order"]', "None"], ["page", "dict[str, list[int]]", "{}"], ["**more", undefined, undefined]]],
+    ["shop_api.tools.search", true, ["GET", "QUERY"], "Find things.", [["word", undefined, undefined], ["kinds", 'Literal["Item", "Order"]', "None"], ["page", "dict[str, list[int]]", "{}"], ["**more", undefined, undefined]]],
   ]);
 });
 
@@ -123,6 +123,13 @@ test("a DocType is told with its fields: type, what it points to, the choices, a
     { name: "Shop Settings", module: "Shop", single: true, table: false, fields: [], more: 0 },
   ]);
   assert.doesNotMatch(JSON.stringify(docTypes), /hunter/);
+});
+
+test("a DocType keeps a name of nine words, and a choice list that is too long says that it goes on", async () => {
+  const name = "Shop Order Item Extra Fee For Each Delivery Day", choices = (n) => Array.from({ length: n }, (_, i) => `Choice ${i}`);
+  const { docTypes: [dt] } = await read(doctype(name, { fields: [{ fieldname: "short", fieldtype: "Select", options: choices(40).join("\n") }, { fieldname: "long", fieldtype: "Select", options: choices(43).join("\n") }] }));
+  assert.equal(dt?.name, name);
+  assert.deepEqual(dt.fields.map((f) => [f.choices.length, f.choices.at(-1)]), [[40, "Choice 39"], [41, "…"]]);
 });
 
 test("what is over a limit is left out and counted", async () => {
@@ -188,10 +195,10 @@ test("a dashboard from before that knows no such list gets the rest of the index
   assert.ok(fake.index.get(project.id));
 });
 
-test("a list from an older commit than the one another computer sent is not taken, and phd index says what to do", async () => {
+test("when the list of another computer stays, phd index says why and what to do", async () => {
   const { run } = await linked((b) => makeRepo(path.join(b.root, "shop_api"), b.env, { ...HOOKS, "shop_api/api.py": FN("one") }), "Behind");
   fake.failNext.push({ match: /PUT .*\/app-api$/, status: 200, body: { ok: true, kept: true, from: "Office" }, times: 1 });
-  assert.match(await run("index"), /shop_api: the dashboard has a newer list, from Office\. Run git pull in this app, then phd index again/);
+  assert.match(await run("index"), /shop_api: the dashboard keeps the list from Office, which has something that is missing here\. Get the newest code \(git pull\) or commit your change, then run phd index again/);
 });
 
 test("after an answer the list goes up by itself, and only where the app changed", async () => {
@@ -212,6 +219,9 @@ test("after an answer the list goes up by itself, and only where the app changed
   assert.deepEqual(await answered(), [], "a page is no part of what it offers");
   writeTree(app, { "shop_api/api.py": FN("one") + FN("two") });
   assert.deepEqual(await answered(), [["shop_api.api.one", "shop_api.api.two"]]);
+  git(app, box.env, "commit", "-q", "-am", "two");
+  assert.equal((await answered()).length, 1, "a commit changes no file, and says which computer has the newest code");
+  assert.deepEqual(await answered(), []);
   git(app, box.env, "switch", "-q", "-c", "next");
   assert.equal((await answered()).length, 1, "another branch has a list of its own");
 
