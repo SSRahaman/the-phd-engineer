@@ -35,6 +35,6 @@ The Guide's pictures are packed with the app. `MarkdownViewer` puts them in afte
 
 **Several services in one folder** has the same steps as user chapter 13, and **Code and GitHub accounts** the same as chapter 03. The chapters add the reasons, the rarer cases and a table for when something goes wrong. A step that changes is changed in both. `test/guide.test.ts` runs the lines that give a service its own repository, as both print them, and fails when a `.env` file would get into Git.
 
-`test/guide.test.ts` checks that each link, `phd` command and tool exists, that no Markdown is left over as text, and that every line on background sync says the same in the three places.
+`test/guide.test.ts` checks that each link, `phd` command and tool exists, that no Markdown is left over as text, and that every line on background sync says the same in the three places. It also looks up each button and tab that the Guide, `GUIDE.md`, `START-HERE.md` and the user pages tell a reader to choose, press, tick or open. When the words are on no screen of ours, the test names them. Words of GitHub, macOS and Frappe are on a short list in the test (`elsewhere`).
 
 **A Frappe bench and all its apps** has the same steps and the same step numbers as user chapter 14, so one picture serves both. Follow them in a real bench before you change them: the words of `bench` are not ours, and `phd link --all` is what keeps the passwords of a bench out of Git.
