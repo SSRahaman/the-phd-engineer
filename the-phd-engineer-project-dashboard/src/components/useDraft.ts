@@ -81,11 +81,17 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
     discard: () => { back.current = false; set(null); },
     /** Go on with these words, over what is there now. */
     keep: () => { if (words) set({ value: words.value, was: there }); },
-    /** The server has `sent` (null: a part of it) and answered with `answer`. Returns whether nothing was typed since. */
+    /**
+     * The server has `sent` (null: a part of it) and answered with `answer`. Returns whether nothing was typed since.
+     * >>> RULE: `there` is the answer from the same step on. While it is the older text, what was typed since looks like
+     * a conflict, and the person is asked about a change that nobody made.
+     */
     saved: (sent: Edit<V> | null, answer: V, as?: string) => {
       // >>> WHY: a letter was typed, its save began, and the letter was taken away again. Nothing is kept then, but the
       // server has the letter now, and it came back on the screen.
       if (sent && back.current && !draft.read()) draft.set({ value: sent.was, was: sent.was });
+      // >>> RULE: once. The answer to the next save put the letter back, and the two texts were saved in turn for ever.
+      back.current = false;
       return draft.saved(sent, (since) => ({ value: since.value, was: answer }), as);
     },
   };
