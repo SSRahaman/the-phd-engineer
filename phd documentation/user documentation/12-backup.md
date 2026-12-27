@@ -4,7 +4,7 @@
 
 A backup is one file with everything in your dashboard. Keep one in a place of your own, in case the dashboard is ever lost. Passwords and keys come in a second file that is locked with a passphrase.
 
-Only an owner can download these files. **Loading a backup into a new dashboard comes in a later version.** Until then it is a copy that you can check, open and read.
+Only an owner can download these files. You can check, open and read a backup, and you can [load it on a Mac mini of your own](#load-a-backup-on-your-own-mac-mini).
 
 ## Download the backup
 
@@ -51,6 +51,35 @@ npm run backup:check --
 | **It cannot be opened** | Type the passphrase again. If it is right, the file was changed. Download a new one. |
 | **This is a folder** | Drag the downloaded file into the window, not the folder that a double-click made from it. If Safari unpacked the file by itself, turn off **Open “safe” files after downloading** in Safari’s settings under **General**, and download it again. |
 
+## Load a backup on your own Mac mini
+
+The setup of the dashboard on a Mac mini can load a backup. It starts a new dashboard with it, or puts it in the place of the one that is on the Mac already. A backup cannot be loaded into a dashboard on Google Cloud.
+
+1. [Check the backup](#check-a-file). Then copy it and the credentials file into **Downloads** on the Mac mini.
+2. On the Mac mini, double-click **Setup PhD Engineer**. How you get it is in `deploy/macmini/README.md`, under “The easy way”.
+3. On the first page, choose **With a backup that I downloaded**. Type the names of both files and the passphrase (picture below).
+4. If the page says that this Mac has a dashboard already, type `replace`. The backup takes the place of everything in it. Nothing is merged.
+5. Go through the other pages. On the last one, **Preview** reads the whole backup and changes nothing. **Install** loads it.
+6. Wait for **The backup is loaded**. The list above that line shows how much the backup holds and how much is on the Mac now. The numbers are the same.
+
+![The first page of the setup on a Mac: start with a backup, the names of both files and the passphrase](screen%20shots/mac-setup-backup.png)
+
+If something is wrong with the backup, the setup stops before it changes the dashboard. What the Mac had before is kept there, and the setup shows where.
+
+### After it is loaded
+
+1. Open the address that the setup shows and sign in with your old password.
+2. On each computer where you use Claude Code, open Terminal and run `phd login --url` with the new address. Then run `phd link` in the folder of each project. Until then the folder belongs to the old dashboard.
+3. Open **Settings → Cloud** in the new dashboard. It shows whether everything works.
+4. Stop using the old dashboard. What you change there does not come to the new one.
+
+| | With the credentials file | Without it |
+| --- | --- | --- |
+| Your password | As before | It is the setup code of the Mac now. The setup says how to see it. Choose a new one under **Access → Password** |
+| Other people | Sign in with their old passwords | Remove and invite them again under **Access**. Their work stays |
+| Sign in with Google or GitHub | The setup asks whether you want to use it here too. Add the new address at Google or GitHub, as the setup says | Set it up again |
+| Git accounts | Work | Add each one again under **Settings → Git credentials** |
+
 ## Keep the files safe
 
 - Anyone who has the backup can read all of it, also what was written in Claude sessions. Keep it where only you can open it, and do not send it by e-mail.
@@ -84,6 +113,8 @@ To look inside a backup, double-click it on a Mac. `README.txt` in the new folde
 | **Two backup downloads are running already** | Wait for one to finish, or stop one in your browser’s list of downloads. |
 | **Your sign-in has expired** | Reload the page, sign in and start again. |
 | `npm` cannot be found | Install Node.js, open a new Terminal window and repeat the check. |
+| The setup of the Mac names **two files whose names the disk takes for one** | A Mac makes no difference between `Report.pdf` and `report.pdf`. Rename one of them in the old dashboard, download the backup again and start the setup again. |
+| The setup of the Mac stopped in the middle, or the power failed | Start it again with the same files. The Mac has all of the old data or all of the new, never a mixture. |
 
 ---
 

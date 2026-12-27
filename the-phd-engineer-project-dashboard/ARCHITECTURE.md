@@ -331,6 +331,29 @@ double-click, and a forgotten one would lose everything); git tokens sealed as t
 need the old `PHD_SECRET` on the new dashboard); sessions, tokens and invitations in the file (a restore
 could bring back one that was revoked).
 
+**ADR-022 — A restore replaces everything in one step, and keeps what was there.**
+Context: the backup of ADR-021 has to become a dashboard on a Mac mini (#card1353), also on a Mac that has
+one already, and a power cut or a full disk in the middle must not cost anybody their data. Decision: (1) one
+command, `npm run backup:restore`, writes to whatever store the environment names, through the same drivers
+as the app. The Mac's setup and its wizard only call it, with the settings, secrets and user of the server.
+Firestore is refused. (2) The whole file is read twice: first to check it, with nothing written, then to
+write it. (3) It never merges. Two dashboards number their cards on their own, so together they would have
+two cards with one number. What is there is replaced after a typed word. (4) The new data is built beside
+the old and changed over in one step: the rename of a SQLite file, or one transaction that renames two
+PostgreSQL schemas. The files follow by renames, or by copies in a bucket. The new database says which
+restore it came from, so the next run of the command finishes files that a stop left waiting. (5) What was
+there is moved to `replaced-<time>` and never deleted. (6) Only what `plan.ts` lets into a backup is taken,
+and a file that holds anything else is refused whole. A backup can come from somebody else, and an access
+token in it would open the new dashboard. (7) A git token is sealed again with the new `PHD_SECRET`. If no
+owner has a way to sign in, the setup code becomes the password of one: `/setup` stays closed in a workspace
+that has an owner. Consequences: a restore needs room for both copies, and the old one stays until a person
+deletes it. The dashboard stands still meanwhile. A new table, collection or folder that `plan.ts` does not
+know stops a restore, which is meant. An older version of the code refuses a newer backup. The release of
+the Mac kit carries `src/lib` as sources, because the command runs from them. Rejected: loading through the
+browser (an upload of the whole dashboard, into a server that would replace its own database while it runs);
+`pg_restore` or a copied SQLite file (each fits one database only); writing into the live tables and undoing
+it on a failure (a power cut has no undo).
+
 ## Where things live
 
 | Path | Role |

@@ -671,7 +671,22 @@ The Bin does not help if the dashboard itself is lost. An owner can download eve
 
 Passwords and keys are not in that file. **Download credentials file**, on the same page, puts them into a second file and locks it with a passphrase you choose. Without the passphrase nobody can open it.
 
-Anyone who has the backup can read all of it, so keep it where only you can open it. Loading one into a new dashboard comes in a later version.
+Anyone who has the backup can read all of it, so keep it where only you can open it.
+
+### Load a backup on your own Mac mini
+
+A backup can start the dashboard on your own Mac mini, or take the place of one that is there already.
+
+1. Copy the backup and the credentials file into **Downloads** on the Mac mini.
+2. Open **Setup PhD Engineer** there. How you get it is in \`deploy/macmini/README.md\`.
+3. On the first page, choose **With a backup that I downloaded**. Type the names of the two files and the passphrase. Go through the other pages and choose **Install**.
+4. When it has finished, open the address it shows and sign in with your old password. Without the credentials file, the last lines say how you get in.
+5. On each computer that uses \`phd\`, run \`phd login --url <address>\` with the new address. Then run \`phd link\` in the folder of each project.
+6. Open [Settings → Cloud](/settings?tab=cloud) in the new dashboard. It shows whether everything works.
+
+**You should see** "The backup is loaded" and a list that shows the same numbers for the file and for the Mac.
+
+The whole file is checked before anything changes. If the Mac has a dashboard already, you type the word **replace** first. The backup then takes the place of all its data. Nothing is merged, and the old data is kept on the Mac.
 
 ### Automatic backups by Google Cloud
 

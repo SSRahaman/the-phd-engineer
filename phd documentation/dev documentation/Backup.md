@@ -1,8 +1,6 @@
 # Backup
 
-An owner downloads two files under **Settings → Backup**: everything in the dashboard, and the credentials behind a passphrase. For the steps a person takes, see [Download a backup of everything](../user%20documentation/12-backup.md). Why it is built this way is ADR-021 in `ARCHITECTURE.md`. What a new table, field or setting has to add is in `src/lib/backup/README.md`.
-
-**Nothing loads a backup yet.** That is #card1353.
+An owner downloads two files under **Settings → Backup**: everything in the dashboard, and the credentials behind a passphrase. One command loads them into a dashboard on a computer of your own. For the steps a person takes, see [Download a backup of everything](../user%20documentation/12-backup.md) and [Load a downloaded backup](../../the-phd-engineer-project-dashboard/deploy/macmini/README.md#load-a-downloaded-backup). Why it is built this way is ADR-021 and ADR-022 in `ARCHITECTURE.md`. What a new table, field or setting has to add is in `src/lib/backup/README.md`.
 
 ## What happens on a download
 
@@ -46,6 +44,36 @@ meta/complete.json                      last, with the SHA-256 of the index
 `phd-credentials/1` is a text file with two lines. The first can be read and says how the key is made. The second is locked: scrypt (N = 131,072, r = 8, p = 1, 128 MB) and AES-256-GCM, which also covers the first line. It holds the git tokens opened, the password hashes and the settings that `environment.ts` lists. `PHD_SECRET` is in neither file.
 
 The file can be tried without an end, so `passphraseProblem` asks for more than the rule for passwords. It refuses few different characters, letters or numbers in a row, and one word or number, also with something added to it. It has no list of common passwords: `1q2w3e4r5t` passes.
+
+## What happens on a restore
+
+```sh
+npm run backup:restore -- FILE [--credentials FILE] [--replace]
+```
+
+It writes where the environment says that the dashboard keeps its data: SQLite or PostgreSQL, and a folder or a bucket. Set the same variables that the dashboard starts with, and stop the dashboard. On a Mac mini `setup.sh --restore-from FILE` and the setup wizard see to both. Firestore is refused.
+
+1. The credentials file is opened with the passphrase. It is typed and not shown, or comes on the standard input.
+2. The backup is read to its last byte. A file that is cut or damaged stops here, and so does anything this version does not know, a name that leaves the folder, and two names that the disk takes for one.
+3. The person reads what is in the file and what the dashboard has now. If it has something, they type `replace`, or the command was given `--replace`.
+4. The backup is read again and written beside the old data: `phd-store.sqlite.restoring` or the schema `phd_restoring`, and `objects/restoring-<time>/`.
+5. The tables are counted. If the counts are not those of the file, what was written is taken away and the old data stays.
+6. One step puts the new database in the place of the old: a rename, or one transaction. The files follow.
+7. All counts are printed beside those of the file, then what to do next.
+
+| Stopped | What the dashboard has | The next run |
+| --- | --- | --- |
+| Before step 6 | All of the old data | Starts again, and clears away what was begun |
+| Between the database and the last file | The new data. Some files are not in their place yet | Puts them in their place and says so |
+| After that | The new data | Would load the backup once more |
+
+What was there before is kept: `replaced-<time>/` beside the SQLite file and in the folder of the files, the schema `phd_replaced_<time>`, or `replaced-<time>/` in the bucket. Nothing deletes it. The way back is in the README of the Mac kit.
+
+**Signing in afterwards.** The workspace has its owner, so `/setup` stays closed. If no owner of the backup has a way in that works here, the setup code (`PHD_SETUP_CODE`) becomes the password of the owner who signed in last, and sign-in with a password is switched on. The command names everybody else who cannot sign in yet, and each git sign-in without a token.
+
+**Settings in the credentials file** are never taken by the command. It names them. `setup.sh` offers those it has a place for: Google sign-in, GitHub sign-in and the list of addresses.
+
+It ends with 0 when the backup is loaded, 1 when it is not, and 2 when it was called in a wrong way or stopped by the person.
 
 ## Limits and cost
 
@@ -91,3 +119,18 @@ A production build with sign-in, SQLite and a folder for the files, made-up data
 | The check in a fresh copy of the code, with nothing installed | Works |
 
 **Not tested:** Cloud Run, a real Firestore, a real bucket, PostgreSQL (none was at hand), Safari, and Windows.
+
+## Real test of the restore on 27 December 2026
+
+A production build, put together as the Mac kit does it, with sign-in, SQLite and a folder for the files. Made-up data.
+
+| Checked | Result |
+| --- | --- |
+| A dashboard filled through its own pages' routes, both files downloaded, loaded into an empty one with another secret | 16 answers of both dashboards are the same byte by byte, among them the board with 12 cards, a card's text and its picture, documentation, memory, SOP, Files, Drive and search. In the list of people only the time of the last sign-in differs |
+| Sign-in with the old password, `/setup` | Works. `/setup` leads to the home page |
+| `phd login --url NEW` on a computer that used the old dashboard | Signed in. `phd status` says that the folder is linked to another dashboard until `phd link` is run |
+| Back to the data from before, with the commands of the README | The old project, the old person and the old files are there again |
+| Killed before 58 different changes of the disk, and before each request that changes a bucket (stand-in for S3) | The dashboard has the old data or the new, and the next run ends well |
+| Two names that differ only in capital letters, on this Mac's own disk | Refused by name, nothing written |
+
+**Not tested:** a restore into PostgreSQL (`test/backupRestore.test.ts` does it where `PHD_TEST_DATABASE_URL` names a server), a real bucket, and a real Mac mini with its background jobs and its keychain.
