@@ -386,7 +386,7 @@ Do this once for each account.
 2. Open [Fine-grained tokens](https://github.com/settings/personal-access-tokens) there and choose **Generate new token**.
 3. Write a name and choose the day when the token ends.
 4. Under **Resource owner**, choose who the repositories belong to.
-5. Under **Repository access**, choose **Only select repositories** and then the repositories you need.
+5. Under **Repository access**, choose **Only select repositories** and then the repositories you need. You can add more of them later.
 6. Under **Permissions**, add **Contents** and **Pull requests** and give both **Read and write**.
 7. Choose **Generate token** and copy it. GitHub shows it only once, so keep that page open until you have pasted it everywhere.
 
@@ -431,11 +431,24 @@ If a project shows **Connect GitHub**, you can use that in place of a token. Git
 
 **You should see** whether this computer is ahead, behind or up to date.
 
+### Let a token open one more repository
+
+A token opens only the repositories that you chose for it. One that you make later is not among them, and Git then says \`Repository not found\` or \`403\`.
+
+1. Sign in to GitHub with the account of the token.
+2. Open [Fine-grained tokens](https://github.com/settings/personal-access-tokens) there and choose the name of the token.
+3. Choose **Edit**.
+4. Under **Repository access**, choose **Only select repositories**. GitHub may have put the choice on **All repositories**.
+5. Choose the new repository, and check that the old ones are still in the list.
+6. Choose **Update token**.
+
+**You should see** that \`git push\` works for the new repository too. The token itself stays the same, so you do not have to paste it again. A classic token opens all repositories of its account and needs none of this.
+
 ### Renew a token
 
 The dashboard warns the owner 7 days before a token ends, if GitHub gave a date.
 
-1. Get a new token on GitHub, with the same account.
+1. Get a new token on GitHub, with the same account and for all repositories that your projects use.
 2. In [Settings → Git credentials](/settings?tab=git), choose **Update access** beside the account.
 3. Paste it under **New token** and choose **Check and update**.
 
