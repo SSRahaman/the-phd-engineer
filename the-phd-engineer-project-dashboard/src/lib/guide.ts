@@ -99,7 +99,7 @@ Now say how you will know that the result is right. Claude reads this before it 
 
 ### 3. Read the rules Claude will follow
 
-Open the **SOP** tab. It lists the steps Claude follows for every change. Edit or remove what does not fit your project.
+Open the **SOP** tab. It lists the steps Claude follows for every change. Edit or remove what does not fit your project. [Your rules](/guide?section=sop) shows how.
 
 ### 4. Connect the computer where you use Claude Code
 
