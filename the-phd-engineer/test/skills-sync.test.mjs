@@ -816,6 +816,23 @@ test("a library file renamed in capital letters only is one file: it comes here 
 
 /* ── a person's own file is named and stays, and a yes covers what was named ────────────────── */
 
+test("a small install and --add: the library's version comes first and the words about a file in the cloud are true, and a version that brings nothing here does not use the yes up (#card1561)", async () => {
+  await small();
+  put({ "data/big.txt": "mine\n", "notes.txt": "mine too\n" });
+  const v2 = { ...V1, "SKILL.md": md("# Second"), "data/big.txt": BIG };
+  publishV(2, v2);
+  let r = await sync("field-notes", "--add");
+  assert.match(r.stdout, /v1 → v2[^]*Run it again to send yours/);
+  assert.match(r.stdout, /only here, not part of the skill: notes\.txt\n/);
+  assert.match(r.stdout, /your own file, not sent: data\/big\.txt\. The skill has another file of that name/);
+
+  rmSync(at("old.md")); publishV(3, { ...v2, "old.md": `${BIG}more` });
+  assert.match((await sync("field-notes", "--add", "--check")).stdout, /would be sent as a new version/);
+  r = await sync("field-notes", "--add");
+  assert.match(r.stdout, /sent v4/, "old.md has become a large file, so nothing of v3 comes here");
+  assert.deepEqual(Object.keys(waiting()).sort(), ["SKILL.md", "data/big.txt", "notes.txt", "old.md", "references/guide.md"], "and v4 keeps it");
+});
+
 test("a small install: a file of the person's at the place of one that is in the cloud is theirs, never sent by itself, and the words are true (#card1559)", async () => {
   await small();
   put({ "data/big.txt": "my own small note\n", "SKILL.md": md("# Edited") });

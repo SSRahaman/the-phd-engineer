@@ -219,7 +219,8 @@ async function bring(c) {
   if (pub && !check && from !== marker) writeMarker(c.dir, from);
   // one direction a run: nothing is sent now, and a yes that came with it (`add`) is used up
   if (libraryMoved) {
-    return { ...(await download(c, from)), ...names, own: [...s.own, ...s.joined], again: !!(s.joined.length || (c.add && s.own.length) || c.waits?.brought.length || c.waits?.out.length) };
+    const own = [...s.own, ...s.joined];
+    return { ...(await download(c, from)), ...names, own, ownAtCloud: own.filter((p) => c.theirs.has(skillPathKey(p))), again: !!(s.joined.length || (c.add && s.own.length) || c.waits?.brought.length || c.waits?.out.length) };
   }
 
   const next = nextVersion(c, s), settled = next.digest === c.waits?.digest, toSend = !settled && next.digest !== pub?.digest;
@@ -342,11 +343,11 @@ async function exactly({ name, pub, marker, folder, here, versions }) {
 async function comesFrom(c) {
   const { api, name, pub, marker, here } = c;
   if (marker?.digest === pub.digest) return marker;
-  // a small install leaves the large files in the cloud: one of them counts as here only when phd put it here, or when it has the library's bytes
-  const listed = asKeys(Object.keys(marker?.files ?? {})), counts = (f) => { const key = skillPathKey(f.path); return listed.has(key) || here.get(key)?.sha256 === f.sha256; };
-  const wanted = marker?.lite ? pub.files.filter((f) => !liteSkips(f) || counts(f)) : pub.files;
+  // a small install leaves the large files in the cloud: one of them counts as here only when it was fetched by name (`kept`), or when it has the library's bytes
+  const kept = asKeys(marker?.kept), inCloud = (f) => { const key = skillPathKey(f.path); return !!marker?.lite && liteSkips(f) && !kept.has(key) && here.get(key)?.sha256 !== f.sha256; };
+  const wanted = pub.files.filter((f) => !inCloud(f));
   const published = markerFor({ library: api.url, name, version: pub, files: wanted, lite: !!marker?.lite });
-  if (marker && holdsAll(c, between(c, marker))) return published;
+  if (marker && holdsAll(c, between(c, marker), inCloud)) return published;
   if (marker && !edits(c, marker).length) return marker;
   // >>> RULE: only a version that WAS published counts as an old copy. "superseded" is also what the
   // library calls a request the owner passed over for a newer one: such files are a change nobody
@@ -369,9 +370,12 @@ function between(c, marker) {
   return { changed, missing, renamed, added: marker.lite ? added.filter((p) => !liteSkips(c.theirs.get(skillPathKey(p)))) : added };
 }
 
-/** Is every one of the library's changes in this folder already? The files it changed or added are here with its bytes and its names, and those it dropped are not. */
-function holdsAll({ here, theirs }, { changed, missing, added, renamed }) {
-  return [...changed, ...added].map(skillPathKey).every((key) => here.get(key)?.sha256 === theirs.get(key).sha256)
+/**
+ * Is every one of the library's changes in this folder already? The files it changed or added are here with its bytes and its names, and those
+ * it dropped are not. A file that is not here and has become a large one stays in the cloud: nothing of it is to come.
+ */
+function holdsAll({ here, theirs }, { changed, missing, added, renamed }, inCloud) {
+  return [...changed, ...added].map(skillPathKey).every((key) => here.get(key)?.sha256 === theirs.get(key).sha256 || (!here.has(key) && inCloud(theirs.get(key))))
     && renamed.every((p) => here.get(skillPathKey(p))?.path === p) && !missing.some((p) => here.has(skillPathKey(p)));
 }
 
