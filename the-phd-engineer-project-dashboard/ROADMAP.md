@@ -233,7 +233,6 @@ under **Built**.
   and tested; the `phd map` command, the hooks, Claude's tools and the screens are not.
 - Deploys to AWS, Utho and bare-metal servers, CI/CD pipelines, git authentication, and a daily
   backup to Google Drive.
-- A plain-language guide to all of it.
 
 ## Asked for on 19 and 20 Dec 2026, not built yet
 
@@ -245,7 +244,6 @@ Paused by the owner on 19 Dec and resumed on 20 Dec; the order and the plan for 
 
 - Team access: per-project view, edit and manage, who may create projects, and tokens that never
   exceed their person's access.
-- Skill update requests checked against the standard and approved by the owner only.
 - The MCP server's sign-in gaps (audience, `iss`, step-up, client metadata documents) and protocol
   revision `2026-07-28` with the Skills extension.
 - A git strategy for big repositories.
@@ -254,6 +252,6 @@ Paused by the owner on 19 Dec and resumed on 20 Dec; the order and the plan for 
 ## Not done
 
 - A project token that can only see one project (tokens are workspace-wide, with a scope).
-- Publishing the agent to npm — it installs from a clone.
+- Publishing the agent to npm. It installs from the dashboard's **Connect** page.
 - Adding a `.zip` over 32 MB in the browser. Drop the unzipped folder, or use `phd skills push`.
 - MCP: the stateless revision `2026-07-28`, and the sign-in additions of `2025-11-25`.
