@@ -116,8 +116,8 @@ export const needsApp = (p: Pick<Project, "frappeApp">, app: string | null, snap
  */
 export async function repoOf(p: Project, app: string | null, sent?: GitSnapshot[]): Promise<{ repo: RepoAccount; branch: string | null; saved: string | null }> {
   const [snaps, facet] = await Promise.all([sent ?? listGitSnapshots(p.id), isBench(p) ? getFrappeFacet(p.id) : null]), apps = benchApps(p, facet, snaps);
-  const benchs = !!facet?.bench && !!p.repoUrl && lastPart(facet.bench) === lastPart(repoSlug(p.repoUrl) ?? "");
-  const want = app?.trim() || null, holder = pairHolder(p, apps) ?? (benchs ? null : p.frappeApp);
+  const benchItself = !!facet?.bench && !!p.repoUrl && lastPart(facet.bench) === lastPart(repoSlug(p.repoUrl) ?? "");
+  const want = app?.trim() || null, holder = pairHolder(p, apps) ?? (benchItself ? null : p.frappeApp);
   const name = want ?? (appAccount(p, p.frappeApp) ? p.frappeApp : holder);
   // A computer sends no branch of the bench's own repository. The one of the project app is not it.
   const reports = !name && p.frappeApp ? [] : reportsOf(p, name, snaps).map((r) => r.repo);
