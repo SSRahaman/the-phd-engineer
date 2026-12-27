@@ -211,6 +211,11 @@ test("a long SOP and fresh feedback still fit, and what the person wrote is not 
   assert.ok(quiet.text.length <= TEXT_BUDGET && quiet.digest.length <= DIGEST_BUDGET);
   assert.ok(quiet.digest.includes(benchReminder(p, null)!));
   for (let i = 1; i <= 7; i++) assert.match(quiet.digest, new RegExp(`\\n${i}\\. `), `step ${i} is missing from the digest`);
+  // The reminder gives way to the steps. Each letter more in it takes it away from somebody who has written steps of their own.
+  const own = await project("Shop", bench);
+  await seedStandardSop(own.id);
+  for (const text of ["Run the tests of the app before a push", "Ask before you change a doctype that has data"]) await store.addSopStep({ projectId: own.id, text });
+  assert.ok((await promptDigest(own.id, { app: "sales_app" }))!.includes(benchReminder(own, "sales_app")!), "with nine steps it still says where the memory is");
 
   const board = await store.createBoard({ projectId: p.id, title: "Board" });
   const lane = await store.createColumn({ boardId: board.id, title: "UAT" });

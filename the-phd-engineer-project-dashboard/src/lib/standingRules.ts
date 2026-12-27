@@ -63,11 +63,13 @@ export function benchRule(p: RuledProject, inApp?: string | null): string | null
  * `inApp`: null in the bench folder itself. Left out, nobody knows where the session is, and no app is named.
  * >>> WHY "of the bench": a session can run in the folder of the app, also when the app is the whole project. Read from there,
  * the path alone named a folder inside the app (#card1658).
+ * >>> RULE: no longer than this. The reminder gives way to the steps, so more letters take it away from a project with nine of them.
+ * How to create the folder is in the full rule.
  */
 export function benchReminder(p: RuledProject, inApp?: string | null): string | null {
   if (!hasFramework(p.framework, "frappe")) return null;
   const app = inApp === undefined ? null : memoryApp(p, inApp);
-  return `Keep app memory in \`apps/${app ?? "<app>"}/.claude\` of the bench (create it if missing).`;
+  return `Keep app memory in \`apps/${app ?? "<app>"}/.claude\` of the bench.`;
 }
 
 export const standingRules = (p: RuledProject, inApp?: string | null): string[] =>
