@@ -275,6 +275,9 @@ export async function ensureSchema(db: PgDb, opts: { version?: number; migration
 
 // ── opening, and one handle per database and schema per process ──────────────────────────────────
 
+/** What a dashboard calls itself on the server. A restore looks for this name to see whether one is running (lib/backup/target.ts). */
+export const DASHBOARD_NAME = "phd-engineer";
+
 /**
  * Open a pool on `url` and make `schema` ready.
  * >>> `allowExitOnIdle`: a process with nothing left to do (a script, a test) may end while
@@ -282,7 +285,7 @@ export async function ensureSchema(db: PgDb, opts: { version?: number; migration
  * >>> The `error` listener is not optional: a connection that drops while idle (the server
  * restarted) is reported on the pool, and an unheard `error` event ends the Node process.
  */
-export async function openPg(url: string, schema: string): Promise<PgDb> {
+export async function openPg(url: string, schema: string, name = DASHBOARD_NAME): Promise<PgDb> {
   if (!url) throw new Error("PHD_DATABASE_URL is not set: PHD_DB_BACKEND=postgres needs the address of the PostgreSQL database (for example postgresql:///phd?host=/opt/phd/run on the Mac mini)");
   schemaName(schema);
   const { default: pg } = await import("pg");
@@ -295,7 +298,7 @@ export async function openPg(url: string, schema: string): Promise<PgDb> {
   if (!pg.defaults.user) {
     try { pg.defaults.user = os.userInfo().username; } catch { /* no account name: the URL must give one */ }
   }
-  const pool = new pg.Pool({ connectionString: url, max: 10, allowExitOnIdle: true, application_name: "phd-engineer" });
+  const pool = new pg.Pool({ connectionString: url, max: 10, allowExitOnIdle: true, application_name: name });
   pool.on("error", (err) => { console.error(`[store] a PostgreSQL connection was lost: ${(reachable(err) as Error).message}`); });
   const db = new PgDb(pool, schema);
   try {
