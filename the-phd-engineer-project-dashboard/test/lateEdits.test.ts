@@ -23,6 +23,7 @@ const feedback = await import("../src/app/api/cards/[id]/feedback/route");
 const docs = await import("../src/app/api/docs/[id]/route");
 const notes = await import("../src/app/api/notes/[id]/route");
 const sop = await import("../src/app/api/sop/[id]/route");
+const newStep = await import("../src/app/api/projects/[id]/sop/route");
 const roadmap = await import("../src/app/api/roadmap/[id]/route");
 const memory = await import("../src/app/api/memory/[id]/route");
 const revive = await import("../src/app/api/memory/[id]/revive/route");
@@ -127,6 +128,23 @@ test("a card added to a lane that is deleted, before or in that moment, is refus
   assert.equal(await count("cards"), before);
 });
 
+test("a card for a board or a project that is deleted, before or in that moment, is refused with a sentence (#card1570)", async () => {
+  const rows = rowsInUse(), write = rows.write;
+  for (const whole of [false, true]) for (const where of ["columnId", "boardId", "projectId"] as const) {
+    const p = await other(), [board] = await store.listBoards(p.id), [lane] = await store.listColumns(board.id), before = await count("cards");
+    const add = async () => {
+      const answer = await send(allCards.POST, "POST", "", { [where]: { columnId: lane.id, boardId: board.id, projectId: p.id }[where], title: "New" });
+      return [answer.status, (await answer.json()).error];
+    };
+    rows.write = async function (ops) { rows.write = write; await (whole ? store.deleteProject(p.id) : store.deleteBoard(board.id)); return write.call(this, ops); };
+    try { assert.deepEqual(await add(), [404, "That lane no longer exists. Open the board again."], `${where}, in that moment`); } finally { rows.write = write; }
+    assert.deepEqual(await add(), {
+      columnId: [404, "That lane no longer exists. Open the board again."], boardId: [404, "board not found"], projectId: [400, "that project has no board"],
+    }[where], `${where}, before`);
+    assert.equal(await count("cards"), before, "and no card lies in a lane that nobody can open");
+  }
+});
+
 test("the message of a database that fails is for the log, and our own reasons are for the person", async () => {
   const objects = await (globalThis as unknown as { __phdStores: { objects: Promise<ObjectStore> } }).__phdStores.objects, put = objects.put;
   objects.put = async () => { throw new Error("EACCES: permission denied, open '/srv/data/x.json'"); };
@@ -140,6 +158,15 @@ test("the message of a database that fails is for the log, and our own reasons a
   assert.deepEqual(await answer(send(template.GET, "GET", "gone")), [404, "project not found"]);
   assert.equal((await send(resources.POST, "POST", "", { name: "Pigeon Post" })).status, 201);
   assert.deepEqual(await answer(send(resources.POST, "POST", "", { name: "Pigeon Post" })), [400, '"Pigeon Post" has already been added']);
+});
+
+test("a SOP step that is saved with nothing in it stays as it is, and one without words is refused (#card1570)", async () => {
+  const { id } = await store.addSopStep({ projectId, text: "Read first" });
+  assert.equal((await (await send(sop.PATCH, "PATCH", id, {})).json()).text, "Read first");
+  for (const text of ["", "  ", null, 5]) {
+    const [changed, added] = [await send(sop.PATCH, "PATCH", id, { text }), await send(newStep.POST, "POST", projectId, { text })];
+    assert.deepEqual([changed.status, (await changed.json()).error, added.status, (await added.json()).error], [400, "text cannot be empty", 400, "text is required"], JSON.stringify(text));
+  }
 });
 
 test("deleting what somebody else has just deleted is no error, and it is in the Bin once", async () => {

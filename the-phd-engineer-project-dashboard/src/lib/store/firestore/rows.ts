@@ -322,11 +322,12 @@ export class FirestoreRows implements RowDriver {
   // ── writes ──────────────────────────────────────────────────────────────────
   async write(ops: RowOp[]) {
     if (!ops.length) return;
+    let prims: Prim[];
     try {
       // A refused commit has stored nothing, and a write with a condition fits in one. So nothing is stored twice.
       for (let tries = 1; ; tries++) {
-        const prims = await this.pack(ops);
-        try { return await this.commit(prims); }
+        prims = await this.pack(ops);
+        try { await this.commit(prims); break; }
         catch (e) { if (grpcCode(e) !== CHANGED || tries === MAX_TRIES) throw e; }
       }
     } catch (e) {
@@ -335,6 +336,22 @@ export class FirestoreRows implements RowDriver {
       const what = `${first.table}/${first.op === "insert" ? String(first.row[pkOf(first.table)]) : first.id}`;
       if (code === CHANGED) throw new Error(`${what} was not saved: it was changed by someone else each time it was about to be stored. Try again.`);
       throw explain(e, what);
+    }
+    for (const op of ops) if (op.op === "delete" && op.table === "projects") await this.dropLate(op.id, prims);
+  }
+  /**
+   * The parts of an index that was stored after the deletion of its project (`prims`) had read the row. The deletion
+   * does not know them, and nobody would look for them again (#card1570). It costs one read for each deleted project.
+   * >>> RULE: a part that the deletion names is not touched here. The project may be restored by now, with that part.
+   */
+  private async dropLate(project: string, prims: readonly Prim[]): Promise<void> {
+    const known = new Set(prims.map((p) => p.ref.path));
+    try {
+      const { docs } = await this.coll("projects").doc(project).collection("blobs").select().get();
+      await this.commit(docs.filter((d) => !known.has(d.ref.path)).map((d) => ({ kind: "delete", ref: d.ref, bytes: 64 })));
+    } catch (e) {
+      // The project is deleted. An error here would say that it is not.
+      console.warn(`[firestore] looking for parts left by the deleted project ${project} failed: ${explain(e, "projects").message}`);
     }
   }
   /**

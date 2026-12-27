@@ -61,6 +61,17 @@ test("a project deleted while its index is on the way stays deleted, and nothing
   assert.deepEqual([...db.docs.keys()].filter((path) => path.startsWith("phd_projects/")), []);
 });
 
+test("a larger index stored while its project is being deleted leaves no part of its file tree (#card1570)", async () => {
+  const { db, store, project } = await workspace();
+  await store.saveProjectIndex(project, indexOf(9_000));
+  // The deletion has read the project and knows one part of the tree. The next index has more of them.
+  await whileSaving(db, () => store.deleteProject(project), () => store.saveProjectIndex(project, indexOf(30_000)));
+  assert.deepEqual([...db.docs.keys()].filter((path) => path.startsWith("phd_projects/")), []);
+  const [entry] = await store.listTrash();
+  await store.restoreTrash(entry.id);
+  assert.equal((await store.getProject(project))?.fileCount, 9_000, "restored as it was when it was deleted");
+});
+
 test("two computers send their index at the same moment: one is stored whole, with no part of the other", async () => {
   const { db, store, project } = await workspace();
   await store.saveProjectIndex(project, indexOf(20_000));
