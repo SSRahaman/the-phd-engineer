@@ -8,6 +8,7 @@ import { recommendSkills } from "@/lib/stackSkills";
 import { toast } from "./Toaster";
 import { NoIndex } from "./project/NoIndex";
 import { Badge } from "./ui/Badge";
+import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
 import { useFetched } from "./ui/useFetched";
 
@@ -16,6 +17,8 @@ import { useFetched } from "./ui/useFetched";
 
   >>> A cheatsheet written here overrides the bundled one for this project. It is tied to the
   version it was written for, because the advice that was right for v3 is often wrong for v4.
+  >>> RULE: no editor before the project's own cheatsheets are here. It would open with the bundled text, and
+  saving that would replace the stored one.
 */
 
 interface Library { name: string; version: string; kind: string; url: string | null; source: string; dev: boolean }
@@ -24,7 +27,7 @@ interface Tech { name: string; kind: string }
 
 export function StackTab({ projectId, libraries, tech = [] }: { projectId: string; libraries: Library[]; tech?: Tech[] }) {
   const skills = useMemo(() => recommendSkills([...tech.map((t) => t.name), ...libraries.map((l) => l.name)]), [tech, libraries]);
-  const { data: custom, reload } = useFetched<Cheatsheet[]>(`/api/projects/${projectId}/cheatsheets`);
+  const { data: custom, failed, reload } = useFetched<Cheatsheet[]>(`/api/projects/${projectId}/cheatsheets`);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -72,6 +75,7 @@ export function StackTab({ projectId, libraries, tech = [] }: { projectId: strin
             <input className="input w-search" type="search" aria-label="Filter dependencies" placeholder="Filter dependencies" value={query} onChange={(e) => setQuery(e.target.value)} />
             <span className="meta">{shown.length} of {libraries.length}</span>
           </div>
+          {failed && <LoadFailed what="The cheatsheets of this project" line {...failed} />}
           {groups.map(([label, libs]) => libs.length === 0 ? null : (
             <section key={label} className="stack-sm" aria-label={label}>
               <h2 className="section-title">{label} <span className="count">{libs.length}</span></h2>
@@ -109,9 +113,9 @@ export function StackTab({ projectId, libraries, tech = [] }: { projectId: strin
                             </>
                           ) : (
                             <>
-                              {sheet ? <MarkdownViewer value={sheet} /> : <p className="muted">No cheatsheet for this dependency.</p>}
+                              {sheet ? <MarkdownViewer value={sheet} /> : custom && <p className="muted">No cheatsheet for this dependency.</p>}
                               <div className="cluster">
-                                <button type="button" className="btn btn-sm" onClick={() => setDraft(mine?.content || bundled || `## ${l.name} ${l.version}\n- `)}><Pencil size={13} aria-hidden /> {mine ? "Edit" : "Write your own"}</button>
+                                <button type="button" className="btn btn-sm" disabled={!custom} onClick={() => setDraft(mine?.content || bundled || `## ${l.name} ${l.version}\n- `)}><Pencil size={13} aria-hidden /> {mine ? "Edit" : "Write your own"}</button>
                                 {mine && <span className="meta">Updated <RelativeTime iso={mine.updatedAt} />{mine.version ? `, written for ${mine.version}` : ""}</span>}
                                 {!mine && bundled && <span className="meta">Bundled cheatsheet</span>}
                               </div>

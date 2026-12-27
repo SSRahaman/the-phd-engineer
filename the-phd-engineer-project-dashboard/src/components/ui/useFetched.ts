@@ -14,6 +14,24 @@ export interface Failed {
   busy: boolean;
   onRetry: () => void;
 }
+/** Several lists that are one part of the page: one message, and one button for all that failed. */
+export function anyFailed(...lists: { failed: Failed | null }[]): Failed | null {
+  const failed = lists.flatMap((l) => l.failed ?? []);
+  const first = failed.find((f) => !f.stale) ?? failed[0];
+  return first ? { ...first, busy: failed.some((f) => f.busy), onRetry: () => { for (const f of failed) f.onRetry(); } } : null;
+}
+
+/** `status` says why there is no answer, as in `Failed`. When nobody answered, the server is looked for (lib/liveConnection.ts). */
+export async function getJson<T>(url: string, cache?: RequestCache): Promise<{ data: T; status: null } | { data: null; status: number }> {
+  try {
+    const r = await fetch(url, { cache, signal: AbortSignal.timeout(LIMIT_MS) });
+    return r.ok ? { data: (await r.json()) as T, status: null } : { data: null, status: r.status };
+  } catch {
+    noAnswer();
+    return { data: null, status: 0 };
+  }
+}
+
 interface Answer<T> { url: string; turn: number; data: T | null; status: number | null }
 
 /**
@@ -23,6 +41,7 @@ interface Answer<T> { url: string; turn: number; data: T | null; status: number 
  * The answer remembers which url it is for, so a slow reply for the url you just left is never
  * shown under the one you just asked for — and nothing has to be cleared on the way in.
  * `reload()` asks again and keeps what is on screen until the new answer lands.
+ * `first` is what the server has rendered already: it is shown, and nothing is asked for until `reload()`.
  *
  * >>> RULE: `failed` has to be shown (`LoadFailed`). `data ?? []` alone says "nothing here" of a request
  * that did not work (#card1370). What was loaded before stays, and `failed.stale` says that it may be old.
@@ -30,30 +49,26 @@ interface Answer<T> { url: string; turn: number; data: T | null; status: number 
  * reads nothing: that is `useLive` in the component, because each read is billed. A list is not changed under
  * an open editor. That read is owed, and made when the editor is closed.
  */
-export function useFetched<T>(url: string | null): {
+export function useFetched<T>(url: string | null, first?: T): {
   data: T | null | undefined;
   failed: Failed | null;
   reload: () => void;
   setData: (next: T | ((prev: T | null) => T)) => void;
 } {
-  const [state, setState] = useState<Answer<T> | null>(null);
+  const given = first !== undefined;
+  const [state, setState] = useState<Answer<T> | null>(url && given ? { url, turn: 0, data: first, status: null } : null);
   const [turn, setTurn] = useState(0);
   const owed = useRef(false);
   const now = state && state.url === url ? state : null;
 
   useEffect(() => {
-    if (!url) return;
+    if (!url || (given && turn === 0)) return;
     let alive = true;
-    fetch(url, { signal: AbortSignal.timeout(LIMIT_MS) })
-      .then(async (r) => (r.ok ? { data: (await r.json()) as T, status: null } : { data: null, status: r.status }))
-      .catch(() => ({ data: null, status: 0 }))
-      .then(({ data, status }) => {
-        if (!alive) return;
-        if (status === 0) noAnswer();
-        setState((old) => ({ url, turn, status, data: status === null ? data : old?.url === url ? old.data : null }));
-      });
+    void getJson<T>(url).then(({ data, status }) => {
+      if (alive) setState((old) => ({ url, turn, status, data: status === null ? data : old?.url === url ? old.data : null }));
+    });
     return () => { alive = false; };
-  }, [url, turn]);
+  }, [url, turn, given]);
 
   const reload = useCallback(() => { owed.current = false; setTurn((n) => n + 1); }, []);
   useLive({}, (ev) => {

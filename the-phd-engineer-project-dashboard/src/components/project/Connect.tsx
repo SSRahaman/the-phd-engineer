@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Unlink } from "lucide-react";
 import { ConfirmButton } from "../ConfirmButton";
 import { Badge } from "../ui/Badge";
-import { useFetched } from "../ui/useFetched";
+import { useFetched, type Failed } from "../ui/useFetched";
 
 /*
   What both connection panels share: one row, and the apps of a picked bench.
@@ -57,12 +57,10 @@ export function ConnectionRow({ name, refLabel, app, framework, role, note, path
 }
 
 /**
- * The apps of a bench project, as its device reported them. `undefined` while the answer for THIS
- * project is not in yet; an empty list for a project that is not a bench or has not reported.
+ * The apps of a bench project, as its device reported them. `undefined` until an answer for THIS
+ * project is in; an empty list for a project that is not a bench or has not reported.
  */
-export function useProjectApps(projectId: string | null): string[] | undefined {
-  const { data } = useFetched<{ facet: { apps?: { name: string }[] } | null }>(projectId ? `/api/projects/${projectId}/facets/frappe` : null);
-  if (!projectId) return [];
-  if (data === undefined) return undefined;
-  return (data?.facet?.apps ?? []).map((a) => a.name).filter(Boolean);
+export function useProjectApps(projectId: string | null): { apps: string[] | undefined; failed: Failed | null } {
+  const { data, failed } = useFetched<{ facet: { apps?: { name: string }[] } | null }>(projectId ? `/api/projects/${projectId}/facets/frappe` : null);
+  return { apps: !projectId ? [] : data ? (data.facet?.apps ?? []).map((a) => a.name).filter(Boolean) : undefined, failed };
 }

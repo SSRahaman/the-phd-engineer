@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, ImageUp, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { GcpGlyph, invalidateGcpIconOverrides } from "@/lib/icons/GcpGlyph";
 import { ConfirmButton } from "./ConfirmButton";
@@ -8,6 +8,7 @@ import { MarkdownEditor } from "./MarkdownEditor";
 import { PromptButton } from "./PromptButton";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
+import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
 import { useFileDrop } from "./ui/useFileDrop";
 import { useFetched } from "./ui/useFetched";
@@ -24,10 +25,9 @@ import { useFetched } from "./ui/useFetched";
 interface Entry { code: string; name: string; origin: "gcp" | "custom"; set?: "unique" | "legacy"; hasDoc: boolean; updatedAt?: string }
 
 export function ResourcesTab() {
-  const { data, reload } = useFetched<{ items: Entry[]; counts: { total: number; documented: number } }>("/api/resources");
+  const { data, failed, reload } = useFetched<{ items: Entry[]; counts: { total: number; documented: number } }>("/api/resources");
   const items = useMemo(() => data?.items ?? [], [data]);
-  const counts = data?.counts ?? { total: 0, documented: 0 };
-  const loading = data === undefined;
+  const count = (n?: number) => (n === undefined ? "" : ` (${n})`);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "documented">("all");
   const [open, setOpen] = useState<Entry | null>(null);
@@ -57,13 +57,15 @@ export function ResourcesTab() {
       <div className="toolbar">
         <input className="input w-search" type="search" aria-label="Search products" placeholder="Search products" value={q} onChange={(e) => setQ(e.target.value)} />
         <Dropdown size="sm" width={200} ariaLabel="Which products" value={filter} onChange={(v) => setFilter(v === "documented" ? "documented" : "all")}
-          options={[{ value: "all", label: `All (${counts.total})` }, { value: "documented", label: `With notes (${counts.documented})` }]} />
+          options={[{ value: "all", label: `All${count(data?.counts.total)}` }, { value: "documented", label: `With notes${count(data?.counts.documented)}` }]} />
         <span className="push-end">
           <PromptButton className="btn btn-sm" label="Product name" placeholder="Product name" defaultValue={shown.length === 0 ? q : ""} submitLabel="Add" onSubmit={addProduct}><Plus size={14} aria-hidden /> Add product</PromptButton>
         </span>
       </div>
 
-      {loading ? <Spinner label="Loading products" /> : shown.length === 0 ? <p className="muted">No product matches.</p> : (
+      {data === undefined && <Spinner label="Loading products" />}
+      {failed && <LoadFailed what="The products" {...failed} />}
+      {data && (shown.length === 0 ? <p className="muted">No product matches.</p> : (
         <ul className="tile-grid">
           {shown.map((it) => (
             <li key={it.code}>
@@ -75,7 +77,7 @@ export function ResourcesTab() {
             </li>
           ))}
         </ul>
-      )}
+      ))}
     </div>
   );
 }
@@ -131,30 +133,25 @@ function IconArtwork({ code, name }: { code: string; name: string }) {
   );
 }
 
-/** One product's notes. */
+/**
+ * One product's notes.
+ * >>> RULE: no editor before the stored notes are here. After a request that failed it stood there empty, and
+ * the first words saved in it replaced everything that had been written (#card1370).
+ */
 function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
-  const [md, setMd] = useState("");
-  const [initial, setInitial] = useState("");
-  const [busy, setBusy] = useState(true);
-  const dirty = md !== initial;
   const url = `/api/resources/${encodeURIComponent(entry.code)}`;
-
-  useEffect(() => {
-    let alive = true;
-    fetch(`/api/resources/${encodeURIComponent(entry.code)}`)
-      .then((r) => r.json())
-      .then((j) => { if (alive) { setMd(j.markdown ?? ""); setInitial(j.markdown ?? ""); } })
-      .catch(() => { if (alive) toast("The notes could not be loaded. Reload the page to try again.", "error"); })
-      .finally(() => { if (alive) setBusy(false); });
-    return () => { alive = false; };
-  }, [entry.code]);
+  const { data, failed, setData } = useFetched<{ markdown?: string }>(url);
+  const [typed, setTyped] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const md = typed ?? data?.markdown ?? "";
+  const dirty = md !== (data?.markdown ?? "");
 
   async function save() {
     setBusy(true);
     const res = await fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ markdown: md }) }).catch(() => null);
     setBusy(false);
     if (!res?.ok) return toast("The notes were not saved. Check the connection and try again.", "error");
-    setInitial(md);
+    setData({ markdown: md });
   }
   async function removeProduct() {
     const res = await fetch(url, { method: "DELETE" }).catch(() => null);
@@ -174,10 +171,12 @@ function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
         <span className="cluster push-end">
           {entry.origin === "gcp" && <IconArtwork code={entry.code} name={entry.name} />}
           {entry.origin === "custom" && <ConfirmButton className="btn btn-sm btn-danger" question={`Remove ${entry.name} and its notes?`} confirmLabel="Remove" onConfirm={() => void removeProduct()}><Trash2 size={14} aria-hidden /> Remove</ConfirmButton>}
-          <button type="button" className="btn btn-sm btn-primary" disabled={busy || !dirty} onClick={() => void save()}>{dirty ? "Save" : "Saved"}</button>
+          {data && <button type="button" className="btn btn-sm btn-primary" disabled={busy || !dirty} onClick={() => void save()}>{dirty ? "Save" : "Saved"}</button>}
         </span>
       </div>
-      <MarkdownEditor value={md} onChange={setMd} rows={20} placeholder="What it is. When to use it. When not to use it." />
+      {data === undefined && <Spinner label="Loading the notes" />}
+      {failed && <LoadFailed what="The notes" {...failed} />}
+      {data && <MarkdownEditor value={md} onChange={setTyped} rows={20} placeholder="What it is. When to use it. When not to use it." />}
     </div>
   );
 }
