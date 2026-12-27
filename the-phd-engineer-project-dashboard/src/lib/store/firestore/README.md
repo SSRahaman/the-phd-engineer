@@ -26,6 +26,8 @@ role, the database and the condition — because a project-wide grant is the wro
 - Of the client's calls only `update` and `delete` take a condition. An `update` keeps the fields it does not
   name, so a value that moved from the row to its parts, or back, is taken away with `FieldValue.delete()`.
 - **What fits one commit is stored whole or not at all** (400 writes, 8 MB). The largest index the agent sends, 7 MB, fits.
+- **A reader gets a large value whole.** The row and its parts are two reads. When a part is missing, or the last one is
+  full, the row was stored or deleted in between, and both are read again, three times at most. Otherwise it costs nothing.
 
 ## Where a document lives
 

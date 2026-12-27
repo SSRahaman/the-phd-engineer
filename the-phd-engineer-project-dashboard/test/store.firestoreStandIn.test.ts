@@ -39,6 +39,12 @@ async function whileSaving<T>(db: FirestoreStandIn, save: () => Promise<T>, othe
   db.pause = async (what) => { if (what === "commit" && first) { first = false; await other(); } };
   try { return await save(); } finally { db.pause = async () => {}; }
 }
+/** Run `read`. Between its row and the parts of the large value, `other` happens from beginning to end. */
+async function whileReading<T>(db: FirestoreStandIn, read: () => Promise<T>, other: () => Promise<unknown>): Promise<T> {
+  let queries = 0;
+  db.pause = async (what) => { if (what === "query" && ++queries === 2) await other(); };
+  try { return await read(); } finally { db.pause = async () => {}; }
+}
 /** An index with this many files, about 100 bytes each. */
 const indexOf = (files: number): ProjectIndex => ({
   sizeBytes: files, fileCount: files, techStack: [], features: [], libraries: [], docs: { files: [], undocumentedDirs: [] }, depGraph: { nodes: [], edges: [], sourceFiles: 0, parsedAt: "" },
@@ -104,6 +110,31 @@ test("a short text saved while a very long one of the same page is stored is the
   await whileSaving(db, () => store.updateDoc(page.id, { title: "Manual" }), () => store.updateDoc(page.id, { content: long }));
   const now = await store.getDoc(page.id);
   assert.deepEqual([now?.title, now?.content === long], ["Manual", true]);
+});
+
+test("who reads a very long text while it is replaced gets one of the two, whole", async () => {
+  const { db, store, project } = await workspace(), docOf = (html: string) => ({ tabs: [{ id: "t", title: "Tab", pages: [{ id: "p", html }] }] });
+  const note = await store.createNote({ projectId: project, title: "Long", content: "", format: "doc" });
+  for (const [before, after] of [[1_900_000, 750_000], [750_000, 1_900_000], [1_900_000, 10]]) {
+    await store.updateNote(note.id, { doc: docOf("a".repeat(before)) });
+    const [seen] = await whileReading(db, () => store.listNotes(project), () => store.updateNote(note.id, { doc: docOf("b".repeat(after)) }));
+    assert.equal(seen.doc?.tabs[0].pages[0].html === "b".repeat(after), true, `from ${before} to ${after}`);
+  }
+});
+
+test("a project deleted between its row and its file tree is not found, and no failure of the server", async () => {
+  const { db, store, project } = await workspace();
+  await store.saveProjectIndex(project, indexOf(300));
+  assert.equal(await whileReading(db, () => store.updateProject(project, { description: "late" }), () => store.deleteProject(project)), null);
+});
+
+test("a value whose part is really missing is an error after a few tries, not a cut text", async () => {
+  const { db, store, project } = await workspace();
+  await store.saveProjectIndex(project, indexOf(9_000));
+  const reads = async (look: () => Promise<unknown>) => { const before = db.reads; await look(); return db.reads - before; };
+  const once = await reads(() => store.getProject(project));
+  db.docs.delete(parts(db, "projects").find((path) => path.includes("/tree_json."))!);
+  assert.equal(await reads(() => assert.rejects(store.getProject(project), /a stored value is incomplete/)), 3 * once);
 });
 
 test("a description is not refused because its card got another place meanwhile", async () => {

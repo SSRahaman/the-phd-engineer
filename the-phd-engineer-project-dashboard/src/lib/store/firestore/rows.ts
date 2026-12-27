@@ -160,8 +160,13 @@ export class FirestoreRows implements RowDriver {
     if (Object.keys(counts).length) main._blobs = counts;
     return { main: stamped(table, main), blobs };
   }
-  /** Rows from documents, fetching the blob parts of every column that was not asked to be left out. */
-  private async decode(docs: Array<{ ref: DocumentReference; data: DocumentData }>, opts?: Pick<FindOpts, "omit" | "only">): Promise<Row[]> {
+  /**
+   * Rows from documents, fetching the blob parts of every column that was not asked to be left out.
+   * >>> WHY it looks again: the row and its parts are two reads, and somebody can store or delete the row between
+   * them. A part is missing then, or the last one is full because the longer value goes on. A reader got a failure
+   * for a project that was deleted, or an empty page for a note that grew (#card1411).
+   */
+  private async decode(docs: Array<{ ref: DocumentReference; data: DocumentData }>, opts?: Pick<FindOpts, "omit" | "only">, tries = 3): Promise<Row[]> {
     const skip = new Set(opts?.omit ?? []);
     const wanted: Array<{ row: number; col: string; refs: DocumentReference[] }> = [];
     const rows = docs.map(({ ref, data }, i) => {
@@ -175,12 +180,22 @@ export class FirestoreRows implements RowDriver {
     const refs = wanted.flatMap((w) => w.refs);
     const parts = new Map<string, Buffer>();
     for (let i = 0; i < refs.length; i += 200) {
-      for (const snap of await this.db.getAll(...refs.slice(i, i + 200))) {
-        if (!snap.exists) throw new Error(`a stored value is incomplete (${snap.ref.path}) — its row was only partly written`);
-        parts.set(snap.ref.path, snap.get("v") as Buffer);
-      }
+      for (const snap of await this.db.getAll(...refs.slice(i, i + 200))) if (snap.exists) parts.set(snap.ref.path, snap.get("v") as Buffer);
     }
-    for (const w of wanted) rows[w.row][w.col] = Buffer.concat(w.refs.map((r) => parts.get(r.path)!)).toString("utf8");
+    const again = new Set<number>();
+    for (const w of wanted) {
+      if (again.has(w.row)) continue;
+      const value = w.refs.map((r) => parts.get(r.path)), missing = value.indexOf(undefined);
+      if (tries > 1 && (missing >= 0 || value.at(-1)?.length === PART_BYTES)) {
+        again.add(w.row);
+        const now = await docs[w.row].ref.get();
+        // Deleted: the row stays as it was read, without the value. A write to it finds nothing.
+        if (now.exists) rows[w.row] = (await this.decode([{ ref: now.ref, data: now.data()! }], opts, tries - 1))[0];
+        continue;
+      }
+      if (missing >= 0) throw new Error(`a stored value is incomplete (${w.refs[missing].path}) — its row was only partly written`);
+      rows[w.row][w.col] = Buffer.concat(value as Buffer[]).toString("utf8");
+    }
     return rows;
   }
 
