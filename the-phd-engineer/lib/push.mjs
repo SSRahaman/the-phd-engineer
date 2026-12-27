@@ -28,6 +28,8 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   const at = new Date().toISOString();
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
   await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: repos.map(({ fetchError: _e, ...r }) => r) }, { timeoutMs });
+  // `phd link --all` compares this with the folder. A bench has an address for each app, and none of its own.
+  if (!bench) updateState((s) => { projectState(s, projectId).gitAddress = repos[0].remoteUrl; }, env);
   stamp(env, projectId, "gitPushedAt");
   return { at, repos };
 }

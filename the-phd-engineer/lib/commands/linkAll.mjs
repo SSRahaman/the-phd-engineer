@@ -43,6 +43,7 @@ const listed = (names, most = 4) => {
 };
 
 const namesOf = (rels) => listed(rels.map((rel) => printable(rel)));
+const inText = (folders) => listed(folders.map((f) => (f.rel ? nameOf(f) : "this folder")));
 
 export async function linkAll({ check, yes }, ctx) {
   const { cfg, api } = signedIn(ctx);
@@ -131,16 +132,20 @@ function nothingToConnect(master, left) {
 }
 
 /**
- * What is left to do for one folder: "link" (the steps of `tieFolder`, which can be taken again) and "index". An empty list: nothing.
+ * What is left to do for one folder: "link" (the steps of `tieFolder`, which can be taken again), "git" and "index". An empty list: nothing.
  * Each sign is written when its step is done: the dashboard was told, the pages came, the rules are in the folder, the state of Git went up.
  * Without a branch no pages come (`syncDocs`), so there they are not waited for.
+ *
+ * >>> WHY "git" alone: a service often gets its address on GitHub after it was linked. The plan showed the new address and called
+ * the folder linked already, and the table in the dashboard went on without one.
  */
-function leftFor(f, { cfg, env, state }) {
+function leftFor(f, { cfg, env, state, apps }) {
   if (f.does === "out") return [];
   if (f.does !== "linked") return ["link", "index"];
   const { id } = f.project, at = state.links?.[f.dir], known = state.projects[id] ?? {};
   const linked = at?.posted && at.projectId === id && at.url === cfg.url && (f.loose || cachedAt(cfg, id, f.dir, env)) && ruled(state, f) && known.gitPushedAt;
-  return [!linked && "link", !known.indexedAt && "index"].filter(Boolean);
+  const told = !!apps || (known.gitAddress ?? null) === f.address;
+  return [linked ? !told && "git" : "link", !known.indexedAt && "index"].filter(Boolean);
 }
 /** Were the rules of the project written into this folder (`applySop`)? */
 const ruled = (state, f) => state.projects[f.project.id]?.sop?.[f.dir] !== undefined;
@@ -247,7 +252,9 @@ function show(seen, plan) {
   if (plan.app) more.push(`${printable(plan.app)} becomes the project app: the pull requests and the code index are its own.`);
   const joins = plan.group?.joins ?? [], group = plan.group?.id ? ` the group ${plan.group.name}` : "";
   if (joins.length) more.push(`${group && joins.every((f) => f.does === "linked") ? `${listed(joins.map(nameOf))} ${joins.length > 1 ? "join" : "joins"}${group}` : `The projects are connected${group && ` in${group}`}`}, so Claude knows that they belong together.`);
-  if ([...plan.todo.values()].some((t) => t.length)) more.push("The code index and the state of Git of each folder are sent to the dashboard.");
+  const going = plan.folders.filter((f) => f.does !== "out"), sent = going.filter((f) => /link|index/.test(plan.todo.get(f))), told = going.filter((f) => String(plan.todo.get(f)) === "git");
+  if (sent.length) more.push(`The code index and the state of Git of ${sent.length === going.length ? "each folder" : inText(sent)} are sent to the dashboard.`);
+  if (told.length) more.push(`The state of Git of ${inText(told)} is sent to the dashboard${told.some((f) => f.address) ? ", with the address" : ""}.`);
   for (const f of plan.folders) if (f.loose && f.does !== "out") more.push(`${nameOf(f)}: no branch is checked out there, as Git leaves a submodule. Its pages come when you check one out, such as git switch main, and run this command again.`);
   for (const f of plan.folders) {
     const kept = f.does !== "out" && f.project && otherRepository(f.project, f.address);      // a bench can have the address of its project app
@@ -273,7 +280,7 @@ function show(seen, plan) {
 async function change(f, seen, plan, choices) {
   say(`\n  ${wrapped(`${nameOf(f)}: a new name, the short name of a project such as #proj7, or - to leave this folder out. Return goes back.`, terminalWidth() - 3).join("\n  ")}`);
   const answer = await ask("  Type it here: ", { ended: "" });
-  if (!answer || /^(y|n|yes|no)$/i.test(answer)) { say(`  Nothing was changed for ${f.rel ? nameOf(f) : "this folder"}.`); return false; }      // y and n belong to the question before
+  if (!answer || /^(y|n|yes|no)$/i.test(answer)) { say(`  Nothing was changed for ${inText([f])}.`); return false; }      // y and n belong to the question before
   if (answer === "-") { choices.set(f.dir, { out: true }); return true; }
   const name = plainName(answer), others = plan.folders.filter((x) => x !== f && x.does !== "out");
   const project = pick(seen.projects, answer) ?? pick(seen.projects, `proj${answer}`) ?? seen.projects.find((p) => nameKey(p.name) === nameKey(name));
@@ -377,7 +384,7 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
     } else f.linked = true;
     if (choosing) await setApp(f, app, trouble);
     if (ended) return;
-    if (choosing) { now("sending the state of Git"); await pushGit(where).catch((e) => trouble("the state of Git was not sent", e)); }
+    if (choosing || todo.includes("git")) { now("sending the state of Git"); await pushGit(where).catch((e) => trouble("the state of Git was not sent", e)); }
     if (todo.includes("index")) { now("sending the code index"); await pushIndex(where).catch((e) => trouble("the code index was not sent", e)); }
   }
 

@@ -872,6 +872,33 @@ test("a folder that cannot be linked is named with the next step, and nothing is
   assert.match((await pc.run(["--all", "--check"], top)).stdout, /sales_app +its \.phd\.json names a project that is not in this dashboard/);
 });
 
+test("a service that gets its address on GitHub later is news for the dashboard, and only once", async () => {
+  const { at, run, service, fake, named, env } = await computer(), api = service("Shop/api"), web = service("Shop/web", { address: "https://github.com/demo-work/web.git" });
+  assert.equal((await run(["--all", "--yes"], at("Shop"))).code, 0);
+  const told = (name) => fake.git.get(named(name).id).at(-1).repos[0].remoteUrl, sent = (name) => `PUT /api/projects/${named(name).id}/git/snapshot`;
+  const again = async (names, how = ", with the address") => {
+    fake.reset();
+    const r = await run(["--all", "--yes"], at("Shop"));
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.deepEqual(writes(fake).filter((w) => w !== "POST /api/devices"), names.map((n) => sent(`Shop ${n}`)));
+    if (names.length) assert.ok(r.stdout.includes(`The state of Git of ${names.join(" and ")} is sent to the dashboard${how}.`), r.stdout);
+    else assert.match(r.stdout, /Everything is linked already\. Nothing was changed\./);
+    assert.doesNotMatch(r.stdout, /of each folder/);
+  };
+  await again([]);
+  git(api, env, "remote", "add", "origin", "https://demo-work@github.com/demo-work/api.git");
+  git(web, env, "remote", "set-url", "origin", "https://github.com/demo-shop/web.git");
+  fake.failNext = [{ match: /git\/snapshot$/, times: 1, status: 400, body: { error: "made-up trouble" } }];
+  assert.match((await run(["--all", "--yes"], at("Shop"))).stdout, /Not done \(1\)\n +api: the state of Git was not sent: .*made-up trouble/);
+  await again(["api"]);      // the one that was refused
+  assert.deepEqual([told("Shop api"), told("Shop web")], ["https://github.com/demo-work/api.git", "https://github.com/demo-shop/web.git"]);
+  await again([]);
+  git(web, env, "remote", "remove", "origin");
+  await again(["web"], "");
+  assert.equal(told("Shop web"), null);
+  await again([]);
+});
+
 test("somebody connects a project while the run is under way: their group stays", async () => {
   const { fake, run, top, named } = await product();
   fake.onWrite = (entry, when) => { if (entry.path === "/api/groups" && when === "after") Object.assign(named("Shop website"), { groupId: "g_theirs", groupRole: "theirs" }); };
