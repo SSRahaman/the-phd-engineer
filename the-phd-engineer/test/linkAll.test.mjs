@@ -197,6 +197,22 @@ test("a run that is cut off between the files and git init is finished too, and 
   assert.deepEqual(wouldAdd(top, pc.env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
 });
 
+test("Ctrl+C in the middle says how far it came, and the next run does the rest", async () => {
+  const { fake, run, top, env } = await product();
+  const child = spawn(process.execPath, [CLI, "link", "--all", "--yes"], { env, cwd: top });
+  let out = "";
+  const code = await new Promise((resolve) => {
+    child.stdout.on("data", (d) => { out += d; if (/✓ backend/.test(out)) child.kill("SIGINT"); });
+    child.stderr.on("data", (d) => { out += d; });
+    child.on("close", resolve);
+  });
+  assert.equal(code, 130, out);
+  assert.match(out, /○ Stopped after 1 of 4 folders\. Run phd link --all again to go on from there\./);
+  const r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual([fake.projects.length, fake.groups.length], [4, 1]);
+});
+
 test("a bench is one project, and only the files of PhD Engineer get into its repository", async () => {
   const pc = await computer(), { fake, run, env, named, linkOf } = pc, top = bench(pc);
   let r = await run(["--all", "--yes"], path.join(top, "sites", "shop.test"));      // anywhere in the bench
@@ -293,6 +309,37 @@ test("passwords that are in the repository of a bench already are named with the
   assert.ok(existsSync(path.join(top, "archived/sites/old.test/site_config.json")));
 });
 
+test("a bench whose framework is a link to another folder is a bench too, and its passwords stay out", async () => {
+  const pc = await computer(), top = bench(pc);
+  cpSync(path.join(top, "apps", "frappe"), pc.at("sources/frappe"), { recursive: true });
+  rmSync(path.join(top, "apps", "frappe"), { recursive: true });
+  symlinkSync(pc.at("sources/frappe"), path.join(top, "apps", "frappe"));      // bench get-app --soft-link
+  const r = await pc.run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /sales-bench is a Frappe bench with 1 app of your own/);
+  assert.deepEqual(pc.fake.projects.map((p) => p.name), ["sales-bench"], "no project for an app");
+  assert.deepEqual(wouldAdd(top, pc.env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
+});
+
+test("an app that is a link to another folder is named, with what to do", async () => {
+  const pc = await computer(), top = bench(pc), tools = pc.service("sources/hr_tools", { files: { "hr_tools/hooks.py": "" } });
+  symlinkSync(tools, path.join(top, "apps", "hr_tools"));
+  const r = await pc.run(["--all", "--check"], top);
+  assert.match(r.stdout, /apps\/hr_tools +left out: a link to a folder somewhere else\. Run phd link in that folder\n/);
+});
+
+test("a bench inside a master folder that Git keeps too much of is named, with what to do", async () => {
+  const pc = await computer(), top = bench(pc, ["sales_app"], "Shop/sales-bench"), warned = /! sales-bench: its Git repository does not leave out the passwords of this bench\. Run phd link --all in that folder first\.\n/;
+  pc.service("Shop/web");
+  writeFileSync(path.join(top, ".gitignore"), PAGE_13);
+  git(top, pc.env, "init", "-q");
+  assert.match((await pc.run(["--all", "--check"], pc.at("Shop"))).stdout, warned);
+  assert.equal((await pc.run(["--all", "--yes"], top)).code, 0);
+  const r = await pc.run(["--all", "--check"], pc.at("Shop"));
+  assert.match(r.stdout, /sales-bench +is linked to sales-bench #proj1/);
+  assert.doesNotMatch(r.stdout, /password/i);
+});
+
 test("an app that bench update skips is named, once it has an address", async () => {
   const pc = await computer(), top = bench(pc, ["sales_app", "stock_app"]);
   makeRepo(path.join(top, "apps", "new_app"), pc.env, { "new_app/hooks.py": "", "new_app/__init__.py": "" });
@@ -361,6 +408,15 @@ test("a bench with two apps of one's own asks which one, and Return leaves it op
   }
 });
 
+test("Ctrl+C or Ctrl+D at the question about the app changes nothing: only Return leaves it open", async () => {
+  const pc = await computer(), top = bench(pc, ["sales_app", "stock_app"]), before = photo(pc.box.root);
+  const r = await talkToCli(["link", "--all"], { env: pc.env, cwd: top, answers: ["y", null] });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Return to leave it open: [\s\S]*Nothing was changed\./);
+  assert.deepEqual(writes(pc.fake), []);
+  assert.deepEqual(photo(pc.box.root), before);
+});
+
 test("an app with a project of its own stays with it", async () => {
   const pc = await computer(), { fake, run, linkOf, named } = pc, top = bench(pc, ["sales_app", "stock_app"]);
   assert.equal((await run(["--create", "Stock"], path.join(top, "apps", "stock_app"))).code, 0);
@@ -378,7 +434,7 @@ test("a master folder that is a repository already gets only the lines that are 
   service("Shop/api"); service("Shop/web");
   git(top, env, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "shared");
   let r = await run(["--all", "--check"], top);
-  assert.match(r.stdout, /0  This folder +a new project "Shop"\. Its \.gitignore gets a line for web +github\.com\/demo-work\/shop/);
+  assert.match(r.stdout, /0  This folder +a new project "Shop"\. Its \.gitignore gets a line for web\. Its \.ignore gets a line for api, so that a search from here finds it +github\.com\/demo-work\/shop/);
   r = await run(["--all", "--yes"], top);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.equal(readFileSync(path.join(top, ".gitignore"), "utf8"), "# mine\n/api/\n\n# Added by phd link --all: these folders have Git repositories of their own, or get them later.\n/web/\n");
@@ -396,6 +452,156 @@ test("a master folder that is a repository already gets only the lines that are 
   assert.equal(writes(fake).filter((w) => w === "POST /api/projects").length, 1);
   assert.equal(writes(fake).filter((w) => w.startsWith("PATCH")).length, 1, "only the new one is connected");
   assert.equal(fake.groups.length, 1);
+});
+
+test("phd link in a new service of a linked master folder never takes the project of the folder around it", async () => {
+  const pc = await computer([{ id: "p_bot", ref: "proj1", name: "Bot", repoUrl: "https://github.com/demo-work/bot" }]), { fake, run, at, env, service, linkOf, named } = pc, top = at("Shop");
+  service("Shop/api"); service("Shop/web");
+  assert.equal((await run(["--all", "--yes"], top)).code, 0);
+  const { id } = named("Shop"), placeOf = () => [...fake.devices.values()][0].paths[id], place = placeOf();
+
+  // known by its address: its own project, as in any other folder
+  const bot = service("Shop/bot", { address: "https://github.com/demo-work/bot.git" });
+  let r = await run([], bot);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /→ Bot #proj1  \(matched by its git remote\)/);
+
+  // not known: it is asked for, and the way on is named
+  const admin = service("Shop/admin", { address: "https://github.com/demo-work/admin.git" }), before = photo(admin);
+  fake.reset();
+  r = await run([], admin);
+  assert.equal(r.code, 1, r.stdout);
+  assert.match(r.stderr, /the dashboard does not know this folder yet\n +fix: phd link --all in .*Shop +this folder is in Shop #proj4\. That links every new folder in it, and connects them\n[\s\S]*phd link --create "admin"/);
+  assert.deepEqual(photo(admin), before);
+  r = await talkToCli(["link"], { env, cwd: admin, answers: ["n", "Office"] });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /It is in Shop #proj4\. To link every new folder in it at once, and connect them, press Ctrl\+C and run phd link --all in .*Shop\n/);
+  assert.equal(linkOf("Shop/admin"), named("Office").id);
+  assert.equal(placeOf(), place, "the master folder keeps its place in Devices");
+
+  // nor when somebody names it, or picks it from the list, where it is not
+  const till = service("Shop/till");
+  r = await run(["--project", "Shop"], till);
+  assert.equal(r.code, 1, r.stdout);
+  assert.match(r.stderr, /Shop #proj4 is linked to .*Shop, the folder around this one\. A project has one folder on each computer\. Nothing was changed\n +fix: phd link --all in [\s\S]*phd link --create "<name>" +a project of its own for this folder\n +phd link --unlink in .*Shop +if the link of that folder is the wrong one/);
+  r = await talkToCli(["link"], { env, cwd: till, answers: [null] });
+  assert.doesNotMatch(r.stdout, /\d\. Shop #proj4/);
+  assert.equal(existsSync(path.join(till, ".phd.json")), false);
+  assert.equal(placeOf(), place);
+});
+
+test("a service that took the project of the master folder gets its own, and the master folder its place back", async () => {
+  /** What `phd link` of agent 0.3.6 and older did in a new service. */
+  const world = async () => {
+    const pc = await computer(), top = pc.at("Shop");
+    pc.service("Shop/api"); pc.service("Shop/web");
+    assert.equal((await pc.run(["--all", "--yes"], top)).code, 0);
+    const { id } = pc.named("Shop"), bot = pc.service("Shop/bot", { address: "https://github.com/demo-work/bot.git" }), device = [...pc.fake.devices.values()][0];
+    writeFileSync(path.join(bot, ".phd.json"), JSON.stringify({ project: id, url: pc.fake.url }));
+    updateState((s) => { s.links[bot] = { projectId: id, url: pc.fake.url, posted: true }; }, pc.env);
+    applySop(bot, id, { sopMarkdown: "# The rules", sopHash: "h" }, pc.env);
+    device.paths[id] = bot;
+    pc.fake.reset();
+    return { ...pc, top, bot, id, placeOf: () => device.paths[id] };
+  };
+  const { run, top, bot, id, fake, linkOf, named, placeOf } = await world();
+  assert.match((await run([], bot)).stderr, /Shop #proj\d is linked to .*Shop, the folder around this one/);
+  let r = await run(["--all", "--check"], top);
+  assert.match(r.stdout, /bot +a new project "Shop bot"/);
+  assert.match(r.stdout, /! bot: its \.phd\.json names the project of this folder, and takes its place in the dashboard\. This puts both right\.\n/);
+  assert.deepEqual(writes(fake), []);
+  r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(linkOf("Shop/bot"), named("Shop bot").id);
+  assert.equal(placeOf(), top);
+  assert.ok([`PUT /api/projects/${id}/git/snapshot`, `PUT /api/projects/${id}/index`].every((w) => writes(fake).includes(w)), "the report is about the master folder again");
+  fake.reset();
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything is linked already/);
+  assert.deepEqual(writes(fake), []);
+
+  // cut off before the master folder had its turn: the next run still gives it its place back
+  const cut = await world();
+  cut.fake.failNext = [{ match: /^POST \/api\/agent\/link$/, skip: 1, times: 1, status: 503, body: { error: "busy" } }];
+  assert.equal((await cut.run(["--all", "--yes"], cut.top)).code, 1);
+  assert.equal(cut.placeOf(), cut.bot);
+  assert.equal((await cut.run(["--all", "--yes"], cut.top)).code, 0);
+  assert.equal(cut.placeOf(), cut.top);
+
+  const alone = await world();
+  r = await alone.run(["--unlink"], alone.bot);
+  assert.match(r.stdout, /What phd wrote into this folder is gone, and the folder around it has its place back\n +Now run phd link --all in .*Shop\. It sends the state of Git and the code index again/);
+  assert.equal(alone.placeOf(), alone.top);
+});
+
+test("a service without a branch, as Git leaves a submodule after a clone, is linked too, and its pages wait for one", async () => {
+  const pc = await computer(), { fake, run, at, env, service, named } = pc, library = service("library"), first = service("first");
+  git(first, env, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "shared"); git(first, env, "commit", "-q", "-m", "shared");
+  git(pc.box.root, env, "-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", first, at("Shop"));
+  const waits = /\n  shared: no branch is checked out there, as Git leaves a submodule\. Its pages come when you check one out, such as git switch main, and run this command again\.\n/;
+  let r = await run(["--all", "--yes"], at("Shop"));
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, waits);
+  assert.match(r.stdout, /✓ shared +Shop shared #proj1 · new project · its pages wait for a branch\n/);
+  assert.ok(existsSync(at("Shop/shared/.phd/SOP.md")), "the rules are there all the same");
+  fake.reset();
+  r = await run(["--all", "--yes"], at("Shop"));
+  assert.match(r.stdout, waits);
+  assert.match(r.stdout, /Everything is linked already\. Nothing was changed\./);
+  assert.deepEqual([r.code, writes(fake)], [0, []]);
+  git(at("Shop/shared"), env, "switch", "-q", "main");
+  r = await run(["--all", "--yes"], at("Shop"));
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /no branch|wait/);
+
+  // linked by hand on main, and the work goes on in another branch: the pages are main's, and that is no fault either
+  const web = service("Shop/web");
+  assert.equal((await run(["--create", "Web"], web)).code, 0);
+  git(web, env, "switch", "-q", "--orphan", "new-design");
+  r = await run(["--all", "--yes"], at("Shop"));
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ web +Web #proj\d · phd docs status in this folder says what to decide\n/);
+  assert.ok(fake.calls(`/api/projects/${named("Shop shared").id}/docs/sync`, "GET").length > 0);
+  fake.reset();
+  assert.match((await run(["--all", "--yes"], at("Shop"))).stdout, /Everything is linked already/);
+  assert.deepEqual(writes(fake), []);
+});
+
+test("a master folder that leaves its services out by hand gets them back into a search from it", async () => {
+  // the steps of the user page before this command: the lines in .gitignore, and a link in each folder
+  const pc = await computer(), { fake, run, at, service } = pc, top = service("Shop", { files: { ".gitignore": "/api/\nweb\n/old/\n/site copy/\n", ".ignore": "# mine\n/web/" } });
+  for (const [rel, name] of [["Shop/api", "Api"], ["Shop/web", "Web"], ["Shop", "Shop"]]) assert.equal((await run(["--create", name], rel === "Shop" ? top : service(rel))).code, 0);
+  cpSync(at("Shop/api"), at("Shop/site copy"), { recursive: true });
+  writeTree(top, { "old/package.json": "{}" });
+  let r = await run(["--all", "--check"], top);
+  assert.match(r.stdout, /This folder +is linked to Shop #proj3\. Its \.ignore gets a line for api, so that a search from here finds it\n/);
+  r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ This folder +Shop #proj3 · a search from here finds api\n/);
+  const search = readFileSync(path.join(top, ".ignore"), "utf8");
+  assert.match(search, /^# mine\n\/web\/\n\n# Added by phd link --all[^\n]*\n!\/api\/\n$/, "what a person wrote about web stays, and neither a copy nor a folder without a repository comes in");
+  assert.equal(readFileSync(path.join(top, ".gitignore"), "utf8"), "/api/\nweb\n/old/\n/site copy/\n");
+  fake.reset();
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything else is linked already/);
+  assert.deepEqual(writes(fake), []);
+
+  const own = await computer(), office = bench(own);
+  writeFileSync(path.join(office, ".gitignore"), "/*\n!/.gitignore\n!/.phd.json\n");
+  git(office, own.env, "init", "-q");
+  r = await own.run(["--all", "--yes"], office);
+  assert.match(r.stdout, /Its \.ignore gets a line for apps, so that a search from here finds them/);
+  assert.match(readFileSync(path.join(office, ".ignore"), "utf8"), /\n!\/apps\/\n$/);
+  assert.match((await own.run(["--all", "--yes"], office)).stdout, /Everything is linked already/);
+});
+
+test("a service in a folder called vendor or build is a service", async () => {
+  const pc = await computer(), top = pc.at("Market");
+  for (const rel of ["admin", "vendor", "apps/build"]) pc.service(`Market/${rel}`);
+  writeTree(top, { "node_modules/x/package.json": "{}", "dist/package.json": "{}" });
+  const r = await pc.run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Market holds 3 services/);
+  assert.deepEqual(pc.fake.projects.map((p) => p.name).sort(), ["Market", "Market admin", "Market build", "Market vendor"]);
+  assert.deepEqual(wouldAdd(top, pc.env).filter((f) => /vendor|build/.test(f)), [], "Git would take the repository in it as a part of the new one");
 });
 
 test("one repository for everything is one project", async () => {
@@ -553,6 +759,51 @@ test("the project of a service is in the Bin: it is left out, with what to do, a
   r = await run(["--all", "--yes"], at("Shop"));
   assert.match(r.stdout, /web +is linked to New web #/);
   assert.deepEqual([named("New web").groupId, named("New web").groupRole, fake.groups.length], [fake.groups[0].id, "web", 1]);
+});
+
+test("a folder that cannot be linked is named with the next step, and nothing is called linked that is not", async () => {
+  // every folder came with the link of another dashboard
+  let pc = await computer(), top = pc.at("Shop");
+  for (const rel of ["Shop/api", "Shop/web"]) writeFileSync(path.join(pc.service(rel), ".phd.json"), JSON.stringify({ project: "p_other", url: "https://other.example.com" }));
+  writeFileSync(path.join(pc.service("Shop"), ".phd.json"), JSON.stringify({ project: "p_top", url: "https://other.example.com" }));
+  writeFileSync(path.join(top, ".gitignore"), "/api/\n/web/\n");
+  let r = await pc.run(["--all", "--yes"], top);
+  assert.match(r.stdout, /This folder, api and web: to link them to this dashboard instead, run phd link in each of them\.\n/);
+  assert.match(r.stdout, /None of these folders is linked to this dashboard\. Nothing was changed\.\n/);
+  assert.doesNotMatch(r.stdout, /linked already/);
+  assert.deepEqual([r.code, writes(pc.fake)], [0, []]);
+  assert.equal((await pc.run(["--create", "Api"], pc.at("Shop/api"))).code, 0);
+  assert.match((await pc.run(["--all", "--check"], top)).stdout, /api +is linked to Api #proj1/);
+
+  // the project has another folder on this computer: phd link moves it here
+  pc = await computer(); top = pc.at("Shop");
+  const address = "https://github.com/demo-work/api.git", old = pc.service("old/api", { address });
+  assert.equal((await pc.run(["--create", "Orders"], old)).code, 0);
+  pc.service("Shop/api", { address }); pc.service("Shop/web");
+  r = await pc.run(["--all", "--check"], top);
+  assert.match(r.stdout, /api +left out: Orders #proj1 is linked to .*old\/api on this computer/);
+  assert.match(r.stdout, /\n  api: to use this folder instead of the other one, run phd link in it\.\n/);
+  assert.equal((await pc.run([], pc.at("Shop/api"))).code, 0);
+  assert.match((await pc.run(["--all", "--check"], top)).stdout, /api +is linked to Orders #proj1/);
+
+  // Git opens none of the repositories: they belong to another user of the computer, as after sudo git clone
+  pc = await computer(); top = pc.at("Shop");
+  pc.service("Shop/api"); pc.service("Shop/web");
+  const env = { ...pc.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" };
+  r = await runCli(["link", "--all", "--yes"], { env, cwd: top });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Git does not open the repositories in this folder: api and web\n +fix: run git status in one of them\. It says why/);
+  pc.service("Shop");
+  r = await runCli(["link", "--all", "--yes"], { env, cwd: top });
+  assert.match(r.stderr, /Git does not open the repository of this folder\n +fix: run git status here\. It says why/);
+  assert.deepEqual(writes(pc.fake), []);
+  assert.equal(existsSync(path.join(top, ".ignore")), false);
+
+  // the project of one app of a bench is in the Bin
+  pc = await computer(); top = bench(pc);
+  assert.equal((await pc.run(["--create", "Sales"], path.join(top, "apps/sales_app"))).code, 0);
+  pc.fake.projects = [];
+  assert.match((await pc.run(["--all", "--check"], top)).stdout, /sales_app +its \.phd\.json names a project that is not in this dashboard/);
 });
 
 test("somebody connects a project while the run is under way: their group stays", async () => {

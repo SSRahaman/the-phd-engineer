@@ -7,11 +7,11 @@
  * >>> RESTRICTION: a folder can come from a downloaded archive, with a `.git/config` that runs programs. So every question about a
  * repository goes through lib/git.mjs, and the walk follows no link.
  */
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { commonGitDir, remoteOf, repoRoot } from "./git.mjs";
-import { isBench, scanBench } from "./index/frappe.mjs";
+import { commonGitDir, documentationGit, remoteOf, repoRoot } from "./git.mjs";
+import { isBench, isCoreApp, scanBench } from "./index/frappe.mjs";
 import { IGNORE } from "./index/walk.mjs";
 import { Fail, printable } from "./log.mjs";
 import { sameFolder } from "./masterRepo.mjs";
@@ -37,8 +37,13 @@ export function holds(dir, inner) {
     if (path.dirname(cur) === cur) return false;
   }
 }
-/** A bench always has the framework among its apps. A repository of several programs can have `apps` and a `Procfile` too. */
-export const realBench = async (dir) => await isBench(dir) && isDir(path.join(dir, "apps", "frappe"));
+/**
+ * A bench always has the framework among its apps. A repository of several programs can have `apps` and a `Procfile` too.
+ * >>> RULE: `apps/frappe` can be a link (`bench get-app --soft-link`). A bench that is not known as one gets a repository that takes its passwords.
+ */
+export async function realBench(dir) {
+  try { return await isBench(dir) && statSync(path.join(dir, "apps", "frappe")).isDirectory(); } catch { return false; }
+}
 async function benchAround(dir) {
   for (let cur = dir; ; cur = path.dirname(cur)) {
     if (await realBench(cur)) return cur;
@@ -53,13 +58,22 @@ export async function masterFolder(cwd, env) {
   try { house = realpathSync(house); } catch { /* no such folder: nothing holds it */ }
   const tooWide = (dir) => holds(dir, house);
   const bench = await benchAround(here);
-  if (bench && !tooWide(bench)) return { root: bench, bench: true, repository: await isRepository(bench) };
+  if (bench && !tooWide(bench)) return { root: bench, bench: true, repository: await isRepository(bench) || notClosed(bench) };
   if (tooWide(here)) throw new Fail(`${ONE_PRODUCT}, and this is ${sameFolder(here, house) ? "your home folder" : "a folder around your home folder"}`, { fix: RUN_THERE });
   const top = await repoRoot(here);
   // A home folder kept in Git (its settings files) is around everything, and says nothing about this folder.
-  if (!top || tooWide(top)) return { root: here, bench: false, repository: false };
+  if (!top || tooWide(top)) return { root: here, bench: false, repository: notClosed(here) };
   if (!sameFolder(top, here)) throw new Fail(`This folder is a part of the repository ${printable(top)}`, { fix: `run phd link --all in that folder, or in the one around it that holds all services` });
   return { root: top, bench: false, repository: true };
+}
+/**
+ * Stops at a repository that is there and that Git does not open, mostly because it belongs to another user of this computer. Taken for
+ * "none", it would be made a second time. A `git init` that was cut off has not all of these, and the next one repairs it. → false: no repository
+ */
+function notClosed(dir) {
+  const at = path.join(dir, ".git"), there = (name) => existsSync(path.join(at, name));
+  if (isDir(at) ? !["HEAD", "objects", "refs"].every(there) : !existsSync(at)) return false;
+  throw new Fail("Git does not open the repository of this folder", { fix: "run git status here. It says why" });
 }
 async function isRepository(dir) {
   const top = await repoRoot(dir);
@@ -69,6 +83,9 @@ async function isRepository(dir) {
 const program = manifestWanted();
 /** A page alone is a document as often as a website, so `index.html` is no sign of a program here. */
 const isProgram = (e, rel) => e.name !== "index.html" && program(e.name, rel ? `${rel}/${e.name}` : e.name, e.isDirectory());
+
+/** Is no branch checked out? So stands a submodule after every clone. The pages of a project belong to a branch, so they wait (`syncDocs`). */
+export const hasNoBranch = async (dir) => !(await documentationGit(dir))?.branch;
 
 /** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a repository, which are only named. */
 async function walk(root) {
@@ -90,16 +107,18 @@ async function walk(root) {
       if (!here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
     }
     if (depth === DEPTH) continue;
-    const relOf = (name) => (rel ? `${rel}/${name}` : name), wanted = entries.filter((e) => !e.name.startsWith(".") && !IGNORE.has(e.name)).sort((a, b) => a.name.localeCompare(b.name));
+    // `vendor` or `build` is not looked through. With a repository of its own it is no output of a program, but a service that is called so.
+    const relOf = (name) => (rel ? `${rel}/${name}` : name), isOne = (name) => existsSync(path.join(dir, name, ".git"));
+    const wanted = entries.filter((e) => !e.name.startsWith(".") && (!IGNORE.has(e.name) || (e.isDirectory() && isOne(e.name)))).sort((a, b) => a.name.localeCompare(b.name));
     for (const { name } of wanted.filter((e) => e.isDirectory())) queue.push({ dir: path.join(dir, name), rel: relOf(name), depth: depth + 1, inProgram: here });
-    links.push(...wanted.filter((e) => e.isSymbolicLink() && existsSync(path.join(dir, e.name, ".git"))).map((e) => relOf(e.name)));
+    links.push(...wanted.filter((e) => e.isSymbolicLink() && isOne(e.name)).map((e) => relOf(e.name)));
   }
   return { repositories, programs, benches, links };
 }
 
 /**
- * The services of a master folder.
- * → `{ services: [{ rel, dir, address }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
+ * The services of a master folder. `loose`: no branch is checked out.
+ * → `{ services: [{ rel, dir, address, loose }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
  *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else) or "closed" (Git does not open it).
  */
 export async function findServices({ root, repository }) {
@@ -109,7 +128,7 @@ export async function findServices({ root, repository }) {
     looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
       const dir = await repoRoot(path.join(root, rel));
       if (!dir || !sameFolder(dir, path.join(root, rel))) return { rel };
-      return { rel, dir, shared: await commonGitDir(dir), address: await remoteOf(dir), copy: !isDir(path.join(dir, ".git")) };
+      return { rel, dir, shared: await commonGitDir(dir), address: await remoteOf(dir), loose: await hasNoBranch(dir), copy: !isDir(path.join(dir, ".git")) };
     })));
   }
   const services = [], left = [], owner = new Map();
@@ -118,7 +137,7 @@ export async function findServices({ root, repository }) {
   for (const s of [...looked].sort((a, b) => (a.copy ? 1 : 0) - (b.copy ? 1 : 0))) {
     if (!s.dir) left.push({ rel: s.rel, why: "closed" });
     else if (owner.has(s.shared)) left.push({ rel: s.rel, why: "copy", of: owner.get(s.shared) });
-    else { owner.set(s.shared, s.rel); services.push({ rel: s.rel, dir: s.dir, address: s.address }); }
+    else { owner.set(s.shared, s.rel); services.push({ rel: s.rel, dir: s.dir, address: s.address, loose: s.loose }); }
   }
   services.sort((a, b) => repositories.indexOf(a.rel) - repositories.indexOf(b.rel));
   return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
@@ -135,6 +154,12 @@ export async function findApps(bench, cfg) {
     name: a.name, core: a.core, address: a.remoteUrl, project: ownLink(path.join(bench, "apps", a.name), cfg)?.project ?? null,
     skipped: !!a.remoteUrl && skipped.includes(a.name),
   }));
+}
+
+/** Apps of one's own that are links to a repository somewhere else. The report of a bench follows no link, so they are only named. */
+export async function appLinks(bench) {
+  const entries = await readdir(path.join(bench, "apps"), { withFileTypes: true }).catch(() => []);
+  return entries.filter((e) => e.isSymbolicLink() && !isCoreApp(e.name) && existsSync(path.join(bench, "apps", e.name, ".git"))).map((e) => ({ rel: `apps/${e.name}`, why: "link" }));
 }
 
 /**
@@ -201,7 +226,8 @@ function rolesOf(services) {
  * @param {Map<string, object>} o.choices   dir → `{ out }`, `{ project }` (an id) or `{ name }`: what the person typed
  * @param {(project: string, dir: string) => string | null} o.elsewhere   the other folder on this computer that has the project
  * @returns {{ product: string, folders: object[] }}   each folder with `role`, `does` ("linked", "join", "new" or "out"), and with it
- *   `project` and `by`, `name`, or `why` with `of` (the folder that has it) or `at` (its path)
+ *   `project` and `by`, `name`, or `why` with `of` (the folder that has it) or `at` (its path). `astray`: its own `.phd.json` names the
+ *   project of the master folder
  */
 export function planFolders({ folders, projects, choices = new Map(), elsewhere = () => null }) {
   const [master, ...services] = folders, roles = rolesOf(services);
@@ -221,10 +247,16 @@ export function planFolders({ folders, projects, choices = new Map(), elsewhere 
     else if (c?.project) give(f, projects.find((p) => p.id === c.project), "join", "choice");
     else if (c?.name) Object.assign(f, { does: "new", name: c.name });
   }
+  /**
+   * Does this service name the project of the master folder, and is no copy of its repository? Then the link is not a person's choice:
+   * until agent 0.3.6 `phd link` in a new service took the project of the folder around it (#card1610). So it does not count.
+   */
+  const astray = (f) => f !== plan[0] && !!f.own.project && f.own.project === master.own?.project && !(f.address && addressKey(f.address) === addressKey(master.address));
   for (const f of open()) {
     if (!f.own) continue;
     const project = projects.find((p) => p.id === f.own.project);
-    if (project) give(f, project, "linked", "link");
+    if (project && astray(f)) f.astray = true;
+    else if (project) give(f, project, "linked", "link");
     else Object.assign(f, { does: "out", why: f.own.other ? "dashboard" : "gone" });
   }
   const seen = new Map(plan.filter((f) => f.does && f.does !== "out" && f.address).map((f) => [addressKey(f.address), f]));

@@ -260,7 +260,10 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     const git = await documentationGit(root,state);
     if (!git) throw new Error("Git required. Open the linked Git checkout.");
     Object.assign(report,{git:true,branch:git.branch,commit:git.head});
-    if (!git.safe && !(accept && git.branch)) throw new Error("Git branch or history changed. Return to the linked branch or review and run phd docs pull --accept-cloud.");
+    // The code is for a caller that says it in its own words: a submodule stands on no branch after every clone, and that is no fault (#card1610).
+    const stop = message => { throw Object.assign(new Error(message),{code:"branch"}); };
+    if (!git.branch) stop("No branch is checked out in this folder, so its pages wait. Check one out, such as git switch main, and run phd docs sync.");
+    if (!git.safe && !accept) stop("Git branch or history changed. Return to the linked branch or review and run phd docs pull --accept-cloud.");
     const contextPath = path.join(location,"context.json");
     const savedContext = readJsonFile(contextPath);
     const priorVersion = savedContext && sha(JSON.stringify(savedContext)) === state.contextVersion ? state.contextVersion : "new";

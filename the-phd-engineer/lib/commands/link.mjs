@@ -84,6 +84,23 @@ function belongs(env, root, { project, root: bench }, leftover) {
   say(`  For a project of its own:      phd link --create "${printable(app.charAt(0).toUpperCase() + app.slice(1).replace(/[_-]+/g, " "))}"\n`);
 }
 
+/**
+ * >>> RULE (#card1610): a project has one folder on each computer, so a repository inside a linked folder never takes the project of
+ * that folder. It would take its place in Devices, in the report of Git and in the code index.
+ */
+async function keepAround(env, around, project) {
+  if (project.id !== around?.project) return;
+  throw new Fail(`${label(project)} is linked to ${printable(around.root)}, the folder around this one. A project has one folder on each computer. Nothing was changed`, {
+    fix: [await allThere(env, around), 'phd link --create "<name>"     a project of its own for this folder', `phd link --unlink in ${printable(around.root)}     if the link of that folder is the wrong one`].filter(Boolean).join("\n       "),
+  });
+}
+const nameAround = (env, { root, project }) => { const known = readState(env).projects[project]; return known?.name ? label(known) : b(printable(path.basename(root))); };
+/** For a repository inside a linked folder that `phd link --all` is for. An app of a bench has its own answer (`belongs`). */
+async function allThere(env, around) {
+  if (!around || await realBench(around.root) || !await holdsServices(around.root, env)) return null;
+  return `phd link --all in ${printable(around.root)}     this folder is in ${nameAround(env, around)}. That links every new folder in it, and connects them`;
+}
+
 export async function link(argv, ctx) {
   const args = parseArgs(argv, { string: ["project", "create", "framework"], boolean: ["unlink", "all", "check", "yes", "help"] });
   const { env, cwd } = ctx;
@@ -101,13 +118,14 @@ export async function link(argv, ctx) {
   if (args.unlink) {
     const cur = findLink(root);
     if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
-    const home = await linkedBench(root, cfg0), bench = home?.project === cur.project ? home.root : null;      // an app that took the place of its bench gives it back
-    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: bench }); } catch { /* the local unlink still stands */ }
+    const above = activeLink(path.dirname(root), cfg0).link, home = above?.project === cur.project ? above.root : null;      // who took the place of the folder around gives it back
+    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: home }); } catch { /* the local unlink still stands */ }
     removeLink(root); removeImport(root); forgetLink(env, root);
-    if (bench) {
+    if (home) {
       removeSop(root);
-      updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about the app
-      return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this app is gone, and the bench has its place back\n  Now run phd link --all in ${printable(bench)}. It sends the report of the whole bench again`);
+      updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about this folder
+      const [here, there, report] = await realBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
+      return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this ${here} is gone, and the ${there} has its place back\n  Now run phd link --all in ${printable(home)}. It sends ${report} again`);
     }
     say(`  ${ok("✓")} Unlinked ${root} ${dim(`(${SOP_REL} is left in place — delete it if you no longer want it)`)}`);
     return;
@@ -123,7 +141,7 @@ export async function link(argv, ctx) {
   const bench = await benchContext(root);
   let project = null, via = null;
 
-  const prior = activeLink(root,cfg).link, inside = insideOf(root, cwd);
+  const prior = activeLink(root,cfg).link, inside = insideOf(root, cwd), above = activeLink(path.dirname(root),cfg).link;
   if (!args.project && args.create === undefined && prior?.root === root) {
     project = (await api.get("/api/projects")).find(p=>p.id === prior.project);
     if (!project) throw new Fail("This checkout references an unavailable project. Choose the correct one with phd link --project <ref>.");
@@ -140,15 +158,19 @@ export async function link(argv, ctx) {
     project = await create(api, args.create, { root, bench, remoteUrl, framework: args.framework });
     via = "created";
   } else {
-    const r = await api.post("/api/agent/resolve", { cwd: root, deviceId: cfg.deviceId, remoteUrl: remoteUrl ?? undefined }, { repeat: true });
+    const resolve = (where) => api.post("/api/agent/resolve", { ...where, deviceId: cfg.deviceId, remoteUrl: remoteUrl ?? undefined }, { repeat: true });
+    let r = await resolve({ cwd: root });
+    if (r?.via === "link" && r.project?.id === above?.project) r = await resolve({});      // the project of the folder around: only the address counts here
     if (r?.project) { project = r.project; via = r.via; }
     else {
-      const projects = await api.get("/api/projects");
-      const suggestion = path.basename(root);
+      const projects = (await api.get("/api/projects")).filter((p) => p.id !== above?.project);
+      const suggestion = path.basename(root), wider = await allThere(env, above);
       if (!interactive()) {
-        throw new Fail("the dashboard does not know this folder yet", { fix: `phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "${suggestion}"` });
+        throw new Fail("the dashboard does not know this folder yet", { fix: `${wider ? `${wider}\n       ` : ""}phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "${suggestion}"` });
       }
-      say(`\n  Which project is ${b(root)}?\n`);
+      say(`\n  Which project is ${b(root)}?`);
+      if (wider) say(`  It is in ${nameAround(env, above)}. To link every new folder in it at once, and connect them, press Ctrl+C and run phd link --all in ${printable(above.root)}`);
+      say("");
       projects.forEach((p, i) => say(`    ${String(i + 1).padStart(2)}. ${label(p)}${p.framework ? dim(`  ${printable(p.framework)}`) : ""}`));
       say(`     n. create a new project\n`);
       const answer = await ask("  Number, #ref, or n: ");
@@ -163,6 +185,7 @@ export async function link(argv, ctx) {
     }
   }
 
+  await keepAround(env, above, project);
   await tieFolder({ api, cfg, env, root, project, remoteUrl }, (step, x) => {
     if (step === "linked") {
       if (x.repository) say("  " + printable(x.repository));
