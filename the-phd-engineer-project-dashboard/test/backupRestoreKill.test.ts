@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { startFakeS3 } from "./fakeS3";
+import { PG_SKIP, PG_URL } from "./pgHarness";
 
 /*
   A restore that ends in the middle, as by a power cut (#card1353). It is stopped with SIGKILL just before each
@@ -54,35 +55,89 @@ before(async () => {
 });
 after(() => rm(dir, { recursive: true, force: true }));
 
-test("stopped before any change of the disk, the dashboard has its old data or the new, and the next run ends well", async () => {
-  const all = path.join(dir, "all"), says = path.join(dir, "steps.json"), stopAt = ["--import", "./test/stopAt.mjs"];
-  await cp(path.join(dir, "garden"), all, { recursive: true });
-  await run({ PHD_DATA_DIR: all, STOP_AT: "0", STOP_SAYS: says }, RESTORE, stopAt);
+/** A dashboard with the project "Garden", to load the backup with the project "New" into. */
+interface Place {
+  env: Env;
+  whose(): Promise<string>;
+  /** Whose data the restores have put aside in the database. */
+  aside(): Promise<string[]>;
+  /** What an unfinished restore has left in the database. */
+  begun(): Promise<string[]>;
+}
+
+/** Stops a restore into such a dashboard before one step after the other. `swap` is where the new database takes the place of the old. */
+async function stopEverywhere(name: string, every: number, swap: (steps: string[]) => number, place: (folder: string) => Promise<Place>) {
+  const all = path.join(dir, `${name}-all`), says = path.join(dir, `${name}-steps.json`), stopAt = ["--import", "./test/stopAt.mjs"];
+  const { env: whole } = await place(all);
+  await run({ ...whole, PHD_DATA_DIR: all, STOP_AT: "0", STOP_SAYS: says }, RESTORE, stopAt);
   const steps = JSON.parse(readFileSync(says, "utf8")) as string[];
-  // Many steps repeat: a table after a table, a row after a row, a folder after a folder. Taken are each new kind, every
-  // ninth of the others, and all of them where the new database and a folder with old files change places with the old.
-  const swap = steps.indexOf("link"), near = (i: number) => Math.abs(i - swap) < 3 || Math.abs(i - steps.indexOf("mkdir", swap)) < 3;
-  const chosen = steps.flatMap((what, i) => ((/^(CREATE|PRAGMA)/.test(what) ? i % 80 === 0 : !steps.slice(Math.max(0, i - 3), i).includes(what) || i % 9 === 0 || near(i)) ? [i + 1] : []));
-  assert.ok(chosen.length > 25 && ["link", "rename", "rmdir", "run", "createWriteStream"].every((w) => steps.includes(w)), `${steps}`);
+  // Many steps repeat: a table after a table, a row after a row, a folder after a folder. Taken are each new kind, one
+  // in so many (`every`) of the others, and all of them where the new database and a folder with old files change places with the old.
+  const mid = swap(steps), near = (i: number) => Math.abs(i - mid) < 3 || Math.abs(i - steps.indexOf("mkdir", mid)) < 3;
+  const chosen = steps.flatMap((what, i) => ((/^(CREATE|PRAGMA|SELECT)/.test(what) ? i % 80 === 0 : !steps.slice(Math.max(0, i - 3), i).includes(what) || i % every === 0 || near(i)) ? [i + 1] : []));
+  assert.ok(mid > 0 && chosen.length > 25 && ["rename", "rmdir", "createWriteStream"].every((w) => steps.includes(w)), `${steps}`);
   const ended = { old: 0, new: 0 };
   await eachOf(chosen, 6, async (at) => {
-    const folder = path.join(dir, `at-${at}`), env = { PHD_DATA_DIR: folder }, file = path.join(folder, "phd-store.sqlite"), files = path.join(folder, "objects"), where = `before step ${at}, ${steps[at - 1]}`;
-    await cp(path.join(dir, "garden"), folder, { recursive: true });
+    const folder = path.join(dir, `${name}-${at}`), files = path.join(folder, "objects"), where = `before step ${at}, ${steps[at - 1]}`;
+    const db = await place(folder), env = { ...db.env, PHD_DATA_DIR: folder };
     const { code, out } = await start({ ...env, STOP_AT: String(at) }, RESTORE, stopAt).done;
     assert.equal(code, null, `${where}: it was not stopped\n${out}`);
-    const now = whose(file);
+    const now = await db.whose();
     if (now === "Garden") {
       ended.old++;
       assert.deepEqual([readFileSync(path.join(files, "drive/one.txt"), "utf8"), existsSync(path.join(files, "drive/only-in-Garden.txt"))], ["a file of Garden", true], where);
     } else ended.new++;
     const again = await run(env, RESTORE);
     assert.match(again, /(The backup is loaded|so the backup of .* is loaded)[^]*What to do now:\n[^]*sign in as before@example\.com\. Your password is the setup code/, where);
-    assert.deepEqual([whose(file), readFileSync(path.join(files, "drive/one.txt"), "utf8"), readdirSync(path.join(files, "drive")).sort()], ["New", "a file of New", ["one.txt", "only-in-New.txt"]], where);
-    assert.deepEqual([...readdirSync(folder), ...readdirSync(files)].filter((f) => f.includes("restoring")), [], where);
-    assert.ok(kept(folder, "phd-store.sqlite").some((f) => whose(f) === "Garden") && kept(files, "drive/only-in-Garden.txt").length, `${where}: the old data is kept`);
+    assert.deepEqual([await db.whose(), readFileSync(path.join(files, "drive/one.txt"), "utf8"), readdirSync(path.join(files, "drive")).sort()], ["New", "a file of New", ["one.txt", "only-in-New.txt"]], where);
+    assert.deepEqual([...readdirSync(files).filter((f) => f.includes("restoring")), ...(await db.begun())], [], where);
+    assert.ok((await db.aside()).includes("Garden") && kept(files, "drive/only-in-Garden.txt").length, `${where}: the old data is kept`);
     await rm(folder, { recursive: true, force: true });
   });
   assert.ok(ended.old > 5 && ended.new > 5, `it was stopped on both sides of the change: ${JSON.stringify(ended)}`);
+}
+
+test("stopped before any change of the disk, the dashboard has its old data or the new, and the next run ends well", () =>
+  stopEverywhere("sqlite", 9, (steps) => steps.indexOf("link"), async (folder) => {
+    await cp(path.join(dir, "garden"), folder, { recursive: true });
+    return {
+      env: {}, whose: async () => whose(path.join(folder, "phd-store.sqlite")),
+      aside: async () => kept(folder, "phd-store.sqlite").map(whose), begun: async () => readdirSync(folder).filter((f) => f.includes("restoring")),
+    };
+  }));
+
+test("stopped before any statement for PostgreSQL, the same holds", { skip: !PG_URL && PG_SKIP }, async () => {
+  const { default: pg } = await import("pg"), server = new pg.Client({ connectionString: PG_URL }), mine = `k${randomBytes(3).toString("hex")}`;
+  await server.connect();
+  const schemas = async (like: string) => (await server.query<{ nspname: string }>("SELECT nspname FROM pg_namespace WHERE starts_with(nspname, $1) ORDER BY 1", [like])).rows.map((r) => r.nspname);
+  const project = async (schema: string) => (await server.query<{ name: string }>(`SELECT data->>'name' AS name FROM "${schema}".r_projects`)).rows[0]?.name;
+  let n = 0;
+  try {
+    await stopEverywhere("pg", 30, (steps) => steps.findIndex((s) => s.startsWith("ALTER SCHEMA")), async (folder) => {
+      const schema = `${mine}_${++n}_`, env = { PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: PG_URL, PHD_PG_SCHEMA: schema };
+      await run({ ...env, PHD_DATA_DIR: folder }, [DASHBOARD, "small", "Garden"]);
+      return {
+        env, whose: () => project(schema), begun: () => schemas(`${schema}_restoring`),
+        aside: async () => { const names: string[] = []; for (const s of await schemas(`${schema}_replaced_`)) names.push(await project(s)); return names; },
+      };
+    });
+  } finally {
+    for (const s of await schemas(mine)) await server.query(`DROP SCHEMA "${s}" CASCADE`);
+    await server.end();
+  }
+});
+
+test("two restores in one moment do not put the old data under one name", async () => {
+  const folder = path.join(dir, "twice"), files = path.join(folder, "objects");
+  await cp(path.join(dir, "garden"), folder, { recursive: true });
+  // Both begin at the start of a second, so that they end in the same one if nothing keeps them apart.
+  const twice = `const { main } = await import("./scripts/backup-restore.mjs"), run = () => main([process.argv[1], "--replace"], { say: (t) => /^The data/.test(t) && console.log(t) });
+    await new Promise((r) => setTimeout(r, 1010 - (Date.now() % 1000)));
+    console.log(await run(), await run());`;
+  const { code, out } = await start({ PHD_DATA_DIR: folder }, ["--input-type=module", "-e", twice, backup]).done;
+  assert.deepEqual([code, out], [0, "0 0\n"]);
+  assert.deepEqual(kept(folder, "phd-store.sqlite").map(whose), ["Garden", "New"]);
+  assert.deepEqual([kept(files, "drive/only-in-Garden.txt").length, kept(files, "drive/only-in-New.txt").length], [1, 1]);
 });
 
 test("stopped before any request that changes a bucket, the same holds", async () => {

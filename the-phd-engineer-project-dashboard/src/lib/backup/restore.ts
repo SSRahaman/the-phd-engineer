@@ -204,6 +204,9 @@ export async function restore(open: Open, to: Places, inspected: Inspected, cred
     return out;
   };
 
+  // >>> RULE: no two restores have one mark. Under it lies what was there before, and by it a restore knows its own
+  // data again. The mark is a second, so each restore waits for the next one to begin (5 ms: a timer can be early).
+  await new Promise((resolve) => setTimeout(resolve, 1005 - (Date.now() % 1000)));
   const mark = new Date().toISOString().replace(/[-:]|\.\d+/g, "");
   const files = await to.files.start(mark);
   const db = await to.database.build().catch(async (e) => { await files.discard().catch(() => {}); throw e; });
