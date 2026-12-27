@@ -121,7 +121,7 @@ test("the index of a bench stays when one of its apps is indexed alone", async (
   await index(BENCH);
   const refused = await index(`${BENCH}/apps/hr_tools`);
   assert.equal(refused.status, 409, "a person reads this in the terminal, and the Rust workspace of the app is not sent after it");
-  assert.equal(refused.error, `This project is the whole bench, so the code of hr_tools alone does not take its place. Run phd index in ${BENCH}. To show hr_tools only, choose Set as project app in the dashboard, under Code and Frappe`);
+  assert.equal(refused.error, `This project is the whole bench, so the code of hr_tools alone does not take its place. Run phd link and then phd index in ${BENCH}. To show hr_tools only, choose Set as project app in the dashboard, under Code and Frappe`);
   assert.equal(await indexed(), BENCH);
   // from a computer that has only a clone of that app, in a folder of any name
   const clone = await index("/work/people", {}, OFFICE, "hr_tools");

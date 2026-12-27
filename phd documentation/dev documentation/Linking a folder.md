@@ -58,7 +58,7 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 | Its index | `root` ends in `apps/<app>`, or the code of an app lies in the top folder of a clone, and it is not the app that the project shows | Refuses it with 409 and says where to run `phd index`. Only a person or Claude runs that command, and both read the answer |
 
 - **An app that is the project stays as it is.** Its computer never named a bench as the folder of the project, and nobody reported a list of apps.
-- **`phd index --app hr_tools` in the bench still shows that app.** `phd` sends the bench with it (`bench`). An older version does not, and its index is refused: choose **Set as project app** instead.
+- **`phd index --app hr_tools` in the bench still shows that app.** `phd` sends the bench with it (`bench`). An older version does not, and its index is refused: choose **Set as project app** instead. An older version also goes on with the project app that it heard at its last `phd link`. After another choice it is refused in the bench too, so the sentence names both commands: `phd link`, then `phd index`.
 - **A computer that this happened to before** has the app's folder in Devices until somebody runs `phd link` in the bench once.
 - **Another computer that has only `apps/hr_tools`** reports that app, and `repoIn` no longer shows it as the project app.
 
