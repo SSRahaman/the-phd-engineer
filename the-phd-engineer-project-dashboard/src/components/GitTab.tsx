@@ -235,7 +235,7 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
             </div>}
           {forge && (forge.availableCredentials.length > 0 || assigned || pin) && (
             <div className="form-narrow">
-              <Field label={forge.host === "github" ? "GitHub account" : "Credential"} hint={assignedElsewhere ? elsewhereHint : repoShown && !forge.repoUrl ? `Choosing a credential also sets the project's repository to ${bare(repoShown)}.` : undefined}>
+              <Field label={forge.host === "github" ? "GitHub account" : "Credential"} hint={assignedElsewhere ? elsewhereHint : repoShown && !forge.repoUrl ? `Choosing one also saves the repository: ${bare(repoShown)}.` : undefined}>
                 <Dropdown value={assigned?.id ?? ""} onChange={choose}
                   options={[
                     { value: "", label: "No assigned account" },

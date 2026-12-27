@@ -1,9 +1,8 @@
 import { firebaseGithubClient } from "@/lib/auth/providers";
 import { getStore } from "@/lib/store";
 import { forgeInfo, listPRs, repoApiOrigin } from "@/lib/forge";
-import { tokenForProject, credentialsWithOrigin, forgeRepo, mayChangePrs } from "@/lib/forgeAuth";
-import { savedRepo } from "@/lib/appAccounts";
-import { reportedRepo } from "@/lib/services";
+import { tokenForProject, credentialsWithOrigin, mayChangePrs } from "@/lib/forgeAuth";
+import { repoOf } from "@/lib/services";
 import { json, fail, guard } from "@/lib/api";
 import { withoutSecrets } from "@/lib/repoUrl";
 
@@ -14,7 +13,7 @@ const loginOf = (c: { username: string | null; host: string }) => c.username || 
 
 /**
  * Open pull requests for the project's repository, plus what is needed to act on them (which
- * credential is in use, which ones could be). `forgeRepo` says which repository and which credential,
+ * credential is in use, which ones could be). `repoOf` says which repository and which credential,
  * for the app of `?app=` or for the project.
  * `canAct` says whether this caller may open and merge pull requests here (`mayChangePrs`).
  */
@@ -25,8 +24,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);
 
-  const latest = await reportedRepo(p, app);
-  const repo = forgeRepo(p, latest, app);
+  const { repo, branch, saved } = await repoOf(p, app);
   const info = forgeInfo(repo.host, repo.webUrl);
   const target = repoApiOrigin(info.host, repo.webUrl);
   const { auth, source, label, refused, refusedDetail } = repo.refused
@@ -59,7 +57,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const forge = {
     githubClient: admin && target === "https://api.github.com" && info.owner && info.repo ? firebaseGithubClient() ?? undefined : undefined,
     host: info.host, owner: info.owner, repo: info.repo, webUrl: repo.webUrl,
-    repoUrl: withoutSecrets(savedRepo(p, app)), currentBranch: latest?.branch ?? null,
+    repoUrl: withoutSecrets(saved), currentBranch: branch,
     configured, canAct, tokenSource: auth ? source : null, tokenLabel: !auth ? null : source !== "credential" ? "environment token" : admin ? label : assigned?.label,
     assigned, availableCredentials,
     hint: repo.refused ? repo.refused

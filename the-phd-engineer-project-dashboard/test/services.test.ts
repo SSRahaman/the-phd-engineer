@@ -218,6 +218,22 @@ test("the row of a bench in a group has the address of its project app when an o
   assert.deepEqual([await row(p.id, "apps"), await row(site.id, "group")], ["https://github.com/demo-work/sales_app", "https://github.com/demo-work/sales_app"], "the row does not ask to publish what is on GitHub");
 });
 
+test("an app keeps its account while the newest report comes from a copy, also when it is not the project app any more", async () => {
+  const at = (app: string, owner = "demo-work") => `https://github.com/${owner}/${app}`, repo = (app: string, remoteUrl: string) => ({ app, root: `/b/apps/${app}`, branch: "main", remoteUrl });
+  const p = await project("Bench with a copy", { repoUrl: at("sales_app"), forgeCredentialId: (await account("demo-work")).id });
+  await store.updateProject(p.id, { framework: "frappe", frappeApp: "notes_app" });
+  await report(p.id, "Office Mac", "2026-12-27T09:00:00.000Z", [repo("sales_app", at("sales_app")), repo("notes_app", at("notes_app"))]);
+  await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [repo("sales_app", at("sales_app", "mia-demo")), repo("notes_app", at("notes_app"))]);
+  assert.deepEqual((await read(p.id, "apps")).rows.map((r) => [r.name, r.webUrl, r.account.login]), [["notes_app", at("notes_app"), null], ["sales_app", at("sales_app"), "demo-work"]]);
+});
+
+test("the project app keeps the account of a repository with its name, also when a second app is in that repository", async () => {
+  const own = "https://github.com/demo-work/sales_app", p = await project("Bench with a shared repository", { repoUrl: own, forgeCredentialId: (await account("demo-work")).id });
+  await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app" });
+  await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [["sales_app", "https://github.com/mia-demo/sales_copy"], ["sales_extra", own]].map(([app, remoteUrl]) => ({ app, root: `/b/apps/${app}`, branch: "main", remoteUrl })));
+  assert.deepEqual((await read(p.id, "apps")).rows.map((r) => [r.name, r.webUrl, r.account.login]), [["sales_app", own, "demo-work"], ["sales_extra", own, "demo-work"]]);
+});
+
 test("a bench in a group can take part as one app, and the rows of a group skip a deleted project", async () => {
   const work = await account("demo-work"), bench = await project("Group bench"), site = await project("Group site"), gone = await project("Group gone");
   const group = await store.createGroup({ name: "Mixed" });
