@@ -5,7 +5,7 @@ Status: **design only** (2026-12-14), except for the archive. Area: platform / b
 see ADR-021 and `src/lib/backup/`. One stream has one end, so `meta/complete.json` stands there instead of the catalog
 and the signed `MANIFEST.json` of §3.6. That file is not encrypted, so the credentials are not in it, not even sealed:
 they are in a second file behind a passphrase. The plan in the code is newer than the table in §3.7. The daily copy to
-Google Drive and all the rest below is not built.)*
+Google Drive is not built. The restore is, on a Mac mini, and works in another way than below: ADR-022.)*
 Repositories: `the-phd-engineer-project-dashboard/` (the dashboard, `D/` in §9) and `the-phd-engineer/` (the `phd`
 agent and the skill, `A/` in §9). Paths in §2–§8 are relative to the repository they belong to.
 

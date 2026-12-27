@@ -1,6 +1,7 @@
 # Services: one product, several repositories, several accounts
 
-**State:** being built since 27 Dec 2026 (#card1610, #card1611, #card1612).
+**State:** built on 27 Dec 2026 (#card1610, #card1611, #card1612). What the code does today, with its reasons, is in `phd documentation/dev documentation`:
+`Linking a folder.md`, `Table of services.md` and `Git accounts.md`. Where this plan and those pages differ, the pages are right.
 
 ## What is missing
 
