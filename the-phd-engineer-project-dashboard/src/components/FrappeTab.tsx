@@ -46,7 +46,7 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
   if (!facet) {
     return (
       <div className="panel">
-        <EmptyState title="No device has reported this bench yet." body={<>Run <code className="code">{"phd\u00a0index"}</code> in the bench folder.</>} />
+        <EmptyState title="No device has reported a bench for this project." body={<>Is it a whole bench? Run <code className="code">{"phd\u00a0index"}</code> in the bench folder. Is it one app alone? Then there is no list, and you find its connections on <strong>Overview</strong>.</>} />
       </div>
     );
   }

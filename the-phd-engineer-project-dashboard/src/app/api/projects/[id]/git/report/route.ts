@@ -20,7 +20,7 @@ export async function GET(req: Request, ctx: Ctx) {
   let branch: string | undefined;
   if (device !== null) {
     const snap = (await listGitSnapshots(id)).find(s => s.deviceId === device);
-    const repo = snap && repoIn(snap, params.get("app"));
+    const repo = snap && repoIn(snap, params.get("app"), p.frappeApp);
     if (!repo?.isRepo || !repo.webUrl || repoSlug(repo.webUrl) !== repoSlug(webUrl)) {
       return fail("The device and project must point to the same GitHub repository.");
     }

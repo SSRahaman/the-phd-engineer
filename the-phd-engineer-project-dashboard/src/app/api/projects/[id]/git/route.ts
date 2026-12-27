@@ -13,6 +13,7 @@ type Ctx = { params: Promise<{ id: string }> };
  *
  * Returns `{ repo, devices: [{ deviceId, deviceName, at, repo }] }` — one entry per machine that
  * has this project checked out, newest first. Nothing here is live: `at` says how old each is.
+ * `needsApp`: the computers reported a bench, and nobody has chosen its project app.
  *
  * >>> WHY there is no fetch / pull / push / checkout / commit here any more: those run `git` in a
  * working tree, and the working tree is on the user's machine — this server has none. They were
@@ -26,12 +27,15 @@ export async function GET(req: Request, ctx: Ctx) {
   const p = await (await getStore()).getProject(id);
   if (!p) return fail("project not found", 404);
   const snaps = await listGitSnapshots(id);
-  const devices = snaps.map((s) => ({ deviceId: s.deviceId, deviceName: s.deviceName, at: s.at, repo: repoIn(s, app) })).filter((d) => d.repo);
+  const devices = snaps.map((s) => ({ deviceId: s.deviceId, deviceName: s.deviceName, at: s.at, repo: repoIn(s, app, p.frappeApp) })).filter((d) => d.repo);
   const declared = normalizeRepoUrl(p.repoUrl);
+  // A bench reported its apps, and nobody has said which one the project is.
+  const needsApp = !app && !p.frappeApp && !devices.length && snaps.length > 0;
   return json({
     repo: { repoUrl: withoutSecrets(p.repoUrl), host: declared.host ?? devices[0]?.repo?.host ?? null, webUrl: declared.webUrl ?? devices[0]?.repo?.webUrl ?? null },
     devices,
-    how: devices.length ? undefined : "No device has reported yet. Run `phd link` in the project folder, then `phd git` (the Claude Code hooks keep it current after that).",
+    needsApp: needsApp || undefined,
+    how: devices.length ? undefined : needsApp ? "This bench has no project app yet. A person chooses it in the dashboard under Code → Frappe. Until then, name an app with ?app=." : "No device has reported yet. Run `phd link` in the project folder, then `phd git` (the Claude Code hooks keep it current after that).",
   });
 }
 
@@ -55,7 +59,7 @@ export async function POST(req: Request, ctx: Ctx) {
     return fail("unknown action — this endpoint opens and merges pull requests. fetch / pull / push / commit / checkout run in your terminal, on the machine that has the code.");
   }
   const app = typeof body.app === "string" ? body.app : null;   // a JSON body may carry any type here
-  const latest = repoIn((await listGitSnapshots(id))[0], app);
+  const latest = repoIn((await listGitSnapshots(id))[0], app, p.frappeApp);
   // With a credential, the repository is the project's own URL only; another bench app in another repository gets nothing (see `forgeRepo`).
   const repo = forgeRepo(p, latest, app);
   if (repo.refused) return json({ ok: false, error: repo.refused }, 400);

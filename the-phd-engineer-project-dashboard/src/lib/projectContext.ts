@@ -120,7 +120,7 @@ export async function projectContext(id:string, app:string|null = null, { list =
     openWork: work.open.map((c) => ({ id: c.id, ref: c.ref, kind: c.kind, title: c.title, lane: c.lane, priority: c.priority, appRef: c.appRef ?? null, tags: c.tags, boardId: c.boardId })),
     roadmap,
     // What the most recent device said about the repo — a snapshot with its age, not a live read.
-    git: latest ? { deviceName: latest.deviceName, at: latest.at, repo: repoIn(latest, app) } : null,
+    git: latest ? { deviceName: latest.deviceName, at: latest.at, repo: repoIn(latest, app, project.frappeApp) } : null,
     recommendedSkills,
     boards: work.boards,
   };

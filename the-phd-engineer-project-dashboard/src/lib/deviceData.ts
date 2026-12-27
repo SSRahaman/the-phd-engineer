@@ -192,11 +192,16 @@ export async function listGitSnapshots(projectId: string): Promise<GitSnapshot[]
   return rows.map(({ id, ...s }) => ({ ...s, deviceId: s.deviceId ?? id })).sort((a, b) => rank(b) - rank(a));
 }
 
-/** The repo for `app` (null = the project's own) inside a snapshot. */
-export function repoIn(snap: GitSnapshot | null | undefined, app?: string | null): GitRepoState | null {
-  if (!snap) return null;
-  const want = app?.trim() || null;
-  return snap.repos.find((r) => (r.app ?? null) === want) ?? (want ? null : snap.repos[0] ?? null);
+/**
+ * The repository of `app` inside a snapshot; without `app` the project's own. `own` is the project's app on a bench (`frappeApp`).
+ *
+ * >>> WHY the project's own is looked for in two ways (#card1579): a bench reports each app with its name. A computer that
+ * linked only the app reports that one repository, without a name. It is the project's app, and no other one.
+ * >>> RULE: never "the first one". On a bench whose project app nobody had chosen that was Frappe's repository, with its pull requests.
+ */
+export function repoIn(snap: GitSnapshot | null | undefined, app: string | null | undefined, own: string | null | undefined): GitRepoState | null {
+  const mine = own?.trim() || null, want = app?.trim() || mine, repos = snap?.repos ?? [];
+  return repos.find((r) => (r.app ?? null) === want) ?? (want === mine ? repos.find((r) => !r.app) : null) ?? null;
 }
 
 export async function forgetDeviceData(projectId: string, deviceId: string): Promise<void> {

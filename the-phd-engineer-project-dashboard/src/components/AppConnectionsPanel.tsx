@@ -16,8 +16,8 @@ import { anyFailed, useFetched } from "./ui/useFetched";
 
   >>> WHY this is separate from the project-level panel: a bench is a container of independent
   apps, and a project group is one membership for the whole project. With groups alone every app
-  inherited the same connections. Here the connection belongs to the app, so a Frappe project does
-  not show the project-level panel at all: one panel saying the precise thing.
+  inherited the same connections. Here the connection belongs to the app, so a bench does
+  not show the project-level panel: one panel saying the precise thing (`OverviewTab` has the exceptions).
 
   >>> Both directions are listed: one of our apps reaching out, and someone else's app reaching in.
   >>> Connecting to a bench names at least one of its apps; "the whole bench" is not a thing to

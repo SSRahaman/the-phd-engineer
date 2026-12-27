@@ -21,7 +21,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const p = await store.getProject(id);
   if (!p) return fail("project not found", 404);
 
-  const latest = repoIn((await listGitSnapshots(id))[0], app);
+  const latest = repoIn((await listGitSnapshots(id))[0], app, p.frappeApp);
   const repo = forgeRepo(p, latest, app);
   const info = forgeInfo(repo.host, repo.webUrl);
   const target = repoApiOrigin(info.host, repo.webUrl);

@@ -31,7 +31,8 @@ import { useFetched } from "./ui/useFetched";
 */
 
 interface DeviceGit { deviceId: string; deviceName: string | null; at: string; repo: GitRepoState }
-interface GitAnswer { repo: { webUrl: string | null }; devices: DeviceGit[] }
+/** `needsApp`: the computers reported a bench, and nobody has chosen its project app. */
+interface GitAnswer { repo: { webUrl: string | null }; devices: DeviceGit[]; needsApp?: boolean }
 interface Pr { number: number; title: string; state: string; author: string; url: string; head: string; base: string; draft?: boolean }
 interface Cred { id: string; label: string; host: string; apiOrigin?: string | null; username: string | null; tokenTail: string }
 /* Only an admin gets the vault (ids included) to choose from; anyone else sees the assigned credential's name and provider. */
@@ -208,8 +209,10 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
       {git.failed && <LoadFailed what="The state of the repository" {...git.failed} />}
       {devices?.length === 0 ? (
         <div className="panel">
-          <EmptyState title="No device has reported this repository yet."
-            body={<>Run <code className="code">{"phd\u00a0link"}</code> in the project folder, then <code className="code">{"phd\u00a0git"}</code>.</>} />
+          {git.data?.needsApp
+            ? <EmptyState title="This bench has no project app yet." body={<>Open <strong>Frappe</strong> above and choose <strong>Set as project app</strong>. Its repository is then shown here.</>} />
+            : <EmptyState title="No device has reported this repository yet."
+                body={<>Run <code className="code">{"phd\u00a0link"}</code> in the project folder, then <code className="code">{"phd\u00a0git"}</code>.</>} />}
         </div>
       ) : devices?.map((d) => <Device key={[d.deviceId, d.at, app, repoShown, assigned?.id].join(":")} d={d} projectId={projectId} app={app} />)}
 

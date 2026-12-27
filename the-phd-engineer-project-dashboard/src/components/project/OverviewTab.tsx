@@ -6,9 +6,11 @@ import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { humanBytes } from "@/lib/fmt";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { ConnectionsPanel } from "../ConnectionsPanel";
+import { LoadFailed } from "../ui/LoadFailed";
 import { CopyButton } from "../ui/CopyButton";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Swatch } from "../ui/Swatch";
+import { useProjectApps } from "./Connect";
 import type { IndexInfo } from "./ProjectPage";
 import { Languages } from "./Languages";
 import { ProjectForm } from "./ProjectForm";
@@ -31,6 +33,7 @@ export function OverviewTab({ project: p, canAssignAccounts, index, openCards, o
   const [editing, setEditing] = useState(false);
   const framework = frameworkLabel(p.framework);
   const palette = p.palette.filter((c) => isHex(c.color));
+  const bench = useProjectApps(hasFramework(p.framework, "frappe") ? p.id : null);
 
   return (
     <div className="stack">
@@ -121,11 +124,13 @@ export function OverviewTab({ project: p, canAssignAccounts, index, openCards, o
       )}
 
       {/*
-        >>> A bench (Frappe) project does not get the project-level panel: its connections belong
-        to each APP and live under Code → Frappe. Two panels answering overlapping questions is
-        how they end up disagreeing.
+        >>> A bench does not get the project-level panel: its connections belong to each APP and live
+        under Code → Frappe. Two panels answering overlapping questions is how they end up disagreeing.
+        >>> But a Frappe project whose computers reported no apps is one app alone, a service like any other (#card1579).
+        And a bench that somebody connected as a whole shows it: Claude is told, so a person must see it and can end it.
       */}
-      {!hasFramework(p.framework, "frappe") && (
+      {bench.failed && !p.groupId && <LoadFailed what="The connected projects" {...bench.failed} />}
+      {(p.groupId || bench.apps?.length === 0) && (
         <ConnectionsPanel project={{ id: p.id, name: p.name, groupId: p.groupId, groupRole: p.groupRole }} onUpdate={onChanged} />
       )}
 

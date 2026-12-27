@@ -34,8 +34,21 @@ The user chapter `13-several-services.md` has the steps for a master folder with
 - **One project has one repository and one GitHub account.** With an account assigned, only the project's own address is used (`forgeRepo` in `src/lib/forgeAuth.ts`). A second app of a bench in another repository gets no pull requests there, and the answer says why.
 - **Connected projects are one group.** Each member is told about all the others (`src/lib/connections.ts`). An app of a bench has its own connections under **Code → Frappe**.
 
-**Known gap (#card1579).** An app that is a project of its own does not show its connections. It can be connected from the other project only.
+## A Frappe project is a bench or one app
+
+`phd link` in `apps/sales_app` makes a project that is that app alone. Its computer reports no list of apps, and one repository without an app name (`pushGit` and `indexTarget` in the agent's `lib/push.mjs`). Before #card1579 three pages took such a project for a bench.
+
+| Page | A bench | One app alone |
+| --- | --- | --- |
+| **Overview → Connected projects** | Not shown: connections belong to each app. Shown when somebody connected the bench as a whole, so that a person sees it and can end it | Shown, as for every other project |
+| **Code → Frappe** | The apps, the sites, the connections of the project app | Says that there is no list, and where the connections are |
+| **Code → Git** | The repository of the project app | Its one repository |
+
+- `OverviewTab.tsx` decides by the list of apps the computers reported. An empty list means one app alone.
+- `repoIn` in `src/lib/deviceData.ts` finds the project's own repository by the app's name, then the one without a name. It never takes the first one: on a bench whose project app nobody had chosen, that was Frappe's own repository with its pull requests. Such a bench now shows none and says where to choose the app (`needsApp` in the answer of `GET /api/projects/ID/git`).
 
 ## Tests
 
 `the-phd-engineer/test/cli.test.mjs`: "inside a repository, phd link never moves all of it to another project" covers two folders of one repository, a folder two levels down, a refresh, a folder that gets its own repository, and the move on purpose. "login → link → …" covers the first link from a folder inside, and "a Frappe bench …" the bench.
+
+`test/benchApp.test.ts` in the dashboard covers which repository belongs to one app alone, to a bench with a project app and to a bench without one: on the Git page, for pull requests and in what Claude is told.

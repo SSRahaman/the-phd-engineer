@@ -17,7 +17,7 @@ on its way. `test/lateEdits.test.ts` holds the routes to it.
 | `projects/[id]/context/` | GET — **one-call situational awareness** (resume cold): project+philosophies, SOP, session-stamped log, memory, open cards, boards, roadmap, UAT `humanFeedback`. `?list=1` leaves the cards' descriptions out |
 | `projects/[id]/index/` | PUT the index a computer made (size, tech, folders, features, libraries, pages) · GET when it was made and by which computer |
 | `projects/[id]/skills/` | GET the skills Claude Code used in this project's sessions, and the names taken off that list · POST `{name, shown}` takes one off (`false`) or puts it back (`true`); a wrong name is 400 |
-| `projects/[id]/git/` | GET the state each device last reported · POST `{action}`: **pr-create/pr-merge** (a forge call, never this machine) · `git/prs` GET open pull requests · `git/report` GET the GitHub report · `git/snapshot` PUT what a device reports |
+| `projects/[id]/git/` | GET the state each device last reported (`needsApp`: a bench without a project app) · POST `{action}`: **pr-create/pr-merge** (a forge call, never this machine) · `git/prs` GET open pull requests · `git/report` GET the GitHub report · `git/snapshot` PUT what a device reports |
 | `projects/[id]/memory/` · `memory/[id]/` | project cloud memory: list · add · delete |
 | `projects/[id]/roadmap/` · `roadmap/[id]/` | roadmap: list · add · set status · delete |
 | `projects/[id]/log/` | AI/human working log: list · append (markdown, any language; `sessionId`-stamped — AI logs every small change) |

@@ -182,7 +182,7 @@ phd link --create "Sales app"
 1. Set the account for Git in this folder as in step 3, and the account of the project as in step 5.
 2. Commit the new files in the repository of the app. `bench update` stops while files are not committed.
 3. Start Claude Code in the folder of the app to work in this project. In the bench folder, Claude works in the project of the bench.
-4. To connect the app with a website or a mobile app, begin on the page of that other project. Choose **Overview → Connect a project** and then **Sales app**.
+4. Connect the app with a website or a mobile app on **Overview**, as in step 6.
 
 Cards, notes and memory that you wrote for this app before stay in the project of the bench.
 
@@ -195,6 +195,8 @@ printf '\n/apps/\n/sites/\n/env/\n/logs/\n/config/\n' >> .gitignore
 git init -b main
 phd link --create "My bench"
 ```
+
+Then run `phd index` and `phd git` in the bench folder. In the dashboard, open **Code → Frappe** and choose **Set as project app** beside the app you work on most. **Code → Git** shows the repository of that app, and shows none before you choose.
 
 Leave the apps that belong to Frappe, such as `frappe` and `erpnext`, as they are. Claude reads them and never changes them.
 
