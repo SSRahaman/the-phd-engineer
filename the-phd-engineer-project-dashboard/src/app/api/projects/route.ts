@@ -2,6 +2,7 @@ import { frameworkInput, hasFramework } from "@/lib/frameworks";
 import { assignmentError } from "@/lib/forgeAuth";
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson } from "@/lib/api";
+import { freeName } from "@/lib/fileName";
 import { seedStandardSop } from "@/lib/sopSeed";
 import { servedProject } from "@/lib/projectIndex";
 import { withoutSecrets } from "@/lib/repoUrl";
@@ -13,6 +14,7 @@ import { withoutSecrets } from "@/lib/repoUrl";
  */
 const slugify = (s: string) =>
   s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || s.toLowerCase();
+const taken = (name: string) => fail(`A project named "${name}" exists already. Choose another name.`, 409);
 
 /** List projects. `forgeCredentialId` for an admin only (`servedProject`). */
 export async function GET(req: Request) {
@@ -49,7 +51,12 @@ export async function POST(req: Request) {
       const error = await assignmentError(forgeCredentialId, repoUrl);
       if (error) return fail(error);
     }
-    let project = await store.createProject({ repoUrl, forgeCredentialId, name: name.slice(0, 200), slug: slugify(name.slice(0, 200)), rootPath: (b.rootPath ?? "").trim().slice(0, 1000) || null });
+    // >>> WHY the names of now: a project keeps the short form of its first name. After a rename nobody could take that name again,
+    // and the refusal spoke of a project that no list shows (#card1610).
+    const title = name.slice(0, 200), own = slugify(title), all = await store.listProjects();
+    if (all.some((p) => slugify(p.name) === own)) return taken(name);
+    const slug = await freeName(own, async (tries) => all.map((p) => p.slug).filter((s) => tries.includes(s)), "-");
+    let project = await store.createProject({ repoUrl, forgeCredentialId, name: title, slug, rootPath: (b.rootPath ?? "").trim().slice(0, 1000) || null });
     // >>> RULE: a Frappe project's `rootPath` is the BENCH; which app is "the project" is chosen
     // afterwards, so `frappeApp` is only set when the caller names one — never guessed from a folder.
     const meta: { framework?: string; frappeApp?: string; benchPath?: string; description?: string } = {};
@@ -69,7 +76,7 @@ export async function POST(req: Request) {
     return json({ ...servedProject(project, !(await guard(req, "admin"))), sopSeeded }, 201);
   } catch (e) {
     const msg = (e as Error).message || "";
-    if (/UNIQUE|constraint/i.test(msg)) return fail(`A project named "${name}" exists already. Choose another name.`, 409);
+    if (/UNIQUE|constraint/i.test(msg)) return taken(name);
     throw e;
   }
 }

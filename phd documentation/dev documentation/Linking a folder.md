@@ -130,6 +130,7 @@ What a person set stays. The group, the role and the project app are sent with `
 - A bench stays one project. If it has one app of its own, that becomes the project app. With several, the person is asked. An app that has a project of its own keeps it, and is not connected with the bench.
 - `bench update` writes an app without an address into `sites/excluded_apps.txt` and skips it from then on, also when it has an address. The plan names such an app, with `bench include-app`.
 - The name of a project keeps the letters of every script (`slugify` in `src/app/api/projects/route.ts`). Before, two names in Bengali letters both had an empty short form, and the second one was refused as taken.
+- A name is taken when a project has it now. A renamed project keeps the short form of its first name (`slug`), and a new project of that name gets the next free one, such as `backend-2`. Before, it was refused as taken, although no list showed a project of that name.
 
 ## A Frappe project is a bench or one app
 

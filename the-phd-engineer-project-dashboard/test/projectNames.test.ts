@@ -16,14 +16,16 @@ process.env.PHD_PUBLIC_URL = "https://phd.example.com";
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
 const { resetStores } = await import("../src/lib/store");
 const projects = await import("../src/app/api/projects/route");
+const project = await import("../src/app/api/projects/[id]/route");
 after(() => resetStores());
 
 const ME = signPrincipal({ kind: "token", userId: "u_me", name: "me", email: null, role: "member", scopes: ["read", "write"], tokenId: "t_me", deviceId: null });
 const headers = { [PRINCIPAL_HEADER]: ME, "content-type": "application/json" };
 async function create(name: string) {
   const res = await projects.POST(new Request("https://phd.example.com/api/projects", { method: "POST", headers, body: JSON.stringify({ name }) }));
-  return { status: res.status, ...(await res.json()) } as { status: number; name?: string; slug?: string; error?: string };
+  return { status: res.status, ...(await res.json()) } as { status: number; id: string; name?: string; slug?: string; error?: string };
 }
+const rename = (id: string, name: string) => project.PATCH(new Request(`https://phd.example.com/api/projects/${id}`, { method: "PATCH", headers, body: JSON.stringify({ name }) }), { params: Promise.resolve({ id }) });
 
 test("two different names are two projects, whatever letters they are written in", async () => {
   const long = "A product with a very long name that goes on for more than sixty letters";
@@ -37,4 +39,15 @@ test("two different names are two projects, whatever letters they are written in
 test("a name that differs only in capital letters, signs or the way an accent is stored is taken", async () => {
   assert.equal((await create("Café backend")).slug, "café-backend");
   for (const name of ["café Backend", "Café backend!", "Cafe\u0301 backend"]) assert.equal((await create(name)).status, 409, name);
+});
+
+test("a name is taken by the project that has it now, not by one that had it before it was renamed", async () => {
+  const first = await create("backend");
+  assert.equal((await rename(first.id, "Shop backend")).status, 200);
+  const second = await create("backend");
+  assert.deepEqual([second.status, second.name, second.slug], [201, "backend", "backend-2"], second.error);
+  for (const name of ["backend", "Backend!", "shop backend"]) assert.equal((await create(name)).status, 409, name);
+  assert.equal((await rename(second.id, "Shop site")).status, 200);
+  assert.equal((await create("backend")).slug, "backend-3");
+  assert.equal((await create("backend 2")).slug, "backend-2-2", "a short form that another project got is no name");
 });
