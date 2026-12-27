@@ -155,6 +155,14 @@ test("a project deleted between its row and its file tree is not found, and no f
   assert.equal(await whileReading(db, () => store.updateProject(project, { description: "late" }), () => store.deleteProject(project)), null);
 });
 
+test("an entry of the Bin that somebody deletes for good while it is read is no longer there (#card1655)", async () => {
+  const { db, store, project } = await workspace();
+  await store.saveProjectIndex(project, indexOf(9_000));
+  await store.deleteProject(project);
+  const [entry] = await store.listTrash();
+  assert.equal(await whileReading(db, () => store.restoreTrash(entry.id), () => store.purgeTrash(entry.id)), null);
+});
+
 test("a value whose part is really missing is an error after a few tries, not a cut text", async () => {
   const { db, store, project } = await workspace();
   await store.saveProjectIndex(project, indexOf(9_000));

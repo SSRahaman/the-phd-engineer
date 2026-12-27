@@ -46,6 +46,7 @@ const templateRoute = await import("../src/app/api/projects/[id]/template/route"
 const featuresRoute = await import("../src/app/api/projects/[id]/features/route");
 const boardsRoute = await import("../src/app/api/boards/route");
 const lanesRoute = await import("../src/app/api/columns/route");
+const notesRoute = await import("../src/app/api/projects/[id]/notes/route");
 
 after(() => { mock.restoreAll(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -510,6 +511,17 @@ test("a restore that broke off is finished by the next one: what is missing come
   await store.rawWrite("trash", [entry]);
   const restored = await store.restoreTrash(String(entry.id));
   assert.deepEqual([restored?.as, (await store.getDriveNode(file.id))?.name], [undefined, "kept.txt"]);
+  // Where it had to get another name or another place, the answer says so again.
+  const folder = await store.createDriveFolder({ parentId: null, name: "Plans" }), inside = await store.upsertDriveFile({ key: "drive/inside", parentId: folder.id, name: "kept.txt", contentType: "text/plain", size: 5 });
+  await store.deleteDriveNode(inside.id);
+  await store.deleteDriveNode(folder.id);
+  await purge((await store.listTrash(5)).find((e) => e.entityId === folder.id)!.id);
+  const moved = (await store.rawRead("trash", 0, 10_000)).find((r) => r.entity_id === inside.id)!;
+  const said = async () => { const r = await store.restoreTrash(String(moved.id)); return [r?.as, r?.atTop]; };
+  assert.deepEqual(await said(), ["kept 2.txt", true]);
+  await store.rawWrite("trash", [moved]);
+  assert.deepEqual(await said(), ["kept 2.txt", true], "pressed again after it broke off");
+  await store.deleteDriveNode(inside.id);
   await store.deleteDriveNode(file.id);
   await empty();
 });
@@ -529,6 +541,53 @@ test("a page that was sent again under its old id is no restored one: the older 
   await store.restoreTrash(older);
   assert.equal((await store.getDoc(`page-${id}`))?.content, "the older words", "with the newer one out of the way it comes back");
   await store.deleteProject(id);
+  await empty();
+});
+
+test("a note that was sent again under its old id is no restored one either (#card1655)", async () => {
+  await empty();
+  const { id } = await makeProject(), chosen = `new-${"0123456789ab".repeat(2)}`;
+  const send = async (content: string) => (await notesRoute.POST(new Request(`http://localhost/api/projects/${id}/notes`, { method: "POST", headers: PAGE, body: JSON.stringify({ id: chosen, title: "Prices", content }) }), { params: Promise.resolve({ id }) })).status;
+  // The answer of the first save was lost. The note was deleted on another computer, and the page that still held it sent it again.
+  assert.equal(await send("the older words"), 201);
+  await store.deleteNote(chosen);
+  const older = (await store.listTrash(1))[0].id;
+  await new Promise((r) => { setTimeout(r, 5); });
+  assert.equal(await send("the newer words"), 201);
+  await assert.rejects(store.restoreTrash(older), /newer/);
+  assert.equal((await store.listTrash(5)).some((e) => e.id === older), true, "the older words are still in the Bin");
+  assert.equal((await store.findNote(chosen))?.content, "the newer words");
+  await store.deleteProject(id);
+  await empty();
+});
+
+test("two people press Restore at the same moment: everything is back, and nobody is asked to remove it (#card1655)", async () => {
+  await empty();
+  const { id } = await makeProject(), board = (await store.listBoards(id))[0], lane = (await store.getBoard(board.id))!.columns[0];
+  // More than one commit of Firestore holds.
+  const at = new Date().toISOString(), cards = Array.from({ length: 700 }, (_, i) => ({ id: `both-${n}-${i}`, ref: `both${n}x${i}`, column_id: lane.id, title: `Card ${i}`, tags: "[]", position: i, kind: "task", created_at: at, updated_at: at }));
+  await store.rawWrite("cards", cards);
+  const note = await store.createNote({ projectId: id, title: "Prices", content: "x" });
+  const folder = await store.createDriveFolder({ parentId: null, name: "Plans" });
+  await store.upsertDriveFile({ key: "drive/both", parentId: folder.id, name: "a.txt", contentType: "text/plain", size: 1 });
+  const press = (entry: string) => oneRoute.POST(new Request(`http://localhost/api/trash/${entry}`, { method: "POST", headers: PAGE }), { params: Promise.resolve({ id: entry }) });
+  const things: Array<[string, () => Promise<unknown>, () => Promise<number>]> = [
+    ["a note", () => store.deleteNote(note.id), async () => (await store.listNotes(id)).length],
+    ["a folder", () => store.deleteDriveNode(folder.id), async () => (await store.listDrive(folder.id)).length],
+    ["a project", () => store.deleteProject(id), async () => (await store.getBoard(board.id))!.cards.length - 699],
+  ];
+  for (const [what, remove, there] of things) {
+    await remove();
+    const [entry] = await store.listTrash(1);
+    const answers = await Promise.all([press(entry.id), press(entry.id), press(entry.id)]);
+    const said = await Promise.all(answers.map(async (r) => `${r.status} ${((await r.json()) as { error?: string }).error ?? ""}`));
+    assert.ok(said.some((a) => a.startsWith("200")), `${what}: ${said.join(" | ")}`);
+    assert.ok(said.every((a) => a.startsWith("200") || /no longer in the Bin/i.test(a)), `${what}: ${said.join(" | ")}`);
+    assert.equal(await there(), 1, what);
+    assert.deepEqual(await store.listTrash(5), [], what);
+  }
+  await store.deleteProject(id);
+  await store.deleteDriveNode(folder.id);
   await empty();
 });
 
