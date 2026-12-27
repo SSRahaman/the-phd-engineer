@@ -3,8 +3,10 @@ import { Suspense, useEffect, useState } from "react";
 import type { CloudStatus } from "@/lib/cloudStatus";
 import { humanBytes, plural } from "@/lib/fmt";
 import { AbbrManager } from "./AbbrManager";
+import { BackupTab } from "./BackupTab";
 import { ForgeVault } from "./ForgeVault";
 import { ResourcesTab } from "./ResourcesTab";
+import { useRuntime } from "./RuntimeProvider";
 import { ThemeToggle } from "./ThemeToggle";
 import { toast } from "./Toaster";
 import { Field } from "./ui/Field";
@@ -19,15 +21,16 @@ import { useFetched } from "./ui/useFetched";
   Settings — one tab per topic.
 
   >>> API keys are not here: they are on the Access page, with the people and devices they belong
-  to. Backup, restore and switching the database are gone with the local mode they served.
+  to.
   >>> The Cloud tab is for admins. The status request answers 403 for everyone else, and the tab is
-  then left out rather than shown empty.
+  then left out rather than shown empty. The Backup tab is for the owner, and the page knows who that is.
 */
 
 const TABS = [
   { id: "general", label: "General" },
   { id: "git", label: "Git credentials" },
   { id: "files", label: "Files" },
+  { id: "backup", label: "Backup" },
   { id: "cloud", label: "Cloud" },
   { id: "resources", label: "Resources" },
   { id: "abbreviations", label: "Abbreviations" },
@@ -42,6 +45,8 @@ export function SettingsView() {
 }
 
 function Tabbed() {
+  const { user, authRequired } = useRuntime();
+  const owner = !authRequired || user?.role === "owner";
   const [cloud, setCloud] = useState<Cloud>(undefined);
   useEffect(() => {
     let alive = true;
@@ -52,7 +57,7 @@ function Tabbed() {
     return () => { alive = false; };
   }, []);
 
-  const tabs = TABS.filter((t) => t.id !== "cloud" || cloud !== "hidden");
+  const tabs = TABS.filter((t) => (t.id === "cloud" ? cloud !== "hidden" : t.id !== "backup" || owner));
   const [tab, setTab] = useTabParam<TabId>("tab", tabs, "general");
   return (
     <>
@@ -63,6 +68,7 @@ function Tabbed() {
         {tab === "general" && <General />}
         {tab === "git" && <ForgeVault />}
         {tab === "files" && <Retention />}
+        {tab === "backup" && owner && <BackupTab />}
         {tab === "cloud" && cloud !== "hidden" && <CloudPanel status={cloud} onStatus={setCloud} />}
         {tab === "resources" && <ResourcesTab />}
         {tab === "abbreviations" && <AbbrManager />}

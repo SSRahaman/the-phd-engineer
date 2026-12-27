@@ -93,7 +93,7 @@ export const FOLDER_PLAN: Record<string, Choice> = {
   "gcp-icons/": { in: "your own product icons" },
   "skills/blobs/": { in: "the files of the skills library" },
   "skills/manifests/": { in: "the file lists of the skills library" },
-  "skills/staging/": { out: "uploads that were not finished" },
+  "skills/staging/": { out: "uploads that were not finished. They expire within an hour" },
 };
 
 /** Rows of `settings` that are the last result of a check. They are made again, and the one of a git sign-in holds a hash of its sealed token (lib/githubHealth.ts). */
