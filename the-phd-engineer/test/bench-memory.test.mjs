@@ -116,3 +116,22 @@ test("every prompt says which app the session is in, so its reminder has that ap
   }
   assert.deepEqual(fake.prompts.map((p) => p.app ?? null), [null, "sales_app"]);
 });
+
+test("an app that holds a link file for the project of its bench is still one app of it, and one with a project of its own is the whole project", async () => {
+  // `phd link` up to 0.3.6 wrote that file; the session was then taken for one in the bench folder, with another app's memory (#card1658)
+  const box = sandbox();
+  const bench = makeBench(box), app = path.join(bench, "apps", "renamed_app"), link = (project) => ({ ".phd.json": JSON.stringify({ project, url: fake.url }) });
+  for (const id of ["p_bench", "p_own"]) if (!fake.projects.some((p) => p.id === id)) fake.projects.push({ id, ref: `proj9${id.length}`, name: id, framework: "frappe", frappeApp: "sales_app" });
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test box" }, box.env);
+  const told = async () => {
+    fake.reset();
+    for (const [event, more] of [["SessionStart", { source: "startup" }], ["UserPromptSubmit", { prompt: "add a field" }]]) await runCli(["hook", event], { env: { ...box.env, CLAUDE_PROJECT_DIR: app }, cwd: app, input: JSON.stringify({ session_id: SESSION_A, cwd: app, hook_event_name: event, ...more }) });
+    return [fake.calls("/api/agent/briefing")[0].query.app ?? null, fake.calls("/api/agent/prompt")[0].body.app ?? null];
+  };
+  writeTree(app, link("p_bench"));
+  assert.deepEqual(await told(), [null, null], "the bench has no link: nothing says that they belong together");
+  writeTree(bench, link("p_bench"));
+  assert.deepEqual(await told(), ["renamed_app", "renamed_app"]);
+  writeTree(app, link("p_own"));
+  assert.deepEqual(await told(), [null, null], "a project of its own has nothing to narrow");
+});

@@ -21,19 +21,27 @@ export function appInBench(project: Project, folder: string | undefined, path: s
   return at && folder && samePath(at.bench, folder) ? at.app : null;
 }
 
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 /**
- * The app whose code this index holds, when another one or the whole bench is what the project shows.
+ * The app whose code this index holds, when another one or the whole bench is what the project shows. `folder`: where the
+ * project is on the computer that sends it. `own`: a person can choose this app, which no stock app allows.
  *
- * An index says where it comes from in two ways. In a bench `root` ends in `apps/<app>`. A clone can lie in any folder, and
- * the code of an app is in a folder with the app's name, where a bench has `apps`. An index with neither is taken as before.
+ * Inside the linked bench the place says which app it is. Elsewhere it is known by the name of its folder in `apps`, when the
+ * bench reported one, or by its code: an app keeps that in a folder with its own name, where a bench has `apps`. An index
+ * with none of these is taken as before.
+ * >>> RULE: a folder called `apps` alone proves nothing. A bench can lie in one, and so can a clone under any name.
+ * >>> RULE: where nobody reported a list of apps there is no bench, as far as anybody knows, and every index is taken.
  */
-export async function strayApp(project: Project, root: string | null, tree: DirNode | null): Promise<string | null> {
-  if (!hasFramework(project.framework, "frappe")) return null;
-  const apps = (await getFrappeFacet(project.id))?.apps ?? [], shown = project.frappeApp;
-  const top = new Set(tree?.children.map((c) => c.name)), inside = top.has("apps") ? [] : apps.map((a) => a.name).filter((name) => top.has(name));
-  const app = appFolder(root)?.app ?? (shown && inside.includes(shown) ? shown : inside[0]);
-  if (!app || app === shown) return null;
-  // Nobody chose the project app: a bench with one app of one's own is that app, and one that never reported can say nothing.
-  const own = apps.filter((a) => !a.core).map((a) => a.name);
-  return !shown && (!apps.length || (own.length === 1 && own[0] === app)) ? null : app;
+export async function strayApp(project: Project, folder: string | undefined, root: string | null, tree: DirNode | null): Promise<{ name: string; own: boolean } | null> {
+  const apps = hasFramework(project.framework, "frappe") ? (await getFrappeFacet(project.id))?.apps ?? [] : [];
+  if (!apps.length) return null;
+  const names = apps.map((a) => a.name), shown = project.frappeApp, place = appFolder(root)?.app;
+  const top = new Set(tree?.children.map((c) => c.name.toLowerCase()));
+  const elsewhere = () => (place && names.some((n) => sameName(n, place)) ? place : [shown, place, ...names].find((n) => n && top.has(n.toLowerCase())));
+  const name = appInBench(project, folder, root) ?? (top.has("apps") ? null : elsewhere());
+  if (!name || (shown && sameName(name, shown))) return null;
+  // Nobody chose the project app: a bench with one app of one's own is that app.
+  const own = apps.filter((a) => !a.core).map((a) => a.name), mine = own.some((n) => sameName(n, name));
+  return !shown && mine && own.length === 1 ? null : { name, own: mine };
 }

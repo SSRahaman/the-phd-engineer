@@ -206,21 +206,31 @@ export async function listGitSnapshots(projectId: string): Promise<GitSnapshot[]
   const rows = await (await getDocStore()).query<GitSnapshot>(gitSnapshots(projectId));
   const later = Date.now() + FUTURE_SLACK_MS;
   const rank = (s: GitSnapshot) => { const t = Date.parse(s.at); return Number.isNaN(t) || t > later ? -Infinity : t; };
-  return rows.map(({ id, ...s }) => ({ ...s, deviceId: s.deviceId ?? id })).sort((a, b) => rank(b) - rank(a));
+  return withAppNames(rows.map(({ id, ...s }) => ({ ...s, deviceId: s.deviceId ?? id })).sort((a, b) => rank(b) - rank(a)));
+}
+
+/**
+ * A computer that linked one app reports that repository without a name. When it lies in `apps/hr_tools`, and the bench on
+ * another computer has an app of that name, it is that app (#card1657).
+ * >>> RULE: the folder alone never names it. The project app can be cloned in a folder called `apps` too, under any name.
+ */
+function withAppNames(snaps: GitSnapshot[]): GitSnapshot[] {
+  const apps = new Map(snaps.flatMap((s) => s.repos ?? []).flatMap((r) => (r.app ? [[r.app.toLowerCase(), r.app] as const] : [])));
+  if (!apps.size) return snaps;
+  const nameOf = (r: GitRepoState) => r.app ?? apps.get(appFolder(r.root)?.app.toLowerCase() ?? "") ?? null;
+  return snaps.map((s) => ({ ...s, repos: s.repos?.map((r) => ({ ...r, app: nameOf(r) })) }));
 }
 
 /**
  * The repository of `app` inside a snapshot; without `app` the project's own. `own` is the project's app on a bench (`frappeApp`).
  *
  * >>> WHY the project's own is looked for in two ways (#card1579): a bench reports each app with its name. A computer that
- * linked only the app reports that one repository, without a name. It is the project's app, and no other one.
- * Its folder can still say that it is another one: `apps/hr_tools` of a bench is `hr_tools` (#card1657).
+ * linked only the app reports that one repository, without a name. It is the project's app, and no other one (`withAppNames`).
  * >>> RULE: never "the first one". On a bench whose project app nobody had chosen that was Frappe's repository, with its pull requests.
  */
 export function repoIn(snap: GitSnapshot | null | undefined, app: string | null | undefined, own: string | null | undefined): GitRepoState | null {
   const mine = own?.trim() || null, want = app?.trim() || mine, repos = snap?.repos ?? [];
-  const alone = repos.find((r) => !r.app), folder = mine && appFolder(alone?.root)?.app;
-  return repos.find((r) => (r.app ?? null) === want) ?? (want === (folder || mine) ? alone : null) ?? null;
+  return repos.find((r) => (r.app ?? null) === want) ?? (want === mine ? repos.find((r) => !r.app) : null) ?? null;
 }
 
 export async function forgetDeviceData(projectId: string, deviceId: string): Promise<void> {
