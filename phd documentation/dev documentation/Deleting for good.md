@@ -35,7 +35,7 @@ Until 27 Dec 2026 a picture of the documentation left its file behind until the 
 ## Rules
 
 - **Never for a project that is there or can be restored.** `store.forgetProject` asks before anything is removed. An imported workspace can hold an entry of a project that exists.
-- **An unfinished purge is finished at night.** Before the clean-up a note `purge-<project>` goes into `settings`. It leaves when every place is empty. One place that fails does not stop the others, and one project does not stop the next.
+- **An unfinished purge is finished at night.** A note `purge-<project>` goes into `settings` before the entry leaves the Bin, because after that nothing says which project it was. So a server that stops in the middle loses nothing. The note leaves when every place is empty. One place that fails does not stop the others, and one project does not stop the next.
 - **The nightly run starts at the oldest entry** and stops at the first one that is too young. It removes up to 500 a night and goes on from there the next night. Before, it read the newest 500 entries, and an older one behind them stayed for ever.
 - **An entry that cannot be removed is passed over** until the next night.
 - **Nothing is written for a project that is gone.** A session that goes on is still stored. Its skills make no new list (`src/lib/skills/used.ts` asks for the project only when a list would be made).

@@ -814,19 +814,20 @@ export class RowStore implements DataStore {
     return out;
   }
   /** Delete these entries, then say what is left to do. A project's own files are not looked up one by one: they go by folder. */
-  private async purge(entries: Row[]): Promise<Purged> {
-    const projects = entries.filter((t) => t.kind === "project"), others = entries.filter((t) => t.kind !== "project");
-    // Delete FIRST, then ask what is still referenced. Projects go last: a run cut short leaves them in the bin,
-    // so the next one still learns whose data to remove.
-    await this.d.write(this.del("trash", [...others, ...projects]));
-    const own = projects.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
-    return { keys: await this.unreferenced([...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...own]), projects: projects.map((t) => String(t.entity_id)) };
+  private async purge(entries: Row[], before?: (projects: string[]) => Promise<void>): Promise<Purged> {
+    const own = entries.filter((t) => t.kind === "project"), others = entries.filter((t) => t.kind !== "project");
+    const projects = own.map((t) => String(t.entity_id));
+    await before?.(projects);
+    // Delete FIRST, then ask what is still referenced.
+    await this.d.write(this.del("trash", entries));
+    const elsewhere = own.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
+    return { keys: await this.unreferenced([...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...elsewhere]), projects };
   }
-  async purgeTrash(tid: string) {
+  async purgeTrash(tid: string, before?: (projects: string[]) => Promise<void>) {
     const t = await this.d.get("trash", tid);
-    return this.purge(t ? [t] : []);
+    return this.purge(t ? [t] : [], before);
   }
-  async emptyTrash() { return this.purge(await this.d.find("trash")); }
+  async emptyTrash(before?: (projects: string[]) => Promise<void>) { return this.purge(await this.d.find("trash"), before); }
   async forgetProject(pid: string) {
     if (await this.d.get("projects", pid)) return false;
     if ((await this.d.find("trash", { entity_id: pid }, { limit: 1, omit: ["snapshot"] })).length) return false;

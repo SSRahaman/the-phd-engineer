@@ -540,11 +540,6 @@ export interface AppConnectionView extends AppConnection {
   ownerRef?: string;
 }
 
-/**
- * One entry in the BIN. Deleting snapshots the entity's RAW ROWS, so restoring re-inserts them
- * with their original ids — it returns to exactly the place it left (same lane + position, same
- * parent, same project), and every reference to it keeps working.
- */
 /** What a purge leaves to do outside the tables. */
 export interface Purged {
   /** Files to delete: assets and Drive files. Their bytes are kept while an entry is in the bin, so a restore still resolves. */
@@ -553,6 +548,11 @@ export interface Purged {
   projects: string[];
 }
 
+/**
+ * One entry in the BIN. Deleting snapshots the entity's RAW ROWS, so restoring re-inserts them
+ * with their original ids — it returns to exactly the place it left (same lane + position, same
+ * parent, same project), and every reference to it keeps working.
+ */
 export interface TrashEntry {
   id: string;
   /**
@@ -687,8 +687,9 @@ export interface DataStore {
   listTrash(limit?: number, from?: "newest" | "oldest"): Promise<TrashEntry[]>;
   restoreTrash(id: string): Promise<TrashEntry | null>;
   // >>> RULE: only lib/bin.ts calls the next three. It does what is left to do after them.
-  purgeTrash(id: string): Promise<Purged>;
-  emptyTrash(): Promise<Purged>;
+  // `before` is given the projects among the entries, and is waited for before anything is deleted.
+  purgeTrash(id: string, before?: (projects: string[]) => Promise<void>): Promise<Purged>;
+  emptyTrash(before?: (projects: string[]) => Promise<void>): Promise<Purged>;
   /**
    * Drop the rows of a deleted project that its bin entry did not hold. Resolves false, with nothing
    * touched, when the project is there or can still be restored.

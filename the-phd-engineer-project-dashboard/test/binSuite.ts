@@ -230,6 +230,34 @@ test("one place that fails stops neither the other places nor the other projects
   quiet.mock.restore();
 });
 
+test("a server that stops as soon as the entries are out of the Bin: the next night removes the rest", async () => {
+  await empty();
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const { id } = await makeProject();
+    await noteUsedSkills(id, ["field-notes"], AT);
+    await saveTemplate(id, { before: "our rules" });
+    await store.deleteProject(id);
+    ids.push(id);
+  }
+  // Nothing after the purge itself is carried out: the files, the notes and the projects are all still to do.
+  const { RowStore } = await import("../src/lib/store/rowStore");
+  const purges = RowStore.prototype.emptyTrash;
+  let gone = () => {};
+  const out = new Promise<void>((done) => { gone = done; });
+  const stopped = mock.method(RowStore.prototype, "emptyTrash", async function (this: InstanceType<typeof RowStore>, ...rest: Parameters<typeof purges>) {
+    await purges.apply(this, rest);
+    gone();
+    return new Promise<never>(() => {});
+  });
+  void empty();
+  await out;
+  stopped.mock.restore();
+  assert.deepEqual(await store.listTrash(), []);
+  await cleanBin(0);
+  assert.deepEqual([...(await heldBy(ids)).keys()], []);
+});
+
 test("removing one entry reads a few rows, however full the Bin is", async () => {
   await empty();
   const p = await makeProject(), q = await makeProject();

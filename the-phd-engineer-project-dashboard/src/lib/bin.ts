@@ -5,6 +5,7 @@ import { forgetProjectPath } from "./devices";
 import { draftKey } from "./promptTemplate";
 import { getDocStore, getObjectStore, getStore } from "./store";
 import { PROMPT_DRAFTS, SETTINGS, SHARES, documentationRemoved, documentationReports, gitSnapshots, projectFacets } from "./store/collections";
+import { setMany } from "./store/docs";
 import type { TABLES } from "./store/rows";
 import type { Purged } from "./store/types";
 
@@ -124,17 +125,26 @@ async function forgetDrafts(projectId: string): Promise<void> {
   for (const [kind, owner] of people) await Promise.all(apps.map((app) => docs.delete(PROMPT_DRAFTS, draftKey(kind, owner, projectId, app))));
 }
 
+// >>> RESTRICTION: the id becomes part of folder names. An empty one would name the folder of every project.
+const isProjectId = (id: string) => /^[\w-]{1,200}$/.test(id);
+const noteOf = (projectId: string) => `purge-${projectId}`;
+
+/**
+ * Note that these projects are about to go. The note leaves when nothing of the project is left, so the
+ * nightly run goes on after a failure or a restart.
+ * >>> RULE: before the entries leave the Bin. After that nothing else says which projects they were.
+ */
+async function noteProjects(projects: string[]): Promise<void> {
+  await setMany(await getDocStore(), SETTINGS, projects.filter(isProjectId).map((id) => ({ id: noteOf(id), data: { unfinishedPurge: id } })));
+}
+
 /**
  * Remove what a deleted project left outside its Bin entry. Safe to repeat. Resolves how many files went.
  * >>> RULE: never for a project that is there or can still be restored. `store.forgetProject` says so.
  */
 async function forgetProject(projectId: string): Promise<number> {
-  // >>> RESTRICTION: the id becomes part of folder names. An empty one would name the folder of every project.
-  if (!/^[\w-]{1,200}$/.test(projectId)) return 0;
-  const docs = await getDocStore(), note = `purge-${projectId}`;
+  if (!isProjectId(projectId)) return 0;
   let files = 0, failed = false;
-  // It stays until everything is gone, so the nightly run goes on after a failure or a restart.
-  await docs.set(SETTINGS, note, { unfinishedPurge: projectId });
   if (await (await getStore()).forgetProject(projectId)) {
     for (const [place, fate] of [...Object.entries(COLLECTION_FATE), ...Object.entries(FOLDER_FATE)]) {
       if (typeof fate === "string") continue;
@@ -147,7 +157,7 @@ async function forgetProject(projectId: string): Promise<number> {
       }
     }
   }
-  if (!failed) await docs.delete(SETTINGS, note);
+  if (!failed) await (await getDocStore()).delete(SETTINGS, noteOf(projectId));
   return files;
 }
 
@@ -163,12 +173,12 @@ async function finish({ keys, projects }: Purged): Promise<number> {
 
 /** Delete one entry of the Bin for good. Resolves how many files went with it. */
 export async function deleteForGood(entryId: string): Promise<number> {
-  return finish(await (await getStore()).purgeTrash(entryId));
+  return finish(await (await getStore()).purgeTrash(entryId, noteProjects));
 }
 
 /** Delete everything in the Bin for good. Resolves how many files went with it. */
 export async function emptyBin(): Promise<number> {
-  return finish(await (await getStore()).emptyTrash());
+  return finish(await (await getStore()).emptyTrash(noteProjects));
 }
 
 /** Entries read in one step. A night with nothing to do reads no more than these. */
