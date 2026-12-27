@@ -13,6 +13,8 @@ import path from "node:path";
   not open, not sealed, not as a hash.
 */
 const dir = await mkdtemp(path.join(os.tmpdir(), "phd-backup-secrets-"));
+/** The address of the database is one of the made-up settings below, so on PostgreSQL this file stays in memory. */
+if (process.env.PHD_TEST_DB_BACKEND === "postgres") delete process.env.PHD_TEST_DB_BACKEND;
 process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_OBJECTS_BACKEND = "fs";
 process.env.PHD_DATA_DIR = dir;

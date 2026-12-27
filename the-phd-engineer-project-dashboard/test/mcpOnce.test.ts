@@ -172,9 +172,8 @@ for (const backend of BACKENDS) {
   test(`${backend}: a server that stopped in the middle does not block the call, and Claude is told to look`, async (t) => {
     const { project, store, cards, claude } = await dashboard(backend), args = { projectId: project.id, title: "Cut off" };
     const time = clock(t), createCard = store.createCard.bind(store);
-    store.createCard = () => new Promise(() => {}); // it never comes back
-    void claude("phd_add_card", args);
-    while (!(await (await getDocStore()).query(MCP_CALLS)).length) await new Promise((r) => setImmediate(r));
+    // It never comes back. Waited for here and not in the store: there the call is known before it gets this far.
+    await new Promise<void>((begun) => { store.createCard = () => { begun(); return new Promise(() => {}); }; void claude("phd_add_card", args); });
     store.createCard = createCard;
     time.pass(LOST_MS);
     const told = await claude("phd_add_card", args);

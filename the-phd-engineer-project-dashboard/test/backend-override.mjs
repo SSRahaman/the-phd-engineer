@@ -76,7 +76,8 @@ if (want === "sqlite" || want === "postgres") {
     set(target, key, value) {
       if (target.PHD_TEST_DB_BACKEND !== want) { target[key] = value; return true; } // the file opted out
       if (key === "PHD_DB_BACKEND") {
-        state.on = String(value) === "memory";
+        // A test that puts its settings back as they were gives the name that was stored here, not "memory".
+        state.on = String(value) === "memory" || (state.on && value === want);
         target.PHD_DB_BACKEND = state.on ? want : value;
         if (state.on && want === "sqlite" && !target.PHD_SQLITE_FILE) target.PHD_SQLITE_FILE = ":memory:";
         if (state.on && want === "postgres") target.PHD_DATABASE_URL = pgUrl;

@@ -7,6 +7,8 @@ import { ENVIRONMENT } from "../src/lib/backup/environment";
   The credentials file (#card1352): what is in it, that nobody opens it without the passphrase, and that a
   changed one is refused. Every token and password here is random and made for this run. No file is written.
 */
+/** The address of the database is one of the made-up settings below, so on PostgreSQL this file stays in memory. */
+if (process.env.PHD_TEST_DB_BACKEND === "postgres") delete process.env.PHD_TEST_DB_BACKEND;
 process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
