@@ -90,6 +90,7 @@ test("what goes with a project that is deleted for good leaves the page too", as
   await deleted("Borealis", "Draw the logo");
   const rows = await open(), labels = () => rows().map((r) => r.label);
   assert.deepEqual(labels().sort(), ["Atlas", "Borealis", "Buy the domain", "Draw the logo"]);
+  assert.equal((await store.listTrash(500)).find((e) => e.label === "Atlas")!.origin, "1 board · 0 cards · 0 notes");
   await rows().find((r) => r.label === "Atlas")!.press("Delete forever");
   assert.deepEqual(labels(), await inBin(), "the page offers to restore what is no longer there");
   assert.deepEqual(labels().sort(), ["Borealis", "Draw the logo"]);
