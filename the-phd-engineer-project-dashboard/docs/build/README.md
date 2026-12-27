@@ -40,8 +40,9 @@ computer runs 0.3.6: it repeats an adding call that got no answer, and an older 
 
 **Known and not fixed.** A request typed while the dashboard does not answer is not in the log later; the conversation that holds it is sent. A
 conversation that begins without a connection gets the dashboard's tools only after `/mcp` and a reconnect of phd. An upload under a taken name in the
-Drive replaces the old file for good (#card1581, next release). Not tested: Safari, Firefox, a real phone, a real screen reader, Windows, Linux and the
-Firestore emulator. The stores pass on a real PostgreSQL 19. Six test files of the dashboard still expect the in-memory database there.
+Drive replaces the old file for good (#card1581, next release). An open page does not say by itself that the sign-in has ended; the next click or save does
+(#card1582, next release). Not tested: Safari, Firefox, a real phone, a real screen reader, Windows, Linux and the Firestore emulator. The stores pass on
+a real PostgreSQL 19. Six test files of the dashboard still expect the in-memory database there.
 
 **Being built, each on its own local branch** (not on GitHub; `git branch --list 'part-*'`). A part is finished when a second person tried to break
 it. Then it comes to `main` and this table moves up:

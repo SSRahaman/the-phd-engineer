@@ -1,5 +1,5 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 import { Tooltip } from "./Tooltip";
 import { THEME_COLOR, THEME_KEY } from "./ui/tokens";
@@ -11,7 +11,8 @@ import { THEME_COLOR, THEME_KEY } from "./ui/tokens";
 
   >>> The attribute is the single source of truth — this component only READS it (through
   useSyncExternalStore, so there is no "wrong icon, then the right one" after hydration) and
-  writes it on click. Nothing here decides the initial theme.
+  writes it on click. It does not decide the initial theme. `ThemeKept` below does, for the one page where
+  that script cannot run.
 */
 
 type Theme = "light" | "dark";
@@ -30,6 +31,23 @@ function apply(theme: Theme): void {
 function subscribe(fn: () => void): () => void {
   listeners.add(fn);
   return () => { listeners.delete(fn); };
+}
+
+/**
+ * The theme on a page that was not found: the saved choice, else the OS preference, as in app/layout.tsx.
+ * >>> WHY: Next sends that page without its frame, React makes the frame in the browser, and a script that React
+ * makes does not run. The whole dashboard was light from then on, until a reload.
+ */
+export function ThemeKept() {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (root.dataset.theme) return;
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(THEME_KEY); } catch { /* private mode: nothing was saved */ }
+    root.dataset.theme = saved === "dark" || saved === "light" ? saved : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    for (const fn of listeners) fn();
+  }, []);
+  return null;
 }
 
 /** `showLabel` renders a labelled button (for a settings row); the default is the icon button in the shell. */

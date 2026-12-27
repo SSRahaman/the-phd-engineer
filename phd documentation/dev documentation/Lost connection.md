@@ -10,7 +10,7 @@ A list that could not be loaded says so and offers **Try again**. Nothing on a p
 | A list on the screen cannot be read again | The list stays, with "The memory could not be read again. You see what was loaded before." |
 | The server was looked for more than once and is not there | One line at the top of every page: "The server cannot be reached. What you see here may be old." |
 | The server is there and cannot draw the page, for example because its database is still away | "This page could not be loaded." and **Try again**, with the menu around it |
-| The sign-in has expired | "You do not have permission for this, or your sign-in has expired." This is not called a lost connection |
+| The sign-in has expired | "You do not have permission for this, or your sign-in has expired." Where a page shows the server's own reason: "Your sign-in has expired. Reload the page and sign in again." (`src/proxy.ts`). Neither is called a lost connection |
 
 ## The parts
 

@@ -210,6 +210,18 @@ test("folder links cannot reach parents, siblings, moved files or deleted folder
   for (const suffix of ["","&check=1"]) assert.equal((await view(link+suffix)).status,404);
 });
 
+test("a shared file is read from its storage name in the Drive, and from no other place in the storage", async () => {
+  const store = await getStore(), rows = (globalThis as unknown as { __phdStores: { data: { d: { write(ops: object[]): Promise<void> } } } }).__phdStores.data.d;
+  const root = await store.createDriveFolder({ name: "Specs", parentId: null });
+  const node = await store.upsertDriveFile({ name: "plan.md", parentId: root.id, contentType: "text/markdown", size: 4 });
+  const link = await grant("folder", root.id);
+  for (const [key, seen] of [["drive/aNewVersion1", 200], ["claude/sessions/s1.jsonl", 404], ["drive/../claude/sessions/s1.jsonl", 404]] as const) {
+    if (seen === 200) await getObjectStore().put(key, "TEST", "text/markdown");
+    await rows.write([{ op: "update", table: "drive_nodes", id: node.id, patch: { object_key: key } }]);
+    assert.equal((await view(link + "&file=" + node.id)).status, seen, key);
+  }
+});
+
 test("project view contains board titles but no workspace data or other project",async()=>{
   const store=await getStore();
   const p=await store.createProject({name:"Example",slug:"example",rootPath:"/private/device"});
