@@ -25,7 +25,7 @@ export async function POST(req: Request, ctx: Ctx) {
     if (isRestoreBlocked(e)) return fail(e.message, e.status);
     throw e;
   }
-  if (!entry) return fail("nothing to restore", 404);
+  if (!entry) return fail("This is no longer in the Bin. It was restored or deleted for good meanwhile.", 404);
   tell({ by: "you", text: `restored ${entry.kind} “${entry.label}”`, area: "trash", projectId: entry.projectId ?? undefined });
   return json({ ok: true, restored: entry });
 }

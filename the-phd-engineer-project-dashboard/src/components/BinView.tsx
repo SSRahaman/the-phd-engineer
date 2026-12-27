@@ -42,7 +42,7 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
   useLive({ areas: ["trash"] }, reload);
   usePageShown(initial, (kept) => { if (kept) reload(); });
 
-  const drop = (id: string) => setData((list) => (list ?? []).map((e) => (e.id === id ? { ...e, gone: true } : e)));
+  const drop = (left: (e: Entry) => boolean) => setData((list) => (list ?? []).map((e) => (left(e) ? { ...e, gone: true } : e)));
 
   async function restore(e: Entry) {
     setBusy(e.id);
@@ -50,10 +50,11 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
     setBusy(null);
     if (res?.ok) {
       const { as, atTop } = ((await res.json().catch(() => null)) as { restored?: Restored } | null)?.restored ?? {};
-      drop(e.id);
+      drop((x) => x.id === e.id);
       toast(`${e.label} was restored ${atTop ? "to the top of the Drive, because its folder was deleted for good" : "to where it was"}.${as ? ` Its name is taken there, so it is called ${as} now.` : ""}`, "success");
       return;
     }
+    if (res?.status === 404) drop((x) => x.id === e.id);   // another window was faster
     // The server knows WHY (its board is gone, its place is taken) — say that.
     const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
     toast(why || "It was not restored. Check the connection and try again.", "error");
@@ -62,7 +63,11 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
     setBusy(e.id);
     const res = await fetch(`/api/trash/${e.id}`, { method: "DELETE" }).catch(() => null);
     setBusy(null);
-    if (res?.ok) { drop(e.id); toast(`${e.label} was deleted for good.`, "success"); }
+    if (res?.ok) {
+      // With a project goes what was deleted in it before (`forgetProject` in lib/store/rowStore.ts).
+      drop((x) => x.id === e.id || (e.kind === "project" && x.projectId === e.entityId));
+      toast(`${e.label} was deleted for good.`, "success");
+    }
     else toast("It was not deleted. Check the connection and try again.", "error");
   }
   async function empty() {
