@@ -34,7 +34,7 @@ This works in your browser even when background sync on your laptop is off.
 
 Unsaved words are kept for **30 days**, only in this browser and only for your account. Save them before you go on at another computer.
 
-**“Someone changed the description after you began.”** Claude or another device saved a new text while you were typing, so yours was not saved. Open **See the other text** and compare. Choose **Keep my text** and save, or **Use the other text** to drop yours. To have both, copy what you need from the other text into yours first.
+**“Someone changed the description after you began.”** Claude or another device saved a new text while you were typing, so yours was not saved. Open **See the other text** and compare. Choose **Keep my text** and save, or **Use the other text** to drop yours. To have both, copy what you need from the other text into yours first. For the title and the tags the buttons are **Save mine** and **Use the other**.
 
 ![The description of a card with two texts: the one Claude saved and your own, with the buttons Keep my text and Use the other text](screen%20shots/unsaved-card.png)
 
