@@ -26,6 +26,8 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 | GitHub and the device disagree | Check the branch and timestamps. Run `phd git --fetch` on that computer, then use **Code → Git → Check GitHub**. See [how to read the result](06-work-with-claude.md). |
 | A private repository is unavailable | Check the assigned account, token expiry and selected repositories in [GitHub accounts](03-github.md). The Mac also needs access through its own Git sign-in. |
 | A folder upload stops | Keep the computer awake. Check for an existing version before retrying. Try the unzipped folder and review any rejected paths in [Skills](04-skills.md). |
+| **Not saved yet** beside a text you wrote | Your words are kept in this browser for 30 days, but the dashboard does not have them. Check the connection, open the same card, note or page in this browser and save it. |
+| “Someone changed … after you began” | Claude or another person saved a newer text. Open **See the other text**, then choose **Keep my text** and save, or **Use the other text**. |
 | A file seems lost | Check search filters, **Drive**, the original card and [Bin](09-files.md). Avoid emptying the Bin while investigating. |
 
 ## Help Terminal find the agent

@@ -24,13 +24,19 @@ This works in your browser even when background sync on your laptop is off.
 
 1. At the bottom of **To do**, choose **Add card**.
 2. Type `Add a Contact button` in **Card title**. Pick **Task** for new work or **Bug** for something broken.
-3. Choose **Add card** to save. If a blank draft is ready for the next card, press **Esc** or **Cancel**.
+3. Choose **Add card** to save. The next title can be typed at once. To stop, press **Esc** or choose **Cancel**.
 4. Open your saved card. Under **Description**, choose **Add description** or **Edit**. Write a result you can check.
 5. Choose **Save description**. Reopen the card and check the text.
 
 > On a phone and a laptop, pressing Contact should open the contact form. The form should have a clearly visible Send button.
 
-**“Someone changed it after you began.”** Claude or another device saved a new description while you were typing, so yours was not saved. Copy your text, choose **Cancel**, read the new version and add your part to it.
+**“Not saved yet.”** What you type in a card stays in this browser until you save it. It is still there after you close the card, reload the page or lose the connection. Open the card again and choose **Save description**, or **Discard** to throw your words away. The same is true for the title, the tags, a new card and what you write under **Review**.
+
+Unsaved words are kept for **30 days**, only in this browser and only for your account. Save them before you go on at another computer.
+
+**“Someone changed the description after you began.”** Claude or another device saved a new text while you were typing, so yours was not saved. Open **See the other text** and compare. Choose **Keep my text** and save, or **Use the other text** to drop yours. To have both, copy what you need from the other text into yours first.
+
+![The description of a card with two texts: the one Claude saved and your own, with the buttons Keep my text and Use the other text](screen%20shots/unsaved-card.png)
 
 ![Four cards on the board. Two count as open. The Contact button awaits review in UAT and one card is Done.](screen%20shots/board.png)
 

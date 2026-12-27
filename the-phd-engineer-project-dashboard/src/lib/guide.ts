@@ -168,6 +168,7 @@ You can also ask Claude to add a card.
 ### Good to know
 
 - An open board does not change by itself when Claude works on it. Switch to another tab or app and come back, or choose **Refresh**. Your search and filters stay as they are.
+- What you type in a card stays in your browser until you save it, also when you close the card or lose the connection. Open the card again to save it. **Discard** throws it away.
 - **All**, **Tasks** and **Bugs** count the cards in **To do**, **Working on it** and **Testing**. Cards in **UAT** and **Done** are still there and can be searched.
 - The **History** of a card shows each move, who made it and why.
 - Every card has a short name such as \`#card12\`, and every project one such as \`#proj3\`. You can use them when you write to Claude.
@@ -682,6 +683,8 @@ The Bin does not help if the database itself is lost. Turn on Google Cloud's own
 | Conversations are missing here | Run \`phd sync\` in the project folder |
 | The **Code** tab is old or empty | Run \`phd index\` and \`phd git\` in the project folder |
 | A document shows a conflict | See [Control background sync](/guide?section=sync), under **If two copies differ** |
+| **Not saved yet** beside a text | Your words are kept in this browser for 30 days, but the dashboard does not have them. Check the connection and save again |
+| **Someone changed** a text **after you began** | Open **See the other text**. Then choose **Keep my text** and save, or **Use the other text** |
 | A card, file or project is gone | Look in the [Bin](/bin) |
 | The website is slow or shows an error | The owner opens **Settings → Cloud**, which checks each part |
 

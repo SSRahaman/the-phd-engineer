@@ -28,9 +28,15 @@ A lane is drawn to its end after a card was added to it, so that the new card is
 
 To test, use a board with more than 50 cards in one lane. Drag a card below the last one shown and check that it stays on screen. Search for a card that is not drawn. Open a card, edit its description and save. Pick up the 49th card with **Space** and press the down arrow four times: it stays in its lane.
 
+## What is typed in a card is kept
+
+The title, the tags, the description, the note under **Review** and a new card stay in the browser until the server has them. Closing the panel in any way, a reload, a lost connection and a refused save do not touch them. `Drafts` in this documentation explains how, and what a new field has to do.
+
+**Escape** closes the panel, also from an editor. The words are there when the card is opened again. An open menu or an open question takes the first press. **Edit** puts the cursor into the editor, and **Save** and **Cancel** give the focus back to **Edit**.
+
 ## Two people write one description
 
-A draft remembers the text it began with and sends it along (`bodyWas`). When the card holds another text by then, usually Claude’s, the answer is 409 and nothing is saved. The editor stays open with what was typed, and a message says what to do. A move of the card in the meantime does not matter. A caller that sends no `bodyWas`, like `phd_update_card`, replaces the text as before.
+An edit remembers the text it began with and sends it along (`titleWas`, `bodyWas`, `tagsWas`). When the card holds another text by then, usually Claude’s, the answer is 409 and nothing is saved. The panel shows the other text, and the person keeps theirs or takes the other. A move of the card in the meantime does not matter. A caller that sends no older text, like `phd_update_card`, replaces it as before.
 
 ## Where a moved card lands
 

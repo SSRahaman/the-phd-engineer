@@ -13,7 +13,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 |--------|------|
 | `mode.ts` · `runtime.ts` | local or hosted; is sign-in required (`authRequired()`); the public origin |
 | `config.ts` | where the data lives — read from the environment and nowhere else; `publicConfig()` is the only shape allowed to reach the browser |
-| `api.ts` | route helpers: `json` / `fail` / `readJson` (size-capped) / `withBody`, and the access checks `guard()` · `caller(req, scope)` · `person()` · `actorOf()` |
+| `api.ts` | route helpers: `json` / `fail` / `readJson` (size-capped) / `withBody`, and the access checks `guard()` · `caller(req, scope)` · `person()` · `actorOf()`. `savedSince`: did somebody save another text after an edit began |
 | `auth/` | who is calling — [README](auth/README.md) |
 | `store/` | the storage seam — [README](store/README.md) |
 | `host/` | the machine this dashboard runs on, when it is hosted on the owner's own: load, memory, disk, busiest programs, listening ports, running Claude Code programs. No package; a program's arguments are never shown — [README](host/README.md) |
@@ -49,6 +49,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 |--------|------|
 | `search/` | one search across the workspace, the pure half: folding and plain text, the query, the ranking, the excerpt (its own README; design `docs/designs/search.md`). Nothing reads the store yet |
 | `changedFields.ts` (pure) | what a person changed in a form: the only fields its save sends |
+| `drafts.ts` · `promptDraft.ts` (browser) | words a person typed that the server does not have yet · the request of the Prompt tab, which saves itself. [Drafts](../../docs/drafts.md) |
 | `boardLanes.ts` (pure) · `boardWork.ts` | lane rules; the one definition of "what is on this board". `currentWork` leaves out finished cards, `projectWork` reads everything |
 | `files.ts` · `attachments.ts` · `assetKey.ts` | the Files list, where each upload is used, deleting, retention and the nightly clean-up |
 | `connections.ts` · `frappeApps.ts` · `projectPaths.ts` | links between projects; Frappe app facts; which folder a project's code is in |
