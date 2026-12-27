@@ -1259,7 +1259,7 @@ export class RowStore implements DataStore {
     return toCard(row);
   }
   async getCard(cid: string) { const r = await this.d.get("cards", cid); return r ? toCard(r) : null; }
-  async updateCard(cid: string, patch: CardPatch, by?: string, bodyWas?: string) {
+  async updateCard(cid: string, patch: CardPatch, by?: string, bodyWas?: string, tries = 10): Promise<Card | null> {
     const r = await this.d.get("cards", cid);
     if (!r) return null;
     const cur = toCard(r);
@@ -1277,6 +1277,10 @@ export class RowStore implements DataStore {
       if (note) await this.writeEvent([edit], this.eventRow(cid, "edit", null, null, note, by ?? "ai"), lane);
       else await this.d.write([edit]);
       return toCard({ ...r, ...set });
+    }).catch((e) => {
+      // A move or a note in this moment changes the card's time as well. Only another text is a reason to refuse.
+      if (isStaleDoc(e) && tries > 1) return this.updateCard(cid, patch, by, bodyWas, tries - 1);
+      throw e;
     });
   }
   /**

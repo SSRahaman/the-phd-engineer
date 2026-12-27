@@ -57,12 +57,16 @@ const indexOf = (dirTree: DirNode): ProjectIndex => ({
   depGraph: { nodes: [{ feature: "Importer", tag: "importer", files: 4, size: 900 }], edges: [], sourceFiles: 4, parsedAt: ISO },
 });
 
-/** `driver`, with somebody else on it who deletes this row right before the next write arrives. */
-const deletedBeforeWrite = (driver: RowDriver, table: string, id: string): RowDriver => new Proxy(driver, { get(d, key) {
-  if (key === "write") return async (ops: RowOp[]) => { await d.write([{ op: "delete", table, id }]); return d.write(ops); };
-  const value: unknown = Reflect.get(d, key);
-  return typeof value === "function" ? value.bind(d) : value;
-} });
+/** `driver`, with somebody else on it who does something right before the next write arrives. */
+const beforeWrite = (driver: RowDriver, act: () => Promise<unknown>): RowDriver => {
+  let first = true;
+  return new Proxy(driver, { get(d, key) {
+    if (key === "write") return async (ops: RowOp[]) => { if (first) { first = false; await act(); } return d.write(ops); };
+    const value: unknown = Reflect.get(d, key);
+    return typeof value === "function" ? value.bind(d) : value;
+  } });
+};
+const deletedBeforeWrite = (driver: RowDriver, table: string, id: string): RowDriver => beforeWrite(driver, () => driver.write([{ op: "delete", table, id }]));
 
 export function storeSuite(h: StoreHarness): void {
   const t = (name: string, fn: (store: RowStore, driver: RowDriver) => Promise<void>, seed?: (driver: RowDriver) => Promise<void>) =>
@@ -246,6 +250,22 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual(undone, [], "rounds in which the card went back or the text was lost");
     const kinds = (await store.listCardMoves(card.id)).map((m) => m.kind);
     assert.deepEqual([kinds.filter((k) => k === "edit").length, kinds.filter((k) => k === "move").length], [40, 40], "each is in the history once");
+  });
+
+  t("a description is saved although the card is moved, renamed or gets a note in the same moment", async (store, driver) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" }), lanes = await store.listColumns((await store.listBoards(p.id))[0].id);
+    const { id } = await store.createCard({ columnId: lanes[0].id, title: "Login", body: "text 0" });
+    const others = [() => store.moveCard(id, lanes[1].id, "end"), () => store.updateCard(id, { title: "Sign in" }), () => store.addCardFeedback({ cardId: id, note: "Seen" })];
+    for (const [i, other] of others.entries()) {
+      const saved = await new RowStore(beforeWrite(driver, other)).updateCard(id, { body: `text ${i + 1}` }, "you", `text ${i}`);
+      assert.equal(saved?.body, `text ${i + 1}`);
+    }
+    const now = await store.getCard(id);
+    assert.deepEqual([now?.body, now?.columnId, now?.title], ["text 3", lanes[1].id, "Sign in"]);
+    assert.equal((await store.listCardMoves(id)).filter((m) => m.kind === "edit").length, 4, "each edit is in the history once");
+    // Another text is another text, also in that moment.
+    await assert.rejects(new RowStore(beforeWrite(driver, () => store.updateCard(id, { body: "of Claude" }))).updateCard(id, { body: "mine" }, "you", "text 3"), StaleDoc);
+    assert.equal((await store.getCard(id))?.body, "of Claude");
   });
 
   t("a session's name and its star, set at the same time, are both kept", async (store) => {
