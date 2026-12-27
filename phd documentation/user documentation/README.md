@@ -25,7 +25,7 @@ The examples use a practice workspace. Your dashboard has your own data, and som
 | Track a bug, test work or request a fix | [02 · Boards and reviews](02-board.md) | Board, Boards |
 | Keep work and personal GitHub accounts separate | [03 · GitHub accounts](03-github.md) | Settings → Git credentials, Code → Git |
 | Keep a backend, a website and apps in one master folder, each with its own Git and GitHub account | [13 · Several services](13-several-services.md) | Overview → Connected projects, Overview → Edit |
-| Give the apps of a Frappe bench different GitHub accounts | [13 · Several apps in one Frappe bench](13-several-services.md#several-apps-in-one-frappe-bench) | Code → Frappe, Overview → Edit |
+| Set up a Frappe bench and work on all its apps, each with its own GitHub account | [14 · A Frappe bench](14-frappe-bench.md) | Terminal, Code → Frappe |
 | Upload folders, check the files or undo a change | [04 · Skills](04-skills.md) | Skills |
 | Download the agent or link a folder | [05 · Mac and Linux setup](05-connect-mac.md) | Connect, Devices |
 | Install an available agent update | [Update an existing agent](05-connect-mac.md#update-an-existing-agent) | Devices → Connect → Terminal |

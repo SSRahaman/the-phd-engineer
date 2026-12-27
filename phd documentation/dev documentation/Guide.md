@@ -34,3 +34,5 @@ The Guide's pictures are packed with the app. `MarkdownViewer` puts them in afte
 **Connect a computer** and **Control background sync** are also in `GUIDE.md` and in user chapter 05. Change them together.
 
 `test/guide.test.ts` checks that each link, `phd` command and tool exists, that no Markdown is left over as text, and that every line on background sync says the same in the three places.
+
+**A Frappe bench and all its apps** has the same steps and the same step numbers as user chapter 14, so one picture serves both. Follow them in a real bench before you change them: the words of `bench` are not ours, and `phd link --all` is what keeps the passwords of a bench out of Git.

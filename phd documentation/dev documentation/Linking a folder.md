@@ -39,7 +39,7 @@ An app that was linked that way has a `.phd.json` that names the project of the 
 
 ## Several services of one product
 
-The user chapter `13-several-services.md` has the steps for a master folder with several services, and for bench apps with different GitHub accounts. `phd link --all` does the linking and connecting in one go (below). Both rest on two rules of the dashboard.
+The user chapter `13-several-services.md` has the steps for a master folder with several services, and `14-frappe-bench.md` those for a Frappe bench. `phd link --all` does the linking and connecting in one go (below). Both rest on two rules of the dashboard.
 
 - **An account belongs to one repository.** An owner chooses it for a project, or for one app of a bench, and the address is saved with it. Pull requests then go to that address and to no other, whatever a computer reports. An app in another repository than the project needs an account of its own, and the answer says so ([Table of services](Table%20of%20services.md)).
 - **Connected projects are one group.** Each member is told about all the others (`src/lib/connections.ts`). An app of a bench has its own connections under **Code → Frappe**.

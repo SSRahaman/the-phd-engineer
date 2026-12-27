@@ -35,6 +35,7 @@ const frappe = {
     return { bench };
   },
   shots: [
+    { name: "bench-site", terminal: "bench-site", folder: "frappe-bench" },
     { name: "bench-new-app", terminal: "bench-new-app", folder: "frappe-bench" },
     { name: "bench-github", terminal: "bench-github", folder: "sales_app", size: [760, 800] },
     { name: "bench-link", terminal: "bench-link", folder: "frappe-bench", size: [760, 800] },
@@ -70,6 +71,7 @@ const frappe = {
       marks: [{ target: { css: "main [role=combobox]" }, number: 2, side: "right" }, { target: { css: "main textarea" }, number: 3, side: "right" }, { target: "Add step", number: 4, side: "right" }],
       crop: { of: [{ css: "main [role=combobox]" }, "Add step", { css: "main textarea" }], by: 24 },
     },
+    { name: "bench-second", terminal: "bench-second", folder: "my-bench", size: [760, 900] },
   ],
 };
 export default frappe;
