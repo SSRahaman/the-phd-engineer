@@ -102,6 +102,19 @@ test("a refusal is not a lost line: the page says what to do and does not ask ag
   }
 });
 
+test("the project was deleted: the page says so and what to do, and does not ask again by itself (#card1576)", async () => {
+  const { fetch } = globalThis, tab = await openTab("ada");
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => { asked.push(init?.method ?? "GET"); return Response.json({ error: "Project not found." }, { status: 404 }); }) as typeof fetch;
+  asked = [];
+  try {
+    await tab.type("a long request");
+    assert.equal(tab.now().status, "This project was deleted. Copy your text before leaving.");
+    await wait(60_000);
+    assert.deepEqual([asked, tab.now().text], [["PUT"], "a long request"]);
+  } finally { globalThis.fetch = fetch; tab.close(); }
+  keepDraft("ada", url, null);
+});
+
 test("words kept while the tab did not know who was signed in come back to the signed-in person, once", async () => {
   keepDraft("local", url, { text: "words from before", revision: null });
   let tab = await openTab("ada");
