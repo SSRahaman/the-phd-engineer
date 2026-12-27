@@ -58,7 +58,7 @@ const data = {
         await s.type({ css: "#restore_passphrase" }, "a made-up passphrase");
         await s.run("document.activeElement.blur(); document.body.style.padding = '0 16px'");
       },
-      marks: [{ target: { css: "label:has(input[value=backup])" }, number: 3, side: "right" }, { target: { css: "#restore_from" }, number: 4, side: "right" }],
+      marks: [{ target: { css: "label:has(input[value=backup])" }, number: 3, side: "right" }, ...["#restore_from", "#restore_credentials", "#restore_passphrase"].map((css) => ({ target: { css }, number: 4, side: "right" }))],
       crop: { of: [{ css: "#h-start" }, { css: "label:has(input[value=backup])" }, { starts: "You chose it when" }], by: 14 },
     },
   ],

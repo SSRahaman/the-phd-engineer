@@ -221,7 +221,7 @@ const files = {
     },
     // The last one of Docs: its unsaved words are there again when Docs opens the next time.
     {
-      name: "docs-new-page", open: docs, size: [740, 760], rewrite: NOW,
+      name: "docs-new-page", open: docs, size: [740, 800], rewrite: NOW,
       act: async (s) => {
         await s.click("For developers");
         await s.click("For users");
@@ -229,6 +229,7 @@ const files = {
         await s.type({ field: "Title" }, "Change your order");
         await s.type({ css: "main textarea" }, "You can change an order until we send it.\n\n1. Open **My orders**.\n2. Choose the order and press **Change**.\n3. Press **Save**.\n\nYou should see \"Your order is changed\".");
         await s.scroll("Save page", "end");
+        await s.run("scrollBy(0, 24)");
       },
       marks: [{ target: "For users", number: 1 }, { target: "New page", number: 2 }, { target: { css: "main .field input" }, number: 3, side: "right" }, { target: "Save page", number: 4 }],
       crop: { of: ["For users", "New page", "Save page"], by: 20 },
