@@ -299,8 +299,9 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
   return (
     <section className="panel stack" aria-label={note ? "Note editor" : "New note"}>
       <div className="toolbar">
-        {/* A way back that decides nothing: what is not saved stays, and the list says so. */}
-        <button type="button" className="btn btn-sm" onClick={onClose}><ArrowLeft size={14} aria-hidden /> All notes</button>
+        {/* A way back that decides nothing: what is not saved stays, and the list says so. Not while the note is being
+            created: the answer opens it, and it took the place of the note that was begun meanwhile. */}
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={onClose}><ArrowLeft size={14} aria-hidden /> All notes</button>
         <Badge tone="neutral">{FORMATS[format]}</Badge>
         {edit.changed ? null : edit.waiting || !edit.kept ? <Unsaved waiting={edit.waiting} kept={edit.kept} />
           : note && <span className="meta" aria-live="polite">{saving ? "Saving" : sentAs && !edit.now ? "Saved" : "Saves as you type"}</span>}
