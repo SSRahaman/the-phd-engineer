@@ -2,7 +2,7 @@
 
 # Check a GitHub token and its end date
 
-A **token** is a password for programs, and it ends on the day that was chosen on GitHub. After that, private projects and pull requests no longer open here. This page shows where you see that day and what each status means. Only an owner can open the list of accounts.
+A **token** is a password for programs, and it ends on the day that was chosen on GitHub. After that, the dashboard can no longer show your pull requests or look into private repositories. This page shows where you see that day and what each status means. Only an owner can open the list of accounts.
 
 1. Open [Settings → Git credentials](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=git).
 2. Find the account. Below it, **Projects** names the projects that use it.

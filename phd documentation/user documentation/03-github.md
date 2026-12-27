@@ -2,7 +2,7 @@
 
 # GitHub accounts
 
-The dashboard needs a **GitHub account** only to show private projects and pull requests here. You can save several, for example one for work and one for your shop, and choose another one in each project. Your sign-in to the dashboard stays the same.
+The dashboard needs a **GitHub account** only to show pull requests and to look into private repositories. You can save several, for example one for work and one for your shop, and choose another one in each project. Your sign-in to the dashboard stays the same.
 
 **You may not need this page.** Boards, notes, conversations and a linked folder on your computer work without a GitHub account.
 
@@ -37,14 +37,26 @@ Step 6 allows everything that PhD Engineer can do. This table is for you if you 
 | --- | --- | --- |
 | See pull requests here, and compare a computer with GitHub | Read-only | Read-only |
 | Open a pull request here | Read-only | Read and write |
-| Merge a pull request here | Read and write | Read and write |
+| Merge a pull request here | Read and write | Read-only |
 | Send code from your computer | Read and write | Not needed |
 
 GitHub adds **Metadata** with **Read-only** by itself. The page **Languages** needs it. Leave all other rights out. In an organization, one of its owners may have to approve the token before it works.
 
 **Treat a token like a password.** Paste it only into the field **Token** here, and into Terminal when Git asks for a password. Never write it into a message, a note, a card or an address.
 
-GitHub explains [how to make and remove tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) and [which rights pull requests need](https://docs.github.com/en/rest/pulls/pulls).
+GitHub explains [how to make and remove tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) and [which right each action needs](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens).
+
+### If the owner is not in the list
+
+In step 4, GitHub lists you and the organizations you are a member of. If somebody only invited you to a repository, its owner is missing there. The same happens when an organization does not allow this kind of token. You then need the older kind, a **classic token**. It opens every repository that your account can open, so let it end soon.
+
+1. Open [Classic tokens](https://github.com/settings/tokens) on GitHub.
+2. Choose **Generate new token**, then **Generate new token (classic)**.
+3. Write a name under **Note** and choose the day under **Expiration**.
+4. Tick **repo**.
+5. Choose **Generate token** and copy it.
+
+When you save the account, choose **Classic token** under **Access method**. All other steps stay the same.
 
 ## Save the account here
 
@@ -120,6 +132,7 @@ The old token keeps working until its last day. If nothing else uses it, delete 
 | --- | --- |
 | **GitHub could not verify this account** | The token was not pasted whole, or it has ended. Copy it again, or make a new one |
 | **This is a different GitHub account** | The new token belongs to another account. Sign in to GitHub with the login name that stands in the row. Nothing was changed |
+| **GitHub could not read pull requests for** a repository, when you renew a token | The new token does not open that repository, or it lacks the right **Pull requests**. Change it on GitHub and choose **Check and update** again. Until then, the old token stays saved |
 | An account **is already saved** | It is in the list already. Choose **Update access** beside it |
 | **Only an admin can manage Git credentials** | You are a member. Ask an owner to save the account |
 | No field **GitHub account** in the project | **Repository** is empty, or no address on GitHub or GitLab |
