@@ -10,7 +10,7 @@ import { useRuntime } from "../RuntimeProvider";
  * click (#card1582). When the page finds out: lib/liveConnection.ts.
  */
 export function SignedOut() {
-  // A dashboard without sign-in refuses a page that came over http from another computer (lib/api.ts). Nothing has ended there.
+  // A dashboard without sign-in refuses what a page saves that was opened over http on another computer (lib/api.ts). Nothing has ended there.
   const { authRequired } = useRuntime(), ended = useSignInEnded();
   // The server leads from this address to the sign-in and back (proxy.ts). Words that are not saved are kept (docs/drafts.md).
   const { busy, onRetry } = useAskFirst(() => window.location.reload());

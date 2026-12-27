@@ -41,13 +41,13 @@ With live updates on (`PHD_LIVE_UPDATES=1`) the page holds a line, and the brows
 A page that is only read makes no request that could be refused, so it looked current until the next click. Now it finds out in two ways:
 
 1. **The person comes back to the page.** The page asks `/api/live` as always, and the browser does not say why that failed. So the page asks once more with `HEAD`, which does say: 401. That is one request more, only when the first one failed.
-2. **A request of the page is refused.** `getJson` (every list), `send` (saves), the board and the lists of Access call `refused()`.
+2. **A request of the page is refused.** `getJson` (every list), `send` (most saves), the board and the lists of Access call `refused()`. A button that sends with a `fetch` of its own does not: **Delete** in Docs, the Bin, sharing. It says only that it did not work, and the line comes at the next return.
 
-The line comes at once, and the page stops looking: asking again signs nobody in. It asks again at the next return, because the person may have signed in in another tab. Then the line goes and everything on the screen is read again. With live updates on, a page that is refused also lets go of the line it holds, or the next return would ask nothing.
+The line comes at once, and the page stops looking: asking again signs nobody in. It asks again at the next return, because the person may have signed in in another tab. Then the line goes and everything on the screen is read again. With live updates on, a page that is refused also closes its connection. Otherwise the next return would ask nothing.
 
 **Sign in again** asks whether the server is there and then reloads the page. The server leads from there to the sign-in and back to the same address. When nobody answers, the page stays, and the other line comes. Words that are not saved are kept in the browser ([Drafts](Drafts.md)).
 
-A dashboard without sign-in never shows this line. It also answers 401: to a page that was opened over http from another computer, because the browser does not say then where a request comes from (`guard` in `src/lib/api.ts`).
+A dashboard without sign-in never shows this line. It answers 401 too, when a page that was opened over http on another computer saves something: the browser does not say then where the request comes from (`guard` in `src/lib/api.ts`).
 
 ## Rules
 
