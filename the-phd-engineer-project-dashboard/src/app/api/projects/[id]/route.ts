@@ -1,11 +1,13 @@
 import { frameworkInput, hasFramework } from "@/lib/frameworks";
 import { assignmentError } from "@/lib/forgeAuth";
 import { getStore } from "@/lib/store";
+import { isStaleDoc } from "@/lib/store/rows";
+import type { Project } from "@/lib/store/types";
 import { benchRoot } from "@/lib/projectPaths";
 import { withoutEndSlashes } from "@/lib/longText";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
-import { json, fail, guard, readJson, savedSince } from "@/lib/api";
+import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -19,14 +21,26 @@ export async function GET(req: Request, ctx: Ctx) {
   return p ? json(servedProject(p, !(await guard(req, "admin")))) : fail("project not found", 404);
 }
 
+/** How often a save that lost against another write of the project looks at the words again. */
+const LOOKS = 5;
+
+/** The present words of the fields that somebody changed after the caller saw them. Null when there is none. */
+function wordsSince(p: Project, was: Record<string, unknown>, patch: Record<string, string | null>): Record<string, string> | null {
+  const stored = p as unknown as Record<string, string | null | undefined>;
+  const other = Object.keys(patch).filter((k) => typeof was[k] === "string" && (stored[k] ?? "") !== was[k] && (stored[k] ?? "") !== (patch[k] ?? ""));
+  return other.length ? Object.fromEntries(other.map((k) => [k, stored[k] ?? ""])) : null;
+}
+
 /**
  * Update editable metadata. Body: subset of { name, rootPath, description, repoUrl, forgeCredentialId, githubUrl, gitlabUrl, homepage, setupGuide, philosophies }.
- * `was` holds what those fields were when the edit began: 409 with the code "changed", and nothing saved, when one is another by now.
+ * `was` holds what those fields were when the edit began: 409 with the code "changed", and nothing saved, when one is another by
+ * now. `now` then holds its present words. A caller that sends no `was` is an older open tab, and is served as before.
  */
 export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<Record<string, string>>(req);
+  const b = await readJson<Record<string, string> & { was?: unknown }>(req);
+  const was = (b.was && typeof b.was === "object" ? b.was : {}) as Record<string, unknown>;
   const patch: Record<string, string | null> = {};
   for (const k of ["name", "rootPath", "description", "repoUrl", "forgeCredentialId", "githubUrl", "gitlabUrl", "homepage", "setupGuide", "aiPhilosophy", "uiPhilosophy", "brandColor", "framework", "frappeApp", "benchPath", "groupId", "groupRole", "groupAppRef"]) {
     if (b[k] !== undefined) patch[k] = b[k] === "" ? null : String(b[k]).slice(0, 20000);
@@ -106,12 +120,20 @@ export async function PATCH(req: Request, ctx: Ctx) {
       if (bench) { patch.rootPath = `${withoutEndSlashes(bench)}/apps/${patch.frappeApp}`; if (!eff.benchPath) patch.benchPath = bench; }
     }
   }
-  // After the checks above, so that a refusal here tells nobody what an admin has chosen.
-  const was = ((b as { was?: unknown }).was ?? {}) as Record<string, unknown>, stored = current as unknown as Record<string, string | null | undefined>;
-  if (Object.keys(patch).some((k) => savedSince(was[k], stored[k] ?? "", patch[k] ?? ""))) return json({ error: "Someone changed this project after you began. Choose which text to keep.", code: "changed" }, 409);
   try {
-    const updated = await store.updateProject(id, patch);
-    if (!updated) return fail("project not found", 404);
+    let updated: Project | null = null;
+    for (let look = 1; !updated; look++) {
+      try {
+        updated = await store.updateProject(id, patch, undefined, was);
+        if (!updated) return fail("project not found", 404);
+      } catch (e) {
+        if (!isStaleDoc(e)) throw e;
+        const present = await store.getProject(id), now = present && wordsSince(present, was, patch);
+        // No other words: a computer sent its index in that moment, for example. Save again.
+        // >>> RULE: this comes after the admin's checks above, so `now` never names a credential to someone who may not see it.
+        if (now || look === LOOKS) return json({ error: "Someone changed this project after you began. Choose which text to keep.", code: "changed", now: now ?? {} }, 409);
+      }
+    }
     /*
       >>> RULE (security review, round two: the admin check above reads the project BEFORE the
       write): an admin may choose a credential between that read and this write, and the credential

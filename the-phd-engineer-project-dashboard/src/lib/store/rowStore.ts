@@ -360,7 +360,7 @@ export class RowStore implements DataStore {
     ]);
     return toProject(row);
   }
-  async updateProject(pid: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>, expectedUpdatedAt?: string) {
+  async updateProject(pid: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>, expectedUpdatedAt?: string, was?: Record<string, unknown>) {
     const cur = await this.d.get("projects", pid);
     if (!cur) return null;
     const set: Row = { updated_at: now() };
@@ -369,6 +369,10 @@ export class RowStore implements DataStore {
       if (v !== undefined) set[column] = v;
     }
     const next = { ...cur, ...set };
+    // An older form may still hold the words from before somebody changed them (#card1562). "" and null both say that nothing is there.
+    const seen = Object.entries(PROJECT_COLUMNS).filter(([field, column]) => typeof was?.[field] === "string" && set[column] !== undefined);
+    if (seen.some(([field, column]) => (cur[column] ?? "") !== was![field] && (cur[column] ?? "") !== (set[column] ?? ""))) throw new StaleDoc();
+    if (seen.length) expectedUpdatedAt ??= String(cur.updated_at);
     if (set.name !== undefined && set.name !== cur.name) await this.assertFree("projects", { name: set.name, slug: null }, pid).catch((e) => { if (/projects\.name/.test((e as Error).message)) throw e; });
     const ops: RowOp[] = [{ op: "update", table: "projects", id: pid, patch: set, expectedUpdatedAt }];
     /*

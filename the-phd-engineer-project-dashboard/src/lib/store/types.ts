@@ -601,7 +601,11 @@ export interface DataStore {
   getProjectInfo(id: string): Promise<Project | null>;
   /** Creating a project ALSO auto-creates its linked board (user directive). */
   createProject(input: { name: string; slug: string; rootPath?: string | null; repoUrl?: string | null; forgeCredentialId?: string | null }): Promise<Project>;
-  updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>, expectedUpdatedAt?: string): Promise<Project | null>;
+  /**
+   * `was` holds what the caller saw in the fields it changes. `StaleDoc`, and nothing is written, when one of them holds
+   * something else by now, or when the project is written at the same moment. The same words sent again are no conflict.
+   */
+  updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>, expectedUpdatedAt?: string, was?: Record<string, unknown>): Promise<Project | null>;
   /** Persist what the indexer computed (size, tech, dir tree, features, dep graph) — automation, not hand-edits. */
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
   deleteProject(id: string): Promise<void>;

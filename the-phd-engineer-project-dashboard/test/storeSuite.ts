@@ -546,6 +546,19 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual(await store.listTrash(), [], "and it can be cleared");
   });
 
+  t("a project's field is not replaced by a save that began from older words", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const save = (description: string | null, was?: Record<string, unknown>) => store.updateProject(p.id, { description, homepage: "https://example.com" }, undefined, was);
+    assert.equal((await save("first", { description: "" }))?.description, "first", "nothing was there");
+    await assert.rejects(save("late", { description: "" }), StaleDoc);
+    assert.equal((await store.getProject(p.id))?.description, "first");
+    assert.equal((await save("first", { description: "" }))?.description, "first", "the same save again");
+    assert.equal((await save("second", { description: "first", setupGuide: "a field this save does not change" }))?.description, "second");
+    assert.equal((await save(null, { description: "second" }))?.description, null);
+    assert.equal((await save("from a caller that names nothing"))?.description, "from a caller that names nothing");
+    assert.equal(await store.updateProject("gone", { description: "x" }, undefined, { description: "" }), null);
+  });
+
   t("emptying the bin reports the files it orphaned", async (store) => {
     const p = await store.createProject({ name: "Atlas", slug: "atlas" });
     const asset = await store.upsertAsset({ projectId: p.id, folder: "docs", name: "spec.pdf", key: "assets/atlas/docs/spec.pdf", contentType: "application/pdf", size: 10 });
