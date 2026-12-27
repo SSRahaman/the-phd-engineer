@@ -31,9 +31,10 @@ export async function POST(req: Request) {
   const actor = await person(req, "admin");
   if (actor instanceof Response) return actor;
   if (!fromOurPages(req)) return fail("Cross-site request refused.", 403);
+  const [store, docs] = await Promise.all([getStore(), getDocStore()]);
+  // >>> RULE: nothing is waited for between this and the start. Requests of the same moment would all be let in.
   const refused = full();
   if (refused) return refused;
-  const [store, docs] = await Promise.all([getStore(), getDocStore()]);
   const say = (event: string, detail?: string) => audit(event, { actor: actor.name, userId: actor.userId, detail, ip: clientIp(req) });
   say("backup.download");
   const body = downloadBackup({ store, docs, objects: getObjectStore(), dashboard: publicOrigin(req) }, (end) => {

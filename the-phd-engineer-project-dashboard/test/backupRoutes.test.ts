@@ -195,6 +195,14 @@ test("two downloads at once are enough for one server", async (t) => {
   assert.deepEqual((await audited()).slice(2).map((a) => [a.event, a.detail]), [["backup.broken", "the browser stopped it"], ["backup.broken", "the browser stopped it"]]);
 });
 
+test("also when all of them come at the same moment", async (t) => {
+  const all = await Promise.all(Array.from({ length: 5 }, () => download(t, owner)));
+  assert.deepEqual(all.map((r) => r.status).sort(), [200, 200, 429, 429, 429]);
+  assert.equal(backupsRunning(), 2);
+  assert.deepEqual((await audited()).map((a) => a.event), ["backup.download", "backup.download"], "a refused one did not start");
+  await Promise.all(all.map((r) => r.status === 200 && r.body!.cancel()));
+});
+
 test("a failure in the middle breaks the download off, and the audit log says why", async (t) => {
   const { rawReadAfter } = store;
   store.rawReadAfter = async (table, ...rest) => { if (table === "projects") throw new Error("the database went away"); return rawReadAfter.call(store, table, ...rest); };
