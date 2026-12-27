@@ -127,6 +127,9 @@ test("an app with an address that is not called origin has a repository, and one
   await saveFacet(p.id, "frappe", { data: { bench: "/bench", apps: [{ name: "school_app", remoteUrl: "https://github.com/demo-school/school_app" }, { name: "sales_app" }, { name: "notes_app" }] } });
   await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", ["school_app", "sales_app", "notes_app"].map((app) => ({ app, root: `/bench/apps/${app}`, branch: "main" })));
   await docs.set("devices", "Laptop", { name: "Laptop", paths: { [p.id]: "/bench", [alone.id]: "/Bench/apps/school_app/", [gone.id]: "/bench/apps/sales_app" } });
+  // Somebody linked an app's folder to the bench's own project, as a second computer can do. That is no project of its own.
+  await report(p.id, "Office Mac", "2026-12-27T09:00:00.000Z", [{ app: "notes_app", root: "/work/notes_app", branch: "main" }]);
+  await docs.set("devices", "Office-Mac", { name: "Office Mac", paths: { [p.id]: "/work/notes_app" } });
   await store.deleteProject(gone.id);
   const rows = (await read(p.id, "apps")).rows;
   assert.deepEqual(rows.map((r) => [r.name, r.webUrl, r.project]), [["notes_app", null, null], ["sales_app", null, null], ["school_app", "https://github.com/demo-school/school_app", { id: alone.id, name: "School alone" }]]);

@@ -429,6 +429,10 @@ test("a member sees the login name of the chosen account, and nothing else of th
     ];
     for (const s of secrets) texts.forEach((t, i) => assert.ok(!t.includes(s), `answer ${i} holds ${s}`));
     assert.match(texts[0], /demo-work/);
+    assert.equal(JSON.parse(texts[6]).canChoose, false, "and the page shows them no button");
+  }
+  for (const [principal, may] of [[OWNER, true], [OWNER_KEY, false]] as const) {
+    assert.equal((await (await servicesRoute.GET(req(`/api/projects/${id}/services`, principal), ctx(id))).json() as { canChoose: boolean }).canChoose, may);
   }
   const own = (await (await projectRoute.GET(req(`/api/projects/${id}`, OWNER), ctx(id))).json()) as { appAccounts?: unknown };
   assert.deepEqual(own.appAccounts, { school_app: { repoUrl: SCHOOL, forgeCredentialId: work.id } });
