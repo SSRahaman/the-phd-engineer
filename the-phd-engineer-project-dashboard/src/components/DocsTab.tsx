@@ -123,7 +123,8 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     const from = window.location.href;
     const reply = await send("DELETE", `/api/docs/${id}?base=${encodeURIComponent(open?.updatedAt || "")}`);
     if (reply.status === 409) { reload(); toast("The page has changed. Review it before deleting.", "error"); return; }
-    if (!reply.ok) { toast(failure("The page was not deleted.", reply), "error"); return; }
+    // 404: somebody else deleted it before. The page is gone, as this person wanted.
+    if (!reply.ok && reply.status !== 404) { toast(failure("The page was not deleted.", reply), "error"); return; }
     clearDrafts(owner, `doc/${id}`);
     if (window.location.href === from) close();
     reload();
