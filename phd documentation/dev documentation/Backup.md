@@ -81,5 +81,11 @@ A production build with sign-in, SQLite and a folder for the files, made-up data
 | Another page opened before the first byte or in the middle | The whole file arrives |
 | A double-click on the button | One download. Before, everything was read and sent twice |
 | A passphrase of 300 letters | Refused. Before, the page cut it to 256 and the file did not open with what was typed |
+| `password123` as the passphrase | Refused, and the page says why. Before, the file was made |
+| Six downloads asked for at the same moment | Two start, four are told to wait. Before, all six started |
+| The server killed in the middle | The browser keeps no file. A program that kept its part is told that the backup is not complete |
+| 818 cards made, 822 deleted and a Drive file written 662 times during one download | Complete. Each of the 20,000 cards from before is in it |
+| 232,000 rows and entries on a server with a heap of 256 MB | 3 seconds, 281 MB held by the whole server. Other requests were answered within 0.12 seconds |
+| The check in a fresh copy of the code, with nothing installed | Works |
 
 **Not tested:** Cloud Run, a real Firestore, a real bucket, PostgreSQL (none was at hand), Safari, and Windows.
