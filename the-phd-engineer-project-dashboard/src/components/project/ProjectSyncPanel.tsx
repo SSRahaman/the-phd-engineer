@@ -71,14 +71,15 @@ export function ProjectSyncPanel({id,shown,onRefresh}:{id:string;shown?:string;o
     if (docsStamp(data.files) !== shown) onRefresh();
   },[data,shown,onRefresh]);
   // Another list of pages is on the screen, so the status is asked for again. >>> WHY not for the first list: it
-  // arrives a moment after this panel has asked, and each opening of Docs cost two checks (#card1369).
+  // arrives a moment after this panel has asked, and each opening of Docs cost two checks (#card1369). And not for
+  // a list that this status is about: a check that finds new pages brings them here itself.
   const listed = useRef(shown);
   useEffect(()=>{
     const first = listed.current === undefined;
     if (listed.current === shown) return;
     listed.current = shown;
-    if (!first) reload();
-  },[shown,reload]);
+    if (!first && !(data && docsStamp(data.files) === shown)) reload();
+  },[shown,data,reload]);
   return <section className="panel stack-sm" aria-label="Project sync">
     <div className="toolbar">
       <h2 className="section-title">Project sync {data?.ref && <span className="meta">#{data.ref}</span>}</h2>
