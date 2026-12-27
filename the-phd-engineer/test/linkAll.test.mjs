@@ -7,7 +7,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isNeverRead } from "../lib/codemap/engine/secrets.mjs";
 import { tryLock } from "../lib/lock.mjs";
@@ -897,6 +897,24 @@ test("a service that gets its address on GitHub later is news for the dashboard,
   await again(["web"], "");
   assert.equal(told("Shop web"), null);
   await again([]);
+});
+
+test("a folder that belongs to somebody else is named in words, and the next run does it", { skip: process.getuid?.() === 0 && "root may write everywhere" }, async () => {
+  const { at, run, service, fake } = await computer(), api = service("Shop/api");
+  service("Shop/web");
+  const says = /api\/\.phd\.json\. The folder belongs to another user of this computer, or it is locked/;
+  chmodSync(api, 0o555);
+  let r = await run(["--all", "--yes"], at("Shop"));
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, says);
+  assert.doesNotMatch(r.stdout + r.stderr, /EACCES|node:fs/);
+  r = await run(["--create", "Another"], api);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, says);
+  assert.doesNotMatch(r.stderr, /EACCES|node:fs|link\.mjs/);
+  chmodSync(api, 0o755);
+  assert.equal((await run(["--all", "--yes"], at("Shop"))).code, 0);
+  assert.equal(fake.groups.length, 1);
 });
 
 test("somebody connects a project while the run is under way: their group stays", async () => {

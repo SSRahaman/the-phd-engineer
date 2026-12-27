@@ -143,8 +143,14 @@ export function createApi({ url, token = "", device = "", timeoutMs = 20_000, de
  */
 export const isPaused = (e) => e?.code === "device_paused" || (e?.status === 403 && /^device is offline\b/i.test(e.body?.error ?? ""));
 
+/** What the disk of this computer answers, in words. Node says "EACCES: permission denied, open '…'". */
+const LOCKED = "The folder belongs to another user of this computer, or it is locked";
+const DISK = { EACCES: LOCKED, EPERM: LOCKED, EROFS: "This disk can only be read", ENOSPC: "The disk of this computer is full" };
+export const fromDisk = (e) => !(e instanceof ApiError) && typeof e?.syscall === "string" && Object.hasOwn(DISK, e.code ?? "");
+
 /** Turn any failure into one short, token-free sentence with the next step. */
 export function explain(e) {
+  if (fromDisk(e)) return `phd cannot use ${e.path ? printable(e.path) : "a file"}. ${DISK[e.code]}`;
   if (!(e instanceof ApiError)) return e?.message || String(e);
   if (e.status === 401) return "the dashboard did not accept this machine's token — run `phd login`";
   // >>> WHY before the general 403: a paused device is refused whatever its token may do. Told to
