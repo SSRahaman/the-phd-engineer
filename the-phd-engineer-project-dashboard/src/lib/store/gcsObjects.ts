@@ -181,7 +181,7 @@ export class GcsObjectStore implements ObjectStore {
       try {
         await this.bucket.file(name).save(body, { resumable: false, contentType: contentType || "application/octet-stream", preconditionOpts: { ifGenerationMatch: generation } });
       } catch (err) {
-        if (httpStatus(err) === 412) return false;
+        if (httpStatus(err) === 412 || httpStatus(err) === 429) return false;   // 429: this object was written too often just now
         throw this.explain(action, err);
       }
       this.bucketSeenAt = Date.now();

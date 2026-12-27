@@ -125,6 +125,8 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
   several product notes at the same moment, and each save took the ones before it off the list. `change` lets the changes of
   a key wait for each other in this process (`inTurn.ts`), and a bucket stores only over the version that was read: Cloud
   Storage by its generation, S3 by its ETag. A service that answers 501 to that gets a plain write, which is enough with one
-  server. `src/lib/jsonObject.ts` is the way in for JSON.
+  server. A refused change is made again for up to 30 seconds, because Cloud Storage takes about one write of the same object
+  a second. When the answer to a write is lost, the change is made again on its own result. `src/lib/jsonObject.ts` is the
+  way in for JSON.
 
 See `ARCHITECTURE.md` (ADR-001, ADR-007, ADR-014, ADR-023).
