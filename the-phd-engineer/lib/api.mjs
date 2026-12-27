@@ -155,8 +155,8 @@ const DISK = {
 /** A program that does not start and a port that is taken have the same codes. */
 export const fromDisk = (e) => !(e instanceof ApiError) && Object.hasOwn(DISK, e?.code ?? "") && !/^(spawn|connect|listen|bind)/.test(e.syscall ?? "spawn");
 
-/** The project that `.phd.json` names is in the Bin, or was removed for good. `phd link --all` says the same of a service. */
-export const isGone = (e) => e instanceof ApiError && e.status === 404 && /^project not found$/i.test(e.body?.error ?? "");
+/** The project that `.phd.json` names is in the Bin, or was removed for good. `phd link --all` says the same of a service. A 404 without these words is a dashboard that does not know the question. */
+export const isGone = (e) => e instanceof ApiError && e.status === 404 && /^(project not found|no such project)$/i.test(e.body?.error ?? "");
 export const GONE = { what: "the project of this folder is not in the dashboard any more", way: 'take it back from the Bin there. For another one: phd link --project <ref>, or phd link --create "<name>"' };
 
 /** Turn any failure into one short, token-free sentence with the next step. */

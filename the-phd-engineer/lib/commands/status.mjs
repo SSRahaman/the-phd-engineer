@@ -5,12 +5,12 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { agentVersion, createApi, explain, GONE, isGone, isPaused } from "../api.mjs";
+import { agentVersion, createApi, explain, GONE, isPaused } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { describeToken, findLegacyKeyFile, loadConfig, readConfigFile, shownUrl } from "../config.mjs";
 import { isRegistered } from "../device.mjs";
-import { differsHere } from "../gitAccount.mjs";
+import { askHere } from "../gitAccount.mjs";
 import { findOnPath, installedSkill, mcpRegistered, olderVersion, versionOfCli } from "../install.mjs";
 import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
@@ -41,9 +41,6 @@ function backgroundWords(env, cfg) {
   return { text: "sync is off", more: "rules and pages arrive while you work in Claude Code. To look for them every minute too: phd context start" };
 }
 
-/** Is the project of this folder in the Bin, or removed for good? A link that leads nowhere looks right from here. Any other trouble is no answer. */
-const gone = (cfg, env, link) => clientFor(cfg, env, { timeoutMs: 8000 }).get(`/api/projects/${encodeURIComponent(link.project)}`).then(() => false, isGone);
-
 export async function status(argv, { env, cwd }) {
   parseArgs(argv, {});
   const cfg = loadConfig({ env, cwd });
@@ -68,11 +65,11 @@ export async function status(argv, { env, cwd }) {
   } else {
     const p = state.projects[link.project] ?? {};
     say(`  this folder ${b(printable(p.name ?? link.project))}${p.ref ? dim(` #${printable(p.ref)}`) : ""}  ${dim(link.root)}`);
-    if (me && await gone(cfg, env, link)) say(`    ${bad(GONE.what)}\n      ${GONE.way}`);
+    const asked = await askHere({ api: me && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
+    if (asked.gone) say(`    ${bad(GONE.what)}\n      ${GONE.way}`);      // a link that leads nowhere looks right from here
     say(`    index       ${ago(p.indexedAt)}`);
     say(`    git state   ${ago(p.gitPushedAt)}`);
-    const two = await differsHere({ api: me && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
-    if (two) say(`    account     ${warn(`Git uses ${two.uses} in this folder, and the project uses ${two.chosen}`)}  → ${b(`phd git account ${two.chosen}`)}`);
+    if (asked.uses) say(`    account     ${warn(`Git uses ${asked.uses} in this folder, and the project uses ${asked.chosen}`)}  → ${b(`phd git account ${asked.chosen}`)}`);
     const mine = transcriptsForRoot(env, link.root);
     const synced = mine.filter((t) => state.sessions[t.sessionId]?.offset >= t.size).length;
     const lastSync = mine.map((t) => state.sessions[t.sessionId]?.syncedAt).filter(Boolean).sort().pop();
@@ -169,13 +166,13 @@ export async function doctor(argv, { env, cwd }) {
   const { link, reason, found } = activeLink(cwd, cfg);
   if (link) {
     const name = printable(readState(env).projects[link.project]?.name ?? link.project);
-    if (signedIn && await gone(cfg, env, link)) line(false, `${GONE.what}: ${name} (${link.root}). Nothing that is done here reaches it`, GONE.way);
+    const asked = await askHere({ api: signedIn && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
+    if (asked.gone) line(false, `${GONE.what}: ${name} (${link.root}). Nothing that is done here reaches it`, GONE.way);
     else line(true, `this folder is linked to project ${name} (${link.root})`);
     line(existsSync(path.join(link.root, SOP_REL)), `${SOP_REL} is ${existsSync(path.join(link.root, SOP_REL)) ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
     // a memory file phd may not change: say what it is, and stop saying it once the line is there
     const imp = importState(link.root);
-    const two = await differsHere({ api: signedIn && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
-    if (two) note(`Git uses the account ${two.uses} in this folder, and the project uses ${two.chosen}. To use ${two.chosen} here: phd git account ${two.chosen}`);
+    if (asked.uses) note(`Git uses the account ${asked.uses} in this folder, and the project uses ${asked.chosen}. To use ${asked.chosen} here: phd git account ${asked.chosen}`);
     if (!imp.writable && !imp.present) note(`${path.relative(link.root, imp.file)} ${imp.why}, so phd does not ${imp.readable ? "change" : "read or change"} it. To keep the SOP in Claude's context, ${imp.readable ? `add this line to it by hand: ${imp.importLine}` : `make it a plain file (or a link to a .md file the repository tracks) holding this line: ${imp.importLine}`}`);
   } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${shownUrl(found.url)}); hooks do nothing here` : "this folder is not linked to a project — hooks do nothing here. To link it: phd link");
 

@@ -870,6 +870,7 @@ test("the project of a service is in the Bin: it is left out, with what to do, a
   assert.match(r.stdout, /Everything else is linked already\. Nothing was changed\./);
   assert.deepEqual([r.code, writes(fake)], [0, []]);
   // in the folder itself each command says the same, and none of them calls the link a good one (#card1665)
+  fake.accounts = {};      // status and doctor ask for the few words of the accounts, not for the project with its file tree
   const phd = (...args) => runCli(args, { env: pc.env, cwd: web }), way = /[Tt]ake it back from the Bin there\. For another one: phd link --project <ref>, or phd link --create "<name>"/;
   for (const args of [["git"], ["index"], ["docs", "sync"], ["link"], ["status"], ["doctor"]]) {
     r = await phd(...args);

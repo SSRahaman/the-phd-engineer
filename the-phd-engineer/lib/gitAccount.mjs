@@ -18,6 +18,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
+import { isGone } from "./api.mjs";
 import { loadConfig } from "./config.mjs";
 import { gitEnv, SAFE_CONFIG } from "./git.mjs";
 import { isAppName } from "./index/frappe.mjs";
@@ -263,17 +264,18 @@ const pair = (v) => {
 
 /**
  * Ask the dashboard which accounts were chosen, and keep the answer for the hooks, which ask nobody. Nothing in it is secret.
- * @returns {Promise<{ at: string, project: object | null, apps: object, answered: boolean }>}   `answered` false: a dashboard
- *   before this release does not know the question (404). Every other failure is thrown, and the last answer stays
+ * @returns {Promise<{ at: string, project: object | null, apps: object, answered: boolean, gone: boolean }>}   `answered` false: a
+ *   dashboard before this release does not know the question (404), or the project is not there any more (`gone`). Every other
+ *   failure is thrown, and the last answer stays
  */
 export async function askAccounts({ api, env, projectId }) {
-  let r = null;
+  let r = null, gone = false;
   try { r = await api.get("/api/agent/accounts", { query: { project: projectId } }); }
-  catch (e) { if (e?.status !== 404) throw e; }
+  catch (e) { if (e?.status !== 404) throw e; gone = isGone(e); }
   const apps = Object.entries(r?.apps && typeof r.apps === "object" ? r.apps : {}).filter(([name]) => isAppName(name)).slice(0, 80).map(([name, v]) => [name, pair(v)]);
   const accounts = { at: new Date().toISOString(), project: pair(r?.project), apps: Object.fromEntries(apps), answered: !!r };
   updateState((s) => { projectState(s, projectId).gitAccounts = accounts; }, env);
-  return accounts;
+  return { ...accounts, gone };
 }
 
 /** The last answer, or null: there was none, or it is too old to act on. */
@@ -311,11 +313,14 @@ export function accountsDue(state, { root, projectId, links, project = null, app
   return [...due];
 }
 
-/** For `phd status` and `phd doctor`: `{ uses, chosen }` when this folder and its project have different accounts, else null. `api` null: from the last answer only. */
-export async function differsHere({ api, env, cwd, link }) {
+/**
+ * For `phd status` and `phd doctor`, one small question for both things they say of a folder. `gone`: its project is in the Bin or was
+ * removed for good. `uses` and `chosen`: this folder and its project have different accounts. `api` null: from the last answer only.
+ */
+export async function askHere({ api, env, cwd, link }) {
   const accounts = (api && await askAccounts({ api, env, projectId: link.project }).catch(() => null)) ?? knownAccounts(readState(env), link.project);
   const { app } = await benchScope(link.root, cwd), chosen = chosenFor(accounts, app), other = chosen && otherAccount(await readAccount(cwd), chosen);
-  return other ? { uses: other.login, chosen: chosen.account } : null;
+  return { gone: !!accounts?.gone, ...(other && { uses: other.login, chosen: chosen.account }) };
 }
 
 /* ── the words ────────────────────────────────────────────────────────────────────────── */
