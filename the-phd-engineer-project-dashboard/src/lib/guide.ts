@@ -1440,6 +1440,7 @@ Something else? Look for the words you see.
 | **The dashboard stopped answering after … files** | The files it counts are done. Check your connection and run the same command again. It goes on from there |
 | **Background sync is off from now on** | An update ended a check that nobody had asked for. Rules and pages still arrive while you work. To have it back, see [Control background sync](/guide?section=sync) |
 | The **Code** tab is old or empty | Run \`phd index\` and \`phd git\` in the project folder |
+| The project is called a Frappe one and is none | \`phd\` older than 0.3.7 took its folder \`apps\` for a part of Frappe. Update it with the first command from [Connect](/connect) and run \`phd git\` in the project folder. Then open **Overview → Edit** and untick **Frappe** under **Built on** |
 | A document shows a conflict | See [Control background sync](/guide?section=sync), under **If two copies differ** |
 | **Not saved yet** beside a text | Your words are kept in this browser for 30 days, but the dashboard does not have them. Check the connection and save again |
 | **Someone changed** a text **after you began** | Open **See the other text**. Then choose **Keep my text** and save, or **Use the other text** |

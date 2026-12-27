@@ -60,9 +60,6 @@ async function indexTarget(root, { facet, app, frappeApp }) {
   const own = facet.apps.filter((a) => !a.core).map((a) => a.name);
   const pick = [app, frappeApp].find((n) => n && facet.apps.some((a) => a.name === n)) ?? (own.length === 1 ? own[0] : null);
   if (pick) return { target: path.join(root, "apps", pick), bench: root, app: pick, skipDirs: [] };
-  // Every bench holds Frappe itself, or a link to it, which the list of apps leaves out. Without it this is another project
-  // with a folder `apps`, such as a Django one: all of it counts.
-  if (!existsSync(path.join(root, "apps", "frappe"))) return { target: root, bench: root, app: null, skipDirs: [] };
   // >>> RULE (#card1659): a bench with several of the team's apps and none chosen is the sum of those apps. Never the
   // framework's own (read-only to the AI, and hundreds of thousands of files), and nothing beside `apps/`: `archived`
   // holds every app and site that was ever removed, and tools leave folders such as `flow-server`.

@@ -8,7 +8,7 @@
  * >>> RESTRICTION: a folder can come from a downloaded archive, with a `.git/config` that runs programs. So every question about a
  * repository goes through lib/git.mjs, and the walk follows no link.
  */
-import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { commonGitDir, documentationGit, holdsRepository, remoteOf, repoRoot, submodulesAmong } from "./git.mjs";
@@ -53,16 +53,9 @@ export function holds(dir, inner) {
     if (path.dirname(cur) === cur) return false;
   }
 }
-/**
- * A bench always has the framework among its apps. A repository of several programs can have `apps` and a `Procfile` too.
- * >>> RULE: `apps/frappe` can be a link (`bench get-app --soft-link`). A bench that is not known as one gets a repository that takes its passwords.
- */
-export async function realBench(dir) {
-  try { return await isBench(dir) && statSync(path.join(dir, "apps", "frappe")).isDirectory(); } catch { return false; }
-}
 async function benchAround(dir) {
   for (let cur = dir; ; cur = path.dirname(cur)) {
-    if (await realBench(cur)) return cur;
+    if (await isBench(cur)) return cur;
     if (path.dirname(cur) === cur) return null;
   }
 }
@@ -122,7 +115,7 @@ async function walk(root, command) {
         if (repositories.length > MOST) throw new Fail(`More than ${MOST} repositories are in this folder. ${ONE_PRODUCT}`, { fix: runThere(command) });
         continue;
       }
-      if (await realBench(dir)) { (far ? deep : benches).push(rel); continue; }
+      if (await isBench(dir)) { (far ? deep : benches).push(rel); continue; }
       if (!far && !here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
     }
     // `vendor` or `build` is not looked through. With a repository of its own it is no output of a program, but a service that is called so.
@@ -190,7 +183,7 @@ export async function appLinks(bench) {
  */
 export async function linkedBench(app, cfg) {
   const apps = path.dirname(app), bench = path.dirname(apps);
-  if (path.basename(apps) !== "apps" || !await realBench(bench)) return null;
+  if (path.basename(apps) !== "apps" || !await isBench(bench)) return null;
   const project = ownLink(bench, cfg)?.project;
   return project ? { root: bench, project } : null;
 }

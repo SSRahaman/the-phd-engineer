@@ -20,7 +20,7 @@ function bench() {
   const box = sandbox();
   const root = path.join(box.root, "frappe-bench");
   mkdirSync(path.join(root, "sites"), { recursive: true });
-  writeFileSync(path.join(root, "Procfile"), "web: bench serve\n");
+  writeFileSync(path.join(root, "sites", "apps.txt"), "frappe\n");
   const core = makeRepo(path.join(root, "apps", "frappe"), box.env, {
     "frappe/__init__.py": "def get_doc(*args, **kwargs):\n    return None\n",
     "frappe/model/__init__.py": "",
@@ -68,7 +68,7 @@ test("a bench with no app of its own maps nothing and says why", async () => {
   const box = sandbox();
   const root = path.join(box.root, "b");
   mkdirSync(path.join(root, "sites"), { recursive: true });
-  writeFileSync(path.join(root, "Procfile"), "");
+  writeFileSync(path.join(root, "sites", "apps.txt"), "erpnext\n");
   makeRepo(path.join(root, "apps", "erpnext"), box.env, { "erpnext/__init__.py": "" });
   const plan = await scopesFor(root);
   assert.deepEqual(plan.scopes, []);

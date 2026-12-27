@@ -129,13 +129,19 @@ export async function benchContext(dir) {
   return null;
 }
 
+/** What only a bench has. `bench init` makes all three. */
+const SIGNS = [["apps", "frappe"], ["sites", "apps.txt"], ["sites", "common_site_config.json"]];
+
+/**
+ * Is this folder a bench?
+ * >>> RULE: a folder `sites` or a `Procfile` beside `apps` says nothing. A Django project has them too: it was taken for a
+ * bench, and none of its Git state was sent (#card1667).
+ * >>> RULE: any one sign is enough. `apps/frappe` can be a link (`bench get-app --soft-link`), also one to a disk that is not
+ * there at the moment. A bench that is not known as one gets a repository that takes its passwords.
+ */
 export async function isBench(root) {
-  return await exists(path.join(root, "apps")) && (
-    await exists(path.join(root, "sites")) ||
-    await exists(path.join(root, "Procfile")) ||
-    await exists(path.join(root, "apps.txt")) ||
-    await exists(path.join(root, "sites", "apps.txt"))
-  );
+  if (!await exists(path.join(root, "apps"))) return false;
+  return (await Promise.all(SIGNS.map((sign) => exists(path.join(root, ...sign))))).includes(true);
 }
 
 /** A single Frappe app (not a bench)? It has a top-level or one-level-down `hooks.py`. */

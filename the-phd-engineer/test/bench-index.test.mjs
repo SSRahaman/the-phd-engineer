@@ -3,7 +3,7 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { renameSync, symlinkSync } from "node:fs";
 import path from "node:path";
-import { scanBench } from "../lib/index/frappe.mjs";
+import { isBench, scanBench } from "../lib/index/frappe.mjs";
 import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 
@@ -84,16 +84,34 @@ test("a bench with stock apps only has an empty index, and phd index says what t
   assert.match(linked, /hr_tools: a link to a folder somewhere else, so it is not in the index\. Move the folder itself into apps, then run phd index again/);
 });
 
-test("a project that is no bench but has a folder apps keeps its whole index", async () => {
-  // `phd` takes a folder `apps` beside a `Procfile` for a bench. A Django project has both, and most of its code lies elsewhere.
+test("a project with a folder apps that is no bench sends its own repository and its whole index (#card1667)", async () => {
+  // A Django project has `apps`, `sites` and a `Procfile` too. Taken for a bench, it sent no state of Git, and was called a Frappe one.
   const box = sandbox(), env = { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN };
-  const shop = makeRepo(path.join(box.root, "shop"), box.env, { Procfile: "web: gunicorn shop\n", "manage.py": "x = 1\n", "shop/settings.py": "x = 1\n", "apps/orders/models.py": "x = 1\n", "apps/people/models.py": "x = 1\n" });
+  const shop = makeRepo(path.join(box.root, "shop"), box.env, { Procfile: "web: gunicorn shop\n", "manage.py": "x = 1\n", "shop/settings.py": "x = 1\n", "sites/models.py": "x = 1\n", "apps/orders/models.py": "x = 1\n", "apps/people/models.py": "x = 1\n" });
   for (const args of [["link", "--create", "Django shop"], ["index"]]) { const r = await runCli(args, { env, cwd: shop }); assert.equal(r.code, 0, r.stdout + r.stderr); }
   const { root, index } = fake.index.get(fake.projects.find((p) => p.name === "Django shop").id);
   assert.equal(root, shop);
   const folders = index.dirTree.children.map((c) => c.name);
   assert.ok(folders.includes("apps") && folders.includes("shop"), folders.join(", "));
   assert.ok(index.features.some((f) => f.dirs.includes("shop")), "a folder beside apps is still a feature");
+
+  const project = fake.projects.find((p) => p.name === "Django shop"), sent = await runCli(["git"], { env, cwd: shop });
+  assert.equal(sent.code, 0, sent.stdout + sent.stderr);
+  assert.match(sent.stdout, /sent 1 repo to the dashboard/);
+  assert.deepEqual(fake.git.get(project.id).at(-1).repos.map((r) => [r.app ?? null, r.root, r.isRepo]), [[null, shop, true]]);
+  assert.doesNotMatch(project.framework ?? "", /frappe/);
+  assert.equal(fake.requests.some((r) => r.path.includes(`${project.id}/facets/frappe`)), false);
+});
+
+test("one sign of its own is enough for a bench, so its passwords never go to Git unseen", async () => {
+  const box = sandbox(), at = (name, files) => { const dir = path.join(box.root, name); writeTree(dir, { "apps/x/y.py": "", ...files }); return dir; };
+  assert.equal(await isBench(at("made", { "sites/apps.txt": "" })), true, "right after bench init, before the framework is there");
+  assert.equal(await isBench(at("no-list", { "sites/common_site_config.json": "{}" })), true);
+  assert.equal(await isBench(at("framework", { "apps/frappe/frappe/hooks.py": "" })), true);
+  const elsewhere = at("linked", {});
+  symlinkSync(at("the-framework", {}), path.join(elsewhere, "apps", "frappe"));
+  assert.equal(await isBench(elsewhere), true, "bench get-app --soft-link");
+  assert.equal(await isBench(at("django", { Procfile: "web: gunicorn\n", "sites/models.py": "", "apps.txt": "x\n" })), false);
 });
 
 test("the next phd index and phd git follow the project app that was chosen in the dashboard, without phd link and without one request more", async () => {

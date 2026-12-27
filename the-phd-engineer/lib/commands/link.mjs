@@ -15,13 +15,13 @@ import { setupDocs } from "../documentation.mjs";
 import { startReceiver } from "../receiver.mjs";
 import { syncByHand } from "./docs.mjs";
 import { repoRoot, remoteOf } from "../git.mjs";
-import { benchContext } from "../index/frappe.mjs";
+import { benchContext, isBench } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
 import { applySop, removeImport, removeSop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
-import { holdsServices, linkedBench, ownLink, realBench } from "../services.mjs";
+import { holdsServices, linkedBench, ownLink } from "../services.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
 const HELP = `
@@ -65,7 +65,7 @@ async function keepLink(env, { inside, root, prior, wanted = null }) {
   if (!inside || prior?.root !== root || prior.project === wanted) return;
   const known = readState(env).projects[prior.project];
   // never "git init" in a bench: the folder sites holds the passwords of its databases (#card1656)
-  if (await realBench(root)) throw new Fail(`${printable(inside)} is a part of the bench ${printable(root)}, which is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
+  if (await isBench(root)) throw new Fail(`${printable(inside)} is a part of the bench ${printable(root)}, which is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
     fix: 'only an app can have a project of its own. Run the same command in the folder of the app, such as apps/sales_app',
   });
   throw new Fail(`${printable(inside)} has no Git repository of its own, and ${printable(root)} is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
@@ -97,7 +97,7 @@ async function keepAround(env, around, project) {
 const nameAround = (env, { root, project }) => { const known = readState(env).projects[project]; return known?.name ? label(known) : b(printable(path.basename(root))); };
 /** For a repository inside a linked folder that `phd link --all` is for. An app of a bench has its own answer (`belongs`). */
 async function allThere(env, around) {
-  if (!around || await realBench(around.root) || !await holdsServices(around.root, env)) return null;
+  if (!around || await isBench(around.root) || !await holdsServices(around.root, env)) return null;
   return `phd link --all in ${printable(around.root)}     this folder is in ${nameAround(env, around)}. That links every new folder in it, and connects them`;
 }
 
@@ -135,7 +135,7 @@ export async function link(argv, ctx) {
     if (home) {
       removeSop(root);
       updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about this folder
-      const [here, there, report] = await realBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
+      const [here, there, report] = await isBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
       return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this ${here} is gone, and the ${there} has its place back\n  Now run phd link --all in ${printable(home)}. It sends ${report} again`);
     }
     say(`  ${ok("✓")} Unlinked ${root} ${dim(`(${SOP_REL} is left in place — delete it if you no longer want it)`)}`);

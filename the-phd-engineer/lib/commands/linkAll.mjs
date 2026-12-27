@@ -16,7 +16,7 @@ import path from "node:path";
 import { explain, isPaused } from "../api.mjs";
 import { cachedAt, LOST_AFTER, passing, syncDocs } from "../documentation.mjs";
 import { leftOutAmong, remoteOf } from "../git.mjs";
-import { benchContext } from "../index/frappe.mjs";
+import { benchContext, isBench } from "../index/frappe.mjs";
 import { tryLock } from "../lock.mjs";
 import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { leaveOut, makeRepository, notLeftOut, notSearched, passwordsInGit, sameFolder, takesTooMuch } from "../masterRepo.mjs";
@@ -25,7 +25,7 @@ import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { appLinks, few, findApps, findServices, hasNoBranch, holds, holdsProgram, LEFT, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
+import { appLinks, few, findApps, findServices, hasNoBranch, holds, holdsProgram, LEFT, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, shortAddress } from "../services.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
@@ -101,7 +101,7 @@ async function look({ env, cwd }, cfg, api) {
     const without = left.filter((l) => l.why === "none"), out = master.repository ? await leftOutAmong(master.root, without.map((l) => l.rel)) : null;
     for (const l of without) l.part = master.repository && !out?.includes(l.rel);
     const exposed = [];      // benches with a repository of their own, linked by hand once: this command run in them closes it (#card1656)
-    for (const s of services) if (await realBench(s.dir) && (await takesTooMuch(s.dir) || (await passwordsInGit(s.dir)).length)) exposed.push(s.rel);
+    for (const s of services) if (await isBench(s.dir) && (await takesTooMuch(s.dir) || (await passwordsInGit(s.dir)).length)) exposed.push(s.rel);
     const inside = [...services, ...left.filter((l) => !l.part && !["link", "unread"].includes(l.why))].map((s) => s.rel);      // to Git a link is no folder, and of a folder nobody can read it takes nothing
     const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null, loose: master.repository && await hasNoBranch(master.root) }, ...services];
     return {
