@@ -52,13 +52,14 @@ The bytes are stored first, under a name that nothing has: `drive/<random id>` f
 - **When the row was not stored, the bytes go again,** but only when no row and no entry of the Bin names them. A row can be stored although its answer got lost.
 - **A reader can hold an older row.** `readDriveFile` looks at the row again when the bytes it names are gone. The search for used pictures does so too: without the words of a text, a picture in it would count as unused.
 - **Restore** gives a file the next free name when its own is taken, and answers it (`as`). A file whose folder is in the Bin is refused with a sentence. A file whose folder was deleted for good comes back at the top of the Drive (`atTop`).
+- **The page of the Bin shows the newest 500 entries** (`BIN_SHOWN`), which is the most that `listTrash` gives, and says so when there can be older ones. Each version that Claude replaces is an entry, so it fills much faster than before. The older ones are found and restored only when newer ones are gone.
 - **Deleting for good** asks every row and every entry of the Bin of that kind who else names the bytes (`unreferenced`). The nightly run does this once for up to 100 files. One by one it would read the whole Bin for each.
 - **Every address of a file ends with its time** (`?v=`). The id stays when a new version comes, and the browser keeps what it has read: one minute for the Drive, five for assets. Without the time, a click on a file that was replaced just now opened the older one.
 - **Files from before keep their older storage names,** and everything reads them as before. The next version gets a new one.
 
 The question is asked by the page (`src/components/useUpload.tsx`), once for the whole selection and before the first file is sent. It reads the folder and compares the names that the server will give (`src/lib/fileName.ts`, the same code on both sides). When the folder cannot be read, or its list breaks off, nothing is uploaded and the page says so. Because the server changes some letters, the question shows the name of the file as the person knows it, and beside it the one it has here when that is another one. Two selections follow each other, also when they go to different folders: side by side their questions took the place of each other, and of two versions the older could arrive last. Every file is sent with `taken=both` unless the person chose to replace it, so a name that somebody takes in the meantime costs nobody a file.
 
-A folder name goes through `assetFolder` in `src/lib/assetKey.ts`, wherever it comes in. `./icons` would be a second folder beside `icons` that looks like the same one.
+A folder name goes through `assetFolder` in `src/lib/assetKey.ts`, wherever it comes in, also on the page: a new folder is opened under the name that the server gave it. `./icons` would be a second folder beside `icons` that looks like the same one.
 
 ## Cost and memory
 

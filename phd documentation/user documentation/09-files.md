@@ -52,7 +52,8 @@ If the page says **Where the files are used could not be looked up**, choose **T
 1. Open [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin). Find the correct name and check which project it belongs to.
 2. Choose **Restore**. Return to the original project or folder and check that the item is back.
 3. A file that another one replaced is there too. Below its name stands **replaced by a newer file**. This also holds for a document that Claude saved again under the same name. If the name is taken when you restore it, it comes back with a number, and a message tells you the new name. A file whose folder was deleted forever comes back at the top of the Drive.
-4. If the item is missing, check the original page, search filters and your local copies. Pasted files never go to the Bin. They are deleted for good, by a person or by the daily clean-up of unused ones.
+4. The page shows the newest 500 items. When there can be older ones, it says so at the top. To see them, delete some of the newer ones for good and load the page again.
+5. If the item is missing, check the original page, search filters and your local copies. Pasted files never go to the Bin. They are deleted for good, by a person or by the daily clean-up of unused ones.
 
 The Bin is part of the dashboard. For a copy outside of it, [download a backup](12-backup.md).
 

@@ -1,10 +1,10 @@
 import { getStore } from "@/lib/store";
 import { json, guard } from "@/lib/api";
-import { emptyBin } from "@/lib/bin";
+import { BIN_SHOWN, emptyBin } from "@/lib/bin";
 
-/** The BIN — everything deleted, newest first. Restore puts an entry back where it was. */
+/** The BIN — what was deleted, newest first. Restore puts an entry back where it was. */
 export async function GET() {
-  return json(await (await getStore()).listTrash());
+  return json(await (await getStore()).listTrash(BIN_SHOWN));
 }
 
 /** Empty the bin — permanent, and this is where all held asset/drive BYTES are removed. */

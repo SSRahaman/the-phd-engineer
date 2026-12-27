@@ -32,6 +32,7 @@ const newFolder = await import("../src/app/api/drive/folder/route");
 const uploadAsset = await import("../src/app/api/projects/[id]/assets/route");
 const asset = await import("../src/app/api/assets/[id]/route");
 const trash = await import("../src/app/api/trash/[id]/route");
+const bin = await import("../src/app/api/trash/route");
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
 const store = await getStore(), objects = getObjectStore();
@@ -59,7 +60,7 @@ const restore = async (entry: TrashEntry) => (await (await trash.POST(request("/
 async function clear() {
   for (const n of await store.listDrive(null)) await store.deleteDriveNode(n.id);
   for (const a of await store.listAssets(projectId)) await store.deleteAsset(a.id);
-  for (const e of await store.listTrash()) await deleteForGood(e.id);
+  for (const e of await store.listTrash(500)) await deleteForGood(e.id);
   assert.deepEqual(await stored(), [], "bytes that nothing names");
 }
 /** Run `change`, and right before (or after) the write that stores the file, `other`. */
@@ -177,6 +178,13 @@ test("a text saved by its name alone, as Claude does, puts the older one into th
   assert.deepEqual([next.id, next.replaced], [made.id, true]);
   const [entry] = await store.listTrash();
   assert.equal(await text(await PLACES["the Drive"].open((await restore(entry)).restored!.entityId)), "a person's words");
+  await clear();
+});
+
+test("what a person deleted is still on the page of the Bin after Claude has saved a text 250 times", async () => {
+  await store.deleteDriveNode((await saveDoc({ name: "mine.md", content: "a person's words" })).id);
+  for (let i = 0; i <= 250; i++) await saveDoc({ name: "status.md", content: `status ${i}` });
+  assert.equal(((await (await bin.GET()).json()) as TrashEntry[]).filter((e) => e.label === "mine.md").length, 1);
   await clear();
 });
 

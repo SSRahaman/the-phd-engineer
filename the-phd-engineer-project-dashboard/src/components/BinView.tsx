@@ -25,7 +25,7 @@ import { useFetched } from "./ui/useFetched";
   >>> Live: another device (or Claude) deleting or restoring something re-reads the list.
 */
 
-type Entry = Omit<TrashEntry, "kind"> & { kind: string };
+type Entry = Omit<TrashEntry, "kind"> & { kind: string; /** Restored or deleted for good since the list was read. */ gone?: true };
 
 // A kind not listed here (binned by a feature that has since been removed) still shows, under its
 // stored name — it must stay visible so it can be deleted for good.
@@ -34,14 +34,15 @@ const KIND: Record<string, string> = {
   item: "Item", roadmap: "Roadmap item", asset: "Asset", drive: "Drive file", connection: "Connection",
 };
 
-export function BinView({ initial }: { initial: Entry[] }) {
+/** `most`: how many entries the server sends. With as many there can be older ones. */
+export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
   const { data, failed, reload, setData } = useFetched<Entry[]>("/api/trash", initial);
-  const entries = data ?? [];
+  const entries = (data ?? []).filter((e) => !e.gone), older = (data?.length ?? 0) >= most;
   const [busy, setBusy] = useState<string | null>(null);
   useLive({ areas: ["trash"] }, reload);
   usePageShown(initial, (kept) => { if (kept) reload(); });
 
-  const drop = (id: string) => setData((list) => (list ?? []).filter((e) => e.id !== id));
+  const drop = (id: string) => setData((list) => (list ?? []).map((e) => (e.id === id ? { ...e, gone: true } : e)));
 
   async function restore(e: Entry) {
     setBusy(e.id);
@@ -74,7 +75,7 @@ export function BinView({ initial }: { initial: Entry[] }) {
     <div className="page">
       <PageHeader
         title="Bin"
-        meta={entries.length > 0 ? `${plural(entries.length, "item")}. Restoring puts an item back where it was.` : undefined}
+        meta={entries.length > 0 ? `${older ? "The newest " : ""}${plural(entries.length, "item")}. Restoring puts an item back where it was.${older ? " To see older ones, delete some of these for good and load the page again." : ""}` : undefined}
         actions={entries.length > 0 && (
           <ConfirmButton className="btn btn-danger" question="Delete everything in the Bin for good?" confirmLabel="Empty bin" onConfirm={() => void empty()}>
             Empty bin
