@@ -50,6 +50,7 @@ const ui = await (async () => {
         import { useFetched } from "@/components/ui/useFetched";
         export { WAITS_S } from "@/lib/liveConnection";
         export const html = (props) => renderToStaticMarkup(createElement(LoadFailed, props));
+        export const press = (props) => LoadFailed({ ...props, line: true }).props.children[1].props.onClick?.();
         export { act };
         export function show(box, onResult) {
           const root = createRoot(box);
@@ -66,20 +67,22 @@ const ui = await (async () => {
     const file = path.join(dir, "ui.cjs");
     writeFileSync(file, out.outputFiles[0].text);
     return createRequire(import.meta.url)(file) as {
-      WAITS_S: number[]; act(fn: () => Promise<void> | void): Promise<void>; html(props: object): string;
+      WAITS_S: number[]; act(fn: () => Promise<void> | void): Promise<void>; html(props: object): string; press(props: object): void;
       show(box: object, onResult: (r: Result) => void): { draw(url: string | null): Promise<void>; leave(): Promise<void> };
     };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
 
 /** One component on the screen, and a server that answers with what `next` holds: a value, a status, or nobody. */
-type Answer = { data: unknown } | { status: number } | "nobody" | "never";
+type Answer = { data: unknown } | { status: number } | { slow: Promise<unknown> } | "nobody" | "never";
 let next: Answer = { data: [] };
 const asked: { url: string; signal?: AbortSignal | null }[] = [];
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   asked.push({ url, signal: init?.signal });
   if (next === "never") return new Promise(() => {});
   if (next === "nobody") throw new TypeError("Failed to fetch");
+  // The answer has begun and its text takes long. Giving up ends it, as in the browser.
+  if ("slow" in next) { const text = next.slow; return { ok: true, status: 200, json: () => Promise.race([text, new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(new Error("aborted"))))]) }; }
   return "data" in next ? Response.json(next.data) : new Response("", { status: next.status });
 }) as typeof fetch;
 
@@ -169,6 +172,31 @@ test("the connection was gone: a list on the screen is read again once, and neve
   assert.equal(await sinceThen(() => ui.act(async () => t.mock.timers.tick(1))), 1, "the field is left");
   assert.equal(watching.size, 0, "nothing is watched while nothing is owed");
   await notes.leave();
+});
+
+test("a long list on a slow line arrives, and a line that says nothing is given up", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 2 * 86_400_000 });
+  t.mock.method(AbortSignal, "timeout", (ms: number) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; });
+  let arrive: (list: unknown) => void = () => {};
+  const notes = await open("/notes", { slow: new Promise((yes) => { arrive = yes; }) });
+  await ui.act(async () => t.mock.timers.tick(35_000));
+  await ui.act(async () => arrive(["one"]));
+  assert.deepEqual([notes.data, notes.failed], [["one"], null], "1.8 MB at 40 KB a second takes 35 seconds");
+  await notes.leave();
+
+  const memory = await open("/memory", "never");
+  await ui.act(async () => t.mock.timers.tick(30_000));
+  assert.equal(asked[0].signal?.aborted, true);
+  await memory.leave();
+});
+
+test("the button does nothing while the list is being asked for: a second request would throw the first away", () => {
+  let asks = 0;
+  const failed = { what: "The memory", stale: false, status: 0, onRetry: () => { asks += 1; } };
+  ui.press({ ...failed, busy: true });
+  assert.equal(asks, 0);
+  ui.press({ ...failed, busy: false });
+  assert.equal(asks, 1);
 });
 
 test("the sentence says what could not be loaded and why, with the button", () => {

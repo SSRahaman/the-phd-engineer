@@ -23,8 +23,11 @@ export function anyFailed(...lists: { failed: Failed | null }[]): Failed | null 
 
 /** `status` says why there is no answer, as in `Failed`. When nobody answered, the server is looked for (lib/liveConnection.ts). */
 export async function getJson<T>(url: string, cache?: RequestCache): Promise<{ data: T; status: null } | { data: null; status: number }> {
+  const line = new AbortController();
+  // Only until the answer begins: a long list on a slow line takes its time to arrive.
+  const limit = setTimeout(() => line.abort(), LIMIT_MS);
   try {
-    const r = await fetch(url, { cache, signal: AbortSignal.timeout(LIMIT_MS) });
+    const r = await fetch(url, { cache, signal: line.signal }).finally(() => clearTimeout(limit));
     return r.ok ? { data: (await r.json()) as T, status: null } : { data: null, status: r.status };
   } catch {
     noAnswer();
