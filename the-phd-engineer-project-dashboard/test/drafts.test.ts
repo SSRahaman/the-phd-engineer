@@ -350,3 +350,17 @@ test("a refused entry is back in its field, in front of what was typed meanwhile
     draw().set(null);
   }
 });
+
+test("words of another tab are not taken back by what was typed back here before a refusal (#card1372)", () => {
+  const f = field("card/2/title", "A1");
+  f.draw().type("A1X");
+  f.draw().type("A1");
+  f.draw().wait();                                       // the save of A1X was refused, and the letter is gone anyway
+  const name = "phd:draft:ada:card/2/title";
+  disk.set(name, JSON.stringify({ at: Date.now(), value: { value: "A1 of the other tab", was: "A1" } }));
+  current.fire("storage", { key: name });
+  const sent = f.draw().read()!;
+  assert.equal(sent.value, "A1 of the other tab");
+  assert.equal(f.page("A1 of the other tab").saved(sent, "A1 of the other tab"), true);
+  assert.equal(f.draw().now, null, "nothing goes back to the server");
+});
