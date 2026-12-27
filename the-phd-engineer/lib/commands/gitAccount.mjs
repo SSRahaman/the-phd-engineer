@@ -51,8 +51,18 @@ export async function gitAccount(argv, ctx) {
   }
   const root = await repoRoot(ctx.cwd), inside = root && await placeIn(ctx.cwd);
   if (!root && closedRepository(ctx.cwd)) throw notOpened();
-  if (inside === null) throw new Fail(`${ctx.cwd} has no Git repository of its own`, { fix: "Open the folder of one service or app, then: phd git account\n       A new service or app needs a repository first. In its own top folder: git init\n       phd git account --all     shows every one of them, from the folder that holds them" });
+  if (inside === null) throw await noRepository(ctx);
   if (login || name || email) await set(ctx, root, inside, { login, name, email }); else await show(ctx, root);
+}
+
+/**
+ * What to say in a folder without a repository of its own.
+ * >>> RULE: `git init` is only for the folder of a service or an app. The rest of a bench holds code of others and the passwords of its sites.
+ */
+async function noRepository({ cwd, env }) {
+  const around = (await benchContext(cwd))?.app ? null : await masterFolder(cwd, env, ALL).catch(() => null);
+  if (around?.bench) return new Fail(`Each app in the bench ${printable(path.basename(around.root))} has an account of its own, and this folder is not one of them`, { fix: `Open the folder of one app, then: phd git account\n       ${ALL}     shows every one of them` });
+  return new Fail(`${cwd} has no Git repository of its own`, { fix: `Open the folder of one service or app, then: phd git account\n       A new service or app needs a repository first. In its own top folder: git init\n       ${ALL}     shows every one of them, from the folder that holds them` });
 }
 
 /* ── what was typed ───────────────────────────────────────────────────────────────────── */
@@ -167,7 +177,10 @@ async function set(ctx, root, inside, { login, name, email }) {
   say(done || name || email ? `\n  Only ${where} was changed.${inside ? ` ${printable(inside)} has no Git repository of its own and belongs to it.` : ""}` : "\n  Nothing was changed.");
   if (login && !done) return await notSet(ctx, root, login, read);
   if (!done) return say("");
+  // An app that came with its account in the address, as on a second computer, has nobody who keeps the password either
+  const asks = AGAIN[await whyAskedAgain(root, now.addresses[0])];
   if (now.login !== read.login) say(`  Do the first push with this account yourself, in a terminal${now.guessed ? `: ${b(pushThere(now))}` : "."}\n${await aboutPassword(root, now.login, now.addresses[0])}`);
+  else if (asks) say(`\n${asks}`);
   const project = await ofProject(ctx, root);      // asked after the change, so that the hooks know it before the next push
   if (otherAccount(now, project?.chosen)) say(`\n  ${warn("!")} The dashboard has ${b(project.chosen.account)} for ${printable(project.name ?? "this project")}. If ${now.login} is right, an owner\n    chooses it there, under ${project.app ? "Code, Frappe" : "Overview, Edit"}.`);
   say("");
@@ -185,15 +198,16 @@ async function aboutPassword(root, login, a) {
   const owner = printable(a.path.split("/")[1] ?? ""), own = !owner || owner.toLowerCase() === login.toLowerCase();
   const which = own ? "Choose this repository there, and Contents: Read and write."
     : `Choose ${owner} under Resource owner, then this repository, and Contents: Read and write.\n  If ${owner} is not in that list, open https://github.com/settings/tokens/new instead, and tick repo.`;
+  const asks = AGAIN[await whyAskedAgain(root, a)];
   return `  When Git asks for a password, put in a personal access token of ${login}, not the password of the website.\n`
     + (a.host === "github.com" ? `  To make one, sign in to GitHub as ${login} and open https://github.com/settings/personal-access-tokens\n  ${which}\n` : "")
     + "  phd and Claude never see it."
-    + (AGAIN[await whyAskedAgain(root, a)] ?? "");
+    + (asks ? `\n\n${asks}` : "");
 }
 const IN_MEMORY = ['"cache --timeout=36000"', "With this line Git keeps it for up to ten hours, in memory only."];
 /** The program that comes with Git and keeps a password on this computer. */
 const KEEPER = { darwin: ["osxkeychain", "With this line Keychain keeps it."], win32: ["manager", "With this line Windows keeps it."] }[process.platform] ?? IN_MEMORY;
-const again = (why, [program, result]) => `\n\n  ${warn("!")} ${why}\n    ${result} Run it in this folder before the push:\n      ${b(`git config credential.helper ${program}`)}`;
+const again = (why, [program, result]) => `  ${warn("!")} ${why}\n    ${result} Run it in this folder before the push:\n      ${b(`git config credential.helper ${program}`)}`;
 const AGAIN = {
   none: again("Git on this computer keeps no password, so it asks at every push, and Claude cannot push.", IN_MEMORY),
   gh: again("The GitHub program gh answers Git on this computer, but only for the account that is active in it.\n    It keeps no token of another one. Git then asks at every push, and Claude cannot push.", KEEPER),
@@ -211,6 +225,8 @@ async function notSet(ctx, root, login, read) {
     say(`${why("an address with an SSH key, and that key decides it")}.\n    With an address like this one, the login name decides:\n      ${b(`git remote ${read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${to}`))}`)}\n`);
     return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: to.includes("<") ? "" : to.slice(to.indexOf("/")) })}\n`);
   }
+  // >>> RULE: a bench gets no steps. The repository that the dashboard has for it is the one of its project app, and the whole bench would go there.
+  if ((await benchContext(root))?.app === null) return say(`${why("no address on GitHub or GitLab")}.\n    It is a bench, and each app in it has an account of its own.\n    Open the folder of one app, then: ${command(login)}\n    ${b(ALL)} shows every one of them.\n`);
   const project = await ofProject(ctx, root), known = project?.own ? project.chosen?.repository : null, own = known ?? `github.com/${login}/${nameOnline(root)}`;
   const host = own.split("/")[0], at = own.slice(host.length + 1), site = host === "github.com" ? "GitHub" : host;
   const { branch, lastCommit } = await repoState(root);

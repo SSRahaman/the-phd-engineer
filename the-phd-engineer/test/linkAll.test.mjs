@@ -993,6 +993,16 @@ test("the code index of the master folder holds no code of a folder with a proje
   assert.deepEqual(writes(fake), []);
 });
 
+test("phd status and phd doctor name the command for all apps in a bench that is not linked, and the short one in every other folder", async () => {
+  const pc = await computer(), dir = bench(pc, ["mill_app"], "mill-bench"), other = pc.service("website"), phd = (args, cwd) => runCli(args, { env: pc.env, cwd });
+  for (const cwd of [dir, path.join(dir, "sites"), path.join(dir, "apps", "mill_app")]) {
+    assert.match((await phd(["status"], cwd)).stdout, /this folder not linked {2}→ phd link --all\n/, cwd);
+    assert.match((await phd(["doctor"], cwd)).stdout, /this folder is not linked to a project[^\n]*To link it: phd link --all\n/, cwd);
+  }
+  assert.match((await phd(["status"], other)).stdout, /this folder not linked {2}→ phd link\n/);
+  assert.match((await phd(["doctor"], other)).stdout, /this folder is not linked to a project[^\n]*To link it: phd link\n/);
+});
+
 test("a bench in a master folder with an address of its own is news once, too", async () => {
   const pc = await computer(), top = pc.at("Mill"), dir = bench(pc, ["mill_app"], "Mill/mill-bench");
   pc.service("Mill/website");

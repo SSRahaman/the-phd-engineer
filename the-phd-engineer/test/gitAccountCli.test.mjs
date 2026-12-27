@@ -303,6 +303,24 @@ test("a link that phd up to 0.3.6 wrote into a new service or app says nothing a
   assert.match(await start(crm), /Git account: a push from apps\/crm_plus to github\.com\/demo-shop\/crm_plus goes out as demo-work, but crm_plus uses demo-shop/);
 });
 
+test("a bench itself, and a folder in it that is no app, is led to the apps: no repository for it, and no git init (#card1609)", async () => {
+  // what `phd link --all` makes: a repository for the few files of phd. The dashboard has the address of the project app for it.
+  repo(bench, null, "p_bench"); writeFileSync(path.join(bench, ".gitignore"), "/*\n!/.gitignore\n!/.phd.json\n");
+  benchApp("sales_app");
+  let r = await phd(bench, "git", "account", "demo-work");
+  assert.match(r.stdout, /because this folder has no address on GitHub or GitLab\.\n +It is a bench, and each app in it has an account of its own\.\n +Open the folder of one app, then: phd git account demo-work\n +phd git account --all shows every one of them\.\n/);
+  assert.doesNotMatch(r.stdout, /remote add|git push|github\.com/, "the whole bench would go into the repository of its project app");
+  for (const [dir, ...args] of [["apps"], ["sites"], ["sites", "demo-work"]]) {
+    r = await phd(path.join(bench, dir), "git", "account", ...args);
+    assert.deepEqual([r.code, r.stdout], [1, ""], dir);
+    assert.match(r.stderr, /Each app in the bench bench has an account of its own, and this folder is not one of them[\s\S]*Open the folder of one app, then: phd git account\n +phd git account --all/);
+    assert.doesNotMatch(r.stderr, /git init/);
+  }
+  // with an address of its own it is a repository like every other one
+  git(bench, box.env, "remote", "add", "origin", "https://github.com/demo-work/our-bench.git");
+  assert.match((await phd(bench, "git", "account", "demo-work")).stdout, /✓ Git now uses demo-work in this folder/);
+});
+
 test("a folder without a repository of its own: the one above is named when it holds this folder, and left alone when it does not", async () => {
   // what `phd link --all` makes of a bench: a repository that leaves the apps out. This app came from `bench new-app --no-git`
   repo(bench, null, "p_bench"); writeFileSync(path.join(bench, ".gitignore"), "/*\n!/.gitignore\n!/.phd.json\n");
@@ -358,6 +376,13 @@ test("who keeps the password is said as it is on this computer: on Linux it is o
   }
   writeFileSync(box.env.GIT_CONFIG_GLOBAL, GENERAL);
   assert.match((await phd(repo(path.join(top, "new")), "git", "account", "demo-work")).stdout, again, "a folder without an address yet");
+  // `bench get-app` on a second computer writes the account into the address, so it is right before phd is asked
+  const app = benchApp("sales_app", ["upstream", "https://demo-work@github.com/demo-work/sales_app.git"]);
+  r = await phd(app, "git", "account", "demo-work");
+  assert.match(r.stdout, /✓ Git now uses demo-work in this folder[\s\S]*Only this folder was changed\.\n\n {2}! Git on this computer keeps no password[^\n]*\n[^\n]*\n +git config credential\.helper "cache --timeout=36000"\n\n/);
+  assert.doesNotMatch(r.stdout, /first push/, "it was used before");
+  git(app, box.env, "config", "credential.helper", "cache");
+  assert.match((await phd(app, "git", "account", "demo-work")).stdout, /Only this folder was changed\.\n\n$/);
 });
 
 test("the GitHub program gh answers for one account and keeps no token: the way to keep the token of another one is shown, and works", async () => {

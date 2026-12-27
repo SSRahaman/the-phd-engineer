@@ -16,6 +16,7 @@ import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
 import { activeLink } from "../project.mjs";
 import { backgroundSync, receiverRuns } from "../receiver.mjs";
+import { masterFolder } from "../services.mjs";
 import { transcriptsForRoot, waitingSessions } from "../sessions.mjs";
 import { hooksStatus, HOOK_EVENTS } from "../settings.mjs";
 import { importState, SOP_REL } from "../sop.mjs";
@@ -23,6 +24,9 @@ import { readState } from "../state.mjs";
 
 /** Who the dashboard says this token belongs to — its text, made safe to print. */
 const whoIs = (me) => printable(me?.user?.name || me?.user?.email || me?.name || "this token");
+
+/** The command that links this folder. A bench is one project with all its apps, and only `--all` takes them along. */
+const linkCommand = (cwd, env) => masterFolder(cwd, env).then((m) => (m.bench ? "phd link --all" : "phd link"), () => "phd link");
 
 /** A stored token that was not used because the URL for this run is another dashboard's (lib/config.mjs). */
 function unpairedTokenNote(env, cfg) {
@@ -61,7 +65,7 @@ export async function status(argv, { env, cwd }) {
 
   const { link, reason, found } = activeLink(cwd, cfg);
   if (!link) {
-    say(`  this folder ${reason === "other-dashboard" ? warn(`linked to another dashboard (${shownUrl(found.url)})`) : dim("not linked")}  → ${b("phd link")}\n`);
+    say(`  this folder ${reason === "other-dashboard" ? warn(`linked to another dashboard (${shownUrl(found.url)})`) : dim("not linked")}  → ${b(found ? "phd link" : await linkCommand(cwd, env))}\n`);
   } else {
     const p = state.projects[link.project] ?? {};
     say(`  this folder ${b(printable(p.name ?? link.project))}${p.ref ? dim(` #${printable(p.ref)}`) : ""}  ${dim(link.root)}`);
@@ -163,7 +167,7 @@ export async function doctor(argv, { env, cwd }) {
   else line(false, `MCP server "phd" is not registered at user scope${projectMcp ? " (this folder has a .mcp.json — a project-scoped server may cover it)" : ""}`, "phd setup     (in a normal terminal, not inside a Claude Code session)");
   if (mcp?.url && cfg.url && !mcp.url.startsWith(cfg.url)) note(`the registered MCP server points at ${mcp.url}, not at ${cfg.url} — run: phd setup`);
 
-  const { link, reason, found } = activeLink(cwd, cfg);
+  const { link, reason, found } = activeLink(cwd, cfg), how = link || found ? "phd link" : await linkCommand(cwd, env);
   if (link) {
     const name = printable(readState(env).projects[link.project]?.name ?? link.project);
     const asked = await askHere({ api: signedIn && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
@@ -174,10 +178,10 @@ export async function doctor(argv, { env, cwd }) {
     const imp = importState(link.root);
     if (asked.uses) note(`Git uses the account ${asked.uses} in this folder, and the project uses ${asked.chosen}. To use ${asked.chosen} here: phd git account ${asked.chosen}`);
     if (!imp.writable && !imp.present) note(`${path.relative(link.root, imp.file)} ${imp.why}, so phd does not ${imp.readable ? "change" : "read or change"} it. To keep the SOP in Claude's context, ${imp.readable ? `add this line to it by hand: ${imp.importLine}` : `make it a plain file (or a link to a .md file the repository tracks) holding this line: ${imp.importLine}`}`);
-  } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${shownUrl(found.url)}); hooks do nothing here` : "this folder is not linked to a project — hooks do nothing here. To link it: phd link");
+  } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${shownUrl(found.url)}); hooks do nothing here` : `this folder is not linked to a project — hooks do nothing here. To link it: ${how}`);
 
   // The guides tell people to look for "All good." as the sign that they are finished, so it also needs a linked folder (#card1662).
-  const ready = link ? ok("All good.") : `${ok("This computer is ready.")} This folder is not linked to a project of this dashboard. In the folder of your project: ${b("phd link")}`;
+  const ready = link ? ok("All good.") : `${ok("This computer is ready.")} This folder is not linked to a project of this dashboard. In the folder of your project: ${b(how)}`;
   say(failures ? `\n  ${bad(`${failures} problem${failures === 1 ? "" : "s"}`)} — run the fixes above, then phd doctor again.\n` : `\n  ${ready}\n`);
   if (failures) process.exitCode = 1;
 }

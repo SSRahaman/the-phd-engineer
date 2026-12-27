@@ -337,7 +337,7 @@ test("doctor says All good only where the folder is linked, and names the next s
   const linked = await runCli(["doctor"], { env, cwd: project }), elsewhere = await runCli(["doctor"], { env, cwd: box.root });
   assert.equal(elsewhere.code, 0, elsewhere.stdout);
   assert.doesNotMatch(elsewhere.stdout, /All good/);
-  assert.match(elsewhere.stdout, /This computer is ready\. This folder is not linked to a project of this dashboard\. In the folder of your project: phd link/);
+  assert.match(elsewhere.stdout, /This computer is ready\. This folder is not linked to a project of this dashboard\. In the folder of your project: phd link\n/);
   assert.equal(linked.code, 0, linked.stdout);
   assert.match(linked.stdout, /All good\./);
 });

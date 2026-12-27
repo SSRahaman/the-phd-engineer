@@ -48,6 +48,8 @@ A folder can lie in a repository that leaves it out. `phd link --all` gives a be
 
 **A home folder never gets these steps** (`wholeHome` in `lib/services.mjs`). Some people keep their settings files in Git, so the home folder is a repository. The three steps would then put everything on GitHub. One that has an address already takes its account as every other folder does.
 
+**A bench itself never gets them either.** The dashboard has the repository of the project app for a bench, so the steps sent the whole bench there. The command says that each app has an account of its own. In a folder of a bench that is no app, such as `apps` or `sites`, it says the same and does not name `git init`. A bench whose own repository has an address takes its account as every other folder does.
+
 **A `.phd.json` in such a folder can say the same wrong thing.** `phd link` up to 0.3.6 wrote the project of the folder around it into a new service or app. So a link that names the project of the folder above does not make the choice its own, unless both are working copies of one repository (`commonGitDir`). For an app, `benchScope` in `lib/project.mjs` decides, as it does for the memory: the account chosen for the app counts in `phd git account`, `phd status`, the brief and the word before a push.
 
 ## Who keeps the password
@@ -60,7 +62,7 @@ phd never sees it. Git asks for it and hands it to the programs that `credential
 | No program, as often on Linux | Git asks at every push, and Claude, who cannot answer, cannot push | `git config credential.helper "cache --timeout=36000"`: in memory, for ten hours |
 | Only `gh`, the program of GitHub. `gh auth login` puts it in the place of Keychain | It answers for the account that is active in it. It does not keep the token of another one, so Git asks at every push | On a Mac `git config credential.helper osxkeychain`, on Windows `manager`, else the line above. `gh` goes on answering for its own account |
 
-Each of these lines counts for this repository only.
+Each of these lines counts for this repository only. It is shown also when the account was right already: `bench get-app` on a second computer writes the login name into the address, and nobody keeps the password there.
 
 **GitHub goes by the token, not by the name in front of it.** A token that was made while the browser was signed in as the other account sends the push out as the other account, whatever stands in the address. So the command says as whom to sign in, and whose repository to choose under **Resource owner** when it belongs to somebody else. A company that the account belongs to is in that list. Another person who shares a repository is not, and then GitHub takes only a classic token.
 

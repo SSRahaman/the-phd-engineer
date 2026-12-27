@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import type { ServiceRow, Services } from "@/lib/services";
 import { plural } from "@/lib/fmt";
@@ -39,6 +39,8 @@ export function useServices(projectId: string, of: Services["of"] | null) {
 
 const NONE = "none";
 const keyOf = (r: ServiceRow) => `${r.projectId} ${r.app ?? ""}`;
+/** An address or a folder. >>> WHY `wbr`: the column is narrow and may break anywhere, and Chrome breaks a name in its middle before it breaks behind a slash. */
+const Place = ({ children }: { children: string }) => children.split("/").map((part, i) => <Fragment key={i}>{i > 0 && <>/<wbr /></>}{part}</Fragment>);
 const Command = ({ children }: { children: string }) => <code className="code">{children.replaceAll(" ", "\u00a0")}</code>;
 
 /** What is missing in a row, or does not fit, each with what to do about it. */
@@ -155,8 +157,8 @@ export function ServicesTable({ services: { data, failed, reload }, action }: {
                   </span>
                 </td>
                 <td data-label="Repository">
-                  {r.webUrl ? <a className="link" href={r.webUrl} target="_blank" rel="noreferrer">{bareUrl(r.webUrl)}{"\u00a0"}<ExternalLink size={12} aria-label="opens in a new tab" /></a> : <span className="muted">None yet</span>}
-                  {r.folder && <>{" "}<div className="meta hide-phone">{r.folder}</div></>}
+                  {r.webUrl ? <a className="link" href={r.webUrl} target="_blank" rel="noreferrer"><Place>{bareUrl(r.webUrl)}</Place>{"\u00a0"}<ExternalLink size={12} aria-label="opens in a new tab" /></a> : <span className="muted">None yet</span>}
+                  {r.folder && <>{" "}<div className="meta hide-phone"><Place>{r.folder}</Place></div></>}
                 </td>
                 <td data-label="Account"><AccountCell row={r} canChoose={data.canChoose && !choosing} focus={left === key} onOpen={() => { setLeft(null); setOpen(key); }} /></td>
                 <td data-label="Branch">

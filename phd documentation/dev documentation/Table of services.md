@@ -60,6 +60,8 @@ Keep these rules when you change it:
 
 The table turns into one block for each service when it has less than 860px. It goes by its own width and not by that of the window, because the sidebar takes 240px, 64px or nothing. It does not scroll inside itself, as other tables do: the list of accounts opens in it and would be cut off.
 
+An address and a folder break behind a slash (`Place`). The columns may break anywhere, and Chrome would cut a name in its middle first.
+
 ## Tests
 
 - `test/appAccounts.test.ts` tries the ways around the rules: a report with another address, another app's name, a computer without the app, a member, a key, a guest, an account of another server, a deleted account, a project from before.
