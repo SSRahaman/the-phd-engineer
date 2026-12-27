@@ -8,7 +8,7 @@ import { withMoves, type BoardData, type Move } from "./model";
   >>> RULE: a move is never written into the answer. It was, and the next answer replaced both: of two cards moved
   shortly after each other, the second went back to its old lane for half a second (#card1371).
 
-  >>> WHY this is not inside the hook's file: it outlives the page that shows it (`boardOf` says why), and which answer
+  >>> WHY this is not inside the hook's file: it outlives the page that shows it (useBoard says why), and which answer
   counts can only be tested without React (test/boardStore.test.ts).
 */
 
@@ -107,17 +107,4 @@ export function boardStore(initial: BoardData) {
       if (wanted) { wanted = false; schedule(); }
     },
   };
-}
-
-/*
-  >>> WHY a board outlives its page: on the browser's Back, Next shows the answer of the first visit once more, however
-  much has changed since. Cards moved on that visit stood in their old lanes again (#card1371). `initial` is then the
-  very same object, and by it the board of that visit is found: with the moves, and it asks once for what is new.
-  A page opened by a link comes with a new answer, and gets a new board.
-*/
-const boards = new WeakMap<BoardData, BoardStore>();
-export function boardOf(initial: BoardData): BoardStore {
-  const store = boards.get(initial) ?? boardStore(initial);
-  boards.set(initial, store);
-  return store;
 }
