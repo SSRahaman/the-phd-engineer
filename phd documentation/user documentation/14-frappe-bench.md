@@ -224,7 +224,7 @@ Until 27 December 2026 this took three commands, and they forgot the folder `arc
 
    ```sh
    git rm -r --cached archived
-   git commit -m "Keep removed sites out of Git"
+   git commit -am "Keep removed sites out of Git"
    ```
 
 3. Older versions in Git still hold them. If you sent the bench to GitHub, change the passwords of those sites and of their databases.
