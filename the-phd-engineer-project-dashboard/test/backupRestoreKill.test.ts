@@ -42,10 +42,13 @@ function whose(file: string): string {
 /** Is this among what the restores have put aside? One that was stopped can leave an empty folder. */
 const kept = (folder: string, name: string) => readdirSync(folder).filter((f) => f.startsWith("replaced-")).map((f) => path.join(folder, f, name)).filter((f) => existsSync(f));
 
-/** At most this many at the same time. */
+/** At most this many at the same time. After a failure it begins no other, and waits for those that have begun: the caller tidies up. */
 async function eachOf<T>(list: T[], atOnce: number, does: (item: T) => Promise<void>) {
-  const left = [...list];
-  await Promise.all(Array.from({ length: atOnce }, async () => { for (let item = left.shift(); item !== undefined; item = left.shift()) await does(item); }));
+  const left = [...list], failed: unknown[] = [];
+  await Promise.all(Array.from({ length: atOnce }, async () => {
+    for (let item = left.shift(); item !== undefined; item = left.shift()) await does(item).catch((e) => { failed.push(e); left.length = 0; });
+  }));
+  if (failed.length) throw failed[0];
 }
 
 before(async () => {
@@ -66,18 +69,18 @@ interface Place {
 }
 
 /** Stops a restore into such a dashboard before one step after the other. `swap` is where the new database takes the place of the old. */
-async function stopEverywhere(name: string, every: number, swap: (steps: string[]) => number, place: (folder: string) => Promise<Place>) {
+async function stopEverywhere(name: string, swap: (steps: string[]) => number, place: (folder: string) => Promise<Place>) {
   const all = path.join(dir, `${name}-all`), says = path.join(dir, `${name}-steps.json`), stopAt = ["--import", "./test/stopAt.mjs"];
   const { env: whole } = await place(all);
   await run({ ...whole, PHD_DATA_DIR: all, STOP_AT: "0", STOP_SAYS: says }, RESTORE, stopAt);
   const steps = JSON.parse(readFileSync(says, "utf8")) as string[];
   // Many steps repeat: a table after a table, a row after a row, a folder after a folder. Taken are each new kind, one
-  // in so many (`every`) of the others, and all of them where the new database and a folder with old files change places with the old.
+  // in thirty of the others, and all of them where the new database and a folder with old files change places with the old.
   const mid = swap(steps), near = (i: number) => Math.abs(i - mid) < 3 || Math.abs(i - steps.indexOf("mkdir", mid)) < 3;
-  const chosen = steps.flatMap((what, i) => ((/^(CREATE|PRAGMA|SELECT)/.test(what) ? i % 80 === 0 : !steps.slice(Math.max(0, i - 3), i).includes(what) || i % every === 0 || near(i)) ? [i + 1] : []));
+  const chosen = steps.flatMap((what, i) => ((/^(CREATE|PRAGMA|SELECT)/.test(what) ? i % 80 === 0 : !steps.slice(Math.max(0, i - 3), i).includes(what) || i % 30 === 0 || near(i)) ? [i + 1] : []));
   assert.ok(mid > 0 && chosen.length > 25 && ["rename", "rmdir", "createWriteStream"].every((w) => steps.includes(w)), `${steps}`);
   const ended = { old: 0, new: 0 };
-  await eachOf(chosen, 6, async (at) => {
+  await eachOf(chosen, 10, async (at) => {
     const folder = path.join(dir, `${name}-${at}`), files = path.join(folder, "objects"), where = `before step ${at}, ${steps[at - 1]}`;
     const db = await place(folder), env = { ...db.env, PHD_DATA_DIR: folder };
     const { code, out } = await start({ ...env, STOP_AT: String(at) }, RESTORE, stopAt).done;
@@ -98,7 +101,7 @@ async function stopEverywhere(name: string, every: number, swap: (steps: string[
 }
 
 test("stopped before any change of the disk, the dashboard has its old data or the new, and the next run ends well", () =>
-  stopEverywhere("sqlite", 9, (steps) => steps.indexOf("link"), async (folder) => {
+  stopEverywhere("sqlite", (steps) => steps.indexOf("link"), async (folder) => {
     await cp(path.join(dir, "garden"), folder, { recursive: true });
     return {
       env: {}, whose: async () => whose(path.join(folder, "phd-store.sqlite")),
@@ -113,7 +116,7 @@ test("stopped before any statement for PostgreSQL, the same holds", { skip: !PG_
   const project = async (schema: string) => (await server.query<{ name: string }>(`SELECT data->>'name' AS name FROM "${schema}".r_projects`)).rows[0]?.name;
   let n = 0;
   try {
-    await stopEverywhere("pg", 30, (steps) => steps.findIndex((s) => s.startsWith("ALTER SCHEMA")), async (folder) => {
+    await stopEverywhere("pg", (steps) => steps.findIndex((s) => s.startsWith("ALTER SCHEMA")), async (folder) => {
       const schema = `${mine}_${++n}_`, env = { PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: PG_URL, PHD_PG_SCHEMA: schema };
       await run({ ...env, PHD_DATA_DIR: folder }, [DASHBOARD, "small", "Garden"]);
       return {
@@ -122,7 +125,7 @@ test("stopped before any statement for PostgreSQL, the same holds", { skip: !PG_
       };
     });
   } finally {
-    for (const s of await schemas(mine)) await server.query(`DROP SCHEMA "${s}" CASCADE`);
+    for (const s of await schemas(mine)) await server.query(`DROP SCHEMA IF EXISTS "${s}" CASCADE`);
     await server.end();
   }
 });

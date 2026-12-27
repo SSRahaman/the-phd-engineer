@@ -254,14 +254,10 @@ test("PostgreSQL takes the same backup, empty and filled", { skip: !PG_URL && PG
       assert.equal(/What was here before/.test(out), filled, out);
       assert.equal((await schemas()).length, filled ? 2 : 1, "what was there is kept, and nothing else is left");
     }
-    // One that runs is noticed. One in another schema of the same database is another dashboard. An older version
-    // does not say its schema, so it counts as this one.
-    const { connectPg, openPg } = await import("../src/lib/store/postgres/pool");
-    const older = async () => { const c = await connectPg(PG_URL, schema, "phd-engineer"); await c.get("SELECT 1 AS n"); return c; };
-    for (const [running, ends, says] of [
-      [() => openPg(PG_URL, schema), 1, /is using this database now/], [older, 1, /is using this database now/], [() => openPg(PG_URL, `${schema}_b`), 0, /The backup is loaded/],
-    ] as const) {
-      const open = await running();
+    // One that runs is noticed. One in another schema of the same database is another dashboard.
+    const { openPg } = await import("../src/lib/store/postgres/pool");
+    for (const [running, ends, says] of [[schema, 1, /is using this database now/], [`${schema}_b`, 0, /The backup is loaded/]] as const) {
+      const open = await openPg(PG_URL, running);
       try {
         const { code, out } = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
         assert.equal(code, ends, out);
@@ -271,6 +267,28 @@ test("PostgreSQL takes the same backup, empty and filled", { skip: !PG_URL && PG
   } finally {
     for (const name of await schemas()) await db.query(`DROP SCHEMA IF EXISTS "${name}" CASCADE`);
     await db.end();
+  }
+});
+
+test("a running dashboard of an older version, which does not say its schema, is noticed too", { skip: !PG_URL && PG_SKIP }, async (t) => {
+  // In a database of its own: that name counts for every schema, so it would stop the restores of the tests beside this one.
+  const { default: pg } = await import("pg"), admin = new pg.Client({ connectionString: PG_URL }), name = freshSchema("older"), url = new URL(PG_URL);
+  url.pathname = `/${name}`;
+  await admin.connect();
+  try {
+    try { await admin.query(`CREATE DATABASE ${name} ENCODING 'UTF8' TEMPLATE template0`); }
+    catch { t.skip("this role may not create a database"); return; }
+    const env = at("pg-older", { PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: url.toString() }), older = new pg.Client({ connectionString: url.toString(), application_name: "phd-engineer" });
+    await dashboard(env, "small", "Garden");
+    await older.connect();
+    const refused = await start(env, RESTORE, both(["--replace"]), PASSPHRASE).finally(() => older.end());
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /is using this database now/);
+    const { code, out } = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
+    assert.equal(code, 0, out);
+  } finally {
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.end();
   }
 });
 
