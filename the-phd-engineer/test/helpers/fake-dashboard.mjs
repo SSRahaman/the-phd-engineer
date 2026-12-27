@@ -210,7 +210,7 @@ export async function startFakeDashboard(opts = {}) {
       return send(res, 200, { access_token: token, token_type: "Bearer", expires_in: 31536000, scope: flow.scope });
     }
     if (req.method === "POST" && path === "/api/oauth/revoke") {
-      if (body?.token) fake.tokens.delete(body.token);
+      if (/^phd_(dev|at|rt)_/.test(body?.token ?? "")) fake.tokens.delete(body.token);      // an access key is ended by a person in Access only
       return send(res, 200, {});
     }
     if (req.method === "GET" && path === "/api/health") return send(res, 200, { ok: true });

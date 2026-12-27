@@ -195,6 +195,18 @@ test("login → link → index → git → sync → status → doctor → logout
   assert.equal(readConfigFile(other.env).token, TEST_TOKEN, "a bad token does not replace a working sign-in");
   assert.ok(!r.stderr.includes("NOTvalid"));
 
+  // An access key made in Access goes on working, perhaps on other computers too. The person has to know.
+  const key = "phd_" + "0a1b2c3d".repeat(6);
+  fake.tokens.add(key);
+  r = await runCli(["login", "--url", fake.url, "--token-stdin"], { env: other.env, cwd: other.root, input: key });
+  assert.equal(r.code, 0, r.stderr);
+  r = await runCli(["logout"], { env: other.env, cwd: other.root });
+  assert.equal(fake.tokens.has(key), true);
+  assert.equal(readConfigFile(other.env).token, undefined);
+  assert.match(r.stdout, /Signed out on this computer\.[\s\S]*access key still works[\s\S]*\/access\?tab=tokens/);
+  assert.doesNotMatch(r.stdout, /was revoked/);
+  assert.ok(!(r.stdout + r.stderr).includes(key));
+
   r = await run(["logout"]);
   assert.match(r.stdout, /Signed out — the token was revoked/);
   assert.equal(fake.tokens.has(cfg.token), false);

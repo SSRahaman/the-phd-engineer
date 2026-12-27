@@ -9,7 +9,7 @@
  */
 import { createApi, explain, isPaused } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
-import { describeToken, loadConfig, normalizeUrl, readConfigFile, saveConfig } from "../config.mjs";
+import { describeToken, loadConfig, normalizeUrl, readConfigFile, saveConfig, shownUrl } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
 import { forgetContexts } from "../documentation.mjs";
 import { readStdin } from "../hooks.mjs";
@@ -108,12 +108,16 @@ export async function logout(argv, { env }) {
   // own url) — never at PHD_URL, which may name another server (lib/config.mjs, loadConfig).
   let ownUrl = "";
   try { ownUrl = normalizeUrl(typeof file.url === "string" ? file.url : ""); } catch { ownUrl = ""; }
+  // >>> RULE: never say that an access key was revoked. The dashboard ignores it here, because the key can be in use on
+  // other computers and only a person ends it, in Access.
+  const key = describeToken(file.token) === "API key";
   // RFC 7009 revocation: best effort — the local token is forgotten whether or not the server heard.
   let revoked = false;
-  if (ownUrl) { try { await createApi({ url: ownUrl, timeoutMs: 8000 }).request("POST", "/api/oauth/revoke", { form: { token: file.token }, auth: false }); revoked = true; } catch { /* offline */ } }
+  if (ownUrl && !key) { try { await createApi({ url: ownUrl, timeoutMs: 8000 }).request("POST", "/api/oauth/revoke", { form: { token: file.token }, auth: false }); revoked = true; } catch { /* offline */ } }
   saveConfig({ token: null }, env);
   const left = forgetContexts(env);
-  say(`  ${ok("✓")} Signed out${revoked ? " — the token was revoked on the dashboard" : " locally (the dashboard could not be reached; remove the device under Access there)"}.`);
+  say(`  ${ok("✓")} Signed out${key ? " on this computer" : revoked ? " — the token was revoked on the dashboard" : " locally (the dashboard could not be reached; remove the device under Access there)"}.`);
+  if (key) say(warn(`  ! The access key still works. If nothing else uses it, revoke it in Access, under Tokens${ownUrl ? `: ${shownUrl(ownUrl)}/access?tab=tokens` : ""}`));
   say(dim("    The device id is kept, so signing in again shows up as the same device."));
   nameLeft(left);
 }

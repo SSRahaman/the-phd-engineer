@@ -66,6 +66,8 @@ To sign the agent out as well, run this separately. It also deletes the copies o
 phd logout
 ```
 
+If that computer signed in with an access key, the key still works afterwards. Revoke it under **Tokens** when nothing else uses it.
+
 The installed skill files, project files and previously synced work remain. To reconnect, return to [Connect a computer](05-connect-mac.md).
 
 ## Know where to change a setting

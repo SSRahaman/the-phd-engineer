@@ -43,7 +43,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link |
 | `phd setup --update` | bring the skill copy in `~/.claude` and the hooks to this version, where `setup` put them before; adds nothing, starts nothing. The install command on Connect ends with it |
 | `phd setup --remove` | take out exactly what `setup` added |
-| `phd logout` | forget and revoke this machine's token |
+| `phd logout` | forget and revoke this machine's token. An access key is only forgotten: revoke it in Access |
 
 A token is **never** a command-line argument. Besides the browser flow: `PHD_TOKEN=… phd login`,
 or `phd login --token-stdin < file`. `PHD_URL` / `PHD_TOKEN` in the environment override the config
