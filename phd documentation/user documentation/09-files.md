@@ -34,7 +34,7 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 
 The reader can browse, open and save files in this folder, including subfolders and later additions. They cannot change the files through the Guest Portal.
 
-To stop sharing, open [Access → Guest Portal](https://phd-engineer-322707862847.asia-south1.run.app/access?tab=guest) and choose **Revoke** beside the folder. Check for other links to the same material.
+To stop sharing, open [Access → Guest Portal](https://phd-engineer-322707862847.asia-south1.run.app/access?tab=guest) and choose **Revoke** beside the folder. Choose **Revoke** once more to confirm. Check for other links to the same material.
 
 ## Find an uploaded file
 

@@ -323,7 +323,7 @@ A guest can read what you share and nothing else. Only the owner can share.
 
 The guest opens the link, or chooses **Open Guest Portal** on the sign-in page, and signs in with that Google account.
 
-To stop sharing, open **Access → Guest Portal** and choose **Revoke**. The guest cannot open that link any more, but may have kept a copy of what they already saw. Each link is separate, so revoke every link this person has, also one for a folder above. A member of the workspace keeps their own access.
+To stop sharing, open **Access → Guest Portal**, choose **Revoke** beside the link and confirm with **Revoke**. The guest cannot open that link any more, but may have kept a copy of what they already saw. Each link is separate, so revoke every link this person has, also one for a folder above. A member of the workspace keeps their own access.
 
 A shared project shows its name, description, columns and card titles. A shared folder includes everything inside it, also what you add later.`,
   },

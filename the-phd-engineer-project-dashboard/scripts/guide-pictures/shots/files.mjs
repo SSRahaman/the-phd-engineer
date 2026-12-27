@@ -100,6 +100,12 @@ async function prepare(app, w) {
   await reportSync(app, w.computers.office, w.site.id, "/Users/alex/Projects/website");
   await app.patch(`/api/devices/${w.computers.office.id}`, { offline: true });
   app.cookies.push(await guestCookie(app));
+  return {
+    // The same app under another name: the browser has no cookie for it, so nobody is signed in there.
+    nobody: app.base.replace("localhost", "127.0.0.1"),
+    // Shared by the last picture only. Before it, the window Share docs has no readers yet.
+    shareAll: () => app.post("/api/shares", { email: "reader@example.com", type: "docs", targetId: w.site.id, audience: "all", download: true }),
+  };
 }
 
 const knowledge = (sub) => (w) => `/projects/${w.site.id}?tab=knowledge&sub=${sub}`, docs = knowledge("docs");
@@ -145,7 +151,9 @@ const files = {
         // As a person who replaces the number: typed words would stand behind the ones that are there.
         await s.run(`const i = document.querySelectorAll("main input")[1];
           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "90");
-          i.dispatchEvent(new Event("input", { bubbles: true }));`);
+          i.dispatchEvent(new Event("input", { bubbles: true }));
+          // The line on the last clean-up is there only when one has run.
+          [...document.querySelectorAll("main .meta, main .hint")].find((e) => e.textContent.startsWith("Last clean-up"))?.remove();`);
       },
       marks: [{ target: { css: ".field:nth-of-type(1) input" }, number: 2, side: "after" }, { target: { css: ".field:nth-of-type(2) input" }, number: 3, side: "after" }, { target: "Save", number: 4 }],
       crop: { of: ["Files", { css: ".tab-panel > *" }], by: 12 },
@@ -201,6 +209,11 @@ const files = {
       marks: [{ target: { css: "input[aria-label='Search the workspace']" }, number: 2, side: "right" }, { target: { css: "[role=option]" }, number: 3, side: "right" }],
       crop: { of: { window: true }, by: 12 },
     },
+    {
+      name: "guest-sign-in", open: (w) => `${w.nobody}/shared`, size: [600, 300],
+      marks: [{ target: "Sign in with Google", number: 2, side: "after" }],
+      crop: { of: [{ text: "PhD Engineer" }, { css: ".panel" }], by: 12 },
+    },
     // The last one of Docs: its unsaved words are there again when Docs opens the next time.
     {
       name: "docs-new-page", open: docs, size: [740, 760], rewrite: NOW,
@@ -214,6 +227,19 @@ const files = {
       },
       marks: [{ target: "For users", number: 1 }, { target: "New page", number: 2 }, { target: { css: "main .field input" }, number: 3, side: "right" }, { target: "Save page", number: 4 }],
       crop: { of: ["For users", "New page", "Save page"], by: 20 },
+    },
+    {
+      name: "guest-docs", open: "/shared", size: [740, 760], rewrite: NOW,
+      act: async (s, w) => {
+        await s.open(`/shared?id=${(await w.shareAll()).id}`);
+        await s.click("For developers");
+        await s.click("For users");
+        await s.click({ text: "Orders" });
+        await s.click("Refund");
+        await s.run("scrollTo(0, 0)");
+      },
+      marks: [{ target: "For users", number: 1 }, { target: { css: "button[aria-expanded=true]" }, number: 2 }, { target: "Refund", number: 3, side: "right" }, { target: { css: "input[aria-label='Search pages']" }, number: 4, side: "right" }, { target: "Read in full screen", number: 5, side: "before" }],
+      crop: { of: [{ text: "PhD Engineer" }, "Sign out", { text: "Send a message" }], by: 32 },
     },
   ],
 };

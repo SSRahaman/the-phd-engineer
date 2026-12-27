@@ -31,8 +31,6 @@ const BY_HAND = new Set([
   "new-project.png", "built-on.png", "unsaved-card.png", "board.png", "review.png", "drop-tile.png", "drop-note.png", "drop-resource.png", "guide.png",
   // Claude's rules, conversations and skills
   "skill-folder.png", "skill-saved.png", "bulk-skills.png", "bulk-mobile.png", "sop.png", "prompt-skills.png", "draft-ready.png", "frappe-apps.png", "languages.png", "git-report.png",
-  // files and documents
-  "guest-docs.png",
   // computers and people
   "laptop-setup.png", "connect.png", "dashboard-update.png", "device-update.png", "connect-update.png", "sync-control.png", "guest-portal.png", "guest-links.png",
   // code and services
