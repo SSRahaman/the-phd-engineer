@@ -294,7 +294,7 @@ Is the account not in the list? Save it once in **Settings → Git credentials**
 
 1. When Claude has finished, the card stands under **UAT**, the list of what waits for you. Open it and read how to check it.
 2. Try it on your site.
-3. If it is right, move the card to **Done**. If not, open it, choose **Write feedback** and say what is wrong.
+3. If it is right, choose **Accept** on the card, and it moves to **Done**. If not, write what is wrong in the box under **Review** and choose **Request rework**.
 4. Tell Claude: "Commit your changes and push them." To commit is to save a version. To push is to send it to GitHub.
 5. In the folder of the bench, see whether everything is sent.
 
