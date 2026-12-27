@@ -7,9 +7,9 @@ $ phd doctor
   ✓ device registered: Home Mac
   ✓ background sync is off: rules and pages arrive while you work in Claude Code. To look for them every minute too: phd context start
   ✓ /Users/alex/.config/phd/config.json is private (mode 600)
-  ✓ hooks installed: SessionStart, UserPromptSubmit, PostToolUse, PreCompact, Stop, SessionEnd
+  ✓ hooks installed: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, Stop, SessionEnd
   ✓ the hooks call /Users/alex/.claude/skills/the-phd-engineer/bin/cli.mjs
-  ✓ skill 0.3.6 installed in /Users/alex/.claude/skills/the-phd-engineer
+  ✓ skill 0.3.7 installed in /Users/alex/.claude/skills/the-phd-engineer
   ✓ MCP server "phd" registered with Claude Code (http → https://your-dashboard.example.com/api/mcp)
   ✓ this folder is linked to project My website (/Users/alex/Work/website)
   ✓ .phd/SOP.md is present

@@ -1,8 +1,8 @@
 [2] $ phd status
-  phd 0.3.6
+  phd 0.3.7
   dashboard   https://your-dashboard.example.com
   signed in   yes — owner@example.com  (device token; read + write)
-  device      Home Mac  dev_e04ed28a5e146c8fae972fb4
+  device      Home Mac  dev_05a6245dee6fd718be0052f5
   background  sync is off  (rules and pages arrive while you work in Claude Code. To look for them every minute too: phd context start)
   this folder My website #proj1  /Users/alex/Work/website
     index       never
@@ -10,8 +10,8 @@
     sessions    0 on this machine, 0 fully uploaded
 [3] $ phd context sync
   ✓ Read 3 files on this computer
-  ✓ Compared: 0 files already the same, 3 files to send (207 B)
+  ✓ Compared: 0 files already the same, 3 files to send (145 B)
   ✓ Went through 3 changes
 Synced · 3 files · 3 uploaded · 0 downloaded
-Local 2026-12-27T13:18:14.758Z · Cloud 2026-12-27T13:18:15.136Z · /Users/alex/Work/website
-Context 2026-12-27T13:18:15.154Z · /Users/alex/.config/phd/documentation/0a1b2c3d/context.json
+Local 2026-12-27T19:46:43.513Z · Cloud 2026-12-27T19:46:43.865Z · /Users/alex/Work/website
+Context 2026-12-27T19:46:43.879Z · /Users/alex/.config/phd/documentation/0a1b2c3d/context.json
