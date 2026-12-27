@@ -484,6 +484,32 @@ test("a restore that broke off leaves its entry, and the bytes that the entry na
   assert.equal(await objects.get("drive/deep"), null, "nothing names them any more");
 });
 
+test("the files of a folder that comes back while its entry is deleted for good wait for the night, and then only those go that no row names (#card1664)", async () => {
+  await empty();
+  const folder = await store.createDriveFolder({ parentId: null, name: "Many" }), names = ["kept", "lost"];
+  for (const name of names) {
+    await store.upsertDriveFile({ key: `drive/${name}-1`, parentId: folder.id, name: `${name}.txt`, contentType: "text/plain", size: 5 });
+    await objects.put(`drive/${name}-1`, "bytes", "text/plain");
+  }
+  const there = () => Promise.all(names.map(async (name) => !!(await objects.get(`drive/${name}-1`))));
+  await store.deleteDriveNode(folder.id);
+  const [entry] = await store.listTrash(), rows = JSON.parse(String((await store.rawRead("trash", 0, 10))[0].snapshot)).drive_nodes as Row[];
+  // The purge has read the entry. Before it is deleted, the first rows of a restore are stored. Then the server stops, so the last file never comes.
+  const { d } = store as unknown as { d: { write(ops: unknown[]): Promise<void> } }, write = d.write.bind(d);
+  const between = mock.method(d, "write", async (ops: unknown[]) => {
+    between.mock.restore();
+    await store.rawWrite("drive_nodes", rows.filter((r) => r.name !== "lost.txt"));
+    return write(ops);
+  });
+  await purge(entry.id);
+  assert.deepEqual([await there(), await store.listTrash()], [[true, true], []], "nobody can tell yet which rows are still to come");
+  await cleanBin(0);
+  assert.deepEqual(await there(), [true, false]);
+  assert.deepEqual(await docs.query(registry.SETTINGS, { where: [["unfinishedPurge", ">", ""]] }), [], "and nothing is left to do");
+  await store.deleteDriveNode(folder.id);
+  await empty();
+});
+
 test("a restore that broke off is finished by the next one: what is missing comes back, and what is there stays as it is (#card1655)", async () => {
   await empty();
   const { id } = await makeProject(), board = (await store.listBoards(id))[0], lane = (await store.getBoard(board.id))!.columns[0];

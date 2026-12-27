@@ -41,6 +41,11 @@ export function explainHalfBack(trashRow: { label?: unknown }): string {
   return `Not all of “${String(trashRow.label ?? "This item")}” is back yet. Choose Restore again, and it leaves the Bin when everything is there.`;
 }
 
+/** Its deletion was cut off. What is gone is in the entry and nowhere else, and the rest is still on its page. */
+export function explainHalfGone(trashRow: { label?: unknown }): string {
+  return `Not all of “${String(trashRow.label ?? "This item")}” was deleted. Choose Restore to get it back. To delete it for good, delete it once more first.`;
+}
+
 /** Somebody deleted it while a restore of it still went on. Both entries together have all of it. */
 export function explainDeletedAgain(trashRow: { label?: unknown }): string {
   return `“${String(trashRow.label ?? "This item")}” was deleted again while it came back. The Bin has it twice now. Restore the newest one first, then this one.`;

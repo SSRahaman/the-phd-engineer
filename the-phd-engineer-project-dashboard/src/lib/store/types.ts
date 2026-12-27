@@ -556,8 +556,10 @@ export interface Purged {
   keys: string[];
   /** The projects whose bin entry went. Their own files are not among `keys`: they go by folder. */
   projects: string[];
-  /** How many of the entries stay, because their thing is still being deleted or came back in part. When that is all of them, the purge is refused. */
+  /** How many of the entries stay, because their thing is still being deleted or is there in part. When that is all of them, the purge is refused. */
   left?: number;
+  /** Some files are not among `keys`: their thing came back meanwhile, and rows that are still to come may name them. The nightly run looks once more. */
+  later?: true;
 }
 
 /**

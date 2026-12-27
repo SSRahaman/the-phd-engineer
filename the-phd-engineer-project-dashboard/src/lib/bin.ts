@@ -193,11 +193,11 @@ async function forgetProject(projectId: string): Promise<number> {
 }
 
 /** A purge took entries out of the Bin: remove their files, and what the projects among them left behind. `notes` are the ones about these files. */
-async function finish({ keys, projects }: Purged, notes: string[]): Promise<number> {
+async function finish({ keys, projects, later }: Purged, notes: string[]): Promise<number> {
   try {
     await deleteKeys(keys);
     const docs = await getDocStore();
-    for (const id of notes) await docs.delete(SETTINGS, id);
+    if (!later) for (const id of notes) await docs.delete(SETTINGS, id);
   } catch (e) { console.error("[bin] files:", e instanceof Error ? e.message : e); }
   let files = keys.length;
   for (const id of projects) {

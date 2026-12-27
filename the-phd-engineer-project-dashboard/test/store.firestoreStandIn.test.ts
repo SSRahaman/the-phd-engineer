@@ -276,6 +276,51 @@ test("an entry whose thing came back in part is not deleted for good, because it
   assert.match(await purge(old.id), /^gone/, "a day later it can leave the Bin, or the nightly run would never get it out");
 });
 
+test("a restore that begins while its entry is deleted for good keeps every file (#card1664)", async () => {
+  const { db, driver, store, things: [, folder] } = await large(), tick = () => new Promise(setImmediate);
+  for (const how of ["one", "all", "one file among many folders"]) {
+    // The rows come back in the order of their ids, so the file is among the last.
+    if (how.endsWith("folders")) await driver.write((await driver.find("drive_nodes", { kind: "file" })).filter((r) => r.id !== "f99").map((r) => ({ op: "update" as const, table: "drive_nodes", id: String(r.id), patch: { kind: "folder", object_key: null } })));
+    await folder.remove();
+    const [entry] = await entryOf(store, folder.id);
+    let restored: Promise<unknown> = Promise.resolve(), commits = 0, gone: Awaited<ReturnType<typeof store.emptyTrash>> | undefined;
+    // The purge has read the entry. Before it is deleted, the first rows of a restore are stored. The others come when the purge is done.
+    db.pause = async (what) => {
+      if (what !== "commit") return;
+      const nth = ++commits;
+      if (nth === 1) { restored = store.restoreTrash(entry.id); while (commits < 3) await tick(); }
+      if (nth > 2) while (!gone) await tick();
+    };
+    gone = await (how === "all" ? store.emptyTrash() : store.purgeTrash(entry.id));
+    await restored;
+    db.pause = async () => {};
+    assert.deepEqual([await folder.there(), gone.keys, gone.later, await store.listTrash()], [folder.whole, [], true, []], how);
+  }
+});
+
+test("the entry of a deletion that broke off is not deleted for good, because it alone holds what is gone (#card1664)", async () => {
+  const { db, driver, store, things } = await large();
+  const purge = (id: string) => store.purgeTrash(id).then(() => "gone", (e: Error) => e.message);
+  for (const { what, id, whole, remove, there } of things) {
+    const cut = async (ago: number) => {
+      beforeCommit(db, 3, async () => { throw new Error("the server was stopped"); });
+      await assert.rejects(remove(), /stopped/);
+      const [half] = await entryOf(store, id);
+      await driver.write([{ op: "update", table: "trash", id: half.id, patch: { deleted_at: new Date(Date.now() - ago).toISOString() } }]);
+      return half.id;
+    };
+    const half = await cut(11 * 60_000);
+    assert.match(await purge(half), /^Not all of “.+” was deleted\. Choose Restore to get it back\. To delete it for good, delete it once more first\.$/, what);
+    await assert.rejects(store.emptyTrash(), /^RestoreBlocked: Not all of/, what);
+    await store.restoreTrash(half);
+    assert.deepEqual([await there(), await store.listTrash()], [whole, []], `${what}: Restore brings all of it back`);
+    // Who does not want it deletes it once more, as the message says. Then both entries can go.
+    await cut(11 * 60_000);
+    await remove();
+    assert.deepEqual([(await store.emptyTrash()).left, await there(), await store.listTrash()], [undefined, whole.map(() => 0), []], what);
+  }
+});
+
 test("what is deleted again while it comes back is all in the Bin, and nothing of it on no page (#card1655)", async () => {
   const { db, store, things } = await large();
   for (const { what, id, whole, remove, there } of things) for (const nth of [2, 3]) {

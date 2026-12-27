@@ -77,13 +77,14 @@ If the page says **Where the files are used could not be looked up**, choose **T
 - **Its project or folder is in the Bin too?** A message says so and names the project. Restore that first, then the item.
 - **A message says that it is still being deleted?** Wait a few minutes and choose the button again. This happens with a large project or folder that was deleted just now.
 - **A message says that not all of it is back yet?** The restore of a large project or folder was stopped half way. Choose **Restore** again. What is missing comes back, and the item leaves the Bin.
+- **A message says that not all of it was deleted?** The deletion of a large project or folder was stopped half way. Choose **Restore** to get all of it back. To delete it for good, open it and delete it once more. Then choose **Delete forever** in the Bin again.
 - **A file that another one replaced** is there too. Below its name stands **replaced by a newer file**. This also holds for a document that Claude saved again under the same name.
 - **The name is taken when you restore?** The file comes back with a number, and a message tells you the new name. A file whose folder was deleted forever comes back at the top of the Drive.
 - **You do not find it?** The page shows the newest 500 items. When there can be older ones, it says so at the top. To see them, delete some of the newer ones for good and load the page again. Check the original page, search filters and your local copies too. Pasted files never go to the Bin. They are deleted for good, by a person or by the daily clean-up of unused ones.
 
 The Bin is part of the dashboard. For a copy outside of it, [download a backup](12-backup.md).
 
-**Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin. Avoid both while trying to recover work.
+**Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin, except for an item that is not completely deleted or restored yet. A message says so then. Avoid both while trying to recover work.
 
 A project that is deleted forever takes everything that was kept for it along: its files, its prompt, requests nobody sent yet, the access you gave to guests, and what was deleted in it before and is still in the Bin. Two things stay. Conversations with Claude stay under [Sessions](07-sessions.md) until you remove them there. Pictures that were pasted into cards and notes are cleaned up separately, as **Unused attachments** below.
 

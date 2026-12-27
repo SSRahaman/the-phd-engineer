@@ -30,7 +30,7 @@ export async function POST(req: Request, ctx: Ctx) {
   return json({ ok: true, restored: entry });
 }
 
-/** Purge ONE entry — permanent. This is where an asset/drive file's BYTES are finally removed. 409 while the thing is still being deleted, and when it came back in part. */
+/** Purge ONE entry — permanent. This is where an asset/drive file's BYTES are finally removed. 409 while the thing is still being deleted, and when it is there in part. */
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   try { return json({ ok: true, objectsRemoved: await deleteForGood((await ctx.params).id) }); }

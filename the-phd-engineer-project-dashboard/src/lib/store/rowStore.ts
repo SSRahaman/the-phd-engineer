@@ -20,7 +20,7 @@ import {
   toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
-import { RestoreBlocked, explainDeletedAgain, explainHalfBack, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, explainStillDeleted, isRestoreBlocked } from "./trashErrors";
+import { RestoreBlocked, explainDeletedAgain, explainHalfBack, explainHalfGone, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, explainStillDeleted, isRestoreBlocked } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
 import { compareCells, isMissingRow, isStaleDoc, isTaken, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -148,10 +148,11 @@ const ID_COMES_AGAIN = new Set(["project_docs", "project_notes"]);
 /** No deletion takes this long. After it, one that is not finished was cut off. */
 const DELETION_MS = 10 * 60_000;
 /**
- * So long after a restore began nobody can delete its entry for good. When it was cut off, the entry alone holds what is not back.
+ * So long after a deletion, or after a restore began, nobody can delete the entry of a thing for good that is there. One of the two
+ * was cut off then, and the entry alone holds the rest.
  * >>> WHY not for ever: an entry that only lost the last step of its restore would never leave the Bin, not even at night.
  */
-const RESTORE_MS = 24 * 60 * 60_000;
+const HALF_WAY_MS = 24 * 60 * 60_000;
 /** What can hold so many rows that its deletion goes in pieces on Firestore: the kind of its entry in the Bin, and its table. */
 const IN_PIECES: Record<string, string> = { project: "projects", board: "boards", column: "board_columns", card: "cards", drive: "drive_nodes" };
 
@@ -921,9 +922,9 @@ export class RowStore implements DataStore {
       }
     }
   }
-  /** Object-store keys held by a snapshot (asset rows, drive files, documentation pictures) — deleted only on purge. */
-  private static keysIn(snapshotJson: unknown): string[] {
-    return RowStore.rowsIn(snapshotJson).map((r) => (r.object_key as string) || (r.image_hash ? imageKey(String(r.project_id), String(r.image_hash)) : "")).filter(Boolean);
+  /** Object-store keys held by the rows of a snapshot (asset rows, drive files, documentation pictures) — deleted only on purge. */
+  private static keysIn(rows: Row[]): string[] {
+    return rows.map((r) => (r.object_key as string) || (r.image_hash ? imageKey(String(r.project_id), String(r.image_hash)) : "")).filter(Boolean);
   }
   /** Every row a snapshot holds. None when it is broken. */
   private static rowsIn(snapshotJson: unknown): Row[] {
@@ -962,33 +963,48 @@ export class RowStore implements DataStore {
     return out;
   }
   /**
-   * Those entries of the Bin whose thing is there, because its deletion still goes on, or because it came back in part. The thing
-   * itself goes with the last piece of a deletion and comes with the first one of a restore, which leaves its mark then.
+   * Those entries of the Bin whose thing is there. The thing itself goes with the last piece of a deletion and comes with the first
+   * one of a restore, which leaves its mark in the entry then. So one that is there is half way.
    */
-  private async halfWay(entries: Row[]): Promise<Row[]> {
-    const open = entries.filter((t) => IN_PIECES[String(t.kind)] && Date.now() - Date.parse(String(t.restoring || t.deleted_at)) < (t.restoring ? RESTORE_MS : DELETION_MS));
+  private async thingThere(entries: Row[]): Promise<Row[]> {
+    const open = entries.filter((t) => IN_PIECES[String(t.kind)]);
     const there = await Promise.all([...new Set(open.map((t) => String(t.kind)))].map(async (kind) =>
       (await this.d.find(IN_PIECES[kind], { id: open.filter((t) => t.kind === kind).map((t) => String(t.entity_id)) }, { only: ["id"] })).map((r) => `${kind} ${r.id}`)));
     return open.filter((t) => there.flat().includes(`${t.kind} ${t.entity_id}`));
+  }
+  /** Why such an entry stays, and what to do with it. */
+  private static halfWay(t: Row): string {
+    return (t.restoring ? explainHalfBack : Date.now() - Date.parse(String(t.deleted_at)) < DELETION_MS ? explainStillDeleted : explainHalfGone)(t);
   }
   /**
    * Delete these entries, then say what is left to do. A project's own files are not looked up one by one: they go by folder.
    * >>> RULE: never an entry whose thing is still being deleted (#card1664). Its files were left out then, because a row still named
    * them, and a project still counted as there. After the last piece nothing knew of them any more, and they stayed for ever.
-   * >>> RULE: nor one whose thing came back in part. It alone holds the rest: 508 of 900 cards were gone for good.
+   * >>> RULE: nor one whose thing is there in part, because its restore or its deletion was cut off. It alone holds the rest: 508 of
+   * 900 cards were gone for good.
    */
   private async purge(all: Row[], before?: (all: Purged) => Promise<void>): Promise<Purged> {
-    const busy = await this.halfWay(all), entries = all.filter((t) => !busy.includes(t));
-    if (busy.length && !entries.length) throw new RestoreBlocked((busy[0].restoring ? explainHalfBack : explainStillDeleted)(busy[0]));
+    const keysOf = new Map<Row, string[]>(), several: Row[] = [];
+    for (const t of all) {
+      const rows = RowStore.rowsIn(t.snapshot);
+      keysOf.set(t, RowStore.keysIn(rows));
+      if (rows.length !== 1) several.push(t);     // one row goes and comes whole, so nobody has to look
+    }
+    const there = await this.thingThere(several);
+    const busy = there.filter((t) => Date.now() - Date.parse(String(t.restoring || t.deleted_at)) < HALF_WAY_MS), entries = all.filter((t) => !busy.includes(t));
+    if (busy.length && !entries.length) throw new RestoreBlocked(RowStore.halfWay(busy[0]));
     const own = entries.filter((t) => t.kind === "project"), others = entries.filter((t) => t.kind !== "project");
     const projects = own.map((t) => String(t.entity_id));
-    const elsewhere = own.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
-    const files = [...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...elsewhere];
+    const elsewhere = own.flatMap((t) => keysOf.get(t)!.filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
+    const files = [...others.flatMap((t) => keysOf.get(t)!), ...elsewhere];
     await before?.({ keys: files, projects });
     // Delete FIRST, then ask what is still referenced.
     await this.d.write(this.del("trash", entries));
-    const keys = await this.unreferenced(files, await this.withFoldersAbove(others.flatMap((t) => (t.kind === "drive" ? RowStore.rowsIn(t.snapshot) : []))));
-    return { keys, projects, ...(busy.length && { left: busy.length }) };
+    // >>> RULE: the files of a thing that came back meanwhile wait for the night (`later`). Its restore began after `there` was asked,
+    // and rows that are still to come name them: of 900 files, 502 lost their bytes. Without the entry no other restore can begin.
+    const back = new Set((await this.thingThere(several.filter((t) => !there.includes(t) && keysOf.get(t)!.length))).flatMap((t) => keysOf.get(t)!));
+    const keys = await this.unreferenced(files.filter((k) => !back.has(k)), await this.withFoldersAbove(others.flatMap((t) => (t.kind === "drive" ? RowStore.rowsIn(t.snapshot) : []))));
+    return { keys, projects, ...(busy.length && { left: busy.length }), ...(back.size && { later: true as const }) };
   }
   /** The ids of these files and folders of the Drive, and of every folder above them. One read for each folder that is not among them. */
   private async withFoldersAbove(rows: Row[]): Promise<string[]> {
