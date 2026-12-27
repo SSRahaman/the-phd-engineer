@@ -69,6 +69,16 @@ test("a name that is taken is told apart from a field that was changed", async (
   assert.notEqual(res.body.code, "changed");
 });
 
+test("an address that was stored with a token can be changed, and the token never comes out", async () => {
+  const { id, save, there } = await opened();
+  await store.updateProject(id, { repoUrl: "https://me:hidden-token@example.com/shop.git" });
+  const shown = "https://example.com/shop.git";
+  const late = await save({ repoUrl: "https://example.com/new.git", was: { repoUrl: "https://example.com/older.git" } });
+  assert.deepEqual([late.status, late.body.now], [409, { repoUrl: shown }]);
+  assert.equal((await save({ repoUrl: "https://example.com/new.git", was: { repoUrl: shown } })).status, 200, "nobody changed what the form showed");
+  assert.equal((await there()).repoUrl, "https://example.com/new.git");
+});
+
 /** Runs `f` once, in the moment before the next change of a project is written. */
 function justBeforeWrite(f: () => Promise<unknown>) {
   const real = MemoryRows.prototype.write;

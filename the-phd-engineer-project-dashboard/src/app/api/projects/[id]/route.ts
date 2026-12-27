@@ -24,12 +24,8 @@ export async function GET(req: Request, ctx: Ctx) {
 /** How often a save that lost against another write of the project looks at the words again. */
 const LOOKS = 5;
 
-/** The present words of the fields that somebody changed after the caller saw them. Null when there is none. */
-function wordsSince(p: Project, was: Record<string, unknown>, patch: Record<string, string | null>): Record<string, string> | null {
-  const stored = p as unknown as Record<string, string | null | undefined>;
-  const other = Object.keys(patch).filter((k) => typeof was[k] === "string" && (stored[k] ?? "") !== was[k] && (stored[k] ?? "") !== (patch[k] ?? ""));
-  return other.length ? Object.fromEntries(other.map((k) => [k, stored[k] ?? ""])) : null;
-}
+/** What a project holds in these fields, with "" for nothing. */
+const wordsOf = (p: Partial<Project>, fields: string[]): Record<string, string> => Object.fromEntries(fields.map((k) => [k, String(p[k as keyof Project] ?? "")]));
 
 /**
  * Update editable metadata. Body: subset of { name, rootPath, description, repoUrl, forgeCredentialId, githubUrl, gitlabUrl, homepage, setupGuide, philosophies }.
@@ -121,17 +117,22 @@ export async function PATCH(req: Request, ctx: Ctx) {
     }
   }
   try {
+    const named = Object.keys(patch).filter((k) => typeof was[k] === "string"), next = wordsOf(patch, named);
+    const changed = (now: Record<string, string>) => json({ error: "Someone changed this project after you began. Choose which text to keep.", code: "changed", now }, 409);
     let updated: Project | null = null;
-    for (let look = 1; !updated; look++) {
+    for (let look = 1, present: Project | null = current; !updated; look++, present = await store.getProject(id)) {
+      if (!present) return fail("project not found", 404);
+      // >>> RULE: `was` is compared with what this caller is served, and `now` says no more than that. An address stored
+      // long ago can hold a token, and the credential is for an admin's eyes. The same words sent again are no conflict.
+      const here = wordsOf(servedProject(present, admin), named), other = named.filter((k) => here[k] !== was[k] && here[k] !== next[k]);
+      if (other.length) return changed(wordsOf(here, other));
       try {
-        updated = await store.updateProject(id, patch, undefined, was);
+        // The store compares once more as it writes. It also refuses when a computer sends its index in that moment: look again.
+        updated = await store.updateProject(id, patch, undefined, wordsOf(present, named));
         if (!updated) return fail("project not found", 404);
       } catch (e) {
         if (!isStaleDoc(e)) throw e;
-        const present = await store.getProject(id), now = present && wordsSince(present, was, patch);
-        // No other words: a computer sent its index in that moment, for example. Save again.
-        // >>> RULE: this comes after the admin's checks above, so `now` never names a credential to someone who may not see it.
-        if (now || look === LOOKS) return json({ error: "Someone changed this project after you began. Choose which text to keep.", code: "changed", now: now ?? {} }, 409);
+        if (look === LOOKS) return changed({});
       }
     }
     /*

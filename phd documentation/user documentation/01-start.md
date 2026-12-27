@@ -41,6 +41,7 @@ You can change these labels whenever you like. To see what the analyser found in
 - Choose **Search** in the sidebar, or press **Command + K** on Mac or **Ctrl + K** on another computer. Type a few words from a title, use the arrow keys and press **Return**. **Esc** closes search.
 - If searching for a file, try its name. Text inside an attachment or conversation may be absent from search.
 - To rename the project, open **Overview → Edit**, change **Name** and choose **Save**. The same board stays with it.
+- **“Someone changed the description after you began.”** Claude or a colleague saved other words in the same field while your form was open. Nothing is saved yet, and nothing you typed is lost. Open **See the other text** and choose **Keep my text** or **Use the other text**. Then choose **Save**.
 
 If a name already exists, open that project or pick a more specific name, such as `My website redesign`.
 

@@ -416,6 +416,7 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
   open cards, pending human feedback, connected projects. `digest` ≤ 900 chars: the SOP steps as
   one-liners, for re-injection on every prompt. `event` ∈ start | compact | prompt | resume.
 - `POST /api/agent/prompt` `{ projectId, sessionId, prompt, deviceId? }` → logs the user's request (actor "you")
+- `PATCH /api/projects/{id}` `{ description?, setupGuide?, …, was?: { field: text } }`: `was` holds what those fields were when the edit began. When one of them is another by now, nothing is saved: 409 with `code: "changed"` and `now: { field: text }`, its present words. The same words sent again are no conflict. A 409 without a code: the name is taken
 - `PUT  /api/projects/{id}/index` `{ index: ProjectIndex, deviceId?, deviceName?, root? }` → `{ ok, indexedAt, fileCount, features }` · `GET` → `{ indexed, at, deviceName, fileCount }`
 - `PUT  /api/projects/{id}/git/snapshot` `{ deviceId, deviceName?, at?, repos: GitRepoState[] }` · `GET /api/projects/{id}/git?app=` → `{ repo, devices: [{ deviceId, deviceName, at, repo }] }`
 - `PUT  /api/projects/{id}/facets/{frappe|rust}` `{ deviceId?, deviceName?, data }` · `GET` → `{ facet }`
