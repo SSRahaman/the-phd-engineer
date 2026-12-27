@@ -20,15 +20,20 @@ Here is a request that you can adapt.
 
 > Look at the “Add a Contact button” card on the My website board. Tell me where the button should go and how you would test it on a phone and a laptop. Wait for my approval before editing any files.
 
-1. Choose **Prompt** and read **1. Before work starts**. Below it you see which projects are connected. A connection can bring another project’s context into your request.
+1. Choose **Prompt**. The parts **1. Before work starts** and **3. When work is done** are written for Claude. They are ready, and you can leave them as they are.
 2. Scroll down to **2. Request**. Write the result you want into the box.
-3. Below the box, read **3. When work is done**.
-4. Scroll up again and choose **Copy whole prompt** at the top. The button **Copy** above the box takes only your request, without parts 1 and 3.
-5. Start Claude Code in the [linked folder](05-connect-mac.md). Paste the prompt, review it and send it.
+3. Scroll up again and choose **Copy whole prompt** at the top. Each button named only **Copy** takes one part.
+4. Open Terminal in the [linked folder](05-connect-mac.md). On a Mac, type `cd` and a space, drag the folder from Finder into Terminal and press Return.
+5. Type `claude` and press Return. Claude Code starts.
+6. Paste the prompt, review it and send it.
+
+![The top of the Prompt tab, with Copy whole prompt above part 1](screen%20shots/prompt-copy.webp)
 
 ![The box 2. Request with a request in it, and the words Saved to dashboard above it](screen%20shots/prompt-request.webp)
 
 **You should see** the words **Saved to dashboard** above the box a moment after you stop typing. Your latest request is always kept there. Keep older versions in **Knowledge → Notes** if you want a history.
+
+If the project is connected to others, the prompt names them too. You see them under **Connected projects**.
 
 Copying by itself does not start a job. Claude begins when you send the prompt. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
 

@@ -137,6 +137,11 @@ const claude = {
       rewrite: [TIME],
     },
     {
+      name: "prompt-copy", open: prompt, size: [1040, 900],
+      marks: [{ target: "Prompt", number: 1, side: "right" }, { target: "Copy whole prompt", number: 3 }],
+      crop: { of: [{ css: "h1" }, "Share project", { text: "1. Before work starts" }], by: 14 },
+    },
+    {
       // A little wider than the others: here the line of hints above the box ends inside the box.
       name: "prompt-request", open: prompt, size: [1100, 2800],
       act: async (s) => { await s.type({ css: "section[aria-labelledby=prompt-request] textarea" }, REQUEST); await s.until({ text: "Saved to dashboard" }); },
