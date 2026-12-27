@@ -7,7 +7,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isNeverRead } from "../lib/codemap/engine/secrets.mjs";
 import { planFolders, planGroup } from "../lib/services.mjs";
@@ -359,6 +359,29 @@ test("a bench with two apps of one's own asks which one, and Return leaves it op
     assert.match((await pc.run(["--all", "--yes"], top)).stdout, /Everything (else )?is linked already/, "it does not ask twice");
     assert.deepEqual(writes(pc.fake), []);
   }
+});
+
+test("an app that came later, got an address or went away is news for the dashboard, and only once", async () => {
+  const pc = await computer(), { run, env, fake, named } = pc, top = bench(pc), apps = () => fake.facets.get(`${named("sales-bench").id}:frappe`).data.apps.map((a) => `${a.name} ${a.remoteUrl}`);
+  assert.equal((await run(["--all", "--yes"], top)).code, 0);
+  const again = async (what, seen) => {
+    let r = await run(["--all", "--yes"], top);
+    assert.deepEqual([r.code, /linked already/.test(r.stdout)], [0, false], `${what}: ${r.stdout}${r.stderr}`);
+    assert.deepEqual(apps(), ["frappe https://github.com/frappe/frappe.git", "erpnext https://github.com/frappe/erpnext.git", ...seen], what);
+    assert.deepEqual(fake.git.get(named("sales-bench").id).at(-1).repos.map((g) => g.app), ["sales_app", "erpnext", "frappe", ...seen.slice(0, -1).map((a) => a.split(" ")[0])], what);
+    fake.reset();
+    r = await run(["--all", "--yes"], top);
+    assert.match(r.stdout, /Everything is linked already/, what);
+    assert.deepEqual(writes(fake), [], what);
+  };
+  const sales = "sales_app https://github.com/demo-work/sales_app.git", made = makeRepo(path.join(top, "apps", "repair_app"), env, { "repair_app/hooks.py": "" });      // as `bench new-app` does
+  await again("a new app", ["repair_app null", sales]);
+  git(made, env, "remote", "add", "origin", "https://github.com/demo-shop/repair_app.git");
+  fake.failNext = [{ match: /^PUT .*\/git\/snapshot$/, times: 1, status: 400, body: { error: "made-up trouble" } }];
+  assert.match((await run(["--all", "--yes"], top)).stdout, /the state of Git was not sent/);      // and the next run does it
+  await again("its address", ["repair_app https://github.com/demo-shop/repair_app.git", sales]);
+  renameSync(made, pc.at("repair_app"));      // `bench remove-app` puts it into `archived`
+  await again("it is gone", [sales]);
 });
 
 test("an app with a project of its own stays with it", async () => {

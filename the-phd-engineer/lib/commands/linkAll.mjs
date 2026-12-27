@@ -105,15 +105,19 @@ function nothingToConnect(master, left) {
 }
 
 /**
- * What is left to do for one folder: "link" (the steps of `tieFolder`, which can be taken again) and "index". An empty list: nothing.
+ * What is left to do for one folder: "link" (the steps of `tieFolder`, which can be taken again), "git" and "index". An empty list: nothing.
  * Each sign is written when its step is done: the dashboard was told, the pages came, the rules are in the folder, the state of Git went up.
+ *
+ * >>> WHY a linked bench can have something left: an app is made, gets its address or is removed long after the bench was linked. Until
+ * its apps are sent again, the new one is missing in the dashboard, in the table and in the menu of a card.
  */
-function leftFor(f, { cfg, env, state }) {
+function leftFor(f, { cfg, env, state, apps }) {
   if (f.does === "out") return [];
   if (f.does !== "linked") return ["link", "index"];
   const { id } = f.project, at = state.links?.[f.dir], known = state.projects[id] ?? {};
   const linked = at?.posted && at.projectId === id && at.url === cfg.url && cachedAt(cfg, id, f.dir, env) && ruled(state, f) && known.gitPushedAt;
-  return [!linked && "link", !known.indexedAt && "index"].filter(Boolean);
+  const told = !apps || JSON.stringify(known.benchApps) === JSON.stringify(apps.map((a) => [a.name, a.address]));
+  return [linked ? !told && "git" : "link", !(known.indexedAt && told) && "index"].filter(Boolean);
 }
 /** Were the rules of the project written into this folder (`applySop`)? */
 const ruled = (state, f) => state.projects[f.project.id]?.sop?.[f.dir] !== undefined;
@@ -327,7 +331,11 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
     } else f.linked = true;
     if (choosing) await setApp(f, app, trouble);
     if (ended) return;
-    if (choosing) { now("sending the state of Git"); await pushGit(where).catch((e) => trouble("the state of Git was not sent", e)); }
+    if (choosing || todo.includes("git")) {
+      now("sending the state of Git");
+      try { await pushGit(where); }
+      catch (e) { trouble("the state of Git was not sent", e); if (todo.includes("git")) return; }      // the index leaves the sign for both
+    }
     if (todo.includes("index")) { now("sending the code index"); await pushIndex(where).catch((e) => trouble("the code index was not sent", e)); }
   }
 

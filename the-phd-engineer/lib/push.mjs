@@ -105,6 +105,8 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target, ...(t.bench && { bench: t.bench }) }, { timeoutMs });
   sent.push("index");
   if (built.rust) { await api.put(`/api/projects/${id}/facets/rust`, { ...who(cfg), data: built.rust }, { timeoutMs }); sent.push("facets/rust"); }
+  // `phd link --all` compares this with the apps it finds: one that came later is not linked already
+  if (facet) updateState((s) => { projectState(s, projectId).benchApps = facet.apps.map((a) => [a.name, a.remoteUrl]); }, env);
   stamp(env, projectId, "indexedAt");
   return { target: t.target, app: t.app ?? null, sent, index, rust: built.rust, frappe: facet, stats: built.stats };
 }

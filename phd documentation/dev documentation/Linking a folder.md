@@ -84,6 +84,7 @@ A run can end at any moment: Ctrl+C, a closed laptop, a line that drops. The sam
 | The folder is linked, and the dashboard knows it | `.phd.json`, and `posted` in `state.json` |
 | The pages and the rules came | The copy of the project for this folder, and the mark that `applySop` leaves |
 | The state of Git and the code index went up | `gitPushedAt` and `indexedAt` in `state.json` |
+| The dashboard has the apps of a bench as they are now | `benchApps` in `state.json`: the names and addresses that went up with the last index. An app that came, went or got an address since then is work for the next run |
 | The projects are connected | The group on each project. An empty group with the name of the product is taken again |
 
 A new step needs such a sign too. Without one, a second run does it again and never says "Everything is linked already".
