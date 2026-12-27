@@ -156,6 +156,19 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await cards(), ["Slow"]);
   });
 
+  test(`${backend}: three copies at the same moment, and the first one breaks after it was stored: still one card, and all three say so`, async (t) => {
+    const { project, store, cards, claude } = await dashboard(backend), args = { projectId: project.id, title: "Round the totals" };
+    const time = clock(t), createCard = store.createCard.bind(store);
+    // Slow enough for the other two to look at it, and all of it within one millisecond.
+    store.createCard = async (input) => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); await createCard(input); throw new Error("the connection was cut"); };
+    const { value: answers } = await outside(() => time.until(Promise.all([1, 2, 3].map(() => claude("phd_add_card", args))))) as { value: Awaited<ReturnType<typeof claude>>[] };
+    store.createCard = createCard;
+    assert.deepEqual(await cards(), [args.title]);
+    for (const a of answers) assert.equal(a.text, "phd_add_card broke off on the server. It may have been carried out or not. Look with phd_search before you send it again.");
+    // Claude has been told. The next call is meant, and a real attempt, also within the same millisecond.
+    assert.deepEqual([(await claude("phd_add_card", args)).said, (await cards()).length], ["", 2]);
+  });
+
   test(`${backend}: a server that stopped in the middle does not block the call, and Claude is told to look`, async (t) => {
     const { project, store, cards, claude } = await dashboard(backend), args = { projectId: project.id, title: "Cut off" };
     const time = clock(t), createCard = store.createCard.bind(store);
@@ -171,6 +184,14 @@ for (const backend of BACKENDS) {
     assert.deepEqual([next.failed, next.said, await cards()], [false, "", ["Cut off"]]);
   });
 }
+
+test("a result that cannot be kept for a repeat is still the answer", async () => {
+  const { project, cards, claude } = await dashboard("memory"), docs = await getDocStore(), { patch } = docs;
+  docs.patch = async () => { throw new Error("the connection to the database was cut"); };
+  const made = await outside(() => claude("phd_add_card", { projectId: project.id, title: "Once" })) as Awaited<ReturnType<typeof claude>>;
+  docs.patch = patch;
+  assert.deepEqual([made.failed, made.data?.title, await cards()], [false, "Once", ["Once"]]);
+});
 
 test("a run that was given up and finishes after all still counts as the first", async (t) => {
   const { project, store, cards, claude } = await dashboard("firestore"), args = { projectId: project.id, title: "Late" };
@@ -336,20 +357,9 @@ test("the tool Claude is told to look with shows what was added, however large t
   assert.deepEqual(hidden, []);
 });
 
-test("firestore: three copies at the same moment, and the first one breaks after it was stored: still one card, and all three say so", async () => {
+test("firestore: a card that was stored by a call that broke is found by the search Claude is told to look with, on every server", async (t) => {
   const { db, project, cards, claude } = await dashboard("firestore"), args = { projectId: project.id, title: "Round the totals" };
-  let stored = 0;
-  db!.loses = (paths) => paths.some((p) => p.includes("_cards/")) && ++stored === 1;
-  const answers = await outside(() => Promise.all([1, 2, 3].map(() => claude("phd_add_card", args)))) as Awaited<ReturnType<typeof claude>>[];
-  assert.deepEqual(await cards(), [args.title]);
-  for (const a of answers) assert.equal(a.text, "phd_add_card broke off on the server. It may have been carried out or not. Look with phd_search before you send it again.");
-  // Claude has been told. The next call is meant, and a real attempt.
-  assert.deepEqual([(await claude("phd_add_card", args)).said, (await cards()).length], ["", 2]);
-});
-
-test("firestore: a card that was stored by a call that broke is found by the search Claude is told to look with, on every server", async () => {
-  const { db, project, cards, claude } = await dashboard("firestore"), args = { projectId: project.id, title: "Round the totals" };
-  const search = async () => (await claude("phd_search", { query: args.title })).text;
+  const time = clock(t), search = async () => (await time.until(claude("phd_search", { query: args.title }))).value.text;
   // A second server on the same database, with stores, a live feed and a search of its own.
   const here = globalThis as unknown as Record<string, unknown>, second: Record<string, unknown> = {};
   const change = () => { for (const k of ["__phdStores", "__phdLive", "__phdSearch"]) { const v = here[k]; here[k] = second[k]; second[k] = v; } };
@@ -357,12 +367,15 @@ test("firestore: a card that was stored by a call that broke is found by the sea
   const ofFirst = new Set(db!.live);
   for (const at of [search, () => there(search)]) assert.match(await at(), /^No results/); // what it read is held for two minutes
   for (const look of [...db!.live]) if (!ofFirst.has(look)) { db!.live.delete(look); db!.live.add(() => { change(); try { look(); } finally { change(); } }); }
+  let heard = 0;
+  change(); subscribe(() => heard++); change();
+  time.pass(1); // a server hears what comes after its own start
 
   db!.loses = (paths) => paths.some((p) => p.includes("_cards/"));
   const broken = await outside(() => claude("phd_add_card", args)) as Awaited<ReturnType<typeof claude>>;
   assert.match(broken.text, /may have been carried out or not\. Look with phd_search before you send it again\.$/);
   assert.deepEqual(await cards(), [args.title], "the write arrived, only its answer did not");
-  await new Promise((r) => setImmediate(r)); // the news travels through the database
+  for (let turn = 0; !heard && turn < 100; turn++) await new Promise((r) => setImmediate(r)); // the news travels through the database
   for (const at of [search, () => there(search)]) assert.match(await at(), /^1 result .*\n\n- #card\d+ card: Round the totals/);
 });
 

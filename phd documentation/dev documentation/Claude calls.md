@@ -19,7 +19,7 @@ This holds for the 12 tools that say `adds` in `tools.ts`. They add a project, a
 | --- | --- |
 | Has answered | Its result |
 | Was refused | A real attempt, at once |
-| Broke off on the server | A real attempt, at once. A copy that was on its way by then gets the same answer as the first one: that it may be stored or not, and where to look |
+| Broke off on the server | A real attempt, at once. A copy that was waiting for it gets the same answer as the first one: that it may be stored or not, and where to look |
 | Is still running | Its result, or after 20 seconds that it is still being carried out |
 | Never finished, because its server stopped | After 2 minutes, once: that it may be stored or not, and where to look. Then a real attempt |
 | Added something that is deleted by now | A real attempt |
