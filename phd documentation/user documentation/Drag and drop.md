@@ -23,7 +23,7 @@
 
 ## Add a picture to a note
 
-Open **Project → Knowledge → Notes** and choose **New document**. Type a title, then drag one or more pictures into the highlighted editor. You can also paste a screenshot. Choose **Create note** when the pictures appear.
+Open **Project → Knowledge → Notes** and choose **New document**. Type a title, then drag one or more pictures into the highlighted editor. You can also paste a screenshot. Choose **Create note** when the pictures appear. If you leave the page before that, your words stay and you insert the picture again.
 
 ![A document ready for an image](screen%20shots/drop-note.png)
 
