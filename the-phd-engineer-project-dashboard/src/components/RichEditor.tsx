@@ -12,6 +12,7 @@ import { IconPicker, iconHtml, type PickedIcon } from "./IconPicker";
 import { ToolButton } from "./ui/ToolButton";
 import { useImageDrop } from "./ui/useFileDrop";
 import { uploadImage, type UploadVia } from "./ui/uploadImage";
+import { getJson } from "./ui/useFetched";
 
 /*
   Rich-text editor (Tiptap). Emits HTML through `onChange`; the server sanitizes on store.
@@ -42,11 +43,9 @@ const expand = (item: AbbrItem) => (item.dynamic ? (item.key === "now" ? formatN
 let abbrCache: AbbrItem[] | null = null;
 async function loadAbbrs(): Promise<AbbrItem[]> {
   if (abbrCache) return abbrCache;
-  try {
-    const rows = (await (await fetch("/api/abbreviations")).json()) as { key: string; value: string }[];
-    abbrCache = rows.map((a) => ({ key: a.key, value: a.value, label: a.value.slice(0, 40) }));
-    return abbrCache;
-  } catch { return []; }                             // not kept: the next editor that opens asks again
+  const { data } = await getJson<{ key: string; value: string }[]>("/api/abbreviations");
+  if (!data) return [];                              // not kept: the next editor that opens asks again
+  return (abbrCache = data.map((a) => ({ key: a.key, value: a.value, label: a.value.slice(0, 40) })));
 }
 /** Call after an abbreviation is added or removed. */
 export function invalidateAbbrCache() { abbrCache = null; }

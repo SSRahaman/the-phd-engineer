@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HEX_ALLOWED, INLINE_STYLE_ALLOWED, NEVER_EARLY, RULE_HELP, countsOf, findBreaks, staleAllowances, stripComments, type UiRule } from "../src/lib/ui/rules";
+import { HEX_ALLOWED, INLINE_STYLE_ALLOWED, NEVER_EARLY, OWN_FETCH, RULE_HELP, countsOf, findBreaks, staleAllowances, stripComments, type UiRule } from "../src/lib/ui/rules";
 
 /*
   The UI spec's mechanical rules, held over every screen.
@@ -160,13 +160,14 @@ test("a rule may be discussed in a comment, and line numbers survive the comment
 });
 
 test("the list of exceptions is reported when it goes stale", () => {
-  const all = new Map<string, { styles: number; hex: number }>();
-  for (const [f, v] of Object.entries(INLINE_STYLE_ALLOWED)) all.set(f, { styles: v.count, hex: 0 });
-  for (const f of Object.keys(HEX_ALLOWED)) all.set(f, { styles: all.get(f)?.styles ?? 0, hex: 1 });
+  const all = new Map<string, { styles: number; hex: number; fetches: number }>();
+  for (const [f, v] of Object.entries(INLINE_STYLE_ALLOWED)) all.set(f, { styles: v.count, hex: 0, fetches: 0 });
+  for (const f of Object.keys(HEX_ALLOWED)) all.set(f, { styles: all.get(f)?.styles ?? 0, hex: 1, fetches: 0 });
+  for (const f of Object.keys(OWN_FETCH)) all.set(f, { styles: all.get(f)?.styles ?? 0, hex: all.get(f)?.hex ?? 0, fetches: 1 });
   assert.deepEqual(staleAllowances(all), []);
-  const fewer = new Map(all); fewer.set("src/components/Dropdown.tsx", { styles: 0, hex: 0 });
+  const fewer = new Map(all); fewer.set("src/components/Dropdown.tsx", { styles: 0, hex: 0, fetches: 0 });
   assert.deepEqual(staleAllowances(fewer), ["src/components/Dropdown.tsx: allowed 1 inline style, has 0"]);
-  const noHex = new Map(all); noHex.set("src/components/AssetsTab.tsx", { styles: 0, hex: 0 });
+  const noHex = new Map(all); noHex.set("src/components/AssetsTab.tsx", { styles: 0, hex: 0, fetches: 0 });
   assert.deepEqual(staleAllowances(noHex), ["src/components/AssetsTab.tsx: allowed a hex colour, has none"]);
   const gone = new Map(all); gone.delete("src/components/RichEditor.tsx");
   assert.deepEqual(staleAllowances(gone), ["src/components/RichEditor.tsx: allowed 2 inline styles, has 0"]);
@@ -175,4 +176,19 @@ test("the list of exceptions is reported when it goes stale", () => {
 test("every rule has a line that says how to fix it", () => {
   const rules: UiRule[] = ["inline-style", "native-select", "native-dialog", "hex-colour", "key-glyph", "form-in-address"];
   for (const r of rules) assert.ok(RULE_HELP[r].length > 15, r);
+});
+
+test("a screen asks the server through the helpers, which notice that the sign-in has ended (#card1655)", async () => {
+  assert.deepEqual(rulesOf("src/components/New.tsx", 'const res = await fetch("/api/x", { method: "DELETE" });'), ["own-fetch"]);
+  assert.deepEqual(rulesOf("src/components/New.tsx", "notes.refetch(); store.fetch(1);\n// fetch(url)"), []);
+  assert.deepEqual(rulesOf("src/components/shell/UserMenu.tsx", 'fetch("/api/auth/logout")'), [], "an exception with a reason");
+  for (const [f, why] of Object.entries(OWN_FETCH)) assert.ok(FILES.includes(f) && why.length > 20, `${f} needs to exist, and a reason`);
+
+  const { failure, refusal } = await import("../src/components/board/api");
+  const said = (status: number, error: string | null = null) => refusal("The project was not deleted.", { ok: false, status, data: null, error });
+  assert.equal(said(409, "Another project has that name."), "Another project has that name.", "the server knows why");
+  assert.equal(said(401, "unauthorized"), "The project was not deleted. Your sign-in has ended. Sign in again.", "not a word for programs, and not \"try again\"");
+  assert.match(said(404, "not found"), /This was deleted meanwhile/);
+  assert.match(said(0), /The server could not be reached/);
+  assert.equal(said(500), failure("The project was not deleted.", { ok: false, status: 500, data: null, error: null }));
 });

@@ -370,7 +370,7 @@ test("a list or a save that is refused says at the top that the sign-in has ende
 
 test("abbreviations that could not be read are not kept as an empty list", () => {
   const editor = readFileSync(path.join(root, "src/components/RichEditor.tsx"), "utf8");
-  assert.match(editor, /\} catch \{ return \[\]; \}/, "one request that failed, and none worked in this tab until it was loaded again");
+  assert.match(editor, /if \(!data\) return \[\];.*\n\s*return \(abbrCache = /, "one request that failed, and none worked in this tab until it was loaded again");
 });
 
 test("the sentence says what could not be loaded and why, with the button", () => {

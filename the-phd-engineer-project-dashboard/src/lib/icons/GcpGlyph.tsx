@@ -22,9 +22,9 @@ let overridePromise: Promise<Set<string>> | null = null;
 function loadOverrides(): Promise<Set<string>> {
   if (!overridePromise) {
     overridePromise = fetch("/api/gcp-icons/overrides")
-      .then((r) => (r.ok ? r.json() : { codes: [] }))
-      .then((j: { codes?: string[] }) => new Set(j.codes ?? []))
-      .catch(() => new Set<string>());
+      .then((r) => (r.ok ? (r.json() as Promise<{ codes?: string[] }>) : Promise.reject(new Error(String(r.status)))))
+      .then((j) => new Set(j.codes ?? []))
+      .catch(() => { overridePromise = null; return new Set<string>(); });   // not kept: the next icon that is drawn asks again
   }
   return overridePromise;
 }

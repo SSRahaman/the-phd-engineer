@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { docsStamp } from "@/lib/docs/pageTree";
 import { plural } from "@/lib/fmt";
 import { Cloud, Laptop, RefreshCw } from "lucide-react";
+import { failure, send } from "../board/api";
 import { CopyButton } from "../ui/CopyButton";
 import { canManageDevice } from "../devices/canManage";
 import { useRuntime } from "../RuntimeProvider";
@@ -28,9 +29,9 @@ function Device({d, data, refresh}:{d:DeviceReport; data:Status; refresh:()=>voi
   const verified = d.status === "Synced" && recent && !d.offline;
   async function toggle() {
     setBusy(true);
-    const r = await fetch("/api/devices/"+encodeURIComponent(d.id),{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({offline:!d.offline})}).catch(()=>null);
+    const reply = await send("PATCH", "/api/devices/" + encodeURIComponent(d.id), { offline: !d.offline });
     setBusy(false);
-    if (!r?.ok) return toast("Could not update this device. Check your access.","error");
+    if (!reply.ok) return toast(failure("This device was not changed.", reply), "error");
     refresh();
   }
   return <li className="row row-top">

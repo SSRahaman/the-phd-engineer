@@ -13,6 +13,7 @@ import { IconPicker, iconMarkdown } from "./IconPicker";
 import { useImageDrop } from "./ui/useFileDrop";
 import { ToolButton } from "./ui/ToolButton";
 import { uploadImage, type UploadVia } from "./ui/uploadImage";
+import { getJson } from "./ui/useFetched";
 import {
   applyPick, findTrigger, matchSkills, pickerKey, pickerStatus, toPickerSkills,
   type PickerLoad, type PickerSkill, type SkillTrigger,
@@ -40,12 +41,10 @@ import {
 let skillsCache: { at: number; skills: PickerSkill[] } | null = null;
 async function loadSkills(): Promise<PickerSkill[] | null> {
   if (skillsCache && Date.now() - skillsCache.at < 60_000) return skillsCache.skills;
-  try {
-    const res = await fetch("/api/skills?published=1&state=published");
-    if (!res.ok) return null;
-    skillsCache = { at: Date.now(), skills: toPickerSkills(await res.json()) };
-    return skillsCache.skills;
-  } catch { return null; }
+  const { data, status } = await getJson("/api/skills?published=1&state=published");
+  if (status !== null) return null;
+  skillsCache = { at: Date.now(), skills: toPickerSkills(data) };
+  return skillsCache.skills;
 }
 
 type Mode = "edit" | "preview" | "split";

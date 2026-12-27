@@ -81,9 +81,9 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
 
   async function reset() {
     setBusy(true);
-    const res = await fetch(url, { method: "DELETE" }).catch(() => null);
+    const reply = await send("DELETE", url);
     setBusy(false);
-    if (!res?.ok) { toast("The prompt was not reset. Try again.", "error"); return; }
+    if (!reply.ok) { toast(failure("The prompt was not reset.", reply), "error"); return; }
     // Of this app only. The words for another app of the bench stay.
     for (const which of ["before", "after"] as const) clearDrafts(owner, partName(projectId, which, app));
     reload();

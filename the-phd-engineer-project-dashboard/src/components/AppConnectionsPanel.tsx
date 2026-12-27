@@ -2,6 +2,7 @@
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { useState } from "react";
 import { Plus } from "lucide-react";
+import { failure, send } from "./board/api";
 import { Dropdown } from "./Dropdown";
 import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
@@ -52,14 +53,11 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
     const targets: (string | undefined)[] = toBench && form.apps.length ? form.apps : [undefined];
     const failed: string[] = [];
     for (const far of targets) {
-      const res = await fetch(`/api/projects/${projectId}/connections`, {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ app, connectedId: picked.id, connectedApp: far, role: form.role.trim() || undefined, note: form.note.trim() || undefined }),
-      }).catch(() => null);
-      if (!res?.ok) {
-        const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-        failed.push(`${far ?? picked.name}: ${why ?? "not connected"}`);
-      }
+      const reply = await send("POST", `/api/projects/${projectId}/connections`, { app, connectedId: picked.id, connectedApp: far, role: form.role.trim() || undefined, note: form.note.trim() || undefined });
+      if (reply.ok) continue;
+      // The next app would get the same answer. What is connected by now shows in the list.
+      if (reply.status === 0 || reply.status === 401) { setBusy(false); toast(failure(`${far ?? picked.name} was not connected.`, reply), "error"); conns.reload(); return; }
+      failed.push(`${far ?? picked.name}: ${reply.error ?? "not connected"}`);
     }
     setBusy(false);
     if (failed.length > 0) toast(failed.join(". "), failed.length === targets.length ? "error" : "warning");
@@ -68,8 +66,8 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
     conns.reload();
   }
   async function remove(c: Conn) {
-    const res = await fetch(`/api/connections/${c.id}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) { toast("That was not disconnected. Try again.", "error"); return; }
+    const reply = await send("DELETE", `/api/connections/${c.id}`);
+    if (!reply.ok) { toast(failure("That was not disconnected.", reply), "error"); return; }
     conns.reload();
   }
 

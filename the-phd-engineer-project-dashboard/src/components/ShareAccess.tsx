@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Share2 } from "lucide-react";
+import { refusal, send } from "./board/api";
 import { useRuntime } from "./RuntimeProvider";
 import { CopyButton } from "./ui/CopyButton";
 import { Dialog } from "./ui/Dialog";
@@ -49,21 +50,17 @@ function Manage({ type, targetId, app, kind, page }: Target) {
     if (busy) return;
     setBusy(true);
     setError("");
-    try {
-      const result = id ? await fetch("/api/shares?id=" + id, { method: "DELETE" })
-        : await fetch("/api/shares", { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ email, type, targetId, ...(type === "docs" ? {
-            audience: selection === "page" ? kind : selection, app: app || null,
-            pageId: selection === "page" ? page?.id : null, download,
-          } : {}) }),
-        });
-      if (!result.ok) { setError((await result.json()).error || "Could not change access."); return; }
-      setEmail("");
-      setDownload(false);
-      reload();
-      toast(id ? "Access revoked." : "Access granted. Copy the link below.", "success");
-    } catch { setError("Could not change access. Check your connection."); }
-    finally { setBusy(false); }
+    const reply = id ? await send("DELETE", "/api/shares?id=" + id)
+      : await send("POST", "/api/shares", { email, type, targetId, ...(type === "docs" ? {
+        audience: selection === "page" ? kind : selection, app: app || null,
+        pageId: selection === "page" ? page?.id : null, download,
+      } : {}) });
+    setBusy(false);
+    if (!reply.ok) { setError(refusal("Access was not changed.", reply)); return; }
+    setEmail("");
+    setDownload(false);
+    reload();
+    toast(id ? "Access revoked." : "Access granted. Copy the link below.", "success");
   }
 
   return <div className="stack">
@@ -108,8 +105,8 @@ function GrantList({ grants, revoke }: { grants: Access[]; revoke: (id: string) 
 export function GuestLinks() {
   const { data, failed, reload } = useFetched<{enabled: boolean; grants: Access[]}>("/api/shares");
   async function revoke(id: string) {
-    const res = await fetch("/api/shares?id=" + id, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) { toast("Could not revoke the link. Try again.", "error"); return; }
+    const reply = await send("DELETE", "/api/shares?id=" + id);
+    if (!reply.ok) { toast(refusal("The link was not revoked.", reply), "error"); return; }
     toast("Access revoked.", "success");
     reload();
   }

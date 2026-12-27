@@ -23,7 +23,7 @@ import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
 import { OtherText, Unsaved } from "./Unsaved";
 import { useDraft, useDraftOwner, useEdit, type Edit } from "./useDraft";
-import { useFetched } from "./ui/useFetched";
+import { getJson, useFetched } from "./ui/useFetched";
 
 /*
   Notes.
@@ -99,17 +99,18 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
   }
   /** Somebody changed the note in the editor. Reads what is there now, for the person to compare. */
   async function newest(id: string): Promise<Note | null> {
-    const res = await fetch(url, { cache: "no-store" }).catch(() => null);
-    const note = res?.ok ? ((await res.json()) as Note[]).find((n) => n.id === id) : null;
+    const note = (await getJson<Note[]>(url, "no-store")).data?.find((n) => n.id === id);
     if (note) saved(note, id);
     return note ?? null;
   }
   async function pin(n: Note) {
-    if (!(await send("PATCH", `/api/notes/${n.id}`, { pinned: !n.pinned })).ok) toast("The pin was not changed. Try again.", "error");
+    const reply = await send("PATCH", `/api/notes/${n.id}`, { pinned: !n.pinned });
+    if (!reply.ok) toast(failure("The pin was not changed.", reply), "error");
     reload();
   }
   async function remove(n: Note) {
-    if (!(await send("DELETE", `/api/notes/${n.id}`)).ok) { toast("The note was not deleted. Try again.", "error"); return; }
+    const reply = await send("DELETE", `/api/notes/${n.id}`);
+    if (!reply.ok) { toast(failure("The note was not deleted.", reply), "error"); return; }
     clearDrafts(owner, `note/${n.id}`);
     reload();
   }

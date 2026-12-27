@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { ClipboardCopy, Pencil, Plus, Trash2 } from "lucide-react";
 import { clearDrafts } from "@/lib/drafts";
+import { refused } from "@/lib/liveConnection";
 import type { SopStep } from "@/lib/store/types";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "../AppScope";
@@ -94,7 +95,8 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
   }
   async function copyBriefing() {
     const r = await fetch(`/api/projects/${projectId}/briefing?format=md${app ? `&app=${encodeURIComponent(app)}` : ""}`).catch(() => null);
-    if (!r?.ok) { toast("The briefing could not be built. Try again.", "error"); return; }
+    if (r?.status === 401) refused();
+    if (!r?.ok) { toast(failure("The briefing could not be built.", { ok: false, status: r?.status ?? 0, data: null, error: null }), "error"); return; }
     try { await navigator.clipboard.writeText(await r.text()); toast("Copied the SOP, the connected folders and the standing prompt.", "success"); }
     catch { toast("The clipboard is not available in this browser.", "error"); }
   }

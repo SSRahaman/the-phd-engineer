@@ -10,6 +10,9 @@ import { PROJECT_GONE } from "@/lib/projectGone";
 /** When to stop waiting: a line that hangs gives no error of its own. The server's slowest start is about 10 seconds. */
 export const LIMIT_MS = 30_000;
 
+/** The same for what the server works on for long: a project with all that is in it, the whole Bin. */
+export const LONG_MS = 5 * 60_000;
+
 export interface Reply<T = unknown> { ok: boolean; status: number; data: T | null; error: string | null }
 
 /** `limit`: longer where the server has much to do first. Given up too early, a delete is called failed and happens all the same. */
@@ -30,6 +33,23 @@ export async function send<T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELE
     return { ok: false, status: 0, data: null, error: null };
   }
 }
+
+/** Sends one file as it is. No time limit: a large one takes minutes on a slow line. */
+export async function sendFile<T = unknown>(url: string, file: File, type = file.type || "application/octet-stream"): Promise<Reply<T>> {
+  try {
+    const res = await fetch(url, { method: "POST", headers: { "content-type": type }, body: file });
+    if (res.status === 401) refused();
+    const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+    return { ok: res.ok, status: res.status, data: res.ok ? data : null, error: res.ok ? null : data?.error ?? null };
+  } catch { return { ok: false, status: 0, data: null, error: null }; }
+}
+
+/**
+ * `failure`, or the server's own reason where it has one for a person: a name is taken, only an admin may do this.
+ * What it says of an ended sign-in and of a thing that is gone is meant for programs.
+ */
+export const refusal = (what: string, reply: Reply): string =>
+  reply.error && reply.status !== 401 && reply.status !== 404 ? reply.error : failure(what, reply);
 
 /** What to tell the person when a request did not go through: what happened, then what to do. */
 export function failure(what: string, reply: Reply): string {

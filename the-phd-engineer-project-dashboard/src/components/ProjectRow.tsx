@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Ellipsis, Trash2 } from "lucide-react";
 import { useRefresh } from "@/lib/useRefresh";
+import { LONG_MS, refusal, send } from "./board/api";
 import { toast } from "./Toaster";
 import { Dialog } from "./ui/Dialog";
 import { MenuButton } from "./ui/Menu";
@@ -38,13 +39,9 @@ export function ProjectRow({ project: p }: { project: ProjectRowData }) {
 
   async function remove() {
     setBusy(true);
-    const res = await fetch(`/api/projects/${p.id}`, { method: "DELETE" }).catch(() => null);
+    const reply = await send("DELETE", `/api/projects/${p.id}`, undefined, LONG_MS);
     setBusy(false);
-    if (!res?.ok) {
-      const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-      toast(why || "The project was not deleted. Check the connection and try again.", "error");
-      return;
-    }
+    if (!reply.ok) { toast(refusal("The project was not deleted.", reply), "error"); return; }
     setAsking(false);
     toast(`${p.name} moved to the Bin.`, "success");
     refresh();

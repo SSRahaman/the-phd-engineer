@@ -109,8 +109,7 @@ export function SessionView({ session: initial, project, initialTurns }: {
   }, [id]);
 
   const refreshMarks = useCallback(async () => {
-    const res = await fetch(`/api/claude/sessions/${id}?turns=1`, { cache: "no-store" }).catch(() => null);
-    const body = res?.ok ? ((await res.json().catch(() => null)) as { session: SessionRow } | null) : null;
+    const { data: body } = await getJson<{ session: SessionRow }>(`/api/claude/sessions/${id}?turns=1`, "no-store");
     if (body) setSession((s) => ({ ...s, name: body.session.name, starred: body.session.starred }));
   }, [id]);
 
@@ -127,10 +126,9 @@ export function SessionView({ session: initial, project, initialTurns }: {
     const n = Math.min(TURN_PAGE, first);
     if (n <= 0) return;
     setLoadingEarlier(true);
-    const res = await fetch(`/api/claude/sessions/${id}/turns?after=${first - n - 1}&limit=${n}`, { cache: "no-store" }).catch(() => null);
-    const body = res?.ok ? ((await res.json().catch(() => null)) as TurnsReply | null) : null;
+    const { data: body, status } = await getJson<TurnsReply>(`/api/claude/sessions/${id}/turns?after=${first - n - 1}&limit=${n}`, "no-store");
     setLoadingEarlier(false);
-    if (!body) { toast("The earlier turns could not be loaded. Check the connection and try again.", "error"); return; }
+    if (!body) { toast(failure("The earlier turns could not be loaded.", { ok: false, status: status ?? 0, data: null, error: null }), "error"); return; }
     setTurns((old) => [...body.turns.filter((t) => t.seq < (old[0]?.seq ?? Infinity)), ...old]);
   }
 

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { refusal, send as request } from "./board/api";
 import { ConfirmButton } from "./ConfirmButton";
 import { invalidateAbbrCache } from "./RichEditor";
 import { toast } from "./Toaster";
@@ -20,13 +21,9 @@ export function AbbrManager() {
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
 
-  async function send(url: string, method: string, body?: unknown) {
-    const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
-    if (!res?.ok) {
-      const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-      toast(why || "That was not saved. Check the connection and try again.", "error");
-      return false;
-    }
+  async function send(url: string, method: "POST" | "DELETE", body?: unknown) {
+    const reply = await request(method, url, body);
+    if (!reply.ok) { toast(refusal("That was not saved.", reply), "error"); return false; }
     invalidateAbbrCache();
     reload();
     return true;

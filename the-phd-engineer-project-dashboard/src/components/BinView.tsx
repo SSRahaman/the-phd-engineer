@@ -4,6 +4,7 @@ import type { Restored, TrashEntry } from "@/lib/store/types";
 import { useLive } from "@/lib/useLive";
 import { usePageShown } from "@/lib/useRefresh";
 import { plural } from "@/lib/fmt";
+import { LONG_MS, refusal, send } from "./board/api";
 import { actorName } from "./board/model";
 import { ConfirmButton } from "./ConfirmButton";
 import { toast } from "./Toaster";
@@ -49,34 +50,33 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
 
   async function restore(e: Entry) {
     setBusy(e.id);
-    const res = await fetch(`/api/trash/${e.id}`, { method: "POST" }).catch(() => null);
+    const reply = await send<{ restored?: Restored }>("POST", `/api/trash/${e.id}`, undefined, LONG_MS);
     setBusy(null);
-    if (res?.ok) {
-      const { as, atTop } = ((await res.json().catch(() => null)) as { restored?: Restored } | null)?.restored ?? {};
+    if (reply.ok) {
+      const { as, atTop } = reply.data?.restored ?? {};
       drop(e);
       toast(`${e.label} was restored ${atTop ? "to the top of the Drive, because its folder was deleted for good" : "to where it was"}.${as ? ` Its name is taken there, so it is called ${as} now.` : ""}`, "success");
       return;
     }
-    if (res?.status === 404) { drop(e); toast(`${e.label} is no longer in the Bin. It was restored or deleted for good meanwhile.`, "error"); return; }
+    if (reply.status === 404) { drop(e); toast(`${e.label} is no longer in the Bin. It was restored or deleted for good meanwhile.`, "error"); return; }
     // The server knows WHY (its board is gone, its place is taken) — say that.
-    const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-    toast(why || "It was not restored. Check the connection and try again.", "error");
+    toast(refusal("It was not restored.", reply), "error");
   }
   async function purge(e: Entry) {
     setBusy(e.id);
-    const res = await fetch(`/api/trash/${e.id}`, { method: "DELETE" }).catch(() => null);
+    const reply = await send("DELETE", `/api/trash/${e.id}`, undefined, LONG_MS);
     setBusy(null);
-    if (res?.ok) {
+    if (reply.ok) {
       const along = olderOf(e);
       drop(e, ...along);
       toast(`${e.label} was deleted for good${along.length ? `, with ${plural(along.length, "item")} that you deleted in it before` : ""}.`, "success");
     }
-    else toast("It was not deleted. Check the connection and try again.", "error");
+    else toast(refusal("It was not deleted.", reply), "error");
   }
   async function empty() {
-    const res = await fetch("/api/trash", { method: "DELETE" }).catch(() => null);
-    if (res?.ok) { setData([]); toast("The Bin was emptied.", "success"); }
-    else toast("The Bin was not emptied. Check the connection and try again.", "error");
+    const reply = await send("DELETE", "/api/trash", undefined, LONG_MS);
+    if (reply.ok) { setData([]); toast("The Bin was emptied.", "success"); }
+    else toast(refusal("The Bin was not emptied.", reply), "error");
   }
 
   return (

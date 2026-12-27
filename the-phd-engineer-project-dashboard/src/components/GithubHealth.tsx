@@ -4,6 +4,7 @@ import Link from "next/link";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { DAY, deadline, type GithubStatus } from "@/lib/githubStatus";
 import { fmtDateTime, plural } from "@/lib/fmt";
+import { failure, send } from "./board/api";
 import { useRuntime } from "./RuntimeProvider";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
@@ -83,17 +84,11 @@ export function GithubHealthRow({ id, name }: { id: string; name: string }) {
 
   async function check() {
     setBusy(true);
-    try {
-      const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
-      if (!response.ok) throw new Error();
-      const result: GithubStatus = (await response.json()).statuses[0];
-      toast("GitHub access · " + labels[result.state], result.state === "active" ? "success" : "info");
-    } catch {
-      toast("Could not check GitHub access. Try again later.", "error");
-    } finally {
-      setBusy(false);
-      reload();
-    }
+    const reply = await send<{ statuses: GithubStatus[] }>("POST", endpoint, { id }), result = reply.data?.statuses[0];
+    setBusy(false);
+    if (result) toast("GitHub access · " + labels[result.state], result.state === "active" ? "success" : "info");
+    else toast(failure("GitHub access was not checked.", reply), "error");
+    reload();
   }
 
   return (

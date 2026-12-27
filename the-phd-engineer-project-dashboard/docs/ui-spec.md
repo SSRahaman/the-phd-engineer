@@ -5,14 +5,17 @@ definition of how the dashboard looks and reads. Every screen — existing and n
 If a screen needs something this file does not provide, ADD IT TO THE SYSTEM (globals.css +
 `src/components/ui/`), never as a one-off inline style.
 
-**Held by a test.** Seven of this file's rules can be checked by reading the source, and
+**Held by a test.** Eight of this file's rules can be checked by reading the source, and
 `test/uiRules.test.ts` checks them over every `.tsx` under `src/` on each `npm test`: no inline
 `style={{ }}`, no native `<select>`, no native `alert` / `confirm` / `prompt`, no hex colour, no
 key drawn as a glyph, `method="post"` on a form that takes a password, an address or a code (sent
 before the page's script runs, it would put them into the web address), and a button on such a form
 that waits for the script (`ui/useEarlyWords.ts`: on a slow line the words are typed before it is
-there, and were lost). The check and its three short lists of exceptions live in
-`src/lib/ui/rules.ts`. An exception is allowed for one of two reasons only:
+there, and were lost), and no `fetch` written by hand (`send`, `sendFile` and `refusal` in
+`board/api.ts`, `getJson` in `ui/useFetched.ts`: they notice that the sign-in has ended, where a
+button of its own said "try again"). The check and its short lists of exceptions live in
+`src/lib/ui/rules.ts`. Apart from the last rule, whose list says why the helpers do not do, an
+exception is allowed for one of two reasons only:
 
 - **A value known only while the page runs:** where a menu opens (the pointer or the caret), the
   offset of a card being dragged, a width or size the caller passes in, a tree row's depth handed
