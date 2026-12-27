@@ -5,6 +5,7 @@ import { useRuntime } from "./RuntimeProvider";
 import { CopyButton } from "./ui/CopyButton";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
+import { LoadFailed } from "./ui/LoadFailed";
 import { useFetched } from "./ui/useFetched";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
@@ -33,7 +34,7 @@ export function ShareAccess(props: Target) {
 }
 
 function Manage({ type, targetId, app, kind, page }: Target) {
-  const { data, reload } = useFetched<{enabled: boolean; grants: Access[]}>("/api/shares?" + new URLSearchParams({ type, targetId }));
+  const { data, failed, reload } = useFetched<{enabled: boolean; grants: Access[]}>("/api/shares?" + new URLSearchParams({ type, targetId }));
   const [email, setEmail] = useState("");
   const [selection, setSelection] = useState(page ? "page" : kind ?? "all");
   const [download, setDownload] = useState(false);
@@ -68,7 +69,8 @@ function Manage({ type, targetId, app, kind, page }: Target) {
   return <div className="stack">
     <p>{hints[type]}</p>
     <p className="meta">View only. Existing workspace members keep their other permissions. Copy and send the Guest Portal link yourself. Readers must sign in with the Google email you enter.</p>
-    {data === undefined ? <p role="status">Checking access…</p> : !data ? <p role="alert">Could not load access.</p>
+    {failed && <LoadFailed what="The list of people" line {...failed} />}
+    {data === undefined ? <p role="status">Checking access…</p> : !data ? null
       : !data.enabled ? <p className="notice">Enable Google sign-in to share. Existing links are paused.</p> :
       <form className="stack" onSubmit={e => { e.preventDefault(); void change(); }}>
         <Field label="Google account email">
@@ -104,7 +106,7 @@ function GrantList({ grants, revoke }: { grants: Access[]; revoke: (id: string) 
 }
 
 export function GuestLinks() {
-  const { data, reload } = useFetched<{enabled: boolean; grants: Access[]}>("/api/shares");
+  const { data, failed, reload } = useFetched<{enabled: boolean; grants: Access[]}>("/api/shares");
   async function revoke(id: string) {
     const res = await fetch("/api/shares?id=" + id, { method: "DELETE" }).catch(() => null);
     if (!res?.ok) { toast("Could not revoke the link. Try again.", "error"); return; }
@@ -118,7 +120,8 @@ export function GuestLinks() {
     </header>
     <p>Use Share docs, Share project or Share folder on the item to give someone view access. Each link needs its own Google email match.</p>
     <p className="meta">Revoke all relevant links to remove access. A shared parent folder includes its subfolders. Workspace members keep their separate permissions.</p>
-    {data === undefined ? <p role="status">Loading links…</p> : !data ? <p role="alert">Could not load access.</p> : <>
+    {failed && <LoadFailed what="The links" line {...failed} />}
+    {data === undefined ? <p role="status">Loading links…</p> : data && <>
       {!data.enabled && <p className="notice">Google sign-in is disabled. Links are paused.</p>}
       {data.grants.length ? <GrantList grants={data.grants} revoke={revoke} /> : <p className="muted">No shared links yet.</p>}
     </>}

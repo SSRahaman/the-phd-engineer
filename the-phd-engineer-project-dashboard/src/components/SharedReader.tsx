@@ -29,6 +29,7 @@ export function SharedReader({ id }: { id: string }) {
   const listUrl = url + "&list=1", checkUrl = url + "&check=1";
   /** The documentation page on screen: the one in the address, or the first of the list. */
   const shown = useRef("");
+  const again = useRef(() => {});
   const login = "/api/auth/google/start?next=" + encodeURIComponent("/shared" + (id ? "?id=" + id + (page && "&page=" + encodeURIComponent(page)) : ""));
   useEffect(() => {
     let active = true;
@@ -46,6 +47,7 @@ export function SharedReader({ id }: { id: string }) {
     }
     void load();
     const refresh = () => { if (!document.hidden) void load(); };
+    again.current = refresh;
     // >>> WHY the minute only asks whether this is still shared: a guest must lose the page soon after
     // the owner ends it, and the list costs a billed read for each page of the project (#card1354).
     // New pages show when the guest comes back to the tab or opens the link again.
@@ -57,8 +59,10 @@ export function SharedReader({ id }: { id: string }) {
     // The guest's own list of links holds nothing that can be taken away while it is read.
     const timer = id ? window.setInterval(() => void check(), 60000) : undefined;
     window.addEventListener("pageshow", refresh);
+    // A guest has no live connection (lib/liveConnection.ts), which looks for the server in the rest of the dashboard.
+    window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", refresh);
-    return () => { active = false; clearInterval(timer); window.removeEventListener("pageshow", refresh); document.removeEventListener("visibilitychange", refresh); };
+    return () => { active = false; clearInterval(timer); window.removeEventListener("pageshow", refresh); window.removeEventListener("online", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, [id, url, listUrl, checkUrl]);
 
   async function signOut() {
@@ -82,6 +86,7 @@ export function SharedReader({ id }: { id: string }) {
         <h1 className="page-title">{current.status === 401 ? "Guest Portal" : current.status === 404 ? "Access unavailable" : "Could not open this item"}</h1>
         <p>{current.status === 401 ? "Sign in with the Google account the owner chose to see the items shared with you." : current.status === 404 ? "Check your Google account or ask the owner for access. The item may have moved." : "Check your connection and try again."}</p>
         <div className="cluster">
+          {current.status !== 401 && current.status !== 404 && <button type="button" className="btn" onClick={() => again.current()}>Try again</button>}
           <a className="btn btn-primary" href={login}>{current.status === 404 ? "Try another Google account" : "Sign in with Google"}</a>
           {current.status === 404 && <><a href="/shared" className="btn">Guest Portal</a><button type="button" className="btn" onClick={signOut}>Sign out</button></>}
         </div>

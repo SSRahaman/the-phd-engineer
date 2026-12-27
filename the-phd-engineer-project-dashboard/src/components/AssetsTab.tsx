@@ -9,11 +9,12 @@ import { PromptButton } from "./PromptButton";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { Field } from "./ui/Field";
+import { LoadFailed } from "./ui/LoadFailed";
 import { MenuButton } from "./ui/Menu";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Swatch } from "./ui/Swatch";
 import { useFileDrop } from "./ui/useFileDrop";
-import { useFetched } from "./ui/useFetched";
+import { anyFailed, useFetched } from "./ui/useFetched";
 
 /*
   Assets — the project's own files (logo, icons, images), its colour palette, and which icon
@@ -85,6 +86,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
     if (tag && !a.tags.includes(tag)) void patch(a, { tags: [...a.tags, tag] });
   }
 
+  const failed = anyFailed(folders, assets);
   const folderList = folders.data ?? [];
   const all = assets.data ?? [];
   const q = query.trim().toLowerCase();
@@ -111,7 +113,8 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
             onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void upload(files); e.target.value = ""; }} />
         </div>
 
-        {assets.data !== undefined && shown.length === 0 && <p className="muted">{q ? "No file matches the filter." : "No files in this folder."}</p>}
+        {failed && <LoadFailed what="The files" {...failed} />}
+        {assets.data && shown.length === 0 && <p className="muted">{q ? "No file matches the filter." : "No files in this folder."}</p>}
         {shown.length > 0 && (
           <ul className="thumb-grid">
             {shown.map((a) => (
@@ -150,7 +153,8 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
 
       <section className="panel" aria-labelledby="assets-icons">
         <header className="panel-header"><h2 id="assets-icons" className="section-title">Icons</h2></header>
-        {iconAssets.length === 0 ? <p className="muted">Upload images to the <span className="mono">icons</span> folder, then assign them here.</p> : (
+        {icons.failed && <LoadFailed what="The icons" line {...icons.failed} />}
+        {!assets.data || !icons.data ? null : iconAssets.length === 0 ? <p className="muted">Upload images to the <span className="mono">icons</span> folder, then assign them here.</p> : (
           <div className="stack">
             <IconGroup title="Options" scope="option" keys={OPTION_KEYS} iconAssets={iconAssets} iconFor={iconFor} assign={assign} />
             {features.length > 0 && <IconGroup title="Modules" scope="module" keys={features.map((f) => f.name)} iconAssets={iconAssets} iconFor={iconFor} assign={assign} />}

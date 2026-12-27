@@ -5,6 +5,8 @@ import { ConfirmButton } from "./ConfirmButton";
 import { invalidateAbbrCache } from "./RichEditor";
 import { toast } from "./Toaster";
 import { Field } from "./ui/Field";
+import { LoadFailed } from "./ui/LoadFailed";
+import { Spinner } from "./ui/Spinner";
 import { useFetched } from "./ui/useFetched";
 
 /*
@@ -14,7 +16,7 @@ import { useFetched } from "./ui/useFetched";
 interface Abbr { id: string; key: string; value: string }
 
 export function AbbrManager() {
-  const { data, reload } = useFetched<Abbr[]>("/api/abbreviations");
+  const { data, failed, reload } = useFetched<Abbr[]>("/api/abbreviations");
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
 
@@ -45,7 +47,9 @@ export function AbbrManager() {
         <div><button type="submit" className="btn btn-primary" disabled={!key.trim() || !value.trim()}><Plus size={14} aria-hidden /> Add abbreviation</button></div>
       </form>
 
-      {data !== undefined && list.length === 0 && <p className="muted">No abbreviations yet.</p>}
+      {data === undefined && <Spinner label="Loading the abbreviations" />}
+      {failed && <LoadFailed what="The abbreviations" {...failed} />}
+      {data?.length === 0 && <p className="muted">No abbreviations yet.</p>}
       {list.length > 0 && (
         <ul className="list card">
           {list.map((a) => (

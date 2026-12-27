@@ -12,6 +12,7 @@ import { UsedSkillsPanel } from "./UsedSkillsPanel";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { CopyButton } from "./ui/CopyButton";
+import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
 import { useRuntime } from "./RuntimeProvider";
 import { usePromptDraft } from "./usePromptDraft";
@@ -57,7 +58,7 @@ export function PromptTab({ projectId, defaultApp }: { projectId: string; defaul
 function PromptScope({ projectId, app, owner, picker }: { projectId: string; app: string; owner: string; picker: React.ReactNode }) {
   const query = app ? `?app=${encodeURIComponent(app)}` : "";
   const url = `/api/projects/${projectId}/template${query}`;
-  const { data: t, reload } = useFetched<TemplateState>(url);
+  const { data: t, failed, reload } = useFetched<TemplateState>(url);
   const { view, setRequest, resolve, retry } = usePromptDraft(`/api/projects/${projectId}/template/draft${query}`, owner);
   const request = view?.text ?? "";
   const [edit, setEdit] = useState<{ part: Part; text: string } | null>(null);
@@ -91,7 +92,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
   }
 
   if (t === undefined || !view) return <Spinner label="Loading the prompt" />;
-  if (t === null) return <p className="error-text">The prompt could not be loaded. Reload the page to try again.</p>;
+  if (t === null) return failed && <LoadFailed what="The prompt" {...failed} />;
 
   const conn = t.connected ? `\n${t.connected}\n` : "";
   const path = t.path ?? t.project.rootPath;
@@ -124,6 +125,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
 
   return (
     <div className="stack">
+      {failed && <LoadFailed what="The prompt" {...failed} />}
       <div className="toolbar">
         {picker}
         {t.generated ? <Badge tone="neutral">Generated</Badge> : <Badge tone="accent">Edited</Badge>}
@@ -149,7 +151,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
 
       <UsedSkillsPanel projectId={projectId} fitting={t.skills.stack.filter((n) => t.skills.published.includes(n))} onChange={reload} />
 
-      <section className="panel" aria-labelledby="prompt-request">
+      <section className="panel" aria-labelledby="prompt-request" data-empty={!request || undefined}>
         <header className="panel-header">
           <h2 id="prompt-request" className="section-title">2. Request</h2>
           <span className="cluster">

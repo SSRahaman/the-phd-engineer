@@ -9,6 +9,7 @@ import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { toast } from "./Toaster";
 import { Field } from "./ui/Field";
+import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
 import { useFetched } from "./ui/useFetched";
@@ -44,7 +45,7 @@ const typeOptions = (host: string, oauth: boolean) => host === "gitlab"
   : [{ value: "fine-grained", label: "Fine-grained token" }, { value: "classic", label: "Classic token" }, ...(oauth ? [{ value: "oauth", label: "GitHub OAuth" }] : [])];
 
 export function ForgeVault() {
-  const { data, reload } = useFetched<Answer>("/api/settings/forge?projects=1");
+  const { data, failed, reload } = useFetched<Answer>("/api/settings/forge?projects=1");
   const health = useGithubHealth();
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,8 +77,7 @@ export function ForgeVault() {
     health.reload();
   }
 
-  if (data === undefined) return <Spinner label="Loading credentials" />;
-  if (!data) return <p className="muted">Could not load accounts. Only an administrator can manage Git credentials. <button type="button" className="link" onClick={reload}>Try again</button></p>;
+  if (!data) return failed ? <LoadFailed what="The accounts" {...failed} /> : <Spinner label="Loading credentials" />;
   const creds = data.credentials;
   const current = form?.current;
   const linked = data.projects.filter(p => p.credentialId === current?.id);
@@ -86,6 +86,7 @@ export function ForgeVault() {
 
   return (
     <div className="stack">
+      {failed && <LoadFailed what="The accounts" {...failed} />}
       <section className="panel" aria-labelledby="forge-title">
         <header className="panel-header">
           <h2 id="forge-title" className="section-title">GitHub and GitLab accounts</h2>

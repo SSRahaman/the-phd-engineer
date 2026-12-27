@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { UsedSkills } from "@/lib/skills/used";
 import { failure, send } from "./board/api";
 import { toast } from "./Toaster";
+import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
 import { useFetched } from "./ui/useFetched";
 
@@ -17,7 +18,7 @@ import { useFetched } from "./ui/useFetched";
 /** `fitting`: the published skills that fit the project's stack. They are in the prompt too, so they can be removed here too. */
 export function UsedSkillsPanel({ projectId, fitting, onChange }: { projectId: string; fitting: string[]; onChange: () => void }) {
   const url = `/api/projects/${projectId}/skills`;
-  const { data, reload } = useFetched<UsedSkills>(url);
+  const { data, failed, reload } = useFetched<UsedSkills>(url);
   const [busy, setBusy] = useState(false);
 
   async function show(name: string, shown: boolean) {
@@ -44,8 +45,9 @@ export function UsedSkillsPanel({ projectId, fitting, onChange }: { projectId: s
   return (
     <section className="panel" aria-labelledby="prompt-skills">
       <header className="panel-header"><h2 id="prompt-skills" className="section-title">Skills used in this project</h2></header>
+      {failed && <LoadFailed what="The skills" line {...failed} />}
       {data === undefined ? <Spinner label="Loading the skills" />
-        : data === null ? <p className="error-text">The skills could not be loaded. Reload the page to try again.</p>
+        : data === null ? null
         : listed.size + guessed.length === 0 ? <p className="muted">When Claude uses a skill in this project, it is listed here and named in the prompt.</p>
         : <ul className="list">{data.skills.map((s) => row(s.name, true))}{guessed.map((name) => row(name, true, "Fits the stack"))}{data.removed.map((name) => row(name, false))}</ul>}
     </section>
