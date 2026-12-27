@@ -72,7 +72,8 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
     waiting: !!words && draft.waiting,
     kept: !words || draft.kept,
     read: draft.read,
-    wait: draft.wait,
+    /** The save was refused, so nothing is on its way any more. */
+    wait: () => { back.current = false; draft.wait(); },
     now: words,
     value: words ? words.value : there,
     /** Somebody changed it after these words were begun. */
