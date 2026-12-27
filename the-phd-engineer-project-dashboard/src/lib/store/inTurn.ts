@@ -1,8 +1,9 @@
 /**
  * How long a change is tried. Each refusal means that somebody else's was stored, or that the storage takes no more now:
  * Cloud Storage takes about one write of the same object a second. Ten tries were not enough for three servers (#card1655).
+ * >>> RULE: less than `LIMIT_MS` of components/board/api.ts. The page has given up by then, and nobody reads the sentence below.
  */
-const TRY_FOR_MS = 30_000;
+export const TRY_FOR_MS = 20_000;
 
 /**
  * The changes of one object, one after the other (`ObjectStore.change`). `attempt` answers false when nothing was

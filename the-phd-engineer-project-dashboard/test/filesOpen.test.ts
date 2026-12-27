@@ -319,4 +319,9 @@ test("a picture whose record has no time stands last, and the page opens for eve
   const { files } = await list();
   assert.deepEqual([files.at(-1)?.id, files.at(-1)?.createdAt], [pic.id, ""]);
   assert.equal((await open("/api/files")).files.at(-1)?.id, pic.id);
+  // The page counts it among the unused ones, and nobody knows how old it is.
+  await cleanAttachments({ olderThanDays: 1 });
+  assert.ok(await docs.get(ATTACHMENTS, pic.id), "the nightly run leaves it");
+  await cleanAttachments({ olderThanDays: 0 });
+  assert.equal(await docs.get(ATTACHMENTS, pic.id), null, "Delete unused takes it along");
 });

@@ -44,6 +44,8 @@ const COMPOSE_MAX_SOURCES = 32;
 const SIGN_OFF_MS = 10 * 60_000;
 /** How often a request is sent again when the service is unwell, over about two seconds. */
 const RETRIES = 3;
+/** How long one try of a change waits for the service. The texts are small, and a page waits 30 seconds for its save. */
+const CHANGE_MS = 10_000;
 
 /** A file name that is safe inside a Content-Disposition header: plain ASCII, no quotes, no path. */
 function downloadName(name: string | undefined): string {
@@ -56,6 +58,8 @@ export interface GcsObjectStoreOptions {
   projectId?: string;
   /** Key prefix inside the bucket (no leading / trailing slash) — applied to every key, stripped from listings. */
   prefix?: string;
+  /** For a test: a shorter `CHANGE_MS`. */
+  changeMs?: number;
 }
 
 function httpStatus(err: unknown): number | null {
@@ -76,9 +80,11 @@ export class GcsObjectStore implements ObjectStore {
   private readonly emulator: boolean;
   private signOffUntil = 0;
   private readonly turns = new Turns();
+  private readonly changeMs: number;
 
   constructor(opts: GcsObjectStoreOptions) {
     if (!opts.bucket) throw new Error("PHD_GCS_BUCKET is not set");
+    this.changeMs = opts.changeMs ?? CHANGE_MS;
     const prefix = opts.prefix ? cleanObjectPrefix(opts.prefix).replace(/\/+$/, "") : "";
     this.root = prefix ? `${prefix}/` : "";
     this.bucketName = opts.bucket;
@@ -164,10 +170,22 @@ export class GcsObjectStore implements ObjectStore {
     this.bucketSeenAt = Date.now();
   }
 
+  /**
+   * >>> WHY: the SDK waits for an answer without end, and the changes of one object wait for each other. One request that
+   * nobody answered held up every later product note of this server (#card1655). The SDK's own `timeout` is no way out:
+   * where it cuts off a write, the error reaches no caller and ends the process. A write that arrives after all is held
+   * against the version that was read, like any other.
+   */
+  private async inTime<T>(action: string, work: Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`Cloud Storage could not ${action}: it did not answer in time. Try again.`)), this.changeMs); });
+    try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
+  }
+
   /** Each version of an object has a number, its generation, and Cloud Storage stores the new bytes only over the one they were made from. */
   async change(key: string, next: (now: Buffer | null) => string, contentType?: string): Promise<void> {
     const name = this.name(key), action = `change ${JSON.stringify(key)}`;
-    await this.turns.take(name, async () => {
+    await this.turns.take(name, () => this.inTime(action, (async () => {
       let generation: string | number = 0, now: Buffer | null = null;       // 0: only while there is no such object
       try {
         const [meta] = await this.bucket.file(name).getMetadata();
@@ -187,7 +205,7 @@ export class GcsObjectStore implements ObjectStore {
       }
       this.bucketSeenAt = Date.now();
       return true;
-    });
+    })()));
   }
 
   async get(key: string): Promise<Buffer | null> {

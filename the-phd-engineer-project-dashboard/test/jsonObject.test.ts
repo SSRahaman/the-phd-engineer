@@ -17,6 +17,9 @@ const { addCustom, getDoc, listCustom, listResources, removeCustom, saveDoc } = 
 const { getFeatureDocs, saveFeatureDocs } = await import("../src/lib/featuresView");
 const { getTemplate, saveTemplate } = await import("../src/lib/promptTemplate");
 const { GCP_ICONS } = await import("../src/lib/icons/gcpIcons");
+const { contextSnapshot, projectContext } = await import("../src/lib/projectContext");
+const { contextForModel } = await import("../src/lib/contextForModel");
+const { buildBriefing } = await import("../src/lib/briefing");
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
 const documented = async () => (await listResources()).filter((r) => r.hasDoc).map((r) => r.code).sort();
@@ -55,4 +58,16 @@ test("what cannot be read is an error, and is there again afterwards", { skip: p
   assert.deepEqual(await documented(), stored);
   assert.deepEqual(Object.keys(await getFeatureDocs(project.id)).sort(), ["billing", "login", "search"]);
   assert.equal((await getTemplate(project.id)).beforeSaved, "Our rules");
+});
+
+test("Claude hears that the project's own prompt could not be read, and no computer gets a copy without it (#card1655)", { skip: process.getuid?.() === 0 ? "root may read everything" : false }, async () => {
+  const told = async () => [JSON.stringify(contextForModel((await projectContext(project.id, null, { list: true }))!)), (await buildBriefing(project.id))!.markdown];
+  for (const text of await told()) { assert.match(text, /Our rules/); assert.doesNotMatch(text, /could not be read/); }
+  const folder = path.join(dir, "objects", "prompt-templates");
+  chmodSync(folder, 0o000);
+  try {
+    for (const text of await told()) assert.match(text, /prompt could not be read[^"]*phd_work_prompt/);
+    await assert.rejects(contextSnapshot(project.id), /prompt could not be read/);
+  } finally { chmodSync(folder, 0o700); }
+  assert.match(JSON.stringify(await contextSnapshot(project.id)), /Our rules/);
 });

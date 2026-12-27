@@ -3,6 +3,7 @@ import type { GitRepoState } from "./deviceData";
 import { MAX_RESULT_CHARS } from "./mcp/rpc";
 import type { projectContext } from "./projectContext";
 import { notesInOrder } from "./projectMemory";
+import { PROMPT_UNREAD } from "./promptTemplate";
 
 /**
  * A project's context as Claude gets it from `phd_project_context`.
@@ -37,7 +38,7 @@ export function contextForModel(ctx: Context, room = MAX_RESULT_CHARS) {
   const leftOut: Record<string, string> = {
     boards: "the cards: phd_get_board. One card with its description: phd_get_card",
     ...(ctx.project.indexedAt && { project: "its pages, folders, libraries and the graph of its features: phd_get_project" }),
-    ...(JSON.stringify(workPrompt) !== JSON.stringify(ctx.workPrompt) && { workPrompt: "the end of a long part: phd_work_prompt" }),
+    ...(!ctx.workPrompt ? { workPrompt: PROMPT_UNREAD } : JSON.stringify(workPrompt) !== JSON.stringify(ctx.workPrompt) && { workPrompt: "the end of a long part: phd_work_prompt" }),
     ...((log?.length || changed?.length || committedDiff) && { git: "the commits and the changed files: phd_git_status" }),
   };
 

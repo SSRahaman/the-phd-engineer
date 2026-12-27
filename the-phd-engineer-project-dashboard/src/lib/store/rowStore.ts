@@ -19,7 +19,7 @@ import {
   toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
-import { RestoreBlocked, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, isRestoreBlocked } from "./trashErrors";
+import { RestoreBlocked, explainDeletedAgain, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, explainStillDeleted, isRestoreBlocked } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
 import { compareCells, isMissingRow, isStaleDoc, isTaken, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -144,6 +144,8 @@ const UNIQUES: Record<string, string[][]> = {
 
 /** Where the id can come from outside (`syncId`, `chosenId`), so that a new thing can get the id of a deleted one. */
 const ID_COMES_AGAIN = new Set(["project_docs", "project_notes"]);
+/** No deletion takes this long. After it, one that is not finished was cut off. */
+const DELETION_MS = 10 * 60_000;
 
 /** Where a thing of each kind is kept (`isThere`). */
 const TABLE_OF: Record<AddedKind, string> = {
@@ -762,6 +764,15 @@ export class RowStore implements DataStore {
     // while nobody has changed it. Any other one is refused as before, or its older words would leave the Bin and be gone.
     const root = tables[0], was = snap[root]?.find((r) => r[pkOf(root)] === t.entity_id), there = was ? await this.d.get(root, String(t.entity_id)) : null;
     const begun = there != null && (!ID_COMES_AGAIN.has(root) || there.updated_at === was?.updated_at);
+    // >>> RULE: never while the deletion still goes on. On Firestore a large one goes in pieces, and what the entry is about goes last,
+    // so it looks like a restore that was cut off. The restore then took the entry away and the deletion took the rest: a project
+    // of 1,000 cards was gone for good. Only a restore writes `restoring`, and it begins when all of the deletion is done.
+    if (begun && !t.restoring && Date.now() - Date.parse(String(t.deleted_at)) < DELETION_MS) {
+      // Somebody else can have begun since the entry was read. Asked without the snapshot, which can be 19 MB.
+      const [marked] = await this.d.find("trash", { id: [tid] }, { omit: ["snapshot"] });
+      if (!marked) return null;
+      if (!marked.restoring) throw new RestoreBlocked(explainStillDeleted(t));
+    }
     const idsOf = (rows: Row[], pk: string) => rows.map((r) => String(r[pk]));
     // Before #card1581 a file uploaded again under its name had the storage name of the deleted one. This would come back with its bytes.
     if (file?.project_id && (await this.d.find("project_assets", { object_key: str(file.object_key) })).some((r) => r.id !== file.id)) throw new RestoreBlocked(explainOverwritten(t));
@@ -815,9 +826,9 @@ export class RowStore implements DataStore {
         }
       }
       ops.push(...(await this.restoredItemOps(snap)));
-      // >>> RULE: the entry itself is written first, as it is. When it is gone by now, somebody is deleting it for
+      // >>> RULE: the entry itself is written first. When it is gone by now, somebody is deleting it for
       // good, and what comes back would lose its files, its prompt and its guests (#card1563).
-      await this.d.write([{ op: "update", table: "trash", id: tid, patch: { kind: t.kind }, expectedUpdatedAt: null }, ...ops]);
+      await this.d.write([{ op: "update", table: "trash", id: tid, patch: { restoring: now() }, expectedUpdatedAt: null }, ...ops]);
     } catch (e) {
       if (isRestoreBlocked(e)) throw e;
       // Somebody else restores the same entry at this moment. What they did not bring back by the next look comes back then.
@@ -829,10 +840,13 @@ export class RowStore implements DataStore {
       // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
       const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
       const own = t.project_id != null && !(await this.getProjectInfo(String(t.project_id))), first = own ? String(t.project_id) : connectedTo;
-      // By its name: the Bin can hold several projects, and its page does not say to which of them an entry belongs.
+      // By its name: the Bin can hold several projects.
       const [project] = first ? await this.d.find("trash", { entity_id: first }, { limit: 1, omit: ["snapshot"] }) : [];
       throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t, project && { name: String(project.label), own }));
     }
+    // >>> RULE: the entry stays when the thing was deleted again while it came back in pieces. Of 1,000 cards, the 600 that were
+    // stored after that deletion were on no board and in no entry. With the newer entry they are on their board again.
+    if (was && !(await this.d.find(root, { [pkOf(root)]: [String(t.entity_id)] }, { only: [pkOf(root)] })).length) throw new RestoreBlocked(explainDeletedAgain(t));
     // Everything is back. An entry that stayed could not take any of it along (`forgetProject`, `unreferenced`).
     await this.d.write([{ op: "delete", table: "trash", id: tid }]);
     await this.rejoinGroups(begun && root === "projects" ? [there] : snap.projects ?? []);

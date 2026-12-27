@@ -31,6 +31,16 @@ export function explainOverwritten(trashRow: { label?: unknown }): string {
   return `“${String(trashRow.label ?? "This item")}” can't come back. A newer file was stored over it under the same name before 27 Dec 2026, so nothing of it is left. Delete it from the bin instead.`;
 }
 
+/** The entry is there and what it holds is not all gone: on Firestore a large deletion takes a few seconds. */
+export function explainStillDeleted(trashRow: { label?: unknown }): string {
+  return `“${String(trashRow.label ?? "This item")}” is still being deleted. Try again in a few minutes.`;
+}
+
+/** Somebody deleted it while a restore of it still went on. Both entries together have all of it. */
+export function explainDeletedAgain(trashRow: { label?: unknown }): string {
+  return `“${String(trashRow.label ?? "This item")}” was deleted again while it came back. The Bin has it twice now. Restore the newest one first, then this one.`;
+}
+
 /** The entry of a connection between two projects, of which the other one was deleted for good. */
 export function explainLeadsNowhere(trashRow: { label?: unknown }): string {
   return `“${String(trashRow.label ?? "This item")}” can't come back. The project it leads to was deleted for good. Delete it from the bin instead.`;

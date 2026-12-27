@@ -1,7 +1,7 @@
 import "server-only";
 import { withStandingRules } from "./standingRules";
 import { getStore } from "@/lib/store";
-import { getTemplate } from "@/lib/promptTemplate";
+import { getTemplate, PROMPT_UNREAD } from "@/lib/promptTemplate";
 import { connectedRefs, connectedBlock, type ConnectedRef } from "@/lib/connections";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { sopInForce } from "@/lib/projectSop";
@@ -67,7 +67,7 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
     path ? `Path: \`${path}\`` : null,
     bench && bench !== path ? `Bench: \`${bench}\`` : null,
     ``,
-    before || null,
+    template ? before || null : PROMPT_UNREAD,
     load ? `\n${load}` : null,
     sop.length ? [
       ``, `_____`, `## SOP — the standing method here`, ``,
