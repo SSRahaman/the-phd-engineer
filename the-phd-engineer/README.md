@@ -177,6 +177,8 @@ does what is needed:
 - **Files you added** to an installed skill are sent only with `--add` (in a terminal it asks). A yes
   covers the files that were named: one that you add later is named first. The same holds for your file at
   the place of a large one that a `--lite` install left in the cloud.
+- **Files that look like a key or password** (`id_rsa`, `credentials.json`, `.npmrc`, `*.pem`, …) stop the
+  first upload too. `phd` names them and sends nothing. Move them out of the folder, or add `--add`.
 - **Files you deleted** leave the skill only with `--delete`. While that version waits for the owner, they
   stay away here too. If the owner turns it down, the next `phd skills update` puts them back.
 - **A change you take back** after you sent it: the version with it still waits, and the answer names it.
@@ -211,6 +213,7 @@ at 32 MB, a push takes 512 MB a file.
 - **The folder is the new version.** A published file that is not in it leaves the skill, and is named.
   Large files that a `--lite` install left in the cloud stay in the skill. If the folder's
   `.phd-skill.json` is gone, the push names them and stops: `--keep` keeps them, `--delete` takes them out.
+- **A file that looks like a key or password** stops the push when it is new or changed, and is named. `--add` sends it.
 - **What is not the skill stays home**, and is named: `.git`, `node_modules`, `__pycache__`,
   `.venv`, `.env` and `.env.*`, system files (`.DS_Store`, `Thumbs.db`). A
   symbolic link is never followed — it could point anywhere on this disk. `phd`'s own `.phd-skill.json`

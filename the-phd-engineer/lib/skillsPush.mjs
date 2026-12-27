@@ -41,6 +41,7 @@ import { parseSkillFrontMatter } from "./skillFormat.mjs";
 import { checkSkillName, checkSkillPath, ingestSkip, isSha256, liteSkips, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
 import { fetchManifest, readMarker } from "./skillsLibrary.mjs";
 import { asKeys } from "./skillsNote.mjs";
+import { isNeverRead } from "./codemap/engine/secrets.mjs";
 
 const PART_BYTES = 8_000_000;
 const NOFOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
@@ -177,18 +178,21 @@ export function pushName({ given, skillMd, root }) {
  *
  * >>> RULE (#card1560): a large file leaves the skill only when somebody said so. "Keep yours" from a small install took
  * out every file that was never downloaded.
- * @param {{ api: ReturnType<import("./api.mjs").createApi>, name: string, root: string, files: { path: string, size: number, sha256: string }[], keep?: boolean, remove?: boolean }} o
+ * >>> RULE (#card1580): a file that looks like a key goes only when somebody said so (`add`).
+ * @param {{ api: ReturnType<import("./api.mjs").createApi>, name: string, root: string, files: { path: string, size: number, sha256: string }[], keep?: boolean, remove?: boolean, add?: boolean }} o
  */
-export async function againstPublished({ api, name, root, files, keep = false, remove = false }) {
-  const pub = await fetchManifest(api, name);
+export async function againstPublished({ api, name, root, files, keep = false, remove = false, add = false }) {
+  const pub = await fetchManifest(api, name), published = new Map((pub.files ?? []).map((f) => [skillPathKey(f.path), f.sha256]));
+  const keys = files.filter((f) => isNeverRead(f.path) && published.get(skillPathKey(f.path)) !== f.sha256).map((f) => f.path);
+  if (keys.length && !add) throw new PushRefused("a key or password may be in these files, so nothing was sent", keys, "Move them out of that folder, or run this again with --add to send them too");
   if (pub.gone) return { kept: [], brought: true, dropped: [] };
-  const here = asKeys(files.map((f) => f.path)), theirs = new Map(pub.files.map((f) => [skillPathKey(f.path), f.sha256]));
+  const here = asKeys(files.map((f) => f.path));
   const absent = pub.files.filter((f) => !here.has(skillPathKey(f.path))), large = absent.filter(liteSkips);
   const found = readMarker(root), marker = found?.name === name && sameDashboard(found.library, api.url) ? found : null;
   const had = asKeys(Object.keys(marker?.files ?? {})), inCloud = marker?.lite ? large.filter((f) => !had.has(skillPathKey(f.path))) : [];
   if (large.length && !marker && !keep && !remove) throw new PushRefused("these large files of the published skill are not in that folder. A small install leaves them in the cloud, and phd cannot tell whether this is one, because the folder has no install note. Nothing was sent", large.map((f) => f.path), "To keep them in the skill, add --keep. To take them out of it, add --delete");
   const kept = keep ? large : inCloud, stays = asKeys(kept.map((f) => f.path));
-  return { kept, brought: files.filter((f) => theirs.get(skillPathKey(f.path)) !== f.sha256).map((f) => f.path), dropped: absent.filter((f) => !stays.has(skillPathKey(f.path))).map((f) => f.path) };
+  return { kept, brought: files.filter((f) => published.get(skillPathKey(f.path)) !== f.sha256).map((f) => f.path), dropped: absent.filter((f) => !stays.has(skillPathKey(f.path))).map((f) => f.path) };
 }
 
 /** The dashboard's limits on SKILL.md (`src/lib/skills/contract.ts`, `SKILL_LIMITS`; 1 KB = 1,000 bytes). */

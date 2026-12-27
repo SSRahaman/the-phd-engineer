@@ -9,7 +9,7 @@
  *   phd skills sync                           download the marked global skills now
  *   phd skills sync <name>…                   [--check] [--note "…"] [--add] [--delete]  one skill, the same here and in the library
  *   phd skills auto [on | off]                the update a Claude Code session start runs by itself
- *   phd skills push <folder>                  [--name n] [--note "…"] [--check] [--keep | --delete]  send a skill folder to the library
+ *   phd skills push <folder>                  [--name n] [--note "…"] [--check] [--keep | --delete] [--add]  send a skill folder to the library
  *   phd skills fetch <name> [<path>…]         [--project] [--force]  a large file a lite install left in the cloud
  *   phd skills which [--json]                 the stack this folder is built on, and the guides to read (no dashboard needed)
  *
@@ -34,6 +34,7 @@ import { checkSkillName, manifestDigest, skillPathKey } from "../skillPaths.mjs"
 import { asKeys, rememberSent, rememberTrying } from "../skillsNote.mjs";
 import { againstPublished, flagText, MOVED, PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
 import { syncSkill } from "../skillsSync.mjs";
+import { isNeverRead } from "../codemap/engine/secrets.mjs";
 import { liveLine, plural, skillProgress } from "../progress.mjs";
 import { backgroundSync, startReceiver } from "../receiver.mjs";
 import { readState, updateState } from "../state.mjs";
@@ -323,6 +324,8 @@ function printYours(r, start) {
   const cloud = r.ownAtCloud, own = r.own.filter((p) => !cloud.includes(p));
   say(`${start}${plural(r.own.length, "file")} here ${r.own.length === 1 ? "is" : "are"} ${cloud.length ? "your own, not the skill's" : "not part of the skill in the library"}`);
   if (own.length) say(`      not part of it: ${some(own)}`);
+  const keys = r.own.filter(isNeverRead);
+  if (keys.length) say(`      ${warn("!")} a key or password may be in: ${some(keys)}`);
   if (cloud.length) say(`      the skill has another file of that name, which this small install left in the cloud, and yours would take its place: ${some(cloud)}`);
 }
 
@@ -537,7 +540,7 @@ function refusal(e) {
  * >>> A version sent with a token WAITS for a person's look on the dashboard; this says so.
  */
 async function push(argv, ctx) {
-  const args = parseArgs(argv, { string: ["name", "note"], boolean: ["check", "keep", "delete"] });
+  const args = parseArgs(argv, { string: ["name", "note"], boolean: ["check", "keep", "delete", "add"] });
   const folder = args._[1];
   if (args.keep && args.delete) throw new Fail("choose --keep or --delete, not both");
   if (!folder || args._.length > 2) throw new Fail("name ONE folder to send — the folder that holds SKILL.md", { fix: "phd skills push ./my-skill" });
@@ -557,14 +560,18 @@ async function push(argv, ctx) {
   // the dashboard reads SKILL.md only after every file arrived: what it would refuse stops here, first
   const problems = skillMdProblems({ name, skillMd: read.skillMd, size: read.files.find((f) => f.path === "SKILL.md")?.size ?? 0 });
   if (problems.length) throw new Fail(withReasons(`SKILL.md would not be accepted, so nothing was sent. The reasons say what to change.`, problems));
-  if (args.check) return say(`\n  ${warn("○")} Nothing was sent ${dim("(--check)")}. Without it, these files become a new version of ${b(printable(name))}.\n`);
+  const keys = args.add ? [] : read.files.map((f) => f.path).filter(isNeverRead);
+  if (args.check) {
+    if (keys.length) say(`  ${warn("!")} a key or password may be in: ${some(keys)}\n      ${dim("a new or changed one goes only with --add")}`);
+    return say(`\n  ${warn("○")} Nothing was sent ${dim("(--check)")}. Without it, these files become a new version of ${b(printable(name))}.\n`);
+  }
 
   const { api } = signedIn(ctx);
   // a line of progress for a person at a terminal; a script's output stays as it is
   const line = skillProgress();
   let r, against;
   try {
-    against = await againstPublished({ api, name, root: read.root, files: read.files, keep: !!args.keep, remove: !!args.delete });
+    against = await againstPublished({ api, name, root: read.root, files: read.files, keep: !!args.keep, remove: !!args.delete, add: !!args.add });
     const files = [...read.files, ...against.kept];
     rememberTrying(ctx.env, read.root, { library: api.url, name }, { digest: manifestDigest(name, files), brought: against.brought, dropped: against.dropped });
     r = await pushSkill({ api, name, note, files, onProgress: (p) => line.show({ step: "send", ...p }) });

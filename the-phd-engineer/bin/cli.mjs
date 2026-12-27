@@ -118,9 +118,10 @@ async function main() {
                                       for the owner to publish; stops when both changed (--check: only say what would happen;
                                       --add: also send files you added; --delete: files missing here leave the skill)
     phd skills auto [on | off]        update marked global skills when a Claude session starts
-    phd skills push <folder> [--name n] [--note "…"] [--check] [--keep | --delete]
+    phd skills push <folder> [--name n] [--note "…"] [--check] [--keep | --delete] [--add]
                                       send a skill folder to the library, any size (--check: only show what would go;
-                                      --keep, --delete: large files of the skill that are not in the folder stay in it, or leave it)
+                                      --keep, --delete: large files of the skill that are not in the folder stay in it, or leave it;
+                                      --add: send files that look like a key or password too)
     phd skills fetch <name> [<path>…] bring a large file a lite install left in the cloud (no path: list them)
     phd skills which [--json]         the stack this folder is built on and the guides to read first (needs no dashboard)
 

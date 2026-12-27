@@ -391,6 +391,26 @@ test("a published file that is not in the folder leaves the skill with a push, a
   assert.ok(!readdirSync(dir).includes("old.md"), "not put back while that version waits");
 });
 
+test("a file that looks like a key is not pushed before the person says so; one the skill has already is no question (#card1580)", async () => {
+  writeTree(folder, { "id_ed25519": "key\n" });
+  let r = await push([folder, "--check"]);
+  assert.match(r.stdout, /a key or password may be in: id_ed25519\s+a new or changed one goes only with --add/);
+  r = await push([folder]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /a key or password may be in these files, so nothing was sent\s+id_ed25519\s+Move them out of that folder, or run this again with --add/);
+  assert.equal(starts().length + puts().length, 0);
+  r = await push([folder, "--add"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(waiting()["id_ed25519"], "key\n");
+
+  fake.publish("field-notes"); fake.reset();
+  writeTree(folder, { "references/guide.md": "the guide, second\n" });
+  r = await push([folder]);
+  assert.equal(r.code, 0, r.stderr);
+  writeTree(folder, { "id_ed25519": "another key\n" });
+  assert.equal((await push([folder])).code, 1, "its new text is a new question");
+});
+
 test("sent is what the dashboard confirms: an empty answer to the last step is no success (#card1561)", async () => {
   fake.failNext.push({ match: /POST .*\/commit/, status: 200, body: {}, times: 1 });
   let r = await push([folder]);

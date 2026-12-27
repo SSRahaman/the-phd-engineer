@@ -52,7 +52,7 @@
  *     with other bytes: it is not a change to the skill's file, which the person never had (`own`, `ownAtCloud`).
  *   · A yes covers what was shown: `add` after an answer that named files sends those, not one that came later (`agreed`).
  *   · A library file that is missing here is put back. It leaves the skill only with `remove`.
- * A folder that was never sent goes whole when a person asks for it (`whole`): that is how a skill gets into the library.
+ * A folder that was never sent goes whole when a person asks for it (`whole`): that is how a skill gets into the library. A file in it that looks like a key stops that.
  * Claude's save asks for less: what it wrote, and what the library has seen.
  *
  * >>> RULE: names that differ only in capital letters are one file, everywhere here (`skillPathKey`).
@@ -65,6 +65,7 @@ import { printable } from "./log.mjs";
 import { checkSkillName, liteSkips, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
 import { applySkill, everyVersion, fetchFiles, fetchManifest, markerFor, readMarker, Refused, WAY, writeMarker } from "./skillsLibrary.mjs";
 import { asKeys, lastSent, rememberSent, rememberTold, rememberTrying, told, tried } from "./skillsNote.mjs";
+import { isNeverRead } from "./codemap/engine/secrets.mjs";
 import { listFolder, MOVED, PushRefused, pushSkill, skillMdProblems, skillText } from "./skillsPush.mjs";
 
 const BUNDLED_MARK = ".phd-bundled";          // lib/install.mjs: a skill `phd setup` put here
@@ -284,6 +285,8 @@ async function stillWaiting(c) {
 /**
  * Which files the skill does not have may go with the next version? What the caller's yes covers. For a skill that nobody
  * published yet also what the library has seen of it, and a folder that was never sent goes whole when a person asks.
+ * >>> RULE (#card1580): a file that looks like a key is not part of that whole. The person named the skill, and `id_rsa`
+ * went with it under "6 files". It takes a yes that saw its name.
  */
 async function agreed(c) {
   const { add, whole } = c, shown = asKeys([...c.told.written, ...c.told.named]);
@@ -292,7 +295,7 @@ async function agreed(c) {
   const versions = await c.versions(), mine = versions.find((v) => c.sent?.all.has(v.digest));
   c.seen = versions.length ? await filesOfVersion(c, mine ?? versions[0]) : null;
   c.neverSent = !mine;
-  return (key) => yes(key) || (mine ? !!c.seen?.has(key) : (whole && (!shown.size || shown.has(key))) || c.seen?.get(key)?.sha256 === c.here.get(key).sha256);
+  return (key) => yes(key) || (mine ? !!c.seen?.has(key) : (whole && !isNeverRead(key) && (!shown.size || shown.has(key))) || c.seen?.get(key)?.sha256 === c.here.get(key).sha256);
 }
 
 /**

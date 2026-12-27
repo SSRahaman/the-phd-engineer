@@ -922,6 +922,37 @@ test("a yes to the question sends the files it named, not one that appeared whil
   assert.ok(!("private.txt" in waiting()));
 });
 
+test("the first time a skill is sent, a file that looks like a key is named and stays until the person says so (#card1580)", async () => {
+  put({ ...V1, "id_rsa": "key\n", "references/credentials.json": "{}\n" });
+  for (const args of [["--check"], []]) {
+    const r = await sync("field-notes", ...args);
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /nothing was sent: 2 files here are not part of the skill in the library[\s\S]*id_rsa, references\/credentials\.json/);
+    assert.match(r.stdout, /a key or password may be in: id_rsa, references\/credentials\.json/);
+    assert.match(r.stdout, /send them too: phd skills sync field-notes --add\s+or move them out of the folder/);
+    assert.equal(uploads().length + puts().length, 0);
+  }
+  // a second key file came after that answer: the yes does not cover it
+  put({ "references/server.pem": "key\n" });
+  let r = await sync("field-notes", "--add");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /not part of it: references\/server\.pem/);
+  assert.equal(uploads().length, 0);
+  rmSync(at("references/server.pem"));
+  r = await sync("field-notes", "--add");
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual(waiting(), { ...V1, "id_rsa": "key\n", "references/credentials.json": "{}\n" });
+});
+
+test("moved out of the folder, the key files are forgotten and the skill goes whole in one step (#card1580)", async () => {
+  put({ ...V1, ".npmrc": "token\n" });
+  assert.equal((await sync("field-notes")).code, 1);
+  rmSync(at(".npmrc"));
+  const r = await sync("field-notes");
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual(waiting(), V1);
+});
+
 test("phd's own half-written file of a save that was killed is neither sent nor shown as the person's (#card1559)", async () => {
   await installed();
   put({ "topics/.phd-save-0123456789ab.tmp": "half a file\n", "new.md": "new\n" });
