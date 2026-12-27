@@ -292,6 +292,8 @@ function FileDialog({ file: { node, content }, onClose, onSaved, onStale }: {
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const editing = isMd(node) && (opened || !!edit.now);        // unsaved words open the editor by themselves
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   async function save() {
     const sent = edit.read();
@@ -301,7 +303,8 @@ function FileDialog({ file: { node, content }, onClose, onSaved, onStale }: {
     setBusy(false);
     if (reply.ok) { onSaved(sent.value); if (edit.saved(sent, sent.value)) setOpened(false); else edit.wait(); return; }
     edit.wait();
-    if (reply.status === 409) onStale();
+    // Not when the file was closed meanwhile: that would open it again, in place of the one that is open now.
+    if (reply.status === 409 && alive.current) onStale();
     toast(failure("The file was not saved.", reply), "error");
   }
 
