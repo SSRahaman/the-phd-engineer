@@ -42,7 +42,7 @@ This covers the lane, the description and the steps in **SOP**. For the title, t
 
 A copied prompt has a short list called **Load these skills before you start**. It holds the skills your prompt names, the skills Claude used in this project and the skills that fit its technology. Only published skills are listed, eight at most.
 
-1. Open **Prompt** and look at **Skills used in this project**.
+1. Open **Prompt** and look at **Skills used in this project**. A skill that is not in the prompt says why: the skills library has no published skill with this name, or the prompt has its eight already.
 2. Choose **Remove** next to a skill that does not belong there. It stays off the list, even when Claude uses it again.
 3. Choose **Add back** if you change your mind.
 

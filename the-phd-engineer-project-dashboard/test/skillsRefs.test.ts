@@ -2,7 +2,7 @@ import { SKILL_LAYOUT_TEXT, SKILL_PROTOCOL_TEXT } from "../src/lib/skills/layout
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MISSING_SKILL, listForModel, skillForModel } from "../src/lib/skills/forModel";
-import { NO_PROMPT_SKILLS, PROMPT_SKILLS_MAX, SKILL_UPDATE_LINE, promptSkillNames, skillRefsIn, skillRefText, skillsToLoad, withSkillUpdate } from "../src/lib/skills/refs";
+import { NO_PROMPT_SKILLS, PROMPT_SKILLS_MAX, SKILL_UPDATE_LINE, leftOut, promptSkillNames, skillRefsIn, skillRefText, skillsToLoad, withSkillUpdate } from "../src/lib/skills/refs";
 import type { SkillDetail, SkillSummary } from "../src/lib/skills/contract";
 
 /*
@@ -60,6 +60,15 @@ test("with too many skills, the named ones stay, then the used ones", () => {
   const names = promptSkillNames("skill:z-named", { used, removed: [], stack: ["a-stack"], published: ["z-named", "a-stack", ...used] });
   assert.equal(names.length, PROMPT_SKILLS_MAX);
   assert.ok(names.includes("z-named") && !names.includes("a-stack"), names.join());
+});
+
+test("a skill the prompt does not name has a reason, and one it names has none", () => {
+  const used = Array.from({ length: 9 }, (_, i) => `b${i}`), known = { used: [...used, "mine", "the-phd-engineer"], removed: [], stack: [], published: [...used, "the-phd-engineer"] };
+  const why = (name: string, text = "") => leftOut(name, promptSkillNames(text, known), known.published);
+  assert.deepEqual(used.map((n) => why(n)), [...Array(PROMPT_SKILLS_MAX).fill(null), "full"]);
+  assert.equal(why("mine"), "unpublished");
+  assert.equal(why("the-phd-engineer"), "method");
+  assert.deepEqual([why("b8", "Use skill:b8"), why("b7", "Use skill:b8")], [null, "full"], "naming one in the text takes a place");
 });
 
 const summary = (name: string): SkillSummary => ({

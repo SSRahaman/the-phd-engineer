@@ -306,11 +306,12 @@ export async function generateTemplate(project: Project, app?: string | null, kn
 /**
  * What a project's prompt knows about skills. One read of the project's list and one of the library.
  * A prompt without this block still works, so a failed read gives an empty list, not a failed prompt.
+ * `read`: the project's list, when the caller has it already.
  */
-export async function promptSkills(project: Pick<Project, "id" | "name" | "description" | "libraries">): Promise<PromptSkills> {
+export async function promptSkills(project: Pick<Project, "id" | "name" | "description" | "libraries">, read = usedSkills(project.id)): Promise<PromptSkills> {
   const stack = (project.libraries ?? []).map((l) => l.name);
   const [own, published] = await Promise.all([
-    usedSkills(project.id).catch(() => ({ skills: [], removed: [] })),
+    read.catch(() => ({ skills: [], removed: [] })),
     publishedSkillNames().catch(() => NO_PROMPT_SKILLS.published),
   ]);
   return {

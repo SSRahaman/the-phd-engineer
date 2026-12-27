@@ -70,6 +70,18 @@ test("the transcript gives the names of the skills it loaded", () => {
   assert.deepEqual(p.skills, ["nextjs", "postgresql", "react"], "a plug-in's skill and a wrong name are left out; a sub-agent's skill counts");
 });
 
+test("a skill that could not be loaded was not used", () => {
+  const load = (id: string, skill: string, tool = "Skill") => JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name: tool, input: { skill, name: skill } }] } }) + "\n";
+  const answer = (id: string, failed: boolean, more = {}) => JSON.stringify({ type: "user", ...more, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, ...(failed ? { is_error: true } : {}), content: "…" }] } }) + "\n";
+  const used = (...lines: string[]) => parseChunk(lines.join("")).skills;
+  assert.deepEqual(used(load("t1", "nextj"), answer("t1", true)), [], "Unknown skill: nextj");
+  assert.deepEqual(used(load("t1", "nextj"), load("t2", "nextjs"), answer("t2", false), answer("t1", true)), ["nextjs"], "two calls at once");
+  assert.deepEqual(used(load("t1", "react", "mcp__phd__phd_get_skill"), answer("t1", true), load("t2", "react"), answer("t2", false)), ["react"], "the second try worked");
+  assert.deepEqual(used(load("t1", "nextj"), answer("t1", true, { isSidechain: true })), [], "a sub-agent's call too");
+  assert.deepEqual(used(load("t1", "nextjs")), ["nextjs"], "the answer may come with the next piece: most calls work");
+  assert.deepEqual(used(answer("t1", true)), []);
+});
+
 test("two uploads of one session write the list once", async () => {
   const id = "session-used-0001";
   const w = await watchWrites();
@@ -126,6 +138,8 @@ test("the route answers the list and changes it", async () => {
   assert.deepEqual((await back.json()).removed, []);
   const got = await (await route.GET(new Request(url), at(project.id))).json();
   assert.ok(got.skills.some((s: { name: string }) => s.name === "nextjs"));
+
+  assert.equal(got.skills.find((s: { name: string }) => s.name === "nextjs").leftOut, "unpublished", "the library has no such skill, so the prompt does not name it");
 
   assert.equal((await route.POST(new Request(url, { method: "POST", body: "{}" }), at(project.id))).status, 401, "a stranger changes nothing");
   assert.equal((await post({ name: "Not A Name", shown: true })).status, 400);

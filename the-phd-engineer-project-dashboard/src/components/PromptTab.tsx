@@ -92,7 +92,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
   const conn = t.connected ? `\n${t.connected}\n` : "";
   const path = t.path ?? t.project.rootPath;
   // One list of skills for Claude to load: named in the prompt (`skill:<name>`, inserted with //), used here, or fitting the stack.
-  const load = skillsToLoad(`${t.before}\n${request}\n${t.after}`, t.skills);
+  const text = `${t.before}\n${request}\n${t.after}`, load = skillsToLoad(text, t.skills);
   const done = withSkillUpdate(withStandingRules(t.after, t.project), load);
   const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${done}\n${conn}`;
 
@@ -123,7 +123,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
           : <p className="muted">Nothing is connected{app ? ` to ${app}` : ""}. Connections are made under {app ? "Code, Frappe" : "Overview"}.</p>}
       </section>
 
-      <UsedSkillsPanel projectId={projectId} fitting={t.skills.stack.filter((n) => t.skills.published.includes(n))} onChange={reload} />
+      <UsedSkillsPanel projectId={projectId} text={text} known={t.skills} onChange={reload} />
 
       <section className="panel" aria-labelledby="prompt-request">
         <header className="panel-header">

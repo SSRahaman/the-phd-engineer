@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { PROMPT_SKILLS_MAX, leftOut, promptSkillNames, type LeftOut, type PromptSkills } from "@/lib/skills/refs";
 import type { UsedSkills } from "@/lib/skills/used";
 import { failure, send } from "./board/api";
 import { toast } from "./Toaster";
@@ -7,15 +8,24 @@ import { Spinner } from "./ui/Spinner";
 import { useFetched } from "./ui/useFetched";
 
 /*
-  The skills Claude used in this project and those that fit its stack, on the Prompt tab. Each is named in the project's prompt,
-  so the next session reads it before the work.
+  The skills Claude used in this project and those that fit its stack, on the Prompt tab. The project's prompt names them,
+  so the next session reads them before the work.
+
+  >>> RULE: a skill the prompt does not name says so, and why (#card1564). It stood here like the others, and the person
+  took it for one that Claude reads.
 
   >>> A removed skill stays in view with "Add back". Claude may use it again, and a name that came
   back by itself would undo the person's choice.
 */
 
-/** `fitting`: the published skills that fit the project's stack. They are in the prompt too, so they can be removed here too. */
-export function UsedSkillsPanel({ projectId, fitting, onChange }: { projectId: string; fitting: string[]; onChange: () => void }) {
+const LEFT_OUT: Record<LeftOut, string> = {
+  method: "Every prompt asks for it already",
+  unpublished: "Not in the prompt: the skills library has no published skill with this name",
+  full: `Not in the prompt: it names ${PROMPT_SKILLS_MAX} skills at most. Remove another one to make room`,
+};
+
+/** `text`: the prompt as it would be copied now. The skills it names itself come first. */
+export function UsedSkillsPanel({ projectId, text, known, onChange }: { projectId: string; text: string; known: PromptSkills; onChange: () => void }) {
   const url = `/api/projects/${projectId}/skills`;
   const { data, reload } = useFetched<UsedSkills>(url);
   const [busy, setBusy] = useState(false);
@@ -29,25 +39,33 @@ export function UsedSkillsPanel({ projectId, fitting, onChange }: { projectId: s
     onChange();   // the prompt above names these skills too
   }
 
-  const listed = new Set([...(data?.skills.map((s) => s.name) ?? []), ...(data?.removed ?? [])]);
-  const guessed = fitting.filter((name) => !listed.has(name));
-  const row = (name: string, shown: boolean, why = "") => (
-    <li key={name} className="row">
-      <span className="row-main">
-        <span className="row-title mono">{name}</span>
-        {(why || !shown) && <span className="row-meta">{why || "Removed from the prompt"}</span>}
-      </span>
-      <button type="button" className="btn btn-sm" disabled={busy} aria-label={`${shown ? "Remove" : "Add back"} ${name}`} onClick={() => void show(name, !shown)}>{shown ? "Remove" : "Add back"}</button>
-    </li>
-  );
+  const used = data?.skills.map((s) => s.name) ?? [], removed = data?.removed ?? [];
+  const guessed = known.stack.filter((name) => known.published.includes(name) && !used.includes(name) && !removed.includes(name));
+  const named = promptSkillNames(text, { ...known, used, removed });
+  const row = (name: string, shown: boolean, fits = false) => {
+    const why = shown && leftOut(name, named, known.published);
+    return (
+      <li key={name} className="row">
+        <span className="row-main">
+          <span className="row-title mono">{name}</span>
+          {(fits || why || !shown) && <span className="row-meta">
+            {fits && <span>Fits the stack</span>}
+            {why && <span>{LEFT_OUT[why]}</span>}
+            {!shown && <span>{named.includes(name) ? "Removed here, but the text of the prompt names it" : "Removed from the prompt"}</span>}
+          </span>}
+        </span>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-label={`${shown ? "Remove" : "Add back"} ${name}`} onClick={() => void show(name, !shown)}>{shown ? "Remove" : "Add back"}</button>
+      </li>
+    );
+  };
 
   return (
     <section className="panel" aria-labelledby="prompt-skills">
       <header className="panel-header"><h2 id="prompt-skills" className="section-title">Skills used in this project</h2></header>
       {data === undefined ? <Spinner label="Loading the skills" />
         : data === null ? <p className="error-text">The skills could not be loaded. Reload the page to try again.</p>
-        : listed.size + guessed.length === 0 ? <p className="muted">When Claude uses a skill in this project, it is listed here and named in the prompt.</p>
-        : <ul className="list">{data.skills.map((s) => row(s.name, true))}{guessed.map((name) => row(name, true, "Fits the stack"))}{data.removed.map((name) => row(name, false))}</ul>}
+        : used.length + removed.length + guessed.length === 0 ? <p className="muted">When Claude uses a skill in this project, it is listed here and named in the prompt.</p>
+        : <ul className="list">{used.map((name) => row(name, true))}{guessed.map((name) => row(name, true, true))}{removed.map((name) => row(name, false))}</ul>}
     </section>
   );
 }

@@ -86,7 +86,7 @@ function clamp(text: string): string {
   return text.length > MAX_TURN_TEXT ? `${text.slice(0, MAX_TURN_TEXT)}\n… (${text.length - MAX_TURN_TEXT} more characters in the raw transcript)` : text;
 }
 
-interface Block { type?: unknown; text?: unknown; name?: unknown; input?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
+interface Block { type?: unknown; text?: unknown; id?: unknown; name?: unknown; input?: unknown; tool_use_id?: unknown; is_error?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
 
 function readUser(content: unknown): { text: string; images: ParsedImage[]; toolResultOnly: boolean } {
   if (typeof content === "string") return { text: cleanPrompt(content), images: [], toolResultOnly: false };
@@ -126,23 +126,27 @@ function readAssistant(content: unknown): { text: string; tools: string[] } {
 }
 
 /**
- * The skills an assistant message loaded: Claude Code's own `Skill` tool, or the library's
+ * The skills an assistant message asks for, with the call: Claude Code's own `Skill` tool, or the library's
  * `phd_get_skill` (its full name depends on how the server was connected, so only the end counts).
  * >>> WHY a plug-in's skill ("plugin:name") is left out: it belongs to that plug-in, not to the
  * library, and the library's name check refuses the colon.
  */
-function skillsIn(content: unknown): string[] {
+function skillCalls(content: unknown): { call: string; name: string }[] {
   if (!Array.isArray(content)) return [];
-  const out: string[] = [];
+  const out: { call: string; name: string }[] = [];
   for (const b of content as Block[]) {
     if (!b || typeof b !== "object" || b.type !== "tool_use" || !b.input || typeof b.input !== "object") continue;
     const tool = str(b.name);
     const input = b.input as { skill?: unknown; name?: unknown };
     const check = checkSkillName(tool === "Skill" ? input.skill : tool.endsWith("phd_get_skill") ? input.name : null);
-    if (check.ok) out.push(check.name);
+    if (check.ok) out.push({ call: str(b.id), name: check.name });
   }
   return out;
 }
+
+/** The calls that a message answers with an error, such as "Unknown skill". */
+const failedCalls = (content: unknown): string[] =>
+  Array.isArray(content) ? (content as Block[]).filter((b) => b?.type === "tool_result" && b.is_error === true).map((b) => str(b.tool_use_id)) : [];
 
 /**
  * Parse `chunk` — WHOLE lines of a transcript.
@@ -154,6 +158,7 @@ export function parseChunk(chunk: string): ParsedChunk {
   const out: ParsedChunk = { turns: [], lines: 0, badLines: 0, cwd: null, gitBranch: null, model: null, title: null, firstTs: null, lastTs: null, skills: [] };
   let summary: string | null = null;
   let firstPrompt: string | null = null;
+  const asked: { call: string; name: string }[] = [], failed = new Set<string>();
 
   for (const line of chunk.split("\n")) {
     if (!line.trim()) continue;
@@ -169,9 +174,8 @@ export function parseChunk(chunk: string): ParsedChunk {
     if (e.type === "summary" && str(e.summary)) { summary = str(e.summary).slice(0, 200); continue; }
     const message = e.message as { role?: unknown; content?: unknown; model?: unknown } | undefined;
     // Before the side-chain check: a skill a sub-agent loaded was used in this project all the same.
-    if (e.type === "assistant") {
-      for (const s of skillsIn(message?.content)) if (!out.skills.includes(s) && out.skills.length < MAX_SESSION_SKILLS) out.skills.push(s);
-    }
+    if (e.type === "assistant") asked.push(...skillCalls(message?.content));
+    else if (e.type === "user") for (const call of failedCalls(message?.content)) failed.add(call);
     if (e.isSidechain === true || e.isMeta === true) continue;
 
     if (!message || typeof message !== "object") continue;
@@ -197,6 +201,10 @@ export function parseChunk(chunk: string): ParsedChunk {
       }
     }
   }
+  // A skill that could not be loaded was not used (#card1564).
+  // >>> WHY a call without an answer counts: a session is sent in pieces, and the answer can come with the next one. Most
+  // calls work. A wrong name that is counted this way is not in the library, so no prompt names it.
+  out.skills = [...new Set(asked.filter((a) => !failed.has(a.call)).map((a) => a.name))].slice(0, MAX_SESSION_SKILLS);
   out.title = summary ?? firstPrompt;
   return out;
 }
