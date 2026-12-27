@@ -126,7 +126,7 @@ When the card reaches the **UAT** column, it is your turn.
 4. If it is right, choose **Accept**. The card moves to **Done**, and you are finished.
 5. If it is not, write what is wrong in the box under **Review**.
 6. Choose **Request rework**. The card goes back to **Working on it**.
-7. Ask Claude to go on, as in step 5. It reads your note first.
+7. In Terminal, ask Claude to go on. It reads your note first.
 
 ![A card in UAT, with the box under Review, its buttons and the note from Claude under History](/guide/check-card.webp)`,
   },
