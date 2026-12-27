@@ -310,6 +310,20 @@ test("a request of the page that is refused says that the sign-in has ended", as
   }
 });
 
+test("a button on a page about access notices that the sign-in has ended, and a wrong password is not that (#card1655)", async (t) => {
+  const { listen, lookAgain, signInEnded } = await import("../src/lib/liveConnection");
+  const { request } = await import("../src/components/auth/api");
+  let code = "";
+  t.mock.method(globalThis, "fetch", async () => Response.json({ error: "No.", code }, { status: 401 }));
+  const leave = listen(() => {}, false), seen: Record<string, boolean> = {};
+  for (code of ["wrong_password", "unauthorized"]) { await request("POST", "/api/x"); seen[code] = signInEnded(); }
+  assert.deepEqual(seen, { wrong_password: false, unauthorized: true });
+  lookAgain();
+  answers(FakeSource.made.at(-1)!);
+  assert.equal(signInEnded(), false);
+  leave();
+});
+
 test("on: the page connects at once, lets go while hidden and reconnects when shown", async () => {
   const { listen } = await import("../src/lib/liveConnection");
   FakeSource.made.length = 0;
