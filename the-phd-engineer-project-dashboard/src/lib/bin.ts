@@ -98,15 +98,21 @@ async function deleteKeys(keys: string[]): Promise<void> {
 /** Keys asked for in one step. */
 const LIST_PAGE = 1000;
 
-/** Delete every file whose key starts like this. */
+/**
+ * Delete every file whose key starts like this.
+ * >>> WHY it looks until none is left: a folder store says nothing about a file the disk did not let go. Such a file
+ * comes first again in the next look, which ends this with an error. Without that, 1,000 of them are asked for without end.
+ */
 async function deleteFiles(...starts: string[]): Promise<number> {
   let n = 0;
   for (const start of starts) {
-    for (;;) {
+    for (let first = ""; ;) {
       const keys = (await getObjectStore().list(start, LIST_PAGE)).map((o) => o.key);
+      if (!keys.length) break;
+      if (keys[0] === first) throw new Error("a file could not be deleted");
+      first = keys[0];
       await deleteKeys(keys);
       n += keys.length;
-      if (keys.length < LIST_PAGE) break;
     }
   }
   return n;

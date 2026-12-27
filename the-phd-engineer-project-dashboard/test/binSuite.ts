@@ -269,6 +269,21 @@ test("one place that fails stops neither the other places nor the other projects
   quiet.mock.restore();
 });
 
+test("a file that stays although the store reports no error is found, and the next night tries again", async () => {
+  const { id } = await makeProject();
+  await saveTemplate(id, { before: "our rules" });
+  await store.deleteProject(id);
+  // The folder store says nothing when the disk does not let a file go.
+  const { FsObjectStore } = await import("../src/lib/store/fsObjects");
+  const held = mock.method(FsObjectStore.prototype, "delete", async () => {}), quiet = mock.method(console, "error", () => {});
+  await purge(await entryOf(id));
+  held.mock.restore();
+  quiet.mock.restore();
+  assert.deepEqual([...(await heldBy([id])).keys()].sort(), ["prompt-templates/", "settings"], "a note says that this purge is not finished");
+  await cleanBin(0);
+  assert.deepEqual([...(await heldBy([id])).keys()], []);
+});
+
 test("a server that stops as soon as the entries are out of the Bin: the next night removes the rest", async () => {
   await empty();
   const ids: string[] = [];
