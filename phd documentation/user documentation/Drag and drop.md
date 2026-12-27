@@ -38,7 +38,7 @@ To upload into the folder that is open, drop the files on any blank space. The s
 
 ![A new note with a title. A picture is held over the text box, and its border lights up.](screen%20shots/drop-note.webp)
 
-If you leave the page before the last step, your words stay and you insert the picture again.
+If you leave the page while a picture is still on its way, your words stay and you insert the picture again. A note that you did not create yet waits in the list with the words **Not saved yet**. Choose it to go on.
 
 ## Replace a resource icon
 
