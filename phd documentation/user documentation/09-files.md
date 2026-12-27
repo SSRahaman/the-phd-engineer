@@ -37,7 +37,7 @@ For a folder of instructions and examples that Claude should use, follow [Upload
 ## Delete pasted files that nothing uses
 
 1. Open [Files](https://phd-engineer-322707862847.asia-south1.run.app/files). Wait until the line above the list says how many files are unused. Before that the dashboard does not know it, and says nothing about it.
-2. Choose **Unused only** to look at them. A pasted file is unused when nothing in the dashboard shows it: no card, note, document or conversation, and nothing in the Bin.
+2. Choose **Unused only** to look at them. A pasted file is unused when nothing in the dashboard shows it: no card, note, document or conversation, and nothing in the Bin. A picture in a text that you have not saved yet, or in a request you are still writing under **Prompt**, counts as unused too.
 3. Choose **Clean up unused** to delete them all. To delete only some, tick them and choose **Delete**. Pasted files are deleted for good.
 4. The dashboard looks each file up once more before it deletes it. A file that is used by now stays. If you had ticked it, you see where it is used and are asked again.
 
