@@ -79,6 +79,14 @@ test("an error from the store is known by its name", () => {
   for (const f of code) assert.doesNotMatch(stripComments(readFileSync(join(ROOT, "src", f), "utf8")), /instanceof (StaleDoc|MissingRow|RestoreBlocked|ObjectKeyClash)/, `${f}: a build holds these classes more than once (isStaleDoc in lib/store/rows.ts)`);
 });
 
+test("what a script or a computer signs in with has one name for a person: token, as the tab in Access says", () => {
+  // The window on Devices and phd logout called it an access key, and phd login an API key.
+  const under = (dir: string, ending: string) => readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(ending)).map((f) => join(ROOT, dir, f));
+  const read = [...under("src", ".tsx"), join(ROOT, "src/lib/guide.ts"), ...under("../phd documentation/user documentation", ".md"), ...under("../the-phd-engineer/lib/commands", ".mjs"), join(ROOT, "../the-phd-engineer/lib/config.mjs")];
+  assert.ok(read.length > 150);
+  assert.deepEqual(read.filter((f) => /\b(access|API) keys?\b/i.test(f.endsWith(".md") ? readFileSync(f, "utf8") : stripComments(readFileSync(f, "utf8")))), []);
+});
+
 /* Each rule broken on purpose, once: a check that never fails proves nothing. */
 
 test("an inline style is caught in a file with no allowance, and over the count in a file with one", () => {

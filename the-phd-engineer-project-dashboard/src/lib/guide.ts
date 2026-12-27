@@ -1277,7 +1277,7 @@ If you and the dashboard both changed a page, the sync leaves that file alone an
 
 ![Devices with Mark offline below Office Mac, and Resume device below Home Mac, which is marked offline](/guide/device-offline.webp)
 
-Until you resume it, \`phd\` on that computer says **Device is offline. Resume it in Devices.** Neither \`phd context start\` nor signing in again undoes it. A computer that signed in with an access key needs \`phd\` 0.3.6 or newer for this. With an older one Claude there can still use the dashboard: update it, or revoke the key in [Access](/access).`,
+Until you resume it, \`phd\` on that computer says **Device is offline. Resume it in Devices.** Neither \`phd context start\` nor signing in again undoes it. A computer that signed in with a token from [Access → Tokens](/access?tab=tokens) needs \`phd\` 0.3.6 or newer for this. With an older one Claude there can still use the dashboard: update it, or revoke that token.`,
   },
   {
     id: "commands",
@@ -1358,7 +1358,7 @@ Open **Access** and choose the tab. On a phone, swipe the tabs sideways to see t
 | **Browser sessions** | A browser where you are signed in |
 | **Devices** | A computer that uses \`phd\` |
 | **Connected apps** | A program that signed in through the browser |
-| **Tokens** | A key for a script. It is shown once, when you make it |
+| **Tokens** | A token that you made, for a script or a computer. It is shown once, when you make it |
 | **Guest Portal** | A link you shared |
 | **Audit** | Nothing. It lists who signed in, what was refused and what was changed |
 
@@ -1374,7 +1374,7 @@ A token is a secret like a password. Paste it only into the program that needs i
 
 ![Devices with Remove below Office Mac, and the question with Remove device below Home Mac](/guide/device-remove.webp)
 
-**You should see** after step 2 that the computer was removed and signed out. If a window says that it **is not signed out yet**, choose **Open Tokens** there and revoke the key that the window names. If it says that other computers are signed out too, run \`phd login\` on each of them.`,
+**You should see** after step 2 that the computer was removed and signed out. If a window says that it **is not signed out yet**, choose **Open Tokens** there and revoke the token that the window names. If it says that other computers are signed out too, run \`phd login\` on each of them.`,
   },
   {
     id: "deploy",

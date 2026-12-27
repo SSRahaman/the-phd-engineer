@@ -162,7 +162,7 @@ export function describeToken(token) {
   if (token.startsWith("phd_dev_")) return "device token";
   if (token.startsWith("phd_at_")) return "OAuth access token";
   if (token.startsWith("phd_rt_")) return "OAuth refresh token (not usable as a bearer)";
-  if (token.startsWith("phd_")) return "API key";
+  if (token.startsWith("phd_")) return "API token";
   return "token (unrecognised format)";
 }
 

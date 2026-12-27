@@ -47,7 +47,7 @@ A parent folder also covers its subfolders. Existing workspace membership gives 
 2. If you left your account open elsewhere, choose **Sign out everywhere else** and confirm. This browser stays signed in.
 3. Open the tab **Devices**. Find the old computer by its name and last use, and choose **Revoke** if it should no longer connect. It then has to sign in again.
 4. Open **Connected apps**. Choose **Disconnect** for an app you no longer use.
-5. Open **Tokens**, which lists the access keys you made yourself. Revoke the ones you do not use. A program that uses one stops connecting until you set it up again.
+5. Open **Tokens**, which lists the tokens you made yourself. Revoke the ones you do not use. A program that uses one stops connecting until you set it up again.
 
 ![Access with the tab Browser sessions, two browsers and Sign out everywhere else](screen%20shots/browser-sessions.webp)
 
@@ -62,7 +62,7 @@ Signing out browsers, disconnecting an app and revoking a device are separate ac
 
 The pause applies to that computer in all its projects. The files on it stay, and your other computers keep working. Until you resume it, `phd` there says **Device is offline. Resume it in Devices.** Signing in again does not help.
 
-Did the computer sign in with an access key? Then it needs `phd` 0.3.6 or newer: with an older one Claude there can still use the dashboard. A program that uses the key without `phd` is not paused at all. Revoke the key under **Access → Tokens** to stop it.
+Did the computer sign in with a token from **Access → Tokens**? Then it needs `phd` 0.3.6 or newer: with an older one Claude there can still use the dashboard. A program that uses the token without `phd` is not paused at all. Revoke the token to stop it.
 
 ## Remove a lost computer
 
@@ -76,12 +76,12 @@ Did the computer sign in with an access key? Then it needs `phd` 0.3.6 or newer:
 
 ![Devices with Remove below Office Mac, and the question with Remove device below Home Mac](screen%20shots/device-remove.webp)
 
-**You should see** after step 2 the message that the computer was removed and signed out. If the computer signed in with an access key, a window can open instead:
+**You should see** after step 2 the message that the computer was removed and signed out. If the computer signed in with a token from **Access → Tokens**, a window can open instead:
 
-- **It is not signed out yet:** another computer can be using the same key, so the key still works. Choose **Open Tokens**, then **Revoke** beside the key that the window names. Every computer with this key then has to sign in again.
-- **Other computers are signed out too:** they used the same key, and it is revoked now. Run `phd login` on each of them.
+- **It is not signed out yet:** another computer can be using the same token, so the token still works. Choose **Open Tokens**, then **Revoke** beside the token that the window names. Every computer with this token then has to sign in again.
+- **Other computers are signed out too:** they used the same token, and it is revoked now. Run `phd login` on each of them.
 
-Is it the computer of somebody else? As the owner you find their browsers and keys under **Access → People**, with **Sign-ins** beside that person. The window then has the button **Open People**.
+Is it the computer of somebody else? As the owner you find their browsers and tokens under **Access → People**, with **Sign-ins** beside that person. The window then has the button **Open People**.
 
 ## Switch off background sync or remove the integration
 
@@ -102,7 +102,7 @@ To sign the agent out as well, run this separately. It also deletes the copies o
 phd logout
 ```
 
-If that computer signed in with an access key, the key still works afterwards. Revoke it under **Tokens** when nothing else uses it.
+If that computer signed in with a token from **Access → Tokens**, the token still works afterwards. Revoke it there when nothing else uses it.
 
 The installed skill files, project files and previously synced work remain. To reconnect, return to [Connect a computer](05-connect-mac.md).
 

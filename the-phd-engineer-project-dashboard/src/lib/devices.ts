@@ -237,7 +237,7 @@ export async function keyThatStays(d: Pick<Device, "id" | "tokenId">): Promise<s
   if (!d.tokenId) return null;
   if (d.tokenId.startsWith("legacy_")) {
     const key = (await (await getStore()).listApiKeys()).find((k) => `legacy_${k.id}` === d.tokenId);
-    return key ? key.name || "API key" : null;
+    return key ? key.name || "API token" : null;
   }
   const t = await findTokenByTid(d.tokenId);
   return t && t.deviceId !== d.id && tokenUsable(t) ? t.name : null;

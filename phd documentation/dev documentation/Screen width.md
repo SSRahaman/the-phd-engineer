@@ -17,4 +17,6 @@ Do not add a maximum width to a page. The rule is in `src/app/globals.css` and `
 
 A word in a Markdown table is never broken. A table with no room scrolls inside itself, and the page does not. The document editor is the exception: its table cannot scroll, so a long word breaks.
 
+The line below a title breaks a long word too, in a list (`.row-meta`) and on a card of the board (`.card-meta`). Until 28 Dec 2026 the name of an app with more than about 20 letters ran over the edge of its card.
+
 `npm run screens -- --sizes large` takes pictures of a 2168 by 1150 window. Look at that size as well as a phone, a tablet and a laptop.
