@@ -104,13 +104,17 @@ test("the Git report of a bench stays whole when one of its apps reports alone",
 });
 
 test("an app that reports alone from another computer is never shown as the project app", async () => {
-  await (await getStore()).updateProject(id, { framework: "frappe", frappeApp: "sales_app" });
+  await git(wholeBench());
   await git([repo(null, "/work/bench/apps/hr_tools")], OFFICE);
-  assert.deepEqual(await shown(), []);
-  assert.deepEqual(await shown("sales_app"), []);
-  assert.deepEqual(await shown("hr_tools"), [address("hr_tools")], "it is that app");
-  await git([repo(null, "/work/sales")], OFFICE);
-  assert.deepEqual(await shown(), [address("sales")], "a folder outside a bench can have any name: it is the project app, as before");
+  assert.deepEqual(await shown(), [], "nobody chose the project app, so no repository is the project's");
+  await (await getStore()).updateProject(id, { framework: "frappe", frappeApp: "sales_app" });
+  assert.deepEqual(await shown(), [address("sales_app")]);
+  assert.deepEqual(await shown("hr_tools"), [address("hr_tools"), address("hr_tools")], "it is that app, on both computers");
+  // a folder with any other name says nothing about its app: it is the project app, as before
+  for (const clone of ["/work/sales", "/work/apps/sales"]) {
+    await git([repo(null, clone)], OFFICE);
+    assert.deepEqual(new Set(await shown()), new Set([address("sales"), address("sales_app")]), clone);
+  }
 });
 
 test("the index of a bench stays when one of its apps is indexed alone", async () => {
@@ -127,6 +131,10 @@ test("the index of a bench stays when one of its apps is indexed alone", async (
   const clone = await index("/work/people", {}, OFFICE, "hr_tools");
   assert.deepEqual([clone.status, clone.error], [409, "This project is the whole bench, so the code of hr_tools alone does not take its place. Run phd index on a computer that has the bench. To show hr_tools only, choose Set as project app in the dashboard, under Code and Frappe"]);
   assert.equal(await indexed(), BENCH);
+  // an app that nobody reported yet, in the linked bench; and a stock app, which nobody can choose
+  await link(BENCH);
+  assert.equal((await index(`${BENCH}/apps/new_app`, {}, LAPTOP, "src")).status, 409);
+  assert.equal((await index(`${BENCH}/apps/frappe`)).error, `This project is the whole bench, so the code of frappe alone does not take its place. Run phd link and then phd index in ${BENCH}`);
 
   // a newer phd says that it was asked for in the bench: `phd index --app hr_tools`
   assert.equal((await index(`${BENCH}/apps/hr_tools`, { bench: BENCH })).status, 200);
@@ -149,6 +157,40 @@ test("a bench with one app of one's own: that app is its index, also in the firs
   assert.equal((await index(`${BENCH}/apps/sales_app`)).status, 200);
   await facet(["sales_app"]);
   assert.equal((await index(`${BENCH}/apps/sales_app`)).status, 200);
+});
+
+test("a folder called apps outside a bench says nothing about an app", async () => {
+  // the bench itself can lie in one
+  const bench = "/srv/apps/frappe-bench";
+  await link(bench);
+  await facet(["hr_tools", "sales_app"], bench);
+  assert.equal((await index(bench, {}, LAPTOP, "apps", "sites")).status, 200);
+  assert.equal(await indexed(), bench);
+  // also under the name of an app
+  assert.equal((await index("/srv/apps/hr_tools", {}, OFFICE, "apps", "sites")).status, 200);
+
+  // and so can a clone of the project app, in a folder with another name
+  await (await getStore()).updateProject(id, { frappeApp: "sales_app" });
+  assert.equal((await index("/work/apps/sales", {}, OFFICE, "sales_app")).status, 200);
+  assert.equal(await indexed(), "/work/apps/sales");
+  // a clone of another app is that app there too
+  assert.equal((await index("/work/apps/people", {}, OFFICE, "hr_tools")).status, 409);
+});
+
+test("a project that never reported a bench is no bench, whatever its app is called", async () => {
+  id = await project({ framework: "frappe", frappeApp: "sales_app" });
+  await link("/work/apps/sales");
+  assert.equal((await index("/work/apps/sales", {}, LAPTOP, "sales_app")).status, 200);
+  assert.equal((await index("/work/apps/sales", {}, LAPTOP, "src")).status, 200);
+  await git([repo(null, "/work/apps/sales")]);
+  assert.deepEqual(await shown(), [address("sales")]);
+});
+
+test("the letters of an app's name may differ", async () => {
+  await (await getStore()).updateProject(id, { frappeApp: "Sales_App" });
+  await facet(["hr_tools", "sales_app"]);
+  assert.equal((await index(`${BENCH}/apps/sales_app`)).status, 200);
+  assert.equal((await index(`${BENCH}/apps/HR_Tools`)).status, 409);
 });
 
 test("a folder called apps in a project that is no bench changes nothing", async () => {

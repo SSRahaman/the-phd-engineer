@@ -31,11 +31,11 @@ export async function PUT(req: Request, ctx: Ctx) {
     if (!info) return fail("project not found", 404);
     const device = await reportingDevice(who, b.deviceId, false);
     if ("error" in device) return fail(device.error, device.status);
-    const app = b.bench ? null : await strayApp(info, cleanPath(b.root), index.dirTree);
+    const root = cleanPath(b.root), app = b.bench ? null : await strayApp(info, device.paths[id], root, index.dirTree);
     if (app) {
       // `phd` up to 0.3.6 also sends this from the bench, for the project app that it heard at the last `phd link`: hence that command
-      const bench = appFolder(cleanPath(b.root))?.bench;
-      return fail(`This project is the whole bench, so the code of ${app} alone does not take its place. Run ${bench ? `phd link and then phd index in ${bench}` : "phd index on a computer that has the bench"}. To show ${app} only, choose Set as project app in the dashboard, under Code and Frappe`, 409);
+      const place = appFolder(root), bench = place && place.app === app.name ? place.bench : null;
+      return fail(`This project is the whole bench, so the code of ${app.name} alone does not take its place. Run ${bench ? `phd link and then phd index in ${bench}` : "phd index on a computer that has the bench"}${app.own ? `. To show ${app.name} only, choose Set as project app in the dashboard, under Code and Frappe` : ""}`, 409);
     }
     const project = await (await getStore()).saveProjectIndex(id, index);
     if (!project) return fail("project not found", 404);
