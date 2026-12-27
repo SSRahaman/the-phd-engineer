@@ -613,7 +613,8 @@ async function sessionKept(docs: DocStore, sessionId: string): Promise<boolean> 
  */
 export async function cleanAttachments(opts: { projectId?: string | null; olderThanDays: number }): Promise<{ deleted: number; bytes: number }> {
   const cutoff = new Date(Date.now() - Math.max(0, opts.olderThanDays) * 86_400_000).toISOString();
-  const candidates = (await listAttachments()).filter((a) => (opts.projectId === undefined || a.projectId === opts.projectId) && a.createdAt <= cutoff);
+  // A file without a time is not known to be old: only the button takes it, whose dialog counted it.
+  const candidates = (await listAttachments()).filter((a) => (opts.projectId === undefined || a.projectId === opts.projectId) && (opts.olderThanDays <= 0 || a.createdAt <= cutoff));
   // Nothing old enough to remove — no need to read the whole workspace to find that out.
   if (!candidates.length) return { deleted: 0, bytes: 0 };
   const { places } = await usageIndex();
