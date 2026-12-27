@@ -27,7 +27,7 @@ function Workspace() {
 
   /*
     >>> WHY it asks first: the browser sends the form itself, so that the file goes to the disk and not through
-    this page. A refusal (the sign-in has expired) would then replace the page with a line of code.
+    this page. A refusal (the sign-in has ended) would then replace the page with a line of code.
   */
   async function start(e: FormEvent) {
     e.preventDefault();
@@ -120,7 +120,7 @@ function Credentials() {
           <dt>Keep it safe</dt>
           <dd>The file is locked with your passphrase. Without the passphrase nobody can open it, and nobody can find the passphrase for you. Keep the two in different places.</dd>
         </dl>
-        <form className="stack form-narrow" onSubmit={submit} noValidate>
+        <form className="stack form-narrow" method="post" onSubmit={submit} noValidate>
           <Field label="Passphrase" error={err("first")} hint="At least 10 characters. Several words are hard to guess and easy to remember.">
             <input className="input" type="password" name="passphrase" autoComplete="off"
               value={passphrase} onChange={(e) => { setPassphrase(e.target.value); setProblem(null); }} />

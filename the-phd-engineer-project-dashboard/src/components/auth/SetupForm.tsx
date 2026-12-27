@@ -67,7 +67,7 @@ export function SetupForm({ codeRequired, minPassword, google, github, initialEr
 
   return (
     <>
-      <form className="stack" onSubmit={submit} noValidate>
+      <form className="stack" method="post" onSubmit={submit} noValidate>
         {codeRequired && (
           <Field label="Setup code" hint="Printed by the deploy script; it is the PHD_SETUP_CODE of this service." error={err("code")}>
             <input className="input mono" name="setup-code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} autoFocus

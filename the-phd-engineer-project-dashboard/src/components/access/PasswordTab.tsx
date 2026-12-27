@@ -39,7 +39,7 @@ export function PasswordTab({ email, minPassword, providers }: { email: string |
 
   const err = (field: "current" | "next") => (problem?.field === field ? problem.text : undefined);
   return (
-    <form className="card form-card" onSubmit={submit} noValidate>
+    <form className="card form-card" method="post" onSubmit={submit} noValidate>
       <h2 className="section-title">Password</h2>
       {email && <input className="sr-only" type="email" name="email" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden />}
       <Field label="Current password" error={err("current")} hint={providers ? "Leave it empty if you only sign in with Google or GitHub and have not set one." : undefined}>

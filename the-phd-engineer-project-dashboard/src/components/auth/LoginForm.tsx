@@ -38,7 +38,7 @@ export function LoginForm({ next, initialError, reset = false }: { next: string;
   }
 
   const form = (
-    <form className="stack" onSubmit={submit} noValidate>
+    <form className="stack" method="post" onSubmit={submit} noValidate>
       <Field label="Email">
         <input className="input" type="email" name="email" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} autoFocus
           value={email} onChange={(e) => { setEmail(e.target.value); setError(""); }} />

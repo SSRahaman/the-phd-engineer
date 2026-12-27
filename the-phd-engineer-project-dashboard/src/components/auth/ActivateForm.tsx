@@ -109,7 +109,7 @@ export function ActivateForm({ initialCode, who, mine, role }: { initialCode: st
   }
 
   return (
-    <form className="stack" onSubmit={submitCode} noValidate>
+    <form className="stack" method="post" onSubmit={submitCode} noValidate>
       <Field label="Code" hint="The code your terminal shows after phd login, like BCDF-GHJK." error={error ? <Told text={error} /> : undefined}>
         <input className="input input-code" name="code" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoFocus
           maxLength={12} placeholder="BCDF-GHJK" value={code} onChange={(e) => { setCode(formatCode(e.target.value)); setError(""); }} />

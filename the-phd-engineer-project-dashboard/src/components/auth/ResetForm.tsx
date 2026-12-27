@@ -44,7 +44,7 @@ export function ResetForm({ email: typed }: { email: string }) {
     );
   }
   return (
-    <form className="stack" onSubmit={submit} noValidate>
+    <form className="stack" method="post" onSubmit={submit} noValidate>
       <Field label="Email for the reset link" hint="We email a link to choose a new password.">
         <input className="input" type="email" name="reset-email" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} autoFocus
           value={email} onChange={(e) => { setEmail(e.target.value); setError(""); }} />

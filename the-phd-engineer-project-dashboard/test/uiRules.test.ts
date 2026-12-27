@@ -123,6 +123,16 @@ test("a key drawn as a glyph is caught; the same key in words is not", () => {
   assert.equal(findBreaks("src/components/New.tsx", `${glyph(0x2318)}${glyph(0x2318)}`).length, 2);
 });
 
+test("a form that would put a password, an address or a code into the web address is caught (#card1604)", () => {
+  const form = (more: string, field: string) => rulesOf("src/components/New.tsx", `<div>\n<form className="stack"${more} onSubmit={(e) => { e.preventDefault(); void save(); }}>\n<Field label="It"><input className="input" ${field} onChange={(e) => set(e.target.value)} /></Field></form></div>`);
+  for (const field of [`type="password" name="password"`, `name="email" type="email"`, `name="code" autoComplete="one-time-code"`]) {
+    assert.deepEqual(form("", field), ["form-in-address"], field);
+    assert.deepEqual(form(` method="post"`, field), [], field);
+  }
+  assert.deepEqual(form("", `type="password"`), [], "a field without a name is not sent");
+  assert.deepEqual(form("", `name="title"`), []);
+});
+
 test("a rule may be discussed in a comment, and line numbers survive the comments", () => {
   const src = [
     `/* never write style={{ color: "#fff" }} or <select> or alert("x") */`,
@@ -152,6 +162,6 @@ test("the list of exceptions is reported when it goes stale", () => {
 });
 
 test("every rule has a line that says how to fix it", () => {
-  const rules: UiRule[] = ["inline-style", "native-select", "native-dialog", "hex-colour", "key-glyph"];
+  const rules: UiRule[] = ["inline-style", "native-select", "native-dialog", "hex-colour", "key-glyph", "form-in-address"];
   for (const r of rules) assert.ok(RULE_HELP[r].length > 15, r);
 });

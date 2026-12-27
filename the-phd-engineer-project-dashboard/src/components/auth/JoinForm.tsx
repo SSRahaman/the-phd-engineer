@@ -60,7 +60,7 @@ export function JoinForm({ code, minPassword }: { code: string; minPassword: num
   if (!invite) return <p className="cluster muted"><Spinner label="Checking the invitation" /> Checking the invitation</p>;
 
   return (
-    <form className="stack" onSubmit={submit} noValidate>
+    <form className="stack" method="post" onSubmit={submit} noValidate>
       <Field label="Email" hint={`Invited as ${invite.role === "owner" ? "an owner" : "a member"}. The link works until ${fmtDate(invite.expiresAt)}.`}>
         <input className="input" type="email" name="email" autoComplete="username" readOnly value={invite.email} />
       </Field>
