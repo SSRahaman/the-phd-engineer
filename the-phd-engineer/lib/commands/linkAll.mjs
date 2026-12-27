@@ -69,9 +69,12 @@ export async function linkAll({ check, yes }, ctx) {
       show(seen, plan);
     }
   }
-  let app = plan.app;
-  if (plan.askApp.length && !yes && (app = await chooseApp(plan.askApp)) === STOPPED) return say("\n  Nothing was changed.\n");
-  await alone(ctx.env, () => carryOut(seen, plan, app, ctx, cfg, api));
+  for (const f of yes ? [] : plan.folders.filter((f) => f.askApp.length)) {
+    const app = await chooseApp(f);
+    if (app === STOPPED) return say("\n  Nothing was changed.\n");
+    f.app = app;
+  }
+  await alone(ctx.env, () => carryOut(seen, plan, ctx, cfg, api));
 }
 
 /**
@@ -91,27 +94,25 @@ async function look({ env, cwd }, cfg, api) {
   const line = liveLine();
   try {
     line.show("  Looking through this folder…");
-    const master = await masterFolder(cwd, env);
-    const apps = master.bench ? await findApps(master.root, cfg) : null;
-    const { services, left } = apps ? { services: [], left: await appLinks(master.root) } : await findServices(master);
-    if (!apps && !services.length) nothingToConnect(master, left);
+    const master = await masterFolder(cwd, env), found = master.bench ? { services: [], left: [] } : await findServices(master);
+    if (!master.bench) nothingToConnect(master, found);
+    // A bench is a service like the others (#card1669). One without a repository gets it here, as in its own run.
+    const none = found.left.filter((l) => l.why === "bench").map(({ rel }) => ({ rel, dir: path.join(master.root, rel), address: null, loose: false, none: true }));
+    const depth = (s) => s.rel.split("/").length, services = [...found.services, ...none].sort((x, y) => depth(x) - depth(y) || x.rel.localeCompare(y.rel));
     line.show("  Asking the dashboard for its projects…");
     const [projects, groups] = await Promise.all([api.get("/api/projects"), api.get("/api/groups")]);
     const state = readState(env), links = knownLinks(state, cfg);
+    const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null, loose: master.repository && await hasNoBranch(master.root), none: !master.repository }, ...services];
+    for (const f of folders) { f.own = ownLink(f.dir, cfg); f.bench = await benchIn(f, cfg); }
+    const left = [...found.left.filter((l) => l.why !== "bench"), ...folders.flatMap((f) => (f.bench?.links ?? []).map((l) => ({ ...l, rel: path.posix.join(f.rel, l.rel) })))];
     // Folders with a repository of their own are never a part of this one. A folder without one is, unless this repository is new or leaves it out.
     const without = left.filter((l) => l.why === "none"), out = master.repository ? await leftOutAmong(master.root, without.map((l) => l.rel)) : null;
     for (const l of without) l.part = master.repository && !out?.includes(l.rel);
-    const exposed = [];      // benches with a repository of their own, linked by hand once: this command run in them closes it (#card1656)
-    for (const s of services) if (await isBench(s.dir) && (await takesTooMuch(s.dir) || (await passwordsInGit(s.dir)).length)) exposed.push(s.rel);
     const inside = [...services, ...left.filter((l) => !l.part && !["link", "appLink", "unread"].includes(l.why))].map((s) => s.rel);      // to Git a link is no folder, and of a folder nobody can read it takes nothing
-    const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null, loose: master.repository && await hasNoBranch(master.root) }, ...services];
     return {
-      env, cfg, master, apps, left, projects, groups, state, inside, exposed,
-      folders: folders.map((f) => ({ ...f, own: ownLink(f.dir, cfg) })),
-      open: master.repository && !apps ? await notLeftOut(master.root, inside) : [],
-      hidden: master.repository ? await notSearched(master.root, apps ? ["apps"] : services.map((s) => s.rel)) : [],
-      tooMuch: !!apps && master.repository && await takesTooMuch(master.root),
-      passwords: master.repository && apps ? await passwordsInGit(master.root) : [],
+      env, cfg, master, left, projects, groups, state, inside, folders,
+      open: master.repository && !master.bench ? await notLeftOut(master.root, inside) : [],
+      hidden: master.repository && !master.bench ? await notSearched(master.root, services.map((s) => s.rel)) : [],
       elsewhere(project, dir) {
         const at = state.links?.[dir];
         if (at?.posted && at.projectId === project) return null;
@@ -122,9 +123,22 @@ async function look({ env, cwd }, cfg, api) {
   } finally { line.clear(); }
 }
 
-/** No service with a repository. One repository for everything is still a plan of one line; for the rest, say what to do first. */
-function nothingToConnect(master, left) {
-  const without = left.filter((l) => l.why === "none"), bench = left.find((l) => l.why === "bench"), deep = left.find((l) => l.why === "deep"), unread = left.filter((l) => l.why === "unread"), closed = left.filter((l) => l.why === "closed");
+/** What a bench holds, and what its repository would take. Null for another folder. The same questions when the command runs in it and when it runs in the folder around it. */
+async function benchIn({ rel, dir, none }, cfg) {
+  if (!await isBench(dir)) return null;
+  return {
+    apps: await findApps(dir, cfg), links: await appLinks(dir),
+    tooMuch: !none && await takesTooMuch(dir), hidden: none ? [] : await notSearched(dir, ["apps"]),
+    passwords: none && !rel ? [] : await passwordsInGit(dir),      // without a repository of its own they can be in the one of this folder
+  };
+}
+
+/** No service at all. One repository for everything is still a plan of one line; for the rest, say what to do first. */
+function nothingToConnect(master, { services, left }) {
+  const without = left.filter((l) => l.why === "none"), benches = left.filter((l) => l.why === "bench"), [bench] = benches;
+  // A folder that somebody made for one bench alone is no product.
+  if (services.length || benches.length > 1 || (bench && (without.length || master.repository))) return;
+  const deep = left.find((l) => l.why === "deep"), unread = left.filter((l) => l.why === "unread"), closed = left.filter((l) => l.why === "closed");
   if (closed.length) throw new Fail(`Git does not open the ${closed.length > 1 ? "repositories" : "repository"} in this folder: ${listed(closed.map(nameOf))}`, { fix: `run git status in ${closed.length > 1 ? "one of them" : "it"}. It says why` });
   if (master.repository && without.length) return;
   if (bench) throw new Fail(`Only ${printable(bench.rel)} in this folder can be linked, and that is a Frappe bench`, { fix: `run phd link --all in ${printable(bench.rel)}` });
@@ -141,10 +155,10 @@ function nothingToConnect(master, left) {
  * made, gets its address or is removed long after. Until that is sent, the table in the dashboard shows the old state, and a new app is
  * missing in the menu of a card. The state of Git has the address of a service. The apps of a bench go up with the index as well.
  */
-function leftFor(f, { cfg, env, state, apps }) {
+function leftFor(f, { cfg, env, state }) {
   if (f.does === "out") return [];
   if (f.does !== "linked") return ["link", "index"];
-  const { id } = f.project, at = state.links?.[f.dir], known = state.projects[id] ?? {};
+  const { id } = f.project, at = state.links?.[f.dir], known = state.projects[id] ?? {}, apps = f.bench?.apps;
   const linked = at?.posted && at.projectId === id && at.url === cfg.url && (f.loose || cachedAt(cfg, id, f.dir, env)) && ruled(state, f) && known.gitPushedAt;
   const told = apps ? JSON.stringify(known.benchApps) === JSON.stringify(apps.map((a) => [a.name, a.address])) : (known.gitAddress ?? null) === f.address;
   return [linked ? !told && "git" : "link", (!known.indexedAt || (apps && !told)) && "index"].filter(Boolean);
@@ -154,29 +168,29 @@ const ruled = (state, f) => state.projects[f.project.id]?.sop?.[f.dir] !== undef
 
 function planOf(seen, choices) {
   const { product, folders } = planFolders({ ...seen, choices }), [master] = folders, here = master.does !== "out";
-  const group = seen.apps ? null : planGroup({ product, folders, groups: seen.groups });
+  const group = master.bench ? null : planGroup({ product, folders, groups: seen.groups });
   const astray = here ? folders.filter((f) => f.astray && f.does !== "out") : [];      // what the dashboard has for the master folder is about them
   const todo = new Map(folders.map((f) => [f, f === master && astray.length ? ["link", "index"] : leftFor(f, seen)]));
   // the code of a service that has a project of its own by now is still in the index that went up for the folder around it
-  if (here && !seen.apps && !todo.get(master).includes("index")) {
+  if (here && !master.bench && !todo.get(master).includes("index")) {
     const without = seen.state.projects[master.project.id]?.apart ?? [], own = folders.filter((f) => f !== master && (f.own || f.does !== "out") && !f.rel.split("/").some((name) => IGNORE.has(name)));
     if (own.some((f) => !without.includes(f.rel.normalize("NFC")))) todo.get(master).push("index");
   }
-  // An app that somebody gave a project of its own is that project's, not the bench's. A link to the project of the bench itself gives it none (#card1657).
-  const leftover = (a) => !!a.project && a.project === master.project?.id;
-  const own = here && seen.apps && !master.project?.frappeApp ? seen.apps.filter((a) => !a.core && (!a.project || leftover(a))).map((a) => a.name) : [];
-  const plan = {
-    product, folders, group, todo, astray,
-    repository: here && !seen.master.repository,
-    lines: here ? seen.open : [],
-    search: here && !seen.tooMuch ? seen.hidden.filter((rel) => seen.apps || folders.some((f) => f.rel === rel && f.does !== "out")) : [],      // with `shut` it is written anyway
-    shut: here && seen.tooMuch,
-    leftover: (seen.apps ?? []).filter(leftover).map((a) => a.name),
-    app: own.length === 1 ? own[0] : null,
-    askApp: own.length > 1 && todo.get(master).length ? own : [],
-  };
-  plan.work = plan.repository || plan.shut || plan.lines.length > 0 || plan.search.length > 0 || !!plan.app || !!group?.joins.length || [...todo.values()].some((t) => t.length > 0);
-  return plan;
+  for (const f of folders) {
+    const going = f.does !== "out", bench = going && f.bench, mine = going && f === master && !bench;
+    f.repository = !!(bench || mine) && f.none;
+    f.shut = !!bench && bench.tooMuch;
+    f.lines = mine ? seen.open : [];
+    f.search = bench && !f.shut ? bench.hidden : mine ? seen.hidden.filter((rel) => folders.some((x) => x.rel === rel && x.does !== "out")) : [];      // with `shut` it is written anyway
+    // An app that somebody gave a project of its own is that project's, not the bench's. A link to the project of the bench itself gives it none (#card1657).
+    const leftover = (a) => !!a.project && a.project === f.project?.id;
+    const own = bench && !f.project?.frappeApp ? bench.apps.filter((a) => !a.core && (!a.project || leftover(a))).map((a) => a.name) : [];
+    f.leftover = (f.bench?.apps ?? []).filter(leftover).map((a) => a.name);
+    f.app = own.length === 1 ? own[0] : null;
+    f.askApp = own.length > 1 && todo.get(f).length ? own : [];
+  }
+  const work = !!group?.joins.length || folders.some((f) => f.repository || f.shut || f.lines.length || f.search.length || f.app || todo.get(f).length);
+  return { product, folders, group, todo, astray, work };
 }
 
 const WHY = {
@@ -186,7 +200,6 @@ const WHY = {
   gone: () => "its .phd.json names a project that is not in this dashboard",
   dashboard: () => "its .phd.json names another dashboard",
   none: () => LEFT.none,
-  bench: () => `${LEFT.bench}. Run phd link --all in it first, then here again`,
   closed: () => "Git does not open its repository. git status in that folder says why",
   link: () => `${LEFT.link}. Run phd link in that folder`,
   // Never `phd link` there: it asks for a project, and the one of this bench is not the app's.
@@ -234,32 +247,44 @@ function wrapped(text, width) {
   return lines;
 }
 
+const ownOf = (f) => (f.bench?.apps ?? []).filter((a) => !a.core);
+/** What a folder is and gets, after what becomes of it. */
+function gets(f) {
+  if (f.does === "out") return [];
+  const own = ownOf(f).map((a) => printable(a.name));
+  return [
+    f.rel && f.bench && `It is a Frappe bench with ${own.length ? listed(own, 6) : "no app of your own"}`,
+    f.repository ? `It gets a Git repository that leaves out ${f.bench ? "everything except the files of PhD Engineer" : "the services"}`
+      : f.shut ? "Its .gitignore gets lines that let in only the files of PhD Engineer"
+        : f.lines.length && `Its .gitignore gets a line for ${namesOf(f.lines)}`,
+    f.search.length && `Its .ignore gets a line for ${namesOf(f.search)}, so that a search from ${f.rel ? "there" : "here"} finds ${f.bench || f.search.length > 1 ? "them" : "it"}`,
+  ].filter(Boolean);
+}
+
 function show(seen, plan) {
-  const [master, ...services] = plan.folders, { apps, left } = seen, own = apps?.filter((a) => !a.core), stock = apps?.filter((a) => a.core).map((a) => printable(a.name));
+  const [master, ...services] = plan.folders, { left } = seen, benches = plan.folders.filter((f) => f.bench), own = master.bench && ownOf(master);
   const title = b(plainName(seen.master.root.split(/[\\/]/).at(-1)));
-  const without = left.filter((l) => l.why === "none"), oneForAll = seen.master.repository && !services.length && !apps;
-  say(`\n  ${title} ${apps ? `is a Frappe bench with ${own.length ? plural(own.length, "app") : "no app"} of your own`
+  const without = left.filter((l) => l.why === "none"), oneForAll = seen.master.repository && !services.length && !master.bench;
+  say(`\n  ${title} ${own ? `is a Frappe bench with ${own.length ? plural(own.length, "app") : "no app"} of your own`
     : oneForAll ? "is one Git repository for everything" : `holds ${plural(services.length + without.length, "service")}`}\n`);
 
-  const where = (address) => shortAddress(address) ?? "no address on GitHub yet";
-  const rows = services.map((f, i) => ({ no: i + 1, name: nameOf(f), text: becomes(f, plan), where: where(f.address) }));
+  const where = (address) => shortAddress(address) ?? "no address on GitHub yet", projectOf = (a) => seen.projects.find((p) => p.id === a.project);
+  const withOwn = (f, a) => a.project && !f.leftover.includes(a.name);      // an app with a project of its own
+  const rows = services.map((f, i) => ({ no: i + 1, name: nameOf(f), text: [becomes(f, plan), ...gets(f)].join(". "), where: f.bench && !f.address ? null : where(f.address) }));
   for (const l of few(left)) rows.push({ name: nameOf(l), text: !l.part ? leftOut(l) : l.more ? "a part of this folder too" : `a part of this folder: ${LEFT.none}` });
-  for (const a of own ?? []) {
-    const project = seen.projects.find((p) => p.id === a.project);
-    rows.push({ name: printable(a.name), text: a.project && !plan.leftover.includes(a.name) ? (project ? `has a project of its own, ${shown(project)}` : WHY.gone()) : "a part of this bench's project", where: where(a.address) });
+  for (const a of own || []) {
+    rows.push({ name: printable(a.name), text: withOwn(master, a) ? (projectOf(a) ? `has a project of its own, ${shown(projectOf(a))}` : WHY.gone()) : "a part of this bench's project", where: where(a.address) });
   }
-  let text = becomes(master, plan);
-  if (plan.repository) text += apps ? ". It gets a Git repository that leaves out everything except the files of PhD Engineer" : ". It gets a Git repository that leaves out the services";
-  else if (plan.shut) text += ". Its .gitignore gets lines that let in only the files of PhD Engineer";
-  else if (plan.lines.length) text += `. Its .gitignore gets a line for ${namesOf(plan.lines)}`;
-  if (plan.search.length) text += `. Its .ignore gets a line for ${namesOf(plan.search)}, so that a search from here finds ${apps || plan.search.length > 1 ? "them" : "it"}`;
-  rows.push({ no: 0, name: "This folder", text, where: master.address ? where(master.address) : null, gap: rows.length > 0 });
+  rows.push({ no: 0, name: "This folder", text: [becomes(master, plan), ...gets(master)].join(". "), where: master.address ? where(master.address) : null, gap: rows.length > 0 });
   table(rows);
 
   const more = [];
-  if (plan.shut) more.push("Git would keep more than that today. A site that you remove goes to the folder archived, with its password and a copy of its database.");
-  if (stock?.length) more.push(`${listed(stock, 6)} ${stock.length === 1 ? "comes" : "come"} from Frappe and ${stock.length === 1 ? "stays as it is" : "stay as they are"}.`);
-  if (plan.app) more.push(`${printable(plan.app)} becomes the project app: the pull requests and the code index are its own.`);
+  const inIt = (f) => (f.rel ? `${nameOf(f)}: ` : "");
+  for (const f of benches) if (f.shut) more.push(`${inIt(f)}Git would keep more than that today. A site that you remove goes to the folder archived, with its password and a copy of its database.`);
+  const stock = [...new Set(benches.filter((f) => f === master || f.does !== "out").flatMap((f) => f.bench.apps.filter((a) => a.core).map((a) => printable(a.name))))];
+  if (stock.length) more.push(`${listed(stock, 6)} ${stock.length === 1 ? "comes" : "come"} from Frappe and ${stock.length === 1 ? "stays as it is" : "stay as they are"}.`);
+  for (const f of benches) if (f !== master && f.does !== "out") for (const a of ownOf(f)) if (withOwn(f, a)) more.push(`${inIt(f)}${printable(a.name)} ${projectOf(a) ? `has a project of its own, ${shown(projectOf(a))}` : `is left out: ${WHY.gone()}`}.`);
+  for (const f of benches) if (f.app) more.push(`${inIt(f)}${printable(f.app)} becomes the project app: the pull requests and the code index are its own.`);
   const joins = plan.group?.joins ?? [], group = plan.group?.id ? ` the group ${plan.group.name}` : "";
   if (joins.length) more.push(`${group && joins.every((f) => f.does === "linked") ? `${listed(joins.map(nameOf))} ${joins.length > 1 ? "join" : "joins"}${group}` : `The projects are connected${group && ` in${group}`}`}, so Claude knows that they belong together.`);
   const going = plan.folders.filter((f) => f.does !== "out"), sent = going.filter((f) => /link|index/.test(plan.todo.get(f))), told = going.filter((f) => String(plan.todo.get(f)) === "git");
@@ -268,20 +293,20 @@ function show(seen, plan) {
   for (const f of plan.folders) if (f.loose && f.does !== "out") more.push(`${nameOf(f)}: no branch is checked out there, as Git leaves a submodule. Its pages come when you check one out, such as git switch main, and run this command again.`);
   for (const f of plan.folders) {
     const kept = f.does !== "out" && f.project && otherRepository(f.project, f.address);      // a bench can have the address of its project app
-    if (kept && !own?.some((a) => shortAddress(a.address)?.toLowerCase() === kept.toLowerCase())) more.push(`${nameOf(f)}: the dashboard has another repository for ${plainName(f.project.name)}, ${printable(kept)}, and keeps it. To change it, open that project and press Edit.`);
+    if (kept && !ownOf(f).some((a) => shortAddress(a.address)?.toLowerCase() === kept.toLowerCase())) more.push(`${nameOf(f)}: the dashboard has another repository for ${plainName(f.project.name)}, ${printable(kept)}, and keeps it. To change it, open that project and press Edit.`);
   }
   const other = plan.folders.filter((f) => f.why === "dashboard").map(nameOf);
   if (other.length) more.push(`${listed(other)}: to link ${other.length > 1 ? "them" : "it"} to this dashboard instead, run phd link in ${other.length > 1 ? "each of them" : "it"}.`);
   for (const f of plan.folders) if (f.why === "elsewhere") more.push(`${nameOf(f)}: to use this folder instead of the other one, run phd link in it.`);
   for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}.`);
   if (more.length) say(`\n  ${more.join("\n  ")}`);
-  for (const rel of seen.exposed) say(warn(`\n  ! ${printable(rel)}: its Git repository does not leave out the passwords of this bench. Run phd link --all in that folder first.\n    It adds the lines that do, and says what to do if some are in it already.`));
   for (const f of plan.astray) say(warn(`\n  ! ${nameOf(f)}: its .phd.json names the project of this folder, and takes its place in the dashboard. This puts both right.`));
-  for (const name of plan.leftover) say(warn(`\n  ! ${printable(name)}: its own .phd.json is left over from an older phd. Nothing needs it, and such a file can stop bench update.\n    Run phd link --unlink in the folder apps/${printable(name)}, then phd link --all here again.`));
-  for (const a of own ?? []) if (a.skipped) say(warn(`\n  ! bench update skips ${printable(a.name)}. It is in sites/excluded_apps.txt, where bench puts an app that has no address.\n    To update it again, run bench include-app ${printable(a.name)}`));
-  if (seen.passwords.length) {
-    const folders = seen.passwords.map((x) => x.folder).join(" ");
-    say(warn(`\n  ! Passwords of this bench are in its Git repository already, such as ${printable(seen.passwords[0].file)}.\n    Run git rm -r --cached ${folders} and commit. The files stay on this computer.\n    Older versions in Git still hold them: if you sent this repository to GitHub, change those passwords.`));
+  for (const f of benches) {
+    const app = (name) => printable(path.posix.join(f.rel, "apps", name));
+    for (const name of f.leftover) say(warn(`\n  ! ${inIt(f)}${printable(name)}: its own .phd.json is left over from an older phd. Nothing needs it, and such a file can stop bench update.\n    Run phd link --unlink in the folder ${app(name)}, then phd link --all here again.`));
+    for (const a of ownOf(f)) if (a.skipped) say(warn(`\n  ! ${inIt(f)}bench update skips ${printable(a.name)}. It is in sites/excluded_apps.txt, where bench puts an app that has no address.\n    To update it again, run bench include-app ${printable(a.name)}${f.rel ? " in that folder" : ""}`));
+    const { passwords } = f.bench, around = f.rel && f.none;      // in the repository of the folder around, when the bench has none
+    if (passwords.length) say(warn(`\n  ! ${inIt(f)}${around ? "passwords of this bench are in the Git repository of this folder" : "Passwords of this bench are in its Git repository"} already, such as ${printable(passwords[0].file)}.\n    Run git rm -r --cached ${passwords.map((x) => (around ? printable(path.posix.join(f.rel, x.folder)) : x.folder)).join(" ")} ${f.rel && !around ? "in that folder " : ""}and commit. The files stay on this computer.\n    Older versions in Git still hold them: if you sent this repository to GitHub, change those passwords.`));
   }
   say("");
 }
@@ -309,8 +334,9 @@ async function change(f, seen, plan, choices) {
 
 /** >>> RULE: Ctrl+C and Ctrl+D are never an answer. As Return ("leave it open") they carried out the whole plan. */
 const STOPPED = Symbol("stopped");
-async function chooseApp(names) {
-  say("\n  Which app do you work on most? The project shows its pull requests and its code index.");
+async function chooseApp(f) {
+  const names = f.askApp;
+  say(`\n  Which app ${f.rel ? `of ${nameOf(f)} ` : ""}do you work on most? The project shows its pull requests and its code index.`);
   names.forEach((name, i) => say(`    ${i + 1}  ${printable(name)}`));
   for (;;) {
     const answer = await ask("  A number, or Return to leave it open: ", { ended: STOPPED });
@@ -323,7 +349,7 @@ async function chooseApp(names) {
 
 const said = (e) => (e instanceof Fail ? `${e.message}${e.fix ? `. ${e.fix[0].toUpperCase()}${e.fix.slice(1)}` : ""}` : printable(explain(e)));
 
-async function carryOut(seen, plan, app, ctx, cfg0, api) {
+async function carryOut(seen, plan, ctx, cfg0, api) {
   const { env } = ctx, line = liveLine(), cfg = await withDevice(ctx, cfg0, api);
   const going = plan.folders.filter((f) => f.does !== "out");
   const order = [...going.filter((f) => f.rel), ...going.filter((f) => !f.rel)];      // this folder last: its code index leaves out what has a project of its own by then
@@ -363,14 +389,15 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
 
   /** From the project to the code index. Throws when the folder could not be linked; what fails after that goes to `trouble`. */
   async function oneFolder(f, { now, trouble, notes }) {
-    const todo = plan.todo.get(f), choosing = !f.rel && !!app;      // the state of Git names the project app first, so it waits for the choice
-    if (!f.rel && (plan.repository || plan.shut || plan.lines.length || plan.search.length)) {
-      now(plan.repository ? "making a Git repository" : "adding to .gitignore and .ignore");
-      await leaveOut(f.dir, { bench: !!seen.apps, repository: seen.master.repository, folders: seen.inside, search: plan.search });
-      if (plan.repository) { f.dir = await makeRepository(f.dir); notes.push("new Git repository"); }
-      else if (plan.shut) notes.push(".gitignore lets in only the files of PhD Engineer");
-      else if (plan.lines.length) notes.push(`.gitignore leaves out ${namesOf(plan.lines)} too`);
-      if (plan.search.length) notes.push(`a search from here finds ${namesOf(plan.search)}`);
+    const todo = plan.todo.get(f), choosing = !!f.app;      // the state of Git names the project app first, so it waits for the choice
+    // >>> RULE: first of all what its repository leaves out. For a bench that is what keeps its passwords here (lib/masterRepo.mjs).
+    if (f.repository || f.shut || f.lines.length || f.search.length) {
+      now(f.repository ? "making a Git repository" : "adding to .gitignore and .ignore");
+      await leaveOut(f.dir, { bench: !!f.bench, repository: !f.none, folders: f.rel ? [] : seen.inside, search: f.search });
+      if (f.repository) { f.dir = await makeRepository(f.dir); notes.push("new Git repository"); }
+      else if (f.shut) notes.push(".gitignore lets in only the files of PhD Engineer");
+      else if (f.lines.length) notes.push(`.gitignore leaves out ${namesOf(f.lines)} too`);
+      if (f.search.length) notes.push(`a search from ${f.rel ? "there" : "here"} finds ${namesOf(f.search)}`);
     }
     if (!f.project) { now("making the project"); f.project = await newProject(f); notes.unshift("new project"); }
     const where = { api, cfg, env, root: f.dir, projectId: f.project.id };
@@ -390,7 +417,7 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
         else if (!ruled(readState(env), f)) trouble("the rules did not arrive", x.error);      // they come with the pages as well
       });
     } else f.linked = true;
-    if (choosing) await setApp(f, app, trouble);
+    if (choosing) await setApp(f, trouble);
     if (ended) return;
     if (choosing || todo.includes("git")) {
       now("sending the state of Git");
@@ -402,7 +429,7 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
 
   async function newProject(f) {
     // The folder around the services is built on nothing itself, whatever is in the folders below.
-    const framework = !f.rel && !seen.apps && plan.folders.length > 1 && !await holdsProgram(f.dir) ? "other" : undefined;
+    const framework = !f.rel && !f.bench && plan.folders.length > 1 && !await holdsProgram(f.dir) ? "other" : undefined;
     try { return await createProject(api, { name: f.name, root: f.dir, bench: await benchContext(f.dir), remoteUrl: f.address, framework }); }
     catch (e) {
       if (e?.status !== 409) throw e;
@@ -412,11 +439,17 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
     }
   }
 
-  async function setApp(f, name, trouble) {
+  /** The project app, and the one that the group names. A bench can be in the group from a run in which this did not get through. */
+  async function setApp(f, trouble) {
+    const { project, app } = f, grouped = project.groupId && !project.groupAppRef;
     try {
-      await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { frappeApp: name, was: { frappeApp: "" } });
-      updateState((s) => { projectState(s, f.project.id).frappeApp = name; }, env);
-    } catch (e) { if (e?.code !== "changed") trouble(`${printable(name)} is not the project app yet`, e); }      // "changed": somebody chose one meanwhile
+      await api.patch(`/api/projects/${encodeURIComponent(project.id)}`, { frappeApp: app, ...(grouped && { groupAppRef: app }), was: { frappeApp: "" } });
+      project.frappeApp = app;
+      updateState((s) => { projectState(s, project.id).frappeApp = app; }, env);
+    } catch (e) {
+      if (e?.code !== "changed") return trouble(`${printable(app)} is not the project app yet`, e);
+      project.frappeApp = e.body?.now?.frappeApp || null;      // somebody chose one meanwhile
+    }
   }
 
   /** One group for the ones that have none. A role that a person wrote stays, and so does a group. */
@@ -427,7 +460,9 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
       const group = plan.group.id ? plan.group : await groupNow();
       group.id ??= (await api.post("/api/groups", { name: group.name })).id;
       for (const f of group.joins.filter((f) => f.linked)) {
-        try { await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group.id, ...(f.project.groupRole ? {} : { groupRole: f.role }), was: { groupId: "" } }); }
+        // The others then hear of the folder of that app, not of the bench (`endPath` in the dashboard's src/lib/connections.ts).
+        const app = f.bench && !f.project.groupAppRef && f.project.frappeApp;
+        try { await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group.id, ...(f.project.groupRole ? {} : { groupRole: f.role }), ...(app && { groupAppRef: app }), was: { groupId: "" } }); }
         catch (e) { if (e?.code !== "changed") throw e; }      // somebody connected it meanwhile: that stays
       }
       line.clear();
@@ -460,14 +495,16 @@ function finish(seen, plan, { order, done, troubles, ended, cfg, env }) {
     if (open.length) say(`    ${listed(open.map(nameOf))}: not begun`);
     throw new Fail(`${done.length} of ${plural(order.length, "folder")} ${done.length === 1 ? "is" : "are"} done`, { fix: ended?.status === 401 ? "sign in with phd login, then run phd link --all again" : AGAIN });
   }
-  const page = master.project && `${cfg.url}/projects/${encodeURIComponent(master.project.id)}`;
-  const one = !seen.apps && plan.folders.filter((f) => f.does !== "out").length === 1;      // one repository for everything is one project
-  const next = seen.apps
+  const pageOf = (f) => f.project && `${cfg.url}/projects/${encodeURIComponent(f.project.id)}`, page = pageOf(master);
+  const one = !master.bench && plan.folders.filter((f) => f.does !== "out").length === 1;      // one repository for everything is one project
+  const benches = plan.folders.filter((f) => f.rel && f.bench && f.does !== "out"), closed = benches.filter((f) => !f.address);
+  const next = master.bench
     ? [["All apps in one table", `${page}  under Code, Frappe`], ["The GitHub account of an app", "choose it in that table"], ["Start Claude Code", "in the folder of the app you work on, or here for the whole bench"]]
-    : [page && plan.group && ["All services in one table", page], [`The GitHub account of ${one ? "the project" : "a service"}`, page && plan.group ? "choose it in that table" : `choose it on ${one ? "its page" : "the page of its project"}, under Code, Git`],
-      ["Start Claude Code", one ? "in this folder" : "here to work on several services, or in the folder of one service"]];
+    : [page && plan.group && ["All services in one table", page], ...benches.map((f) => [`The apps of ${nameOf(f)}`, `${pageOf(f)}  under Code, Frappe`]),
+      [`The GitHub account of ${one ? "the project" : "a service"}`, page && plan.group ? "choose it in that table" : `choose it on ${one ? "its page" : "the page of its project"}, under Code, Git`],
+      ["Start Claude Code", one ? "in this folder" : `here to work on several services, or in the folder of one service${benches.length ? " or of one app" : ""}`]];
   // The repository of a bench is made for `.phd.json` alone. Without an address no other computer gets it, and beginners are kept away from `git add` there.
-  if (!seen.apps || master.address) next.push(["Commit", `the new files ${seen.apps ? "here, such as .gitignore and .phd.json" : one ? "here, such as .phd.json and CLAUDE.md" : "in each folder, such as .phd.json and CLAUDE.md"}, for your other computers`]);
+  if (!master.bench || master.address) next.push(["Commit", `the new files ${master.bench ? "here, such as .gitignore and .phd.json" : one ? "here, such as .phd.json and CLAUDE.md" : `in each folder${closed.length ? ` but ${listed(closed.map(nameOf))}` : ""}, such as .phd.json and CLAUDE.md`}, for your other computers`]);
   const wide = Math.max(...next.filter(Boolean).map(([what]) => what.length));
   say(`\n  ${b("Next")}`);
   for (const [what, how] of next.filter(Boolean)) say(`    ${what.padEnd(wide)}   ${how}`);

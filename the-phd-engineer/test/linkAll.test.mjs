@@ -332,16 +332,167 @@ test("an app that is a link to another folder is named, with what to do", async 
   assert.match(r.stdout, /apps\/hr_tools +left out: a link to a folder somewhere else\. Move the folder itself into apps, then run phd link --all here again\n/);
 });
 
-test("a bench inside a master folder that Git keeps too much of is named, with what to do", async () => {
-  const pc = await computer(), top = bench(pc, ["sales_app"], "Shop/sales-bench"), warned = /! sales-bench: its Git repository does not leave out the passwords of this bench\. Run phd link --all in that folder first\.\n/;
-  pc.service("Shop/web");
-  writeFileSync(path.join(top, ".gitignore"), PAGE_13);
-  git(top, pc.env, "init", "-q");
-  assert.match((await pc.run(["--all", "--check"], pc.at("Shop"))).stdout, warned);
-  assert.equal((await pc.run(["--all", "--yes"], top)).code, 0);
-  const r = await pc.run(["--all", "--check"], pc.at("Shop"));
-  assert.match(r.stdout, /sales-bench +is linked to sales-bench #proj1/);
-  assert.doesNotMatch(r.stdout, /password/i);
+/** A product as people have it: the backend is an app of a bench, and a phone app stands in front of it (#card1669). */
+async function phoneAndBench(own = ["shop_api"], rel = "Shop/shop-bench") {
+  const pc = await computer(), top = bench(pc, own, rel);
+  pc.service("Shop/mobile", { files: { "pubspec.yaml": "name: shop\n" }, address: "https://github.com/demo-work/mobile.git" });
+  return { ...pc, top, shop: pc.at("Shop") };
+}
+
+test("a bench in the folder of a product is a service like the others: one question, and its passwords stay out", async () => {
+  const pc = await phoneAndBench(), { run, fake, env, named, top, shop, linkOf } = pc, before = photo(pc.box.root);
+  let r = await run(["--all", "--check"], shop);
+  assert.match(r.stdout, /Shop holds 2 services\n/);
+  assert.match(r.stdout, /2  shop-bench +a new project "shop-bench"\. It is a Frappe bench with shop_api\. It gets a Git repository that leaves out everything except the files of PhD Engineer\n/);
+  assert.match(r.stdout, /0  This folder +a new project "Shop"\. It gets a Git repository that leaves out the services\n/);
+  assert.match(r.stdout, /shop-bench: shop_api becomes the project app: the pull requests and the code index are its own\./);
+  assert.match(r.stdout, /frappe and erpnext come from Frappe and stay as they are\./);
+  assert.deepEqual([photo(pc.box.root), writes(fake)], [before, []], "only a look");
+
+  r = await run(["--all", "--yes"], shop);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ shop-bench +shop-bench #proj2 · new project · new Git repository\n/);
+  assert.match(r.stdout, new RegExp(`The apps of shop-bench +${fake.url}/projects/${named("shop-bench").id}  under Code, Frappe\n`));
+  assert.match(r.stdout, /Commit +the new files in each folder but shop-bench, such as/);
+  assert.deepEqual(fake.projects.map((p) => p.name), ["mobile", "shop-bench", "Shop"].map((n, i) => (i ? n : "Shop mobile")));
+  assert.deepEqual([named("shop-bench").framework, named("shop-bench").benchPath, named("shop-bench").frappeApp], ["frappe", top, "shop_api"]);
+  assert.deepEqual(fake.projects.map((p) => [p.groupId === fake.groups[0].id, p.groupRole, p.groupAppRef ?? null]), [[true, "mobile", null], [true, "shop-bench", "shop_api"], [true, "master folder", null]], "the group names the app, so the phone app hears of its folder");
+  assert.equal(linkOf("Shop/shop-bench"), named("shop-bench").id);
+  assert.equal(fake.index.get(named("shop-bench").id).root, path.join(top, "apps", "shop_api"));
+  assert.deepEqual(fake.git.get(named("shop-bench").id).at(-1).repos.map((g) => g.app), ["shop_api", "erpnext", "frappe"]);
+  // no password gets into either repository, and the index of the product has nothing of the bench
+  for (const dir of [top, shop]) assert.deepEqual(wouldAdd(dir, env).filter((f) => /site|archived|env|\.claude\/settings/.test(f)), [], dir);
+  assert.deepEqual(wouldAdd(shop, env).filter((f) => /bench|mobile/.test(f)), []);
+  assert.doesNotMatch(JSON.stringify(fake.index.get(named("Shop").id).index), /shop_api|shop-bench/);
+
+  const all = photo(shop);
+  fake.reset();
+  r = await run(["--all"], shop);
+  assert.match(r.stdout, /shop-bench +is linked to shop-bench #proj2\. It is a Frappe bench with shop_api\n/);
+  assert.match(r.stdout, /Everything is linked already\. Nothing was changed\./);
+  assert.deepEqual([photo(shop), writes(fake)], [all, []]);
+  r = await run(["--all"], path.join(top, "apps", "shop_api"));
+  assert.match(r.stdout, /shop-bench is a Frappe bench with 1 app of your own[\s\S]*Everything is linked already/, "and in the bench the command is about the bench");
+});
+
+test("a bench with several apps of one's own: the question names them, and Return leaves the whole bench", async () => {
+  for (const [answer, app] of [["2", "shop_reports"], ["", null]]) {
+    const { env, shop, named, fake } = await phoneAndBench(["shop_api", "shop_reports"]);
+    const r = await talkToCli(["link", "--all"], { env, cwd: shop, answers: ["y", answer] });
+    assert.deepEqual([r.code, r.unasked], [0, 0], r.stdout + r.stderr);
+    assert.match(r.stdout.replace(/\s+/g, " "), /It is a Frappe bench with shop_api and shop_reports\. It gets/);
+    assert.match(r.stdout, /Which app of shop-bench do you work on most\?[\s\S]*1  shop_api\n +2  shop_reports\n/);
+    assert.deepEqual([named("shop-bench").frappeApp, named("shop-bench").groupAppRef ?? null], [app, app]);
+    assert.equal(fake.index.get(named("shop-bench").id).root, app ? path.join(shop, "shop-bench", "apps", app) : path.join(shop, "shop-bench"));
+  }
+  const { env, shop, box, fake } = await phoneAndBench(["shop_api", "shop_reports"]), before = photo(box.root);
+  const stopped = await talkToCli(["link", "--all"], { env, cwd: shop, answers: ["y", null] });
+  assert.match(stopped.stdout, /Nothing was changed/);
+  assert.deepEqual([photo(box.root), writes(fake)], [before, []]);
+});
+
+test("a bench that is linked already, with or without a group, keeps its project and gets what is missing", async () => {
+  const { run, fake, named, top, shop } = await phoneAndBench();
+  assert.equal((await run(["--all", "--yes"], top)).code, 0);
+  const { id } = named("shop-bench");
+  fake.reset();
+  let r = await run(["--all", "--yes"], shop);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /shop-bench +is linked to shop-bench #proj1\. It is a Frappe bench with shop_api\n/);
+  assert.deepEqual([named("shop-bench").id, named("shop-bench").groupRole, named("shop-bench").groupAppRef], [id, "shop-bench", "shop_api"]);
+  assert.deepEqual(writes(fake).filter((w) => w.includes(id)), [`PATCH /api/projects/${id}`], "it is connected, and nothing is sent twice");
+  // The others come into the group it is in, and what a person has set there stays.
+  const other = await phoneAndBench();
+  assert.equal((await other.run(["--all", "--yes"], other.top)).code, 0);
+  other.fake.groups.push({ id: "g_own", ref: "grp1", name: "Head office" });
+  Object.assign(other.named("shop-bench"), { groupId: "g_own", groupRole: "backend" });
+  r = await other.run(["--all", "--yes"], other.shop);
+  assert.match(r.stdout, /The projects are connected in the group Head office/);
+  assert.deepEqual([other.named("shop-bench").groupId, other.named("shop-bench").groupRole, other.named("shop-bench").groupAppRef ?? null], ["g_own", "backend", null]);
+});
+
+test("a bench with a repository made by hand is closed by the same run, before anything else happens to it", async () => {
+  const { run, env, fake, top, shop } = await phoneAndBench(), mine = `${PAGE_13}# mine\n`;
+  writeFileSync(path.join(top, ".gitignore"), mine);
+  git(top, env, "init", "-q"); dropSite(top);
+  assert.ok(wouldAdd(top, env).some((f) => /archived.*database/.test(f)), "this is what those lines did");
+  let r = await run(["--all", "--check"], shop);
+  assert.match(r.stdout, /shop-bench +a new project "shop-bench"\. It is a Frappe bench with shop_api\. Its \.gitignore gets lines that let in only the files of PhD Engineer\n/);
+  assert.match(r.stdout, /shop-bench: Git would keep more than that today\. A site that you remove goes to the folder archived/);
+  // the first request that changes something finds it closed
+  let first = null;
+  fake.onWrite = (entry, when) => { if (when === "before" && /projects$/.test(entry.path) && entry.body.name === "shop-bench") first = wouldAdd(top, env); };
+  r = await run(["--all", "--yes"], shop);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ shop-bench +shop-bench #proj2 · new project · \.gitignore lets in only the files of PhD Engineer\n/);
+  assert.deepEqual(first.filter((f) => /site|archived|flow-server/.test(f)), []);
+  assert.ok(readFileSync(path.join(top, ".gitignore"), "utf8").startsWith(mine));
+});
+
+test("passwords of a bench that are in Git already are named, in its own repository and in the one of the product", async () => {
+  const own = await phoneAndBench();
+  git(own.top, own.env, "init", "-q"); git(own.top, own.env, "add", "sites"); git(own.top, own.env, "commit", "-qm", "all");
+  assert.match((await own.run(["--all", "--check"], own.shop)).stdout, /! shop-bench: Passwords of this bench are in its Git repository already, such as sites\/common_site_config\.json\.\n +Run git rm -r --cached sites in that folder and commit\./);
+  const around = await phoneAndBench();
+  git(around.shop, around.env, "init", "-q"); git(around.shop, around.env, "add", "shop-bench/sites"); git(around.shop, around.env, "commit", "-qm", "all");
+  const r = await around.run(["--all", "--yes"], around.shop);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /! shop-bench: passwords of this bench are in the Git repository of this folder already, such as sites\/common_site_config\.json\.\n +Run git rm -r --cached shop-bench\/sites and commit\./);
+  git(around.shop, around.env, "rm", "-rq", "--cached", "shop-bench/sites");      // the command works as it is written
+  assert.deepEqual(wouldAdd(around.shop, around.env).filter((f) => /bench/.test(f)), []);
+});
+
+test("two benches, and one that lies deeper, are services too, and a run that is cut off between them goes on", async () => {
+  const { run, env, fake, named, shop, at } = await phoneAndBench(["shop_api"], "Shop/server/shop-bench"), second = bench({ env, at }, ["stock_app"], "Shop/office-bench");
+  // the connection ends when the project of the second bench is made
+  let cut = false;
+  fake.onWrite = (entry, when) => { if (!cut && when === "before" && entry.body?.name === "shop-bench") { cut = true; return "cut"; } };
+  let r = await run(["--all", "--yes"], shop);
+  assert.notEqual(r.code, 0);
+  fake.onWrite = null;
+  r = await run(["--all", "--yes"], shop);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual(Object.fromEntries(fake.projects.map((p) => [p.name, p.groupId === fake.groups[0].id && (p.groupAppRef ?? true)])), { Shop: true, "Shop mobile": true, "Shop office-bench": "stock_app", "shop-bench": "shop_api" });
+  assert.equal(fake.groups.length, 1);
+  for (const dir of [shop, second, path.join(shop, "server", "shop-bench")]) assert.deepEqual(wouldAdd(dir, env).filter((f) => /site|archived/.test(f)), [], dir);
+  assert.equal(named("shop-bench").benchPath, path.join(shop, "server", "shop-bench"));
+  assert.match((await run(["--all"], shop)).stdout, /Everything is linked already/);
+});
+
+test("a bench that is left out stays as it is, and out of the repository of the product", async () => {
+  const { env, fake, top, shop } = await phoneAndBench(), before = photo(top);
+  const r = await talkToCli(["link", "--all"], { env, cwd: shop, answers: ["2", "-", "y"] });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /shop-bench +left out: as you chose, for this time\n/);
+  assert.deepEqual(photo(top), before);
+  assert.deepEqual(fake.projects.map((p) => p.name), ["Shop mobile", "Shop"]);
+  assert.deepEqual(wouldAdd(shop, env).filter((f) => /bench/.test(f)), []);
+});
+
+test("what is left over, skipped or a link in a bench is named with its place, and an app with a project of its own keeps it", async () => {
+  const { run, env, fake, top, shop, service } = await phoneAndBench(["shop_api", "shop_reports", "stock_app"]);
+  assert.equal((await run(["--all", "--yes"], top)).code, 0);
+  assert.equal((await run(["--create", "Stock"], path.join(top, "apps", "stock_app"))).code, 0);
+  cpSync(path.join(top, ".phd.json"), path.join(top, "apps", "shop_reports", ".phd.json"));
+  symlinkSync(service("elsewhere/hr_tools", { files: { "hr_tools/hooks.py": "" } }), path.join(top, "apps", "hr_tools"));
+  writeTree(top, { "sites/excluded_apps.txt": "shop_api\n" });
+  const { stdout } = await run(["--all", "--check"], shop);
+  assert.match(stdout, /! shop-bench: shop_reports: its own \.phd\.json is left over from an older phd\.[^\n]*\n +Run phd link --unlink in the folder shop-bench\/apps\/shop_reports, then phd link --all here again\./);
+  assert.match(stdout, /! shop-bench: bench update skips shop_api\.[^\n]*\n +To update it again, run bench include-app shop_api in that folder\n/);
+  assert.match(stdout, /shop-bench\/apps\/hr_tools +left out: a link to a folder somewhere else\. Move the folder itself into apps/);
+  assert.match(stdout, /shop-bench: stock_app has a project of its own, Stock #proj2\./);
+  assert.equal(fake.projects.length, 2);
+});
+
+test("a folder that holds nothing but one bench is no product, and beside a folder without a repository it is one", async () => {
+  const pc = await computer();
+  bench(pc, ["sales_app"], "Work/sales-bench");
+  const alone = await pc.run(["--all"], pc.at("Work"));
+  assert.match(alone.stderr, /Only sales-bench in this folder can be linked, and that is a Frappe bench\n +fix: run phd link --all in sales-bench/);
+  writeTree(pc.at("Work"), { "mobile/pubspec.yaml": "name: shop\n" });
+  const { stdout } = await pc.run(["--all", "--check"], pc.at("Work"));
+  assert.match(stdout, /1  sales-bench +a new project "Work sales-bench"\. It is a Frappe bench with sales_app\./);
+  assert.match(stdout, /mobile +left out: it has no Git repository of its own/);
 });
 
 test("an app that bench update skips is named, once it has an address", async () => {
@@ -1003,16 +1154,35 @@ test("phd status and phd doctor name the command for all apps in a bench that is
   assert.match((await phd(["doctor"], other)).stdout, /this folder is not linked to a project[^\n]*To link it: phd link\n/);
 });
 
-test("an app of a bench that is not linked is sent to its bench, not to the master folder, which leaves benches out", async () => {
-  const pc = await computer(), dir = bench(pc, ["mill_app"], "Mill/mill-bench"), app = path.join(dir, "apps", "new_app"), phd = (args, cwd) => runCli(args, { env: pc.env, cwd });
-  pc.service("Mill/website"); makeRepo(app, pc.env, { "new_app/hooks.py": "" });
-  assert.equal((await pc.run(["--all", "--yes"], pc.at("Mill"))).code, 0);
+test("an app of a bench that came later is sent to the folder around the bench, which takes it along and connects it", async () => {
+  const pc = await computer(), mill = pc.at("Mill"), phd = (args, cwd) => runCli(args, { env: pc.env, cwd });
+  pc.service("Mill/website");
+  assert.equal((await pc.run(["--all", "--yes"], mill)).code, 0);
+  const app = makeRepo(path.join(bench(pc, ["mill_app"], "Mill/mill-bench"), "apps", "new_app"), pc.env, { "new_app/hooks.py": "" }), deep = path.join(bench(pc, ["far_app"], "Mill/a/b/c/far-bench"), "apps", "far_app");
   pc.fake.accounts = Object.fromEntries(pc.fake.projects.map((p) => [p.id, {}]));      // a dashboard that knows the question about accounts
   let r = await phd(["link"], app);
-  assert.ok(r.stderr.includes(`phd link --all in ${dir} `), r.stderr);
+  assert.ok(r.stderr.includes(`phd link --all in ${mill}     this folder is an app of the bench mill-bench. It makes one project for the bench with all its apps`), r.stderr);
   assert.doesNotMatch(r.stderr, /every new folder/);
   r = await phd(["git", "account", "demo-work"], app);
-  assert.match(r.stdout, /Afterwards run phd link --all in the folder mill-bench\. It makes one project for the bench with all its apps\./);
+  assert.match(r.stdout, /Afterwards run phd link --all in the folder Mill\. It makes one project for the bench with all its apps\./);
+  // too deep for the folder around it: there the bench has its own run
+  r = await phd(["link"], deep);
+  assert.ok(r.stderr.includes(`phd link --all in ${path.dirname(path.dirname(deep))} `), r.stderr);
+  assert.equal((await pc.run(["--all", "--yes"], mill)).code, 0);
+  assert.equal(pc.named("mill-bench").groupId, pc.named("Mill").groupId);
+  assert.match((await phd(["link"], app)).stdout, /This app belongs to the bench mill-bench #proj3, which is linked\. There is nothing to do here\./);
+});
+
+test("phd link in a folder with a bench never says git init: that would take in the passwords of its databases", async () => {
+  const pc = await computer();
+  bench(pc, ["sales_app"], "Work/sales-bench");
+  for (const more of [{}, { "mobile/pubspec.yaml": "name: shop\n" }]) {
+    writeTree(pc.at("Work"), more);
+    const r = await runCli(["link"], { env: pc.env, cwd: pc.at("Work") });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /phd link --all/);
+    assert.doesNotMatch(r.stderr, /git init/);
+  }
 });
 
 test("a bench in a master folder with an address of its own is news once, too", async () => {

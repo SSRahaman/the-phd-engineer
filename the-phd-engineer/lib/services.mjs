@@ -31,7 +31,7 @@ const ONE_PRODUCT = "This is meant for the folder of one product";
 const runThere = (command) => `open the folder that holds the services of one product, and run ${command} there`;
 /** Why a folder is left out. What to do then is for the command to say. */
 export const LEFT = {
-  none: "it has no Git repository of its own", bench: "a Frappe bench", link: "a link to a folder somewhere else",
+  none: "it has no Git repository of its own", bench: "a Frappe bench with no app of your own", link: "a link to a folder somewhere else",
   deep: "more than three folders below this one", unread: "phd may not look into it. It belongs to another user of this computer, or it is locked",
 };
 const FEW = 6;
@@ -197,12 +197,26 @@ export async function holdsProgram(dir) {
   try { return (await readdir(dir, { withFileTypes: true })).some((e) => isProgram(e, "")); } catch { return false; }
 }
 
-/** Does this folder hold services, or is it a bench or an app in one? Never throws. */
+/**
+ * Does this folder hold services, or is it a bench or an app in one? Never throws.
+ * >>> RULE: a bench counts, also without a repository. Told that nothing is here, a person makes a repository around it, with the passwords
+ * of its databases (#card1669).
+ */
 export async function holdsServices(cwd, env) {
   try {
     const master = await masterFolder(cwd, env);
-    return master.bench || (await findServices(master)).services.length > 0;
+    return master.bench || (await servicesIn(master)).length > 0;
   } catch { return false; }
+}
+/** The services of a master folder, with the benches that have no repository yet. `phd link --all` makes one for each. */
+const servicesIn = async (master) => { const { services, left } = await findServices(master); return [...services, ...left.filter((l) => l.why === "bench")]; };
+
+/**
+ * Where to run `phd link --all` for a bench inside the linked folder `around`: there, because that connects the bench with the others as well.
+ * In the bench itself when that folder does not reach it, as below the third folder.
+ */
+export async function whereToLink(around, bench, env) {
+  try { return (await servicesIn(await masterFolder(around, env))).some((s) => sameFolder(path.join(around, s.rel), bench)) ? around : bench; } catch { return bench; }
 }
 
 /** What `.phd.json` in this very folder says. → `{ project }`, `{ other: true }` (another dashboard) or null */
