@@ -939,6 +939,17 @@ test("a folder that belongs to somebody else is named in words, and the next run
   assert.equal((await run(["--all", "--yes"], at("Shop"))).code, 0);
   assert.equal(fake.groups.length, 1);
 
+  // one that phd may not look into is named, and gets no line in .gitignore: nobody knows what it is
+  chmodSync(api, 0o311);
+  r = await run(["--all", "--yes"], at("Shop"));
+  chmodSync(api, 0o755);
+  assert.match(r.stdout, /Shop holds 1 service\n[\s\S]*\n {7}api +left out: phd may not look into it\. It belongs to another user of this computer, or it is locked\n[\s\S]*Everything else is linked already/);
+
+  for (const dir of [api, at("Shop/web")]) chmodSync(dir, 0o311);
+  r = await run(["--all"], at("Shop"));
+  for (const dir of [api, at("Shop/web")]) chmodSync(dir, 0o755);
+  assert.match(r.stderr, /No service with a Git repository of its own is in this folder, as far as phd can see\. It may not look into api and web\n/);
+
   // the folder itself cannot be looked into: "no service is in this folder" would be false
   chmodSync(at("Shop"), 0o311);
   r = await run(["--all"], at("Shop"));

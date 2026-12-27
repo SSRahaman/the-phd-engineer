@@ -89,7 +89,7 @@ export const hasNoBranch = async (dir) => !(await documentationGit(dir))?.branch
 
 /** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a repository, which are only named. */
 async function walk(root) {
-  const repositories = [], programs = [], benches = [], links = [], deep = [];
+  const repositories = [], programs = [], benches = [], links = [], deep = [], unread = [];
   const queue = [{ dir: root, rel: "", depth: 0, inProgram: false }];
   for (let opened = 0; queue.length; opened++) {
     const { dir, rel, depth, inProgram } = queue.shift(), far = depth > DEPTH;
@@ -97,7 +97,11 @@ async function walk(root) {
     if (opened > MOST_FOLDERS) throw new Fail(`More than ${MOST_FOLDERS.toLocaleString("en-US")} folders are in this one. ${ONE_PRODUCT}`, { fix: RUN_THERE });
     let entries;
     try { entries = await readdir(dir, { withFileTypes: true }); }
-    catch (e) { if (!depth) throw e; continue; }      // not ours to read. The folder itself: "no service is in it" would be false
+    catch (e) {      // not ours to read. Of the folder itself, "no service is in it" would be false
+      if (!depth) throw e;
+      if (!far) unread.push(rel);
+      continue;
+    }
     let here = inProgram;
     if (depth) {
       if (entries.some((e) => e.name === ".git")) {
@@ -115,7 +119,7 @@ async function walk(root) {
     for (const { name } of wanted.filter((e) => e.isDirectory())) queue.push({ dir: path.join(dir, name), rel: relOf(name), depth: depth + 1, inProgram: here });
     if (depth < DEPTH) links.push(...wanted.filter((e) => e.isSymbolicLink() && isOne(e.name)).map((e) => relOf(e.name)));
   }
-  return { repositories, programs, benches, links, deep };
+  return { repositories, programs, benches, links, deep, unread };
 }
 
 /**
@@ -123,10 +127,10 @@ async function walk(root) {
  * keeps on purpose, so it is not named.
  * → `{ services: [{ rel, dir, address, loose }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
  *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else), "deep" (a repository or a bench
- *   below the third folder) or "closed" (Git does not open it).
+ *   below the third folder), "unread" (a folder that phd may not read) or "closed" (Git does not open it).
  */
 export async function findServices({ root, repository }) {
-  const { repositories, programs, benches, links, deep } = await walk(root);
+  const { repositories, programs, benches, links, deep, unread } = await walk(root);
   const looked = [];
   for (let i = 0; i < repositories.length; i += AT_ONCE) {
     looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
@@ -145,7 +149,7 @@ export async function findServices({ root, repository }) {
   }
   services.sort((a, b) => repositories.indexOf(a.rel) - repositories.indexOf(b.rel));
   const kept = repository ? await submodulesAmong(root, deep) : [];
-  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.filter((rel) => !kept.includes(rel)).map((rel) => ({ rel, why: "deep" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
+  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.filter((rel) => !kept.includes(rel)).map((rel) => ({ rel, why: "deep" })), ...unread.map((rel) => ({ rel, why: "unread" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
 }
 
 /**

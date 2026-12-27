@@ -102,7 +102,7 @@ async function look({ env, cwd }, cfg, api) {
     for (const l of without) l.part = master.repository && !out?.includes(l.rel);
     const exposed = [];      // benches with a repository of their own, linked by hand once: this command run in them closes it (#card1656)
     for (const s of services) if (await realBench(s.dir) && (await takesTooMuch(s.dir) || (await passwordsInGit(s.dir)).length)) exposed.push(s.rel);
-    const inside = [...services, ...left.filter((l) => !l.part && l.why !== "link")].map((s) => s.rel);      // to Git a link is no folder
+    const inside = [...services, ...left.filter((l) => !l.part && !["link", "unread"].includes(l.why))].map((s) => s.rel);      // to Git a link is no folder, and of a folder nobody can read it takes nothing
     const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null, loose: master.repository && await hasNoBranch(master.root) }, ...services];
     return {
       env, cfg, master, apps, left, projects, groups, state, inside, exposed,
@@ -123,12 +123,12 @@ async function look({ env, cwd }, cfg, api) {
 
 /** No service with a repository. One repository for everything is still a plan of one line; for the rest, say what to do first. */
 function nothingToConnect(master, left) {
-  const without = left.filter((l) => l.why === "none"), bench = left.find((l) => l.why === "bench"), deep = left.find((l) => l.why === "deep"), closed = left.filter((l) => l.why === "closed");
+  const without = left.filter((l) => l.why === "none"), bench = left.find((l) => l.why === "bench"), deep = left.find((l) => l.why === "deep"), unread = left.filter((l) => l.why === "unread"), closed = left.filter((l) => l.why === "closed");
   if (closed.length) throw new Fail(`Git does not open the ${closed.length > 1 ? "repositories" : "repository"} in this folder: ${listed(closed.map(nameOf))}`, { fix: `run git status in ${closed.length > 1 ? "one of them" : "it"}. It says why` });
   if (master.repository && without.length) return;
   if (bench) throw new Fail(`Only ${printable(bench.rel)} in this folder can be linked, and that is a Frappe bench`, { fix: `run phd link --all in ${printable(bench.rel)}` });
   if (without.length) throw new Fail(`No folder here has a Git repository of its own: ${listed(without.map(nameOf))}`, { fix: `make a repository in the folder of each service first (git init), then run phd link --all again. ${GUIDE}` });
-  throw new Fail("No service with a Git repository of its own is in this folder", { fix: `run phd link --all in the folder that holds all services of your product${deep ? `, such as ${printable(path.posix.dirname(deep.rel))}` : ""}. For this folder alone: phd link` });
+  throw new Fail(`No service with a Git repository of its own is in this folder${unread.length ? `, as far as phd can see. It may not look into ${listed(unread.map(nameOf))}` : ""}`, { fix: `run phd link --all in the folder that holds all services of your product${deep ? `, such as ${printable(path.posix.dirname(deep.rel))}` : ""}. For this folder alone: phd link` });
 }
 
 /**
@@ -183,6 +183,7 @@ const WHY = {
   closed: () => "Git does not open its repository. git status in that folder says why",
   link: () => "a link to a folder somewhere else. Run phd link in that folder",
   deep: () => "more than three folders below this one. Run phd link in that folder",
+  unread: () => "phd may not look into it. It belongs to another user of this computer, or it is locked",
 };
 const leftOut = (f) => (f.more ? "left out for the same reason" : `left out: ${WHY[f.why](f)}`);
 const FEW = 6;
