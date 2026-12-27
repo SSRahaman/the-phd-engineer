@@ -1,0 +1,47 @@
+# Pictures of the Guide and of the user pages
+
+Every section of the **Guide** and every page of `phd documentation/user documentation` shows the screens it speaks of (rule of the
+owner, 27 Dec 2026). One command takes the pictures again, with made-up names, from the production build of this folder.
+
+```bash
+PHD_MODE=local npx next build          # the pictures show this build
+npm run pictures                       # all of them
+npm run pictures -- add-card home      # only these
+npm run pictures -- --look /tmp/look   # into another folder, to look at first
+```
+
+It needs Chrome, Chromium, Edge or Brave on the computer (`PHD_BROWSER` names another one). Nothing is asked over the internet.
+
+| File | What it does |
+|---|---|
+| `run.mjs` | The command. Takes each picture in the light and in the dark look, cuts it out, writes it where it is named |
+| `shots/*.mjs` | The pictures, in groups. A group has an app and a browser of its own, so the groups run side by side |
+| `stage.mjs` | The browser window: opens, clicks, types, and draws the numbers beside the buttons |
+| `workspace.mjs` | The made-up workspace: projects, cards, computers, conversations |
+| `app.mjs`, `outside.mjs` | Starts the app with data in memory and a made-up owner. A made-up GitHub answers in place of the real one |
+| `terminal.mjs`, `terminal/*.txt` | A window of Terminal. Its words are what the command really printed in a test run |
+
+## Add or change a picture
+
+1. Describe it in the file of its group in `shots/`: the page, what is done there, which buttons get a number, what is cut out.
+2. Name it in the text. In the Guide (`src/lib/guide.ts`): `![What the picture shows](/guide/NAME.webp)`. On a user page:
+   `![What the picture shows](screen%20shots/NAME.webp)`. The same picture can be in both.
+3. Run the command with its name, and look at both looks.
+
+A picture whose name is gone from the text is removed by the next run. `test/guidePictures.test.ts` finds a section or a page without
+a picture, a picture that is missing, and one that nothing uses.
+
+## Rules
+
+- **The numbers in the picture are the numbers of the steps** beside it. Only what the reader has to press gets one.
+- A picture stands after its list of steps, not inside: a list that is broken by a picture starts again at 1.
+- The words in the brackets say what is to be seen, in a full phrase. Somebody who cannot see the picture hears them.
+- **Made-up names only**, and the same everywhere: `workspace.mjs` has them. Never a real project, person, address or folder.
+- Cut out what the step is about. A whole window is right only when the reader has to find something in it.
+- Terminal shows a real run. A line that begins with `$ ` is typed by the person; `[2] ` before it gives it the number of the step.
+
+## How the app shows them
+
+The Guide's pictures are packed with the app (`src/components/guide/pictures`, `index.ts` is written by the command), so they need no
+sign-in of their own and are kept by the browser. `MarkdownViewer` puts them in after the text was cleaned: both looks, and the style
+sheet hides one, which the browser then does not load. A click shows the picture in its own size. Claude gets the Guide without them.

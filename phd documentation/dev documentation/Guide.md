@@ -14,6 +14,21 @@ The Guide is written for a person with no technical background. The owner asked 
 
 The list on the left stays in view, so a new section always starts at its title. Previous and Next also move the focus to that title, after it has changed, so a screen reader reads the new name.
 
+## Show the screens
+
+The owner's rule of 27 December 2026: each section of the Guide and each user page shows the screens it speaks of, and a change of a screen takes its pictures again in the same commit.
+
+1. Describe the picture in `scripts/guide-pictures/shots/`: the page, what is done there, and which buttons get a number.
+2. Name it in the text, below the list of steps: `![What the picture shows](/guide/NAME.webp)` in the Guide, `![…](screen%20shots/NAME.webp)` on a user page.
+3. Build the dashboard, then run `npm run pictures -- NAME`. It starts the app with made-up data and takes the picture in the light and in the dark look.
+4. Look at both. The numbers in the picture are the numbers of the steps.
+
+Use made-up names only. `scripts/guide-pictures/workspace.mjs` has them, and they are the same in every picture. How the command works is in `scripts/guide-pictures/README.md`.
+
+The Guide's pictures are packed with the app. `MarkdownViewer` puts them in after the text was cleaned, so no text can bring a picture of its own this way. The browser loads the look that is shown and not the other one. Claude gets the text without them, because `phd_guide` answers with words.
+
+`test/guidePictures.test.ts` fails when a section or a page has no picture, when one is missing, and when nothing uses one.
+
 ## Keep three guides in agreement
 
 **Connect a computer** and **Control background sync** are also in `GUIDE.md` and in user chapter 05. Change them together.
