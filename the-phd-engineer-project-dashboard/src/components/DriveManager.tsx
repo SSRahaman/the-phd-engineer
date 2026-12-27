@@ -72,8 +72,8 @@ function NodeIcon({ n, size }: { n: Node; size: number }) {
   return <FileIcon size={size} aria-hidden />;
 }
 const who = (n: Node) => (n.addedBy === "ai" ? "Claude" : "You");
-/** Its time is in the address: the browser keeps a picture for a while, and showed the older one after a new version. */
-const picture = (n: Node) => `/api/drive/${n.id}/raw?v=${encodeURIComponent(n.updatedAt)}`;
+/** Its time is in the address: the browser keeps a file for a while, and gave the older one after a new version. */
+const address = (n: Node) => `/api/drive/${n.id}/raw?v=${encodeURIComponent(n.updatedAt)}`;
 
 export function DriveManager() {
   const [parentId, setParentId] = useState<string | null>(null);
@@ -88,7 +88,7 @@ export function DriveManager() {
   const owner = useDraftOwner();
   const picker = useRef<HTMLInputElement>(null);
   const [receipt, setReceipt] = useState("");
-  const { upload: sendFiles, question } = useUpload();
+  const { upload: sendFiles, question, busy } = useUpload();
 
   const hydrated = useHydrated();
   const view = chosenView ?? (hydrated && localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid");
@@ -188,7 +188,7 @@ export function DriveManager() {
   const actions = (n: Node) => (
     <span className="cluster">
       <button type="button" className="icon-btn icon-btn-sm" aria-label={`Rename ${n.name}`} onClick={() => setRenaming({ id: n.id, name: n.name })}><Pencil size={13} /></button>
-      {n.kind === "file" && <a className="icon-btn icon-btn-sm" href={`/api/drive/${n.id}/raw?download=1`} aria-label={`Download ${n.name}`}><Download size={13} /></a>}
+      {n.kind === "file" && <a className="icon-btn icon-btn-sm" href={`${address(n)}&download=1`} aria-label={`Download ${n.name}`}><Download size={13} /></a>}
       <ConfirmButton className="icon-btn icon-btn-sm" aria-label={`Delete ${n.name}`} question={n.kind === "folder" ? `Delete ${n.name} and everything in it?` : `Delete ${n.name}?`} confirmLabel="Delete" onConfirm={() => void remove(n)}><Trash2 size={13} /></ConfirmButton>
     </span>
   );
@@ -234,8 +234,8 @@ export function DriveManager() {
 
         <div className={`dropzone dropzone-inline${over ? " is-over" : ""}`}>
           <Upload size={15} aria-hidden />
-          <span role="status">{over ? `Drop files into ${targetName}` : receipt ||
-            `Drop files here to upload to ${targetName}${shown.some(n => n.kind === "folder") ? ", or drop them on a folder" : ""}.`}</span>
+          <span role="status">{over ? `Drop files into ${targetName}` : receipt || (busy ? "Uploading files" :
+            `Drop files here to upload to ${targetName}${shown.some(n => n.kind === "folder") ? ", or drop them on a folder" : ""}.`)}</span>
         </div>
         <div className="drop-area">
           {list.failed && <LoadFailed what={searching ? "The search results" : "This folder"} {...list.failed} />}
@@ -246,7 +246,7 @@ export function DriveManager() {
               {shown.map((n) => (
                 <li key={n.id} className="thumb" {...folderProps(n)}>
                   <button type="button" className="thumb-open" onClick={() => void open(n)} aria-label={`Open ${n.name}`}>
-                    <span className="thumb-img">{isImg(n) ? <img src={picture(n)} alt="" loading="lazy" /> : <NodeIcon n={n} size={26} />}</span>
+                    <span className="thumb-img">{isImg(n) ? <img src={address(n)} alt="" loading="lazy" /> : <NodeIcon n={n} size={26} />}</span>
                   </button>
                   {nameOf(n) ?? <span className="thumb-name truncate" title={n.name}>{n.name}</span>}
                   <span className="meta">{n.kind === "folder" ? "Folder" : humanBytes(n.size)}, <RelativeTime iso={n.updatedAt} /></span>
@@ -326,7 +326,7 @@ function FileDialog({ file: { node, content, cut }, onClose, onSaved, onStale }:
         </>
       ) : (
         <>
-          <a className="btn" href={`/api/drive/${node.id}/raw?download=1`}><Download size={14} aria-hidden /> Download</a>
+          <a className="btn" href={`${address(node)}&download=1`}><Download size={14} aria-hidden /> Download</a>
           {isMd(node) && !cut && <button type="button" className="btn btn-primary" onClick={() => setOpened(true)}><Pencil size={14} aria-hidden /> Edit</button>}
         </>
       )}>
@@ -334,7 +334,7 @@ function FileDialog({ file: { node, content, cut }, onClose, onSaved, onStale }:
         {cut && <p className="notice">This file is too long to show or edit here. You see its beginning. Download it to read or change all of it.</p>}
         {edit.changed && <OtherText what="the file" onKeep={edit.keep} onUse={() => { edit.discard(); setOpened(false); }}><MarkdownViewer value={content ?? ""} /></OtherText>}
         {editing ? <MarkdownEditor value={edit.value} onChange={(text) => { setOpened(true); edit.type(text); }} rows={18} />
-          : isImg(node) ? <img className="preview-img" src={picture(node)} alt={node.name} />
+          : isImg(node) ? <img className="preview-img" src={address(node)} alt={node.name} />
           : isMd(node) ? <MarkdownViewer value={content ?? ""} />
           : content !== undefined ? <pre className="pre">{content}</pre>
           : <p className="muted">This kind of file has no preview. It is {humanBytes(node.size)}.</p>}

@@ -17,9 +17,11 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 1. Open [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) in the sidebar. Choose **New folder**.
 2. Type `Website handover` in **Folder name** and choose **Create**.
 3. Open **Website handover**. Check the folder path at the top before you upload.
-4. Drag files onto the empty space in the open folder, or onto a folder tile or list row. Check the highlighted destination before releasing. You can also choose **Upload**. Wait for the confirmation above the list.
-5. If the folder already has a file with the same name, you are asked once, before anything is sent. **Replace** puts the older file into the Bin. **Keep both** adds a number to the name of the new file, such as `plan 2.md`. **Cancel** uploads nothing.
+4. Drag files onto the empty space in the open folder, or onto a folder tile or list row. Check the highlighted destination before releasing. You can also choose **Upload**. While your files are sent, the line above the list says **Uploading files**. You can add more meanwhile. They follow after the first ones. Wait for the confirmation in the same place.
+5. If the folder already has a file with the same name, you are asked once, before anything is sent. **Replace** puts the older file into the Bin. **Keep both** adds a number to the name of the new file, such as `plan 2.md`. **Cancel** uploads nothing. The dashboard writes names only with the letters a to z, numbers, spaces, dots and dashes, and puts `_` in the place of everything else. When your file has another name here because of that, the question shows both.
 6. Open the file to check it. Keep the original until you have checked the uploaded copy.
+
+![The question before a file takes the place of another one](screen%20shots/upload-question.png)
 
 ![Example Drive with folders and the controls to add a file](screen%20shots/drive.png)
 
@@ -56,7 +58,8 @@ If the page says **Where the files are used could not be looked up**, choose **T
 1. Open [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin). Find the correct name and check which project it belongs to.
 2. Choose **Restore**. Return to the original project or folder and check that the item is back.
 3. A file that another one replaced is there too. Below its name stands **replaced by a newer file**. This also holds for a document that Claude saved again under the same name. If the name is taken when you restore it, it comes back with a number, and a message tells you the new name. A file whose folder was deleted forever comes back at the top of the Drive.
-4. If the item is missing, check the original page, search filters and your local copies. Pasted files never go to the Bin. They are deleted for good, by a person or by the daily clean-up of unused ones.
+4. The page shows the newest 500 items. When there can be older ones, it says so at the top. To see them, delete some of the newer ones for good and load the page again.
+5. If the item is missing, check the original page, search filters and your local copies. Pasted files never go to the Bin. They are deleted for good, by a person or by the daily clean-up of unused ones.
 
 The Bin is part of the dashboard. For a copy outside of it, [download a backup](12-backup.md).
 

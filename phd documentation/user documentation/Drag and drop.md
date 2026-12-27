@@ -33,4 +33,8 @@ Open **Project → Knowledge → Notes** and choose **New document**. Type a tit
 
 ![The highlighted box beside Replace icon](screen%20shots/drop-resource.png)
 
-Check the destination before dropping. If a file with the same name is already there, in **Drive** or in **Assets**, you choose **Replace**, **Keep both** or **Cancel** before anything is sent. A replaced file goes to the [Bin](09-files.md#recover-something-you-deleted). To move an asset to another folder, choose the folder button under its picture. If that folder already has a file with this name, nothing is moved, and a message says so. Use **Skills** for a whole skill folder. In Drive and Assets, select the files inside the folder instead.
+## When the name is already taken
+
+If a file with the same name is already there, in **Drive** or in **Assets**, you choose **Replace**, **Keep both** or **Cancel** before anything is sent. A replaced file goes to the [Bin](09-files.md#recover-something-you-deleted).
+
+To move an asset to another folder, choose the folder button under its picture. If that folder already has a file with this name, nothing is moved, and a message says so. Use **Skills** for a whole skill folder. In Drive and Assets, select the files inside the folder instead.

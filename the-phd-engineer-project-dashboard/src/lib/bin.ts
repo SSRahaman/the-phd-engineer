@@ -38,6 +38,12 @@ export const TABLE_FATE: Record<(typeof TABLES)[number], true | string> = {
   forge_credentials: "git sign-ins of the workspace",
 };
 
+/**
+ * How many entries the page of the Bin shows, the newest first. >>> WHY so many: each version of a text that Claude replaces
+ * is one (#card1581). With 200, a card that a person deleted was off the page after a few busy days.
+ */
+export const BIN_SHOWN = 500;
+
 /** Removes what a place holds of one project. */
 type Forget = (projectId: string) => Promise<unknown>;
 

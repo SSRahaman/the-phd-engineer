@@ -1115,7 +1115,7 @@ button.pic { padding: 0; cursor: pointer; }
 .preview > img { max-width: 100%; max-height: 60vh; max-height: 60dvh; object-fit: contain; }
 /* A row whose main part runs to several lines: its trailing controls stay level with the title. */
 .row-top { align-items: flex-start; }
-.bullets { margin: 0; padding-left: 1.1rem; }
+.bullets { margin: 0; padding-left: 1.1rem; overflow-wrap: anywhere; }
 .bullets > li + li { margin-top: var(--s-1); }
 /* Read-only text as it was written (a memory file). */
 .plain-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; }

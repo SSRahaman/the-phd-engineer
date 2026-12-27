@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { FileText, FolderInput, FolderPlus, Plus, Star, Trash2, Upload, X } from "lucide-react";
+import { assetFolder } from "@/lib/assetKey";
 import { assetFileName } from "@/lib/fileName";
 import { humanBytes } from "@/lib/fmt";
 import { AppScopePicker, useBenchApps } from "./AppScope";
@@ -53,7 +54,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
   const [query, setQuery] = useState("");
   const { over, handlers } = useFileDrop({ files: upload });
   const picker = useRef<HTMLInputElement>(null);
-  const { upload: sendFiles, question } = useUpload();
+  const { upload: sendFiles, question, busy } = useUpload();
 
   async function send(url: string, method: string, body?: unknown): Promise<boolean> {
     const res = await fetch(url, { method, headers: body ? JSON_HEADERS : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
@@ -78,7 +79,8 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
     if (a.id === logoAssetId) onChanged();
   }
   async function setLogo(id: string | null) { if (await send(`${base}/logo`, "POST", { assetId: id })) onChanged(); }
-  async function addFolder(path: string) { if (await send(`${base}/folders`, "POST", { path })) { folders.reload(); setFolder(path); } }
+  // The name that the server gives it ("My pictures" is "Mypictures"): under the typed one the folder looked empty, and an upload asked nothing.
+  async function addFolder(path: string) { if (await send(`${base}/folders`, "POST", { path })) { folders.reload(); setFolder(assetFolder(path.slice(0, 120))); } }
   async function assign(scope: string, key: string, assetId: string) {
     if (assetId && await send(`${base}/icons`, "POST", { scope, key, assetId })) icons.reload();
   }
@@ -109,7 +111,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
 
         <div className={`dropzone${over ? " is-over" : ""}`}
           {...handlers}>
-          <span>Drop files here to add them to <span className="mono">{folder}</span>. SVG, PNG, JPG, GIF, WEBP, ICO or PDF, up to 10 MB each.</span>
+          <span role="status">{busy ? "Uploading files." : <>Drop files here to add them to <span className="mono">{folder}</span>.</>} SVG, PNG, JPG, GIF, WEBP, ICO or PDF, up to 10 MB each.</span>
           <button type="button" className="btn btn-sm" onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Choose files</button>
           <input ref={picker} type="file" hidden multiple accept={ACCEPT}
             onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void upload(files); e.target.value = ""; }} />
