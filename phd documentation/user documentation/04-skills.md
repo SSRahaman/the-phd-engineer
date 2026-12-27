@@ -78,7 +78,7 @@ Auto-sync brings the skills you mark to each computer that takes part, and later
 
 ### Mark the skills
 
-1. Sign in to [Skills](https://phd-engineer-322707862847.asia-south1.run.app/skills) as the workspace owner. If you only want a group, type a word into **Search skills**.
+1. Sign in to [Skills](https://phd-engineer-322707862847.asia-south1.run.app/skills) as the workspace owner. If you only want a group, type a word into **Search skills** and press Return.
 2. Mark the skills one by one, or choose **Select all shown**. Check how many are selected. **Clear** takes the marks away.
 3. Choose **Enable auto-sync**.
 
