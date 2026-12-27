@@ -29,6 +29,8 @@ export const GUIDE: GuideSection[] = [
 
 ![The Home page: what waits for you, the latest conversations and your projects](/guide/home.webp)
 
+Press the picture to see it large.
+
 **PhD Engineer is the notebook that you and Claude share.** It keeps your rules, the list of work, the decisions and the conversations. You read it in a browser on a computer, tablet or phone. Claude reads the same notebook and writes in it.
 
 ### What you can do here
