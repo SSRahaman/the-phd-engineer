@@ -10,9 +10,15 @@ The project and standalone routes each own a single `useBoard` snapshot. The pro
 
 With `PHD_LIVE_UPDATES=1` the board also follows the shared `/api/live` stream. Hidden tabs disconnect. Group bursts over 150 ms. A Bin restore emits a board or card event because it bypasses normal creation.
 
-Refresh cancels any queued reload and reads immediately. Only the latest request can replace the board, after parsing and outside a drag. Keep the last snapshot on failure and show a retry message. Search, app scope and kind filters stay local.
+**What is shown is the server’s newest answer, with the moves made on this page on top of it** (`boardStore.ts`). An answer takes a move off the pile only when the move was saved before the board was asked for. So an answer that is older than a move cannot put its card back. While a card is in the hand the board stands still, and what came meanwhile is shown after the drop.
 
-To test, move a card to UAT from a second client. Verify the badge decreases and the card remains visible. Restore a deleted card and check it reappears. Move a card from a second client, wait 30 seconds, switch to another tab and back, and check that the card has moved. Block the board request, use Refresh, then unblock and retry. Check that an idle visible board makes no periodic board requests.
+Moves go to the server in the order they were made, each when the one before is answered: the server counts a place as it finds the lane. After the last one the board is read once. A page that is closed sends what still waits at once.
+
+After the browser’s **Back**, Next shows a page with the answer of its first visit, however old. `useBoard` finds the board of that visit by this very answer. The moves are there at once, and one read brings what else has changed. Home reads its page once more for the same reason (`afterBack` of `LiveRefresh`). A page opened by a link is new and reads nothing more.
+
+**Refresh** cancels any queued reload and reads immediately. Keep the last board on failure and show a message. Search, app scope and kind filters stay local.
+
+To test, move a card to UAT from a second client. Verify the badge decreases and the card remains visible. Restore a deleted card and check it reappears. Move a card from a second client, wait 30 seconds, switch to another tab and back, and check that the card has moved. Move a card, go to another page and press the browser’s **Back**: the card is in its new lane. Block the board request, use Refresh, then unblock and retry. Check that an idle visible board makes no periodic board requests.
 
 ## What an open board downloads and draws
 
@@ -24,9 +30,25 @@ To test, move a card to UAT from a second client. Verify the badge decreases and
 
 A lane draws its first 50 cards (`LANE_STEP`), then **Show 50 more**. Counts, search and filters use all of them. A drop is placed among the cards that are drawn (`drawnIn`), never among cards the person cannot see.
 
-A lane is drawn to its end after a card was added to it, so that the new card is there. Picking a card up with the keyboard draws all of them: the arrow keys go from card to card, and past the last one drawn the next is in another lane. After **Show 50 more** the focus is on the first new card.
+A lane is drawn to its end after a card was added to it, so that the new card is there. The arrow keys go from card to card, so the lane draws 50 more before they reach its last one (`drawAhead`). After **Show 50 more** the focus is on the first new card.
 
 To test, use a board with more than 50 cards in one lane. Drag a card below the last one shown and check that it stays on screen. Search for a card that is not drawn. Open a card, edit its description and save. Pick up the 49th card with **Space** and press the down arrow four times: it stays in its lane.
+
+## Which lane and which place a dragged card gets
+
+**The pointer decides the lane, and the nearest card only the place in it** (`laneAt` and `placeOver` in `model.ts`). The lane is the one the pointer is over, or the nearest one beside it. How tall it is and what it holds does not matter.
+
+Until 27 Dec 2026 the nearest corner of any card or lane decided both. In the middle of an empty lane the cards beside it were nearer, so the card was saved there. Between two lanes the page could end with “This page couldn’t load”. The card was drawn in the other lane, and from its new place a card on the first side was nearer again. It went back and forth until React stopped the page. Any rule that asks where the card itself lies can do that, so keep it out of the choice of the lane.
+
+- **Before the drop nothing is moved.** The card in the hand is only drawn in the lane it was carried to (`inHand` in `BoardView.tsx`). **Escape** leaves nothing to put back.
+- **The place is where the button was let go**, also when the hand was quicker than the screen (`MousePenSensor` in `drag.ts`).
+- **With a filter or a search on**, the cards on the screen count (`dropMove`). A card that is put back in its place stays there, and nothing is sent. Dropped between two cards, it goes right under the upper one, before any hidden card.
+- **The arrow keys** go one place up or down, or one lane to the side, also into an empty one (`byArrow`). A screen reader hears the place when the card is picked up, at each step and at the end: “Place 3 of 8 in To do.” (`placeText`). The cards on the screen are counted.
+- **Leaving the board ends the drag.** dnd-kit goes on listening when its page is gone. A space typed on another tab was swallowed and saved the card in the lane it had been carried to.
+
+The checks are in `boardDrag.test.ts` (which lane, with the old back and forth played again), `boardModel.test.ts` (which place, and the words) and `boardStore.test.ts` (which answer counts, and the order of the moves).
+
+To test, let a card go in the middle of an empty lane, slowly, near its top. Put one back in its place with **Bugs** on, and look with **All** whether it still lies there. Press **Space** on a card, an arrow key three times and **Space** again.
 
 ## Two people write one description
 
@@ -40,6 +62,6 @@ Cards dropped on the same spot again and again leave no number between two neigh
 
 A lane or a card that does not exist is refused with 404, for **Request rework** as well: its panel empties the text on success, so an answer that nothing was stored must not be one. A move to another lane also sets the board’s `updatedAt`. When a card is already in the lane, for example because another tab moved it, the comment is kept as feedback. See `moveCard` in `src/lib/store/rowStore.ts`.
 
-When a move fails, the card goes back to its old place at once (`withCardBack`), and a message says so. The board is read again as well, but that fails too when the connection is gone. A request that gets no answer is given up after 30 seconds (`LIMIT_MS`). If only the answer was lost, the next read shows the card in its new lane.
+When a move fails, the card goes back to its old place at once, and a message says so. The board is read again as well, but that fails too when the connection is gone. A request that gets no answer is given up after 30 seconds (`LIMIT_MS`). If only the answer was lost, the next read shows the card in its new lane.
 
 To test, turn the network off in the browser’s tools and drag a card to another lane. The card returns and the message names the connection.

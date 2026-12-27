@@ -16,6 +16,8 @@ Your own changes show at once. Changes from Claude or another device show when y
 
 Choose **Refresh** beside **Search cards** to check immediately. Your search and filters stay in place. If the refresh fails, the last board stays on screen. Check your connection and choose **Refresh** again.
 
+The **Back** button of your browser shows the board as it is now, with the cards where you put them. **Home** shows the present number of cards that wait for you.
+
 Other pages work the same way. Come back to the page, or reload it in your browser, to see what is new. An open page that nobody uses asks the server for nothing, which keeps the hosting bill low.
 
 This works in your browser even when background sync on your laptop is off.
@@ -36,7 +38,7 @@ This works in your browser even when background sync on your laptop is off.
 
 ## Follow the work
 
-Drag the card or open it and change **Lane**. On a narrow screen, scroll across the board or use the lane menu on the card.
+Move the card to the next lane as the work goes on.
 
 | Lane | What to do |
 | --- | --- |
@@ -47,6 +49,17 @@ Drag the card or open it and change **Lane**. On a narrow screen, scroll across 
 | Done | Keep the finished card as a record. |
 
 Moving a card records progress. It does not change your website or start Claude.
+
+### Move a card
+
+- **With the mouse:** drag the card and let go over the lane you want. The other cards make room where it will lie.
+- **With the keyboard:** press **Tab** until the card is marked, then **Space** to pick it up. The arrow keys move it up and down in its lane, or to the lane beside it. Press **Space** again to put it down, or **Esc** to leave it where it was. A screen reader says the place at each step, for example “Place 3 of 8 in To do.”
+- **On a phone or tablet:** use the lane menu on the card, the button with two arrows. A finger that is dragged scrolls the board.
+- **In the open card:** change **Lane**.
+
+You can move a card while **Tasks**, **Bugs** or a search hides some of the others. It goes right below the card you see above it.
+
+**“The card was put back where it was.”** The move was not saved. If the message names the connection, check it first. Then move the card again.
 
 ## Approve it or ask for a correction
 

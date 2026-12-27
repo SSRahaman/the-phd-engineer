@@ -171,6 +171,7 @@ You can also ask Claude to add a card.
 - **All**, **Tasks** and **Bugs** count the cards in **To do**, **Working on it** and **Testing**. Cards in **UAT** and **Done** are still there and can be searched.
 - The **History** of a card shows each move, who made it and why.
 - Every card has a short name such as \`#card12\`, and every project one such as \`#proj3\`. You can use them when you write to Claude.
+- Drag a card to move it. With the keyboard, press **Space** on a card, use the arrow keys and press **Space** again. **Esc** puts it back.
 - On a phone, swipe sideways to see the other columns. Open a card to move it.
 - On a Frappe bench, one board serves all apps. Each card names its app, and the picker above the columns shows one app at a time.`,
   },
