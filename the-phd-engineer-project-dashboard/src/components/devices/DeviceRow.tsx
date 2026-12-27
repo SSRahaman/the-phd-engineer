@@ -33,7 +33,8 @@ export interface DeviceRowData {
   update: string | null;
   lastSeenAt: string;
   /** Sessions this device wrote to, among the newest the page looked at. */
-  sessions: number;
+  /** null: they could not be counted */
+  sessions: number | null;
   folders: { projectId: string; projectName: string; path: string }[];
   /** The person the device belongs to; null = nobody (made on an open local dashboard). Left out → not known here, so the buttons are shown and the server decides. */
   userId?: string | null;
@@ -82,7 +83,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
         <span className="row-meta">
           {d.platform && <span>{PLATFORM[d.platform] ?? d.platform}</span>}
           {d.hostname && d.hostname !== d.name && <span>{d.hostname}</span>}
-          <span>{plural(d.sessions, "session")}</span>
+          {d.sessions !== null && <span>{plural(d.sessions, "session")}</span>}
           {d.agentVersion && <span>Agent {d.agentVersion}</span>}
           {canManage && d.update && <Link href="/connect#agent" className="link">Update to {d.update} in Connect</Link>}
         </span>

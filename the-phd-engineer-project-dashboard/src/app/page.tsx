@@ -50,8 +50,8 @@ const later = (a: string, b: string | undefined | null): string => (b && b > a ?
 
 export default async function Home() {
   const store = await getStore();
-  // The session list is another service's data: if it cannot be read, Home still shows the rest.
-  const [projects, sessions] = await Promise.all([store.listProjects(), recentSessions(24, 12).catch(() => [])]);
+  // The session list is another service's data: if it cannot be read, Home still shows the rest and says so.
+  const [projects, sessions] = await Promise.all([store.listProjects(), recentSessions(24, 12).catch(() => null)]);
 
   if (projects.length === 0) {
     return (
@@ -65,7 +65,7 @@ export default async function Home() {
   }
 
   const lastSession = new Map<string, string>();
-  for (const s of sessions) if (s.projectId) lastSession.set(s.projectId, later(s.lastActivityAt, lastSession.get(s.projectId)));
+  for (const s of sessions ?? []) if (s.projectId) lastSession.set(s.projectId, later(s.lastActivityAt, lastSession.get(s.projectId)));
   const touched = (p: Project) => later(p.updatedAt, lastSession.get(p.id));
   const recent = [...projects].sort((a, b) => touched(b).localeCompare(touched(a))).slice(0, PROJECT_LIMIT);
 
@@ -132,7 +132,8 @@ export default async function Home() {
             <h2 id="home-sessions" className="section-title">Sessions</h2>
             <Link href="/sessions">All sessions</Link>
           </header>
-          {sessions.length === 0 ? <p className="muted">No Claude Code sessions in the last 24 hours.</p> : (
+          {!sessions ? <p className="error-text">The sessions could not be read. Reload the page to try again.</p>
+            : sessions.length === 0 ? <p className="muted">No Claude Code sessions in the last 24 hours.</p> : (
             <ul className="list">
               {sessions.slice(0, SESSION_ROWS).map((s) => {
                 const state = SESSION_STATE[s.status] ?? SESSION_STATE.idle;
