@@ -25,11 +25,16 @@ import { lock, type Credentials } from "./locked";
 export function passphraseProblem(passphrase: unknown): string | null {
   const problem = passwordProblem(passphrase);
   if (problem) return problem;
-  const letters = [...(passphrase as string)].map((c) => c.codePointAt(0)!);
+  const text = passphrase as string, letters = [...text].map((c) => c.codePointAt(0)!);
   if (new Set(letters).size < 5) return "Use more different characters. This one is quickly guessed";
-  if (letters.filter((c, i) => i > 0 && Math.abs(c - letters[i - 1]) > 1).length < 2) return "Do not use letters or numbers in a row, like 1234567890. They are tried first";
+  if (letters.filter((c, i) => i > 0 && !neighbours(c, letters[i - 1])).length < 2) return "Do not use letters or numbers in a row, like 1234567890. They are tried first";
+  if (text.length < 20 && ONE_WORD.test(text)) return "Use several words. One word or one number is tried first, also with something added to it, like password123";
   return null;
 }
+/** 0 and 9 too: on a keyboard the numbers go 1234567890. */
+const neighbours = (a: number, b: number) => Math.abs(a - b) < 2 || (Math.min(a, b) === 48 && Math.max(a, b) === 57);
+/** At most one piece of letters, with anything else before and after it. */
+const ONE_WORD = /^[^\p{L}\p{M}]*[\p{L}\p{M}]*[^\p{L}\p{M}]*$/u;
 
 export interface CredentialsFile {
   name: string;

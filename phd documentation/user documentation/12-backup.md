@@ -21,7 +21,7 @@ The name has the date in it, for example `phd-backup-2026-12-27.tar.gz`. Somethi
 
 The backup holds no passwords and no keys, so that a lost backup does not open your other accounts. They are in the credentials file.
 
-1. Think of a passphrase. Use at least 10 characters. Several words are hard to guess and easy to remember.
+1. Think of a passphrase. Use at least 10 characters. Several words are hard to guess and easy to remember. One word with a number after it, like `password123`, is refused.
 2. Save it in your password manager first. **Without the passphrase nobody can open the file, and nobody can find the passphrase for you.**
 3. On the same page, under **Credentials file**, type it twice.
 4. Choose **Download credentials file**. The page says how many Git accounts, passwords and settings the file holds.

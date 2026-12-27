@@ -43,6 +43,8 @@ meta/complete.json                      last, with the SHA-256 of the index
 
 `phd-credentials/1` is a text file with two lines. The first can be read and says how the key is made. The second is locked: scrypt (N = 131,072, r = 8, p = 1, 128 MB) and AES-256-GCM, which also covers the first line. It holds the git tokens opened, the password hashes and the settings that `environment.ts` lists. `PHD_SECRET` is in neither file.
 
+The file can be tried without an end, so `passphraseProblem` asks for more than the rule for passwords. It refuses few different characters, letters or numbers in a row, and one word or number, also with something added to it. It has no list of common passwords: `1q2w3e4r5t` passes.
+
 ## Limits and cost
 
 | | |

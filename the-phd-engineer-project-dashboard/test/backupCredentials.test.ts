@@ -110,11 +110,15 @@ test("a weak passphrase is refused with a reason", async () => {
     ["", /at least 10 characters/], ["short", /at least 10 characters/], [undefined, /at least 10 characters/], ["x".repeat(257), /at most 256/],
     ["aaaaaaaaaaaaaaaa", /different characters/], ["abababababab", /different characters/],
     ["1234567890", /in a row/], ["0987654321", /in a row/], ["abcdefghijkl", /in a row/], ["aabbccddeeff", /in a row/],
+    // The row of numbers on a keyboard goes on with 0 after 9.
+    ["12345678901234567890", /in a row/], ["0987654321098765432109", /in a row/],
+    ["password123", /several words/], ["Password1!", /several words/], ["12-iloveyou-12", /several words/], ["qwertyuiop", /several words/], ["passwordpassword", /several words/],
+    ["9830571246", /several words/], ["24.12.1990", /several words/], ["पासवर्ड12345", /several words/],
   ] as const) {
     assert.match(passphraseProblem(weak) ?? "it was taken", why, String(weak));
     await assert.rejects(credentialsFile(weak as string, "x"), why);
   }
-  for (const good of [PASSPHRASE, "correct horse battery", "k7#Rm2!xQz"]) assert.equal(passphraseProblem(good), null, good);
+  for (const good of [PASSPHRASE, "correct horse battery", "k7#Rm2!xQz", "x7Kp2mQ9vL4t", "hukvun-nyrfoq-sitcem", "48203957110384625519"]) assert.equal(passphraseProblem(good), null, good);
 });
 
 test("a git sign-in that this dashboard cannot open any more is named, not passed over", async () => {
