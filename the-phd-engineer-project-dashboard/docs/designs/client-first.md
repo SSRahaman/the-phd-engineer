@@ -28,9 +28,11 @@ what changed (ADR-020 in [`ARCHITECTURE.md`](../../ARCHITECTURE.md)). A board th
 | Write to both at the same time | **Wrong.** [Two places cannot be written as one action](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html). The line drops in between, and the two differ. The safe order: note the change, send it, let the server decide, take over its answer |
 | Go on working without a line, send when it is back | **Right for what is only added:** pages, sessions, log entries, notes. **Wrong for moves and edits:** they have to name what they started from, and the server refuses them when that has changed |
 
-## What happens today without a line
+## What happened without a line until 27 Dec 2026
 
-Tested with the real agent against the real server code on one computer, 24 Dec 2026.
+Tested with the real agent against the real server code on one computer, 24 Dec 2026. **Since agent 0.3.6** a session that starts without an answer
+begins with the copy on the computer, its age first, and the person is told. A session that ended meanwhile is sent when the next one starts. The other
+lines are as they were.
 
 | | No connection | The server hangs or sleeps |
 |---|---|---|
@@ -40,15 +42,15 @@ Tested with the real agent against the real server code on one computer, 24 Dec 
 | Documentation pages, a session that goes on | Sent later, complete | Sent later, complete |
 | A session that ends meanwhile | Never sent by itself, only by `phd sync`. Claude Code [deletes it after 30 days](https://code.claude.com/docs/en/claude-directory) | The same |
 
-**A bad line does more harm than none.** The first three points are fixed on the server since 27 Dec 2026 (steps 2 and 4):
+**A bad line did more harm than none.** The first three points are fixed on the server (steps 2 and 4), the last one in the agent (step 5):
 
 - The answer to "add a card" gets lost, Claude sends it again, and there are two cards. The same holds for log entries, notes and SOP steps.
 - An old move that arrives late pulls a finished card back from Done.
 - An edit that began with an old text replaces a newer one without a word.
 - An answer that breaks off in the middle counts as an empty one in `phd`.
 
-`phd` already saves a copy of cards, memory, SOP and the last log entries after each turn. Claude does not get it when the
-dashboard is silent, and it stays on the computer after `phd logout`.
+`phd` saves a copy of cards, memory, SOP and the last log entries after each turn. Until 0.3.6 Claude did not get it when the
+dashboard was silent, and it stayed on the computer after `phd logout`.
 
 ## What makes a copy production grade
 
@@ -77,8 +79,8 @@ without a connection. Server changes reach every computer at once. A new `phd` h
 | 2 | **A repeat counts once** (#card1408). The same call from the same sign-in within 10 minutes returns the first result and says so. Done on 27 Dec 2026 | Small, server only | A second entry that was wanted gets the old answer |
 | 3 | **A cheap sync check** (#card1369). Each page keeps its fingerprint, and the lists come from what the server holds. Done on 27 Dec 2026 | Medium, server only | A missed change. Compare everything when the counts differ |
 | 4 | **Moves and edits name what they started from** (#card1409). The server refuses them when that has changed. Done on 27 Dec 2026 for Claude's tools | Medium, server only | Claude has to read the card again more often |
-| 5 | **One `phd` release** (#card1410): a broken-off answer is a failure, the check every minute is off unless switched on (#card1407), the saved copy is shown at the start with its age, sessions that ended without a line are sent, copies go at sign-out | Medium to large | Claude takes an old copy for the present state, so its age comes first |
-| 6 | **Honest pages** (#card1370): a failed load says so, unsaved words are kept | Medium | Drafts stay behind on a shared computer |
+| 5 | **One `phd` release** (#card1410): a broken-off answer is a failure, the check every minute is off unless switched on (#card1407), the saved copy is shown at the start with its age, sessions that ended without a line are sent, copies go at sign-out. Done with agent 0.3.6 on 27 Dec 2026. Left: a request typed without a line is not logged later, and the dashboard's tools do not come back by themselves after a start without one | Medium to large | Claude takes an old copy for the present state, so its age comes first |
+| 6 | **Honest pages** (#card1370): a failed load says so, unsaved words are kept. Done on 27 Dec 2026 | Medium | Drafts stay behind on a shared computer |
 | 7 | **Then measure** how often a hook runs out of time and a repeat is caught. Only if lines really are bad: a waiting list for what is only added | Medium to large | Entries that are stuck or late |
 
 **Not to build now:** SQLite on each computer (below). **Not to build:** writing to both places at once, pages that open without a line, a waiting list for
@@ -98,7 +100,7 @@ What a copy would gain, measured on the live server from 24 to 26 Dec 2026:
 | A call by Claude, server awake | 0.16 s in the middle of 765 calls, 0.5 s for nine in ten | 0.003 s for 1,300 cards |
 | The first call after a quiet time | 3.5 s in the middle of 35 | the same 0.003 s |
 
-Claude thinks for seconds between two calls, so nobody would notice the first line. What stays is work without a connection. Step 5 brings
+Claude thinks for seconds between two calls, so nobody would notice the first line. What stays is work without a connection. Step 5 brought
 the first piece of it: at the start of a session Claude gets the saved copy, its age first, when the server does not answer.
 
 **A copy that is trusted for 24 hours** was the second wording: Claude calls the API, and the API decides between the file on the Mac and the cloud, to

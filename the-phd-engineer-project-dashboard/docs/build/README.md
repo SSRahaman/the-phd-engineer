@@ -3,10 +3,56 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 27 Dec 2026 — the open cards, in parts (A to D live, the others being built)
+## 27 Dec 2026 — the open cards, second release: typed words, a lost connection, the backup file, agent 0.3.6
 
-**Live:** commit `d7281c7`, revision `phd-engineer-00055-som`, agent 0.3.5. To go back: `phd-engineer-00053-cez`. Reload open tabs after going back: a tab
-of the new release waits for ever on **Files**.
+**Live:** commit `COMMIT2`, revision `REVISION2`, agent **0.3.6**. To go back: `phd-engineer-00055-som`, and reload open tabs. **Not further back** once a
+computer runs 0.3.6: it repeats an adding call that got no answer, and an older dashboard stores it twice.
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card1371, half of #card1373 | The pointer decides the lane of a dragged card. Moves made on a page lie on top of the server's newest answer. A screen reader hears the place at each step | `phd documentation/dev documentation/Board.md`, `test/boardDrag.test.ts`, `test/boardStore.test.ts` |
+| #card1372, parts of #card1370 and #card1373 | What a person types stays in the browser until the server has it. A text somebody else saved meanwhile is shown beside it, and the person chooses | `Drafts.md` and `docs/drafts.md`, `src/lib/drafts.ts`, `test/drafts.test.ts`, `test/staleSaves.test.ts` |
+| #card1370, #card1434 | A page that could not load says so and reads again when the connection is back. Back and Forward leave working tabs | `Lost connection.md`, `test/loadFailed.test.ts`, `test/liveUpdates.test.ts`, `test/pageRefresh.test.ts` |
+| #card1351, #card1352 | **Settings → Backup:** the whole workspace as one checked file, and the credentials in a second one locked with a passphrase | `Backup.md`, `src/lib/backup/README.md`, ADR-021 in `ARCHITECTURE.md` |
+| #card1407 | A computer asks in the background only where a person switched it on. The update switches off what an older release had switched on | `Documentation sync.md`, `../the-phd-engineer/test/background-sync.test.mjs` |
+| #card1410 | A broken-off answer is a failure. A session that ended without a line is sent with the next one. Claude starts with the copy on the computer, its age first | `Claude session sync.md`, `../the-phd-engineer/test/bad-line.test.mjs` |
+| #card1437, #card1557 to #card1561 | Saving and syncing a skill: nothing goes that nobody agreed to, no file leaves or comes back without a word, and the answer says what happened | `Skills.md`, "Mended with agent 0.3.6" |
+| #card1562 to #card1565 | The project form and `phd_update_project` name what they began from. Deleting for good leaves nothing. The Prompt tab says why a used skill is not in it. A long line no longer stops the server | `Deleting for good.md`, `src/lib/bin.ts`, `test/projectForm.test.ts`, `test/longText.test.ts` |
+| #card1574 | Nine small faults, among them two pages after pressing Save twice, and a Drive window wider than a phone | `Drafts.md`, `test/staleSaves.test.ts`, `test/binSuite.ts` |
+
+**Rules that hold from now on**
+
+- A field where a person writes more than a word uses `useDraft` or `useEdit`, never `localStorage` itself.
+- `useRefresh()` is the one way to read a page again. `router.refresh()` left dead tabs behind, and a test forbids it.
+- A list shows `failed` from `useFetched`. `data ?? []` alone makes a failure look empty.
+- A new table, collection or bucket folder needs a line in `src/lib/backup/plan.ts` and in `src/lib/bin.ts`. A test fails without them.
+
+**Decided on the way**
+
+- An edit that names no older text saves as before. Old tabs and `phd` up to 0.3.5 send none.
+- `phd_update_project` is stricter: with one of the four long texts it needs the version it read. A Claude session begun before the release keeps the old
+  tool list until it is started again.
+- The dashboard keeps the name of a deleted skill for 30 days, so sending it again is refused. The answer names **Restore**.
+- An address that was stored long ago with a token in it can still be changed, and the token is never in an answer.
+
+**Known and not fixed.** A request typed while the dashboard does not answer is not in the log later; the conversation that holds it is sent. A
+conversation that begins without a connection gets the dashboard's tools only after `/mcp` and a reconnect of phd. Not tested: Safari, Firefox, a real
+phone, a real screen reader, Windows, Linux, PostgreSQL and the Firestore emulator.
+
+**Being built, each on its own local branch** (not on GitHub; `git branch --list 'part-*'`). A part is finished when a second person tried to break
+it. Then it comes to `main` and this table moves up:
+
+| Branch | Cards | What it is about |
+|---|---|---|
+| `part-j-restore` | #card1353 | loading a backup into a new dashboard, on a Mac mini too |
+| `part-m-found` | #card1566 to #card1571 | what the second readers of the first release found beside their cards |
+
+To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
+`review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs` makes the documentation's pictures.
+
+## 27 Dec 2026 — the open cards, first release: Claude's calls, sync checks, Files (live since 09:14)
+
+Commit `d7281c7`, revision `phd-engineer-00055-som`, agent 0.3.5.
 
 | Card | What changed | Where the reasons are |
 |---|---|---|
@@ -34,23 +80,6 @@ there for a lasting refusal: it takes a new device id, or never offers that sess
 | Sync check of the largest project | 2.9 to 3.3 s | 0.8 to 1.1 s |
 | Sync check of this project | 0.4 to 0.5 s | 0.4 to 0.5 s |
 
-**Being built, each on its own local branch** (not on GitHub; `git branch --list 'part-*'`). A part is finished when a second person tried to break
-it. Then it comes to `main` and this table moves up:
-
-| Branch | Cards | What it is about |
-|---|---|---|
-| `part-e-agent` | #card1437, #card1407, #card1410 | agent 0.3.6: the log of requests, fewer checks, a bad line |
-| `part-f-board` | #card1371, half of #card1373 | dragging |
-| `part-g-words` | #card1372, parts of #card1370 and #card1373 | words typed in a field |
-| `part-h-pages` | parts of #card1370, #card1434 | a page that could not load says so |
-| `part-i-backup` | #card1351, #card1352, then #card1353 | the backup file and its restore |
-| `part-k-skills` (on top of `part-e-agent`) | #card1559, #card1560, #card1561 | syncing and saving a skill: nothing unasked goes, nothing is lost without a word |
-| `part-l-review` (on top of `part-a-calls`) | #card1562, #card1563, #card1564, #card1565 | an old project form, a project deleted for good, used skills, a long line that stops the server |
-| `part-m-found` | #card1566 to #card1571 | what the second readers of A to D found beside their cards |
-
-To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
-`review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit on `integrate`, `scripts/pictures.mjs` makes the documentation's pictures.
-
 **Released the same night before that:** commit `132b482`, revision `phd-engineer-00053-cez`. #card1555: whoever opened
 **Sessions** by its address, or reloaded there, lost **Access** and their name in the menu, and the Prompt tab saved in that browser only. The
 page had been drawn once, in the image build, where nobody is signed in. Every page is drawn for the person who asks now
@@ -64,10 +93,9 @@ of the last two days, so look again after a full working day.
 could not overwrite each other on the live site, and two computers shared a skill of 3,293 files over a local production server. It found #card1557
 (`phd skills sync --add` right after a publication), fixed in `c294090`.
 
-**>>> Do not release the agent from `main` before `part-k-skills` is in.** An independent reader looked at the skills releases of 24 Dec and at
-`c294090`, and proved 45 faults with a test each (#card1559 to #card1565). One is new in `c294090` and not live: on a small install, a plain
-`phd skills sync` can send a private file that lies where a large cloud file belongs. The release of parts A to D therefore packed the
-agent folder of `132b482`, which is the 0.3.5 that was live already.
+**An independent reader** looked at the skills releases of 24 Dec and at `c294090`, and proved 45 faults with a test each (#card1559 to #card1565). One
+was new in `c294090`: on a small install, a plain `phd skills sync` could send a private file that lies where a large cloud file belongs. It was never
+live: the first release of 27 Dec packed the agent folder of `132b482`. All are mended with agent 0.3.6.
 
 ## 24 Dec 2026 — skills: one command, one tool, and the prompt names them (live)
 
@@ -712,7 +740,8 @@ tested). Treat both as notes, not code to merge: start each piece again from `ma
 
 ### Left to build, in this order (each is the owner's ask of 19 Dec 2026 unless marked)
 
-1. **Download everything, and restore it on the Mac** (owner: "Whe I bought macmini I can download the
+1. **Download everything, and restore it on the Mac.** The download, the credentials file and `listAfter` are built (#card1351, #card1352,
+   ADR-021). The restore is #card1353. (owner: "Whe I bought macmini I can download the
    cloud backup and restore it on locally on my mac mini"; confirmed: the database is in Firestore and
    the files in Utho object storage; then "there should be option for download back update db and
    object files ans credential and integration filkes"). Plan told to the owner: an owner-only download

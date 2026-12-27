@@ -68,7 +68,8 @@ end to end; anything only written is listed under **Not verified**.
 - Session sync from every computer, live; read on any device; name, star, search; continue on
   another computer with `phd pull`.
 - `phd`, the device agent (`../the-phd-engineer`): login, setup, link, index, git, sync, pull,
-  hooks, stdio MCP proxy.
+  hooks, stdio MCP proxy. Since 0.3.6 it asks in the background only where a person switched that on,
+  and loses nothing without a word on a bad line.
 
 **Work**
 - Boards where cards are the only unit of work, tagged task or bug; lanes To do → Working on it
@@ -100,9 +101,11 @@ end to end; anything only written is listed under **Not verified**.
   (`../the-phd-engineer`). An update downloads only what changed and never replaces a file you
   edited. Installed skills update by themselves when a Claude Code session starts; a skill
   marked "install on every linked device" arrives the same way.
-- `phd skills sync <name>` (agent 0.3.5) makes one skill the same on a computer and in the
-  library: it downloads the newer version, or sends the folder as a version that waits for the
-  owner, and stops when both sides changed.
+- `phd skills sync <name>` makes one skill the same on a computer and in the library: it downloads
+  the newer version, or sends the folder as a version that waits for the owner, and stops when both
+  sides changed. Since agent 0.3.6 one rule holds in both directions: only files a person agreed to
+  are sent, and no file leaves or comes back without a word. `phd skills push` has `--keep` and
+  `--delete` for the same questions.
 - The daily clean-up closes uploads nobody finished, removes a deleted skill's records after
   thirty days, then removes the files no version uses. It removes nothing when it cannot read
   every record first.
@@ -132,7 +135,16 @@ end to end; anything only written is listed under **Not verified**.
   places of use follow.
 - Unused pasted files expire after a retention period; the Bin restores almost anything else.
 
+**Backup**
+- Settings → Backup: the owner downloads the whole workspace as one file, checked entry by entry,
+  and the credentials in a second file locked with a passphrase. `npm run backup:check` says whether
+  a file is complete. The format is in ADR-021. Loading it into a new dashboard is #card1353.
+
 **Interface**
+- What a person types stays in their browser until the server has it, for up to 30 days. A text
+  somebody else saved meanwhile is shown beside it, and the person chooses.
+- A page says when it could not load, keeps what it had, and reads again by itself when the
+  connection is back. Back and Forward leave working tabs.
 - One design system (`docs/ui-spec.md`, `src/components/ui/`); desktop sidebar, tablet rail,
   phone drawer; installable to a phone's home screen; light and dark.
 
@@ -142,7 +154,7 @@ end to end; anything only written is listed under **Not verified**.
 |------|-----|
 | Mind-map canvas, project Structure tab | a drawing tool, not tracking (ADR-006) |
 | Tasks & Issues section and its tools | cards carry a task/bug tag instead (ADR-011) |
-| SQLite and every SQL backend, the storage wizard, relocate-to-SSD, backup/restore of a data folder | hosted on Firestore; backups are Google Cloud's (ADR-007). SQLite and then PostgreSQL (19 Dec 2026) came back later as self-hosted drivers behind the same store seams (ADR-018, ADR-019) |
+| SQLite and every SQL backend, the storage wizard, relocate-to-SSD, backup/restore of a data folder | hosted on Firestore; backups are Google Cloud's (ADR-007), and the owner's own copy is a download (ADR-021). SQLite and then PostgreSQL (19 Dec 2026) came back later as self-hosted drivers behind the same store seams (ADR-018, ADR-019) |
 | Server-side git commands, file reading, dev-server and port tools, bench commands | the server never reads or runs anything on a machine (ADR-008) |
 | The `.claude` folder browser | replaced by synced Sessions and the per-device files report |
 | Double-click `.command` launchers, `phd.config.json` | configuration is environment variables only |
