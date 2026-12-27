@@ -6,7 +6,8 @@ import { endedNoticeText, readEndedNotice, withoutEndedNotice } from "@/lib/auth
 /*
   Toasts — the house replacement for the browser's native `alert()` (house rule: never a native
   dialog). Call `toast(message, type)` from anywhere; the <Toaster/> mounted once in the layout
-  shows it. Top-right on a desktop; along the bottom, above the home indicator, on a phone.
+  shows it. Top-right on a desktop; along the bottom, above the home indicator, on a phone, and
+  there under the head of an open window, whose buttons are at the bottom.
 
   A toast is announced to a screen reader (errors assertively) and leaves by itself after a few
   seconds — so it is for confirmation, never for something the person must act on.
