@@ -81,6 +81,9 @@ function parseHtml(html: string): Node[] {
   const root: ElNode = { type: "el", tag: "#root", attrs: "", children: [] };
   const stack: ElNode[] = [root];
   const push = (n: Node) => stack[stack.length - 1].children.push(n);
+  // How many of each tag are open. Without it, every end that has no start looks through all that is open (#card1565).
+  const open = new Map<string, number>();
+  const count = (tag: string, by: number) => open.set(tag, (open.get(tag) ?? 0) + by);
   const re = /<\/?([a-zA-Z][a-zA-Z0-9]*)([^>]*)>/g;
   const tags = html.slice(0, html.lastIndexOf(">") + 1);
   let last = 0;
@@ -91,12 +94,12 @@ function parseHtml(html: string): Node[] {
     const tag = m[1].toLowerCase();
     if (m[0][1] === "/") {
       // Close the nearest matching open element; an orphan close tag is simply ignored.
-      for (let i = stack.length - 1; i > 0; i--) if (stack[i].tag === tag) { stack.length = i; break; }
+      if (open.get(tag)) for (let el; el?.tag !== tag;) { el = stack.pop()!; count(el.tag, -1); }
       continue;
     }
     const el: ElNode = { type: "el", tag, attrs: m[2], children: [] };
     push(el);
-    if (!VOID.has(tag) && !/\/\s*$/.test(m[2])) stack.push(el);
+    if (!VOID.has(tag) && !/\/\s*$/.test(m[2])) { stack.push(el); count(tag, 1); }
   }
   if (last < html.length) push({ type: "text", text: html.slice(last) });
   return root.children;

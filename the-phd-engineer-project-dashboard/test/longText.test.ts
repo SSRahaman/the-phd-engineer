@@ -57,6 +57,7 @@ const COSTLY: Costly[] = [
   ["a page's name: open tags", (t) => headingOf({ id: "p", html: t }), (n) => run("<", n)],
   ["a page as a Word file: open tags", (t) => noteToDocx({ title: "Note", tabs: [{ title: "Tab", pages: [t] }] }), (n) => run("<a ", n)],
   ["a page as a Word file: quotes", (t) => noteToDocx({ title: "Note", tabs: [{ title: "Tab", pages: [t] }] }), (n) => `<a ${run('"', n)}`],
+  ["a page as a Word file: ends without a start", (t) => noteToDocx({ title: "Note", tabs: [{ title: "Tab", pages: [t] }] }), (n) => "<b>".repeat(2000) + run("</i>", n), 4_000_000],
   ["a prompt: blocks that never end", cleanPrompt, (n) => run("<command-args>", n)],
   ["a prompt: commands that never end", cleanPrompt, (n) => run("<command-name>", n)],
   ["a page's pictures: open names", (t) => rewriteScreenshots({ content: t, kind: "dev" }, [], () => ""), (n) => run("![a", n)],
