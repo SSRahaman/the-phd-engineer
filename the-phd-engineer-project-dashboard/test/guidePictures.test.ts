@@ -15,8 +15,6 @@ const sections = GUIDE.map((s) => ({ name: s.id, text: shown(s.body) })), pages 
 
 /** Sections and pages that are still to get their pictures. The list only gets shorter: one that has a picture has to leave it. */
 const WITHOUT = new Set([
-  // the board
-  "words", "board",
   // Claude's rules, conversations and skills
   "sop", "sessions", "skills", "tools", "07-sessions.md",
   // files and documents

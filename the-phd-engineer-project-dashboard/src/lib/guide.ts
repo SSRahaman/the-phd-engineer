@@ -79,13 +79,23 @@ A project keeps the work, rules and documents of one job together.
 ### 2. Write down one piece of work
 
 1. Open the **Board** tab of the project.
-2. At the bottom of **To do**, choose **Add card**. Type what you want, such as Add a Contact button.
-3. Pick **Task** for new work or **Bug** for something that is broken. Save the card.
-4. Open the card. Under **Description**, write how you will know the result is right.
+2. At the bottom of **To do**, choose **Add card**.
+3. Type what you want, such as Add a Contact button.
+4. Choose **No type** and pick **Task** for new work, or **Bug** for something that is broken.
+5. Choose **Add card**.
 
 ![The Board tab of a new project, with Add card at the bottom of To do](/guide/add-card.webp)
 
-**You should see** your card in the **To do** column.
+![The form of a new card, with a title, the type Task and the button Add card](/guide/card-form.webp)
+
+**You should see** your card in the **To do** column. The form stays open for the next card. **Cancel** closes it.
+
+Now say how you will know that the result is right. Claude reads this before it starts.
+
+1. Choose the card to open it.
+2. Under **Description**, choose **Add description**.
+3. Write what should happen, such as: pressing Contact opens the contact form.
+4. Choose **Save description**.
 
 ### 3. Read the rules Claude will follow
 
@@ -97,23 +107,32 @@ Follow [Connect a computer](/guide?section=connect). You do this once for each c
 
 ### 5. Ask Claude to start
 
-1. On that computer, open Claude Code in the folder of your project.
-2. Type a request in your own words, such as "Work on the first card in To do."
+1. On that computer, open Terminal in the folder of your project, as you did in [Connect a computer](/guide?section=connect).
+2. Type \`claude\` and press Return. Claude Code starts.
+3. Type a request in your own words, such as "Work on the first card in To do", and press Return.
 
 **You should see** the card move to **Working on it** on the board. The conversation appears in [Sessions](/sessions).
 
 ### 6. Check the result
 
-When the card reaches the **UAT** column, it is your turn. Open the card, read how to check the result and try it.
+When the card reaches the **UAT** column, it is your turn.
 
-- If it is right, choose **Accept**. The card moves to **Done**.
-- If it is not, write what is wrong and choose **Request rework**. Claude reads your note first.`,
+1. Open the card.
+2. Under **History**, read the note from Claude. It says how to check the result.
+3. Try the result.
+4. If it is right, choose **Accept**. The card moves to **Done**, and you are finished.
+5. If it is not, write what is wrong in the box under **Review**.
+6. Choose **Request rework**. The card goes back to **Working on it**, and Claude reads your note first.
+
+![A card in UAT, with the box under Review, its buttons and the note from Claude under History](/guide/check-card.webp)`,
   },
   {
     id: "words",
     group: "Start here",
     title: "Words you will see",
-    body: `Look here when you meet a word you do not know.
+    body: `Look here when you meet a word you do not know. The picture shows three that you meet first.
+
+![The board of a project, with one of its lanes and one of its cards framed](/guide/board-words.webp)
 
 | Word | What it means |
 |---|---|
@@ -147,7 +166,7 @@ When the card reaches the **UAT** column, it is your turn. Open the card, read h
     id: "board",
     group: "Every day",
     title: "The board: follow the work",
-    body: `The board shows what is waiting, what Claude is doing and what needs your check. Each card is one piece of work.
+    body: `The board shows what is waiting, what Claude is doing and what needs your check. Each card is one piece of work. Open a project in [Projects](/projects) and choose the **Board** tab.
 
 | Column | What it means | Whose turn |
 |---|---|---|
@@ -157,19 +176,30 @@ When the card reaches the **UAT** column, it is your turn. Open the card, read h
 | **UAT** | Ready for you to check | You |
 | **Done** | You accepted it | Nobody |
 
+![A board with its five columns. One card waits in UAT for your check.](/guide/board.webp)
+
 ### Add a card
 
-1. Choose **Add card** at the bottom of a column and type a title.
-2. Pick **Task** for new work or **Bug** for something broken.
-3. Open the card and write under **Description** what should happen when it is finished.
+1. Open the **Board** tab of the project.
+2. At the bottom of a column, choose **Add card**.
+3. Type a title that says what you want.
+4. Choose **No type** and pick **Task** for new work, or **Bug** for something that is broken.
+5. Choose **Add card**.
 
-You can also ask Claude to add a card.
+![The form of a new card, with a title, the type Task and the button Add card](/guide/card-form.webp)
+
+Then open the card, choose **Add description** and write what should happen when it is finished. You can also ask Claude to add a card.
 
 ### Check finished work
 
-1. Open a card in **UAT**. The note from Claude says how to check it.
-2. Try the result. Choose **Accept** if it is right. Only you can move a card to **Done**.
-3. If something is wrong, write it down and choose **Request rework**. Claude sees your words with its next message.
+1. Open a card in **UAT**.
+2. Under **History**, read the note from Claude. It says how to check the result.
+3. Try the result.
+4. If it is right, choose **Accept**. The card moves to **Done**. Only you can do this.
+5. If something is wrong, write what it is in the box under **Review**.
+6. Choose **Request rework**. The card goes back to **Working on it**, and Claude sees your words with its next message.
+
+![A card in UAT, with the box under Review, its buttons and the note from Claude under History](/guide/check-card.webp)
 
 ### Good to know
 
@@ -179,7 +209,7 @@ You can also ask Claude to add a card.
 - The **History** of a card shows each move, who made it and why.
 - Every card has a short name such as \`#card12\`, and every project one such as \`#proj3\`. You can use them when you write to Claude.
 - Drag a card to move it. With the keyboard, press **Space** on a card, use the arrow keys and press **Space** again. **Esc** puts it back.
-- On a phone, swipe sideways to see the other columns. Open a card to move it.
+- On a phone, swipe sideways to see the other columns. To move a card, press the two arrows on it and pick a column.
 - On a Frappe bench, one board serves all apps. Each card names its app, and the picker above the columns shows one app at a time.`,
   },
   {
