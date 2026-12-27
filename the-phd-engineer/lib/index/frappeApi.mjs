@@ -20,7 +20,7 @@ import { docAbove, pyDocstring } from "../codemap/extract/sig.mjs";
 import { runGit } from "../codemap/git.mjs";
 
 /** For each app. The dashboard cuts at the same numbers (`src/lib/appApi.ts` there). */
-export const API_LIMITS = Object.freeze({ functions: 300, docTypes: 200, fields: 80, args: 40 });
+export const API_LIMITS = Object.freeze({ functions: 300, docTypes: 200, fields: 80, args: 40, commits: 50 });
 const MAX_TYPE = 120, MAX_DEFAULT = 60;
 /** Another number when this file reads more or in another way: then every app is sent once more. */
 const VERSION = 1;
@@ -126,10 +126,15 @@ function docTypeOf(text) {
   };
 }
 
-/** When the commit that is checked out was made. By it the dashboard knows which computer has the newest code (`saveAppApi` there). */
-async function commitTime(dir) {
-  const { ok, out } = await runGit(dir, ["log", "-1", "--format=%cI", "--", "."]), at = Date.parse(out.trim());
-  return ok && at ? new Date(at).toISOString() : null;
+/**
+ * `commits`: the last commits of this folder, the newest first, and when that one was made. By them the dashboard knows whether
+ * this computer has pulled the work of another one, or only does not have it (`saveAppApi` there).
+ * `--full-history`: without it Git follows one side of a merge alone when the folder is the same there.
+ */
+async function lastCommits(dir) {
+  const { ok, out } = await runGit(dir, ["log", `-${API_LIMITS.commits}`, "--full-history", "--format=%H %cI", "--", "."]);
+  const rows = ok ? out.trim().split("\n").map((l) => l.split(" ")).filter((r) => r.length === 2) : [], at = Date.parse(rows[0]?.[1]);
+  return { commits: rows.map(([hash]) => hash.slice(0, 12)), commitAt: at ? new Date(at).toISOString() : null };
 }
 
 /**
@@ -139,9 +144,9 @@ async function commitTime(dir) {
  * >>> WHY the commit: it changes no file. The dashboard would go on thinking that another computer has the newer code.
  */
 export async function readFrappeApi(dir, name, { branch = null, seen = null } = {}) {
-  const [{ files }, commitAt] = await Promise.all([listFiles(dir), commitTime(dir)]), functions = [], docTypes = new Map();
+  const [{ files }, { commits, commitAt }] = await Promise.all([listFiles(dir), lastCommits(dir)]), functions = [], docTypes = new Map();
   const read = files.filter((f) => f.rel.startsWith(`${name}/`) && (f.lang === "python" || f.lang === "json"));
-  const mark = createHash("sha256").update(JSON.stringify([VERSION, branch, commitAt, read.map((f) => [f.rel, f.size, f.mtimeMs])])).digest("hex").slice(0, 24);
+  const mark = createHash("sha256").update(JSON.stringify([VERSION, branch, commits[0] ?? null, read.map((f) => [f.rel, f.size, f.mtimeMs])])).digest("hex").slice(0, 24);
   if (mark === seen) return null;
   for (const f of read) {
     const bytes = readBytes(f.abs);
@@ -151,7 +156,7 @@ export async function readFrappeApi(dir, name, { branch = null, seen = null } = 
   }
   const all = { functions: functions.sort(byName), docTypes: [...docTypes.values()].sort(byName) };
   return {
-    mark, branch, commitAt, functions: all.functions.slice(0, API_LIMITS.functions), docTypes: all.docTypes.slice(0, API_LIMITS.docTypes),
+    mark, branch, commitAt, commits, functions: all.functions.slice(0, API_LIMITS.functions), docTypes: all.docTypes.slice(0, API_LIMITS.docTypes),
     left: { functions: Math.max(0, all.functions.length - API_LIMITS.functions), docTypes: Math.max(0, all.docTypes.length - API_LIMITS.docTypes) },
   };
 }

@@ -30,13 +30,15 @@ import type { Project } from "./store/types";
  */
 
 /** The same numbers as in the agent (`API_LIMITS` in its lib/index/frappeApi.mjs). One choice more: the last one is "…" when phd cut them. */
-const MAX = { functions: 300, docTypes: 200, fields: 80, args: 40, choices: 41 };
+const MAX = { functions: 300, docTypes: 200, fields: 80, args: 40, choices: 41, commits: 50 };
 /** Lists that are kept: for the branches of one app, and for a whole project. The oldest go first. */
 const MAX_BRANCHES = 4, MAX_LISTS = 40;
 /** The store takes 900,000 bytes. A letter can take three, and most of a list is names. */
 const MAX_LIST_CHARS = 450_000;
 const LISTS = "appApis", NEWS = "apiNews";
 const MAX_NEWS = 5, NEWS_DAYS = 30;
+/** So long a list stays that has something another computer cannot have yet. */
+const HOLD_MS = 86_400_000;
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -45,7 +47,7 @@ const text = (v: unknown, max: number): string => { const s = typeof v === "stri
 /** Only what looks like a name in Python or in Frappe. Without a space at its ends, a sign of Markdown or a second line. */
 const named = (v: unknown, form: RegExp): string => (typeof v === "string" && form.test(v) ? v : "");
 const APP = /^[a-z][a-z0-9_]{0,99}$/i, ADDRESS = /^[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*){1,30}$/u, ARG = /^(?:\*\*)?[\p{L}_][\p{L}\p{N}_]{0,99}$/u;
-const DOCTYPE = /^[\p{L}][\p{L}\p{N}_ .&()/-]{0,139}$/u, FIELD = /^[A-Za-z_]\w{0,139}$/, METHOD = /^[A-Za-z_][\w.]{0,59}$/;
+const DOCTYPE = /^[\p{L}][\p{L}\p{N}_ .&()/-]{0,139}$/u, FIELD = /^[A-Za-z_]\w{0,139}$/, METHOD = /^[A-Za-z_][\w.]{0,59}$/, COMMIT = /^[0-9a-f]{7,64}$/;
 
 /** `"sk_live_1"` → `"…"`, `""` stays. The agent did this already; a text that did not come from it is taken out here. */
 const defaultOf = (v: unknown): string => cut(text(typeof v === "string" ? v.slice(0, 2000).replace(/(["'])(?:\\[^]|(?!\1)[^\\])*(?:\1|\\?$)/g, (t) => (t === '""' || t === "''" ? '""' : '"…"')) : v, 200), 60);
@@ -95,7 +97,7 @@ function fitted(list: List): List {
 }
 
 /** What a computer sent, cleaned. Null when it names no app, or one that is Frappe's own. */
-export function cleanAppApi(data: unknown): (List & { commitAt: string | null }) | null {
+export function cleanAppApi(data: unknown): (List & { commitAt: string | null; commits: string[] }) | null {
   const d = rec(data), app = named(d.app, APP), left = rec(d.left);
   if (!app || isCoreApp(app)) return null;
   const list = fitted({
@@ -103,11 +105,11 @@ export function cleanAppApi(data: unknown): (List & { commitAt: string | null })
     functions: inOrder(arr(d.functions).slice(0, MAX.functions).map(functionOf)), docTypes: inOrder(arr(d.docTypes).slice(0, MAX.docTypes).map(docTypeOf)),
     left: { functions: count(left.functions), docTypes: count(left.docTypes) },
   });
-  return { ...list, commitAt: isoOrNull(d.commitAt) };
+  return { ...list, commitAt: isoOrNull(d.commitAt), commits: arr(d.commits).slice(0, MAX.commits).map((c) => named(c, COMMIT)).filter(Boolean) };
 }
 
-/** `id`: where the list is. `hash`: of what is in it. */
-type Listed = ApiEntry & { id: string; hash: string };
+/** `id`: where the list is. `hash`: of what is in it. `commit`: the last one on the computer that sent it. */
+type Listed = ApiEntry & { id: string; hash: string; commit: string | null };
 interface Lists { lists: Listed[]; revision?: string }
 
 const same = (a: { app: string; branch: string | null }) => (b: { app: string; branch: string | null }) => a.app === b.app && a.branch === b.branch;
@@ -117,26 +119,28 @@ const same = (a: { app: string; branch: string | null }) => (b: { app: string; b
  * → the entry that stays, when this list is not taken, or null.
  *
  * >>> RULE: the first list of an app, and of a branch, is no change.
- * >>> RULE: a list from ANOTHER computer is not taken when its last commit is older, and on the same commit only when it takes
- * nothing away. That computer has not run `git pull`, or somebody works on something on the first one that is not committed yet:
- * the others would hear that functions are gone which are all there.
+ * >>> RULE: a list from ANOTHER computer takes something away only when that computer has the last commit of this one, and more
+ * (`pulled`). Else it has not run `git pull`, or the work here is not committed yet, and the others would hear that functions are
+ * gone which are all there. From an older commit it is not taken at all. A newer one is, a day after the last news from here
+ * (`HOLD_MS`): the work can have stayed on a computer that nobody uses any more.
  */
 export async function saveAppApi(project: Project, sent: NonNullable<ReturnType<typeof cleanAppApi>>, by: Omit<FacetStamp, "at">): Promise<ApiEntry | null> {
-  const docs = await getDocStore(), coll = projectFacets(project.id), { commitAt, ...list } = sent;
+  const docs = await getDocStore(), coll = projectFacets(project.id), { commitAt, commits, ...list } = sent;
   const hash = createHash("sha256").update(JSON.stringify(list)).digest("hex"), id = `api.${randomUUID()}`, of = same(list);
   const entry: Listed = {
     app: list.app, branch: list.branch, functions: list.functions.length, docTypes: list.docTypes.length, left: list.left,
-    commitAt, deviceId: by.deviceId, deviceName: by.deviceName, at: new Date().toISOString(), id, hash,
+    commitAt, deviceId: by.deviceId, deviceName: by.deviceName, at: new Date().toISOString(), id, hash, commit: commits[0] ?? null,
   };
   const there = (await docs.get<Lists>(coll, LISTS))?.lists.find(of) ?? null;
-  const other = there?.commitAt && commitAt && there.deviceId !== by.deviceId ? there.commitAt : null, behind = !!other && commitAt! < other;
+  const other = there && there.deviceId !== by.deviceId && there.commit && commits.length ? there : null, pulled = commits.slice(1).includes(other?.commit ?? "");
+  const behind = !!other && !pulled && !!commitAt && !!other.commitAt && commitAt < other.commitAt;
   if (there?.hash === hash) {
     if (!behind) await changeDoc<Lists>(docs, coll, LISTS, (row) => (row?.lists.some((l) => l.id === there.id) ? { lists: [{ ...entry, id: there.id }, ...row.lists.filter((l) => !of(l))] } : null));
     return null;
   }
   if (there && behind) return there;
   const was = there && await docs.get<List>(coll, there.id), changes = was ? changesOf(was, list) : [];
-  if (there && other === commitAt && changes.some((c) => c.breaks)) return there;
+  if (other && !pulled && changes.some((c) => c.breaks) && Date.now() - Date.parse(other.at) < HOLD_MS) return other;
 
   await docs.set(coll, id, { ...list });      // before anything names it
   let dropped: Listed[] | null = null;
@@ -223,7 +227,7 @@ export async function readAppApi(project: Project, ask: { app?: string | null; b
   const own = listed.find((l) => l.app === project.frappeApp) ?? listed[0], name = app || own?.app.toLowerCase();
   const one = listed.find((l) => l.app.toLowerCase() === name && (!ask.branch || l.branch === ask.branch));
   const list = one && await docs.get<List>(coll, one.id);
-  const lists = listed.map(({ id: _id, hash: _hash, ...l }) => l);
+  const lists = listed.map(({ id: _id, hash: _hash, commit: _commit, ...l }) => l);
   return { lists, api: one && list ? { app: one.app, branch: one.branch, commitAt: one.commitAt, at: one.at, deviceId: one.deviceId, deviceName: one.deviceName, left: one.left, functions: list.functions, docTypes: list.docTypes } : null };
 }
 

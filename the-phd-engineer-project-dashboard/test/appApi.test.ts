@@ -55,6 +55,8 @@ const fn = (name: string, args: unknown[] = [], more: object = {}) => ({ name: `
 const dt = (name: string, fields: object[] = [], more: object = {}) => ({ name, module: "Orders", single: false, table: false, fields, more: 0, ...more });
 const list = (functions: Fn[] = [], docTypes: object[] = [], more: object = {}) => ({ app: "shop_api", branch: "main", commitAt: "2026-12-01T10:00:00.000Z", functions, docTypes, left: { functions: 0, docTypes: 0 }, ...more });
 const at = (id: string) => ({ params: Promise.resolve({ id }) });
+/** The state of Git on the computer that sends: when its last commit was made (a day of December), and its last commits, the newest first. */
+const on = (day: number, ...commits: string[]) => ({ commitAt: `2026-12-${String(day).padStart(2, "0")}T10:00:00.000Z`, commits: commits.map((c) => c.repeat(6)) });
 const put = async (id: string, data: unknown, { device = LAPTOP as string | null, headers = ME } = {}) => { const res = await route.PUT(new Request(`${SITE}/api/projects/${id}/app-api`, { method: "PUT", headers, body: JSON.stringify({ deviceId: device, data }) }), at(id)); return { status: res.status, ...(await res.json()) }; };
 const get = async (id: string, query = "") => (await route.GET(new Request(`${SITE}/api/projects/${id}/app-api${query}`, { headers: READER }), at(id))).json();
 const log = async (id: string) => (await store.listLog(id)).map((l) => l.action);
@@ -209,29 +211,49 @@ test("two people on two branches do not send each other messages", async () => {
 });
 
 test("a computer that has not pulled does not tell everybody that new functions are gone", async () => {
-  await put(bench, list([fn("a"), fn("b")], [], { commitAt: "2026-12-09T10:00:00.000Z" }), { device: OFFICE });
-  const behind = await put(bench, list([fn("a")], [], { commitAt: "2026-12-08T10:00:00.000Z" }));
+  await put(bench, list([fn("a"), fn("b")], [], on(9, "c2", "c1")), { device: OFFICE });
+  const behind = await put(bench, list([fn("a")], [], on(8, "c1")));
   assert.deepEqual([behind.kept, behind.from, (await get(bench)).api.functions.length, await log(phone)], [true, "office", 2, []]);
-  assert.equal((await put(bench, list([fn("a")], [], { commitAt: "2026-12-08T10:00:00.000Z" }), { device: OFFICE })).kept, undefined, "the same computer went back to an older commit");
+  assert.equal((await put(bench, list([fn("a"), fn("b"), fn("old")], [], on(8, "c1")))).kept, true, "nor that one is new which was removed");
+  assert.equal((await put(bench, list([fn("a")], [], on(8, "c1")), { device: OFFICE })).kept, undefined, "the same computer went back to an older commit");
   assert.match((await log(phone))[0], /`shop_api\.api\.b` is gone/);
 });
 
 test("work that is not committed yet is not called gone by another computer on the same commit", async () => {
-  const same = { commitAt: "2026-12-09T10:00:00.000Z" };
-  await put(bench, list([fn("a"), fn("b")], [], same), { device: OFFICE });
-  const without = await put(bench, list([fn("a"), fn("mine")], [], same));
+  await put(bench, list([fn("a"), fn("b")], [], on(9, "c1")), { device: OFFICE });
+  const without = await put(bench, list([fn("a"), fn("mine")], [], on(9, "c1")));
   assert.deepEqual([without.kept, without.from, (await get(bench)).api.functions.length, await log(phone)], [true, "office", 2, []]);
   const docs = await getDocStore(), stored = async () => (await docs.query(projectFacets(bench))).length;
   assert.equal(await stored(), 2, "and nothing of it is left in the store");
-  assert.equal((await put(bench, list([fn("a"), fn("b"), fn("mine")], [], same))).kept, undefined, "this one has everything, and more");
+  assert.equal((await put(bench, list([fn("a"), fn("b"), fn("mine")], [], on(9, "c1")))).kept, undefined, "this one has everything, and more");
   assert.match((await log(phone))[0], /:\n\n- New function `shop_api\.api\.mine`\n\n/);
-  assert.equal((await put(bench, list([fn("a")], [], { commitAt: "2026-12-10T10:00:00.000Z" }), { device: OFFICE })).kept, undefined);
-  assert.match((await log(phone))[0], /`shop_api\.api\.b` is gone/, "a newer commit has the last word");
+});
+
+test("two people who commit on one branch do not call each other's work gone: it is, when somebody removed it who has it", async () => {
+  await put(bench, list([fn("a"), fn("office")], [], on(9, "c2", "c1")), { device: OFFICE });
+  const laptop = await put(bench, list([fn("a"), fn("laptop")], [], on(10, "d2", "c1")));
+  assert.deepEqual([laptop.kept, laptop.from, await log(phone)], [true, "office", []], "its commit is newer, and it has not pulled");
+  assert.equal((await put(bench, list([fn("a"), fn("laptop"), fn("office")], [], on(11, "e3", "d2", "c2", "c1")))).kept, undefined, "now it has");
+  assert.match((await log(phone))[0], /:\n\n- New function `shop_api\.api\.laptop`\n\n/);
+  // The clock of the office is behind. What counts is that it has pulled.
+  assert.equal((await put(bench, list([fn("a"), fn("office")], [], on(7, "c4", "e3", "d2", "c2", "c1")), { device: OFFICE })).kept, undefined);
+  assert.match((await log(phone))[0], /:\n\n- `shop_api\.api\.laptop` is gone\n\n/);
+});
+
+test("work that stayed on a computer nobody uses any more holds the list for a day, not for ever", async () => {
+  await put(bench, list([fn("a"), fn("never_pushed")], [], on(9, "c2", "c1")), { device: OFFICE });
+  const docs = await getDocStore(), coll = projectFacets(bench);
+  const days = async (n: number) => { const { lists } = (await docs.get<{ lists: { at: string }[] }>(coll, "appApis"))!; await docs.patch(coll, "appApis", { lists: lists.map((l) => ({ ...l, at: new Date(Date.now() - n * 86_400_000).toISOString() })) }); };
+  await days(0.9);
+  assert.equal((await put(bench, list([fn("a"), fn("b")], [], on(10, "d2", "c1")))).kept, true);
+  await days(1.1);
+  assert.equal((await put(bench, list([fn("a")], [], on(8, "c1")))).kept, true, "an older commit does not become the newest by waiting");
+  assert.equal((await put(bench, list([fn("a"), fn("b")], [], on(10, "d2", "c1")))).kept, undefined);
 });
 
 test("a computer that has not pulled, where the list is the same, is not told to pull and does not count as the newest", async () => {
-  await put(bench, list([fn("a")], [], { commitAt: "2026-12-09T10:00:00.000Z" }), { device: OFFICE });
-  assert.equal((await put(bench, list([fn("a")], [], { commitAt: "2026-12-08T10:00:00.000Z" }))).kept, undefined);
+  await put(bench, list([fn("a")], [], on(9, "c2", "c1")), { device: OFFICE });
+  assert.equal((await put(bench, list([fn("a")], [], on(8, "c1")))).kept, undefined);
   const { api } = await get(bench);
   assert.deepEqual([api.deviceName, api.commitAt], ["office", "2026-12-09T10:00:00.000Z"]);
 });
@@ -249,12 +271,13 @@ test("a list that arrives while another computer sends one is compared with that
     try { return await put(bench, mine); } finally { docs.get = real; }
   };
   const names = async () => (await get(bench)).api?.functions.map((f: Fn) => f.name.slice(13));
-  await put(bench, list([fn("a")]));
-  await between(list([fn("a")]), list([fn("a"), fn("b")]));      // the same as before, and it has just been replaced
+  const here = on(1, "c1");
+  await put(bench, list([fn("a")], [], here));
+  await between(list([fn("a")], [], here), list([fn("a"), fn("b")], [], here));      // the same as before, and it has just been replaced
   assert.deepEqual(await names(), ["a", "b"]);
-  await between(list([fn("a"), fn("b"), fn("c")]), list([fn("a"), fn("b"), fn("d")]));
+  await between(list([fn("a"), fn("b"), fn("c")], [], here), list([fn("a"), fn("b"), fn("d")], [], here));
   assert.deepEqual(await names(), ["a", "b", "d"], "on the same commit it would take d away");
-  await between(list([fn("a"), fn("b"), fn("d"), fn("e")]), list([fn("a"), fn("b"), fn("d"), fn("dd")], [], { commitAt: null }));
+  await between(list([fn("a"), fn("b"), fn("d"), fn("e")], [], on(2, "c2", "c1")), list([fn("a"), fn("b"), fn("d"), fn("dd")], [], here));
   assert.deepEqual(await names(), ["a", "b", "d", "e"]);
   assert.match((await log(phone))[0], /- `shop_api\.api\.dd` is gone\n- New function `shop_api\.api\.e`\n/);
   assert.equal((await docs.query(projectFacets(bench))).length, 2, "one list, and the entry that names it");

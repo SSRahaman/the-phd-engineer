@@ -20,9 +20,9 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 /**
- * A computer sends what one app offers. Body: `{ deviceId?, data: { app, branch, commitAt, functions, docTypes, left } }`, as the
- * agent's `lib/index/frappeApi.mjs` makes it. The projects that are connected to the app hear what changed.
- * → `{ ok, kept?, from? }`: `kept` when the list of the computer `from` stays, because this one is from an older commit.
+ * A computer sends what one app offers. Body: `{ deviceId?, data: { app, branch, commitAt, commits, functions, docTypes, left } }`, as
+ * the agent's `lib/index/frappeApi.mjs` makes it. The projects that are connected to the app hear what changed.
+ * → `{ ok, kept?, from? }`: `kept` when the list of the computer `from` stays, because it has something that is not here yet.
  */
 export async function PUT(req: Request, ctx: Ctx) {
   const who = await caller(req); if (who instanceof Response) return who;

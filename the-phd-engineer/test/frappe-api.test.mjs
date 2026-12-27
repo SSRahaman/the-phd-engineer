@@ -177,8 +177,25 @@ test("phd index sends one list for each own app of a bench, and none of a stock 
   assert.match(said, /shop_api offers 1 function and 0 DocTypes/);
   assert.match(said, /quiet offers 0 functions and 0 DocTypes/);
   assert.deepEqual(lists().map((l) => [l.data.app, l.data.branch, l.data.functions.map((f) => f.name)]), [["quiet", "main", []], ["shop_api", "main", ["shop_api.api.one"]]]);
-  assert.equal(lists()[1].data.commitAt, new Date(git(path.join(dir, "apps", "shop_api"), box.env, "log", "-1", "--format=%cI")).toISOString());
+  const app = path.join(dir, "apps", "shop_api"), last = (format) => git(app, box.env, "log", "-1", `--format=${format}`);
+  assert.deepEqual([lists()[1].data.commitAt, lists()[1].data.commits], [new Date(last("%cI")).toISOString(), [last("%H").trim().slice(0, 12)]]);
   assert.ok(lists()[1].deviceId);
+});
+
+test("the commits that go along show that the work of another computer was pulled, also through a merge that changed nothing here", async () => {
+  const box = sandbox(), dir = makeRepo(path.join(box.root, "shop_api"), box.env, { ...HOOKS, "shop_api/api.py": FN("one") });
+  const g = (...args) => git(dir, box.env, ...args).trim(), head = () => g("rev-parse", "HEAD").slice(0, 12), commits = async () => (await readFrappeApi(dir, "shop_api")).commits;
+  const add = (name) => { writeTree(dir, { [`shop_api/${name}.py`]: FN(name) }); g("add", "-A"); g("commit", "-qm", name); return head(); };
+  const first = head();
+  g("checkout", "-qb", "office"); const office = add("office");
+  g("checkout", "-q", "main"); const laptop = add("laptop");
+  assert.deepEqual(await commits(), [laptop, first]);
+  g("merge", "-q", "--no-edit", "-s", "ours", "office");
+  const now = await commits();
+  assert.deepEqual([now[0], now.length, now.includes(office)], [head(), 4, true]);
+  writeTree(dir, { "not_in_git/shop_api/api.py": FN("two") });
+  const none = await readFrappeApi(path.join(dir, "not_in_git"), "shop_api");
+  assert.deepEqual([none.commits, none.commitAt], [[], null], "the commits of the repository around it are not its own");
 });
 
 test("phd index sends the list of an app that is linked without a bench", async () => {
