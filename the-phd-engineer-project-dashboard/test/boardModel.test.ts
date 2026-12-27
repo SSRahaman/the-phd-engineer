@@ -138,3 +138,8 @@ test("a page says Claude and You, never the word the server keeps for them", () 
   const files = readdirSync(path.join(root, "src"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !f.endsWith("GitTab.tsx"));
   assert.deepEqual(files.filter((f) => /\{\w+\.(?:author|by|actor|deletedBy)\}/.test(readFileSync(path.join(root, "src", f), "utf8"))), []);
 });
+
+test("a long app name or tag breaks inside its card, as in every list", () => {
+  const styles = readFileSync(path.join(root, "src/app/globals.css"), "utf8");
+  for (const line of ["row-meta", "card-meta"]) assert.match(styles, new RegExp(`^\\.${line} \\{[^}]*overflow-wrap: anywhere`, "m"), line);
+});
