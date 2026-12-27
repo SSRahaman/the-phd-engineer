@@ -60,7 +60,7 @@ The setup of the dashboard on a Mac mini can load a backup. It starts a new dash
 3. On the first page, choose **With a backup that I downloaded**. Type the names of both files and the passphrase (picture below).
 4. If the page says that this Mac has a dashboard already, type `replace`. The backup takes the place of everything in it. Nothing is merged.
 5. Go through the other pages. On the last one, **Preview** reads the whole backup and changes nothing. **Install** loads it.
-6. Wait for **The backup is loaded**. The list above that line shows how much the backup holds and how much is on the Mac now. The numbers are the same.
+6. Wait for **The backup is loaded**. The list below that line shows how much the backup holds and how much is on the Mac now. The numbers are the same.
 
 ![The first page of the setup on a Mac: start with a backup, the names of both files and the passphrase](screen%20shots/mac-setup-backup.png)
 
