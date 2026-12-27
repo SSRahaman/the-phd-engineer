@@ -17,8 +17,8 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 1. Open [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) in the sidebar. Choose **New folder**.
 2. Type `Website handover` in **Folder name** and choose **Create**.
 3. Open **Website handover**. Check the folder path at the top before you upload.
-4. Drag files onto the empty space in the open folder, or onto a folder tile or list row. Check the highlighted destination before releasing. You can also choose **Upload**. Wait for the confirmation above the list.
-5. If the folder already has a file with the same name, you are asked once, before anything is sent. **Replace** puts the older file into the Bin. **Keep both** adds a number to the name of the new file, such as `plan 2.md`. **Cancel** uploads nothing.
+4. Drag files onto the empty space in the open folder, or onto a folder tile or list row. Check the highlighted destination before releasing. You can also choose **Upload**. While your files are sent, the line above the list says **Uploading files**. You can add more meanwhile. They follow after the first ones. Wait for the confirmation in the same place.
+5. If the folder already has a file with the same name, you are asked once, before anything is sent. **Replace** puts the older file into the Bin. **Keep both** adds a number to the name of the new file, such as `plan 2.md`. **Cancel** uploads nothing. The dashboard writes names only with the letters a to z, numbers, spaces, dots and dashes, and puts `_` in the place of everything else. When your file has another name here because of that, the question shows both.
 6. Open the file to check it. Keep the original until you have checked the uploaded copy.
 
 ![Example Drive with folders and the controls to add a file](screen%20shots/drive.png)

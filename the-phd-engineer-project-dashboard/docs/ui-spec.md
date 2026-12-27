@@ -320,7 +320,9 @@ An image row opens a `Dialog` preview.
 
 Uploads into Drive and Assets (`useUpload.tsx`): when a name is taken, one `Dialog` names all of them before the first
 file is sent. **Replace** (primary) · **Keep both** · **Cancel**, and Escape cancels. The receipt says when an older file
-went to the Bin. No file ever takes the place of another one without this question.
+went to the Bin. No file ever takes the place of another one without this question. While files are on their way, the
+drop zone says "Uploading files", and what is dropped meanwhile follows after them. A name that the server writes in
+another way is shown both ways.
 
 Skills (`/skills`) — the App global skills. ONE segmented control says which list is showing: **All skills** ·
 **Update requests** (`?show=waiting`) · **Deleted** (`?show=deleted`, only when there are any), each with its

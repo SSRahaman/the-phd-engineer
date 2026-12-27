@@ -88,7 +88,7 @@ export function DriveManager() {
   const owner = useDraftOwner();
   const picker = useRef<HTMLInputElement>(null);
   const [receipt, setReceipt] = useState("");
-  const { upload: sendFiles, question } = useUpload();
+  const { upload: sendFiles, question, busy } = useUpload();
 
   const hydrated = useHydrated();
   const view = chosenView ?? (hydrated && localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid");
@@ -234,8 +234,8 @@ export function DriveManager() {
 
         <div className={`dropzone dropzone-inline${over ? " is-over" : ""}`}>
           <Upload size={15} aria-hidden />
-          <span role="status">{over ? `Drop files into ${targetName}` : receipt ||
-            `Drop files here to upload to ${targetName}${shown.some(n => n.kind === "folder") ? ", or drop them on a folder" : ""}.`}</span>
+          <span role="status">{over ? `Drop files into ${targetName}` : receipt || (busy ? "Uploading files" :
+            `Drop files here to upload to ${targetName}${shown.some(n => n.kind === "folder") ? ", or drop them on a folder" : ""}.`)}</span>
         </div>
         <div className="drop-area">
           {list.failed && <LoadFailed what={searching ? "The search results" : "This folder"} {...list.failed} />}
