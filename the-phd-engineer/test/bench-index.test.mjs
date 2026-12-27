@@ -66,8 +66,8 @@ test("the next phd index and phd git follow the project app that was chosen in t
   assert.deepEqual(index().index.dirTree.children.map((c) => c.path), ["sales_app"]);
 
   project.frappeApp = "hr_tools";
-  await run("git");                                                  // the hooks send this after each turn
-  await run("git");
+  // the hooks send this after each turn; at a terminal the chosen app comes first, in the first run too
+  for (const _ of [1, 2]) assert.match(await run("git"), /^ {2}✓ hr_tools: /, "the project's own app comes first");
   assert.equal(fake.git.get(project.id).at(-1).repos[0].app, "hr_tools", "the project app comes first: a bench can have more apps than one report holds");
   await run("index");
   assert.equal(index().root, app("hr_tools"));
