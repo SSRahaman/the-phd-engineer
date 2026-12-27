@@ -35,7 +35,7 @@ For a project that exists already, open it and choose **Overview → Edit** firs
 
 1. Choose the field under **Built on**. A list opens.
 2. Tick each technology that applies, for example **Next.js** and **React**. **Search** helps you to find one.
-3. Click outside the list to close it.
+3. Choose the field again to close the list.
 4. Choose **Create project**, or **Save** for a project that exists.
 
 ![The list under Built on, with Next.js and React ticked](screen%20shots/built-on.webp)

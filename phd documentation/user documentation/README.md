@@ -13,7 +13,7 @@ Start with one real task. You can plan it, keep notes and review the result in a
 3. [Save a decision](08-knowledge.md) about how the form should behave.
 4. Come back to the board when the work is ready. Try it on a phone and laptop before accepting it.
 
-Prefer to read inside the dashboard? Choose **Guide** in the menu on the left, then **Your first steps**. It covers the same start in one page. On a phone, the button with three lines opens the menu.
+Prefer to read inside the dashboard? Choose **Guide** in the menu on the left, then **Your first steps**. It covers the same start in one page. On a phone, the button with three lines opens the menu, and the field at the top of the Guide opens its list.
 
 ![The Guide page, with Guide in the menu on the left and Your first steps in the list beside it](screen%20shots/guide-page.webp)
 
