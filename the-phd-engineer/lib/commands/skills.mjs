@@ -328,8 +328,8 @@ function printYours(r, start) {
 
 /**
  * What every answer names, whatever else it says: the person's own files that stay here, the files of a waiting version
- * that are not here, and a version from here that waits and is not what this folder holds. >>> RULE: what is named here is what a later `--add` sends (`rememberTold`), so no file of
- * theirs is left out of these lines.
+ * that are not here, and a version from here that waits and is not what this folder holds. >>> RULE: what is named here
+ * is what a later `--add` sends (`rememberTold`), so no file of theirs is left out of these lines.
  */
 function printStays(r) {
   const it = (n) => (n === 1 ? "it" : "them"), cloud = r.ownAtCloud ?? [], own = (r.own ?? []).filter((p) => !cloud.includes(p));
