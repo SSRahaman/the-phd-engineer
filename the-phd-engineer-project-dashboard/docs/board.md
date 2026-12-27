@@ -30,7 +30,7 @@ To test, use a board with more than 50 cards in one lane. Drag a card below the 
 
 ## What is typed in a card is kept
 
-The title, the tags, the description, the note under **Review** and a new card stay in the browser until the server has them. Closing the panel in any way, a reload, a lost connection and a refused save do not touch them. `Drafts` in this documentation explains how, and what a new field has to do.
+The title, the tags, the description, the note under **Review** and a new card stay in the browser until the server has them. Closing the panel in any way, a reload, a lost connection and a refused save do not touch them. [Drafts](drafts.md) explains how, and what a new field has to do.
 
 **Escape** closes the panel, also from an editor. The words are there when the card is opened again. An open menu or an open question takes the first press. **Edit** puts the cursor into the editor, and **Save** and **Cancel** give the focus back to **Edit**.
 
