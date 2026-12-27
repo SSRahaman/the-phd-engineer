@@ -21,6 +21,7 @@ import { saveConfig } from "../lib/config.mjs";
 import { createApi } from "../lib/api.mjs";
 import { SKILL_MARKER_FILE } from "../lib/skillPaths.mjs";
 import { syncSkill } from "../lib/skillsSync.mjs";
+import { updateState } from "../lib/state.mjs";
 import { cleanup, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 
@@ -390,6 +391,27 @@ test("sent, and the answer got lost: the next run knows the version as this comp
     }
     assert.equal(fake.pending.get("field-notes").seq, seq + 1);
   }
+});
+
+test("a note that agent 0.3.5 wrote is still read: what waits is neither sent again, nor called the person's own, nor undone", async () => {
+  await installed();
+  // that agent kept the version alone: no list of what it brought in or left out
+  const asBefore = () => updateState((st) => { for (const [k, n] of Object.entries(st.skillsSent)) st.skillsSent[k] = { library: n.library, name: n.name, digest: n.digest, label: n.label, seq: n.seq, at: n.at }; }, box.env);
+  put({ "references/guide.md": "mine\n", "new.md": "new\n" });
+  assert.match((await sync("field-notes", "--add")).stdout, /sent v2/);
+  asBefore();
+  let r = await sync("field-notes");
+  assert.match(r.stdout, /v2/);
+  assert.doesNotMatch(r.stdout, /not part of the skill|sent v3|somewhere else/);
+  rmSync(at("old.md"));
+  assert.match((await sync("field-notes", "--delete")).stdout, /sent v3/);
+  asBefore();
+  r = await sync("field-notes");
+  assert.equal(existsSync(at("old.md")), false, r.stdout);
+  assert.equal(fake.pending.get("field-notes").seq, 3, "nothing new was sent");
+  fake.publish("field-notes");
+  assert.match((await sync("field-notes")).stdout, /the same here and in the library/);
+  assert.deepEqual(here(), { "SKILL.md": V1["SKILL.md"], "new.md": "new\n", "references/guide.md": "mine\n" });
 });
 
 test("a file that gets shorter while it is sent: nothing counts as sent, and the answer says what to do (#card1561)", async () => {
