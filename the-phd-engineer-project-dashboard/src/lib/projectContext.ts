@@ -13,7 +13,7 @@ import { getFrappeFacet, getIndexStamp, getRustFacet, listGitSnapshots, repoIn }
 
 import { listSessions, type ClaudeSession } from "./claude/sessions";
 import { sopFile, sopHashOf } from "./agentBriefing";
-import { entriesOf, heldIn, newestFirst, textScope } from "./appScope";
+import { cardScope, entriesOf, heldIn, newestFirst, textScope } from "./appScope";
 import { memoryInForce } from "./projectMemory";
 import { joinSop, sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
@@ -71,7 +71,7 @@ export async function projectContext(id:string, app:string|null = null, { list =
     deliberately scoped (that is what the app picker means), but a count of 0 beside a board
     plainly showing five open bugs is a contradiction inside one response.
   */
-  const work = openWork(all.boards, app);
+  const work = openWork(all.boards, cardScope(await place));
   const recommendedSkills = recommendSkills([...project.techStack.map((t) => t.name), ...project.libraries.map((l) => l.name)]);
 
   const group = groupFull ? {

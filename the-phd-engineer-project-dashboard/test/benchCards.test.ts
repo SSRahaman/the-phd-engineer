@@ -98,3 +98,18 @@ test("a session in an app hears of the open cards that name no app, in one line"
   for (let n = 0; n < 9; n++) await add(`More ${n}`, null);
   assert.match((await cards("hr_tools"))!, /\n- 11 open cards are about the bench itself, or nobody chose their app yet: (#card\d+, ){7}#card\d+ and 3 more \(phd_get_board\)$/);
 });
+
+test("in a project that is one app, every open card is a card of that app", async () => {
+  // Its cards name no app, because the board has no menu for one there. A tool that names the app heard that they are about the bench.
+  const store = await getStore(), made = await store.createProject({ name: "Sales app", slug: "sales-app-alone" });
+  const p = (await store.updateProject(made.id, { framework: "frappe", frappeApp: "sales_app" }))!;
+  const lane = (await store.listColumns((await store.listBoards(p.id))[0].id))[0];
+  const plain = await store.createCard({ columnId: lane.id, title: "Print the invoice", kind: "bug" }), named = await store.createCard({ columnId: lane.id, title: "Round the total", appRef: "sales_app", kind: "task" });
+  const tool = buildTools({ origin: "http://localhost", headers: {} }).find((t) => t.name === "phd_project_context")!;
+  for (const app of ["sales_app", null]) {
+    const brief = (await agentBriefing(p.id, { app }))!.text, context = await tool.run({ projectId: p.id, ...(app && { app }) }) as { openWork: { ref: string }[]; cardsWithoutApp?: string };
+    assert.match(brief, /\n## Open cards \(2: 1 bug, 1 task\)\n/, String(app));
+    assert.doesNotMatch(brief, /the bench itself/, String(app));
+    assert.deepEqual([context.openWork.map((c) => c.ref).sort(), context.cardsWithoutApp], [[plain.ref, named.ref].sort(), undefined], String(app));
+  }
+});

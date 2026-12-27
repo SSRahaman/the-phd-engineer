@@ -1,5 +1,6 @@
 import "server-only";
 import { appAccount } from "./appAccounts";
+import { cardScope, textScope } from "./appScope";
 import { currentWork, openWork } from "./boardWork";
 import { getFrappeFacet, listGitSnapshots, repoIn, type FrappeFacet, type GitSnapshot } from "./deviceData";
 import { linkedProject } from "./devices";
@@ -218,7 +219,8 @@ async function memberDrafts(p: Project): Promise<Draft[]> {
   const rows = await Promise.all(members.map(async (m): Promise<Draft[]> => {
     const project = m.id === p.id ? p : await store.getProjectInfo(m.id);
     if (!project) return [];   // deleted while the others were read
-    const [facet, snaps, work] = await Promise.all([isBench(project) ? getFrappeFacet(m.id) : null, listGitSnapshots(m.id), currentWork(store, m.id, m.app)]);
+    const bench = isBench(project) ? getFrappeFacet(m.id) : Promise.resolve(null);
+    const [facet, snaps, work] = await Promise.all([bench, listGitSnapshots(m.id), textScope(project, m.app, bench).then((s) => currentWork(store, m.id, cardScope(s)))]);
     return [draftOf(project, m.app, snaps, benchApps(project, facet, snaps), { name: m.name, ref: m.ref || null, role: m.role, own: m.id === p.id, openCards: work.open.length })];
   }));
   return rows.flat();

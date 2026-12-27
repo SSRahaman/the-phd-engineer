@@ -2,7 +2,7 @@ import "server-only";
 import { DOC_RULE } from "./docs/rules";
 import { benchReminder, standingRules, type RuledProject } from "./standingRules";
 import { createHash } from "node:crypto";
-import { textScope } from "./appScope";
+import { cardScope, textScope } from "./appScope";
 import { stripTags } from "./longText";
 import { SKILL_LIMITS } from "./skills/contract";
 import { skillsBriefBlock } from "./skills/forModel";
@@ -335,7 +335,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   const app = opts.app?.trim() || null, place = textScope(project, app);
   const event = opts.event ?? "start";
 
-  const reading = projectWork(store, projectId, app).catch(() => null);
+  const reading = place.then((p) => projectWork(store, projectId, cardScope(p))).catch(() => null);
   let notes: Promise<HumanFeedback[]> | null = null;
   const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, ALL_NOTES, w?.boards)));
   const [sop, memory, work, news, refs, sessions, skills, usedHere, git] = await Promise.all([

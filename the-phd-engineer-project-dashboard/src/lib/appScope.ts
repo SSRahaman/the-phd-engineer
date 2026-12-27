@@ -15,7 +15,7 @@ export interface TextScope { id: string; app: string | null; joined: boolean }
  *
  * >>> WHY (#card1666): the pages store what a person writes in such a project under the app. A session in its folder names
  * no app, and what Claude writes carries none. Claude never heard of the person's rules, and the pages hid Claude's notes.
- * >>> RULE: whatever reads such texts gets its scope here. Cards do not: each says its app itself, and one without an app is right.
+ * >>> RULE: whatever reads such texts gets its scope here. A card says its app itself, and one without an app is right: `cardScope`.
  * >>> RULE: no fallback when the report cannot be read. A bench taken for one app would write that app's steps in the
  * `.phd/SOP.md` that all its apps read.
  * `reported`: the report, when the caller reads it anyway.
@@ -28,6 +28,9 @@ export async function textScope(
   const bench = (await (reported ?? getFrappeFacet(id)))?.apps.length;
   return bench ? { id, app, joined: false } : { id, app: frappeApp, joined: true };
 }
+
+/** The app that narrows a list of open cards. A project that IS one app has no others, so a card there needs no app's name. */
+export const cardScope = ({ app, joined }: TextScope) => (joined ? null : app);
 
 /** The same for a route, which has the project's id only. */
 export async function scopeOf(store: DataStore, id: string, asked?: string | null): Promise<TextScope> {

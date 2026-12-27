@@ -258,6 +258,17 @@ test("a bench in a group can take part as one app, and the rows of a group skip 
   assert.deepEqual((await read(bench.id, "apps")).rows.map((r) => r.name), ["school_app"]);
 });
 
+test("the row of a project that is one app counts every open card, also those that name no app", async () => {
+  const alone = await project("Alone in its app"), group = await store.createGroup({ name: "One app" });
+  await store.updateProject(alone.id, { framework: "frappe", frappeApp: "sales_app", groupAppRef: "sales_app", groupId: group.id });
+  await cards(alone.id, [0, 1]);
+  await cards(alone.id, [0], "sales_app");
+  assert.deepEqual((await read(alone.id)).rows.map((r) => [r.app, r.openCards]), [["sales_app", 3]]);
+  // As soon as a computer reports the bench, a card without an app is one about the bench.
+  await saveFacet(alone.id, "frappe", { data: { bench: "/bench", apps: [{ name: "sales_app" }, { name: "hr_tools" }] } });
+  assert.deepEqual((await read(alone.id)).rows.map((r) => [r.app, r.openCards]), [["sales_app", 1]]);
+});
+
 test("a project that is in no group is one row, and one that is not there is not found", async () => {
   const p = await project("Alone");
   await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [{ root: "/alone", isRepo: false }]);
