@@ -56,7 +56,7 @@ Signing out browsers, disconnecting an app and revoking a device are separate ac
 1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and choose **Mark offline** beside the computer. Check its name first.
 2. To go on, choose **Resume device** in the same place. The computer catches up with its next Claude Code session. To do it at once, run `phd context sync` in the linked project folder.
 
-![Devices with Mark offline beside Office Mac, and Resume device beside Home Mac, which is marked offline](screen%20shots/device-offline.webp)
+![Devices with Mark offline below Office Mac, and Resume device below Home Mac, which is marked offline](screen%20shots/device-offline.webp)
 
 The pause applies to that computer in all its projects. The files on it stay, and your other computers keep working. Until you resume it, `phd` there says **Device is offline. Resume it in Devices.** Signing in again does not help.
 

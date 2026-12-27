@@ -45,10 +45,10 @@ const people = {
       crop: { of: [{ text: "PhD Engineer" }, { css: ".panel" }], by: 20 },
     },
     {
-      name: "cloud-checks", open: (w) => `${w.fresh}/setup`, size: [740, 1500], rewrite: [["in \\d+ ms", "in 4 ms"]],
+      name: "cloud-checks", open: (w) => `${w.fresh}/setup`, size: [640, 1500], rewrite: [["in \\d+ ms", "in 4 ms"]],
       act: async (s, w) => { await fillSetup(s); await s.click("Create owner account"); await s.until("New project"); await s.open(`${w.fresh}/settings?tab=cloud`); await s.until({ text: "Checks" }); },
       marks: [{ target: "Cloud" }],
-      crop: { of: [{ css: "main h1" }, { text: "Working" }, { starts: "The scheduler's secret is set." }], by: 20 },
+      crop: { of: [{ css: "main h1" }, { css: "main [role=tablist]" }, { text: "Needs attention" }], by: 16 },
     },
     {
       name: "invite-person", open: "/access?tab=people", size: [740, 620],
@@ -57,16 +57,16 @@ const people = {
       crop: { of: { window: true }, by: 20 },
     },
     {
-      name: "access-people", open: "/access?tab=people", size: [900, 620], rewrite: SIGNED_IN,
+      name: "access-people", open: "/access?tab=people", size: [560, 620], rewrite: SIGNED_IN,
       marks: [{ target: { control: "Sign-ins", nth: 1 } }, { target: "Turn off" }, { target: { control: "Remove", nth: 1 } }],
       crop: { of: [{ css: "main h1" }, { css: "main [role=tablist]" }, { css: "main ul.list" }], by: 16 },
     },
     {
-      name: "guest-links", open: "/access?tab=guest", size: [900, 620], rewrite: SIGNED_IN, marks: [{ target: "Revoke", number: 2, side: "right" }],
+      name: "guest-links", open: "/access?tab=guest", size: [640, 620], rewrite: SIGNED_IN, marks: [{ target: "Revoke", number: 2, side: "right" }],
       crop: { of: [{ css: "main h1" }, { css: "main [role=tablist]" }, { control: "Revoke", nth: 1 }], by: 16 },
     },
     {
-      name: "guest-portal", open: "/shared", size: [740, 214],
+      name: "guest-portal", open: "/shared", size: [600, 214],
       // The app lists what is shared in the order of its random ids, so it is another order each time.
       act: (s) => s.run(`const links = [...document.querySelectorAll("main a")].filter((a) => a.innerText.includes(" · ")), rows = links.map((a) => a.closest("li") ?? a).sort((a, b) => a.innerText < b.innerText ? -1 : 1); for (const r of rows) r.parentElement.append(r);`),
       marks: [{ target: { starts: "My website" }, number: 3, side: "right" }, { target: "Sign out", number: 4 }],
@@ -79,13 +79,13 @@ const people = {
     },
     {
       // This browser signed in with a call of its own, and the app does not know that one by name.
-      name: "browser-sessions", open: "/access?tab=sessions", size: [900, 520], rewrite: [...SIGNED_IN, ["^Browser$", "Chrome on macOS"]],
+      name: "browser-sessions", open: "/access?tab=sessions", size: [560, 620], rewrite: [...SIGNED_IN, ["^Browser$", "Chrome on macOS"]],
       marks: [{ target: "Sign out everywhere else", number: 2 }],
       crop: { of: [{ css: "main h1" }, { css: "main [role=tablist]" }, { css: "main ul.list" }], by: 16 },
     },
     // Last, because nobody is signed in after it.
     {
-      name: "sign-in-ended", open: (w) => `/projects/${w.site.id}?tab=board`, size: [1040, 520],
+      name: "sign-in-ended", open: (w) => `/projects/${w.site.id}?tab=board`, size: [640, 560],
       act: async (s) => {
         await s.run(`await fetch("/api/auth/logout", { method: "POST" }); window.dispatchEvent(new Event("online"));`);
         await s.until("Sign in again");

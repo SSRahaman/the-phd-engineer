@@ -38,6 +38,7 @@ Something else? Find the row that matches what you see.
 | `EACCES` or permission denied | Copy the complete install command from Connect. It uses your own `.local` folder. Avoid adding `sudo`. |
 | `phd: command not found` | Use the commands below. The last one makes every new Terminal window find the agent. |
 | The approval code is no longer valid | Start `phd login` again using the address shown on Connect. Approve only the new code that matches your terminal. |
+| “The dashboard did not accept this machine's token” | The sign-in of this computer has ended, or someone chose **Revoke** for it. Run `phd login` and approve the computer again. |
 | Claude cannot see a project | Run `phd status` inside its folder. Check the project name, then run `phd doctor`. If the folder is unlinked, run `phd link` and select the existing project. Reopen Claude Code. |
 | “The dashboard did not answer” when Claude Code starts | You are offline, or the server was asleep. Claude works with [the copy on this computer](06-work-with-claude.md#start-claude-while-the-dashboard-does-not-answer). When you are online, ask Claude to read the project again. |
 | “The dashboard stopped answering after … files” | The files it counts are done. Check your connection and run the same command again. It goes on from there. |

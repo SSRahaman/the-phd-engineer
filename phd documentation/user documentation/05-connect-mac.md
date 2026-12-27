@@ -22,13 +22,13 @@ You need Node.js 18 or newer, Git and Claude Code on the computer.
 2. Type `node --version` and press **Return**. A number such as `v22.1.0` is right.
 3. Do the same with `git --version` and with `claude --version`.
 
-If Terminal says **command not found**, install that program first. Then open a new Terminal window and check again.
+If Terminal says **command not found**, install that program first. Node.js comes from [nodejs.org](https://nodejs.org). Then open a new Terminal window and check again.
 
 ## Once for each computer
 
 Open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) on that computer. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal with **Command + V** and press **Return**. In many Linux terminals you paste with **Ctrl + Shift + V**. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a version number, such as `0.3.6`.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. The two commands in that line are steps 3 and 4.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, give the computer a name if you like, and choose **Approve**.
 4. Run the command under **Set up Claude Code**. It installs the skill, registers the dashboard tools in Claude Code and adds automatic actions called hooks.
@@ -60,7 +60,7 @@ The folder has to be on this computer already. If its files are missing, get the
 
 **You should see** the words **All good** at the end. Open a new Claude Code conversation in that folder.
 
-**Took the wrong project?** Look for the short name beside the title of the right one, such as **#proj1**. In the same folder, run `phd link --project proj1`.
+**Took the wrong project?** In the list in Terminal, each project has a short name behind it, such as **#proj1**. In the same folder, run `phd link --project proj1` with the short name of the right one.
 
 Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md`, so that Claude can read the project rules. Only link a folder you want to share with this dashboard. For a folder that holds several services, read [One product with several services](13-several-services.md) first.
 
@@ -82,7 +82,7 @@ An open dashboard checks for a new release when you come back to its tab. An unt
 2. On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent), copy the first command again and run it in Terminal. Any folder will do.
 3. Restart Claude Code.
 
-![Devices with the link Update to 0.3.6 in Connect beside Office Mac](screen%20shots/devices-update.webp)
+![Devices, where Office Mac has a link that begins with Update to](screen%20shots/devices-update.webp)
 
 **You should see** a line such as `✓ skill: 0.3.5 → 0.3.6` in Terminal, and the new version in [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices). The PhD Engineer skill in Claude Code is updated too. If the computer was offline, Devices shows the new version after your next Claude Code session in a linked project.
 
@@ -163,7 +163,7 @@ To see it in the dashboard, open the project, then **Knowledge → Docs**, and c
 
 If you and the dashboard both changed a page, the sync leaves that file alone and names it. The other files are done.
 
-1. Save your own text in another file.
+1. Save your own text in a file outside the project folder, for example on the desktop.
 2. In the project folder, run `phd docs pull --accept-cloud`. The replaced files are kept outside the project.
 3. Copy your changes back in and run `phd docs sync`.
 
