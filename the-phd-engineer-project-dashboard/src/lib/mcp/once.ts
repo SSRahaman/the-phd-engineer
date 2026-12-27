@@ -16,7 +16,8 @@ import { ToolError, toolText, type McpDeps, type ToolAnswer } from "./rpc";
  * What the same call gets when it comes again:
  *
  *   the first one has answered      its answer, and a sentence that says so
- *   the first one failed            a real attempt
+ *   the first one was refused       a real attempt
+ *   the first one broke off         its answer, that it may be stored or not. Sent after that: a real attempt
  *   the first one is still running  its answer, or after WAIT_MS that it is still being carried out
  *   it never finished               once: that it may be stored or not, and where to look. Then a real attempt
  *   what it added is deleted        a real attempt
@@ -39,6 +40,8 @@ interface Call {
   state: "running" | "done" | "free";
   /** When that run began. */
   at: string;
+  /** When it broke off or was given up. Nobody knows whether it was carried out. */
+  broke: string | null;
   text: string | null;
   made: { kind: AddedKind; id: string } | null;
   expireAt: string;
@@ -78,7 +81,7 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
     const { kind, look } = tool.adds!;
     const held = (): Call => {
       const now = Date.now();
-      return { revision: me, state: "running", at: new Date(now).toISOString(), text: null, made: null, expireAt: new Date(now + COUNTS_ONCE_MS).toISOString() };
+      return { revision: me, state: "running", at: new Date(now).toISOString(), broke: null, text: null, made: null, expireAt: new Date(now + COUNTS_ONCE_MS).toISOString() };
     };
 
     // A call that broke may have stored its thing all the same, and only a write that worked says so. Claude is
@@ -93,8 +96,9 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
           .catch((e) => console.error(`[mcp] the result of ${tool.name} was not kept:`, e));
         return { text };
       } catch (e) {
-        await docs.patch(MCP_CALLS, id, { state: "free" }, me).catch(() => {});
-        if (!(e instanceof ToolError)) mayBeThere();
+        const broke = e instanceof ToolError ? null : new Date().toISOString();
+        await docs.patch(MCP_CALLS, id, { state: "free", broke }, me).catch(() => {});
+        if (broke) mayBeThere();
         throw e;
       }
     };
@@ -109,6 +113,8 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
       // >>> WHY: when the answer to a write gets lost, the database's own client sends it again. It then reads
       // that the document is there, or has changed. It is this run that is first, and it would wait for itself.
       if (first.revision === me) return carryOut();
+      // This copy was on its way when the first one broke. Nobody can have looked since, so it adds nothing either.
+      if (first.state === "free" && first.broke && arrived < Date.parse(first.broke)) throw new Error("the call it waited for broke off");
       const age = Math.max(0, Date.now() - Date.parse(first.at));
       const over = age >= COUNTS_ONCE_MS || first.state === "free"
         || (first.state === "done" && first.made !== null && !(await (await getStore()).isThere(first.made.kind, first.made.id)));
@@ -119,7 +125,7 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
       if (first.state === "done") return { text: first.text ?? "", note: `This is the result of the first call, ${ago(age)}. Nothing was added again.` };
       if (age >= LOST_MS) {
         // Under the same revision: if that run is alive after all, it can still write its result.
-        await docs.patch(MCP_CALLS, id, { state: "free" }, first.revision);
+        await docs.patch(MCP_CALLS, id, { state: "free", broke: new Date().toISOString() }, first.revision);
         mayBeThere();
         throw new ToolError(`The first ${tool.name} call, ${ago(age)}, was never finished: the server that had it has probably stopped. It may have been carried out or not. Look with ${look}. If it is not there, send the same call again, and it will be carried out.`);
       }

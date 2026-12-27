@@ -320,6 +320,17 @@ test("the tool Claude is told to look with shows what was added, however large t
   assert.deepEqual(hidden, []);
 });
 
+test("firestore: three copies at the same moment, and the first one breaks after it was stored: still one card, and all three say so", async () => {
+  const { db, project, cards, claude } = await dashboard("firestore"), args = { projectId: project.id, title: "Round the totals" };
+  let stored = 0;
+  db!.loses = (paths) => paths.some((p) => p.includes("_cards/")) && ++stored === 1;
+  const answers = await outside(() => Promise.all([1, 2, 3].map(() => claude("phd_add_card", args)))) as Awaited<ReturnType<typeof claude>>[];
+  assert.deepEqual(await cards(), [args.title]);
+  for (const a of answers) assert.equal(a.text, "phd_add_card broke off on the server. It may have been carried out or not. Look with phd_search before you send it again.");
+  // Claude has been told. The next call is meant, and a real attempt.
+  assert.deepEqual([(await claude("phd_add_card", args)).said, (await cards()).length], ["", 2]);
+});
+
 test("firestore: a card that was stored by a call that broke is found by the search Claude is told to look with, on every server", async () => {
   const { db, project, cards, claude } = await dashboard("firestore"), args = { projectId: project.id, title: "Round the totals" };
   const search = async () => (await claude("phd_search", { query: args.title })).text;
