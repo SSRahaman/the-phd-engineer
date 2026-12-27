@@ -131,6 +131,9 @@ export function matching(api: Pick<AppApi, "functions" | "docTypes">, find: stri
   };
 }
 
+/** Is one of the words in one of these texts? Never without a word. */
+export const holdsAny = (texts: (string | undefined)[], find: string): boolean => words(find).some((w) => texts.some((t) => t?.toLowerCase().includes(w)));
+
 /* ── for Claude ───────────────────────────────────────────────────────────────────────────────── */
 
 /** One answer. A whole list of 300 functions and 200 DocTypes is ten times as long. */
@@ -161,13 +164,10 @@ export const askFor = (p: { ref: string; app: string | null }): string => `phd_a
 export function apiForModel(answer: { lists: ApiEntry[]; api: AppApi | null }, q: ApiQuestion): string {
   const { api, lists } = answer;
   if (!api) {
-    const others = (q.connected ?? []).map((c) => `- ${c.name}: ${askFor(c)}`);
-    return [
-      lists.length
-        ? `There is no list for ${q.app ? `the app "${q.app}"` : "this app"}${q.branch ? ` on branch "${q.branch}"` : ""}. These are there: ${lists.map(where).join("; ")}.`
-        : `No computer has sent a list for ${q.project} yet. A Frappe app sends one when somebody runs \`phd index\` in the folder of its bench, or of the app, with the newest phd (the page Connect of the dashboard has it).`,
-      ...(others.length ? ["This project is connected to Frappe projects. Ask for the one you mean:", ...others] : []),
-    ].join("\n");
+    if (lists.length) return `There is no list for ${q.app ? `the app "${q.app}"` : "this app"}${q.branch ? ` on branch "${q.branch}"` : ""}. These are there: ${lists.map(where).join("; ")}.`;
+    // A phone app has no list of its own, and never will: what it needs is the one of the backend.
+    if (q.connected?.length) return [`${q.project} has no list of its own. It is connected to these Frappe projects. Ask for the one you mean:`, ...q.connected.map((c) => `- ${c.name}: ${askFor(c)}`)].join("\n");
+    return `No computer has sent a list for ${q.project} yet. A Frappe app sends one when somebody runs \`phd index\` in the folder of its bench, or of the app, with the newest phd (the page Connect of the dashboard has it).`;
   }
   const found = matching(api, q.find), n = found.functions.length + found.docTypes.length, more = lists.filter((l) => l.app === api.app && l.branch !== api.branch);
   const head = [

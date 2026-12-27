@@ -256,7 +256,7 @@ test("phd_app_api answers in text: all of it, what holds some words, and what to
   assert.ok(found.includes("create_order") && !found.includes("api.ping") && !found.includes("Shop Settings"), found);
   assert.match(await claude({ projectId: "#" + ref, find: "nothing like it" }), /Nothing holds "nothing like it"/);
   assert.match(await claude({ projectId: "#" + ref, app: "hr_tools" }), /^There is no list for the app "hr_tools"\. These are there: shop_api on branch main\.$/);
-  assert.match(await claude({ projectId: "#" + mobile }), new RegExp(`Ask for the one you mean:\n- Shop backend \\d+: phd_app_api { projectId: "#${ref}" }$`));
+  assert.match(await claude({ projectId: "#" + mobile }), new RegExp(`^#${mobile} has no list of its own\\. It is connected to these Frappe projects\\. Ask for the one you mean:\n- Shop backend \\d+: phd_app_api { projectId: "#${ref}" }$`));
 });
 
 test("a long list is answered in a short form that says how to see more, and never over its limit", async () => {
