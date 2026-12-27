@@ -70,8 +70,9 @@ const ui = await (async () => {
         export const part = (box, onFailed) => show(box, onFailed, () => PartFailed({ what: "The sessions" }).props);
         /** The same for a page that could not be drawn at all. */
         export const whole = (box, onFailed, given) => show(box, onFailed, () => PageError(given).props.children.props);
-        /** The button in the line at the top of the page, or null while there is no line. */
-        export const away = (box, onButton) => show(box, onButton, () => ServerAway()?.props.children.props.children[1].props ?? null);
+        /** The button in a line at the top of the page, or null while there is no line. */
+        const button = (Line) => (box, onButton) => show(box, onButton, () => Line()?.props.children.props.children[1].props ?? null);
+        export const away = button(ServerAway), signIn = button(SignedOut);
         /** The line for a sign-in that has ended, as a person reads it, or "" while there is none. */
         export const signedOut = (box, onText, authRequired) => show(box, onText, () => { const line = SignedOut(); return line ? renderToStaticMarkup(line).replace(/<[^>]+>/g, "|") : ""; }, { authRequired, live: false, user: null });
         export { send };
@@ -101,6 +102,7 @@ const ui = await (async () => {
       part(box: object, onFailed: (f: Failed) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
       whole(box: object, onFailed: (f: Failed) => void, given: { error: { digest?: string }; reset(): void }): { draw(url: null): Promise<void>; leave(): Promise<void> };
       away(box: object, onButton: (b: Button | null) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
+      signIn(box: object, onButton: (b: Button | null) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
       signedOut(box: object, onText: (text: string) => void, authRequired: boolean): { draw(url: null): Promise<void>; leave(): Promise<void> };
       send(method: string, url: string, body?: unknown): Promise<{ status: number }>;
       frame(box: object, value: { user: User; live: boolean }, onUser: (user: User) => void): { shows(page: { name: string; areas: string[]; user: User }): Promise<void>; leave(): Promise<void> };
@@ -240,6 +242,26 @@ test("a page of the server does not draw a read that failed as an empty list, an
   const source = (f: string) => readFileSync(path.join(root, "src/app", f), "utf8");
   assert.deepEqual(pages.filter((f) => /\.catch\(\(\) => \[\]\)/.test(source(f))), [], "catch with null, and show PartFailed");
   for (const f of ["page.tsx", "connect/page.tsx"]) assert.match(source(f), /<PartFailed what="The /, f);
+});
+
+// Before the next test: that one leaves an ask that never ends, and React holds every later button busy with it.
+test("Sign in again keeps the page when nobody answers (#card1582)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 2.5 * 86_400_000 });
+  let loads = 0;
+  Object.assign(location, { reload: () => { loads += 1; } });
+  const now: { b: Button | null } = { b: null }, line = ui.signIn(box, (b) => { now.b = b; });
+  const list = await open("/notes", { status: 401 });
+  await line.draw(null);
+  const press = (answer: Answer) => { next = answer; return ui.act(async () => now.b!.onClick()); };
+  await press({ status: 401 });
+  assert.equal(loads, 1, "the server leads from this address to the sign-in and back");
+  await press("nobody");
+  assert.equal(loads, 1, "the browser would show its error page in place of what is on the screen");
+  await ui.act(async () => t.mock.timers.tick(ui.WAITS_S[0] * 1000));
+  assert.equal(FakeSource.made.length, 1, "the server is looked for instead");
+  await reached({ data: [] });
+  assert.equal(now.b, null, "it is back, and the person has signed in in another tab meanwhile");
+  await line.leave(); await list.leave();
 });
 
 test("Try again on a part of a server page never leaves the page when nobody answers", async (t) => {

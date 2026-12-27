@@ -43,7 +43,7 @@ A page that is only read makes no request that could be refused, so it looked cu
 
 The line comes at once, and the page stops looking: asking again signs nobody in. It asks again at the next return, because the person may have signed in in another tab. Then the line goes and everything on the screen is read again. With live updates on, a page that is refused also lets go of the line it holds, or the next return would ask nothing.
 
-**Sign in again** only reloads the page. The server leads from there to the sign-in and back to the same address. Words that are not saved are kept in the browser ([Drafts](Drafts.md)).
+**Sign in again** asks whether the server is there and then reloads the page. The server leads from there to the sign-in and back to the same address. When nobody answers, the page stays, and the other line comes. Words that are not saved are kept in the browser ([Drafts](Drafts.md)).
 
 A dashboard without sign-in never shows this line. It also answers 401: to a page that was opened over http from another computer, because the browser does not say then where a request comes from (`guard` in `src/lib/api.ts`).
 
@@ -54,7 +54,7 @@ A dashboard without sign-in never shows this line. It also answers 401: to a pag
 - No editor opens before the stored text is known. Until 27 December 2026 the notes of a product opened empty after a request that failed, and saving them replaced what was there.
 - Nothing is read again under words that somebody may be typing (`mayBeWriting`). The read is owed, and made as soon as the editor or the window is closed and the field is left (`onceFree`). A page of the server follows the same rule.
 - Memory and the SOP always have an empty text field on the page. Their form sets `data-empty` while nothing is typed in it. Without that they would never be read again by themselves.
-- A page of the server is never asked for before the server has answered: when that request fails, Next loads the whole page and typed words are gone. The **Try again** of such a page asks first too (`useAskAgain` in `src/lib/useRefresh.ts`). A proxy that answers 502 counts as nobody.
+- A page of the server is never asked for before the server has answered: when that request fails, Next loads the whole page and typed words are gone. The **Try again** of such a page and **Sign in again** ask first too (`useAskAgain` and `useAskFirst` in `src/lib/useRefresh.ts`). A proxy that answers 502 counts as nobody.
 - A page that is read again comes without the frame around it, which says who is signed in. `src/components/ui/LiveRefresh.tsx` brings that along.
 
 ## How to check it

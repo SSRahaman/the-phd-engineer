@@ -1,5 +1,6 @@
 "use client";
 import { useSignInEnded } from "@/lib/useLive";
+import { useAskFirst } from "@/lib/useRefresh";
 import { useRuntime } from "../RuntimeProvider";
 
 /**
@@ -11,13 +12,14 @@ import { useRuntime } from "../RuntimeProvider";
 export function SignedOut() {
   // A dashboard without sign-in refuses a page that came over http from another computer (lib/api.ts). Nothing has ended there.
   const { authRequired } = useRuntime(), ended = useSignInEnded();
+  // The server leads from this address to the sign-in and back (proxy.ts). Words that are not saved are kept (docs/drafts.md).
+  const { busy, onRetry } = useAskFirst(() => window.location.reload());
   if (!ended || !authRequired) return null;
   return (
     <div className="page">
       <div className="notice notice-action">
         <p role="status"><strong>Your sign-in has ended.</strong> What you see here may be old.</p>
-        {/* The server leads from this address to the sign-in and back (proxy.ts). Words that are not saved are kept (docs/drafts.md). */}
-        <button type="button" className="btn btn-sm" onClick={() => window.location.reload()}>Sign in again</button>
+        <button type="button" className="btn btn-sm" aria-disabled={busy || undefined} onClick={busy ? undefined : onRetry}>Sign in again</button>
       </div>
     </div>
   );
