@@ -1,0 +1,18 @@
+[4] $ git add .phd.json .phd CLAUDE.md
+$ git commit -m "Link to PhD Engineer"
+[main dae2d70] Link to PhD Engineer
+ 3 files changed, 33 insertions(+)
+ create mode 100644 .phd.json
+ create mode 100644 .phd/SOP.md
+ create mode 100644 CLAUDE.md
+$ git push -u origin HEAD
+[5] Password for 'https://demo-work@github.com':
+Enumerating objects: 7, done.
+Counting objects: 100% (7/7), done.
+Delta compression using up to 10 threads
+Compressing objects: 100% (5/5), done.
+Writing objects: 100% (6/6), 2.52 KiB | 2.52 MiB/s, done.
+Total 6 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
+To https://github.com/demo-work/backend.git
+   bf968d7..dae2d70  HEAD -> main
+branch 'main' set up to track 'origin/main'.

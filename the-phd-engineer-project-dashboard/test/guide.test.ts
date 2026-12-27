@@ -33,7 +33,7 @@ test("every link in the Guide leads to a section or a page of the app", () => {
 test("every phd command in the Guide is one the agent has", () => {
   const cli = read("../../the-phd-engineer/bin/cli.mjs");
   const known = new Set([...cli.matchAll(/case "([a-z]+)"/g)].map((m) => m[1]));
-  const code = [...all.matchAll(/`(phd (?!documentation)[^`]+)`/g)].map((m) => m[1]).concat([...all.matchAll(/^(phd .+)$/gm)].map((m) => m[1]));
+  const code = [...all.matchAll(/`(phd (?!documentation)[^`]+)`/g)].map((m) => m[1]).concat([...all.matchAll(/^ *(phd .+)$/gm)].map((m) => m[1]));
   assert.ok(code.length > 30);
   for (const command of code) assert.ok(known.has(command.split(" ")[1]), command);
   for (const flag of ["--update", "--remove", "--fetch", "--delete"]) assert.ok(cli.includes(flag), flag);
@@ -49,9 +49,9 @@ test("no Markdown is left over as text on the page", () => {
   for (const s of GUIDE) {
     const text = renderMarkdown(s.body).replace(/<pre>[\s\S]*?<\/pre>|<code>.*?<\/code>/g, "").replace(/<[^>]+>/g, " ");
     assert.doesNotMatch(text, /\*\*|`|\]\(|^\s*#/m, s.id);
-    // the renderer numbers each list from 1, so a list broken by a command would show the wrong numbers
-    const lines = s.body.split("\n");
-    lines.forEach((l, i) => { if (/^\d+\. /.test(l) && !/^\d+\. /.test(lines[i - 1] ?? "")) assert.match(l, /^1\. /, `${s.id}: ${l}`); });
+    // the renderer numbers each list from 1. A command inside a step stands three spaces in; at the edge it breaks the list, and the numbers are wrong
+    const shown = [...renderMarkdown(s.body).matchAll(/<ol>[^]*?<\/ol>/g)].flatMap((list) => [...list[0].matchAll(/<li>/g)].map((_, i) => i + 1));
+    assert.deepEqual([...s.body.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])), shown, s.id);
   }
 });
 

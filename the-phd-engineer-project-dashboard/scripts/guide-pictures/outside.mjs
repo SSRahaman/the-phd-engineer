@@ -5,14 +5,19 @@
   >>> RULE: every name here is made up. `demo-work` and `demo-shop` are the two accounts of the whole documentation.
 */
 const real = globalThis.fetch;
-const ACCOUNTS = { "made-up-key-work": { login: "demo-work", id: 1001 }, "made-up-key-shop": { login: "demo-shop", id: 1002 } };
+/** `days`: GitHub says that this key ends so many days from now. */
+const ACCOUNTS = { "made-up-key-work": { login: "demo-work", id: 1001 }, "made-up-key-shop": { login: "demo-shop", id: 1002 }, "made-up-key-ends": { login: "demo-shop", id: 1002, days: 5 } };
 const HEAD = "4f1c2b7a9d3e5f60718293a4b5c6d7e8f9012345";
 const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "x-oauth-scopes": "" } });
 
 function github(url, init) {
   const key = (new Headers(init?.headers).get("authorization") ?? "").replace(/^(Bearer|token) /i, "");
   const who = ACCOUNTS[key];
-  if (url.pathname === "/user") return who ? answer(who) : answer({ message: "Bad credentials" }, 401);
+  if (url.pathname === "/user") {
+    const reply = who ? answer(who) : answer({ message: "Bad credentials" }, 401);
+    if (who?.days) reply.headers.set("github-authentication-token-expiration", new Date(Date.now() + who.days * 86_400_000).toISOString());
+    return reply;
+  }
   const [, owner, repo, rest = ""] = /^\/repos\/([^/]+)\/([^/]+)\/?(.*)$/.exec(url.pathname) ?? [];
   if (!owner) return answer({ message: "Not Found" }, 404);
   if (rest === "") return answer({ full_name: `${owner}/${repo}`, private: true, default_branch: "main", permissions: { pull: true, push: true } });

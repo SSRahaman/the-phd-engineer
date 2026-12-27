@@ -23,8 +23,6 @@ const WITHOUT = new Set([
   "files", "sharing", "search", "data",
   // computers and people
   "connect", "sync", "commands", "first-run", "deploy", "help", "11-help.md",
-  // code and services
-  "code", "services",
 ]);
 
 /** Pictures made by hand before the command was there. It cannot take them again, so each one is replaced. This list only gets shorter too. */
