@@ -75,8 +75,11 @@ export async function readShared(email: string, q: URLSearchParams) {
     if (node.id !== nodeId) return missing();
     if (check) return stillShared();
     if (file) {
-      if (node.kind !== "file" || node.objectKey !== "drive/" + node.id) return missing();
-      const bytes = await getObjectStore().get(node.objectKey);
+      // A key of the Drive and of nothing else. >>> WHY not `drive/{id of the file}`: the next release gives a new version a key
+      // of its own (#card1581), and whoever goes back to this one must still find what is shared.
+      const key = /^drive\/[\w-]+$/.exec(node.objectKey ?? "")?.[0];
+      if (node.kind !== "file" || !key) return missing();
+      const bytes = await getObjectStore().get(key);
       if (!bytes) return missing();
       return new Response(new Uint8Array(bytes), { headers: fileHeaders(node.contentType, { name: node.name, cache: "private, no-store" }) });
     }
