@@ -69,9 +69,10 @@ If something is wrong with the backup, the setup stops before it changes the das
 ### After it is loaded
 
 1. Open the address that the setup shows and sign in with your old password.
-2. On each computer where you use Claude Code, open Terminal and run `phd login --url` with the new address. Then run `phd link` in the folder of each project. Until then the folder belongs to the old dashboard.
-3. Open **Settings → Cloud** in the new dashboard. It shows whether everything works.
-4. Stop using the old dashboard. What you change there does not come to the new one.
+2. Open **Access → People** and **Guest Portal**. Everybody who had access on the day of the backup has it again, also a person you have removed since. Remove them once more.
+3. On each computer where you use Claude Code, open Terminal and run `phd login --url` with the new address. Then run `phd link` in the folder of each project. Until then the folder belongs to the old dashboard.
+4. Open **Settings → Cloud** in the new dashboard. It shows whether everything works.
+5. Stop using the old dashboard. What you change there does not come to the new one.
 
 | | With the credentials file | Without it |
 | --- | --- | --- |

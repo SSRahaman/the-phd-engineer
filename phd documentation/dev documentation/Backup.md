@@ -72,6 +72,8 @@ What was there before is kept: `replaced-<time>/` beside the SQLite file and in 
 
 **Signing in afterwards.** The workspace has its owner, so `/setup` stays closed. Only a backup of a dashboard without sign-in has none: then somebody becomes the owner at `/setup` with the setup code, and the command says so. If no owner of the backup has a way in that works here, the setup code (`PHD_SETUP_CODE`) becomes the password of the owner who signed in last, and sign-in with a password is switched on. The command names everybody else who cannot sign in yet, and each git sign-in without a token.
 
+**Who has access** is what it was on the day of the backup: people, their roles and the shares of guests are in the file. Somebody who was removed since is back, with the old password when the credentials file is given. The command says so when there is more than one person (`others` in `SignIn`).
+
 **Settings in the credentials file** are never taken by the command. It names them. `setup.sh` offers those it has a place for: Google sign-in, GitHub sign-in and the list of addresses.
 
 It ends with 0 when the backup is loaded, 1 when it is not, 2 when it was called in a wrong way or stopped by the person, and 3 when the new data is there and not whole: files still wait for the next run, or a number differs from the file. After a 3 `setup.sh` leaves the dashboard stopped: what somebody uploads then would be put aside with the old files.

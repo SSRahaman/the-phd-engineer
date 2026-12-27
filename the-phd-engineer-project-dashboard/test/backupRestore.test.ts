@@ -111,7 +111,7 @@ test("a backup and its credentials file make an empty dashboard the same as the 
   assert.equal(code, 0, out);
   assert.match(out, /This backup is complete\.[^]*Made .*from https:\/\/cloud\.example\.com[^]*2 git sign-ins and 1 password[^]*This dashboard is empty\.[^]*The backup is loaded\./);
   assert.match(out, /table cards +(\d+) +\1\n/, "the counts are printed side by side");
-  assert.match(out, /Everything that is in the backup is here\.\n[^]*sign in the way you did before[^]*phd login --url https:\/\/mac\.example\.com[^]*Settings, Cloud/);
+  assert.match(out, /Everything that is in the backup is here\.\n[^]*sign in the way you did before[^]*Open Access\. Everybody who had access on the day of the backup has it again[^]*phd login --url https:\/\/mac\.example\.com[^]*Settings, Cloud/);
   saysNothingSecret(out);
   await assertSameWorkspace(env);
   assert.deepEqual(readdirSync(env.PHD_DATA_DIR).filter((f) => /restoring|replaced/.test(f)), [], "nothing is left lying around");
@@ -159,6 +159,7 @@ test("a backup of a dashboard without sign-in has no owner, and the text says ho
   const first = async (to: Env) => {
     const { code, out } = await start(to, RESTORE, [backup]);
     assert.equal(code, 0, out);
+    assert.ok(!out.includes("Open Access"), "there is nobody else to look at");
     return /What to do now:\n(?: {2}1\. Start the dashboard\.\n {2}2| {2}1)\. (.*)\n/.exec(out)?.[1];
   };
   assert.equal(await first(env), "Open https://mac.example.com/setup and type the setup code (PHD_SETUP_CODE). The backup has no owner, so you become the owner now.");

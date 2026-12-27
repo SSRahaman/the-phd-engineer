@@ -8,7 +8,8 @@ import type { TABLES } from "../store/rows";
   >>> RULE: a new table, collection or folder gets its line in the same change. test/backupPlan.test.ts
   fails until it has one. What nobody thought of is otherwise found missing only after a restore.
   >>> RULE: what expires, what lets someone in, and what a restore could bring back to life against the
-  owner's will (a token that was revoked since) stays out.
+  owner's will (a token that was revoked since) stays out. People and the shares of guests are in all the same:
+  without them it is another workspace. So a restore tells the owner to look at who is there.
   >>> RESTRICTION: no import that runs. The browser reads this file too.
 */
 

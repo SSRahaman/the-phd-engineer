@@ -53,6 +53,8 @@ export interface SignIn {
   noWayIn: string[];
   /** Git sign-ins without a token, by their name. */
   noToken: string[];
+  /** More people than one, or guests, have access. It is that of the day of the backup. */
+  others: boolean;
 }
 
 export interface NewDatabase {

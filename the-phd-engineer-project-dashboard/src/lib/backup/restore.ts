@@ -6,7 +6,7 @@ import type { UserDoc } from "../auth/users";
 import { sealForgeToken } from "../forgeAuth";
 import { authRequired } from "../runtime";
 import { tokenTail } from "../secret";
-import { SETTINGS, USERS } from "../store/collections";
+import { SETTINGS, SHARES, USERS } from "../store/collections";
 import { assertDocId, parseColl, setMany, type DocData, type DocRow } from "../store/docs";
 import { cleanObjectKey } from "../store/objectKey";
 import { pkOf, type Row } from "../store/rows";
@@ -139,15 +139,18 @@ function finder(credentials: Credentials | null) {
  * that Google Firebase kept is in neither file, and without the credentials file none is. The code is known only to
  * who installed the dashboard, and it was the way in before there was an owner.
  */
-export function signInAfter({ people, gitSignIns, signIn }: Inspected, credentials: Credentials | null): SignIn {
+export function signInAfter({ contents, people, gitSignIns, signIn }: Inspected, credentials: Credentials | null): SignIn {
   const find = finder(credentials), { on } = activeMethods(normalizeSettings(signIn));
   const noToken = gitSignIns.filter((g) => !find.git(g.id)).map((g) => g.label);
-  if (!authRequired()) return { noOwner: false, setupCodeFor: null, noWayIn: [], noToken };
+  if (!authRequired()) return { noOwner: false, setupCodeFor: null, noWayIn: [], noToken, others: false };
   const works = (u: Person) => SIGN_IN_METHODS.some((m) => on[m] && usableBy({ ...u, passwordHash: find.password(u) ?? null }, m));
   const active = people.filter((u) => !u.disabled), owners = active.filter((u) => u.role === "owner");
   const last = [...owners].sort((a, b) => (b.lastLoginAt ?? "").localeCompare(a.lastLoginAt ?? ""))[0];
   const setupCodeFor = last && !owners.some(works) ? { id: last.id, email: last.email, name: last.name } : null;
-  return { noOwner: !owners.length, setupCodeFor, noWayIn: active.filter((u) => !works(u) && u.id !== setupCodeFor?.id).map((u) => u.email), noToken };
+  return {
+    noOwner: !owners.length, setupCodeFor, noWayIn: active.filter((u) => !works(u) && u.id !== setupCodeFor?.id).map((u) => u.email), noToken,
+    others: active.length > 1 || Boolean(contents.docs[SHARES]),
+  };
 }
 /** Why nobody could sign in with the setup code, or null. */
 export function setupCodeProblem(): string | null {
