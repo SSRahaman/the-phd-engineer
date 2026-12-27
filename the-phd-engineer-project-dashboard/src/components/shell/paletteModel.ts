@@ -233,10 +233,11 @@ export function segments(e: Excerpt): Segment[] {
   return out;
 }
 
-/** What a screen reader is told when the list changes. One sentence, no punctuation games. */
-export function announce(state: { query: string; loading: boolean; failed: boolean; total: number; shown: number; partial: boolean }): string {
+/** What a screen reader is told when the list changes. One sentence, no punctuation games. `failed`: the message on the screen, or "". */
+export function announce(state: { query: string; loading: boolean; failed: string; total: number; shown: number; partial: boolean }): string {
   if (!hasWords(state.query)) return "";
-  if (state.loading || state.failed) return "";     // the message with its button says itself that it failed
+  if (state.loading) return "";
+  if (state.failed) return state.failed;
   if (state.shown === 0) return "No results.";
   const n = `${state.total} ${state.total === 1 ? "result" : "results"}`;
   const more = state.total > state.shown ? `, the best ${state.shown} shown` : "";

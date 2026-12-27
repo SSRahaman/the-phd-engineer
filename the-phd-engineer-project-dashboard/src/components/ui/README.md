@@ -13,7 +13,7 @@ as a one-off inline style.
 | `Tabs`, `SubTabs` | `tabs: { id, label, count? }[]`, `value`, `onChange`, `param?` (mirror in `?param=`), `label?`, `idBase?` |
 | `useTabParam(param, tabs, fallback)` | `→ [value, set]` — the URL is the state |
 | `EmptyState` | `title`, `body?`, `icon?`, `action?` — only where an answer said that there is nothing |
-| `LoadFailed` | `what` ("The memory"), `line?` (inside a panel), and `failed` of `useFetched` — what could not be loaded, why, and "Try again" |
+| `LoadFailed` | `what` ("The memory"), `line?` (inside a panel), `silent?` (the caller reads it out itself, as the search does), and `failed` of `useFetched` — what could not be loaded, why, and "Try again" |
 | `PartFailed` | `what` — the same line for a part that a page of the server could not read |
 | `Badge` | `tone?: "neutral" \| "accent" \| "ok" \| "warn" \| "danger"`, `children` |
 | `StatusDot` | `tone: "ok" \| "warn" \| "danger" \| "muted"`, `label`, `hideLabel?` |
