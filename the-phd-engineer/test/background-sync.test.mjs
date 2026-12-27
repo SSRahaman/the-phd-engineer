@@ -126,6 +126,18 @@ test("`phd doctor` says whether it is on, and neither answer is a problem", asyn
   assert.match(await line(), /✓ background sync is on.*phd context stop/);
 });
 
+test("with a token from the environment no session starts it again, and nothing says so", async () => {
+  const c = computer();
+  await c.login();
+  writeJsonFile(c.note, { enabled: true });
+  const env = { ...c.env, PHD_TOKEN: TEST_TOKEN, PHD_URL: fake.url };
+  for (const command of ["status", "doctor"]) {
+    const said = (await c.run([command], { env })).stdout;
+    assert.match(said, /background +sync is on, but it is not running[^\n]*phd context start/i, command);
+    assert.doesNotMatch(said, /next Claude session/, command);
+  }
+});
+
 /** What a computer looks like that `phd` before 0.3.6 was set up on: it told Devices nothing about background sync. */
 async function oldComputer(note) {
   const c = computer();
