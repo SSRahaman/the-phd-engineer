@@ -1,15 +1,16 @@
 /**
  * The account of a folder where a person or Claude meets it (#card1612): `phd git account`, `phd status`, `phd doctor`, the
- * Git snapshot and the brief of a session. The real CLI, made-up repositories, a fake dashboard.
+ * Git snapshot, the brief of a session, and the word before a push. The real CLI, made-up repositories, a fake dashboard.
  * What Git itself does with these settings is in gitAccount.test.mjs.
  */
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
+import { installHooks } from "../lib/settings.mjs";
 import { readState, updateState } from "../lib/state.mjs";
-import { cleanup, git, makeRepo, runCli, sandbox, until } from "./helpers/fixtures.mjs";
+import { cleanup, CLI, git, makeRepo, runCli, sandbox, until } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { SESSION_A } from "./helpers/transcripts.mjs";
 
@@ -59,6 +60,9 @@ const phd = (cwd, ...args) => runCli(args, { env: box.env, cwd });
 const account = (dir) => git(dir, box.env, "config", "--local", "--get-regexp", "^(remote\\..*url|credential\\..*)$").split("\n");
 /** Everything phd keeps on this computer, as one text. */
 const kept = (dir = box.configDir) => readdirSync(dir, { withFileTypes: true }).map((e) => (e.isDirectory() ? kept(path.join(dir, e.name)) : readFileSync(path.join(dir, e.name), "utf8"))).join("\n");
+/** What a session start asks for is brought by a worker. Here it stands there at once. */
+const known = (id, days = 0) => updateState((s) => { (s.projects[id] ??= {}).gitAccounts = { at: new Date(Date.now() - days * 86_400_000).toISOString(), answered: true, apps: {}, ...fake.accounts[id] }; }, box.env);
+
 // ---------------------------------------------------------------- phd git account
 
 test("phd git account shows what Git uses here and what the project uses; with a name it changes this folder only", async () => {
@@ -109,6 +113,7 @@ test("a key: never shown, changed, kept or sent, and one that is typed is not re
   const runs = [
     await phd(dir, "git", "account"), await phd(dir, "git", "account", "demo-work"), await phd(dir, "git", "account", KEY), await phd(top, "git", "account", "--all"),
     await phd(dir, "status"), await phd(dir, "doctor"), await phd(dir, "git"), await phd(dir, "git", "account", "demo-work", KEY), await phd(dir, "git", "account", "--name", `<${KEY}>`),
+    await push(dir, "git push"), await push(dir, `git push https://${KEY}@github.com/demo-work/backend.git`),
   ];
   for (const r of runs) assert.ok(!`${r.stdout}${r.stderr}`.includes(KEY), r.stdout + r.stderr);
   assert.equal(readFileSync(file, "utf8"), was);
@@ -120,6 +125,7 @@ test("a key: never shown, changed, kept or sent, and one that is typed is not re
   assert.match(runs[2].stderr, /That is no login name\. If it was a key, it was not used or kept by phd/);
   assert.match(runs[3].stdout, /! backend +a key +github\.com\/demo-work\/backend\n +a key stands in the address\. What to do: cd backend && phd git account/);
   assert.equal(fake.git.get("p_backend").at(-1).repos[0].account, null);
+  assert.deepEqual(runs.slice(-2).map((r) => r.stdout), ["", ""], "a push with a key in the address is not asked about");
 });
 
 test("what is not a login name is refused, and what cannot be set is said", async () => {
@@ -251,4 +257,81 @@ test("a session start asks for the accounts of the project and its services once
   await start(dir);
   assert.ok(await until(() => readState(box.env).projects.p_backend.gitAccounts.project.account === "demo-new"));
   assert.deepEqual(requests(ACCOUNTS).map((c) => c.query.project), ["p_backend"], "not at the first of the two");
+});
+
+// ---------------------------------------------------------------- the word before a push
+
+const hook = (cwd, input, { env = {}, args = ["--phd-managed"] } = {}) => runCli(["hook", "PreToolUse", ...args], { env: { ...box.env, ...env }, cwd: box.root, input: typeof input === "string" ? input : JSON.stringify({ session_id: SESSION_A, cwd, permission_mode: "default", hook_event_name: "PreToolUse", tool_name: "Bash", ...input }) });
+const push = (cwd, command, opts) => hook(cwd, { tool_input: { command } }, opts);
+const word = (r) => { assert.deepEqual([r.code, r.stderr], [0, ""]); return r.stdout && JSON.parse(r.stdout).hookSpecificOutput; };
+
+test("before a push as another account the person is asked, with both names and the way to set it right; the network is not", async () => {
+  const dir = backend();
+  known("p_backend");
+  updateState((s) => { s.projects.p_backend.name = "Shop backend"; }, box.env);
+  assert.deepEqual(word(await push(dir, "git push")), { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "This push would go out as sam-private, but Shop backend uses demo-work. To set it right, say no and tell Claude: run phd git account demo-work, then push again. If sam-private is right, say yes." });
+  assert.equal(requests().length, 0);
+
+  // it is the right account now, or the settings do not say: the push goes on
+  for (const url of ["https://demo-work@github.com/demo-work/backend.git", "https://Demo-Work@github.com/demo-work/backend.git", "https://github.com/demo-work/backend.git", "git@github.com:demo-work/backend.git", "https://sam-private@github.com/sam-private/backend.git"]) {
+    git(dir, box.env, "remote", "set-url", "origin", url);
+    assert.equal(word(await push(dir, "git push")), "", url);
+  }
+  // the name that Git takes from its general settings
+  git(dir, box.env, "remote", "set-url", "origin", "https://github.com/demo-work/backend.git");
+  appendFileSync(box.env.GIT_CONFIG_GLOBAL, '[credential "https://github.com"]\n\tusername = sam-private\n');
+  assert.match(word(await push(dir, "git push")).permissionDecisionReason, /go out as sam-private, but Shop backend uses demo-work/);
+});
+
+test("the word before a push finds the folder: -C, cd with quotes, a group, an app of a bench, two pushes at once", async () => {
+  backend(); const app = repo(path.join(top, "mobile app"), "https://sam-private@github.com/demo-shop/app.git", "p_app");
+  link(bench, "p_bench"); mkdirSync(path.join(bench, "sites")); writeFileSync(path.join(bench, "sites", "apps.txt"), "sales_app\ncrm_plus\n");
+  for (const [name, owner] of [["sales_app", "demo-work"], ["crm_plus", "demo-shop"]]) repo(path.join(bench, "apps", name), `https://demo-work@github.com/${owner}/${name}.git`);
+  for (const id of ["p_backend", "p_app", "p_bench"]) known(id);
+  const said = async (cwd, command) => word(await push(cwd, command))?.permissionDecisionReason ?? "";
+
+  const mobile = 'This push would go out as sam-private, but this project uses demo-shop. To set it right, say no and tell Claude: in "mobile app", run phd git account demo-shop, then push again. If sam-private is right, say yes.';
+  assert.equal(await said(top, 'cd "mobile app" && git add -A && git commit -qm "Push the button" && git push -u origin HEAD'), mobile);
+  assert.equal(await said(top, `git -C "mobile app" push`), mobile);
+  assert.match(await said(top, "(cd backend; git push)"), /but this project uses demo-work\. .* in backend, run phd git account demo-work/);
+  assert.equal(await said(app, "git push && cd ../backend && git push && git push --tags"), [mobile.replace('in "mobile app", ', ""), `This push would go out as sam-private, but this project uses demo-work. To set it right, say no and tell Claude: in ${JSON.stringify(path.join(top, "backend"))}, run phd git account demo-work, then push again. If sam-private is right, say yes.`].join("\n"), "one line for each folder");
+  assert.match(await said(bench, "cd apps/crm_plus && git push"), /would go out as demo-work, but crm_plus uses demo-shop\. .* in apps\/crm_plus, run phd git account demo-shop/);
+  assert.equal(await said(bench, "git -C apps/sales_app push"), "", "the app beside it has its own account, and that is right");
+  for (const command of ['git push "$REMOTE"', 'cd "$DIR" && git push', "cd nowhere && git push", "phd git account demo-shop && git push", "echo git push", "git stash push", "git log --grep push"]) assert.equal(await said(app, command), "", command);
+});
+
+test("the word before a push stays silent when anything is unknown, old or broken, and always leaves with 0", async () => {
+  const dir = backend(), silent = async (what, run) => { const r = await run; assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""], what); };
+  await silent("no answer yet", push(dir, "git push"));
+  known("p_backend", 8);
+  await silent("an answer of last week", push(dir, "git push"));
+  known("p_backend");
+  assert.ok(word(await push(dir, "git push")));
+  await silent("not JSON", hook(dir, "git push {"));
+  await silent("no command", hook(dir, { tool_input: {}, prompt: "push" }));
+  await silent("no folder", hook(null, { tool_input: { command: "git push" } }));
+  await silent("a folder that is gone", push(path.join(top, "gone"), "git push"));
+  await silent("no Git on this computer", push(dir, "git push", { env: { PATH: path.join(box.root, "empty") } }));
+  await silent("a folder that is not linked", push(repo(path.join(box.root, "other"), "https://sam-private@github.com/demo-work/backend.git"), "git push"));
+  writeFileSync(path.join(box.root, "strange"), "x");
+  link(dir, "p_backend", { url: "https://another.example.com" });
+  await silent("linked to another dashboard", push(dir, "git push"));
+  link(dir, "p_backend");
+  writeFileSync(path.join(dir, ".git", "config"), "[remote \"origin\"\n");
+  await silent("settings that Git cannot read", push(dir, "git push"));
+  writeFileSync(path.join(box.configDir, "state.json"), "{");
+  await silent("a broken file of phd", push(dir, "git push"));
+  writeFileSync(path.join(box.configDir, "config.json"), "{}");
+  await silent("not signed in", push(dir, "git push"));
+  assert.equal(requests().length, 0, "and nobody was asked");
+});
+
+test("plugin and phd setup together: one question, from the one that setup wrote", async () => {
+  const dir = backend();
+  known("p_backend");
+  assert.ok(word(await push(dir, "git push", { args: [] })), "the plugin alone");
+  installHooks(box.env, { cli: CLI });
+  assert.equal(word(await push(dir, "git push", { args: [] })), "");
+  assert.ok(word(await push(dir, "git push")));
+  assert.ok(existsSync(path.join(box.claudeDir, "settings.json")));
 });

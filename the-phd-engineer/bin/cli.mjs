@@ -5,7 +5,7 @@
  * This file only dispatches. Each command lives in lib/commands/, each job in its own lib/ module.
  *
  * >>> RULE (hook mode): `phd hook …` is run BY Claude Code, many times a session. It is handled
- * first and apart from everything else: only the hook module is loaded, a hard timer ends the
+ * first and apart from everything else: only what the hook needs is loaded, a hard timer ends the
  * process at the budget whatever is still pending, the exit code is always 0, and nothing is
  * written to stderr unless PHD_DEBUG=1. A hook that hangs or fails would hang or fail the user's
  * prompt — so it may do nothing, but it may never get in the way.
@@ -20,6 +20,17 @@ if (command === "hook") {
   process.on("uncaughtException", bail);
   process.on("unhandledRejection", bail);
   const started = Date.now();
+  // >>> RULE (PreToolUse, the word before a push): Claude's command waits for this answer, so nothing else is loaded, no
+  // network is asked, and a command without a push is left after one look at the text (lib/gitAccount.mjs).
+  if (argv[1] === "PreToolUse") {
+    setTimeout(() => process.exit(0), 2000).unref();
+    const text = await (await import("../lib/stdin.mjs")).readStdin();
+    if (!text.includes("push")) process.exit(0);
+    if (!argv.includes("--phd-managed") && (await import("../lib/settings.mjs")).hooksStatus(process.env).installed.includes(argv[1])) process.exit(0);
+    const word = await (await import("../lib/gitAccount.mjs")).wordBeforePush(JSON.parse(text));
+    if (word) await new Promise((written) => process.stdout.write(word + "\n", written));
+    process.exit(0);
+  }
   // >>> WHY (PostToolUse is answered first, and apart): it runs after EVERY tool call, and nearly
   // every time the answer is "this session was uploaded a moment ago". That answer needs one
   // file's time (lib/liveTick.mjs), not the hook module and everything it imports — so it is
@@ -130,7 +141,7 @@ async function main() {
     phd skills which [--json]         the stack this folder is built on and the guides to read first (needs no dashboard)
 
   ${b("Run by Claude Code")}
-    phd hook <Event>                  SessionStart · UserPromptSubmit · PostToolUse · PreCompact · Stop · SessionEnd
+    phd hook <Event>                  SessionStart · UserPromptSubmit · PreToolUse · PostToolUse · PreCompact · Stop · SessionEnd
     phd mcp                           MCP server on stdio (a proxy to the dashboard + 4 local tools)
 
   ${dim("State: ~/.config/phd/{config.json,state.json}   Env: PHD_URL, PHD_TOKEN, PHD_DEBUG=1")}

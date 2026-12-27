@@ -1,8 +1,9 @@
 {
-  "description": "The PhD Engineer: keep the project's SOP in context (session start, after compaction, every prompt) and sync the session to the dashboard, during a turn as well as after it.",
+  "description": "The PhD Engineer: keep the project's SOP in context (session start, after compaction, every prompt), sync the session to the dashboard, during a turn as well as after it, and ask before a push that goes out as another Git account than the project's.",
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook SessionStart", "timeout": 10 }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook UserPromptSubmit", "timeout": 10 }] }],
+    "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "if": "Bash(git *push*)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook PreToolUse", "timeout": 10 }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook PostToolUse", "timeout": 10 }] }],
     "PreCompact": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook PreCompact", "timeout": 10 }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs\" hook Stop", "timeout": 10 }] }],

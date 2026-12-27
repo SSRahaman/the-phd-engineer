@@ -31,13 +31,21 @@ export const MARK = "--phd-managed";
  * SessionStart has NO matcher on purpose: it must fire for startup, resume, clear AND compact —
  * the brief has to come back after a compaction, which is exactly when the SOP gets forgotten.
  * PostToolUse has no matcher either: the upload during a turn does not depend on WHICH tool ran.
- * It is listed after UserPromptSubmit because that is where it falls in a turn; the order is also
- * the order `phd setup` and `phd doctor` print.
+ * PreToolUse has one, and a filter: see `ONLY`.
+ * The order is the one of a turn, and the one `phd setup` and `phd doctor` print.
  *
  * >>> RULE: hooks/hooks.json (the plugin's copy) names the same events — test/setup.test.mjs
  * compares the two, so an event added here and forgotten there fails a test.
  */
-export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "Stop", "SessionEnd"];
+export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop", "SessionEnd"];
+/**
+ * The word before a push (lib/gitAccount.mjs). Claude waits for this hook, so it starts for a push and not for every command.
+ * >>> WHY the pattern is wider than `git push *`: that one misses `git -C apps/sales_app push`, and `if` takes one rule. So a
+ * commit message with the word "push" starts the hook too, which then leaves at once.
+ * >>> RULE: the hook itself decides what a push is (lib/pushCommand.mjs), never this pattern. Claude Code knows `if` since
+ * 2.1.85, and it starts the hook also when it cannot tell what a command does.
+ */
+const ONLY = { PreToolUse: { matcher: "Bash", if: "Bash(git *push*)" } };
 /** Seconds Claude Code waits before giving up on the hook. The agent's own budget (~4 s) is far inside it. */
 const TIMEOUT_S = 10;
 
@@ -75,9 +83,10 @@ export function mergeHooks(settings, { cli, node = process.execPath }) {
   removeHooks(settings);
   if (!isObj(settings.hooks)) settings.hooks = {};
   for (const event of HOOK_EVENTS) {
-    const entry = { type: "command", command: hookCommand(event, { node, cli }), timeout: TIMEOUT_S };
+    const { matcher, if: filter } = ONLY[event] ?? {};
+    const entry = { type: "command", ...(filter && { if: filter }), command: hookCommand(event, { node, cli }), timeout: TIMEOUT_S };
     if (!Array.isArray(settings.hooks[event])) settings.hooks[event] = [];
-    settings.hooks[event].push({ hooks: [entry] });
+    settings.hooks[event].push({ ...(matcher && { matcher }), hooks: [entry] });
   }
   return settings;
 }
