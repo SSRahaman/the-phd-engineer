@@ -35,6 +35,14 @@ export async function addSession(app, computer, projectId, folder, sessionId, tu
   await app.post("/api/claude/sync", { deviceId: computer.id, sessionId, projectId, offset: 0, chunk }, { token: computer.token });
 }
 
+/** Signs the made-up guest in with the made-up Google (outside.mjs). The browser gets this cookie beside the owner's. */
+export async function guestCookie(app) {
+  const step = (address, cookie = "") => fetch(app.base + address, { redirect: "manual", headers: { cookie } });
+  const start = await step("/api/auth/google/start?next=/shared"), state = new URL(start.headers.get("location")).searchParams.get("state");
+  const back = await step(`/api/auth/google/callback?code=made-up&state=${state}`, start.headers.getSetCookie()[0].split(";")[0]);
+  return back.headers.getSetCookie().find((c) => c.startsWith("phd_viewer=")).split(";")[0];
+}
+
 export async function fillWorkspace(app) {
   const site = await app.post("/api/projects", { name: "My website", framework: "nextjs,react", description: "A small website for a shop." });
   const shopApp = await app.post("/api/projects", { name: "Shop app", framework: "react-native", description: "The app that customers have on their phone." });
@@ -50,7 +58,7 @@ export async function fillWorkspace(app) {
   };
   const computers = {
     home: await addComputer(app, "Home Mac", { folders: { [site.id]: "/Users/alex/Work/website" }, backgroundSync: true }),
-    office: await addComputer(app, "Office Mac", { version: "0.3.5", folders: { [site.id]: "/Users/alex/Projects/website" } }),
+    office: await addComputer(app, "Office Mac", { version: "0.3.6", folders: { [site.id]: "/Users/alex/Projects/website" } }),
   };
   await addSession(app, computers.home, site.id, "/Users/alex/Work/website", "0a1b2c3d-1111-4222-8333-444455556666", [
     ["user", "Show the opening hours on the Contact page."],

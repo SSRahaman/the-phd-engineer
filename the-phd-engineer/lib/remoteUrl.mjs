@@ -14,7 +14,6 @@
 /** What stands where a login name belongs and is a key of GitHub, GitLab or Bitbucket. */
 export const KEY = /^(?:gh[opsur]_|github_pat_|gl(?:pat|oas|dt|rt|cbt|ptt|ft|imt|agent|wt|soat|ffct)-|ATBB|ATATT|(?:x-access-token|x-token-auth|x-oauth-basic|oauth2|private-token)$|[0-9a-f]{40}$)/i;
 const login = (name) => (name && !KEY.test(name) ? `${name}@` : "");
-export { withoutAlias };
 
 /**
  * → a credential-free URL, or null when there is nothing safe / meaningful to report.
@@ -46,7 +45,7 @@ export function sanitizeRemote(url) {
  * name means something on this computer only. Read as it stands, the repository had no address, and `phd link --all` made a second
  * project for it. A name with a dot behind it could be a server of its own, so that one stays what it is.
  */
-function withoutAlias(url) {
+export function withoutAlias(url) {
   return url.replace(/^((?:ssh:\/\/)?(?:[^@/\s]*@)?(?:github\.com|gitlab\.com|bitbucket\.org))-[\w-]+(?=[:/])/i, "$1");
 }
 

@@ -41,9 +41,9 @@ Then write a result you can check. Claude reads it before it starts.
 3. Write what should happen when the work is finished, as in the example below.
 4. Choose **Save description**.
 
-A description that Claude wrote opens in the same editor. Its lists, tables and check boxes look there as they do on the card, and they stay when you save. To tick a box, choose **Edit**, click the box and choose **Save description**.
-
 > On a phone and a laptop, pressing Contact should open the contact form. The form should have a clearly visible Send button.
+
+A description that Claude wrote opens in the same editor. Its lists, tables and check boxes look there as they do on the card, and they stay when you save. To tick a box, choose **Edit**, click the box and choose **Save description**.
 
 **“Not saved yet.”** What you type in a card stays in this browser until you save it. It is still there after you close the card, reload the page or lose the connection. Open the card again and choose **Save description**, or **Discard** to throw your words away. The same is true for the title, the tags, a new card and what you write under **Review**. If somebody deletes the card that you have open, it closes and a message says so. Restore it from the **Bin**, and your words are in it again.
 

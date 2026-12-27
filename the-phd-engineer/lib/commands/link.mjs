@@ -74,13 +74,13 @@ async function keepLink(env, { inside, root, prior, wanted = null }) {
 }
 
 /**
- * `phd link` in an app of a bench that is linked (#card1657): there is nothing to link. It would take the place of the bench in Devices,
- * in the report of Git and in the code index, and the files it writes into the app stop `bench update`.
+ * `phd link` in an app of a bench that is linked (#card1657): there is nothing to link. In a dashboard from before release 4 it takes the
+ * place of the bench in Devices, in the report of Git and in the code index. The files it writes into the app stop `bench update`.
  */
 function belongs(env, root, { project, root: bench }, leftover) {
   const known = readState(env).projects[project], app = path.basename(root);
-  say(`\n  This app belongs to the bench ${known?.name ? label(known) : b(printable(path.basename(bench)))}, which is linked. ${leftover ? "Its own .phd.json is left over, and takes the place of the bench in the dashboard." : "There is nothing to do here."}`);
-  if (leftover) say("  To put that right:             phd link --unlink");
+  say(`\n  This app belongs to the bench ${known?.name ? label(known) : b(printable(path.basename(bench)))}, which is linked. ${leftover ? "Its own .phd.json is left over from an older phd, and nothing needs it." : "There is nothing to do here."}`);
+  if (leftover) say("  To take it away:               phd link --unlink");
   say(`  For a project of its own:      phd link --create "${printable(app.charAt(0).toUpperCase() + app.slice(1).replace(/[_-]+/g, " "))}"\n`);
 }
 

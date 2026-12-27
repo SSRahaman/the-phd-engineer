@@ -36,7 +36,7 @@ The dashboard has the same steps in short, under **Guide → Several services in
 Two facts explain the steps on this page.
 
 - **GitHub gives access to a whole repository, never to one folder in it.** So a service can have its own account only if it has its own repository.
-- **In PhD Engineer, one repository is one project, and one project uses one GitHub account.**
+- **In PhD Engineer, one repository is one project, and one project uses one GitHub account.** Only a Frappe bench is different: it is one project, and each of its apps has its own account.
 
 | | One repository for everything | One repository for each service |
 | --- | --- | --- |

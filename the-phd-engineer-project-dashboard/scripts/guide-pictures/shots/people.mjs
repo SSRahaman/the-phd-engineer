@@ -1,5 +1,6 @@
 /* People: the first sign-in, invitations, guests, browsers, and the checks of a new dashboard. */
 import { startApp } from "../app.mjs";
+import { guestCookie } from "../workspace.mjs";
 
 const PASSWORD = "a long made-up password 42", GUEST = "reader@example.com";
 /** The time and the place of a sign-in are other ones each time. The address is one that is kept for examples. */
@@ -12,14 +13,6 @@ const NEW_DASHBOARD = {
 };
 async function fillSetup(s) {
   for (const [field, text] of [["Setup code", "made-up-setup-code"], ["Name", "Sample owner"], ["Email", "owner@example.com"], ["Password", PASSWORD]]) await s.type({ field }, text);
-}
-
-/** Signs the made-up guest in with the made-up Google (outside.mjs). The browser gets this cookie beside the owner's. */
-async function guestCookie(app) {
-  const step = (address, cookie = "") => fetch(app.base + address, { redirect: "manual", headers: { cookie } });
-  const start = await step("/api/auth/google/start?next=/shared"), state = new URL(start.headers.get("location")).searchParams.get("state");
-  const back = await step(`/api/auth/google/callback?code=made-up&state=${state}`, start.headers.getSetCookie()[0].split(";")[0]);
-  return back.headers.getSetCookie().find((c) => c.startsWith("phd_viewer=")).split(";")[0];
 }
 
 const people = {

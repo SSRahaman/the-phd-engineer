@@ -1,3 +1,5 @@
+[Contents](README.md)  ·  [Open the Guest Portal](https://phd-engineer-322707862847.asia-south1.run.app/shared)
+
 # Read shared documentation
 
 Somebody shared pages of their project with you. You need the link they sent you and the Google account they invited. You can only read, so you cannot change anything by mistake.

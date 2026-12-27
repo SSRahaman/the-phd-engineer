@@ -1,6 +1,7 @@
 /* Files and documents: the Drive, Files, the Bin, Docs, sharing and the search. */
 import { createHash } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
+import { guestCookie } from "../workspace.mjs";
 
 /** A small drawing as a PNG file. `parts`: [x, y, width, height, "rrggbb"], one above the other. */
 function drawing(width, height, background, parts = []) {
@@ -39,14 +40,6 @@ async function addPages(app, computer, projectId, root, pages) {
 async function reportSync(app, computer, projectId, root) {
   const address = `/api/projects/${projectId}/docs/sync`, now = new Date().toISOString(), { files, version, contextVersion } = await app.get(address);
   await app.post(address, { deviceId: computer.id, root, git: true, status: "Synced", branch: "main", commit: "4f2a9c1e", localAt: now, contextAt: now, contextVersion, version, count: files.length }, { token: computer.token });
-}
-
-/** Signs the made-up guest in with the made-up Google (outside.mjs). The browser gets this cookie beside the owner's. */
-async function guestCookie(app) {
-  const step = (address, cookie = "") => fetch(app.base + address, { redirect: "manual", headers: { cookie } });
-  const start = await step("/api/auth/google/start?next=/shared"), state = new URL(start.headers.get("location")).searchParams.get("state");
-  const back = await step(`/api/auth/google/callback?code=made-up&state=${state}`, start.headers.getSetCookie()[0].split(";")[0]);
-  return back.headers.getSetCookie().find((c) => c.startsWith("phd_viewer=")).split(";")[0];
 }
 
 const PAGES = {
@@ -121,7 +114,7 @@ const files = {
   prepare,
   shots: [
     {
-      name: "drive-upload", open: "/drive", size: [740, 620], rewrite: NOW,
+      name: "drive-upload", open: "/drive", size: [780, 620], rewrite: NOW,
       act: async (s) => { await s.click("Open Website handover"); await s.rest(); },
       marks: [{ target: "Upload", number: 3, side: "below" }],
       crop: { of: [{ text: "All files" }, "Upload", "Delete Shop front.png"], by: 20 },

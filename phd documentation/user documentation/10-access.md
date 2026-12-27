@@ -13,7 +13,7 @@ If you use this workspace alone, you can leave **People** as it is. Each compute
 
 ![The Guest Portal with two shared items, the reader's email address and Sign out](screen%20shots/guest-portal.webp)
 
-You see only what was shared with this email address. You can read the material and open Markdown in full screen. **Download ZIP** appears on documentation only if the owner allowed it.
+You see only what was shared with this email address. You can read the material and open Markdown in full screen. [Read shared documentation](Reading%20shared%20documentation.md) shows how to find a page. **Download ZIP** appears on documentation only if the owner allowed it.
 
 ## Share a project as the owner
 

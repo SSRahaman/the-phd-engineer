@@ -94,7 +94,7 @@ export const hasNoBranch = async (dir) => !(await documentationGit(dir))?.branch
 
 /** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a repository, which are only named. */
 async function walk(root, command) {
-  const repositories = [], programs = [], benches = [], links = [], deep = [], unread = [];
+  const repositories = [], programs = [], benches = [], links = [], deep = [], deepBenches = [], unread = [];
   const queue = [{ dir: root, rel: "", depth: 0, inProgram: false }];
   for (let opened = 0; queue.length; opened++) {
     const { dir, rel, depth, inProgram } = queue.shift(), far = depth > DEPTH;
@@ -115,7 +115,7 @@ async function walk(root, command) {
         if (repositories.length > MOST) throw new Fail(`More than ${MOST} repositories are in this folder. ${ONE_PRODUCT}`, { fix: runThere(command) });
         continue;
       }
-      if (await isBench(dir)) { (far ? deep : benches).push(rel); continue; }
+      if (await isBench(dir)) { (far ? deepBenches : benches).push(rel); continue; }
       if (!far && !here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
     }
     // `vendor` or `build` is not looked through. With a repository of its own it is no output of a program, but a service that is called so.
@@ -124,18 +124,18 @@ async function walk(root, command) {
     for (const { name } of wanted.filter((e) => e.isDirectory())) queue.push({ dir: path.join(dir, name), rel: relOf(name), depth: depth + 1, inProgram: here });
     if (depth < DEPTH) links.push(...wanted.filter((e) => e.isSymbolicLink() && isOne(e.name)).map((e) => relOf(e.name)));
   }
-  return { repositories, programs, benches, links, deep, unread };
+  return { repositories, programs, benches, links, deep, deepBenches, unread };
 }
 
 /**
  * The services of a master folder. `loose`: no branch is checked out. A submodule below the third folder is a library that this repository
  * keeps on purpose, so it is not named.
  * → `{ services: [{ rel, dir, address, loose }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
- *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else), "deep" (a repository or a bench
- *   below the third folder), "unread" (a folder that phd may not read) or "closed" (Git does not open it).
+ *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else), "deep" (a repository, or with
+ *   `bench` a bench, below the third folder), "unread" (a folder that phd may not read) or "closed" (Git does not open it).
  */
 export async function findServices({ root, repository, command }) {
-  const { repositories, programs, benches, links, deep, unread } = await walk(root, command);
+  const { repositories, programs, benches, links, deep, deepBenches, unread } = await walk(root, command);
   const looked = [];
   for (let i = 0; i < repositories.length; i += AT_ONCE) {
     looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
@@ -154,7 +154,7 @@ export async function findServices({ root, repository, command }) {
   }
   services.sort((a, b) => repositories.indexOf(a.rel) - repositories.indexOf(b.rel));
   const kept = repository ? await submodulesAmong(root, deep) : [];
-  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.filter((rel) => !kept.includes(rel)).map((rel) => ({ rel, why: "deep" })), ...unread.map((rel) => ({ rel, why: "unread" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
+  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.filter((rel) => !kept.includes(rel)).map((rel) => ({ rel, why: "deep" })), ...deepBenches.map((rel) => ({ rel, why: "deep", bench: true })), ...unread.map((rel) => ({ rel, why: "unread" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
 }
 
 /**
@@ -173,7 +173,7 @@ export async function findApps(bench, cfg) {
 /** Apps of one's own that are links to a repository somewhere else. The report of a bench follows no link, so they are only named. */
 export async function appLinks(bench) {
   const entries = await readdir(path.join(bench, "apps"), { withFileTypes: true }).catch(() => []);
-  return entries.filter((e) => e.isSymbolicLink() && !isCoreApp(e.name) && existsSync(path.join(bench, "apps", e.name, ".git"))).map((e) => ({ rel: `apps/${e.name}`, why: "link" }));
+  return entries.filter((e) => e.isSymbolicLink() && !isCoreApp(e.name) && existsSync(path.join(bench, "apps", e.name, ".git"))).map((e) => ({ rel: `apps/${e.name}`, why: "appLink" }));
 }
 
 /**

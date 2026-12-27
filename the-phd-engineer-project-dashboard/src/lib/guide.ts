@@ -595,7 +595,7 @@ If Terminal says **command not found**, install that program first. Node.js come
 
 Open [Connect](/connect) on that computer. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. The two commands in that line are steps 3 and 4. The command is private and works for 15 minutes. Reload the page for a new one.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.7 is installed**. The two commands in that line are steps 3 and 4. The command is private and works for 15 minutes. Reload the page for a new one.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write \`~/.bashrc\` in place of \`~/.zshrc\`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
 4. Run the command under **Set up Claude Code**. It adds the rules, the dashboard tools and the PhD Engineer skill to Claude Code.
@@ -619,7 +619,7 @@ You do not need to copy the PhD Engineer repository to the computer. **Install f
 
 **Took the wrong project?** In the list in Terminal, each project has a short name behind it, such as **#proj1**. In the same folder, run \`phd link --project proj1\` with the short name of the right one.
 
-If the project's files are not on this computer yet, get them with Git first. You can link the same project on several computers. A backend, a website and apps side by side in one folder? Read [Several services in one folder](/guide?section=services) first.
+If the project's files are not on this computer yet, get them with Git first. You can link the same project on several computers. A backend, a website and apps side by side in one folder? Read [Several services in one folder](/guide?section=services) first. For Frappe, read [A Frappe bench and all its apps](/guide?section=frappe).
 
 ### Update a computer
 
@@ -633,7 +633,7 @@ The helper is updated by you.
 
 ![Devices, where Office Mac has a link that begins with Update to](/guide/devices-update.webp)
 
-**You should see** a line such as \`skill: 0.3.5 → 0.3.6\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
+**You should see** a line such as \`skill: 0.3.6 → 0.3.7\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
 
 **Did Terminal say "Background sync is off from now on"?** Older versions looked for changes every minute, also where nobody had asked for it. That has ended. New rules and pages still arrive while you work in Claude Code. If you want the regular check, [switch it on](/guide?section=sync).
 
@@ -1357,7 +1357,7 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. To bring something back:
 
-1. Open the [Bin](/bin).
+1. Open the [Bin](/bin) and find the name. The line below it says which project it belongs to, or which folder of the Drive.
 2. Choose **Restore** beside it.
 
 ![The Bin with a deleted card and a deleted file, each with its button Restore](/guide/bin-restore.webp)

@@ -328,7 +328,7 @@ test("an app that is a link to another folder is named, with what to do", async 
   const pc = await computer(), top = bench(pc), tools = pc.service("sources/hr_tools", { files: { "hr_tools/hooks.py": "" } });
   symlinkSync(tools, path.join(top, "apps", "hr_tools"));
   const r = await pc.run(["--all", "--check"], top);
-  assert.match(r.stdout, /apps\/hr_tools +left out: a link to a folder somewhere else\. Run phd link in that folder\n/);
+  assert.match(r.stdout, /apps\/hr_tools +left out: a link to a folder somewhere else\. Move the folder itself into apps, then run phd link --all here again\n/);
 });
 
 test("a bench inside a master folder that Git keeps too much of is named, with what to do", async () => {
@@ -376,9 +376,9 @@ test("phd link in an app whose bench is linked stops, and an app that took the p
   assert.match(git(app, env, "status", "--short"), /\.phd\.json[\s\S]*CLAUDE\.md/);
   let r = await run(["--all", "--check"], top);
   assert.match(r.stdout, /stock_app +a part of this bench's project/);
-  assert.match(r.stdout, /! stock_app: its own \.phd\.json is left over\. It names the project of the bench, and takes the place of the bench in the dashboard\.\n +Run phd link --unlink in the folder apps\/stock_app, then phd link --all here again\./);
+  assert.match(r.stdout, /! stock_app: its own \.phd\.json is left over from an older phd\. Nothing needs it, and such a file can stop bench update\.\n +Run phd link --unlink in the folder apps\/stock_app, then phd link --all here again\./);
   r = await run([], app);
-  assert.match(r.stdout, /Its own \.phd\.json is left over, and takes the place of the bench in the dashboard\.\n +To put that right: +phd link --unlink\n/);
+  assert.match(r.stdout, /Its own \.phd\.json is left over from an older phd, and nothing needs it\.\n +To take it away: +phd link --unlink\n/);
   assert.deepEqual(writes(fake), []);
   r = await run(["--unlink"], app);
   assert.equal(r.code, 0, r.stderr);
@@ -682,7 +682,7 @@ test("what lies more than three folders below is named, and stays out of the new
   let r = await run(["--all", "--yes"], top);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /Shop holds 1 service\n/);
-  for (const rel of ["one/two/three/api", "server/home/demo/bench"]) assert.ok(r.stdout.includes(`${rel}: more than three folders below this one. Run phd link in that folder`), rel);
+  for (const [rel, line] of [["one/two/three/api", "phd link"], ["server/home/demo/bench", "phd link --all"]]) assert.ok(r.stdout.includes(`${rel}: more than three folders below this one. Run ${line} in that folder`), rel);
   assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
   assert.deepEqual(fake.projects.map((p) => p.name), ["Shop web", "Shop"]);
   assert.match((await run(["--all", "--yes"], top)).stdout, /Everything else is linked already/);

@@ -102,7 +102,7 @@ async function look({ env, cwd }, cfg, api) {
     for (const l of without) l.part = master.repository && !out?.includes(l.rel);
     const exposed = [];      // benches with a repository of their own, linked by hand once: this command run in them closes it (#card1656)
     for (const s of services) if (await isBench(s.dir) && (await takesTooMuch(s.dir) || (await passwordsInGit(s.dir)).length)) exposed.push(s.rel);
-    const inside = [...services, ...left.filter((l) => !l.part && !["link", "unread"].includes(l.why))].map((s) => s.rel);      // to Git a link is no folder, and of a folder nobody can read it takes nothing
+    const inside = [...services, ...left.filter((l) => !l.part && !["link", "appLink", "unread"].includes(l.why))].map((s) => s.rel);      // to Git a link is no folder, and of a folder nobody can read it takes nothing
     const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null, loose: master.repository && await hasNoBranch(master.root) }, ...services];
     return {
       env, cfg, master, apps, left, projects, groups, state, inside, exposed,
@@ -183,7 +183,9 @@ const WHY = {
   bench: () => `${LEFT.bench}. Run phd link --all in it first, then here again`,
   closed: () => "Git does not open its repository. git status in that folder says why",
   link: () => `${LEFT.link}. Run phd link in that folder`,
-  deep: () => `${LEFT.deep}. Run phd link in that folder`,
+  // Never `phd link` there: it asks for a project, and the one of this bench is not the app's.
+  appLink: () => `${LEFT.link}. Move the folder itself into apps, then run phd link --all here again`,
+  deep: (f) => `${LEFT.deep}. Run phd link${f.bench ? " --all" : ""} in that folder`,
   unread: () => LEFT.unread,
 };
 const leftOut = (f) => (f.more ? "left out for the same reason" : `left out: ${WHY[f.why](f)}`);
@@ -269,7 +271,7 @@ function show(seen, plan) {
   if (more.length) say(`\n  ${more.join("\n  ")}`);
   for (const rel of seen.exposed) say(warn(`\n  ! ${printable(rel)}: its Git repository does not leave out the passwords of this bench. Run phd link --all in that folder first.\n    It adds the lines that do, and says what to do if some are in it already.`));
   for (const f of plan.astray) say(warn(`\n  ! ${nameOf(f)}: its .phd.json names the project of this folder, and takes its place in the dashboard. This puts both right.`));
-  for (const name of plan.leftover) say(warn(`\n  ! ${printable(name)}: its own .phd.json is left over. It names the project of the bench, and takes the place of the bench in the dashboard.\n    Run phd link --unlink in the folder apps/${printable(name)}, then phd link --all here again.`));
+  for (const name of plan.leftover) say(warn(`\n  ! ${printable(name)}: its own .phd.json is left over from an older phd. Nothing needs it, and such a file can stop bench update.\n    Run phd link --unlink in the folder apps/${printable(name)}, then phd link --all here again.`));
   for (const a of own ?? []) if (a.skipped) say(warn(`\n  ! bench update skips ${printable(a.name)}. It is in sites/excluded_apps.txt, where bench puts an app that has no address.\n    To update it again, run bench include-app ${printable(a.name)}`));
   if (seen.passwords.length) {
     const folders = seen.passwords.map((x) => x.folder).join(" ");
