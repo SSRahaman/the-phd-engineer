@@ -454,6 +454,23 @@ test("s3: an outage answer or a dropped connection is tried again; a service tha
   await assert.rejects(() => nowhere.get("rich/a.png"), /^Error: S3 storage \(127\.0\.0\.1:1\) could not read "rich\/a\.png": \w[\w .-]*\.$/);
 }));
 
+test("s3 change: two servers at the same moment, a service that knows no conditions, and an outage (#card1655)", inWorld(async (w) => {
+  const all = Array.from({ length: 12 }, (_, n) => n), list = async (store: S3ObjectStore) => (JSON.parse((await text(store, "gcp-docs/_index.json"))!) as number[]).sort((a, b) => a - b);
+  const add = (store: S3ObjectStore, n: number) => store.change("gcp-docs/_index.json", (now) => JSON.stringify([...(JSON.parse(String(now ?? "[]")) as number[]), n]));
+  const [one, other] = [w.make(), w.make()];
+  await Promise.all(all.map((n) => add(n % 2 ? one : other, n)));
+  assert.deepEqual(await list(one), all);
+  // Some services answer 501 to a condition. There one server is all there is, and its queue keeps the changes apart.
+  w.fake.before = (req) => (req.headers["if-match"] || req.headers["if-none-match"] ? { status: 501, code: "NotImplemented", message: "A header you provided implies functionality that is not implemented." } : undefined);
+  const plain = w.make();
+  await Promise.all([12, 13, 14].map((n) => add(plain, n)));
+  assert.deepEqual(await list(plain), [...all, 12, 13, 14]);
+  w.fake.before = (req) => (req.method === "GET" ? { status: 503, code: "SlowDown", message: "Please reduce your request rate." } : undefined);
+  await assert.rejects(add(w.make({ retries: 0 }), 99), /could not change "gcp-docs\/_index\.json" \(HTTP 503, SlowDown\)/);
+  w.fake.before = null;
+  assert.deepEqual(await list(one), [...all, 12, 13, 14], "an outage never reads as an empty list");
+}));
+
 test("s3: an object stored with a content encoding is refused, not silently unpacked", inWorld(async (w) => {
   plant(w, "rich/packed", gzipSync("the bytes someone else stored"), 0, { "content-encoding": "gzip" });
   await assert.rejects(() => w.make().get("rich/packed"), /stored with a content encoding, which this app never writes/);

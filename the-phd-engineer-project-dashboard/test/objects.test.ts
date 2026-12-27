@@ -119,6 +119,21 @@ function objectConformance(h: Harness): void {
     assert.deepEqual((await store.list("bin/")).map((o) => [o.key, o.size]), [["bin/blob", 300_000], ["bin/empty", 0], ["bin/empty-string", 0], ["bin/every", 512]]);
   });
 
+  t("change: every one of many at the same moment counts, and one that gives up writes nothing (#card1655)", async ({ store, contentTypeOf }) => {
+    const key = "gcp-docs/_index.json", add = (n: number) => store.change(key, (now) => JSON.stringify([...(JSON.parse(now?.toString() ?? "[]") as number[]), n]), "application/json");
+    const all = Array.from({ length: 12 }, (_, n) => n);
+    await Promise.all(all.map(add));
+    assert.deepEqual((JSON.parse((await text(store, key))!) as number[]).sort((a, b) => a - b), all);
+    if (contentTypeOf) assert.equal(await contentTypeOf(key), "application/json");
+    const before = (await text(store, key))!, refused = store.change(key, () => { throw new Error("somebody saved another text"); });
+    const after = add(12);
+    await assert.rejects(refused, /^Error: somebody saved another text$/, "the caller's own words, not the storage's");
+    await after;
+    assert.deepEqual(JSON.parse((await text(store, key))!), [...(JSON.parse(before) as number[]), 12], "and the next one in the row is not held up");
+    await assert.rejects(store.change("gcp-docs/new.json", () => { throw new Error("no"); }));
+    assert.equal(await store.get("gcp-docs/new.json"), null);
+  });
+
   t("content type is recorded where the backend keeps one", async ({ store, contentTypeOf }) => {
     await store.put("assets/p/logo.svg", "<svg/>", "image/svg+xml");
     await store.put("assets/p/data.json", "{}", "application/json");
@@ -833,6 +848,45 @@ const gcsWalk = (name: string, prefix?: string): Harness => ({
 });
 walkConformance(gcsWalk("gcs (stand-in)"));
 walkConformance(gcsWalk("gcs (stand-in, prefix)", "workspaces/ws-1"));
+
+/** Twelve changes, half of them by another server. Each has a queue of its own, so only the condition can keep them apart. */
+async function sideBySide(one: ObjectStore, other: ObjectStore): Promise<void> {
+  const all = Array.from({ length: 12 }, (_, n) => n);
+  await one.put("feature-docs/p.json", "[]");
+  await Promise.all(all.map((n) => (n % 2 ? one : other).change("feature-docs/p.json", (now) => JSON.stringify([...(JSON.parse(String(now)) as number[]), n]))));
+  assert.deepEqual((JSON.parse((await text(one, "feature-docs/p.json"))!) as number[]).sort((a, b) => a - b), all);
+  const first = await Promise.allSettled([one, other].map((s, n) => s.change("feature-docs/new.json", (now) => { if (now) throw new Error("taken"); return String(n); })));
+  assert.deepEqual(first.map((r) => r.status).sort(), ["fulfilled", "rejected"], "a new object is made once");
+}
+
+test("gcs change: two servers at the same moment, and an outage never reads as an empty object (#card1655)", async () => {
+  const fake = await startFakeGcs(), saved = process.env.STORAGE_EMULATOR_HOST;
+  try {
+    process.env.STORAGE_EMULATOR_HOST = fake.address;
+    const other = new GcsObjectStore({ bucket: "phd-test", projectId: "demo-phd" });
+    await sideBySide(fake.store, other);
+    assert.ok(fake.log.some((r) => r.includes("ifGenerationMatch=0")), "a new one is stored only while there is none");
+    fake.objects.set("feature-docs/kept.json", { body: Buffer.from("[1]"), updated: new Date().toISOString() });
+    fake.before = (request) => (request.startsWith("GET") && request.includes("alt=media") ? 403 : undefined);
+    await assert.rejects(fake.store.change("feature-docs/kept.json", () => "[]"), /Cloud Storage refused to change "feature-docs\/kept\.json"/);
+    fake.before = null;
+    assert.equal(await text(fake.store, "feature-docs/kept.json"), "[1]");
+  } finally {
+    if (saved === undefined) delete process.env.STORAGE_EMULATOR_HOST; else process.env.STORAGE_EMULATOR_HOST = saved;
+    await fake.close();
+  }
+});
+
+test("fs change: a file that cannot be read is an error, and stays as it is (#card1655)", { skip: process.getuid?.() === 0 ? "root may read everything" : false }, async () => {
+  const { root, done } = await fsRoot(), store = new FsObjectStore(root), file = path.join(root, "feature-docs/p.json");
+  try {
+    await store.put("feature-docs/p.json", "[1]");
+    await chmod(file, 0o000);
+    await assert.rejects(store.change("feature-docs/p.json", () => "[]"), /EACCES/);
+    await chmod(file, 0o600);
+    assert.equal(await text(store, "feature-docs/p.json"), "[1]");
+  } finally { await done(); }
+});
 
 test("gcs listAfter: an outage in the middle of a walk throws; it never reads as the end", async () => {
   const fake = await startFakeGcs();

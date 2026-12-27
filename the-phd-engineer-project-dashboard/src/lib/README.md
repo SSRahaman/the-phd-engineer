@@ -60,6 +60,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `bin.ts` | deleting for good, by hand and at night. Lists every table, collection and folder with what happens to it when a project goes: a new one gets its line here |
 | `connections.ts` · `frappeApps.ts` · `projectPaths.ts` | links between projects; Frappe app facts; which folder a project's code is in |
 | `forge.ts` · `forgeAuth.ts` · `repoUrl.ts` | GitHub / GitLab REST for pull requests; resolving the stored credential; remote URL → browsable URL (credentials stripped) |
+| `jsonObject.ts` | a value kept as one JSON object of the store: `readJsonObject`, and `changeJsonObject` for one with more than one writer. What cannot be read is an error, never "nothing stored" |
 | `resources.ts` · `stackSkills.ts` · `cheatsheets.ts` | the resource catalogue and its digest; stack → companion skills; bundled cheatsheets |
 | `noteDoc.ts` · `noteFields.ts` · `markdown.ts` · `mdInline.ts` · `mdToHtml.ts` · `docx.ts` | document notes and their index; what a caller sends of a note, made safe to store; Markdown rendering (`mdInline.ts` is the bold, italics and links that both converters share); Word export |
 | `docs/` | cloud docs and each scope's `.claude` folder; `docs/contract.ts` (shared with the browser and copied by the agent) is the frozen contract — [README](docs/README.md) |

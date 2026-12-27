@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { DOC_RULE } from "./docs/rules";
 import { withStandingRules } from "./standingRules";
+import { changeJsonObject, readJsonObject } from "@/lib/jsonObject";
 import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills, STACK_SKILLS } from "@/lib/stackSkills";
 import { connectedBlock, connectedRefs, type ConnectedRef } from "@/lib/connections";
@@ -327,19 +328,18 @@ export async function getTemplate(projectId: string, app?: string | null, known:
 
   const gen = await generateTemplate(project, app, known);
   let before = gen.before, after = gen.after, beforeSaved = "", afterSaved = "", updatedAt: string | null = null;
-  try {
-    const buf = await getObjectStore().get(KEY(projectId, app));
-    if (buf) {
-      const saved = JSON.parse(buf.toString("utf8")) as Stored;
-      updatedAt = saved.updatedAt ?? null;
-      beforeSaved = savedText(saved.before, saved.beforeExtra);
-      afterSaved = savedText(saved.after, saved.afterExtra);
-      // A saved section is the FULL text — the user's edit wins verbatim. A legacy
-      // additions-only save is folded into the now-editable full text, once.
-      if (beforeSaved) before = beforeSaved === saved.before ? beforeSaved : `${gen.before}\n\n${beforeSaved.trim()}`;
-      if (afterSaved) after = afterSaved === saved.after ? afterSaved : `${gen.after}\n\n${afterSaved.trim()}`;
-    }
-  } catch { /* no override stored — the generated standard is the template */ }
+  // Nothing stored: the generated standard is the template. >>> RULE: a text that cannot be read is an error (lib/jsonObject.ts).
+  // Claude would work by the standard one, and nobody would know that the project's own rules were missing.
+  const saved = await readJsonObject<Stored | null>(KEY(projectId, app), null);
+  if (saved) {
+    updatedAt = saved.updatedAt ?? null;
+    beforeSaved = savedText(saved.before, saved.beforeExtra);
+    afterSaved = savedText(saved.after, saved.afterExtra);
+    // A saved section is the FULL text — the user's edit wins verbatim. A legacy
+    // additions-only save is folded into the now-editable full text, once.
+    if (beforeSaved) before = beforeSaved === saved.before ? beforeSaved : `${gen.before}\n\n${beforeSaved.trim()}`;
+    if (afterSaved) after = afterSaved === saved.after ? afterSaved : `${gen.after}\n\n${afterSaved.trim()}`;
+  }
 
   /*
     >>> The connected block is composed LIVE on every read and never stored in the section text.
@@ -407,18 +407,17 @@ function refreshCodebasePath(before: string, livePath: string | null): string {
  * another text since (#card1372).
  */
 export async function saveTemplate(projectId: string, patch: { before?: string; after?: string }, app?: string | null, was: { before?: string; after?: string } = {}): Promise<PromptTemplate> {
-  let stored: Stored = {};
-  try { const buf = await getObjectStore().get(KEY(projectId, app)); if (buf) stored = JSON.parse(buf.toString("utf8")); } catch { /* first save */ }
-  for (const [began, mine, now] of [[was.before, patch.before, savedText(stored.before, stored.beforeExtra)], [was.after, patch.after, savedText(stored.after, stored.afterExtra)]])
-    if (began !== undefined && now !== began && now !== mine) throw new StaleDoc();
-  const next: Stored = {
-    ...(patch.before !== undefined ? { before: patch.before } : { before: stored.before, beforeExtra: stored.beforeExtra }),
-    ...(patch.after !== undefined ? { after: patch.after } : { after: stored.after, afterExtra: stored.afterExtra }),
-    updatedAt: new Date().toISOString(),
-  };
   // An open page can still save after the project was deleted. Nothing would ever remove that file (#card1563).
   if (!(await (await getStore()).getProjectInfo(projectId))) throw new Error("project not found");
-  await getObjectStore().put(KEY(projectId, app), JSON.stringify(next), "application/json");
+  await changeJsonObject<Stored>(KEY(projectId, app), {}, (stored) => {
+    for (const [began, mine, now] of [[was.before, patch.before, savedText(stored.before, stored.beforeExtra)], [was.after, patch.after, savedText(stored.after, stored.afterExtra)]])
+      if (began !== undefined && now !== began && now !== mine) throw new StaleDoc();
+    return {
+      ...(patch.before !== undefined ? { before: patch.before } : { before: stored.before, beforeExtra: stored.beforeExtra }),
+      ...(patch.after !== undefined ? { after: patch.after } : { after: stored.after, afterExtra: stored.afterExtra }),
+      updatedAt: new Date().toISOString(),
+    };
+  });
   return { ...(await getTemplate(projectId, app)) };
 }
 
