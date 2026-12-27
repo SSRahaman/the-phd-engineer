@@ -241,4 +241,12 @@ test("an ordinary save reads and writes a few rows and no list", async () => {
   // Written as well: the lane it goes to, so that nothing is stored when the lane is deleted in that moment (#card1567).
   assert.deepEqual(await costs(() => store.moveCard(card, lanes[1].id, 0)), [4, 4]);
   assert.deepEqual(await costs(() => store.updateProject(project, { description: "words" })), [2, 1]);
+  // Files (#card1581). Read: what has the name. Then the older version is read once more, and written into the Bin in two parts.
+  const folder = (await store.createDriveFolder({ parentId: null, name: "Plans" })).id;
+  const send = (name: string, key: string) => store.upsertDriveFile({ parentId: folder, name, key, contentType: "text/plain", size: 5 });
+  assert.deepEqual(await costs(() => send("a.txt", "drive/a1")), [2, 2]);
+  assert.deepEqual(await costs(() => send("a.txt", "drive/a2")), [3, 4]);
+  for (const n of [1, 2, 3]) await send(`b${n}.txt`, `drive/b${n}`);
+  // The folder, its four files, each file once more by the driver, and a look for one that came in meanwhile. No query for each file.
+  assert.deepEqual(await costs(() => store.deleteDriveNode(folder)), [10, 7]);
 });

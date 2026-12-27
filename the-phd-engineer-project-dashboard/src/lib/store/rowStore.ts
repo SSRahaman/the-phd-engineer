@@ -1260,7 +1260,8 @@ export class RowStore implements DataStore {
     const root = await this.d.get("drive_nodes", nid);
     if (!root) return [];
     const out: Row[] = [root];
-    for (let i = 0; i < out.length && out.length <= 5000; i++) out.push(...(await this.d.find("drive_nodes", { parent_id: out[i].id as string })));
+    // Nothing lies in a file, and a query costs one read also when it finds nothing.
+    for (let i = 0; i < out.length && out.length <= 5000; i++) if (out[i].kind !== "file") out.push(...(await this.d.find("drive_nodes", { parent_id: out[i].id as string })));
     return out;
   }
   async driveSubtree(nid: string) { return (await this.subtreeRows(nid)).map(toDrive); }
