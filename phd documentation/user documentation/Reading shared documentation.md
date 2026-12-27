@@ -21,6 +21,7 @@ You now see the pages the owner chose. If you see **Access unavailable**, you ar
 
 ![Shared pages in the Guest Portal, with one folder open and one of its pages shown beside the list](screen%20shots/guest-docs.webp)
 
+- **Press a picture to see it large.** On a phone, move it sideways with your finger. The **×** brings you back to the page.
 - **Expand all** shows every page at once. **Collapse all** tidies the list again.
 - Underlined words in the text are links. A link to another page opens here. Press **Back** in your browser to return to the page you were reading. A link to a website opens in a new tab. Close that tab to return.
 - **Download ZIP** appears only if the owner allowed it. The ZIP contains the shared selection, even when you have filtered the list.
