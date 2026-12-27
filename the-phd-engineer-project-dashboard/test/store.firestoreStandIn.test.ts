@@ -239,6 +239,18 @@ test("a folder of 900 files, two of which are replaced or moved away while it is
   }
 });
 
+test("a file that is deleted while the look for unused bytes runs keeps them: they are in the Bin by then (#card1581)", async () => {
+  const { driver, store } = await workspace(), find = driver.find.bind(driver);
+  const file = await store.upsertDriveFile({ parentId: null, name: "a.txt", key: "drive/a", contentType: "text/plain", size: 5 });
+  driver.find = async (table, ...how) => {
+    const rows = await find(table, ...how);
+    if (table === "trash") { driver.find = find; await store.deleteDriveNode(file.id); }
+    return rows;
+  };
+  assert.deepEqual(await store.unreferenced(["drive/nobody", "drive/a"]), ["drive/nobody"]);
+  assert.equal((await store.listTrash())[0].label, "a.txt");
+});
+
 test("a file whose answer gets lost is stored once, and the Bin has only what was there before (#card1581)", async () => {
   const { db, store, project } = await workspace(), folder = (await store.createDriveFolder({ parentId: null, name: "Plans" })).id;
   const send = { drive: (key: string) => store.upsertDriveFile({ parentId: folder, name: "plan.txt", key, contentType: "text/plain", size: 5 }),

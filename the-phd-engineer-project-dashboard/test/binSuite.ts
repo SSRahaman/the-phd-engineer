@@ -466,6 +466,21 @@ test("removing one entry reads a few rows, however full the Bin is", async () =>
   assert.ok(cost.note <= 5 && cost.drive <= 8 && cost.refused <= 3 && cost.project <= 40, JSON.stringify(cost));
 });
 
+test("a restore that broke off leaves its entry, and the bytes that the entry names stay, however deep in the folder they were (#card1581)", async () => {
+  const outer = await store.createDriveFolder({ parentId: null, name: "Outer" }), inner = await store.createDriveFolder({ parentId: outer.id, name: "Inner" });
+  const file = await store.upsertDriveFile({ key: "drive/deep", parentId: inner.id, name: "deep.txt", contentType: "text/plain", size: 5 });
+  await objects.put("drive/deep", "bytes", "text/plain");
+  await store.deleteDriveNode(outer.id);
+  const left = (await store.rawRead("trash", 0, 10_000)).find((r) => r.entity_id === outer.id)!;
+  await store.restoreTrash(String(left.id));
+  await store.rawWrite("trash", [left]);                                    // the last step, which takes the entry away, did not happen
+  await store.deleteDriveNode(file.id);
+  await purge((await store.listTrash(500)).find((e) => e.entityId === file.id)!.id);
+  assert.notEqual(await objects.get("drive/deep"), null);
+  await purge(String(left.id));
+  assert.equal(await objects.get("drive/deep"), null, "nothing names them any more");
+});
+
 test("a documentation picture deleted for good takes its file along, unless another page or entry has the same one", async () => {
   await empty();
   const p = await makeProject(), other = await makeProject();

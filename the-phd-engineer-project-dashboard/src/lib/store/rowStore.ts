@@ -840,9 +840,9 @@ export class RowStore implements DataStore {
     leaves its entry beside what came back. Anything another row — or another bin entry — still
     points at is therefore never handed back for deletion.
     The picture of a documentation page is named by its hash, so two pages can share one file.
-    >>> WHY only some entries are read: `assets/<project>/…` can be named only by its own project. A Drive file can be named
-    only by an entry of its own or of the folder it was in, and `nodes` are the ids of both. Reading the whole bin made the
-    removal of one file cost a read for every entry in it (#card1563). Who does not know the ids leaves `nodes` out.
+    >>> WHY only some entries are read: `assets/<project>/…` can be named only by its own project. A Drive file is named by an
+    entry of its own or of a folder above it, and `nodes` are the ids of all of them. Reading the whole bin made the removal
+    of one file cost a read for every entry in it (#card1563). Who does not know the ids leaves `nodes` out.
     >>> RULE: every row is looked for before the bin is read. What is deleted in between has gone into it.
   */
   async unreferenced(keys: string[], nodes?: string[]): Promise<string[]> {
@@ -874,8 +874,16 @@ export class RowStore implements DataStore {
     await before?.(all);
     // Delete FIRST, then ask what is still referenced.
     await this.d.write(this.del("trash", entries));
-    const nodes = others.flatMap((t) => (t.kind === "drive" ? RowStore.rowsIn(t.snapshot).flatMap((r) => [r.id, r.parent_id]) : [])).filter((n) => n != null).map(String);
-    return { keys: await this.unreferenced(all.keys, [...new Set(nodes)]), projects };
+    return { keys: await this.unreferenced(all.keys, await this.withFoldersAbove(others.flatMap((t) => (t.kind === "drive" ? RowStore.rowsIn(t.snapshot) : [])))), projects };
+  }
+  /** The ids of these files and folders of the Drive, and of every folder above them. One read for each folder that is not among them. */
+  private async withFoldersAbove(rows: Row[]): Promise<string[]> {
+    const ids = new Set(rows.map((r) => String(r.id))), above = new Set(rows.map((r) => r.parent_id).filter((p) => p != null && !ids.has(String(p))).map(String));
+    for (const folder of above) {                        // it comes by what is added on the way as well
+      const next = (await this.d.get("drive_nodes", folder))?.parent_id;
+      if (next != null) above.add(String(next));
+    }
+    return [...ids, ...above];
   }
   async purgeTrash(ids: string | string[], before?: (all: Purged) => Promise<void>) {
     const entries = await Promise.all([ids].flat().map((tid) => this.d.get("trash", tid)));

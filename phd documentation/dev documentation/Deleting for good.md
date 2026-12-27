@@ -59,7 +59,7 @@ Projects that were deleted for good before this release left their files and dra
 | Delete one project | the whole Bin | 28 to 31 |
 | A night with nothing to remove | up to 500 | 21 |
 
-A page's picture or an asset reads two rows more for each deleted page or asset of the same project, because one of them can have the same stored file. A file of the Drive reads 7, however many are in the Bin: another entry can name its bytes only when it is about the same file or about the folder it was in, and those are asked for by their ids (`unreferenced`).
+A page's picture or an asset reads two rows more for each deleted page or asset of the same project, because one of them can have the same stored file. A file of the Drive reads 7, however many are in the Bin: another entry can name its bytes only when it is about the same file or about a folder above it, and those are asked for by their ids (`unreferenced`). Each folder above it costs one read more. **Not covered:** a restore of more than 400 files that broke off, after which one of the files was moved to another folder and then deleted for good. The entry that stayed names it, but is about the folder it was in before.
 
 ## Verify
 
