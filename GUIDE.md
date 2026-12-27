@@ -175,9 +175,10 @@ The project's files have to be on this computer. If they are missing, first clon
   The dashboard's **Connect** page shows this line with your address already filled in.
   Claude then calls `phd_project_context` first, which hands it the SOP, the open cards and
   the recent log.
-- **Programs and scripts:** make an API key under **Access → Tokens**. Choose the smallest
-  permission that works: *read*, *write* or *admin*. Store the key in your password manager
-  or your server's secret settings, never in a chat or in the code.
+- **Programs and scripts:** open **Access → Tokens** and choose **New token**. Give it a name
+  and the smallest permission that works: **Read**, **Read and write** or **Admin**. Copy the
+  token before you close the window, because it is shown only once. Store it in your password
+  manager or your server's secret settings, never in a chat or in the code.
 
 ---
 
