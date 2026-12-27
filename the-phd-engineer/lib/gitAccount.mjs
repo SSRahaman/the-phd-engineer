@@ -149,6 +149,18 @@ export async function placeIn(dir) {
 }
 
 /**
+ * Git found no repository for `dir`. Is one there that it does not open? It belongs to another user of this computer, as often in
+ * Docker, or a file in .git is broken. >>> RULE: never tell a person to make one then.
+ */
+export function closedRepository(dir) {
+  const isOne = (at) => { try { return statSync(at).isFile() || existsSync(path.join(at, "HEAD")); } catch { return false; } };
+  for (let cur = dir; ; cur = path.dirname(cur)) {
+    if (isOne(path.join(cur, ".git"))) return true;
+    if (path.dirname(cur) === cur) return false;
+  }
+}
+
+/**
  * Does a program of Git on this computer keep the password for this address? On a Mac it is Keychain. Git on Linux often has
  * none, and then it asks at every push. Only the name of the program is read, and it is not started.
  */

@@ -13,9 +13,10 @@ import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { repoRoot, repoState } from "../git.mjs";
-import { addressFor, appIn, askAccounts, chosenFor, fewAtATime, isLogin, keepsPasswords, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
+import { addressFor, appIn, askAccounts, chosenFor, closedRepository, fewAtATime, isLogin, keepsPasswords, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
 import { benchContext, scanBench } from "../index/frappe.mjs";
 import { IGNORE } from "../index/walk.mjs";
+import { findOnPath } from "../install.mjs";
 import { ago, b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { home } from "../paths.mjs";
 import { liveLine } from "../progress.mjs";
@@ -44,11 +45,13 @@ export async function gitAccount(argv, ctx) {
   const args = parseArgs(argv, { string: ["name", "email"], boolean: ["all", "help"] });
   if (args.help || ["-h", "help"].includes(args._[0])) return say(HELP);      // "help" would else be taken for a login name
   const { login, name, email } = typed(args);
+  if (!findOnPath("git", ctx.env)) throw new Fail("Git is not installed on this computer", { fix: "install it from https://git-scm.com/downloads, then run the command again" });
   if (args.all) {
     if (login || name || email) throw new Fail("--all only shows the accounts. Each folder gets its own", { fix: `Open the folder of one service or app, then: ${HOW}` });
     return showAll(ctx);
   }
   const root = await repoRoot(ctx.cwd), inside = root && await placeIn(ctx.cwd);
+  if (!root && closedRepository(ctx.cwd)) throw new Fail("Git does not open the repository of this folder", { fix: "run git status here. It says why, and often which command helps" });
   if (inside === null) throw new Fail(`${ctx.cwd} has no Git repository of its own`, { fix: "Open the folder of one service or app, then: phd git account\n       A new service or app needs a repository first. In its own top folder: git init\n       phd git account --all     shows every one of them, from the folder that holds them" });
   if (login || name || email) await set(ctx, root, inside, { login, name, email }); else await show(ctx, root);
 }
@@ -111,11 +114,10 @@ const which = (read) => (read.remotes.length > 1 && read.remote ? dim(`  (the ad
 const holdsOthers = async (root) => (await benchContext(root))?.app === null || repositoriesBelow(root).length > 0;
 const OTHERS = `The services or apps in this folder have accounts of their own: ${b("phd git account --all")}`;
 
-const LATE = "Git did not answer in time";
 /** What Git does in this folder. A busy computer or a network disk can take longer than phd waits. */
 async function readHere(root) {
   const read = await readAccount(root);
-  if (!read) throw new Fail(`${LATE}. Nothing was changed`, { fix: "run the command again. When it happens again, try git status in this folder" });
+  if (!read) throw new Fail("Git did not answer in time. Nothing was changed", { fix: "run the command again. When it happens again, try git status in this folder" });
   return read;
 }
 
@@ -245,16 +247,16 @@ async function showAll(ctx) {
   const asked = { answers: new Map() };
   const rows = await fewAtATime(folders.slice(0, MOST_FOLDERS), async (dir) => {
     const read = await readAccount(dir), project = await ofProject(ctx, dir, asked), a = read?.addresses[0], chosen = project?.chosen;
-    const short = !read ? LATE : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? "not set" : "no address";
-    return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key" };
+    const short = !read ? "Git gave no answer" : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? "not set" : "no address";
+    return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key", silent: !read };
   });
   const wide = (what) => Math.max(...rows.map((r) => r[what].length)) + 3;
   say(`\n  ${b(printable(path.basename(top)))} holds ${folders.length} ${bench ? "app" : "folder"}${folders.length === 1 ? "" : "s"} ${bench ? "of your own" : "with a Git repository"}\n`);
   for (const r of rows) {
-    say(`  ${r.other || r.key ? warn("!") : r.same ? ok("✓") : dim("–")} ${r.folder.padEnd(wide("folder"))}${r.short.padEnd(wide("short"))}${dim(r.repository)}`);
+    say(`  ${r.other || r.key || r.silent ? warn("!") : r.same ? ok("✓") : dim("–")} ${r.folder.padEnd(wide("folder"))}${r.short.padEnd(wide("short"))}${dim(r.repository)}`);
     const there = path.relative(ctx.cwd, r.dir).replace(/^-/, "./-"), go = there ? `cd ${spoken(printable(there))} && ` : "";
     if (r.other || r.open) say(`      the project uses ${b(r.chosen.account)}. To use it there: ${b(`${go}phd git account ${r.chosen.account}`)}`);
-    if (r.key) say(`      a key stands in the address. What to do: ${b(`${go}phd git account`)}`);
+    if (r.key || r.silent) say(`      ${r.key ? "a key stands in the address. " : ""}What to do: ${b(`${go}phd git account`)}`);
   }
   if (folders.length > MOST_FOLDERS) say(dim(`    … and ${folders.length - MOST_FOLDERS} more`));
   const stock = apps.filter((a) => a.core).map((a) => a.name);

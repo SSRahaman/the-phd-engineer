@@ -331,8 +331,32 @@ test("a Git that does not answer in time is named, and nothing is changed", asyn
   writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *get-regexp*) sleep 7;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
   const runs = await Promise.all([[], ["demo-work"], ["--all"]].map((args) => runCli(["git", "account", ...args], { cwd: dir, env: { ...box.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } })));
   for (const r of runs.slice(0, 2)) assert.deepEqual([r.code, r.stdout, r.stderr], [1, "", "\n  ✗ Git did not answer in time. Nothing was changed\n    fix: run the command again. When it happens again, try git status in this folder\n\n"]);
-  assert.match(runs[2].stdout, /this folder +Git did not answer in time/);
+  assert.match(runs[2].stdout, /! this folder +Git gave no answer *\n +What to do: phd git account\n/);
   assert.deepEqual(account(dir), was);
+});
+
+test("a repository that Git does not open, and a computer without Git: that is said, and nobody is told to make a repository", async () => {
+  const dir = backend(), config = path.join(dir, ".git", "config"), was = readFileSync(config, "utf8");
+  const run = (cwd, env, ...args) => runCli(["git", "account", ...args], { cwd, env: { ...box.env, ...env } });
+  const other = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, none = { PATH: path.join(box.root, "empty") };      // Git's own switch for its tests
+  // the folder belongs to another user of this computer, as it often is in Docker. Then: a file in .git is broken
+  for (const env of [other, {}]) {
+    if (env !== other) writeFileSync(config, `${was}[remote "x"\n`);
+    for (const args of [[], ["demo-work", "--name", "Sam Office"]]) {
+      const r = await run(dir, env, ...args);
+      assert.deepEqual([r.code, r.stdout], [1, ""]);
+      assert.match(r.stderr, /✗ Git does not open the repository of this folder\n +fix: run git status here\. It says why/);
+      assert.doesNotMatch(r.stderr, /git init/);
+    }
+    assert.match((await run(top, env, "--all")).stdout, /! backend +Git gave no answer *\n +What to do: cd backend && phd git account\n/);
+  }
+  writeFileSync(config, was);
+  for (const [cwd, ...args] of [[dir], [dir, "demo-work"], [top, "--all"]]) {
+    const r = await run(cwd, none, ...args);
+    assert.deepEqual([r.code, r.stdout], [1, ""]);
+    assert.match(r.stderr, /Git is not installed on this computer\n +fix: install it from https:\/\/git-scm\.com\/downloads/);
+  }
+  assert.equal(readFileSync(config, "utf8"), was);
 });
 
 test("phd git account --all: one line for each service, one for each own app of a bench, and one question for each project", async () => {
