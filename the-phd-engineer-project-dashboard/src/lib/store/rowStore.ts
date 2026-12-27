@@ -819,7 +819,7 @@ export class RowStore implements DataStore {
       // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
       const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
       const own = t.project_id != null && !(await this.getProjectInfo(String(t.project_id))), first = own ? String(t.project_id) : connectedTo;
-      // By its name: the Bin can hold several projects, and its page does not say to which of them an entry belongs.
+      // By its name: the Bin can hold several projects.
       const [project] = first ? await this.d.find("trash", { entity_id: first }, { limit: 1, omit: ["snapshot"] }) : [];
       throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t, project && { name: String(project.label), own }));
     }
