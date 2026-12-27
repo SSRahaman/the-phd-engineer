@@ -85,7 +85,7 @@ test("a page the browser had kept is known by what the server gave it", () => {
 
 test("every page that copies the server's answer into its own state reads again when it was kept", () => {
   for (const f of ["components/BinView.tsx", "components/sessions/SessionView.tsx"]) assert.match(source(f), /usePageShown\(initial\w*, \(kept\) => \{ if \(kept\)/, f);
-  assert.match(source("components/ui/LiveRefresh.tsx"), /usePageShown\(areas, pageShown\);/);
+  assert.match(source("components/ui/PageRefresh.tsx"), /usePageShown\(areas, useCallback\(\(kept\) => \{ pageShown\(kept\);/);
 });
 
 test("what was asked for is owed until a new answer is on the screen", () => {
@@ -104,7 +104,7 @@ test("what was asked for is owed until a new answer is on the screen", () => {
 });
 
 test("what LiveRefresh owes is made on the next tab or once the window is closed, never over words that are not saved", () => {
-  const live = source("components/ui/LiveRefresh.tsx");
+  const live = source("components/ui/PageRefresh.tsx");
   assert.match(live, /if \(mayBeWriting\(\)\) \{ oweRefresh\(\); setHeld\(\(n\) => n \+ 1\); \} else ask\(\);/, "after a new release Next loads the whole page instead");
   assert.match(live, /if \(!refreshOwed\(\)\) return;\s+let left = false;\s+const leave = onceFree\(/, "it waits until nobody may be writing");
   assert.match(live, /\}, \[areas, address, held, refresh\]\);/, "the tab and the open card are in the address, a new answer brings new areas");
