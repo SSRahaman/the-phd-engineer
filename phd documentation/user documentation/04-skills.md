@@ -8,7 +8,9 @@
 
 ### Make the folder
 
-1. In Finder, create a folder called `Website notes`. Put a short text file in it. Create a subfolder called `examples` and put a second file there. Your files can have different names from these.
+1. In Finder, create a folder called `Website notes`.
+2. Put a short text file in it.
+3. Create a subfolder called `examples` and put a second file there. Your files can have different names from these.
 
 ```text
 Website notes/
@@ -17,7 +19,7 @@ Website notes/
     contact.md
 ```
 
-2. Check the folder for private material. Remove passwords, customer data, keys and anything you do not want in your workspace. The app skips items such as `.git`, `node_modules` and environment files like `.env`. Other files may still contain secrets.
+4. Check the folder for private material. Remove passwords, customer data, keys and anything you do not want in your workspace. The app skips items such as `.git`, `node_modules` and environment files like `.env`. Other files may still contain secrets.
 
 ### Send the folder
 
@@ -89,8 +91,8 @@ Auto-sync brings the skills you mark to each computer that takes part, and later
 ### Let a computer take part
 
 1. On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) and install or update the agent. Check `phd --version` in Terminal. Use version 0.3.1 or later.
-2. Sign in if needed, then run `phd skills auto on`. If you switched [background sync](05-connect-mac.md#control-background-sync) on there, run `phd context stop` after an update, wait a few seconds, then run `phd context start`. It then uses the new version.
-3. Start Claude Code in a linked project. It checks for new versions and downloads them. With [background sync](05-connect-mac.md#control-background-sync) on, the computer also checks every five minutes by itself.
+2. Sign in if needed, then run `phd skills auto on`.
+3. Start Claude Code in a linked project. It checks for new versions and downloads them.
 4. To see the skills on a Mac, press **Shift + Command + G** in Finder. Enter `~/.claude/skills` and press Return. Look for the skill by name. On Linux, open that same path in your file manager.
 
 For an immediate check, run the following commands in Terminal.
@@ -100,7 +102,7 @@ phd skills sync
 phd skills status
 ```
 
-For a quick preview on macOS or Linux, run `phd skills status | head -8`. To see the whole list, run `phd skills status` by itself.
+**If you switched [background sync](05-connect-mac.md#control-background-sync) on there**, the computer also checks every five minutes by itself. After an update of the agent, run `phd context stop`, wait a few seconds, then run `phd context start`. It then uses the new version.
 
 ## Stop updates or resolve a skipped skill
 
