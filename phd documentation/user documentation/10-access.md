@@ -42,6 +42,7 @@ Signing out browsers, disconnecting an app and revoking a device are separate ac
 
 1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) or **Knowledge → Docs** in the project. Check the computer name and folder carefully.
 2. Choose **Mark offline**. The pause applies to that device across its projects. The local copies stay on the computer. Your other computers can keep working. Until you resume it, `phd` on that computer says **Device is offline. Resume it in Devices.** Signing in again does not help.
+   Did the computer sign in with an access key? Then it needs `phd` 0.3.6 or newer: with an older one Claude there can still use the dashboard. A program that uses the key without `phd` is not paused at all. Revoke the key under **Access → Tokens** to stop it.
 3. Choose **Resume device**. The computer catches up with its next Claude Code session. To do it at once, run `phd context sync` in the linked project folder.
 
 Use **Remove** if you want to revoke access to a lost computer. A pause is reversible.

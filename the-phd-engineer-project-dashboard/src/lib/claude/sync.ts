@@ -7,6 +7,7 @@ import { publish } from "../live";
 import { ATTACHMENT_ID, attachmentUrl, saveAttachment } from "../attachments";
 import { DEVICE_ID, cleanPath, getDevice, isWorkspaceOwner, resolveProject, touchDevice, type Device } from "../devices";
 import { authRequired } from "../runtime";
+import { DEVICE_PAUSED, pausedStatus } from "../auth/policy";
 import type { Principal } from "../auth/principal";
 import type { ClaudeSession } from "./sessions";
 import { noteUsedSkills } from "../skills/used";
@@ -69,7 +70,7 @@ export type SyncResult =
   | { ok: true; byteCount: number; turnCount: number; projectId: string | null; added: number }
   /** `busy` = this very piece is being stored by another request right now: stop, it will be there on the next run */
   | { ok: false; status: 409; expectedOffset: number; busy?: boolean }
-  | { ok: false; status: 400 | 403 | 404 | 413; error: string };
+  | { ok: false; status: 400 | 403 | 404 | 413 | 423; error: string; code?: string };
 
 export type SessionDoc = Omit<ClaudeSession, "id"> & {
   lastUploadAt: string;
@@ -317,6 +318,8 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
   const device = await getDevice(deviceId);
   if (!device) return { ok: false, status: 404, error: "unknown device — run `phd login` on this machine" };
   if (!speaksFor(who, device)) return { ok: false, status: 403, error: notYourDevice(who, device) };
+  // The gate has said so already, except to a `phd` before 0.3.6 with an access key: it does not name the computer.
+  if (device.offline) return { ok: false, status: pausedStatus("/api/claude/sync"), ...DEVICE_PAUSED };
   touchDevice(deviceId);
 
   const existing = await docs.get<SessionDoc>(CLAUDE_SESSIONS, sessionId);

@@ -566,6 +566,18 @@ test("`phd sync` sends them from any folder, after this folder's own, and `--res
   assert.equal(fake.sessions.get(otherSession(1)).status, "ended", "sent again, with its end");
 });
 
+test("every request with this computer's sign-in names the computer, so Mark offline stops one with an access key too (#card1569)", async () => {
+  await linkedAlready();
+  await hook("UserPromptSubmit", { prompt: "Add a basket" });
+  await andWorker("SessionEnd", { reason: "exit" });
+  for (const args of [["status"], ["sync"], ["git"], ["index"], ["docs", "sync"], ["context", "sync"], ["skills", "sync"]]) await phd(args);
+  await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, { env: box.env, cwd: repo });
+  const signedIn = fake.requests.filter((q) => q.auth);
+  assert.ok(new Set(signedIn.map((q) => q.path)).size >= 10, [...new Set(signedIn.map((q) => q.path))].join(" "));
+  assert.deepEqual([...new Set(signedIn.filter((q) => q.device !== DEVICE).map((q) => `${q.method} ${q.path}`))], []);
+  assert.ok(fake.requests.filter((q) => !q.auth).every((q) => q.device === null), "and nobody else learns the name");
+});
+
 // 403 is what the dashboard said until December 2026; since then these two routes say 423 (#card1433).
 for (const status of [403, 423]) {
   test(`a paused computer keeps its sessions for later, and its name in Devices (${status})`, async () => {

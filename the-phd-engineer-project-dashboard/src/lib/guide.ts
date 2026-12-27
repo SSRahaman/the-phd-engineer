@@ -552,7 +552,7 @@ If you and the dashboard both changed a page, the sync leaves that file alone an
 
 ### Pause everything from one computer
 
-In [Devices](/devices), **Mark offline** stops all sync from a computer until you choose **Resume device**. Until then \`phd\` there says **Device is offline. Resume it in Devices.** Neither \`phd context start\` nor signing in again undoes it.`,
+In [Devices](/devices), **Mark offline** stops all sync from a computer until you choose **Resume device**. Until then \`phd\` there says **Device is offline. Resume it in Devices.** Neither \`phd context start\` nor signing in again undoes it. A computer that signed in with an access key needs \`phd\` 0.3.6 or newer for this. With an older one Claude there can still use the dashboard: update it, or revoke the key in [Access](/access).`,
   },
   {
     id: "commands",

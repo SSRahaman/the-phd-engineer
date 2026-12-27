@@ -73,6 +73,16 @@ export function isSafeMethod(method: string): boolean {
   return SAFE_METHODS.has(method.toUpperCase());
 }
 
+/**
+ * Which computer a request of `phd` comes from (0.3.6 and later).
+ * >>> RULE: it can only stop a request, when that computer is marked offline (#card1569). It gives no right and is
+ * proof of nothing: anybody can write a header. An access key goes on speaking for its person (auth/authenticate.ts).
+ */
+export const DEVICE_HEADER = "x-phd-device";
+
+/** The id of a computer, made by `phd`. */
+export const DEVICE_ID = /^[A-Za-z0-9._-]{6,80}$/;
+
 /** What a computer that is marked offline in Devices is told, whatever it asks for (#card1433). `phd` shows the sentence as it is. */
 export const DEVICE_PAUSED = Object.freeze({ error: "Device is offline. Resume it in Devices.", code: "device_paused" });
 

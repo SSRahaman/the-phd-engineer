@@ -1,4 +1,5 @@
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { DEVICE_PAUSED } from "@/lib/auth/policy";
 import { DEVICE_ID, getDevice, touchDevice } from "@/lib/devices";
 import { notYourDevice, saveClaudeFiles, speaksFor } from "@/lib/claude/sync";
 
@@ -17,6 +18,7 @@ export async function PUT(req: Request) {
     const device = deviceId ? await getDevice(deviceId) : null;
     if (!deviceId || !device) return fail("unknown device — run `phd login` on this machine", 404);
     if (!speaksFor(p, device)) return fail(notYourDevice(p, device), 403);
+    if (device.offline) return json(DEVICE_PAUSED, 403);
     touchDevice(deviceId);
     return json({ ok: true, saved: await saveClaudeFiles(deviceId, body.files) });
   });

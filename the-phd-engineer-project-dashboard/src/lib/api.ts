@@ -2,7 +2,7 @@ import "server-only";
 import { authRequired } from "./runtime";
 import { bearerOf, principalForToken } from "./auth/authenticate";
 import { hasScope, localPrincipal, readPrincipal, type Principal, type Scope } from "./auth/principal";
-import { DEVICE_PAUSED, MAX_JSON_BODY, maxBodyFor, pausedStatus, sizeLabel } from "./auth/policy";
+import { DEVICE_HEADER, DEVICE_PAUSED, MAX_JSON_BODY, maxBodyFor, pausedStatus, sizeLabel } from "./auth/policy";
 import { isStaleDoc } from "./store/rows";
 import type { Card } from "./store/types";
 
@@ -73,7 +73,7 @@ export async function guard(req: Request, need: Scope = "write"): Promise<Respon
   }
   if (req.headers.get("sec-fetch-site") === "same-origin" && !req.headers.get("authorization")) return null;
   const raw = bearerOf(req.headers.get("authorization"));
-  const p = raw ? await principalForToken(raw) : null;
+  const p = raw ? await principalForToken(raw, req.headers.get(DEVICE_HEADER)) : null;
   if (!p) return fail("unauthorized — run `phd login`, or create a token in the dashboard (Access) and send it as 'Authorization: Bearer <token>'", 401);
   return refusal(req, p, need);
 }
@@ -94,7 +94,7 @@ function refusal(req: Request, p: Principal, need: Scope): Response | null {
 export async function principalOf(req: Request): Promise<Principal | null> {
   if (authRequired()) return readPrincipal(req);
   const raw = bearerOf(req.headers.get("authorization"));
-  if (raw) return principalForToken(raw);
+  if (raw) return principalForToken(raw, req.headers.get(DEVICE_HEADER));
   return req.headers.get("sec-fetch-site") === "same-origin" ? localPrincipal() : null;
 }
 

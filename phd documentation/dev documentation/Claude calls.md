@@ -65,6 +65,8 @@ It gets 403 with “Device is offline. Resume it in Devices.” and not 401, bec
 
 `POST /api/devices` and `POST /api/claude/sync` say the same with **423**. Every `phd` up to 0.3.5 keeps a 403 there for good: it takes a new device id, or never offers that session again, also after **Resume device**.
 
+**An access key belongs to a person, not to a computer.** The same key works on several, so the key alone does not say that this one is paused. Since 0.3.6 `phd` names its computer with every signed-in request, in the header `x-phd-device`, and `principalForToken` looks up the pause for that name. The header can only stop a request. It never makes a key speak for a computer, because anybody can write a header. An older `phd` with an access key is refused where the request itself names the computer, as a conversation does. Claude’s tools go on there until `phd` is updated or the key is revoked.
+
 `phd` 0.3.2 to 0.3.4 add “sign in again with `phd login`” to every 403. That comes from the program on that computer and ends with its update.
 
 ## Check it

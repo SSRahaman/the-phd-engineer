@@ -8,4 +8,4 @@
 import { createApi } from "./api.mjs";
 import { forgetContexts } from "./documentation.mjs";
 
-export const clientFor = (cfg, env, opts = {}) => createApi({ url: cfg.url, token: cfg.token, refused: () => forgetContexts(env), ...opts });
+export const clientFor = (cfg, env, opts = {}) => createApi({ url: cfg.url, token: cfg.token, device: cfg.deviceId, refused: () => forgetContexts(env), ...opts });

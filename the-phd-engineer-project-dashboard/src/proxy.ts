@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { allowedLocalHosts, authRequired, publicOrigin } from "@/lib/runtime";
 import { authenticateRequest, bearerOf, principalForToken } from "@/lib/auth/authenticate";
 import { PRINCIPAL_HEADER, hasScope, signPrincipal, type Principal } from "@/lib/auth/principal";
-import { csrfOk, DEVICE_PAUSED, HOST_REFUSED, isOpenPreflight, isPublicPath, isSafeMethod, localRequestOk, maxBodyFor, pausedStatus, requiredScope, sizeLabel } from "@/lib/auth/policy";
+import { csrfOk, DEVICE_HEADER, DEVICE_PAUSED, HOST_REFUSED, isOpenPreflight, isPublicPath, isSafeMethod, localRequestOk, maxBodyFor, pausedStatus, requiredScope, sizeLabel } from "@/lib/auth/policy";
 
 /**
  * The one gate in front of EVERY request (pages and API).
@@ -183,7 +183,7 @@ async function admit(req: NextRequest): Promise<Headers | Response> {
     // >>> Pages take no token, so a page request is always held to the name rule.
     if (isApi(pathname)) {
       const raw = bearerOf(req.headers.get("authorization"));
-      const p = raw ? await principalForToken(raw) : null;
+      const p = raw ? await principalForToken(raw, req.headers.get(DEVICE_HEADER)) : null;
       if (p) return p.paused ? paused(headers, p, pathname) : headers;
     }
     return hostRefused(pathname);

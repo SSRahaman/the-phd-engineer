@@ -64,9 +64,10 @@ export function brokeOff(e, what) {
 
 /**
  * With this computer's sign-in use `clientFor` (lib/client.mjs), which says what follows when it is refused.
- * @param {{ url: string, token?: string, timeoutMs?: number, deadline?: number, refused?: () => void }} opts
+ * `device`: the id of this computer. An access key does not say where it is used, so without it "Mark offline" in Devices does not stop this computer (#card1569).
+ * @param {{ url: string, token?: string, device?: string, timeoutMs?: number, deadline?: number, refused?: () => void }} opts
  */
-export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0, refused = () => {} }) {
+export function createApi({ url, token = "", device = "", timeoutMs = 20_000, deadline = 0, refused = () => {} }) {
   const base = String(url || "").replace(/\/+$/, "");
 
   /**
@@ -81,7 +82,7 @@ export function createApi({ url, token = "", timeoutMs = 20_000, deadline = 0, r
 
     const qs = query ? "?" + new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => [k, String(v)])) : "";
     const h = { accept: "application/json", "user-agent": `phd-agent/${agentVersion()} (node ${process.versions.node}; ${process.platform})`, ...headers };
-    if (auth && token) h.authorization = `Bearer ${token}`;
+    if (auth && token) { h.authorization = `Bearer ${token}`; if (device) h["x-phd-device"] = device; }
     let payload;
     if (form) { h["content-type"] = "application/x-www-form-urlencoded"; payload = new URLSearchParams(form).toString(); }
     else if (bytes !== undefined) { h["content-type"] = "application/octet-stream"; payload = bytes; }     // a Buffer, sent as it is

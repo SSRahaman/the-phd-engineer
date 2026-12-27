@@ -4,6 +4,7 @@ import { forgetDeviceInstalls } from "./skills/sync";
 import type { DocRow } from "./store/docs";
 import { DEVICES, TOKENS, DEVICE_PAUSES } from "./store/collections";
 import { evictCredential } from "./auth/credentialCache";
+import { DEVICE_ID } from "./auth/policy";
 import { hasScope, type Principal } from "./auth/principal";
 import { findTokenByTid, revokeTokensWhere } from "./auth/tokens";
 import { authRequired } from "./runtime";
@@ -45,7 +46,7 @@ export interface DeviceDoc {
 }
 export type Device = DocRow<DeviceDoc> & { offline?: boolean };
 
-export const DEVICE_ID = /^[A-Za-z0-9._-]{6,80}$/;
+export { DEVICE_ID };
 
 const clean = (v: unknown, max: number): string | null => {
   const s = (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);

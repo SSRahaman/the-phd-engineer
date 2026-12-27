@@ -166,7 +166,7 @@ export async function startFakeDashboard(opts = {}) {
       else { try { body = JSON.parse(rawBody); } catch { return fail(res, 400, "malformed JSON body — nothing was saved"); } }
     }
     const auth = req.headers.authorization ?? null;
-    const entry = { method: req.method, path, query: Object.fromEntries(url.searchParams), auth, body, type, size: rawBytes.length, accept: req.headers.accept ?? null, status: null };
+    const entry = { method: req.method, path, query: Object.fromEntries(url.searchParams), auth, device: req.headers["x-phd-device"] ?? null, body, type, size: rawBytes.length, accept: req.headers.accept ?? null, status: null };
     fake.requests.push(entry);
     res.on("finish", () => { entry.status = res.statusCode; });
     const late = fake.slowPaths.get(path);

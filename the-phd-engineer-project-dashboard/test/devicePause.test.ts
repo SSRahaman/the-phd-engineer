@@ -45,15 +45,16 @@ const mcp = await import("../src/app/api/mcp/route");
 const projects = await import("../src/app/api/projects/route");
 const skill = await import("../src/app/api/skills/[name]/route");
 const uploads = await import("../src/app/api/skills/uploads/route");
+const files = await import("../src/app/api/claude/files/route");
 
 type Handler = (req: Request, ctx: never) => Promise<Response> | Response;
 const SITE = "http://localhost:3000", TOLD = "Device is offline. Resume it in Devices.";
 const PC = "dev_laptop1", SESSION = "11111111-2222-4333-8444-555555555555";
 
 /** One request: through the gate, then to its route. */
-async function ask(handler: Handler, method: string, path: string, o: { token?: string; cookie?: string; body?: unknown; site?: string; params?: object } = {}) {
+async function ask(handler: Handler, method: string, path: string, o: { token?: string; from?: string; cookie?: string; body?: unknown; site?: string; params?: object } = {}) {
   const site = o.site ?? SITE;
-  const headers: Record<string, string> = { host: new URL(site).host, "content-type": "application/json", ...(o.token ? { authorization: "Bearer " + o.token } : {}), ...(o.cookie ? { cookie: o.cookie, origin: site } : {}) };
+  const headers: Record<string, string> = { host: new URL(site).host, "content-type": "application/json", ...(o.token ? { authorization: "Bearer " + o.token } : {}), ...(o.from === undefined ? {} : { "x-phd-device": o.from }), ...(o.cookie ? { cookie: o.cookie, origin: site } : {}) };
   const body = o.body === undefined ? undefined : JSON.stringify(o.body);
   const gate = await proxy(new NextRequest(site + path, { method, headers, body }));
   if (gate.headers.get("x-middleware-next") !== "1") return gate;
@@ -173,6 +174,43 @@ test("the pause counts from the next request on, although a credential is rememb
   assert.equal((await registers()).status, 200);
 });
 
+test("a computer that signed in with an access key is stopped too: phd names it with every request (#card1569)", async () => {
+  const { raw: key } = await mintToken({ kind: "api", name: "Build server", userId: owner.id, scopes: ["read", "write"] });
+  const from = (id: string | undefined, c: (typeof calls)[number]) => ask(c[1], c[2], c[3], { token: key, from: id, body: c[4], params: c[6] });
+  const others = calls.filter((c) => c[0] !== "a session"), statuses = async (id?: string) => Promise.all(others.map(async (c) => (await from(id, c)).status));
+  const free = others.map((c) => c[5]);
+  assert.deepEqual(await statuses(PC), free);
+  await whilePaused(async () => {
+    for (const c of calls) assert.deepEqual(await (await from(PC, c)).json(), { error: TOLD, code: "device_paused" }, c[0]);
+    const claude = await ask(mcp.POST, "POST", "/api/mcp", { token: key, from: PC, body: rpc(7, "tools/call", { name: "phd_create_project", arguments: { name: "Not from here" } }) });
+    assert.deepEqual([claude.status, await claude.json()], [403, { jsonrpc: "2.0", id: 7, error: { code: -32000, message: TOLD } }]);
+    // The same key on another computer goes on, and a name that is none is no reason to fail.
+    for (const id of ["dev_other1", "", "a/b", "../devices", "x".repeat(500)]) assert.deepEqual(await statuses(id), free, id.slice(0, 20));
+  });
+  assert.deepEqual(await statuses(PC), free, "after Resume");
+  assert.ok(!(await (await getStore()).listProjects()).some((p) => p.name === "Not from here"));
+});
+
+test("an older phd does not name the computer: what it sends about a paused one is refused all the same (#card1569)", async () => {
+  const { raw: key } = await mintToken({ kind: "api", name: "Old", userId: owner.id, scopes: ["read", "write"] });
+  const session = () => ask(sync.POST, "POST", "/api/claude/sync", { token: key, body: { deviceId: PC, sessionId: "22222222-2222-4333-8444-555555555555", offset: 0, chunk: '{"type":"user"}\n' } });
+  const report = () => ask(files.PUT, "PUT", "/api/claude/files", { token: key, body: { deviceId: PC, files: [] } });
+  await whilePaused(async () => {
+    const [s, f] = [await session(), await report()];
+    assert.deepEqual([s.status, await s.json()], [423, { error: TOLD, code: "device_paused" }], "not 403: an installed phd would never offer this session again");
+    assert.deepEqual([f.status, await f.json()], [403, { error: TOLD, code: "device_paused" }]);
+  });
+  assert.deepEqual([(await session()).status, (await report()).status], [200, 200], "after Resume, whole");
+});
+
+test("naming a computer gives no right: a token of one computer cannot speak for another", async () => {
+  const { raw: other } = await newToken({ deviceId: "dev_other1" });
+  const { raw: reader } = await mintToken({ kind: "api", name: "Reader", userId: owner.id, scopes: ["read"] });
+  await whilePaused(async () => assert.equal((await ask(projects.GET, "GET", "/api/projects", { token: other, from: PC })).status, 200, "its own sign-in says which computer it is"));
+  assert.equal((await ask(devices.POST, "POST", "/api/devices", { token: reader, from: PC, body: { id: PC, name: "Mine" } })).status, 403);
+  assert.equal((await principalForToken(reader, PC))?.deviceId, null, "an access key speaks for a person, never for a computer");
+});
+
 test("the dashboard without sign-in tells it as well, also when it is called by a public name", async () => {
   delete process.env.PHD_AUTH;
   try {
@@ -185,6 +223,8 @@ test("the dashboard without sign-in tells it as well, also when it is called by 
       assert.deepEqual([l.status, await l.json()], [423, { error: TOLD, code: "device_paused" }]);
       assert.deepEqual([c.status, await c.json()], [403, { jsonrpc: "2.0", id: 7, error: { code: -32000, message: TOLD } }]);
     }
+    const { raw: key } = await mintToken({ kind: "api", name: "CI", userId: owner.id, scopes: ["read"] });
+    for (const more of [{}, byName]) assert.deepEqual([(await list({ ...more, token: key })).status, (await list({ ...more, token: key, from: PC })).status], [200, 423], "an access key as well, when phd names the computer");
     // Most lists never ask who is calling here, so by a public name the gate alone holds them back.
     assert.equal((await ask(projects.GET, "GET", "/api/projects", { token, ...byName })).status, 403);
     const stranger = { ...byName, token: "phd_dev_" + "0".repeat(48) };

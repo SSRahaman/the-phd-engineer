@@ -4,6 +4,7 @@ import { getStore, getDocStore } from "../store";
 import { sha256hex } from "./crypto";
 import { getCredential, putCredential, type CachedCredential } from "./credentialCache";
 import { readCookie } from "./http";
+import { DEVICE_HEADER, DEVICE_ID } from "./policy";
 import { expandScopes, type Principal } from "./principal";
 import { SESSION_COOKIE, findSession, touchSession } from "./sessions";
 import { capScopes, findTokenByRaw, scopesOf, tokenUsable, touchToken } from "./tokens";
@@ -54,11 +55,14 @@ function touch(entry: CachedCredential, fn: (docId: string) => Promise<unknown>)
  * >>> WHY a paused computer is not null: answered like a stranger, `phd` told its owner to sign in again,
  * and only Resume in Devices helps (#card1433). It has no scopes, so whoever checks them refuses it.
  * >>> RULE: a caller that asks only "is it somebody?" must look at `paused` too.
+ *
+ * @param from the computer the request names (DEVICE_HEADER). An access key does not say on which one it is used.
  */
-export async function principalForToken(raw: string): Promise<Principal | null> {
+export async function principalForToken(raw: string, from: string | null = null): Promise<Principal | null> {
   const p = await tokenIdentity(raw);
+  const computer = p?.deviceId ?? (from && DEVICE_ID.test(from) ? from : null);
   // Check after the credential cache, on every instance. A dashboard pause is reversible.
-  if (p?.deviceId && await (await getDocStore()).get(DEVICE_PAUSES, p.deviceId)) return { ...p, scopes: [], paused: true };
+  if (p && computer && await (await getDocStore()).get(DEVICE_PAUSES, computer)) return { ...p, scopes: [], paused: true };
   return p;
 }
 
@@ -134,7 +138,7 @@ export async function authenticateRequest(req: Request): Promise<Authenticated |
   const header = req.headers.get("authorization");
   if (header) {
     const raw = bearerOf(header);
-    const principal = raw ? await principalForToken(raw) : null;
+    const principal = raw ? await principalForToken(raw, req.headers.get(DEVICE_HEADER)) : null;
     return principal ? { via: "bearer", principal } : null;
   }
   const cookie = readCookie(req, SESSION_COOKIE);

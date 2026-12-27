@@ -354,6 +354,9 @@ interface ClaudeTurn { seq: number; role: "user" | "assistant"; text: string; to
 ```
 A computer that is marked offline (`devicePauses`) gets 403 `{ error: "Device is offline. Resume it in Devices.", code: "device_paused" }`
 from every route, and 423 with the same body from `/api/devices` and `/api/claude/sync` (`pausedStatus` in `src/lib/auth/policy.ts` says why).
+Which computer asks is known from its device token. An access key is a person's and says nothing about the computer, so `phd` (0.3.6 and later) also sends its device id
+in `x-phd-device` with every signed-in request. That header can only stop a request: it gives no right. An older `phd` with an access key is refused where its body names the
+computer (`/api/claude/sync`, `/api/claude/files`, `/api/skills/sync`, `/api/agent/link`, and every report that goes through `reportingDevice`).
 
 Routes (all need a principal; POST/PUT/DELETE need `write`):
 - `POST /api/devices` `{ id?, name, hostname, platform, agentVersion, backgroundSync? }` → Device (upsert by id; binds the calling token)

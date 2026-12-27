@@ -7,6 +7,7 @@ import { applySync, type SyncInput } from "@/lib/claude/sync";
  *
  *   200 { ok, byteCount, turnCount, projectId, added }
  *   403                             the device, or the session, belongs to someone else
+ *   423                             the device is marked offline in Devices
  *   413                             the session has reached MAX_SESSION_BYTES
  *   409 { expectedOffset, busy? }   the piece does not start where the stored copy ends —
  *                                   continue from `expectedOffset` (`busy`: it is being stored
@@ -20,6 +21,6 @@ export async function POST(req: Request) {
     const r = await applySync(await readJson<SyncInput>(req, MAX_UPLOAD_BODY), p);
     if (r.ok) return json(r);
     if (r.status === 409) return json({ error: "offset mismatch", expectedOffset: r.expectedOffset, ...(r.busy ? { busy: true } : {}) }, 409);
-    return fail(r.error, r.status);
+    return r.code ? json({ error: r.error, code: r.code }, r.status) : fail(r.error, r.status);
   });
 }
