@@ -311,8 +311,8 @@ test("the entry of a deletion that broke off is not deleted for good, because it
       return half.id;
     };
     const half = await cut(11 * 60_000);
-    assert.match(await purge(half), /^Not all of “.+” was deleted\. Choose Restore to get it back\. To delete it for good, delete it once more first\.$/, what);
-    await assert.rejects(store.emptyTrash(), /^RestoreBlocked: Not all of/, what);
+    assert.match(await purge(half), /^A part of “.+” is still there, because its deletion was stopped half way\. Choose Restore to get all of it back\. To delete it for good, delete that part first\.$/, what);
+    await assert.rejects(store.emptyTrash(), /^RestoreBlocked: A part of/, what);
     await store.restoreTrash(half);
     assert.deepEqual([await there(), await store.listTrash()], [whole, []], `${what}: Restore brings all of it back`);
     // Who does not want it deletes it once more, as the message says. Then both entries can go.

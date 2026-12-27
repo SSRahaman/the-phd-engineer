@@ -44,7 +44,7 @@ export async function grantTitle(g: Selection) {
 }
 
 const missing = () => fail("This item is unavailable for this account.", 404);
-/** Is what this grant names there, and this page of it? One row, and a second one for the page. The answer must not cost a list (#card1354). */
+/** Is the thing there that this grant names, and this page of it? One row, and a second one for the page. The answer must not cost a list (#card1354). */
 async function stillThere(g: Grant, page: string | null): Promise<boolean> {
   const store = await getStore();
   if (g.type === "folder") return (await store.getDriveNode(g.targetId))?.kind === "folder";

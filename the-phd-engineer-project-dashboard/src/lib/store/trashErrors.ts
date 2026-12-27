@@ -43,7 +43,7 @@ export function explainHalfBack(trashRow: { label?: unknown }): string {
 
 /** Its deletion was cut off. What is gone is in the entry and nowhere else, and the rest is still on its page. */
 export function explainHalfGone(trashRow: { label?: unknown }): string {
-  return `Not all of “${String(trashRow.label ?? "This item")}” was deleted. Choose Restore to get it back. To delete it for good, delete it once more first.`;
+  return `A part of “${String(trashRow.label ?? "This item")}” is still there, because its deletion was stopped half way. Choose Restore to get all of it back. To delete it for good, delete that part first.`;
 }
 
 /** Somebody deleted it while a restore of it still went on. Both entries together have all of it. */

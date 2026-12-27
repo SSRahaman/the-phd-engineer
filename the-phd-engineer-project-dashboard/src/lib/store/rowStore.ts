@@ -148,8 +148,8 @@ const ID_COMES_AGAIN = new Set(["project_docs", "project_notes"]);
 /** No deletion takes this long. After it, one that is not finished was cut off. */
 const DELETION_MS = 10 * 60_000;
 /**
- * So long after a deletion, or after a restore began, nobody can delete the entry of a thing for good that is there. One of the two
- * was cut off then, and the entry alone holds the rest.
+ * So long after a deletion or a restore began, an entry whose thing is there cannot be deleted for good. One of the two was cut off
+ * then, and the entry alone holds the rest.
  * >>> WHY not for ever: an entry that only lost the last step of its restore would never leave the Bin, not even at night.
  */
 const HALF_WAY_MS = 24 * 60 * 60_000;
@@ -984,14 +984,15 @@ export class RowStore implements DataStore {
    * 900 cards were gone for good.
    */
   private async purge(all: Row[], before?: (all: Purged) => Promise<void>): Promise<Purged> {
+    const young = (t: Row) => Date.now() - Date.parse(String(t.restoring || t.deleted_at)) < HALF_WAY_MS;
     const keysOf = new Map<Row, string[]>(), several: Row[] = [];
     for (const t of all) {
-      const rows = RowStore.rowsIn(t.snapshot);
-      keysOf.set(t, RowStore.keysIn(rows));
-      if (rows.length !== 1) several.push(t);     // one row goes and comes whole, so nobody has to look
+      const rows = RowStore.rowsIn(t.snapshot), keys = RowStore.keysIn(rows);
+      keysOf.set(t, keys);
+      // Each look costs a read. One row goes and comes whole, and an old entry without a file goes in any case.
+      if (rows.length !== 1 && (keys.length || young(t))) several.push(t);
     }
-    const there = await this.thingThere(several);
-    const busy = there.filter((t) => Date.now() - Date.parse(String(t.restoring || t.deleted_at)) < HALF_WAY_MS), entries = all.filter((t) => !busy.includes(t));
+    const there = await this.thingThere(several), busy = there.filter(young), entries = all.filter((t) => !busy.includes(t));
     if (busy.length && !entries.length) throw new RestoreBlocked(RowStore.halfWay(busy[0]));
     const own = entries.filter((t) => t.kind === "project"), others = entries.filter((t) => t.kind !== "project");
     const projects = own.map((t) => String(t.entity_id));
