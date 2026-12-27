@@ -102,6 +102,10 @@ export function fullIndex(all: CardInfo[], visible: CardInfo[], at: number, movi
   return full.findIndex((c) => c.id === beside) + (at > 0 ? 1 : 0);
 }
 
+/** A place as a screen reader hears it. `visible` are the cards the lane shows, `at` how many of them lie above this one. */
+export const placeText = (visible: readonly CardInfo[], cardId: string, at: number, lane: string): string =>
+  `Place ${at + 1} of ${visible.filter((c) => c.id !== cardId).length + 1} in ${lane}.`;
+
 /** A card put into a lane: under `at` of its other cards, or under all of them. */
 export interface Move { cardId: string; laneId: string; at: number | "end" }
 

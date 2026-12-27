@@ -3,7 +3,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useSearchParams } from "next/navigation";
 import {
   DndContext, DragOverlay, KeyboardSensor, useSensor, useSensors,
-  type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent, type UniqueIdentifier,
+  type Announcements, type DragCancelEvent, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from "@dnd-kit/core";
 import { RefreshCw, Search, X } from "lucide-react";
 import type { CardInfo, CardKind } from "@/lib/store/types";
@@ -20,7 +20,7 @@ import { CardFace } from "./CardFace";
 import { Lane } from "./Lane";
 import { failure } from "./api";
 import { byArrow, laneThenCard, MousePenSensor, under } from "./drag";
-import { LANE_STEP, NO_APP, cardMatches, dropMove, fullIndex, inApp, laneCards, placeOver, withMoves, type BoardData, type KindFilter, type Move } from "./model";
+import { LANE_STEP, NO_APP, cardMatches, dropMove, fullIndex, inApp, laneCards, placeOver, placeText, withMoves, type BoardData, type KindFilter, type Move } from "./model";
 import { useBoard } from "./useBoard";
 
 /*
@@ -164,30 +164,58 @@ function Board({ state, isBench = false }: BoardProps) {
     useSensor(KeyboardSensor, { coordinateGetter: byArrow, scrollBehavior: "auto", keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
   );
 
+  /**
+   * Where the card is, for a screen reader: dnd-kit asks for these words right after each handler below.
+   * A step that did not change the place says nothing, or the first one would replace "Picked up".
+   */
+  const said = useRef("");
+  function tell(laneId: string, at: number, cardId: string, what = "") {
+    const place = placeText(visible.get(laneId) ?? [], cardId, at, lanes.find((l) => l.id === laneId)?.title ?? "the board");
+    if (what || !said.current.endsWith(place)) said.current = what + place;
+  }
+  /** The arrow keys go from card to card, so the lane they are in draws more before its last one is reached. */
+  function drawAhead(e: DragStartEvent, laneId: string, at: number) {
+    if (e.activatorEvent instanceof KeyboardEvent && at + 1 >= limitOf(laneId)) showUpTo(laneId, limitOf(laneId) + LANE_STEP);
+  }
+  /** A card and its place among the visible ones, on the board without the hand. */
+  function atRest(id: string) {
+    const card = state.board.cards.find((c) => c.id === id);
+    return card ? { card, at: visibleIn(state.board, card.columnId).indexOf(card) } : null;
+  }
+
   function onDragStart(e: DragStartEvent) {
-    const card = board.cards.find((c) => c.id === e.active.id);
-    if (!card) return;
+    const rest = atRest(String(e.active.id));
+    if (!rest) return;
+    const { card, at } = rest, laneId = card.columnId;
     hold();
     dragging.current = true;
-    setInHand({ cardId: card.id, laneId: card.columnId, at: laneCards(board, card.columnId).indexOf(card) });
-    // The arrow keys go from card to card. Past the last one drawn, the next is in another lane, Done perhaps.
-    if (e.activatorEvent instanceof KeyboardEvent) for (const l of lanes) showUpTo(l.id, Infinity);
+    setInHand({ cardId: card.id, laneId, at: laneCards(board, laneId).indexOf(card) });
+    drawAhead(e, laneId, at);
+    tell(laneId, at, card.id, `Picked up ${card.title}. `);
   }
-  // Crossing into another lane draws the card there at once, so the lane makes room for it.
   function onDragOver(e: DragOverEvent) {
     const over = under(e);
-    if (!over || !inHand || over.laneId === inHand.laneId) return;
-    const shown = drawnIn(over.laneId);
-    setInHand({ ...inHand, laneId: over.laneId, at: fullIndex(laneCards(board, over.laneId), shown, placeOver(shown, over, inHand.cardId), inHand.cardId) });
+    if (!over || !inHand) return;
+    const { laneId } = over, { cardId } = inHand, shown = drawnIn(laneId), at = placeOver(shown, over, cardId);
+    drawAhead(e, laneId, at);
+    tell(laneId, at, cardId);
+    // Crossing into another lane draws the card there at once, so the lane makes room for it.
+    if (laneId !== inHand.laneId) setInHand({ cardId, laneId, at: fullIndex(laneCards(board, laneId), shown, at, cardId) });
   }
   function onDragEnd(e: DragEndEvent) {
-    const over = under(e), id = String(e.active.id);
-    if (over) {
-      const at = placeOver(drawnIn(over.laneId), over, id);
-      const made = dropMove(state.board, visibleIn(state.board, over.laneId), id, over.laneId, at);
-      showUpTo(over.laneId, at + 1); // a card dropped below the last one stays on screen
+    const over = under(e), rest = atRest(String(e.active.id));
+    if (over && rest) {
+      const { laneId } = over, cardId = rest.card.id, at = placeOver(drawnIn(laneId), over, cardId);
+      const made = dropMove(state.board, visibleIn(state.board, laneId), cardId, laneId, at);
+      showUpTo(laneId, at + 1); // a card dropped below the last one stays on screen
+      tell(laneId, at, cardId, `Dropped ${rest.card.title}. `);
       if (made) void make(made);
     }
+    endDrag();
+  }
+  function onDragCancel(e: DragCancelEvent) {
+    const rest = atRest(String(e.active.id));
+    if (rest) tell(rest.card.columnId, rest.at, rest.card.id, `Move cancelled. ${rest.card.title} is back. `);
     endDrag();
   }
   function endDrag() {
@@ -203,15 +231,8 @@ function Board({ state, isBench = false }: BoardProps) {
     setCardId(card.id);
   }, [setCardId]);
 
-  const laneOf = (id: UniqueIdentifier) => lanes.find((l) => l.id === id) ?? lanes.find((l) => l.id === board.cards.find((c) => c.id === id)?.columnId);
-  const laneName = (id: UniqueIdentifier) => laneOf(id)?.title ?? "the board";
-  const cardName = (id: UniqueIdentifier) => board.cards.find((c) => c.id === id)?.title ?? "the card";
-  const announcements: Announcements = {
-    onDragStart: ({ active }) => `Picked up ${cardName(active.id)} in ${laneName(active.id)}.`,
-    onDragOver: ({ active, over }) => (over ? `${cardName(active.id)} is over ${laneName(over.id)}.` : undefined),
-    onDragEnd: ({ active, over }) => (over ? `Dropped ${cardName(active.id)} in ${laneName(over.id)}.` : `${cardName(active.id)} was put back.`),
-    onDragCancel: ({ active }) => `Move cancelled. ${cardName(active.id)} was put back.`,
-  };
+  const words = () => said.current;
+  const announcements: Announcements = { onDragStart: words, onDragOver: words, onDragEnd: words, onDragCancel: words };
 
   // ── phone: jump to a lane ──
   const track = useRef<HTMLDivElement>(null);
@@ -278,7 +299,7 @@ function Board({ state, isBench = false }: BoardProps) {
       {/* `id` keeps the ids dnd-kit generates the same on the server and in the browser (it counts otherwise). */}
       <DndContext
         id="board" sensors={sensors} collisionDetection={laneThenCard}
-        onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={endDrag}
+        onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={onDragCancel}
         accessibility={{
           announcements,
           screenReaderInstructions: { draggable: "Press Enter to open the card. To move it, press Space to pick it up, use the arrow keys, then press Space to drop it or Escape to cancel." },

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cardMatches, dropMove, fullIndex, LANE_STEP, laneCards, placeOver, withCardMoved, type BoardData } from "../src/components/board/model";
+import { cardMatches, dropMove, fullIndex, LANE_STEP, laneCards, placeOver, placeText, withCardMoved, type BoardData } from "../src/components/board/model";
 import type { CardInfo } from "../src/lib/store/types";
 
 /*
@@ -105,6 +105,13 @@ test("the last place is sent as the end: as a number the server reads the whole 
   assert.deepEqual(dropMove(board, lane, "c7", "uat", 59), { cardId: "c7", laneId: "uat", at: "end" });
   assert.deepEqual(dropMove(board, [], "c7", "todo", 0), { cardId: "c7", laneId: "todo", at: "end" }, "no card of the lane passes the filter");
   assert.deepEqual(dropMove(board, lane, "c99", "uat", 50), { cardId: "c99", laneId: "uat", at: 50 }, "after the last drawn card of a longer lane");
+});
+
+test("a place is named among the cards that are shown, the one in the hand among them", () => {
+  assert.equal(placeText(lane.slice(0, 8), "c2", 2, "To do"), "Place 3 of 8 in To do.");
+  assert.equal(placeText(lane.slice(0, 8), "c99", 8, "To do"), "Place 9 of 9 in To do.", "it comes from another lane, which it does not lie in yet");
+  assert.equal(placeText([], "c99", 0, "Testing"), "Place 1 of 1 in Testing.");
+  assert.equal(placeText(found, "c50", 1, "UAT"), "Place 2 of 11 in UAT.", "with a search on: 11 of the 60 cards are shown");
 });
 
 test("the screen shows a moved card in its new lane and place at once", () => {
