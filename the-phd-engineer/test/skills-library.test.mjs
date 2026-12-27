@@ -509,8 +509,11 @@ test("a file that a version sent from here leaves out is not put back by an upda
   assert.match(r.stdout, /up to date v1/);
   assert.ok(lost());
   r = await skills(["status"]);
-  assert.match(r.stdout, /taken out of the skill here, and not decided yet: references\/guide\.md/);
+  assert.match(r.stdout, /taken out of the skill here, and not decided yet: references\/guide\.md\n\s+have it back: phd skills update demo-skill --force/);
   assert.doesNotMatch(r.stdout, /the next update puts/);
+  writeFileSync(userDir("demo-skill", "SKILL.md"), "# mine\n");
+  assert.doesNotMatch((await skills(["status"])).stdout, /--force/, "it would replace the person's edit as well");
+  writeFileSync(userDir("demo-skill", "SKILL.md"), V1["SKILL.md"]);
 
   fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V1, "SKILL.md": "# second\n" } });       // somebody else's version comes first
   r = await skills(["update"]);
@@ -520,6 +523,10 @@ test("a file that a version sent from here leaves out is not put back by an upda
   fake.skills.set("demo-skill", { seq: 4, label: "v4", files: { ...V1, "SKILL.md": "# fourth\n" } });       // the owner chose another one, after it
   await skills(["update"]);
   assert.equal(readFileSync(userDir("demo-skill", ...out.split("/")), "utf8"), V1[out]);
+
+  await takeOut();
+  await skills(["update", "demo-skill", "--force"]);
+  assert.equal(readFileSync(userDir("demo-skill", ...out.split("/")), "utf8"), V1[out], "--force takes the library's files: all of them");
 
   await takeOut(); fake.reject("demo-skill");                                                              // turned down
   assert.match((await skills(["status"])).stdout, /missing here \(the next update puts it back\): references\/guide\.md/);

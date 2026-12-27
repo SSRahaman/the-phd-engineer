@@ -106,8 +106,9 @@ phd skills sync website-notes --note "What I changed"
 - If your copy is newer, it is sent. It waits on the **Skills** page until the owner publishes it.
 - If both changed, nothing is touched. Terminal lists the files and the command for each choice.
 - Files you added to the folder are sent only if you say yes or add `--add`. If Terminal named files before, only those go. A file you add later is named first.
-- Files you deleted come back, unless you add `--delete`. Once your version without them is sent, they stay away until the owner decides.
-- If you installed the skill without its large files, they stay in the skill when you send a change.
+- Files you deleted come back, unless you add `--delete`. Once your version without them is sent, they stay away until the owner decides. If the owner turns it down, the next `phd skills update` puts them back.
+- If you take a change back after you sent it, that version still waits. Terminal names it. The owner can turn it down with **Reject** on the **Skills** page.
+- If you installed the skill without its large files, they stay in the skill when you send a change. A file of yours with the same name replaces one of them only when you say yes.
 - If the skill was deleted in the dashboard, the owner can bring it back within 30 days: open **Skills**, then **Deleted**, and choose **Restore**. Then run the command again.
 
 `phd skills sync` without a name only downloads the skills marked for auto-sync.

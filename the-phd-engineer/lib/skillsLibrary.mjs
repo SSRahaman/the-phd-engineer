@@ -36,8 +36,9 @@
  *   A version that turns Readme.md into README.md renames a file. Read as "one dropped, one added", a Mac wrote
  *   nothing and then deleted the one file it has for both names, and the next sync took it out of the skill (#card1560).
  *
- * >>> RULE (published only): every read from the library sends `published=1`. A person who may
- * write can also see a version that is waiting for review; a computer must never install one.
+ * >>> RULE (published only): whatever is installed here was read with `published=1`. A person who may
+ * write can also see a version that is waiting for review; a computer must never install one. Two reads
+ * go without it and bring no file: `everyVersion`, and a file list by its number, to compare with.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeSync } from "node:fs";
@@ -285,7 +286,7 @@ export async function fetchManifest(api, name, { known = null, seq = null } = {}
 
 /**
  * Every version of the skill, newest first, with its state — to recognise a folder, never to install.
- * >>> WHY without `published=1`, against the rule at the top: that rule is about files. This
+ * >>> WHY without `published=1`, against the rule at the top: that rule is about what is installed. This
  * reads names and digests only, and has to know what waits: "you already sent this" is the most
  * common answer of a sync. A caller who may only read is shown the published version alone.
  */
@@ -455,7 +456,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     const m = manifest ?? await fetchManifest(api, name, { known: canSkip ? marker.digest : null });
     if (m.notModified) return { name, outcome: "current", to: marker.label, lite: marker.lite };
     if (m.gone) return { name, outcome: "gone", why: m.why, from: marker?.label };
-    const removal = env && marker ? await removalNow(api, env, dir, marker) : null;
+    const removal = env && marker && !force ? await removalNow(api, env, dir, marker) : null;     // --force takes the library's files, all of them
     if (removal?.waits) leave = removal;
 
     const checkFolder = () => {

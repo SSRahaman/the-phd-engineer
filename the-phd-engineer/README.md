@@ -178,7 +178,9 @@ does what is needed:
   covers the files that were named: one that you add later is named first. The same holds for your file at
   the place of a large one that a `--lite` install left in the cloud.
 - **Files you deleted** leave the skill only with `--delete`. While that version waits for the owner, they
-  stay away here too.
+  stay away here too. If the owner turns it down, the next `phd skills update` puts them back.
+- **A change you take back** after you sent it: the version with it still waits, and the answer names it.
+  The owner can turn it down on the Skills page.
 - **A file renamed in capital letters only** is renamed here. It is one file, on every computer.
 - **The skill was deleted in the library:** your copy stays. The owner restores it within 30 days on the
   Skills page, under **Deleted**. Then run the command again.

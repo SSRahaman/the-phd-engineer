@@ -459,7 +459,8 @@ async function status(ctx) {
     const removal = missing.length ? await removalNow(api, ctx.env, s.dir, s.marker) : null, left = asKeys(removal?.dropped);
     const lost = missing.filter((p) => !left.has(skillPathKey(p))), out = removal?.waits ? missing.filter((p) => left.has(skillPathKey(p))) : [];
     if (lost.length) say(dim(`      missing here (the next update puts ${lost.length === 1 ? "it" : "them"} back): ${some(lost)}`));
-    if (out.length) say(dim(`      taken out of the skill here, and not decided yet: ${some(out)}`));
+    // --force replaces what was changed here too, so it is no advice beside an edit
+    if (out.length) say(dim(`      taken out of the skill here, and not decided yet: ${some(out)}${changed.length ? "" : `\n      have ${out.length === 1 ? "it" : "them"} back: phd skills update ${s.name} --force`}`));
   }
   say(behind ? `\n  ${plural(behind, "skill")} behind.  ${dim("update:")} phd skills update\n` : "");
   tail();
