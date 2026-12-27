@@ -592,8 +592,6 @@ export class RowStore implements DataStore {
     return toNote(row);
   }
   async updateNote(nid: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }, base?: string) {
-    const r = await this.d.get("project_notes", nid);
-    if (!r) return null;
     // >>> `format` is deliberately NOT patchable — it is chosen at creation and locked.
     const set: Row = {};
     if (patch.title !== undefined) set.title = patch.title;
@@ -604,11 +602,15 @@ export class RowStore implements DataStore {
     if (patch.footer !== undefined) set.footer = patch.footer;
     if (patch.tags !== undefined) set.tags = JSON.stringify(patch.tags);
     if (patch.pageNumbers !== undefined) set.page_numbers = patch.pageNumbers ? 1 : 0;
-    if (base !== undefined) {
-      // A save whose answer was lost is sent again. What is there already is no conflict.
-      if (Object.entries(set).every(([column, value]) => value === (r[column] ?? null))) return toNote(r);
-      if (base !== r.updated_at) throw new StaleDoc();
+    if (base === undefined) {
+      const next = await this.patch("project_notes", nid, { ...set, updated_at: now() });
+      return next ? toNote(next) : null;
     }
+    const r = await this.d.get("project_notes", nid);
+    if (!r) return null;
+    // A save whose answer was lost is sent again. What is there already is no conflict.
+    if (Object.entries(set).every(([column, value]) => value === (r[column] ?? null))) return toNote(r);
+    if (base !== r.updated_at) throw new StaleDoc();
     set.updated_at = now();
     await this.d.write([{ op: "update", table: "project_notes", id: nid, patch: set, expectedUpdatedAt: base }]);
     return toNote({ ...r, ...set });
