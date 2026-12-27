@@ -122,7 +122,9 @@ function draftOf(p: Project, app: string | null, snaps: GitSnapshot[], apps: Ben
     isRepo: repo?.isRepo ?? true, branch: repo ? repo.branch : known?.branch ?? null,
     changed: repo && (repo.statusKnown || repo.changedCount > 0) ? repo.changedCount : null,
     reported: latest && { by: latest.by, at: latest.at }, others: [],
-    asked: reports.flatMap(({ by, repo: r }) => (r.account ? [{ computer: by ?? "A computer", folder: r.root, login: r.account }] : [])),
+    // >>> RULE: only a computer that is in this very repository. A copy (a fork) is pushed with an account of its own, and the
+    // command that would "mend" it would break that. The agent has the same rule (`otherAccount` in its lib/gitAccount.mjs).
+    asked: reports.flatMap(({ by, repo: r }) => (r.account && r.webUrl && repoSlug(r.webUrl) === repoSlug(webUrl) ? [{ computer: by ?? "A computer", folder: r.root, login: r.account }] : [])),
   };
 }
 

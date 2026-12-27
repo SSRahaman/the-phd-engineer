@@ -69,6 +69,9 @@ test("a computer is named only when it surely uses another account", async () =>
   await report(p.id, "Three", "2026-12-27T10:00:03.000Z", [{ ...same, account: "demo-private" }]);
   // As an agent before this field stored its report.
   await (await getDocStore()).set(gitSnapshots(p.id), "Four", { deviceId: "Four", deviceName: "Four", at: "2026-12-27T10:00:04.000Z", repos: [{ app: null, isRepo: true, root: "/b", branch: "main", changed: [], changedCount: 0, webUrl: same.remoteUrl }] });
+  // Somebody works in a copy (a fork) of their own, with their own account, as it has to be. Of the last one nobody knows the address.
+  await report(p.id, "Five", "2026-12-27T10:00:05.000Z", [{ ...same, remoteUrl: "https://github.com/demo-private/app", account: "demo-private" }]);
+  await report(p.id, "Six", "2026-12-27T10:00:06.000Z", [{ ...same, remoteUrl: undefined, account: "demo-private" }]);
   const others = async () => (await read(p.id)).rows[0].others;
   assert.deepEqual(await others(), [{ computer: "Three", folder: "/a", login: "demo-private" }]);
   await store.updateProject(p.id, { forgeCredentialId: (await account(null)).id });

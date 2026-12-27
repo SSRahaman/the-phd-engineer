@@ -16,7 +16,7 @@ Somebody with one product has several repositories, and often several GitHub acc
 | Repository | The address saved with the account. Without an account it is the project's own address or the one from the last Git report. For an app it is the Git report, then the list of the bench: `bench get-app` calls the address `upstream`, and an older `phd` reports such an app without one |
 | Folder, branch, changed files, last report | The newest Git report of any computer (`phd git`) |
 | Open cards | The list the server keeps, without UAT and Done. Never by reading every card ([Database reads](Database%20reads.md)) |
-| Another account | A computer says which login name its folder asks Git for (`account` in the Git report). When it is not the chosen one, the row names the computer, the folder and the command that mends it |
+| Another account | A computer says which login name its folder asks Git for (`account` in the Git report). When it is not the chosen one, the row names the computer, the folder and the command that mends it. Only for a folder in the very repository of the row: a copy (a fork) is pushed with an account of its own |
 | A project of its own | The folder of the app is linked to another project on a computer that sent the bench |
 
 A row says what to do when something is missing. "No computer has sent this folder yet. Run `phd git` there."
