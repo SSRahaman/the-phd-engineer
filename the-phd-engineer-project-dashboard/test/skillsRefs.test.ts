@@ -63,11 +63,10 @@ test("with too many skills, the named ones stay, then the used ones", () => {
 });
 
 test("a skill the prompt does not name has a reason, and one it names has none", () => {
-  const used = Array.from({ length: 9 }, (_, i) => `b${i}`), known = { used: [...used, "mine", "the-phd-engineer"], removed: [], stack: [], published: [...used, "the-phd-engineer"] };
+  const used = Array.from({ length: 9 }, (_, i) => `b${i}`), known = { used: [...used, "mine"], removed: [], stack: [], published: used };
   const why = (name: string, text = "") => leftOut(name, promptSkillNames(text, known), known.published);
   assert.deepEqual(used.map((n) => why(n)), [...Array(PROMPT_SKILLS_MAX).fill(null), "full"]);
   assert.equal(why("mine"), "unpublished");
-  assert.equal(why("the-phd-engineer"), "method");
   assert.deepEqual([why("b8", "Use skill:b8"), why("b7", "Use skill:b8")], [null, "full"], "naming one in the text takes a place");
 });
 

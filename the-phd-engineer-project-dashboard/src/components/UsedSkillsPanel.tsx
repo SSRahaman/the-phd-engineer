@@ -19,7 +19,6 @@ import { useFetched } from "./ui/useFetched";
 */
 
 const LEFT_OUT: Record<LeftOut, string> = {
-  method: "Every prompt asks for it already",
   unpublished: "Not in the prompt: the skills library has no published skill with this name",
   full: `Not in the prompt: it names ${PROMPT_SKILLS_MAX} skills at most. Remove another one to make room`,
 };

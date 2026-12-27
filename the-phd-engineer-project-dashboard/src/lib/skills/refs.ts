@@ -71,13 +71,12 @@ export function promptSkillNames(text: string, known: PromptSkills): string[] {
   return [...all].filter((n) => published.has(n) && n !== METHOD_SKILL).slice(0, PROMPT_SKILLS_MAX).sort();
 }
 
-/** Why the prompt does not name a skill of the project's list: the working method is asked for elsewhere, no such skill is published, or the list is full. */
-export type LeftOut = "method" | "unpublished" | "full";
+/** Why the prompt does not name a skill of the project's list: no such skill is published, or the prompt has its number already. */
+export type LeftOut = "unpublished" | "full";
 
 /** Null when the prompt names it. `named` is what `promptSkillNames` answers for its text. */
 export function leftOut(name: string, named: readonly string[], published: readonly string[]): LeftOut | null {
-  if (named.includes(name)) return null;
-  return name === METHOD_SKILL ? "method" : published.includes(name) ? "full" : "unpublished";
+  return named.includes(name) ? null : published.includes(name) ? "full" : "unpublished";
 }
 
 /**
